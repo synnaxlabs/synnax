@@ -10,6 +10,7 @@
 """Tree navigation utilities for Console UI automation."""
 
 import time
+from collections.abc import Callable
 from typing import Protocol
 
 from playwright.sync_api import Locator, Page, TimeoutError as PlaywrightTimeoutError
@@ -76,6 +77,8 @@ class Layout(Protocol):
 
     def drag(self, source: Locator, target: Locator) -> None: ...
 
+    def confirm_change(self, verb: str, landed: Callable[[], bool]) -> None: ...
+
 
 class Tree:
     """Utility class for working with resource tree elements in Console UI.
@@ -138,19 +141,17 @@ class Tree:
                 return self.by_id(item_id)
         return None
 
-    def _scroll_to(self, offset: int) -> None:
-        self.page.locator(_CONTAINER).first.evaluate(
-            "(el, top) => { el.scrollTop = top; }", offset
-        )
+    def _scroll_to(self, tree: Locator, offset: int) -> None:
+        tree.evaluate("(el, top) => { el.scrollTop = top; }", offset)
         self.page.wait_for_timeout(_SCROLL_SETTLE_MS)
 
-    def _scroll_step(self) -> int:
+    def _scroll_step(self, tree: Locator) -> int:
         """Scroll distance that keeps every row inside some window of the sweep.
 
         The window mounts a viewport of rows plus an overscan on each side, so a step
         of one viewport never skips a row.
         """
-        height = self.page.locator(_CONTAINER).first.evaluate("(el) => el.clientHeight")
+        height = tree.evaluate("(el) => el.clientHeight")
         return max(_SCROLL_STEP, int(height))
 
     def find_by_name(
@@ -158,8 +159,9 @@ class Tree:
     ) -> Locator | None:
         """Find a tree item by its ID prefix and display name.
 
-        The tree is windowed, so an item reaches the DOM only once scrolled to. Scrolls
-        the tree from the top until the item mounts.
+        A tree is windowed, so an item reaches the DOM only once scrolled to. Scrolls
+        each visible tree from the top until the item mounts. A toolbar with a Global
+        section shows two trees.
 
         :param prefix: The ID prefix (e.g., 'role:', 'user:', 'channel:').
         :param name: The display name of the item.
@@ -169,16 +171,18 @@ class Tree:
         found = self._match(prefix, name, exact=exact)
         if found is not None:
             return found
-        virtualizer = self.page.locator(f"{_CONTAINER} {_VIRTUALIZER}").first
-        if virtualizer.count() == 0:
-            return None
-        total = virtualizer.evaluate("(el) => el.scrollHeight")
-        for offset in range(0, int(total), self._scroll_step()):
-            self._scroll_to(offset)
-            found = self._match(prefix, name, exact=exact)
-            if found is not None:
-                return found
-        self._scroll_to(0)
+        trees = self.page.locator(f"{_CONTAINER}:visible").filter(
+            has=self.page.locator(_VIRTUALIZER)
+        )
+        for i in range(trees.count()):
+            tree = trees.nth(i)
+            total = tree.locator(_VIRTUALIZER).evaluate("(el) => el.scrollHeight")
+            for offset in range(0, int(total), self._scroll_step(tree)):
+                self._scroll_to(tree, offset)
+                found = self._match(prefix, name, exact=exact)
+                if found is not None:
+                    return found
+            self._scroll_to(tree, 0)
         return None
 
     def wait_for_name(
@@ -257,7 +261,6 @@ class Tree:
         :param item: The Locator for the tree item.
         :returns: The text content.
         """
-        # Try editable text element first (common in resource tree items)
         text_element = item.locator("p.lyra-text--editable")
         if text_element.count() > 0:
             return text_element.inner_text().strip()
@@ -300,14 +303,14 @@ class Tree:
         self.page.locator(f"div[id^='{prefix}']").first.wait_for(
             state="visible", timeout=5000
         )
-        # The tree is windowed, so the node must be swept into the DOM before
-        # it can be expanded.
+        # The tree is windowed, so the node must be swept into the DOM before it can be
+        # expanded.
         item = self.wait_for_name(prefix, name)
         item.scroll_into_view_if_needed()
-        # An expanded node's caret carries lyra--location-bottom (caret down);
-        # collapsed is lyra--location-right. The drawer remounts the tree each
-        # time it is reopened, so an expand click issued before the freshly
-        # mounted tree settles is silently dropped; retry until the caret flips.
+        # An expanded node's caret carries lyra--location-bottom (caret down); collapsed
+        # is lyra--location-right. The drawer remounts the tree each time it is
+        # reopened, so an expand click issued before the freshly mounted tree settles is
+        # silently dropped; retry until the caret flips.
         caret = item.locator(".lyra--location-bottom")
         for _ in range(4):
             try:
@@ -332,14 +335,8 @@ class Tree:
 
         :param item: The Locator for the tree item to expand.
         """
-        if self.is_expanded(item):
-            return
-        expand_icon = item.locator("svg.lyra-tree__expansion-indicator").first
-        if expand_icon.count() > 0:
-            expand_icon.click()
-        else:
-            item.click()
-        self.page.wait_for_timeout(300)
+        if not self.is_expanded(item):
+            self._toggle(item)
 
     def collapse(self, item: Locator) -> None:
         """Collapse a tree node to hide its children.
@@ -348,8 +345,10 @@ class Tree:
 
         :param item: The Locator for the tree item to collapse.
         """
-        if not self.is_expanded(item):
-            return
+        if self.is_expanded(item):
+            self._toggle(item)
+
+    def _toggle(self, item: Locator) -> None:
         expand_icon = item.locator("svg.lyra-tree__expansion-indicator").first
         if expand_icon.count() > 0:
             expand_icon.click()
@@ -391,40 +390,58 @@ class Tree:
         item = self.get_group(old_name)
         self.rename(item, new_name)
 
-    def group(self, items: list[Locator], group_name: str) -> None:
+    def group(self, items: list[Locator], group_name: str) -> str:
         """Group multiple tree items into a new group via multi-select and context menu.
 
         :param items: List of Locators for the tree items to group.
         :param group_name: Name for the new group.
+        :returns: The key of the new group.
+        :raises ValueError: If items is empty.
         """
         if not items:
-            return
+            raise ValueError("At least 1 item is required to create a group")
         items[0].click()
         for item in items[1:]:
             item.click(modifiers=["ControlOrMeta"])
         last_item = items[-1]
-        self.ctx_menu.action(last_item, "Group selection")
-        # "Group selection" creates a group but doesn't enter name edit mode.
-        # The newly created group gets the "selected" class.
+        self.ctx_menu.action(last_item, "Move to new folder")
+        # "Move to new folder" creates a group but doesn't enter name edit mode. The new
+        # group gets the "selected" class.
         new_group = self.page.locator("div.lyra--selected[id^='group:']").first
         new_group.wait_for(state="visible", timeout=5000)
+        key = self.key_of(new_group)
         new_group.locator("p.lyra-text--editable").dblclick()
         self.layout.press_key("ControlOrMeta+a")
         self.layout.type_text(group_name)
         self.layout.press_enter()
+        return key
+
+    def key_of(self, item: Locator) -> str:
+        """Get the key of the resource that a tree item shows.
+
+        :param item: The Locator for the tree item.
+        :returns: The key, the part of the item's ID after its type.
+        :raises ValueError: If the item has no ID of the form type:key.
+        """
+        item_id = item.get_attribute("id")
+        if item_id is None or ":" not in item_id:
+            raise ValueError(f"Tree item has no resource ID: {item_id}")
+        return item_id.split(":", 1)[1]
 
     def delete_group(self, item: Locator | str, *, only_if_empty: bool = False) -> None:
-        """Delete/ungroup a group via context menu.
+        """Delete a group via context menu.
 
-        Accepts either a Locator or a group name string. Groups are deleted
-        immediately without a confirmation dialog. The context menu shows
-        "Delete" for empty groups and "Ungroup" for non-empty groups.
+        Accepts either a Locator or a group name string. The context menu shows
+        "Delete" for empty groups and "Delete folder only" for the others, which moves
+        what the group holds to its parent. A channel group that holds deleted channels
+        opens a dialog that lists them, and the helper presses its button. Any other
+        group changes with no dialog.
 
         :param item: The Locator for the group, or the group name as a string.
-        :param only_if_empty: If True, only delete the group when the context
-            menu shows "Delete" (empty group). Skips groups that show "Ungroup"
-            (still have children). The caller should leave the group expanded so
-            the context menu accurately reflects emptiness.
+        :param only_if_empty: If True, only delete the group when the context menu
+            shows "Delete" (empty group). Skips groups that show "Delete folder only"
+            (still have children). The caller should leave the group expanded so the
+            context menu accurately reflects emptiness.
         """
         if isinstance(item, str):
             item = self.get_group(item)
@@ -432,23 +449,30 @@ class Tree:
             self.collapse(item)
         self.ctx_menu.open_on(item)
         if self.ctx_menu.has_option("Delete"):
-            self.ctx_menu.click_option("Delete")
-        elif not only_if_empty and self.ctx_menu.has_option("Ungroup"):
-            self.ctx_menu.click_option("Ungroup")
+            option = "Delete"
+        elif not only_if_empty and self.ctx_menu.has_option("Delete folder only"):
+            option = "Delete folder only"
         else:
             self.ctx_menu.close()
+            return
+        self.ctx_menu.click_option(option)
+        self.layout.confirm_change("Delete", lambda: item.count() == 0)
 
-    def move_to_group(self, source: Locator, group_name: str) -> None:
+    def move_to_group(self, source: Locator, group_name: str) -> str:
         """Move a tree item into a group via drag-and-drop.
 
         :param source: Locator for the item to move.
         :param group_name: Name of the target group.
+        :returns: The key of the target group.
+        :raises ValueError: If no group with that name shows in the tree.
         """
         target = self.find_by_name("group:", group_name)
         if target is None:
             raise ValueError(f"Group '{group_name}' not found")
+        key = self.key_of(target)
         self.layout.drag(source, target)
         self.page.wait_for_timeout(300)
+        return key
 
     def get_group(self, name: str) -> Locator:
         """Get a group Locator by name, waiting for it to appear and scrolling into
@@ -479,15 +503,6 @@ class Tree:
         except PlaywrightTimeoutError:
             return False
 
-    def has_expand_arrow(self, item: Locator) -> bool:
-        """Check if a tree item has an expand arrow (i.e. can have children).
-
-        :param item: The Locator for the tree item.
-        :returns: True if the item has an expansion indicator.
-        """
-        indicator = item.locator("svg.lyra-tree__expansion-indicator")
-        return indicator.count() > 0
-
     def list_nested_names(self, parent: Locator, *, prefix: str) -> list[str]:
         """List the names of the items nested under ``parent``.
 
@@ -501,25 +516,12 @@ class Tree:
         """
         parent.evaluate(_SCROLL_TO_TOP_JS)
         self.page.wait_for_timeout(_SCROLL_SETTLE_MS)
-        names: list[str]
-        complete: bool
-        names, complete = parent.evaluate(_NESTED_NAMES_JS, prefix)
+        nested = parent.evaluate(_NESTED_NAMES_JS, prefix)
+        names: list[str] = nested[0]
+        complete: bool = nested[1]
         if not complete:
             raise ValueError(
                 f"Items under {parent.get_attribute('id')} do not fit in the tree's "
                 "window"
             )
         return names
-
-    def set_editable_text(self, item: Locator, text: str) -> None:
-        """Set the editable text content of a tree item.
-
-        Assumes the item is already in edit mode (e.g., after clicking Rename).
-
-        :param item: The Locator for the tree item.
-        :param text: The new text to set.
-        """
-        text_element = item.locator("p.lyra-text--editable")
-        text_element.click()
-        text_element.fill(text)
-        self.layout.press_enter()

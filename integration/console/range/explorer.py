@@ -34,7 +34,6 @@ class Explorer(Surface):
             search_placeholder=self.SEARCH_INPUT_PLACEHOLDER,
             static_view_name=self.STATIC_VIEW_NAME,
             tab_name="Range explorer",
-            tab_prefix="Ranges",
         )
 
     def open(self) -> None:
@@ -176,7 +175,6 @@ class Explorer(Surface):
             expect(checked).to_have_count(remaining - 1, timeout=5000)
 
     def _select_many(self, names: list[str]) -> Locator:
-        """Select multiple explorer ranges via their checkbox labels."""
         return self.layout.select_items(names, get_item_fn=self.get_item)
 
     def favorite_many(self, names: list[str]) -> None:

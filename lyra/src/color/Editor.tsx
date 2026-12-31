@@ -13,7 +13,6 @@ import { type ReactElement, useState } from "react";
 import { Button } from "@/button";
 import { HexText, parseHexInput } from "@/color/HexText";
 import { Plane } from "@/color/Plane";
-import { Slider } from "@/color/Slider";
 import { CSS } from "@/css";
 import { Flex } from "@/flex";
 import { Icon } from "@/icon";
@@ -48,21 +47,26 @@ export const Editor = ({ value, onChange }: EditorProps): ReactElement => {
           thumb={opaqueCSS}
           onChange={(nextS, nextV) => handleHSVAChange([h, nextS, nextV, visibleAlpha])}
         />
-        <Slider
+        <Input.Slider
           label="Hue"
+          className={CSS.BE("color-picker", "slider")}
           value={h / 360}
           valueText={`${Math.round(h)} degrees`}
-          track={HUE_TRACK}
-          thumb={color.cssString(color.fromHSVA([h, 100, 100, 1]))}
+          style={{
+            "--pluto-slider-track": HUE_TRACK,
+            "--pluto-slider-thumb": color.cssString(color.fromHSVA([h, 100, 100, 1])),
+          }}
           onChange={(nextH) => handleHSVAChange([nextH * 360, s, v, visibleAlpha])}
         />
-        <Slider
+        <Input.Slider
           label="Alpha"
-          className={CSS.BE("color-picker", "alpha")}
+          className={CSS.BE("color-picker", "slider")}
           value={a}
           valueText={`${Math.round(a * 100)}%`}
-          track={`linear-gradient(to right, transparent, ${opaqueCSS})`}
-          thumb={color.cssString(color.fromHSVA(hsva.value))}
+          style={{
+            "--pluto-slider-track": `linear-gradient(to right, transparent, ${opaqueCSS}), var(--pluto-checkerboard)`,
+            "--pluto-slider-thumb": color.cssString(color.fromHSVA(hsva.value)),
+          }}
           onChange={(nextA) => handleHSVAChange([h, s, v, nextA])}
         />
       </Flex.Box>
@@ -79,14 +83,17 @@ interface UseHSVAReturn {
 /**
  * Holds the color as HSVA so the hue survives a move to gray, black, or white, where
  * RGB cannot carry it. Resyncs when the value changes to a color the HSVA does not
- * produce.
+ * produce at the value's alpha.
  */
 const useHSVA = (value: color.Crude): UseHSVAReturn => {
   const [hsva, setHSVA] = useState(() => color.hsva(value));
   const [prev, setPrev] = useState(value);
   if (!color.equals(prev, value)) {
     setPrev(value);
-    if (!color.equals(color.fromHSVA(hsva), value)) setHSVA(color.hsva(value));
+    const [h, s, v] = hsva;
+    const kept: color.HSVA = [h, s, v, color.opacity(value)];
+    if (color.equals(color.fromHSVA(kept), value)) setHSVA(kept);
+    else setHSVA(color.hsva(value));
   }
   return { value: hsva, set: setHSVA };
 };

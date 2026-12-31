@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax import group as group_, project as project_
+from synnax.group import member as group_member
 from synnax.log import actions_gen
 from synnax.log.types_gen import (
     Key,
@@ -29,6 +30,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     logs: list[Log]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -48,13 +50,29 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, *, name: str, project: project_.Key) -> Log: ...
+    def create(
+        self,
+        *,
+        name: str,
+        project: project_.Key,
+        rename_if_taken: bool = ...,
+    ) -> Log: ...
 
     @overload
-    def create(self, logs: Log) -> Log: ...
+    def create(
+        self,
+        logs: Log,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> Log: ...
 
     @overload
-    def create(self, logs: list[Log]) -> list[Log]: ...
+    def create(
+        self,
+        logs: list[Log],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[Log]: ...
 
     def create(
         self,
@@ -62,6 +80,7 @@ class Client:
         *,
         name: str = "",
         project: project_.Key | None = None,
+        rename_if_taken: bool = False,
     ) -> Log | list[Log]:
         """Create one or more logs.
 
@@ -71,13 +90,16 @@ class Client:
         :param name: The name of the log to create when ``logs`` is omitted.
         :param project: The key of the project that holds the log when ``logs`` is
             omitted.
+        :param rename_if_taken: Whether a log whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created log, or a list of created logs when ``logs`` is a list.
         :raises ValidationError: If a log does not belong to a project.
         """
         is_single = not isinstance(logs, list)
         if logs is None:
             logs = Log(name=name, project=project)
-        req = _CreateRequest(logs=normalize(logs))
+        req = _CreateRequest(logs=normalize(logs), rename_if_taken=rename_if_taken)
         res = self._client.send("/log/create", req, _CreateResponse)
         return res.logs[0] if is_single else res.logs
 
@@ -86,6 +108,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -101,6 +124,23 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        projects: project_.Key | list[project_.Key] = ...,
+        groups: group_.Key | list[group_.Key] = ...,
+        grouped: bool = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        one: bool = ...,
+    ) -> Log: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -117,6 +157,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -139,9 +180,10 @@ class Client:
         """Retrieves logs. With no arguments, retrieves every log.
 
         Each filter field takes a value, a list of values, or an operator, and a log
-        must match every field. A plain ``key`` returns one log.
+        must match every field. A plain ``key`` or ``handle`` returns one log.
 
         :param key: Keeps logs with this key.
+        :param handle: Keeps logs with this handle.
         :param and_: Keeps logs that match every filter in the list.
         :param or_: Keeps logs that match any filter in the list.
         :param not_: Keeps logs that do not match the filter.
@@ -152,8 +194,8 @@ class Client:
         :param grouped: Keeps only logs in a group when True, and only logs in no group
             when False.
         :param one: Returns one log for any filter.
-        :returns: One log for a plain ``key`` or when ``one`` is set, otherwise a list
-            of logs. The list leaves out keys that do not exist.
+        :returns: One log for a plain ``key`` or ``handle`` or when ``one`` is set,
+            otherwise a list of logs. The list leaves out keys that do not exist.
         :raises NotFoundError: If one log is wanted and none matches.
         :raises MultipleFoundError: If one log is wanted and more than one matches.
         :raises ValidationError: If a filter field is None.
@@ -199,3 +241,12 @@ class Client:
         self._client.send(
             "/log/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves logs into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the logs into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/log/dispatch", keys, group)

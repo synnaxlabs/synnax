@@ -48,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.kafka.cluster")
+	v := validate.New()
 	v.NotNil("cluster", c.Cluster)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -74,6 +74,9 @@ type (
 	CreateRequest struct {
 		// Clusters are the clusters to store. A nil key mints a new one.
 		Clusters []cluster.Cluster `json:"clusters" msgpack:"clusters"`
+		// RenameIfTaken gives a cluster whose name is taken the first free number, such
+		// as "PLC (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken" msgpack:"rename_if_taken"`
 	}
 	// CreateResponse carries the created clusters with their keys.
 	CreateResponse struct {
@@ -82,25 +85,62 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Clusters, func(e cluster.Cluster, _ int) resource.ID {
+		return cluster.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the Kafka clusters of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, cluster.Key] {
+	return bind.Replay[CreateResponse, cluster.Key]{
+		Index: s.cfg.Cluster.Idempotency(),
+		Keys: func(res CreateResponse) []cluster.Key {
+			return lo.Map(
+				res.Clusters,
+				func(e cluster.Cluster, _ int) cluster.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[cluster.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Cluster.NewRetrieve().
+				Where(cluster.MatchKeys(rec.Keys...)).
+				Entries(&res.Clusters).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Clusters {
+				res.Clusters[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create stores the given clusters.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Cluster.NewWriter(tx)
+	w := s.cfg.Cluster.NewWriter(tx).WithRenameIfTaken(req.RenameIfTaken)
 	for i := range req.Clusters {
 		req.Clusters[i].Status = nil
 		if err := w.Create(ctx, &req.Clusters[i]); err != nil {
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Clusters: req.Clusters}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to one cluster. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one cluster.
 type DispatchRequest = actions.DispatchRequest[cluster.Key, cluster.Action]
 
 // Dispatch applies the action sequence to the cluster atomically. Subscribers to

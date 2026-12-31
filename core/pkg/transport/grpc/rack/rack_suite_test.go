@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	. "github.com/synnaxlabs/freighter/grpc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	grpcrack "github.com/synnaxlabs/synnax/pkg/transport/grpc/rack"
@@ -25,7 +24,7 @@ import (
 
 var (
 	transport api.Transport
-	conn      *fgrpc.ClientConn
+	conn      *grpc.ClientConn
 )
 
 func TestRack(t *testing.T) {
@@ -36,13 +35,7 @@ func TestRack(t *testing.T) {
 
 var _ = BeforeSuite(func() {
 	ShouldNotLeakGoroutines()
-	var pool *fgrpc.Pool
-	addr := StartServer(func(reg grpc.ServiceRegistrar, p *fgrpc.Pool) {
-		grpcrack.New(&transport, api.NewErrorCodec()).BindTo(reg)
-		pool = p
-	})
-	conn = MustSucceed(pool.Acquire(addr))
-	DeferCleanup(conn.Release)
+	conn = Connect(grpcrack.New(&transport, api.NewErrorCodec()).BindTo)
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

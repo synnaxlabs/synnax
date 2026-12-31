@@ -124,16 +124,17 @@ func enumsEqual(oldForm, newForm resolution.EnumForm) bool {
 	// — a name that exists in both versions assigned a different integer. Anything else
 	// is purely a source-level / application-semantic change and must not propagate
 	// through field references as a structural type change.
-	if oldForm.IsIntEnum {
-		newByName := make(map[string]int64, len(newForm.Values))
-		for _, v := range newForm.Values {
-			newByName[v.Name] = v.IntValue()
-		}
-		for _, ov := range oldForm.Values {
-			if newVal, exists := newByName[ov.Name]; exists &&
-				newVal != ov.IntValue() {
-				return false
-			}
+	if !oldForm.IsIntEnum {
+		return true
+	}
+	newByName := make(map[string]int64, len(newForm.Values))
+	for _, v := range newForm.Values {
+		newByName[v.Name] = v.IntValue()
+	}
+	for _, ov := range oldForm.Values {
+		if newVal, exists := newByName[ov.Name]; exists &&
+			newVal != ov.IntValue() {
+			return false
 		}
 	}
 	return true
@@ -195,11 +196,24 @@ func refsEqual(
 	oldTable, newTable *resolution.Table,
 	visiting set.Set[string],
 ) bool {
+	return refsMatch(old, next, oldTable, newTable, func(o, n resolution.Type) bool {
+		return typesEqual(o, n, oldTable, newTable, visiting)
+	})
+}
+
+// refsMatch reports whether old and next have matching type arguments and array
+// sizes, and whether same holds for the types they resolve to. Two refs that do not
+// resolve match by name.
+func refsMatch(
+	old, next resolution.TypeRef,
+	oldTable, newTable *resolution.Table,
+	same func(old, next resolution.Type) bool,
+) bool {
 	if len(old.TypeArgs) != len(next.TypeArgs) {
 		return false
 	}
 	for i := range old.TypeArgs {
-		if !refsEqual(old.TypeArgs[i], next.TypeArgs[i], oldTable, newTable, visiting) {
+		if !refsMatch(old.TypeArgs[i], next.TypeArgs[i], oldTable, newTable, same) {
 			return false
 		}
 	}
@@ -215,10 +229,8 @@ func refsEqual(
 	if !oldOk {
 		return old.Name == next.Name
 	}
-	return typesEqual(oldResolved, newResolved, oldTable, newTable, visiting)
+	return same(oldResolved, newResolved)
 }
-
-// --- Schema diff (used by auto-copy generation) ---
 
 type TypeChangeKind int
 
@@ -270,6 +282,7 @@ func diffWalk(
 	case resolution.AliasForm:
 		return diffWrapped(
 			old,
+			next,
 			oldForm.Target,
 			oldTable,
 			newTable,
@@ -280,6 +293,7 @@ func diffWalk(
 	case resolution.DistinctForm:
 		return diffWrapped(
 			old,
+			next,
 			oldForm.Base,
 			oldTable,
 			newTable,
@@ -306,9 +320,9 @@ func diffWalk(
 	)
 }
 
-// diffStruct records old as changed when its own fields changed, or as
-// descendant-changed when a type its persisted fields or bases reference changed. When
-// old or next is not a struct, it compares them with typesEqual.
+// diffStruct records old as changed when its own fields or its list of bases changed,
+// or as descendant-changed when a type its persisted fields or bases reference changed.
+// When old or next is not a struct, it compares them with typesEqual.
 func diffStruct(
 	old, next resolution.Type,
 	oldTable, newTable *resolution.Table,
@@ -319,14 +333,10 @@ func diffStruct(
 	oldStruct, oldOk := old.Form.(resolution.StructForm)
 	newStruct, newOk := next.Form.(resolution.StructForm)
 	if !oldOk || !newOk {
-		if !typesEqual(old, next, oldTable, newTable, make(set.Set[string])) {
-			result[old.QualifiedName] = TypeDiff{
-				QualifiedName: old.QualifiedName,
-				Kind:          TypeChanged,
-			}
-			return TypeChanged
+		if typesEqual(old, next, oldTable, newTable, make(set.Set[string])) {
+			return TypeUnchanged
 		}
-		return TypeUnchanged
+		return record(result, old, TypeChanged)
 	}
 
 	selfChanged := structFieldsChanged(
@@ -337,7 +347,9 @@ func diffStruct(
 		oldTable,
 		newTable,
 		func(qn string) string { return qn },
-	)
+	) || !refsListIdentityEqual(
+		oldStruct.Extends, newStruct.Extends, oldTable, newTable, counterpart,
+	) || !typeParamsEqual(old, next, oldTable, newTable)
 
 	hasDescendantChange := false
 	for _, f := range PersistedFields(oldStruct.Fields) {
@@ -356,47 +368,49 @@ func diffStruct(
 	}
 
 	if selfChanged {
-		result[old.QualifiedName] = TypeDiff{
-			QualifiedName: old.QualifiedName,
-			Kind:          TypeChanged,
-		}
-		return TypeChanged
+		return record(result, old, TypeChanged)
 	}
 	if hasDescendantChange {
-		result[old.QualifiedName] = TypeDiff{
-			QualifiedName: old.QualifiedName,
-			Kind:          TypeDescendantChanged,
-		}
-		return TypeDescendantChanged
+		return record(result, old, TypeDescendantChanged)
 	}
 	return TypeUnchanged
 }
 
-// diffWrapped records old as descendant-changed when the type it wraps through target
-// changed.
+// record adds a diff of kind for t to result, and returns kind.
+func record(
+	result map[string]TypeDiff,
+	t resolution.Type,
+	kind TypeChangeKind,
+) TypeChangeKind {
+	result[t.QualifiedName] = TypeDiff{QualifiedName: t.QualifiedName, Kind: kind}
+	return kind
+}
+
+// diffWrapped records old as changed when its type parameters changed, or as
+// descendant-changed when the type it wraps through target changed.
 func diffWrapped(
-	old resolution.Type,
+	old, next resolution.Type,
 	target resolution.TypeRef,
 	oldTable, newTable *resolution.Table,
 	counterpart func(string) string,
 	result map[string]TypeDiff,
 	visiting set.Set[string],
 ) TypeChangeKind {
-	if diffRefWalk(
+	descendantChanged := diffRefWalk(
 		target,
 		oldTable,
 		newTable,
 		counterpart,
 		result,
 		visiting,
-	) == TypeUnchanged {
+	) != TypeUnchanged
+	if !typeParamsEqual(old, next, oldTable, newTable) {
+		return record(result, old, TypeChanged)
+	}
+	if !descendantChanged {
 		return TypeUnchanged
 	}
-	result[old.QualifiedName] = TypeDiff{
-		QualifiedName: old.QualifiedName,
-		Kind:          TypeDescendantChanged,
-	}
-	return TypeDescendantChanged
+	return record(result, old, TypeDescendantChanged)
 }
 
 // diffUnion walks a union's bases and variant payloads, so a type that changed inside
@@ -427,13 +441,10 @@ func diffUnion(
 	} else if hasDescendantChange {
 		kind = TypeDescendantChanged
 	}
-	if kind != TypeUnchanged {
-		result[old.QualifiedName] = TypeDiff{
-			QualifiedName: old.QualifiedName,
-			Kind:          kind,
-		}
+	if kind == TypeUnchanged {
+		return kind
 	}
-	return kind
+	return record(result, old, kind)
 }
 
 // unionShapeChanged reports whether a union's own shape changed: its discriminator,
@@ -561,9 +572,9 @@ func droppedEqual(
 		Equal(droppedFields(next, newBases, newTable))
 }
 
-// droppedFields returns the names of the persisted base fields that form drops and
-// does not declare again. A dropped memory-only field, or one the struct declares
-// again, leaves the stored shape as it was.
+// droppedFields returns the names of the persisted base fields that form drops and does
+// not declare again. A dropped memory-only field, or one the struct declares again,
+// leaves the stored shape as it was.
 func droppedFields(
 	form resolution.StructForm,
 	bases []resolution.TypeRef,
@@ -596,30 +607,10 @@ func refsIdentityEqual(
 	oldTable, newTable *resolution.Table,
 	counterpart func(string) string,
 ) bool {
-	if len(old.TypeArgs) != len(next.TypeArgs) {
-		return false
-	}
-	for i := range old.TypeArgs {
-		if !refsIdentityEqual(
-			old.TypeArgs[i], next.TypeArgs[i], oldTable, newTable, counterpart,
-		) {
-			return false
-		}
-	}
-	oldHasSize, newHasSize := old.ArraySize != nil, next.ArraySize != nil
-	if oldHasSize != newHasSize || (oldHasSize && *old.ArraySize != *next.ArraySize) {
-		return false
-	}
-	oldResolved, oldOk := old.Resolve(oldTable)
-	newResolved, newOk := next.Resolve(newTable)
-	if oldOk != newOk {
-		return false
-	}
-	if !oldOk {
-		return old.Name == next.Name
-	}
-	return newResolved.QualifiedName == oldResolved.QualifiedName ||
-		newResolved.QualifiedName == counterpart(oldResolved.QualifiedName)
+	return refsMatch(old, next, oldTable, newTable, func(o, n resolution.Type) bool {
+		return n.QualifiedName == o.QualifiedName ||
+			n.QualifiedName == counterpart(o.QualifiedName)
+	})
 }
 
 func diffRefWalk(

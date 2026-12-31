@@ -10,9 +10,8 @@
 import numpy as np
 
 from common import Channels, channel_name
-from conftest import Client
+from conftest import Client, disabled_log
 from gate import Gate
-from log import Log
 from publisher import OPEN_LEEWAY
 
 RUNNER = "ubuntu-build-bot-i-0f44"
@@ -21,11 +20,7 @@ CHANNEL = channel_name("gh_cmd", runner=RUNNER)
 
 def gate(client: Client) -> Gate:
     channels = Channels(client=client, enabled=False)
-    return Gate(
-        client=client,
-        channels=channels,
-        log=Log(client=client, channels=channels, channel="log"),
-    )
+    return Gate(client=client, channels=channels, log=disabled_log(client))
 
 
 class TestGate:

@@ -7,36 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type patch, zod } from "@synnaxlabs/x";
-import type { Draft } from "immer";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
-import {
-  type Action,
-  createReduceAll,
-  type HandlerResult,
-  type Handlers,
-} from "@/project/actions.gen";
+import { type Action, createReduceAll, type Handlers } from "@/project/actions.gen";
 import type { Project } from "@/project/types.gen";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
-const documentZ = z.object({
-  name: z.string(),
-  group: zod.nullToUndefined(z.string()),
-});
-
-const applyPath = (state: Draft<Project>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
+const documentZ = z.object({ name: z.string(), handle: z.string() });
 
 const handlers: Handlers = {
   create: (state, { project }) => actions.replace(state, project),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**
- * Applies actions to a project in order. Path actions edit only the project's name and
- * group.
+ * Applies actions to a project in order. Path actions edit only the project's
+ * name and handle.
  * @throws {Error} if the project cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

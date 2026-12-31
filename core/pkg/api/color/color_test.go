@@ -10,6 +10,7 @@
 package color_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -17,10 +18,13 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	apicolor "github.com/synnaxlabs/synnax/pkg/api/color"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	xcolor "github.com/synnaxlabs/x/color"
@@ -69,6 +73,54 @@ func colorExists(ctx SpecContext, key color.Key) bool {
 }
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = CreateUser(ctx, db, svc)
+			colors := resource.ID{Type: resource.TypeColor}
+			grant(ctx, access.ActionCreate, u.ResourceID(), colors)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), colors)
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apicolor.CreateResponse, error) {
+			return create(KeyedCtx(AuthedCtx(ctx, u), key), apicolor.CreateRequest{
+				Colors: []color.Named{{Name: name, Light: red}},
+			})
+		}
+
+		It("Should return the same named color for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			deleteAfter(first.Colors[0].Key)
+			second := MustSucceed(send(ctx, key))
+			Expect(second.Colors).To(Equal(first.Colors))
+			var colors []color.Named
+			Expect(svc.Color.NewRetrieve().
+				Where(color.MatchNames(key)).
+				Entries(&colors).
+				Exec(ctx, db)).To(Succeed())
+			Expect(colors).To(HaveLen(1))
+		})
+
+		It("Should return a not found error for a deleted named color", func(
+			ctx SpecContext,
+		) {
+			first := MustSucceed(send(ctx, key))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Color.NewWriter(tx).Delete(ctx, first.Colors[0].Key)
+			})).To(Succeed())
+			Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			deleteAfter(first.Colors[0].Key)
+			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It(
 		"Should create the named colors and stamp the dispatch key onto the broadcast",
 		func(ctx SpecContext) {
@@ -155,15 +207,19 @@ var _ = Describe("Retrieve by name", func() {
 	var (
 		u     user.User
 		amber color.Named
+		mine  *color.Where
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), resource.ID{
 			Type: resource.TypeColor,
 		})
-		createColor(ctx, "Valve")
+		valve := createColor(ctx, "Valve")
 		amber = createColor(ctx, "amber")
-		createColor(ctx, "Breaker")
+		breaker := createColor(ctx, "Breaker")
+		mine = &color.Where{Key: &filter.Set[color.Key]{
+			In: []color.Key{valve.Key, amber.Key, breaker.Key},
+		}}
 	})
 	names := func(ctx SpecContext, req apicolor.RetrieveRequest) []string {
 		GinkgoHelper()
@@ -171,8 +227,6 @@ var _ = Describe("Retrieve by name", func() {
 		return lo.Map(res.Colors, func(n color.Named, _ int) string { return n.Name })
 	}
 	byName := &apicolor.Order{Field: apicolor.OrderFieldName}
-	// loose drops the built-in named colors, which sit in a palette.
-	loose := &color.Where{Grouped: new(false)}
 
 	It("Should keep the named colors whose name the filter matches", func(
 		ctx SpecContext,
@@ -183,7 +237,7 @@ var _ = Describe("Retrieve by name", func() {
 	})
 
 	It("Should sort the named colors by name, ignoring case", func(ctx SpecContext) {
-		Expect(names(ctx, apicolor.RetrieveRequest{Where: loose, Order: byName})).
+		Expect(names(ctx, apicolor.RetrieveRequest{Where: mine, Order: byName})).
 			To(Equal([]string{"amber", "Breaker", "Valve"}))
 	})
 
@@ -191,13 +245,14 @@ var _ = Describe("Retrieve by name", func() {
 		ctx SpecContext,
 	) {
 		Expect(names(ctx, apicolor.RetrieveRequest{
-			Where: loose,
+			Where: mine,
 			Order: &apicolor.Order{Field: apicolor.OrderFieldName, Descending: true},
 		})).To(Equal([]string{"Valve", "Breaker", "amber"}))
 	})
 
 	It("Should return a page that starts past the cursor", func(ctx SpecContext) {
 		Expect(names(ctx, apicolor.RetrieveRequest{
+			Where: mine,
 			Order: byName,
 			After: &apicolor.Cursor{Key: amber.Key, Name: new("amber")},
 			Limit: new(uint32(1)),
@@ -260,6 +315,62 @@ var _ = Describe("Dispatch", func() {
 		)).Error().To(Denied(u, access.ActionUpdate, n.ResourceID()))
 		Expect(retrieveColor(ctx, n.Key).Name).To(Equal("Breaker"))
 	})
+	Describe("Move into a palette of a project", func() {
+		var (
+			u       user.User
+			n       color.Named
+			proj    project.Project
+			palette group.Group
+		)
+		set := func(path string, value any) color.Action {
+			return color.NewSetAction(
+				color.SetPayload{Path: []string{path}, Value: value},
+			)
+		}
+		BeforeEach(func(ctx SpecContext) {
+			u = CreateUser(ctx, db, svc)
+			n = createColor(ctx, "Helium")
+			proj = project.Project{Name: uuid.New().String()}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+					return err
+				}
+				palette = group.Group{
+					Name:   uuid.New().String(),
+					Scope:  resource.TypeColor,
+					Parent: new(proj.ResourceID()),
+				}
+				return svc.Group.NewWriter(tx).Create(ctx, &palette)
+			})).To(Succeed())
+			grant(
+				ctx,
+				access.ActionUpdate,
+				u.ResourceID(),
+				n.ResourceID(),
+				palette.ResourceID(),
+			)
+		})
+		move := func(ctx SpecContext) (apicolor.DispatchResponse, error) {
+			return dispatch(AuthedCtx(ctx, u), apicolor.DispatchRequest{
+				Key:         n.Key,
+				DispatchKey: "dk",
+				Actions:     []color.Action{set("group", palette.Key)},
+			})
+		}
+		It("Should return the set of the project", func(ctx SpecContext) {
+			grant(ctx, access.ActionUpdate, u.ResourceID(), proj.ResourceID())
+			Expect(MustSucceed(move(ctx)).Actions).
+				To(Equal([]color.Action{set("project", proj.Key)}))
+			Expect(retrieveColor(ctx, n.Key).Project).To(Equal(&proj.Key))
+		})
+		It("Should refuse the move without update on the project", func(
+			ctx SpecContext,
+		) {
+			Expect(move(ctx)).Error().
+				To(Denied(u, access.ActionUpdate, proj.ResourceID()))
+			Expect(retrieveColor(ctx, n.Key)).To(Equal(n))
+		})
+	})
 	It("Should return the error of the dispatch", func(ctx SpecContext) {
 		u := CreateUser(ctx, db, svc)
 		key := uuid.New()
@@ -306,23 +417,25 @@ var _ = Describe("RetrieveBuiltins", func() {
 	) {
 		shipped := color.Builtins()[0]
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Color.NewWriter(tx).Apply(
+			_, err := svc.Color.NewWriter(tx).Apply(
 				ctx,
 				shipped.Key,
 				color.NewSetAction(
 					color.SetPayload{Path: []string{"name"}, Value: "Edited"},
 				),
 			)
+			return err
 		})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Color.NewWriter(tx).Apply(
+				_, err := svc.Color.NewWriter(tx).Apply(
 					ctx,
 					shipped.Key,
 					color.NewSetAction(
 						color.SetPayload{Path: []string{"name"}, Value: shipped.Name},
 					),
 				)
+				return err
 			})).To(Succeed())
 		})
 		res := MustSucceed(apiSvc.RetrieveBuiltins(ctx, struct{}{}))

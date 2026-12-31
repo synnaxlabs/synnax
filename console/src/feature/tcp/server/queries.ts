@@ -9,8 +9,11 @@
 
 import { actions, rack, resource, tcp } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, primitive, type record, uuid, verbs } from "@synnaxlabs/x";
-import { z } from "zod";
+import { deep, net, primitive, uuid } from "@synnaxlabs/x";
+import * as z from "zod";
+
+import { Address } from "@/platform/address";
+import { Device } from "@/platform/device";
 
 const RESOURCE_NAME = "TCP server";
 
@@ -18,44 +21,18 @@ const BASE_QUERY = { includeStatus: true } as const;
 
 export type RetrieveQuery = tcp.server.RetrieveSingleParams;
 
-/** The TCP server with the key, with its status, from the typed server table. */
-export const { useResult: useRetrieve } = Flux.createRetrieve<
-  RetrieveQuery,
-  tcp.server.Server
->({
-  name: RESOURCE_NAME,
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) => await client.tcp.servers.retrieve(query),
-  onChange: ({ client, query }, handler) =>
-    client.tcp.servers.watch(query).onChange(handler),
-  getCached: ({ client, query }) => client.tcp.servers.watch(query).getCached(),
-});
-
-export const { useUpdate: useRename } = Flux.createUpdate<
-  record.KeyedNamed<tcp.server.Key>
->({
-  name: RESOURCE_NAME,
-  verbs: verbs.RENAME,
-  update: async ({ client, data }) => {
-    const { key, name } = data;
-    await client.tcp.servers.dispatch(
-      key,
-      tcp.server.set({ path: ["name"], value: name }),
-    );
-    return data;
-  },
-});
-
-export type DeleteParams = tcp.server.Key | tcp.server.Key[];
-
-export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.DELETE,
-  update: async ({ client, data }) => {
-    await client.tcp.servers.delete(data);
-    return data;
-  },
-});
+/** The TCP servers, with their statuses. `use` suspends until one loads. */
+export const { use, useRetrieve, useMultiple, useRename, useDelete } =
+  Device.createQueries<
+    tcp.server.Server,
+    tcp.server.RetrieveRequest,
+    tcp.server.Action
+  >({
+    name: RESOURCE_NAME,
+    pluralName: "TCP servers",
+    table: (client) => client.tcp.servers,
+    set: tcp.server.set,
+  });
 
 const IDENTITY_FIELDS = ["rack", "name", "address"] as const;
 
@@ -65,6 +42,7 @@ const PICKED = { rack: true, name: true, address: true } as const;
 export const formSchema = tcp.server.serverZ.pick(PICKED).extend({
   rack: rack.keyZ.refine((v) => v !== 0, "Driver is required"),
   key: tcp.server.keyZ.or(z.literal("")),
+  address: net.endpointZ.extend({ port: Address.portZ }),
   status: tcp.server.statusZ.optional(),
 });
 

@@ -16,7 +16,6 @@ import (
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // Key is a unique identifier for a task.
@@ -68,14 +67,6 @@ type Task struct {
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 }
 
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (t Task) Validate() error {
-	v := validate.New("Task")
-	v.NotEmptyString("name", t.Name)
-	return v.Error()
-}
-
 // Command is a command to execute on a task in the Driver system.
 type Command struct {
 	// Task is the key of the target task.
@@ -106,9 +97,6 @@ type PersistConfig = v3.PersistConfig
 
 // ReadConfig carries the configuration fields shared by hardware acquisition tasks.
 type ReadConfig = v3.ReadConfig
-
-// WriteConfig carries the configuration fields shared by hardware control tasks.
-type WriteConfig = v3.WriteConfig
 
 // ScanConfig carries the fields shared by every scan task configuration.
 type ScanConfig = v3.ScanConfig

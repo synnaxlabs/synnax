@@ -7,17 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { resource, Synnax as Client } from "@synnaxlabs/client";
+import type { resource, Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
+import { canvas, latestSample, value } from "@synnaxlabs/pluto/ether";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, type RenderOptions, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
-import type { ListItem, ListItems } from "@/platform/search/ListItem";
+import { Modals } from "@/platform/modals";
+import type { ListItem, ListItems, PartProps } from "@/platform/search/ListItem";
+import { Tree } from "@/platform/tree";
 import { createResource } from "@/platform/tree/testutil";
 import {
   createConsoleWrapper,
@@ -27,43 +30,79 @@ import {
   type TestStore,
 } from "@/testutil";
 
-export interface RenderPaneParams extends Pick<RenderOptions, "onCaughtError"> {
-  client: Client;
+export interface RenderPanesParams extends Pick<RenderOptions, "onCaughtError"> {
+  client: Synnax;
   listItem: ListItem | undefined;
-  item: resource.Resource;
+  items: resource.Resource[];
+}
+
+export interface RenderedPanes {
+  store: TestStore;
+  /** Highlights the item at an index: its pane mounts in place of the last one. */
+  highlight: (index: number) => void;
 }
 
 /**
- * Renders the pane of a result in a list that holds only that result, as the search
- * list does for the highlighted result. A pane that colors code needs a browser spec.
+ * Renders the pane of the first item in a list of items, as the search list does for
+ * the highlighted result. A pane that colors code or draws needs a browser spec.
  */
-export const renderPane = async ({
+export const renderPanes = async ({
   client,
   listItem,
-  item,
+  items,
   onCaughtError,
-}: RenderPaneParams): Promise<TestStore> => {
-  if (listItem == null) throw new Error(`${item.id.type} has no list item`);
+}: RenderPanesParams): Promise<RenderedPanes> => {
+  if (listItem == null) throw new Error(`${items[0].id.type} has no list item`);
   const { Pane } = listItem;
-  const Harness = (): ReactElement => {
-    const staticProps = List.useStaticData<string, resource.Resource>({ data: [item] });
+  const Harness = ({ item }: PartProps): ReactElement => {
+    const staticProps = List.useStaticData<string, resource.Resource>({ data: items });
     return (
       <Select.Frame<string, resource.Resource>
         {...staticProps}
         value={undefined}
         onChange={() => {}}
       >
-        <Pane item={item} />
+        <Pane key={item.key} item={item} />
       </Select.Frame>
     );
   };
-  const { wrapper, store } = await createConsoleWrapper({ client });
-  await renderSuspended(<Harness />, { wrapper, onCaughtError });
-  return store;
+  const { wrapper, store } = await createConsoleWrapper({
+    client,
+    additionalRegistry: {
+      ...canvas.REGISTRY,
+      ...latestSample.REGISTRY,
+      ...value.REGISTRY,
+    },
+    telemetry: true,
+  });
+  // The window draws the modals that a pane's actions open, under the tree provider of
+  // the Console.
+  const createPanes = (index: number): ReactElement => (
+    <Tree.Provider items={{}}>
+      <Harness item={items[index]} />
+      <Modals.Stack />
+    </Tree.Provider>
+  );
+  const { rerender } = await renderSuspended(createPanes(0), {
+    wrapper,
+    onCaughtError,
+  });
+  return { store, highlight: (index) => rerender(createPanes(index)) };
 };
 
+export interface RenderPaneParams extends Omit<RenderPanesParams, "items"> {
+  item: resource.Resource;
+}
+
+/** Renders the pane of one item, as {@link renderPanes} does. */
+export const renderPane = async ({
+  item,
+  ...rest
+}: RenderPaneParams): Promise<TestStore> =>
+  (await renderPanes({ ...rest, items: [item] })).store;
+
 export interface RenderRowsParams {
-  client: Client;
+  client: Synnax;
   listItem: ListItem | undefined;
   items: resource.Resource[];
   /** The width of the list in pixels. The list fills its container when unset. */

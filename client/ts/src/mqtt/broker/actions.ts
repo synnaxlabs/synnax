@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { patch } from "@synnaxlabs/x";
+import { type patch, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import {
@@ -18,30 +18,22 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/mqtt/broker/actions.gen";
-import {
-  authZ,
-  type Broker,
-  edgeCommandZ,
-  readZ,
-  sparkplugZ,
-  writeZ,
-} from "@/mqtt/broker/types.gen";
+import { authZ, type Broker, sparkplugZ } from "@/mqtt/broker/types.gen";
 import { rack } from "@/rack";
 import { tls } from "@/tls";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
-  address: z.object({ host: z.string(), port: z.number().optional() }),
+  handle: z.string(),
+  address: z.object({ host: z.string(), port: zod.nullToUndefined(zod.uint16.min(1)) }),
   transport: tls.transportZ,
   auth: authZ,
-  clientId: z.string().optional(),
+  clientId: zod.nullToUndefined(z.string()),
   keepAlive: z.number(),
   sparkplug: sparkplugZ,
-  reads: readZ.array(),
-  writes: writeZ.array(),
-  edgeCommands: edgeCommandZ.array(),
+  group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Broker>, action: patch.Action): HandlerResult =>

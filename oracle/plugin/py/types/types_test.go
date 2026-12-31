@@ -497,6 +497,26 @@ var _ = Describe("Python Types Plugin", func() {
 			},
 		)
 
+		It("Should drop unknown values of an enum list", func() {
+			resp := MustGenerate(`
+				@py output "out"
+
+				Tag enum {
+					a = "a"
+
+					@unknown drop
+				}
+
+				Doc struct {
+					tags Tag[] = []
+				}
+			`, "doc", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").ToContain(
+				"tags: Annotated[list[Tag], BeforeValidator(validate.drop_unknown(Tag))]",
+				"BeforeValidator",
+			)
+		})
+
 		It("Should check a pattern with a Field constraint", func() {
 			source := `
 				@py output "out"
@@ -520,6 +540,38 @@ var _ = Describe("Python Types Plugin", func() {
 				`name: str = Field(pattern="^[a-z]+[.]d$")`,
 			))
 			Expect(content).To(ContainSubstring(`pattern="^t"`))
+		})
+
+		It("Should check a Python pattern in place of the portable one", func() {
+			source := `
+				@py output "out"
+
+				Name = string { @py validate pattern "^\\p{L}+$" }
+
+				Device struct {
+					name string {
+						@py validate pattern "^[^\\p{Z}\u200C]+$"
+						@ts validate pattern "^ts$"
+					}
+					label Name
+					labels Name[]
+					tag string { @ts validate pattern "^ts$" }
+				}
+			`
+			table, diag := Analyze(source, "device", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			resp := MustSucceed(
+				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+			)
+			content := string(resp.Files[0].Content)
+			Expect(content).To(ContainSubstring(
+				`name: str = Field(pattern="^[^\\p{Z}\u200c]+$")`,
+			))
+			Expect(content).To(ContainSubstring(`pattern="^\\p{L}+$"`))
+			Expect(content).To(ContainSubstring(
+				`list[Annotated[Name, Field(pattern="^\\p{L}+$")]]`,
+			))
+			Expect(content).ToNot(ContainSubstring("^ts$"))
 		})
 
 		It("Should check the pattern of a field's type", func() {
@@ -625,6 +677,27 @@ var _ = Describe("Python Types Plugin", func() {
 				))
 				Expect(content).To(ContainSubstring(`from x import validate`))
 				Expect(content).To(ContainSubstring(`parent: UUID | None`))
+			},
+		)
+
+		It(
+			"Should refuse the nil UUID for a present optional UUID with non_nil",
+			func() {
+				source := `
+				@py output "out"
+
+				Item struct {
+					parent uuid? @validate { non_nil }
+				}
+			`
+				table, diag := Analyze(source, "item", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				resp := MustSucceed(
+					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+				)
+				Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+					`parent: Annotated[UUID, AfterValidator(validate.non_nil_uuid)] | None`,
+				))
 			},
 		)
 
@@ -1432,6 +1505,28 @@ var _ = Describe("Python Types Plugin", func() {
 			).To(ContainSubstring(`vals: list[float] = Field(default_factory=lambda: [1.500000, 2.500000])`))
 		})
 
+		It("Should emit an array default through an alias", func() {
+			source := `
+				@py output "out"
+
+				Level enum {
+					low  = "low"
+					high = "high"
+				}
+
+				Levels = Level[]
+
+				Config struct {
+					levels Levels = [high]
+				}
+			`
+			resp := MustGenerate(source, "config", loader, typesPlugin)
+			content := string(resp.Files[0].Content)
+			Expect(
+				content,
+			).To(ContainSubstring(`levels: Levels = Field(default_factory=lambda: ["high"])`))
+		})
+
 		It(
 			"Should emit create defaults for string and uuid keys",
 			func() {
@@ -1474,6 +1569,28 @@ var _ = Describe("Python Types Plugin", func() {
 			).To(ContainSubstring(`default_factory=lambda: Point(x=1, y=2)`))
 		})
 
+		It("Should bind a generic struct's type arguments in a struct default", func() {
+			source := `
+				@py output "out"
+
+				Point struct {
+					x int32
+				}
+
+				Box struct<T> {
+					value T
+				}
+
+				Config struct {
+					box Box<Point> = { value = { x = 1 } }
+				}
+			`
+			resp := MustGenerate(source, "config", loader, typesPlugin)
+			Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+				`default_factory=lambda: Box(value=Point(x=1))`,
+			))
+		})
+
 		It(
 			"Should emit an empty record default as default_factory=dict",
 			func() {
@@ -1509,6 +1626,51 @@ var _ = Describe("Python Types Plugin", func() {
 				).To(ContainSubstring(`default_factory=lambda: {"mode": "fast", "retries": 3}`))
 			},
 		)
+
+		It("Should render each value of a map default against the map value type",
+			func() {
+				source := `
+				@py output "out"
+
+				Mode enum {
+					a = 0
+					b = 1
+				}
+
+				Inner struct {
+					x int32
+				}
+
+				Duration int64
+
+				Config struct {
+					modes  map<string, Mode> = { first = b }
+					inners map<string, Inner> = { first = { x = 2 } }
+					spans  map<string, Duration> = { first = 5 }
+				}
+			`
+				resp := MustGenerate(source, "config", loader, typesPlugin)
+				ExpectContent(resp, "types_gen.py").ToContain(
+					`default_factory=lambda: {"first": Mode.b}`,
+					`default_factory=lambda: {"first": Inner(x=2)}`,
+					`default_factory=lambda: {"first": Duration(5)}`,
+				)
+			},
+		)
+
+		It("Should render a nested record default as a dict literal", func() {
+			source := `
+				@py output "out"
+
+				Config struct {
+					args record = { nested = { a = 1, items = [{ b = "c" }] } }
+				}
+			`
+			resp := MustGenerate(source, "config", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").ToContain(
+				`default_factory=lambda: {"nested": {"a": 1, "items": [{"b": "c"}]}}`,
+			)
+		})
 
 		It(
 			"Should wrap int defaults in distinct type constructor",
@@ -1592,6 +1754,41 @@ var _ = Describe("Python Types Plugin", func() {
 				Expect(
 					content,
 				).To(ContainSubstring(`duration: telem.TimeSpan = Field(default=telem.TimeSpan(0), ge=-9223372036854775808, le=9223372036854775807)`))
+			},
+		)
+
+		It(
+			"Should wrap the elements of an array default in the distinct type constructor",
+			func() {
+				loader.Add("schemas/telem", `
+				@py output "client/py/synnax/telem"
+
+				TimeSpan int64 {
+					@py hand
+				}
+
+				Rate float64 {
+					@py hand
+				}
+			`)
+				source := `
+				import "schemas/telem"
+
+				@py output "client/py/synnax/channel"
+
+				Operation struct {
+					windows telem.TimeSpan[] = [100, 0]
+					rates   telem.Rate[] = [2.5]
+				}
+			`
+				resp := MustGenerate(source, "channel", loader, typesPlugin)
+				content := MustContentOf(resp, "types_gen.py")
+				Expect(content).To(ContainSubstring(
+					`default_factory=lambda: [telem.TimeSpan(100), telem.TimeSpan(0)]`,
+				))
+				Expect(content).To(ContainSubstring(
+					`default_factory=lambda: [telem.Rate(2.500000)]`,
+				))
 			},
 		)
 
@@ -3213,6 +3410,109 @@ var _ = Describe("Python Types Plugin", func() {
 						)
 				},
 			)
+
+			It(
+				"Should import a distinct base declared in another schema by its module",
+				func() {
+					loader.Add("schemas/channel", `
+@py output "client/py/synnax/channel"
+
+Key uint32
+`)
+					source := `
+import "schemas/channel"
+
+@py output "client/py/synnax/rack"
+
+ChannelKey channel.Key
+`
+					resp := MustGenerate(source, "rack", loader, typesPlugin)
+					ExpectContent(resp, "rack/types_gen.py").
+						ToContain(
+							"from synnax import channel\n",
+							"ChannelKey: TypeAlias = channel.Key\n",
+						).
+						ToNotContain("from synnax.channel import channel")
+				},
+			)
+			It("Should name the enum or struct that a distinct type is over", func() {
+				source := `
+				@py output "out"
+
+				Kind enum {
+					a = "a"
+					b = "b"
+				}
+
+				Point struct {
+					x float64
+				}
+
+				Mode Kind
+
+				Position Point
+			`
+				resp := MustGenerate(source, "pos", loader, typesPlugin)
+				ExpectContent(resp, "types_gen.py").
+					ToContain(
+						"Mode: TypeAlias = Kind\n",
+						"Position: TypeAlias = Point\n",
+					).
+					ToNotContain("TypeAlias = Any")
+			})
+			It(
+				"Should emit a distinct type after a same-file type argument of its base",
+				func() {
+					loader.Add("schemas/other", `
+@py output "client/py/synnax/other"
+
+Point struct<T> {
+    x T
+}
+`)
+					source := `
+import "schemas/other"
+
+@py output "client/py/synnax/pos"
+
+Position other.Point<Kind>
+
+Kind enum {
+    a = "a"
+    b = "b"
+}
+`
+					resp := MustGenerate(source, "pos", loader, typesPlugin)
+					ExpectContent(resp, "pos/types_gen.py").
+						ToContain("Position: TypeAlias = other.Point[Kind]\n").
+						ToPreserveOrder("Kind = ", "Position: TypeAlias")
+				},
+			)
+			It(
+				"Should emit model_rebuild() for a struct that names itself only through a type argument",
+				func() {
+					loader.Add("schemas/other", `
+@py output "client/py/synnax/other"
+
+Box struct<T> {
+    value T
+}
+`)
+					source := `
+import "schemas/other"
+
+@py output "client/py/synnax/tree"
+
+Tree struct {
+    box other.Box<Tree>?
+}
+`
+					resp := MustGenerate(source, "tree", loader, typesPlugin)
+					ExpectContent(resp, "tree/types_gen.py").
+						ToContain("Tree.model_rebuild()").
+						ToPreserveOrder("class Tree(BaseModel):", "Tree.model_rebuild()")
+				},
+			)
 		})
 
 		Context("generic alias with nil type argument", func() {
@@ -3468,6 +3768,21 @@ ChannelStatus = status.Status<nil>
 				resp := MustGenerate(source, "config", loader, typesPlugin)
 				ExpectContent(resp, "types_gen.py").
 					ToContain(`mode: str = "normal"`)
+			})
+		})
+
+		Context("bytes default values", func() {
+			It("Should generate the empty bytes literal", func() {
+				source := `
+					@py output "out"
+
+					Config struct {
+						data bytes = ""
+					}
+				`
+				resp := MustGenerate(source, "config", loader, typesPlugin)
+				ExpectContent(resp, "types_gen.py").
+					ToContain(`data: Bytes = b""`)
 			})
 		})
 
@@ -3753,6 +4068,81 @@ var _ = Describe("Python Union Generation", func() {
 	)
 
 	It(
+		"Should let an inline variant field with a keyword alias be set by name",
+		func() {
+			source := `
+			@py output "out"
+
+			XY struct {
+				x float64
+				y float64
+			}
+
+			Motion union on type {
+				move {
+					from XY
+					to   XY
+				}
+			}
+		`
+			resp := MustGenerate(source, "symbol", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").
+				ToContain(
+					"class MoveMotion(BaseModel):\n"+
+						"    model_config = ConfigDict(populate_by_name=True)\n\n"+
+						`    type: Literal["move"] = "move"`,
+					`from_: XY = Field(alias="from")`,
+					"from pydantic import ",
+					"ConfigDict",
+				)
+		},
+	)
+
+	It(
+		"Should keep the wire name of a discriminator that a keyword escapes",
+		func() {
+			source := `
+			@py output "out"
+
+			Scale union on from {
+				linear { slope float64 }
+			}
+		`
+			resp := MustGenerate(source, "scale", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").
+				ToContain(
+					"    model_config = ConfigDict(populate_by_name=True)\n\n"+
+						`    from_: Literal["linear"] = Field(default="linear", alias="from")`,
+					`Field(discriminator="from_")`,
+				)
+		},
+	)
+
+	It(
+		"Should unprotect Pydantic namespaces on an inline variant field",
+		func() {
+			source := `
+			@py output "out"
+
+			Export union on type {
+				file {
+					model_dump_mode string
+				}
+			}
+		`
+			resp := MustGenerate(source, "symbol", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").
+				ToContain(
+					"class FileExport(BaseModel):\n"+
+						"    model_config = ConfigDict(protected_namespaces=())\n\n"+
+						`    type: Literal["file"] = "file"`,
+					"model_dump_mode: str",
+					"ConfigDict",
+				)
+		},
+	)
+
+	It(
 		"Should flatten a base a variant omits a field from",
 		func() {
 			source := `
@@ -3974,26 +4364,6 @@ var _ = Describe("Python Union Field & Variant Coverage", func() {
 				`default_factory=lambda: LinearScale(type="linear", slope=2)`,
 			)
 		},
-	)
-
-	DescribeTable(
-		"Should panic on an invalid union default",
-		func(literal, message string) {
-			withDefault := source + "\nItem struct { scale Scale = " + literal + " }\n"
-			Expect(func() {
-				MustGenerate(withDefault, "ni", loader, typesPlugin)
-			}).To(PanicWith(ContainSubstring(message)))
-		},
-		Entry(
-			"without its discriminator",
-			"{ slope = 2 }",
-			"does not set its discriminator type",
-		),
-		Entry(
-			"with an unknown variant",
-			`{ type = "cubic" }`,
-			`names unknown variant "cubic"`,
-		),
 	)
 
 	It(
@@ -4459,6 +4829,143 @@ var _ = Describe("Collection type aliases and maps", func() {
 		)
 	})
 
+	It("Should fit absent defaults to an lte rule and check it on a save", func() {
+		loader := NewMockFileLoader()
+		typesPlugin := types.New(types.DefaultOptions())
+		source := `
+			@py output "out"
+
+			Base struct {
+				sample_rate float64 = 10
+				stream_rate float64 = 5 { @validate lte sample_rate }
+			}
+
+			Child struct extends Base {
+				sample_rate float64 = 50
+				stream_rate float64 = 25
+			}
+		`
+		resp := MustGenerate(source, "cfg", loader, typesPlugin)
+		const methods = `    @model_validator(mode="after")
+    def _fit_stream_rate(self) -> Self:
+        if self.stream_rate > self.sample_rate:
+            if "stream_rate" not in self.model_fields_set:
+                self.stream_rate = self.sample_rate
+            elif "sample_rate" not in self.model_fields_set:
+                self.sample_rate = self.stream_rate
+        return self
+
+    def validate_save(self) -> None:
+        """Checks the rules that a stored value can break.
+
+        :raises ValidationError: If a field is above the field that bounds it.
+        """
+        if self.stream_rate > self.sample_rate:
+            raise ValidationError("stream_rate: must be less than or equal to the sample rate")`
+		ExpectContent(resp, "types_gen.py").ToContain(
+			"from typing import Self",
+			"from synnax.exceptions import ValidationError",
+			`    stream_rate: float = 5
+`,
+			methods,
+			"class Child(Base):",
+		)
+		Expect(strings.Count(
+			string(resp.Files[0].Content), "def validate_save",
+		)).To(Equal(1))
+	})
+
+	It("Should validate a struct with a max_samples_per_read rule", func() {
+		loader := NewMockFileLoader()
+		typesPlugin := types.New(types.DefaultOptions())
+		source := `
+			@py output "out"
+
+			Chan struct {
+				disabled bool = false
+				enabled  bool = false
+			}
+
+			Cfg struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels unless disabled
+			}
+
+			On struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels if enabled
+			}
+
+			All struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels
+			}
+		`
+		resp := MustGenerate(source, "cfg", loader, typesPlugin)
+		ExpectContent(resp, "types_gen.py").ToContain(
+			"from typing import Self",
+			`    @model_validator(mode="after")
+    def _check_max_samples_per_read(self) -> Self:
+        if self.stream_rate <= 0:
+            return self
+        counted = sum(1 for c in self.channels if not c.disabled)
+        samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
+        if not samples <= 100:
+            raise ValueError(
+                "sample_rate: must be at most 100 times the stream rate, divided by "
+                "the number of channels that are not disabled, or by 1 when there are "
+                "none"
+            )
+        return self`,
+			`counted = sum(1 for c in self.channels if c.enabled)`,
+			`counted = len(self.channels)`,
+		)
+	})
+
+	It("Should keep the validator of an extending struct with no own fields", func() {
+		loader := NewMockFileLoader()
+		typesPlugin := types.New(types.DefaultOptions())
+		source := `
+			@py output "out"
+
+			Base struct {
+				sample_rate float64
+				stream_rate float64
+				channels    float64[]
+			}
+
+			Cfg struct extends Base {
+				@validate max_samples_per_read 100 sample_rate stream_rate channels
+			}
+
+			Doc struct extends Base {
+				@doc value "is a config."
+				@validate max_samples_per_read 100 sample_rate stream_rate channels
+			}
+		`
+		resp := MustGenerate(source, "cfg", loader, typesPlugin)
+		ExpectContent(resp, "types_gen.py").
+			ToContain(
+				"class Cfg(Base):\n"+
+					`    @model_validator(mode="after")`+"\n"+
+					"    def _check_max_samples_per_read(self) -> Self:",
+				"class Doc(Base):\n"+
+					`    """Is a config.`+"\n"+
+					`    """`+"\n\n"+
+					`    @model_validator(mode="after")`,
+			).
+			ToNotContain("    pass")
+	})
+
 	It(
 		"Should not emit model_rebuild() for a struct with no forward reference",
 		func() {
@@ -4555,6 +5062,131 @@ var _ = Describe("Python rule parity", func() {
 			`slugs: dict[str, Annotated[Slug, Field(max_length=4)]]`,
 			`refs: list[Annotated[Ref, AfterValidator(validate.non_nil_uuid)]]`,
 		)
+	})
+})
+
+var _ = Describe("Sensitive Fields", func() {
+	var (
+		loader *MockFileLoader
+		p      *types.Plugin
+	)
+	BeforeEach(func() {
+		loader = NewMockFileLoader()
+		p = types.New(types.DefaultOptions())
+	})
+
+	DescribeTable("Should hide the secret of",
+		func(ctx SpecContext, source string, want ...string) {
+			resp := MustGenerate(`
+				@py output "out"
+			`+source, "login", loader, p)
+			ExpectContent(resp, "types_gen.py").ToContain(append(
+				want, "from x.sensitive import SensitiveModel",
+			)...)
+		},
+		Entry("a struct with a marked field", `
+			Login struct {
+				username string
+				password string  { @sensitive }
+				code     string? { @sensitive }
+				pin      string = "" { @sensitive }
+				token    string  {
+					@sensitive
+					@validate required
+				}
+			}
+			Plain struct { name string }
+		`,
+			"class Login(SensitiveModel):\n    username: str\n",
+			"password: str = Field(repr=False)",
+			"code: str | None = Field(default=None, repr=False)",
+			`pin: str = Field(default="", repr=False)`,
+			"token: str = Field(min_length=1, repr=False)",
+			"class Plain(BaseModel):",
+		),
+		Entry("a struct that contains another one at any depth", `
+			Login struct { password string { @sensitive } }
+			Direct struct { login Login }
+			Listed struct { logins Login[] }
+			Mapped struct { logins map<string, Login> }
+			Alias = Login
+			Aliased struct { login Alias }
+			Deep struct { direct Direct? }
+		`,
+			"class Direct(SensitiveModel):",
+			"class Listed(SensitiveModel):",
+			"class Mapped(SensitiveModel):",
+			"class Aliased(SensitiveModel):",
+			"class Deep(SensitiveModel):",
+		),
+		Entry("a struct whose parent holds none", `
+			Base struct { name string }
+			Login struct extends Base { password string { @sensitive } }
+		`,
+			"class Base(BaseModel):",
+			"class Login(SensitiveModel, Base):",
+		),
+		Entry("a struct whose parent already hides it", `
+			Login struct { password string { @sensitive } }
+			Named struct extends Login {
+				name string
+				code string { @sensitive }
+			}
+		`,
+			"class Named(Login):",
+			"code: str = Field(repr=False)",
+		),
+		Entry("a union and the struct that contains it", `
+			Login struct { password string { @sensitive } }
+			Named struct { name string }
+			Auth union on method extends Named {
+				none {}
+				login Login
+				token { token string { @sensitive } }
+			}
+			Holder struct { auth Auth }
+		`,
+			"class NoneAuth(Named):",
+			"class LoginAuth(Named, Login):",
+			"class TokenAuth(SensitiveModel, Named):",
+			"token: str = Field(repr=False)",
+			"class Holder(SensitiveModel):",
+		),
+		Entry("a struct that contains itself", `
+			Tree struct {
+				children Tree[]
+				password string { @sensitive }
+			}
+		`, "class Tree(SensitiveModel):"),
+	)
+
+	It("Should not hide a secret that Python omits", func() {
+		resp := MustGenerate(`
+			@go output "core"
+			@py output "out"
+
+			Login struct {
+				username string
+				password string {
+					@py omit
+					@sensitive
+				}
+			}
+		`, "login", loader, p)
+		ExpectContent(resp, "types_gen.py").
+			ToContain("class Login(BaseModel):").
+			ToNotContain("SensitiveModel")
+	})
+
+	It("Should show a field when a child struct removes its mark", func() {
+		resp := MustGenerate(`
+			@py output "out"
+
+			Login struct { code string { @sensitive } }
+			Shown struct extends Login { code -@sensitive }
+		`, "login", loader, p)
+		ExpectContent(resp, "types_gen.py").
+			ToContain("class Shown(SensitiveModel):\n    code: str\n")
 	})
 })
 

@@ -20,8 +20,12 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/encoding"
@@ -68,6 +72,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
+	// Channel writes the channel links of an export as paths and resolves the paths of
+	// an import.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -75,19 +84,22 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
+	c.Channel = override.Nil(c.Channel, other.Channel)
 	return c
 }
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.imex")
+	v := validate.New()
 	v.NotNil("imex", c.ImEx)
+	v.NotNil("channel", c.Channel)
 	return v.Error()
 }
 
 // Service implements the ImEx API.
 type Service struct {
 	internal *imex.Service
+	channel  *channel.Service
 }
 
 // NewService creates a new ImEx API service.
@@ -96,7 +108,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{internal: cfg.ImEx}, nil
+	return &Service{internal: cfg.ImEx, channel: cfg.Channel}, nil
 }
 
 type (
@@ -107,19 +119,35 @@ type (
 )
 
 // Import imports a resource from an envelope. An envelope with no type goes to the
-// importer that claims its body. The import reuses only stored records in retrievable.
+// importer that claims its body. The import reuses only stored records that rights can
+// retrieve, and resolves each channel path only through such groups and channels. It
+// fails with a validation error that lists every path that matches no such channel, and
+// then writes nothing.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,
-	retrievable bind.Retrievable,
+	rights rbac.Rights,
 	req ImportRequest,
 ) (ImportResponse, error) {
 	opts, err := parseImportOptions(ctx)
 	if err != nil {
 		return ImportResponse{}, err
 	}
-	opts.Retrievable = retrievable
-	return s.internal.Import(ctx, tx, req, opts)
+	opts.Retrievable = rights.Allowed(access.ActionRetrieve)
+	opts.Allows = rights.Allows
+	proj, err := session.ProjectOf(s.internal, req, opts)
+	if err != nil {
+		return ImportResponse{}, err
+	}
+	imp := session.NewImport(ctx, s.internal, s.channel, tx, proj, opts.Retrievable)
+	write, err := imp.Decode(req, opts.Filename)
+	if err != nil {
+		return ImportResponse{}, err
+	}
+	if err = imp.Err(); err != nil {
+		return ImportResponse{}, err
+	}
+	return write(ctx, tx, opts)
 }
 
 type importParams struct {
@@ -134,6 +162,10 @@ type importParams struct {
 	Parent string `json:"parent"`
 	// Group is the group to put the imported resource in, or nil for none.
 	Group *group.Key `json:"group"`
+	// RenameIfTaken gives the imported resource the first free number, such as
+	// "Overview (1)", when its name is taken. Without it, a taken name fails the
+	// import.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 // parseImportOptions decodes the required "params" request param — a JSON object
@@ -162,7 +194,11 @@ func parseImportOptions(ctx context.Context) (imex.ImportOptions, error) {
 			validate.ErrRequired, "filename",
 		)
 	}
-	opts := imex.ImportOptions{Filename: filename, Group: params.Group}
+	opts := imex.ImportOptions{
+		Filename:      filename,
+		Group:         params.Group,
+		RenameIfTaken: params.RenameIfTaken,
+	}
 	if params.Parent == "" {
 		return opts, nil
 	}
@@ -192,15 +228,13 @@ var _ bind.Named = ExportRequest{}
 // Named implements bind.Named.
 func (r ExportRequest) Named() []resource.ID { return []resource.ID{resource.ID(r)} }
 
-// Export exports a resource to an envelope.
+// Export exports a resource to an envelope. Each channel link holds the path of its
+// channel, or the raw key of a channel the subject cannot retrieve.
 func (s *Service) Export(
 	ctx context.Context,
 	snap bind.Snapshot,
 	req ExportRequest,
 ) (ExportResponse, error) {
-	env, err := s.internal.Export(ctx, snap, resource.ID(req))
-	if err != nil {
-		return ExportResponse{}, err
-	}
-	return env, nil
+	return session.NewExport(ctx, s.internal, s.channel, snap, snap.Allowed).
+		Export(resource.ID(req))
 }

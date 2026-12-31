@@ -48,7 +48,7 @@ func (d *storedDetails) DecodeMsgpack(dec *msgpack.Decoder) (err error) {
 // Apply attaches a create action that holds the stored status.
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, Status[any]]
+	table      *gorp.Table[Key, *Status[any]]
 	indexes    indexes
 	dispatcher actions.Dispatcher[Key, Action]
 }
@@ -116,7 +116,7 @@ func (w Writer) ownedKey(ctx context.Context, owner resource.ID) (Key, error) {
 		return "", err
 	}
 	if len(keys) == 0 {
-		return "", errors.Wrapf(query.ErrNotFound, "%s holds no status", owner)
+		return "", errors.Wrapf(query.ErrNotFound, "owner %s holds no status", owner)
 	}
 	return keys[0], nil
 }
@@ -151,21 +151,11 @@ func (w Writer) Resolve[D any](ctx context.Context, s *Status[D]) error {
 // Rename renames the status with the given key, keeping every other field. It returns
 // query.ErrNotFound if no status with the key exists. An empty name is valid.
 func (w Writer) Rename(ctx context.Context, key Key, name string) error {
-	return w.update(ctx, key, func(s *Status[storedDetails]) { s.Name = name })
-}
-
-// update rewrites the status with the given key. Its details round-trip unchanged in
-// either stored encoding.
-func (w Writer) update(
-	ctx context.Context,
-	key Key,
-	change func(*Status[storedDetails]),
-) error {
 	s, err := w.retrieveRaw(ctx, key)
 	if err != nil {
 		return err
 	}
-	change(&s)
+	s.Name = name
 	return w.write(ctx, s.ToAny())
 }
 
@@ -190,10 +180,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err != nil {
 		return err
 	}
-	if err = w.validate(next); err != nil {
+	if err := w.validate(next); err != nil {
 		return err
 	}
-	if err = w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
@@ -205,9 +195,8 @@ func (w Writer) retrieveRaw(
 	key Key,
 ) (Status[storedDetails], error) {
 	var s Status[storedDetails]
-	err := gorp.NewRetrieve[Key, Status[storedDetails]]().
-		Where(gorp.MatchKeys[Key, Status[storedDetails]](key)).
-		Entry(&s).
+	err := gorp.BindValue(gorp.NewRetrieve[Key, *Status[storedDetails]]().
+		Where(gorp.MatchKeys[Key, *Status[storedDetails]](key)), &s).
 		Exec(ctx, w.tx)
 	return s, err
 }
@@ -215,12 +204,12 @@ func (w Writer) retrieveRaw(
 // Delete deletes the statuses with the given keys. Delete is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Status[any]](keys...)).
+		Where(gorp.MatchKeys[Key, *Status[any]](keys...)).
 		Exec(ctx, w.tx)
 }
 
 func (w Writer) validate[D any](s Status[D]) error {
-	v := validate.New("status.status")
+	v := validate.New()
 	v.Positive("time", s.Time)
 	v.NotEmptyString("variant", s.Variant)
 	return v.Error()

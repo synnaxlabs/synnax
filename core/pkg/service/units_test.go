@@ -1,0 +1,477 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package service_test
+
+import (
+	"context"
+	"encoding/json/v2"
+	"fmt"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/table"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/spatial"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Units on screens", func() {
+	var (
+		node testutil.Node
+		l    *service.Layer
+		key  channel.Key
+		name string
+		// command is the channel that each control sends to.
+		command channel.Key
+		sch     schematic.Schematic
+		tbl     table.Table
+		plot    lineplot.LinePlot
+	)
+	const redline = `{"bands":[{"key":"high","threshold":800,"color":"#ff0000"}]}`
+	// nodes returns a readout with a redline, a setpoint, and a pump that sends its
+	// rate, each with a number of the channel in unit.
+	nodes := func(unit string) []schematic.Node {
+		GinkgoHelper()
+		var s schematic.Schematic
+		Expect(json.Unmarshal([]byte(fmt.Sprintf(`{"nodes":[
+			{"key":"readout","config":{
+				"variant":"readout","channel":%[1]d,"units":%[2]q,"redline":%[3]s
+			}},
+			{"key":"setpoint","config":{
+				"variant":"setpoint","command_channel":%[4]d,"units":%[2]q
+			}},
+			{"key":"pump","config":{
+				"variant":"symbol",
+				"spec":{"type":"builtin","name":"pump"},
+				"states":[{
+					"key":"rate",
+					"source":{"type":"channel","command":%[4]d,"key":%[1]d},
+					"bounds":{"lower":0,"upper":800},
+					"units":%[2]q
+				}]
+			}}
+		]}`, key, unit, redline, command)), &s)).To(Succeed())
+		return s.Nodes
+	}
+	// cells returns a readout with a redline and a setpoint, as nodes does.
+	cells := func(unit string) []table.Row {
+		GinkgoHelper()
+		var t table.Table
+		Expect(json.Unmarshal([]byte(fmt.Sprintf(
+			`{"rows":[{"key":"r","size":30,"cells":[
+			{"key":"readout","config":{
+				"variant":"readout","channel":%[1]d,"units":%[2]q,"redline":%[3]s
+			}},
+			{"key":"setpoint","config":{
+				"variant":"setpoint","command_channel":%[4]d,"units":%[2]q
+			}}
+		]}]}`, key, unit, redline, command,
+		)), &t)).To(Succeed())
+		return t.Rows
+	}
+	inTx := func(ctx context.Context, f func(tx gorp.Tx) error) {
+		GinkgoHelper()
+		Expect(node.DB.WithTx(ctx, f)).To(Succeed())
+	}
+	// pickBar gives each number on the schematic and the table the unit bar, as a pick
+	// by a person does.
+	pickBar := func(ctx context.Context) {
+		GinkgoHelper()
+		inTx(ctx, func(tx gorp.Tx) error {
+			set := func(path ...string) schematic.Action {
+				return schematic.NewSetAction(schematic.SetPayload{
+					Path:  append([]string{"nodes"}, append(path, "units")...),
+					Value: "bar",
+				})
+			}
+			if _, err := l.Schematic.NewWriter(tx).Apply(ctx, sch.Key,
+				set("readout", "config"),
+				set("setpoint", "config"),
+				set("pump", "config", "states", "rate"),
+			); err != nil {
+				return err
+			}
+			cell := func(key string) table.Action {
+				return table.NewSetAction(table.SetPayload{
+					Path:  []string{"rows", "r", "cells", key, "config", "units"},
+					Value: "bar",
+				})
+			}
+			_, err := l.Table.NewWriter(tx).
+				Apply(ctx, tbl.Key, cell("readout"), cell("setpoint"))
+			return err
+		})
+	}
+	setAxisUnits := func(ctx context.Context, unit string) {
+		GinkgoHelper()
+		inTx(ctx, func(tx gorp.Tx) error {
+			_, err := l.LinePlot.NewWriter(tx).Apply(ctx, plot.Key,
+				lineplot.NewSetAxisUnitsAction(lineplot.SetAxisUnitsPayload{
+					Key: lineplot.AxisKeyY1, Units: unit,
+				}),
+			)
+			return err
+		})
+	}
+	BeforeEach(func(ctx SpecContext) {
+		node = testutil.NewNode(ctx)
+		l = MustSucceed(layer.Open(ctx, node))
+		DeferCleanup(func(ctx SpecContext) { Expect(l.Close(ctx)).To(Succeed()) })
+		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
+		Create(ctx, node.DB, l.Channel, &ch)
+		key, command, name = ch.Key(), ch.Key(), ch.Name
+		proj := project.Project{Name: "Stand"}
+		sch = schematic.Schematic{Name: "stand", Nodes: nodes("bar")}
+		tbl = defaults.Fill(table.Table{
+			Name:    "stand",
+			Columns: []table.Column{{Key: "a", Size: 80}, {Key: "b", Size: 80}},
+			Rows:    cells("bar"),
+		})
+		plot = defaults.Fill(lineplot.LinePlot{
+			Name:     "stand",
+			Channels: lineplot.Channels{Y1: []channel.Key{key}},
+			Rules: []lineplot.Rule{{
+				Key: "limit", Axis: lineplot.AxisKeyY1, LineWidth: 1, Position: 750,
+			}},
+		})
+		plot.Axes.Y1.Bounds = &spatial.ClosedBounds{Lower: 0, Upper: 800}
+		plot.Axes.Y1.ManualBounds = lineplot.ManualBounds{Upper: true}
+		inTx(ctx, func(tx gorp.Tx) error {
+			if err := l.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+				return err
+			}
+			sch.Project, tbl.Project, plot.Project = &proj.Key, &proj.Key, &proj.Key
+			if err := l.Schematic.NewWriter(tx).Create(ctx, &sch); err != nil {
+				return err
+			}
+			if err := l.Table.NewWriter(tx).Create(ctx, &tbl); err != nil {
+				return err
+			}
+			return l.LinePlot.NewWriter(tx).Create(ctx, &plot)
+		})
+	})
+	// expectScreens expects each number on the schematic and the table to be in unit,
+	// with the redline, the range, and the command channel that it had.
+	expectScreens := func(ctx context.Context, unit string) {
+		GinkgoHelper()
+		var (
+			s schematic.Schematic
+			t table.Table
+		)
+		Expect(l.Schematic.NewRetrieve().
+			Where(schematic.MatchKeys(sch.Key)).
+			Entry(&s).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(l.Table.NewRetrieve().
+			Where(table.MatchKeys(tbl.Key)).
+			Entry(&t).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(s.Nodes).To(Equal(nodes(unit)))
+		Expect(t.Rows).To(Equal(cells(unit)))
+	}
+	// expectAxis expects the plot to change only in the unit of its axis.
+	expectAxis := func(ctx context.Context, unit string) {
+		GinkgoHelper()
+		var p lineplot.LinePlot
+		Expect(l.LinePlot.NewRetrieve().
+			Where(lineplot.MatchKeys(plot.Key)).
+			Entry(&p).
+			Exec(ctx, node.DB)).To(Succeed())
+		expected := plot
+		expected.Axes.Y1.Units = unit
+		Expect(p).To(Equal(expected))
+	}
+	units := func(ctx context.Context) map[channel.Key]string {
+		GinkgoHelper()
+		return MustSucceed(l.Channel.UnitTexts(ctx, node.DB, key))
+	}
+	dispatchIn := func(
+		ctx context.Context,
+		tx gorp.Tx,
+		acts ...channel.Action,
+	) error {
+		_, err := l.Tree.Dispatch(ctx, tx, "label", key, nil, acts...)
+		return err
+	}
+	dispatch := func(ctx context.Context, acts ...channel.Action) error {
+		return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return dispatchIn(ctx, tx, acts...)
+		})
+	}
+	label := func(text string) channel.Action {
+		return channel.NewLabelUnitAction(
+			channel.LabelUnitPayload{Key: channel.UnlabeledUnit, Unit: text},
+		)
+	}
+	setPSI := channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"})
+
+	DescribeTable("Should keep each number when its channel gets its first unit",
+		func(ctx SpecContext, act channel.Action, unit string) {
+			Expect(dispatch(ctx, act)).To(Succeed())
+			expectScreens(ctx, unit)
+			expectAxis(ctx, "")
+		},
+		Entry("from a set", setPSI, "psi"),
+		Entry("from a label", label("psi"), "psi"),
+		Entry("of another quantity than the screens name", label("V"), "V"),
+		Entry("that Synnax does not know", label("widgets"), "widgets"),
+	)
+
+	It("Should keep each number when a writer names the first unit", func(
+		ctx SpecContext,
+	) {
+		w := MustSucceed(l.Framer.OpenWriter(ctx, framer.WriterConfig{
+			ControlSubject: testSubject,
+			Keys:           channel.Keys{key},
+			Units:          map[channel.Key]string{key: "psi"},
+			Start:          telem.SecondTS,
+		}))
+		Expect(w.Close()).To(Succeed())
+		Expect(units(ctx)).To(Equal(map[channel.Key]string{key: "psi"}))
+		expectScreens(ctx, "psi")
+	})
+
+	It("Should change the screens as derived writes of the change", func(
+		ctx SpecContext,
+	) {
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := dispatchIn(ctx, tx, setPSI); err != nil {
+				return err
+			}
+			change := func(table string, derived bool) OmegaMatcher {
+				return SatisfyAll(
+					HaveField("Record.Table", table),
+					HaveField("Derived", derived),
+				)
+			}
+			Expect(gorp.ChangesOf(tx)).To(HaveExactElements(
+				change("channel", false),
+				change("schematic", true),
+				change("table", true),
+			))
+			return nil
+		})).To(Succeed())
+	})
+
+	It("Should keep what each program does when its channel gets its first unit", func(
+		ctx SpecContext,
+	) {
+		ignored := []channel.UnitUse{{
+			Channel: key, Unit: channel.UnitKey(telem.UnknownUnit),
+		}}
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Name: "over",
+			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
+				Raw: name + " > 50psi -> over_out",
+			}}},
+		}}}
+		calc := calculation.Calculation{Expression: "return " + name + " + 50psi"}
+		inTx(ctx, func(tx gorp.Tx) error {
+			if err := l.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
+				Name: "over_out", DataType: telem.BooleanT, Virtual: true,
+			}); err != nil {
+				return err
+			}
+			if err := l.Arc.NewWriter(tx).Create(ctx, &a); err != nil {
+				return err
+			}
+			_, err := l.Calculation.NewWriter(tx).
+				CreateOutput(ctx, &calc, channel.Channel{Name: "over_calculated"})
+			return err
+		})
+		automation := func() arc.Base {
+			GinkgoHelper()
+			var stored arc.Arc
+			Expect(l.Arc.NewRetrieve().
+				Where(arc.MatchKeys(a.Base().Key)).
+				Entry(&stored).
+				Exec(ctx, node.DB)).To(Succeed())
+			return stored.Base()
+		}
+		// hash is the one that marks a running automation as out of date.
+		hash := func() string {
+			GinkgoHelper()
+			compiled := MustSucceed(l.Arc.CompileProgram(ctx, a.Base().Key))
+			return MustSucceed(arc.HashProgram(*compiled.Program))
+		}
+		// The Core stores the channels that a program reads a moment after a save.
+		StartRun(l.Arc.Run)
+		Eventually(func() []channel.Key { return automation().Reads }).
+			WithTimeout(10 * time.Second).
+			Should(ConsistOf(key))
+		before := hash()
+		Expect(dispatch(ctx, label("K"))).To(Succeed())
+		Expect(automation().Units).To(Equal(ignored))
+		Expect(hash()).To(Equal(before))
+		Expect(l.Calculation.NewRetrieve().
+			Where(calculation.MatchKeys(calc.Key)).
+			Entry(&calc).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(calc.Units).To(Equal(ignored))
+	})
+
+	It("Should change neither the channel nor the screens when the change fails", func(
+		ctx SpecContext,
+	) {
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := dispatchIn(ctx, tx, setPSI); err != nil {
+				return err
+			}
+			return errors.New("the commit failed")
+		})).To(MatchError("the commit failed"))
+		Expect(units(ctx)).To(BeEmpty())
+		expectScreens(ctx, "bar")
+	})
+
+	It("Should keep each number, limit, and command when a label is corrected", func(
+		ctx SpecContext,
+	) {
+		Expect(dispatch(ctx, label("psi"))).To(Succeed())
+		// The Console stores the unit of an axis with each limit that a person sets.
+		setAxisUnits(ctx, "psi")
+		Expect(dispatch(ctx, label("kPa"))).To(Succeed())
+		expectScreens(ctx, "kPa")
+		expectAxis(ctx, "kPa")
+	})
+
+	It("Should keep a unit that converts the numbers when a label is corrected", func(
+		ctx SpecContext,
+	) {
+		Expect(dispatch(ctx, label("psi"))).To(Succeed())
+		pickBar(ctx)
+		setAxisUnits(ctx, "bar")
+		Expect(dispatch(ctx, label("kPa"))).To(Succeed())
+		expectScreens(ctx, "bar")
+		expectAxis(ctx, "bar")
+	})
+
+	It("Should keep each number through a label that a person takes back", func(
+		ctx SpecContext,
+	) {
+		Expect(dispatch(ctx, label("psi"))).To(Succeed())
+		setAxisUnits(ctx, "psi")
+		By("Undoing the label")
+		Expect(dispatch(ctx, label(""))).To(Succeed())
+		expectScreens(ctx, "psi")
+		expectAxis(ctx, "")
+		By("Labeling the channel with its real unit")
+		Expect(dispatch(ctx, label("kPa"))).To(Succeed())
+		expectScreens(ctx, "kPa")
+		expectAxis(ctx, "")
+	})
+
+	It("Should change the plot as a derived write of a corrected label", func(
+		ctx SpecContext,
+	) {
+		Expect(dispatch(ctx, label("psi"))).To(Succeed())
+		setAxisUnits(ctx, "psi")
+		inTx(ctx, func(tx gorp.Tx) error {
+			if err := dispatchIn(ctx, tx, label("kPa")); err != nil {
+				return err
+			}
+			Expect(gorp.ChangesOf(tx)).To(ContainElement(SatisfyAll(
+				HaveField("Record.Table", "lineplot"),
+				HaveField("Derived", true),
+			)))
+			return nil
+		})
+	})
+
+	DescribeTable("Should keep each number when a channel with a unit takes the path "+
+		"of a deleted one",
+		func(ctx SpecContext, before, expected string) {
+			if before != "" {
+				Expect(dispatch(ctx, label(before))).To(Succeed())
+				pickBar(ctx)
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return l.Channel.NewWriter(tx).Delete(ctx, key, false)
+			})).To(Succeed())
+			Expect(l.Channel.TombstonesOf(ctx, node.DB, key)).To(HaveLen(1))
+			ch := channel.Channel{
+				Name:     name,
+				DataType: telem.Float64T,
+				Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "psi"},
+			}
+			Create(ctx, node.DB, l.Channel, &ch)
+			// No heal moves a command to a channel that no person picked.
+			key = ch.Key()
+			expectScreens(ctx, expected)
+		},
+		Entry("that never had a unit", "", "psi"),
+		Entry("whose number a typed unit converted", "kPa", "bar"),
+	)
+
+	It("Should keep each number once at the first start with units on screens", func(
+		ctx SpecContext,
+	) {
+		reopen := func() {
+			GinkgoHelper()
+			Expect(l.Close(ctx)).To(Succeed())
+			l = MustSucceed(layer.Open(ctx, node))
+		}
+		Expect(dispatch(ctx, setPSI)).To(Succeed())
+		// The unit came while a unit on a screen was only text.
+		pickBar(ctx)
+		forgetApplied(ctx, node.DB, "v63_adopt_channel_units")
+		reopen()
+		expectScreens(ctx, "psi")
+		By("Picking another unit, which converts from now on")
+		pickBar(ctx)
+		reopen()
+		expectScreens(ctx, "bar")
+	})
+})
+
+var _ = Describe("Units of programs", func() {
+	It("Should keep an Arc from v0.62 as it is at the first unit of its channel", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		stored := storeV062(
+			ctx,
+			n,
+			[]string{"pt", "out"},
+			func(cs []channelv1.Channel) {
+				cs[0].DataType, cs[1].DataType = telem.Float64T, telem.Float64T
+			},
+		)
+		pt := stored[0].Key()
+		key := storeArcs(ctx, n, []string{"pt + 1psi -> out"}, nil)[0]
+		l := MustOpenContext(layer.Open(ctx, n))
+		before := MustSucceed(l.Arc.CompileProgram(ctx, key)).Program.WASM
+		By("Giving the channel a unit before the Core compiles the Arc on its own")
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := l.Channel.NewWriter(tx).Apply(ctx, pt,
+				channel.NewLabelUnitAction(channel.LabelUnitPayload{Unit: "K"}))
+			return err
+		})).To(Succeed())
+		Expect(
+			MustSucceed(l.Arc.CompileProgram(ctx, key)).Program.WASM,
+		).To(Equal(before))
+	})
+})

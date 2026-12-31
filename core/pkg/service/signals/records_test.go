@@ -18,9 +18,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/observe"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Records", func() {
@@ -35,7 +38,7 @@ var _ = Describe("Records", func() {
 
 	It("Should find the entry of each set and delete sample", func(ctx SpecContext) {
 		setName, deleteName := nextName(), nextName()
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 			Changes:    uuidTable.Changes,
 			Resource:   testResource[uuid.UUID],
 			SetName:    setName,
@@ -47,7 +50,7 @@ var _ = Describe("Records", func() {
 		e := testUUIDEntry{Key: uuid.New(), Name: "record"}
 		Expect(uuidTable.NewCreate().Entry(&e).Exec(ctx, db)).To(Succeed())
 		Expect(uuidTable.NewDelete().
-			Where(gorp.MatchKeys[uuid.UUID, testUUIDEntry](e.Key)).
+			Where(gorp.MatchKeys[uuid.UUID, *testUUIDEntry](e.Key)).
 			Exec(ctx, db)).To(Succeed())
 		records := sigs.Records()
 		setSample := receiveSamples(sets)[0]
@@ -60,7 +63,7 @@ var _ = Describe("Records", func() {
 		ctx SpecContext,
 	) {
 		setName, deleteName, actionName := nextName(), nextName(), nextName()
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 			Changes:    uuidTable.Changes,
 			Resource:   testResource[uuid.UUID],
 			SetName:    setName,
@@ -79,7 +82,7 @@ var _ = Describe("Records", func() {
 
 	It("Should find the entry of a numeric key delete sample", func(ctx SpecContext) {
 		deleteName := nextName()
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[uint32, testNumericEntry]{
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[uint32, *testNumericEntry]{
 			Changes:     numTable.Changes,
 			Resource:    testResource[uint32],
 			DeleteName:  deleteName,
@@ -94,7 +97,7 @@ var _ = Describe("Records", func() {
 		ctx SpecContext,
 	) {
 		deleteName := nextName()
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[uint32, testNumericEntry]{
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[uint32, *testNumericEntry]{
 			Changes:     numTable.Changes,
 			Resource:    testResource[uint32],
 			DeleteName:  deleteName,
@@ -107,7 +110,7 @@ var _ = Describe("Records", func() {
 
 	It("Should find the entry of a string key delete sample", func(ctx SpecContext) {
 		deleteName := nextName()
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[string, testStringEntry]{
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[string, *testStringEntry]{
 			Changes:     stringTable.Changes,
 			Resource:    testResource[string],
 			DeleteName:  deleteName,
@@ -119,7 +122,7 @@ var _ = Describe("Records", func() {
 
 	It("Should read the key of a set sample with SetKey", func(ctx SpecContext) {
 		setName, key := nextName(), uuid.New()
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 			Changes:    uuidTable.Changes,
 			Resource:   testResource[uuid.UUID],
 			SetKey:     func([]byte) (uuid.UUID, error) { return key, nil },
@@ -136,7 +139,7 @@ var _ = Describe("Records", func() {
 			setName = nextName()
 			Expect(sigs.PublishTable(
 				ctx,
-				signals.TableConfig[uuid.UUID, testUUIDEntry]{
+				signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 					Changes:    uuidTable.Changes,
 					Resource:   testResource[uuid.UUID],
 					SetName:    setName,
@@ -174,23 +177,50 @@ var _ = Describe("Records", func() {
 		Expect(recordOf(sample)).To(Equal(testResource(key)))
 	})
 
-	It("Should publish the channels of a table and not of a JSON publisher", func(
-		ctx SpecContext,
-	) {
-		setName, deleteName, jsonName := nextName(), nextName(), nextName()
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
+	It("Should publish the channels of a table", func(ctx SpecContext) {
+		setName, deleteName := nextName(), nextName()
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 			Changes:    uuidTable.Changes,
 			Resource:   testResource[uuid.UUID],
 			SetName:    setName,
 			DeleteName: deleteName,
 		})).To(Succeed())
-		MustOpen(sigs.PublishJSON(ctx, signals.JSONPublisherConfig[string]{
-			Observable: observe.New[string](),
-			SetName:    jsonName,
-		}))
 		Expect(sigs.Publishes(retrieveChannel(ctx, setName).Key())).To(BeTrue())
 		Expect(sigs.Publishes(retrieveChannel(ctx, deleteName).Key())).To(BeTrue())
-		Expect(sigs.Publishes(retrieveChannel(ctx, jsonName).Key())).To(BeFalse())
+	})
+
+	It("Should publish the channel of a JSON publisher", func(ctx SpecContext) {
+		name := nextName()
+		MustOpen(sigs.PublishJSON(ctx, signals.JSONPublisherConfig[string]{
+			Observable: observe.New[string](),
+			SetName:    name,
+		}))
+		Expect(sigs.Publishes(retrieveChannel(ctx, name).Key())).To(BeTrue())
+	})
+
+	It("Should publish both channels of an observable after its pipeline closes", func(
+		ctx SpecContext,
+	) {
+		setName, deleteName := nextName(), nextName()
+		closer := MustSucceed(sigs.PublishFromObservable(
+			ctx,
+			signals.ObservablePublisherConfig{
+				Observable:    observe.New[[]signals.Change](),
+				SetChannel:    channel.Channel{Name: setName, DataType: telem.JSONT},
+				DeleteChannel: channel.Channel{Name: deleteName, DataType: telem.UUIDT},
+			},
+		))
+		Expect(closer.Close()).To(Succeed())
+		Expect(sigs.Publishes(retrieveChannel(ctx, setName).Key())).To(BeTrue())
+		Expect(sigs.Publishes(retrieveChannel(ctx, deleteName).Key())).To(BeTrue())
+	})
+
+	It("Should not publish a channel that it did not create", func(ctx SpecContext) {
+		ch := channel.Channel{Name: nextName(), DataType: telem.JSONT, Virtual: true}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		Expect(sigs.Publishes(ch.Key())).To(BeFalse())
 	})
 
 	It("Should hold no channel of a JSON publisher", func(ctx SpecContext) {
@@ -206,12 +236,17 @@ var _ = Describe("UnmarshalEntryKey", func() {
 	It("Should return the key of the entry that a JSON sample holds", func() {
 		e := testStringEntry{Key: "entry", Value: 3}
 		sample := MustSucceed(json.Marshal(e))
-		Expect(signals.UnmarshalEntryKey[string, testStringEntry](sample)).
+		Expect(signals.UnmarshalEntryKey[string, *testStringEntry](sample)).
 			To(Equal("entry"))
 	})
 
 	It("Should fail on a sample that is not JSON", func() {
-		Expect(signals.UnmarshalEntryKey[string, testStringEntry]([]byte("{"))).
+		Expect(signals.UnmarshalEntryKey[string, *testStringEntry]([]byte("{"))).
 			Error().To(MatchError(ContainSubstring("unexpected EOF")))
+	})
+
+	It("Should return a validation error for a null sample", func() {
+		Expect(signals.UnmarshalEntryKey[string, *testStringEntry]([]byte("null"))).
+			Error().To(MatchError(validate.ErrValidation))
 	})
 })

@@ -28,11 +28,10 @@ const ms = (n: number): TimeStamp => TimeStamp.milliseconds(n);
 
 describe("SyntheticCore", () => {
   describe("channels", () => {
-    it("should retrieve the index and data channels by key or name", async () => {
+    it("should retrieve the time and data channels by key or name", async () => {
       const core = createCore();
       expect(await core.channels.retrieve(core.index.key)).toBe(core.index);
       expect(await core.channels.retrieve("data_0")).toBe(core.data[0]);
-      expect(core.data[0].index).toBe(core.index.key);
       expect(core.index.dataType).toEqual(DataType.TIMESTAMP);
     });
 
@@ -351,8 +350,22 @@ describe("SyntheticCore", () => {
       const [{ key }] = core.data;
       core.pause([key], TimeSpan.milliseconds(10));
       core.advance(TimeSpan.milliseconds(10));
-      const series = core.readFirst([key]).get(key).series;
+      const series = core.readEarliest([key], 1).get(key).series;
       expect(series.map((s) => [s.alignment, s.length])).toEqual([[DOMAIN + 10n, 1]]);
+    });
+
+    it("should read the oldest samples of a range across a pause", () => {
+      const core = createCore(TimeSpan.ZERO);
+      const [{ key }] = core.data;
+      core.advance(TimeSpan.milliseconds(10));
+      core.pause([key], TimeSpan.milliseconds(5));
+      core.advance(TimeSpan.milliseconds(20));
+      const tr = new TimeRange(ms(5), ms(30));
+      const series = core.readEarliest([key], 10, tr).get(key).series;
+      expect(series.map((s) => [s.alignment, s.length])).toEqual([
+        [DOMAIN + 5n, 5],
+        [DOMAIN + 15n, 5],
+      ]);
     });
   });
 });

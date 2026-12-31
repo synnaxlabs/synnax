@@ -7,20 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type device } from "@synnaxlabs/client";
-import { bounds, type record } from "@synnaxlabs/x";
-import { z } from "zod";
-
-import { Device } from "@/platform/device";
+import { type labjack, rack } from "@synnaxlabs/client";
+import { bounds, type closedBounds, type record } from "@synnaxlabs/x";
 
 export const MAKE = "LabJack";
 
 /** The name a rack lists in its integrations when its Driver runs this one. */
-export const INTEGRATION_KEY = "labjack";
+export const INTEGRATION_KEY = rack.integrationZ.enum.labjack;
 
 export const SCAN_TYPE = "labjack_scan";
-
-export const makeZ = z.literal(MAKE);
 
 export const T4_MODEL = "LJM_dtT4";
 export type T4Model = typeof T4_MODEL;
@@ -32,7 +27,13 @@ export const T8_MODEL = "LJM_dtT8";
 export type T8Model = typeof T8_MODEL;
 
 export type Model = T4Model | T7Model | T8Model;
-export const modelZ = z.enum([T4_MODEL, T7_MODEL, T8_MODEL]);
+
+/** The model of each model name in the typed device table. */
+export const MODELS: Record<labjack.device.Model, Model> = {
+  t4: T4_MODEL,
+  t7: T7_MODEL,
+  t8: T8_MODEL,
+};
 
 /** A connector on an accessory board, such as X3 of a Mux80. */
 export interface Connector {
@@ -240,53 +241,9 @@ export const PORTS: Ports = {
   [T8_MODEL]: T8_PORTS,
 };
 
-export const propertiesZ = z.object({
-  identifier: Device.identifierZ.catch(""),
-  readIndex: channel.keyZ.catch(0),
-  thermocoupleIndex: channel.keyZ.catch(0),
-  writeStateIndex: channel.keyZ.catch(0),
-  [AI_PORT_TYPE]: z
-    .object({ channels: z.record(z.string(), channel.keyZ).default(() => ({})) })
-    .default(() => ({ channels: {} })),
-  [AO_PORT_TYPE]: z
-    .object({
-      channels: z.record(z.string(), Device.commandStatePairZ).default(() => ({})),
-    })
-    .default(() => ({ channels: {} })),
-  [DI_PORT_TYPE]: z
-    .object({ channels: z.record(z.string(), channel.keyZ).default(() => ({})) })
-    .default(() => ({ channels: {} })),
-  [DO_PORT_TYPE]: z
-    .object({
-      channels: z.record(z.string(), Device.commandStatePairZ).default(() => ({})),
-    })
-    .default(() => ({ channels: {} })),
-});
-export type Properties = z.infer<typeof propertiesZ>;
-
-export const ZERO_PROPERTIES: Properties = {
-  identifier: "",
-  readIndex: 0,
-  thermocoupleIndex: 0,
-  writeStateIndex: 0,
-  [AI_PORT_TYPE]: { channels: {} },
-  [AO_PORT_TYPE]: { channels: {} },
-  [DI_PORT_TYPE]: { channels: {} },
-  [DO_PORT_TYPE]: { channels: {} },
+/** The volts that a DAC port of each model gives. */
+export const DAC_RANGES: Record<Model, closedBounds.ClosedBounds> = {
+  [T4_MODEL]: { lower: 0, upper: 5 },
+  [T7_MODEL]: { lower: 0, upper: 5 },
+  [T8_MODEL]: { lower: 0, upper: 10 },
 };
-
-export interface Device extends device.Device<
-  typeof propertiesZ,
-  typeof makeZ,
-  typeof modelZ
-> {}
-
-export const SCHEMAS = {
-  properties: propertiesZ,
-  make: makeZ,
-  model: modelZ,
-} as const satisfies device.DeviceSchemas<
-  typeof propertiesZ,
-  typeof makeZ,
-  typeof modelZ
->;

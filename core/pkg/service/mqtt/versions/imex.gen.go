@@ -13,6 +13,7 @@ package versions
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v1"
@@ -31,6 +32,34 @@ const Latest = v3.Version
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
 	First:  v1.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "device", Type: "mqtt_broker"},
+		{
+			Path:     "entries.*.icd",
+			Type:     "icd",
+			Union:    "entries.*.type",
+			Variants: []string{"plain"},
+		},
+		{Path: "entries.*.messages.*.bindings.*.channel", Type: "channel"},
+		{Path: "entries.*.messages.*.bindings.*.scale", Type: "scale"},
+		{Path: "entries.*.messages.*.bindings.*.raw.channel", Type: "channel"},
+		{Path: "entries.*.messages.*.disabled_bindings.*.channel", Type: "channel"},
+		{Path: "entries.*.messages.*.disabled_bindings.*.scale", Type: "scale"},
+		{Path: "entries.*.messages.*.disabled_bindings.*.raw.channel", Type: "channel"},
+		{
+			Path:     "entries.*.channel",
+			Type:     "channel",
+			Union:    "entries.*.type",
+			Variants: []string{"sparkplug"},
+		},
+		{
+			Path:     "entries.*.scale",
+			Type:     "scale",
+			Union:    "entries.*.type",
+			Variants: []string{"sparkplug"},
+		},
+		{Path: "entries.*.raw.channel", Type: "channel"},
+	},
 	Decode: decodeReadConfig,
 }
 
@@ -38,10 +67,11 @@ func decodeReadConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (ReadConfig, error) {
 	switch version {
 	case v1.Version:
-		t1, err := imex.DecodeBlob[v1.ReadConfig](data, "mqtt.ReadConfig", version)
+		t1, err := imex.DecodeBlob[v1.ReadConfig](data, "mqtt.ReadConfig", version, opts...)
 		if err != nil {
 			return ReadConfig{}, err
 		}
@@ -55,7 +85,7 @@ func decodeReadConfig(
 		}
 		return t3, nil
 	case v2.Version:
-		t2, err := imex.DecodeBlob[v2.ReadConfig](data, "mqtt.ReadConfig", version)
+		t2, err := imex.DecodeBlob[v2.ReadConfig](data, "mqtt.ReadConfig", version, opts...)
 		if err != nil {
 			return ReadConfig{}, err
 		}
@@ -65,7 +95,7 @@ func decodeReadConfig(
 		}
 		return t3, nil
 	case v3.Version:
-		return imex.DecodeBlob[ReadConfig](data, "mqtt.ReadConfig", version)
+		return imex.DecodeBlob[ReadConfig](data, "mqtt.ReadConfig", version, opts...)
 	}
 	return ReadConfig{}, imex.NewErrUnsupportedVersion("mqtt.ReadConfig", version, Latest)
 }
@@ -75,6 +105,33 @@ func decodeReadConfig(
 var WriteConfigLadder = imex.Ladder[WriteConfig]{
 	First:  v1.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "device", Type: "mqtt_broker"},
+		{
+			Path:     "targets.*.icd",
+			Type:     "icd",
+			Union:    "targets.*.type",
+			Variants: []string{"plain"},
+		},
+		{
+			Path:     "targets.*.message.bindings.*.channel",
+			Type:     "channel",
+			Union:    "targets.*.message.bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "targets.*.message.disabled_bindings.*.channel",
+			Type:     "channel",
+			Union:    "targets.*.message.disabled_bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "targets.*.command.channel",
+			Type:     "channel",
+			Union:    "targets.*.command.type",
+			Variants: []string{"channel"},
+		},
+	},
 	Decode: decodeWriteConfig,
 }
 
@@ -82,10 +139,11 @@ func decodeWriteConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (WriteConfig, error) {
 	switch version {
 	case v1.Version:
-		t1, err := imex.DecodeBlob[v1.WriteConfig](data, "mqtt.WriteConfig", version)
+		t1, err := imex.DecodeBlob[v1.WriteConfig](data, "mqtt.WriteConfig", version, opts...)
 		if err != nil {
 			return WriteConfig{}, err
 		}
@@ -95,7 +153,7 @@ func decodeWriteConfig(
 		}
 		return t3, nil
 	case v2.Version:
-		t2, err := imex.DecodeBlob[v2.WriteConfig](data, "mqtt.WriteConfig", version)
+		t2, err := imex.DecodeBlob[v2.WriteConfig](data, "mqtt.WriteConfig", version, opts...)
 		if err != nil {
 			return WriteConfig{}, err
 		}
@@ -105,7 +163,7 @@ func decodeWriteConfig(
 		}
 		return t3, nil
 	case v3.Version:
-		return imex.DecodeBlob[WriteConfig](data, "mqtt.WriteConfig", version)
+		return imex.DecodeBlob[WriteConfig](data, "mqtt.WriteConfig", version, opts...)
 	}
 	return WriteConfig{}, imex.NewErrUnsupportedVersion("mqtt.WriteConfig", version, Latest)
 }
@@ -122,22 +180,23 @@ func decodeScanConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (ScanConfig, error) {
 	switch version {
 	case v1.Version:
-		t1, err := imex.DecodeBlob[v1.ScanConfig](data, "mqtt.ScanConfig", version)
+		t1, err := imex.DecodeBlob[v1.ScanConfig](data, "mqtt.ScanConfig", version, opts...)
 		if err != nil {
 			return ScanConfig{}, err
 		}
 		return t1, nil
 	case v2.Version:
-		t2, err := imex.DecodeBlob[v2.ScanConfig](data, "mqtt.ScanConfig", version)
+		t2, err := imex.DecodeBlob[v2.ScanConfig](data, "mqtt.ScanConfig", version, opts...)
 		if err != nil {
 			return ScanConfig{}, err
 		}
 		return t2, nil
 	case v3.Version:
-		return imex.DecodeBlob[ScanConfig](data, "mqtt.ScanConfig", version)
+		return imex.DecodeBlob[ScanConfig](data, "mqtt.ScanConfig", version, opts...)
 	}
 	return ScanConfig{}, imex.NewErrUnsupportedVersion("mqtt.ScanConfig", version, Latest)
 }
@@ -147,6 +206,16 @@ func decodeScanConfig(
 var EdgeConfigLadder = imex.Ladder[EdgeConfig]{
 	First:  v1.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "device", Type: "mqtt_broker"},
+		{Path: "tags.*.channel", Type: "channel"},
+		{
+			Path:     "tags.*.command.channel",
+			Type:     "channel",
+			Union:    "tags.*.command.type",
+			Variants: []string{"channel"},
+		},
+	},
 	Decode: decodeEdgeConfig,
 }
 
@@ -154,22 +223,31 @@ func decodeEdgeConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (EdgeConfig, error) {
 	switch version {
 	case v1.Version:
-		t1, err := imex.DecodeBlob[v1.EdgeConfig](data, "mqtt.EdgeConfig", version)
+		t1, err := imex.DecodeBlob[v1.EdgeConfig](data, "mqtt.EdgeConfig", version, opts...)
 		if err != nil {
 			return EdgeConfig{}, err
 		}
-		return t1, nil
+		t3, err := v3.MigrateEdgeConfig(ctx, t1)
+		if err != nil {
+			return EdgeConfig{}, err
+		}
+		return t3, nil
 	case v2.Version:
-		t2, err := imex.DecodeBlob[v2.EdgeConfig](data, "mqtt.EdgeConfig", version)
+		t2, err := imex.DecodeBlob[v2.EdgeConfig](data, "mqtt.EdgeConfig", version, opts...)
 		if err != nil {
 			return EdgeConfig{}, err
 		}
-		return t2, nil
+		t3, err := v3.MigrateEdgeConfig(ctx, t2)
+		if err != nil {
+			return EdgeConfig{}, err
+		}
+		return t3, nil
 	case v3.Version:
-		return imex.DecodeBlob[EdgeConfig](data, "mqtt.EdgeConfig", version)
+		return imex.DecodeBlob[EdgeConfig](data, "mqtt.EdgeConfig", version, opts...)
 	}
 	return EdgeConfig{}, imex.NewErrUnsupportedVersion("mqtt.EdgeConfig", version, Latest)
 }

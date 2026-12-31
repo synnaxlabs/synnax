@@ -27,7 +27,9 @@ var _ = Describe("Migration", func() {
 		func(ctx SpecContext) {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v8.Key, v8.LinePlot]{DB: db}))
+			MustOpen(
+				gorp.OpenTable(ctx, gorp.TableConfig[v8.Key, *v8.LinePlot]{DB: db}),
+			)
 			proj := uuid.New()
 			owned := v8.LinePlot{Key: uuid.New(), Name: "Owned", Project: &proj}
 			ranged := v8.LinePlot{
@@ -35,8 +37,8 @@ var _ = Describe("Migration", func() {
 				Name:  "Ranged",
 				Range: new(uuid.New()),
 			}
-			Expect(gorp.NewCreate[v8.Key, v8.LinePlot]().
-				Entries(&[]v8.LinePlot{owned, ranged}).
+			Expect(gorp.NewCreate[v8.Key, *v8.LinePlot]().
+				Entries(&[]*v8.LinePlot{&owned, &ranged}).
 				Exec(ctx, db)).To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:         db,
@@ -44,8 +46,7 @@ var _ = Describe("Migration", func() {
 				Migrations: []gorp.Migration{v9.RangeMigration, v9.Migration},
 			})).To(Succeed())
 			var stored []v9.LinePlot
-			Expect(gorp.NewRetrieve[v9.Key, v9.LinePlot]().
-				Entries(&stored).
+			Expect(gorp.BindValues(gorp.NewRetrieve[v9.Key, *v9.LinePlot](), &stored).
 				Exec(ctx, db)).To(Succeed())
 			Expect(stored).To(ConsistOf(SatisfyAll(
 				HaveField("Key", owned.Key),

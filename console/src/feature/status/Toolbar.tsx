@@ -147,7 +147,7 @@ export const TOOLBAR: Nav.Toolbar = {
   content: <Content />,
   tooltip: "Statuses",
   name: "statuses",
-  keys: ["S"],
+  keys: ["Alt+S"],
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 400 },
   useVisible: () => Access.useRetrieveGranted(status.TYPE_RESOURCE_ID),

@@ -13,16 +13,22 @@ import {
   createChannelGroup,
   createTestClient,
   holdRequests,
+  newCalculatedChannel,
   newVirtualChannel,
   spyOnSend,
 } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { id } from "@synnaxlabs/x";
+import { List } from "@synnaxlabs/lyra/list";
+import { Menu } from "@synnaxlabs/lyra/menu";
+import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
+import { clickInPage, fillInPage } from "@synnaxlabs/lyra/testutil";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { color, id } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { describe, expect, it, type Mock, vi } from "vitest";
+import { type Locator, page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
 import { Channel } from "@/channel";
@@ -31,30 +37,22 @@ import { createSynnaxWrapper } from "@/testutil";
 const TRIGGER_CLASS = "pluto-channel__trigger";
 const FOLDER_CLASS = "pluto-channel__folder";
 
+const queryTrigger = (within: Element): HTMLElement | null =>
+  within.querySelector<HTMLElement>(`.${TRIGGER_CLASS}`);
+
+const triggerText = (within: Element): string =>
+  queryTrigger(within)?.textContent ?? "";
+
 describe("Channel select", () => {
   const Wrapper = createSynnaxWrapper({ client: null });
-
-  it("should mark the single select's trigger so forms can widen it", async () => {
-    const c = await render(<Channel.SelectSingle value={0} onChange={vi.fn()} />, {
-      wrapper: Wrapper,
-    });
-    expect(c.container.querySelector(`.${TRIGGER_CLASS}`)).not.toBeNull();
-  });
 
   it("should show the select's own icon when no channel is selected", async () => {
     const c = await render(
       <Channel.SelectSingle value={0} onChange={vi.fn()} icon={<Icon.Time />} />,
       { wrapper: Wrapper },
     );
-    const trigger = c.container.querySelector(`.${TRIGGER_CLASS}`);
+    const trigger = queryTrigger(c.container);
     expect(trigger?.querySelector(".lyra-icon--time")).not.toBeNull();
-  });
-
-  it("should mark the multiple select's trigger so forms can widen it", async () => {
-    const c = await render(<Channel.SelectMultiple value={[]} onChange={vi.fn()} />, {
-      wrapper: Wrapper,
-    });
-    expect(c.container.querySelector(`.${TRIGGER_CLASS}`)).not.toBeNull();
   });
 
   it("should keep the single select's trigger mark beside the caller's trigger props", async () => {
@@ -66,7 +64,7 @@ describe("Channel select", () => {
       />,
       { wrapper: Wrapper },
     );
-    const trigger = c.container.querySelector(`.${TRIGGER_CLASS}`);
+    const trigger = queryTrigger(c.container);
     expect(trigger?.classList.contains("custom")).toBe(true);
     expect(trigger?.classList.contains("lyra-btn--shadow")).toBe(true);
   });
@@ -80,8 +78,157 @@ describe("Channel select", () => {
       />,
       { wrapper: Wrapper },
     );
-    const trigger = c.container.querySelector(`.${TRIGGER_CLASS}`);
+    const trigger = queryTrigger(c.container);
     expect(trigger?.classList.contains("custom")).toBe(true);
+  });
+
+  describe("deleted channels", () => {
+    const client = createTestClient();
+    const Wrapper = createSynnaxWrapper({ client });
+
+    it("should say that the single select's channel is deleted", async () => {
+      const ch = await newVirtualChannel(client);
+      await client.channels.delete(ch.key);
+      const c = await render(
+        <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />,
+        { wrapper: Wrapper },
+      );
+      await expect
+        .element(c.getByRole("button", { name: "Channel" }))
+        .toHaveTextContent("Deleted channel");
+    });
+
+    it("should say that a channel is deleted once the Core deletes it", async () => {
+      const ch = await newVirtualChannel(client);
+      const c = await render(
+        <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />,
+        { wrapper: Wrapper },
+      );
+      await expect.element(c.getByText(ch.name, { exact: true })).toBeVisible();
+      await client.channels.delete(ch.key);
+      await expect
+        .element(c.getByRole("button", { name: "Channel" }))
+        .toHaveTextContent("Deleted channel");
+    });
+
+    it("should name a deleted channel beside a live one in the multiple select", async () => {
+      const [kept, gone] = await Promise.all([
+        newVirtualChannel(client),
+        newVirtualChannel(client),
+      ]);
+      await client.channels.delete(gone.key);
+      const c = await render(
+        <div style={{ width: 800 }}>
+          <Channel.SelectMultiple value={[kept.key, gone.key]} onChange={vi.fn()} />
+        </div>,
+        { wrapper: Wrapper },
+      );
+      await expect.element(c.getByText(kept.name, { exact: true })).toBeVisible();
+      await expect.element(c.getByText("Deleted channel")).toBeVisible();
+      await expect.element(c.getByText(gone.key.toString())).not.toBeInTheDocument();
+    });
+  });
+
+  describe("menu", () => {
+    const client = createTestClient();
+    const Wrapper = createSynnaxWrapper({ client });
+
+    const renderMenu: Channel.RenderMenu = ({ keys }) => (
+      <Menu.Menu>
+        <Menu.Item itemKey="open">{`menu for ${keys.join(",")}`}</Menu.Item>
+      </Menu.Menu>
+    );
+
+    const rightClick = async (target: Locator): Promise<void> => {
+      await expect.element(target).toBeVisible();
+      await userEvent.click(target, { button: "right" });
+    };
+
+    const expectMenu = async (key: channel.Key): Promise<void> =>
+      await expect
+        .element(page.getByRole("menuitem", { name: `menu for ${key}` }))
+        .toBeVisible();
+
+    interface OptionProps extends Pick<Channel.SelectSingleProps, "query"> {
+      onChange: () => void;
+    }
+
+    it.each<[string, (props: OptionProps) => ReactElement]>([
+      ["single", (props) => <Channel.SelectSingle value={0} {...props} />],
+      ["multiple", (props) => <Channel.SelectMultiple value={[]} {...props} />],
+    ])(
+      "should open the menu of a channel on its option in a %s select, and close the list when an item acts",
+      async (_, renderSelect) => {
+        const ch = await newVirtualChannel(client);
+        const query = { where: { key: { in: [ch.key] } } };
+        const onChange = vi.fn();
+        const c = await render(
+          <Channel.MenuProvider value={renderMenu}>
+            {renderSelect({ query, onChange })}
+          </Channel.MenuProvider>,
+          { wrapper: Wrapper },
+        );
+        await clickInPage(c.getByRole("button"));
+        const option = page.getByRole("option", { name: ch.name });
+        await rightClick(option);
+        await expectMenu(ch.key);
+        await userEvent.click(page.getByRole("menuitem"));
+        await expect.element(option).not.toBeInTheDocument();
+        expect(onChange).not.toHaveBeenCalled();
+      },
+    );
+
+    it("should open the menu of the chosen channel on the trigger", async () => {
+      const ch = await newVirtualChannel(client);
+      const c = await render(
+        <Channel.MenuProvider value={renderMenu}>
+          <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />
+        </Channel.MenuProvider>,
+        { wrapper: Wrapper },
+      );
+      await rightClick(c.getByText(ch.name, { exact: true }));
+      await expectMenu(ch.key);
+    });
+
+    it("should open the menu of one of several chosen channels on its tag", async () => {
+      const [a, b] = await Promise.all([
+        newVirtualChannel(client),
+        newVirtualChannel(client),
+      ]);
+      const c = await render(
+        <Channel.MenuProvider value={renderMenu}>
+          <div style={{ width: 800 }}>
+            <Channel.SelectMultiple value={[a.key, b.key]} onChange={vi.fn()} />
+          </div>
+        </Channel.MenuProvider>,
+        { wrapper: Wrapper },
+      );
+      await rightClick(c.getByText(b.name, { exact: true }));
+      await expectMenu(b.key);
+    });
+
+    it("should open no menu on a deleted channel", async () => {
+      const ch = await newVirtualChannel(client);
+      await client.channels.delete(ch.key);
+      const c = await render(
+        <Channel.MenuProvider value={renderMenu}>
+          <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />
+        </Channel.MenuProvider>,
+        { wrapper: Wrapper },
+      );
+      await rightClick(c.getByText("Deleted channel"));
+      await expect.element(page.getByRole("menuitem")).not.toBeInTheDocument();
+    });
+
+    it("should open no menu with no provider", async () => {
+      const ch = await newVirtualChannel(client);
+      const c = await render(
+        <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />,
+        { wrapper: Wrapper },
+      );
+      await rightClick(c.getByText(ch.name, { exact: true }));
+      await expect.element(page.getByRole("menuitem")).not.toBeInTheDocument();
+    });
   });
 
   describe("paths", () => {
@@ -108,25 +255,90 @@ describe("Channel select", () => {
         <Channel.SelectSingle value={0} onChange={vi.fn()} query={query} />,
         { wrapper: Wrapper },
       );
-      await c.getByRole("button").click();
+      await clickInPage(c.getByRole("button"));
       await expect.element(page.getByText(top.name, { exact: true })).toBeVisible();
       await expectFolder(`${outer.name}.${inner.name}`);
       await expectFolder(other.name);
       expect(document.querySelectorAll(`.${FOLDER_CLASS}`)).toHaveLength(2);
     });
 
-    it("should show the folders of the selected channel in the trigger", async () => {
+    it.each([Theming.SYNNAX_LIGHT, Theming.SYNNAX_DARK])(
+      "should keep the folder legible on the highlighted channel in $key",
+      async (theme) => {
+        const folder = await createChannelGroup(client);
+        const a = await newVirtualChannel(client, folder);
+        const b = await newVirtualChannel(client, folder);
+        const query = { where: { key: { in: [a.key, b.key] } } };
+        const c = await render(
+          <Theming.Provider theme={theme}>
+            <Channel.SelectSingle value={0} onChange={vi.fn()} query={query} />
+          </Theming.Provider>,
+          { wrapper: Wrapper },
+        );
+        await clickInPage(c.getByRole("button"));
+        const options = page.getByRole("option").filter({ hasText: folder.name });
+        const first = options.nth(0);
+        const second = options.nth(1);
+        await expect.element(second).toBeVisible();
+        const pathColor = (option: Locator) =>
+          computed(option.getByText(folder.name).element(), "color");
+        const expectHighlight = async (active: Locator, idle: Locator) => {
+          const background = () => computed(active.element(), "background-color");
+          await expect.poll(background).toBe(resolve("var(--pluto-fill-hover)"));
+          const foreground = pathColor(active);
+          expect(color.contrast(foreground, background())).toBeGreaterThanOrEqual(4.5);
+          expect(foreground).toBe(resolve("var(--pluto-gray-l10)"));
+          expect(pathColor(idle)).toBe(resolve("var(--pluto-gray-l9)"));
+        };
+        await userEvent.hover(second);
+        await userEvent.hover(first);
+        await expectHighlight(first, second);
+        await userEvent.keyboard("{ArrowDown}");
+        await expectHighlight(second, first);
+      },
+    );
+
+    it("should emphasize the selected path at rest and on hover", async () => {
       const folder = await createChannelGroup(client);
       const ch = await newVirtualChannel(client, folder);
-      const c = await render(
-        <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />,
-        { wrapper: Wrapper },
+      const query = { where: { key: { in: [ch.key] } } };
+      const c = await renderThemed(
+        <Wrapper>
+          <Channel.SelectSingle value={ch.key} onChange={vi.fn()} query={query} />
+        </Wrapper>,
       );
-      const triggerText = () =>
-        c.container.querySelector(`.${TRIGGER_CLASS}`)?.textContent ?? "";
-      await expect.poll(triggerText).toContain(ch.name);
-      await expect.poll(triggerText).toContain(folder.name);
+      await clickInPage(c.getByRole("button"));
+      const active = resolve("var(--pluto-gray-l10)");
+      const selected = page.getByRole("option", { selected: true });
+      const path = selected.getByText(folder.name);
+      await expect.element(path).toHaveStyle({ color: active });
+      await userEvent.hover(selected);
+      await expect.element(path).toHaveStyle({ color: active });
     });
+
+    it.each([false, true])(
+      "should keep the trigger path muted inside an option with selected=%s",
+      async (selected) => {
+        const folder = await createChannelGroup(client);
+        const ch = await newVirtualChannel(client, folder);
+        const c = await renderThemed(
+          <Wrapper>
+            <List.Item role="option" itemKey="tag" selected={selected}>
+              <div style={{ width: "600px" }}>
+                <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />
+              </div>
+            </List.Item>
+          </Wrapper>,
+        );
+        const trigger = c.getByRole("button");
+        const path = trigger.getByText(folder.name);
+        await expect.element(path).toBeVisible();
+        const idle = resolve("var(--pluto-gray-l9)");
+        expect(computed(path.element(), "color")).toBe(idle);
+        await userEvent.hover(trigger);
+        expect(computed(path.element(), "color")).toBe(idle);
+      },
+    );
 
     it("should show a cached channel in the trigger at once and its folders when its path arrives", async () => {
       const folder = await createChannelGroup(client);
@@ -138,12 +350,10 @@ describe("Channel select", () => {
         <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />,
         { wrapper: createSynnaxWrapper({ client: local }) },
       );
-      const triggerText = () =>
-        c.container.querySelector(`.${TRIGGER_CLASS}`)?.textContent ?? "";
-      await expect.poll(triggerText).toContain(ch.name);
-      expect(triggerText()).not.toContain(folder.name);
+      await expect.poll(() => triggerText(c.container)).toContain(ch.name);
+      expect(triggerText(c.container)).not.toContain(folder.name);
       release();
-      await expect.poll(triggerText).toContain(folder.name);
+      await expect.poll(() => triggerText(c.container)).toContain(folder.name);
     });
 
     it("should show the folders of a selected channel that the list leaves out", async () => {
@@ -160,9 +370,9 @@ describe("Channel select", () => {
         />,
         { wrapper: Wrapper },
       );
-      const trigger = c.container.querySelector<HTMLElement>(`.${TRIGGER_CLASS}`);
+      const trigger = queryTrigger(c.container);
       if (trigger == null) throw new Error("the select has no trigger");
-      await userEvent.click(trigger);
+      await clickInPage(trigger);
       await expect.element(page.getByText(other.name, { exact: true })).toBeVisible();
       const row = page.getByRole("option", { name: new RegExp(ch.name) });
       await expect.element(row.getByText(folder.name, { exact: true })).toBeVisible();
@@ -185,13 +395,14 @@ describe("Channel select", () => {
         </div>,
         { wrapper: Wrapper },
       );
-      const trigger = () => c.container.querySelector<HTMLElement>(`.${TRIGGER_CLASS}`);
+      const trigger = () => queryTrigger(c.container);
       await expect
         .poll(() => trigger()?.querySelector(`.${FOLDER_CLASS}`))
         .not.toBeNull();
       const label = trigger()?.querySelector<HTMLElement>(".lyra-select__label");
       expect(label?.textContent).toEqual(ch.name);
-      expect(label?.clientWidth).toBeGreaterThan(60);
+      expect(label?.clientWidth).toBeGreaterThan(0);
+      expect(label?.scrollWidth).toBeLessThanOrEqual(label?.clientWidth ?? 0);
       const el = trigger();
       expect(el?.scrollWidth).toBeLessThanOrEqual(el?.clientWidth ?? 0);
     });
@@ -205,7 +416,7 @@ describe("Channel select", () => {
         </div>,
         { wrapper: Wrapper },
       );
-      const trigger = () => c.container.querySelector<HTMLElement>(`.${TRIGGER_CLASS}`);
+      const trigger = () => queryTrigger(c.container);
       await expect
         .poll(() => trigger()?.querySelector(`.${FOLDER_CLASS}`))
         .not.toBeNull();
@@ -234,7 +445,7 @@ describe("Channel select", () => {
         </div>,
         { wrapper: Wrapper },
       );
-      const trigger = () => c.container.querySelector<HTMLElement>(`.${TRIGGER_CLASS}`);
+      const trigger = () => queryTrigger(c.container);
       await expect.poll(() => trigger()?.textContent ?? "").toContain(ch.name);
       const end = trigger()?.querySelector<HTMLElement>(
         ".lyra-select-single-trigger__end",
@@ -253,7 +464,7 @@ describe("Channel select", () => {
         />,
         { wrapper: Wrapper },
       );
-      await c.getByRole("button").click();
+      await clickInPage(c.getByRole("button"));
       await expectFolder(folder.name);
     });
   });
@@ -279,9 +490,9 @@ describe("Channel select", () => {
         <Channel.SelectSingle {...props} query={excluding(first.key)} />,
         { wrapper: Wrapper },
       );
-      await c.getByRole("button").click();
+      await clickInPage(c.getByRole("button"));
       const search = page.getByPlaceholder(/search/i);
-      await userEvent.fill(search, term);
+      await fillInPage(search, term);
       const searchElement = search.element();
       const text = (name: string) => page.getByText(name, { exact: true });
       await expect.element(text(second.name)).toBeInTheDocument();
@@ -300,15 +511,18 @@ describe("Channel select", () => {
   });
 
   describe("drops", () => {
-    const DROP_REGION_CLASS = "lyra-haul-drop-region";
     const TARGET = "Target";
+    interface DropProps {
+      onChange: Mock;
+      triggerProps: { "aria-label": string };
+    }
     // Like a line plot axis, the select hides the channels that a plot cannot draw.
     const NUMERIC: Channel.ListQuery = {
       where: { not: { dataType: { in: [DataType.STRING, DataType.JSON] } } },
     };
     const isNumeric = (ch: channel.Channel): boolean => !ch.dataType.isVariable;
     // Like the Sift selects, the select hides calculated channels.
-    const isStored = (ch: channel.Channel): boolean => !ch.isCalculated;
+    const isStored = (ch: channel.Channel): boolean => !ch.calculated;
 
     // The client checks a list query from its cache once it holds the keys of the
     // built-in channels, which it reads after it connects.
@@ -366,25 +580,33 @@ describe("Channel select", () => {
       const drag = async (keys: channel.Key[]): Promise<void> => {
         dragged = keys;
         fireEvent.dragStart(source.element(), { dataTransfer: new DataTransfer() });
-        await expect.element(every).toHaveClass(DROP_REGION_CLASS);
+        await expect.element(every).toHaveAttribute("data-droppable");
       };
       const element = page.getByRole("button", { name: TARGET }).element();
       const drop = () => fireEvent.drop(element, { dataTransfer: new DataTransfer() });
       return { client, numeric, text, drag, drop, element };
     };
 
-    it("should refuse a channel that a multiple select's query hides", async () => {
+    it.each<[string, (props: DropProps) => ReactElement]>([
+      [
+        "a multiple select's query",
+        (props) => <Channel.SelectMultiple value={[]} query={NUMERIC} {...props} />,
+      ],
+      [
+        "a single select's query",
+        (props) => <Channel.SelectSingle value={0} query={NUMERIC} {...props} />,
+      ],
+      [
+        "a select's filter",
+        (props) => <Channel.SelectMultiple value={[]} filter={isNumeric} {...props} />,
+      ],
+    ])("should refuse a channel that %s hides", async (_, select) => {
       const onChange = vi.fn();
       const { text, drag, drop, element } = await setUp(
-        <Channel.SelectMultiple
-          value={[]}
-          onChange={onChange}
-          query={NUMERIC}
-          triggerProps={{ "aria-label": TARGET }}
-        />,
+        select({ onChange, triggerProps: { "aria-label": TARGET } }),
       );
       await drag([text.key]);
-      expect(element).not.toHaveClass(DROP_REGION_CLASS);
+      expect(element).not.toHaveAttribute("data-droppable");
       drop();
       expect(onChange).not.toHaveBeenCalled();
     });
@@ -400,44 +622,12 @@ describe("Channel select", () => {
         />,
       );
       await drag([numeric.key, text.key]);
-      expect(element).toHaveClass(DROP_REGION_CLASS);
+      expect(element).toHaveAttribute("data-droppable");
       drop();
       expect(onChange).toHaveBeenCalledExactlyOnceWith(
         [numeric.key],
         expect.anything(),
       );
-    });
-
-    it("should refuse a channel that a single select's query hides", async () => {
-      const onChange = vi.fn();
-      const { text, drag, drop, element } = await setUp(
-        <Channel.SelectSingle
-          value={0}
-          onChange={onChange}
-          query={NUMERIC}
-          triggerProps={{ "aria-label": TARGET }}
-        />,
-      );
-      await drag([text.key]);
-      expect(element).not.toHaveClass(DROP_REGION_CLASS);
-      drop();
-      expect(onChange).not.toHaveBeenCalled();
-    });
-
-    it("should refuse a channel that a select's filter hides", async () => {
-      const onChange = vi.fn();
-      const { text, drag, drop, element } = await setUp(
-        <Channel.SelectMultiple
-          value={[]}
-          onChange={onChange}
-          filter={isNumeric}
-          triggerProps={{ "aria-label": TARGET }}
-        />,
-      );
-      await drag([text.key]);
-      expect(element).not.toHaveClass(DROP_REGION_CLASS);
-      drop();
-      expect(onChange).not.toHaveBeenCalled();
     });
 
     it("should refuse a calculated channel that a select's filter hides", async () => {
@@ -456,16 +646,15 @@ describe("Channel select", () => {
         dataType: DataType.FLOAT32,
         virtual: true,
       });
-      const calculated = await creator.channels.create({
-        name: `drop_${id.create()}`,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: `return ${source.name} * 2`,
-      });
+      const calculated = await newCalculatedChannel(
+        creator,
+        `return ${source.name} * 2`,
+        `drop_${id.create()}`,
+      );
       // A fetch without statuses caches a calculated channel with no status.
       await client.channels.retrieve([calculated.key]);
       await drag([calculated.key]);
-      expect(element).not.toHaveClass(DROP_REGION_CLASS);
+      expect(element).not.toHaveAttribute("data-droppable");
       drop();
       expect(onChange).not.toHaveBeenCalled();
     });
@@ -481,7 +670,7 @@ describe("Channel select", () => {
         />,
       );
       await drag([text.key]);
-      expect(element).toHaveClass(DROP_REGION_CLASS);
+      expect(element).toHaveAttribute("data-droppable");
       drop();
       expect(onChange).toHaveBeenCalledExactlyOnceWith([text.key], expect.anything());
     });

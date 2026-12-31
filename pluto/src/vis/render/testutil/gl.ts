@@ -16,8 +16,6 @@ export const GL_ENUMS = {
   UNSIGNED_BYTE: 3,
   STATIC_DRAW: 4,
   DYNAMIC_DRAW: 5,
-  LINE_STRIP: 6,
-  LINES: 7,
   VERTEX_SHADER: 8,
   FRAGMENT_SHADER: 9,
   COMPILE_STATUS: 10,
@@ -28,6 +26,9 @@ export const GL_ENUMS = {
   DITHER: 15,
   QUERY_RESULT_AVAILABLE: 16,
   QUERY_RESULT: 17,
+  TRIANGLE_STRIP: 18,
+  BLEND: 19,
+  LINK_STATUS: 20,
 };
 
 type Returns = Record<string, (...args: unknown[]) => unknown>;
@@ -38,8 +39,32 @@ const RETURNS: Returns = {
   createBuffer: () => ({}),
   createVertexArray: () => ({}),
   getShaderParameter: () => true,
+  getProgramParameter: () => true,
   getAttribLocation: () => 0,
-  getUniformLocation: () => ({}),
+  getUniformLocation: (_, name) => ({ name }),
+  isContextLost: () => false,
+};
+
+/** What a lost context returns: its queries give null, and its handles do nothing. */
+export const LOST: Returns = {
+  isContextLost: () => true,
+  getShaderParameter: () => null,
+  getShaderInfoLog: () => null,
+  getProgramParameter: () => null,
+  getProgramInfoLog: () => null,
+  getAttribLocation: () => -1,
+  getUniformLocation: () => null,
+};
+
+/** What a lost context returns in older browsers, such as Safari 26: no handles. */
+export const LOST_NO_HANDLES: Returns = {
+  ...LOST,
+  createProgram: () => null,
+  createShader: () => null,
+  createBuffer: () => null,
+  createVertexArray: () => null,
+  createFramebuffer: () => null,
+  createRenderbuffer: () => null,
 };
 
 export interface RecordingGL {

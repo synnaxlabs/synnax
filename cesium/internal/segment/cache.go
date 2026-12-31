@@ -37,7 +37,6 @@ type shard struct {
 }
 
 const (
-	// maxShards caps the shards of a cache.
 	maxShards = 32
 	// shardBlocks is the fewest blocks that a shard holds.
 	shardBlocks = 8
@@ -66,7 +65,7 @@ func held(b *block) bool { return b.refs > 0 }
 // hold shardBlocks blocks each.
 func NewCache(budget int) *Cache {
 	n := 1
-	for n < maxShards && budget/(2*n) >= shardBlocks*(BlockSize+variableTrailer) {
+	for n < maxShards && budget/(2*n) >= shardBlocks*(BlockSize+maxTrailer) {
 		n *= 2
 	}
 	c := &Cache{shards: make([]shard, n)}
@@ -76,7 +75,6 @@ func NewCache(budget int) *Cache {
 	return c
 }
 
-// shardOf returns the shard of the block at k.
 func (c *Cache) shardOf(k blockKey) *shard {
 	h := k.id*0x9E3779B97F4A7C15 ^ uint64(k.start/BlockSize)*0xC2B2AE3D27D4EB4F
 	return &c.shards[(h>>32)%uint64(len(c.shards))]

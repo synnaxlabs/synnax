@@ -12,10 +12,15 @@
 package v2
 
 import (
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	"regexp"
+
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/label/versions/v1"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
 // Key is a unique identifier for a label, represented as a UUID.
 type Key = v1.Key
@@ -25,6 +30,8 @@ type Key = v1.Key
 type Label struct {
 	// Key is the unique identifier for this label.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the label in files, links, and scripts. It is unique in the Core.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the label.
 	Name string `json:"name" msgpack:"name"`
 	// Color is the display color for visual identification of the label, a named color
@@ -35,7 +42,9 @@ type Label struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l Label) Validate() error {
-	v := validate.New("Label")
+	v := validate.New()
+	v.MaxLength("handle", l.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(l.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", l.Name)
 	v.Exec(func() error { return validate.PathedError(l.Color.Validate(), "color") })
 	return v.Error()

@@ -16,43 +16,6 @@ import "github.com/synnaxlabs/synnax/pkg/service/http/server/versions/v0"
 // Key uniquely identifies an HTTP server.
 type Key = v0.Key
 
-// Auth holds the credentials that the Driver sends with each request.
-type Auth = v0.Auth
-
-// AuthVariant is implemented by every Auth variant.
-type AuthVariant = v0.AuthVariant
-
-// AuthType is the "type" value that selects a variant of Auth.
-type AuthType = v0.AuthType
-
-const (
-	// NoneAuthType sends no credentials.
-	NoneAuthType AuthType = v0.NoneAuthType
-	// BearerAuthType sends a bearer token in the Authorization header.
-	BearerAuthType AuthType = v0.BearerAuthType
-	// BasicAuthType sends a user name and password with HTTP basic authentication.
-	BasicAuthType AuthType = v0.BasicAuthType
-	// APIKeyHeaderAuthType sends an API key in a request header.
-	APIKeyHeaderAuthType AuthType = v0.APIKeyHeaderAuthType
-	// APIKeyQueryParamAuthType sends an API key in a URL query parameter.
-	APIKeyQueryParamAuthType AuthType = v0.APIKeyQueryParamAuthType
-)
-
-// NoneAuth sends no credentials.
-type NoneAuth = v0.NoneAuth
-
-// BearerAuth sends a bearer token in the Authorization header.
-type BearerAuth = v0.BearerAuth
-
-// BasicAuth sends a user name and password with HTTP basic authentication.
-type BasicAuth = v0.BasicAuth
-
-// APIKeyHeaderAuth sends an API key in a request header.
-type APIKeyHeaderAuth = v0.APIKeyHeaderAuth
-
-// APIKeyQueryParamAuth sends an API key in a URL query parameter.
-type APIKeyQueryParamAuth = v0.APIKeyQueryParamAuth
-
 // BaseResponse carries the fields that every expected response shares.
 type BaseResponse = v0.BaseResponse
 
@@ -90,18 +53,6 @@ type NullResponse = v0.NullResponse
 
 // HealthCheck is the request that the Driver sends to check that a server answers.
 type HealthCheck = v0.HealthCheck
-
-// Request identifies the request that a write task sends.
-type Request = v0.Request
-
-// ReadRequest identifies the request that a read task polls.
-type ReadRequest = v0.ReadRequest
-
-// Read binds a value in the responses of a request to a channel.
-type Read = v0.Read
-
-// Write binds a request to the channel whose commands send it.
-type Write = v0.Write
 
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails = v0.StatusDetails

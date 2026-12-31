@@ -12,7 +12,9 @@
 package cluster
 
 import (
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/filter"
 )
@@ -77,9 +79,6 @@ type ScramSha256Auth = versions.ScramSha256Auth
 // ScramSha512Auth authenticates with the SASL SCRAM-SHA-512 mechanism.
 type ScramSha512Auth = versions.ScramSha512Auth
 
-// Read binds a value in the records of a topic to a channel.
-type Read = versions.Read
-
 // StatusDetails identifies the cluster and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
 
@@ -99,8 +98,16 @@ type Where struct {
 	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
 	// Key selects by key.
 	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Handle selects by handle.
+	Handle *filter.String `json:"handle,omitzero" msgpack:"handle,omitempty"`
 	// Name selects by name.
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Rack selects by rack.
 	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	// Groups matches the clusters in any of the given groups.
+	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
+	// Grouped matches the clusters in a group, or in no group when false.
+	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+	// Projects matches the clusters in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }

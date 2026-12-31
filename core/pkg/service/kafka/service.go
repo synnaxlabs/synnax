@@ -34,6 +34,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -87,6 +88,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -109,7 +113,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("kafka.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("icd", c.ICD)
@@ -127,29 +131,31 @@ type Service struct {
 	// Clusters stores Kafka clusters.
 	Clusters *cluster.Service
 	// Read stores kafka_read task configuration records.
-	Read *config.Service[ReadConfig]
+	Read *config.Service[ReadConfig, *ReadConfig]
 	// Write stores kafka_write task configuration records.
-	Write *config.Service[WriteConfig]
+	Write *config.Service[WriteConfig, *WriteConfig]
 	// Scan stores kafka_scan task configuration records.
-	Scan     *config.Service[ScanConfig]
+	Scan     *config.Service[ScanConfig, *ScanConfig]
 	resolver readResolver
 	writes   writeResolver
 	closer   xio.MultiCloser
+	cfg      ServiceConfig
 }
 
-// OpenService opens the Kafka service with the provided configuration.
-// If error is nil, the service is ready for use and must be closed by calling Close
-// to prevent resource leaks.
+// OpenService opens the Kafka service with the provided configuration. If error is nil,
+// the service is ready for use and must be closed by calling Close to prevent resource
+// leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
 	channels := icd.ReadChannels(cfg.Channel)
-	s = &Service{resolver: readResolver{
+	s = &Service{cfg: cfg, resolver: readResolver{
 		icds:         cfg.ICD,
 		enumerations: cfg.Enumeration,
 		channels:     channels,
+		imported:     icd.ImportChannels(cfg.Channel),
 		reads:        read.NewResolver(cfg.ICD, channels),
 		ins:          cfg.Instrumentation,
 	}}
@@ -167,7 +173,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Read, err = config.OpenService(
-		ctx, readServiceConfig(cfg, s.resolver),
+		ctx, s.readServiceConfig(cfg),
 	); !ok(err, s.Read) {
 		return nil, err
 	}
@@ -179,36 +185,21 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ins:          cfg.Instrumentation,
 	}
 	if s.Write, err = config.OpenService(
-		ctx, config.ServiceConfig[WriteConfig]{
-			DB:               cfg.DB,
-			References:       writeConfigReferences(),
-			Instrumentation:  cfg.Instrumentation,
-			Type:             WriteTaskType,
-			Ladder:           versions.WriteConfigLadder,
-			Migrations:       []gorp.Migration{v1.WriteMigration},
-			SetEntryKey:      (*WriteConfig).SetKey,
-			PatchEntry:       (*WriteConfig).Patch,
-			HashEntry:        (*WriteConfig).HashContent,
-			HashReferences:   s.writes.hash,
-			CheckReferences:  s.writes.checkReferences,
-			DetachReferences: s.writes.detachReferences,
-			HashedTables:     icd.HashedTables(),
-			ResolveEntry:     s.writes.resolve,
-			ValidateEntry:    (*WriteConfig).Validate,
-		},
+		ctx, s.writeServiceConfig(cfg),
 	); !ok(err, s.Write) {
 		return nil, err
 	}
 	if s.Scan, err = config.OpenService(
-		ctx, config.ServiceConfig[ScanConfig]{
+		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 			Type:            ScanTaskType,
+			Rates:           scanRates,
 			Ladder:          versions.ScanConfigLadder,
 			SetEntryKey:     (*ScanConfig).SetKey,
 			PatchEntry:      (*ScanConfig).Patch,
 			HashEntry:       (*ScanConfig).HashContent,
-			ValidateEntry:   validateScanConfig,
+			ValidateEntry:   (*ScanConfig).Validate,
 		},
 	); !ok(err, s.Scan) {
 		return nil, err
@@ -216,15 +207,43 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	return s, nil
 }
 
-// readServiceConfig returns the config of the read task config service, which resolves
-// records with resolver.
-func readServiceConfig(
+// writeServiceConfig returns the config of the store of write tasks, whose references
+// the resolver of s resolves.
+func (s *Service) writeServiceConfig(
 	cfg ServiceConfig,
-	resolver readResolver,
-) config.ServiceConfig[ReadConfig] {
-	return config.ServiceConfig[ReadConfig]{
+) config.ServiceConfig[WriteConfig, *WriteConfig] {
+	return config.ServiceConfig[WriteConfig, *WriteConfig]{
+		DB:               cfg.DB,
+		References:       writeConfigReferences(),
+		Points:           writePoints,
+		Slots:            s.writeSlots,
+		Instrumentation:  cfg.Instrumentation,
+		Type:             WriteTaskType,
+		Ladder:           versions.WriteConfigLadder,
+		Migrations:       []gorp.Migration{v1.WriteMigration},
+		SetEntryKey:      (*WriteConfig).SetKey,
+		PatchEntry:       (*WriteConfig).Patch,
+		HashEntry:        (*WriteConfig).HashContent,
+		HashReferences:   s.writes.hash,
+		CheckReferences:  s.writes.checkReferences,
+		DetachReferences: s.writes.detachReferences,
+		HashedTables:     hashedTables(),
+		ResolveEntry:     s.writes.resolve,
+		InlineReads:      inlineReads,
+		ValidateEntry:    (*WriteConfig).Validate,
+	}
+}
+
+// readServiceConfig returns the config of the read task config service, which resolves
+// records with the resolver of s.
+func (s *Service) readServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[ReadConfig, *ReadConfig] {
+	return config.ServiceConfig[ReadConfig, *ReadConfig]{
 		DB:               cfg.DB,
 		References:       readConfigReferences(),
+		Points:           readPoints,
+		Slots:            s.readSlots,
 		Instrumentation:  cfg.Instrumentation,
 		Type:             ReadTaskType,
 		Ladder:           versions.ReadConfigLadder,
@@ -232,11 +251,12 @@ func readServiceConfig(
 		SetEntryKey:      (*ReadConfig).SetKey,
 		PatchEntry:       (*ReadConfig).Patch,
 		HashEntry:        (*ReadConfig).HashContent,
-		HashReferences:   resolver.hash,
-		CheckReferences:  resolver.checkReferences,
-		DetachReferences: resolver.detachReferences,
-		HashedTables:     icd.HashedTables(),
-		ResolveEntry:     resolver.resolve,
+		HashReferences:   s.resolver.hash,
+		CheckReferences:  s.resolver.checkReferences,
+		CheckUnits:       s.resolver.checkUnits,
+		DetachReferences: s.resolver.detachReferences,
+		HashedTables:     hashedTables(),
+		ResolveEntry:     s.resolver.resolve,
 		ValidateEntry:    (*ReadConfig).Validate,
 	}
 }
@@ -249,3 +269,24 @@ func (s *Service) Close() error { return s.closer.Close() }
 func (s *Service) Stores() []config.Store {
 	return []config.Store{s.Read, s.Write, s.Scan}
 }
+
+// inlineReads returns the fields of c that hold a channel to send, in a config from
+// before ICDs.
+func inlineReads(c *WriteConfig) []*channel.Key {
+	if c.Inline == nil {
+		return nil
+	}
+	keys := make([]*channel.Key, len(c.Inline.Channels))
+	for i := range c.Inline.Channels {
+		keys[i] = &c.Inline.Channels[i].Channel
+	}
+	return keys
+}
+
+func scanRates(c *ScanConfig) []*telem.Rate {
+	return []*telem.Rate{&c.Rate}
+}
+
+// hashedTables returns the tables of the records that the hash of a config depends on:
+// those of its ICD messages, and the channels whose data types it binds.
+func hashedTables() []string { return append(icd.HashedTables(), "channel") }

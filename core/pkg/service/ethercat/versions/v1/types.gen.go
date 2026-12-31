@@ -20,6 +20,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
@@ -52,7 +53,7 @@ type BaseReadChannel struct {
 	Name string `json:"name" msgpack:"name"`
 	// Disabled is true when the channel is excluded from acquisition.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
-	// Channel is the Synnax channel that raw samples are written to.
+	// Channel is the Synnax channel that samples are written to.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Device is the key of the slave device the channel reads from.
 	Device device.Key `json:"device" msgpack:"device"`
@@ -185,7 +186,7 @@ func (u ReadChannel) Type() ReadChannelType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u ReadChannel) Validate() error {
-	v := validate.New("ReadChannel")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -362,7 +363,7 @@ func (u WriteChannel) Type() WriteChannelType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u WriteChannel) Validate() error {
-	v := validate.New("WriteChannel")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -407,27 +408,51 @@ func (r *ReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
+// When the input sets one of two fields where one bounds the other, the default of the
+// absent one moves to the given value if the pair would break the bound.
 func (r *ReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain ReadConfig
-	if reflect.ValueOf(*r).IsZero() {
+	fresh := reflect.ValueOf(*r).IsZero()
+	if fresh {
 		r.SetDefaults()
 	}
-	return json.UnmarshalDecode(dec, (*plain)(r))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&r.StreamRate, &r.SampleRate)
+	}
+	if err := json.UnmarshalDecode(dec, (*plain)(r)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
 func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	type plain ReadConfig
-	if reflect.ValueOf(*r).IsZero() {
+	fresh := reflect.ValueOf(*r).IsZero()
+	if fresh {
 		r.SetDefaults()
 	}
-	return dec.Decode((*plain)(r))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&r.StreamRate, &r.SampleRate)
+	}
+	if err := dec.Decode((*plain)(r)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	v.Exec(r.ReadConfig.Validate)
 	for i := range r.Channels {
 		v.Exec(func() error { return validate.PathedError(r.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
@@ -475,7 +500,7 @@ func (w *WriteConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteConfig) Validate() error {
-	v := validate.New("WriteConfig")
+	v := validate.New()
 	v.GreaterThanEq("state_rate", w.StateRate, 0)
 	v.GreaterThanEq("execution_rate", w.ExecutionRate, 0)
 	for i := range w.Channels {
@@ -516,7 +541,7 @@ func (s *ScanConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScanConfig) Validate() error {
-	v := validate.New("ScanConfig")
+	v := validate.New()
 	v.Exec(s.ScanConfig.Validate)
 	return v.Error()
 }

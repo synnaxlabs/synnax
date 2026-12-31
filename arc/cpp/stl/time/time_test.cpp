@@ -10,8 +10,10 @@
 #include <cstdint>
 #include <ctime>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -29,25 +31,29 @@
 #include "arc/cpp/runtime/node/factory.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/runtime/testutil/compile.h"
+#include "arc/cpp/runtime/testutil/stamps.h"
+#include "arc/cpp/stl/channels/channels.h"
+#include "arc/cpp/stl/channels/state.h"
+#include "arc/cpp/stl/series/state.h"
+#include "arc/cpp/stl/stateful/state.h"
 #include "arc/cpp/stl/strings/state.h"
+#include "arc/cpp/stl/testutil/testutil.h"
 #include "arc/cpp/stl/time/time.h"
 
 namespace arc::stl::time {
 /// @brief drops every warning, for tests that do not check them.
 const Reporter discard = [](const std::string &, const std::string &) {};
 
-runtime::node::Context make_context(
-    const x::telem::TimeSpan elapsed,
-    const runtime::node::RunReason reason = runtime::node::RunReason::TimerTick
-) {
-    return runtime::node::Context{
-        .cycle = {.elapsed = elapsed, .reason = reason},
-        .mark_changed = [](size_t) {},
-        .mark_self_changed = [] {},
-        .set_deadline = [](x::telem::TimeSpan, x::telem::TimeSpan) {},
-        .report_error = [](const x::errors::Error &) {},
-    };
+/// @brief returns a module on new state that drops every warning.
+std::shared_ptr<Module> new_module() {
+    return std::make_shared<Module>(
+        std::make_shared<strings::State>(),
+        std::make_shared<channels::State>(),
+        discard
+    );
 }
+
+using testutil::make_context;
 
 struct TickResult {
     bool fired = false;
@@ -73,20 +79,28 @@ TickResult tick(
     return r;
 }
 
+/// @returns params that hold one i64 param with the name and value.
+types::Params i64_params(const std::string &name, const x::json::json &value) {
+    types::Param param;
+    param.name = name;
+    param.type = types::Type{.kind = types::Kind::I64};
+    param.value = value;
+    types::Params params;
+    params.push_back(param);
+    return params;
+}
+
 struct TestSetup {
     ir::IR ir;
     std::shared_ptr<runtime::state::State> state;
 
     TestSetup(const std::string &type, const std::string &param_name, const int64_t ns):
         ir(build_ir(type, param_name, ns)),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        state(ASSERT_NIL_P(runtime::state::State::open(ir))) {}
 
-    runtime::state::Node make_node() { return ASSERT_NIL_P(state->node("timer")); }
+    [[nodiscard]] runtime::state::Node make_node() const {
+        return ASSERT_NIL_P(state->node("timer"));
+    }
 
 private:
     static ir::IR
@@ -117,43 +131,23 @@ private:
 };
 
 TEST(IntervalInputsTest, CreatesInputsFromValidParams) {
-    types::Param period_param;
-    period_param.name = "period";
-    period_param.type = types::Type{.kind = types::Kind::I64};
-    period_param.value = x::telem::SECOND.nanoseconds();
-    types::Params params;
-    params.push_back(period_param);
+    const auto params = i64_params("period", x::telem::SECOND.nanoseconds());
     const auto inputs = ASSERT_NIL_P(IntervalInputs::create(params));
     EXPECT_EQ(inputs.interval, x::telem::SECOND);
 }
 
 TEST(IntervalInputsTest, ReturnsErrorForNullPeriod) {
-    types::Param period_param;
-    period_param.name = "period";
-    period_param.type = types::Type{.kind = types::Kind::I64};
-    period_param.value = nullptr;
-    types::Params params;
-    params.push_back(period_param);
+    const auto params = i64_params("period", nullptr);
     ASSERT_OCCURRED_AS_P(IntervalInputs::create(params), x::errors::VALIDATION);
 }
 
 TEST(IntervalInputsTest, ReturnsErrorForZeroPeriod) {
-    types::Param period_param;
-    period_param.name = "period";
-    period_param.type = types::Type{.kind = types::Kind::I64};
-    period_param.value = 0;
-    types::Params params;
-    params.push_back(period_param);
+    const auto params = i64_params("period", 0);
     ASSERT_OCCURRED_AS_P(IntervalInputs::create(params), x::errors::VALIDATION);
 }
 
 TEST(IntervalInputsTest, ReturnsErrorForNegativePeriod) {
-    types::Param period_param;
-    period_param.name = "period";
-    period_param.type = types::Type{.kind = types::Kind::I64};
-    period_param.value = -x::telem::SECOND.nanoseconds();
-    types::Params params;
-    params.push_back(period_param);
+    const auto params = i64_params("period", -x::telem::SECOND.nanoseconds());
     ASSERT_OCCURRED_AS_P(IntervalInputs::create(params), x::errors::VALIDATION);
 }
 
@@ -172,34 +166,27 @@ TEST(IntervalInputsTest, AllowsZeroVarBoundPeriod) {
 }
 
 TEST(WaitInputsTest, CreatesInputsFromValidParams) {
-    types::Param duration_param;
-    duration_param.name = "duration";
-    duration_param.type = types::Type{.kind = types::Kind::I64};
-    duration_param.value = x::telem::SECOND.nanoseconds();
-    types::Params params;
-    params.push_back(duration_param);
+    const auto params = i64_params("duration", x::telem::SECOND.nanoseconds());
     const auto inputs = ASSERT_NIL_P(WaitInputs::create(params));
     EXPECT_EQ(inputs.duration, x::telem::SECOND);
 }
 
 TEST(WaitInputsTest, ReturnsErrorForNullDuration) {
-    types::Param duration_param;
-    duration_param.name = "duration";
-    duration_param.type = types::Type{.kind = types::Kind::I64};
-    duration_param.value = nullptr;
-    types::Params params;
-    params.push_back(duration_param);
+    const auto params = i64_params("duration", nullptr);
     ASSERT_OCCURRED_AS_P(WaitInputs::create(params), x::errors::VALIDATION);
 }
 
 TEST(WaitInputsTest, ReturnsErrorForZeroDuration) {
-    types::Param duration_param;
-    duration_param.name = "duration";
-    duration_param.type = types::Type{.kind = types::Kind::I64};
-    duration_param.value = 0;
-    types::Params params;
-    params.push_back(duration_param);
+    const auto params = i64_params("duration", 0);
     ASSERT_OCCURRED_AS_P(WaitInputs::create(params), x::errors::VALIDATION);
+}
+
+/// @brief expects factory to create the node of setup.
+void expect_creates(runtime::node::Factory &factory, const TestSetup &setup) {
+    const auto node = ASSERT_NIL_P(factory.create(
+        runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
+    ));
+    ASSERT_NE(node, nullptr);
 }
 
 /// @brief Test that module returns NOT_FOUND for non-time node types.
@@ -208,9 +195,9 @@ TEST(TimeModuleTest, ReturnsNotFoundForWrongType) {
     auto ir_node = setup.ir.nodes[0];
     ir_node.type = "not_a_time_node";
 
-    Module factory(std::make_shared<strings::State>(), discard);
+    const auto factory = new_module();
     ASSERT_OCCURRED_AS_P(
-        factory.create(runtime::node::Config(setup.ir, ir_node, setup.make_node())),
+        factory->create(runtime::node::Config(setup.ir, ir_node, setup.make_node())),
         x::errors::NOT_FOUND
     );
 }
@@ -218,64 +205,44 @@ TEST(TimeModuleTest, ReturnsNotFoundForWrongType) {
 /// @brief Test that module creates an Interval node from valid configuration.
 TEST(TimeModuleTest, CreatesIntervalNode) {
     TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
-    Module factory(std::make_shared<strings::State>(), discard);
-    const auto node = ASSERT_NIL_P(factory.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
-    ));
-    ASSERT_NE(node, nullptr);
+    expect_creates(*new_module(), setup);
 }
 
 /// @brief Test that MultiFactory strips prefix for qualified time.interval type.
 TEST(TimeModuleTest, CreatesIntervalNodeQualifiedViaMultiFactory) {
     TestSetup setup("time.interval", "period", x::telem::SECOND.nanoseconds());
-    auto module = std::make_shared<Module>(std::make_shared<strings::State>(), discard);
-    runtime::node::MultiFactory multi({module});
-    const auto node = ASSERT_NIL_P(multi.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
-    ));
-    ASSERT_NE(node, nullptr);
+    runtime::node::MultiFactory multi({new_module()});
+    expect_creates(multi, setup);
 }
 
 /// @brief it should create the deprecated bare interval through a MultiFactory.
 TEST(TimeModuleTest, CreatesIntervalNodeBareViaMultiFactory) {
     TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
-    auto module = std::make_shared<Module>(std::make_shared<strings::State>(), discard);
-    runtime::node::MultiFactory multi({module});
-    const auto node = ASSERT_NIL_P(multi.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
-    ));
-    ASSERT_NE(node, nullptr);
+    runtime::node::MultiFactory multi({new_module()});
+    expect_creates(multi, setup);
 }
 
 /// @brief Test that module creates a Wait node from valid configuration.
 TEST(TimeModuleTest, CreatesWaitNode) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
-    Module factory(std::make_shared<strings::State>(), discard);
-    const auto node = ASSERT_NIL_P(factory.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
-    ));
-    ASSERT_NE(node, nullptr);
+    expect_creates(*new_module(), setup);
 }
 
 /// @brief Test that MultiFactory strips prefix for qualified time.wait type.
 TEST(TimeModuleTest, CreatesWaitNodeQualifiedViaMultiFactory) {
     TestSetup setup("time.wait", "duration", x::telem::SECOND.nanoseconds());
-    auto module = std::make_shared<Module>(std::make_shared<strings::State>(), discard);
-    runtime::node::MultiFactory multi({module});
-    const auto node = ASSERT_NIL_P(multi.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
-    ));
-    ASSERT_NE(node, nullptr);
+    runtime::node::MultiFactory multi({new_module()});
+    expect_creates(multi, setup);
 }
 
 /// @brief Test that shortest_span is set to the first interval when uninitialized.
 TEST(TimeModuleTest, ShortestSpanSetToFirstInterval) {
     TestSetup setup("interval", "period", (500 * x::telem::MILLISECOND).nanoseconds());
-    Module factory(std::make_shared<strings::State>(), discard);
-    ASSERT_NIL_P(factory.create(
+    const auto factory = new_module();
+    ASSERT_NIL_P(factory->create(
         runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
     ));
-    EXPECT_EQ(factory.shortest_span(), 500 * x::telem::MILLISECOND);
+    EXPECT_EQ(factory->shortest_span(), 500 * x::telem::MILLISECOND);
 }
 
 /// @brief Test that a zero var-bound period does not fold into the shortest span.
@@ -286,11 +253,11 @@ TEST(TimeModuleTest, ShortestSpanUnsetForZeroVarBoundPeriod) {
         .kind = types::Kind::VarRef,
         .elem = x::mem::indirect<types::Type>(types::Type{.kind = types::Kind::I64})
     };
-    Module factory(std::make_shared<strings::State>(), discard);
+    const auto factory = new_module();
     ASSERT_NIL_P(
-        factory.create(runtime::node::Config(setup.ir, ir_node, setup.make_node()))
+        factory->create(runtime::node::Config(setup.ir, ir_node, setup.make_node()))
     );
-    EXPECT_EQ(factory.shortest_span(), x::telem::TimeSpan::max());
+    EXPECT_EQ(factory->shortest_span(), x::telem::TimeSpan::max());
 }
 
 /// @brief Test that shortest_span is the shortest span across nodes.
@@ -298,29 +265,26 @@ TEST(TimeModuleTest, ShortestSpanIsTheMinimumAcrossNodes) {
     TestSetup setup1("interval", "period", (600 * x::telem::MILLISECOND).nanoseconds());
     TestSetup setup2("wait", "duration", (400 * x::telem::MILLISECOND).nanoseconds());
 
-    Module factory(std::make_shared<strings::State>(), discard);
-    ASSERT_NIL_P(factory.create(
+    const auto factory = new_module();
+    ASSERT_NIL_P(factory->create(
         runtime::node::Config(setup1.ir, setup1.ir.nodes[0], setup1.make_node())
     ));
-    ASSERT_NIL_P(factory.create(
+    ASSERT_NIL_P(factory->create(
         runtime::node::Config(setup2.ir, setup2.ir.nodes[0], setup2.make_node())
     ));
-    EXPECT_EQ(factory.shortest_span(), 400 * x::telem::MILLISECOND);
+    EXPECT_EQ(factory->shortest_span(), 400 * x::telem::MILLISECOND);
 }
 
 /// @brief Test that the module rejects a non-positive literal span.
 TEST(TimeModuleTest, RejectsNonPositiveLiteralSpan) {
     TestSetup wait("wait", "duration", 0);
-    Module factory(std::make_shared<strings::State>(), discard);
-    const auto result = factory.create(
+    const auto factory = new_module();
+    const auto result = factory->create(
         runtime::node::Config(wait.ir, wait.ir.nodes[0], wait.make_node())
     );
     EXPECT_TRUE(result.second.matches(x::errors::VALIDATION));
-    EXPECT_EQ(
-        result.second.data(),
-        "The duration parameter must be positive, not 0ns."
-    );
-    EXPECT_EQ(factory.shortest_span(), x::telem::TimeSpan::max());
+    EXPECT_EQ(result.second.data(), "The duration parameter must be positive, not 0s.");
+    EXPECT_EQ(factory->shortest_span(), x::telem::TimeSpan::max());
 }
 
 /// @brief Test that Interval fires when the interval is reached.
@@ -328,8 +292,7 @@ TEST(IntervalTest, FiresWhenIntervalReached) {
     TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
     Interval node(setup.make_node());
 
-    auto ctx = make_context(x::telem::SECOND);
-    ASSERT_NIL(node.next(ctx));
+    tick(node, x::telem::SECOND);
 
     auto checker = setup.make_node();
     const auto &output = checker.output(0);
@@ -342,19 +305,16 @@ TEST(IntervalTest, FiresRepeatedly) {
     TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
     Interval node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::SECOND);
-    ASSERT_NIL(node.next(ctx1));
+    tick(node, x::telem::SECOND);
 
     auto checker = setup.make_node();
     const auto &output = checker.output(0);
     EXPECT_EQ(output->size(), 1);
 
-    auto ctx2 = make_context(x::telem::SECOND * 2);
-    ASSERT_NIL(node.next(ctx2));
+    tick(node, x::telem::SECOND * 2);
     EXPECT_EQ(output->size(), 1);
 
-    auto ctx3 = make_context(x::telem::SECOND * 3);
-    ASSERT_NIL(node.next(ctx3));
+    tick(node, x::telem::SECOND * 3);
     EXPECT_EQ(output->size(), 1);
 }
 
@@ -364,7 +324,7 @@ TEST(IntervalTest, SetsTimestampOnFire) {
     Interval node(setup.make_node());
 
     auto ctx = make_context(x::telem::SECOND * 5);
-    ctx.cycle.now = x::telem::TimeStamp(3 * x::telem::SECOND);
+    ctx.cycle.now = x::telem::Timestamp(3 * x::telem::SECOND);
     ASSERT_NIL(node.next(ctx));
 
     auto checker = setup.make_node();
@@ -392,8 +352,7 @@ TEST(IntervalTest, DoesNotCallMarkChangedWhenNotFiring) {
     TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
     Interval node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::SECOND);
-    node.next(ctx1);
+    tick(node, x::telem::SECOND);
 
     int call_count = 0;
     auto ctx2 = make_context(x::telem::SECOND + x::telem::MILLISECOND * 100);
@@ -408,8 +367,7 @@ TEST(IntervalTest, IsOutputTruthyDelegatesToState) {
     TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
     Interval node(setup.make_node());
 
-    auto ctx = make_context(x::telem::SECOND);
-    node.next(ctx);
+    tick(node, x::telem::SECOND);
 
     EXPECT_TRUE(node.is_output_truthy(0));
 }
@@ -427,8 +385,7 @@ TEST(IntervalTest, IsOutputTruthyFalseForUnknownParam) {
     TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
     Interval node(setup.make_node());
 
-    auto ctx = make_context(x::telem::SECOND);
-    node.next(ctx);
+    tick(node, x::telem::SECOND);
 
     EXPECT_FALSE(node.is_output_truthy(7));
 }
@@ -438,8 +395,7 @@ TEST(IntervalTest, ResetAllowsImmediateFiring) {
     TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
     Interval node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::TimeSpan(0));
-    node.next(ctx1);
+    tick(node, x::telem::TimeSpan(0));
 
     auto checker = setup.make_node();
     const auto &output = checker.output(0);
@@ -452,8 +408,7 @@ TEST(IntervalTest, ResetAllowsImmediateFiring) {
 
     node.reset(ctx2);
 
-    auto ctx3 = make_context(x::telem::MILLISECOND * 600);
-    node.next(ctx3);
+    tick(node, x::telem::MILLISECOND * 600);
     EXPECT_EQ(output->size(), 1);
 }
 
@@ -510,7 +465,7 @@ TEST(IntervalTest, ParksAndReportsOnceOnNonPositivePeriod) {
     EXPECT_EQ(deadline_calls, 0);
     ASSERT_EQ(reported.size(), 1);
     EXPECT_TRUE(reported[0].matches(runtime::errors::WARNING));
-    EXPECT_EQ(reported[0].data(), "The interval period must be positive, not 0ns.");
+    EXPECT_EQ(reported[0].data(), "The interval period must be positive, not 0s.");
 }
 
 /// @brief Test that reset re-arms the non-positive period warning.
@@ -534,8 +489,7 @@ TEST(WaitTest, DoesNotFireBeforeDurationElapses) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     Wait node(setup.make_node());
 
-    auto ctx = make_context(x::telem::MILLISECOND * 500);
-    ASSERT_NIL(node.next(ctx));
+    tick(node, x::telem::MILLISECOND * 500);
 
     auto checker = setup.make_node();
     const auto &output = checker.output(0);
@@ -547,19 +501,16 @@ TEST(WaitTest, FiresOnceAfterDuration) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     Wait node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::TimeSpan(0));
-    ASSERT_NIL(node.next(ctx1));
+    tick(node, x::telem::TimeSpan(0));
 
     auto checker = setup.make_node();
     const auto &output = checker.output(0);
     EXPECT_EQ(output->size(), 0);
 
-    auto ctx2 = make_context(x::telem::SECOND - x::telem::NANOSECOND);
-    ASSERT_NIL(node.next(ctx2));
+    tick(node, x::telem::SECOND - x::telem::NANOSECOND);
     EXPECT_EQ(output->size(), 0);
 
-    auto ctx3 = make_context(x::telem::SECOND);
-    ASSERT_NIL(node.next(ctx3));
+    tick(node, x::telem::SECOND);
     EXPECT_EQ(output->size(), 1);
     EXPECT_EQ(output->at<uint8_t>(0), 1);
 }
@@ -569,19 +520,16 @@ TEST(WaitTest, DoesNotFireAgain) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     Wait node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::TimeSpan(0));
-    node.next(ctx1);
+    tick(node, x::telem::TimeSpan(0));
 
-    auto ctx2 = make_context(x::telem::SECOND);
-    node.next(ctx2);
+    tick(node, x::telem::SECOND);
 
     auto checker = setup.make_node();
     const auto &output = checker.output(0);
     EXPECT_EQ(output->size(), 1);
     output->resize(0);
 
-    auto ctx3 = make_context(x::telem::SECOND * 5);
-    node.next(ctx3);
+    tick(node, x::telem::SECOND * 5);
 
     EXPECT_EQ(output->size(), 0);
 }
@@ -591,8 +539,7 @@ TEST(WaitTest, ResetAllowsFiringAgain) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     Wait node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::TimeSpan(0));
-    node.next(ctx1);
+    tick(node, x::telem::TimeSpan(0));
 
     auto ctx2 = make_context(x::telem::SECOND);
     node.next(ctx2);
@@ -604,11 +551,9 @@ TEST(WaitTest, ResetAllowsFiringAgain) {
 
     node.reset(ctx2);
 
-    auto ctx3 = make_context(x::telem::SECOND * 2);
-    node.next(ctx3);
+    tick(node, x::telem::SECOND * 2);
 
-    auto ctx4 = make_context(x::telem::SECOND * 3);
-    node.next(ctx4);
+    tick(node, x::telem::SECOND * 3);
 
     EXPECT_EQ(output->size(), 1);
     EXPECT_EQ(output->at<uint8_t>(0), 1);
@@ -650,15 +595,13 @@ TEST(WaitTest, MeasuresDurationFromFirstNextCall) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     Wait node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::SECOND * 10);
-    node.next(ctx1);
+    tick(node, x::telem::SECOND * 10);
 
     auto checker = setup.make_node();
     const auto &output = checker.output(0);
     EXPECT_EQ(output->size(), 0);
 
-    auto ctx2 = make_context(x::telem::SECOND * 11);
-    node.next(ctx2);
+    tick(node, x::telem::SECOND * 11);
 
     EXPECT_EQ(output->size(), 1);
 }
@@ -670,18 +613,13 @@ TEST(WaitTest, StartsTimingFromChannelInputThatActivatesStage) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     Wait node(setup.make_node());
 
-    auto ctx1 = make_context(
-        x::telem::SECOND * 5,
-        runtime::node::RunReason::ChannelInput
-    );
-    node.next(ctx1);
+    tick(node, x::telem::SECOND * 5, runtime::node::RunReason::ChannelInput);
 
     auto checker = setup.make_node();
     const auto &output = checker.output(0);
     EXPECT_EQ(output->size(), 0);
 
-    auto ctx2 = make_context(x::telem::SECOND * 6);
-    node.next(ctx2);
+    tick(node, x::telem::SECOND * 6);
 
     EXPECT_EQ(output->size(), 1);
 }
@@ -693,8 +631,7 @@ TEST(WaitTest, StartsTimingFromChannelInputAfterReset) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     Wait node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::TimeSpan(0));
-    node.next(ctx1);
+    tick(node, x::telem::TimeSpan(0));
 
     auto ctx2 = make_context(x::telem::SECOND);
     node.next(ctx2);
@@ -706,15 +643,10 @@ TEST(WaitTest, StartsTimingFromChannelInputAfterReset) {
 
     node.reset(ctx2);
 
-    auto ctx3 = make_context(
-        x::telem::SECOND * 2,
-        runtime::node::RunReason::ChannelInput
-    );
-    node.next(ctx3);
+    tick(node, x::telem::SECOND * 2, runtime::node::RunReason::ChannelInput);
     EXPECT_EQ(output->size(), 0);
 
-    auto ctx4 = make_context(x::telem::SECOND * 3);
-    node.next(ctx4);
+    tick(node, x::telem::SECOND * 3);
 
     EXPECT_EQ(output->size(), 1);
 }
@@ -798,11 +730,10 @@ TEST(WaitTest, SetsTimestampOnFire) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     Wait node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::SECOND * 2);
-    node.next(ctx1);
+    tick(node, x::telem::SECOND * 2);
 
     auto ctx2 = make_context(x::telem::SECOND * 3);
-    ctx2.cycle.now = x::telem::TimeStamp(4 * x::telem::SECOND);
+    ctx2.cycle.now = x::telem::Timestamp(4 * x::telem::SECOND);
     node.next(ctx2);
 
     auto checker = setup.make_node();
@@ -816,8 +747,7 @@ TEST(WaitTest, CallsMarkChangedOnFire) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     Wait node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::TimeSpan(0));
-    node.next(ctx1);
+    tick(node, x::telem::TimeSpan(0));
 
     std::vector<size_t> marked;
     auto ctx2 = make_context(x::telem::SECOND);
@@ -846,11 +776,9 @@ TEST(WaitTest, IsOutputTruthyDelegatesToState) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     Wait node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::TimeSpan(0));
-    node.next(ctx1);
+    tick(node, x::telem::TimeSpan(0));
 
-    auto ctx2 = make_context(x::telem::SECOND);
-    node.next(ctx2);
+    tick(node, x::telem::SECOND);
 
     EXPECT_TRUE(node.is_output_truthy(0));
 }
@@ -865,15 +793,13 @@ TEST(WaitTest, ResetRestartsTimingFromZero) {
 
     node.reset(ctx1);
 
-    auto ctx2 = make_context(x::telem::SECOND * 5 + x::telem::MILLISECOND * 500);
-    node.next(ctx2);
+    tick(node, x::telem::SECOND * 5 + x::telem::MILLISECOND * 500);
 
     auto checker = setup.make_node();
     const auto &output = checker.output(0);
     EXPECT_EQ(output->size(), 0);
 
-    auto ctx3 = make_context(x::telem::SECOND * 6 + x::telem::MILLISECOND * 500);
-    node.next(ctx3);
+    tick(node, x::telem::SECOND * 6 + x::telem::MILLISECOND * 500);
 
     EXPECT_EQ(output->size(), 1);
 }
@@ -902,7 +828,7 @@ TEST(WaitTest, ParksAndReportsOnceOnNonPositiveDuration) {
     EXPECT_EQ(deadline_calls, 0);
     ASSERT_EQ(reported.size(), 1);
     EXPECT_TRUE(reported[0].matches(runtime::errors::WARNING));
-    EXPECT_EQ(reported[0].data(), "The wait duration must be positive, not 0ns.");
+    EXPECT_EQ(reported[0].data(), "The wait duration must be positive, not 0s.");
 }
 
 /// @brief An interval should fire on its deadline and not one nanosecond before it.
@@ -910,20 +836,17 @@ TEST(IntervalTest, FiresOnItsDeadlineAndNotBefore) {
     TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
     Interval node(setup.make_node());
 
-    auto ctx1 = make_context(x::telem::TimeSpan(0));
-    ASSERT_NIL(node.next(ctx1));
+    tick(node, x::telem::TimeSpan(0));
 
     auto checker = setup.make_node();
     const auto &output = checker.output(0);
     EXPECT_EQ(output->size(), 1);
     output->resize(0);
 
-    auto ctx2 = make_context(x::telem::SECOND - x::telem::NANOSECOND);
-    ASSERT_NIL(node.next(ctx2));
+    tick(node, x::telem::SECOND - x::telem::NANOSECOND);
     EXPECT_EQ(output->size(), 0);
 
-    auto ctx3 = make_context(x::telem::SECOND);
-    ASSERT_NIL(node.next(ctx3));
+    tick(node, x::telem::SECOND);
     EXPECT_EQ(output->size(), 1);
 }
 
@@ -1056,15 +979,11 @@ struct NowTestSetup {
     std::shared_ptr<runtime::state::State> state;
 
     NowTestSetup():
-        ir(build_ir()),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        ir(build_ir()), state(ASSERT_NIL_P(runtime::state::State::open(ir))) {}
 
-    runtime::state::Node make_node() { return ASSERT_NIL_P(state->node("now_node")); }
+    [[nodiscard]] runtime::state::Node make_node() const {
+        return ASSERT_NIL_P(state->node("now_node"));
+    }
 
 private:
     static ir::IR build_ir() {
@@ -1094,7 +1013,7 @@ TEST(NowTest, OutputsTheCycleStamp) {
     time::Now node(inputs, setup.make_node());
 
     auto ctx = make_context(x::telem::SECOND * 5);
-    ctx.cycle.now = x::telem::TimeStamp(3 * x::telem::SECOND);
+    ctx.cycle.now = x::telem::Timestamp(3 * x::telem::SECOND);
     bool changed = false;
     ctx.mark_changed = [&](size_t) { changed = true; };
     ASSERT_NIL(node.next(ctx));
@@ -1133,7 +1052,7 @@ TEST(NowTest, OutputAndOutputTimeMatch) {
     time::Now node(inputs, setup.make_node());
 
     auto ctx = make_context(x::telem::SECOND);
-    ctx.cycle.now = x::telem::TimeStamp(3 * x::telem::SECOND);
+    ctx.cycle.now = x::telem::Timestamp(3 * x::telem::SECOND);
     ASSERT_NIL(node.next(ctx));
 
     auto checker = setup.make_node();
@@ -1177,11 +1096,11 @@ TEST(NowTest, IsOutputTruthyFalseForUnknownParam) {
 /// @brief Now node does not affect shortest_span.
 TEST(TimeModuleTest, NowDoesNotAffectShortestSpan) {
     NowTestSetup setup;
-    Module factory(std::make_shared<strings::State>(), discard);
-    ASSERT_NIL_P(factory.create(
+    const auto factory = new_module();
+    ASSERT_NIL_P(factory->create(
         runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
     ));
-    EXPECT_EQ(factory.shortest_span(), x::telem::TimeSpan::max());
+    EXPECT_EQ(factory->shortest_span(), x::telem::TimeSpan::max());
 }
 
 /// @brief builds a config whose span input is var-bound: value holds the declared
@@ -1192,7 +1111,7 @@ class VarConfig {
     std::shared_ptr<runtime::state::State> state;
 
 public:
-    Module factory{std::make_shared<strings::State>(), discard};
+    const std::shared_ptr<Module> factory = new_module();
     std::unique_ptr<runtime::node::Node> node;
 
     VarConfig(
@@ -1201,13 +1120,8 @@ public:
         const x::telem::TimeSpan initial
     ):
         prog(build_ir(node_type, param, initial)),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = prog, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {
-        this->node = ASSERT_NIL_P(this->factory.create(
+        state(ASSERT_NIL_P(runtime::state::State::open(prog))) {
+        this->node = ASSERT_NIL_P(this->factory->create(
             runtime::node::Config(
                 this->prog,
                 this->prog.nodes[1],
@@ -1319,10 +1233,10 @@ TEST(IntervalVarTest, FiresImmediatelyAfterResetUsingTheLivePeriod) {
 
 TEST(IntervalVarTest, TakesTheShortestSpanFromTheDeclaredValueOnly) {
     VarConfig t("interval", "period", 100 * x::telem::MILLISECOND);
-    EXPECT_EQ(t.factory.shortest_span(), 100 * x::telem::MILLISECOND);
+    EXPECT_EQ(t.factory->shortest_span(), 100 * x::telem::MILLISECOND);
     t.set(x::telem::MILLISECOND);
     EXPECT_TRUE(tick(*t.node, x::telem::TimeSpan(0)).fired);
-    EXPECT_EQ(t.factory.shortest_span(), 100 * x::telem::MILLISECOND);
+    EXPECT_EQ(t.factory->shortest_span(), 100 * x::telem::MILLISECOND);
 }
 
 TEST(WaitVarTest, HonorsTheDeclaredInitialBeforeAnyWrite) {
@@ -1423,19 +1337,8 @@ compile_shortest(const synnax::Synnax &client, const std::string &source) {
             b.name
         )
     );
-    auto factory = std::make_shared<Module>(
-        std::make_shared<strings::State>(),
-        discard
-    );
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{
-                .ir = static_cast<const ir::IR &>(prog),
-                .channels = {}
-            },
-            runtime::errors::noop_handler
-        )
-    );
+    const auto factory = new_module();
+    const auto s = ASSERT_NIL_P(runtime::state::State::open(prog));
     runtime::node::MultiFactory multi({factory});
     for (const auto &n: prog.nodes) {
         auto [node, err] = multi.create(
@@ -1478,7 +1381,7 @@ time.interval(period=60ms) -> %b%
         ShortestCase{
             "two_intervals_fed_by_vars_never_reassigned",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     q := i64 ns(60ms)
     stage run {
@@ -1486,13 +1389,14 @@ sequence main {
         time.interval(period=q) -> %b%
     }
 }
+true => main()
 )",
             60
         },
         ShortestCase{
             "two_intervals_fed_by_vars_each_reassigned_with_a_literal",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     q := i64 ns(60ms)
     stage run {
@@ -1505,13 +1409,14 @@ sequence main {
         q = i64 ns(45ms)
     }
 }
+true => main()
 )",
             10
         },
         ShortestCase{
             "two_intervals_fed_by_vars_expression_reassignments_excluded",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     q := i64 ns(60ms)
     stage run {
@@ -1524,6 +1429,7 @@ sequence main {
         q = i64 ns(3 * 20ms)
     }
 }
+true => main()
 )",
             60
         },
@@ -1538,7 +1444,7 @@ time.wait(duration=50ms) -> %b%
         ShortestCase{
             "two_waits_fed_by_vars_each_reassigned_with_a_literal",
             R"(
-sequence main {
+sequence main() {
     d := i64 ns(80ms)
     e := i64 ns(50ms)
     stage run {
@@ -1551,13 +1457,14 @@ sequence main {
         e = i64 ns(35ms)
     }
 }
+true => main()
 )",
             30
         },
         ShortestCase{
             "interval_and_wait_fed_by_vars_never_reassigned",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     d := i64 ns(75ms)
     stage run {
@@ -1565,13 +1472,14 @@ sequence main {
         time.wait(duration=d) -> %b%
     }
 }
+true => main()
 )",
             75
         },
         ShortestCase{
             "interval_and_wait_fed_by_vars_each_reassigned_with_a_literal",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     d := i64 ns(80ms)
     stage run {
@@ -1584,13 +1492,14 @@ sequence main {
         d = i64 ns(30ms)
     }
 }
+true => main()
 )",
             30
         },
         ShortestCase{
             "interval_and_wait_fed_by_vars_expression_reassignments_excluded",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     d := i64 ns(75ms)
     stage run {
@@ -1603,13 +1512,14 @@ sequence main {
         d = i64 ns(3 * 15ms)
     }
 }
+true => main()
 )",
             75
         },
         ShortestCase{
             "literal_interval_and_reassigned_var_wait",
             R"(
-sequence main {
+sequence main() {
     d := i64 ns(60ms)
     stage run {
         time.interval(period=100ms) -> %a%
@@ -1620,13 +1530,14 @@ sequence main {
         d = i64 ns(45ms)
     }
 }
+true => main()
 )",
             45
         },
         ShortestCase{
             "var_interval_two_reassignment_sites",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     stage run {
         time.interval(period=p) -> %a%
@@ -1640,13 +1551,14 @@ sequence main {
         p = i64 ns(30ms)
     }
 }
+true => main()
 )",
             30
         },
         ShortestCase{
             "same_var_feeding_both_timer_kinds",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(40ms)
     stage run {
         time.interval(period=p) -> %a%
@@ -1657,13 +1569,14 @@ sequence main {
         p = i64 ns(30ms)
     }
 }
+true => main()
 )",
             30
         },
         ShortestCase{
             "reassignment_in_an_unreached_stage_still_counts",
             R"(
-sequence main {
+sequence main() {
     p := i64 ns(100ms)
     stage run {
         time.interval(period=p) -> %a%
@@ -1672,6 +1585,7 @@ sequence main {
         p = i64 ns(30ms)
     }
 }
+true => main()
 )",
             30
         }
@@ -1716,7 +1630,7 @@ TEST_P(ShortestSpanUnitTest, IsTheShortestSpanOfAVariableInAUnit) {
     const auto client = new_test_client();
     const auto shortest = compile_shortest(
         client,
-        "sequence main {\n    p := " + c.declared +
+        "sequence main() {\n    p := " + c.declared +
             R"(
     stage run {
         time.interval(period=p) -> %a%
@@ -1725,7 +1639,7 @@ TEST_P(ShortestSpanUnitTest, IsTheShortestSpanOfAVariableInAUnit) {
     }
     stage faster {
         p = )" +
-            c.reassigned + "\n    }\n}\n"
+            c.reassigned + "\n    }\n}\ntrue => main()\n"
     );
     EXPECT_EQ(shortest, c.expected);
     EXPECT_EQ(runtime::loop::Config().apply_defaults(shortest).mode, auto_mode(c.rate));
@@ -1849,7 +1763,7 @@ TEST_P(ShortestSpanRateTest, IsTheShortestSpanOfAnIntervalVariableInARateUnit) {
     const auto client = new_test_client();
     const auto shortest = compile_shortest(
         client,
-        "sequence main {\n    p := " + c.declared +
+        "sequence main() {\n    p := " + c.declared +
             R"(
     stage run {
         time.interval(period=p) -> %a%
@@ -1857,7 +1771,7 @@ TEST_P(ShortestSpanRateTest, IsTheShortestSpanOfAnIntervalVariableInARateUnit) {
     }
     stage faster {
         p = )" +
-            c.reassigned + "\n    }\n}\n"
+            c.reassigned + "\n    }\n}\ntrue => main()\n"
     );
     EXPECT_EQ(shortest, c.expected);
     EXPECT_EQ(runtime::loop::Config().apply_defaults(shortest).mode, auto_mode(c.rate));
@@ -1917,6 +1831,7 @@ struct FormatFixture {
     FormatFixture():
         str_state(std::make_shared<strings::State>()),
         mod(str_state,
+            std::make_shared<channels::State>(),
             [this](const std::string &message, const std::string &description) {
                 this->reports.emplace_back(message, description);
             }),
@@ -1979,10 +1894,10 @@ TEST(FormatTest, WarnsOnAnUnknownTimeZoneHandle) {
 /// @brief it should warn and return the empty string on an invalid zone.
 TEST(FormatTest, WarnsOnAnInvalidZone) {
     FormatFixture f;
-    EXPECT_EQ(f.format(0, "", "America/Denvr"), "");
+    EXPECT_EQ(f.format(0, "", "America/Nowhere"), "");
     ASSERT_EQ(f.reports.size(), 1);
     EXPECT_EQ(f.reports[0].first, "Failed to format timestamp");
-    EXPECT_EQ(f.reports[0].second, "The time zone \"America/Denvr\" is invalid.");
+    EXPECT_EQ(f.reports[0].second, "The time zone \"America/Nowhere\" is invalid.");
 }
 
 /// @brief it should format valid format and zone handles without a warning.
@@ -2285,11 +2200,481 @@ TEST(FormatTest, MatchesTheCLibraryOnSampledDays) {
         char buf[256];
         const size_t n = std::strftime(buf, sizeof(buf), format, &tm);
         ASSERT_GT(n, 0u) << sec;
-        const auto ts = x::telem::TimeStamp(sec * 1'000'000'000);
+        const auto ts = x::telem::Timestamp(sec * 1'000'000'000);
         EXPECT_EQ(strftime(ts, format), std::string(buf, n)) << sec;
         const size_t c_n = std::strftime(buf, sizeof(buf), standard_c, &tm);
         ASSERT_GT(c_n, 0u) << sec;
         EXPECT_EQ(strftime(ts, "%c"), std::string(buf, c_n)) << sec;
     }
+}
+
+namespace {
+/// @brief returns s with the clock and alignment that the Core and the bus give it.
+x::telem::Series on_clock(x::telem::Series s, const uint32_t clock, const uint64_t a) {
+    s.clock = clock;
+    s.alignment = x::telem::Alignment(a);
+    return s;
+}
+
+/// @brief returns a series of stamps on clock at alignment a.
+x::telem::Series
+stamps_on(const std::vector<int64_t> &stamps, const uint32_t clock, const uint64_t a) {
+    return on_clock(x::telem::Series(stamps, x::telem::TIMESTAMP_T), clock, a);
+}
+
+/// @brief returns the Arc type of a timestamp.
+types::Type timestamp_type() {
+    types::Type t{.kind = types::Kind::I64};
+    types::Unit unit;
+    unit.dimensions.time = 1;
+    unit.scale = 1;
+    unit.name = "ns";
+    t.unit = unit;
+    return t;
+}
+
+/// @brief returns a frame that writer published on the bus, with data on ch in time
+/// group group, and time as the time of that group.
+x::telem::Frame bus_frame(
+    const uint64_t writer,
+    const types::ChannelKey ch,
+    x::telem::Series data,
+    const uint32_t group,
+    x::telem::Series time
+) {
+    x::telem::Frame frame(2);
+    frame.writer = writer;
+    frame.groups = std::make_unique<std::vector<uint32_t>>();
+    frame.emplace(ch, std::move(data));
+    frame.groups->back() = group;
+    frame.emplace_time(group, std::move(time));
+    return frame;
+}
+
+const std::string_view OF_WAT = R"wat(
+(module
+  (import "channels" "read_f64" (func $read (param i32) (result f64)))
+  (import "time" "of" (func $of (param i32) (result i64)))
+  (func (export "read_and_of") (param i32) (result f64 i64)
+    (call $read (local.get 0))
+    (call $of (local.get 0)))
+)
+)wat";
+
+/// @brief a source node of a test program: an `of` or an `on` node of a channel.
+struct Source {
+    std::string key;
+    std::string type;
+    types::ChannelKey channel;
+};
+
+/// @brief what a source node emitted in one next: its data and its time.
+struct Emitted {
+    std::vector<int64_t> data;
+    std::vector<int64_t> time;
+};
+}
+
+/// @brief runs a guest that reads a channel and calls `time.of` in one call, and the
+/// `of` and `on` nodes of a program, over one channel state.
+class OfFixture {
+public:
+    std::shared_ptr<channels::State> channel_state;
+    std::shared_ptr<strings::State> str_state = std::make_shared<strings::State>();
+    ir::IR ir;
+    std::shared_ptr<runtime::state::State> state;
+    Module mod;
+    std::unordered_map<std::string, std::unique_ptr<runtime::node::Node>> nodes;
+    /// @brief the errors that the nodes reported.
+    std::vector<x::errors::Error> errors;
+    wasmtime::Engine engine;
+    wasmtime::Store store;
+    wasmtime::Linker linker;
+    wasmtime::Instance instance;
+
+    explicit OfFixture(
+        const std::vector<channels::Digest> &digests,
+        const std::vector<Source> &sources = {}
+    ):
+        channel_state(
+            std::make_shared<channels::State>(digests, testutil::groups_of(digests))
+        ),
+        ir(build_ir(sources)),
+        state(ASSERT_NIL_P(
+            runtime::state::State::open(
+                ir,
+                str_state,
+                std::make_shared<series::State>(),
+                std::make_shared<stateful::Variables>()
+            )
+        )),
+        mod(str_state, channel_state, discard),
+        store(engine),
+        linker(engine),
+        instance(setup_instance()) {
+        for (const auto &n: this->ir.nodes) {
+            runtime::node::Config cfg(
+                this->ir,
+                n,
+                ASSERT_NIL_P(this->state->node(n.key))
+            );
+            this->nodes[n.key] = n.type == "of"
+                                   ? ASSERT_NIL_P(this->mod.create(std::move(cfg)))
+                                   : ASSERT_NIL_P(
+                                         channels::create_source(
+                                             std::move(cfg),
+                                             this->channel_state,
+                                             channels::Emits::Data
+                                         )
+                                     );
+        }
+    }
+
+    /// @brief reads key and the stamp of the sample that the read gives, in one call
+    /// of the guest. reserve makes the stamps of an arrival, as the WASM node sets it.
+    std::pair<double, int64_t> read_and_of(
+        const types::ChannelKey key,
+        const channels::ReserveStamps &reserve = runtime::testutil::reserve_stamps()
+    ) {
+        this->channel_state->set_reserve_stamps(reserve);
+        auto fn = std::get<wasmtime::Func>(
+            this->instance.get(this->store, "read_and_of").value()
+        );
+        const auto result = fn.call(
+                                  this->store,
+                                  {wasmtime::Val(static_cast<int32_t>(key))}
+        )
+                                .unwrap();
+        return {result[0].f64(), result[1].i64()};
+    }
+
+    /// @brief runs the node of key once and returns what it emitted, or nullopt when it
+    /// did not fire.
+    std::optional<Emitted> next(
+        const std::string &key,
+        const channels::ReserveStamps &reserve = runtime::testutil::reserve_stamps()
+    ) {
+        bool fired = false;
+        auto ctx = testutil::make_context();
+        ctx.mark_changed = [&fired](size_t) { fired = true; };
+        ctx.reserve_stamps = reserve;
+        ctx.report_error = [this](const x::errors::Error &err) {
+            this->errors.push_back(err);
+        };
+        EXPECT_NIL(this->nodes.at(key)->next(ctx));
+        if (!fired) return std::nullopt;
+        const auto out = ASSERT_NIL_P(this->state->node(key));
+        Emitted e;
+        const auto &data = *out.output(0);
+        for (size_t i = 0; i < data.size(); i++)
+            e.data.push_back(
+                data.data_type() == x::telem::TIMESTAMP_T
+                    ? data.at<int64_t>(static_cast<int>(i))
+                    : static_cast<int64_t>(data.at<double>(static_cast<int>(i)))
+            );
+        e.time = out.output_time(0)->values<int64_t>();
+        if (data.data_type() == x::telem::TIMESTAMP_T) {
+            EXPECT_EQ(out.output_time(0)->data_type(), x::telem::TIMESTAMP_T);
+        }
+        return e;
+    }
+
+private:
+    static ir::IR build_ir(const std::vector<Source> &sources) {
+        ir::IR prog;
+        for (const auto &src: sources) {
+            ir::Node n;
+            n.key = src.key;
+            n.type = src.type;
+            types::Param out;
+            out.name = ir::default_output_param;
+            out.type = src.type == "of" ? timestamp_type()
+                                        : types::Type{.kind = types::Kind::F64};
+            n.outputs.push_back(out);
+            n.inputs.push_back(
+                testutil::param("channel", types::Kind::U32, src.channel)
+            );
+            prog.nodes.push_back(std::move(n));
+        }
+        return prog;
+    }
+
+    wasmtime::Instance setup_instance() {
+        channels::Module(this->channel_state, this->str_state)
+            .bind_to(this->linker, this->store);
+        this->mod.bind_to(this->linker, this->store);
+        auto wasm_mod = wasmtime::Module::compile(this->engine, OF_WAT).unwrap();
+        return this->linker.instantiate(this->store, wasm_mod).unwrap();
+    }
+};
+
+/// @brief it should create an of node only under its module, and not as a bare type.
+TEST(TimeModuleTest, HandlesOfOnlyUnderItsModule) {
+    const auto factory = new_module();
+    EXPECT_TRUE(factory->handles("of"));
+    EXPECT_FALSE(factory->handles_bare("of"));
+}
+
+/// @brief it should give the value of a read and the stamp of the same sample in one
+/// call.
+TEST(OfTest, BodyGivesTheValueAndItsStamp) {
+    OfFixture f({{.key = 1, .data_type = x::telem::FLOAT64_T}});
+    x::telem::Frame frame(2);
+    frame.emplace(1, on_clock(x::telem::Series(std::vector<double>{1.5, 2.5}), 2, 0));
+    frame.emplace_time(x::telem::NO_GROUP, stamps_on({100, 200}, 2, 0));
+    f.channel_state->ingest(frame);
+    const auto [value, stamp] = f.read_and_of(1);
+    EXPECT_DOUBLE_EQ(value, 2.5);
+    EXPECT_EQ(stamp, 200);
+}
+
+/// @brief it should give each of two channels on two clocks with equal alignments the
+/// stamp of its own clock.
+TEST(OfTest, BodyKeepsTwoClocksApart) {
+    OfFixture f({
+        {.key = 1, .data_type = x::telem::FLOAT64_T},
+        {.key = 2, .data_type = x::telem::FLOAT64_T},
+    });
+    x::telem::Frame frame(4);
+    frame.emplace(1, on_clock(x::telem::Series(1.0), 11, 0));
+    frame.emplace_time(x::telem::NO_GROUP, stamps_on({100}, 11, 0));
+    frame.emplace(2, on_clock(x::telem::Series(2.0), 21, 0));
+    frame.emplace_time(x::telem::NO_GROUP, stamps_on({900}, 21, 0));
+    f.channel_state->ingest(frame);
+    EXPECT_EQ(f.read_and_of(1).second, 100);
+    EXPECT_EQ(f.read_and_of(2).second, 900);
+}
+
+/// @brief it should give a channel the stamps of its new clock after a handoff.
+TEST(OfTest, BodyFollowsAHandoffToANewClock) {
+    OfFixture f({{.key = 1, .data_type = x::telem::FLOAT64_T}});
+    x::telem::Frame first(2);
+    first.emplace(1, on_clock(x::telem::Series(1.0), 11, 0));
+    first.emplace_time(x::telem::NO_GROUP, stamps_on({100}, 11, 0));
+    f.channel_state->ingest(first);
+    x::telem::Frame second(2);
+    second.emplace(1, on_clock(x::telem::Series(2.0), 21, 0));
+    second.emplace_time(x::telem::NO_GROUP, stamps_on({500}, 21, 0));
+    f.channel_state->ingest(second);
+    const auto [value, stamp] = f.read_and_of(1);
+    EXPECT_DOUBLE_EQ(value, 2.0);
+    EXPECT_EQ(stamp, 500);
+}
+
+/// @brief it should give zero for a channel with no sample, as a read gives zero.
+TEST(OfTest, BodyGivesZeroWithNoSample) {
+    OfFixture f({{.key = 1, .data_type = x::telem::FLOAT64_T}});
+    const auto [value, stamp] = f.read_and_of(1);
+    EXPECT_DOUBLE_EQ(value, 0);
+    EXPECT_EQ(stamp, 0);
+}
+
+/// @brief it should give zero for a sample whose time is not buffered.
+TEST(OfTest, BodyGivesZeroWithNoTime) {
+    OfFixture f({{.key = 1, .data_type = x::telem::FLOAT64_T}});
+    f.channel_state->ingest(x::telem::Frame(1, on_clock(x::telem::Series(3.0), 2, 0)));
+    const auto [value, stamp] = f.read_and_of(1);
+    EXPECT_DOUBLE_EQ(value, 3.0);
+    EXPECT_EQ(stamp, 0);
+}
+
+/// @brief it should give a body, and an of node, the stamps that come for a sample in a
+/// later frame.
+TEST(OfTest, GivesTheStampsOfALaterFrame) {
+    OfFixture f(
+        {{.key = 1, .data_type = x::telem::FLOAT64_T}},
+        {{.key = "of", .type = "of", .channel = 1}}
+    );
+    f.channel_state->ingest(x::telem::Frame(1, on_clock(x::telem::Series(3.0), 2, 1)));
+    EXPECT_FALSE(f.next("of").has_value());
+    x::telem::Frame out;
+    f.channel_state->flush_into(out, x::telem::Timestamp(1));
+    x::telem::Frame times;
+    times.emplace_time(x::telem::NO_GROUP, stamps_on({100, 200}, 2, 0));
+    f.channel_state->ingest(times);
+    EXPECT_EQ(f.read_and_of(1).second, 200);
+    const auto fired = f.next("of");
+    ASSERT_TRUE(fired.has_value());
+    EXPECT_EQ(fired.value().data, std::vector<int64_t>{200});
+    EXPECT_EQ(fired.value().time, std::vector<int64_t>{200});
+}
+
+/// @brief it should give a virtual series one set of arrival stamps, which a body
+/// takes from an on node that made them first.
+TEST(OfTest, VirtualSeriesGivesTheBodyTheStampsOfOn) {
+    OfFixture f(
+        {{.key = 1, .data_type = x::telem::FLOAT64_T, .is_virtual = true}},
+        {{.key = "on", .type = "on", .channel = 1}}
+    );
+    f.channel_state->ingest(
+        x::telem::Frame(
+            1,
+            on_clock(x::telem::Series(std::vector<double>{1, 2, 3}), 0, 0)
+        )
+    );
+    const auto fired = f.next(
+        "on",
+        runtime::testutil::reserve_stamps(x::telem::Timestamp(500))
+    );
+    ASSERT_TRUE(fired.has_value());
+    EXPECT_EQ(fired.value().time, (std::vector<int64_t>{500, 501, 502}));
+    const auto stamp = f.read_and_of(
+        1,
+        runtime::testutil::reserve_stamps(x::telem::Timestamp(900))
+    );
+    EXPECT_EQ(stamp.second, 502);
+}
+
+/// @brief it should give a body the arrival of a held series, and the on node that
+/// takes the series a cycle later stamps of that later cycle.
+TEST(OfTest, VirtualSeriesHeldGivesTheBodyItsArrival) {
+    OfFixture f(
+        {{.key = 1, .data_type = x::telem::FLOAT64_T, .is_virtual = true}},
+        {{.key = "on", .type = "on", .channel = 1}}
+    );
+    x::telem::Frame frame(
+        1,
+        on_clock(x::telem::Series(std::vector<double>{1, 2}), 0, 0)
+    );
+    frame.emplace(1, on_clock(x::telem::Series(std::vector<double>{3, 4}), 0, 2));
+    f.channel_state->ingest(frame);
+    const auto stamps_from = [](const std::int64_t first) {
+        return runtime::testutil::reserve_stamps(x::telem::Timestamp(first));
+    };
+    ASSERT_TRUE(f.next("on", stamps_from(100)).has_value());
+    x::telem::Frame out;
+    f.channel_state->flush_into(out, x::telem::Timestamp(100));
+    const auto fired = f.next("on", stamps_from(500));
+    ASSERT_TRUE(fired.has_value());
+    EXPECT_EQ(fired.value().data, (std::vector<int64_t>{3, 4}));
+    EXPECT_EQ(fired.value().time, (std::vector<int64_t>{500, 501}));
+    EXPECT_EQ(f.read_and_of(1, stamps_from(900)).second, 100);
+    f.channel_state->flush_into(out, x::telem::Timestamp(600));
+    EXPECT_EQ(f.read_and_of(1, stamps_from(900)).second, 100);
+}
+
+/// @brief it should give an on node the arrival stamps that a body made first.
+TEST(OfTest, VirtualSeriesGivesOnTheStampsOfTheBody) {
+    OfFixture f(
+        {{.key = 1, .data_type = x::telem::FLOAT64_T, .is_virtual = true}},
+        {{.key = "on", .type = "on", .channel = 1}}
+    );
+    f.channel_state->ingest(
+        x::telem::Frame(
+            1,
+            on_clock(x::telem::Series(std::vector<double>{1, 2, 3}), 0, 0)
+        )
+    );
+    EXPECT_EQ(
+        f.read_and_of(1, runtime::testutil::reserve_stamps(x::telem::Timestamp(700)))
+            .second,
+        702
+    );
+    const auto fired = f.next(
+        "on",
+        runtime::testutil::reserve_stamps(x::telem::Timestamp(900))
+    );
+    ASSERT_TRUE(fired.has_value());
+    EXPECT_EQ(fired.value().time, (std::vector<int64_t>{700, 701, 702}));
+}
+
+/// @brief it should emit the time series of each new series as data and as time.
+TEST(OfTest, FlowEmitsTheTimeOfEachNewSeries) {
+    OfFixture f(
+        {{.key = 1, .data_type = x::telem::FLOAT64_T}},
+        {{.key = "of", .type = "of", .channel = 1}}
+    );
+    x::telem::Frame first(2);
+    first.emplace(1, on_clock(x::telem::Series(std::vector<double>{1, 2}), 2, 0));
+    first.emplace_time(x::telem::NO_GROUP, stamps_on({100, 200}, 2, 0));
+    f.channel_state->ingest(first);
+    const auto a = f.next("of");
+    ASSERT_TRUE(a.has_value());
+    EXPECT_EQ(a.value().data, (std::vector<int64_t>{100, 200}));
+    EXPECT_EQ(a.value().time, (std::vector<int64_t>{100, 200}));
+    EXPECT_FALSE(f.next("of").has_value()) << "a series fires once";
+    x::telem::Frame second(2);
+    second.emplace(1, on_clock(x::telem::Series(3.0), 2, 2));
+    second.emplace_time(x::telem::NO_GROUP, stamps_on({300}, 2, 2));
+    f.channel_state->ingest(second);
+    const auto b = f.next("of");
+    ASSERT_TRUE(b.has_value());
+    EXPECT_EQ(b.value().data, (std::vector<int64_t>{300}));
+    EXPECT_EQ(b.value().time, (std::vector<int64_t>{300}));
+}
+
+/// @brief it should leave out the stamps of a series that does not convert to the data
+/// type of its channel, as an on node leaves out its samples.
+TEST(OfTest, FlowSkipsASeriesThatOnCannotRead) {
+    OfFixture f(
+        {{.key = 1, .data_type = x::telem::FLOAT64_T}},
+        {{.key = "of", .type = "of", .channel = 1},
+         {.key = "on", .type = "on", .channel = 1}}
+    );
+    x::telem::Frame text(2);
+    text.emplace(1, on_clock(x::telem::Series(std::vector<std::string>{"x"}), 2, 0));
+    text.emplace_time(x::telem::NO_GROUP, stamps_on({100}, 2, 0));
+    f.channel_state->ingest(text);
+    x::telem::Frame number(2);
+    number.emplace(1, on_clock(x::telem::Series(3.0), 2, 1));
+    number.emplace_time(x::telem::NO_GROUP, stamps_on({200}, 2, 1));
+    f.channel_state->ingest(number);
+    const auto on = f.next("on");
+    ASSERT_EQ(f.errors.size(), 1U);
+    const auto of = f.next("of");
+    ASSERT_EQ(f.errors.size(), 2U);
+    ASSERT_OCCURRED_AS(f.errors[1], f.errors[0]);
+    EXPECT_EQ(f.errors[1].data(), f.errors[0].data());
+    ASSERT_TRUE(on.has_value());
+    ASSERT_TRUE(of.has_value());
+    EXPECT_EQ(on.value().time, std::vector<int64_t>{200});
+    EXPECT_EQ(of.value().data, std::vector<int64_t>{200});
+}
+
+/// @brief it should give each of two channels on two clocks in one frame the time of
+/// its own clock, though their alignments are equal.
+TEST(OfTest, FlowKeepsTwoClocksInOneFrameApart) {
+    OfFixture f(
+        {
+            {.key = 1, .data_type = x::telem::FLOAT64_T},
+            {.key = 2, .data_type = x::telem::FLOAT64_T},
+        },
+        {{.key = "of_1", .type = "of", .channel = 1},
+         {.key = "of_2", .type = "of", .channel = 2}}
+    );
+    x::telem::Frame frame(4);
+    frame.emplace(1, on_clock(x::telem::Series(1.0), 11, 0));
+    frame.emplace_time(x::telem::NO_GROUP, stamps_on({100}, 11, 0));
+    frame.emplace(2, on_clock(x::telem::Series(2.0), 21, 0));
+    frame.emplace_time(x::telem::NO_GROUP, stamps_on({900}, 21, 0));
+    f.channel_state->ingest(frame);
+    const auto one = f.next("of_1");
+    const auto two = f.next("of_2");
+    ASSERT_TRUE(one.has_value());
+    ASSERT_TRUE(two.has_value());
+    EXPECT_EQ(one.value().data, std::vector<int64_t>{100});
+    EXPECT_EQ(two.value().data, std::vector<int64_t>{900});
+}
+
+/// @brief it should give a stored channel on the bus the time that its
+/// writer gave its group, in a body and in a flow.
+TEST(OfTest, StoredChannelOnTheBusTakesTheTimeOfItsGroup) {
+    OfFixture f(
+        {{.key = 10, .data_type = x::telem::FLOAT64_T}},
+        {{.key = "of", .type = "of", .channel = 10}}
+    );
+    f.channel_state->ingest(bus_frame(
+        7,
+        10,
+        on_clock(x::telem::Series(std::vector<double>{1, 2}), 0, 0),
+        0,
+        stamps_on({100, 200}, 0, 0)
+    ));
+    const auto [value, stamp] = f.read_and_of(10);
+    EXPECT_DOUBLE_EQ(value, 2);
+    EXPECT_EQ(stamp, 200);
+    const auto fired = f.next("of");
+    ASSERT_TRUE(fired.has_value());
+    EXPECT_EQ(fired.value().data, (std::vector<int64_t>{100, 200}));
 }
 }

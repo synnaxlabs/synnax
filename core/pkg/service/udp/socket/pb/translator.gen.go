@@ -15,6 +15,7 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	statuspb "github.com/synnaxlabs/synnax/pkg/service/status/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
@@ -82,10 +83,11 @@ func SocketToPB(r socket.Socket) (*Socket, error) {
 		return nil, err
 	}
 	pb := &Socket{
-		Rack:  uint32(r.Rack),
-		Name:  r.Name,
-		Key:   r.Key.String(),
-		Local: localVal,
+		Handle: r.Handle,
+		Rack:   uint32(r.Rack),
+		Name:   r.Name,
+		Key:    r.Key.String(),
+		Local:  localVal,
 	}
 	if r.Remote != nil {
 		var err error
@@ -100,6 +102,10 @@ func SocketToPB(r socket.Socket) (*Socket, error) {
 		if err != nil {
 			return nil, err
 		}
+	}
+	if r.Group != nil {
+		v := r.Group.String()
+		pb.Group = &v
 	}
 	return pb, nil
 }
@@ -125,6 +131,7 @@ func SocketFromPB(pb *Socket) (socket.Socket, error) {
 			return socket.Socket{}, err
 		}
 	}
+	r.Handle = pb.Handle
 	r.Rack = rack.Key(pb.Rack)
 	r.Name = pb.Name
 	if pb.Remote != nil {
@@ -140,6 +147,13 @@ func SocketFromPB(pb *Socket) (socket.Socket, error) {
 			return socket.Socket{}, err
 		}
 		r.Status = &val
+	}
+	if pb.Group != nil {
+		v, err := uuid.Parse(*pb.Group)
+		if err != nil {
+			return socket.Socket{}, err
+		}
+		r.Group = &v
 	}
 	defaults.FillGroups(&r)
 	return r, nil
@@ -329,6 +343,13 @@ func WhereToPB(r socket.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -342,6 +363,12 @@ func WhereToPB(r socket.Where) (*Where, error) {
 		if err != nil {
 			return nil, err
 		}
+	}
+	if r.Groups != nil {
+		pb.Groups = &GroupKeyList{Values: lo.Map(r.Groups, func(u group.Key, _ int) string { return uuid.UUID(u).String() })}
+	}
+	if r.Grouped != nil {
+		pb.Grouped = r.Grouped
 	}
 	return pb, nil
 }
@@ -380,6 +407,13 @@ func WhereFromPB(pb *Where) (socket.Where, error) {
 		}
 		r.Key = &val
 	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return socket.Where{}, err
+		}
+		r.Handle = &val
+	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)
 		if err != nil {
@@ -393,6 +427,26 @@ func WhereFromPB(pb *Where) (socket.Where, error) {
 			return socket.Where{}, err
 		}
 		r.Rack = &val
+	}
+	if pb.Groups != nil {
+		vals, err := func() ([]group.Key, error) {
+			result := make([]group.Key, len(pb.Groups.Values))
+			for i, s := range pb.Groups.Values {
+				parsed, err := uuid.Parse(s)
+				if err != nil {
+					return nil, err
+				}
+				result[i] = group.Key(parsed)
+			}
+			return result, nil
+		}()
+		if err != nil {
+			return socket.Where{}, err
+		}
+		r.Groups = xpb.ListValues(vals)
+	}
+	if pb.Grouped != nil {
+		r.Grouped = pb.Grouped
 	}
 	return r, nil
 }

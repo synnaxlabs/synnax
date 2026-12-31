@@ -78,7 +78,7 @@ export const waitWallGone = async (
 /** openProject creates an empty project from the projects screen of Synnax Desktop. */
 export const openProject = async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
-  const create = page.getByText("New project").first();
+  const create = page.getByText("Create project").first();
   await session.waitFor(create, 1800);
   await create.click();
   const name = page.locator(capture.MODAL).getByPlaceholder("Name").first();
@@ -99,7 +99,7 @@ export const findT7 = async (session: capture.CaptureSession): Promise<Locator> 
   const rack = capture.treeItem(page, "rack:", DRIVER);
   await session.waitFor(rack);
   await session.click(rack, { text: true });
-  const found = capture.treeItem(page, "device:", "LJM_dtT7");
+  const found = capture.treeItem(page, "labjack_device:", "LJM_dtT7");
   await waitWall(session, found, 60_000);
   return found;
 };

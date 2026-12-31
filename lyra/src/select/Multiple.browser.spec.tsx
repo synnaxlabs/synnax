@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { fireEvent, render, type RenderResult } from "@testing-library/react";
+import { fireEvent, render, type RenderResult, screen } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -17,29 +17,13 @@ import { Input } from "@/input";
 import { List } from "@/list";
 import type { Menu } from "@/menu";
 import { Select } from "@/select";
+import { renderTestItem, TEST_DATA, type TestEntry } from "@/select/testutil";
+import { dropHighlight, renderThemed } from "@/styletest";
 import { mockGeometry } from "@/testutil";
 import { Text } from "@/text";
 
 describe("Select.Multiple", () => {
   beforeAll(() => mockGeometry(100, 100));
-  interface TestEntry {
-    key: string;
-    name: string;
-  }
-  const testData: TestEntry[] = [
-    { key: "1", name: "First Item" },
-    { key: "2", name: "Second Item" },
-    { key: "3", name: "Third Item" },
-  ];
-  const listItemRenderProp = Component.renderProp((props: List.ItemProps<string>) => {
-    const { itemKey } = props;
-    const item = testData.find((i) => i.key === itemKey);
-    return (
-      <Select.Item {...props}>
-        <Text.Text>{item?.name} Option</Text.Text>
-      </Select.Item>
-    );
-  });
 
   const createSelectMultiple = (
     initialValue: string[] = [],
@@ -54,7 +38,7 @@ describe("Select.Multiple", () => {
       >,
     ) => {
       const { data, getItem, search } = List.useStaticData<string, TestEntry>({
-        data: testData,
+        data: TEST_DATA,
       });
       const [value, setValue] = useState<string[]>(initialValue);
       const handleChange = (keys: string[]) => {
@@ -71,7 +55,7 @@ describe("Select.Multiple", () => {
           onSearch={search}
           {...props}
         >
-          {listItemRenderProp}
+          {renderTestItem}
         </Select.Multiple>
       );
     };
@@ -80,6 +64,34 @@ describe("Select.Multiple", () => {
       onChange,
     };
   };
+
+  it("should name its dialog and its list after the trigger", () => {
+    const { SelectMultiple } = createSelectMultiple();
+    const c = render(<SelectMultiple initialVisible />);
+    const name = "Options for Test Items";
+    expect(c.getByRole("dialog", { name })).toBeTruthy();
+    expect(c.getByRole("listbox", { name })).toBeTruthy();
+  });
+
+  it("should show the missing text of a tag whose key names no item", () => {
+    const { SelectMultiple } = createSelectMultiple(["1", "gone"]);
+    const c = render(
+      <SelectMultiple
+        renderTag={({ key, ...props }) => (
+          <Select.MultipleTag key={key} {...props} missing="Deleted item" />
+        )}
+      />,
+    );
+    expect(c.getByText("First Item")).toBeTruthy();
+    expect(c.getByText("Deleted item")).toBeTruthy();
+    expect(c.queryByText("gone")).toBeNull();
+  });
+
+  it("should show the key of a tag that names no item by default", () => {
+    const { SelectMultiple } = createSelectMultiple(["gone"]);
+    const c = render(<SelectMultiple />);
+    expect(c.getByText("gone")).toBeTruthy();
+  });
 
   it("should render a selection trigger", () => {
     const { SelectMultiple } = createSelectMultiple();
@@ -392,6 +404,40 @@ describe("Select.Multiple", () => {
 
     it("should keep the last tag when allowNone is false", () => {
       expect(dragOut({ allowNone: false })).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("custom drop", () => {
+    const DRAG = { dataTransfer: new DataTransfer() };
+
+    const RangeSource = (): ReactElement => {
+      const { startDrag } = Haul.useDrag({ type: "range-source", key: "source" });
+      return (
+        <button
+          aria-label="Drag range"
+          onDragStart={(event) =>
+            startDrag({ event, items: [{ type: "range", key: "r1" }], preview: null })
+          }
+        />
+      );
+    };
+
+    it("should take a drag that its trigger's canDrop accepts", async () => {
+      const onDrop = vi.fn(({ items }: Haul.OnDropProps) => items);
+      const { SelectMultiple } = createSelectMultiple();
+      await renderThemed(
+        <Haul.Provider>
+          <RangeSource />
+          <SelectMultiple
+            triggerProps={{ canDrop: Haul.canDropOfType("range"), onDrop }}
+          />
+        </Haul.Provider>,
+      );
+      const trigger = screen.getByRole("button", { name: "Test Items" });
+      fireEvent.dragStart(screen.getByRole("button", { name: "Drag range" }), DRAG);
+      expect(dropHighlight(trigger)).toBe("light");
+      fireEvent.drop(trigger, DRAG);
+      expect(onDrop).toHaveBeenCalledOnce();
     });
   });
 

@@ -7,16 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type label, ranger, type Synnax as Client } from "@synnaxlabs/client";
+import { type label, ranger, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { Analytics } from "@/platform/analytics";
 import { createTestSink, wrapWithSink } from "@/platform/analytics/testutil";
+import { findDownloadDialog } from "@/platform/framer/testutil";
 import {
   createTestLabel,
   createTestLabelName,
@@ -44,7 +52,7 @@ const client = createTestClient();
 /** Renders the menu of the ranges and waits for their items to load. */
 const renderMenu = async (
   ranges: ranger.Range[],
-  { as = client, analytics }: { as?: Client; analytics?: Analytics.Sink } = {},
+  { as = client, analytics }: { as?: Synnax; analytics?: Analytics.Sink } = {},
 ): Promise<TestStore> => {
   const { wrapper: base, store } = await createConsoleWrapper({ client: as });
   const wrapper = analytics == null ? base : wrapWithSink(base, analytics);
@@ -138,6 +146,20 @@ describe("Range.ContextMenu", () => {
     });
   });
 
+  it("should create the child of an ended range with the time of its parent", async () => {
+    const rng = await createTestRange(client, { name: uniqueName("ended") });
+    await renderMenu([rng]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Start child range" }));
+    const name = createTestRangeName(client, "child");
+    fireEvent.change(await screen.findByLabelText("Range name"), {
+      target: { value: name },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    const child = await findCreated(name);
+    expect(child.parent).toBe(rng.key);
+    expect(child.timeRange).toEqual(rng.timeRange);
+  });
+
   describe("labels", () => {
     it("should add a label that some ranges hold to all of them, then remove it from all", async () => {
       const lbl = await createTestLabel(client, {
@@ -202,13 +224,13 @@ describe("Range.ContextMenu", () => {
       expect((await client.labels.retrieve(key)).name).toBe(name);
     });
 
-    it("should open New label and add the label it creates to every range", async () => {
+    it("should open Create label and add the label it creates to every range", async () => {
       const ranges = [
         await createTestRange(client, { name: uniqueName("first") }),
         await createTestRange(client, { name: uniqueName("second") }),
       ];
       await renderMenu(ranges);
-      fireEvent.click(within(await openSubmenu("Labels")).getByText("New label"));
+      fireEvent.click(within(await openSubmenu("Labels")).getByText("Create label"));
       const name = createTestLabelName(client, "created");
       fireEvent.change(await screen.findByPlaceholderText("Label name"), {
         target: { value: name },
@@ -235,7 +257,7 @@ describe("Range.ContextMenu", () => {
       ];
       await renderMenu(ranges);
       const parent = await openSubmenu("Parent");
-      searchIn(parent, "Search ranges...", target.name);
+      searchIn(parent, "Set parent...", target.name);
       fireEvent.click(await within(parent).findByText(target.name));
       await waitFor(async () => {
         for (const r of ranges) expect(await parentOf(r)).toBe(target.key);
@@ -267,7 +289,7 @@ describe("Range.ContextMenu", () => {
       });
       await renderMenu([self]);
       const parent = await openSubmenu("Parent");
-      searchIn(parent, "Search ranges...", token);
+      searchIn(parent, "Set parent...", token);
       await within(parent).findByText(sibling.name);
       expect(within(parent).queryByText(child.name)).toBeNull();
       expect(within(parent).queryByText(grandchild.name)).toBeNull();
@@ -310,7 +332,7 @@ describe("Range.ContextMenu", () => {
       });
       await renderMenu([child]);
       const parent = await openSubmenu("Parent");
-      searchIn(parent, "Search ranges...", token);
+      searchIn(parent, "Set parent...", token);
       await within(parent).findByText(other.name);
       expect(within(parent).getAllByText(top.name)).toHaveLength(1);
     });
@@ -321,7 +343,7 @@ describe("Range.ContextMenu", () => {
       const self = await createTestRange(client, { name: `${token} self` });
       await renderMenu([self]);
       const parent = await openSubmenu("Parent");
-      searchIn(parent, "Search ranges...", token);
+      searchIn(parent, "Set parent...", token);
       await within(parent).findByText(sibling.name);
       expect(within(parent).queryByText(self.name)).toBeNull();
     });
@@ -336,7 +358,7 @@ describe("Range.ContextMenu", () => {
       });
       await renderMenu([child]);
       const parent = await openSubmenu("Parent");
-      searchIn(parent, "Search ranges...", token);
+      searchIn(parent, "Set parent...", token);
       await within(parent).findByText(sibling.name);
       expect(within(parent).getAllByText(top.name)).toHaveLength(1);
     });
@@ -349,16 +371,16 @@ describe("Range.ContextMenu", () => {
       });
       await renderMenu([child]);
       const parent = await openSubmenu("Parent");
-      searchIn(parent, "Search ranges...", top.name);
+      searchIn(parent, "Set parent...", top.name);
       expect(within(parent).getByText(top.name)).toBeTruthy();
       expect(within(parent).queryByText(/^Create range/)).toBeNull();
     });
 
-    it("should list New range above No parent under the divider", async () => {
+    it("should list Create range above No parent under the divider", async () => {
       await renderMenu([await createTestRange(client, { name: uniqueName("order") })]);
       const options = within(await openSubmenu("Parent")).getAllByRole("option");
       expect(options.slice(-2).map((o) => o.textContent)).toEqual([
-        "New range",
+        "Create range",
         "No parent",
       ]);
     });
@@ -368,7 +390,7 @@ describe("Range.ContextMenu", () => {
       await renderMenu(ranges);
       const parent = await openSubmenu("Parent");
       const name = createTestRangeName(client, "group");
-      searchIn(parent, "Search ranges...", name);
+      searchIn(parent, "Set parent...", name);
       fireEvent.click(await within(parent).findByText(`Create range "${name}"`));
       const created = await findCreated(name);
       await waitFor(async () => {
@@ -386,7 +408,7 @@ describe("Range.ContextMenu", () => {
       await renderMenu([started, planned]);
       const parent = await openSubmenu("Parent");
       const name = createTestRangeName(client, "group");
-      searchIn(parent, "Search ranges...", name);
+      searchIn(parent, "Set parent...", name);
       fireEvent.click(await within(parent).findByText(`Create range "${name}"`));
       const created = await findCreated(name);
       expect(created.timeRange.equals(started.timeRange)).toBe(true);
@@ -400,7 +422,7 @@ describe("Range.ContextMenu", () => {
       await renderMenu([nested, loose]);
       const parent = await openSubmenu("Parent");
       const name = createTestRangeName(client, "group");
-      searchIn(parent, "Search ranges...", name);
+      searchIn(parent, "Set parent...", name);
       fireEvent.click(await within(parent).findByText(`Create range "${name}"`));
       const created = await findCreated(name);
       await waitFor(async () => {
@@ -416,7 +438,7 @@ describe("Range.ContextMenu", () => {
       });
       const parent = await openSubmenu("Parent");
       const name = createTestRangeName(client, "group");
-      searchIn(parent, "Search ranges...", name);
+      searchIn(parent, "Set parent...", name);
       fireEvent.click(await within(parent).findByText(`Create range "${name}"`));
       await waitFor(() =>
         expect(analytics.capture).toHaveBeenCalledWith("range_created", {}),
@@ -427,15 +449,15 @@ describe("Range.ContextMenu", () => {
       const target = await createTestRange(client, { name: uniqueName("named") });
       await renderMenu([await createTestRange(client, { name: uniqueName("moved") })]);
       const parent = await openSubmenu("Parent");
-      searchIn(parent, "Search ranges...", target.name.toUpperCase());
+      searchIn(parent, "Set parent...", target.name.toUpperCase());
       await within(parent).findByText(target.name);
       expect(within(parent).queryByText(/^Create range/)).toBeNull();
     });
 
-    it("should open New range over the ranges and move them into the range it creates", async () => {
+    it("should open Create range over the ranges and move them into the range it creates", async () => {
       const { top, ranges } = await createSiblings();
       await renderMenu(ranges);
-      fireEvent.click(within(await openSubmenu("Parent")).getByText("New range"));
+      fireEvent.click(within(await openSubmenu("Parent")).getByText("Create range"));
       const name = createTestRangeName(client, "group");
       fireEvent.change(await screen.findByPlaceholderText("Range name"), {
         target: { value: name },
@@ -447,12 +469,11 @@ describe("Range.ContextMenu", () => {
       await waitFor(async () => {
         for (const r of ranges) expect(await parentOf(r)).toBe(created.key);
       });
-      // The form holds times as floats, which round off nanoseconds.
-      expect(created.timeRange.equals(spanOf(ranges), TimeSpan.MICROSECOND)).toBe(true);
+      expect(created.timeRange.equals(spanOf(ranges))).toBe(true);
       expect(await parentOf(created)).toBe(top.key);
     });
 
-    it("should withhold New range from a subject who cannot create ranges", async () => {
+    it("should withhold Create range from a subject who cannot create ranges", async () => {
       const rng = await createTestRange(client, { name: uniqueName("guarded") });
       const as = await createTestClientWithGrants(client, {
         retrieve: [ranger.TYPE_RESOURCE_ID],
@@ -461,7 +482,7 @@ describe("Range.ContextMenu", () => {
       await renderMenu([rng], { as });
       const parent = await openSubmenu("Parent");
       within(parent).getByText("No parent");
-      expect(within(parent).queryByText("New range")).toBeNull();
+      expect(within(parent).queryByText("Create range")).toBeNull();
     });
   });
 
@@ -565,7 +586,7 @@ describe("Range.ContextMenu", () => {
   });
 
   describe("download", () => {
-    it("should open the CSV dialog on the time range of every range", async () => {
+    it("should open the download dialog on the time range of every range", async () => {
       const at = (month: number) =>
         new TimeRange(
           new TimeStamp(new Date(2020, month, 5, 12)),
@@ -576,9 +597,37 @@ describe("Range.ContextMenu", () => {
         await createTestRange(client, { name: uniqueName("csv"), timeRange: at(2) }),
       ];
       await renderMenu(ranges);
-      fireEvent.click(screen.getByRole("menuitem", { name: "Download as CSV" }));
-      await screen.findByText("Download data for 2 ranges as CSV");
-      expect(document.body.textContent).toMatch(/Mar 5, 2020.*Jul 5, 2020/);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Download data" }));
+      const dialog = await findDownloadDialog();
+      for (const { name } of ranges)
+        await within(dialog).findByRole("button", { name: `Leave out ${name}` });
+    });
+  });
+
+  describe("delete data", () => {
+    it("should open the dialog on the time of the range", async () => {
+      const rng = await createTestRange(client);
+      await renderMenu([rng]);
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Delete data" }));
+      const dialog = await screen.findByRole("dialog");
+      const picker = await within(dialog).findByRole("button", {
+        name: `Range ${rng.name}`,
+      });
+      expect(picker).toBeTruthy();
+    });
+
+    it("should not offer to delete the data of two ranges at once", async () => {
+      const [one, a, b] = await Promise.all([
+        createTestRange(client),
+        createTestRange(client),
+        createTestRange(client),
+      ]);
+      await renderMenu([one]);
+      expect(await screen.findByRole("menuitem", { name: "Delete data" })).toBeTruthy();
+      cleanup();
+      await renderMenu([a, b]);
+      await screen.findByRole("menuitem", { name: "Compare" });
+      expect(screen.queryByRole("menuitem", { name: "Delete data" })).toBeNull();
     });
   });
 
@@ -598,9 +647,9 @@ describe("Range.ContextMenu", () => {
       const tab = await resolveFocusedTab(store, client);
       if (tab.variant !== "resource") throw new Error("expected a resource tab");
       await waitFor(async () => {
-        const plot = await client.lineplots.retrieve(tab.resource.key);
+        const plot = await client.linePlots.retrieve(tab.resource.key);
         expect(plot.name).toEqual(`Compare ${a.name} and ${b.name}`);
-        expect(plot.axes.x1.timeMode).toEqual("relative");
+        expect(plot.axes.x1.kind).toEqual({ type: "time", mode: "relative" });
         expect(plot.ranges).toEqual([
           expect.objectContaining({ variant: "key", key: a.key }),
           expect.objectContaining({ variant: "key", key: b.key }),

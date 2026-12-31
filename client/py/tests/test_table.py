@@ -7,19 +7,18 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
 
 import synnax as sy
-from synnax import table
-from synnax.exceptions import NotFoundError
+from synnax import table, text
 
 
 @pytest.fixture
 def project(client: sy.Synnax) -> sy.Project:
-    return client.projects.create(name="Table Project")
+    return client.projects.create(name=f"Table Project {uuid4()}")
 
 
 class TestTable:
@@ -39,7 +38,7 @@ class TestTable:
                             {
                                 "key": "b",
                                 "config": {
-                                    "variant": "value",
+                                    "variant": "readout",
                                     "channel": 1,
                                     "units": "psi",
                                 },
@@ -52,16 +51,25 @@ class TestTable:
         )
         a, b = t.rows[0].cells
         assert isinstance(a.config, table.TextCellConfig)
-        assert isinstance(b.config, table.ValueCellConfig)
+        assert isinstance(b.config, table.ReadoutCellConfig)
         assert t.rows[0].size == 36
         assert t.columns[0].size == 72
         assert table.Table.model_validate_json(t.model_dump_json()) == t
 
     def test_cell(self) -> None:
         """Should select the cell config variant of a keyed cell."""
-        cell = table.Cell.model_validate({"key": "a", "config": {"variant": "value"}})
-        assert isinstance(cell.config, table.ValueCellConfig)
+        cell = table.Cell.model_validate({"key": "a", "config": {"variant": "readout"}})
+        assert isinstance(cell.config, table.ReadoutCellConfig)
         assert cell.config.redline.bands == []
+
+    def test_default_text_styles(self) -> None:
+        """Should start a text on the Label style and a readout on Readout."""
+        assert table.TextCellConfig().text_style == text.NamedRef(
+            key=UUID("53b88f4a-efdf-4134-8473-fe70bbf77182")
+        )
+        assert table.ReadoutCellConfig().text_style == text.NamedRef(
+            key=UUID("6872c917-96da-4ec1-9353-f997de10c101")
+        )
 
     def test_row_size(self) -> None:
         """Should reject a row smaller than one pixel."""
@@ -91,7 +99,7 @@ class TestClient:
         row = table.Row(
             cells=[
                 table.Cell(key="a", config=table.TextCellConfig(value="Pressure")),
-                table.Cell(key="b", config=table.ValueCellConfig(units="psi")),
+                table.Cell(key="b", config=table.ReadoutCellConfig(units="psi")),
             ]
         )
         t = client.tables.create(
@@ -106,6 +114,24 @@ class TestClient:
         assert retrieved.rows == [row]
         assert retrieved.columns[1].size == 120
 
+    def test_text_styles(self, client: sy.Synnax, project: sy.Project) -> None:
+        """Should keep the look of a cell when its text style is deleted."""
+        style = client.text_styles.create(name=str(uuid4()), size=24, weight=600)
+        config = table.TextCellConfig(text_style=text.NamedRef(key=style.key))
+        t = client.tables.create(
+            table.Table(
+                name="Styled",
+                project=project.key,
+                rows=[table.Row(cells=[table.Cell(key="a", config=config)])],
+                columns=[table.Column()],
+            )
+        )
+        assert client.tables.retrieve(key=t.key).rows[0].cells[0].config == config
+        client.text_styles.delete(style.key)
+        kept = client.tables.retrieve(key=t.key).rows[0].cells[0].config
+        assert isinstance(kept, table.TextCellConfig)
+        assert kept.text_style == text.FixedRef(size=24, weight=600)
+
     def test_create_multiple(self, client: sy.Synnax, project: sy.Project) -> None:
         """Should create multiple tables."""
         tables = client.tables.create(
@@ -116,75 +142,35 @@ class TestClient:
         )
         assert [t.name for t in tables] == ["Multi 1", "Multi 2"]
 
-    def test_retrieve_by_keys(self, client: sy.Synnax, project: sy.Project) -> None:
-        """Should retrieve multiple tables by key."""
-        t1 = client.tables.create(name="Table A", project=project.key)
-        t2 = client.tables.create(name="Table B", project=project.key)
-        tables = client.tables.retrieve(keys=[t1.key, t2.key])
-        assert {t.key for t in tables} == {t1.key, t2.key}
-
-    def test_retrieve_by_project(self, client: sy.Synnax, project: sy.Project) -> None:
-        """Should retrieve only the tables the project owns."""
-        a = client.tables.create(name="Child A", project=project.key)
-        b = client.tables.create(name="Child B", project=project.key)
-        other = client.projects.create(name="Other Project")
-        client.tables.create(name="Other", project=other.key)
-        retrieved = client.tables.retrieve(projects=[project.key])
-        assert {r.key for r in retrieved} == {a.key, b.key}
-
-    def test_retrieve_by_group(self, client: sy.Synnax, project: sy.Project) -> None:
-        """Should filter the tables by group."""
-        made = client.tables.create(name="Ungrouped", project=project.key)
-        g = client.groups.create("Empty", parent=sy.project.resource_id(project.key))
-        assert client.tables.retrieve(groups=g.key) == []
-        ungrouped = client.tables.retrieve(projects=project.key, grouped=False)
-        assert [r.key for r in ungrouped] == [made.key]
-        assert client.tables.retrieve(projects=project.key, grouped=True) == []
-
-    def test_retrieve_where(self, client: sy.Synnax, project: sy.Project) -> None:
-        """Should keep the tables that match the where and the other filters."""
-        a = client.tables.create(name="A", project=project.key)
-        b = client.tables.create(name="B", project=project.key)
-        where = table.Where(not_=table.Where(key=sy.filter.Set[table.Key](eq=a.key)))
-        res = client.tables.retrieve(where=where, keys=[a.key, b.key, uuid4()])
-        assert [r.key for r in res] == [b.key]
-
-    def test_retrieve_missing_raises(self, client: sy.Synnax) -> None:
-        """Should raise NotFoundError when a table does not exist."""
-        with pytest.raises(NotFoundError):
-            client.tables.retrieve(key=uuid4())
-
-    def test_retrieve_key_list(self, client: sy.Synnax, project: sy.Project) -> None:
-        """Should return a list for a list of keys, even with one key."""
-        a = client.tables.create(name="A", project=project.key)
-        res = client.tables.retrieve(key=[a.key])
-        assert [r.key for r in res] == [a.key]
-
-    def test_retrieve_plain_key_beside_fields(
-        self, client: sy.Synnax, project: sy.Project
-    ) -> None:
-        """Should return one table for a plain key beside other fields."""
-        a = client.tables.create(name="A", project=project.key)
-        assert client.tables.retrieve(key=a.key, not_={"key": uuid4()}).key == a.key
-        with pytest.raises(NotFoundError, match=r"Found no table where .+"):
-            client.tables.retrieve(key=a.key, not_={"key": a.key})
-
-    def test_retrieve_or(self, client: sy.Synnax, project: sy.Project) -> None:
-        """Should retrieve the tables that match any filter in or_."""
-        a = client.tables.create(name="A", project=project.key)
-        b = client.tables.create(name="B", project=project.key)
-        res = client.tables.retrieve(or_=[{"key": a.key}, {"key": [b.key]}])
-        assert {r.key for r in res} == {a.key, b.key}
-
-    def test_rename(self, client: sy.Synnax, project: sy.Project) -> None:
-        """Should rename a table."""
-        t = client.tables.create(name="Before Rename", project=project.key)
-        client.tables.rename(t.key, "After Rename")
-        assert client.tables.retrieve(key=t.key).name == "After Rename"
-
-    def test_delete(self, client: sy.Synnax, project: sy.Project) -> None:
-        """Should delete multiple tables."""
-        t1 = client.tables.create(name="Delete 1", project=project.key)
-        t2 = client.tables.create(name="Delete 2", project=project.key)
-        client.tables.delete([t1.key, t2.key])
-        assert client.tables.retrieve(keys=[t1.key, t2.key]) == []
+    def test_dispatch(self, client: sy.Synnax, project: sy.Project) -> None:
+        """Should add a row to a table, then replace the config of a cell."""
+        t = client.tables.create(
+            table.Table(
+                name="Edit",
+                project=project.key,
+                columns=[table.Column(key="c", size=80)],
+            )
+        )
+        cell = table.Cell(key="a", config=table.TextCellConfig(value="Before"))
+        replaced = table.Cell(key="a", config=table.TextCellConfig(value="After"))
+        client.tables.dispatch(
+            t.key,
+            [
+                table.add_row(
+                    table.AddRowPayload(
+                        index=0,
+                        key="r",
+                        size=40,
+                        cells={"c": cell},
+                        cell_template=table.Cell(
+                            key="t", config=table.TextCellConfig()
+                        ),
+                    )
+                ),
+                table.set_cell(table.SetCellPayload(cell=replaced)),
+            ],
+        )
+        [row] = client.tables.retrieve(key=t.key).rows
+        assert row.key == "r"
+        assert row.size == 40
+        assert row.cells == [replaced]

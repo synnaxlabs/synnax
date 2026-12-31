@@ -18,88 +18,24 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	. "github.com/synnaxlabs/cesium/internal/testutil"
-	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Check: reads of the pointer log while writers add, extend, and "+
 	"seal", func() {
-	var (
-		db             *cesium.DB
-		idx, num, str  cesium.ChannelKey
-		keys, readKeys []cesium.ChannelKey
-	)
+	var s *stringDB
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { s = nil }) })
 	// value is the string of sample n, whose length changes with n.
 	value := func(n int) string { return strings.Repeat("x", n%7) + strconv.Itoa(n) }
-	BeforeEach(func(ctx SpecContext) {
-		db = mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
-		idx, num, str = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
-		keys = []cesium.ChannelKey{idx, num, str}
-		readKeys = []cesium.ChannelKey{num, str}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: num, Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: str, Index: idx, DataType: telem.StringT},
-		)).To(Succeed())
-	})
+	BeforeEach(func(ctx SpecContext) { s = openStringDB(ctx) })
 	// write writes the samples from to to in one writer, in commits of five samples.
 	write := func(ctx context.Context, from, to int) {
 		GinkgoHelper()
-		const per = 5
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    idx,
-			Start:    telem.TimeStamp(from) * telem.SecondTS,
-		}))
-		for start := from; start <= to; start += per {
-			var (
-				stamps []telem.TimeStamp
-				nums   []int64
-				strs   []string
-			)
-			for n := start; n < start+per && n <= to; n++ {
-				stamps = append(stamps, telem.TimeStamp(n))
-				nums = append(nums, int64(n))
-				strs = append(strs, value(n))
-			}
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(stamps...),
-				telem.NewSeries(nums),
-				telem.NewSeries(strs),
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-		}
-		Expect(w.Close()).To(Succeed())
-	}
-	// samples returns the numbers and the strings of a frame of num and str.
-	samples := func(fr cesium.Frame) ([]int64, []string) {
-		nums := make([]int64, 0, fr.Get(num).Len())
-		strs := make([]string, 0, fr.Get(str).Len())
-		for _, s := range fr.Get(num).Series {
-			nums = append(nums, s.Unmarshal[int64]()...)
-		}
-		for _, s := range fr.Get(str).Series {
-			for j := range int(s.Len()) {
-				strs = append(strs, string(s.At(j)))
-			}
-		}
-		return nums, strs
-	}
-	// readAll reads the numbers and the strings of iter from its first sample to its
-	// last.
-	readAll := func(iter *cesium.Iterator) ([]int64, []string) {
-		var (
-			nums []int64
-			strs []string
-		)
-		for ok := iter.SeekFirst(); ok; ok = iter.Next(cesium.AutoSpan) {
-			ns, ss := samples(iter.Value())
-			nums, strs = append(nums, ns...), append(strs, ss...)
-		}
-		return nums, strs
+		s.write(ctx, from, to, 5, func(n int) (int64, string) {
+			return int64(n), value(n)
+		})
 	}
 
 	It("Should read each sample with its own string, in time order, from iterators "+
@@ -109,9 +45,9 @@ var _ = Describe("Check: reads of the pointer log while writers add, extend, and
 		// stretches before stretches that the writers already wrote.
 		order := []int{5, 2, 7, 0, 9, 3, 6, 1, 8, 4}
 		// check fails a read whose samples are out of time order, outside every
-		// stretch, or with a string of another sample.
-		// A read loads each key at its own time, and a commit publishes its keys one at
-		// a time, so check reads each key apart.
+		// stretch, or with a string of another sample. A read loads each key at its own
+		// time, and a commit publishes its keys one at a time, so check reads each key
+		// apart.
 		check := func(nums []int64, strs []string) {
 			GinkgoHelper()
 			stretch := func(n, prev int64, i int) {
@@ -142,19 +78,15 @@ var _ = Describe("Check: reads of the pointer log while writers add, extend, and
 				defer GinkgoRecover()
 				for n := 0; ; n++ {
 					if (r+n)%2 == 0 {
-						iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+						iter := MustSucceed(s.db.OpenIterator(cesium.IteratorConfig{
 							Bounds:        telem.TimeRangeMax,
-							Channels:      readKeys,
+							Channels:      s.readKeys,
 							AutoChunkSize: 3,
 						}))
-						check(readAll(iter))
+						check(s.readIter(ctx, iter))
 						Expect(iter.Close()).To(Succeed())
 					} else {
-						check(samples(MustSucceed(db.Read(
-							ctx,
-							telem.TimeRangeMax,
-							readKeys...,
-						))))
+						check(s.read(ctx))
 					}
 					select {
 					case <-done:
@@ -169,9 +101,7 @@ var _ = Describe("Check: reads of the pointer log while writers add, extend, and
 		}
 		close(done)
 		readers.Wait()
-		nums, strs := samples(
-			MustSucceed(db.Read(ctx, telem.TimeRangeMax, readKeys...)),
-		)
+		nums, strs := s.read(ctx)
 		var want []int64
 		for k := range 10 {
 			for n := 100*k + 1; n <= 100*k+20; n++ {

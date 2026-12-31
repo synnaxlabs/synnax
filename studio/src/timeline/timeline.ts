@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * The timeline is the source-agnostic contract between producers (the Playwright
@@ -89,7 +89,7 @@ const zoomOverrideEventZ = z
     rect: rectZ.optional(),
   })
   .refine((e) => e.amount != null || e.rect != null, {
-    message: "zoom override requires an amount, a rect, or both",
+    error: "zoom override requires an amount, a rect, or both",
   });
 
 /**

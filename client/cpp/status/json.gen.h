@@ -34,7 +34,7 @@ Status<Details> Status<Details>::parse(x::json::Parser parser) {
         .variant = parser.field<std::string>("variant"),
         .message = parser.field<std::string>("message"),
         .description = parser.field<std::string>("description", ""),
-        .time = parser.field<::x::telem::TimeStamp>("time", x::telem::TimeStamp::now()),
+        .time = parser.field<::x::telem::Timestamp>("time", x::telem::Timestamp::now()),
         .details = parser.field<Details>("details"),
         .labels = parser.field<std::vector<::synnax::label::Key>>(
             "labels",
@@ -103,6 +103,8 @@ inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
         .name = parser.field<std::optional<std::string>>("name"),
+        .variant = parser.field<std::optional<std::string>>("variant"),
+        .time = parser.field<std::optional<::x::telem::Timestamp>>("time"),
     };
 }
 
@@ -110,6 +112,8 @@ inline x::json::json Cursor::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key;
     if (this->name.has_value()) j["name"] = *this->name;
+    if (this->variant.has_value()) j["variant"] = *this->variant;
+    if (this->time.has_value()) j["time"] = this->time->nanoseconds();
     return j;
 }
 

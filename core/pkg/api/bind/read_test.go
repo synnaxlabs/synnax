@@ -16,6 +16,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
+	fmock "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -57,12 +59,13 @@ func retrieveLabels(
 	q labelQuery,
 ) ([]label.Label, error) {
 	var res []label.Label
-	return res, svc.Label.NewRetrieve().
+	err := svc.Label.NewRetrieve().
 		Where(label.MatchKeys(q.keys...)).
 		Where(bind.Filter(snap, label.Match)).
 		Limit(q.limit).
 		Entries(&res).
 		Exec(ctx, snap)
+	return res, err
 }
 
 // createLabels creates n labels whose keys a table scan visits in the order created.
@@ -71,7 +74,9 @@ func createLabels(ctx context.Context, n int) []label.Label {
 	base := uuid.New()
 	labels := make([]label.Label, n)
 	for i := range labels {
-		labels[i] = label.Label{Key: base, Name: "label", Color: labelColor}
+		labels[i] = label.Label{
+			Key: base, Name: uuid.New().String(), Color: labelColor,
+		}
 		labels[i].Key[15] = byte(i)
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -117,6 +122,24 @@ var _ = Describe("Read", func() {
 		grant(ctx, u, access.ActionRetrieve, labels[1].ResourceID())
 		res := MustSucceed(read(AuthedCtx(ctx, u), labelQuery{keys: labelKeys(labels)}))
 		Expect(labelKeys(res)).To(Equal([]label.Key{labels[1].Key}))
+	})
+
+	It("Should pass retrieve the rights of the subject", func(ctx SpecContext) {
+		u := newUser(ctx)
+		labels := createLabels(ctx, 2)
+		seen, hidden := labels[0].ResourceID(), labels[1].ResourceID()
+		grant(ctx, u, access.ActionRetrieve, seen)
+		Expect(bind.Read(
+			binder,
+			func(_ context.Context, snap bind.Snapshot, _ string) ([]bool, error) {
+				rights := snap.Rights()
+				return []bool{
+					rights.Allows(access.ActionRetrieve, seen),
+					rights.Allows(access.ActionUpdate, seen),
+					rights.Allows(access.ActionRetrieve, hidden),
+				}, nil
+			},
+		)(AuthedCtx(ctx, u), "request")).To(Equal([]bool{true, false, false}))
 	})
 
 	It("Should fill the limit with the matches that the subject can retrieve", func(
@@ -189,6 +212,53 @@ var _ = Describe("Read", func() {
 				return []label.Label{{Name: "partial", Color: labelColor}}, fail
 			},
 		)(AuthedCtx(ctx, u), labelQuery{})).Error().To(MatchError(fail))
+	})
+})
+
+var _ = Describe("Retrieve", func() {
+	var (
+		subject resource.ID
+		server  *fmock.UnaryServer[namedQuery, []label.Label]
+		client  *fmock.UnaryClient[namedQuery, []label.Label]
+	)
+	BeforeEach(func() {
+		network := fmock.NewNetwork[namedQuery, []label.Label]()
+		server = network.UnaryServer("")
+		bind.Retrieve(binder, server, func(
+			ctx context.Context,
+			snap bind.Snapshot,
+			q namedQuery,
+		) ([]label.Label, error) {
+			return retrieveLabels(ctx, snap, q.labelQuery)
+		})
+		client = network.UnaryClient()
+		client.Use(freighter.MiddlewareFunc(func(
+			ctx freighter.Context,
+			next freighter.Next,
+		) (freighter.Context, error) {
+			ctx.Set("Subject", subject)
+			return next(ctx)
+		}))
+	})
+
+	It("Should bind a read that returns what the subject can retrieve", func(
+		ctx SpecContext,
+	) {
+		labels := createLabels(ctx, 2)
+		u := newUser(ctx)
+		subject = u.ResourceID()
+		grant(ctx, u, access.ActionRetrieve, labels[0].ResourceID())
+		res := MustSucceed(client.Send(
+			ctx,
+			server.Address(),
+			namedQuery{labelQuery{keys: labelKeys(labels[:1])}},
+		))
+		Expect(labelKeys(res)).To(Equal(labelKeys(labels[:1])))
+		Expect(client.Send(
+			ctx,
+			server.Address(),
+			namedQuery{labelQuery{keys: labelKeys(labels)}},
+		)).Error().To(denied(u, access.ActionRetrieve, labels[1].ResourceID()))
 	})
 })
 

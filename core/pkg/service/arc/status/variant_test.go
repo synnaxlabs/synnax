@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -28,7 +29,7 @@ var _ = Describe("CheckVariantLiteral", func() {
 	}
 
 	It("Should accept a valid variant literal", func() {
-		Expect(check(`"warning"`).Ok()).To(BeTrue())
+		Expect(check(`"warning"`)).To(HaveNoDiagnostics())
 	})
 
 	It("Should reject an invalid variant literal", func() {
@@ -40,10 +41,10 @@ var _ = Describe("CheckVariantLiteral", func() {
 	})
 
 	It("Should ignore an expression that is not a literal", func() {
-		Expect(check(`variant`).Ok()).To(BeTrue())
+		Expect(check(`variant`)).To(HaveNoDiagnostics())
 	})
 
 	It("Should ignore a literal that is not a string", func() {
-		Expect(check(`1`).Ok()).To(BeTrue())
+		Expect(check(`1`)).To(HaveNoDiagnostics())
 	})
 })

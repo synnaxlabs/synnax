@@ -15,6 +15,9 @@
 #include "client/cpp/tcp/server/proto.gen.h"
 #include "client/cpp/tcp/server/server.h"
 
+#include "core/pkg/api/tcp/server/pb/tcp_server.pb.h"
+#include "core/pkg/transport/grpc/tcp/server/server.pb.h"
+
 namespace synnax::tcp::server {
 Client::Client(
     std::unique_ptr<CreateClient> create_client,
@@ -58,17 +61,8 @@ std::pair<Server, x::errors::Error> Client::retrieve(
     x::filter::One,
     const RetrieveOptions &options
 ) const {
-    if (options.limit.has_value() || options.after.has_value())
-        return {Server{}, errors::paged_one_error()};
-    auto [servers, err] = this->retrieve(where, options);
-    if (err) return {Server{}, err};
-    if (const auto one_err = errors::check_one(
-            "TCP server",
-            where.to_json(),
-            options.search_term,
-            servers.size()
-        ))
-        return {Server{}, one_err};
-    return {std::move(servers[0]), x::errors::NIL};
+    return errors::retrieve_one("TCP server", where, options, [&] {
+        return this->retrieve(where, options);
+    });
 }
 }

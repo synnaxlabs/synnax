@@ -15,9 +15,17 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // tableName names the Environment table for references. Pass it as
@@ -27,7 +35,7 @@ const tableName = "sift_environment"
 // Retrieve is used to retrieve Environment records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Environment]
+	gorp    gorp.Retrieve[Key, *Environment]
 	indexes indexes
 }
 
@@ -36,9 +44,16 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, Environment, string]
-	rack   *gorp.KeyReference[Key, Environment, rack.Key]
-	search *gorp.SearchIndex[Key, Environment]
+	name                            *gorp.SortedIndex[Key, *Environment, string]
+	rack                            *gorp.KeyReference[Key, *Environment, rack.Key]
+	apiKey                          *gorp.KeyReference[Key, *Environment, secret.Key]
+	group                           *gorp.KeyReference[Key, *Environment, group.Key]
+	project                         *gorp.KeyReference[Key, *Environment, project.Key]
+	transportServerTrustCertificate *gorp.KeyReference[Key, *Environment, certificate.Key]
+	transportClientCertificate      *gorp.KeyReference[Key, *Environment, certificate.Key]
+	search                          *gorp.SearchIndex[Key, *Environment]
+	sibling                         *gorp.UniqueIndex[Key, *Environment, group.Sibling]
+	handleSibling                   *gorp.UniqueIndex[Key, *Environment, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -46,11 +61,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, Environment, string](
+		name: gorp.NewSortedIndex[Key, *Environment, string](
 			"name",
 			func(e *Environment) string { return compare.TextKey(string(e.Name)) },
 		),
-		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Environment, rack.Key]{
+		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Environment, rack.Key]{
 			Name:     "rack",
 			Table:    "rack",
 			OnDelete: gorp.Restrict,
@@ -70,42 +85,339 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		search: gorp.NewSearchIndex[Key, Environment](
+		apiKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Environment, secret.Key]{
+			Name:     "api_key",
+			Table:    "secret",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *Environment) []secret.Key {
+				if e.APIKey == nil {
+					return nil
+				}
+				return []secret.Key{*e.APIKey}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Environment,
+				to map[secret.Key]secret.Key,
+			) error {
+				if e.APIKey != nil {
+					if t, ok := to[*e.APIKey]; ok {
+						*e.APIKey = t
+					}
+				}
+				return nil
+			},
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Environment,
+				t secret.Key,
+			) error {
+				var target secret.Secret
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[secret.Key, *secret.Secret]().
+						Where(gorp.MatchKeys[secret.Key, *secret.Secret](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v, ok := target.Variant.(secret.FileSecret); ok && v.Rack != e.Rack {
+					return errors.Wrapf(
+						validate.ErrValidation,
+						"secret %q is a file of rack %v, not of rack %v",
+						v.Name,
+						v.Rack,
+						e.Rack,
+					)
+				}
+				return nil
+			},
+		}),
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Environment, group.Key]{
+			Name:     "group",
+			Table:    "group",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Place,
+			Targets: func(e *Environment) []group.Key {
+				if e.Group == nil {
+					return nil
+				}
+				return []group.Key{*e.Group}
+			},
+			Detach: func(e *Environment, _ group.Key) { e.Group = nil },
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Environment,
+				to map[group.Key]group.Key,
+			) error {
+				if e.Group != nil {
+					if t, ok := to[*e.Group]; ok {
+						*e.Group = t
+					}
+				}
+				return nil
+			},
+		}),
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Environment, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Owner:    true,
+			Targets: func(e *Environment) []project.Key {
+				if e.Project == nil {
+					return nil
+				}
+				return []project.Key{*e.Project}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Environment,
+				to map[project.Key]project.Key,
+			) error {
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
+					}
+				}
+				return nil
+			},
+		}),
+		transportServerTrustCertificate: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Environment, certificate.Key]{
+			Name:     "transport.server_trust.certificate",
+			Table:    "certificate",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *Environment) []certificate.Key {
+				var targets []certificate.Key
+				switch v1 := e.Transport.Variant.(type) {
+				case TLSTransport:
+					switch v2 := v1.ServerTrust.Variant.(type) {
+					case tls.CertificateAuthorityServerTrust:
+						targets = append(targets, v2.Certificate)
+					}
+				}
+				return targets
+			},
+			Detach: func(e *Environment, t certificate.Key) {
+				switch v3 := e.Transport.Variant.(type) {
+				case TLSTransport:
+					switch v4 := v3.ServerTrust.Variant.(type) {
+					case tls.CertificateAuthorityServerTrust:
+						if v4.Certificate == t {
+							v3.ServerTrust.Variant = tls.SystemRootsServerTrust{}
+						}
+					}
+					e.Transport.Variant = v3
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Environment,
+				to map[certificate.Key]certificate.Key,
+			) error {
+				switch v5 := e.Transport.Variant.(type) {
+				case TLSTransport:
+					switch v6 := v5.ServerTrust.Variant.(type) {
+					case tls.CertificateAuthorityServerTrust:
+						if t, ok := to[v6.Certificate]; ok {
+							v6.Certificate = t
+						}
+						v5.ServerTrust.Variant = v6
+					}
+					e.Transport.Variant = v5
+				}
+				return nil
+			},
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Environment,
+				t certificate.Key,
+			) error {
+				var target certificate.Certificate
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[certificate.Key, *certificate.Certificate]().
+						Where(gorp.MatchKeys[certificate.Key, *certificate.Certificate](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v, ok := target.Variant.(certificate.FileCertificate); ok && v.Rack != e.Rack {
+					return errors.Wrapf(
+						validate.ErrValidation,
+						"certificate %q is a file of rack %v, not of rack %v",
+						v.Name,
+						v.Rack,
+						e.Rack,
+					)
+				}
+				return nil
+			},
+		}),
+		transportClientCertificate: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Environment, certificate.Key]{
+			Name:     "transport.client_certificate",
+			Table:    "certificate",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *Environment) []certificate.Key {
+				var targets []certificate.Key
+				switch v1 := e.Transport.Variant.(type) {
+				case TLSTransport:
+					if v1.ClientCertificate != nil {
+						targets = append(targets, *v1.ClientCertificate)
+					}
+				}
+				return targets
+			},
+			Detach: func(e *Environment, t certificate.Key) {
+				switch v2 := e.Transport.Variant.(type) {
+				case TLSTransport:
+					if v2.ClientCertificate != nil && *v2.ClientCertificate == t {
+						v2.ClientCertificate = nil
+					}
+					e.Transport.Variant = v2
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Environment,
+				to map[certificate.Key]certificate.Key,
+			) error {
+				switch v3 := e.Transport.Variant.(type) {
+				case TLSTransport:
+					if v3.ClientCertificate != nil {
+						if t, ok := to[*v3.ClientCertificate]; ok {
+							*v3.ClientCertificate = t
+						}
+					}
+					e.Transport.Variant = v3
+				}
+				return nil
+			},
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Environment,
+				t certificate.Key,
+			) error {
+				var target certificate.Certificate
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[certificate.Key, *certificate.Certificate]().
+						Where(gorp.MatchKeys[certificate.Key, *certificate.Certificate](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v, ok := target.Variant.(certificate.FileCertificate); ok && v.Rack != e.Rack {
+					return errors.Wrapf(
+						validate.ErrValidation,
+						"certificate %q is a file of rack %v, not of rack %v",
+						v.Name,
+						v.Rack,
+						e.Rack,
+					)
+				}
+				return nil
+			},
+		}),
+		search: gorp.NewSearchIndex[Key, *Environment](
 			"search",
 			func(e *Environment) []string {
-				return []string{e.Name}
+				return []string{string(e.Handle), e.Name}
 			},
 		),
+		sibling:       group.NewNameIndex("device", siblingOf),
+		handleSibling: group.NewHandleIndex("device", handleSiblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Environment records.
+func siblingOf(e *Environment) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Environment],
+) group.NamedTable[Key, *Environment] {
+	return group.NamedTable[Key, *Environment]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Environment, name string) { e.Name = name },
+	}
+}
+
+// handleSiblingOf returns the place of the handle of e among the Environment
+// records.
+func handleSiblingOf(e *Environment) (group.Sibling, bool) {
+	s := group.Sibling{Name: string(e.Handle)}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// handled returns table with the rule that keeps the handles of its records unique.
+func (i indexes) handled(
+	table *gorp.Table[Key, *Environment],
+) group.HandledTable[Key, *Environment] {
+	return group.HandledTable[Key, *Environment]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.handleSibling,
+		SiblingOf: handleSiblingOf,
+		NameOf:    func(e *Environment) string { return e.Name },
+		SetHandle: func(e *Environment, handle handle.Handle) { e.Handle = handle },
 	}
 }
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, Environment] {
-	return []gorp.Index[Key, Environment]{
+func (i indexes) all() []gorp.Index[Key, *Environment] {
+	return []gorp.Index[Key, *Environment]{
 		i.name,
 		i.search,
+		i.sibling,
+		i.handleSibling,
 	}
 }
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, Environment] {
-	return []gorp.Reference[Key, Environment]{
+func (i indexes) references() []gorp.Reference[Key, *Environment] {
+	return []gorp.Reference[Key, *Environment]{
 		i.rack,
+		i.apiKey,
+		i.group,
+		i.project,
+		i.transportServerTrustCertificate,
+		i.transportClientCertificate,
 	}
 }
 
 // MatchSearch matches the environments whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Environment] {
+	return func(r Retrieve) gorp.Filter[Key, *Environment] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, Environment]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *Environment]
 
 // OrderBy walks the environments in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -115,7 +427,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Environment] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Environment] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -127,7 +439,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, Environment] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Environment] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -144,27 +456,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, Environment]
+type Filter = gorp.BoundFilter[Retrieve, Key, *Environment]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Environment) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, Environment](f)
+	return gorp.MatchBound[Retrieve, Key, *Environment](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, Environment](fs...)
+	return gorp.AndBound[Retrieve, Key, *Environment](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, Environment](fs...)
+	return gorp.OrBound[Retrieve, Key, *Environment](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, Environment](f)
+	return gorp.NotBound[Retrieve, Key, *Environment](f)
 }
 
 // Search filters the environments to those whose text matches
@@ -182,8 +494,20 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Environment] {
-		return gorp.MatchKeys[Key, Environment](keys...)
+	return func(Retrieve) gorp.Filter[Key, *Environment] {
+		return gorp.MatchKeys[Key, *Environment](keys...)
+	}
+}
+
+// MatchHandles returns a filter for
+// environments whose Handle matches any of the
+// provided values.
+func MatchHandles(vals ...handle.Handle) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Environment] {
+		want := set.New(vals...)
+		return gorp.Match(func(_ gorp.Context, e *Environment) (bool, error) {
+			return want.Contains(e.Handle), nil
+		})
 	}
 }
 
@@ -191,7 +515,7 @@ func MatchKeys(keys ...Key) Filter {
 // whose Rack matches any of the provided
 // values.
 func MatchRacks(vals ...rack.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Environment] {
+	return func(r Retrieve) gorp.Filter[Key, *Environment] {
 		return r.indexes.rack.Filter(vals...)
 	}
 }
@@ -200,7 +524,7 @@ func MatchRacks(vals ...rack.Key) Filter {
 // environments whose Name matches any of the
 // provided values.
 func MatchNames(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Environment] {
+	return func(r Retrieve) gorp.Filter[Key, *Environment] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
@@ -212,6 +536,72 @@ func MatchNames(vals ...string) Filter {
 				return want.Contains(e.Name), nil
 			}),
 		)
+	}
+}
+
+// MatchAPIKeys returns a filter for environments
+// whose APIKey matches any of the provided
+// values.
+func MatchAPIKeys(vals ...secret.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Environment] {
+		return r.indexes.apiKey.Filter(vals...)
+	}
+}
+
+// MatchHasAPIKey returns a filter for environments whose
+// APIKey holds a target when has is true, and holds none when has is false.
+func MatchHasAPIKey(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Environment] {
+		return r.indexes.apiKey.FilterHolding(has)
+	}
+}
+
+// MatchGroups returns a filter for environments
+// whose Group matches any of the provided
+// values.
+func MatchGroups(vals ...group.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Environment] {
+		return r.indexes.group.Filter(vals...)
+	}
+}
+
+// MatchHasGroup returns a filter for environments whose
+// Group holds a target when has is true, and holds none when has is false.
+func MatchHasGroup(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Environment] {
+		return r.indexes.group.FilterHolding(has)
+	}
+}
+
+// setGroup returns an update that sets the Group of the
+// environments with keys to v.
+func setGroup(
+	table *gorp.Table[Key, *Environment],
+	v *group.Key,
+	keys ...Key,
+) gorp.Update[Key, *Environment] {
+	return table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Environment](keys...)).
+		Change(func(_ gorp.Context, e *Environment) *Environment {
+			e.Group = v
+			return e
+		})
+}
+
+// MatchProjects returns a filter for environments
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Environment] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for environments whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Environment] {
+		return r.indexes.project.FilterHolding(has)
 	}
 }
 
@@ -228,14 +618,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple environments match, the first one is
 // used.
 func (r Retrieve) Entry(e *Environment) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of environments as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Environment) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

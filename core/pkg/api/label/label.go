@@ -13,6 +13,7 @@ package label
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -41,7 +42,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.label")
+	v := validate.New()
 	v.NotNil("label", c.Label)
 	return v.Error()
 }
@@ -68,12 +69,51 @@ type CreateRequest struct {
 	Labels []Label `json:"labels"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
 	DispatchKey string `json:"dispatch_key"`
+	// RenameIfTaken gives a label whose name is taken the first free number, such as
+	// "Overview (1)". Without it, a taken name fails the create.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 // CreateResponse is a response to a CreateRequest.
 type CreateResponse struct {
 	// Labels are the labels that were created.
 	Labels []Label `json:"labels"`
+}
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Labels, func(e label.Label, _ int) resource.ID {
+		return label.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the labels of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, label.Key] {
+	return bind.Replay[CreateResponse, label.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []label.Key {
+			return lo.Map(
+				res.Labels,
+				func(e label.Label, _ int) label.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[label.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(label.MatchKeys(rec.Keys...)).
+				Entries(&res.Labels).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
 }
 
 // Create creates the labels. It returns a validation error when a label with one of
@@ -85,15 +125,14 @@ func (s *Service) Create(
 ) (CreateResponse, error) {
 	if err := s.internal.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken).
 		CreateMany(ctx, &req.Labels); err != nil {
 		return CreateResponse{}, err
 	}
 	return CreateResponse{Labels: req.Labels}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single label. DispatchKey is
-// a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single label.
 type DispatchRequest = actions.DispatchRequest[label.Key, label.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as

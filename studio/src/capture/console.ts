@@ -12,10 +12,9 @@ import type { Locator, Page } from "playwright";
 import { type CaptureSession, CREDENTIALS } from "@/capture/rig";
 
 /**
- * PROJECT names the project every capture works in. It is on screen in the
- * panel bar, the resources tree, and the project badge, so it reads as a real
- * user's project. Every capture gets its own empty core, so it needs no
- * uniquifier.
+ * PROJECT names the project every capture works in. It is on screen in the panel bar,
+ * the resources tree, and the project badge, so it reads as a real user's project.
+ * Every capture gets its own empty core, so it needs no uniquifier.
  */
 export const PROJECT = "Synnax";
 
@@ -24,6 +23,55 @@ export const PROJECT = "Synnax";
  * clear of the shot. Over a plot, the cursor raises a crosshair.
  */
 export const PARK = { x: 900, y: 24 };
+
+/**
+ * NAV_PARK is a point on the empty part of the main nav, where the cursor shows no
+ * hover state.
+ */
+export const NAV_PARK = { x: 26, y: 600 };
+
+/** SHOT_START is where the cursor rests as a shot starts, mid-window. */
+const SHOT_START = { x: 800, y: 450 };
+
+export interface StartShotOptions {
+  /** at is where the cursor rests as the shot starts. */
+  at?: { x: number; y: number };
+  /** hold is how long, in ms, the shot opens on a still frame. */
+  hold?: number;
+}
+
+/** startShot rests the cursor, starts recording, and holds on the first frame. */
+export const startShot = async (
+  session: CaptureSession,
+  { at = SHOT_START, hold = 1500 }: StartShotOptions = {},
+): Promise<void> => {
+  await session.moveTo(at);
+  session.startRecording();
+  await session.hold(hold);
+};
+
+export interface StillWindowOptions {
+  /** wall is how long, in ms, live content draws on wall time, which ticks outrun. */
+  wall?: number;
+  /** settle is how far, in ms, virtual time advances before the still. */
+  settle?: number;
+  /** regions are the elements whose boxes the still saves, keyed by region. */
+  regions?: Record<string, Locator | Locator[]>;
+}
+
+/**
+ * stillWindow parks the cursor at NAV_PARK, lets live content draw, and saves the
+ * window as the still "window".
+ */
+export const stillWindow = async (
+  session: CaptureSession,
+  { wall = 1500, settle = 1200, regions }: StillWindowOptions = {},
+): Promise<void> => {
+  await session.moveTo(NAV_PARK);
+  await session.settleWall(wall);
+  await session.settle(settle);
+  await session.still("window", regions);
+};
 
 /** MODAL selects an open modal dialog, such as a create form. */
 export const MODAL = ".lyra-dialog__dialog.lyra--modal";
@@ -45,15 +93,15 @@ export const logIn = async (
   await page.getByRole("button", { name: "Log In" }).click();
 
   const palette = page.locator(".console-palette button");
-  const newProject = page.getByText("New project").first();
+  const newProject = page.getByText("Create project").first();
   for (let i = 0; i < 900; i++) {
     if (await palette.isVisible().catch(() => false)) break;
     if (await newProject.isVisible().catch(() => false)) break;
     await session.settle(1000 / 60);
   }
   if (!(await palette.isVisible().catch(() => false))) {
-    // The splash's project list loads asynchronously after the create button
-    // renders, so give the existing card time to appear before falling back.
+    // The splash's project list loads asynchronously after the create button renders,
+    // so give the existing card time to appear before falling back.
     const existing = page
       .locator(".console-project-splash__items [data-menu-key]")
       .filter({ hasText: project })
@@ -70,7 +118,9 @@ export const logIn = async (
       await session.waitFor(nameInput, 300);
       await nameInput.fill(project);
       await session.settle(300);
-      await page.getByRole("button", { name: "Create" }).click({ timeout: 5000 });
+      await page
+        .getByRole("button", { name: "Create", exact: true })
+        .click({ timeout: 5000 });
     }
   }
   await session.waitFor(palette, 900);
@@ -99,8 +149,8 @@ export const contextMenu = async (
 };
 
 /**
- * openToolbar opens a resource toolbar (e.g. "range", "task", "cluster") by
- * clicking its main-nav icon, as recorded input. No-op when already open.
+ * openToolbar opens a resource toolbar (e.g. "range", "task", "cluster") by clicking
+ * its main-nav icon, as recorded input. No-op when already open.
  */
 export const openToolbar = async (
   session: CaptureSession,
@@ -187,9 +237,8 @@ export const closeToolbar = async (session: CaptureSession): Promise<void> => {
 };
 
 /**
- * clickToolbarCreate clicks the "+" create action in the open toolbar's
- * header, as recorded input. The create action is always the last header
- * action.
+ * clickToolbarCreate clicks the "+" create action in the open toolbar's header, as
+ * recorded input. The create action is always the last header action.
  */
 export const clickToolbarCreate = async (session: CaptureSession): Promise<void> => {
   const action = session.page
@@ -199,8 +248,8 @@ export const clickToolbarCreate = async (session: CaptureSession): Promise<void>
 };
 
 /**
- * clearPanel closes every open mosaic tab, leaving the panel on its empty
- * state. Run before recording so a create shot starts from nothing.
+ * clearPanel closes every open mosaic tab, leaving the panel on its empty state. Run
+ * before recording so a create shot starts from nothing.
  */
 export const clearPanel = async (session: CaptureSession): Promise<void> => {
   const { page } = session;
@@ -252,9 +301,9 @@ export const createComponent = async (
 };
 
 /**
- * clearPaletteInput empties the palette input when it retains the previous
- * query; the palette keeps its text across opens, so typing without clearing
- * appends to the stale query and searches for garbage.
+ * clearPaletteInput empties the palette input when it retains the previous query; the
+ * palette keeps its text across opens, so typing without clearing appends to the stale
+ * query and searches for garbage.
  */
 const clearPaletteInput = async (
   session: CaptureSession,
@@ -359,10 +408,10 @@ export interface CommandPaletteOptions {
 }
 
 /**
- * commandPalette opens the palette and executes a command, as recorded input:
- * the palette click, query typing, and selection all land on the timeline.
- * Typing plays at `typeSpeed` and returns to natural speed before selection.
- * The camera frames the palette dialog while the query types.
+ * commandPalette opens the palette and executes a command, as recorded input: the
+ * palette click, query typing, and selection all land on the timeline. Typing plays at
+ * `typeSpeed` and returns to natural speed before selection. The camera frames the
+ * palette dialog while the query types.
  */
 export const commandPalette = async (
   session: CaptureSession,
@@ -375,9 +424,9 @@ export const commandPalette = async (
   await session.type(`>${command}`);
   session.setSpeed(1);
   await session.hold(PALETTE_READ_MS);
-  // Click the exactly-matching command: fuzzy ranking can put a different
-  // command first (e.g. "Create calculated channel" above "Create channel"),
-  // so Enter on the top result is not safe.
+  // Click the exactly-matching command: fuzzy ranking can put a different command first
+  // (e.g. "Create calculated channel" above "Create channel"), so Enter on the top
+  // result is not safe.
   const item = page
     .locator(".lyra-list__item")
     .filter({ has: page.getByText(command, { exact: true }) })

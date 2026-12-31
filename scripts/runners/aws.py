@@ -10,6 +10,7 @@
 """The EC2 instances behind the runners, SSM to run commands on them, the billing APIs
 cost.py reads, and the Secrets Manager and IAM APIs logins.py needs."""
 
+from collections.abc import Collection
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -17,7 +18,7 @@ import boto3
 import synnax as sy
 from botocore.config import Config
 
-from common import instance_for
+from common import claim, matching_instances
 
 # Region to the abbreviation used in channel names.
 REGIONS = {"us-east-1": "use1", "us-east-2": "use2"}
@@ -52,7 +53,8 @@ class AWS:
 
     def instances(self) -> dict[str, dict]:
         """Maps instance id to its region, state, running flag, whether it runs
-        Windows, its type, when it was launched, and its tags."""
+        Windows, whether it is a spot instance, its Availability Zone, its type, when
+        it was launched, and its tags."""
         found: dict[str, dict] = {}
         with ThreadPoolExecutor(len(REGIONS)) as pool:
             for region, pages in zip(
@@ -69,6 +71,8 @@ class AWS:
                                 "state": state,
                                 "running": state == "running",
                                 "windows": i.get("PlatformDetails") == "Windows",
+                                "spot": i.get("InstanceLifecycle") == "spot",
+                                "zone": i["Placement"]["AvailabilityZone"],
                                 "type": i["InstanceType"],
                                 "launched": sy.TimeStamp(i["LaunchTime"]),
                                 "tags": {
@@ -89,13 +93,18 @@ class AWS:
                             sizes[iid] = sizes.get(iid, 0) + v["Size"]
         return sizes
 
-    def instance(self, runner: str) -> tuple[str, dict]:
-        """The instance behind a runner: its id and its instances() entry."""
+    def instance(self, runner: str, *, known: Collection[str]) -> tuple[str, dict]:
+        """The instance behind a runner: its id and its instances() entry.
+
+        :param known: The names of all runners, of which a full one claims its instance.
+        :raises LookupError: when no instance or more than one matches the runner.
+        """
         found = self.instances()
-        iid = instance_for(runner, found=found)
-        if iid is None:
-            raise LookupError(f"no EC2 instance matches {runner}")
-        return iid, found[iid]
+        claim(known, found=found)
+        matches = matching_instances(runner, found=found)
+        if len(matches) != 1:
+            raise LookupError(f"{len(matches)} EC2 instances match {runner}")
+        return matches[0], found[matches[0]]
 
     def run(self, iid: str, *, info: dict, linux: list[str], windows: list[str]) -> str:
         """Sends the script for the instance's OS over SSM; returns the command id."""

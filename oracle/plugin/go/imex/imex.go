@@ -21,7 +21,8 @@
 // its record declares `@go imex hand` and gets all of this but Export, which it writes
 // by hand. A type another resource exports declares `@go imex body` and gets an
 // exported <Type>Ladder over body blobs instead of the envelope ladder, liftFirst, and
-// Export.
+// Export. A field at any depth that declares `@go imex omit` stays in the Core: Export
+// leaves it out, and a ladder names it in Omit.
 package imex
 
 import (
@@ -38,6 +39,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/samber/lo"
 	refdomain "github.com/synnaxlabs/oracle/domain/ref"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin"
@@ -114,6 +116,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	var (
 		paths    []string
 		packages = make(map[string][]target)
+		targets  = refdomain.NewTargets(req.Resolutions)
 	)
 	for _, typ := range req.Resolutions.TypesWithDomain("go") {
 		if !domain.HasExprFromType(typ, "go", "imex") {
@@ -123,7 +126,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		if outputPath == "" {
 			continue
 		}
-		t, err := newTarget(req, typ)
+		t, err := newTarget(req, typ, targets)
 		if err != nil {
 			return nil, err
 		}
@@ -204,13 +207,19 @@ type target struct {
 	exported []int
 	// steps holds the exported versions whose package declares Migrate<Type>.
 	steps set.Set[int]
-	// references holds the wire name of every @ref field, which Export leaves out.
-	references []string
+	// decodes holds the steps that `@go migrate decodes` marks, which take the decode
+	// options of an import.
+	decodes set.Set[int]
+	// omit holds the path of every field that an exported file leaves out.
+	omit []string
+	// links holds every field that an exported file keeps and that names a record.
+	links []link
 }
 
 func newTarget(
 	req *plugin.Request,
 	typ resolution.Type,
+	targets refdomain.Targets,
 ) (target, error) {
 	livePath := strings.TrimSuffix(typ.FilePath, ".oracle")
 	var chains map[string]versions.Chain
@@ -240,28 +249,94 @@ func newTarget(
 	if err != nil {
 		return target{}, err
 	}
+	decodes, err := decodingSteps(req, typ, livePath, steps)
+	if err != nil {
+		return target{}, err
+	}
 	marker := domain.GetStringFromType(typ, "go", "imex")
+	found, err := pathsOf(typ, req.Resolutions, targets)
+	if err != nil {
+		return target{}, err
+	}
+	omit, links := found.omit, found.links
+	if marker == handMarker && len(omit) > 0 {
+		return target{}, errors.Newf(
+			"%s: @go imex omit at %s has no effect, since its Export is hand-written",
+			typ.QualifiedName, omit[0],
+		)
+	}
+	if marker != bodyMarker {
+		places := referenceNames(typ, req.Resolutions)
+		omit = lo.Uniq(append(places, omit...))
+		links = slices.DeleteFunc(links, func(l link) bool {
+			name, _, _ := strings.Cut(l.Path, ".")
+			return slices.Contains(places, name)
+		})
+	}
 	return target{
-		typ:        typ,
-		goName:     naming.GetGoName(typ),
-		references: referenceNames(typ, req.Resolutions),
-		body:       marker == bodyMarker,
-		hand:       marker == handMarker,
-		livePath:   livePath,
-		current:    current,
-		floor:      floor,
-		exported:   exported,
-		steps:      steps,
+		typ:      typ,
+		goName:   naming.GetGoName(typ),
+		omit:     omit,
+		links:    links,
+		body:     marker == bodyMarker,
+		hand:     marker == handMarker,
+		livePath: livePath,
+		current:  current,
+		floor:    floor,
+		exported: exported,
+		steps:    steps,
+		decodes:  decodes,
 	}, nil
 }
 
+// decodingSteps returns the steps whose version declares typ with
+// `@go migrate decodes`.
+func decodingSteps(
+	req *plugin.Request,
+	typ resolution.Type,
+	livePath string,
+	steps set.Set[int],
+) (set.Set[int], error) {
+	decodes := make(set.Set[int])
+	for k := range steps {
+		surf, err := req.Versions.Surface(livePath, k)
+		if err != nil {
+			return nil, err
+		}
+		def, ok := surf[typ.Name]
+		if ok && def.Version == k &&
+			domain.GetStringFromType(def.Type, "go", "migrate") == decodesMarker {
+			decodes.Add(k)
+		}
+	}
+	return decodes, nil
+}
+
 // referenceNames returns the wire name of every field of typ that holds a Gorp
-// reference.
+// reference to where the record sits, such as its group. An exported file keeps a
+// reference of kind use, such as a channel. For a union, these are the fields of its
+// variants.
 func referenceNames(typ resolution.Type, table *resolution.Table) []string {
-	var names []string
-	for _, f := range resolution.UnifiedFields(typ, table) {
-		if refdomain.Declares(f) {
-			names = append(names, casing.FieldSnake(f.Name))
+	var fields []resolution.Field
+	if form, ok := typ.Form.(resolution.UnionForm); ok {
+		for _, v := range form.Variants {
+			for _, of := range resolver.VariantFields(form, v, "go", table) {
+				fields = append(fields, of.Field)
+			}
+		}
+	} else {
+		fields = resolution.UnifiedFields(typ, table)
+	}
+	var (
+		names []string
+		seen  = make(set.Set[string])
+	)
+	for _, f := range fields {
+		name := casing.FieldSnake(f.Name)
+		used := domain.GetStringFromField(f, "ref", "kind") == "use"
+		if refdomain.Declares(f) && !used && !seen.Contains(name) {
+			seen.Add(name)
+			names = append(names, name)
 		}
 	}
 	return names
@@ -273,6 +348,9 @@ const (
 	// handMarker is the @go imex argument that marks a type whose Export is
 	// hand-written.
 	handMarker = "hand"
+	// decodesMarker is the @go migrate argument of a version whose step decodes an
+	// opaque payload, so the ladder passes it the decode options of an import.
+	decodesMarker = "decodes"
 )
 
 func (p *Plugin) generatePackage(
@@ -379,9 +457,9 @@ func (p *Plugin) generateExport(
 			req.RepoRoot,
 			gomod.DefaultModulePrefix,
 		),
-		Runtime:    p.options.RuntimeImportPath,
-		Resource:   p.options.ResourceImportPath,
-		References: t.references,
+		Runtime:  p.options.RuntimeImportPath,
+		Resource: p.options.ResourceImportPath,
+		Omit:     t.omit,
 	}); err != nil {
 		return err
 	}
@@ -424,8 +502,9 @@ func (p *Plugin) executeChain(buf *bytes.Buffer, t target, imports []string) err
 	return chainTemplate.Execute(buf, &chainData{
 		Type:       t.goName,
 		CurrentPkg: versioning.Dir(t.current),
-		Arms:       chainArms(t, envelopeDecode),
+		Arms:       chainArms(t, envelopeDecode, "env.DecodeOptions()..."),
 		First:      firstLift(t),
+		Links:      t.links,
 		Imports:    imports,
 		Runtime:    p.options.RuntimeImportPath,
 	})
@@ -446,7 +525,9 @@ func (p *Plugin) executeBody(
 			Type:     t.goName,
 			Name:     t.typ.QualifiedName,
 			FirstPkg: versioning.Dir(t.floor),
-			Arms:     chainArms(t, blobDecode(t.typ.QualifiedName)),
+			Omit:     t.omit,
+			Links:    t.links,
+			Arms:     chainArms(t, blobDecode(t.typ.QualifiedName), "opts..."),
 		})
 	}
 	return bodyTemplate.Execute(buf, data)
@@ -472,12 +553,12 @@ type exportData struct {
 	Package string
 	Type    string
 	// Name is the selector that reads the exported entry's name.
-	Name       string
-	Versions   string
-	Gorp       string
-	Runtime    string
-	Resource   string
-	References []string
+	Name     string
+	Versions string
+	Gorp     string
+	Runtime  string
+	Resource string
+	Omit     []string
 }
 
 var exportTemplate = template.Must(
@@ -516,7 +597,7 @@ func (s *Service) Export(
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: {{.Name}},
 	}
-	if err = env.Encode(v{{range .References}}, {{printf "%q" .}}{{end}}); err != nil {
+	if err = env.Encode(v{{range .Omit}}, {{printf "%q" .}}{{end}}); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
@@ -613,7 +694,7 @@ func envelopeDecode(pkg, goName string) string {
 func blobDecode(name string) decodeExpr {
 	return func(pkg, goName string) string {
 		return fmt.Sprintf(
-			"imex.DecodeBlob[%s.%s](data, %q, version)",
+			"imex.DecodeBlob[%s.%s](data, %q, version, opts...)",
 			pkg,
 			goName,
 			name,
@@ -622,9 +703,9 @@ func blobDecode(name string) decodeExpr {
 }
 
 // chainArms builds one ladder arm per exported version of t below current: each decodes
-// the stamped vK shape and lifts it through every later bump's Migrate<Type> step.
-// Alias-only bumps pass the value through unchanged.
-func chainArms(t target, decode decodeExpr) []chainArm {
+// the stamped vK shape and lifts it through every later bump's Migrate<Type> step, with
+// opts passed to each decoding step. Alias-only bumps pass the value through unchanged.
+func chainArms(t target, decode decodeExpr, opts string) []chainArm {
 	nums, goName := t.exported, t.goName
 	arms := make([]chainArm, 0, len(nums)-1)
 	for i, k := range nums[:len(nums)-1] {
@@ -632,7 +713,7 @@ func chainArms(t target, decode decodeExpr) []chainArm {
 		cur := fmt.Sprintf("t%d", k)
 		fmt.Fprintf(&b, "\t\t%s, err := %s\n", cur, decode(versioning.Dir(k), goName))
 		fmt.Fprintf(&b, "\t\tif err != nil {\n\t\t\treturn %s{}, err\n\t\t}\n", goName)
-		cur = writeSteps(&b, t, i, cur, "\t\t")
+		cur = writeSteps(&b, t, i, cur, "\t\t", opts)
 		fmt.Fprintf(&b, "\t\treturn %s, nil", cur)
 		arms = append(arms, chainArm{Pkg: versioning.Dir(k), Body: b.String()})
 	}
@@ -640,29 +721,35 @@ func chainArms(t target, decode decodeExpr) []chainArm {
 }
 
 // firstLift builds liftFirst, which lifts the first exported shape through every later
-// bump's Migrate<Type> step.
+// bump's Migrate<Type> step. It takes the decode options when a step decodes.
 func firstLift(t target) liftData {
 	var b strings.Builder
 	in := fmt.Sprintf("t%d", t.floor)
-	out := writeSteps(&b, t, 0, in, "\t")
+	out := writeSteps(&b, t, 0, in, "\t", "opts...")
 	fmt.Fprintf(&b, "\treturn %s, nil", out)
-	return liftData{
-		Param: fmt.Sprintf("%s %s.%s", in, versioning.Dir(t.floor), t.goName),
-		Body:  b.String(),
+	param := fmt.Sprintf("%s %s.%s", in, versioning.Dir(t.floor), t.goName)
+	decodes := len(t.decodes) > 0
+	if decodes {
+		param += ", opts ...json.Options"
 	}
+	return liftData{Param: param, Body: b.String(), Decodes: decodes}
 }
 
 // writeSteps writes, at indent, the Migrate<Type> calls that lift cur, the value at
-// t.exported[i], to the current shape. It returns the variable holding the result.
-func writeSteps(b *strings.Builder, t target, i int, cur, indent string) string {
+// t.exported[i], to the current shape, with opts passed to each decoding step. It
+// returns the variable holding the result.
+func writeSteps(b *strings.Builder, t target, i int, cur, indent, opts string) string {
 	for _, j := range t.exported[i+1:] {
 		if !t.steps.Contains(j) {
 			continue
 		}
-		next := fmt.Sprintf("t%d", j)
+		next, args := fmt.Sprintf("t%d", j), cur
+		if t.decodes.Contains(j) {
+			args += ", " + opts
+		}
 		fmt.Fprintf(
 			b, "%s%s, err := %s.Migrate%s(ctx, %s)\n",
-			indent, next, versioning.Dir(j), t.goName, cur,
+			indent, next, versioning.Dir(j), t.goName, args,
 		)
 		fmt.Fprintf(
 			b, "%sif err != nil {\n%s\treturn %s{}, err\n%s}\n",
@@ -713,9 +800,9 @@ func migrateSteps(
 }
 
 // migrateStepExists reports whether the version package at dir declares the scaffolded
-// per-bump lift Migrate<goName>. An unparseable file is an error: treating it as
-// stepless would silently drop that bump from the ladder, so an envelope stamped below
-// it would lift to the current shape without ever running the migration.
+// per-bump lift Migrate<goName>. An unparsable file is an error: treating it as
+// having no step would silently drop that bump from the ladder, so an envelope stamped
+// below it would lift to the current shape without ever running the migration.
 func migrateStepExists(dir, goName string) (bool, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -754,6 +841,8 @@ type chainArm struct {
 type liftData struct {
 	Param string
 	Body  string
+	// Decodes is true when liftFirst takes the decode options.
+	Decodes bool
 }
 
 type chainData struct {
@@ -762,16 +851,37 @@ type chainData struct {
 	Imports    []string
 	Arms       []chainArm
 	First      liftData
+	Links      []link
 	Runtime    string
 }
 
+// linksTemplate writes the elements of a []imex.Link literal.
+const linksTemplate = `{{define "links"}}
+{{- range .}}
+{{- if .Union}}
+	{
+		Path:     {{printf "%q" .Path}},
+		Type:     {{printf "%q" .Type}},
+		Union:    {{printf "%q" .Union}},
+		Variants: {{printf "%#v" .Variants}},
+	},
+{{- else}}
+	{Path: {{printf "%q" .Path}}, Type: {{printf "%q" .Type}}},
+{{- end}}
+{{- end}}
+{{- end}}`
+
 var chainTemplate = template.Must(
-	template.New("go-imex-chain").Parse(`// Code generated by oracle. DO NOT EDIT.
+	template.New("go-imex-chain").
+		Parse(linksTemplate + `// Code generated by oracle. DO NOT EDIT.
 
 package versions
 
 import (
 	"context"
+{{- if .First.Decodes}}
+	"encoding/json/v2"
+{{- end}}
 
 	"{{.Runtime}}"
 {{- range .Imports}}
@@ -782,6 +892,11 @@ import (
 // Latest is the portable schema version stamped on exported {{.Type}} envelopes and the
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = {{.CurrentPkg}}.Version
+
+// Links are the fields of an exported {{.Type}} that name other records.
+var Links = []imex.Link{
+{{- template "links" .Links}}
+}
 
 // autoDecodeEnvelope decodes a server-exported envelope as its version's {{.Type}}
 // shape and lifts it through the per-version migration chain to the current shape. A
@@ -810,6 +925,8 @@ type ladderData struct {
 	Type     string
 	Name     string
 	FirstPkg string
+	Omit     []string
+	Links    []link
 	Arms     []chainArm
 }
 
@@ -821,12 +938,14 @@ type bodyData struct {
 }
 
 var bodyTemplate = template.Must(
-	template.New("go-imex-body").Parse(`// Code generated by oracle. DO NOT EDIT.
+	template.New("go-imex-body").
+		Parse(linksTemplate + `// Code generated by oracle. DO NOT EDIT.
 
 package versions
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	"{{.Runtime}}"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -845,6 +964,14 @@ const Latest = {{.CurrentPkg}}.Version
 var {{.Type}}Ladder = imex.Ladder[{{.Type}}]{
 	First:  {{.FirstPkg}}.Version,
 	Latest: Latest,
+{{- if .Omit}}
+	Omit:   []string{ {{- range $i, $p := .Omit}}{{if $i}}, {{end}}{{printf "%q" $p}}{{end -}} },
+{{- end}}
+{{- if .Links}}
+	Links: []imex.Link{
+{{- template "links" .Links}}
+	},
+{{- end}}
 	Decode: decode{{.Type}},
 }
 
@@ -852,6 +979,7 @@ func decode{{.Type}}(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) ({{.Type}}, error) {
 	switch version {
 {{- range .Arms}}
@@ -859,7 +987,7 @@ func decode{{.Type}}(
 {{.Body}}
 {{- end}}
 	case {{$.CurrentPkg}}.Version:
-		return imex.DecodeBlob[{{.Type}}](data, "{{.Name}}", version)
+		return imex.DecodeBlob[{{.Type}}](data, "{{.Name}}", version, opts...)
 	}
 	return {{.Type}}{}, imex.NewErrUnsupportedVersion("{{.Name}}", version, Latest)
 }

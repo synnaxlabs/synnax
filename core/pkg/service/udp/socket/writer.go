@@ -15,6 +15,8 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -27,14 +29,23 @@ type Writer struct {
 	tx         gorp.Tx
 	status     status.Writer
 	statuses   *status.Service
-	table      *gorp.Table[Key, Socket]
+	table      *gorp.Table[Key, *Socket]
+	named      group.NamedTable[Key, *Socket]
+	handled    group.HandledTable[Key, *Socket]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
-// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
-// actions it broadcasts, so the client that sent them recognizes its own echo.
+// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the actions
+// it broadcasts, so the client that sent them recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "PLC (1)", to a socket whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
 	return w
 }
 
@@ -77,9 +88,10 @@ func validateSocket(s Socket) error {
 
 // Create stores s and writes a disabled status when it has none, since nothing monitors
 // a UDP socket. An existing status takes the name and rack of s. A socket with a nil
-// key gets a new one. It returns a validation error when s is invalid, its local side
-// does not validate, or its rack does not exist. After the transaction commits, Create
-// broadcasts a create action that carries the stored socket.
+// key gets a new one. It returns a validation error when s is invalid, its name is
+// taken, its local side does not validate, or its rack does not exist. After the
+// transaction commits, Create broadcasts a create action that carries the stored
+// socket.
 func (w Writer) Create(ctx context.Context, s *Socket) error {
 	if err := validateSocket(*s); err != nil {
 		return err
@@ -87,7 +99,13 @@ func (w Writer) Create(ctx context.Context, s *Socket) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := w.checkGroup(ctx, *s); err != nil {
+		return err
+	}
+	if err := w.handled.Take(ctx, w.tx, s, w.named.RenameIfTaken); err != nil {
+		return err
+	}
+	if err := w.named.Create(ctx, w.tx, s); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *s); err != nil {
@@ -102,28 +120,47 @@ func (w Writer) Create(ctx context.Context, s *Socket) error {
 // action edits only its path, so concurrent actions on other paths survive. A rename or
 // rack move updates the status. Apply returns an error wrapping query.ErrNotFound when
 // no socket is stored under key, and a validation error when an action is a create or
-// fails, or the result is invalid or its local side does not validate.
+// fails, or the result is invalid, has a taken name, or has a local side that does not
+// validate.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if len(acts) == 0 {
 		return nil
 	}
 	var prev, next Socket
+	var left bool
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Socket](key)).
-		ChangeErr(func(_ gorp.Context, s Socket) (Socket, error) {
-			prev = s
-			updated, err := Reduce(s, acts...)
+		Where(gorp.MatchKeys[Key, *Socket](key)).
+		ChangeErr(func(_ gorp.Context, s *Socket) (*Socket, error) {
+			prev = *s
+			updated, err := Reduce(*s, acts...)
 			if err != nil {
-				return Socket{}, err
+				return nil, err
+			}
+			if err := w.handled.CheckChange(s, &updated); err != nil {
+				return nil, err
+			}
+			if group.KeptOnMove(
+				s.Rack.ResourceID(),
+				updated.Rack.ResourceID(),
+				s.Group,
+				updated.Group,
+			) {
+				updated.Group, left = nil, true
 			}
 			updated.Key = key
-			if err = validateSocket(updated); err != nil {
-				return Socket{}, err
+			if err := validateSocket(updated); err != nil {
+				return nil, err
 			}
 			next = updated
-			return updated, nil
+			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
+		return group.SiblingError(err)
+	}
+	if left {
+		w.leaveGroup(key)
+	}
+	if err := w.checkGroup(ctx, next); err != nil {
 		return err
 	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
@@ -139,6 +176,26 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 // idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Socket](keys...)).
+		Where(gorp.MatchKeys[Key, *Socket](keys...)).
 		Exec(ctx, w.tx)
+}
+
+// leaveGroup broadcasts that the record with key left its group. It carries no
+// dispatch key, so the client that moved the record applies it too.
+func (w Writer) leaveGroup(key Key) {
+	w.dispatcher.WithDispatchKey("").Attach(
+		w.tx,
+		key,
+		NewSetAction(SetPayload{Path: []string{"group"}}),
+	)
+}
+
+func (w Writer) checkGroup(ctx context.Context, s Socket) error {
+	return group.CheckMember(
+		ctx,
+		w.tx,
+		s.Group,
+		resource.TypeUDPSocket,
+		new(s.Rack.ResourceID()),
+	)
 }

@@ -9,24 +9,21 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import type { Names } from "@/schematic/node/builtins";
+import type { Custom } from "@/schematic/node/common/custom";
 import { Box } from "@/schematic/node/general/box";
 import { Button } from "@/schematic/node/general/button";
 import { Circle } from "@/schematic/node/general/circle";
 import { Gauge } from "@/schematic/node/general/gauge";
 import { Input } from "@/schematic/node/general/input";
-import { SYMBOL as LIGHT } from "@/schematic/node/general/light/Light";
 import { Line } from "@/schematic/node/general/line";
 import { OffPageReference } from "@/schematic/node/general/offPageReference";
 import { Polygon } from "@/schematic/node/general/polygon";
+import { Readout } from "@/schematic/node/general/readout";
 import { Scale } from "@/schematic/node/general/scale";
 import { Select } from "@/schematic/node/general/select";
 import { Setpoint } from "@/schematic/node/general/setpoint";
-import { StateIndicator } from "@/schematic/node/general/stateIndicator";
-import { StringDisplay } from "@/schematic/node/general/stringDisplay";
-import { SYMBOL as SWITCH } from "@/schematic/node/general/switch/Switch";
+import { SYMBOL } from "@/schematic/node/general/switch/Switch";
 import { TextBox } from "@/schematic/node/general/textBox";
-import { Value } from "@/schematic/node/general/value";
 
 export const REGISTRY = {
   box: Box.spec,
@@ -37,23 +34,14 @@ export const REGISTRY = {
   line: Line.spec,
   off_page_reference: OffPageReference.spec,
   polygon: Polygon.spec,
+  readout: Readout.spec,
   scale: Scale.spec,
   select: Select.spec,
   setpoint: Setpoint.spec,
-  state_indicator: StateIndicator.spec,
-  string_display: StringDisplay.spec,
   text_box: TextBox.spec,
-  value: Value.spec,
 } as const satisfies Partial<Record<schematic.NodeConfigType, unknown>>;
 
-/** BUILTINS maps the name of each built-in symbol to its spec. */
-export const BUILTINS = {
-  light: LIGHT,
-  switch: SWITCH,
-} as const satisfies Record<string, schematic.symbol.Spec>;
-
-/** NAMES maps the name of each built-in symbol to its names. */
-export const NAMES = {
-  light: { name: "Light", label: "Light" },
-  switch: { name: "Switch", label: "Switch" },
-} as const satisfies Record<keyof typeof BUILTINS, Names>;
+/** DEFINITIONS holds each built-in general symbol by its name. */
+export const DEFINITIONS: Record<string, Custom.Definition> = {
+  switch: { name: "Switch", spec: SYMBOL },
+};

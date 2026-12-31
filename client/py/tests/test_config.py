@@ -10,6 +10,7 @@
 
 import json
 import os
+import re
 import socket
 import struct
 import subprocess
@@ -892,21 +893,7 @@ class TestLoadOptions:
         )
         assert opts == expected
 
-    def test_password_login_replaced_by_env_key(
-        self, clusters: Clusters, desktop_file: Path
-    ) -> None:
-        """Should drop the saved username and password for SYNNAX_CLIENT_API_KEY."""
-        clusters.set(
-            Cluster(options=Options(host="h", port=1, username="u", password="p"))
-        )
-        opts, _ = load_options(
-            env={"SYNNAX_CLIENT_API_KEY": "syk_env"},
-            clusters=clusters,
-            desktop_file=desktop_file,
-        )
-        assert (opts.username, opts.password, opts.api_key) == ("", "", "syk_env")
-
-    @pytest.mark.parametrize("source", ["key", "password", "desktop"])
+    @pytest.mark.parametrize("source", ["key", "desktop"])
     @pytest.mark.parametrize(
         ("stored", "insecure"),
         [
@@ -950,13 +937,9 @@ class TestLoadOptions:
                 json.dumps({**address, "api_key_helper": str(HELPER)}),
                 encoding="utf-8",
             )
-        elif source == "key":
+        else:
             clusters.internal.set("clusters.default", {"options": address})
             clusters.keyring.set_password("synnax.api_key", "default@h:1", "syk_k")
-        else:
-            options = {**address, "username": "u"}
-            clusters.internal.set("clusters.default", {"options": options})
-            clusters.keyring.set_password("synnax", "default", "p")
         opts, _ = load_options(
             clusters=clusters,
             desktop_file=desktop_file,
@@ -997,6 +980,36 @@ class TestLoadOptions:
             desktop_file=desktop_file,
         )
         assert (opts.insecure, opts.ca_cert) == expected
+
+    def test_legacy_password_login(
+        self, clusters: Clusters, desktop_file: Path
+    ) -> None:
+        """Should tell the user to log in again, and not fall back to Synnax Desktop,
+        when the saved login is a password that a CLI before 0.61 saved.
+        """
+        options = {"host": "h", "port": 1, "username": "u"}
+        clusters.internal.set("clusters.default", {"options": options})
+        clusters.keyring.set_password("synnax", "default", "p")
+        write_desktop_file(desktop_file, port=2)
+        with pytest.raises(ValidationError, match=re.escape("`sy login`")):
+            load_options(
+                clusters=clusters,
+                desktop_file=desktop_file,
+                run_desktop_helper=FakeHelper(),
+            )
+
+    def test_env_key_over_a_legacy_password_login(
+        self, clusters: Clusters, desktop_file: Path
+    ) -> None:
+        """Should connect to the saved address with SYNNAX_CLIENT_API_KEY."""
+        options = {"host": "h", "port": 1, "username": "u"}
+        clusters.internal.set("clusters.default", {"options": options})
+        opts, _ = load_options(
+            env={"SYNNAX_CLIENT_API_KEY": "syk_env"},
+            clusters=clusters,
+            desktop_file=desktop_file,
+        )
+        assert (opts.host, opts.username, opts.api_key) == ("h", "", "syk_env")
 
     def test_desktop_without_tls_ignores_the_old_ca_cert(
         self, clusters: Clusters, desktop_file: Path

@@ -115,9 +115,14 @@ struct WriterConfig {
     /// as it keeps sync_bytes. A crash can damage only the last sync_bytes plus one
     /// record of a file, so a lower value lets a reader find more damage.
     std::uint32_t max_payload = DEFAULT_MAX_PAYLOAD;
+    /// @brief the bytes of records that the writer keeps in memory before it writes
+    /// them to the file in one call. A sync and a close write them first. When that
+    /// write fails, the writer drops them, and pos() moves back to before them. 0
+    /// writes each record at once.
+    std::size_t buffer_bytes = 0;
     /// @brief the monotonic clock that times syncs.
     x::telem::NowFunc now = [] {
-        return x::telem::TimeStamp(
+        return x::telem::Timestamp(
             std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::steady_clock::now().time_since_epoch()
             )
@@ -126,8 +131,11 @@ struct WriterConfig {
     };
     /// @brief called with each file that open creates, before open writes it.
     x::fs::OnCreate on_create = x::fs::no_create_hook;
+    /// @brief writes the file and its directory to the disk after open, and at each
+    /// sync. The create of a new file syncs with the real disk.
+    x::fs::Disk disk;
     /// @brief gets the result of each sync of the file and returns the result the
-    /// writer uses.
+    /// writer uses. Unlike disk, it cannot skip the sync itself.
     std::function<x::errors::Error(const x::errors::Error &)> on_sync =
         [](const x::errors::Error &err) { return err; };
 };
@@ -147,11 +155,16 @@ class Writer {
     std::uint64_t unsynced = 0;
     std::uint64_t synced = 0;
     std::uint32_t salt = 0;
-    x::telem::TimeStamp last_sync;
+    /// @brief the records not yet written to the file, up to cfg.buffer_bytes.
+    std::string pending;
+    x::telem::Timestamp last_sync;
     /// @brief stops writes after a write, sync, or close.
     x::errors::Error failed;
     /// @brief stops syncs, because the OS can drop the pages of a failed sync.
     x::errors::Error sync_failed;
+
+    /// @brief writes pending to the file. Requires mu.
+    x::errors::Error flush_locked();
 
     Writer(
         WriterConfig cfg,
@@ -201,6 +214,10 @@ public:
 
     /// @returns the byte position after the last record written.
     [[nodiscard]] std::uint64_t pos() const;
+
+    /// @returns the bytes of the records that the writer keeps in memory and has not
+    /// written to the file.
+    [[nodiscard]] std::size_t buffered() const;
 
     /// @returns the byte position after the last record on the disk. A power loss keeps
     /// the records before it. Read a file that a writer appends to only up to it.
@@ -299,6 +316,7 @@ class OffsetFile {
     std::filesystem::path path;
     Magic magic;
     x::fs::OnCreate on_create;
+    x::fs::Disk disk;
     std::unique_ptr<x::fs::File> file;
     std::uint32_t salt = 0;
     std::uint64_t slot_bytes = 0;
@@ -311,7 +329,8 @@ class OffsetFile {
     OffsetFile(
         std::filesystem::path path,
         const Magic &magic,
-        x::fs::OnCreate on_create
+        x::fs::OnCreate on_create,
+        x::fs::Disk disk
     );
     x::errors::Error open_existing();
     x::errors::Error create();
@@ -319,14 +338,15 @@ class OffsetFile {
 public:
     /// @brief opens the offset file at path. A missing file, or a file of zeros, has no
     /// offset. The first commit then creates the file, calls on_create with it, and
-    /// writes it.
+    /// writes it. Each commit writes the file to the disk with disk.
     /// @returns UNKNOWN_MAGIC, UNKNOWN_VERSION, or UNKNOWN_FLAG when the file is not an
     /// offset file for this Driver. CORRUPT when the file start is damaged or no slot
     /// is valid.
     static std::pair<std::unique_ptr<OffsetFile>, x::errors::Error> open(
         std::filesystem::path path,
         const Magic &magic,
-        x::fs::OnCreate on_create = x::fs::no_create_hook
+        x::fs::OnCreate on_create = x::fs::no_create_hook,
+        x::fs::Disk disk = {}
     );
 
     /// @returns the last committed offset, or std::nullopt when there is none.

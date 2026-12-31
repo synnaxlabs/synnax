@@ -29,12 +29,10 @@ type Key = uint32
 type version = uint8
 
 const (
-	Version1 version = 1
 	Version2 version = 2
 	// Version3 renames the metadata's is_index member, which earlier versions stored
 	// under the Go field name.
-	Version3       version = 3
-	VersionCurrent         = Version3
+	Version3 version = 3
 )
 
 // Channel is a logical collection of telemetry samples across a time-range. The data
@@ -115,7 +113,7 @@ func (c Channel) ValidateSeries(series telem.Series) error {
 // Validate checks that all channel fields are valid, and returns an error if they are
 // not.
 func (c Channel) Validate() error {
-	v := validate.New("meta")
+	v := validate.New()
 	v.Positive("key", c.Key)
 	v.NotEmptyString("data_type", c.DataType)
 	if c.Virtual {

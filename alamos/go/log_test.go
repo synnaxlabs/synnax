@@ -11,6 +11,7 @@ package alamos_test
 
 import (
 	"bytes"
+	"io"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -33,6 +34,16 @@ var _ = Describe("Log", func() {
 			i := alamos.New("test", alamos.WithLogger(logger))
 			Expect(i.L).ToNot(BeNil())
 		})
+
+		It(
+			"Should keep the zap config of an earlier config that a later one leaves out",
+			func() {
+				Expect(alamos.NewLogger(
+					alamos.LoggerConfig{ZapConfig: zap.NewDevelopmentConfig()},
+					alamos.LoggerConfig{},
+				)).ToNot(BeNil())
+			},
+		)
 	})
 
 	Describe("Basic Logging", func() {
@@ -218,6 +229,19 @@ var _ = Describe("Log", func() {
 			Expect(buffer.String()).To(ContainSubstring("errorVerbose"))
 			Expect(buffer.String()).To(ContainSubstring(`"S":`))
 		})
+
+		It(
+			"Should keep the stack trace of the log call for an error with no stack",
+			func() {
+				logger := zap.New(
+					alamos.CustomZapCore(core, codec),
+					zap.AddStacktrace(zapcore.ErrorLevel),
+				)
+				logger.Error("test", zap.Error(io.ErrUnexpectedEOF))
+				Expect(buffer.String()).To(ContainSubstring(`"S":"`))
+				Expect(buffer.String()).To(ContainSubstring("log_test"))
+			},
+		)
 
 		It(
 			"Should keep the stack trace of an unexpected error before an expected one",

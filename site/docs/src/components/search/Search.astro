@@ -8,11 +8,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Search as S } from "@/components/search/Search";
+import { Search } from "@/components/search/Search";
 ---
 
 <div data-island="search">
-    <S client:interaction="k" />
+    <Search client:interaction="k" />
 </div>
 
 <style is:global>
@@ -22,7 +22,7 @@ import { Search as S } from "@/components/search/Search";
         width: 280px;
 
         & button {
-            color: var(--pluto-gray-l8);
+            color: var(--site-muted-color);
             font-size: var(--pluto-small-size);
             font-weight: 400;
 
@@ -31,7 +31,7 @@ import { Search as S } from "@/components/search/Search";
             --pluto-keycap-border-color: var(--pluto-gray-l5);
 
             & * {
-                color: var(--pluto-gray-l8);
+                color: var(--site-muted-color);
                 font-size: var(--pluto-small-size);
                 font-weight: 400;
             }
@@ -127,7 +127,6 @@ import { Search as S } from "@/components/search/Search";
     .search-result.lyra--hovered {
         --pluto-btn-bg: var(--pluto-primary-z-10);
 
-        /* A fill would hide the brand color of a logo, so only the border changes. */
         & .search-result__icon {
             border-color: var(--pluto-primary-z);
         }

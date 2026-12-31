@@ -15,6 +15,9 @@
 #include "client/cpp/serial/port/port.h"
 #include "client/cpp/serial/port/proto.gen.h"
 
+#include "core/pkg/api/serial/port/pb/serial_port.pb.h"
+#include "core/pkg/transport/grpc/serial/port/port.pb.h"
+
 namespace synnax::serial::port {
 Client::Client(
     std::unique_ptr<CreateClient> create_client,
@@ -58,17 +61,8 @@ std::pair<Port, x::errors::Error> Client::retrieve(
     x::filter::One,
     const RetrieveOptions &options
 ) const {
-    if (options.limit.has_value() || options.after.has_value())
-        return {Port{}, errors::paged_one_error()};
-    auto [ports, err] = this->retrieve(where, options);
-    if (err) return {Port{}, err};
-    if (const auto one_err = errors::check_one(
-            "serial port",
-            where.to_json(),
-            options.search_term,
-            ports.size()
-        ))
-        return {Port{}, one_err};
-    return {std::move(ports[0]), x::errors::NIL};
+    return errors::retrieve_one("serial port", where, options, [&] {
+        return this->retrieve(where, options);
+    });
 }
 }

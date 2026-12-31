@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { connection, type Synnax } from "@synnaxlabs/client";
+import { connection, installation, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { mockWindows } from "@tauri-apps/api/mocks";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -25,12 +25,7 @@ import { Version } from "@/feature/version";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import { Version as PlatformVersion } from "@/platform/version";
-import {
-  callsOf,
-  clearUpdater,
-  mockUpdater,
-  RESOURCE_ID,
-} from "@/platform/version/testutil";
+import { callsOf, clearUpdater, mockUpdater } from "@/platform/version/testutil";
 import {
   CONNECTION_PARAMS,
   createCore,
@@ -78,8 +73,9 @@ const renderGuard = async (
   secure: boolean = false,
   client: Synnax | null = null,
   location: Version.GuardProps["location"] = ELSEWHERE,
+  coreHost: string = CONNECTION_PARAMS.host,
 ): Promise<StatusHarness> => {
-  const core = createCore(CORE_NAME, { secure });
+  const core = createCore(CORE_NAME, { host: coreHost, insecure: !secure });
   return await renderWithStatus(
     <PlatformVersion.Provider>
       <Auth.Guard>
@@ -103,7 +99,7 @@ describe("Version.Guard", () => {
     mocks.engine = "tauri";
     mockWindows("main");
     // A dev build version skips the update check.
-    mockIPC((cmd) => (cmd === "plugin:app|version" ? "0.0.0" : undefined));
+    mockUpdater({ version: "0.0.0" });
   });
 
   afterEach(clearUpdater);
@@ -142,6 +138,13 @@ describe("Version.Guard", () => {
     await renderGuard(INCOMPATIBLE_STATUS, true);
     expect(getLink(/Open in browser/).getAttribute("href")).toBe(
       `https://${host}:${port}`,
+    );
+  });
+
+  it("should put the host of an IPv6 Core in brackets", async () => {
+    await renderGuard(INCOMPATIBLE_STATUS, false, null, ELSEWHERE, "::1");
+    expect(getLink(/Open in browser/).getAttribute("href")).toBe(
+      `http://[::1]:${port}`,
     );
   });
 
@@ -195,12 +198,12 @@ describe("Version.Guard", () => {
 
   it("should not offer an update that moves the Console past the Core", async () => {
     const granted = await createTestClientWithGrants(createTestClient(), {
-      update: [RESOURCE_ID],
+      update: [installation.RESOURCE_ID],
     });
     const ipc = mockUpdater({ version: "0.61.0", served: null, latest: "0.61.3" });
     await renderGuard(INCOMPATIBLE_STATUS, true, granted);
     await waitFor(() =>
-      expect(callsOf(ipc, "plugin:updater|check").length).toBeGreaterThan(0),
+      expect(callsOf(ipc, "updater_check_latest").length).toBeGreaterThan(0),
     );
     await act(async () => {});
     expect(screen.queryByRole("button", { name: "Update Console" })).toBeNull();

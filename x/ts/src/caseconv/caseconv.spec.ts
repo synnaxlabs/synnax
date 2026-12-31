@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { caseconv } from "@/caseconv";
 import { record } from "@/record";
@@ -17,6 +17,30 @@ import { zod } from "@/zod";
 // Recursive record type for accessing case-converted results in tests.
 // Case conversion changes key names, so we can't use the original type.
 type R = Record<string, any>;
+
+/** A defaulted array whose elements hold a field that keeps the case of its keys. */
+const PRESERVED_SCHEMA = z.object({
+  items: z
+    .object({
+      name: z.string(),
+      data: caseconv.preserveCase(z.record(z.string(), z.unknown())),
+    })
+    .array()
+    .default(() => []),
+});
+
+const PRESERVED_INPUT = {
+  items: [
+    {
+      name: "test",
+      data: {
+        camelCaseKey: "value1",
+        PascalCaseKey: "value2",
+        snake_case_key: "value3",
+      },
+    },
+  ],
+};
 
 describe("caseconv", () => {
   describe("snakeToCamel", () => {
@@ -142,6 +166,27 @@ describe("caseconv", () => {
       ]);
     });
   });
+  describe("inherited key names", () => {
+    const schema = z.object({ sampleRate: z.number() });
+
+    it("should convert keys that name Object.prototype members", () => {
+      const input = { sample_rate: 1, constructor: 2, to_string: 3, value_of: 4 };
+      expect(caseconv.snakeToCamel(input, { schema })).toEqual({
+        sampleRate: 1,
+        constructor: 2,
+        toString: 3,
+        valueOf: 4,
+      });
+    });
+
+    it("should convert a path segment that names an Object.prototype member", () => {
+      const { path } = caseconv.snakeToCamelPath(["has_own_property", "inner_key"], {
+        schema,
+      });
+      expect(path).toEqual(["hasOwnProperty", "innerKey"]);
+    });
+  });
+
   describe("preserveKeys", () => {
     const configZ = z.object({
       variant: z.string(),
@@ -160,10 +205,9 @@ describe("caseconv", () => {
       };
       const result = caseconv.snakeToCamel(input, { schema }) as R;
       const configs = result.configs as Record<string, R>;
-      expect(configs.node_a1).toBeDefined();
-      expect(configs.node_a1?.backgroundColor).toBe("#fff");
-      expect(configs.node_a1?.strokeWidth).toBe(2);
-      expect(configs.node_a1?.background_color).toBeUndefined();
+      expect(configs).toEqual({
+        node_a1: { variant: "box", backgroundColor: "#fff", strokeWidth: 2 },
+      });
     });
 
     it("should keep record keys but convert value keys on camelToSnake", () => {
@@ -177,11 +221,9 @@ describe("caseconv", () => {
       };
       const result = caseconv.camelToSnake(input, { schema }) as R;
       const configs = result.configs as Record<string, R>;
-      expect(configs.nodeA1).toBeDefined();
-      const value = configs.nodeA1;
-      expect(value?.background_color).toBe("#fff");
-      expect(value?.stroke_width).toBe(2);
-      expect(value?.backgroundColor).toBeUndefined();
+      expect(configs).toEqual({
+        nodeA1: { variant: "box", background_color: "#fff", stroke_width: 2 },
+      });
     });
 
     it("should convert nested arrays inside record values", () => {
@@ -199,8 +241,9 @@ describe("caseconv", () => {
       };
       const result = caseconv.snakeToCamel(input, { schema }) as R;
       const configs = result.configs as Record<string, R>;
-      expect(configs.edge_b2).toBeDefined();
-      expect(configs.edge_b2?.textColor).toBe("#000");
+      expect(configs).toEqual({
+        edge_b2: { segments: [{ direction: "x" }], textColor: "#000" },
+      });
     });
   });
 
@@ -261,6 +304,78 @@ describe("caseconv", () => {
     });
   });
 
+  describe("arrays in arrays", () => {
+    const pairZ = caseconv.encodeWith(
+      z.tuple([z.number(), z.number()]),
+      ([a, b]) => `${a}:${b}`,
+    );
+    const cellZ = z.object({
+      data: caseconv.preserveCase(z.record(z.string(), z.number())),
+    });
+
+    it("should keep the schema of an array in an array of a field", () => {
+      const schema = z.object({ grid: z.array(z.array(cellZ)) });
+      expect(
+        caseconv.camelToSnake({ grid: [[{ data: { myKey: 1 } }]] }, { schema }),
+      ).toEqual({ grid: [[{ data: { myKey: 1 } }]] });
+      expect(
+        caseconv.snakeToCamel({ grid: [[{ data: { my_key: 1 } }]] }, { schema }),
+      ).toEqual({ grid: [[{ data: { my_key: 1 } }]] });
+    });
+
+    it("should encode marked values in an array in an array of a field", () => {
+      const schema = z.object({ pairGrid: z.array(z.array(pairZ)) });
+      expect(caseconv.camelToSnake({ pairGrid: [[[1, 2]]] }, { schema })).toEqual({
+        pair_grid: [["1:2"]],
+      });
+    });
+
+    it("should encode marked values in the arrays of a record with kept keys", () => {
+      const schema = z.object({
+        pairs: caseconv.preserveKeys(z.record(z.string(), z.array(pairZ))),
+      });
+      expect(
+        caseconv.camelToSnake({ pairs: { someKey: [[1, 2]] } }, { schema }),
+      ).toEqual({ pairs: { someKey: ["1:2"] } });
+    });
+
+    describe("decoding", () => {
+      const decodablePairZ = caseconv.encodeWith(
+        z
+          .union([z.tuple([z.number(), z.number()]), z.string()])
+          .transform((v) => (typeof v === "string" ? v.split(":").map(Number) : v)),
+        ([a, b]) => `${a}:${b}`,
+      );
+
+      it("should decode marked values in an array in an array of a field", () => {
+        const schema = z.object({ pairGrid: z.array(z.array(decodablePairZ)) });
+        expect(caseconv.snakeToCamel({ pair_grid: [["1:2"]] }, { schema })).toEqual({
+          pairGrid: [[[1, 2]]],
+        });
+      });
+
+      it("should decode marked values in the arrays of a record with kept keys", () => {
+        const schema = z.object({
+          pairs: caseconv.preserveKeys(z.record(z.string(), z.array(decodablePairZ))),
+        });
+        expect(
+          caseconv.snakeToCamel({ pairs: { some_key: ["1:2"] } }, { schema }),
+        ).toEqual({ pairs: { some_key: [[1, 2]] } });
+      });
+    });
+
+    it("should convert the objects in arrays in a record with kept keys", () => {
+      const schema = z.object({
+        grids: caseconv.preserveKeys(
+          z.record(z.string(), z.array(z.array(z.object({ fooBar: z.number() })))),
+        ),
+      });
+      expect(
+        caseconv.snakeToCamel({ grids: { some_key: [[{ foo_bar: 1 }]] } }, { schema }),
+      ).toEqual({ grids: { some_key: [[{ fooBar: 1 }]] } });
+    });
+  });
+
   describe("encodeWith", () => {
     const pairZ = caseconv.encodeWith(
       z.tuple([z.number(), z.number()]),
@@ -298,6 +413,13 @@ describe("caseconv", () => {
       expect(caseconv.snakeToCamel(value, { schema })).toEqual(value);
     });
 
+    it("Should encode a marked value inside zod.nullToUndefined", () => {
+      const clearableZ = z.object({ clearablePair: zod.nullToUndefined(pairZ) });
+      expect(
+        caseconv.camelToSnake({ clearablePair: [1, 2] }, { schema: clearableZ }),
+      ).toEqual({ clearable_pair: "1:2" });
+    });
+
     it("Should encode a marked value at the end of a path", () => {
       const { path, convert } = caseconv.camelToSnakePath(["nested", "innerPair"], {
         schema,
@@ -321,6 +443,48 @@ describe("caseconv", () => {
         schema: z.object({ pairs: z.record(z.string(), pairZ) }),
       });
       expect(convert([1, 2])).toEqual("1:2");
+    });
+
+    it("Should encode the marked values in the objects of a record", () => {
+      const docZ = z.object({
+        holders: z.record(z.string(), z.object({ innerPair: pairZ })),
+      });
+      expect(
+        caseconv.camelToSnake(
+          { holders: { a: { innerPair: [1, 2] } } },
+          { schema: docZ },
+        ),
+      ).toEqual({ holders: { a: { inner_pair: "1:2" } } });
+    });
+
+    it("Should encode the marked values in the arrays of objects of a record", () => {
+      const docZ = z.object({
+        holders: z.record(z.string(), z.array(z.object({ innerPair: pairZ }))),
+      });
+      expect(
+        caseconv.camelToSnake(
+          { holders: { a: [{ innerPair: [1, 2] }] } },
+          { schema: docZ },
+        ),
+      ).toEqual({ holders: { a: [{ inner_pair: "1:2" }] } });
+    });
+
+    it("Should decode the marked values in the objects of a record", () => {
+      const decodedZ = caseconv.encodeWith(
+        z
+          .union([z.tuple([z.number(), z.number()]), z.string()])
+          .transform((v) => (typeof v === "string" ? v.split(":").map(Number) : v)),
+        ([a, b]) => `${a}:${b}`,
+      );
+      const docZ = z.object({
+        holders: z.record(z.string(), z.object({ innerPair: decodedZ })),
+      });
+      expect(
+        caseconv.snakeToCamel(
+          { holders: { a: { inner_pair: "1:2" } } },
+          { schema: docZ },
+        ),
+      ).toEqual({ holders: { a: { innerPair: [1, 2] } } });
     });
 
     it("Should encode the marked values of a lazy record", () => {
@@ -563,12 +727,68 @@ describe("caseconv", () => {
 
         const result = caseconv.snakeToCamel(input, { schema }) as R;
 
-        expect(result.read).toBeDefined();
-        expect(result.read.index).toBe(0);
-        expect(result.read.channels["ns=2;s=Temperature"]).toBe(123);
-        expect(result.read.channels["i=2258"]).toBe(456);
-        expect(result.read.channels.holding_register_input).toBe(789);
-        expect(result.read.channels.holdingRegisterInput).toBeUndefined();
+        expect(result).toEqual(input);
+      });
+
+      it("should preserve case inside the objects of an unmarked record", () => {
+        const schema = z.object({
+          devices: z.record(
+            z.string(),
+            z.object({
+              channels: caseconv.preserveCase(z.record(z.string(), z.number())),
+            }),
+          ),
+        });
+        const input = { devices: { a: { channels: { my_node: 1 } } } };
+        const expected = { devices: { a: { channels: { my_node: 1 } } } };
+        expect(caseconv.snakeToCamel(input, { schema })).toEqual(expected);
+        const { convert } = caseconv.snakeToCamelPath(["devices", "a", "channels"], {
+          schema,
+        });
+        expect(convert({ my_node: 1 })).toEqual({ my_node: 1 });
+      });
+
+      it("should not snake-case the keys that the objects of a record preserve", () => {
+        const schema = z.object({
+          devices: z.record(
+            z.string(),
+            z.object({
+              nodeIds: caseconv.preserveCase(z.record(z.string(), z.number())),
+            }),
+          ),
+        });
+        expect(
+          caseconv.camelToSnake(
+            { devices: { a: { nodeIds: { myNode: 1 } } } },
+            { schema },
+          ),
+        ).toEqual({ devices: { a: { node_ids: { myNode: 1 } } } });
+      });
+
+      it("should keep the keys of a preserveKeys record in the objects of a record", () => {
+        const schema = z.object({
+          devices: z.record(
+            z.string(),
+            z.object({
+              configs: caseconv.preserveKeys(
+                z.record(z.string(), z.object({ sampleRate: z.number() })),
+              ),
+            }),
+          ),
+        });
+        // Each key is one that the conversion would change.
+        expect(
+          caseconv.snakeToCamel(
+            { devices: { a: { configs: { my_node: { sample_rate: 1 } } } } },
+            { schema },
+          ),
+        ).toEqual({ devices: { a: { configs: { my_node: { sampleRate: 1 } } } } });
+        expect(
+          caseconv.camelToSnake(
+            { devices: { a: { configs: { myNode: { sampleRate: 1 } } } } },
+            { schema },
+          ),
+        ).toEqual({ devices: { a: { configs: { myNode: { sample_rate: 1 } } } } });
       });
 
       it("should preserve case for nested objects in marked records", () => {
@@ -586,9 +806,7 @@ describe("caseconv", () => {
 
         const result = caseconv.snakeToCamel(input, { schema }) as R;
 
-        expect(result.data["ns=2;s=Test"]).toBeDefined();
-        expect(result.data["ns=2;s=Test"].value_name).toBe(42);
-        expect(result.data["ns=2;s=Test"].valueName).toBeUndefined();
+        expect(result).toEqual(input);
       });
     });
 
@@ -805,26 +1023,9 @@ describe("caseconv", () => {
       });
 
       it("should handle a defaulted array with preserveCase on element field", () => {
-        const elementZ = z.object({
-          name: z.string(),
-          data: caseconv.preserveCase(z.record(z.string(), z.unknown())),
-        });
-        const schema = z.object({
-          items: elementZ.array().default(() => []),
-        });
-        const input = {
-          items: [
-            {
-              name: "test",
-              data: {
-                camelCaseKey: "value1",
-                PascalCaseKey: "value2",
-                snake_case_key: "value3",
-              },
-            },
-          ],
-        };
-        const result = caseconv.snakeToCamel(input, { schema }) as R;
+        const result = caseconv.snakeToCamel(PRESERVED_INPUT, {
+          schema: PRESERVED_SCHEMA,
+        }) as R;
         expect(result.items[0].data.camelCaseKey).toBe("value1");
         expect(result.items[0].data.PascalCaseKey).toBe("value2");
         expect(result.items[0].data.snake_case_key).toBe("value3");
@@ -1007,26 +1208,9 @@ describe("caseconv", () => {
 
     describe("schema lookup with camelToSnake (regression)", () => {
       it("should find schema for preserveCase field when input has camelCase keys", () => {
-        const elementZ = z.object({
-          name: z.string(),
-          data: caseconv.preserveCase(z.record(z.string(), z.unknown())),
-        });
-        const schema = z.object({
-          items: elementZ.array().default(() => []),
-        });
-        const input = {
-          items: [
-            {
-              name: "test",
-              data: {
-                camelCaseKey: "value1",
-                PascalCaseKey: "value2",
-                snake_case_key: "value3",
-              },
-            },
-          ],
-        };
-        const result = caseconv.camelToSnake(input, { schema }) as R;
+        const result = caseconv.camelToSnake(PRESERVED_INPUT, {
+          schema: PRESERVED_SCHEMA,
+        }) as R;
         expect(result.items[0].data.camelCaseKey).toBe("value1");
         expect(result.items[0].data.PascalCaseKey).toBe("value2");
         expect(result.items[0].data.snake_case_key).toBe("value3");

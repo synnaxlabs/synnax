@@ -25,6 +25,18 @@ export interface WriteOptions<T = void> {
   onOptimistic?: (value: T) => Promise<void> | void;
 }
 
+/** Options for a write that can name a record. */
+export interface NameOptions {
+  /**
+   * Whether a record whose name or handle is taken gets the first free number, such as
+   * "Overview (1)" or "overview_2". Without it, a taken one fails the write.
+   */
+  renameIfTaken?: boolean;
+}
+
+/** Options for a create that applies the change locally before the send. */
+export interface CreateOptions<T = void> extends WriteOptions<T>, NameOptions {}
+
 /**
  * Plain-data shape used to address a record in the cache query system. Queries are
  * hashed by {@link hash} to produce stable cache keys, so they must be primitives,

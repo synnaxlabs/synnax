@@ -44,7 +44,7 @@ var _ = Describe("NewSnapshotMigration", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v3.Key, v3.Task]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v3.Key, *v3.Task]{
 			DB:   db,
 			Name: string(resource.TypeTask),
 		}))
@@ -63,7 +63,7 @@ var _ = Describe("NewSnapshotMigration", func() {
 	// record.
 	create := func(ctx SpecContext, t v3.Task) {
 		GinkgoHelper()
-		Expect(gorp.NewCreate[v3.Key, v3.Task]().Entry(&t).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v3.Key, *v3.Task]().Entry(&t).Exec(ctx, db)).
 			To(Succeed())
 		id := resource.ID{Type: resource.TypeTask, Key: t.Key.String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -78,11 +78,11 @@ var _ = Describe("NewSnapshotMigration", func() {
 				if err != nil {
 					return err
 				}
-				if err = rec.Write(ctx, tx); err != nil {
+				if err := rec.Write(ctx, tx); err != nil {
 					return err
 				}
 			}
-			return statusSvc.NewMigrationWriter(tx).Set(ctx, status.Status[any]{
+			return statusSvc.NewMigrationWriter(tx).Set(ctx, &status.Status[any]{
 				Key:     uuid.New().String(),
 				Owner:   &id,
 				Name:    t.Name,
@@ -129,8 +129,8 @@ var _ = Describe("NewSnapshotMigration", func() {
 			}
 			create(ctx, snapshot)
 			Expect(run(ctx)).To(Succeed())
-			Expect(gorp.NewRetrieve[v3.Key, v3.Task]().
-				Where(gorp.MatchKeys[v3.Key, v3.Task](snapshot.Key)).
+			Expect(gorp.NewRetrieve[v3.Key, *v3.Task]().
+				Where(gorp.MatchKeys[v3.Key, *v3.Task](snapshot.Key)).
 				Exists(ctx, db)).To(BeFalse())
 			Expect(rt.Status.Read(ctx, db, snapshot.Key)).Error().
 				To(MatchError(query.ErrNotFound))
@@ -153,8 +153,8 @@ var _ = Describe("NewSnapshotMigration", func() {
 		live := v3.Task{Key: uuid.New(), Name: "Live", Type: "rack_status"}
 		create(ctx, live)
 		Expect(run(ctx)).To(Succeed())
-		Expect(gorp.NewRetrieve[v3.Key, v3.Task]().
-			Where(gorp.MatchKeys[v3.Key, v3.Task](live.Key)).
+		Expect(gorp.NewRetrieve[v3.Key, *v3.Task]().
+			Where(gorp.MatchKeys[v3.Key, *v3.Task](live.Key)).
 			Exists(ctx, db)).To(BeTrue())
 		Expect(rt.Status.Read(ctx, db, live.Key)).
 			To(HaveKeyWithValue("key", live.Key.String()))
@@ -168,8 +168,8 @@ var _ = Describe("NewSnapshotMigration", func() {
 			key := uuid.New()
 			create(ctx, v3.Task{Key: key, Name: "Bogus", Type: "bogus", Snapshot: true})
 			Expect(run(ctx)).To(Succeed())
-			Expect(gorp.NewRetrieve[v3.Key, v3.Task]().
-				Where(gorp.MatchKeys[v3.Key, v3.Task](key)).
+			Expect(gorp.NewRetrieve[v3.Key, *v3.Task]().
+				Where(gorp.MatchKeys[v3.Key, *v3.Task](key)).
 				Exists(ctx, db)).To(BeFalse())
 			Expect(hasStatus(ctx, key)).To(BeFalse())
 		},

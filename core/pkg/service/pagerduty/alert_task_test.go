@@ -57,7 +57,6 @@ var _ = Describe("AlertTask", func() {
 		key status.Key,
 		variant status.Variant,
 		message string,
-		details any,
 	) {
 		GinkgoHelper()
 		tx := db.OpenTx()
@@ -69,7 +68,6 @@ var _ = Describe("AlertTask", func() {
 			Variant: variant,
 			Message: message,
 			Time:    telem.Now(),
-			Details: details,
 		})).To(Succeed())
 		Expect(tx.Commit(ctx)).To(Succeed())
 	}
@@ -92,7 +90,7 @@ var _ = Describe("AlertTask", func() {
 				t := storeTask(ctx, "test", validConfig(pd.Alert{Status: "s1"}))
 				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
 				StartRun(tsk.Run)
-				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
 				Expect(
 					tsk.Exec(ctx, task.Command{Type: "restart"}),
 				).To(MatchError(driver.ErrUnsupportedCommand))
@@ -108,7 +106,7 @@ var _ = Describe("AlertTask", func() {
 				)
 				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
 				StartRun(tsk.Run)
-				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
 				if running {
 					Expect(tsk.Exec(ctx, task.Command{
 						Type: "start",
@@ -137,10 +135,10 @@ var _ = Describe("AlertTask", func() {
 				tsk := configureAndStart(ctx, validConfig(
 					pd.Alert{Status: "watched-error"},
 				))
-				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
 
 				setStatus(ctx, "watched-error", status.VariantError,
-					"Something broke", nil)
+					"Something broke")
 
 				Eventually(func() int { return len(sender.getEvents()) }).
 					WithTimeout(2 * time.Second).
@@ -162,10 +160,10 @@ var _ = Describe("AlertTask", func() {
 				tsk := configureAndStart(ctx, validConfig(
 					pd.Alert{Status: "watched-resolve"},
 				))
-				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
 
 				setStatus(ctx, "watched-resolve", status.VariantSuccess,
-					"All good", nil)
+					"All good")
 
 				Eventually(func() int { return len(sender.getEvents()) }).
 					WithTimeout(2 * time.Second).
@@ -183,11 +181,11 @@ var _ = Describe("AlertTask", func() {
 					pd.Alert{Status: "quick-blocker"},
 					pd.Alert{Status: "quick-flap"},
 				))
-				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
 				release := sender.hold()
-				setStatus(ctx, "quick-blocker", status.VariantError, "Busy", nil)
-				setStatus(ctx, "quick-flap", status.VariantError, "Broke", nil)
-				setStatus(ctx, "quick-flap", status.VariantSuccess, "Fixed", nil)
+				setStatus(ctx, "quick-blocker", status.VariantError, "Busy")
+				setStatus(ctx, "quick-flap", status.VariantError, "Broke")
+				setStatus(ctx, "quick-flap", status.VariantSuccess, "Fixed")
 				release()
 				Eventually(func() int { return len(sender.getEvents()) }).
 					WithTimeout(2 * time.Second).
@@ -211,10 +209,10 @@ var _ = Describe("AlertTask", func() {
 				tsk := configureAndStart(ctx, validConfig(
 					pd.Alert{Status: "watched-only"},
 				))
-				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
 
 				setStatus(ctx, "unwatched-key", status.VariantError,
-					"Should be ignored", nil)
+					"Should be ignored")
 
 				Consistently(func() int { return len(sender.getEvents()) }).
 					WithTimeout(500 * time.Millisecond).
@@ -227,10 +225,10 @@ var _ = Describe("AlertTask", func() {
 				pd.Alert{Status: "disabled-alert", Disabled: true},
 				pd.Alert{Status: "enabled-alert"},
 			))
-			defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+			defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
 
 			setStatus(ctx, "disabled-alert", status.VariantError,
-				"Should be ignored", nil)
+				"Should be ignored")
 
 			Consistently(func() int { return len(sender.getEvents()) }).
 				WithTimeout(500 * time.Millisecond).
@@ -242,10 +240,10 @@ var _ = Describe("AlertTask", func() {
 				tsk := configureAndStart(ctx, validConfig(
 					pd.Alert{Status: "variant-skip"},
 				))
-				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
 
 				setStatus(ctx, "variant-skip", status.VariantLoading,
-					"Loading...", nil)
+					"Loading...")
 
 				Consistently(func() int { return len(sender.getEvents()) }).
 					WithTimeout(500 * time.Millisecond).
@@ -258,10 +256,10 @@ var _ = Describe("AlertTask", func() {
 				tsk := configureAndStart(ctx, validConfig(
 					pd.Alert{Status: "watched-warning"},
 				))
-				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
 
 				setStatus(ctx, "watched-warning", status.VariantWarning,
-					"Watch out", nil)
+					"Watch out")
 
 				Eventually(func() int { return len(sender.getEvents()) }).
 					WithTimeout(2 * time.Second).
@@ -276,9 +274,9 @@ var _ = Describe("AlertTask", func() {
 				tsk := configureAndStart(ctx, validConfig(
 					pd.Alert{Status: "watched-info"},
 				))
-				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
 
-				setStatus(ctx, "watched-info", status.VariantInfo, "FYI", nil)
+				setStatus(ctx, "watched-info", status.VariantInfo, "FYI")
 
 				Eventually(func() int { return len(sender.getEvents()) }).
 					WithTimeout(2 * time.Second).
@@ -295,17 +293,17 @@ var _ = Describe("AlertTask", func() {
 				tsk := configureAndStart(ctx, validConfig(
 					pd.Alert{Status: "replaced-key"},
 				))
-				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
 				replaceRoutingKey(ctx, routingKey, strings.Repeat("c", 32))
 
-				setStatus(ctx, "replaced-key", status.VariantError, "First", nil)
+				setStatus(ctx, "replaced-key", status.VariantError, "First")
 				Eventually(func() int { return len(sender.getEvents()) }).
 					WithTimeout(2 * time.Second).
 					Should(Equal(1))
 
 				Expect(tsk.Exec(ctx, task.Command{Type: "stop"})).To(Succeed())
 				Expect(tsk.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				setStatus(ctx, "replaced-key", status.VariantSuccess, "Second", nil)
+				setStatus(ctx, "replaced-key", status.VariantSuccess, "Second")
 				Eventually(func() int { return len(sender.getEvents()) }).
 					WithTimeout(2 * time.Second).
 					Should(Equal(2))
@@ -323,7 +321,7 @@ var _ = Describe("AlertTask", func() {
 				))
 				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
 				StartRun(tsk.Run)
-				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
 				Expect(tsk.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 				other := createRoutingKey(ctx, strings.Repeat("c", 32))
 				cfg := validConfig(pd.Alert{Status: "saved-key"})
@@ -339,7 +337,7 @@ var _ = Describe("AlertTask", func() {
 					return rec.Write(ctx, tx)
 				})).To(Succeed())
 
-				setStatus(ctx, "saved-key", status.VariantError, "Trigger", nil)
+				setStatus(ctx, "saved-key", status.VariantError, "Trigger")
 				Eventually(func() int { return len(sender.getEvents()) }).
 					WithTimeout(2 * time.Second).
 					Should(Equal(1))
@@ -352,8 +350,8 @@ var _ = Describe("AlertTask", func() {
 			func(ctx context.Context) {
 				routingKey = createFileRoutingKey(ctx, secrettestutil.CoreRack)
 				tsk := configureAndStart(ctx, validConfig(pd.Alert{Status: "file-key"}))
-				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
-				setStatus(ctx, "file-key", status.VariantError, "Trigger", nil)
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
+				setStatus(ctx, "file-key", status.VariantError, "Trigger")
 				Eventually(func() int { return len(sender.getEvents()) }).
 					WithTimeout(2 * time.Second).
 					Should(Equal(1))
@@ -378,10 +376,12 @@ var _ = Describe("AlertTask", func() {
 				))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return rec.Write(ctx, tx)
-				})).To(MatchError(
-					`routing_key: secret "Routing key file" is a file of rack 2, ` +
-						"not of rack 1: validation error",
-				))
+				})).To(MatchError(And(
+					HavePrefix("routing_key: secret "),
+					HaveSuffix(
+						"is a file of rack 2, not of rack 1: validation error",
+					),
+				)))
 			},
 		)
 
@@ -394,7 +394,7 @@ var _ = Describe("AlertTask", func() {
 				)
 				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
 				StartRun(tsk.Run)
-				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
 				replaceRoutingKey(ctx, routingKey, "tooshort")
 				Expect(tsk.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 				Eventually(func(g Gomega) {
@@ -421,10 +421,10 @@ var _ = Describe("AlertTask", func() {
 						ErrorsCritical: true,
 					},
 				))
-				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
 
 				setStatus(ctx, "critical-error", status.VariantError,
-					"Critical failure", nil)
+					"Critical failure")
 
 				Eventually(func() int { return len(sender.getEvents()) }).
 					WithTimeout(2 * time.Second).
@@ -442,10 +442,10 @@ var _ = Describe("AlertTask", func() {
 						ErrorsCritical: false,
 					},
 				))
-				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
 
 				setStatus(ctx, "normal-error", status.VariantError,
-					"Normal failure", nil)
+					"Normal failure")
 
 				Eventually(func() int { return len(sender.getEvents()) }).
 					WithTimeout(2 * time.Second).
@@ -467,7 +467,7 @@ var _ = Describe("AlertTask", func() {
 						Class:     "temperature-warning",
 					},
 				))
-				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
 
 				tx := db.OpenTx()
 				defer func() { Expect(tx.Close()).To(Succeed()) }()
@@ -509,7 +509,7 @@ var _ = Describe("AlertTask", func() {
 				tsk := configureAndStart(ctx, validConfig(
 					pd.Alert{Status: "unnamed"},
 				))
-				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
 
 				tx := db.OpenTx()
 				defer func() { Expect(tx.Close()).To(Succeed()) }()
@@ -533,9 +533,9 @@ var _ = Describe("AlertTask", func() {
 				tsk := configureAndStart(ctx, validConfig(
 					pd.Alert{Status: "no-desc"},
 				))
-				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
 
-				setStatus(ctx, "no-desc", status.VariantError, "Simple error", nil)
+				setStatus(ctx, "no-desc", status.VariantError, "Simple error")
 
 				Eventually(func() int { return len(sender.getEvents()) }).
 					WithTimeout(2 * time.Second).
@@ -546,6 +546,47 @@ var _ = Describe("AlertTask", func() {
 				)
 			},
 		)
+
+		It("Should use the source as the summary when the status has no message",
+			func(ctx context.Context) {
+				tsk := configureAndStart(ctx, validConfig(
+					pd.Alert{Status: "no-message"},
+				))
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
+
+				setStatus(ctx, "no-message", status.VariantError, "")
+
+				Eventually(func() int { return len(sender.getEvents()) }).
+					WithTimeout(2 * time.Second).
+					Should(BeNumerically(">=", 1))
+				Expect(sender.getEvents()[0].Payload.Summary).To(Equal("Test Source"))
+			},
+		)
+
+		It("Should use only the description as the summary when the message is empty",
+			func(ctx context.Context) {
+				tsk := configureAndStart(ctx, validConfig(
+					pd.Alert{Status: "desc-only"},
+				))
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
+
+				tx := db.OpenTx()
+				defer func() { Expect(tx.Close()).To(Succeed()) }()
+				Expect(statusSvc.NewWriter(tx).Set(ctx, &status.Status[any]{
+					Key:         "desc-only",
+					Name:        "Test Source",
+					Variant:     status.VariantError,
+					Description: "Valve stuck",
+					Time:        telem.Now(),
+				})).To(Succeed())
+				Expect(tx.Commit(ctx)).To(Succeed())
+
+				Eventually(func() int { return len(sender.getEvents()) }).
+					WithTimeout(2 * time.Second).
+					Should(BeNumerically(">=", 1))
+				Expect(sender.getEvents()[0].Payload.Summary).To(Equal("Valve stuck"))
+			},
+		)
 	})
 
 	Describe("Stop", func() {
@@ -554,9 +595,9 @@ var _ = Describe("AlertTask", func() {
 				tsk := configureAndStart(ctx, validConfig(
 					pd.Alert{Status: "stop-test"},
 				))
-				Expect(tsk.Stop()).To(Succeed())
+				Expect(tsk.Stop(ctx)).To(Succeed())
 
-				setStatus(ctx, "stop-test", status.VariantError, "After stop", nil)
+				setStatus(ctx, "stop-test", status.VariantError, "After stop")
 
 				Consistently(func() int { return len(sender.getEvents()) }).
 					WithTimeout(500 * time.Millisecond).
@@ -576,9 +617,9 @@ var _ = Describe("AlertTask", func() {
 				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
 				StartRun(tsk.Run)
 				Expect(tsk.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				setStatus(ctx, "stop-in-flight", status.VariantError, "Trigger", nil)
+				setStatus(ctx, "stop-in-flight", status.VariantError, "Trigger")
 				Eventually(sender.getWaiting).Should(Equal(1))
-				Expect(tsk.Stop()).To(Succeed())
+				Expect(tsk.Stop(ctx)).To(Succeed())
 				var stat task.Status
 				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 					Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
@@ -599,7 +640,7 @@ var _ = Describe("AlertTask", func() {
 				)
 				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
 				StartRun(tsk.Run)
-				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
+				defer func() { Expect(tsk.Stop(ctx)).To(Succeed()) }()
 				Expect(tsk.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 				retrieve := func(g Gomega) task.Status {
 					var stat task.Status
@@ -615,7 +656,7 @@ var _ = Describe("AlertTask", func() {
 				)
 
 				setStatus(ctx, "send-failure", status.VariantError,
-					"Trigger send", nil)
+					"Trigger send")
 				Eventually(func(g Gomega) {
 					stat := retrieve(g)
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
@@ -626,7 +667,7 @@ var _ = Describe("AlertTask", func() {
 
 				By("Keeping the error status after a send that succeeds")
 				sender.setError(nil)
-				setStatus(ctx, "send-failure", status.VariantSuccess, "Resolved", nil)
+				setStatus(ctx, "send-failure", status.VariantSuccess, "Resolved")
 				Eventually(func() int { return len(sender.getEvents()) }).
 					WithTimeout(2 * time.Second).
 					Should(Equal(1))

@@ -12,8 +12,8 @@ import synnax as sy
 from common import BUSY, IDLE, OFFLINE
 from conftest import Client
 from pools import (
-    POOL_INDEX,
-    WAIT_INDEX,
+    POOL_TIME,
+    WAIT_TIME,
     PoolReport,
     count_channels,
     pool_counts,
@@ -37,6 +37,11 @@ class TestPools:
 
     def test_should_map_the_cpp_pool_apart_from_the_build_pool(self) -> None:
         assert pool_of(CPP | {"Linux"}) == "ubuntu-cpp-bot"
+
+    def test_should_map_a_build_bot_with_the_cpp_label_to_the_build_pool(
+        self,
+    ) -> None:
+        assert pool_of(BUILD | CPP) == "ubuntu-build-bot"
 
     def test_should_map_an_unscaled_pool(self) -> None:
         assert pool_of(MAC) == "macos-build-bot"
@@ -73,6 +78,22 @@ class TestPoolCounts:
         assert values["runner_ubuntu_build_idle"] == 1
         assert values["runner_ubuntu_build_starting"] == 1
         assert values["runner_ubuntu_build_offline"] == 1
+
+    def test_should_count_a_runner_with_two_pool_labels_once(self) -> None:
+        values = pool_counts(
+            status={"a": BUSY, "b": IDLE, "c": IDLE},
+            labels={"a": BUILD | CPP, "b": BUILD | CPP, "c": CPP},
+            queued={"ubuntu-cpp-bot": 4},
+            booting=set(),
+        )
+        assert values["runner_ubuntu_build_busy"] == 1
+        assert values["runner_ubuntu_build_idle"] == 1
+        assert values["runner_ubuntu_cpp_busy"] == 0
+        assert values["runner_ubuntu_cpp_idle"] == 1
+        assert values["runner_ubuntu_cpp_queued"] == 4
+        assert values["runner_ubuntu_build_queued"] == 0
+        assert values["runner_total_busy"] == 1
+        assert values["runner_total_idle"] == 2
 
     def test_should_total_the_pools(self) -> None:
         values = pool_counts(
@@ -111,11 +132,9 @@ WAIT = "runner_total_queue_wait"
 
 def report(client: Client) -> PoolReport:
     publisher = Publisher(
-        client=client,
-        name="pools",
-        channels=[POOL_INDEX, *count_channels(), WAIT_INDEX, *wait_channels()],
-        report=lambda *_: None,
+        client=client, name="pools", channels=[], report=lambda *_: None
     )
+    publisher.retarget_timed({POOL_TIME: count_channels(), WAIT_TIME: wait_channels()})
     return PoolReport(publisher=publisher)
 
 

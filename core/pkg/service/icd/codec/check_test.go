@@ -69,7 +69,6 @@ func firstBound(m codec.BinaryMessage) codec.BinaryMessage {
 	return m
 }
 
-// firstBoundText returns m with only its first binding.
 func firstBoundText(m codec.TextMessage) codec.TextMessage {
 	m.Bindings = m.Bindings[:1]
 	return m
@@ -107,6 +106,23 @@ var _ = Describe("Check", func() {
 		Entry("text",
 			checkText(firstBoundText(textMessage("cmd", "", textA, textB, textC))),
 			textB.Base().Key, textC.Base().Key, "cmd",
+		),
+	)
+
+	DescribeTable("Should report a field with no channel and no default as unfilled",
+		func(c check) {
+			Expect(c(func(_ icd.FieldKey, err error) error { return err })).
+				To(MatchError(codec.ErrUnfilled))
+		},
+		Entry("binary",
+			checkBinary(firstBound(frame(telem.Uint8T, binaryA, binaryB))),
+		),
+		Entry("JSON", checkJSON(message(
+			[]icd.JSONField{jsonA, jsonB},
+			codec.Binding{Field: jsonA.Base().Key, DataType: telem.Float64T},
+		))),
+		Entry("text",
+			checkText(firstBoundText(textMessage("cmd", "", textA, textB))),
 		),
 	)
 

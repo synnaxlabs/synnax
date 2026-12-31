@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -39,6 +40,9 @@ const (
 	// notifications under load, so a read is the only reliable ack.
 	stopPollInterval = 20 * time.Millisecond
 )
+
+// errStopTimeout is the cause of a Stop call that its timeout ends.
+var errStopTimeout = errors.New("task stop timed out")
 
 // StopperConfig is the configuration for creating a Stopper.
 type StopperConfig struct {
@@ -63,12 +67,16 @@ type StopperConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 4 seconds.
 	Timeout time.Duration
+	// Clock ends a Stop call at its timeout.
+	//
+	// [OPTIONAL] - Defaults to xtime.Real.
+	Clock xtime.Clock
 }
 
 var (
 	_ xconfig.Config[StopperConfig] = StopperConfig{}
 	// DefaultStopperConfig is the default configuration for a Stopper.
-	DefaultStopperConfig = StopperConfig{Timeout: 4 * time.Second}
+	DefaultStopperConfig = StopperConfig{Timeout: 4 * time.Second, Clock: xtime.Real}
 )
 
 // Override implements xconfig.Config.
@@ -78,22 +86,24 @@ func (c StopperConfig) Override(other StopperConfig) StopperConfig {
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Timeout = override.Numeric(c.Timeout, other.Timeout)
+	c.Clock = override.Nil(c.Clock, other.Clock)
 	return c
 }
 
 // Validate implements xconfig.Config.
 func (c StopperConfig) Validate() error {
-	v := validate.New("task.stopper")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("task", c.Task)
 	v.NotNil("status", c.Status)
 	v.NotNil("framer", c.Framer)
 	v.Positive("timeout", c.Timeout)
+	v.NotNil("clock", c.Clock)
 	return v.Error()
 }
 
-// Stopper stops running tasks ahead of a delete, so that the channels of a task are
-// free once the delete returns.
+// Stopper stops running tasks ahead of a write that needs them stopped, such as a
+// delete, which frees the channels of a task.
 type Stopper struct{ cfg StopperConfig }
 
 // NewStopper creates a Stopper from the given configurations.
@@ -108,19 +118,29 @@ func NewStopper(cfgs ...StopperConfig) (*Stopper, error) {
 // Stop stops the tasks with the given keys that report running, and waits for each to
 // report that it stopped. The caller must authorize keys. The Core marks the tasks of a
 // silent rack as not running, so an offline Driver costs no wait. A timeout is not an
-// error: the caller deletes the tasks anyway. Stop returns the error of a canceled ctx.
+// error: a caller that needs every task stopped checks Running after. Stop returns the
+// error of a canceled ctx.
 func (s *Stopper) Stop(ctx context.Context, keys []Key) error {
-	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
-	defer cancel()
-	return errors.Skip(s.stopAndWait(ctx, keys), context.DeadlineExceeded)
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	timeout := s.cfg.Clock.RunAt(s.cfg.Clock.Now().Add(s.cfg.Timeout), func() {
+		cancel(errStopTimeout)
+	})
+	defer timeout.Stop()
+	err := s.stopAndWait(ctx, keys)
+	if errors.Is(context.Cause(ctx), errStopTimeout) &&
+		(errors.Is(err, context.Canceled) || errors.Is(err, errStopTimeout)) {
+		return nil
+	}
+	return errors.Skip(err, context.DeadlineExceeded)
 }
 
 func (s *Stopper) stopAndWait(ctx context.Context, keys []Key) error {
-	running, err := s.retrieveRunning(ctx, keys)
+	running, err := s.Running(ctx, keys)
 	if err != nil || len(running) == 0 {
 		return err
 	}
-	if err = s.sendStops(ctx, running); err != nil {
+	if err := s.sendStops(ctx, running); err != nil {
 		return err
 	}
 	ticker := time.NewTicker(stopPollInterval)
@@ -131,15 +151,31 @@ func (s *Stopper) stopAndWait(ctx context.Context, keys []Key) error {
 			return ctx.Err()
 		case <-ticker.C:
 		}
-		if running, err = s.retrieveRunning(ctx, running); err != nil {
+		if running, err = s.Running(ctx, running); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *Stopper) retrieveRunning(
+// Running returns the keys of the tasks in keys whose last status reports running.
+func (s *Stopper) Running(
 	ctx context.Context,
+	keys []Key,
+) (running []Key, err error) {
+	err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		running, err = Running(ctx, snap, s.cfg.Status, keys)
+		return err
+	})
+	return running, err
+}
+
+// Running returns the keys of the tasks in keys whose last status reports running, as
+// snap has them.
+func Running(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	statusSvc *status.Service,
 	keys []Key,
 ) ([]Key, error) {
 	// Status details are caller-provided, so a stop target must come from owners.
@@ -147,12 +183,10 @@ func (s *Stopper) retrieveRunning(
 		return ResourceID(k), k
 	})
 	var statuses []Status
-	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return s.cfg.Status.NewRetrieve[StatusDetails]().
-			Where(status.MatchOwners[StatusDetails](lo.Keys(byOwner)...)).
-			Entries(&statuses).
-			Exec(ctx, snap)
-	}); errors.Skip(err, query.ErrNotFound) != nil {
+	if err := statusSvc.NewRetrieve[StatusDetails]().
+		Where(status.MatchOwners[StatusDetails](lo.Keys(byOwner)...)).
+		Entries(&statuses).
+		Exec(ctx, snap); errors.Skip(err, query.ErrNotFound) != nil {
 		return nil, err
 	}
 	running := make([]Key, 0, len(statuses))
@@ -193,8 +227,7 @@ func (s *Stopper) sendStops(ctx context.Context, keys []Key) error {
 	)
 	sw.InFrom(requests)
 	sw.OutTo(responses)
-	// The writer runs apart from ctx, and every wait on it selects on ctx.
-	sCtx, cancel := signal.Isolated()
+	sCtx, cancel := signal.WithCancel(ctx)
 	defer cancel()
 	sw.Flow(
 		sCtx, confluence.CloseOutputInletsOnExit(), confluence.RecoverWithErrOnPanic(),

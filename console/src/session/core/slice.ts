@@ -10,13 +10,24 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { synnaxParamsZ } from "@synnaxlabs/client";
 import { array, compare, uuid } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 // Picked rather than omitted: the client's params carry behavioral fields a session
 // has no business storing, and a new one must not reach the disk by default.
 export const coreZ = synnaxParamsZ.pick({ host: true }).extend({
-  // Not picked: a stored record must not change when the client default does.
-  secure: z.boolean().default(false),
+  insecure: z.boolean(),
+  /**
+   * Whether the Console reaches the Core through its CNSA 2.0 proxy, which offers only
+   * ML-KEM-1024 and AES-256-GCM. Records from older releases have none.
+   */
+  cnsa2: z.boolean().default(false),
+  /**
+   * The SHA-256, in hexadecimal, of the CA certificate that a person accepted for the
+   * Core after they compared its code. The Console then connects through its TLS proxy,
+   * which trusts that CA alone. Absent for a Core that the operating system trusts, and
+   * for a CNSA 2.0 Core. A Console before 0.63 drops it, and the next one asks again.
+   */
+  ca: z.string().optional(),
   // A record holds no credentials until its first login, so the stored shape
   // accepts them empty where the login form does not.
   username: z.string(),
@@ -26,6 +37,11 @@ export const coreZ = synnaxParamsZ.pick({ host: true }).extend({
    * never reaches the disk; the session it opens resumes from its token or cookie.
    */
   oidc: synnaxParamsZ.shape.oidc,
+  /**
+   * The token of a session a browser redeemed for a Core that does not serve the page,
+   * so no cookie can hold it. It never reaches the disk.
+   */
+  token: synnaxParamsZ.shape.token,
   /**
    * When a person last logged in to the Core on this machine. Each window connects
    * again, and on desktop reads the keychain again, when it changes.
@@ -37,7 +53,7 @@ export const coreZ = synnaxParamsZ.pick({ host: true }).extend({
    */
   lastTokenSave: z.number().optional(),
   key: z.string(),
-  name: z.string().min(1, { message: "Name is required" }),
+  name: z.string().min(1, { error: "Name is required" }),
   // Coerced because the connect form's port field yields a string. One type reaches
   // the store, so records built by hand and by the form compare equal.
   port: z.coerce.number({ error: "Port is required" }).int().positive(),
@@ -47,12 +63,23 @@ export const coreZ = synnaxParamsZ.pick({ host: true }).extend({
    */
   clusterKey: z.string().optional(),
   /**
-   * The display name of the user whose session last opened on the Core. It stays after
-   * a logout, so two records at one address show whose each one is.
+   * The display name of the user whose session last opened on the Core. A logout
+   * clears it.
    */
   user: z.string().optional(),
 });
 export interface Core extends z.infer<typeof coreZ> {}
+
+// Records saved before 0.63 hold secure, and a record with neither never used TLS.
+// Releases before 0.61 saved the password, which no longer logs in.
+const fromStored = (raw: unknown): unknown => {
+  if (typeof raw !== "object" || raw === null) return raw;
+  const secure = "secure" in raw && raw.secure === true;
+  return { insecure: !secure, ...raw, password: "" };
+};
+
+/** A {@link Core} as the store holds it, which may come from an older release. */
+export const storedCoreZ = z.preprocess(fromStored, coreZ);
 
 /** The local Core a desktop session starts with. */
 const LOCAL_KEY = "LOCAL";
@@ -75,8 +102,9 @@ const LOCAL: Core = {
   host: "localhost",
   port: 9090,
   username: "synnax",
-  password: "seldon",
-  secure: false,
+  password: "",
+  insecure: true,
+  cnsa2: false,
 };
 
 // Releases through 0.61 shipped a default Core for a public demo deployment that no
@@ -88,7 +116,7 @@ export const sliceStateZ = z
   .object({
     version: z.literal(0).default(0),
     selected: z.string().optional(),
-    cores: z.record(z.string(), coreZ).default({ [LOCAL_KEY]: LOCAL }),
+    cores: z.record(z.string(), storedCoreZ).default({ [LOCAL_KEY]: LOCAL }),
     /** The key of every Core in the order the list shows them. */
     order: z.string().array().default([]),
   })
@@ -118,9 +146,13 @@ export interface StoreState {
   [SLICE_NAME]: SliceState;
 }
 
-export interface SetPayload extends Omit<Core, "key" | "clusterKey" | "user"> {
+export interface SetPayload extends Omit<
+  Core,
+  "key" | "clusterKey" | "user" | "cnsa2"
+> {
   /** The key to store under. A Core the user has just added gets a generated one. */
   key?: string;
+  cnsa2?: boolean;
 }
 
 export type SelectPayload = string;
@@ -138,9 +170,17 @@ export interface ReorderPayload {
   index: number;
 }
 
+/** Accepts the CA certificate of a Core, which the Console then reaches over TLS. */
+export interface AcceptCertificatePayload {
+  key: string;
+  /** The SHA-256 of the CA certificate that the person accepted, in hexadecimal. */
+  ca: string;
+}
+
 export interface SetUserPayload {
   key: string;
-  user: string;
+  /** The display name, or undefined to clear it. */
+  user?: string;
 }
 
 export interface RecordLoginPayload {
@@ -165,8 +205,8 @@ const { actions, reducer } = createSlice({
   initialState: ZERO_SLICE_STATE,
   reducers: {
     set: {
-      prepare: ({ key, ...core }: SetPayload) => ({
-        payload: { ...core, key: key ?? uuid.create() },
+      prepare: ({ key, cnsa2 = false, ...core }: SetPayload) => ({
+        payload: { ...core, cnsa2, key: key ?? uuid.create() },
       }),
       reducer: (state, { payload }: PayloadAction<Core>) => {
         // The cached cluster and user are the last ones this record reached, not a
@@ -225,6 +265,15 @@ const { actions, reducer } = createSlice({
       const core = state.cores[key];
       if (core != null) core.lastTokenSave = at;
     },
+    acceptCertificate: (
+      state,
+      { payload: { key, ca } }: PayloadAction<AcceptCertificatePayload>,
+    ) => {
+      const core = state.cores[key];
+      if (core == null) return;
+      core.ca = ca;
+      core.insecure = false;
+    },
     setUser: (state, { payload: { key, user } }: PayloadAction<SetUserPayload>) => {
       const core = state.cores[key];
       if (core != null) core.user = user;
@@ -240,6 +289,7 @@ const { actions, reducer } = createSlice({
 });
 
 export const {
+  acceptCertificate,
   set,
   select,
   clearSelected,
@@ -257,19 +307,33 @@ const purgeSecrets = <S extends StoreState>(state: S): S => ({
   [SLICE_NAME]: {
     ...state[SLICE_NAME],
     cores: Object.fromEntries(
-      Object.entries(state[SLICE_NAME].cores).map(([key, { oidc: _, ...core }]) => [
+      Object.entries(state[SLICE_NAME].cores).map(
+        ([key, { oidc: _, token: __, ...core }]) => [key, { ...core, password: "" }],
+      ),
+    ),
+  },
+});
+
+// A 0.62 Console reads secure, so it keeps TLS after a downgrade. Drop with 0.62.
+const writeSecure = <S extends StoreState>(state: S): S => ({
+  ...state,
+  [SLICE_NAME]: {
+    ...state[SLICE_NAME],
+    cores: Object.fromEntries(
+      Object.entries(state[SLICE_NAME].cores).map(([key, core]) => [
         key,
-        { ...core, password: "" },
+        { ...core, secure: !core.insecure },
       ]),
     ),
   },
 });
 
 /**
- * Keeps every password and OpenID Connect code out of the stored state; a session
- * resumes from its token.
+ * Keeps every password, OpenID Connect code, and redeemed session token out of the
+ * stored state; a session resumes from its keychain token or cookie. Writes secure next
+ * to insecure for older releases.
  */
-export const PERSIST_EXCLUDE = [purgeSecrets];
+export const PERSIST_EXCLUDE = [purgeSecrets, writeSecure];
 
 export { reducer };
 

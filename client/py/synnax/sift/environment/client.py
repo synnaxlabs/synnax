@@ -12,6 +12,8 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
+from synnax import group as group_
+from synnax.group import member as group_member
 from synnax.sift.environment import actions_gen
 from synnax.sift.environment.types_gen import (
     Cursor,
@@ -31,6 +33,7 @@ DELETE_CHANNEL = "sy_sift_environment_delete"
 
 class _CreateRequest(BaseModel):
     environments: list[Environment]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -46,17 +49,27 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, environments: Environment) -> Environment: ...
+    def create(
+        self, environments: Environment, *, rename_if_taken: bool = ...
+    ) -> Environment: ...
 
     @overload
-    def create(self, environments: list[Environment]) -> list[Environment]: ...
+    def create(
+        self, environments: list[Environment], *, rename_if_taken: bool = ...
+    ) -> list[Environment]: ...
 
     def create(
-        self, environments: Environment | list[Environment]
+        self,
+        environments: Environment | list[Environment],
+        *,
+        rename_if_taken: bool = False,
     ) -> Environment | list[Environment]:
         """Creates Sift environments.
 
         :param environments: The environment to create, or a list of environments.
+        :param rename_if_taken: Whether an environment whose name is taken gets the
+            first free number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created environment, or the list of created environments.
         :raises ValidationError: If an environment is invalid or its key exists, or if
             it names a rack that does not run Sift, a client certificate with no
@@ -64,7 +77,9 @@ class Client:
         """
         res = self._client.send(
             "/sift/environment/create",
-            _CreateRequest(environments=normalize(environments)),
+            _CreateRequest(
+                environments=normalize(environments), rename_if_taken=rename_if_taken
+            ),
             _CreateResponse,
         )
         return (
@@ -81,6 +96,17 @@ class Client:
         self,
         *,
         name: str,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        **fields: Any,
+    ) -> Environment: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        handle: str,
         where: Where | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
@@ -127,8 +153,8 @@ class Client:
     ) -> Environment | list[Environment]:
         """Retrieves Sift environments. With no arguments, retrieves every environment.
 
-        Each filter field (``key``, ``name``, and ``rack``) takes a value, a list of
-        values, or an operator, and an environment must match every field.
+        Each filter field (``key``, ``handle``, ``name``, and ``rack``) takes a value, a
+        list of values, or an operator, and an environment must match every field.
 
         :param key: Retrieves the one environment with this key.
         :param where: A filter tree that the environments must also match.
@@ -140,8 +166,8 @@ class Client:
             field.
         :param include_status: Whether to populate the status of each environment.
         :param one: Returns one environment for any filter.
-        :returns: One environment for a plain ``key`` or ``name`` or when ``one`` is
-            set, otherwise a list of environments.
+        :returns: One environment for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of environments.
         :raises NotFoundError: If one environment is wanted and none matches.
         :raises MultipleFoundError: If one environment is wanted and more than one
             matches.
@@ -189,3 +215,13 @@ class Client:
         """
         req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/sift/environment/delete", req, Empty)
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves Sift environments into a group, or out of their group when group is
+        None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the Sift environments into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/sift/environment/dispatch", keys, group)

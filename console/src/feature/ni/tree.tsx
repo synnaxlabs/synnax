@@ -7,27 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, query, status, task } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
+import { ni, query, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Text } from "@synnaxlabs/lyra/text";
-import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Access, Status } from "@synnaxlabs/pluto";
+import { Status } from "@synnaxlabs/lyra/status";
+import { Access } from "@synnaxlabs/pluto";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ni/device";
 import { Task } from "@/feature/ni/task";
 import { ContextMenu } from "@/platform/context-menu";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Group } from "@/platform/group";
 import { Task as PlatformTask } from "@/platform/task";
 import { Tree } from "@/platform/tree";
 
-const NO_KEYS: ni.device.Key[] = [];
-
 const useDeleteDevice = Tree.createUseDelete({
   type: "NI device",
+  icon: "Logo.NI",
   useUpdate: Device.useDelete,
   convertKey: String,
 });
@@ -38,10 +35,16 @@ const useRenameDevice = Tree.createUseRename({
   convertKey: String,
 });
 
-const ConfigureMenuItem = PlatformDevice.createConfigureMenuItem(Device.TYPED_ADAPTER);
+const ConfigureMenuItem = PlatformDevice.createConfigureMenuItem(Device.ADAPTER);
+
+const ReplaceMenuItem = PlatformDevice.createReplaceMenuItem({
+  adapter: Device.ADAPTER,
+  hardware: Device.HARDWARE,
+  refit: { source: Task.SOURCE_CONFIG, plan: Device.planReplace },
+});
 
 const ChangeIdentifierMenuItem = PlatformDevice.createChangeIdentifierMenuItem({
-  adapter: Device.TYPED_ADAPTER,
+  adapter: Device.ADAPTER,
   icon: "Logo.NI",
 });
 
@@ -71,6 +74,7 @@ const createTaskItem = ({
   multiDevice,
 }: TaskItemConfig): TaskItem => {
   const Item: TaskItem = ({ deviceKeys, beforeCreate }) => {
+    const handleError = Status.useErrorHandler();
     const createTask = useCreate();
     const { updateAsync: configureMany } = Device.useConfigureMany();
     const handleClick = () => {
@@ -79,9 +83,9 @@ const createTaskItem = ({
         createTask({ deviceKey: deviceKeys[0] });
         return;
       }
-      void (async () => {
+      handleError(async () => {
         if (await configureMany(deviceKeys)) createTask({ deviceKeys });
-      })();
+      }, "Failed to create task");
     };
     return (
       <PlatformTask.CreateMenuItem itemKey={itemKey} onClick={handleClick}>
@@ -141,8 +145,11 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const configure = PlatformDevice.useConfigureModal();
   const deviceKeys = ids.map(({ key }) => key);
   const several = deviceKeys.length > 1;
-  const devices = Device.useTypedByKeys(several ? deviceKeys : NO_KEYS);
+  const devices = Device.useTypedByKeys(deviceKeys);
   if (ids.length === 0) return null;
+  // The Core keeps a module that a chassis holds out of every group.
+  const groupable =
+    devices?.length === deviceKeys.length && devices.every((d) => d.chassis == null);
   // A task runs on one rack.
   const oneRack =
     devices?.length === deviceKeys.length &&
@@ -152,7 +159,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const configureIfNeeded = () => {
     const dev = props.client.ni.devices.watch(ids[0].key).getCached();
     if (!query.isLive(dev) || dev.identifier == null)
-      configure({ deviceKey: ids[0].key, hardware: Device.TYPED_HARDWARE });
+      configure({ deviceKey: ids[0].key, hardware: Device.HARDWARE });
   };
   return (
     <ContextMenu.Menu>
@@ -161,10 +168,11 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
           <ConfigureMenuItem
             {...props}
             onConfigure={(deviceKey) =>
-              configure({ deviceKey, hardware: Device.TYPED_HARDWARE })
+              configure({ deviceKey, hardware: Device.HARDWARE })
             }
           />
           <ChangeIdentifierMenuItem {...props} />
+          <ReplaceMenuItem {...props} />
           <Menu.Divider />
         </>
       )}
@@ -186,6 +194,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
           shortcut={ContextMenu.RENAME_COMMAND}
         />
       )}
+      {hasUpdatePermission && groupable && <Group.CreateFromSelectionItem {...props} />}
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
@@ -197,26 +206,25 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
 };
 
 const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
-  const { itemKey } = rest;
   const { data: device } = Device.useRetrieve({ key: resource.id.key });
-  const highlight = Tree.useHighlight();
   return (
-    <PTree.Item {...rest}>
-      <Flex.Box x grow align="center">
-        <Icon.Logo.NI />
-        <Text.MaybeEditable
-          id={List.itemNameID(itemKey)}
-          allowDoubleClick={false}
-          value={resource.name}
-          onChange
-          overflow="fade"
-          status={status.keepVariants(device?.status?.variant, "disabled")}
-          highlight={highlight}
-        />
-        <Tree.MatchGroup id={resource.id} />
-      </Flex.Box>
-      <Status.Indicator status={device?.status} />
-    </PTree.Item>
+    <PlatformDevice.TreeItemContent
+      {...rest}
+      resource={resource}
+      logo={Device.HARDWARE.icon}
+      deviceStatus={device?.status}
+      location={device?.alias ?? ""}
+      locationFormat={Device.HARDWARE.location}
+      ports={
+        device && (
+          <PlatformDevice.FreePorts
+            device={resource.id}
+            portsOf={(tasks) => Task.devicePorts(device, tasks)}
+          />
+        )
+      }
+      renameable
+    />
   );
 };
 
@@ -224,8 +232,14 @@ const TreeItem = Tree.createItem({
   useRename: useRenameDevice,
   icon: <Icon.Logo.NI />,
   typeName: "NI device",
+  children: PlatformDevice.listChannels,
+  canDrop: PlatformDevice.canDropChannels,
+  useDrop: PlatformDevice.useDropChannels,
   Content,
   ContextMenu: TreeContextMenu,
 });
 
 export const TREE_ITEMS = { ni_device: TreeItem } satisfies Tree.Items;
+
+/** Lists the records that sit in a group. */
+export const GROUP_MEMBER = Group.createMember("ni_device", (c) => c.ni.devices);

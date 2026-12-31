@@ -23,11 +23,11 @@ describe("NI.Device.useLink", () => {
     const rack = await client.racks.create({ name: uniqueName("ni_rack") });
     const dev = await client.ni.devices.create({
       rack: rack.key,
-      name: "Thermocouple module",
+      name: uniqueName("Thermocouple module"),
       resourceName: id.create(),
       model: "NI 9211",
     });
     await renderLinkedModal(NI.Device.useLink, client, dev.key);
-    expect(await screen.findByDisplayValue("Thermocouple module")).toBeTruthy();
+    expect(await screen.findByDisplayValue(dev.name)).toBeTruthy();
   });
 });

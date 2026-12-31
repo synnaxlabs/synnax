@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -29,9 +30,6 @@ import (
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/validate"
 )
-
-// Make is the make of a device that the Driver reaches over TCP.
-const Make = "tcp"
 
 // ServiceConfig is the configuration for opening the TCP service.
 type ServiceConfig struct {
@@ -55,6 +53,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -73,7 +74,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("tcp.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("icd", c.ICD)
@@ -85,7 +86,7 @@ func (c ServiceConfig) Validate() error {
 // types.
 type Service struct {
 	// Service stores tcp_read and tcp_write task configuration records.
-	*bus.Service[ReadConfig, WriteConfig]
+	*bus.Service[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]
 	// Servers stores TCP servers.
 	Servers *server.Service
 	closer  xio.MultiCloser
@@ -102,7 +103,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s = &Service{}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.Servers, err = server.OpenService(ctx, server.ServiceConfig{
+	if s.Servers, err = server.OpenService(ctx, hardware.Config{
 		DB:              cfg.DB,
 		Status:          cfg.Status,
 		Signals:         cfg.Signals,
@@ -110,19 +111,42 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Servers) {
 		return nil, err
 	}
-	if s.Service, err = bus.OpenService(ctx, bus.ServiceConfig[ReadConfig, WriteConfig]{
-		DB:              cfg.DB,
-		Channels:        icd.ReadChannels(cfg.Channel),
-		ICD:             cfg.ICD,
-		Make:            Make,
-		ReadLadder:      versions.ReadConfigLadder,
-		WriteLadder:     versions.WriteConfigLadder,
-		ReadReferences:  readConfigReferences(),
-		WriteReferences: writeConfigReferences(),
-		Entries:         func(c *ReadConfig) []bus.ReadEntry { return c.Entries },
-		Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
-		Instrumentation: cfg.Instrumentation,
-	}); !ok(err, s.Service) {
+	if s.Service, err = bus.OpenService(
+		ctx,
+		bus.ServiceConfig[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]{
+			DB:              cfg.DB,
+			Channels:        icd.ReadChannels(cfg.Channel),
+			ICD:             cfg.ICD,
+			Make:            "tcp",
+			ReadLadder:      versions.ReadConfigLadder,
+			WriteLadder:     versions.WriteConfigLadder,
+			ReadReferences:  readConfigReferences(),
+			WriteReferences: writeConfigReferences(),
+			Entries:         func(c *ReadConfig) []bus.ReadEntry { return c.Entries },
+			Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
+			ReadDevice:      func(c *ReadConfig) *server.Key { return c.Device },
+			WriteDevice:     func(c *WriteConfig) *server.Key { return c.Device },
+			DeviceID:        server.ResourceID,
+			DeviceName: func(
+				ctx context.Context,
+				snap gorp.Snapshot,
+				key server.Key,
+			) (string, error) {
+				var d server.Server
+				err := s.Servers.NewRetrieve().
+					Where(server.MatchKeys(key)).
+					Entry(&d).
+					Exec(ctx, snap)
+				return d.Name, err
+			},
+			HashDevice:      s.Servers.Hash,
+			DeviceTables:    server.HashedTables(),
+			Instrumentation: cfg.Instrumentation,
+		},
+	); !ok(
+		err,
+		s.Service,
+	) {
 		return nil, err
 	}
 	return s, nil

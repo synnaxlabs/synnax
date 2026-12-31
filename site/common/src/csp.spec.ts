@@ -10,10 +10,10 @@
 import { runInThisContext } from "node:vm";
 
 import reactRenderer from "@astrojs/react/server.js";
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import { experimental_AstroContainer } from "astro/container";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import Analytics from "./Analytics.astro";
 import { hash, JITLESS, jitless, policy } from "./csp";
@@ -27,7 +27,7 @@ describe("csp", () => {
 
   describe("posthog", () => {
     it("should let every inline script of the analytics run", async () => {
-      const container = await AstroContainer.create();
+      const container = await experimental_AstroContainer.create();
       container.addServerRenderer({ name: "@astrojs/react", renderer: reactRenderer });
       const html = await container.renderToString(Analytics, {
         props: { privacy: "/privacy" },

@@ -122,4 +122,13 @@ var _ = Describe("Extractor", func() {
 		Entry("a repeated addressed name", `{"a":1,"a":2}`, "duplicate value at /a"),
 		Entry("invalid UTF-8", "{\"a\":\"\xff\"}", "invalid UTF-8"),
 	)
+
+	It("Should name the whole pointer of a repeated value inside an addressed one",
+		func() {
+			values := make([]jsontext.Value, 2)
+			e := xjson.NewExtractor(pointers("/a", "/a/b"))
+			Expect(e.Extract([]byte(`{"a":{"b":1,"b":2}}`), values)).
+				To(MatchError(HaveSuffix("duplicate value at /a/b")))
+		},
+	)
 })

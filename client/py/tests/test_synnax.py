@@ -77,6 +77,14 @@ class TestSubClients:
         assert result.stdout.strip() == "[]"
 
 
+@pytest.fixture
+def ca_cert(tmp_path: Path) -> Path:
+    """Writes a CA certificate and returns its path."""
+    path = tmp_path / "ca.crt"
+    trustme.CA().cert_pem.write_to_path(str(path))
+    return path
+
+
 class TestTLS:
     def test_exports_no_tls(self) -> None:
         """Should export the NoTLS of freighter."""
@@ -105,12 +113,10 @@ class TestTLS:
         ) == ("set insecure=True or SYNNAX_CLIENT_INSECURE=true.")
 
     def test_arguments(
-        self, login_info: tuple[str, int, str, str], tmp_path: Path
+        self, login_info: tuple[str, int, str, str], ca_cert: Path
     ) -> None:
         """Should name the arguments when they set TLS."""
         host, port, username, password = login_info
-        ca_cert = tmp_path / "ca.crt"
-        trustme.CA().cert_pem.write_to_path(str(ca_cert))
         creds: dict[str, Any] = {
             "host": host,
             "port": port,
@@ -132,7 +138,7 @@ class TestTLS:
     def test_environment(
         self,
         login_info: tuple[str, int, str, str],
-        tmp_path: Path,
+        ca_cert: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Should name the variables when they set TLS."""
@@ -145,8 +151,6 @@ class TestTLS:
         }
         monkeypatch.setenv("SYNNAX_CLIENT_INSECURE", "false")
         assert self._fix((host, port), **creds) == "set SYNNAX_CLIENT_INSECURE=true."
-        ca_cert = tmp_path / "ca.crt"
-        trustme.CA().cert_pem.write_to_path(str(ca_cert))
         monkeypatch.setenv("SYNNAX_CLIENT_CA_CERT", str(ca_cert))
         assert self._fix((host, port), **creds) == (
             "set SYNNAX_CLIENT_INSECURE=true and unset SYNNAX_CLIENT_CA_CERT."
@@ -174,9 +178,7 @@ class TestTLS:
         clusters = Clusters(File(config_dir=tmp_path), MemoryKeyring())
         clusters.set(Cluster(options=Options(host=host, port=port, api_key="unused")))
         monkeypatch.setattr(config, "default_clusters", lambda: clusters)
-        assert self._fix((host, port)) == (
-            'run sy login again and answer y to "Connect without TLS?".'
-        )
+        assert self._fix((host, port)) == ("run `sy login` again with --insecure.")
 
     def test_synnax_desktop(
         self,

@@ -66,6 +66,38 @@ TEST_F(MasterTest, RecoverLeavesASlaveThatLeftOPAfterTheLatestCheck) {
     master.recover(this->brk);
     EXPECT_EQ(master.check(this->brk).at(0).state, slave::State::INIT);
 }
+
+/// @brief it should leave a slave that the latest check reported lost, so that the next
+/// check reads the state in which the slave came back.
+TEST_F(MasterTest, RecoverLeavesALostSlaveThatReturnedAfterTheLatestCheck) {
+    this->bus.add_slave();
+    auto &master = this->bus.master();
+    master.set_slave_lost(1, true);
+    ASSERT_TRUE(master.check(this->brk).at(0).lost);
+    master.set_slave_state(1, slave::State::INIT);
+    master.set_slave_lost(1, false);
+    master.recover(this->brk);
+    EXPECT_EQ(master.check(this->brk).at(0).state, slave::State::INIT);
+    master.recover(this->brk);
+    EXPECT_EQ(master.check(this->brk).at(0).state, slave::State::OP);
+}
+
+/// @brief it should bring one slave to OP in each call, and end the round after the
+/// last one.
+TEST_F(MasterTest, RecoverBringsOneSlaveToOPInEachCall) {
+    this->bus.add_slave();
+    this->bus.add_slave();
+    auto &master = this->bus.master();
+    master.set_slave_state(1, slave::State::INIT);
+    master.set_slave_state(2, slave::State::INIT);
+    master.check(this->brk);
+    EXPECT_TRUE(master.recover(this->brk));
+    const auto health = master.check(this->brk);
+    EXPECT_EQ(health.at(0).state, slave::State::OP);
+    EXPECT_EQ(health.at(1).state, slave::State::INIT);
+    EXPECT_FALSE(master.recover(this->brk));
+    EXPECT_EQ(master.check(this->brk).at(1).state, slave::State::OP);
+}
 }}
 
 namespace driver::ethercat::master::contract {

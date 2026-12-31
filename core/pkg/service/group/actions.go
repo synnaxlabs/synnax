@@ -11,6 +11,7 @@ package group
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/patch"
 )
 
@@ -22,22 +23,22 @@ func (CreatePayload) Handle(Group) (Group, error) {
 
 // Handle applies the set to the group's name.
 func (p SetPayload) Handle(g Group) (Group, error) {
-	return edit(g, patch.Set(p).Apply)
+	return edit(g, patch.Set(p))
 }
 
 // Handle applies the remove to the group's name.
 func (p RemovePayload) Handle(g Group) (Group, error) {
-	return edit(g, patch.Remove(p).Apply)
+	return edit(g, patch.Remove(p))
 }
 
 // Handle applies the insert to the group's name.
 func (p InsertPayload) Handle(g Group) (Group, error) {
-	return edit(g, patch.Insert(p).Apply)
+	return edit(g, patch.Insert(p))
 }
 
 // Handle applies the move to the group's name.
 func (p MovePayload) Handle(g Group) (Group, error) {
-	return edit(g, patch.Move(p).Apply)
+	return edit(g, patch.Move(p))
 }
 
 // Handle sets the group's parent. Writer.Apply checks the move and moves the records in
@@ -49,16 +50,17 @@ func (p SetParentPayload) Handle(g Group) (Group, error) {
 
 // document is the part of a group that path actions edit.
 type document struct {
-	Name string `json:"name"`
+	Handle handle.Handle `json:"handle"`
+	Name   string        `json:"name"`
 }
 
-// edit applies a path action to a copy of the group's document. A document that gains a
-// member it does not declare, such as a path to the group's parent, is rejected.
-func edit(g Group, apply func(map[string]any) error) (Group, error) {
-	d, err := patch.Edit(document{Name: g.Name}, apply)
+// edit applies a path action to a copy of the group's document. An action outside the
+// document, such as a path to the group's parent, is rejected.
+func edit(g Group, a patch.Action) (Group, error) {
+	d, err := patch.Edit(document{Handle: g.Handle, Name: g.Name}, a)
 	if err != nil {
 		return Group{}, err
 	}
-	g.Name = d.Name
+	g.Handle, g.Name = d.Handle, d.Name
 	return g, nil
 }

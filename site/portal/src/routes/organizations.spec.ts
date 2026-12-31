@@ -8,10 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { uuid } from "@synnaxlabs/x";
-import type { APIRoute } from "astro";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
-import { POST as deleteRoute } from "@/pages/api/organizations/[key]/delete";
+import { POST } from "@/pages/api/organizations/[key]/delete";
 import { POST as revokeInvitationRoute } from "@/pages/api/organizations/[key]/invitations/[id]/revoke";
 import { POST as inviteRoute } from "@/pages/api/organizations/[key]/invite";
 import { POST as removeRoute } from "@/pages/api/organizations/[key]/members/[user]/remove";
@@ -19,15 +18,13 @@ import { POST as roleRoute } from "@/pages/api/organizations/[key]/members/[user
 import { POST as renameRoute } from "@/pages/api/organizations/[key]/name";
 import { POST as registerRoute } from "@/pages/api/organizations/index";
 import { schema } from "@/server/db";
-import { failingEvents, type Memory, openMemory } from "@/server/db/testutil";
+import { failingEvents, useMemory } from "@/server/db/testutil";
 import { ADMIN_ROLE, MEMBER_ROLE, type Team } from "@/server/directory";
 import { HASH_A, NOW } from "@/server/license/testutil";
 import { mirrorTeams } from "@/server/organization";
 import {
   body,
-  type ContextArgs,
   createActivation,
-  createAPIContext,
   createHarness,
   createInvitation,
   createLicense,
@@ -52,32 +49,21 @@ const STAFF_TEAM: Team = {
 };
 
 describe("organization routes", () => {
-  let store: Memory;
+  const store = useMemory();
   let h: Harness;
   let acme: schema.Organization;
 
-  beforeAll(async () => {
-    store = await openMemory();
-  });
-
   beforeEach(async () => {
-    await store.clear();
-    h = createHarness(store);
+    h = createHarness(store, { emailDomain: "acme.com" });
     h.directory.organizations.push({ clerkOrgID: ACME, name: "Acme" });
-    addPerson(ADMIN, [ACME_ADMIN]);
-    addPerson(MEMBER, [ACME_MEMBER]);
-    addPerson(STAFF, [STAFF_TEAM]);
-    addPerson(OUTSIDER, [{ clerkOrgID: "org_other", name: "Other", role: ADMIN_ROLE }]);
+    h.addPerson(ADMIN, [ACME_ADMIN]);
+    h.addPerson(MEMBER, [ACME_MEMBER]);
+    h.addPerson(STAFF, [STAFF_TEAM]);
+    h.addPerson(OUTSIDER, [
+      { clerkOrgID: "org_other", name: "Other", role: ADMIN_ROLE },
+    ]);
     acme = await createOrganization(store, { kind: "team", clerkOrgID: ACME });
   });
-
-  const addPerson = (userID: string, teams: Team[] = []): void => {
-    h.directory.people[userID] = { email: `${userID}@acme.com`, name: userID };
-    h.directory.members[userID] = teams;
-  };
-
-  const call = async (route: APIRoute, args: ContextArgs = {}): Promise<Response> =>
-    await route(createAPIContext(h.portal, args));
 
   const events = async () => await store.query.select().from(schema.event);
 
@@ -94,7 +80,7 @@ describe("organization routes", () => {
 
   describe("POST /api/organizations/[key]/invite", () => {
     const invite = async (fields: Record<string, string> = {}, key = acme.key) =>
-      await call(inviteRoute, {
+      await h.call(inviteRoute, {
         params: { key },
         path: `/api/organizations/${key}/invite`,
         body: { email: "cy@acme.com", role: MEMBER_ROLE, ...fields },
@@ -218,6 +204,11 @@ describe("organization routes", () => {
       await expectError(await invite({}, personal.key), 404, "Organization not found");
     });
 
+    it("should answer 404 for a key that is not a UUID", async () => {
+      h.signIn(STAFF);
+      await expectError(await invite({}, "not-a-key"), 404, "Organization not found");
+    });
+
     it("should refuse an empty or invalid email", async () => {
       h.signIn(ADMIN);
       for (const email of ["  ", "cy"])
@@ -243,7 +234,7 @@ describe("organization routes", () => {
 
   describe("POST /api/organizations/[key]/members/[user]/role", () => {
     const setRole = async (user: string, role: string) =>
-      await call(roleRoute, { params: { key: acme.key, user }, body: { role } });
+      await h.call(roleRoute, { params: { key: acme.key, user }, body: { role } });
 
     it("should change the member's role and record it", async () => {
       h.signIn(ADMIN);
@@ -282,7 +273,7 @@ describe("organization routes", () => {
     });
 
     it("should let an admin step down once another admin exists", async () => {
-      addPerson("user_second", [ACME_ADMIN]);
+      h.addPerson("user_second", [ACME_ADMIN]);
       h.signIn(ADMIN);
       expect((await setRole(ADMIN, MEMBER_ROLE)).status).toBe(204);
       expect(roleOf(ADMIN)).toBe(MEMBER_ROLE);
@@ -328,7 +319,7 @@ describe("organization routes", () => {
 
   describe("POST /api/organizations/[key]/members/[user]/remove", () => {
     const remove = async (user: string) =>
-      await call(removeRoute, { params: { key: acme.key, user } });
+      await h.call(removeRoute, { params: { key: acme.key, user } });
 
     it("should take the member off the team and record it", async () => {
       h.signIn(ADMIN);
@@ -397,7 +388,7 @@ describe("organization routes", () => {
     });
 
     const revoke = async (id: string) =>
-      await call(revokeInvitationRoute, { params: { key: acme.key, id } });
+      await h.call(revokeInvitationRoute, { params: { key: acme.key, id } });
 
     it("should delete the invitation and record it", async () => {
       h.signIn(ADMIN);
@@ -458,7 +449,7 @@ describe("organization routes", () => {
 
   describe("POST /api/organizations", () => {
     const register = async (fields: Record<string, string> = {}) =>
-      await call(registerRoute, {
+      await h.call(registerRoute, {
         path: "/api/organizations",
         body: { name: "Globex", email: "hank@globex.com", ...fields },
       });
@@ -611,7 +602,7 @@ describe("organization routes", () => {
 
   describe("POST /api/organizations/[key]/name", () => {
     const rename = async (name: string, key = acme.key) =>
-      await call(renameRoute, {
+      await h.call(renameRoute, {
         params: { key },
         path: `/api/organizations/${key}/name`,
         body: { name },
@@ -685,7 +676,7 @@ describe("organization routes", () => {
 
   describe("POST /api/organizations/[key]/delete", () => {
     const remove = async (key = acme.key) =>
-      await call(deleteRoute, {
+      await h.call(POST, {
         params: { key },
         path: `/api/organizations/${key}/delete`,
       });

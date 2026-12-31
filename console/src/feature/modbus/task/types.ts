@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { modbus, type task } from "@synnaxlabs/client";
+import { modbus, rack, task } from "@synnaxlabs/client";
 import { DataType, map } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Task } from "@/platform/task";
 
-export const PREFIX = "modbus";
+export const PREFIX = rack.integrationZ.enum.modbus;
 
 export type ReadChannel = modbus.ReadChannel;
 export type ReadChannelType = modbus.ReadChannelType;
@@ -53,7 +53,7 @@ export const isStringReadChannel = (channel: Channel): channel is StringReadChan
   "length" in channel;
 
 /** @returns the data type of the samples a channel reads, or undefined for a bit. */
-export const readDataType = (channel: ReadChannel): string | undefined => {
+const readDataType = (channel: ReadChannel): string | undefined => {
   if (isStringReadChannel(channel)) return DataType.STRING.toString();
   if (isVariableDensityReadChannel(channel)) return channel.dataType;
   return undefined;
@@ -67,34 +67,14 @@ const SPACES: Partial<Record<ReadChannelType, ReadChannelType>> = {
 /** @returns the register type whose addresses a channel of the type uses. */
 export const spaceOf = (type: ReadChannelType): ReadChannelType => SPACES[type] ?? type;
 
-// Auto-generated channel names and binding keys keep the released type
-// spellings, so channels created before the labels were renamed keep matching.
-const NAME_TYPES: Record<ReadChannelType, string> = {
-  coil: "coil_input",
-  discrete_input: "discrete_input",
-  holding_register: "holding_register_input",
-  input_register: "register_input",
-  holding_register_string: "holding_register_input",
-  input_register_string: "register_input",
-  holding_register_bit: "holding_register_bit_input",
-  input_register_bit: "register_bit_input",
-};
-
-const readMapKey = (channel: ReadChannel) => {
-  let s = `${NAME_TYPES[channel.type]}-${channel.address.toString()}`;
-  const dataType = readDataType(channel);
-  if (dataType != null) s += `-${dataType}`;
-  if ("bit" in channel) s += `-${channel.bit}`;
-  return s.replaceAll("_", "-");
-};
-
-export const readChannelName = (deviceName: string, channel: ReadChannel) => {
-  let s = `${deviceName}_${NAME_TYPES[channel.type]}_${channel.address}`;
-  const dataType = readDataType(channel);
-  if (dataType != null) s += `_${new DataType(dataType).toString(true)}`;
-  if ("bit" in channel) s += `_${channel.bit}`;
-  return s;
-};
+/** @returns a text that two channels share when they read the same value. */
+const readKey = (channel: ReadChannel): string =>
+  [
+    spaceOf(channel.type),
+    channel.address,
+    readDataType(channel),
+    "bit" in channel ? channel.bit : null,
+  ].join(" ");
 
 export type WriteChannel = modbus.WriteChannel;
 export type WriteChannelType = modbus.WriteChannelType;
@@ -267,14 +247,14 @@ const validateReadChannels = ({
   value: channels,
   issues,
 }: z.core.ParsePayload<ReadChannel[]>) => {
-  const bindings = new Set<string>();
+  const read = new Set<string>();
   channels.forEach((ch, i) => {
     if (ch.disabled) return;
     const rangeIssue = addressRangeIssue(channels, ch, i);
     if (rangeIssue != null) issues.push(rangeIssue);
-    const binding = readMapKey(ch);
-    if (!bindings.has(binding)) {
-      bindings.add(binding);
+    const key = readKey(ch);
+    if (!read.has(key)) {
+      read.add(key);
       return;
     }
     issues.push({
@@ -324,13 +304,13 @@ export const READ_TYPE = `${PREFIX}_read`;
 const readConfigZ = modbus.readConfigZ;
 
 export const deployReadConfigZ = modbus.readConfigZ
-  .extend({
+  .safeExtend({
     device: Task.deviceKeyZ,
     channels: modbus.readConfigZ.shape.channels.check(validateReadChannels),
     sampleRate: z.number().positive().max(50000),
     streamRate: z.number().positive().max(50000),
   })
-  .check(Task.validateStreamRate);
+  .check(task.validateReadConfigStreamRate);
 
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),

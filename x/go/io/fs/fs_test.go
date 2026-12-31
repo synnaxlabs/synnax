@@ -10,6 +10,7 @@
 package fs_test
 
 import (
+	"bytes"
 	"io"
 	"maps"
 	"os"
@@ -56,26 +57,6 @@ var _ = Describe("CopyDir", func() {
 		Expect(image.Exists("dir/child/empty")).To(BeTrue())
 	})
 })
-
-var _ = Describe("TempName", func() {
-	It("Should name the file that WriteFile writes before it renames it", func() {
-		disk := &openRecorder{FS: xfs.NewMem()}
-		Expect(xfs.WriteFile(disk, "f.txt", []byte("tacocat"))).To(Succeed())
-		Expect(disk.opened).To(ContainElement(xfs.TempName("f.txt")))
-		Expect(disk.Exists(xfs.TempName("f.txt"))).To(BeFalse())
-	})
-})
-
-// openRecorder records the name of each file that it opens.
-type openRecorder struct {
-	xfs.FS
-	opened []string
-}
-
-func (r *openRecorder) Open(name string, flag int) (xfs.File, error) {
-	r.opened = append(r.opened, name)
-	return r.FS.Open(name, flag)
-}
 
 var _ = Describe("WriteFile", func() {
 	DescribeTable(
@@ -151,6 +132,33 @@ var _ = Describe("FS", func() {
 					Expect(stats.Size()).To(Equal(int64(7)))
 					Expect(file.Close()).To(Succeed())
 					Expect(fs.Remove("test_file.txt")).To(Succeed())
+				})
+				It("Should keep the size of the file info after a later write", func() {
+					file := MustSucceed(fs.Open("test_file.txt", os.O_CREATE|os.O_RDWR))
+					fromFS := MustSucceed(fs.Stat("test_file.txt"))
+					fromFile := MustSucceed(file.Stat())
+					Expect(file.Write([]byte("tacocat"))).To(Equal(7))
+					Expect(fromFS.Size()).To(BeZero())
+					Expect(fromFile.Size()).To(BeZero())
+					Expect(file.Close()).To(Succeed())
+				})
+				It("Should size a file by a write of zeros past its end", func() {
+					file := MustSucceed(fs.Open("test_file.txt", os.O_CREATE|os.O_RDWR))
+					Expect(file.WriteAt(make([]byte, 4), 100)).To(Equal(4))
+					Expect(MustSucceed(file.Stat()).Size()).To(BeEquivalentTo(104))
+					read := bytes.Repeat([]byte{0xff}, 104)
+					Expect(file.ReadAt(read, 0)).To(Equal(104))
+					Expect(read).To(Equal(make([]byte, 104)))
+					Expect(file.Close()).To(Succeed())
+				})
+				It("Should keep the name of the file info after a rename", func() {
+					writeFile(os.O_CREATE|os.O_WRONLY, "tacocat")
+					stats := MustSucceed(fs.Stat("test_file.txt"))
+					listed := MustSucceed(fs.List(""))
+					Expect(fs.Rename("test_file.txt", "renamed.txt")).To(Succeed())
+					Expect(stats.Name()).To(Equal("test_file.txt"))
+					Expect(listed).To(HaveLen(1))
+					Expect(listed[0].Name()).To(Equal("test_file.txt"))
 				})
 			})
 			Describe("Open", func() {
@@ -314,6 +322,12 @@ var _ = Describe("FS", func() {
 						Expect(f.Read(buf)).To(Equal(6))
 						Expect(buf).To(Equal([]byte("aabbcc")))
 						Expect(f.Close()).To(Succeed())
+					})
+					It("Should append after zeros at the end of a file", func() {
+						writeFile(os.O_CREATE|os.O_WRONLY, "\x00\x00\x00\x00")
+						expectFile("\x00\x00\x00\x00")
+						writeFile(os.O_WRONLY|os.O_APPEND, "ab")
+						expectFile("\x00\x00\x00\x00ab")
 					})
 					It("Should overwrite when there is no Append flag", func() {
 						writeFile(os.O_CREATE|os.O_WRONLY, "oldoldold")

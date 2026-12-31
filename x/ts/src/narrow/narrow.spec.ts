@@ -110,4 +110,11 @@ describe("narrow", () => {
       expect(narrow.isPlainObject(async () => 1)).toBe(false);
     });
   });
+
+  describe("nullToUndefined", () => {
+    it("should turn null into undefined and keep each other value", () => {
+      expect(narrow.nullToUndefined(null)).toBeUndefined();
+      expect(narrow.nullToUndefined(0)).toBe(0);
+    });
+  });
 });

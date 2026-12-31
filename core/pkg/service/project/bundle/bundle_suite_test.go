@@ -21,10 +21,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
@@ -37,10 +40,12 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	servicetext "github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -56,6 +61,7 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
 	db          *gorp.DB
+	channelSvc  *channel.Service
 	resourceSvc *resource.Service
 	svc         *bundle.Service
 	groupSvc    *group.Service
@@ -69,6 +75,7 @@ var (
 	taskSvc     *task.Service
 	arcSvc      *arc.Service
 	testRack    rack.Rack
+	icdSvc      *icd.Service
 	projectSvc  *project.Service
 	roleSvc     *role.Service
 	userSvc     *user.Service
@@ -79,30 +86,19 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		NameRules: channeltestutil.NameRules(),
-		DB:        db,
-	}))
+	groupSvc = channeltestutil.OpenGroups(ctx, db)
 	imexSvc = imex.NewService()
 	colorSvc = MustOpen(color.OpenService(ctx, color.ServiceConfig{
 		DB:    db,
 		Group: groupSvc,
 	}))
+	MustOpen(servicetext.OpenService(ctx, servicetext.ServiceConfig{DB: db}))
 	panelSvc = MustOpen(panel.OpenService(ctx, panel.ServiceConfig{
 		DB: db,
 	}))
 	logSvc = MustOpen(log.OpenService(ctx, log.ServiceConfig{
 		DB:   db,
 		ImEx: imexSvc,
-	}))
-	lineplotSvc = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
-		DB:    db,
-		ImEx:  imex.NewService(),
-		Color: colorSvc,
-		Ranger: MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
-			DB:    db,
-			Group: groupSvc,
-		})),
 	}))
 	labelSvc := MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
@@ -143,14 +139,16 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return rackSvc.NewWriter(tx).Create(ctx, &testRack)
 	})).To(Succeed())
-	channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
+	channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
+	lineplotSvc = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
 		DB:      db,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groupSvc,
+		ImEx:    imex.NewService(),
+		Color:   colorSvc,
+		Channel: channelSvc,
+		Ranger: MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
+			DB:    db,
+			Group: groupSvc,
+		})),
 	}))
 	arcSvc = MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
 		DB:         db,
@@ -160,24 +158,40 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Task:       taskSvc,
 		MatchTasks: arcTaskSvc.MatchArcs,
 		Status:     statusSvc,
-		ImEx:       imexSvc,
+		Calculation: MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+			DB:      db,
+			Channel: channelSvc,
+		})),
+		ImEx: imexSvc,
 	}))
+	StartRun(arcSvc.Run)
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: db,
 	}))
+	icdSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
+		DB:   db,
+		ImEx: imexSvc,
+		Enumeration: MustOpen(
+			enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}),
+		),
+		Scale: MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
+	}))
 	resourceSvc = MustSucceed(resource.NewService(resource.ServiceConfig{
 		Providers: map[resource.Type]resource.Provider{
-			resource.TypeArc:      arcSvc.Resources(),
-			resource.TypeChannel:  channelSvc.Resources(),
-			resource.TypeGroup:    groupSvc.Resources(),
-			resource.TypeLabel:    labelSvc.Resources(),
-			resource.TypeLineplot: lineplotSvc.Resources(),
-			resource.TypeLog:      logSvc.Resources(),
-			resource.TypePanel:    panelSvc.Resources(),
-			resource.TypeProject:  projectSvc.Resources(),
-			resource.TypeRack:     rackSvc.Resources(),
-			resource.TypeStatus:   statusSvc.Resources(),
-			resource.TypeTask:     taskSvc.Resources(),
+			resource.TypeArc:       arcSvc.Resources(),
+			resource.TypeArcFolder: arcSvc.FolderResources(),
+			resource.TypeChannel:   channelSvc.Resources(),
+			resource.TypeColor:     colorSvc.Resources(),
+			resource.TypeGroup:     groupSvc.Resources(),
+			resource.TypeICD:       icdSvc.Resources(),
+			resource.TypeLabel:     labelSvc.Resources(),
+			resource.TypeLineplot:  lineplotSvc.Resources(),
+			resource.TypeLog:       logSvc.Resources(),
+			resource.TypePanel:     panelSvc.Resources(),
+			resource.TypeProject:   projectSvc.Resources(),
+			resource.TypeRack:      rackSvc.Resources(),
+			resource.TypeStatus:    statusSvc.Resources(),
+			resource.TypeTask:      taskSvc.Resources(),
 		},
 	}))
 	svc = MustSucceed(bundle.NewService(bundle.Config{
@@ -186,6 +200,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Group:    groupSvc,
 		Panel:    panelSvc,
 		ImEx:     imexSvc,
+		Channel:  channelSvc,
+		DB:       db,
 	}))
 })
 
@@ -196,3 +212,6 @@ func textOf(b arc.Base) text.Text {
 	Expect(ok).To(BeTrue(), "expected a text source, got %T", b.Source.Variant)
 	return src.Text
 }
+
+// readAll lets the exporting subject retrieve every record.
+func readAll(resource.ID) bool { return true }

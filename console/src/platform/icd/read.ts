@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, icd, Synnax } from "@synnaxlabs/client";
-import { ICD as PICD } from "@synnaxlabs/pluto";
-import { array, DataType, type deep, unique } from "@synnaxlabs/x";
+import { icd, type scale, type Synnax } from "@synnaxlabs/client";
+import { ICD } from "@synnaxlabs/pluto";
+import { array, DataType, type deep, map, payload, unique } from "@synnaxlabs/x";
 
 import { converts } from "@/platform/icd/dataType";
+import { Task } from "@/platform/task";
 
 /** A source of a read task, such as a topic or a record, that reads ICD messages. */
 export interface ReadSource {
@@ -26,19 +27,29 @@ export interface ReadSource {
  */
 export const mostRead = (sources: Pick<ReadSource, "icd">[]): icd.Key | undefined => {
   const counts = new Map<icd.Key, number>();
-  for (const { icd: key } of sources) counts.set(key, (counts.get(key) ?? 0) + 1);
+  for (const { icd: key } of sources) map.increment(counts, key);
   return array.maxBy([...counts], ([, n]) => n)?.[0];
 };
 
 /** The messages of each ICD, by ICD key. */
 export type Messages = Map<icd.Key, icd.Message[]>;
 
+/** @returns a message that the source reads, from the source's own ICD. */
+export const messageOf = (
+  messages: Messages,
+  source: ReadSource,
+  read: number,
+): icd.Message | undefined =>
+  messages
+    .get(source.icd)
+    ?.find(({ key }) => key === source.messages.at(read)?.message);
+
 /** A field of a message of any format. */
 export type Field = icd.JSONField | icd.TextField | icd.BinaryField;
 
 /** @returns the path of the fields of a message in the form of its ICD. */
 export const fieldsPath = (key: icd.MessageKey): deep.Path<Field[]> =>
-  PICD.formPath.messages[key].payload.fields;
+  ICD.formPath.messages[key].payload.fields;
 
 export const jsonFields = (message?: icd.Message | null): icd.JSONField[] =>
   message?.payload.format === "json" ? message.payload.fields : [];
@@ -79,20 +90,17 @@ export const retrieveMessages = async (
 };
 
 /**
- * @returns the key where a device stores the channel of field. A text or binary field
- * has no pointer, so it stores at its key, which no pointer can equal.
+ * @returns the fields that a new read of a message binds: each of fields but the time
+ * field, which times the message and needs no channel. A read must bind a field, so it
+ * binds a time field that comes alone.
  */
-export const storedKey = (field: Field): string =>
-  "pointer" in field ? field.pointer : field.key;
-
-/** @returns the fields that a read gives channels: the bound ones and the index. */
-export const readFields = <F extends Field>(
+export const fieldsToBind = <F extends { key: icd.FieldKey }>(
   fields: F[],
-  { index, bindings }: Pick<icd.ReadMessage, "index" | "bindings">,
-): F[] =>
-  fields.filter(
-    ({ key }) => key === index || bindings.some(({ field }) => field === key),
-  );
+  time?: icd.FieldKey,
+): F[] => {
+  const data = fields.filter(({ key }) => key !== time);
+  return data.length === 0 ? fields : data;
+};
 
 /**
  * What a read tree shows of a field. It holds only JSON values, so a tree can compare
@@ -124,29 +132,107 @@ export const fillsOnRead = (field: icd.JSONField): boolean => {
 };
 
 /**
- * @returns whether a read can index on the field: a JSON timestamp with no default that
- * a read fills.
+ * @returns whether a read can take the time of a message from the field: a JSON
+ * timestamp with no default that a read fills.
  */
-export const isIndexable = (field?: Field): boolean =>
+export const givesTime = (field?: Field): boolean =>
   field != null && "type" in field && field.type === "timestamp" && !fillsOnRead(field);
 
-/** @returns the data types that a channel of field cannot take. */
-export const hiddenDataTypes = (field: Field): DataType[] =>
-  DataType.ALL.filter((dt) => !converts(field, dt.toString()));
+/** @returns the data types that a channel of field, read through a scale, refuses. */
+export const hiddenDataTypes = (field: Field, through?: scale.Key): DataType[] =>
+  DataType.ALL.filter((dt) => !converts(field, dt.toString(), through));
+
+/** @returns the scale of each binding of sources that has one. */
+export const scalesOf = (sources: Pick<ReadSource, "messages">[]): scale.Key[] =>
+  sources.flatMap(({ messages }) =>
+    messages.flatMap(({ bindings }) =>
+      bindings.flatMap((b) => (b.scale == null ? [] : [b.scale])),
+    ),
+  );
 
 /**
- * @returns read, indexed on the field of next, or on nothing. The index field reads
- * into indexChannel.
+ * @returns read with the field switched on or off. A field that is off keeps its
+ * binding, so it has the same channel when it is on again. A time field on no channel
+ * loses its binding when another field comes on. It had one only because a read must
+ * bind a field.
  */
-export const reindex = (
+export const withRead = (
+  read: icd.ReadMessage,
+  field: icd.FieldKey,
+  on: boolean,
+): icd.ReadMessage => {
+  const { bindings, disabledBindings, time } = read;
+  const isField = (b: icd.ReadBinding): boolean => b.field === field;
+  if (bindings.some(isField) === on) return read;
+  const from = on ? disabledBindings : bindings;
+  const to = on
+    ? bindings.filter((b) => b.field !== time || b.channel !== 0)
+    : disabledBindings;
+  const rest = from.filter((b) => !isField(b));
+  const moved = [
+    ...to.filter((b) => !isField(b)),
+    from.find(isField) ?? icd.readBindingZ.parse({ field }),
+  ];
+  return on
+    ? { ...read, bindings: moved, disabledBindings: rest }
+    : { ...read, bindings: rest, disabledBindings: moved };
+};
+
+/** @returns read with nothing of the field, for a field that leaves its message. */
+export const withoutField = (
+  { message, time, bindings, disabledBindings }: icd.ReadMessage,
+  field: icd.FieldKey,
+): icd.ReadMessage => ({
+  message,
+  ...(time !== field && { time }),
+  bindings: bindings.filter((b) => b.field !== field),
+  disabledBindings: disabledBindings.filter((b) => b.field !== field),
+});
+
+/**
+ * @returns bindings of the fields of prior, each moved to the field of next at the same
+ * pointer. A binding goes when next has no such field, or one of another kind, such as
+ * a string in place of a number.
+ */
+export const moveBindings = <B extends { field: icd.FieldKey }>(
+  bindings: B[],
+  prior: icd.Message,
+  next: icd.Message,
+): B[] => {
+  const from = jsonFields(prior);
+  const to = jsonFields(next);
+  return bindings.flatMap((b) => {
+    const was = from.find(({ key }) => key === b.field);
+    const is = to.find(({ pointer }) => pointer === was?.pointer);
+    if (was == null || is == null) return [];
+    const fits =
+      is.type === was.type || (payload.isNumber(is.type) && payload.isNumber(was.type));
+    return fits ? [{ ...b, field: is.key }] : [];
+  });
+};
+
+/** @returns read with each field that it reads or switched off on a new channel. */
+export const unbindMessage = (read: icd.ReadMessage): icd.ReadMessage => ({
+  ...read,
+  bindings: read.bindings.map(Task.unbindRead),
+  disabledBindings: read.disabledBindings.map(Task.unbindRead),
+});
+
+/**
+ * @returns read, timed by the field of next, or on arrival when next is undefined. The
+ * new time field and the old one each keep their channel and lose a binding to no
+ * channel. The new one keeps a binding when the read would bind nothing without it.
+ */
+export const withTime = (
   read: icd.ReadMessage,
   next: icd.FieldKey | undefined,
-  indexChannel: channel.Key,
 ): icd.ReadMessage => {
   const bindings = read.bindings.filter(
-    ({ field }) => field !== read.index && field !== next,
+    ({ field, channel }) => channel !== 0 || (field !== next && field !== read.time),
   );
-  if (next == null) return { message: read.message, bindings };
-  const binding = { field: next, channel: indexChannel };
-  return { message: read.message, index: next, bindings: [...bindings, binding] };
+  const { message, disabledBindings } = read;
+  if (next == null) return { message, bindings, disabledBindings };
+  const timed = { message, time: next, bindings, disabledBindings };
+  if (bindings.length > 0) return timed;
+  return withRead(timed, next, true);
 };

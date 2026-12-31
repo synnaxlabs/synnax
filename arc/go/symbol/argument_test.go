@@ -49,6 +49,13 @@ var _ = Describe("Arguments", func() {
 			Expect(args[1].Expr.GetText()).To(Equal("x"))
 		})
 
+		It("Should name named arguments", func() {
+			args := symbol.CallArguments(callOf("f(a=1, b=y)"))
+			Expect(args).To(HaveLen(2))
+			Expect(args[1].Name).To(Equal("b"))
+			Expect(args[1].Expr.GetText()).To(Equal("y"))
+		})
+
 		It("Should return nothing for an empty call", func() {
 			Expect(symbol.CallArguments(callOf("f()"))).To(BeEmpty())
 		})

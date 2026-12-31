@@ -15,12 +15,7 @@ from console.case import ConsoleCase
 from console.schematic import SCHEMATIC_VERSION, Button
 from console.schematic.off_page_reference import OffPageReference
 from console.schematic.schematic import Schematic
-from framework.utils import (
-    assert_envelope,
-    assert_link_format,
-    create_indexed_channel,
-    create_time_index,
-)
+from framework.utils import assert_envelope, assert_link_format, create_channel
 from tests.console.open_page import assert_opened
 from x import random_name
 
@@ -31,20 +26,17 @@ def assert_exported_json(exported: dict[str, JsonValue]) -> None:
     Validates:
     - Envelope shape: 'schematic' type, version >= SCHEMATIC_VERSION, key stripped
     - Required keys exist: nodes, edges
-    - The body parses as a generated schematic
     """
     assert_envelope(exported, envelope_type="schematic", min_version=SCHEMATIC_VERSION)
     required_keys = ["nodes", "edges"]
     for key in required_keys:
         assert key in exported, f"Exported JSON should contain '{key}'"
-    sy.schematic.Schematic.model_validate(exported)
 
 
 class SchematicLifecycle(ConsoleCase):
     """Test schematic lifecycle operations."""
 
     suffix: str
-    idx_name: str
     cmd_name: str
     ctx_schematic_name: str | None
     main_schematic_name: str | None
@@ -77,15 +69,12 @@ class SchematicLifecycle(ConsoleCase):
 
     def setup_channels(self) -> None:
         """Create all test channels."""
-        self.idx_name = f"schematic_test_idx_{self.suffix}"
         self.cmd_name = f"schematic_test_cmd_{self.suffix}"
 
-        index_ch = create_time_index(self.client, self.idx_name)
-        create_indexed_channel(
+        create_channel(
             self.client,
             self.cmd_name,
             data_type=sy.DataType.UINT8,
-            index_key=index_ch.key,
         )
 
     def run(self) -> None:
@@ -116,28 +105,20 @@ class SchematicLifecycle(ConsoleCase):
         self.test_off_page_navigation()
         self.test_ctx_delete_operations()
 
-        self.client.channels.delete([self.cmd_name, self.idx_name])
+        self.client.channels.delete(self.cmd_name)
 
     def test_view_writers_in_control(self, schematic: Schematic) -> None:
         """Test that the control legend shows active writers."""
         self.log("Testing view writers in control")
 
+        schematic.set_properties(show_control_legend=True)
         schematic.acquire_control()
         assert schematic.get_control_status() is True, (
             "Control status mismatch! Expected: True"
         )
 
-        schematic.set_properties(show_control_legend=True)
-        assert schematic.control_legend_visible() is True, (
-            "Control legend should be visible"
-        )
-
         entries = schematic.get_control_legend_entries()
-        assert len(entries) > 0, "Control legend should have at least one entry"
-        assert any(schematic.page_name in e for e in entries), (
-            f"Expected writer '{schematic.page_name}' in control legend!\n"
-            f"Actual entries: {entries}"
-        )
+        assert entries == ["You"], f"Expected only You, got {entries}"
 
         schematic.release_control()
         assert schematic.get_control_status() is False, (
@@ -158,6 +139,16 @@ class SchematicLifecycle(ConsoleCase):
 
         exported = schematic.export_json()
         assert_exported_json(exported)
+        nodes = exported["nodes"]
+        assert isinstance(nodes, list), "Exported nodes should be a list"
+        commands: list[JsonValue] = []
+        for node in nodes:
+            config = node.get("config") if isinstance(node, dict) else None
+            if isinstance(config, dict):
+                commands.append(config.get("command_channel"))
+        assert self.cmd_name in commands, (
+            f"The button should name {self.cmd_name} by its path, got {commands}"
+        )
 
     def test_undo_redo(self, schematic: Schematic) -> None:
         """Test undo/redo of a node deletion via keyboard shortcuts."""

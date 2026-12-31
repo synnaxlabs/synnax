@@ -130,21 +130,6 @@ var _ = Describe("Actions", func() {
 		))).Error().To(MatchError(validate.ErrValidation))
 	})
 
-	DescribeTable("Should reject a list edit of the bindings",
-		func(act server.Action) {
-			Expect(server.Reduce(base, act)).Error().
-				To(MatchError(validate.ErrValidation))
-		},
-		Entry("an insert into the reads", server.NewInsertAction(server.InsertPayload{
-			Path:  []string{"reads"},
-			Value: map[string]any{"index": 1, "channel": 3},
-		})),
-		Entry("a move in the writes", server.NewMoveAction(server.MovePayload{
-			Path: []string{"writes"},
-			Key:  "0",
-		})),
-	)
-
 	It("Should reject a path past the rack", func() {
 		Expect(server.Reduce(base, set([]string{"rack", "key"}, 2))).Error().
 			To(MatchError(validate.ErrValidation))

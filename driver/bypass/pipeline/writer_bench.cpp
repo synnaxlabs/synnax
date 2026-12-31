@@ -20,21 +20,10 @@
 #include "driver/bypass/bypass.h"
 #include "driver/bypass/pipeline/writer.h"
 #include "driver/control/state.h"
+#include "driver/control/testutil.h"
+#include "driver/pipeline/testutil/pipeline.h"
 
 namespace {
-class NullWriter final : public driver::pipeline::Writer {
-public:
-    x::errors::Error write(const x::telem::Frame &) override { return x::errors::NIL; }
-    x::errors::Error close() override { return x::errors::NIL; }
-};
-
-x::telem::Frame make_frame(const synnax::channel::Key base, const uint32_t channels) {
-    x::telem::Frame frame(channels);
-    for (uint32_t ch = 0; ch < channels; ch++)
-        frame.emplace(base + ch, x::telem::Series(std::vector<float>{1.0f}));
-    return frame;
-}
-
 x::control::Update<synnax::channel::Key>
 transfer(const synnax::channel::Key key, const x::control::Subject &to) {
     return {
@@ -70,18 +59,15 @@ struct Rig {
     Rig(const uint32_t channels,
         const int64_t update_hz,
         const bool subscribed,
+        const bool grouped,
         int threads) {
         std::vector<synnax::channel::Key> all;
-        std::vector<synnax::channel::Channel> records;
-        for (int t = 0; t < threads; t++)
+        for (int t = 0; t < threads; t++) {
             for (uint32_t c = 0; c < channels; c++) {
                 all.push_back(base_key(t) + c);
-                synnax::channel::Channel ch;
-                ch.key = base_key(t) + c;
-                records.push_back(ch);
                 this->states->apply(transfer(base_key(t) + c, writer_subject(t)));
             }
-        this->bus->register_channels(records);
+        }
         if (subscribed) {
             this->sub = this->bus->subscribe(all);
             this->drainer = std::thread([this] {
@@ -127,6 +113,7 @@ public:
             static_cast<uint32_t>(state.range(0)),
             state.range(1),
             state.range(2) != 0,
+            state.range(3) != 0,
             state.threads()
         );
     }
@@ -143,27 +130,54 @@ public:
 };
 }
 
-/// @brief the cost of a local bus write when the writer holds every channel. Args:
-/// channels per frame, control updates per second, and whether a subscriber reads.
-BENCHMARK_DEFINE_F(WriterBench, Write)(benchmark::State &state) {
+/// @brief the cost of a write that hands its frame to the writer, as the acquisition
+/// pipeline does. Each iteration fills the frame with new series. Args: channels per
+/// frame, control updates per second, whether a subscriber reads, and whether the
+/// channels write as one time group with one time per frame.
+BENCHMARK_DEFINE_F(WriterBench, WriteAndSwap)(benchmark::State &state) {
     const auto rig = this->current();
     const auto t = state.thread_index();
+    const auto channels = static_cast<uint32_t>(state.range(0));
+    const bool grouped = state.range(3) != 0;
+    synnax::framer::WriterConfig cfg{
+        .subject = driver::control::testutil::writer_subject(writer_subject(t))
+    };
+    if (grouped) {
+        cfg.time_groups.emplace_back();
+        for (uint32_t ch = 0; ch < channels; ch++)
+            cfg.time_groups.back().push_back(base_key(t) + ch);
+    }
     driver::bypass::pipeline::Writer writer(
-        std::make_unique<NullWriter>(),
+        std::make_unique<driver::bypass::pipeline::Forwarder>(
+            std::make_shared<driver::pipeline::testutil::NullWriterFactory>(),
+            cfg
+        ),
         rig->bus,
         rig->states,
-        synnax::framer::WriterConfig{.subject = writer_subject(t)}
+        cfg,
+        rig->states->writer_id(),
+        nullptr
     );
-    const auto frame = make_frame(base_key(t), static_cast<uint32_t>(state.range(0)));
+    x::telem::Frame frame;
     for (auto _: state) {
-        auto err = writer.write(frame);
+        for (uint32_t ch = 0; ch < channels; ch++)
+            frame.emplace(base_key(t) + ch, x::telem::Series(std::vector<float>{1.0f}));
+        if (grouped)
+            frame.emplace_time(
+                0,
+                x::telem::Series(
+                    std::vector<x::telem::Timestamp>{x::telem::Timestamp(1)}
+                )
+            );
+        auto err = writer.write_and_swap(frame);
         benchmark::DoNotOptimize(err);
+        frame.clear();
     }
     state.SetItemsProcessed(state.iterations());
 }
 
-BENCHMARK_REGISTER_F(WriterBench, Write)
-    ->ArgsProduct({{10, 100}, {0, 100}, {0, 1}})
+BENCHMARK_REGISTER_F(WriterBench, WriteAndSwap)
+    ->ArgsProduct({{10, 100, 1000}, {0, 100}, {0, 1}, {0, 1}})
     ->Threads(1)
     ->Threads(4)
     ->Threads(16)

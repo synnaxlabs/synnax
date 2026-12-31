@@ -15,17 +15,29 @@ export type Runtime = "browser" | "node" | "webworker";
  * @returns The runtime environment.
  */
 export const detect = (): Runtime => {
+  // A bundler can define a process with no versions, and no globalThis.process.
   if (
     typeof process !== "undefined" &&
-    process.versions != null &&
-    process.versions.node != null
+    (process.versions as Partial<NodeJS.ProcessVersions> | undefined)?.node != null
   )
     return "node";
 
-  if (typeof window === "undefined" || window.document === undefined)
+  if (
+    typeof window === "undefined" ||
+    (window as Partial<Window>).document === undefined
+  )
     return "webworker";
 
   return "browser";
 };
 
 export const RUNTIME = detect();
+
+/**
+ * Returns whether the code sends network requests with Node.js APIs, as in Node.js,
+ * Bun, Deno, and the Electron main process. Returns false in a page, because a page
+ * sends requests through the browser, even when it also has Node.js APIs, as in an
+ * Electron renderer with nodeIntegration or a jsdom test.
+ */
+export const usesNodeNetwork = (): boolean =>
+  detect() === "node" && typeof document === "undefined";

@@ -28,6 +28,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import synnax as sy
+from framework.test_case import TestCase
 from framework.utils import hold
 from tests.driver import ni_syscfg
 from tests.driver.ni_read import NIDigitalRead, NIReadCurrentVoltage
@@ -114,14 +115,9 @@ def _wait_for_device_status(
     message: str,
     timeout: sy.TimeSpan = _STATUS_TIMEOUT,
     *,
-    device_key: sy.ni.device.Key | None = None,
-    device_name: str = "",
+    device_key: sy.ni.device.Key,
 ) -> list[sy.status.Status]:
-    """Wait until a device emits a status with the given message.
-
-    Filter by ``device_key`` (match on the status owner) or
-    ``device_name`` (match on status ``name`` field). At least one must
-    be provided.
+    """Wait until the device with ``device_key`` emits a status with the given message.
 
     Returns all matching device statuses collected up to (and including)
     the first status with the expected ``message``.
@@ -141,21 +137,17 @@ def _wait_for_device_status(
         for raw in frame["sy_status_set"]:
             s = sy.status.Status.model_validate(raw)
             diag.owners.append(str(s.owner))
-            if s.owner is None or s.owner.type != "ni_device":
-                continue
-            if device_key and s.owner != sy.ni.device.resource_id(device_key):
-                continue
-            if device_name and s.name != device_name:
+            if s.owner != sy.ni.device.resource_id(device_key):
                 continue
             matched.append(s)
             if s.message == message:
                 return matched
 
-    label = str(device_key) if device_key else device_name
     lines = [f"  {s.variant}: {s.message}" for s in matched]
     detail = "\n".join(lines) if lines else "  (no matching statuses)"
     raise AssertionError(
-        f"Timed out waiting for '{message}' on {label}:\n{detail}\n  {diag.summary()}"
+        f"Timed out waiting for '{message}' on {device_key}:\n{detail}\n"
+        f"  {diag.summary()}"
     )
 
 
@@ -193,7 +185,7 @@ def _restore_device_and_wait(
     client: sy.Synnax,
     log: Callable[[str], None],
     saved_config: str,
-    device_name: str,
+    alias: str,
 ) -> None:
     """Re-import the NI MAX config and wait for the driver to see the device.
 
@@ -201,13 +193,9 @@ def _restore_device_and_wait(
     here would suppress the original test failure.
     """
     try:
-        with client.open_streamer(["sy_status_set"]) as streamer:
-            log(f"Restore {device_name} to NI MAX")
-            _import_ni_config(saved_config)
-            statuses = _wait_for_device_status(
-                streamer, "Device present", device_name=device_name
-            )
-            _log_statuses(log, statuses, "re-add")
+        log(f"Restore {alias} to NI MAX")
+        _import_ni_config(saved_config)
+        retrieve_present_device(client, alias)
     except Exception as e:
         log(f"Warning: restore failed: {e}")
 
@@ -226,7 +214,7 @@ def _device_removed(
         _remove_device_and_wait(client, log, alias, device.key)
         yield
     finally:
-        _restore_device_and_wait(client, log, saved_config, device.name)
+        _restore_device_and_wait(client, log, saved_config, alias)
         os.unlink(saved_config)
 
 
@@ -244,15 +232,9 @@ def _delete_replaced_device(
         client.ni.devices.delete([key])
 
 
-class _NIReadDisconnectMixin[ReadTaskT: ReadTask](ReadTaskCase[ReadTaskT]):
-    """Reset + remove/re-add disconnect test logic for read tasks.
-
-    Subclasses set ``disconnect_device`` to the NI MAX alias of the device
-    to reset and remove (e.g. "E101Mod4").
-
-    The device deletion is wrapped in try/finally so that the NI MAX config
-    is always restored, even if the status wait times out.
-    """
+class _DisconnectDevice(TestCase):
+    """Names the NI MAX alias of the device that a disconnect case resets and removes,
+    and deletes the device that re-adding it replaced."""
 
     disconnect_device: str
     _original: sy.ni.device.Device | None = None
@@ -265,6 +247,19 @@ class _NIReadDisconnectMixin[ReadTaskT: ReadTask](ReadTaskCase[ReadTaskT]):
             _delete_replaced_device(
                 self.client, self.disconnect_device, self._original.key
             )
+
+
+class _NIReadDisconnectMixin[ReadTaskT: ReadTask](
+    _DisconnectDevice, ReadTaskCase[ReadTaskT]
+):
+    """Reset + remove/re-add disconnect test logic for read tasks.
+
+    Subclasses set ``disconnect_device`` to the NI MAX alias of the device
+    to reset and remove (e.g. "E101Mod4").
+
+    The device deletion is wrapped in try/finally so that the NI MAX config
+    is always restored, even if the status wait times out.
+    """
 
     def run(self) -> None:
         assert self.tsk is not None
@@ -333,7 +328,7 @@ class NIDigitalReadDisconnect(
     disconnect_device = "E102Mod3"
 
 
-class _NIWriteDisconnectMixin[TaskT: Task](WriteTaskCase[TaskT]):
+class _NIWriteDisconnectMixin[TaskT: Task](_DisconnectDevice, WriteTaskCase[TaskT]):
     """Reset + remove/re-add disconnect test logic for write tasks.
 
     Subclasses set ``disconnect_device`` to the NI MAX alias of the device
@@ -342,18 +337,6 @@ class _NIWriteDisconnectMixin[TaskT: Task](WriteTaskCase[TaskT]):
     The device deletion is wrapped in try/finally so that the NI MAX config
     is always restored, even if the status wait times out.
     """
-
-    disconnect_device: str
-    _original: sy.ni.device.Device | None = None
-
-    def teardown(self) -> None:
-        # The Core refuses to delete a device that a task uses, so this runs after the
-        # parent deletes the task.
-        super().teardown()
-        if self._original is not None:
-            _delete_replaced_device(
-                self.client, self.disconnect_device, self._original.key
-            )
 
     def run(self) -> None:
         assert self.tsk is not None

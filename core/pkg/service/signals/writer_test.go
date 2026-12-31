@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -40,7 +41,7 @@ var _ = Describe("Run", func() {
 		}))
 		state = actions.NewState[uuid.UUID, action](db)
 		setName, actName = nextName(), nextName()
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 			Changes:    uuidTable.Changes,
 			Resource:   testResource[uuid.UUID],
 			SetName:    setName,
@@ -115,7 +116,7 @@ var _ = Describe("Run", func() {
 
 	It("Should fail to publish a channel after Run starts", func(ctx SpecContext) {
 		StartRun(sigs.Run)
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 			Changes:    uuidTable.Changes,
 			Resource:   testResource[uuid.UUID],
 			DeleteName: nextName(),
@@ -148,7 +149,7 @@ var _ = Describe("Run", func() {
 			var res framer.StreamerResponse
 			g.Expect(responses.Outlet()).To(Receive(&res))
 			var samples []string
-			for s := range res.Frame.SeriesAt(0).Samples() {
+			for s := range SeriesAt(res.Frame, 0).Samples() {
 				samples = append(samples, string(s))
 			}
 			g.Expect(samples).To(ContainElement(ContainSubstring(`"name":"last"`)))

@@ -13,7 +13,7 @@ import { deep, sleep, TimeSpan } from "@synnaxlabs/x";
 import { act, render, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Errors } from "@/errors";
 import { Flux } from "@/flux";

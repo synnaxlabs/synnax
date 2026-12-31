@@ -9,7 +9,7 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
-import { withMotion } from "@synnaxlabs/lyra/styletest";
+import { dropHighlight, withMotion } from "@synnaxlabs/lyra/styletest";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { scheduler } from "@synnaxlabs/x";
@@ -27,11 +27,11 @@ import {
   getLayerCaret,
   getLayers,
   getLayersBody,
+  mountCanvasText,
   preloadTab,
   queryLayer,
-  readMenuLabels,
   renderSchematic,
-  retrieveConfigs,
+  retrieveNames,
   SchematicBench,
   STUB_REGISTRY,
 } from "@/feature/schematic/testutil";
@@ -43,6 +43,7 @@ import {
   dragOnto,
   getIconButton,
   HaulProvider,
+  readMenuLabels,
   type TestStore,
 } from "@/testutil";
 
@@ -84,11 +85,12 @@ const group = (key: string): schematic.Node =>
     config: PSchematic.Node.createConfig({ variant: "group_box" }),
   });
 
-const valve = (key: string, x: number, label: string, parent?: string) => ({
+const valve = (key: string, x: number, name: string, parent?: string) => ({
   ...schematic.nodeZ.parse({
     key,
+    name,
     position: { x, y: 0 },
-    config: createValveNode({ label: { label } }),
+    config: createValveNode(),
   }),
   parent,
 });
@@ -160,7 +162,7 @@ const lockedIn = async (key: string, node: string): Promise<boolean> => {
   return nodes.find((n) => n.key === node)?.locked ?? false;
 };
 
-preloadTab();
+await preloadTab();
 
 describe("Layers.Panel", () => {
   describe("selection", () => {
@@ -285,6 +287,22 @@ describe("Layers.Panel", () => {
       expect(selectedIn(store, key)).toEqual(["c"]);
     });
 
+    it("should show the strong drop highlight on a group a symbol is over", async () => {
+      await renderLayers();
+      const target = getLayer("g");
+      const { left, top, width, height } = target.getBoundingClientRect();
+      const dataTransfer = new DataTransfer();
+      const middle = {
+        dataTransfer,
+        clientX: left + width / 2,
+        clientY: top + height / 2,
+      };
+      fireEvent.dragStart(getLayer("c"), { dataTransfer });
+      fireEvent.dragEnter(target, middle);
+      fireEvent.dragOver(target, middle);
+      await waitFor(() => expect(dropHighlight(target)).toBe("strong"));
+    });
+
     it("should not drag a locked symbol or the members of a locked group", async () => {
       await renderLayers(["a"]);
       await waitFor(() => expect(isOpen("g")).toBe(true));
@@ -345,19 +363,28 @@ describe("Layers.Panel", () => {
       clickMenuItem("Rename");
       commitTextEdit(await awaitTextEditingElement(), "Pumps");
       await waitFor(async () =>
-        expect((await retrieveConfigs(key)).g).toMatchObject({ name: "Pumps" }),
+        expect(await retrieveNames(key)).toMatchObject({ g: "Pumps" }),
       );
     });
 
-    it("should store a renamed symbol as its label", async () => {
+    it("should store the name of a renamed symbol", async () => {
       const { key } = await renderLayers();
       await openMenu(getLayer("c"));
       clickMenuItem("Rename");
       commitTextEdit(await awaitTextEditingElement(), "Exhaust");
       await waitFor(async () =>
-        expect((await retrieveConfigs(key)).c).toMatchObject({
-          label: { label: "Exhaust" },
-        }),
+        expect(await retrieveNames(key)).toMatchObject({ c: "Exhaust" }),
+      );
+    });
+
+    it("should store the name of a renamed line", async () => {
+      const { key } = await renderLayers();
+      fireEvent.click(getLayer(LINES));
+      await openMenu(await waitFor(() => getLayer("cd")));
+      clickMenuItem("Rename");
+      commitTextEdit(await awaitTextEditingElement(), "Vent line");
+      await waitFor(async () =>
+        expect(await retrieveNames(key)).toMatchObject({ cd: "Vent line" }),
       );
     });
   });
@@ -400,6 +427,17 @@ describe("Layers.Panel", () => {
       expect(documentOf(store, key)?.layers.hidden).toBe(false);
     });
 
+    it("should draw the panel icon on its button, open and closed", async () => {
+      const { store, key } = await renderLayers();
+      const icon = (name: string) =>
+        screen.getByRole("button", { name }).querySelector(".lyra-icon--sidebar");
+      expect(icon("Hide layers")).not.toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Hide layers" }));
+      fireEvent.animationEnd(getLayers(), { animationName: FOLD });
+      await waitFor(() => expect(documentOf(store, key)?.layers.hidden).toBe(true));
+      expect(icon("Show layers")).not.toBeNull();
+    });
+
     it("should open and fold with the duration and curve of a dialog", async () => {
       await renderLayers();
       const island = getLayers();
@@ -426,6 +464,18 @@ describe("Layers.Panel", () => {
       fireEvent.pointerUp(window, { pointerId: 1, clientX: left + 60, clientY: top });
       await waitFor(() => expect(documentOf(store, key)?.layers.width).toBe(300));
     });
+  });
+
+  it("should cover the text that the canvas draws under it", async () => {
+    await renderLayers();
+    const text = mountCanvasText();
+    getLayers().scrollIntoView();
+    const { left, top, right } = getLayers().getBoundingClientRect();
+    const y = top + 20;
+    const covered = document.elementFromPoint((left + right) / 2, y);
+    expect(covered).not.toBeNull();
+    expect(getLayers().contains(covered)).toBe(true);
+    expect(document.elementFromPoint(right + 5, y)).toBe(text);
   });
 
   // A panel that re-renders on each drag frame redraws every thumbnail on each frame.

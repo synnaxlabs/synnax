@@ -10,12 +10,11 @@
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { deep, primitive } from "@synnaxlabs/x";
+import { deep } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ethercat/device";
 import {
-  diff,
   useRetrieve,
   useRetrieveByKeys,
   useRetrieveOnRack,
@@ -27,29 +26,14 @@ import {
 } from "@/feature/ethercat/task/ChannelDetails";
 import { ChannelUsage } from "@/feature/ethercat/task/ChannelUsage";
 import { slavesZ } from "@/feature/ethercat/task/checks";
-import {
-  bindOrphanedChannels,
-  checkOrCreateIndex,
-  findChannelsToCreate,
-  retrieveByName,
-  retrieveSlaves,
-} from "@/feature/ethercat/task/configure";
+import { retrieveSlaves } from "@/feature/ethercat/task/configure";
 import { createSlaveWriteChannel } from "@/feature/ethercat/task/create";
 import { PortLabel } from "@/feature/ethercat/task/PortLabel";
 import {
-  bindWriteChannel,
   createWriteChannel,
   deployWriteConfigZ,
-  entryAt,
-  entryDataType,
-  type EntryWriteChannel,
-  getEntryChannelName,
-  hasEntry,
-  mappedChannels,
   WRITE_SCHEMAS,
   type WriteChannel,
-  writeChannelNames,
-  writeChannelOf,
   type WriteSchemas,
 } from "@/feature/ethercat/task/types";
 import { Task } from "@/platform/task";
@@ -57,39 +41,27 @@ import { Task } from "@/platform/task";
 const path = deep.path<Task.Values<WriteSchemas>>();
 
 const Properties = () => (
-  <Flex.Box x grow wrap>
-    <PForm.NumericField
-      path={path.config.executionRate}
-      label="Execution rate"
-      inputProps={EXECUTION_RATE_INPUT_PROPS}
-    />
-    <Task.Fields.StateUpdateRate />
-  </Flex.Box>
+  <>
+    <Flex.Box x grow wrap>
+      <Task.Fields.ExecutionRate />
+      <Task.Fields.StateUpdateRate />
+    </Flex.Box>
+    <Task.FolderField />
+  </>
 );
-
-const EXECUTION_RATE_INPUT_PROPS = { endContent: "Hz", unit: "Hz" } as const;
 
 const ChannelListItem = (props: Task.ChannelListItemProps) => {
   const { itemKey } = props;
   const entry = path.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
   const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
-  const names =
-    slave != null &&
-    Device.isConfigured(slave) &&
-    hasEntry(ch) &&
-    entryAt(slave.pdos.outputs, ch) != null
-      ? writeChannelNames(slave, ch)
-      : undefined;
   return (
     <Task.Views.ListAndDetailsChannelItem
       {...props}
       port={<PortLabel ch={ch} entries={slave?.pdos.outputs ?? []} />}
       path={entry}
       channel={ch.cmdChannel}
-      defaultName={names?.cmd}
       stateChannel={ch.stateChannel}
-      stateDefaultName={names?.state}
       skipped={ch.disabled}
       warned={!ch.disabled && slave != null && Device.needsSetup(slave)}
       nameDirection="y"
@@ -119,20 +91,11 @@ const ContextMenuItems = (props: Task.ContextMenuItemProps<WriteChannel>) => (
 const contextMenuItems = Component.renderProp(ContextMenuItems);
 
 const Form: FC = () => {
-  const slaveResult = useRetrieveByKeys(
+  const { data: slaves } = useRetrieveByKeys(
     Task.useChannelDeviceKeys(path.config.channels),
   );
-  const slaves = slaveResult.data;
   const onRack = useRetrieveOnRack(slaves?.[0]?.rack).data;
   PForm.useCheck(path.config, slavesZ("outputs", slaves ?? [], onRack ?? []));
-  const resolve = (ch: WriteChannel) => {
-    const slave = slaves?.find(({ key }) => key === ch.device);
-    if (slave == null || !hasEntry(ch)) return null;
-    return {
-      cmdChannel: writeChannelOf(slave, ch, "command"),
-      stateChannel: writeChannelOf(slave, ch, "state"),
-    };
-  };
   return (
     <Flex.Box y grow empty>
       <Task.Views.ListAndDetails<WriteChannel>
@@ -142,130 +105,17 @@ const Form: FC = () => {
         detailsTitle={detailsTitle}
         createChannel={createWriteChannel}
         contextMenuItems={contextMenuItems}
-        resolve={resolve}
       />
-      <ChannelUsage
-        indexOptions={WRITE_INDEX_OPTIONS}
-        pdoType="outputs"
-        path={path.config.channels}
-        slaves={slaves}
-        slavesFailed={slaveResult.variant === "error"}
-      />
+      <ChannelUsage path={path.config.channels} />
     </Flex.Box>
   );
-};
-
-const WRITE_INDEX_OPTIONS = {
-  indexProperty: "writeStateIndex" as const,
-  nameSuffix: "_state_time" as const,
 };
 
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
 ) => {
-  const { slaves, rack, channelsBySlaveKey } = await retrieveSlaves<WriteChannel>(
-    client,
-    "outputs",
-    config,
-  );
-
-  for (const slave of slaves) {
-    const channels = channelsBySlaveKey.get(slave.key) ?? [];
-    const before = deep.copy(slave);
-    const { index: stateIndex, changed } = await checkOrCreateIndex(
-      client,
-      slave,
-      WRITE_INDEX_OPTIONS,
-    );
-    let modified = changed;
-    // The command and state of a pair are checked apart: deleting one must recreate
-    // only that one, leaving the other bound where the device already maps it.
-    const cmdMissing = await findChannelsToCreate(client, channels, (ch) =>
-      writeChannelOf(slave, ch, "command"),
-    );
-    const stateMissing = await findChannelsToCreate(client, channels, (ch) =>
-      writeChannelOf(slave, ch, "state"),
-    );
-    if (cmdMissing.length > 0 || stateMissing.length > 0) modified = true;
-    const { identifier, pdos } = slave;
-    const cmdIndexName = (ch: EntryWriteChannel) =>
-      primitive.isNonZero(ch.cmdChannelName)
-        ? `${ch.cmdChannelName}_cmd_time`
-        : `${getEntryChannelName(identifier, pdos.outputs, ch)}_cmd_time`;
-    const cmdIndexNames = cmdMissing.map(cmdIndexName);
-    const orphanCmdIndexes = await retrieveByName(client, cmdIndexNames);
-    const cmdToCreate = await bindOrphanedChannels({
-      client,
-      slave: slave.key,
-      channels: cmdMissing,
-      names: cmdMissing.map((ch) => writeChannelNames(slave, ch).cmd),
-      // A custom name can be a live channel of another device. A default name holds
-      // the slave identifier, so only it is safe to reuse.
-      index: (i) =>
-        primitive.isZero(cmdMissing[i].cmdChannelName)
-          ? orphanCmdIndexes.get(cmdIndexNames[i])?.key
-          : undefined,
-      mapped: mappedChannels(slave),
-      bind: (ch, key) => bindWriteChannel(slave, ch, "command", key),
-    });
-    const stateToCreate = await bindOrphanedChannels({
-      client,
-      channels: stateMissing,
-      names: stateMissing.map((ch) => writeChannelNames(slave, ch).state),
-      index: () => stateIndex,
-      mapped: mappedChannels(slave),
-      bind: (ch, key) => bindWriteChannel(slave, ch, "state", key),
-    });
-
-    if (cmdToCreate.length > 0) {
-      const cmdIndexes = await client.channels.create(
-        cmdToCreate.map((ch) => ({
-          name: cmdIndexName(ch),
-          dataType: "timestamp",
-          isIndex: true,
-        })),
-      );
-
-      const cmdChannels = await client.channels.create(
-        cmdToCreate.map((ch, i) => ({
-          name: writeChannelNames(slave, ch).cmd,
-          dataType: entryDataType(ch),
-          index: cmdIndexes[i].key,
-        })),
-      );
-
-      cmdToCreate.forEach((ch, i) =>
-        bindWriteChannel(slave, ch, "command", cmdChannels[i].key),
-      );
-    }
-
-    if (stateToCreate.length > 0) {
-      const stateChannels = await client.channels.create(
-        stateToCreate.map((ch) => ({
-          name: writeChannelNames(slave, ch).state,
-          dataType: entryDataType(ch),
-          index: stateIndex,
-        })),
-      );
-
-      stateToCreate.forEach((ch, i) =>
-        bindWriteChannel(slave, ch, "state", stateChannels[i].key),
-      );
-    }
-
-    if (modified)
-      await client.ethercat.slaves.dispatch(
-        slave.key,
-        diff(before, slave, ["writeStateIndex", "writeBindings"]),
-      );
-
-    channels.forEach((ch) => {
-      ch.cmdChannel = writeChannelOf(slave, ch, "command");
-      ch.stateChannel = writeChannelOf(slave, ch, "state");
-    });
-  }
-
+  const [{ rack }] = await retrieveSlaves(client, "outputs", config);
   return [config, rack];
 };
 
@@ -276,4 +126,5 @@ export const Write = Task.wrapForm({
   deployConfigZ: deployWriteConfigZ,
   type: "ethercat_write",
   onConfigure,
+  useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });

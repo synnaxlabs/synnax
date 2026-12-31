@@ -13,6 +13,8 @@ package master
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/validate"
@@ -41,12 +43,20 @@ type Where struct {
 	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
 	// Key selects by key.
 	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Handle selects by handle.
+	Handle *filter.String `json:"handle,omitzero" msgpack:"handle,omitempty"`
 	// Name selects by name.
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Interface selects by interface.
 	Interface *filter.String `json:"interface,omitzero" msgpack:"interface,omitempty"`
 	// Rack selects by rack.
 	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	// Groups matches the masters in any of the given groups.
+	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
+	// Grouped matches the masters in a group, or in no group when false.
+	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+	// Projects matches the masters in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }
 
 // Identity holds the master fields that the scanner owns.
@@ -65,7 +75,7 @@ type Identity struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i Identity) Validate() error {
-	v := validate.New("Identity")
+	v := validate.New()
 	v.NonZero("rack", i.Rack)
 	v.NotEmptyString("interface", i.Interface)
 	return v.Error()

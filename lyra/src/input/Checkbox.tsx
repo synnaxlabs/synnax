@@ -9,10 +9,8 @@
 
 import "@/input/Checkbox.css";
 
-import { type ReactElement, useLayoutEffect, useRef } from "react";
+import type { ReactElement } from "react";
 
-import { CSS } from "@/css";
-import { useCombinedRefs } from "@/hooks";
 import { Boolean, type BooleanProps } from "@/input/Boolean";
 
 /** Props for {@link Checkbox}. */
@@ -25,25 +23,6 @@ export interface CheckboxProps extends Omit<BooleanProps, "inputType"> {
 }
 
 /** A boolean input drawn as a checkbox. Use it for a choice the user then submits. */
-export const Checkbox = ({
-  indeterminate = false,
-  className,
-  ref,
-  ...rest
-}: CheckboxProps): ReactElement => {
-  const inputRef = useRef<HTMLInputElement>(null);
-  // A screen reader reads the mixed state only from this property, which has no
-  // attribute. It runs on each render, as a preview swaps in a new input.
-  useLayoutEffect(() => {
-    if (inputRef.current != null) inputRef.current.indeterminate = indeterminate;
-  });
-  const combinedRef = useCombinedRefs(ref, inputRef);
-  return (
-    <Boolean
-      {...rest}
-      ref={combinedRef}
-      inputType="checkbox"
-      className={CSS.cls(indeterminate && CSS.M("indeterminate"), className)}
-    />
-  );
-};
+export const Checkbox = (props: CheckboxProps): ReactElement => (
+  <Boolean {...props} inputType="checkbox" />
+);

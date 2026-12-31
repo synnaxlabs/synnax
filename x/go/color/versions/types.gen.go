@@ -11,16 +11,16 @@
 
 package versions
 
-import "github.com/synnaxlabs/x/color/versions/v2"
+import "github.com/synnaxlabs/x/color/versions/v3"
 
 // Color is an RGBA color with every component 0-255.
-type Color = v2.Color
+type Color = v3.Color
 
 // Stop is a single color stop in a gradient.
-type Stop = v2.Stop
+type Stop = v3.Stop
 
 // Band is a colored range of values starting at a threshold.
-type Band = v2.Band
+type Band = v3.Band
 
 // Scale maps a value to a color through threshold bands.
-type Scale = v2.Scale
+type Scale = v3.Scale

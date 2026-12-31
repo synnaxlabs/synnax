@@ -40,10 +40,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     // A log shows only values that arrive while it is open, on wall time.
     await session.settleWall(12000);
     await session.settle(500);
-    await session.moveTo(capture.PARK);
-
-    session.startRecording();
-    await session.hold(2500);
+    await capture.startShot(session, { at: capture.PARK, hold: 2500 });
   } finally {
     await fixture.stop();
   }

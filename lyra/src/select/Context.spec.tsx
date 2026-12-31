@@ -21,6 +21,21 @@ const staticWrapper = (props: Omit<Select.ContextProps, "children">) => {
   return Wrapper;
 };
 
+// createStatefulWrapper returns a wrapper whose context props come from a state, and
+// set, which changes the state.
+const createStatefulWrapper = <S,>(
+  initial: S,
+  toProps: (state: S) => Omit<Select.ContextProps, "children">,
+) => {
+  let setState: (state: S) => void = () => {};
+  const wrapper = ({ children }: PropsWithChildren): ReactElement => {
+    const [state, set] = useState(initial);
+    setState = set;
+    return <Select.Context {...toProps(state)}>{children}</Select.Context>;
+  };
+  return { wrapper, set: (state: S) => setState(state) };
+};
+
 describe("Selection", () => {
   describe("useItemState", () => {
     it("should mark the item matching a single selected value", () => {
@@ -88,12 +103,10 @@ describe("Selection", () => {
     });
 
     it("should move focus to the new head when the selection is reordered", () => {
-      let setValue: (value: string[]) => void = () => {};
-      const wrapper = ({ children }: PropsWithChildren): ReactElement => {
-        const [value, setState] = useState<string[]>(["a", "b"]);
-        setValue = setState;
-        return <Select.Context value={value}>{children}</Select.Context>;
-      };
+      const { wrapper, set: setValue } = createStatefulWrapper<string[]>(
+        ["a", "b"],
+        (value) => ({ value }),
+      );
       const { result } = renderHook(
         () => ({ a: Select.useItemState("a"), b: Select.useItemState("b") }),
         { wrapper },
@@ -125,12 +138,10 @@ describe("Selection", () => {
 
     it("should re-render an item only when its own selection flips", () => {
       let renders = 0;
-      let setValue: (value: string) => void = () => {};
-      const wrapper = ({ children }: PropsWithChildren): ReactElement => {
-        const [value, setState] = useState("a");
-        setValue = setState;
-        return <Select.Context value={value}>{children}</Select.Context>;
-      };
+      const { wrapper, set: setValue } = createStatefulWrapper<string>(
+        "a",
+        (value) => ({ value }),
+      );
       renderHook(
         () => {
           renders++;
@@ -147,16 +158,10 @@ describe("Selection", () => {
 
     it("should re-render an item only when its own hover flips", () => {
       let renders = 0;
-      let setHover: (key: string) => void = () => {};
-      const wrapper = ({ children }: PropsWithChildren): ReactElement => {
-        const [hover, setState] = useState("a");
-        setHover = setState;
-        return (
-          <Select.Context value={undefined} hover={hover}>
-            {children}
-          </Select.Context>
-        );
-      };
+      const { wrapper, set: setHover } = createStatefulWrapper<string>(
+        "a",
+        (hover) => ({ value: undefined, hover }),
+      );
       const { result } = renderHook(
         () => {
           renders++;
@@ -197,12 +202,10 @@ describe("Selection", () => {
     });
 
     it("should track changes to the given keys' selection", () => {
-      let setValue: (value: string[]) => void = () => {};
-      const wrapper = ({ children }: PropsWithChildren): ReactElement => {
-        const [value, setState] = useState(["a"]);
-        setValue = setState;
-        return <Select.Context value={value}>{children}</Select.Context>;
-      };
+      const { wrapper, set: setValue } = createStatefulWrapper<string[]>(
+        ["a"],
+        (value) => ({ value }),
+      );
       const { result } = renderHook(() => Select.useSelectedAmong(["a", "b"]), {
         wrapper,
       });
@@ -230,16 +233,10 @@ describe("Selection", () => {
     });
 
     it("should track the hover as it moves", () => {
-      let setHover: (key: string) => void = () => {};
-      const wrapper = ({ children }: PropsWithChildren): ReactElement => {
-        const [hover, setState] = useState("a");
-        setHover = setState;
-        return (
-          <Select.Context value={undefined} hover={hover}>
-            {children}
-          </Select.Context>
-        );
-      };
+      const { wrapper, set: setHover } = createStatefulWrapper<string>(
+        "a",
+        (hover) => ({ value: undefined, hover }),
+      );
       const { result } = renderHook(() => Select.useHovered(), { wrapper });
       expect(result.current).toBe("a");
       act(() => setHover("c"));
@@ -256,12 +253,10 @@ describe("Selection", () => {
     });
 
     it("should track selection changes", () => {
-      let setValue: (value: string[]) => void = () => {};
-      const wrapper = ({ children }: PropsWithChildren): ReactElement => {
-        const [value, setState] = useState<string[]>(["a"]);
-        setValue = setState;
-        return <Select.Context value={value}>{children}</Select.Context>;
-      };
+      const { wrapper, set: setValue } = createStatefulWrapper<string[]>(
+        ["a"],
+        (value) => ({ value }),
+      );
       const { result } = renderHook(() => Select.useSelected(), { wrapper });
       expect(result.current).toEqual(["a"]);
       act(() => setValue(["a", "b"]));

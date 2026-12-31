@@ -3,15 +3,14 @@ title: "Connect custom devices"
 description:
   "Connect a device that the Driver does not support with a Python or TypeScript script:
   record its values, send it commands, and show its state in the Console."
-clients: ["python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Fragment } from "react";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Client } from "@/components/client";
-import Step from "@/components/text/Step.astro";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import Step from "@synnaxlabs/site-common/text/Step.astro";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 When the [Driver](/reference/hardware#supported-integrations) does not support your
@@ -32,7 +31,11 @@ Tasks need no code, and you start and stop them from the Console.
 - The Console, connected to the same Core. Synnax Desktop includes the Console.
 - An Arduino board and the [Arduino IDE](https://www.arduino.cc/en/software).
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console does not run Python or TypeScript scripts.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -46,7 +49,7 @@ pip install synnax pyserial
 
   <Fragment slot="typescript">
 
-Node.js 22.20, 24.5, or later. The scripts use top-level await, so make an ES module
+Node.js 22.20, 24.5, 26, or later. The scripts use top-level await, so make an ES module
 project:
 
 ```bash
@@ -92,10 +95,14 @@ void loop() {
 
 ### <Step step={2} level="h3">Run the script</Step>
 
-The script creates an index channel `arduino_time` and a data channel `arduino_value`.
-Then it writes each value with the time that it arrived.
+The script creates a data channel `arduino_value`. Then it writes each value with the
+time that it arrived.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console does not run Python or TypeScript scripts.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -108,30 +115,21 @@ PORT = "/dev/ttyACM0"
 # Finds Synnax Desktop, unless sy login saved a Core.
 client = sy.Synnax()
 
-time = client.channels.create(
-    name="arduino_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
 client.channels.create(
     name="arduino_value",
-    index=time.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
 
 device = serial.Serial(PORT, 9600)
-with client.open_writer(
-    channels=["arduino_time", "arduino_value"],
-) as writer:
+with client.open_writer(channels=["arduino_value"]) as writer:
     while True:
         line = device.readline().decode("utf-8").strip()
         try:
             value = float(line)
         except ValueError:
             continue
-        writer.write({"arduino_time": sy.Timestamp.now(), "arduino_value": value})
+        writer.write({"time": sy.Timestamp.now(), "arduino_value": value})
 ```
 
   </Fragment>
@@ -147,25 +145,19 @@ const PORT = "/dev/ttyACM0";
 
 const client = new Synnax();
 
-const time = await client.channels.create(
-  { name: "arduino_time", isIndex: true, dataType: DataType.TIMESTAMP },
-  { retrieveIfNameExists: true },
-);
 await client.channels.create(
-  { name: "arduino_value", index: time.key, dataType: DataType.FLOAT32 },
+  { name: "arduino_value", dataType: DataType.FLOAT32 },
   { retrieveIfNameExists: true },
 );
 
 const device = new SerialPort({ path: PORT, baudRate: 9600 });
 const lines = device.pipe(new ReadlineParser({ delimiter: "\n" }));
-const writer = await client.openWriter({
-  channels: ["arduino_time", "arduino_value"],
-});
+const writer = await client.openWriter({ channels: ["arduino_value"] });
 try {
   for await (const line of lines) {
     const value = Number.parseFloat(line);
     if (Number.isNaN(value)) continue;
-    await writer.write({ arduino_time: TimeStamp.now(), arduino_value: value });
+    await writer.write({ time: TimeStamp.now(), arduino_value: value });
   }
 } finally {
   await writer.close();
@@ -221,10 +213,13 @@ void loop() {
 
 The script creates the command channel `arduino_command`. It is a
 [virtual channel](/reference/channels#virtual-channels), so the Core does not store its
-values, and it needs no index channel. The script streams the channel, and sends each
-command to the Arduino.
+values. The script streams the channel, and sends each command to the Arduino.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console does not run Python or TypeScript scripts.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -297,7 +292,7 @@ control of the schematic, and click the switch:
   label="Click a schematic switch that writes a command to the Arduino"
 />
 
-The switch changes when you click it, even when the script does not run. Five seconds
+The switch changes when you click it, even when the script does not run. Thirty seconds
 after each click, it shows the stale indicator. The next section fixes this.
 
 <Divider.Divider x />
@@ -307,7 +302,7 @@ after each click, it shows the stale indicator. The next section fixes this.
 To show the real state of the device, use two channels. The switch writes to a command
 channel, and shows the value of a state channel that the script writes from the device.
 When the script or the device stops, the switch keeps its last state and shows the stale
-indicator after 5 seconds.
+indicator after 30 seconds.
 
 ### <Step step={1} level="h3">Upload the Arduino code</Step>
 
@@ -340,11 +335,14 @@ void loop() {
 
 ### <Step step={2} level="h3">Run the script</Step>
 
-The script creates a command channel, an index channel, and two data channels for the
-state and the value. It streams commands to the Arduino, and writes the state and the
-value from the Arduino.
+The script creates a command channel, and two data channels for the state and the value.
+It streams commands to the Arduino, and writes the state and the value from the Arduino.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console does not run Python or TypeScript scripts.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -363,28 +361,20 @@ client.channels.create(
     virtual=True,
     retrieve_if_name_exists=True,
 )
-time = client.channels.create(
-    name="arduino_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
 client.channels.create(
     name="arduino_state",
-    index=time.key,
     data_type=sy.DataType.UINT8,
     retrieve_if_name_exists=True,
 )
 client.channels.create(
     name="arduino_value",
-    index=time.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
 
 device = serial.Serial(PORT, 9600)
 with client.open_streamer(["arduino_command"]) as streamer, client.open_writer(
-    channels=["arduino_time", "arduino_state", "arduino_value"],
+    channels=["arduino_state", "arduino_value"],
 ) as writer:
     while True:
         frame = streamer.read(timeout=0)
@@ -397,7 +387,7 @@ with client.open_streamer(["arduino_command"]) as streamer, client.open_writer(
             sample = {"arduino_state": int(state), "arduino_value": float(value)}
         except ValueError:
             continue
-        writer.write({"arduino_time": sy.Timestamp.now(), **sample})
+        writer.write({"time": sy.Timestamp.now(), **sample})
 ```
 
 `streamer.read(timeout=0)` returns `None` at once when no command is waiting, so the
@@ -420,14 +410,10 @@ await client.channels.create(
   { name: "arduino_command", dataType: DataType.UINT8, virtual: true },
   { retrieveIfNameExists: true },
 );
-const time = await client.channels.create(
-  { name: "arduino_time", isIndex: true, dataType: DataType.TIMESTAMP },
-  { retrieveIfNameExists: true },
-);
 await client.channels.create(
   [
-    { name: "arduino_state", index: time.key, dataType: DataType.UINT8 },
-    { name: "arduino_value", index: time.key, dataType: DataType.FLOAT32 },
+    { name: "arduino_state", dataType: DataType.UINT8 },
+    { name: "arduino_value", dataType: DataType.FLOAT32 },
   ],
   { retrieveIfNameExists: true },
 );
@@ -436,7 +422,7 @@ const device = new SerialPort({ path: PORT, baudRate: 9600 });
 const lines = device.pipe(new ReadlineParser({ delimiter: "\n" }));
 const streamer = await client.openStreamer(["arduino_command"]);
 const writer = await client.openWriter({
-  channels: ["arduino_time", "arduino_state", "arduino_value"],
+  channels: ["arduino_state", "arduino_value"],
 });
 
 const sendCommands = async () => {
@@ -449,7 +435,7 @@ const recordState = async () => {
     const match = /^(\d+),(\d+)/.exec(line);
     if (match == null) continue;
     await writer.write({
-      arduino_time: TimeStamp.now(),
+      time: TimeStamp.now(),
       arduino_state: Number(match[1]),
       arduino_value: Number(match[2]),
     });
@@ -481,5 +467,10 @@ on when the Arduino reports the new state:
   id="client/resources/build-device-driver/console-setup"
   label="A schematic switch shows the state that the Arduino reports"
 />
+
+To reject a command, keep writing the current state to `arduino_state`. The last command
+and the state then disagree, so the next click asks which command to send. The schematic
+knows the last command only while it stays open: after a reload, a click sends the
+command opposite to the state.
 
 To plot `arduino_value`, add it to a line plot, as in the first section.

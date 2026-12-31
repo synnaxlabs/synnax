@@ -13,6 +13,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"io"
 	"runtime"
 	"slices"
 	"strings"
@@ -79,20 +80,49 @@ func StartRun(
 		matcher = gomega.SatisfyAll(matchers...)
 	}
 	stop = sync.OnceFunc(func() {
-		errs := make(chan error, 1)
-		go func() { errs <- stopRun() }()
-		var err error
-		gomega.Eventually(errs).WithTimeout(stopTimeout).Should(gomega.Receive(&err))
+		returned, err := awaitStop(stopRun, stopTimeout, ginkgo.GinkgoWriter)
+		gomega.Expect(returned).To(
+			gomega.BeTrue(),
+			"the run did not return within %s of its stop, and the spec output holds "+
+				"the stack of every goroutine",
+			stopTimeout,
+		)
 		gomega.Expect(err).To(matcher)
 	})
 	ginkgo.DeferCleanup(stop)
 	return stop
 }
 
+// awaitStop calls stopRun and waits up to timeout for it to return, and then returns
+// its error. When timeout passes first, it writes the stack of every goroutine to w and
+// reports false.
+func awaitStop(
+	stopRun func() error,
+	timeout time.Duration,
+	w io.Writer,
+) (returned bool, err error) {
+	errs := make(chan error, 1)
+	go func() { errs <- stopRun() }()
+	select {
+	case err = <-errs:
+		return true, err
+	case <-time.After(timeout):
+		var d stackDumper
+		_, err = fmt.Fprintf(
+			w,
+			"the run did not return within %s of its stop. The stack of every "+
+				"goroutine:\n\n%s\n",
+			timeout,
+			d.dump(),
+		)
+		return false, err
+	}
+}
+
 const (
 	stopTimeout = 10 * time.Second
-	// settleWindow is how long a parked run must start no goroutine before it counts
-	// as settled.
+	// settleWindow is how long a parked run must start no goroutine before it counts as
+	// settled.
 	settleWindow = time.Millisecond
 	// minPollInterval is the first wait before the next poll of a run that is not
 	// parked. The wait doubles up to settleWindow.
@@ -105,8 +135,8 @@ const (
 // started, directly or through others, are parked or gone, and no goroutine of that set
 // appears for settleWindow after. A poll that finds the set parked sleeps settleWindow,
 // and needs no second dump when the process starts no goroutine at all in that time.
-// Once ctx ends, the first poll that finds them not settled returns an error with
-// their states.
+// Once ctx ends, the first poll that finds them not settled returns an error with their
+// states.
 func waitUntilSettled(ctx context.Context, root uint64) error {
 	var (
 		start    = time.Now()
@@ -187,8 +217,8 @@ func unsettledError(gs []goroutineInfo, waited time.Duration, cause error) error
 	)
 }
 
-// goroutineStates lists the ID, state, and top function of each goroutine in gs, one
-// to a line.
+// goroutineStates lists the ID, state, and top function of each goroutine in gs, one to
+// a line.
 func goroutineStates(gs []goroutineInfo) string {
 	var b strings.Builder
 	for _, g := range gs {

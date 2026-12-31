@@ -1,7 +1,7 @@
 {
   "auto_start": false,
   "data_saving_disabled": false,
-  "device": "kafka-plant",
+  "device": "a87a526d-8b0b-5171-ad29-840bd5938929",
   "group": "synnax",
   "start_offset": "latest",
   "topics": [
@@ -17,16 +17,13 @@
             {
               "bindings": [
                 {
-                  "channel": 1048583,
-                  "field": "kafka_timed_time"
-                },
-                {
                   "channel": 1048584,
                   "field": "kafka_timed_value"
                 }
               ],
-              "index": "kafka_timed_time",
-              "message": "Any key"
+              "disabled_bindings": [],
+              "message": "Any key",
+              "time": "kafka_timed_time"
             }
           ],
           "record_key": ""

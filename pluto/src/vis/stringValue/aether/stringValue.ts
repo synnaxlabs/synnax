@@ -8,38 +8,54 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, type destructor, scale, text, xy } from "@synnaxlabs/x";
+import { box, color, type scale, xy } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
-import { theming } from "@/theming/aether";
-import type { diagram } from "@/vis/diagram/aether";
+import { text } from "@/text/aether";
+import { draw2d } from "@/vis/draw2d";
+import { fade } from "@/vis/fade/aether";
+import { live } from "@/vis/live/aether";
 import { render } from "@/vis/render";
-import { staleness } from "@/vis/staleness/aether";
 
-export const stateZ = staleness.stateZ.extend({
-  // box is the region the text fills. The text starts at its left edge, centers on it
-  // vertically, and fades out where it would overflow.
+export const stateZ = live.stateZ.extend({
+  // box is the region the text fills. The text centers its capitals on it vertically,
+  // and fades out where it would overflow.
   box: box.box,
+  // justify places text that fits. Text that overflows starts at the left edge.
+  justify: z.enum(["left", "center", "right"]).default("left"),
   telem: telem.stringSourceSpecZ.default(telem.noopStringSourceSpec),
-  level: text.levelZ.default("p"),
-  // color is the text color. Absent, the text takes the theme's text color.
-  color: color.colorZ.optional(),
+  // look is how the text draws. With no color, it takes the theme's text color.
+  look: text.lookZ.default(text.UNLOADED),
+  // fill is the color that the host draws behind the text. Absent, the text draws on
+  // the theme's background.
+  fill: color.colorZ.optional(),
+  // placeholder shows in the quiet color of the fill while the value is empty.
+  placeholder: z.string().default(""),
 });
-
-const CANVAS_VARIANTS: render.Canvas2DVariant[] = ["upper2d", "lower2d"];
 
 // Lyra fades overflowing text over its last 2.25rem.
 const FADE_REM = 2.25;
 
+const PASSES = [render.UPPER_2D];
+
+/** What a view gives a string value to lay out. */
+interface LayoutContext extends render.LayoutContext {
+  /** Maps the coordinates of the value's box to canvas pixels. */
+  viewportScale: scale.XY;
+}
+
+interface Layout extends render.BoxedLayout {
+  transform: scale.XY;
+  text: draw2d.TextProps;
+  /** Set when the text is wider than its box, which then clips it. */
+  clip: box.Box | null;
+}
+
 interface InternalState {
-  theme: theme.Theme;
-  renderCtx: render.Context;
-  source: telem.StringSource;
-  stopListening?: destructor.Destructor;
-  requestRender: render.Requestor | null;
+  live: live.Live<string>;
   fontString: string;
-  staleness: staleness.Registration;
 }
 
 /**
@@ -49,77 +65,95 @@ interface InternalState {
  */
 export class StringValue
   extends aether.Leaf<typeof stateZ, InternalState>
-  implements diagram.Element
+  implements render.Element<LayoutContext, Layout | null>
 {
   static readonly TYPE = "StringValue";
   static readonly z = stateZ;
 
   override schema = StringValue.z;
+  readonly passes = PASSES;
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
-    i.renderCtx = render.Context.use(ctx);
-    i.theme = theming.use(ctx);
-    i.fontString = theme.fontString(i.theme, {
-      level: this.state.level,
-      variant: "numeric",
-    });
-    i.source = telem.useSource(ctx, this.state.telem, i.source);
-    i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.source);
-    i.stopListening?.();
-    i.stopListening = i.source.onChange(() => {
-      i.staleness.received();
-      this.requestRender();
-    });
-    i.requestRender = render.useOptionalRequestor(ctx);
-    this.requestRender();
+    i.live = new live.Live(ctx, i.live, this, { source: this.state.telem });
+    const { size, weight } = this.state.look;
+    i.fontString = theme.fontString(i.live.theme, { size, weight, variant: "numeric" });
   }
 
   override afterDelete(): void {
-    const { internal: i } = this;
-    i.stopListening?.();
-    i.staleness?.cleanup();
-    i.source.cleanup?.();
-    if (i.requestRender == null)
-      i.renderCtx.erase(box.construct(this.state.box), xy.ZERO, ...CANVAS_VARIANTS);
-    else i.requestRender("layout");
+    this.internal.live.cleanup();
   }
 
-  private requestRender(): void {
-    const { requestRender } = this.internal;
-    if (requestRender != null) requestRender("layout");
-    else this.render({});
+  get box(): box.Box {
+    return this.state.box;
+  }
+
+  /** The last value, or an empty string before one arrives. */
+  get text(): string {
+    return this.internal.live.source.value().data;
   }
 
   private get textColor(): color.Color {
-    const { theme } = this.internal;
-    return this.state.color ?? theme.colors.text;
+    return this.state.look.color ?? this.internal.live.theme.colors.text;
   }
 
-  render({ viewportScale = scale.XY.IDENTITY }: { viewportScale?: scale.XY }): void {
-    const { renderCtx, source, fontString, requestRender, theme } = this.internal;
+  private get placeholderColor(): color.Color {
+    return theme.mutedTextOn(this.internal.live.theme, this.state.fill);
+  }
+
+  start(): void {
+    this.internal.live.start();
+  }
+
+  layout({ viewportScale }: LayoutContext): Layout | null {
+    const { fontString, live } = this.internal;
+    const { renderCtx, source, theme } = live;
+    live.fade.step();
     const { box: b } = this.state;
-    if (requestRender == null) renderCtx.erase(box.construct(this.prevState.box));
-    if (box.areaIsZero(b)) return;
-    const canvas = renderCtx.upper2d.applyScale(viewportScale);
-    canvas.font = fontString;
-    canvas.textAlign = "left";
-    canvas.textBaseline = "middle";
-    canvas.fillStyle = color.hex(this.textColor);
+    if (box.areaIsZero(b)) return null;
     const value = source.value().data;
-    if (value.length === 0) return;
-    const position = xy.construct(box.left(b), box.center(b).y);
+    const empty = value.length === 0;
+    const text = empty ? this.state.placeholder : value;
+    if (text.length === 0) return null;
     const width = box.width(b);
-    if (canvas.textDimensions(value).width <= width) {
-      canvas.fillText(value, position.x, position.y);
-      return;
-    }
+    const textWidth = renderCtx.text.dimensions(text, fontString).width;
+    const fits = textWidth <= width;
+    let left = box.left(b);
+    const { justify } = this.state;
+    if (fits && justify === "center") left += (width - textWidth) / 2;
+    else if (fits && justify === "right") left += width - textWidth;
+    const textColor = empty ? this.placeholderColor : this.textColor;
+    const props: draw2d.TextProps = {
+      text,
+      position: xy.construct(left, box.center(b).y),
+      font: fontString,
+      color: fade.ink(textColor, this.state.faded),
+      align: "center",
+      fade: { width, length: FADE_REM * theme.sizes.base },
+    };
+    return {
+      // WebKit fills faded text up to two device pixels past its measured ink, so a
+      // value that overflows claims the whole box that clips it.
+      box: viewportScale.box(fits ? draw2d.textBox(renderCtx.text, props) : b),
+      transform: viewportScale,
+      text: props,
+      clip: fits ? null : b,
+    };
+  }
+
+  draw(layout: Layout | null): void {
+    if (layout == null) return;
+    const { renderCtx, fade } = this.internal.live;
+    const canvas = renderCtx.upper2d;
+    canvas.setTransform(layout.transform);
+    canvas.globalAlpha = fade.opacity;
     // Color glyphs such as emoji ignore the fade, so the box clips them.
-    const removeScissor = canvas.scissor(b);
-    canvas.fillText(value, position.x, position.y, undefined, {
-      fade: { end: width, width: FADE_REM * theme.sizes.base },
-    });
-    removeScissor();
+    if (layout.clip != null) canvas.scissor(layout.clip);
+    canvas.text(layout.text);
+  }
+
+  afterDraw(): void {
+    this.internal.live.continueFade();
   }
 }
 

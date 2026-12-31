@@ -17,8 +17,8 @@ const BASE_QUERY = { includeStatus: true } as const;
 
 export type RetrieveQuery = udp.socket.RetrieveSingleParams;
 
-/** The UDP socket with the key, with its status. */
-export const { useResult: useRetrieve } = Flux.createRetrieve<
+/** The UDP socket with the key, with its status. `use` suspends until it resolves. */
+export const { use, useResult: useRetrieve } = Flux.createRetrieve<
   RetrieveQuery,
   udp.socket.Socket
 >({
@@ -28,6 +28,21 @@ export const { useResult: useRetrieve } = Flux.createRetrieve<
   onChange: ({ client, query }, handler) =>
     client.udp.sockets.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.udp.sockets.watch(query).getCached(),
+});
+
+/** The UDP sockets that match the query. */
+export const { use: useMultiple } = Flux.createRetrieve<
+  udp.socket.RetrieveRequest,
+  udp.socket.Socket[]
+>({
+  name: "UDP sockets",
+  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
+  retrieve: async ({ client, query }) =>
+    (await client.udp.sockets.watch(query).retrieve()).records,
+  onChange: ({ client, query }, handler) =>
+    client.udp.sockets.watch(query).onChange((w) => handler(w?.records)),
+  getCached: ({ client, query }) =>
+    client.udp.sockets.watch(query).getCached()?.records,
 });
 
 export type DeleteParams = udp.socket.Key | udp.socket.Key[];

@@ -9,7 +9,7 @@
 
 import type { patch } from "@synnaxlabs/x";
 import type { Draft } from "immer";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import {
@@ -20,12 +20,12 @@ import {
 } from "@/user/actions.gen";
 import type { User } from "@/user/types.gen";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 // Only the Core sets root_user.
 const documentZ = z.object({
   name: z.string(),
   role: z.string(),
   rootUser: z.boolean(),
+  disabled: z.boolean(),
 });
 
 const applyPath = (state: Draft<User>, action: patch.Action): HandlerResult =>
@@ -37,8 +37,8 @@ const handlers: Handlers = {
 };
 
 /**
- * Applies actions to a user in order. Path actions edit only the user's name and role,
- * and the root flag that only the Core sets.
+ * Applies actions to a user in order. Path actions edit only the user's name, role,
+ * and disabled flag, and the root flag that only the Core sets.
  * @throws {Error} if the user cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

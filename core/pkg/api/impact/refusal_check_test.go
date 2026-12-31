@@ -14,17 +14,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
-	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -32,8 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -41,6 +33,7 @@ import (
 
 var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, func() {
 	var (
+		r     = &records{}
 		layer *service.Layer
 		db    *gorp.DB
 		proj  project.Project
@@ -49,41 +42,15 @@ var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, fun
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
-		svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
-			RBAC:    layer.RBAC,
-			Impact:  layer.Impact,
-			Tree:    layer.Tree,
-			Channel: layer.Channel,
-		}))
-		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-			Holders: layer.TaskHolders,
-			DB:      db,
-			RBAC:    layer.RBAC,
-			Held:    apiauth.HeldTables(),
-			Mirrors: channel.MirrorTables(),
-		}))
-		plan = bind.Read(binder, svc.Plan)
+		layer, db = openLayer(ctx)
+		svc, binder := openRoutes(db, layer)
+		plan = svc.PlanHandler(binder)
 		apply = svc.ApplyHandler(binder)
-		proj = project.Project{Name: "refusal checks"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Project.NewWriter(tx).Create(ctx, &proj)
-		})).To(Succeed())
+		proj = createProject(ctx, db, layer, "refusal checks")
+		*r = records{db: db, layer: layer, proj: proj.Key}
 	})
 
-	createFolder := func(ctx SpecContext, parent *group.Group) group.Group {
-		GinkgoHelper()
-		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-		if parent != nil {
-			g.Parent = new(parent.ResourceID())
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Group.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
-		return g
-	}
+	createFolder, createUser := r.createFolder, r.createUser
 	// createShown creates a channel named name in g and a schematic that shows it.
 	createShown := func(ctx SpecContext, name string, g *group.Key) channel.Channel {
 		GinkgoHelper()
@@ -97,11 +64,11 @@ var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, fun
 			if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
 				return err
 			}
-			var value schematic.ValueNodeConfig
+			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = ch.Key()
 			s := schematic.Schematic{
-				Name:    "pid",
+				Name:    uuid.New().String(),
 				Project: &proj.Key,
 				Nodes: []schematic.Node{{
 					Key:    "value",
@@ -122,44 +89,6 @@ var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, fun
 		})).To(Succeed())
 		Expect(layer.Channel.TombstonesOf(ctx, db, ch.Key())).To(HaveLen(1))
 		return ch
-	}
-	// createUser creates a user that may retrieve, update, and delete objects.
-	createUser := func(ctx SpecContext, objects ...resource.ID) user.User {
-		GinkgoHelper()
-		u := MustSucceed(rbactestutil.CreateUser(
-			ctx,
-			db,
-			layer.RBAC,
-			layer.User,
-			user.User{Name: uuid.New().String()},
-		))
-		MustSucceed(rbactestutil.Grant(
-			ctx,
-			db,
-			layer.RBAC,
-			layer.User,
-			u.Key,
-			[]access.Action{
-				access.ActionRetrieve,
-				access.ActionUpdate,
-				access.ActionDelete,
-			},
-			objects...,
-		))
-		return u
-	}
-	// refused matches a denial that names no record and holds none of hidden.
-	refused := func(hidden ...string) types.GomegaMatcher {
-		matchers := make([]types.GomegaMatcher, 0, 2+len(hidden))
-		matchers = append(
-			matchers,
-			MatchError(access.ErrDenied),
-			MatchError(ContainSubstring("a record that it cannot retrieve")),
-		)
-		for _, h := range hidden {
-			matchers = append(matchers, Not(MatchError(ContainSubstring(h))))
-		}
-		return SatisfyAll(matchers...)
 	}
 
 	Describe("A delete that replaces a waiting tombstone", func() {
@@ -309,6 +238,7 @@ var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, fun
 			return top, g, dead, res, err
 		}
 		entriesOf := func(res apiimpact.Response) []impact.Entry {
+			GinkgoHelper()
 			switch v := res.Variant.(type) {
 			case apiimpact.DeleteGroupsResponse:
 				return v.Plan.Entries

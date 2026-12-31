@@ -62,13 +62,15 @@ type WriteConfig = v5.WriteConfig
 // ScanConfig configures an HTTP scan task.
 type ScanConfig = v5.ScanConfig
 
-// InlineEndpoint is an endpoint from before ICDs, which held its fields inline.
+// InlineEndpoint is an endpoint from before ICDs, which held its request and fields
+// inline.
 type InlineEndpoint = v5.InlineEndpoint
 
 // InlineRead holds the fields of a read config from before ICDs.
 type InlineRead = v5.InlineRead
 
-// InlineWriteEndpoint is a write endpoint from before ICDs, which held its body inline.
+// InlineWriteEndpoint is a write endpoint from before ICDs, which held its request and
+// body inline.
 type InlineWriteEndpoint = v5.InlineWriteEndpoint
 
 // InlineWrite holds the bodies of a write config from before ICDs.

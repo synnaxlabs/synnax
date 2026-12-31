@@ -107,7 +107,7 @@ def read_scans(out: Path) -> list[Scan]:
 
 def render_scan(scan: Scan) -> list[str]:
     if scan.exit_code != 0:
-        return [
+        lines = [
             f"## {scan.name}: failed with exit code {scan.exit_code}",
             "",
             "```",
@@ -115,6 +115,7 @@ def render_scan(scan: Scan) -> list[str]:
             "```",
             "",
         ]
+        return [*lines, scan.body, ""] if scan.body else lines
     lines = [f"## {scan.name}: {len(scan.findings)} findings", ""]
     if scan.body:
         return [*lines, scan.body, ""]
@@ -154,7 +155,7 @@ def read_agents(jobs: dict[str, Any], key: str) -> list[Scan]:
             if imported:
                 scans.append(Scan(name, 1, [], imported))
                 continue
-            if job["result"] != "success" or not armor:
+            if not armor:
                 log = f"The agent job ended with {job['result']} and no report."
                 scans.append(Scan(name, 1, [], log))
                 continue
@@ -166,6 +167,10 @@ def read_agents(jobs: dict[str, Any], key: str) -> list[Scan]:
             findings = [
                 Finding(m[1], m[1].lower(), "", m[2]) for m in SEVERITY.finditer(body)
             ]
+            if job["result"] != "success":
+                log = f"The agent job ended with {job['result']}. Its partial report:"
+                scans.append(Scan(name, 1, findings, log, body))
+                continue
             if not findings and not NONE.search(body):
                 log = f"The report has no finding and no `No findings.`:\n\n{body}"
                 scans.append(Scan(name, 1, [], log))

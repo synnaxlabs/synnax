@@ -38,7 +38,8 @@ export const naturalLanguageJoin = (
 };
 
 /**
- * Creates a list of short identifiers from a given name.
+ * Creates a list of short identifiers from a given name. Leaves out each character of
+ * the name that an identifier cannot hold.
  *
  * @param name - The name to create identifiers from.
  * @returns An array of unique short identifiers. Each starts with a letter and holds
@@ -50,13 +51,14 @@ export const naturalLanguageJoin = (
  * createShortIdentifiers("Alice 123");
  * // ["a1", "a_1", "a123", "a_123", "ali123", "ali_123"]
  * createShortIdentifiers("Bob"); // ["bob"]
+ * createShortIdentifiers("Bob (1)"); // ["b1", "b_1", "bob1", "bob_1"]
  * ```
  */
 export const createShortIdentifiers = (name: string): string[] => {
   const words = name
     .split(" ")
-    .filter((word) => word !== "")
-    .map((word) => word.toLowerCase().replace(/-/g, "_"));
+    .map((word) => word.toLowerCase().replace(/-/g, "_").replace(/\W/g, ""))
+    .filter((word) => word !== "");
   const identifiers = new Set<string>();
   const add = (parts: string[]) => {
     identifiers.add(parts.join(""));
@@ -93,13 +95,28 @@ export const trimPrefix = (str: string, prefix: string): string => {
   return str;
 };
 
+const SPACE = /[\t-\r\u0085\p{Z}]/u;
+
 /**
- * Escapes HTML special characters in a string to prevent XSS and ensure
- * correct rendering in HTML contexts.
+ * Removes the whitespace at both ends of a string, as `strings.TrimSpace` does in Go.
+ * It removes U+0085, which `String.trim` keeps, and keeps U+FEFF, which `String.trim`
+ * removes.
+ */
+export const trimSpace = (str: string): string => {
+  let start = 0;
+  let end = str.length;
+  while (start < end && SPACE.test(str.charAt(start))) start++;
+  while (end > start && SPACE.test(str.charAt(end - 1))) end--;
+  return str.slice(start, end);
+};
+
+/**
+ * Escapes HTML special characters in a string to prevent XSS and ensure correct
+ * rendering in HTML contexts.
  *
  * @param s - The string to escape.
- * @returns The escaped string with &, <, >, ", and ' replaced by their
- * HTML entity equivalents.
+ * @returns The escaped string with &, <, >, ", and ' replaced by their HTML entity
+ * equivalents.
  */
 export const escapeHTML = (s: string): string =>
   s
@@ -110,9 +127,29 @@ export const escapeHTML = (s: string): string =>
     .replace(/'/g, "&#39;");
 
 /** Capitalizes the first character of the given string. */
-export const capitalize = (str: string): string => {
-  if (str.length === 0) return str;
-  return str.charAt(0).toUpperCase() + str.slice(1);
+export const capitalize = (str: string): string =>
+  str.charAt(0).toUpperCase() + str.slice(1);
+
+// A name such as `nginx.exe`, `core.json`, or `https://` keeps its first letter.
+const STARTS_WITH_WORD_REGEX = /^[a-z]+(?:'[a-z]+)?[.,:;!?]?(?=\s|$)/;
+const ENDED_REGEX = /[.!?]$|^$/;
+
+/**
+ * Trims a message, such as the text of an error, and capitalizes its first word. A name
+ * at the start, such as a file or a path, keeps its case.
+ */
+export const startSentence = (message: string): string => {
+  const text = message.trim();
+  return STARTS_WITH_WORD_REGEX.test(text) ? capitalize(text) : text;
+};
+
+/**
+ * Makes a message, such as the text of an error, a full sentence: as
+ * {@link startSentence}, with a period at the end when it has no end mark.
+ */
+export const completeSentence = (message: string): string => {
+  const text = startSentence(message);
+  return ENDED_REGEX.test(text) ? text : `${text}.`;
 };
 
 /** Converts a string to kebab-case, splitting on spaces, camelCase, and capitals. */
@@ -129,8 +166,8 @@ export const toKebab = (str: string): string =>
 const splitWords = (str: string): string => {
   let result = str.replace(/[_-]/g, " ");
 
-  // Insert spaces before capital letters (for camelCase/PascalCase)
-  // but not at the start or when there are consecutive capitals
+  // Insert spaces before capital letters (for camelCase/PascalCase) but not at the
+  // start or when there are consecutive capitals
   result = result.replace(
     /([a-z0-9])([A-Z])/g,
     (_, p1: string, p2: string) => `${p1} ${p2}`,
@@ -146,10 +183,8 @@ const splitWords = (str: string): string => {
 };
 
 /** Converts a string to proper noun format, capitalizing every word. */
-export const toProperNoun = (str: string): string => {
-  if (str.length === 0) return str;
-  return splitWords(str).replace(/\b\w/g, (char) => char.toUpperCase());
-};
+export const toProperNoun = (str: string): string =>
+  splitWords(str).replace(/\b\w/g, (char) => char.toUpperCase());
 
 const ACRONYM_REGEX = /^[A-Z0-9]{2,}$/;
 
@@ -198,14 +233,26 @@ export const count = (n: number, noun: string, plural: string = `${noun}s`): str
 export const formatFloat = (value: number, bits: 32 | 64 = 64): string => {
   const f32 = Math.fround(value);
   if (Object.is(value, -0) || (bits === 32 && Object.is(f32, -0))) return "-0";
-  if (bits === 64 || !Number.isFinite(value)) return String(value);
-  const exact = exactDecimal(f32);
-  for (let p = 1; p <= 9; p++) {
-    const parsed =
-      exact.digits.length === p + 1 && exact.digits.endsWith("5")
-        ? roundTieToEven(exact, p)
-        : parseFloat(f32.toPrecision(p));
-    if (Math.fround(parsed) === f32) return String(parsed);
+  if (bits === 64) return String(value);
+  if (!Number.isFinite(f32)) return String(f32);
+  const { negative, digits, exponent } = exactDecimal(f32);
+  const sign = negative ? "-" : "";
+  for (let p = 1; p < digits.length && p <= 9; p++) {
+    const cut = digits.length - p;
+    const parse = (head: bigint): number =>
+      parseFloat(`${sign}${head}e${exponent + cut}`);
+    const down = BigInt(digits.slice(0, p));
+    const up = down + 1n;
+    const downOK = Math.fround(parse(down)) === f32;
+    const upOK = Math.fround(parse(up)) === f32;
+    if (!downOK && !upOK) continue;
+    if (!upOK) return String(parse(down));
+    if (!downOK) return String(parse(up));
+    // Both round trip: take the closer one, and the even one on a tie.
+    const rest = BigInt(digits.slice(p));
+    const half = 5n * 10n ** BigInt(cut - 1);
+    const roundUp = rest > half || (rest === half && down % 2n === 1n);
+    return String(parse(roundUp ? up : down));
   }
   return String(f32);
 };
@@ -234,11 +281,4 @@ const exactDecimal = (f32: number): ExactDecimal => {
   exponent += digits.length - trimmed.length;
   digits = trimmed;
   return { negative: bits >>> 31 === 1, digits, exponent };
-};
-
-// toPrecision rounds a tie up. The other runtimes round it to the even digit.
-const roundTieToEven = ({ negative, digits, exponent }: ExactDecimal, p: number) => {
-  const head = BigInt(digits.slice(0, p));
-  const even = head % 2n === 0n ? head : head + 1n;
-  return parseFloat(`${negative ? "-" : ""}${even}e${exponent + 1}`);
 };

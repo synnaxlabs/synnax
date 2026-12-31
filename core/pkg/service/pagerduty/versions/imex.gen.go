@@ -13,6 +13,7 @@ package versions
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/v1"
@@ -30,6 +31,10 @@ const Latest = v2.Version
 var TaskConfigLadder = imex.Ladder[TaskConfig]{
 	First:  v1.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "routing_key", Type: "secret"},
+		{Path: "alerts.*.status", Type: "status"},
+	},
 	Decode: decodeTaskConfig,
 }
 
@@ -37,10 +42,11 @@ func decodeTaskConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (TaskConfig, error) {
 	switch version {
 	case v1.Version:
-		t1, err := imex.DecodeBlob[v1.TaskConfig](data, "pagerduty.TaskConfig", version)
+		t1, err := imex.DecodeBlob[v1.TaskConfig](data, "pagerduty.TaskConfig", version, opts...)
 		if err != nil {
 			return TaskConfig{}, err
 		}
@@ -50,7 +56,7 @@ func decodeTaskConfig(
 		}
 		return t2, nil
 	case v2.Version:
-		return imex.DecodeBlob[TaskConfig](data, "pagerduty.TaskConfig", version)
+		return imex.DecodeBlob[TaskConfig](data, "pagerduty.TaskConfig", version, opts...)
 	}
 	return TaskConfig{}, imex.NewErrUnsupportedVersion("pagerduty.TaskConfig", version, Latest)
 }

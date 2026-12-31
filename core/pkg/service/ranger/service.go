@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package ranger implements a service for managing ranges in a Synnax cluster. A range
-// is a user defined region of time in a Synnax cluster. They act as a method for
-// labeling and categorizing data.
+// Package ranger stores ranges: user-defined regions of time that label and categorize
+// data.
 package ranger
 
 import (
 	"context"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -54,7 +54,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("service.ranger")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("group", c.Group)
 	return v.Error()
@@ -69,18 +69,16 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	return c
 }
 
-// Service is the main entrypoint for managing ranges within Synnax. It provides
-// mechanisms for creating, deleting, and listening to changes in ranges.
+// Service creates, retrieves, edits, and deletes ranges, and reports their changes.
 type Service struct {
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Range]
+	table   *gorp.Table[Key, *Range]
 	indexes indexes
 	state   *actions.State[Key, Action]
-	cfg     ServiceConfig
 }
 
 // OpenService opens a new ranger.Service with the provided configuration. If error is
-// nil, the services is ready for use and must be closed by calling Close to prevent
+// nil, the service is ready for use and must be closed by calling Close to prevent
 // resource leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
@@ -88,34 +86,27 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s = &Service{
-		cfg:     cfg,
 		indexes: newIndexes(),
 		state:   actions.NewState[Key, Action](cfg.DB),
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Range]{
-		DB:         cfg.DB,
-		Name:       tableName,
-		Indexes:    s.indexes.all(),
-		References: s.indexes.references(),
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Range]{
+		DB:              cfg.DB,
+		Name:            tableName,
+		Indexes:         s.indexes.all(),
+		References:      s.indexes.references(),
+		OnRewrite:       s.announceRewrite,
+		Instrumentation: cfg.Instrumentation,
+		// A range is not part of the configuration, so it can use the color of any
+		// project and record the commit of each one.
+		LinksAnyOwner: true,
 		Migrations: versions.NewMigrations(versions.MigrationsConfig{
 			Group:           cfg.Group,
 			Instrumentation: cfg.Instrumentation,
 		}),
-		// A label or named color delete, or a retarget, rewrites the range outside any
-		// range write, so the service sends it as a create. Clients keep their own
-		// labels on a create, so the labels follow as a set.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, r Range) error {
-			s.state.Dispatcher().Attach(
-				tx,
-				r.Key,
-				NewCreateAction(CreatePayload{Range: r}),
-				labelsAction(r.Labels),
-			)
-			return nil
-		},
-		Instrumentation: cfg.Instrumentation,
+		// Range keys are random, so no later range takes the key of a deleted one.
+		Issued: func(k Key) bool { return k != uuid.Nil() },
 	}); !ok(err, s.table) {
 		return nil, err
 	}
@@ -124,9 +115,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	if err = cfg.Signals.PublishTable(
 		ctx,
-		signals.TableConfig[Key, Range]{
+		signals.TableConfig[Key, *Range]{
 			Changes:  s.table.Changes,
 			Resource: ResourceID,
+			MarshalSet: func(r *Range) ([]byte, error) {
+				a := announced(*r)
+				return signals.MarshalJSON[Key, *Range](&a)
+			},
 		},
 	); !ok(err, nil) {
 		return nil, err
@@ -141,6 +136,33 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	return s, nil
 }
 
+// announceRewrite sends r, which a label or named color delete, or a retarget, rewrote
+// outside any range write, as a create. Clients keep their own labels and configuration
+// on a create, so the labels follow as a set. A client that did not hold the range now
+// holds it with no configuration, so the last action makes it read the range again.
+func (s *Service) announceRewrite(_ context.Context, tx gorp.Tx, r *Range) error {
+	acts := []Action{
+		NewCreateAction(CreatePayload{Range: announced(*r)}),
+		labelsAction(r.Labels),
+	}
+	if r.Configuration != nil {
+		acts = append(
+			acts,
+			NewConfigurationAttachedAction(ConfigurationAttachedPayload{}),
+		)
+	}
+	s.state.Dispatcher().Attach(tx, r.Key, acts...)
+	return nil
+}
+
+// announced returns r without its configuration. A broadcast reaches each subject that
+// can retrieve the range, but the configuration names the folders of projects that a
+// subject may not see. A client gets the configuration from a read.
+func announced(r Range) Range {
+	r.Configuration = nil
+	return r
+}
+
 // OnAction calls handler with each action batch that a transaction attaches, after the
 // transaction commits. handler runs as a reader of gorp.DB.Observe does, so it must not
 // commit on its own goroutine. The returned Disconnect removes the handler.
@@ -150,9 +172,8 @@ func (s *Service) OnAction(
 	return s.state.OnChange(handler)
 }
 
-// Close closes the service and releases any resources that it may have acquired. Close
-// is not safe to call concurrently with any other Service methods (including Writer(s)
-// and Retrieve(s)).
+// Close releases the resources held by the service. Close is not safe to call
+// concurrently with any other Service method, Writers and Retrieves included.
 func (s *Service) Close() error { return s.closer.Close() }
 
 // NewWriter opens a new Writer to create, update, and delete ranges in tx.
@@ -163,6 +184,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		dispatcher: s.state.Dispatcher(),
 	}
 }
+
+// Idempotency returns the idempotency index of ranges.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a new Retrieve query to fetch ranges from the database.
 func (s *Service) NewRetrieve() Retrieve {

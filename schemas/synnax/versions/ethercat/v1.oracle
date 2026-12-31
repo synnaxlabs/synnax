@@ -42,7 +42,7 @@ BaseReadChannel struct {
         @doc value "is true when the channel is excluded from acquisition."
     }
     channel  channel.Key = 0 {
-        @doc value "is the Synnax channel that raw samples are written to."
+        @doc value "is the Synnax channel that samples are written to."
     }
     device   device.Key = "" {
         @doc value "is the key of the slave device the channel reads from."

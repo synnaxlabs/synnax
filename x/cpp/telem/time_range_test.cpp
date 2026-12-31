@@ -16,7 +16,7 @@ namespace x::telem {
 /// @brief it should check if a timestamp is contained within a time range.
 TEST(TimeRangeTests, testContains) {
     const auto tr = TimeRange(5, 10);
-    const auto ts = TimeStamp(7);
+    const auto ts = Timestamp(7);
     ASSERT_TRUE(tr.contains(ts));
 }
 
@@ -78,5 +78,14 @@ TEST(TimeRangeTests, testParseMissing) {
     x::json::Parser parser(x::json::json{{"start", 5}});
     TimeRange::parse(parser);
     ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
+}
+
+/// @brief it should return true only when the end is the maximum timestamp.
+TEST(TimeRangeTests, testIsOpenEnded) {
+    ASSERT_TRUE(TimeRange(Timestamp::zero(), Timestamp::max()).is_open_ended());
+    ASSERT_TRUE(TimeRange(Timestamp::max(), Timestamp::max()).is_open_ended());
+    const auto closed = Timestamp(Timestamp::max().nanoseconds() - 1);
+    ASSERT_FALSE(TimeRange(Timestamp::zero(), closed).is_open_ended());
+    ASSERT_FALSE(TimeRange(0, 0).is_open_ended());
 }
 }

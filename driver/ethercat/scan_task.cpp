@@ -12,6 +12,7 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -22,6 +23,7 @@
 #include "absl/log/log.h"
 #include "absl/log/vlog_is_on.h"
 
+#include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -108,7 +110,7 @@ std::string pdo_error_description(const std::string &error) {
 }
 
 /// @brief returns time to the minute in UTC, such as "2026-11-13 21:40 UTC".
-std::string utc_minute(const x::telem::TimeStamp time) {
+std::string utc_minute(const x::telem::Timestamp time) {
     const auto iso = time.iso8601();
     return iso.substr(0, 10) + " " + iso.substr(11, 5) + " UTC";
 }
@@ -140,8 +142,8 @@ bool marks_entries(const slave::Properties &props) {
 /// whether it set one.
 bool set_setup_status(
     const slave::Properties &props,
-    const std::optional<x::telem::TimeStamp> &restarted_at,
-    const x::telem::TimeStamp switch_time,
+    const std::optional<x::telem::Timestamp> &restarted_at,
+    const x::telem::Timestamp switch_time,
     SlaveStatus &status
 ) {
     const auto none = x::json::json::object();
@@ -156,7 +158,7 @@ bool set_setup_status(
     const bool unconfirmed = mode.contains("switch") && mode.at("switch").empty() &&
                              !marks_entries(props) && restarted_at &&
                            *restarted_at < switch_time;
-    const bool reverted = switch_time != x::telem::TimeStamp(0) &&
+    const bool reverted = switch_time != x::telem::Timestamp(0) &&
                           mode.contains("switch") && !mode.at("switch").empty();
     if (props.switched() || unconfirmed) {
         status.message = "Waiting for a power restart";
@@ -207,8 +209,9 @@ bool set_setup_status(
 void add_settings_error(const std::string &error, SlaveStatus &status) {
     if (error.empty()) return;
     if (!status.description.empty()) status.description += ' ';
-    status.description += "Failed to read the settings: " + error +
-                          ". The Driver tries again while no task uses the port.";
+    status.description += "Failed to read the settings: " + error;
+    if (!error.ends_with('.')) status.description += '.';
+    status.description += " The Driver tries again while no task uses the port.";
     status.variant = synnax::status::VARIANT_WARNING;
 }
 
@@ -256,6 +259,7 @@ std::pair<SlaveResource, std::string> to_slave(
     auto [s, err] = from_properties(p);
     s.rack = rack;
     s.master = master;
+    s.name = std::string(x::strings::trim_unicode(s.name));
     if (s.name.empty()) s.name = "EtherCAT module " + std::to_string(p.position);
     auto settings_error = found.status.settings_error;
     if (err && settings_error.empty())
@@ -292,7 +296,7 @@ SlaveStatus slave_status(
     saved.config = config(merged);
     SlaveStatus status;
     const auto live = std::ranges::find(health, p.position, &slave::Health::position);
-    const auto switch_time = merged.switched_at.value_or(x::telem::TimeStamp(0));
+    const auto switch_time = merged.switched_at.value_or(x::telem::Timestamp(0));
     if (merged.disabled) {
         status.message = "Device disabled";
         status.variant = synnax::status::VARIANT_DISABLED;
@@ -368,12 +372,12 @@ Scanner::Scanner(
     disable_filter(std::move(disable_filter)),
     masters(
         std::make_unique<MasterStore>(this->ctx->client),
-        this->task.rack,
+        this->task.rack.value(),
         SCAN_LOG_PREFIX
     ),
     slaves(
         std::make_unique<SlaveStore>(this->ctx->client),
-        this->task.rack,
+        this->task.rack.value(),
         SCAN_LOG_PREFIX
     ),
     master_store(this->ctx->client),
@@ -391,18 +395,16 @@ common::ScannerConfig Scanner::config() const {
     };
 }
 
-std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-Scanner::scan(const common::ScannerContext &scan_ctx) {
+x::errors::Error Scanner::scan(const common::ScannerContext &scan_ctx) {
     std::set<std::string> failures;
     std::vector<std::pair<std::string, std::string>> blocked;
     // A scan that ends early finds no filter to report.
-    const auto fail = [this](const x::errors::Error &err)
-        -> std::pair<std::vector<synnax::device::Device>, x::errors::Error> {
+    const auto fail = [this](const x::errors::Error &err) -> x::errors::Error {
         std::lock_guard lock(this->mu);
         this->filtered.clear();
-        return {{}, err};
+        return err;
     };
-    const auto rack = this->task.rack;
+    const auto rack = this->task.rack.value();
     const auto &client = this->ctx->client->ethercat;
     const auto [stored_masters, masters_err] = client.masters.retrieve(
         synnax::ethercat::master::Where{.rack = rack}
@@ -413,8 +415,8 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
         synnax::ethercat::slave::Where{.rack = rack}
     );
     if (slaves_err) return fail(slaves_err);
-    // Whether the Core holds a slave on the interface, or with configured, a slave
-    // that the user configured.
+    // Whether the Core holds a slave on the interface, or with configured, a slave that
+    // the user configured.
     const auto holds_slaves_on = [&](const std::string &interface,
                                      const bool configured) {
         const auto m = std::ranges::find(
@@ -504,14 +506,20 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
 
     std::vector<MasterResource> found_masters;
     found_masters.reserve(buses.size());
-    for (const auto &bus: buses)
+    for (const auto &bus: buses) {
+        const auto name = x::strings::trim_unicode(bus.name);
         found_masters.push_back({
             .rack = rack,
-            .name = bus.name.empty() ? bus.interface : bus.name,
+            .name = name.empty() ? bus.interface : std::string(name),
             .interface = bus.interface,
             .network_name = bus.name,
         });
-    if (const auto err = this->masters.sync(found_masters)) return fail(err);
+    }
+    // The slaves of a refused master wait for the Core to accept it.
+    if (const auto err = this->masters.sync(found_masters)) {
+        if (!err.matches(common::REFUSED_ERROR)) return fail(err);
+        failures.insert(err.data());
+    }
 
     std::vector<std::optional<MasterResource>> bus_masters;
     std::vector<std::vector<SlaveResource>> found(buses.size());
@@ -572,7 +580,10 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
     scanned_disabled.reserve(all.size());
     for (const auto &s: all)
         scanned_disabled.emplace_back(this->slave_store.match_key(s), s.disabled);
-    if (const auto err = this->slaves.sync(std::move(all), since)) return fail(err);
+    if (const auto err = this->slaves.sync(std::move(all), since)) {
+        if (!err.matches(common::REFUSED_ERROR)) return fail(err);
+        failures.insert(err.data());
+    }
     // A user can enable or disable a slave after the scan read it.
     for (const auto &[match, disabled]: scanned_disabled)
         if (const auto got = this->slaves.get(match);
@@ -607,8 +618,8 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
             return fail(err);
     }
 
-    // A filter on an adapter with no slaves can hide a bus only when no adapter shows
-    // a slave, or when the Core holds slaves from the adapter.
+    // A filter on an adapter with no slaves can hide a bus only when no adapter shows a
+    // slave, or when the Core holds slaves from the adapter.
     std::vector<std::string> filtered;
     {
         std::lock_guard lock(this->mu);
@@ -623,11 +634,11 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
         }
         this->filtered = std::move(filtered);
     }
-    if (failures.empty()) return {{}, x::errors::NIL};
+    if (failures.empty()) return x::errors::NIL;
     std::string desc;
     for (const auto &failure: failures)
         desc += (desc.empty() ? "" : " ") + errors::sentence(failure);
-    return {{}, x::errors::Error(common::PARTIAL_SCAN_ERROR, desc)};
+    return x::errors::Error(common::PARTIAL_SCAN_ERROR, desc);
 }
 
 Scanner::Found Scanner::found_slaves(
@@ -644,18 +655,45 @@ Scanner::Found Scanner::found_slaves(
         std::back_inserter(on_master),
         [&](const auto &s) { return s.master == stored.key; }
     );
-    // A slave whose serial number the master could not read takes the serial number
-    // of the stored slave of its model at its position.
-    for (std::size_t pos = 0; pos < found.size() && pos < stored.slaves.size(); pos++) {
+    const auto stored_at = [&](const std::size_t pos) {
+        if (pos >= stored.slaves.size()) return on_master.end();
+        return std::ranges::find(on_master, stored.slaves[pos], &SlaveResource::key);
+    };
+    // A slave whose serial number the master could not read takes the serial number of
+    // the stored slave of its model at its position, unless a found slave would take
+    // that stored slave by its serial number.
+    for (std::size_t pos = 0; pos < found.size(); pos++) {
         if (!bus.slaves[pos].serial_unread()) continue;
         auto &s = found[pos];
-        const auto st = std::ranges::find(
-            on_master,
-            stored.slaves[pos],
-            &SlaveResource::key
+        const auto st = stored_at(pos);
+        if (st == on_master.end() || st->vendor_id != s.vendor_id ||
+            st->product_code != s.product_code)
+            continue;
+        const auto same_unit = [&](const SlaveResource &o) {
+            return o.vendor_id == st->vendor_id && o.product_code == st->product_code &&
+                   o.serial == st->serial;
+        };
+        // The master gives serial number 0 to a slave whose serial number repeats on
+        // its bus, so a reader at a stored slave of its model with serial number 0 has
+        // a fixed serial number. It keeps serial number 0 and matches by position.
+        const auto matches_by_position = [&](const std::size_t i) {
+            if (bus.slaves[i].serial_unread() || !same_unit(found[i])) return false;
+            const auto at = stored_at(i);
+            return at != on_master.end() && at->serial == 0 &&
+                   at->vendor_id == st->vendor_id &&
+                   at->product_code == st->product_code;
+        };
+        std::vector<std::size_t> cleared;
+        std::ranges::copy_if(
+            std::views::iota(std::size_t{0}, found.size()),
+            std::back_inserter(cleared),
+            matches_by_position
         );
-        if (st != on_master.end() && st->vendor_id == s.vendor_id &&
-            st->product_code == s.product_code)
+        for (const auto i: cleared)
+            found[i].serial = 0;
+        if (st->serial == 0 || !cleared.empty() ||
+            std::ranges::count_if(rack, same_unit) != 1 ||
+            std::ranges::count_if(on_master, same_unit) > 1)
             s.serial = st->serial;
     }
     assign_bus_keys(found, stored, on_master, rack);
@@ -702,8 +740,8 @@ Scanner::Found Scanner::found_slaves(
         const auto &settings_error = settings_errors[i];
         bool pdos_kept = false;
         if (st != nullptr) {
-            // The master reads nothing through the mailbox of a starting slave, so
-            // its stored fields stay.
+            // The master reads nothing through the mailbox of a starting slave, so its
+            // stored fields stay.
             if (sts.starting) {
                 s.revision = st->revision;
                 s.pdos = st->pdos;
@@ -739,7 +777,6 @@ Scanner::Found Scanner::found_slaves(
         out.positions.emplace_back(out.slaves.size());
         out.slaves.push_back(std::move(s));
     }
-    keep_bound_pdos(out.slaves, on_master);
     return out;
 }
 
@@ -1009,7 +1046,7 @@ void Scanner::set_standalone(const synnax::task::Command &cmd) {
     {
         std::lock_guard lock(this->switch_mu);
         this->switches[dev.key] = {
-            .at = x::telem::TimeStamp::now(),
+            .at = x::telem::Timestamp::now(),
             .serial = serial,
             .network = network,
             .position = position,

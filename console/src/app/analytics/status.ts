@@ -9,16 +9,12 @@
 
 import { Status } from "@synnaxlabs/lyra/status";
 import { useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Analytics } from "@/platform/analytics";
 import { Session } from "@/session";
 
 const exceptionZ = z.object({ details: Status.exceptionDetailsZ });
-
-/** The fields the notifications fold identical statuses on. */
-const identity = ({ variant, name, message, description }: Status.Status): string =>
-  JSON.stringify([variant, name, message, description]);
 
 /**
  * Returns a function that reports each error status the Console shows. Every error
@@ -39,7 +35,7 @@ const createStatusReporter = (
       session = current;
       reported.clear();
     }
-    const key = identity(status);
+    const key = Status.identity(status);
     if (reported.has(key)) return;
     reported.add(key);
     sink.capture("error_shown", {});

@@ -51,6 +51,9 @@ inline const x::errors::Error TEMPORARY_ERROR = errors::TEMPORARY_HARDWARE_ERROR
 /// @brief the unit did not answer: the connection failed, timed out, or lost sync, or
 /// the unit is demoted. The next request after a lost connection reconnects.
 inline const x::errors::Error UNREACHABLE = TEMPORARY_ERROR.sub("unreachable");
+/// @brief the unit answered that it cannot do the request, such as for an output that
+/// failed. Its other addresses can still work.
+inline const x::errors::Error REFUSED = TEMPORARY_ERROR.sub("refused");
 /// @brief the device was interrupted, so its requests fail at once.
 inline const x::errors::Error INTERRUPTED = errors::NOMINAL_SHUTDOWN_ERROR.sub(
     "modbus"
@@ -65,6 +68,10 @@ const x::telem::TimeSpan PROBE_WAIT = x::telem::SECOND * 10;
 /// @brief the time that each attempt of a request may hold the turn past its timeouts,
 /// for the gaps between the bytes of a reply.
 const x::telem::TimeSpan ATTEMPT_SLACK = x::telem::SECOND;
+/// @brief the longest time from the call of a write to the send of its request. A later
+/// attempt sends nothing, so that a command that waited for its turn, a connect, or a
+/// retry never moves hardware long after it came.
+const x::telem::TimeSpan MAX_WRITE_DELAY = x::telem::SECOND * 3;
 /// @brief the longest that a wait for a connect or a reply goes before it checks
 /// whether its device was interrupted.
 const x::telem::TimeSpan WAIT_STEP = x::telem::MILLISECOND * 100;
@@ -73,8 +80,8 @@ const x::telem::TimeSpan BYTE_TIMEOUT = x::telem::MILLISECOND * 500;
 
 /// @brief classifies a libmodbus or system error number.
 /// @param errnum the value of errno after a failed libmodbus call.
-/// @returns CRITICAL_ERROR, TEMPORARY_ERROR, or UNREACHABLE, carrying the message from
-/// modbus_strerror.
+/// @returns CRITICAL_ERROR, TEMPORARY_ERROR, REFUSED, or UNREACHABLE, carrying the
+/// message from modbus_strerror.
 inline x::errors::Error classify(const int errnum) {
     const std::string message = modbus_strerror(errnum);
     switch (errnum) {
@@ -89,9 +96,10 @@ inline x::errors::Error classify(const int errnum) {
             return {CRITICAL_ERROR, message};
         case EMBXSFAIL:
         case EMBXACK:
-        case EMBXSBUSY:
         case EMBXNACK:
         case EMBXMEMPAR:
+            return {REFUSED, message};
+        case EMBXSBUSY:
         case EMBXGPATH:
         case EMBXGTAR:
         case EMBBADCRC:
@@ -144,20 +152,6 @@ enum class Transport {
     RTU,
 };
 
-/// @brief the baud rates libmodbus sets on Linux, macOS, and Windows. On POSIX,
-/// libmodbus opens any other rate at 9600 without an error.
-const std::array<int, 9> BAUD_RATES = {
-    1200,
-    2400,
-    4800,
-    9600,
-    19200,
-    38400,
-    57600,
-    115200,
-    230400,
-};
-
 /// @brief the line settings of a serial port.
 struct Serial {
     /// @brief the data bits of each character. Modbus RTU requires 8.
@@ -171,13 +165,6 @@ struct Serial {
     char parity = 'E';
     /// @brief the stop bits of each character, 1 or 2.
     std::uint8_t stop_bits = 1;
-
-    /// @returns the parity as JSON stores it: none, even, or odd.
-    [[nodiscard]] std::string parity_name() const {
-        if (this->parity == 'N') return "none";
-        if (this->parity == 'O') return "odd";
-        return "even";
-    }
 
     /// @returns the line settings in their usual short form, such as "19200 8E1".
     [[nodiscard]] std::string line() const {
@@ -256,10 +243,11 @@ struct ConnectionConfig {
     std::uint16_t port = 0;
     /// @brief the serial port and line settings of an RTU device.
     Serial serial;
-    /// @brief whether to swap the byte order within each 16-bit word.
-    bool swap_bytes = false;
-    /// @brief whether to swap the word order of 32-bit and larger values.
-    bool swap_words = false;
+    /// @brief whether the device sends the low byte of each 16-bit word first.
+    bool bytes_swapped = false;
+    /// @brief whether the device sends the high word of 32-bit and larger values
+    /// first.
+    bool words_swapped = false;
     /// @brief the unit the device addresses. 255 addresses a TCP server itself.
     std::uint8_t unit_id = MODBUS_TCP_SLAVE;
     /// @brief the connect and response timeout.
@@ -272,108 +260,23 @@ struct ConnectionConfig {
     ConnectionConfig(
         std::string host,
         const std::uint16_t port,
-        const bool swap_bytes = false,
-        const bool swap_words = false
+        const bool bytes_swapped = false,
+        const bool words_swapped = false
     ):
         host(std::move(host)),
         port(port),
-        swap_bytes(swap_bytes),
-        swap_words(swap_words) {}
+        bytes_swapped(bytes_swapped),
+        words_swapped(words_swapped) {}
 
     /// @brief an RTU device on a serial port, addressing unit 1.
     explicit ConnectionConfig(Serial serial):
         transport(Transport::RTU), serial(std::move(serial)), unit_id(1) {}
-
-    /// @brief parses the connection from its JSON representation. Absent optional
-    /// fields take their defaults, and an absent transport is TCP.
-    explicit ConnectionConfig(x::json::Parser parser):
-        swap_bytes(parser.field<bool>("swap_bytes")),
-        swap_words(parser.field<bool>("swap_words")) {
-        if (const auto transport = parser.field<std::string>("transport", "tcp");
-            transport == "tcp") {
-            this->host = parser.field<std::string>("host");
-            this->port = parser.field<std::uint16_t>("port");
-        } else if (transport == "rtu") {
-            this->transport = Transport::RTU;
-            this->parse_serial(parser);
-        } else
-            parser.field_err("transport", "must be tcp or rtu");
-        const bool rtu = this->transport == Transport::RTU;
-        const auto unit_id = parser.field<int>("unit_id", rtu ? 1 : MODBUS_TCP_SLAVE);
-        if (rtu && (unit_id < 1 || unit_id > 247))
-            parser.field_err("unit_id", "must be between 1 and 247");
-        else if (unit_id < 0 || unit_id > 255)
-            parser.field_err("unit_id", "must be between 0 and 255");
-        else
-            this->unit_id = static_cast<std::uint8_t>(unit_id);
-        const auto timeout_ms = parser.field<int>("timeout_ms", 1000);
-        if (timeout_ms < 1 || timeout_ms > 60000)
-            parser.field_err("timeout_ms", "must be between 1 and 60000");
-        else
-            this->timeout = x::telem::MILLISECOND * timeout_ms;
-        const auto retries = parser.field<int>("retries", 1);
-        if (retries < 0 || retries > 10)
-            parser.field_err("retries", "must be between 0 and 10");
-        else
-            this->retries = static_cast<std::size_t>(retries);
-    }
-
-    /// @returns the JSON representation of the connection.
-    [[nodiscard]] x::json::json to_json() const {
-        x::json::json j = {
-            {"swap_bytes", swap_bytes},
-            {"swap_words", swap_words},
-            {"unit_id", unit_id},
-            {"timeout_ms", static_cast<int>(timeout.milliseconds())},
-            {"retries", retries},
-        };
-        if (this->transport == Transport::TCP) {
-            j["transport"] = "tcp";
-            j["host"] = host;
-            j["port"] = port;
-            return j;
-        }
-        j["transport"] = "rtu";
-        j["serial_port"] = serial.port;
-        j["baud_rate"] = serial.baud_rate;
-        j["parity"] = serial.parity_name();
-        j["stop_bits"] = serial.stop_bits;
-        return j;
-    }
 
     /// @returns the host and port for TCP, or the file that the serial port resolves to
     /// now for RTU.
     [[nodiscard]] std::string endpoint() const {
         if (this->transport == Transport::RTU) return canonical_port(this->serial.port);
         return host + ":" + std::to_string(port);
-    }
-
-private:
-    void parse_serial(x::json::Parser &parser) {
-        this->serial.port = parser.field<std::string>("serial_port");
-        if (parser.has("serial_port") && this->serial.port.empty())
-            parser.field_err("serial_port", "must not be empty");
-        const auto baud_rate = parser.field<int>("baud_rate", 19200);
-        if (std::ranges::find(BAUD_RATES, baud_rate) == BAUD_RATES.end()) {
-            std::string rates;
-            for (const int rate: BAUD_RATES)
-                rates += (rates.empty() ? "" : ", ") + std::to_string(rate);
-            parser.field_err("baud_rate", "must be one of " + rates);
-        } else {
-            this->serial.baud_rate = static_cast<std::uint32_t>(baud_rate);
-        }
-        if (const auto parity = parser.field<std::string>("parity", "even");
-            parity == "none")
-            this->serial.parity = 'N';
-        else if (parity == "odd")
-            this->serial.parity = 'O';
-        else if (parity != "even")
-            parser.field_err("parity", "must be none, even, or odd");
-        const auto stop_bits = parser.field<int>("stop_bits", 1);
-        if (stop_bits != 1 && stop_bits != 2)
-            parser.field_err("stop_bits", "must be 1 or 2");
-        else
-            this->serial.stop_bits = static_cast<std::uint8_t>(stop_bits);
     }
 };
 
@@ -387,10 +290,20 @@ int connect_tcp(
     const std::atomic<bool> &interrupted
 );
 
+/// @brief closes the socket of a TCP context and discards the bytes that the server did
+/// not acknowledge, so that a request without a reply never arrives later.
+void abort_tcp(modbus_t *ctx);
+
 /// @brief how a device plans and paces its requests.
 struct RequestConfig {
     /// @brief the most registers one read covers.
     std::size_t max_registers = MODBUS_MAX_READ_REGISTERS;
+    /// @brief the most registers one write covers.
+    std::size_t max_write_registers = MODBUS_MAX_WRITE_REGISTERS;
+    /// @brief the most coils or discrete inputs one read covers.
+    std::size_t max_read_bits = MODBUS_MAX_READ_BITS;
+    /// @brief the most coils one write covers.
+    std::size_t max_write_bits = MODBUS_MAX_WRITE_BITS;
     /// @brief the most unused addresses one read can span between two channels.
     std::size_t max_gap = MODBUS_MAX_READ_REGISTERS;
     /// @brief the function codes writes use.
@@ -401,37 +314,6 @@ struct RequestConfig {
     /// @brief the wait between the end of one request on the connection and the start
     /// of the next.
     x::telem::TimeSpan delay;
-
-    RequestConfig() = default;
-
-    /// @brief parses the requests from their JSON representation. A missing object
-    /// takes every default.
-    explicit RequestConfig(x::json::Parser parser) {
-        const auto max_registers = parser.field<int>(
-            "max_registers",
-            MODBUS_MAX_READ_REGISTERS
-        );
-        if (max_registers < 1 || max_registers > MODBUS_MAX_READ_REGISTERS)
-            parser.field_err("max_registers", "must be between 1 and 125");
-        else
-            this->max_registers = static_cast<std::size_t>(max_registers);
-        const auto max_gap = parser.field<int>("max_gap", MODBUS_MAX_READ_REGISTERS);
-        if (max_gap < 0 || max_gap > 65535)
-            parser.field_err("max_gap", "must be between 0 and 65535");
-        else
-            this->max_gap = static_cast<std::size_t>(max_gap);
-        if (const auto codes = parser.field<std::string>("write_codes", "multiple");
-            codes == "single")
-            this->write_codes = WriteCodes::Single;
-        else if (codes != "multiple")
-            parser.field_err("write_codes", "must be multiple or single");
-        this->mask_write_supported = parser.field<bool>("mask_write_supported", false);
-        const auto delay_ms = parser.field<int>("delay_ms", 0);
-        if (delay_ms < 0 || delay_ms > 5000)
-            parser.field_err("delay_ms", "must be between 0 and 5000");
-        else
-            this->delay = x::telem::MILLISECOND * delay_ms;
-    }
 };
 
 /// @brief the properties of a Modbus server device.
@@ -440,13 +322,6 @@ struct Properties {
     ConnectionConfig connection;
     /// @brief how the device plans and paces its requests.
     RequestConfig requests;
-
-    Properties() = default;
-
-    /// @brief parses the properties from their JSON representation.
-    explicit Properties(const x::json::Parser &parser):
-        connection(parser.child("connection")),
-        requests(parser.optional_child("requests")) {}
 };
 
 /// @brief the request counters of one unit on a shared connection.
@@ -486,6 +361,11 @@ struct Request {
     std::vector<std::uint8_t> head;
     /// @brief the length of the reply, its function code included.
     std::size_t reply_size = 0;
+
+    /// @returns whether the request changes the unit.
+    [[nodiscard]] bool writes() const {
+        return this->pdu[0] > MODBUS_FC_READ_INPUT_REGISTERS;
+    }
 
     /// @brief reads nb coils or discrete inputs with function code 01 or 02, or nb
     /// registers with 03 or 04. The data of the reply holds 8 bits in each byte, or
@@ -581,6 +461,8 @@ public:
 private:
     /// @brief the state of one unit behind the endpoint.
     struct Unit {
+        /// @brief the live devices that address the unit.
+        std::size_t devices = 0;
         /// @brief the timed-out attempts since the unit last answered.
         std::size_t timeouts = 0;
         /// @brief requests to the unit fail at once until this time.
@@ -866,11 +748,18 @@ private:
         std::vector<std::uint8_t> data;
     };
 
-    /// @brief sends one attempt of a request. Each wait in it checks interrupted every
-    /// WAIT_STEP.
+    /// @returns when the last attempt of a request that starts now may send it.
+    static Clock::time_point last_send(const bool write) {
+        return write ? Clock::now() + MAX_WRITE_DELAY.chrono()
+                     : Clock::time_point::max();
+    }
+
+    /// @brief sends one attempt of a request, or nothing once latest passes. Each wait
+    /// in it checks interrupted every WAIT_STEP.
     Attempt attempt(
         const ConnectionConfig &cfg,
         const Request &request,
+        const Clock::time_point latest,
         const std::atomic<bool> &interrupted
     ) {
         if (this->connected && this->transport == Transport::RTU &&
@@ -890,12 +779,21 @@ private:
             modbus_flush(this->ctx);
             this->stale = false;
         }
+        if (Clock::now() > latest) return {ETIMEDOUT};
         if (modbus_set_slave(this->ctx, cfg.unit_id) == -1) return {errno};
         Attempt result{.sent = true};
         this->sent = Clock::now();
         result.errnum = this->exchange(cfg, request, interrupted, result.data);
-        if (result.errnum == ETIMEDOUT || result.errnum == EMBBADCRC ||
-            result.errnum == EINTR) {
+        if (this->transport == Transport::TCP && request.writes() &&
+            (result.errnum == ETIMEDOUT || result.errnum == EINTR)) {
+            // While a link is silent, the system keeps the request, and delivers it
+            // when the link returns, however late.
+            abort_tcp(this->ctx);
+            this->connected = false;
+        } else if (
+            result.errnum == ETIMEDOUT || result.errnum == EMBBADCRC ||
+            result.errnum == EINTR
+        ) {
             this->stale = true;
             // An RTU unit answers within the timeout or not at all, so only an
             // interrupted RTU request can still get its reply.
@@ -946,12 +844,16 @@ private:
     }
 
     /// @brief records a timed-out attempt and demotes the unit after DEMOTE_AFTER in a
-    /// row.
+    /// row. A demotion protects the other units that live devices address, so a unit
+    /// that is alone on the connection is never demoted.
     /// @returns true if the unit is now demoted.
     bool timed_out(const std::uint8_t unit_id) {
         std::lock_guard lock(this->mu);
         auto &unit = this->units[unit_id];
-        if (++unit.timeouts < DEMOTE_AFTER) return false;
+        const auto used = std::ranges::count_if(this->units, [](const auto &entry) {
+            return entry.second.devices > 0;
+        });
+        if (++unit.timeouts < DEMOTE_AFTER || used < 2) return false;
         unit.timeouts = 0;
         unit.demoted_until = Clock::now() + this->demotion.chrono();
         return true;
@@ -966,10 +868,12 @@ private:
     }
 
     /// @brief runs a request for a unit while holding the turn.
+    /// @param latest when the last attempt may send the request.
     /// @returns the bytes of the reply after its head, and the error of the request.
     std::pair<std::vector<std::uint8_t>, x::errors::Error> send(
         const ConnectionConfig &cfg,
         const x::telem::TimeSpan delay,
+        const Clock::time_point latest,
         const std::atomic<bool> &interrupted,
         const Request &request
     ) {
@@ -984,10 +888,13 @@ private:
         }
         if (auto err = this->demoted(cfg.unit_id)) return {{}, err};
         const auto gap = std::max(delay, this->frame_gap);
+        x::errors::Error err;
         for (std::size_t i = 0;; i++) {
             if (!pause(this->last_request + gap.chrono(), interrupted))
                 return {{}, INTERRUPTED};
-            auto result = this->attempt(cfg, request, interrupted);
+            // Another connect would only hold the connection.
+            if (Clock::now() > latest) return {{}, err ? err : classify(ETIMEDOUT)};
+            auto result = this->attempt(cfg, request, latest, interrupted);
             this->last_request = Clock::now();
             this->record(cfg.unit_id, i > 0, result);
             if (result.errnum == 0) return {std::move(result.data), x::errors::NIL};
@@ -995,7 +902,7 @@ private:
             if (result.sent && result.errnum == ETIMEDOUT &&
                 this->timed_out(cfg.unit_id))
                 return {{}, this->demoted(cfg.unit_id)};
-            auto err = classify(result.errnum);
+            err = classify(result.errnum);
             if (!err.matches(TEMPORARY_ERROR) || i >= cfg.retries) return {{}, err};
         }
     }
@@ -1033,13 +940,15 @@ public:
     /// retries at once, up to cfg.retries times. After a timeout or a bad CRC, the next
     /// attempt first discards any late bytes. On TCP, that attempt first waits for the
     /// late reply, up to one more timeout, and holds the connection while it waits. A
-    /// reply later than that loses sync. Any other lost connection closes the socket or
-    /// port. A unit with DEMOTE_AFTER timed-out attempts in a row is demoted. A serial
+    /// reply later than that loses sync. A write that times out on TCP, and any other
+    /// lost connection, closes the socket or port. A unit with DEMOTE_AFTER timed-out
+    /// attempts in a row is demoted when the connection serves another unit. A serial
     /// port whose link moved to another file reopens first.
     /// @param cfg the unit, timeout, and retries of the request.
     /// @param delay the wait after the previous request on the connection. A serial
     /// connection waits at least its frame gap.
-    /// @param write whether the request goes before waiting reads.
+    /// @param write whether the request goes before waiting reads, and is sent within
+    /// MAX_WRITE_DELAY or not at all.
     /// @param request the request to send.
     /// @param wait how long to wait for the turn. If empty, waits while each request
     /// that holds the turn stays within the time that its timeout and retries allow.
@@ -1058,9 +967,10 @@ public:
         const std::optional<x::telem::TimeSpan> &wait,
         const std::atomic<bool> &interrupted
     ) {
+        const auto latest = last_send(write);
         Turn turn(*this, write, this->turn_limit(cfg, delay), wait, interrupted);
         if (turn.err) return {{}, turn.err};
-        return this->send(cfg, delay, interrupted, request);
+        return this->send(cfg, delay, latest, interrupted, request);
     }
 
     /// @brief runs several requests for a unit in one turn, so that no other request on
@@ -1079,10 +989,11 @@ public:
         const std::optional<x::telem::TimeSpan> &wait,
         const std::atomic<bool> &interrupted
     ) {
+        const auto latest = last_send(write);
         Turn turn(*this, write, this->turn_limit(cfg, delay), wait, interrupted);
         if (turn.err) return turn.err;
         return run([&](const Request &request) {
-            return this->send(cfg, delay, interrupted, request);
+            return this->send(cfg, delay, latest, interrupted, request);
         });
     }
 
@@ -1092,6 +1003,18 @@ public:
         // A waiter that read the flag before the store holds mu until it waits.
         { std::lock_guard lock(this->mu); }
         this->released.notify_all();
+    }
+
+    /// @brief counts a live device that addresses the unit, until release.
+    void hold(const std::uint8_t unit_id) {
+        std::lock_guard lock(this->mu);
+        this->units[unit_id].devices++;
+    }
+
+    /// @brief ends one hold of the unit.
+    void release(const std::uint8_t unit_id) {
+        std::lock_guard lock(this->mu);
+        this->units[unit_id].devices--;
     }
 
     /// @returns when the unit last answered a request, an exception included.
@@ -1104,6 +1027,12 @@ public:
     Stats stats(const std::uint8_t unit_id) {
         std::lock_guard lock(this->mu);
         return this->units[unit_id].stats;
+    }
+
+    /// @returns the number of requests that wait for the turn.
+    std::size_t waiting() {
+        std::lock_guard lock(this->mu);
+        return this->waiting_reads + this->waiting_writes;
     }
 };
 
@@ -1139,13 +1068,21 @@ class Device {
     }
 
 public:
-    /// @brief creates a device that sends its requests on a shared connection.
+    /// @brief creates a device that sends its requests on a shared connection, and
+    /// counts as a user of its unit until it is destroyed.
     Device(
         std::shared_ptr<Connection> conn,
         ConnectionConfig cfg,
         RequestConfig requests
     ):
-        conn(std::move(conn)), cfg(std::move(cfg)), requests(requests) {}
+        conn(std::move(conn)), cfg(std::move(cfg)), requests(requests) {
+        this->conn->hold(this->cfg.unit_id);
+    }
+
+    ~Device() { this->conn->release(this->cfg.unit_id); }
+
+    Device(const Device &) = delete;
+    Device &operator=(const Device &) = delete;
 
     /// @brief reads from the bit-address space of the device.
     /// @param type the table to read from.
@@ -1301,6 +1238,9 @@ public:
 
     /// @returns the request counters of the unit on the shared connection.
     [[nodiscard]] Stats stats() const { return this->conn->stats(this->cfg.unit_id); }
+
+    /// @returns the number of requests on the shared connection that wait for the turn.
+    [[nodiscard]] std::size_t waiting() const { return this->conn->waiting(); }
 
     /// @returns the endpoint and unit of the device.
     [[nodiscard]] const ConnectionConfig &config() const { return this->cfg; }

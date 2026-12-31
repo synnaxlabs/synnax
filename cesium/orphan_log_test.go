@@ -10,7 +10,6 @@
 package cesium_test
 
 import (
-	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -27,40 +27,18 @@ var _ = Describe("Orphan pass", func() {
 	It("Should end before a Delete removes the directory of a torn key", func(
 		ctx SpecContext,
 	) {
-		open := func(fs xfs.FS) *cesium.DB {
-			GinkgoHelper()
-			return MustSucceed(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
-				cesium.WithLogFileSize(minLogFileSize),
-			))
-		}
 		disk := xfs.NewMem()
-		db := open(disk)
+		db := openDBOnFS(ctx, disk)
 		stop := GoRun(ctx, db.Run)
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      1,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
 		Expect(stop()).To(Succeed())
-		Expect(db.Close()).To(Succeed())
-		// A channel file that fails its check leaves key 1, with no segment, torn.
-		f := MustSucceed(disk.Open("1/channel", os.O_RDWR))
-		MustSucceed(f.WriteAt([]byte{0xFF}, 8))
-		Expect(f.Close()).To(Succeed())
-		gate := rootListGateFS{
-			FS:      disk,
-			armed:   &atomic.Bool{},
-			held:    make(chan struct{}),
-			once:    &sync.Once{},
-			release: make(chan struct{}),
-		}
-		release := sync.OnceFunc(func() { close(gate.release) })
-		DeferCleanup(release)
-		db = open(gate)
+		Expect(db.Close(ctx)).To(Succeed())
+		// The directory of a virtual channel of the old layout leaves key 1, with no
+		// segment, torn.
+		Expect(oldlayout.Write(disk, oldlayout.Key{Channel: oldlayout.Channel{
+			Key: 1, Virtual: true, DataType: telem.StringT,
+		}})).To(Succeed())
+		gate, release := newRootListGate(disk)
+		db = openDBOnFS(ctx, gate)
 		Expect(db.Keys()).To(ContainElement(HaveField("Key", cesium.ChannelKey(1))))
 		gate.armed.Store(true)
 		stop = GoRun(ctx, db.Run)
@@ -73,9 +51,24 @@ var _ = Describe("Orphan pass", func() {
 		Eventually(deleted).WithTimeout(10 * time.Second).Should(Receive(Succeed()))
 		Eventually(disk.Exists).WithArguments("1").Should(BeFalse())
 		Expect(stop()).To(Succeed())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	})
 })
+
+// newRootListGate returns an unarmed gate over fs and the release of its held Lists.
+// A DeferCleanup calls release, and release does nothing after its first call.
+func newRootListGate(fs xfs.FS) (rootListGateFS, func()) {
+	gate := rootListGateFS{
+		FS:      fs,
+		armed:   &atomic.Bool{},
+		held:    make(chan struct{}),
+		once:    &sync.Once{},
+		release: make(chan struct{}),
+	}
+	release := sync.OnceFunc(func() { close(gate.release) })
+	DeferCleanup(release)
+	return gate, release
+}
 
 // rootListGateFS holds each List of its root while armed, until release closes. It
 // closes held at the first hold.

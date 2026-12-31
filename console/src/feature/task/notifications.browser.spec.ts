@@ -17,7 +17,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Task } from "@/feature/task";
 import { TCP } from "@/feature/tcp";
-import { createTCPDevice } from "@/feature/tcp/testutil";
+import { createServer } from "@/feature/tcp/testutil";
 import { pickNewMessage } from "@/platform/icd/testutil";
 import type { Notifications } from "@/platform/notifications";
 import {
@@ -30,7 +30,7 @@ import { Session } from "@/session";
 
 const { FORMS, READ_SCHEMAS, READ_TYPE } = TCP.Task;
 
-preloadForms(FORMS);
+await preloadForms(FORMS);
 
 const client = createTestClient();
 
@@ -39,7 +39,7 @@ const RULES: Notifications.Rules = { task: Task.createNotificationRule([], []) }
 
 const UNFIT = "Task cannot start";
 
-const createDraft = async (name: string, device: string = ""): Promise<task.Task> =>
+const createDraft = async (name: string, device?: string): Promise<task.Task> =>
   await client.tasks.create(
     {
       name,
@@ -61,7 +61,8 @@ const renderRead = async (shown: boolean) => {
   const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
   onTestFinished(() => focus.mockRestore());
   const name = uniqueName("read task");
-  const draft = await createDraft(name, (await createTCPDevice(client)).key);
+  const rack = await client.racks.create({ name: uniqueName("tcp_rack") });
+  const draft = await createDraft(name, (await createServer(client, rack.key)).key);
   const notified: Status.NotificationSpec[] = [];
   const { store, panelKey, tabKey } = await renderTaskFormTab(FORMS[READ_TYPE], {
     taskKey: draft.key,
@@ -108,9 +109,9 @@ describe("Task notification rule in a read task form", () => {
   });
 
   it.each([
-    ["New JSON message", "json"],
-    ["New text message", "text"],
-    ["New binary message", "binary"],
+    ["Create JSON message", "json"],
+    ["Create text message", "text"],
+    ["Create binary message", "binary"],
   ] as const)(
     "should not notify a problem while the task's tab shows, after %s",
     async (item, format: icd.Payload["format"]) => {

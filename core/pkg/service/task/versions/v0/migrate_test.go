@@ -55,7 +55,7 @@ var _ = Describe("Migration", func() {
 			Key:  v0.Key(65537<<32 | 99),
 			Name: "Migration Test Task",
 		}
-		Expect(gorp.NewCreate[v0.Key, v0.Task]().
+		Expect(gorp.NewCreate[v0.Key, *v0.Task]().
 			Entry(&t).
 			Exec(ctx, db)).To(Succeed())
 
@@ -80,7 +80,7 @@ var _ = Describe("Migration", func() {
 				Key:  v0.Key(65537<<32 | 1),
 				Name: "Task With Status",
 			}
-			Expect(gorp.NewCreate[v0.Key, v0.Task]().
+			Expect(gorp.NewCreate[v0.Key, *v0.Task]().
 				Entry(&t).
 				Exec(ctx, db)).To(Succeed())
 			existing := status.Status[v0.StatusDetails]{
@@ -95,7 +95,7 @@ var _ = Describe("Migration", func() {
 			// The task table is not open during its own migration, so the status skips
 			// reference checks.
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return statusSvc.NewMigrationWriter(tx).Set(ctx, existing.ToAny())
+				return statusSvc.NewMigrationWriter(tx).Set(ctx, new(existing.ToAny()))
 			})).
 				To(Succeed())
 
@@ -131,7 +131,7 @@ var _ = Describe("Status backfill", func() {
 				Key:  taskKey,
 				Name: "Legacy Task",
 			}
-			Expect(gorp.NewCreate[v0.Key, v0.Task]().
+			Expect(gorp.NewCreate[v0.Key, *v0.Task]().
 				Entry(&t).
 				Exec(ctx, db)).To(Succeed())
 
@@ -152,7 +152,7 @@ var _ = Describe("Status backfill", func() {
 				},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return statusSvc.NewMigrationWriter(tx).Set(ctx, legacyStatus)
+				return statusSvc.NewMigrationWriter(tx).Set(ctx, &legacyStatus)
 			})).
 				To(Succeed())
 

@@ -36,8 +36,11 @@ const TAB = {
   restore: async ({ client, resource }) => {
     await client.icds.create(
       query.requireCorpse(client.icds.watch(resource.key).getCached()),
+      { renameIfTaken: true },
     );
   },
+  retrieveProject: async ({ client, key }) =>
+    (await client.icds.retrieve({ key })).project,
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Guard: Panel.createGuard({ useTombstone: ICD.useTombstone }),
 } satisfies Panel.Tab;

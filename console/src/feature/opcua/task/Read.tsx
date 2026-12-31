@@ -9,88 +9,44 @@
 
 import "@/feature/opcua/task/Task.css";
 
-import { channel, NotFoundError, type opcua, type Synnax } from "@synnaxlabs/client";
+import { opcua } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { Select as PSelect } from "@synnaxlabs/lyra/select";
-import { DataType, deep, errors, primitive } from "@synnaxlabs/x";
+import { Form } from "@synnaxlabs/lyra/form";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Input } from "@synnaxlabs/lyra/input";
+import { Select } from "@synnaxlabs/lyra/select";
+import { Text } from "@synnaxlabs/lyra/text";
+import { DataType, deep, primitive } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
 import { Device } from "@/feature/opcua/device";
 import {
-  type ChannelKeyAndIDGetter,
+  type ChannelGetter,
   createForm,
   type ExtraItemProps,
 } from "@/feature/opcua/task/Form";
 import {
   deployReadConfigZ,
+  READ_RATES,
   READ_SCHEMAS,
   type ReadChannel,
-  type ReadConfig,
   type ReadSchemas,
 } from "@/feature/opcua/task/types";
 import { CSS } from "@/platform/css";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<ReadSchemas>>();
 
-const IsIndexItem = ({ path }: ExtraItemProps<ReadChannel>): ReactElement => {
-  const dataType = PForm.useFieldValue(path.dataType, { optional: true });
-  return (
-    <PForm.CheckboxField
-      path={path.isIndex}
-      label="Use as index"
-      x
-      align="center"
-      showHelpText={false}
-      visible={DataType.TIMESTAMP.equals(dataType ?? "")}
-    />
-  );
-};
+const timePath = path.config.time;
 
-const isIndexItem = Component.renderProp(IsIndexItem);
-
-const Properties = (): ReactElement => {
-  const samplingType = PForm.useFieldValue(path.config.sampling.type);
-  return (
-    <>
-      <Device.Select />
-      <Flex.Box x wrap>
-        <PForm.Field<opcua.Sampling>
-          label="Sampling mode"
-          path={path.config.sampling}
-          onChange={({ type }, { set }) => {
-            if (type === "unary") set(path.config.streamRate, 25);
-          }}
-        >
-          {({ value, onChange }) => (
-            <PSelect.Buttons<opcua.SamplingType>
-              value={value.type}
-              onChange={(type: opcua.SamplingType) =>
-                onChange(type === "array" ? { type, size: 1 } : { type })
-              }
-            >
-              <PSelect.Item itemKey="unary">Scalar</PSelect.Item>
-              <PSelect.Item itemKey="array">Array</PSelect.Item>
-            </PSelect.Buttons>
-          )}
-        </PForm.Field>
-        <Task.Fields.SampleRate />
-        {samplingType === "array" ? (
-          <PForm.NumericField
-            label="Array size"
-            path={deep.variant(path.config.sampling, "type", "array").size}
-            className={CSS.B("opc-array-size-field")}
-          />
-        ) : (
-          <Task.Fields.StreamRate />
-        )}
-        <Task.Fields.NaNFill />
-      </Flex.Box>
-    </>
-  );
-};
+const toTimeNode = ({ nodeId, nodeName, field }: ReadChannel): opcua.TimeNode => ({
+  nodeId,
+  nodeName,
+  field,
+});
 
 const convertNodeToChannel = (node: Device.ScannedNode): ReadChannel => ({
   key: node.field === "" ? node.nodeId : Device.nodeIdentity(node),
@@ -99,148 +55,186 @@ const convertNodeToChannel = (node: Device.ScannedNode): ReadChannel => ({
   field: node.field,
   channel: 0,
   disabled: false,
-  isIndex: false,
   dataType: node.dataType,
   name: "",
 });
 
-const getChannelKeyAndID: ChannelKeyAndIDGetter<ReadChannel> = ({ channel, key }) => ({
-  key: channel,
-  id: Task.getChannelNameID(key),
-});
+const toChannel = ({ nodeId, nodeName, field }: opcua.TimeNode): ReadChannel =>
+  convertNodeToChannel({
+    key: "",
+    name: nodeName,
+    nodeId,
+    field,
+    dataType: DataType.TIMESTAMP.toString(),
+    isArray: false,
+    nodeClass: "Variable",
+  });
 
-const resolve = (bindings: Device.Bindings, ch: ReadChannel) => ({
-  channel: Device.readChannel(bindings, ch),
+/**
+ * @returns a function that makes the entry the time of the task, or with null, puts
+ * the time node back in the channel list. The old time node goes back in the list in
+ * place of the entry, unless the list already reads it.
+ */
+const useSetTime = (): ((entry: ReadChannel | null) => void) => {
+  const ctx = Form.useContext();
+  return (entry) => {
+    const channels = ctx.get(path.config.channels).value;
+    const time = ctx.get(timePath, { optional: true })?.value;
+    const at = entry == null ? -1 : channels.findIndex(({ key }) => key === entry.key);
+    const next = channels.filter((_, i) => i !== at);
+    if (time != null) {
+      const back = toChannel(time);
+      const identity = Device.nodeIdentity(back);
+      if (!next.some((c) => Device.nodeIdentity(c) === identity))
+        next.splice(at === -1 ? next.length : at, 0, back);
+    }
+    ctx.batch(() => {
+      ctx.set(path.config.channels, next);
+      if (entry == null) ctx.remove(timePath);
+      else ctx.set(timePath, toTimeNode(entry));
+    });
+  };
+};
+
+const USE_AS_TIME_TOOLTIP = "Time every channel of the task by the value of this node";
+
+const UseAsTimeItem = ({ path }: ExtraItemProps<ReadChannel>): ReactElement | null => {
+  const ctx = Form.useContext();
+  const dataType = Form.useFieldValue(path.dataType, { optional: true });
+  const isPreview = Task.useIsPreview();
+  const setTime = useSetTime();
+  if (isPreview || !DataType.TIMESTAMP.equals(dataType ?? "")) return null;
+  return (
+    <Button.Button
+      variant="outlined"
+      size="small"
+      tooltip={USE_AS_TIME_TOOLTIP}
+      onClick={() => setTime(ctx.get(path).value)}
+    >
+      Use as time
+    </Button.Button>
+  );
+};
+
+const timeItem = Component.renderProp(UseAsTimeItem);
+
+const DRIVER_CLOCK = "Driver clock";
+
+const MOVE_TO_CHANNELS = "Move to channels";
+
+/** The node that gives the time of the task, or the Driver clock when it has none. */
+const TimeField = (): ReactElement => {
+  const time = Form.useFieldValue(timePath, { optional: true });
+  const state = Form.useFieldState(timePath, { optional: true });
+  Form.useStatusDisplay(state == null ? null : timePath);
+  const isPreview = Task.useIsPreview();
+  const setTime = useSetTime();
+  const status = state?.status;
+  return (
+    <Input.Item
+      label="Time"
+      padHelpText
+      helpText={status?.message}
+      status={status?.variant}
+      className={CSS.B("opc-time-field")}
+    >
+      <Flex.Box
+        x
+        align="center"
+        gap="small"
+        className={CSS.BE("opc-time-field", "value")}
+      >
+        {time == null ? (
+          <Text.Text level="p" color={8}>
+            {DRIVER_CLOCK}
+          </Text.Text>
+        ) : (
+          <Text.Text level="p" color={10} overflow="fade" title={time.nodeId}>
+            {primitive.isNonZero(time.nodeName) ? time.nodeName : time.nodeId}
+          </Text.Text>
+        )}
+        {time != null && !isPreview && (
+          <Button.Button
+            variant="text"
+            size="small"
+            tooltip={MOVE_TO_CHANNELS}
+            aria-label={MOVE_TO_CHANNELS}
+            onClick={() => setTime(null)}
+          >
+            <Icon.Close />
+          </Button.Button>
+        )}
+      </Flex.Box>
+    </Input.Item>
+  );
+};
+
+const DEFAULT_STREAM_RATE = opcua.readConfigZ.parse({}).streamRate;
+
+const Properties = (): ReactElement => {
+  const samplingType = Form.useFieldValue(path.config.sampling.type);
+  return (
+    <>
+      <Device.Select />
+      <Flex.Box x wrap>
+        <Form.Field<opcua.Sampling>
+          label="Sampling mode"
+          path={path.config.sampling}
+          onChange={({ type }, { get, set }) => {
+            if (type !== "unary") return;
+            const { value: sampleRate } = get(path.config.sampleRate);
+            set(path.config.streamRate, Math.min(DEFAULT_STREAM_RATE, sampleRate));
+          }}
+        >
+          {({ value, onChange }) => (
+            <Select.Buttons<opcua.SamplingType>
+              value={value.type}
+              onChange={(type: opcua.SamplingType) =>
+                onChange(type === "array" ? { type, size: 1 } : { type })
+              }
+            >
+              <Select.Item itemKey="unary">Scalar</Select.Item>
+              <Select.Item itemKey="array">Array</Select.Item>
+            </Select.Buttons>
+          )}
+        </Form.Field>
+        <TimeField />
+        <Task.Fields.SampleRate />
+        {samplingType === "array" ? (
+          <Task.Fields.Numeric
+            label="Array size"
+            path={deep.variant(path.config.sampling, "type", "array").size}
+            className={CSS.B("opc-array-size-field")}
+          />
+        ) : (
+          <Task.Fields.StreamRate />
+        )}
+        <Task.Fields.NaNFill />
+        <Task.FolderField />
+      </Flex.Box>
+    </>
+  );
+};
+
+const getChannel: ChannelGetter<ReadChannel> = (entry, key) => ({
+  path: entry.channel,
+  label: "Channel",
+  id: Task.getChannelNameID(key),
 });
 
 const TaskForm: FC = createForm<ReadChannel>({
   path: path.config.channels,
   convertNodeToChannel,
-  getChannelKeyAndID,
+  getChannel,
   contextMenuItems: Task.readChannelContextMenuItem,
-  children: isIndexItem,
-  resolve,
-  indexed: true,
+  getScaling: ({ scale, raw }) => ({ path: scale, rawPath: raw }),
+  children: timeItem,
+  timed: true,
   tareable: true,
 });
 
-interface DetermineIndexChannelParams {
-  client: Synnax;
-  config: ReadConfig;
-  target: Device.Target;
-  taskName: string;
-}
-
-const determineIndexChannel = async ({
-  client,
-  config,
-  target,
-  taskName,
-}: DetermineIndexChannelParams): Promise<channel.Key> => {
-  const indexChannelInTaskConfig = config.channels.find(({ isIndex }) => isIndex);
-  if (indexChannelInTaskConfig) {
-    const existingIndex = Device.readChannel(target.bindings, indexChannelInTaskConfig);
-    if (existingIndex)
-      try {
-        const { isIndex, key, name } = await client.channels.retrieve(existingIndex);
-        if (!isIndex)
-          throw new Error(
-            `${indexChannelInTaskConfig.nodeName} already exists as ${name}, which is not an index channel. Disable "use as index" on ${indexChannelInTaskConfig.nodeName} and reconfigure.`,
-          );
-        if (!target.bindings.indexes.includes(key)) target.bindings.indexes.push(key);
-        Device.bindRead(target.bindings, indexChannelInTaskConfig, key);
-        return key;
-      } catch (e) {
-        if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
-      }
-    const { key } = await client.channels.create({
-      name: channel.escapeInvalidName(indexChannelInTaskConfig.nodeName, true),
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    target.bindings.indexes.push(key);
-    Device.bindRead(target.bindings, indexChannelInTaskConfig, key);
-    return key;
-  }
-
-  // A channel that already exists gives its index.
-  for (const ch of config.channels) {
-    const existingChannelKey = Device.readChannel(target.bindings, ch);
-    if (existingChannelKey)
-      try {
-        const { index } = await client.channels.retrieve(existingChannelKey);
-        if (!target.bindings.indexes.includes(index))
-          target.bindings.indexes.push(index);
-        return index;
-      } catch (e) {
-        if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
-      }
-  }
-
-  const idxCh = await client.channels.create({
-    name: `${channel.escapeInvalidName(target.name)}_time_for_${channel.escapeInvalidName(taskName)}`,
-    dataType: "timestamp",
-    isIndex: true,
-  });
-  target.bindings.indexes.push(idxCh.key);
-  return idxCh.key;
-};
-
-const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
-  client,
-  config,
-  name,
-) => {
-  if (config.device == null) throw new Error("Select a server for the task");
-  const target = await Device.retrieveTarget(client, config.device);
-  const before = deep.copy(target.bindings);
-
-  const index = await determineIndexChannel({
-    client,
-    target,
-    config,
-    taskName: name,
-  });
-
-  const toCreate: ReadChannel[] = [];
-  for (const ch of config.channels) {
-    const exKey = Device.readChannel(target.bindings, ch);
-    if (!exKey) {
-      toCreate.push(ch);
-      continue;
-    }
-    try {
-      const rCh = await client.channels.retrieve(exKey);
-      if (rCh.index !== index)
-        throw new Error(
-          `Channel ${ch.nodeName} already exists as ${rCh.name}. Move all channels from ${name} to the task that reads ${rCh.name}.`,
-        );
-    } catch (e) {
-      if (NotFoundError.matches(e)) toCreate.push(ch);
-      else throw errors.fromUnknown(e);
-    }
-  }
-  if (toCreate.length > 0) {
-    const channels = await client.channels.create(
-      toCreate.map(({ name, nodeName, dataType }) => ({
-        dataType,
-        name: primitive.isNonZero(name)
-          ? name
-          : channel.escapeInvalidName(nodeName, true),
-        index,
-      })),
-    );
-    channels.forEach(({ key }, i) =>
-      Device.bindRead(target.bindings, toCreate[i], key),
-    );
-  }
-  config.channels = config.channels.map((c) => ({
-    ...c,
-    channel: Device.readChannel(target.bindings, c),
-  }));
-  await Device.writeBindings(client, target.key, before, target.bindings);
-  return [config, target.rack];
-};
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(Form.useFieldValue(path.config.channels)));
 
 export const Read = Task.wrapForm({
   type: "opc_read",
@@ -248,5 +242,6 @@ export const Read = Task.wrapForm({
   Form: TaskForm,
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
-  onConfigure,
+  saveRule: READ_RATES,
+  useRedeployTooltip,
 });

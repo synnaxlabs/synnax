@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import type { color } from "@/color";
 import { log } from "@/log";
+import type { text } from "@/text";
 
 const createChannelEntry = (
   channel: number,
@@ -294,19 +295,48 @@ describe("log reducer", () => {
     });
   });
 
+  describe("setTextStyle", () => {
+    const large: text.Ref = { type: "fixed", size: 27, weight: 600 };
+    it("should set the text style", () => {
+      expect(
+        apply(createEmpty(), log.setTextStyle({ textStyle: large })).textStyle,
+      ).toEqual(large);
+    });
+    it("should round-trip the previous text style", () => {
+      const state = createEmpty();
+      expect(
+        roundTrip(state, log.setTextStyle({ textStyle: large })).textStyle,
+      ).toEqual(state.textStyle);
+    });
+  });
+
+  describe("setTextColor", () => {
+    const red: color.Ref = { type: "fixed", value: xcolor.construct("#ff0000") };
+    it("should set the color", () => {
+      expect(
+        apply(createEmpty(), log.setTextColor({ textColor: red })).textColor,
+      ).toEqual(red);
+    });
+    it("should round-trip a log with no color", () => {
+      expect(
+        roundTrip(createEmpty(), log.setTextColor({ textColor: red })).textColor,
+      ).toBeUndefined();
+    });
+  });
+
   describe("setTimestampPrecision", () => {
     it("should set the precision", () => {
       expect(
-        apply(createEmpty(), log.setTimestampPrecision({ timestampPrecision: 3 }))
+        apply(createEmpty(), log.setTimestampPrecision({ timestampPrecision: 6 }))
           .timestampPrecision,
-      ).toEqual(3);
+      ).toEqual(6);
     });
-    it("should round-trip the previous precision", () => {
-      const state = createEmpty({ timestampPrecision: 1 });
+    it("should round-trip a previous precision of 0", () => {
+      const state = createEmpty({ timestampPrecision: 0 });
       expect(
         roundTrip(state, log.setTimestampPrecision({ timestampPrecision: 2 }))
           .timestampPrecision,
-      ).toEqual(1);
+      ).toEqual(0);
     });
   });
 
@@ -410,6 +440,14 @@ describe("log reducer", () => {
 describe("group and project patches", () => {
   const G1 = "11111111-1111-4111-8111-111111111111";
   const G2 = "22222222-2222-4222-8222-222222222222";
+  it.each(["group", "project"] as const)(
+    "should clear the %s with a set of null, as the Core sends it",
+    (field) => {
+      const doc = createEmpty({ group: G1, project: G2 });
+      const { next } = log.reduceAll(doc, [log.set({ path: [field], value: null })]);
+      expect(next).not.toHaveProperty(field);
+    },
+  );
   it("should move the document into the group", () => {
     const doc = createEmpty();
     expect(

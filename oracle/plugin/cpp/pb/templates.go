@@ -15,7 +15,6 @@ import (
 )
 
 var templateFuncs = template.FuncMap{
-	"join": strings.Join,
 	"needsSemicolon": func(s string) bool {
 		trimmed := strings.TrimSpace(s)
 		if len(trimmed) == 0 {
@@ -77,7 +76,7 @@ inline std::pair<{{if .IsIntEnum}}{{.CppName}}{{else}}std::string{{end}}, x::err
 {{- range .Values}}
     case {{$enum.PBNamespace}}::{{.PBValue}}: return {{lbrace}}{{.CppValue}}, x::errors::NIL};
 {{- end}}
-    default: return {{lbrace}}{{lbrace}}}, x::errors::Error("unrecognized {{.Name}} protobuf value")};
+    default: return {{lbrace}}{{lbrace}}}, x::errors::Error(x::errors::DECODE, "unrecognized {{.Name}} protobuf value")};
     }
 }
 {{- end}}
@@ -107,10 +106,10 @@ inline std::pair<{{.CppType}}, x::errors::Error> {{.Name}}_from_proto(const {{.P
 {{- range .Translators}}
 {{- if .IsGeneric}}
 
-template <typename {{.TypeParamNames}}>
+template <{{range $i, $p := .TypeParams}}{{if $i}}, {{end}}typename {{$p.Name}}{{end}}>
 inline std::pair<{{.PBNamespace}}::{{.PBName}}, x::errors::Error> {{.CppName}}<{{.TypeParamNames}}>::to_proto() const {
     {{.PBNamespace}}::{{.PBName}} pb;
-{{- range .Fields}}
+{{- range (or .AllFields .Fields)}}
 {{- if .IsGenericField}}
     if constexpr (std::is_same_v<{{.TypeParamName}}, x::json::json>) {
         {{.ForwardJSONExpr}}{{if needsSemicolon .ForwardJSONExpr}};{{end}}
@@ -124,12 +123,12 @@ inline std::pair<{{.PBNamespace}}::{{.PBName}}, x::errors::Error> {{.CppName}}<{
     return {pb, x::errors::NIL};
 }
 
-template <typename {{.TypeParamNames}}>
+template <{{range $i, $p := .TypeParams}}{{if $i}}, {{end}}typename {{$p.Name}}{{end}}>
 inline std::pair<{{.CppName}}<{{.TypeParamNames}}>, x::errors::Error> {{.CppName}}<{{.TypeParamNames}}>::from_proto(
     const {{.PBNamespace}}::{{.PBName}}& pb
 ) {
     {{.CppName}}<{{.TypeParamNames}}> cpp;
-{{- range .Fields}}
+{{- range (or .AllFields .Fields)}}
 {{- if .IsGenericField}}
     if constexpr (std::is_same_v<{{.TypeParamName}}, x::json::json>) {
         {{.BackwardJSONExpr}}{{if needsSemicolon .BackwardJSONExpr}};{{end}}
@@ -204,6 +203,12 @@ inline std::pair<{{.CppName}}, x::errors::Error> {{.CppName}}::from_proto(
     {{.CppName}} cpp;
 {{- if .ElementNeedsConvert}}
     if (auto err = x::pb::from_proto_repeated<{{.ElementType}}>(cpp, pb.values())) return {{lbrace}}{{lbrace}}}, err};
+{{- else if .ElementNarrowType}}
+    for (const auto& item : pb.values()) {
+        auto [v, err] = x::pb::narrow<{{.ElementNarrowType}}>(item);
+        if (err) return {{lbrace}}{{lbrace}}}, err};
+        cpp.push_back(v);
+    }
 {{- else}}
     for (const auto& item : pb.values()) cpp.push_back(item);
 {{- end}}
@@ -251,7 +256,7 @@ inline std::pair<{{.CppName}}, x::errors::Error> {{.SnakeName}}_from_proto(const
     }
 {{- end}}
     default:
-        return {{lbrace}}{{lbrace}}}, x::errors::Error(x::errors::VALIDATION, "{{.CppName}}: no variant set")};
+        return {{lbrace}}{{lbrace}}}, x::errors::Error(x::errors::DECODE, "{{.CppName}}: no variant set")};
     }
 }
 {{- end}}

@@ -7,28 +7,113 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
+#include <chrono>
 #include <utility>
 #include <vector>
 
 #include "absl/log/log.h"
 
+#include "client/cpp/synnax.h"
+
 #include "driver/errors/errors.h"
 #include "driver/pipeline/control.h"
 
 namespace driver::pipeline {
+namespace {
+/// @brief holds the newest series of each channel while the sink takes no commands.
+class Held {
+    struct Command {
+        synnax::channel::Key channel;
+        x::telem::Series series;
+        std::chrono::steady_clock::time_point at;
+        /// @brief true once the command replaced one with another value.
+        bool skips = false;
+    };
+    std::vector<Command> commands;
+
+    /// @returns whether a and b end in the same command.
+    static bool same(const x::telem::Series &a, const x::telem::Series &b) {
+        if (a.empty() || b.empty()) return a.empty() == b.empty();
+        return a.at(-1) == b.at(-1);
+    }
+
+public:
+    [[nodiscard]] bool empty() const { return this->commands.empty(); }
+
+    void clear() { this->commands.clear(); }
+
+    /// @brief holds each command of arrival, unless a newer one of its channel is held.
+    void add(const Arrival &arrival) {
+        for (const auto &[key, series]: arrival.frame) {
+            const auto it = std::ranges::find(this->commands, key, &Command::channel);
+            if (it == this->commands.end()) {
+                this->commands.push_back({key, series.shallow_copy(), arrival.at});
+                continue;
+            }
+            it->skips = it->skips || !same(it->series, series);
+            if (arrival.at < it->at) continue;
+            it->series = series.shallow_copy();
+            it->at = arrival.at;
+        }
+    }
+
+    /// @returns the channels whose held command replaced one with another value.
+    [[nodiscard]] std::vector<synnax::channel::Key> skipped() const {
+        std::vector<synnax::channel::Key> channels;
+        for (const auto &c: this->commands)
+            if (c.skips) channels.push_back(c.channel);
+        return channels;
+    }
+
+    /// @brief removes the commands that arrived before oldest.
+    /// @returns their channels.
+    std::vector<synnax::channel::Key>
+    expire(const std::chrono::steady_clock::time_point oldest) {
+        std::vector<synnax::channel::Key> channels;
+        std::erase_if(this->commands, [&](const Command &c) {
+            if (c.at >= oldest) return false;
+            channels.push_back(c.channel);
+            return true;
+        });
+        return channels;
+    }
+
+    /// @returns when each held command arrived.
+    [[nodiscard]] ArrivalTimes times() const {
+        ArrivalTimes times;
+        times.by_channel.reserve(this->commands.size());
+        for (const auto &c: this->commands)
+            times.by_channel.emplace_back(c.channel, c.at);
+        return times;
+    }
+
+    [[nodiscard]] x::telem::Frame frame() const {
+        x::telem::Frame frame(this->commands.size());
+        for (const auto &c: this->commands)
+            frame.emplace(c.channel, c.series.shallow_copy());
+        return frame;
+    }
+};
+}
+
 Control::Control(
     const std::shared_ptr<synnax::Synnax> &client,
     const synnax::framer::StreamerConfig &streamer_config,
     const std::shared_ptr<Sink> &sink,
     const x::breaker::Config &breaker_config,
-    std::string thread_name
+    std::string thread_name,
+    const x::telem::TimeSpan max_command_age,
+    std::function<std::chrono::steady_clock::time_point()> now
 ):
     Control(
         std::make_shared<SynnaxStreamerFactory>(client),
         streamer_config,
         sink,
         breaker_config,
-        std::move(thread_name)
+        std::move(thread_name),
+        max_command_age,
+        std::move(now)
     ) {}
 
 Control::Control(
@@ -36,12 +121,16 @@ Control::Control(
     synnax::framer::StreamerConfig streamer_config,
     std::shared_ptr<Sink> sink,
     const x::breaker::Config &breaker_config,
-    std::string thread_name
+    std::string thread_name,
+    const x::telem::TimeSpan max_command_age,
+    std::function<std::chrono::steady_clock::time_point()> now
 ):
     Base(breaker_config, std::move(thread_name)),
     factory(std::move(streamer_factory)),
     config(std::move(streamer_config)),
-    sink(std::move(sink)) {
+    sink(std::move(sink)),
+    max_command_age(max_command_age),
+    now(std::move(now)) {
     this->config.on_missed = [this] {
         LOG(WARNING) << "[control] the Core dropped commands because the pipeline "
                         "fell behind";
@@ -51,6 +140,8 @@ Control::Control(
 
 void Control::interrupt() {
     std::lock_guard lock{this->streamer_mu};
+    // A close_send alone lets a silent Core hold the pipeline until it answers.
+    if (this->canceler != nullptr) this->canceler->cancel();
     if (this->streamer != nullptr) this->streamer->close_send();
 }
 
@@ -62,12 +153,14 @@ void Control::stopped_with_err(const x::errors::Error &err) {
     this->sink->stopped_with_err(err);
 }
 
-x::errors::Error
-Control::set_channels(const std::vector<synnax::channel::Key> &channels) {
+x::errors::Error Control::set_channels(
+    const std::vector<synnax::channel::Key> &channels,
+    const synnax::framer::Units &units
+) {
     std::lock_guard lock{this->streamer_mu};
     if (this->streamer != nullptr)
-        if (const auto err = this->streamer->set_channels(channels)) return err;
-    this->config.channels = channels;
+        if (const auto err = this->streamer->set_channels(channels, units)) return err;
+    this->config.set_channels(channels, units);
     return x::errors::NIL;
 }
 
@@ -77,19 +170,25 @@ void Control::waiting(const x::errors::Error &err) {
 
 bool Control::run_once() {
     synnax::framer::StreamerConfig config;
+    const auto canceler = this->start_open();
     {
         std::lock_guard lock{this->streamer_mu};
         config = this->config;
+        this->canceler = canceler;
     }
-    auto [s, open_err] = this->factory->open_streamer(config, this->start_open());
+    auto [s, open_err] = this->factory->open_streamer(config, canceler);
     const bool cancelled = this->end_open();
     x::errors::Error set_err;
     {
         std::lock_guard lock{this->streamer_mu};
         this->streamer = std::move(s);
         // A set_channels that ran during the open missed this streamer.
-        if (this->streamer != nullptr && this->config.channels != config.channels)
-            set_err = this->streamer->set_channels(this->config.channels);
+        if (this->streamer != nullptr && (this->config.channels != config.channels ||
+                                          this->config.units != config.units))
+            set_err = this->streamer->set_channels(
+                this->config.channels,
+                this->config.units
+            );
     }
     if (cancelled && open_err.matches(x::errors::CANCELLED)) return false;
     if (open_err) {
@@ -110,8 +209,8 @@ bool Control::run_once() {
         return false;
     }
     this->breaker.reset_unlimited();
-    // A streamer that opened only its local half reports its Core error after this,
-    // so the sink never takes the open for a Core that it has not reached.
+    // A streamer that opened only its local half reports its Core error after this, so
+    // the sink never takes the open for a Core that it has not reached.
     this->sink->opened();
     this->streamer->watch_core([sink = this->sink](const x::errors::Error &err) {
         if (err)
@@ -121,15 +220,45 @@ bool Control::run_once() {
     });
 
     x::errors::Error sink_err = x::errors::NIL;
+    const bool bounded = this->max_command_age > x::telem::TimeSpan::ZERO();
+    Held held;
     while (breaker.running()) {
-        auto [cmd_frame, cmd_err] = this->streamer->read();
-        if (cmd_err) break;
-        if (sink_err = this->sink->write(cmd_frame); sink_err) {
-            if (sink_err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
-                breaker.wait(sink_err.message()))
+        Arrival cmd;
+        if (held.empty()) {
+            auto waiting = bounded ? this->streamer->poll() : std::nullopt;
+            if (waiting.has_value())
+                cmd = std::move(*waiting);
+            else {
+                auto [frame, cmd_err] = this->streamer->read();
+                if (cmd_err) break;
+                cmd = {std::move(frame), this->now()};
+            }
+        }
+        const auto oldest = this->now() - this->max_command_age.chrono();
+        if (bounded && (!held.empty() || cmd.at < oldest)) {
+            held.add(cmd);
+            while (const auto newer = this->streamer->poll())
+                held.add(*newer);
+            if (const auto late = held.expire(oldest); !late.empty()) {
+                this->sink->dropped(late);
+                // The report can wait on the Core, so the rest get a new age check.
                 continue;
+            }
+            cmd.frame = held.frame();
+        }
+        this->sink->arrived(held.empty() ? ArrivalTimes{.at = cmd.at} : held.times());
+        if (auto err = this->sink->write(cmd.frame)) {
+            if (err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
+                breaker.wait(err.message())) {
+                if (bounded && held.empty()) held.add(cmd);
+                continue;
+            }
+            sink_err = err;
             break;
         }
+        if (const auto skipped = held.skipped(); !skipped.empty())
+            this->sink->skipped(skipped);
+        held.clear();
         this->breaker.reset();
     }
     x::errors::Error close_err;
@@ -140,10 +269,9 @@ bool Control::run_once() {
         // channels of the next open.
         this->streamer = nullptr;
     }
-    // A stop that came as the streamer opened cancels the streamer as well.
-    if (cancelled && close_err.matches(x::errors::CANCELLED))
+    if (canceler->is_cancelled() && close_err.matches(x::errors::CANCELLED))
         close_err = x::errors::NIL;
-    if (this->wait_for_core(close_err, true)) return true;
+    if (!sink_err && this->wait_for_core(close_err, true)) return true;
     if (sink_err)
         this->sink->stopped_with_err(sink_err);
     else if (close_err)
@@ -166,9 +294,11 @@ void SynnaxStreamer::close_send() {
     this->internal.close_send();
 }
 
-x::errors::Error
-SynnaxStreamer::set_channels(const std::vector<synnax::channel::Key> &channels) {
-    return this->internal.set_channels(channels);
+x::errors::Error SynnaxStreamer::set_channels(
+    const std::vector<synnax::channel::Key> &channels,
+    const synnax::framer::Units &units
+) {
+    return this->internal.set_channels(channels, units);
 }
 
 SynnaxStreamerFactory::SynnaxStreamerFactory(

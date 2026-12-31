@@ -25,8 +25,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -83,7 +83,7 @@ func valueBinding(m icd.Message, i int, v map[string]any) map[string]any {
 	return map[string]any{"type": "value", "field": fieldKey(m, i), "value": v}
 }
 
-func writeConfig(dev device.Device, targets ...map[string]any) msgpack.EncodedJSON {
+func writeConfig(dev mqttbroker.Broker, targets ...map[string]any) msgpack.EncodedJSON {
 	return msgpack.EncodedJSON{"device": dev.Key, "targets": lo.ToAnySlice(targets)}
 }
 
@@ -91,15 +91,15 @@ var _ = Describe("Write task", func() {
 	var (
 		broker  *testBroker
 		rackKey rack.Key
-		dev     device.Device
+		dev     mqttbroker.Broker
 		factory driver.Factory
 	)
 
 	BeforeEach(func(ctx SpecContext) {
-		broker = startBroker(0)
+		broker = startBroker()
 		broker.collect("#")
 		rackKey = createRack(ctx)
-		dev = createBrokerDevice(ctx, rackKey, broker.port, nil)
+		dev = createBroker(ctx, rackKey, broker.port)
 		factory = newFactory(64)
 	})
 
@@ -130,7 +130,7 @@ var _ = Describe("Write task", func() {
 		}))
 		defer func() { Expect(w.Close()).To(Succeed()) }()
 		e := Eventually(func(g Gomega) {
-			g.Expect(w.Write(fr.ShallowCopy())).To(BeTrue())
+			g.Expect(w.Write(frame.Alloc(fr.Count()).Extend(fr))).To(BeTrue())
 			check(g)
 		})
 		if len(intervals) > 0 {
@@ -530,9 +530,6 @@ var _ = Describe("Write task", func() {
 				target := fieldTarget(ctx, "plant/reconnect", ch, field)
 				start(ctx, writeConfig(dev, target))
 				Eventually(broker.clientCount).Should(Equal(1))
-				// Each attempt waits twice as long as the one before it. The attempts
-				// of the test interval come 0.2, 0.6, and 1.4 s after the drop. With
-				// the default of 1 s, only one attempt comes in the first 2 s.
 				broker.refusing.Store(true)
 				broker.dropClients()
 				Eventually(broker.refused.Load, 2*time.Second).
@@ -554,7 +551,7 @@ var _ = Describe("Write task", func() {
 						To(MatchRegexp(`^Skipped [\d,]+ of [\d,]+ commands?$`))
 					g.Expect(stat.Description).To(Equal(
 						"Command for target plant/nan: message Command: field v: " +
-							"NaN is not a JSON number: validation error",
+							"NaN is not a JSON number",
 					))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				})
@@ -582,7 +579,7 @@ var _ = Describe("Write task", func() {
 				g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 				g.Expect(stat.Description).To(Equal(
 					"Command for target plant/max: message Command: field v: " +
-						"120 is above the max 100: validation error",
+						"120 is above the max 100",
 				))
 			})
 			command(ctx, ch, telem.NewSeriesV(100.0), func(g Gomega) {
@@ -591,6 +588,42 @@ var _ = Describe("Write task", func() {
 				))
 			})
 		})
+
+		It("Should send each command in the type it had at the start after a type "+
+			"change",
+			func(ctx SpecContext) {
+				ch := createVirtual(ctx, telem.Int32T)
+				t, _ := start(ctx, writeConfig(dev, fieldTarget(
+					ctx, "plant/type", ch, jsonField("v", "/v", icd.FloatJSONField{}),
+				)))
+				old := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{ch.Key()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
+				}))
+				changeDataType(ctx, ch, telem.Float64T)
+				Eventually(func(g Gomega) {
+					g.Expect(old.Write(
+						frame.NewUnary(ch.Key(), telem.NewSeriesV[int32](5)),
+					)).To(BeTrue())
+					g.Expect(payloads("plant/type")).To(ContainElement(`{"v":5}`))
+				}).Should(Succeed())
+				Expect(old.Close()).To(Succeed())
+				command(ctx, ch, telem.NewSeriesV(7.0, 2.5), func(g Gomega) {
+					g.Expect(payloads("plant/type")).To(ContainElement(`{"v":7}`))
+					stat := taskStatus(ctx, t)
+					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+					g.Expect(stat.Message).
+						To(MatchRegexp(`^Skipped [\d,]+ of [\d,]+ commands$`))
+					g.Expect(stat.Description).To(HavePrefix(
+						"Command for target plant/type: channel " + ch.Name + ": ",
+					))
+					g.Expect(stat.Details.Running).To(BeTrue())
+				})
+				Expect(payloads("plant/type")).
+					To(HaveEach(BeElementOf(`{"v":5}`, `{"v":7}`)))
+			},
+		)
 
 		It("Should clear the warning of a dropped command with no new command",
 			func(ctx SpecContext) {
@@ -618,8 +651,8 @@ var _ = Describe("Write task", func() {
 					ctx, "plant/outage", ch, jsonField("v", "/v", icd.FloatJSONField{}),
 				)))
 				Eventually(broker.clientCount).Should(Equal(1))
-				port := broker.port
-				broker.stop()
+				broker.refusing.Store(true)
+				broker.dropClients()
 				Eventually(func(g Gomega) {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
@@ -636,8 +669,7 @@ var _ = Describe("Write task", func() {
 					To(BeTrue())
 				Expect(w.Close()).To(Succeed())
 
-				broker = startBroker(port)
-				broker.collect("#")
+				broker.refusing.Store(false)
 				Eventually(
 					func() status.Variant { return taskStatus(ctx, t).Variant },
 					10*time.Second,
@@ -718,6 +750,33 @@ var _ = Describe("Write task", func() {
 		},
 		Entry("with a token that never completes", false),
 		Entry("with a call that blocks", true),
+	)
+
+	DescribeTable("Should connect again while the old client still blocks a publish",
+		func(ctx SpecContext, closeConn func(context.Context)) {
+			stall := newPublishStall(true)
+			factory = stall.factory()
+			ch := createVirtual(ctx, telem.Float64T)
+			start(ctx, writeConfig(dev, fieldTarget(
+				ctx, "plant/blocked", ch, jsonField("v", "/v", icd.FloatJSONField{}),
+			)))
+			DeferCleanup(stall.release)
+			stall.armed.Store(true)
+			command(ctx, ch, telem.NewSeriesV(1.0), func(g Gomega) {
+				g.Expect(stall.stalled.Load()).To(BeTrue())
+			})
+			connects := len(broker.connectedIDs())
+			closeConn(ctx)
+			Eventually(broker.connectedIDs, 5*time.Second).
+				Should(HaveLen(connects + 1))
+			Expect(publishWatchers()).To(BeNumerically(">", 0))
+		},
+		Entry("for an edit of the broker", func(ctx context.Context) {
+			editBroker(ctx, dev, "client_id", "line-12")
+		}),
+		Entry("for a dropped connection", func(context.Context) {
+			broker.dropClients()
+		}),
 	)
 
 	Describe("Configuration errors", func() {
@@ -889,7 +948,7 @@ var _ = Describe("Write task", func() {
 					ch := createVirtual(ctx, telem.Float64T)
 					return writeConfig(dev, messageTarget(
 						"plant/x", ic, m, channelBinding(m, 0, ch),
-					)), "target plant/x: the ICD Plant does not have the message"
+					)), "target plant/x: the ICD " + ic.Name + " does not have the message"
 				},
 			),
 			Entry("a message that binds no channels",

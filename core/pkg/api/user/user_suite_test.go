@@ -19,11 +19,14 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	apiuser "github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -43,6 +46,8 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 var (
 	db          *gorp.DB
 	passwordSvc *password.Service
+	apiKeySvc   *apikey.Service
+	authSvc     *auth.Service
 	userSvc     *user.Service
 	apiSvc      *apiuser.Service
 	rbacSvc     *rbac.Service
@@ -62,11 +67,18 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
 	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+		Cipher:     secrettestutil.NewCipher(),
 		DB:         db,
 		WeakHashes: new(true),
 	}))
 	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
 		DB: db,
+	}))
+	apiKeySvc = MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{DB: db}))
+	authSvc = MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
+		DB:             db,
+		Authenticators: auth.Authenticators{Password: passwordSvc, APIKey: apiKeySvc},
+		Disabled:       userSvc.Disabled,
 	}))
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: db,
@@ -81,7 +93,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			ctx,
 			userSvc,
 			passwordSvc,
-			auth.Credentials{Username: "api-user-suite-root", Password: "p"},
+			auth.Credentials{
+				Username: "api-user-suite-root",
+				Password: "synnax-password",
+			},
 			rbacSvc.Builtin.OwnerKey,
 		),
 	)
@@ -89,15 +104,17 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:   db,
 		RBAC: rbacSvc,
 		User: userSvc,
+		Auth: authSvc,
 	}))
 	root = findRoot(ctx, userSvc)
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders: taskconfig.NewHolders(),
-		DB:      db,
-		RBAC:    rbacSvc,
-		Held:    apiauth.HeldTables(),
+		IdempotencySecret: []byte("secret"),
+		Holders:           taskconfig.NewHolders(),
+		DB:                db,
+		RBAC:              rbacSvc,
+		Held:              apiauth.HeldTables(),
 	}))
-	create = bind.Write(binder, apiSvc.Create)
+	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
@@ -130,7 +147,11 @@ func rootCtx(ctx SpecContext) freighter.Context {
 }
 
 // hash hashes plaintext with svc.
-func hash(svc *password.Service, plaintext string) password.Hash {
+func hash(
+	ctx context.Context,
+	svc *password.Service,
+	plaintext string,
+) password.Hash {
 	GinkgoHelper()
-	return MustSucceed(svc.Hash(plaintext))
+	return MustSucceed(svc.Hash(ctx, plaintext))
 }

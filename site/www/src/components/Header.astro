@@ -14,8 +14,10 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import Arrow from "@/components/common/Arrow.astro";
 import { Nav } from "@/components/Nav";
+import { DOWNLOAD_URL, EMAIL_DOWNLOAD_URL } from "@/download";
 import Drawer from "@synnaxlabs/site-common/Drawer.astro";
 import MenuButton from "@synnaxlabs/site-common/MenuButton.astro";
+import { contactHref } from "@/components/contact/link";
 ---
 
 <Flex.Box className="header" el="header" justify="center" align="center" empty>
@@ -28,14 +30,15 @@ import MenuButton from "@synnaxlabs/site-common/MenuButton.astro";
                 <Nav />
             </div>
             <Flex.Box x gap="small" align="center" className="header-actions">
-                <Button.Button href="/#contact" className="header-contact">
+                <Button.Button href={contactHref("header")} className="header-contact">
                     Talk to an engineer
                 </Button.Button>
                 <Button.Button
                     variant="filled"
-                    href="https://docs.synnaxlabs.com/releases/desktop/download"
+                    href={DOWNLOAD_URL}
                     data-event="desktop_download_clicked"
                     data-location="header"
+                    className="header-download"
                 >
                     Download
                 </Button.Button>
@@ -74,28 +77,57 @@ import MenuButton from "@synnaxlabs/site-common/MenuButton.astro";
             Docs
         </a>
         <Divider.Divider x className="mobile-drawer-divider" />
-        <Flex.Box y gap="small" className="mobile-drawer-cta">
+        <Flex.Box
+            y
+            gap="small"
+            className="mobile-drawer-cta mobile-drawer-cta__computer"
+        >
             <Button.Button
                 variant="filled"
+                href={DOWNLOAD_URL}
+                data-event="desktop_download_clicked"
+                data-location="drawer"
                 size="huge"
                 level="p"
                 full="x"
                 justify="center"
-                href="https://docs.synnaxlabs.com/releases/desktop/download"
-                data-event="desktop_download_clicked"
-                data-location="drawer"
             >
                 Download Synnax Desktop
                 <Arrow direction="down" />
             </Button.Button>
             <Button.Button
+                href={contactHref("drawer")}
                 size="huge"
                 level="p"
                 full="x"
                 justify="center"
-                href="/#contact"
             >
                 Talk to an engineer
+                <Arrow direction="right" />
+            </Button.Button>
+        </Flex.Box>
+        <Flex.Box y gap="small" className="mobile-drawer-cta mobile-drawer-cta__phone">
+            <Button.Button
+                variant="filled"
+                href={contactHref("drawer")}
+                size="huge"
+                level="p"
+                full="x"
+                justify="center"
+            >
+                Talk to an engineer
+                <Arrow direction="right" />
+            </Button.Button>
+            <Button.Button
+                href={EMAIL_DOWNLOAD_URL}
+                data-event="desktop_link_email_clicked"
+                data-location="drawer"
+                size="huge"
+                level="p"
+                full="x"
+                justify="center"
+            >
+                Email me the download link
                 <Arrow direction="right" />
             </Button.Button>
         </Flex.Box>
@@ -347,6 +379,30 @@ import MenuButton from "@synnaxlabs/site-common/MenuButton.astro";
         }
 
         .mobile-drawer {
+            display: flex;
+        }
+    }
+
+    .mobile-drawer .mobile-drawer-cta__phone {
+        display: none;
+    }
+
+    /* Desktop does not run on phones and tablets. A narrow window on a computer keeps
+       the download. */
+    @media (pointer: coarse) {
+        .header-actions .header-download {
+            display: none;
+        }
+
+        .header-actions .header-contact {
+            display: flex;
+        }
+
+        .mobile-drawer .mobile-drawer-cta__computer {
+            display: none;
+        }
+
+        .mobile-drawer .mobile-drawer-cta__phone {
             display: flex;
         }
     }

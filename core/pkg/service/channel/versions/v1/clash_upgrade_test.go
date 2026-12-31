@@ -14,11 +14,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc/parser"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	groupv2 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -43,14 +43,22 @@ var _ = Describe("NewClashMigration of a v0.62 store", func() {
 			Group:       folder,
 		}
 	}
-	folder := func(key uuid.UUID, name string) groupv1.Group {
-		return groupv1.Group{Key: key, Name: name, Scope: resource.TypeChannel}
+	folder := func(key uuid.UUID, name string) groupv2.Group {
+		return groupv2.Group{Key: key, Name: name, Scope: resource.TypeChannel}
 	}
-	run := func(ctx SpecContext, channels []v1.Channel, folders ...groupv1.Group) {
+	run := func(ctx SpecContext, channels []v1.Channel, folders ...groupv2.Group) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[v1.Key, v1.Channel](db).Set(ctx, channels...)).
+		Expect(
+			gorp.WrapWriter[v1.Key, *v1.Channel](
+				db,
+			).Set(ctx, lo.ToSlicePtr(channels)...),
+		).
 			To(Succeed())
-		Expect(gorp.WrapWriter[groupv1.Key, groupv1.Group](db).Set(ctx, folders...)).
+		Expect(
+			gorp.WrapWriter[groupv2.Key, *groupv2.Group](
+				db,
+			).Set(ctx, lo.ToSlicePtr(folders)...),
+		).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:        db,
@@ -58,16 +66,16 @@ var _ = Describe("NewClashMigration of a v0.62 store", func() {
 			Migrations: []gorp.Migration{
 				v1.NameRuleMigration,
 				v1.NewClashMigration(host),
-				v1.NewCalculationTextMigration(parser.Config{}),
+				v1.CalculationTextMigration,
 			},
 		})).To(Succeed())
 	}
 	expressionOf := func(ctx SpecContext, local v1.LocalKey) string {
 		GinkgoHelper()
 		var c v1.Channel
-		Expect(gorp.NewRetrieve[v1.Key, v1.Channel]().
-			Where(gorp.MatchKeys[v1.Key, v1.Channel](channel(local, "", nil).Key())).
-			Entry(&c).
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.Channel]().
+			Where(gorp.MatchKeys[v1.Key, *v1.Channel](channel(local, "", nil).Key())),
+			&c).
 			Exec(ctx, db)).To(Succeed())
 		return c.Expression
 	}
@@ -89,21 +97,24 @@ var _ = Describe("NewClashMigration of a v0.62 store", func() {
 			))
 		})
 
-	It("Should write the new name of the channel that v0.62 bound when a channel in "+
-		"another folder keeps the old name", func(ctx SpecContext) {
-		calc := channel(3, "doubled", nil)
-		calc.Expression = "return Metrics * 2"
-		run(
-			ctx,
-			// v0.62 bound "Metrics" to the higher key, the top-level channel.
-			[]v1.Channel{
-				channel(1, v1.MetricsFolder, &first),
-				channel(2, v1.MetricsFolder, nil),
-				calc,
-			},
-			folder(first, "Plant"),
-			folder(second, v1.MetricsFolder),
-		)
-		Expect(expressionOf(ctx, 3)).To(Equal("return Metrics_2 * 2"))
-	})
+	It(
+		"Should write the new name of the channel with the highest key when a channel in "+
+			"another folder keeps the old name",
+		func(ctx SpecContext) {
+			calc := channel(3, "doubled", nil)
+			calc.Expression = "return Metrics * 2"
+			run(
+				ctx,
+				// "Metrics" reads the higher key, the top-level channel.
+				[]v1.Channel{
+					channel(1, v1.MetricsFolder, &first),
+					channel(2, v1.MetricsFolder, nil),
+					calc,
+				},
+				folder(first, "Plant"),
+				folder(second, v1.MetricsFolder),
+			)
+			Expect(expressionOf(ctx, 3)).To(Equal("return Metrics_2 * 2"))
+		},
+	)
 })

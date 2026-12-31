@@ -68,16 +68,22 @@ checked against GH_WEBHOOK_SECRET; steps are polled from five running runs per
 cycle, and the queue is rebuilt from the API every 5 minutes. Runner names and labels
 persist in registry.json so a removed runner keeps reporting.
 
-Scaler (scaler.py): starts stopped runners when jobs queue in their pool, deletes the
-GitHub registration of runners idle past --idle-cooldown (1 min) and drains them, and
-once a drained runner is offline, deletes its registration again and stops its instance.
+Scaler (scaler.py): starts stopped runners when jobs wait 15 s in their pool, deletes
+the GitHub registration of runners idle past --idle-cooldown (1 min) and drains them,
+and once a drained runner is offline, deletes its registration again and stops its
+instance.
 An offline runner counts as idle when it is drained or its instance is up longer than
 --boot-grace (4 min). --scale sets the start state (enabled); runner_scaler_cmd switches
 it at runtime, runner_scaler_enabled beats the state, runner_scaler_history stores its
 log on runner_scaler_history_time.
 
-Seats (seats.py): starts a stopped agent or review seat when a job that asks for its
-labels queues, or when such a job waits FULL_AFTER while every up seat is busy, on a
+Reruns (reruns.py): when the instance of a scaled runner stops during its job without
+a stop from the scaler, such as by a spot interruption, reruns the failed jobs of the
+run once it completes, on its first attempt only and never for a merge group run. Logs
+to runner_scaler_history.
+
+Seats (seats.py): starts a stopped agent, review, or issue seat when a job that asks for
+its labels queues, or when such a job waits FULL_AFTER while every up seat is busy, on a
 login it picks (logins.py). The scaler switch holds these starts too, and they log to
 runner_scaler_history.
 
@@ -94,14 +100,17 @@ while the last 3 polls all failed), runner_controller_log (every line logged her
 Reads the GH_APP_ID, GH_APP_KEY, GH_WEBHOOK_SECRET, and SYNNAX_PASSWORD secrets (see
 common.secret).
 Needs AWS credentials from the boto3 chain that may DescribeInstances, DescribeVolumes,
-StartInstances and tag the seats, cloudwatch:GetMetricData, ce:GetCostAndUsage,
-ce:GetCostForecast, pricing:GetProducts, ssm:GetParameter on /runners/*,
-iam:GetRole on the seat role, and list and tag the logins in Secrets Manager.
+DescribeSpotPriceHistory, StartInstances and tag the seats, cloudwatch:GetMetricData,
+ce:GetCostAndUsage, ce:GetCostForecast, pricing:GetProducts, ssm:GetParameter on
+/runners/*, iam:GetRole on the seat role, and list and tag the logins in Secrets
+Manager.
 """
 
 import argparse
 import os
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor, wait as futures_wait
+from pathlib import Path
 from typing import Protocol
 
 import synnax as sy
@@ -114,6 +123,8 @@ from common import (
     OFFLINE,
     ChannelCreateError,
     Channels,
+    Creator,
+    ReadsLatest,
     Streams,
     Writes,
     add_connection_args,
@@ -124,45 +135,56 @@ from common import (
     gh_channels,
     instance_for,
     instance_status,
+    matching_instances,
     parameter_store,
     seconds,
     secret,
     shield,
 )
-from cost import QUERY_TIME, Cost
+from cost import QUERY_TIME, Cost, Lister
 from events import Events
 from gate import (
     DRAIN_TIMEOUT,
     GATE_CMD,
     GATE_ENABLED,
-    GATE_ENABLED_INDEX,
+    GATE_ENABLED_TIME,
     GATE_LOG,
     Gate,
 )
-from github import GitHub
+from github import GitHub, Send, send
 from heartbeat import Heartbeat
 from jobs import Jobs
 from log import Log
 from logins import SEAT_ROLE, Logins
 from pools import (
-    POOL_INDEX,
-    WAIT_INDEX,
+    POOL_TIME,
+    POOLS,
+    WAIT_TIME,
     PoolReport,
     count_channels,
     pool_counts,
+    pool_of,
     pool_waits,
     wait_channels,
 )
-from publisher import Publisher, on_change
-from registry import RunnerRegistry
-from scaler import SCALER_CMD, SCALER_ENABLED, SCALER_LOG, Scaler
+from publisher import Publisher, Stamped, on_change
+from registry import STATE_FILE, RunnerRegistry
+from reruns import STATE_FILE as RERUNS_FILE, Reruns
+from scaler import (
+    SCALER_CMD,
+    SCALER_ENABLED,
+    SCALER_ENABLED_TIME,
+    SCALER_LOG,
+    START_GRACE,
+    Scaler,
+)
 from seats import FULL_AFTER, Seats
 from subscription import Subscription
 from uptime import Uptime
 from webhook import Webhook
 
-GH_INDEX = "gh_time"
-EC2_INDEX = "ec2_time"
+GH_TIME = "gh_time"
+EC2_TIME = "ec2_time"
 HEARTBEAT = "runner_controller_heartbeat"
 LOG = "runner_controller_log"
 WEBHOOK_PORT = 9091
@@ -178,6 +200,19 @@ def resolve(futures: list[Future]) -> list:
     while not all(f.done() for f in futures):
         futures_wait(futures, timeout=0.25)
     return [f.result() for f in futures]
+
+
+def scaled_states(
+    runners: set[str], *, labels: dict[str, set[str]], found: dict[str, dict]
+) -> dict[str, str]:
+    """The EC2 state of the instance of each runner in a pool the scaler scales."""
+    states: dict[str, str] = {}
+    for r in runners:
+        pool = pool_of(labels.get(r, set()))
+        iid = instance_for(r, found=found)
+        if pool is not None and POOLS[pool].scaled and iid is not None:
+            states[r] = found[iid]["state"]
+    return states
 
 
 def fleet_status(
@@ -215,6 +250,7 @@ class Controller:
         gate: Gate,
         log: Log,
         webhook: Webhook,
+        reruns: Reruns,
     ) -> None:
         self.channels = channels
         self.github = github
@@ -227,13 +263,11 @@ class Controller:
         self.gate = gate
         self.log = log
         self.webhook = webhook
+        self.reruns = reruns
         self.pool = ThreadPoolExecutor(8)
-        self.gh_index = channels.index(GH_INDEX)
-        self.ec2_index = channels.index(EC2_INDEX)
-        self.pools_index = channels.index(POOL_INDEX)
-        self.waits_index = channels.index(WAIT_INDEX)
         self.known: set[str] = set()
-        self.cost_index = channels.index(QUERY_TIME)
+        # Runners whose short name matches more than one instance.
+        self.clashing: set[str] = set()
         # What the writer carries, so a fetch that adds a type retargets first.
         self.cost_channels: set[str] = set()
         self.uptime = Uptime(client=client, channels=channels, report=log.error)
@@ -264,10 +298,25 @@ class Controller:
             connected=self.gate.enabled,
         )
 
+    def report_clashes(self, found: dict[str, dict]) -> None:
+        """Logs each runner that starts to match more than one instance. Such a runner
+        is not started or stopped until one instance is left."""
+        clashing = {
+            r
+            for r in self.runners.snapshot()
+            if len(matching_instances(r, found=found)) > 1
+        }
+        for r in sorted(clashing - self.clashing):
+            self.log(f"[ERROR] {r} matches more than one EC2 instance, not scaling it")
+        self.clashing = clashing
+
     def cycle(self, timer: sy.Timer) -> None:
+        # An instance the read finds running still ran at the start of the read.
+        found_at = sy.TimeStamp.now()
         (listed, labels), found = self.fetch()
-        self.runners.add(labels)
+        self.runners.add(labels, found=found)
         labels = self.runners.labels()
+        self.report_clashes(found)
         status = fleet_status(listed, labels=labels, found=found)
         cost = self.cost.step(
             sy.TimeStamp.now(), known=self.runners.snapshot(), found=found
@@ -294,15 +343,15 @@ class Controller:
             for r, v in instance_status(self.known, found=found).items()
         }
         self.uptime.update(states, found=found, now=now)
-        frame = on_change(GH_INDEX, last=self.last_gh, current=values, now=now) or {}
-        frame |= (
-            on_change(EC2_INDEX, last=self.last_ec2, current=ec2_values, now=now) or {}
-        )
+        samples = [
+            *on_change(GH_TIME, last=self.last_gh, current=values, now=now),
+            *on_change(EC2_TIME, last=self.last_ec2, current=ec2_values, now=now),
+        ]
         if cost:
             self.cost_pending = cost
         if self.cost_pending:
-            frame |= {QUERY_TIME: now, **self.cost_pending}
-        if frame and self.status.write(frame):
+            samples.append(Stamped(QUERY_TIME, at=now, values=self.cost_pending))
+        if samples and self.status.write_stamped(samples):
             self.last_gh, self.last_ec2, self.cost_pending = values, ec2_values, {}
         self.events.write(events)
         self.gate.step(self.known)
@@ -312,6 +361,11 @@ class Controller:
             status=status,
             labels=labels,
             queued=queued if self.gate.enabled else {},
+            due=(
+                self.jobs.counts(now=sy.TimeStamp.now(), waited=START_GRACE)
+                if self.gate.enabled
+                else {}
+            ),
             found=found,
             running=set(self.jobs.active),
             # An unread queue looks empty, which would stop runners jobs wait for.
@@ -319,6 +373,13 @@ class Controller:
         )
         self.start_seats(found)
         now = sy.TimeStamp.now()
+        self.reruns.step(
+            cut=self.jobs.cut_short(now),
+            states=scaled_states(self.known, labels=labels, found=found),
+            found_at=found_at,
+            commanded=self.scaler.commander.commanded,
+            now=now,
+        )
         self.pool_report.step(
             ready=self.jobs.ready,
             counts=pool_counts(
@@ -353,32 +414,22 @@ class Controller:
         self.known = self.runners.snapshot()
         cost = self.cost.channels()
         self.cost_channels = set(cost)
-        self.channels.data(index=self.gh_index, channels=gh_channels(self.known))
-        self.channels.data(index=self.cost_index, channels=cost)
+        groups = {
+            GH_TIME: gh_channels(self.known),
+            EC2_TIME: ec2_channels(self.known),
+            QUERY_TIME: cost,
+            POOL_TIME: count_channels(),
+            WAIT_TIME: wait_channels(),
+        }
+        for time, channels in groups.items():
+            self.channels.timed(time, channels=channels)
         for name, expression in self.cost.calculated(found).items():
             self.channels.calculated(name, expression=expression)
         self.uptime.retarget(self.known)
-        self.channels.data(index=self.ec2_index, channels=ec2_channels(self.known))
-        self.channels.data(index=self.pools_index, channels=count_channels())
-        self.channels.data(index=self.waits_index, channels=wait_channels())
         for name in command_channels(self.known):
-            index = self.channels.index(f"{name}_time")
-            self.channels.data(index=index, channels={name: sy.DataType.BOOLEAN})
+            self.channels.timed(f"{name}_time", channels={name: sy.DataType.BOOLEAN})
         self.channels.agent(self.known)
-        self.status.retarget(
-            [
-                GH_INDEX,
-                *gh_channels(self.known),
-                EC2_INDEX,
-                *ec2_channels(self.known),
-                QUERY_TIME,
-                *cost,
-                POOL_INDEX,
-                *count_channels(),
-                WAIT_INDEX,
-                *wait_channels(),
-            ]
-        )
+        self.status.retarget_timed(groups)
         self.events.retarget(self.known)
 
     def reset(self) -> None:
@@ -479,10 +530,32 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
-def main() -> None:
+class Store(Creator, Lister, Protocol):
+    """The channel calls that main() and what it builds make."""
+
+
+class Connection(Core, ReadsLatest, Protocol):
+    """The part of the Core that main() and what it builds use."""
+
+    @property
+    def channels(self) -> Store: ...
+
+    def close(self) -> object: ...
+
+
+def main(
+    *,
+    connect: Callable[..., Connection] = connect,
+    create_aws: Callable[[], AWS] = AWS,
+    send: Send = send,
+    registry: Path = STATE_FILE,
+    reruns: Path = RERUNS_FILE,
+) -> None:
     args = parse_args()
     store = parameter_store()
-    github = GitHub(secret("GH_APP_ID", store=store), secret("GH_APP_KEY", store=store))
+    github = GitHub(
+        secret("GH_APP_ID", store=store), secret("GH_APP_KEY", store=store), send=send
+    )
     client = connect(args, store=store)
     channels = Channels(client=client, enabled=args.create_channels)
     log = Log(client=client, channels=channels, channel=LOG)
@@ -491,10 +564,7 @@ def main() -> None:
         client=client, channels=channels, name=HEARTBEAT, value=health.healthy
     )
     channels.virtual(SCALER_CMD, data_type=sy.DataType.BOOLEAN)
-    channels.data(
-        index=channels.index(f"{GATE_CMD}_time"),
-        channels={GATE_CMD: sy.DataType.BOOLEAN},
-    )
+    channels.timed(f"{GATE_CMD}_time", channels={GATE_CMD: sy.DataType.BOOLEAN})
     gate = Gate(
         client=client,
         channels=channels,
@@ -521,6 +591,7 @@ def main() -> None:
                 channels=channels,
                 name=SCALER_ENABLED,
                 value=lambda: scaler.enabled,
+                time=SCALER_ENABLED_TIME,
             ),
             "scaler",
         ),
@@ -531,7 +602,7 @@ def main() -> None:
                 channels=channels,
                 name=GATE_ENABLED,
                 value=lambda: gate.enabled,
-                index=GATE_ENABLED_INDEX,
+                time=GATE_ENABLED_TIME,
             ),
             "gate",
         ),
@@ -543,9 +614,9 @@ def main() -> None:
         port=args.webhook_port,
         report=log.error,
     )
-    aws = AWS()
-    runners = RunnerRegistry()
-    runners.add(github.runner_status()[1])
+    aws = create_aws()
+    runners = RunnerRegistry(registry)
+    runners.add(github.runner_status()[1], found=aws.instances())
     cost = Cost(log=log, aws=aws)
     cost.create_state(client, known=runners.snapshot())
     resync_pool = ThreadPoolExecutor(1)
@@ -569,6 +640,7 @@ def main() -> None:
         gate=gate,
         log=log,
         webhook=webhook,
+        reruns=Reruns(github=github, log=scaler_log, path=reruns),
     )
     try:
         while True:

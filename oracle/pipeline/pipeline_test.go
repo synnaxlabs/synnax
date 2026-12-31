@@ -115,7 +115,7 @@ Thing struct {
 		}))
 
 		Expect(result.Diagnostics.Ok()).To(BeTrue())
-		thing := MustBeOk(result.Resolutions.Get("widget.Thing"))
+		thing := MustBeOK(result.Resolutions.Get("widget.Thing"))
 		Expect(thing.Name).To(Equal("Thing"))
 		paths := set.New[string]()
 		for _, f := range result.Outputs["stub"] {
@@ -127,10 +127,8 @@ Thing struct {
 	It(
 		"does not double-register types when a schema imports another",
 		func(ctx SpecContext) {
-			// Regression test for the original `oracle check` bug: passing
-			// every schema as a top-level input AND letting the analyzer
-			// transitively resolve imports caused each type to be
-			// registered twice.
+			// Every schema is a top-level input, and the analyzer also resolves
+			// imports, so a type could register twice.
 			writeSchema("base", `
 @go output "x/go/base"
 Thing struct {

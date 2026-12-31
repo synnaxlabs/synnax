@@ -10,41 +10,72 @@
 import type { ReactElement } from "react";
 
 import { NODE_RX, type NodeColors } from "@/components/stream/diagrams/theme";
+import type { Direction } from "@/components/stream/diagrams/types";
 
 export const TAB_EXTEND = 10;
-const TAB_OVERLAP = 14;
+export const MINI_TAB_EXTEND = 6;
 
 const TRANSITION = "fill 0.3s ease, stroke 0.3s ease";
 
 interface TabProps {
-  nodeEdgeX: number;
-  centerY: number;
-  side: "left" | "right";
+  /** The center of the edge of the node that the tab sits on. */
+  x: number;
+  y: number;
+  /** Whether the flow enters or leaves the node at the tab. */
+  side: "start" | "end";
+  direction: Direction;
   colors: NodeColors;
 }
 
-export const Tab = ({ nodeEdgeX, centerY, side, colors }: TabProps): ReactElement => {
-  const x = side === "right" ? nodeEdgeX - TAB_OVERLAP : nodeEdgeX - TAB_EXTEND;
-  const innerX = x + 3;
+interface Geometry {
+  extend: number;
+  overlap: number;
+  /** The gap between the outer and the inner rectangle. */
+  inset: number;
+  outer: { height: number; rx: number };
+  inner: { height: number; rx: number };
+}
+
+const TAB: Geometry = {
+  extend: TAB_EXTEND,
+  overlap: 14,
+  inset: 3,
+  outer: { height: 18, rx: NODE_RX },
+  inner: { height: 10, rx: 2 },
+};
+
+const MINI_TAB: Geometry = {
+  extend: MINI_TAB_EXTEND,
+  overlap: 8,
+  inset: 2,
+  outer: { height: 12, rx: 3 },
+  inner: { height: 6, rx: 1.5 },
+};
+
+const draw = (
+  { extend, overlap, inset, outer, inner }: Geometry,
+  { x, y, side, direction, colors }: TabProps,
+): ReactElement => {
+  const left = side === "end" ? x - overlap : x - extend;
   return (
-    <g>
+    <g transform={direction === "down" ? `rotate(90 ${x} ${y})` : undefined}>
       <rect
-        x={x}
-        y={centerY - 9}
-        width={TAB_EXTEND + TAB_OVERLAP}
-        height={18}
-        rx={NODE_RX}
+        x={left}
+        y={y - outer.height / 2}
+        width={extend + overlap}
+        height={outer.height}
+        rx={outer.rx}
         fill={colors.tabFill}
         stroke={colors.tabBorder}
         strokeWidth={0.5}
         style={{ transition: TRANSITION }}
       />
       <rect
-        x={innerX}
-        y={centerY - 5}
-        width={TAB_EXTEND + TAB_OVERLAP - 6}
-        height={10}
-        rx={2}
+        x={left + inset}
+        y={y - inner.height / 2}
+        width={extend + overlap - 2 * inset}
+        height={inner.height}
+        rx={inner.rx}
         fill={colors.tabCenter}
         style={{ transition: TRANSITION }}
       />
@@ -52,40 +83,6 @@ export const Tab = ({ nodeEdgeX, centerY, side, colors }: TabProps): ReactElemen
   );
 };
 
-export const MINI_TAB_EXTEND = 6;
-const MINI_TAB_OVERLAP = 8;
+export const Tab = (props: TabProps): ReactElement => draw(TAB, props);
 
-export const MiniTab = ({
-  nodeEdgeX,
-  centerY,
-  side,
-  colors,
-}: TabProps): ReactElement => {
-  const x =
-    side === "right" ? nodeEdgeX - MINI_TAB_OVERLAP : nodeEdgeX - MINI_TAB_EXTEND;
-  const innerX = x + 2;
-  return (
-    <g>
-      <rect
-        x={x}
-        y={centerY - 6}
-        width={MINI_TAB_EXTEND + MINI_TAB_OVERLAP}
-        height={12}
-        rx={3}
-        fill={colors.tabFill}
-        stroke={colors.tabBorder}
-        strokeWidth={0.5}
-        style={{ transition: TRANSITION }}
-      />
-      <rect
-        x={innerX}
-        y={centerY - 3}
-        width={MINI_TAB_EXTEND + MINI_TAB_OVERLAP - 4}
-        height={6}
-        rx={1.5}
-        fill={colors.tabCenter}
-        style={{ transition: TRANSITION }}
-      />
-    </g>
-  );
-};
+export const MiniTab = (props: TabProps): ReactElement => draw(MINI_TAB, props);

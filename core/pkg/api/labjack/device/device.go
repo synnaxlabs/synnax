@@ -17,9 +17,12 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/move"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
@@ -27,30 +30,36 @@ import (
 
 // ServiceConfig is the configuration for the LabJack device API service.
 type ServiceConfig struct {
-	// Device stores and retrieves devices.
+	// LabJack stores, retrieves, and replaces devices.
 	//
 	// [REQUIRED]
-	Device *device.Service
+	LabJack *labjack.Service
 	// Status retrieves device statuses.
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// Move fits the tasks of a device to another model.
+	//
+	// [REQUIRED]
+	Move *move.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
-	c.Device = override.Nil(c.Device, other.Device)
+	c.LabJack = override.Nil(c.LabJack, other.LabJack)
 	c.Status = override.Nil(c.Status, other.Status)
+	c.Move = override.Nil(c.Move, other.Move)
 	return c
 }
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.labjack.device")
-	v.NotNil("device", c.Device)
+	v := validate.New()
+	v.NotNil("labjack", c.LabJack)
 	v.NotNil("status", c.Status)
+	v.NotNil("move", c.Move)
 	return v.Error()
 }
 
@@ -77,6 +86,9 @@ type (
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
 		DispatchKey string `json:"dispatch_key"`
+		// RenameIfTaken gives a device whose name is taken the first free number, such
+		// as "PLC (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken"`
 	}
 	// CreateResponse carries the created devices with their keys.
 	CreateResponse struct {
@@ -85,15 +97,56 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Devices, func(e device.Device, _ int) resource.ID {
+		return device.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the LabJack devices of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, device.Key] {
+	return bind.Replay[CreateResponse, device.Key]{
+		Index: s.cfg.LabJack.Devices.Idempotency(),
+		Keys: func(res CreateResponse) []device.Key {
+			return lo.Map(
+				res.Devices,
+				func(e device.Device, _ int) device.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[device.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.LabJack.Devices.NewRetrieve().
+				Where(device.MatchKeys(rec.Keys...)).
+				Entries(&res.Devices).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Devices {
+				res.Devices[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create stores the given devices.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Device.NewWriter(tx).WithDispatchKey(req.DispatchKey)
+	w := s.cfg.LabJack.Devices.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken)
 	for i := range req.Devices {
-		req.Devices[i] = withoutStatus(req.Devices[i])
+		req.Devices[i].Status = nil
 		if err := w.Create(ctx, &req.Devices[i]); err != nil {
 			return CreateResponse{}, err
 		}
@@ -119,7 +172,10 @@ func (s *Service) Retrieve(
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
 	res := RetrieveResponse{Seq: snap.Seq()}
-	q, err := ApplyRetrieve(req, s.cfg.Device.NewRetrieve().Entries(&res.Devices))
+	q, err := ApplyRetrieve(
+		req,
+		s.cfg.LabJack.Devices.NewRetrieve().Entries(&res.Devices),
+	)
 	if err != nil {
 		return RetrieveResponse{}, err
 	}
@@ -142,15 +198,7 @@ func (s *Service) Retrieve(
 	return res, nil
 }
 
-// withoutStatus drops a status the client sent, because the Core owns each status.
-func withoutStatus(d device.Device) device.Device {
-	d.Status = nil
-	return d
-}
-
-// DispatchRequest carries an action sequence to apply to one device. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one device.
 type DispatchRequest = actions.DispatchRequest[device.Key, device.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as
@@ -165,7 +213,7 @@ func (s *Service) Dispatch(
 	req DispatchRequest,
 ) (DispatchResponse, error) {
 	return actions.NoneAdded[device.Action](
-		s.cfg.Device.NewWriter(tx).
+		s.cfg.LabJack.Devices.NewWriter(tx).
 			WithDispatchKey(req.DispatchKey).
 			Apply(ctx, req.Key, req.Actions...),
 	)
@@ -183,5 +231,59 @@ func (s *Service) Delete(
 	tx gorp.Tx,
 	req DeleteRequest,
 ) (struct{}, error) {
-	return struct{}{}, s.cfg.Device.NewWriter(tx).Delete(ctx, req.Keys...)
+	return struct{}{}, s.cfg.LabJack.Devices.NewWriter(tx).Delete(ctx, req.Keys...)
+}
+
+// ReplaceRequest carries a device and the device that takes over its hardware.
+type ReplaceRequest struct {
+	// Key selects the device that keeps its name, tasks, and channels.
+	Key device.Key `json:"key"`
+	// Replacement selects the device whose hardware moves to the first one. The Core
+	// deletes it.
+	Replacement device.Key `json:"replacement"`
+	// Changes give channels another address. The Core reads it only when the models
+	// differ.
+	Changes []move.Change `json:"changes"`
+	// Disable are the channels to switch off when they do not fit the other model.
+	Disable channel.Keys `json:"disable"`
+	// DryRun returns what the request would change, and changes nothing.
+	DryRun bool `json:"dry_run"`
+}
+
+var (
+	_ bind.Named     = ReplaceRequest{}
+	_ bind.Rehearsal = ReplaceRequest{}
+)
+
+// Named returns both devices, since a refusal gives their names, and the channels of
+// Changes. An error or a result gives nothing about a channel that only Disable names.
+func (r ReplaceRequest) Named() []resource.ID {
+	return append(
+		lo.Map(r.Changes, func(c move.Change, _ int) resource.ID {
+			return channel.ResourceID(c.Channel)
+		}),
+		device.ResourceID(r.Key), device.ResourceID(r.Replacement),
+	)
+}
+
+// Rehearses implements bind.Rehearsal.
+func (r ReplaceRequest) Rehearses() bool { return r.DryRun }
+
+// ReplaceResponse is what a request changed in the tasks of the device. It is empty
+// when the two devices have the same model.
+type ReplaceResponse = move.Refitted
+
+// Replace gives a device the hardware of another device, then deletes the other one.
+// When the models differ, it first fits the tasks of the device to the new one, as
+// move.Writer.Refit does.
+func (s *Service) Replace(
+	ctx context.Context,
+	tx gorp.Tx,
+	visible bind.Retrievable,
+	req ReplaceRequest,
+) (ReplaceResponse, error) {
+	return s.cfg.LabJack.Replace(
+		ctx, tx, s.cfg.Move.NewWriter(tx, visible), req.Key, req.Replacement,
+		move.Refit{Changes: req.Changes, Disable: req.Disable, DryRun: req.DryRun},
+	)
 }

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { arc } from "@synnaxlabs/client";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
@@ -25,6 +26,7 @@ const { useMonacoMock, useLanguageMock } = vi.hoisted(() => ({
 vi.mock("@/code/Provider", () => ({
   useMonaco: useMonacoMock,
   useLanguage: useLanguageMock,
+  useRetry: () => () => {},
 }));
 
 // useRenameAvailable dynamically imports this module to reach the LSP rename providers.
@@ -124,14 +126,6 @@ const createFakeModel = (initial: string, language: string, uri?: unknown) => {
 
 type FakeModel = ReturnType<typeof createFakeModel>;
 
-const SEVERITY = { Hint: 1, Info: 2, Warning: 4, Error: 8 } as const;
-
-interface Marker {
-  severity: number;
-  source?: string;
-  code?: string | { value: string; target: string };
-}
-
 const createFakeEditor = (model: FakeModel) => {
   const content = makeEmitter<{ changes: unknown[] }>();
   const contextMenu = makeEmitter<{
@@ -147,26 +141,8 @@ const createFakeEditor = (model: FakeModel) => {
   let position = { lineNumber: 1, column: 1 };
   let selection: Range | null = null;
   const decorationSets: unknown[][] = [];
-  // Monaco renders its hover in this element of the editor's DOM node.
-  const domNode = document.createElement("div");
-  const widgets = domNode.appendChild(document.createElement("div"));
-  widgets.className = "overflowingContentWidgets";
   const editor = {
     getModel: () => model,
-    getDomNode: () => domNode,
-    // Renders a marker row for each detail, as monaco's hover does. A marker with no
-    // source and no code has no detail.
-    showHover: (...details: (string | null)[]): HTMLElement[] =>
-      details.map((detail) => {
-        const row = widgets.appendChild(document.createElement("div"));
-        row.className = "hover-row";
-        const marker = row.appendChild(document.createElement("div"));
-        marker.className = "marker hover-contents";
-        marker.appendChild(document.createElement("span")).textContent = "message";
-        if (detail != null)
-          marker.appendChild(document.createElement("span")).textContent = detail;
-        return marker;
-      }),
     createDecorationsCollection: vi.fn(() => ({
       set: (next: unknown[]) => decorationSets.push(next),
       clear: vi.fn(),
@@ -203,9 +179,7 @@ const createFakeMonaco = () => {
   let lastEditor: FakeEditor | null = null;
   let lastCreatedModel: FakeModel | null = null;
   let lastInputArea: HTMLTextAreaElement | null = null;
-  let markers: Marker[] = [];
   const editor = {
-    getModelMarkers: vi.fn(() => markers),
     create: vi.fn(
       (
         container: HTMLElement,
@@ -239,10 +213,6 @@ const createFakeMonaco = () => {
   return {
     editor,
     Uri: { parse: vi.fn((raw: string) => ({ raw, toString: () => raw })) },
-    MarkerSeverity: { ...SEVERITY, 1: "Hint", 2: "Info", 4: "Warning", 8: "Error" },
-    setMarkers: (next: Marker[]) => {
-      markers = next;
-    },
     CancellationTokenSource: class {
       token = { isCancellationRequested: false };
       cancel = vi.fn();
@@ -335,7 +305,7 @@ describe("Editor", () => {
       renderEditor({ initialValue: "y", isBlock: true });
       expect(monaco.Uri.parse).toHaveBeenCalledTimes(1);
       const uri = monaco.Uri.parse.mock.calls[0][0];
-      expect(uri).toMatch(/^arc:\/\/block\//);
+      expect(uri).toMatch(/^arc:\/\/block\/[^?#]+#/);
       expect(monaco.editor.createModel).toHaveBeenCalledWith(
         "y",
         "arc",
@@ -351,13 +321,95 @@ describe("Editor", () => {
       renderEditor({ initialValue: "z", isModule: true });
       expect(monaco.Uri.parse).toHaveBeenCalledTimes(1);
       const uri = monaco.Uri.parse.mock.calls[0][0];
-      expect(uri).toMatch(/^arc:\/\/module\//);
+      expect(uri).toMatch(/^arc:\/\/module\/[^?]+$/);
       expect(monaco.editor.createModel).toHaveBeenCalledWith(
         "z",
         "arc",
         expect.anything(),
       );
     });
+
+    const resource = arc.resourceID("6d2e4c1a-0b9f-4f6e-9a51-3f1d2c7b8e90");
+    const random = "[^/#?]+";
+    interface URISpec {
+      name: string;
+      props: Partial<Parameters<typeof Code.Editor>[0]>;
+      pattern: RegExp;
+    }
+    const specs: URISpec[] = [
+      {
+        name: "an automation",
+        props: { resource },
+        pattern: new RegExp(`^arc://automation/arc:${resource.key}/${random}$`),
+      },
+      {
+        name: "a module",
+        props: { resource, isModule: true },
+        pattern: new RegExp(`^arc://module/arc:${resource.key}/${random}$`),
+      },
+      {
+        name: "a block",
+        props: { resource, isBlock: true },
+        pattern: new RegExp(`^arc://block/arc:${resource.key}/${random}#${random}$`),
+      },
+      {
+        name: "the stored text of an automation",
+        props: { resource, stored: true },
+        pattern: new RegExp(
+          `^arc://automation/arc:${resource.key}/${random}\\?stored$`,
+        ),
+      },
+      {
+        name: "the stored text of a module",
+        props: { resource, isModule: true, stored: true },
+        pattern: new RegExp(`^arc://module/arc:${resource.key}/${random}\\?stored$`),
+      },
+      {
+        name: "the stored text of a block",
+        props: { resource, isBlock: true, stored: true },
+        pattern: new RegExp(
+          `^arc://block/arc:${resource.key}/${random}\\?stored#${random}$`,
+        ),
+      },
+      {
+        name: "a module with no resource",
+        props: { isModule: true },
+        pattern: new RegExp(`^arc://module/${random}$`),
+      },
+      {
+        name: "a block with no resource",
+        props: { isBlock: true },
+        pattern: new RegExp(`^arc://block/${random}#${random}$`),
+      },
+      {
+        name: "the stored text of an automation with no resource",
+        props: { stored: true },
+        pattern: new RegExp(`^arc://automation/${random}\\?stored$`),
+      },
+      {
+        name: "the stored text of a module with no resource",
+        props: { isModule: true, stored: true },
+        pattern: new RegExp(`^arc://module/${random}\\?stored$`),
+      },
+      {
+        name: "the stored text of a block with no resource",
+        props: { isBlock: true, stored: true },
+        pattern: new RegExp(`^arc://block/${random}\\?stored#${random}$`),
+      },
+    ];
+    it.each(specs)(
+      "should create the model of $name at its uri",
+      ({ props, pattern }) => {
+        renderEditor({ initialValue: "w", ...props });
+        expect(monaco.Uri.parse).toHaveBeenCalledTimes(1);
+        expect(monaco.Uri.parse.mock.calls[0][0]).toMatch(pattern);
+        expect(monaco.editor.createModel).toHaveBeenCalledWith(
+          "w",
+          "arc",
+          expect.anything(),
+        );
+      },
+    );
   });
 
   describe("change propagation", () => {
@@ -641,6 +693,45 @@ describe("Editor", () => {
       expect(context?.run(Code.RENAME_COMMAND)).toBe(false);
       expect(editor.trigger).not.toHaveBeenCalled();
     });
+
+    it("should not provide rename and should report when a provider fails", async () => {
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+      const err = new Error("boom");
+      setRenameProviders([{ resolveRenameLocation: () => Promise.reject(err) }]);
+      renderWithShortcuts();
+      await waitFor(() =>
+        expect(consoleError).toHaveBeenCalledWith(
+          "failed to check rename availability",
+          err,
+        ),
+      );
+      expect(context?.available(Code.RENAME_COMMAND)).toBe(false);
+      consoleError.mockRestore();
+    });
+
+    it("should not report a provider failure after the cursor moves on", async () => {
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+      let rejectFirst: (err: Error) => void = () => {};
+      const resolveRenameLocation = vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise((_, reject) => {
+              rejectFirst = reject;
+            }),
+        )
+        .mockReturnValue({ range: {}, text: "a" });
+      setRenameProviders([{ resolveRenameLocation }]);
+      renderWithShortcuts();
+      await waitFor(() => expect(resolveRenameLocation).toHaveBeenCalledTimes(1));
+      act(() => monaco.editorInstance.emitCursor({}));
+      await waitFor(() => expect(context?.available(Code.RENAME_COMMAND)).toBe(true));
+      rejectFirst(new Error("abandoned"));
+      await act(async () => await Promise.resolve());
+      expect(consoleError).not.toHaveBeenCalled();
+      expect(context?.available(Code.RENAME_COMMAND)).toBe(true);
+      consoleError.mockRestore();
+    });
   });
 
   describe("escape", () => {
@@ -689,80 +780,6 @@ describe("Editor", () => {
       renderInDialog(onCancel);
       pressEscape(document.body);
       expect(onCancel).toHaveBeenCalledOnce();
-    });
-  });
-
-  describe("hover severity", () => {
-    const SOURCE = "arc-analyzer";
-    const WARNING: Marker = { severity: SEVERITY.Warning, source: SOURCE, code: "W1" };
-    const ERROR: Marker = { severity: SEVERITY.Error, source: SOURCE, code: "E1" };
-
-    const hoverSeverities = async (
-      markers: Marker[],
-      ...details: (string | null)[]
-    ): Promise<(string | undefined)[]> => {
-      renderEditor();
-      monaco.setMarkers(markers);
-      const rows = monaco.editorInstance.showHover(...details);
-      await waitFor(() => expect(rows[0].dataset.severity).toBeDefined());
-      return rows.map((row) => row.dataset.severity);
-    };
-
-    it("should color a warning that has a code as a warning", async () => {
-      expect(await hoverSeverities([WARNING], `${SOURCE}(W1)`)).toEqual(["warning"]);
-    });
-
-    it("should color a warning that has a linked code as a warning", async () => {
-      const code = { value: "W1", target: "https://example.com/w1" };
-      expect(await hoverSeverities([{ ...WARNING, code }], `${SOURCE}W1`)).toEqual([
-        "warning",
-      ]);
-    });
-
-    it("should color a warning that has no code as an error", async () => {
-      const markers = [{ severity: SEVERITY.Warning, source: SOURCE }];
-      expect(await hoverSeverities(markers, SOURCE)).toEqual(["error"]);
-    });
-
-    it("should color a marker that has no source and no code as an error", async () => {
-      const markers = [{ severity: SEVERITY.Warning }];
-      expect(await hoverSeverities(markers, null)).toEqual(["error"]);
-    });
-
-    it("should color two warnings as warnings", async () => {
-      const second = { ...WARNING, code: "W2" };
-      expect(
-        await hoverSeverities([WARNING, second], `${SOURCE}(W1)`, `${SOURCE}(W2)`),
-      ).toEqual(["warning", "warning"]);
-    });
-
-    it("should color a warning next to an error as an error", async () => {
-      expect(
-        await hoverSeverities([WARNING, ERROR], `${SOURCE}(W1)`, `${SOURCE}(E1)`),
-      ).toEqual(["error", "error"]);
-    });
-
-    it("should color a warning next to a row that has no code as an error", async () => {
-      const markers = [WARNING, { severity: SEVERITY.Warning, source: SOURCE }];
-      expect(await hoverSeverities(markers, `${SOURCE}(W1)`, SOURCE)).toEqual([
-        "error",
-        "error",
-      ]);
-    });
-
-    it("should color an info marker as info", async () => {
-      const markers = [{ severity: SEVERITY.Info, source: SOURCE, code: "I1" }];
-      expect(await hoverSeverities(markers, `${SOURCE}(I1)`)).toEqual(["info"]);
-    });
-
-    it("should stop watching the hover on unmount", async () => {
-      const { unmount } = renderEditor();
-      const editor = monaco.editorInstance;
-      unmount();
-      monaco.setMarkers([WARNING]);
-      const [row] = editor.showHover(`${SOURCE}(W1)`);
-      await act(async () => {});
-      expect(row.dataset.severity).toBeUndefined();
     });
   });
 

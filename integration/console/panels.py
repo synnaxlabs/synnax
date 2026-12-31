@@ -43,7 +43,6 @@ class PanelsClient:
         return self.pills.all_inner_texts()
 
     def selected_name(self) -> str:
-        """The name of the selected panel."""
         return self.strip.locator("[role='tab'][aria-selected='true']").inner_text()
 
     @property
@@ -98,11 +97,11 @@ class PanelsClient:
 
         :param tab_name: Name of the mosaic tab to move.
         :param panel_name: Target panel name, or None for the picker's
-            "New panel" entry, which mints a panel named after the tab.
+            "Create panel" entry, which mints a panel named after the tab.
         """
         tab = self.layout.get_tab(tab_name)
         self.ctx_menu.action(tab, "Move to panel")
-        target = panel_name if panel_name is not None else "New panel"
+        target = panel_name if panel_name is not None else "Create panel"
         option = self.layout.dialog.get_by_role("option").filter(has_text=target)
         option.first.click()
         self._wait_followed(tab_name, panel_name or tab_name)
@@ -123,8 +122,8 @@ class PanelsClient:
         with self.page.expect_navigation(wait_until="load", timeout=30000):
             self.ctx_menu.click_option("Reload Console")
         self.layout.wait_for_visible(self.pills.first)
-        # Selection reconciles after hydration and overrides any select
-        # dispatched before it lands, so wait for a selected pill.
+        # Selection reconciles after hydration and overrides any select dispatched
+        # before it lands, so wait for a selected pill.
         self.layout.wait_for_visible(
             self.strip.locator("[role='tab'][aria-selected='true']")
         )

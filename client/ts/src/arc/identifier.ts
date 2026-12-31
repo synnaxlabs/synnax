@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { z } from "zod";
+import * as z from "zod";
 
 import { ValidationError } from "@/errors";
 
 const RULE =
   "must start with a letter or underscore and contain only letters, digits, and underscores";
 
-/** identifierZ checks the name of a module or a directory, which Arcs import by. */
+/** identifierZ checks the name of a module or a folder, which Arcs import by. */
 export const identifierZ = z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]*$/, `Name ${RULE}`);
 
 /** @throws {ValidationError} when name is not an identifier. */

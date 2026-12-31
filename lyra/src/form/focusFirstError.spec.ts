@@ -10,7 +10,7 @@
 import { deep } from "@synnaxlabs/x";
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Form } from "@/form";
 import { createLocalStore } from "@/form/testutil";
@@ -20,7 +20,7 @@ const schema = z.object({
     .string()
     .min(1, "Name is required")
     .refine((name) => name !== "old", {
-      message: "Name is old",
+      error: "Name is old",
       params: { variant: "warning" },
     }),
   config: z.object({ rate: z.number().positive("Rate must be positive") }),

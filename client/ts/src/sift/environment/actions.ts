@@ -7,9 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { patch } from "@synnaxlabs/x";
-import type { Draft } from "immer";
-import { z } from "zod";
+import { zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { rack } from "@/rack";
@@ -17,26 +16,24 @@ import { secret } from "@/secret";
 import {
   type Action,
   createReduceAll,
-  type HandlerResult,
   type Handlers,
 } from "@/sift/environment/actions.gen";
 import { type Environment, transportZ } from "@/sift/environment/types.gen";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
-  address: z.object({ host: z.string(), port: z.number().optional() }),
+  handle: z.string(),
+  address: z.object({ host: z.string(), port: zod.nullToUndefined(zod.uint16.min(1)) }),
   transport: transportZ,
-  apiKey: secret.keyZ,
+  apiKey: zod.nullToUndefined(secret.keyZ),
+  group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
-
-const applyPath = (state: Draft<Environment>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
 
 const handlers: Handlers = {
   create: (state, { environment }) => actions.replace(state, environment),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**

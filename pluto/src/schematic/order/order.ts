@@ -8,8 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { box } from "@synnaxlabs/x";
+import { box, map } from "@synnaxlabs/x";
 
+import { Assembly } from "@/schematic/assembly";
 import type { ElementConfig } from "@/schematic/element";
 import { Group } from "@/schematic/group";
 import { Node } from "@/schematic/node";
@@ -125,7 +126,7 @@ const settle = (
  */
 export const appliesTo = (config: ElementConfig): boolean =>
   !Node.isConfig(config) ||
-  (config.variant !== Node.GroupBox.VARIANT && !Node.isJunction(config));
+  (!Node.GroupBox.isConfig(config) && !Node.isJunction(config));
 
 const isStacked = (n: schematic.Node): boolean => appliesTo(n.config);
 
@@ -183,12 +184,7 @@ const unitOf = (
   key: string,
   parentOf: Map<string, string>,
   scope: string | null,
-): string[] => {
-  let top = key;
-  for (let p = parentOf.get(key); p != null && p !== scope; p = parentOf.get(p))
-    top = p;
-  return Group.withMembers([top], parentOf);
-};
+): string[] => Group.withMembers([Group.itemOf(key, scope, parentOf)], parentOf);
 
 interface StepPastParams {
   stack: Layer[];
@@ -327,7 +323,7 @@ const lineActions = (
     moving
       .filter((e) => slotOf(e.zIndex) === s)
       .sort((a, b) => a.zIndex - b.zIndex)
-      .forEach((e) => tied.set(e.zIndex, [...(tied.get(e.zIndex) ?? []), e.key]));
+      .forEach((e) => map.getOrInsert(tied, e.zIndex, () => []).push(e.key));
     for (const [rank, tiedKeys] of tied) {
       const stays = !ranks.includes(rank) && below(rank) === s;
       levels.push({ keys: tiedKeys, value: stays ? rank : null });
@@ -423,6 +419,26 @@ export const stackNew = (
     }
     stack.splice(at, 0, node.key);
     kinds.set(node.key, kind);
+  }
+  // The jacket sits immediately behind its vessel, even on a tank already in the
+  // drawing. Let settleStack make space if the vessel has no free level below it.
+  const jackets = sorted.filter(
+    (n) => n.parent != null && Node.Tank.isJacket(n.config),
+  );
+  if (jackets.length > 0) {
+    const { next } = schematic.reduceAll(current, actions);
+    const assemblies = new Set(
+      next.nodes.filter((n) => Node.GroupBox.isAssembly(n.config)).map((n) => n.key),
+    );
+    for (const jacket of jackets) {
+      if (!assemblies.has(jacket.parent!)) continue;
+      const host = next.nodes.find(
+        (n) => n.parent === jacket.parent && Assembly.isHost(n),
+      );
+      if (host == null || !stack.includes(host.key)) continue;
+      stack.splice(stack.indexOf(jacket.key), 1);
+      stack.splice(stack.indexOf(host.key), 0, jacket.key);
+    }
   }
   const values = new Map(current.nodes.map((n) => [n.key, n.zIndex]));
   const placed = settleStack(stack, values, new Set(added.keys()));

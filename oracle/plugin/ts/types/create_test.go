@@ -264,7 +264,7 @@ var _ = Describe("Derived New from @create", func() {
 		`
 			resp := MustGenerate(source, "panel", loader, typesPlugin)
 			ExpectContent(resp, "types.gen.ts").ToContain(
-				"export const tabZ = z.discriminatedUnion(",
+				"const tabZSchema = z.discriminatedUnion(",
 				"export type NewTab = z.input<typeof tabZ>;",
 			)
 			ExpectContent(resp, "types.gen.ts").ToNotContain(
@@ -293,7 +293,7 @@ var _ = Describe("Derived New from @create", func() {
 			// base's renamed payloadZ schema, not re-emit a renamed payloadZ/Payload
 			// (which would be a duplicate symbol with an empty body).
 			ExpectContent(resp, "types.gen.ts").ToContain(
-				"export const payloadZ = z.object(",
+				"const payloadZSchema = z.object(",
 				`export interface New extends Omit<z.input<typeof payloadZ>, "author"> {}`,
 			)
 			ExpectContent(resp, "types.gen.ts").ToNotContain("export const newZ")

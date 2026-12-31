@@ -86,10 +86,10 @@ var _ = Describe("MonoClock", func() {
 
 	It("Should default to the package-level Now when no source is set", func() {
 		var c telem.MonoClock
+		before := telem.Now()
 		ts := c.Now()
-		Expect(ts).To(BeNumerically(">", 0))
-		Expect(
-			ts,
-		).To(BeNumerically("~", telem.Now(), telem.TimeStamp(telem.Millisecond)))
+		after := telem.Now()
+		Expect(ts).To(BeNumerically(">=", before))
+		Expect(ts).To(BeNumerically("<=", after))
 	})
 })

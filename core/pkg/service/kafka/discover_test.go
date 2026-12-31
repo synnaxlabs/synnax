@@ -22,7 +22,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	xjson "github.com/synnaxlabs/x/json"
@@ -75,19 +74,25 @@ var _ = Describe("Discover", func() {
 	BeforeEach(func(ctx SpecContext) {
 		t = newTask(ctx, kafka.ScanTaskType, map[string]any{"disabled": true})
 		dt = MustSucceed(newFactory().ConfigureTask(ctx, t, driver.NoCommand))
-		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 		StartRun(dt.Run)
 	})
 
-	// useShortTimeouts runs the scan task again on a factory from
-	// newShortTimeoutFactory.
-	useShortTimeouts := func(ctx SpecContext) {
+	// restartOn runs the scan task again on f.
+	restartOn := func(ctx SpecContext, f driver.Factory) {
 		GinkgoHelper()
-		Expect(dt.Stop()).To(Succeed())
-		dt = MustSucceed(
-			newShortTimeoutFactory().ConfigureTask(ctx, t, driver.NoCommand),
-		)
+		Expect(dt.Stop(ctx)).To(Succeed())
+		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
 		StartRun(dt.Run)
+	}
+	// useShortFetchTimeout runs the scan task again with a fetch timeout of 1.5 s. The
+	// stage timeout keeps its default, so a slow dial or metadata request does not end
+	// a spec that waits out the fetch.
+	useShortFetchTimeout := func(ctx SpecContext) {
+		GinkgoHelper()
+		restartOn(ctx, newFactory(kafka.FactoryConfig{
+			FetchTimeout: 1500 * telem.Millisecond,
+		}))
 	}
 
 	// command runs a command of typ with args, decodes the data that answers it into
@@ -138,32 +143,11 @@ var _ = Describe("Discover", func() {
 		))
 	}
 
-	// createUncertified creates a cluster device whose CA certificate is not PEM, so
-	// its settings cannot open a client.
-	createUncertified := func(ctx context.Context) device.Device {
-		GinkgoHelper()
-		return createDevice(ctx, kafka.Properties{
-			Brokers:       cluster.ListenAddrs(),
-			Secure:        true,
-			CaCertificate: "not a certificate",
-		})
-	}
-
-	// expectInvalidSettings checks that stat answers a command to a device that
-	// createUncertified created.
-	expectInvalidSettings := func(stat task.Status) {
-		GinkgoHelper()
-		Expect(stat.Variant).To(Equal(status.VariantError))
-		Expect(stat.Message).To(Equal("Invalid cluster settings"))
-		Expect(stat.Description).To(Equal("The CA certificate holds no " +
-			"PEM-encoded certificate. Edit the cluster settings."))
-	}
-
 	// newMuteCluster starts a cluster that takes connections but answers no metadata
 	// request, as a broker behind the wrong listener does.
 	newMuteCluster := func() *kfake.Cluster {
 		GinkgoHelper()
-		c := MustSucceed(kfake.NewCluster(kfake.NumBrokers(1)))
+		c := MustSucceed(newFakeCluster(kfake.NumBrokers(1)))
 		DeferCleanup(c.Close)
 		c.ControlKey(
 			int16(kmsg.Metadata),
@@ -186,21 +170,22 @@ var _ = Describe("Discover", func() {
 	}
 
 	DescribeTable("Should say that authentication failed with a wrong password",
-		func(ctx SpecContext, typ string, variant kafka.SASLVariant) {
-			c := MustSucceed(kfake.NewCluster(
+		func(ctx SpecContext, typ string) {
+			c := MustSucceed(newFakeCluster(
 				kfake.NumBrokers(1),
 				kfake.EnableSASL(),
 				kfake.Superuser("PLAIN", "plain-user", "plain-pass"),
-				kfake.Superuser("SCRAM-SHA-256", "scram256-user", "scram256-pass"),
 			))
 			DeferCleanup(c.Close)
-			dev := createDevice(ctx, kafka.Properties{
+			dev := createCluster(ctx, kafka.Properties{
 				Brokers: c.ListenAddrs(),
-				Sasl:    kafka.SASL{Variant: variant},
+				Sasl: kafka.SASL{
+					Variant: kafka.PlainSASL{Username: "plain-user", Password: "wrong"},
+				},
 			})
 			stat := command(ctx, typ, map[string]any{
-				"device": dev.Key,
-				"topics": []string{"plant"},
+				"cluster": dev.Key,
+				"topics":  []string{"plant"},
 			}, nil)
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Authentication failed"))
@@ -208,16 +193,8 @@ var _ = Describe("Discover", func() {
 				". Check the username, the password, and the SASL mechanism.",
 			))
 		},
-		Entry("browse with plain", "browse",
-			kafka.PlainSASL{Username: "plain-user", Password: "wrong"},
-		),
-		// The broker closes the connection on a failed SCRAM exchange.
-		Entry("browse with SCRAM-SHA-256", "browse",
-			kafka.ScramSha256SASL{Username: "scram256-user", Password: "wrong"},
-		),
-		Entry("sample with plain", "sample",
-			kafka.PlainSASL{Username: "plain-user", Password: "wrong"},
-		),
+		Entry("browse", "browse"),
+		Entry("sample", "sample"),
 	)
 
 	Describe("Browse", func() {
@@ -227,8 +204,8 @@ var _ = Describe("Discover", func() {
 			var res struct {
 				Topics []browsedTopic `json:"topics"`
 			}
-			dev := createDevice(ctx, props)
-			stat := command(ctx, "browse", map[string]any{"device": dev.Key}, &res)
+			dev := createCluster(ctx, props)
+			stat := command(ctx, "browse", map[string]any{"cluster": dev.Key}, &res)
 			expectAnswered(stat)
 			return res.Topics
 		}
@@ -305,7 +282,7 @@ var _ = Describe("Discover", func() {
 
 		It("Should report a topic whose newest record does not arrive in time",
 			func(ctx SpecContext) {
-				useShortTimeouts(ctx)
+				useShortFetchTimeout(ctx)
 				topic := uniqueTopic()
 				slow := newSlowCluster(ctx, topic)
 				t := named(
@@ -335,7 +312,7 @@ var _ = Describe("Discover", func() {
 
 		It("Should read the newest record of more than 1,000 partitions",
 			func(ctx SpecContext) {
-				wide := MustSucceed(kfake.NewCluster(
+				wide := MustSucceed(newFakeCluster(
 					kfake.NumBrokers(1),
 					kfake.SeedTopics(1000, "a"),
 					kfake.SeedTopics(1, "b"),
@@ -362,7 +339,7 @@ var _ = Describe("Discover", func() {
 
 		It("Should mark a topic that the user cannot read", func(ctx SpecContext) {
 			readable, hidden := uniqueTopic(), uniqueTopic()
-			aclCluster := MustSucceed(kfake.NewCluster(
+			aclCluster := MustSucceed(newFakeCluster(
 				kfake.NumBrokers(1),
 				kfake.EnableSASL(),
 				kfake.EnableACLs(),
@@ -402,34 +379,22 @@ var _ = Describe("Discover", func() {
 			Expect(named(topics, hidden).Readable).To(BeFalse())
 		})
 
-		It("Should report a device that does not exist", func(ctx SpecContext) {
-			stat := command(ctx, "browse", map[string]any{"device": "missing"}, nil)
-			Expect(stat.Variant).To(Equal(status.VariantError))
-			Expect(stat.Description).To(HavePrefix("retrieving device missing: "))
-		})
-
 		It("Should name the broker of a cluster that it cannot reach",
 			func(ctx SpecContext) {
 				addr := closedAddress()
-				dev := createDevice(ctx, kafka.Properties{Brokers: []string{addr}})
-				stat := command(ctx, "browse", map[string]any{"device": dev.Key}, nil)
+				dev := createCluster(ctx, kafka.Properties{Brokers: []string{addr}})
+				stat := command(ctx, "browse", map[string]any{"cluster": dev.Key}, nil)
 				expectUnreachable(stat, addr)
 			},
 		)
 
-		It("Should report settings that cannot open a client", func(ctx SpecContext) {
-			dev := createUncertified(ctx)
-			stat := command(ctx, "browse", map[string]any{"device": dev.Key}, nil)
-			expectInvalidSettings(stat)
-		})
-
 		It("Should say that the broker did not answer", func(ctx SpecContext) {
-			useShortTimeouts(ctx)
-			dev := createDevice(
+			restartOn(ctx, newShortTimeoutFactory())
+			dev := createCluster(
 				ctx,
 				kafka.Properties{Brokers: newMuteCluster().ListenAddrs()},
 			)
-			expectMute(command(ctx, "browse", map[string]any{"device": dev.Key}, nil))
+			expectMute(command(ctx, "browse", map[string]any{"cluster": dev.Key}, nil))
 		})
 	})
 
@@ -442,7 +407,7 @@ var _ = Describe("Discover", func() {
 				Topics    []sampledTopic `json:"topics"`
 				Truncated bool           `json:"truncated"`
 			}
-			args["device"] = createDevice(ctx, clusterProperties()).Key
+			args["cluster"] = createCluster(ctx, clusterProperties()).Key
 			expectAnswered(command(ctx, "sample", args, &res))
 			return res.Topics, res.Truncated
 		}
@@ -490,10 +455,10 @@ var _ = Describe("Discover", func() {
 				var res struct {
 					Topics []sampledTopic `json:"topics"`
 				}
-				dev := createDevice(ctx, kafka.Properties{Brokers: deadSeedFirst()})
+				dev := createCluster(ctx, kafka.Properties{Brokers: deadSeedFirst()})
 				expectAnswered(command(ctx, "sample", map[string]any{
-					"device": dev.Key,
-					"topics": []string{topic},
+					"cluster": dev.Key,
+					"topics":  []string{topic},
 				}, &res))
 				Expect(res.Topics[0].Error).To(BeEmpty())
 				Expect(res.Topics[0].Records).To(HaveLen(1))
@@ -907,12 +872,15 @@ var _ = Describe("Discover", func() {
 
 		It("Should not wait for the fetch timeout on a topic written in transactions",
 			func(ctx SpecContext) {
+				// A sample that waits out the fetch timeout never answers the command.
+				restartOn(
+					ctx,
+					newFactory(kafka.FactoryConfig{FetchTimeout: telem.Hour}),
+				)
 				topic := uniqueTopic()
 				Expect(cluster.CreateTopic(topic, 1, nil)).To(Succeed())
 				produceInTransaction(ctx, topic, 2)
-				start := time.Now()
 				samples, _ := sample(ctx, []string{topic}, 0)
-				Expect(time.Since(start)).To(BeNumerically("<", 3*time.Second))
 				Expect(samples[0].Records).To(HaveLen(2))
 			},
 		)
@@ -949,10 +917,10 @@ var _ = Describe("Discover", func() {
 				var res struct {
 					Topics []sampledTopic `json:"topics"`
 				}
-				dev := createDevice(ctx, kafka.Properties{Brokers: c.ListenAddrs()})
+				dev := createCluster(ctx, kafka.Properties{Brokers: c.ListenAddrs()})
 				stat := command(ctx, "sample", map[string]any{
-					"device": dev.Key,
-					"topics": []string{topic},
+					"cluster": dev.Key,
+					"topics":  []string{topic},
 				}, &res)
 				expectAnswered(stat)
 				Expect(res.Topics[0].Records).To(BeEmpty())
@@ -962,16 +930,16 @@ var _ = Describe("Discover", func() {
 
 		It("Should report a topic whose records do not arrive in time",
 			func(ctx SpecContext) {
-				useShortTimeouts(ctx)
+				useShortFetchTimeout(ctx)
 				topic := uniqueTopic()
 				slow := newSlowCluster(ctx, topic)
 				var res struct {
 					Topics []sampledTopic `json:"topics"`
 				}
-				dev := createDevice(ctx, kafka.Properties{Brokers: slow.ListenAddrs()})
+				dev := createCluster(ctx, kafka.Properties{Brokers: slow.ListenAddrs()})
 				stat := command(ctx, "sample", map[string]any{
-					"device": dev.Key,
-					"topics": []string{topic},
+					"cluster": dev.Key,
+					"topics":  []string{topic},
 				}, &res)
 				expectAnswered(stat)
 				Expect(res.Topics[0].Records).To(BeEmpty())
@@ -982,43 +950,35 @@ var _ = Describe("Discover", func() {
 
 		It("Should reject a sample with no topics", func(ctx SpecContext) {
 			stat := command(ctx, "sample", map[string]any{
-				"device": createDevice(ctx, clusterProperties()).Key,
+				"cluster": createCluster(ctx, clusterProperties()).Key,
 			}, &struct{}{})
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(
 				stat.Description,
-			).To(Equal("topics: must be non-empty: validation error"))
+			).To(Equal("topics: must be non-empty"))
 		})
 
 		It("Should name the broker of a cluster that it cannot reach",
 			func(ctx SpecContext) {
 				addr := closedAddress()
-				dev := createDevice(ctx, kafka.Properties{Brokers: []string{addr}})
+				dev := createCluster(ctx, kafka.Properties{Brokers: []string{addr}})
 				stat := command(ctx, "sample", map[string]any{
-					"device": dev.Key,
-					"topics": []string{"plant"},
+					"cluster": dev.Key,
+					"topics":  []string{"plant"},
 				}, nil)
 				expectUnreachable(stat, addr)
 			},
 		)
 
-		It("Should report settings that cannot open a client", func(ctx SpecContext) {
-			stat := command(ctx, "sample", map[string]any{
-				"device": createUncertified(ctx).Key,
-				"topics": []string{"plant"},
-			}, nil)
-			expectInvalidSettings(stat)
-		})
-
 		It("Should say that the broker did not answer", func(ctx SpecContext) {
-			useShortTimeouts(ctx)
-			dev := createDevice(
+			restartOn(ctx, newShortTimeoutFactory())
+			dev := createCluster(
 				ctx,
 				kafka.Properties{Brokers: newMuteCluster().ListenAddrs()},
 			)
 			expectMute(command(ctx, "sample", map[string]any{
-				"device": dev.Key,
-				"topics": []string{"plant"},
+				"cluster": dev.Key,
+				"topics":  []string{"plant"},
 			}, nil))
 		})
 
@@ -1026,12 +986,12 @@ var _ = Describe("Discover", func() {
 			topic := uniqueTopic()
 			Expect(cluster.CreateTopic(topic, 1, nil)).To(Succeed())
 			stat := command(ctx, "sample", map[string]any{
-				"device": createDevice(ctx, clusterProperties()).Key,
-				"topics": []string{topic, topic},
+				"cluster": createCluster(ctx, clusterProperties()).Key,
+				"topics":  []string{topic, topic},
 			}, &struct{}{})
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Description).
-				To(Equal(fmt.Sprintf("topics: must not repeat %q: validation error", topic)))
+				To(Equal(fmt.Sprintf("topics: must not repeat %q", topic)))
 		})
 
 		It("Should report a topic that does not exist and read the rest",

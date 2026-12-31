@@ -25,12 +25,12 @@ var _ = Describe("Migration", func() {
 	It("Should delete each range-owned Table and lift the rest", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v4.Key, v4.Table]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v4.Key, *v4.Table]{DB: db}))
 		proj := uuid.New()
 		owned := v4.Table{Key: uuid.New(), Name: "Owned", Project: &proj}
 		ranged := v4.Table{Key: uuid.New(), Name: "Ranged", Range: new(uuid.New())}
-		Expect(gorp.NewCreate[v4.Key, v4.Table]().
-			Entries(&[]v4.Table{owned, ranged}).
+		Expect(gorp.NewCreate[v4.Key, *v4.Table]().
+			Entries(&[]*v4.Table{&owned, &ranged}).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -38,8 +38,7 @@ var _ = Describe("Migration", func() {
 			Migrations: []gorp.Migration{v5.RangeMigration, v5.Migration},
 		})).To(Succeed())
 		var stored []v5.Table
-		Expect(gorp.NewRetrieve[v5.Key, v5.Table]().
-			Entries(&stored).
+		Expect(gorp.BindValues(gorp.NewRetrieve[v5.Key, *v5.Table](), &stored).
 			Exec(ctx, db)).To(Succeed())
 		Expect(stored).To(ConsistOf(SatisfyAll(
 			HaveField("Key", owned.Key),

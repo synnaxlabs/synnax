@@ -323,6 +323,19 @@ describe("Haul", () => {
       expect(screen.getByTestId("child").textContent).toBe("false");
     });
 
+    it("should count afresh for a drag after one that dropped on a child", () => {
+      renderOver();
+      beginDrag();
+      fireEvent.dragEnter(screen.getByTestId("over"));
+      fireEvent.dragEnter(screen.getByTestId("child"));
+      fireEvent.drop(screen.getByTestId("target"));
+      beginDrag();
+      fireEvent.dragEnter(screen.getByTestId("over"));
+      expect(screen.getByTestId("child").textContent).toBe("true");
+      fireEvent.dragLeave(screen.getByTestId("over"));
+      expect(screen.getByTestId("child").textContent).toBe("false");
+    });
+
     it("should ignore a drag that Haul does not track", () => {
       renderOver();
       fireEvent.dragEnter(screen.getByTestId("over"));
@@ -475,52 +488,38 @@ describe("Haul", () => {
   });
 
   describe("nested drop targets", () => {
-    it("should fire only the innermost target when both can accept the drop", () => {
+    // Renders an inner target inside an outer one, and begins a drag.
+    const renderNested = (inner: Partial<TargetProps> = {}) => {
       const onOuterDrop = passthroughDrop();
       const onInnerDrop = passthroughDrop();
       render(
         <Haul.Provider>
           <Source />
           <Target testId="outer" onDrop={onOuterDrop}>
-            <Target testId="inner" onDrop={onInnerDrop} />
+            <Target testId="inner" onDrop={onInnerDrop} {...inner} />
           </Target>
         </Haul.Provider>,
       );
       beginDrag();
+      return { onOuterDrop, onInnerDrop };
+    };
+
+    it("should fire only the innermost target when both can accept the drop", () => {
+      const { onOuterDrop, onInnerDrop } = renderNested();
       fireEvent.drop(screen.getByTestId("inner"));
       expect(onInnerDrop).toHaveBeenCalledTimes(1);
       expect(onOuterDrop).not.toHaveBeenCalled();
     });
 
     it("should fire the outer target when the inner target cannot accept the drop", () => {
-      const onOuterDrop = passthroughDrop();
-      const onInnerDrop = passthroughDrop();
-      render(
-        <Haul.Provider>
-          <Source />
-          <Target testId="outer" onDrop={onOuterDrop}>
-            <Target testId="inner" canDrop={() => false} onDrop={onInnerDrop} />
-          </Target>
-        </Haul.Provider>,
-      );
-      beginDrag();
+      const { onOuterDrop, onInnerDrop } = renderNested({ canDrop: () => false });
       fireEvent.drop(screen.getByTestId("inner"));
       expect(onInnerDrop).not.toHaveBeenCalled();
       expect(onOuterDrop).toHaveBeenCalledTimes(1);
     });
 
     it("should fire the outer target when the drop lands outside the inner target", () => {
-      const onOuterDrop = passthroughDrop();
-      const onInnerDrop = passthroughDrop();
-      render(
-        <Haul.Provider>
-          <Source />
-          <Target testId="outer" onDrop={onOuterDrop}>
-            <Target testId="inner" onDrop={onInnerDrop} />
-          </Target>
-        </Haul.Provider>,
-      );
-      beginDrag();
+      const { onOuterDrop, onInnerDrop } = renderNested();
       fireEvent.drop(screen.getByTestId("outer"));
       expect(onInnerDrop).not.toHaveBeenCalled();
       expect(onOuterDrop).toHaveBeenCalledTimes(1);
@@ -553,17 +552,7 @@ describe("Haul", () => {
     });
 
     it("should claim per-event so sequential drops each fire exactly once", () => {
-      const onOuterDrop = passthroughDrop();
-      const onInnerDrop = passthroughDrop();
-      render(
-        <Haul.Provider>
-          <Source />
-          <Target testId="outer" onDrop={onOuterDrop}>
-            <Target testId="inner" onDrop={onInnerDrop} />
-          </Target>
-        </Haul.Provider>,
-      );
-      beginDrag();
+      const { onOuterDrop, onInnerDrop } = renderNested();
       fireEvent.drop(screen.getByTestId("inner"));
       beginDrag();
       fireEvent.drop(screen.getByTestId("inner"));
@@ -709,6 +698,16 @@ describe("Haul", () => {
           <Watcher onResolve={onResolve} />
         </Haul.Provider>,
       );
+      expect(onResolve).not.toHaveBeenCalled();
+      fireEvent.mouseMove(document, { screenX: 5, screenY: 7 });
+      expect(onResolve.mock.calls).toEqual([[false]]);
+    });
+
+    it("should keep the drag through a mouse move with the button held", () => {
+      const onResolve = vi.fn<Haul.OnResolve>();
+      renderSourceAndWatcher(onResolve);
+      beginDrag();
+      fireEvent.mouseMove(document, { screenX: 5, screenY: 7, buttons: 1 });
       expect(onResolve).not.toHaveBeenCalled();
       fireEvent.mouseMove(document, { screenX: 5, screenY: 7 });
       expect(onResolve.mock.calls).toEqual([[false]]);

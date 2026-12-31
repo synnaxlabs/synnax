@@ -13,7 +13,6 @@ package device
 
 import (
 	"context"
-	"strconv"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -23,9 +22,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ni/device/pb"
 	svcdevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	devicepb "github.com/synnaxlabs/synnax/pkg/service/ni/device/pb"
-	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -75,9 +73,9 @@ func (createRequestTranslator) Backward(
 ) (device.CreateRequest, error) {
 	devices, err := devicepb.DevicesFromPB(req.Devices)
 	if err != nil {
-		return device.CreateRequest{}, err
+		return device.CreateRequest{}, common.Invalid(err, "devices")
 	}
-	return device.CreateRequest{Devices: devices}, nil
+	return device.CreateRequest{Devices: devices, RenameIfTaken: req.RenameIfTaken}, nil
 }
 
 func (createResponseTranslator) Forward(
@@ -99,7 +97,7 @@ func (deleteRequestTranslator) Backward(
 		return uuid.Parse(k)
 	})
 	if err != nil {
-		return device.DeleteRequest{}, err
+		return device.DeleteRequest{}, common.Invalid(err, "keys")
 	}
 	return device.DeleteRequest{Keys: keys}, nil
 }
@@ -110,20 +108,11 @@ func (dispatchRequestTranslator) Backward(
 ) (device.DispatchRequest, error) {
 	key, err := uuid.Parse(req.Key)
 	if err != nil {
-		return device.DispatchRequest{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, err.Error()),
-			"key",
-		)
+		return device.DispatchRequest{}, common.Invalid(err, "key")
 	}
-	acts := make([]svcdevice.Action, len(req.Actions))
-	for i, b := range req.Actions {
-		if err := json.Codec.Decode(b, &acts[i]); err != nil {
-			return device.DispatchRequest{}, validate.PathedError(
-				errors.Wrap(validate.ErrValidation, err.Error()),
-				"actions",
-				strconv.Itoa(i),
-			)
-		}
+	acts, err := common.DecodeActions[svcdevice.Action](req.Actions)
+	if err != nil {
+		return device.DispatchRequest{}, err
 	}
 	return device.DispatchRequest{
 		Key:         key,

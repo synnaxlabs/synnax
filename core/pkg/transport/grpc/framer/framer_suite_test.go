@@ -34,8 +34,11 @@ var (
 	apiChannelSvc *channel.Service
 	transport     api.Transport
 	bindable      fgrpc.BindableTransport
-	conn          *fgrpc.ClientConn
+	conn          *grpc.ClientConn
 )
+
+// decodeLimit is the decode limit of the frame codecs that the suite binds.
+const decodeLimit = 1 << 20
 
 func TestFramer(t *testing.T) {
 	RegisterFailHandler(Fail)
@@ -50,22 +53,22 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	svc := MustOpenContext(layer.Open(ctx, node))
 	channelSvc = svc.Channel
 	apiChannelSvc = MustSucceed(channel.NewService(channel.ServiceConfig{
-		Holders: svc.TaskHolders,
-		DB:      db,
-		RBAC:    svc.RBAC,
-		Channel: svc.Channel,
-		Status:  svc.Status,
-		Impact:  svc.Impact,
-		Tree:    svc.Tree,
+		DB:          db,
+		RBAC:        svc.RBAC,
+		Channel:     svc.Channel,
+		Calculation: svc.Calculation,
+		Holders:     svc.TaskHolders,
+		TaskPoints:  svc.TaskPoints,
+		Impact:      svc.Impact,
+		Tree:        svc.Tree,
 	}))
-	var pool *fgrpc.Pool
-	addr := StartServer(func(reg grpc.ServiceRegistrar, p *fgrpc.Pool) {
-		bindable = grpcframer.New(&transport, apiChannelSvc, api.NewErrorCodec())
-		bindable.BindTo(reg)
-		pool = p
-	})
-	conn = MustSucceed(pool.Acquire(addr))
-	DeferCleanup(conn.Release)
+	bindable = grpcframer.New(
+		&transport,
+		apiChannelSvc,
+		decodeLimit,
+		api.NewErrorCodec(),
+	)
+	conn = Connect(bindable.BindTo)
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

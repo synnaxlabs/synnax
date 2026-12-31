@@ -14,10 +14,12 @@ import sys
 from abc import abstractmethod
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from typing import override
 from uuid import uuid4
 
 from confluent_kafka import Consumer, KafkaError, KafkaException, TopicPartition
 from examples.kafka_sim import KafkaSim
+from examples.simulators.device_sim import DeviceSim
 
 import synnax as sy
 from synnax import kafka
@@ -28,6 +30,7 @@ from tests.driver.task import (
     create_json_read,
     create_json_write,
 )
+from x import net
 
 BROKER = f"{KafkaSim.host}:{KafkaSim.port}"
 WRITE_TIMEOUT = 20 * sy.TimeSpan.SECOND
@@ -42,7 +45,7 @@ def create_topic(
     *,
     topic: str,
     bindings: list[tuple[sy.icd.JSONField, int]],
-    index: sy.icd.JSONField | None = None,
+    time: sy.icd.JSONField | None = None,
     record_key: str = "",
 ) -> kafka.ReadTopic:
     """Create an ICD with one JSON message, named after topic, that holds the fields of
@@ -50,11 +53,11 @@ def create_topic(
 
     :param bindings: Each field of the message, with the channel it writes to. A field
         can write to several channels.
-    :param index: The field of bindings whose channel indexes the others. None stamps
-        each sample with the timestamp of its record.
+    :param time: The field of bindings that times the others. None stamps each sample
+        with the timestamp of its record.
     :param record_key: The Kafka key of the records. Empty reads every record.
     """
-    icd, message = create_json_read(client, topic, bindings, index)
+    icd, message = create_json_read(client, topic, bindings, time)
     return kafka.ReadTopic(
         name=topic,
         records=[kafka.ReadRecord(record_key=record_key, icd=icd, messages=[message])],
@@ -114,11 +117,13 @@ def watermarks(consumer: Consumer, topic: str) -> tuple[int, int]:
         return 0, 0
 
 
-def tail(consumer: Consumer, topic: str, start: int) -> list[Record]:
+def tail(
+    consumer: Consumer, topic: str, start: int, *, count: int = TAIL
+) -> list[Record]:
     """Return the key and JSON value of each record of topic from offset start, oldest
-    first, and at most the last 64. Empty when the topic does not exist yet."""
+    first, and at most the last count. Empty when the topic does not exist yet."""
     low, high = watermarks(consumer, topic)
-    start = max(low, start, high - TAIL)
+    start = max(low, start, high - count)
     if start >= high:
         return []
     consumer.assign([TopicPartition(topic, 0, start)])
@@ -194,10 +199,71 @@ class KafkaCase(SimulatorCase):
     sim_classes = [KafkaSim]
     rack_name = CORE_RACK_NAME
 
+    cluster: kafka.cluster.Cluster | None = None
+
     def setup(self) -> None:
         if sys.platform == "win32":
             self.skip("The Kafka broker of the simulator runs only on POSIX hosts")
         super().setup()
+
+    @override
+    def _connect_device_for(self, sim_cls: type[DeviceSim]) -> None:
+        # The Kafka sim has a typed cluster, not a device. It connects here, before the
+        # task setup that needs the cluster.
+        if issubclass(sim_cls, KafkaSim):
+            self.cluster = self._connect_cluster()
+        else:
+            super()._connect_device_for(sim_cls)
+
+    def _connect_cluster(self) -> kafka.cluster.Cluster:
+        """Get or create the Kafka cluster of the simulator on the device rack."""
+        rack = self.device_rack().key
+        try:
+            existing = self.client.kafka.clusters.retrieve(name=KafkaSim.device_name)
+        except sy.NotFoundError:
+            return self.client.kafka.clusters.create(
+                kafka.cluster.Cluster(
+                    rack=rack,
+                    name=KafkaSim.device_name,
+                    brokers=[net.Address(host=KafkaSim.host, port=KafkaSim.port)],
+                )
+            )
+        # A sim cluster only exists for its sim, so one found here is a leftover from a
+        # killed teardown; adopt it so this run's teardown reclaims it.
+        if existing.rack != rack:
+            self.client.kafka.clusters.dispatch(
+                existing.key,
+                kafka.cluster.set(kafka.cluster.SetPayload(path=["rack"], value=rack)),
+            )
+        return existing
+
+    def cluster_key(self) -> kafka.cluster.Key:
+        """Return the key of the cluster of the simulator."""
+        assert self.cluster is not None
+        return self.cluster.key
+
+    def delete_cluster(self) -> None:
+        """Delete the cluster of the simulator. The tasks that name the cluster must be
+        gone."""
+        if self.cluster is None:
+            return
+        key = self.cluster.key
+        self.client.kafka.clusters.delete(key)
+        self.cluster = None
+
+    @override
+    def delete_test_servers(self) -> None:
+        super().delete_test_servers()
+        self.delete_cluster()
+
+    def teardown(self) -> None:
+        """Run the remaining teardown, which deletes the tasks, then delete the
+        cluster."""
+        try:
+            super().teardown()
+        finally:
+            with self._try_to("delete the Kafka cluster"):
+                self.delete_cluster()
 
 
 class KafkaReadTaskCase(KafkaCase, ReadTaskCase[kafka.ReadTask]):
@@ -214,17 +280,11 @@ class KafkaReadTaskCase(KafkaCase, ReadTaskCase[kafka.ReadTask]):
         """Create the channels of the task and return its topics."""
         ...
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> kafka.ReadTask:
+    @override
+    def create_task(self) -> kafka.ReadTask:
         return kafka.ReadTask(
-            name=task_name,
-            device=device.key,
+            name=self.task_name,
+            device=self.cluster_key(),
             topics=self.create_channels(self.client),
         )
 
@@ -269,17 +329,11 @@ class KafkaWriteTaskCase(KafkaCase, WriteTaskCase[kafka.WriteTask]):
         """Create the command channels of the task and return its targets."""
         ...
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> kafka.WriteTask:
+    @override
+    def create_task(self) -> kafka.WriteTask:
         return kafka.WriteTask(
-            name=task_name,
-            device=device.key,
+            name=self.task_name,
+            device=self.cluster_key(),
             targets=self.create_channels(self.client),
         )
 

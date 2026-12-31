@@ -11,11 +11,15 @@
 
 # Decides whether an agent workflow may act on a pull request. Usage: agent_gate.sh <pr>
 # <kind> <cap> [<sha>]. Prints "run <attempt>", "skip <reason>", or "stop" when the
-# attempts reached the cap. A pull request qualifies when it is open, comes from this
-# repository, has no agent/needs-human label, and an agent in AGENT_LOGINS (a JSON
-# array) opened it or it has the agent/autofix label. With a sha, a head that moved
-# skips. An attempt is a GitHub Actions comment holding "<!-- agent:<kind> -->", counted
-# from the last removal of the agent/needs-human label.
+# attempts reached the cap. A cap of "-" does not count the attempts and prints "run"
+# for a pull request that qualifies, for a caller that reads only the skip. A pull
+# request qualifies when it is open, comes from this repository, has no
+# agent/needs-human label, and an agent in AGENT_LOGINS (a JSON array) opened it or it
+# has the agent/autofix label. A branch of Agent - Issue always needs that label from a
+# person with write access: its code comes from the text of a stranger, and the agent
+# that checks it out can write to GitHub, so a person reads the code first. With a sha,
+# a head that moved skips. An attempt is a GitHub Actions comment holding
+# "<!-- agent:<kind> -->", counted from the last removal of the agent/needs-human label.
 
 set -euo pipefail
 
@@ -26,7 +30,8 @@ CAP=${3:?$USAGE}
 SHA=${4:-}
 REPO=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}
 AGENTS=${AGENT_LOGINS:-'["synnax-claude-code[bot]", "synnax-codex[bot]"]'}
-GH_API="$(dirname "$0")/gh_api.sh"
+HERE=$(dirname "$0")
+GH_API="$HERE/gh_api.sh"
 
 skip() {
     echo "skip $1"
@@ -45,8 +50,23 @@ fi
 check --argjson agents "$AGENTS" \
     '(.user.login | IN($agents[])) or any(.labels[]; .name == "agent/autofix")' \
     || skip "an agent did not open the pull request"
+if check '.head.ref | startswith("agent/issue-")'; then
+    UNREAD="a person must read it and add agent/autofix first"
+    check 'any(.labels[]; .name == "agent/autofix")' || skip "$UNREAD"
+    LABELER=$("$GH_API" "repos/${REPO}/issues/${PR}/events?per_page=100" --paginate \
+        | jq -rs '[add[] | select(.event == "labeled"
+            and .label.name == "agent/autofix")] | last
+            | select(.actor.type == "User") | .actor.login')
+    WRITERS=$("$HERE/writers.sh" <<< "$LABELER")
+    [ "$WRITERS" != '[]' ] || skip "$UNREAD"
+fi
 if check 'any(.labels[]; .name == "agent/needs-human")'; then
     skip "the pull request waits for a person"
+fi
+
+if [ "$CAP" = - ]; then
+    echo run
+    exit 0
 fi
 
 SINCE=$("$GH_API" "repos/${REPO}/issues/${PR}/events?per_page=100" --paginate \

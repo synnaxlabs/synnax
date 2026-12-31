@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package v2 holds the version 2 format of a stored channel, which is the current
-// format. Its migration drops the internal flag of stored channels.
+// Package v2 holds the version 2 format of a stored channel, from before the Core
+// stored the key of a channel whole. Its migration drops the internal flag of stored
+// channels.
 package v2
 
 import (
@@ -24,9 +25,6 @@ import (
 )
 
 var _ gorp.Entry[Key] = Channel{}
-
-// IsCalculated returns true if the channel is a calculated channel, false otherwise.
-func (c Channel) IsCalculated() bool { return c.Expression != "" }
 
 // Key returns the key for the Channel.
 func (c Channel) Key() Key { return channel.NewKey(c.Leaseholder, c.LocalKey) }
@@ -44,24 +42,13 @@ func (c Channel) GorpKey() Key { return c.Key() }
 
 var _ gorp.Entry[Key] = Tombstone{}
 
+// CopyOwed reports whether the stamps of r that time no channel are still to be copied
+// to its extra channel.
+func (r RetiredClock) CopyOwed() bool { return r.Extra != nil && !r.Copied }
+
 // Free returns true if the channel is not leased to a particular node i.e. it is a
 // non-leased virtual channel.
 func (c Channel) Free() bool { return c.Leaseholder == node.KeyFree }
-
-// Distribution returns the minimal distribution-layer representation of the channel,
-// carrying only the storage and routing metadata the distribution layer needs.
-func (c Channel) Distribution() channel.Channel {
-	return channel.Channel{
-		Name:        c.Name,
-		Leaseholder: c.Leaseholder,
-		DataType:    c.DataType,
-		IsIndex:     c.IsIndex,
-		LocalKey:    c.LocalKey,
-		LocalIndex:  c.LocalIndex,
-		Virtual:     c.Virtual,
-		Concurrency: c.Concurrency,
-	}
-}
 
 // Equals returns true if the two channels are meaningfully equal to each other. If the
 // exclude parameter is provided, the function will ignore the fields specified in the
@@ -79,15 +66,9 @@ func (c Channel) Equals(other Channel, exclude ...string) bool {
 		{"LocalIndex", c.LocalIndex == other.LocalIndex},
 		{"Virtual", c.Virtual == other.Virtual},
 		{"Concurrency", c.Concurrency == other.Concurrency},
-		{"Expression", c.Expression == other.Expression},
 	}
 	for _, comp := range comparisons {
 		if !comp.equal && !slices.Contains(exclude, comp.field) {
-			return false
-		}
-	}
-	if !slices.Contains(exclude, "Operations") {
-		if !slices.Equal(c.Operations, other.Operations) {
 			return false
 		}
 	}
@@ -133,11 +114,11 @@ func (c Channel) ResourceID() resource.ID {
 
 // payloadSize is the most keys a payload holds: the fields of ToPayload and the
 // internal flag that signals add.
-const payloadSize = 13
+const payloadSize = 11
 
 // ToPayload returns a map representation of the channel for use in ontology resources
-// and signal marshaling. The "operations" and "group" keys are omitted when the channel
-// has no operations or no group. The map has room for one more key.
+// and signal marshaling. The "group" key is omitted when the channel has no group. The
+// map has room for one more key.
 func (c Channel) ToPayload() map[string]any {
 	p := make(map[string]any, payloadSize)
 	p["key"] = c.Key()
@@ -149,10 +130,6 @@ func (c Channel) ToPayload() map[string]any {
 	p["virtual"] = c.Virtual
 	p["description"] = c.Description
 	p["concurrency"] = c.Concurrency
-	p["expression"] = c.Expression
-	if len(c.Operations) > 0 {
-		p["operations"] = c.Operations
-	}
 	if c.Group != nil {
 		p["group"] = *c.Group
 	}

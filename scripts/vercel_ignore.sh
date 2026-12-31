@@ -16,5 +16,5 @@ base=${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}
 # Vercel clones only the last 10 commits, which often leaves out the last deploy.
 git cat-file -e "$base^{commit}" 2> /dev/null \
     || git fetch --quiet --depth=500 https://github.com/synnaxlabs/synnax.git main
-exec npx --yes pnpm@12.21.0 dlx turbo@2.11.13 query affected --packages "$1" \
+exec npx --yes pnpm@12.30.1 dlx turbo@2.11.17 query affected --packages "$1" \
     --base "$base" --exit-code

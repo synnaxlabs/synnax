@@ -8,19 +8,20 @@
 // included in the file licenses/APL.txt.
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
-import { assert, describe, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import { type ReactNode, useState } from "react";
+import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
+import { page, server } from "vitest/browser";
 
 import { Button } from "@/button";
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
 import { Icon } from "@/icon";
+import { Input } from "@/input";
 import { Modal } from "@/modal";
 import { Nav } from "@/nav";
 import { Shortcut } from "@/shortcut";
 import { Status } from "@/status";
-import { computed, renderThemed } from "@/styletest";
+import { computed, renderThemed, resolve, sideGaps, withScrollbars } from "@/styletest";
 import { Tooltip } from "@/tooltip";
 
 const renderModal = async (
@@ -50,6 +51,15 @@ const renderModal = async (
     .querySelector(`.${CSS.B("modal")}`);
   assert(surface != null);
   return surface;
+};
+
+const Growing = () => {
+  const [height, setHeight] = useState(100);
+  return (
+    <div data-testid="growing" style={{ height, flexShrink: 0 }}>
+      <button onClick={() => setHeight(3000)}>Grow</button>
+    </div>
+  );
 };
 
 const px = (el: Element, property: string): number =>
@@ -88,6 +98,57 @@ describe("Modal", () => {
     const body = part(modal, "modal", "body");
     expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
     expect(computed(body, "overflow-y")).toBe("auto");
+  });
+
+  it("should keep the place of its content when the body starts to scroll", async () => {
+    await withScrollbars(async () => {
+      const modal = await renderModal(<Growing />);
+      const body = part(modal, "modal", "body");
+      const content = page.getByTestId("growing").element();
+      const short = sideGaps(content, body);
+      expect(body.scrollHeight).toBe(body.clientHeight);
+      await page.getByRole("button", { name: "Grow" }).click();
+      expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+      expect(sideGaps(content, body)).toEqual(short);
+      expect(body.scrollWidth).toBe(body.clientWidth);
+    });
+  });
+
+  it("should keep a section gap under a title in a field when an error shows", async () => {
+    const message = "A channel named tank_time already exists";
+    const Fields = () => {
+      const [error, setError] = useState<string>();
+      return (
+        <>
+          <Input.Item helpText={error} status={error != null ? "error" : "success"}>
+            <Input.Text level="h2" variant="text" value="tank" onChange={vi.fn()} />
+          </Input.Item>
+          <Input.Item label="Description">
+            <Input.Text value="" onChange={vi.fn()} />
+          </Input.Item>
+          <button onClick={() => setError(message)}>Refuse</button>
+        </>
+      );
+    };
+    const surface = await renderModal(<Fields />);
+    await document.fonts.ready;
+    const title = surface.querySelector(".lyra-input");
+    const next = screen.getByText("Description").closest(".lyra-input__item");
+    assert(title != null && next != null);
+    const edges = () => ({
+      title: title.getBoundingClientRect().bottom,
+      next: next.getBoundingClientRect().top,
+    });
+    const before = edges();
+    const gap = parseFloat(resolve("var(--pluto-section-gap)", "width"));
+    expect(before.next - before.title).toBeCloseTo(gap, 0);
+    fireEvent.click(screen.getByText("Refuse"));
+    const text = document.createRange();
+    text.selectNodeContents(await screen.findByText(message));
+    expect(edges()).toEqual(before);
+    const { top, bottom } = text.getBoundingClientRect();
+    expect(top).toBeGreaterThanOrEqual(before.title);
+    expect(before.next - bottom).toBeGreaterThan(top - before.title);
   });
 
   it("should start a status that leads the footer on the content edge of the body", async () => {
@@ -136,6 +197,36 @@ describe("Modal", () => {
       header.getBoundingClientRect().right,
     );
   });
+
+  it("should fade a long name before the close button and keep the last segment whole", async () => {
+    const initial = server.config.browser.viewport;
+    onTestFinished(async () => await page.viewport(initial.width, initial.height));
+    await page.viewport(400, 600);
+    const modal = await renderModal(
+      "Body",
+      <Modal.Header>
+        {[
+          "skid_a_inlet_line_pressure_transducer_behind_the_strainer",
+          "Edit description",
+        ]}
+      </Modal.Header>,
+    );
+    const breadcrumb = modal.querySelector(`.${CSS.B("breadcrumb")}`);
+    assert(breadcrumb != null);
+    const [name, last] = breadcrumb.querySelectorAll(
+      `.${CSS.BE("breadcrumb", "segment")}`,
+    );
+    assert(name != null && last != null);
+    const close = page.getByRole("button", { name: "Close" }).element();
+    expect(breadcrumb.getBoundingClientRect().right).toBeLessThanOrEqual(
+      close.getBoundingClientRect().left,
+    );
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    const width = last.getBoundingClientRect().width;
+    await page.viewport(1200, 600);
+    expect(name.scrollWidth).toBe(name.clientWidth);
+    expect(last.getBoundingClientRect().width).toBe(width);
+  });
 });
 
 describe("Modal", () => {
@@ -151,6 +242,20 @@ describe("Modal", () => {
   });
 
   describe("Frame", () => {
+    it.each([
+      ["the title in its header", {}, "Channel Create"],
+      ["the label it is given", { "aria-label": "New channel" }, "New channel"],
+      ["the element it points to", { "aria-labelledby": "question" }, "Which one?"],
+    ])("should take its name from %s", (_, props, name) => {
+      renderModal(
+        <Modal.Frame {...props}>
+          <Modal.Header>Channel.Create</Modal.Header>
+          <p id="question">Which one?</p>
+        </Modal.Frame>,
+      );
+      expect(screen.getByRole("dialog", { name })).toBeTruthy();
+    });
+
     it("should render children inside the modal element and forward className", () => {
       const { baseElement } = renderModal(
         <Modal.Frame className="extra">

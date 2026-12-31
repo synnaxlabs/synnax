@@ -70,12 +70,12 @@ var _ = Describe("RetrieveKey", func() {
 	})
 
 	It("Should qualify an unqualified name with the type's namespace", func() {
-		Expect(MustBeOk(resolution.RetrieveKey(withKey("Key")))).
+		Expect(MustBeOK(resolution.RetrieveKey(withKey("Key")))).
 			To(Equal(resolution.TypeRef{Name: "rack.Key"}))
 	})
 
 	It("Should keep a qualified name as written", func() {
-		Expect(MustBeOk(resolution.RetrieveKey(withKey("channel.Key")))).
+		Expect(MustBeOK(resolution.RetrieveKey(withKey("channel.Key")))).
 			To(Equal(resolution.TypeRef{Name: "channel.Key"}))
 	})
 })
@@ -125,7 +125,7 @@ var _ = Describe("RetrieveNoun", func() {
 	}
 
 	It("Should return the declared noun", func() {
-		Expect(MustBeOk(resolution.RetrieveNoun(withNoun(resolution.ExpressionValue{
+		Expect(MustBeOK(resolution.RetrieveNoun(withNoun(resolution.ExpressionValue{
 			Kind:        resolution.ValueKindString,
 			StringValue: "named color",
 		})))).To(Equal("named color"))
@@ -169,7 +169,7 @@ var _ = Describe("InFilterRequest", func() {
 
 	DescribeTable("Should report whether a type is part of a filter request",
 		func(name string, in bool) {
-			typ := MustBeOk(table.Get(name))
+			typ := MustBeOK(table.Get(name))
 			Expect(resolution.InFilterRequest(typ, table)).To(Equal(in))
 		},
 		Entry("a filter", "t.Where", true),
@@ -184,7 +184,7 @@ var _ = Describe("OperatorMembers", func() {
 	DescribeTable(
 		"Should return the members of an operator type",
 		func(op string, members []string) {
-			Expect(MustBeOk(resolution.OperatorMembers(op))).To(Equal(members))
+			Expect(MustBeOK(resolution.OperatorMembers(op))).To(Equal(members))
 		},
 		Entry("a set", resolution.OperatorSet, []string{"eq", "in"}),
 		Entry(
@@ -335,6 +335,40 @@ var _ = Describe("CollectionKind", func() {
 	)
 })
 
+var _ = Describe("ArrayElement", func() {
+	var table *resolution.Table
+	ref := func(name string, args ...resolution.TypeRef) resolution.TypeRef {
+		return resolution.TypeRef{Name: name, TypeArgs: args}
+	}
+
+	BeforeEach(func() {
+		table = resolution.NewTable()
+		add := tableAdder(table)
+		add("Levels", resolution.AliasForm{Target: ref("Array", ref("t.Level"))})
+		add("Distinct", resolution.DistinctForm{Base: ref("Array", ref("int32"))})
+		add("Count", resolution.AliasForm{Target: ref("int32")})
+	})
+
+	DescribeTable("Should return the element type of an array",
+		func(in resolution.TypeRef, want string) {
+			Expect(MustBeOK(resolution.ArrayElement(in, table)).Name).To(Equal(want))
+		},
+		Entry("an array", ref("Array", ref("string")), "string"),
+		Entry("an alias of an array", ref("t.Levels"), "t.Level"),
+		Entry("a distinct array", ref("t.Distinct"), "int32"),
+	)
+
+	DescribeTable("Should return false when the type is not an array",
+		func(in resolution.TypeRef) {
+			_, ok := resolution.ArrayElement(in, table)
+			Expect(ok).To(BeFalse())
+		},
+		Entry("a primitive", ref("int32")),
+		Entry("an alias of a primitive", ref("t.Count")),
+		Entry("a map", ref("Map", ref("string"), ref("string"))),
+	)
+})
+
 var _ = Describe("ArraySize", func() {
 	var table *resolution.Table
 	sized := func(n int64) resolution.TypeRef {
@@ -370,7 +404,7 @@ var _ = Describe("ArraySize", func() {
 	DescribeTable(
 		"Should return the size of a fixed-size array",
 		func(makeRef func() resolution.TypeRef, want int64) {
-			Expect(MustBeOk(resolution.ArraySize(makeRef(), table))).To(Equal(want))
+			Expect(MustBeOK(resolution.ArraySize(makeRef(), table))).To(Equal(want))
 		},
 		Entry("direct", func() resolution.TypeRef { return sized(3) }, int64(3)),
 		Entry("alias", func() resolution.TypeRef { return ref("t.Pair") }, int64(2)),
@@ -483,7 +517,7 @@ var _ = Describe("Collection", func() {
 	})
 
 	It("Should return the collection with its type arguments applied", func() {
-		collection := MustBeOk(resolution.Collection(
+		collection := MustBeOK(resolution.Collection(
 			ref("t.Wrap", ref("Array", ref("t.Pair"))),
 			table,
 		))
@@ -492,7 +526,7 @@ var _ = Describe("Collection", func() {
 	})
 
 	It("Should apply the type arguments of a generic distinct type", func() {
-		collection := MustBeOk(resolution.Collection(
+		collection := MustBeOK(resolution.Collection(
 			ref("t.Fixed", ref("Map", ref("string"), ref("t.Pair"))),
 			table,
 		))
@@ -941,7 +975,7 @@ var _ = Describe("EnumForm", func() {
 
 	Describe("ZeroMember", func() {
 		It("Should return the member of value 0 wherever it sits", func() {
-			v := MustBeOk(intEnum(2, 0, 1).ZeroMember())
+			v := MustBeOK(intEnum(2, 0, 1).ZeroMember())
 			Expect(v.Name).To(Equal("b"))
 		})
 		It("Should return false when no member is 0", func() {
@@ -965,5 +999,73 @@ var _ = Describe("EnumForm", func() {
 		It("Should report false when the enum names no superset", func() {
 			Expect(intEnum(0, 1).Narrows()).To(BeFalse())
 		})
+	})
+})
+
+var _ = Describe("DropsUnknown", func() {
+	drop := resolution.Type{Domains: map[string]resolution.Domain{"unknown": {
+		Name:        "unknown",
+		Expressions: resolution.Expressions{{Name: "drop"}},
+	}}}
+
+	It("Should report an enum with @unknown drop", func() {
+		Expect(resolution.DropsUnknown(drop)).To(BeTrue())
+	})
+
+	It("Should not report a type with no @unknown domain", func() {
+		Expect(resolution.DropsUnknown(resolution.Type{})).To(BeFalse())
+	})
+})
+
+var _ = Describe("DropUnknownElem", func() {
+	var table *resolution.Table
+	BeforeEach(func() {
+		table = resolution.NewTable()
+		add := tableAdder(table)
+		add("Plain", resolution.EnumForm{})
+		Expect(table.Add(resolution.Type{
+			Name:          "Tag",
+			QualifiedName: "t.Tag",
+			Namespace:     "t",
+			Form:          resolution.EnumForm{},
+			Domains: map[string]resolution.Domain{"unknown": {
+				Name:        "unknown",
+				Expressions: resolution.Expressions{{Name: "drop"}},
+			}},
+		})).To(Succeed())
+		add("Alias", resolution.AliasForm{Target: resolution.TypeRef{Name: "t.Tag"}})
+	})
+	list := func(elem string) resolution.TypeRef {
+		return resolution.TypeRef{
+			Name:     "Array",
+			TypeArgs: []resolution.TypeRef{{Name: elem}},
+		}
+	}
+
+	It("Should return the enum of a list of it", func() {
+		Expect(MustBeOK(resolution.DropUnknownElem(list("t.Tag"), table)).Name).
+			To(Equal("Tag"))
+	})
+
+	It("Should return the enum through an alias of the element", func() {
+		Expect(MustBeOK(resolution.DropUnknownElem(list("t.Alias"), table)).Name).
+			To(Equal("Tag"))
+	})
+
+	It("Should not report a list of an enum that keeps unknown values", func() {
+		_, ok := resolution.DropUnknownElem(list("t.Plain"), table)
+		Expect(ok).To(BeFalse())
+	})
+
+	It("Should not report a fixed-size list", func() {
+		ref := list("t.Tag")
+		ref.ArraySize = new(int64(2))
+		_, ok := resolution.DropUnknownElem(ref, table)
+		Expect(ok).To(BeFalse())
+	})
+
+	It("Should not report a single value", func() {
+		_, ok := resolution.DropUnknownElem(resolution.TypeRef{Name: "t.Tag"}, table)
+		Expect(ok).To(BeFalse())
 	})
 })

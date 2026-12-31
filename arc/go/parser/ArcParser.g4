@@ -13,11 +13,12 @@ options {
     tokenVocab = ArcLexer;
 }
 
-// The lexer never makes these tokens. The fast parse shows a '(' or '[' after a postfix
-// expression to prediction as one of them, so prediction stops at that token.
+// The lexer never makes these tokens. The parser marks a '(' that touches its operand,
+// and the fast parse shows a '[' after a postfix expression to prediction as the other.
 tokens {
     CALL_LPAREN,
-    INDEX_LBRACKET
+    INDEX_LBRACKET,
+    STRUCT_LBRACE
 }
 
 // =============================================================================
@@ -32,6 +33,7 @@ topLevelItem
     : importStatement
     | authorityBlock
     | EXPORT? functionDeclaration
+    | structDeclaration
     | flowStatement
     | EXPORT? sequenceDeclaration
     | EXPORT? stageDeclaration
@@ -76,6 +78,7 @@ authorityEntry
     : INTEGER_LITERAL
     | IDENTIFIER INTEGER_LITERAL
     | qualifiedIdentifier INTEGER_LITERAL
+    | CHANNEL_PATH INTEGER_LITERAL
     ;
 
 // =============================================================================
@@ -99,12 +102,13 @@ trigger
 
 outputType
     : type                                          // Unnamed single output: f64
+    | structType                                    // A struct, which the analyzer rejects
     | IDENTIFIER type                               // Named single output without parens: result f64
     | multiOutputBlock                              // Multiple or single named outputs with parens
     ;
 
 multiOutputBlock
-    : LPAREN namedOutput (COMMA namedOutput)* COMMA? RPAREN
+    : (LPAREN | CALL_LPAREN) namedOutput (COMMA namedOutput)* COMMA? RPAREN
     ;
 
 namedOutput
@@ -116,7 +120,49 @@ inputList
     ;
 
 input
-    : IDENTIFIER type (ASSIGN literal)?
+    : IDENTIFIER (type | bodyType | structType) (ASSIGN literal)?
+    ;
+
+// The type of a parameter that takes a struct, such as tank or lib.tank.
+structType
+    : identifier
+    ;
+
+// The type of a parameter that takes a stage or a sequence.
+bodyType
+    : STAGE
+    | SEQUENCE
+    ;
+
+// =============================================================================
+// Struct Declarations
+// =============================================================================
+
+// A struct does not have these yet. Each one can come later with no break.
+//   1. A default for a field. A value must give each field.
+//   2. A struct as a field.
+//   3. A channel folder as the value of a struct.
+//   4. A struct variable below the top level, where a variable can change.
+
+// struct tank { pt chan f32, limit f32 }
+structDeclaration
+    : EXPORT? STRUCT name=IDENTIFIER
+      LBRACE (structField (COMMA structField)* COMMA?)? RBRACE
+    ;
+
+// The analyzer rejects a field that is a struct.
+structField
+    : IDENTIFIER (type | structType)
+    ;
+
+// tank{pt = a_pt, limit = 300}
+structValue
+    : identifier STRUCT_LBRACE
+      (structFieldValue (COMMA structFieldValue)* COMMA?)? RBRACE
+    ;
+
+structFieldValue
+    : IDENTIFIER ASSIGN expression
     ;
 
 // =============================================================================
@@ -127,40 +173,27 @@ input
 // sequence { 1 -> valve_cmd   wait(duration=2s)   0 -> valve_cmd }
 // sequence { 1 -> valve_cmd, wait(duration=2s), 0 -> valve_cmd }
 sequenceDeclaration
-    : SEQUENCE IDENTIFIER? LBRACE (sequenceItem (COMMA? sequenceItem)* COMMA?)? RBRACE
+    : SEQUENCE IDENTIFIER? (LPAREN inputList? RPAREN)? body
     ;
 
-// Items in a sequence body. Commas between items are optional; newlines and
-// whitespace work as separators too, matching stage body syntax.
-sequenceItem
+// stage precheck { items... }
+// stage { items... }
+stageDeclaration
+    : STAGE IDENTIFIER? (LPAREN inputList? RPAREN)? body
+    ;
+
+// The items of a stage or a sequence. A comma between two items is optional.
+body
+    : LBRACE (bodyItem (COMMA? bodyItem)* COMMA?)? RBRACE
+    ;
+
+bodyItem
     : stageDeclaration
     | sequenceDeclaration
     | variableDeclaration
     | assignment
     | flowStatement
     | singleInvocation
-    ;
-
-// stage precheck { items... }
-// stage { items... }
-stageDeclaration
-    : STAGE IDENTIFIER? stageBody
-    ;
-
-// { reactive flows and transitions }
-// Items may be separated by newlines, commas, or both. This mirrors stageless
-// sequence bodies, which never required commas, and lets users inline flows
-// on one line with comma separators or lay them out vertically without.
-stageBody
-    : LBRACE (stageItem (COMMA? stageItem)* COMMA?)? RBRACE
-    ;
-
-stageItem
-    : variableDeclaration
-    | assignment
-    | flowStatement
-    | singleInvocation
-    | sequenceDeclaration
     ;
 
 singleInvocation
@@ -204,21 +237,27 @@ routingKey
 // stay two items. The guard is a left-edge predicate so prediction sees it.
 flowNode
     : {!p.CalleeTouchesParen()}? identifier // Channel, stage, or sequence name
-    | function
+    | function memberPath?  // A call, or a new copy that starts at a member
     | expression
-    | stageDeclaration      // Inline anonymous stage body as a routing target
-    | sequenceDeclaration   // Inline anonymous sequence body as a routing target
+    | stageDeclaration      // Anonymous stage body as a routing target
+    | sequenceDeclaration   // Anonymous sequence body as a routing target
     | NEXT              // Continue to next stage
     ;
 
 identifier
     : IDENTIFIER
     | qualifiedIdentifier
+    | CHANNEL_PATH
     ;
 
 function
     : {p.CalleeTouchesParen()}? qualifiedIdentifier inputValues
     | {p.CalleeTouchesParen()}? IDENTIFIER inputValues
+    ;
+
+// The .three of tour().three
+memberPath
+    : (DOT IDENTIFIER)+
     ;
 
 // AUTHORITY is a lexer keyword but also a valid module name
@@ -232,9 +271,9 @@ qualifiedIdentifier
     ;
 
 inputValues
-    : LPAREN RPAREN                      // Empty inputs
-    | LPAREN namedInputValues RPAREN     // All named
-    | LPAREN anonymousInputValues RPAREN // All anonymous
+    : CALL_LPAREN RPAREN                      // Empty inputs
+    | CALL_LPAREN namedInputValues RPAREN     // All named
+    | CALL_LPAREN anonymousInputValues RPAREN // All anonymous
     ;
 
 namedInputValues
@@ -278,8 +317,14 @@ variableDeclaration
     ;
 
 localVariable
-    : IDENTIFIER DECLARE expression
+    : IDENTIFIER DECLARE (expression | variableBody)
     | IDENTIFIER type DECLARE expression
+    ;
+
+// The sequence { items... } of main := sequence { items... }
+variableBody
+    : sequenceDeclaration
+    | stageDeclaration
     ;
 
 statefulVariable
@@ -294,6 +339,10 @@ assignment
     | IDENTIFIER indexOrSlice compoundOp expression
     | qualifiedIdentifier ASSIGN expression
     | qualifiedIdentifier compoundOp expression
+    | CHANNEL_PATH ASSIGN expression
+    | CHANNEL_PATH indexOrSlice ASSIGN expression
+    | CHANNEL_PATH compoundOp expression
+    | CHANNEL_PATH indexOrSlice compoundOp expression
     ;
 
 compoundOp
@@ -435,19 +484,21 @@ indexOrSlice
     ;
 
 functionCallSuffix
-    : (LPAREN | CALL_LPAREN) argumentList? RPAREN
+    : CALL_LPAREN (namedInputValues | argumentList)? RPAREN
     ;
 
 primaryExpression
     : literal
+    | structValue
     | qualifiedIdentifier
     | IDENTIFIER
+    | CHANNEL_PATH
     | LPAREN expression RPAREN
     | typeCast
     ;
 
 typeCast
-    : type LPAREN expression RPAREN
+    : type (LPAREN | CALL_LPAREN) expression RPAREN
     ;
 
 // =============================================================================

@@ -12,10 +12,11 @@ package v1
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
-	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	groupv2 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
@@ -23,10 +24,10 @@ var Migration = migrate.NewEntry("v61_add_group", autoMigrateChannel)
 
 // MembersMigration sets the group of each stored channel from the ontology edge that
 // placed it in a group.
-var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, Channel]{
+var MembersMigration = groupv2.NewMembersMigration(groupv2.MembersConfig[Key, *Channel]{
 	Name:         "v61_channel_group_membership",
 	Type:         resource.TypeChannel,
-	SetGroup:     func(e *Channel, g groupv1.Key) { e.Group = &g },
+	SetGroup:     func(e *Channel, g groupv2.Key) { e.Group = &g },
 	ProjectOwned: false,
 })
 
@@ -40,13 +41,12 @@ func migrateIndexGroups(
 	_ alamos.Instrumentation,
 ) error {
 	var channels []Channel
-	if err := gorp.NewRetrieve[Key, Channel]().
-		Entries(&channels).
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel](), &channels).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
 	var (
-		groups = make(map[Key]*groupv1.Key)
+		groups = make(map[Key]*groupv2.Key)
 		users  = make(map[Key]int)
 	)
 	for _, c := range channels {
@@ -65,7 +65,7 @@ func migrateIndexGroups(
 			moved = append(moved, c)
 		}
 	}
-	return gorp.WrapWriter[Key, Channel](tx).Set(ctx, moved...)
+	return gorp.WrapWriter[Key, *Channel](tx).Set(ctx, lo.ToSlicePtr(moved)...)
 }
 
 // NameMigration names each stored channel that has an empty name "channel_<key>", which

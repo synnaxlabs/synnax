@@ -15,8 +15,8 @@ import { deep, payload, unique, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { type FC, useRef, useState } from "react";
-import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import { describe, expect, it, onTestFinished } from "vitest";
+import * as z from "zod";
 
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
@@ -55,7 +55,6 @@ const Sources: FC = () => {
       sourceOf: (e) => (e.type === "plain" ? e : null),
       pathOf: topicPath,
       SourceItem,
-      bindingOf: (_, __, { key }) => icd.readBindingZ.parse({ field: key }),
       tareable: true,
       messageName: () => "Message",
       made,
@@ -84,7 +83,7 @@ const Sources: FC = () => {
           type="button"
           onClick={() => setNewMessage(entries[0].key, format)}
         >
-          New {format} message
+          Create {format} message
         </button>
       ))}
     </>
@@ -100,9 +99,7 @@ const Form: FC = () => {
   if (icdKeys.length === 0) return null;
   return (
     <ICD.WithFormats icdKeys={icdKeys}>
-      <ICD.Plans plans={[]}>
-        <Sources />
-      </ICD.Plans>
+      <Sources />
     </ICD.WithFormats>
   );
 };
@@ -117,7 +114,12 @@ const Renderer = Task.wrapForm<typeof schemas>({
 
 /** Renders a source that reads one message of payload. @returns its ICD. */
 const renderSource = async (client: Synnax, payload: icd.Payload): Promise<icd.ICD> => {
-  const message: icd.Message = { key: uuid.create(), name: "Status", payload };
+  const message: icd.Message = {
+    key: uuid.create(),
+    name: "Status",
+    payload,
+    replies: [],
+  };
   const ic = await client.icds.create({
     name: uniqueName("icd"),
     messages: [message],
@@ -136,8 +138,8 @@ const renderSource = async (client: Synnax, payload: icd.Payload): Promise<icd.I
     config: mqtt.readConfigZ.parse({ entries: [entry] }),
   });
   await renderTaskFormTab(Renderer, { client, taskKey: tsk.key });
-  // The Core reads only JSON messages over MQTT, so it would undo the read of each
-  // new message. Held saves keep the reads in the form.
+  // The Core reads only JSON messages over MQTT, so it would undo the read of each new
+  // message. Held saves keep the reads in the form.
   holdRequests(client, "/task/create");
   return ic;
 };
@@ -281,6 +283,7 @@ describe("ICD.Tree.use", () => {
           icd.jsonFieldZ.parse({ name: f, pointer: `/${f}`, type: "float" }),
         ),
       },
+      replies: [],
     });
 
     const createICD = async (...messages: icd.Message[]): Promise<icd.ICD> =>
@@ -462,7 +465,11 @@ describe("ICD.Tree.use", () => {
       const alarm = createMessage("Alarm", ["level"]);
       const ic = await createICD(status, alarm);
       await renderSources([ic, status], [ic, alarm]);
-      await dispatchElsewhere(ic.key, icd.set({ path: ["name"], value: " " }));
+      const rename = async (value: string) =>
+        await dispatchElsewhere(ic.key, icd.set({ path: ["name"], value }));
+      await rename(" ");
+      // The specs of the next browser take the same blank name on this Core.
+      onTestFinished(async () => await rename(ic.name));
       const [temperature] = await findField("temperature");
       const [level] = await findField("level");
       await openMenu(temperature, level);
@@ -549,7 +556,9 @@ describe("ICD.Tree.use", () => {
       const [message] = ic.messages;
       const retrieveMessages = async () =>
         (await client.icds.retrieve({ key: ic.key })).messages;
-      fireEvent.click(await screen.findByRole("button", { name: "New text message" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Create text message" }),
+      );
       const text = await waitFor(async () => {
         const messages = await retrieveMessages();
         expect(messages).toHaveLength(2);
@@ -559,7 +568,7 @@ describe("ICD.Tree.use", () => {
         name: "Message",
         payload: { format: "text", delimiter: ",", prefix: "", fields: [] },
       });
-      fireEvent.click(screen.getByRole("button", { name: "New binary message" }));
+      fireEvent.click(screen.getByRole("button", { name: "Create binary message" }));
       await waitFor(async () =>
         expect(await retrieveMessages()).toMatchObject([
           { key: message.key },

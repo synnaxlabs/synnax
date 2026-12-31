@@ -8,11 +8,14 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/channel/Deleted";
+export * from "@/channel/drop";
 export * from "@/channel/Folder";
 export * from "@/channel/HaulPreview";
 export * from "@/channel/Icons";
+export * from "@/channel/menu";
 export * from "@/channel/queries";
 export * from "@/channel/resolveIcon";
 export * from "@/channel/resolveKindName";
 export * from "@/channel/Select";
 export * from "@/channel/types";
+export * from "@/channel/useHaulFilter";

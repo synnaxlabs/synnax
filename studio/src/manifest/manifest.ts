@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * The manifest maps docs media ids to the scripts that produce them. For a video, the

@@ -128,7 +128,7 @@ describe("permission to write the schematic", () => {
     });
     expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
-    expect(screen.queryByText("Group selection")).toBeNull();
+    expect(screen.queryByText("Move to new folder")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();
   });
 });

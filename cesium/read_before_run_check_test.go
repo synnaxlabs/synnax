@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -29,29 +30,19 @@ var _ = Describe("Check: a read before Run", func() {
 		keys := []cesium.ChannelKey{clock, data}
 		fs := xfs.NewMem()
 		db, closeDB := MustSucceed2(openLog(ctx, fs))
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key:      clock,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      data,
-				Index:    clock,
-				DataType: telem.Int64T,
-			},
-		)).To(Succeed())
+		chs := []testutil.Channel{
+			{Key: clock, IsIndex: true, DataType: telem.TimestampT},
+			{Key: data, Index: clock, DataType: telem.Int64T},
+		}
 		Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10, 11),
 			telem.NewSeriesV[int64](1, 2),
-		}))).To(Succeed())
+		}), chs...)).To(Succeed())
 		Expect(closeDB()).To(Succeed())
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
@@ -67,6 +58,6 @@ var _ = Describe("Check: a read before Run", func() {
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Len()).
 			To(Equal(int64(2)))
 		Expect(stop()).To(Succeed())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	})
 })

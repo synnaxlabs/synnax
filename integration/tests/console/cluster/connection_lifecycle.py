@@ -12,7 +12,6 @@
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic.schematic import Schematic
-from framework.proxy import SeverableProxy
 from x import random_name
 
 
@@ -20,33 +19,24 @@ class ConnectionLifecycle(ConsoleCase):
     """Sever and restore the link to the Core, asserting the badge state
     machine, workspace survival, and post-reconnect reconciliation."""
 
-    def setup(self) -> None:
-        self.proxy = SeverableProxy(
-            target_host=self.synnax_connection.server_address,
-            target_port=self.synnax_connection.port,
-        )
-        self.recon_channel: str | None = None
-        super().setup()
+    proxied = True
+    recon_channel: str | None = None
 
-    def _goto_console(self, host: str | None = None, port: int | None = None) -> None:
-        # A browser Console only talks to the Core that served it, so the page loads
-        # through the proxy. The dev server fallback reads the Core port from storage.
-        self.page.add_init_script(
-            f"localStorage.setItem('synnax-dev-connection-port', '{self.proxy.port}')"
-        )
-        super()._goto_console(host="127.0.0.1", port=self.proxy.port)
+    def setup(self) -> None:
+        super().setup()
+        self.proxy = self.proxies[0]
 
     def teardown(self) -> None:
         # Page and project cleanup drive the browser, which talks to the Core
         # through the proxy, so the link must be up before cleanup runs.
         try:
-            self.proxy.restore()
+            for proxy in self.proxies:
+                proxy.restore()
         except OSError as e:
             self.log(f"Failed to restore proxy for teardown: {e}")
         try:
             super().teardown()
         finally:
-            self.proxy.close()
             if self.recon_channel is not None:
                 try:
                     self.client.channels.delete(self.recon_channel)

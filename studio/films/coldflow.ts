@@ -12,28 +12,14 @@ import type { Locator } from "playwright";
 import { capture, film, fixtures } from "@/index";
 import type { Rect } from "@/timeline";
 
+import { box, union } from "./common/rect";
+
 /**
  * An operator presses Start Sequence and the stand's Arc program runs an LOX
  * coldflow: it pressurizes the tank, boosts the pressurant, flows through the main
  * valve while cycling the TPC valve, and safes the stand.
  */
 export const viewport = { width: 1440, height: 900 };
-
-const box = async (locator: Locator): Promise<Rect> => {
-  const b = await locator.boundingBox();
-  if (b == null) throw new Error(`${String(locator)} is not on screen`);
-  return b;
-};
-
-/** union returns the smallest rect that holds every locator's bounding box. */
-const union = async (...locators: Locator[]): Promise<Rect> => {
-  const boxes = await Promise.all(locators.map(box));
-  const left = Math.min(...boxes.map((b) => b.x));
-  const top = Math.min(...boxes.map((b) => b.y));
-  const right = Math.max(...boxes.map((b) => b.x + b.width));
-  const bottom = Math.max(...boxes.map((b) => b.y + b.height));
-  return { x: left, y: top, width: right - left, height: bottom - top };
-};
 
 /** around returns a rect of the given size centered on a locator or rect. */
 const around = async (
@@ -102,7 +88,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.hold(150);
     await session.mark("pressing", tank);
     // The hand comes off the button and rests beside it.
-    await session.moveTo({ x: rest.x, y: rest.y });
+    await session.moveTo(rest);
     await session.mark("pressurizing");
     await logged("OX Press Iso closed");
     await session.hold(1400);

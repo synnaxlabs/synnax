@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// cspell:ignore deesc perchan sauthority
+
 package task_test
 
 import (
@@ -25,17 +27,19 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
+	arctypes "github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
-	dcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -44,8 +48,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/ranges"
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -60,7 +67,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/storage"
-	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
@@ -70,13 +76,19 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
+	"github.com/synnaxlabs/x/validate"
+	"github.com/tetratelabs/wazero/experimental"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
+
+// testRack is the rack that each task in these specs runs on.
+const testRack rack.Key = 1
 
 // graphNodeSpec describes a graph node along with its function type and configuration
 // parameter values, which live in the graph's Inputs map keyed by node key.
@@ -116,34 +128,50 @@ var (
 	db         *gorp.DB
 	statusSvc  *status.Service
 	channelSvc *channel.Service
+	calcSvc    *calculation.Service
 	framerSvc  *framer.Service
 	rangerSvc  *ranger.Service
 	taskSvc    *task.Service
 	// storageTS stores the samples of the channels in faultyFS, so a spec can drop
 	// a channel from storage alone or fail its writes.
-	storageTS  *cesium.DB
-	faultyFS   *fstestutil.FaultyFS
-	controlSvc *dcontrol.Service
+	storageTS *cesium.DB
+	faultyFS  *fstestutil.FaultyFS
 	// hookedKV stores every key of db, so a spec can fail the commit of one key.
 	hookedKV *hookkv.DB
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	st := DeferClose(storagetestutil.OpenLayer(GinkgoT().Context()))
 	faultyFS = fstestutil.WrapFaultyFS(xfs.NewMem())
-	storageTS = DeferClose(MustSucceed(
-		cesium.Open(ctx, "", cesium.WithFS(faultyFS)),
-	))
+	// Each clock key that storage picks counts down from the last channel key of the
+	// node, so it names no channel.
+	var clockKeys atomic.Uint32
+	storageTS = DeferCloseContext(MustSucceed(cesium.Open(
+		ctx,
+		"",
+		cesium.WithFS(faultyFS),
+		cesium.WithClockKeys(
+			func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
+				keys := make([]cesium.ChannelKey, n)
+				for i := range keys {
+					keys[i] = 1<<20 | (1<<20 - clockKeys.Add(1))
+				}
+				return keys, nil
+			},
+		),
+	)))
 	StartRun(storageTS.Run)
-	hookedKV = hookkv.Wrap(st.KV)
+	hookedKV = DeferClose(hookkv.New())
 	hookedDB := gorp.Wrap(hookedKV)
 	StartRun(hookedDB.Run)
 	node := testutil.NewNode(ctx, distribution.LayerConfig{
-		Storage: &storage.Layer{KV: hookedKV, TS: storageTS, Gorp: hookedDB},
+		Storage: &storage.Layer{
+			KV:   hookedKV,
+			TS:   storageTS,
+			Gorp: hookedDB,
+		},
 	})
 	db = node.DB
-	controlSvc = node.Control
 	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		NameRules: channeltestutil.NameRules(),
 		DB:        node.DB,
@@ -163,16 +191,22 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status:  statusSvc,
 		Group:   groupSvc,
 	}))
-	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+	calcSvc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      node.DB,
 		Channel: channelSvc,
-		Status:  statusSvc,
-		Group:   groupSvc,
+	}))
+	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+		DB:          node.DB,
+		Calculation: calcSvc,
+		Channel:     channelSvc,
+		Status:      statusSvc,
+		Group:       groupSvc,
 	}))
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           node.DB,
 		Framer:       node.Framer,
 		Channel:      channelSvc,
+		Calculation:  calcSvc,
 		ChannelGraph: channelGraph,
 	}))
 	StartRun(framerSvc.Run)
@@ -243,7 +277,7 @@ var _ = Describe("Task", func() {
 	// writes a status of its own, so a spec sees only the statuses the factory writes.
 	createTask := func(ctx context.Context, t task.Task) {
 		GinkgoHelper()
-		Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&t).Exec(ctx, db)).
+		Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
 			To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -261,17 +295,13 @@ var _ = Describe("Task", func() {
 			DB:         db,
 			Channel:    channelSvc,
 			Framer:     framerSvc,
-			Control:    controlSvc,
 			Status:     statusSvc,
 			GetProgram: getModule,
 			Ranger:     rangerSvc,
 		}}, cfgs...)...))
 	}
 
-	newGraphFactory := func(
-		g graph.Graph,
-		cfgs ...arctask.FactoryConfig,
-	) driver.Factory {
+	newGraphFactory := func(g graph.Graph) driver.Factory {
 		GinkgoHelper()
 		return newFactoryWith(
 			func(
@@ -279,9 +309,9 @@ var _ = Describe("Task", func() {
 				key uuid.UUID,
 				_ rack.Key,
 			) (svcarc.AutomationArc, error) {
-				resolver := channelSvc.NewArcSymbolResolver(db)
+				symbols := resolver.New(channelSvc, db, nil)
 				root := symbol.NewRoot(
-					resolver,
+					symbols,
 					slices.Concat(stl.NewSymbols(), arcstatus.NewSymbols()),
 				)
 				module, err := arc.CompileGraph(ctx, g, root)
@@ -295,7 +325,6 @@ var _ = Describe("Task", func() {
 					Program: &module,
 				}, nil
 			},
-			cfgs...,
 		)
 	}
 
@@ -311,8 +340,8 @@ var _ = Describe("Task", func() {
 				_ uuid.UUID,
 				_ rack.Key,
 			) (svcarc.AutomationArc, error) {
-				resolver := channelSvc.NewArcSymbolResolver(db)
-				root := symbol.NewRoot(resolver, slices.Concat(
+				symbols := resolver.New(channelSvc, db, nil)
+				root := symbol.NewRoot(symbols, slices.Concat(
 					stl.NewSymbols(),
 					arcstatus.NewSymbols(),
 					program.NewSymbols(),
@@ -342,22 +371,32 @@ var _ = Describe("Task", func() {
 		return cfgMap
 	}
 
-	// startText stores a task named name, runs prog in it, and stops it on cleanup.
-	startText := func(ctx context.Context, prog arc.Text, name string) task.Task {
+	// startWith stores a task named name, starts it with factory, and stops it on
+	// cleanup.
+	startWith := func(
+		ctx context.Context,
+		factory driver.Factory,
+		name string,
+	) task.Task {
 		GinkgoHelper()
 		svcTask := task.Task{
 			Key:    uuid.New(),
 			Name:   name,
 			Type:   arctask.Type,
+			Rack:   new(testRack),
 			Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 		}
 		createTask(ctx, svcTask)
-		t := MustSucceed(
-			newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-		)
+		t := MustSucceed(factory.ConfigureTask(ctx, svcTask, "cmd-1"))
 		Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-		DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) })
 		return svcTask
+	}
+
+	// startText stores a task named name, runs prog in it, and stops it on cleanup.
+	startText := func(ctx context.Context, prog arc.Text, name string) task.Task {
+		GinkgoHelper()
+		return startWith(ctx, newTextFactory(ctx, prog), name)
 	}
 
 	newTask := func(ctx context.Context, factory driver.Factory) driver.Task {
@@ -366,6 +405,7 @@ var _ = Describe("Task", func() {
 			Key:    uuid.New(),
 			Name:   "test-task",
 			Type:   arctask.Type,
+			Rack:   new(testRack),
 			Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 		}
 		createTask(ctx, svcTask)
@@ -413,34 +453,75 @@ var _ = Describe("Task", func() {
 		}
 	}
 
-	createIndexed := func(ctx context.Context, prefix string) (idx, data channel.Channel) {
+	createStored := func(ctx context.Context, prefix string) channel.Channel {
 		GinkgoHelper()
-		idx = channel.Channel{
-			Name:     prefix + "_time_" + uuid.New().String()[:8],
-			IsIndex:  true,
-			DataType: telem.TimestampT,
+		ch := channel.Channel{
+			Name:     prefix + "_" + uuid.New().String()[:8],
+			DataType: telem.Uint8T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &idx)
+			return channelSvc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
-		data = channel.Channel{
-			Name:       prefix + "_" + uuid.New().String()[:8],
-			LocalIndex: idx.LocalKey,
-			DataType:   telem.Uint8T,
+		return ch
+	}
+
+	// openTimed opens a writer whose frames hold the time of each stored channel of
+	// cfg.Keys. Each channel has a time of its own when cfg sets no TimeGroups. It
+	// returns the writer and the keys of a frame: each channel after the clock of its
+	// time.
+	openTimed := func(
+		ctx context.Context,
+		cfg framer.WriterConfig,
+	) (w *framer.Writer, keys channel.Keys) {
+		GinkgoHelper()
+		cfg.ControlSubject = lo.CoalesceOrEmpty(cfg.ControlSubject, testSubject)
+		if cfg.TimeGroups == nil {
+			for _, key := range cfg.Keys {
+				cfg.TimeGroups = append(cfg.TimeGroups, channel.Keys{key})
+			}
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &data)
-		})).To(Succeed())
-		return idx, data
+		w = MustSucceed(framerSvc.OpenWriter(ctx, cfg))
+		for _, key := range cfg.Keys {
+			clock := w.Clocks()[key]
+			Expect(clock).ToNot(BeZero())
+			keys = append(keys, clock, key)
+		}
+		return w, keys
+	}
+
+	// stampsOf returns the stamps of the samples of key in fr, from the time series of
+	// their clock.
+	stampsOf := func(fr framer.Frame, key channel.Key) (out []telem.TimeStamp) {
+		GinkgoHelper()
+		for _, s := range fr.Get(key).Series {
+			bounds := s.AlignmentBounds()
+			found := false
+			for _, t := range fr.Get(channel.Key(s.Clock)).Series {
+				if t.DataType != telem.TimestampT || t.Clock != s.Clock ||
+					bounds.Lower < t.Alignment ||
+					bounds.Upper > t.AlignmentBounds().Upper {
+					continue
+				}
+				from := int(bounds.Lower - t.Alignment)
+				out = append(
+					out,
+					t.Unmarshal[telem.TimeStamp]()[from:from+int(s.Len())]...,
+				)
+				found = true
+				break
+			}
+			Expect(found).To(BeTrue(), "no time for a series of %d", key)
+		}
+		return out
 	}
 
 	readStored := func(
 		ctx context.Context,
-		idx, data channel.Channel,
+		ch channel.Channel,
 	) (values []uint8, stamps []telem.TimeStamp) {
 		GinkgoHelper()
 		iter := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
-			Keys:   []channel.Key{idx.Key(), data.Key()},
+			Keys:   []channel.Key{ch.Key()},
 			Bounds: telem.TimeRangeMax,
 		}))
 		defer func() { Expect(iter.Close()).To(Succeed()) }()
@@ -448,16 +529,11 @@ var _ = Describe("Task", func() {
 			return nil, nil
 		}
 		for iter.Next(iterator.AutoSpan) {
-			for _, ser := range iter.Value().Get(data.Key()).Series {
-				for i := range int(ser.Len()) {
-					values = append(values, ser.ValueAt[uint8](i))
-				}
+			fr := iter.Value()
+			for _, ser := range fr.Get(ch.Key()).Series {
+				values = append(values, ser.Unmarshal[uint8]()...)
 			}
-			for _, ser := range iter.Value().Get(idx.Key()).Series {
-				for i := range int(ser.Len()) {
-					stamps = append(stamps, ser.ValueAt[telem.TimeStamp](i))
-				}
-			}
+			stamps = append(stamps, stampsOf(fr, ch.Key())...)
 		}
 		return values, stamps
 	}
@@ -475,7 +551,7 @@ var _ = Describe("Task", func() {
 					%s = 1
 				}
 
-				sequence bb {
+				sequence bb() {
 					stage start {
 						set_authority(value=220, channel=%s),
 						set_authority(value=220, channel=%s),
@@ -495,7 +571,7 @@ var _ = Describe("Task", func() {
 					}
 				}
 
-				%s => bb
+				%s => bb()
 			`,
 				ch1.Name, ch2.Name,
 				ch1.Name,
@@ -518,7 +594,6 @@ var _ = Describe("Task", func() {
 					DB:      db,
 					Channel: channelSvc,
 					Framer:  framerSvc,
-					Control: controlSvc,
 					Status:  statusSvc,
 					Ranger:  rangerSvc,
 					GetProgram: func(context.Context, uuid.UUID, rack.Key) (svcarc.AutomationArc, error) {
@@ -554,7 +629,6 @@ var _ = Describe("Task", func() {
 				DB:      db,
 				Channel: channelSvc,
 				Framer:  framerSvc,
-				Control: controlSvc,
 				Status:  statusSvc,
 				GetProgram: func(context.Context, uuid.UUID, rack.Key) (svcarc.AutomationArc, error) {
 					return svcarc.AutomationArc{}, nil
@@ -564,6 +638,7 @@ var _ = Describe("Task", func() {
 			svcTask := task.Task{
 				Key:    uuid.New(),
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: map[string]any{"arc_key": "not-a-valid-uuid"},
 			}
 			createTask(ctx, svcTask)
@@ -576,7 +651,6 @@ var _ = Describe("Task", func() {
 				DB:         db,
 				Channel:    channelSvc,
 				Framer:     framerSvc,
-				Control:    controlSvc,
 				Status:     statusSvc,
 				GetProgram: moduleNotFoundGetter,
 				Ranger:     rangerSvc,
@@ -584,6 +658,7 @@ var _ = Describe("Task", func() {
 			svcTask := task.Task{
 				Key:    uuid.New(),
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -602,6 +677,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-zero-period",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -617,7 +693,6 @@ var _ = Describe("Task", func() {
 				DB:      db,
 				Channel: channelSvc,
 				Framer:  framerSvc,
-				Control: controlSvc,
 				Status:  statusSvc,
 				GetProgram: func(context.Context, uuid.UUID, rack.Key) (svcarc.AutomationArc, error) {
 					return svcarc.AutomationArc{}, nil
@@ -628,6 +703,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-invalid-config",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: map[string]any{"arc_key": "not-a-valid-uuid"},
 			}
 			createTask(ctx, svcTask)
@@ -648,7 +724,6 @@ var _ = Describe("Task", func() {
 				DB:         db,
 				Channel:    channelSvc,
 				Framer:     framerSvc,
-				Control:    controlSvc,
 				Status:     statusSvc,
 				GetProgram: moduleNotFoundGetter,
 				Ranger:     rangerSvc,
@@ -657,6 +732,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-module-not-found",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -668,12 +744,12 @@ var _ = Describe("Task", func() {
 				Entry(&stat).Exec(ctx, db)).To(Succeed())
 			Expect(stat.Variant).To(BeEquivalentTo("error"))
 			Expect(stat.Message).To(Equal("Failed to configure task"))
-			Expect(stat.Description).To(ContainSubstring("not found"))
+			Expect(stat.Description).To(HavePrefix("Not found"))
 			Expect(stat.Details.Running).To(BeFalse())
 		})
 
-		Describe("channel.ErrLookupsChanged", func() {
-			// changingGetter returns channel.ErrLookupsChanged for the first changes
+		Describe("resolver.ErrLookupsChanged", func() {
+			// changingGetter returns resolver.ErrLookupsChanged for the first changes
 			// calls, and counts each call in calls.
 			changingGetter := func(changes int, calls *int) arctask.GetProgramFunc {
 				return func(
@@ -683,7 +759,7 @@ var _ = Describe("Task", func() {
 				) (svcarc.AutomationArc, error) {
 					*calls++
 					if *calls <= changes {
-						return svcarc.AutomationArc{}, channel.ErrLookupsChanged
+						return svcarc.AutomationArc{}, resolver.ErrLookupsChanged
 					}
 					return svcarc.AutomationArc{Key: key}, nil
 				}
@@ -698,11 +774,12 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-lookups-changed",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
 				Expect(factory.ConfigureTask(ctx, svcTask, "cmd-1")).Error().
-					To(MatchError(channel.ErrLookupsChanged))
+					To(MatchError(resolver.ErrLookupsChanged))
 				// The program fetch compiles again itself, so the configure asks once.
 				Expect(calls).To(Equal(1))
 			})
@@ -723,6 +800,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-config-success",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -731,7 +809,7 @@ var _ = Describe("Task", func() {
 						ConfigureTask(ctx, svcTask, "cmd-1"),
 				)
 				Expect(t).ToNot(BeNil())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 				var stat task.Status
 				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 					Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
@@ -754,6 +832,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-start-ack",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -762,7 +841,7 @@ var _ = Describe("Task", func() {
 						ConfigureTask(ctx, svcTask, "cmd-1"),
 				)
 				Expect(t).ToNot(BeNil())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 				Expect(t.Exec(ctx, task.Command{
 					Task: svcTask.Key,
 					Type: "start",
@@ -793,6 +872,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-auto-start",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						AutoStart: true,
 						ArcKey:    uuid.New(),
@@ -804,7 +884,7 @@ var _ = Describe("Task", func() {
 				).
 					ConfigureTask(ctx, svcTask, driver.NoCommand))
 				Expect(t).ToNot(BeNil())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 				var stat task.Status
 				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 					Where(status.MatchOwners[task.StatusDetails](task.ResourceID(svcTask.Key))).
@@ -823,6 +903,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-auto-start-fail",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						AutoStart:   true,
 						ArcKey:      uuid.New(),
@@ -843,6 +924,35 @@ var _ = Describe("Task", func() {
 			},
 		)
 
+		It("Should fail a start when the WASM of the program does not load", func(
+			ctx SpecContext,
+		) {
+			factory := newFactoryWith(func(
+				_ context.Context,
+				key uuid.UUID,
+				_ rack.Key,
+			) (svcarc.AutomationArc, error) {
+				return svcarc.AutomationArc{
+					Key:     key,
+					Name:    "test-arc",
+					Program: &arc.Program{WASM: []byte("not a module")},
+				}, nil
+			})
+			svcTask := task.Task{
+				Key:  uuid.New(),
+				Name: "test-broken-wasm",
+				Type: arctask.Type,
+				Rack: new(testRack),
+				Config: configToMap(arctask.Config{
+					AutoStart: true,
+					ArcKey:    uuid.New(),
+				}),
+			}
+			createTask(ctx, svcTask)
+			Expect(factory.ConfigureTask(ctx, svcTask, driver.NoCommand)).Error().
+				To(MatchError(ContainSubstring("invalid magic number")))
+		})
+
 		It(
 			"Should leave the start to the start command of a deploy",
 			func(ctx SpecContext) {
@@ -851,6 +961,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-auto-start-cmd",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						AutoStart: true,
 						ArcKey:    uuid.New(),
@@ -859,7 +970,7 @@ var _ = Describe("Task", func() {
 				createTask(ctx, svcTask)
 				t := MustSucceed(newGraphFactory(simpleGraph(ch.Key())).
 					ConfigureTask(ctx, svcTask, "cmd-1"))
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 					Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
 					Entry(&task.Status{}).
@@ -882,6 +993,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-silent-stop",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						AutoStart: true,
 						ArcKey:    uuid.New(),
@@ -893,7 +1005,7 @@ var _ = Describe("Task", func() {
 				).
 					ConfigureTask(ctx, svcTask, driver.NoCommand))
 				Expect(t).ToNot(BeNil())
-				Expect(t.Stop()).To(Succeed())
+				Expect(t.Stop(ctx)).To(Succeed())
 				var stat task.Status
 				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 					Where(status.MatchOwners[task.StatusDetails](task.ResourceID(svcTask.Key))).
@@ -910,7 +1022,6 @@ var _ = Describe("Task", func() {
 					DB:      db,
 					Channel: channelSvc,
 					Framer:  framerSvc,
-					Control: controlSvc,
 					Status:  statusSvc,
 					GetProgram: func(context.Context, uuid.UUID, rack.Key) (svcarc.AutomationArc, error) {
 						return svcarc.AutomationArc{}, nil
@@ -921,6 +1032,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-boot-invalid-config",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: map[string]any{"arc_key": "not-a-valid-uuid"},
 				}
 				createTask(ctx, svcTask)
@@ -943,7 +1055,6 @@ var _ = Describe("Task", func() {
 					DB:         db,
 					Channel:    channelSvc,
 					Framer:     framerSvc,
-					Control:    controlSvc,
 					Status:     statusSvc,
 					GetProgram: moduleNotFoundGetter,
 					Ranger:     rangerSvc,
@@ -952,6 +1063,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-boot-module-not-found",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -974,7 +1086,6 @@ var _ = Describe("Task", func() {
 					DB:         db,
 					Channel:    channelSvc,
 					Framer:     framerSvc,
-					Control:    controlSvc,
 					Status:     statusSvc,
 					GetProgram: moduleNotFoundGetter,
 					Ranger:     rangerSvc,
@@ -983,6 +1094,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-boot-auto-start-failure",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						AutoStart: true,
 						ArcKey:    uuid.New(),
@@ -997,7 +1109,7 @@ var _ = Describe("Task", func() {
 					Entry(&stat).Exec(ctx, db)).To(Succeed())
 				Expect(stat.Variant).To(BeEquivalentTo("error"))
 				Expect(stat.Message).To(Equal("Failed to configure task"))
-				Expect(stat.Description).To(ContainSubstring("not found"))
+				Expect(stat.Description).To(HavePrefix("Not found"))
 				Expect(stat.Details.Running).To(BeFalse())
 			},
 		)
@@ -1017,6 +1129,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-boot-silent-success",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -1025,7 +1138,7 @@ var _ = Describe("Task", func() {
 				).
 					ConfigureTask(ctx, svcTask, driver.NoCommand))
 				Expect(t).ToNot(BeNil())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 				var stat task.Status
 				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 					Where(status.MatchOwners[task.StatusDetails](task.ResourceID(svcTask.Key))).
@@ -1046,6 +1159,7 @@ var _ = Describe("Task", func() {
 				Key:  uuid.New(),
 				Name: "test-boot-auto-start",
 				Type: arctask.Type,
+				Rack: new(testRack),
 				Config: configToMap(arctask.Config{
 					AutoStart: true,
 					ArcKey:    uuid.New(),
@@ -1057,7 +1171,7 @@ var _ = Describe("Task", func() {
 			).
 				ConfigureTask(ctx, svcTask, driver.NoCommand))
 			Expect(t).ToNot(BeNil())
-			defer func() { Expect(t.Stop()).To(Succeed()) }()
+			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 			var stat task.Status
 			Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 				Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
@@ -1074,7 +1188,6 @@ var _ = Describe("Task", func() {
 				DB:      db,
 				Channel: channelSvc,
 				Framer:  framerSvc,
-				Control: controlSvc,
 				Status:  statusSvc,
 				GetProgram: func(context.Context, uuid.UUID, rack.Key) (svcarc.AutomationArc, error) {
 					return svcarc.AutomationArc{}, nil
@@ -1115,11 +1228,6 @@ var _ = Describe("Task", func() {
 					"framer",
 				),
 				Entry(
-					"control",
-					func(c *arctask.FactoryConfig) { c.Control = nil },
-					"control",
-				),
-				Entry(
 					"status",
 					func(c *arctask.FactoryConfig) { c.Status = nil },
 					"status",
@@ -1153,7 +1261,6 @@ var _ = Describe("Task", func() {
 				merged := arctask.FactoryConfig{}.Override(src)
 				Expect(merged.Channel).To(BeIdenticalTo(src.Channel))
 				Expect(merged.Framer).To(BeIdenticalTo(src.Framer))
-				Expect(merged.Control).To(BeIdenticalTo(src.Control))
 				Expect(merged.Status).To(BeIdenticalTo(src.Status))
 				Expect(merged.Ranger).To(BeIdenticalTo(src.Ranger))
 				Expect(merged.GetProgram).ToNot(BeNil())
@@ -1189,9 +1296,9 @@ var _ = Describe("Task", func() {
 			arcTask = newTask(ctx, newGraphFactory(simpleGraph(ch.Key())))
 		})
 
-		AfterEach(func() {
+		AfterEach(func(ctx SpecContext) {
 			if arcTask != nil {
-				Expect(arcTask.Stop()).To(Succeed())
+				Expect(arcTask.Stop(ctx)).To(Succeed())
 			}
 		})
 
@@ -1209,9 +1316,72 @@ var _ = Describe("Task", func() {
 			Expect(arcTask.Exec(ctx, task.Command{Type: "stop"})).To(Succeed())
 		})
 
-		It("Should be idempotent on stop", func() {
-			Expect(arcTask.Stop()).To(Succeed())
-			Expect(arcTask.Stop()).To(Succeed())
+		It("Should be idempotent on stop", func(ctx SpecContext) {
+			Expect(arcTask.Stop(ctx)).To(Succeed())
+			Expect(arcTask.Stop(ctx)).To(Succeed())
+		})
+
+		It("Should finish a stop whose ctx ended before Run returns", func(
+			ctx SpecContext,
+		) {
+			stopRun := StartRun(arcTask.Run)
+			Expect(arcTask.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			errLimit := errors.New("out of time")
+			stopCtx, cancel := context.WithCancelCause(ctx)
+			cancel(errLimit)
+			// The stop can end before StopIn looks at the ctx.
+			Expect(arcTask.Stop(stopCtx)).To(Or(Succeed(), MatchError(errLimit)))
+			stopRun()
+		})
+
+		It("Should close the WASM guest when a start panics", func(ctx SpecContext) {
+			in := createVirtualCh(ctx, "panic_in", telem.Float32T)
+			prog := arc.Text{Raw: fmt.Sprintf(`
+				func double(v f32) f32 {
+					return v * 2
+				}
+				%[1]s -> double(%[1]s)
+			`, in.Name)}
+			t := newTask(ctx, newFactoryWith(
+				func(
+					ctx context.Context,
+					key uuid.UUID,
+					_ rack.Key,
+				) (svcarc.AutomationArc, error) {
+					module, err := arc.CompileText(ctx, prog, symbol.NewRoot(
+						resolver.New(channelSvc, db, nil),
+						stl.NewSymbols(),
+					))
+					if err != nil {
+						return svcarc.AutomationArc{}, err
+					}
+					// A channel type has no density, so the creation of the node
+					// panics.
+					for _, f := range module.Functions {
+						if f.Key == "double" {
+							f.Outputs[0].Type = arctypes.Chan(arctypes.F32())
+						}
+					}
+					return svcarc.AutomationArc{
+						Key:     key,
+						Name:    "test-arc",
+						Source:  svcarc.Source{Variant: svcarc.TextSource{Text: prog}},
+						Program: &module,
+					}, nil
+				},
+			))
+			var closed atomic.Int32
+			startCtx := experimental.WithCloseNotifier(
+				ctx,
+				experimental.CloseNotifyFunc(func(context.Context, uint32) {
+					closed.Add(1)
+				}),
+			)
+			Expect(func() {
+				Expect(t.Exec(startCtx, task.Command{Type: "start"})).To(Succeed())
+			}).To(Panic())
+			Expect(closed.Load()).To(BeNumerically(">", 0))
+			Expect(t.Stop(ctx)).To(Succeed())
 		})
 
 		It("Should support restart after stop", func(ctx SpecContext) {
@@ -1238,6 +1408,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-bad-node",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -1251,21 +1422,51 @@ var _ = Describe("Task", func() {
 	})
 
 	Describe("Write Error Paths", func() {
+		// segmentFaultsOn returns the faults of ops on the segment files of out.
+		segmentFaultsOn := func(
+			ops ...fstestutil.FaultOp,
+		) func(out channel.Channel) []fstestutil.FaultyFSOption {
+			return func(out channel.Channel) []fstestutil.FaultyFSOption {
+				segment := func(name string) bool {
+					return strings.HasSuffix(name, ".seg") &&
+						strings.HasPrefix(name, out.Key().String()+"/")
+				}
+				opts := make([]fstestutil.FaultyFSOption, len(ops))
+				for i, op := range ops {
+					opts[i] = fstestutil.WithFailWhere(op, segment)
+				}
+				return opts
+			}
+		}
+		segmentFaults := segmentFaultsOn(
+			fstestutil.FaultOpWriteAt,
+			fstestutil.FaultOpSync,
+		)
+		// logFaults fails the writes of the log file, which a later write retries.
+		logFaults := func(channel.Channel) []fstestutil.FaultyFSOption {
+			return []fstestutil.FaultyFSOption{fstestutil.WithFailWhere(
+				fstestutil.FaultOpWriteAt,
+				func(name string) bool { return strings.HasSuffix(name, ".log") },
+			)}
+		}
 		// startFailedWrite starts a task that runs src, then fails the writes of the
-		// task in storage. src formats with the names of a virtual channel and of the
-		// stored channel that the task writes. It returns the task, its stored
-		// record, and the index and channel that the task writes.
+		// task in storage with the options that faults returns for the channel
+		// that the task writes. src formats with the names of a virtual channel and of
+		// the stored channel. It returns the task, its stored record, and the channel
+		// that the task writes.
 		startFailedWrite := func(
 			ctx SpecContext,
 			src string,
-		) (driver.Task, task.Task, channel.Channel, channel.Channel) {
+			faults func(out channel.Channel) []fstestutil.FaultyFSOption,
+		) (driver.Task, task.Task, channel.Channel) {
 			GinkgoHelper()
-			idx, out := createIndexed(ctx, "faulty_out")
+			out := createStored(ctx, "faulty_out")
 			in := createVirtualCh(ctx, "faulty_src", telem.Uint8T)
 			svcTask := task.Task{
 				Key:    uuid.New(),
 				Name:   "test-write-storage-fail",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -1274,7 +1475,21 @@ var _ = Describe("Task", func() {
 				ConfigureTask(ctx, svcTask, "cmd-1"))
 			Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
 				To(Succeed())
-			faultyFS.SetOptions(fstestutil.WithFailWrite())
+			// The first writer in the process reserves its segments in the log and does
+			// not wait for it, so faults could fail that entry and the first write with
+			// it. The log keeps its order, so a later durable entry proves the reserve.
+			after := createStored(ctx, "after_open")
+			durable := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				ControlSubject: testSubject,
+				Keys:           []channel.Key{after.Key()},
+				ArrivalTimed:   new(true),
+			}))
+			Expect(durable.Write(frame.NewUnary(
+				after.Key(),
+				telem.NewSeriesV[uint8](1),
+			))).To(BeTrue())
+			Expect(durable.Close()).To(Succeed())
+			faultyFS.SetOptions(faults(out)...)
 			DeferCleanup(func() { faultyFS.SetOptions() })
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				ControlSubject: testSubject,
@@ -1284,14 +1499,18 @@ var _ = Describe("Task", func() {
 			Expect(w.Write(frame.NewUnary(in.Key(), telem.NewSeriesV[uint8](1)))).
 				To(BeTrue())
 			Expect(w.Close()).To(Succeed())
-			return t, svcTask, idx, out
+			return t, svcTask, out
 		}
-		// named matches the description of the error that the write of idx or out
-		// returned, which names its channel.
-		named := func(idx, out channel.Channel) types.GomegaMatcher {
-			return Or(
-				Equal(fmt.Sprintf("channel %q: %v", idx.Name, fstestutil.ErrFault)),
-				Equal(fmt.Sprintf("channel %q: %v", out.Name, fstestutil.ErrFault)),
+		// named matches the description of the errors that the writes or syncs of the
+		// files of out returned, one line for each, which names out.
+		named := func(out channel.Channel) types.GomegaMatcher {
+			line := SatisfyAll(
+				HavePrefix(fmt.Sprintf("channel %q: ", out.Name)),
+				HaveSuffix(fstestutil.ErrFault.Error()),
+			)
+			return WithTransform(
+				func(d string) []string { return strings.Split(d, "\n") },
+				SatisfyAll(Not(BeEmpty()), HaveEach(line)),
 			)
 		}
 		retrieve := func(ctx SpecContext, t task.Task) task.Status {
@@ -1308,21 +1527,74 @@ var _ = Describe("Task", func() {
 
 		It("Should name the channel of a storage error that fails a write",
 			func(ctx SpecContext) {
-				t, svcTask, idx, out := startFailedWrite(ctx, copySrc)
-				DeferCleanup(func() {
-					Expect(t.Stop()).To(MatchError(fstestutil.ErrFault))
+				t, svcTask, out := startFailedWrite(ctx, copySrc, segmentFaults)
+				DeferCleanup(func(ctx SpecContext) {
+					Expect(t.Stop(ctx)).To(MatchError(fstestutil.ErrFault))
 				})
 				Eventually(func(g Gomega) {
 					stat := retrieve(ctx, svcTask)
 					g.Expect(stat.Message).To(Equal("Failed to write channel data"))
-					g.Expect(stat.Description).To(named(idx, out))
+					g.Expect(stat.Description).To(named(out))
 				}).Should(Succeed())
+			},
+		)
+
+		// stopWithFaults starts a copy with faults, waits until the copy is stored, and
+		// stops the task, which syncs the writer. The writer streams the copy once it
+		// is stored. A read of storage can miss it, since a sync 1 s after the start
+		// also fails and takes it back. It returns the status of the stop and the
+		// channel that the task writes.
+		stopWithFaults := func(
+			ctx SpecContext,
+			faults func(out channel.Channel) []fstestutil.FaultyFSOption,
+		) (task.Status, channel.Channel) {
+			GinkgoHelper()
+			var responses <-chan framer.StreamerResponse
+			t, svcTask, out := startFailedWrite(
+				ctx,
+				copySrc,
+				func(out channel.Channel) []fstestutil.FaultyFSOption {
+					var stop func()
+					responses, stop = openTestStreamer(ctx, channel.Keys{out.Key()}, 10)
+					DeferCleanup(stop)
+					return faults(out)
+				},
+			)
+			var res framer.StreamerResponse
+			Eventually(ctx, responses).Should(Receive(&res))
+			Expect(res.Frame.Get(out.Key()).Series).To(HaveLen(1))
+			Expect(t.Exec(ctx, task.Command{Type: "stop", Key: "cmd-stop"})).
+				To(Succeed())
+			stat := retrieve(ctx, svcTask)
+			Expect(stat.Message).To(Equal("Failed to stop task"))
+			return stat, out
+		}
+
+		It(
+			"Should name the channel of a segment that fails its sync",
+			func(ctx SpecContext) {
+				stat, out := stopWithFaults(
+					ctx,
+					segmentFaultsOn(fstestutil.FaultOpSync),
+				)
+				Expect(stat.Description).To(named(out))
+			},
+		)
+
+		It(
+			"Should name no channel for a failed write of the log",
+			func(ctx SpecContext) {
+				stat, _ := stopWithFaults(ctx, logFaults)
+				Expect(stat.Description).To(SatisfyAll(
+					ContainSubstring("log append failed: %v", fstestutil.ErrFault),
+					Not(ContainSubstring("channel ")),
+				))
 			},
 		)
 
 		It("Should name the channel of a storage error that a stop returns",
 			func(ctx SpecContext) {
-				t, svcTask, idx, out := startFailedWrite(ctx, copySrc)
+				t, svcTask, out := startFailedWrite(ctx, copySrc, segmentFaults)
 				Eventually(func(g Gomega) {
 					g.Expect(retrieve(ctx, svcTask).Message).
 						To(Equal("Failed to write channel data"))
@@ -1331,23 +1603,104 @@ var _ = Describe("Task", func() {
 					To(Succeed())
 				stat := retrieve(ctx, svcTask)
 				Expect(stat.Message).To(Equal("Failed to stop task"))
-				Expect(stat.Description).To(named(idx, out))
+				Expect(stat.Description).To(named(out))
 			},
+		)
+
+		// startProgram starts an Arc task that runs program, with each name of names
+		// replaced by the name of its channel.
+		startProgram := func(
+			ctx SpecContext,
+			program string,
+			names map[string]channel.Channel,
+		) {
+			GinkgoHelper()
+			svcTask := task.Task{
+				Key:    uuid.New(),
+				Name:   "test-program",
+				Type:   arctask.Type,
+				Rack:   new(testRack),
+				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+			}
+			createTask(ctx, svcTask)
+			var pairs []string
+			for _, name := range []string{
+				"SRC", "OUT_A", "OUT_B",
+			} {
+				if ch, ok := names[name]; ok {
+					pairs = append(pairs, name, ch.Name)
+				}
+			}
+			prog := arc.Text{Raw: strings.NewReplacer(pairs...).Replace(program)}
+			t := MustSucceed(newTextFactory(ctx, prog).
+				ConfigureTask(ctx, svcTask, "cmd-1"))
+			Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
+				To(Succeed())
+			DeferCleanup(func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) })
+		}
+		// writeSrc writes value to src at stamp.
+		writeSrc := func(
+			ctx SpecContext,
+			src channel.Channel,
+			stamp telem.TimeStamp,
+			value uint8,
+		) {
+			GinkgoHelper()
+			w, keys := openTimed(ctx, framer.WriterConfig{
+				Keys: channel.Keys{src.Key()}, Start: stamp,
+			})
+			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+				telem.NewSeriesV(stamp),
+				telem.NewSeriesV(value),
+			}))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
+
+		DescribeTable("Should store two flows into two channels",
+			func(ctx SpecContext, program string, a, b uint8, sourceTime bool) {
+				src := createStored(ctx, "shared_src")
+				outA := createStored(ctx, "shared_out_a")
+				outB := createStored(ctx, "shared_out_b")
+				startProgram(ctx, program, map[string]channel.Channel{
+					"SRC": src, "OUT_A": outA, "OUT_B": outB,
+				})
+				stamp := telem.Now()
+				writeSrc(ctx, src, stamp, 1)
+				Eventually(func(g Gomega) {
+					for ch, value := range map[*channel.Channel]uint8{
+						&outA: a, &outB: b,
+					} {
+						values, stamps := readStored(ctx, *ch)
+						g.Expect(values).To(Equal([]uint8{value}))
+						g.Expect(stamps).To(HaveLen(1))
+						if sourceTime {
+							g.Expect(stamps[0]).To(Equal(stamp))
+						}
+					}
+				}).Should(Succeed())
+			},
+			Entry("copies", "SRC -> OUT_A\nSRC -> OUT_B\n", uint8(1), uint8(1), true),
+			// An expression stamps its output with its own time, not the time of SRC.
+			Entry("expressions", "SRC * 2 -> OUT_A\nSRC * 3 -> OUT_B\n",
+				uint8(2), uint8(3), false),
 		)
 
 		It("Should name the channel of a storage error that an exit returns",
 			func(ctx SpecContext) {
-				t, svcTask, idx, out := startFailedWrite(
+				t, svcTask, out := startFailedWrite(
 					ctx,
 					"import program\n"+copySrc+`%[1]s => program.exit(message="Done")`,
+					segmentFaults,
 				)
-				DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) },
+				)
 				Eventually(func(g Gomega) {
 					stat := retrieve(ctx, svcTask)
 					g.Expect(stat.Message).To(Equal("Failed to stop task"))
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
 					g.Expect(stat.Details.Running).To(BeFalse())
-					g.Expect(stat.Description).To(named(idx, out))
+					g.Expect(stat.Description).To(named(out))
 				}).Should(Succeed())
 			},
 		)
@@ -1357,15 +1710,34 @@ var _ = Describe("Task", func() {
 		It(
 			"Should name the channel of a storage error that fails a start",
 			func(ctx SpecContext) {
-				_, out := createIndexed(ctx, "lost_out")
+				out := createStored(ctx, "lost_out")
 				src := createVirtualCh(ctx, "lost_src", telem.Uint8T)
-				Expect(storageTS.Delete([]cesium.ChannelKey{
-					uint32(out.Key()),
-				})).To(Succeed())
+				clock, key := cesium.ChannelKey(900_000), uint32(out.Key())
+				w := MustSucceed(storageTS.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{clock, key},
+					Types: map[cesium.ChannelKey]telem.DataType{
+						clock: telem.TimestampT,
+						key:   telem.Uint8T,
+					},
+					Clock: clock,
+					Start: telem.SecondTS,
+				}))
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(
+					[]cesium.ChannelKey{clock, key},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(1),
+						telem.NewSeriesV[uint8](1),
+					},
+				), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				// The open writer claims out, so the delete of out runs through the
+				// start.
+				Expect(storageTS.Delete([]cesium.ChannelKey{key})).To(Succeed())
 				svcTask := task.Task{
 					Key:    uuid.New(),
 					Name:   "test-start-storage-fail",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -1386,6 +1758,7 @@ var _ = Describe("Task", func() {
 					out.Name,
 					cesium.ErrChannelNotFound,
 				)))
+				Expect(w.Close(ctx)).To(Succeed())
 			},
 		)
 
@@ -1398,6 +1771,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-bytes-flow",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -1436,6 +1810,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-start-fail",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						ArcKey:      uuid.New(),
 						Performance: "unknown",
@@ -1464,7 +1839,9 @@ var _ = Describe("Task", func() {
 			func(ctx SpecContext) {
 				ch := createVirtualCh(ctx, "start_unanswered", telem.Float32T)
 				t := newTask(ctx, newGraphFactory(simpleGraph(ch.Key())))
-				DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) },
+				)
 				cmdCtx := hookkv.WithHook(
 					ctx,
 					func(func() error) error { return errCommit },
@@ -1481,6 +1858,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "test-start-canceled",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						ArcKey:      uuid.New(),
 						Performance: "unknown",
@@ -1507,6 +1885,68 @@ var _ = Describe("Task", func() {
 			},
 		)
 	})
+
+	It(
+		"Should read every output of a calculation of two slow inputs in one frame",
+		func(ctx SpecContext) {
+			a, b := createStored(ctx, "slow_a"), createStored(ctx, "slow_b")
+			creator := calctestutil.Creator{
+				DB: db, Channel: channelSvc, Calculation: calcSvc,
+			}
+			sum := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "slow_sum_" + uuid.New().String()[:8],
+				Expression: fmt.Sprintf("return %s + %s", a.Name, b.Name),
+			}))
+			out := createVirtualCh(ctx, "slow_out", telem.Uint8T)
+			responses, closeStreamer := openTestStreamer(
+				ctx,
+				channel.Keys{out.Key()},
+				10,
+			)
+			defer closeStreamer()
+			t := newTask(ctx, newTextFactory(ctx, arc.Text{
+				Raw: fmt.Sprintf("%s -> %s", sum.Name, out.Name),
+			}))
+			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+			start := telem.Now()
+			w, keys := openTimed(ctx, framer.WriterConfig{
+				Keys: channel.Keys{a.Key(), b.Key()}, Start: start,
+			})
+			DeferClose(w)
+			var values []uint8
+			receive := func() []uint8 {
+				select {
+				case res := <-responses:
+					for _, s := range res.Frame.Get(out.Key()).Series {
+						values = append(values, s.Unmarshal[uint8]()...)
+					}
+				default:
+				}
+				return values
+			}
+			send := func(first int) {
+				GinkgoHelper()
+				var stamps []telem.TimeStamp
+				var ones, tens []uint8
+				for i := first; i < first+3; i++ {
+					stamps = append(stamps, start.Add(telem.TimeSpan(i)*telem.Second))
+					ones, tens = append(ones, uint8(i)), append(tens, uint8(10*i))
+				}
+				Expect(w.Write(frame.NewMulti(
+					keys,
+					[]telem.Series{
+						telem.NewSeries(stamps), telem.NewSeries(tens),
+						telem.NewSeries(stamps), telem.NewSeries(ones),
+					},
+				))).To(BeTrue())
+			}
+			send(1)
+			Eventually(receive).Should(Equal([]uint8{11, 22, 33}))
+			send(4)
+			Eventually(receive).Should(Equal([]uint8{11, 22, 33, 44, 55, 66}))
+		},
+	)
 
 	Describe("Alarm Flow", func() {
 		It("Should update alarm statuses based on telemetry", func(ctx SpecContext) {
@@ -1605,7 +2045,7 @@ var _ = Describe("Task", func() {
 
 			t := newTask(ctx, newGraphFactory(alarmGraph))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			defer func() { Expect(t.Stop()).To(Succeed()) }()
+			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 
 			time.Sleep(20 * time.Millisecond)
 
@@ -1634,6 +2074,523 @@ var _ = Describe("Task", func() {
 		})
 	})
 
+	Describe("Graph converted to text", func() {
+		It("Should set the statuses that the graph of a comparison sets", func(
+			ctx SpecContext,
+		) {
+			ch := createVirtualCh(ctx, "gt_status", telem.Float32T)
+			// alarm returns a graph that sets the status name when ch is above 500.
+			alarm := func(name string) graph.Graph {
+				nodes, configs := buildGraphNodes(
+					graphNodeSpec{
+						key: "on",
+						typ: "on",
+						cfg: map[string]any{"channel": ch.Key()},
+					},
+					graphNodeSpec{
+						key: "constant",
+						typ: "constant",
+						cfg: map[string]any{"value": 500},
+					},
+					graphNodeSpec{key: "gt", typ: "gt"},
+					graphNodeSpec{
+						key: "set",
+						typ: "status.set",
+						cfg: map[string]any{
+							"key_or_name": name,
+							"message":     "Pressure high",
+							"variant":     "error",
+						},
+					},
+				)
+				return graph.Graph{
+					Nodes:  nodes,
+					Inputs: configs,
+					Edges: graph.Edges{
+						{
+							Source: ir.Handle{Node: "on", Param: ir.DefaultOutputParam},
+							Target: ir.Handle{Node: "gt", Param: ir.LHSInputParam},
+						},
+						{
+							Source: ir.Handle{
+								Node:  "constant",
+								Param: ir.DefaultOutputParam,
+							},
+							Target: ir.Handle{Node: "gt", Param: ir.RHSInputParam},
+						},
+						{
+							Source: ir.Handle{Node: "gt", Param: ir.DefaultOutputParam},
+							Target: ir.Handle{Node: "set", Param: ir.DefaultInputParam},
+						},
+					},
+				}
+			}
+			// run runs factory on samples below and above 500, and returns the
+			// status named name that it sets.
+			run := func(factory driver.Factory, name string) status.Status[struct{}] {
+				GinkgoHelper()
+				t := newTask(ctx, factory)
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           []channel.Key{ch.Key()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewUnary(
+					ch.Key(),
+					telem.NewSeriesV[float32](100, 400, 600),
+				))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				var stat status.Status[struct{}]
+				Eventually(func(g Gomega) {
+					g.Expect(statusSvc.NewRetrieve[struct{}]().
+						Where(status.Match(func(
+							_ gorp.Context,
+							_ status.Retrieve[struct{}],
+							s *status.Status[struct{}],
+						) (bool, error) {
+							return s.Name == name, nil
+						})).
+						Entry(&stat).Exec(ctx, db)).To(Succeed())
+				}).Should(Succeed())
+				return stat
+			}
+			fromName := "graph_" + uuid.New().String()[:8]
+			textName := "text_" + uuid.New().String()[:8]
+			root := symbol.NewRoot(
+				resolver.New(channelSvc, db, nil),
+				slices.Concat(stl.NewSymbols(), arcstatus.NewSymbols()),
+			)
+			text := MustSucceed(graph.ToText(ctx, alarm(textName), root))
+			Expect(text).To(Equal("import ( status )\n\n" + ch.Name +
+				" -> gt(b=500) -> status.set(key_or_name=\"" + textName +
+				"\", message=\"Pressure high\", variant=\"error\")\n"))
+			fromGraph := run(newGraphFactory(alarm(fromName)), fromName)
+			fromText := run(newTextFactory(ctx, arc.Text{Raw: text}), textName)
+			Expect(fromText.Variant).To(Equal(fromGraph.Variant))
+			Expect(fromText.Message).To(Equal(fromGraph.Message))
+			Expect(fromText.Description).To(Equal(fromGraph.Description))
+		})
+	})
+
+	Describe("Time of a calculation", func() {
+		// reading is what an Arc that a time channel fired read in one cycle.
+		type reading struct {
+			value uint8
+			stamp telem.TimeStamp
+		}
+		var (
+			a, b channel.Channel
+			// besideA has the time of a.
+			besideA channel.Channel
+			creator calctestutil.Creator
+		)
+		create := func(
+			ctx context.Context,
+			name, expression string,
+			ops ...calculation.Operation,
+		) channel.Channel {
+			GinkgoHelper()
+			return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       name + "_" + uuid.New().String()[:8],
+				Expression: expression,
+				Operations: ops,
+			}))
+		}
+		// textOf returns the name of ch as Arc reads it, in quotes when it needs them.
+		textOf := func(ch channel.Channel) string {
+			return parser.ChannelText(ch.Name, func(string) bool { return false })
+		}
+		timeOf := func(ctx context.Context, ch channel.Channel) channel.Channel {
+			GinkgoHelper()
+			return create(ctx, "temp_f_time", "return time.of("+textOf(ch)+")")
+		}
+		// createTimed creates a calculation of a, and the calculation of its time.
+		createTimed := func(
+			ctx context.Context,
+			name string,
+		) (value, stamp channel.Channel) {
+			GinkgoHelper()
+			value = create(ctx, name, "return "+a.Name+" * 2")
+			return value, timeOf(ctx, value)
+		}
+		stampsFrom := func(start telem.TimeStamp, n int) []telem.TimeStamp {
+			out := make([]telem.TimeStamp, n)
+			for i := range out {
+				out[i] = start.Add(telem.TimeSpan(i) * 100 * telem.Millisecond)
+			}
+			return out
+		}
+		// write writes the samples of a, besideA, and b from position from on to w, in
+		// a frame for each of sizes. The value of a sample is its position plus 1, and
+		// a sample of b is 1 ms before that of a.
+		write := func(
+			w *framer.Writer,
+			stamps []telem.TimeStamp,
+			from int,
+			sizes ...int,
+		) {
+			GinkgoHelper()
+			for _, n := range sizes {
+				var (
+					values  = make([]uint8, n)
+					earlier = make([]telem.TimeStamp, n)
+				)
+				for i := range n {
+					values[i] = uint8(from + i + 1)
+					earlier[i] = stamps[from+i].Add(-telem.Millisecond)
+				}
+				clocks := w.Clocks()
+				Expect(w.Write(frame.NewMulti(
+					[]channel.Key{
+						clocks[a.Key()], a.Key(), clocks[b.Key()], b.Key(),
+						besideA.Key(),
+					},
+					[]telem.Series{
+						telem.NewSeries(stamps[from : from+n]), telem.NewSeries(values),
+						telem.NewSeries(earlier), telem.NewSeries(values),
+						telem.NewSeries(values),
+					},
+				))).To(BeTrue())
+				from += n
+			}
+		}
+		openWriter := func(ctx context.Context, start telem.TimeStamp) *framer.Writer {
+			GinkgoHelper()
+			return MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys: channel.Keys{a.Key(), b.Key(), besideA.Key()},
+				TimeGroups: []channel.Keys{
+					{a.Key(), besideA.Key()}, {b.Key()},
+				},
+				Start:            start.Add(-telem.Second),
+				ControlSubject:   testSubject,
+				EnableAutoCommit: new(true),
+				Sync:             new(true),
+			}))
+		}
+		// expectSameSample starts t and expects each reading of kept and keptTime that
+		// it writes to be of one sample of a, up to the last one written.
+		expectSameSample := func(
+			ctx context.Context,
+			t driver.Task,
+			kept, keptTime *channel.Channel,
+		) {
+			GinkgoHelper()
+			responses, stop := openTestStreamer(
+				ctx,
+				channel.Keys{kept.Key(), keptTime.Key()},
+				10,
+			)
+			defer stop()
+			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+			stamps := stampsFrom(telem.Now(), 6)
+			w := openWriter(ctx, stamps[0])
+			var got []reading
+			receive := func(last telem.TimeStamp) {
+				GinkgoHelper()
+				for len(got) == 0 || got[len(got)-1].stamp != last {
+					var res framer.StreamerResponse
+					Eventually(responses).Should(Receive(&res))
+					values := res.Frame.Get(kept.Key()).Series
+					times := res.Frame.Get(keptTime.Key()).Series
+					Expect(values).To(HaveLen(1))
+					Expect(times).To(HaveLen(1))
+					Expect(values[0].Len()).To(Equal(times[0].Len()))
+					for i := range int(values[0].Len()) {
+						got = append(got, reading{
+							value: values[0].ValueAt[uint8](i),
+							stamp: times[0].ValueAt[telem.TimeStamp](i),
+						})
+					}
+				}
+			}
+			write(w, stamps, 0, 1)
+			receive(stamps[0])
+			write(w, stamps, 1, 1)
+			receive(stamps[1])
+			write(w, stamps, 2, 1)
+			receive(stamps[2])
+			Expect(got).To(Equal([]reading{
+				{value: 2, stamp: stamps[0]},
+				{value: 4, stamp: stamps[1]},
+				{value: 6, stamp: stamps[2]},
+			}))
+			// One frame of several samples: the Arc sees the newest of both.
+			write(w, stamps, 3, 3)
+			receive(stamps[5])
+			Expect(got[len(got)-1]).To(Equal(reading{value: 12, stamp: stamps[5]}))
+			for _, r := range got[3:] {
+				Expect(r.value).To(Equal(uint8(2*slices.Index(stamps, r.stamp) + 2)))
+			}
+		}
+
+		BeforeEach(func(ctx SpecContext) {
+			creator = calctestutil.Creator{
+				DB:          db,
+				Channel:     channelSvc,
+				Calculation: calcSvc,
+			}
+			a, b = createStored(ctx, "temp_a"), createStored(ctx, "temp_b")
+			besideA = createStored(ctx, "beside_a")
+		})
+
+		// keepText returns an Arc that start starts, and that keeps value and stamp.
+		keepText := func(
+			start, value, stamp channel.Channel,
+			kept, keptTime string,
+		) arc.Text {
+			return arc.Text{Raw: fmt.Sprintf(`
+				func keep() {
+				    %[3]s = %[1]s
+				    %[4]s = %[2]s
+				}
+
+				%[5]s -> keep()
+			`, textOf(value), stamp.Name, kept, keptTime, textOf(start))}
+		}
+
+		DescribeTable("Should fire an Arc that reads the value of the same sample",
+			func(ctx SpecContext, name string) {
+				value, stamp := createTimed(ctx, name)
+				kept := createVirtualCh(ctx, "kept", telem.Uint8T)
+				keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
+				expectSameSample(
+					ctx,
+					newTask(ctx, newTextFactory(
+						ctx,
+						keepText(stamp, value, stamp, kept.Name, keptTime.Name),
+					)),
+					kept,
+					keptTime,
+				)
+			},
+			Entry("of a calculation with a bare name", "temp_f"),
+			Entry("of a calculation with a name in quotes", "temp f"),
+		)
+
+		It("Should fire an Arc by a value that reads the time of the same sample", func(
+			ctx SpecContext,
+		) {
+			value, stamp := createTimed(ctx, "temp_f")
+			kept := createVirtualCh(ctx, "kept", telem.Uint8T)
+			keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
+			expectSameSample(
+				ctx,
+				newTask(ctx, newTextFactory(
+					ctx,
+					keepText(value, value, stamp, kept.Name, keptTime.Name),
+				)),
+				kept,
+				keptTime,
+			)
+		})
+
+		DescribeTable("Should act on a sample of a value and its time",
+			func(ctx SpecContext, source string, want ...uint8) {
+				value, stamp := createTimed(ctx, "temp_f")
+				kept := createVirtualCh(ctx, "kept", telem.Uint8T)
+				t := newTask(ctx, newTextFactory(ctx, arc.Text{Raw: strings.NewReplacer(
+					"STAMP", stamp.Name, "VALUE", value.Name, "KEPT", kept.Name,
+				).Replace(source)}))
+				responses, stop := openTestStreamer(ctx, channel.Keys{kept.Key()}, 10)
+				defer stop()
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+				stamps := stampsFrom(telem.Now(), 3)
+				write(openWriter(ctx, stamps[0]), stamps, 0, 1, 1, 1)
+				var got []uint8
+				for len(got) < len(want) {
+					var res framer.StreamerResponse
+					Eventually(responses).Should(Receive(&res))
+					for _, s := range res.Frame.Get(kept.Key()).Series {
+						got = append(got, s.Unmarshal[uint8]()...)
+					}
+				}
+				Expect(got).To(Equal(want))
+			},
+			Entry("once for each statement that one of them starts", `
+				func keep() {
+				    KEPT = VALUE
+				}
+
+				STAMP -> keep()
+				VALUE -> keep()
+			`, uint8(2), uint8(2), uint8(4), uint8(4), uint8(6), uint8(6)),
+			Entry("once for a statement that waits for both",
+				"u8(i64(STAMP) * 0) + VALUE -> KEPT", uint8(2), uint8(4), uint8(6)),
+		)
+
+		It("Should fire a graph that reads the value of the same sample", func(
+			ctx SpecContext,
+		) {
+			value, stamp := createTimed(ctx, "temp_f")
+			kept := createVirtualCh(ctx, "kept", telem.Uint8T)
+			keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
+			nodes, configs := buildGraphNodes(
+				graphNodeSpec{
+					key: "on",
+					typ: "on",
+					cfg: map[string]any{"channel": stamp.Key()},
+				},
+				graphNodeSpec{key: "call", typ: "keep"},
+			)
+			expectSameSample(
+				ctx,
+				newTask(ctx, newGraphFactory(graph.Graph{
+					Functions: ir.Functions{{
+						Key: "keep",
+						Inputs: arctypes.Params{{
+							Name: ir.DefaultInputParam,
+							Type: arctypes.TimeStamp(),
+						}},
+						Body: ir.Body{Raw: fmt.Sprintf(
+							"{\n\t%s = %s\n\t%s = %s\n}",
+							kept.Name,
+							value.Name,
+							keptTime.Name,
+							stamp.Name,
+						)},
+					}},
+					Nodes:  nodes,
+					Inputs: configs,
+					Edges: graph.Edges{{
+						Source: ir.Handle{Node: "on", Param: ir.DefaultOutputParam},
+						Target: ir.Handle{Node: "call", Param: ir.DefaultInputParam},
+					}},
+				})),
+				kept,
+				keptTime,
+			)
+		})
+
+		It("Should fire such an Arc in a store with a channel named time", func(
+			ctx SpecContext,
+		) {
+			// Only a channel from an earlier version has this name.
+			named := createVirtualCh(ctx, "named", telem.TimestampT)
+			named.Name = "time"
+			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, named)).
+				To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, named.Key(), true)
+				})).To(Succeed())
+			})
+			value, stamp := createTimed(ctx, "temp_f")
+			kept := createVirtualCh(ctx, "kept", telem.Uint8T)
+			keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
+			expectSameSample(
+				ctx,
+				newTask(ctx, newTextFactory(
+					ctx,
+					keepText(stamp, value, stamp, kept.Name, keptTime.Name),
+				)),
+				kept,
+				keptTime,
+			)
+		})
+
+		// stampsIn returns the samples of key in fr.
+		stampsIn := func(fr framer.Frame, key channel.Key) (out []telem.TimeStamp) {
+			for _, s := range fr.Get(key).Series {
+				out = append(out, s.Unmarshal[telem.TimeStamp]()...)
+			}
+			return out
+		}
+		// An average gives a value at the end of each live frame, and a calculation of
+		// two clocks can wait live for a sample that history has, so live is not always
+		// equal to history.
+		DescribeTable(
+			"Should give the stamps of the samples of a calculation, live and in history",
+			func(
+				ctx SpecContext,
+				create func(ctx context.Context) channel.Channel,
+				sameInHistory bool,
+			) {
+				value := create(ctx)
+				stamp := timeOf(ctx, value)
+				responses, stop := openTestStreamer(
+					ctx,
+					channel.Keys{value.Key(), stamp.Key()},
+					20,
+				)
+				defer stop()
+				// A whole second starts the windows of an average.
+				start := telem.Now().Add(telem.Second)
+				start -= start % telem.SecondTS
+				stamps := stampsFrom(start, 40)
+				w := openWriter(ctx, start)
+				write(w, stamps, 0, slices.Repeat([]int{1, 3}, 10)...)
+				var live, liveTime []telem.TimeStamp
+				for len(live) == 0 || live[len(live)-1] != stamps[len(stamps)-1] {
+					var res framer.StreamerResponse
+					Eventually(responses).Should(Receive(&res))
+					// Both come in one frame, or an Arc could read an old value.
+					got := stampsIn(res.Frame, stamp.Key())
+					Expect(
+						res.Frame.Get(value.Key()).Len(),
+					).To(BeEquivalentTo(len(got)))
+					live = append(live, got...)
+					liveTime = append(liveTime, stampsOf(res.Frame, value.Key())...)
+				}
+				Expect(live).To(Equal(liveTime))
+
+				iter := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
+					Keys:   []channel.Key{value.Key(), stamp.Key()},
+					Bounds: stamps[0].Range(stamps[len(stamps)-1] + 1),
+				}))
+				defer func() { Expect(iter.Close()).To(Succeed()) }()
+				var history, historyTime []telem.TimeStamp
+				Expect(iter.SeekFirst()).To(BeTrue())
+				for iter.Next(iterator.AutoSpan) {
+					fr := iter.Value()
+					history = append(history, stampsIn(fr, stamp.Key())...)
+					historyTime = append(historyTime, stampsOf(fr, value.Key())...)
+				}
+				Expect(history).To(Equal(historyTime))
+				Expect(history).ToNot(BeEmpty())
+				if sameInHistory {
+					Expect(live).To(Equal(history))
+				}
+			},
+			Entry("of one input", func(ctx context.Context) channel.Channel {
+				return create(ctx, "temp_f", "return "+a.Name+" * 2")
+			}, true),
+			Entry("of two inputs on one clock", func(
+				ctx context.Context,
+			) channel.Channel {
+				return create(
+					ctx, "temp_f", "return "+a.Name+" + "+besideA.Name,
+				)
+			}, true),
+			Entry("of two inputs on two clocks", func(
+				ctx context.Context,
+			) channel.Channel {
+				return create(
+					ctx, "temp_f", "return "+a.Name+" + "+b.Name,
+				)
+			}, false),
+			Entry("of an average", func(ctx context.Context) channel.Channel {
+				return create(
+					ctx,
+					"temp_f",
+					"return "+a.Name,
+					calculation.Operation{Variant: calculation.AvgOperation{
+						Window: calculation.Window{Duration: new(telem.Second)},
+					}},
+				)
+			}, false),
+			Entry("of a calculation of a calculation", func(
+				ctx context.Context,
+			) channel.Channel {
+				inner := create(ctx, "inner", "return "+a.Name+" * 2")
+				return create(ctx, "temp_f", "return "+inner.Name+" + 1")
+			}, true),
+		)
+	})
+
 	Describe("User function named like a module member", func() {
 		It("Should run the user function and the module member", func(ctx SpecContext) {
 			trig := createVirtualCh(ctx, "user_set_trig", telem.Uint8T)
@@ -1657,7 +2614,7 @@ var _ = Describe("Task", func() {
 			`, trig.Name, out.Name, name)}
 			t := newTask(ctx, newTextFactory(ctx, prog))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			defer func() { Expect(t.Stop()).To(Succeed()) }()
+			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 			time.Sleep(20 * time.Millisecond)
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				Keys:           []channel.Key{trig.Key()},
@@ -1691,14 +2648,14 @@ var _ = Describe("Task", func() {
 			prog := arc.Text{Raw: fmt.Sprintf(`
 				import status
 
-				sequence main {
+				sequence main() {
 				    status.set(key_or_name="%[1]s_a", message="m", variant="info"),
 				    status.set(key_or_name="%[1]s_b", message="m", variant="error"),
 				    status.set(key_or_name="%[1]s_c", message="m", variant="warning"),
 				    status.set(key_or_name="%[1]s_d", message="m", variant="loading"),
 				}
 
-				%[2]s => main
+				%[2]s => main()
 			`, base, trig.Name)}
 
 			startText(ctx, prog, "test-status-sequence")
@@ -1751,6 +2708,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-exit",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -1760,7 +2718,7 @@ var _ = Describe("Task", func() {
 				arctask.FactoryConfig{StatusWindow: telem.Millisecond},
 			).ConfigureTask(ctx, svcTask, "cmd-1"))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) })
 			return exitTask{Task: t, key: svcTask.Key}
 		}
 
@@ -1801,12 +2759,12 @@ var _ = Describe("Task", func() {
 			trig := createVirtualCh(ctx, "exit_trig", telem.Uint8T)
 			done := createVirtualCh(ctx, "exit_done", telem.Uint8T)
 			t := startExitTask(ctx, fmt.Sprintf(`
-				sequence main {
+				sequence main() {
 				    stage burn {
 				        %[2]s => program.exit(message="Burn complete", variant="info")
 				    }
 				}
-				%[1]s => main
+				%[1]s => main()
 			`, trig.Name, done.Name))
 			write(ctx, trig, 1)
 			Eventually(func(g Gomega) {
@@ -1823,13 +2781,13 @@ var _ = Describe("Task", func() {
 			trig := createVirtualCh(ctx, "exit_seq_trig", telem.Uint8T)
 			step := createVirtualCh(ctx, "exit_seq_step", telem.Uint8T)
 			t := startExitTask(ctx, fmt.Sprintf(`
-				sequence main {
+				sequence main() {
 				    stage hold {
 				        %[2]s == 1 => next
 				    }
 				    program.exit(message="Sequence done", variant="warning")
 				}
-				%[1]s => main
+				%[1]s => main()
 			`, trig.Name, step.Name))
 			write(ctx, trig, 1)
 			Eventually(func(g Gomega) {
@@ -2005,7 +2963,7 @@ var _ = Describe("Task", func() {
 			step := createVirtualCh(ctx, "scope_step", telem.Uint8T)
 			out := createVirtualCh(ctx, "scope_out", telem.Uint8T)
 			prog := arc.Text{Raw: fmt.Sprintf(`
-				sequence main {
+				sequence main() {
 				    stage first {
 				        %[2]s == 1 => next
 				    }
@@ -2015,12 +2973,13 @@ var _ = Describe("Task", func() {
 				    1 -> %[3]s
 				}
 
-				%[1]s => main
+				%[1]s => main()
 			`, trig.Name, step.Name, out.Name)}
 			svcTask := task.Task{
 				Key:    uuid.New(),
 				Name:   "test-scope-status",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -2030,7 +2989,7 @@ var _ = Describe("Task", func() {
 				arctask.FactoryConfig{StatusWindow: window},
 			).ConfigureTask(ctx, svcTask, "cmd-1"))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) })
 			return scopeTask{Task: t, trig: trig, step: step, key: svcTask.Key}
 		}
 
@@ -2159,18 +3118,19 @@ var _ = Describe("Task", func() {
 				    %[3]s = 10 / %[2]s
 				}
 
-				sequence main {
+				sequence main() {
 				    stage hold {
 				        %[2]s -> divide()
 				    }
 				}
 
-				%[1]s => main
+				%[1]s => main()
 			`, trig.Name, in.Name, out.Name)}
 			svcTask := task.Task{
 				Key:    uuid.New(),
 				Name:   "test-scope-fail",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -2180,7 +3140,7 @@ var _ = Describe("Task", func() {
 				arctask.FactoryConfig{StatusWindow: telem.Millisecond},
 			).ConfigureTask(ctx, svcTask, "cmd-1"))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) })
 			Eventually(matchIdle(ctx, svcTask.Key)).Should(Succeed())
 			write(ctx, trig, 1)
 			Eventually(matchScopes(
@@ -2211,13 +3171,14 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-scope-none",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
 			t := MustSucceed(newGraphFactory(simpleGraph(ch.Key())).
 				ConfigureTask(ctx, svcTask, "cmd-1"))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			defer func() { Expect(t.Stop()).To(Succeed()) }()
+			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 			Consistently(func(g Gomega) {
 				var stat task.Status
 				g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
@@ -2255,7 +3216,7 @@ var _ = Describe("Task", func() {
 		}
 
 		named := func(name string) control.Subject {
-			return control.Subject{Key: uuid.New().String(), Name: name}
+			return control.Subject{Name: name}
 		}
 
 		// startProgram starts a task that runs raw, and stops it at cleanup.
@@ -2269,6 +3230,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-blocked-writes",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -2277,7 +3239,7 @@ var _ = Describe("Task", func() {
 					ConfigureTask(ctx, svcTask, "cmd-1"),
 			)
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) })
 			return svcTask.Key, t
 		}
 
@@ -2342,17 +3304,16 @@ var _ = Describe("Task", func() {
 			"Should warn while a writer at equal authority holds an exclusive channel, "+
 				"and clear when it releases",
 			func(ctx SpecContext) {
-				idx, data := createIndexed(ctx, "blocked_cmd")
+				data := createStored(ctx, "blocked_cmd")
 				holder := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           channel.Keys{idx.Key(), data.Key()},
+					Keys:           channel.Keys{data.Key()},
 					Start:          telem.Now(),
 					Authorities:    []control.Authority{100},
 					ControlSubject: named("Schematic 1"),
 				}))
 				key := startTask(ctx, &data, 100)
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-					"Schematic 1 controls %s[100], %s[100]. %s",
-					idx.Name, data.Name, advice,
+					"Schematic 1 controls %s[100]. %s", data.Name, advice,
 				))).Should(Succeed())
 				Expect(holder.Close()).To(Succeed())
 				Eventually(matchClear(ctx, key)).Should(Succeed())
@@ -2364,12 +3325,12 @@ var _ = Describe("Task", func() {
 			func(ctx SpecContext) {
 				ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
 				first, _ := startIdle(ctx, 100, "", "", ch)
-				Eventually(func(g Gomega) {
-					states, err := controlSvc.Retrieve(ctx, ch.Key())
-					g.Expect(err).ToNot(HaveOccurred())
-					g.Expect(states).To(HaveLen(1))
-					g.Expect(states[0].Subject.Key).To(Equal(first.String()))
-				}).Should(Succeed())
+				Eventually(framerSvc.ControlStates).Should(ContainElement(SatisfyAll(
+					HaveField("Resource", ch.Key()),
+					HaveField("Subject.Source", HaveValue(Equal(
+						control.Reference{Type: "task", Key: first.String()},
+					))),
+				)))
 				second, _ := startIdle(ctx, 100, "", "", ch)
 				Eventually(matchClear(ctx, second)).Should(Succeed())
 				Consistently(matchClear(ctx, second), 200*time.Millisecond).
@@ -2409,9 +3370,9 @@ var _ = Describe("Task", func() {
 			body string,
 		) (task.Key, driver.Task, *atomic.Int32) {
 			GinkgoHelper()
-			idx, data := createIndexed(ctx, "blocked_cmd")
+			data := createStored(ctx, "blocked_cmd")
 			holder := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:           channel.Keys{idx.Key(), data.Key()},
+				Keys:           channel.Keys{data.Key()},
 				Start:          telem.Now(),
 				Authorities:    []control.Authority{100},
 				ControlSubject: named("Schematic 1"),
@@ -2436,7 +3397,7 @@ var _ = Describe("Task", func() {
 			"Should write no status on a Stop while another writer waits on a channel",
 			func(ctx SpecContext) {
 				key, t, commits := startAboveHolder(ctx, "", "")
-				Expect(t.Stop()).To(Succeed())
+				Expect(t.Stop(ctx)).To(Succeed())
 				Consistently(commits.Load, 200*time.Millisecond).Should(BeZero())
 				Expect(MustSucceed(retrieveStatus(ctx, key)).Message).
 					To(Equal("Started task"))
@@ -2553,13 +3514,20 @@ var _ = Describe("Task", func() {
 			func(ctx SpecContext) {
 				first := createVirtualCh(ctx, "blocked_first", telem.Uint8T)
 				second := createVirtualCh(ctx, "blocked_second", telem.Uint8T)
-				a := openHolder(ctx, first, named("Schematic 1"), 150)
+				third := createVirtualCh(ctx, "blocked_third", telem.Uint8T)
+				a := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{first.Key(), third.Key()},
+					Start:          telem.Now(),
+					Authorities:    []control.Authority{150},
+					ControlSubject: named("Schematic 1"),
+				}))
 				b := openHolder(ctx, second, named("Schematic 2"), 200)
 				defer func() { Expect(b.Close()).To(Succeed()) }()
-				key, _ := startIdle(ctx, 100, "", "", first, second)
+				key, _ := startIdle(ctx, 100, "", "", first, second, third)
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-					"Schematic 1 controls %s[150]. Schematic 2 controls %s[200]. %s",
-					first.Name, second.Name, advice,
+					"Schematic 1 controls %s[150], %s[150]. "+
+						"Schematic 2 controls %s[200]. %s",
+					first.Name, third.Name, second.Name, advice,
 				))).Should(Succeed())
 				Expect(a.Close()).To(Succeed())
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
@@ -2626,7 +3594,7 @@ var _ = Describe("Task", func() {
 				holder := openHolder(
 					ctx,
 					ch,
-					control.Subject{Key: uuid.New().String(), Name: "Schematic 1"},
+					control.Subject{Name: "Schematic 1"},
 					100,
 				)
 				defer func() { Expect(holder.Close()).To(Succeed()) }()
@@ -2649,7 +3617,7 @@ var _ = Describe("Task", func() {
 				first := openHolder(
 					ctx,
 					ch,
-					control.Subject{Key: uuid.New().String(), Name: "Schematic 1"},
+					control.Subject{Name: "Schematic 1"},
 					120,
 				)
 				defer func() { Expect(first.Close()).To(Succeed()) }()
@@ -2658,23 +3626,24 @@ var _ = Describe("Task", func() {
 					func spin() {
 						for {}
 					}
-					sequence write {
+					sequence write() {
 						stage s {
 							42 -> %s
 						}
 					}
-					sequence overrun {
+					sequence overrun() {
 						stage s {
 							interval(period=10ms) -> spin()
 						}
 					}
-					%s => write
-					%s => overrun
+					%s => write()
+					%s => overrun()
 				`, ch.Name, send.Name, fail.Name)}
 				svcTask := task.Task{
 					Key:    uuid.New(),
 					Name:   "test-blocked-restart",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -2684,7 +3653,7 @@ var _ = Describe("Task", func() {
 					arctask.FactoryConfig{LoopBudget: 1000},
 				).ConfigureTask(ctx, svcTask, "cmd-1"))
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 				trigger := func(c *channel.Channel) {
 					GinkgoHelper()
 					w := openHolder(ctx, c, named("Trigger"), 255)
@@ -2711,7 +3680,7 @@ var _ = Describe("Task", func() {
 				second := openHolder(
 					ctx,
 					ch,
-					control.Subject{Key: uuid.New().String(), Name: "Schematic 2"},
+					control.Subject{Name: "Schematic 2"},
 					150,
 				)
 				defer func() { Expect(second.Close()).To(Succeed()) }()
@@ -2723,17 +3692,17 @@ var _ = Describe("Task", func() {
 			},
 		)
 
-		// holdIndexed opens a writer named name that controls a new indexed channel at
+		// holdStored opens a writer named name that controls a new stored channel at
 		// authority a.
-		holdIndexed := func(
+		holdStored := func(
 			ctx SpecContext,
 			name string,
 			a control.Authority,
 		) (channel.Channel, *framer.Writer) {
 			GinkgoHelper()
-			idx, data := createIndexed(ctx, "blocked_cmd")
+			data := createStored(ctx, "blocked_cmd")
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:           channel.Keys{idx.Key(), data.Key()},
+				Keys:           channel.Keys{data.Key()},
 				Start:          telem.Now(),
 				Authorities:    []control.Authority{a},
 				ControlSubject: named(name),
@@ -2741,12 +3710,13 @@ var _ = Describe("Task", func() {
 			return data, w
 		}
 
-		holders := func(ctx SpecContext, ch channel.Channel) func() []string {
+		holders := func(ch channel.Channel) func() []string {
 			return func() []string {
-				states := MustSucceed(controlSvc.Retrieve(ctx, ch.Key()))
-				names := make([]string, len(states))
-				for i, s := range states {
-					names[i] = s.Subject.Name
+				var names []string
+				for _, s := range framerSvc.ControlStates() {
+					if s.Resource == ch.Key() {
+						names = append(names, s.Subject.Name)
+					}
 				}
 				return names
 			}
@@ -2799,12 +3769,12 @@ var _ = Describe("Task", func() {
 			"Should not warn after a run fails with no status and a waiting writer "+
 				"takes control",
 			func(ctx SpecContext) {
-				data, holder := holdIndexed(ctx, "Schematic 1", 100)
+				data, holder := holdStored(ctx, "Schematic 1", 100)
 				defer func() { Expect(holder.Close()).To(Succeed()) }()
 				key, t, fail := startFailing(ctx, data)
 				Eventually(matchClear(ctx, key)).Should(Succeed())
 				fail()
-				Eventually(holders(ctx, data)).Should(Equal([]string{"Schematic 1"}))
+				Eventually(holders(data)).Should(Equal([]string{"Schematic 1"}))
 				Consistently(matchClear(ctx, key), 300*time.Millisecond).
 					Should(Succeed())
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
@@ -2817,15 +3787,16 @@ var _ = Describe("Task", func() {
 			"Should clear a warning that a run left after it failed with no status, "+
 				"on a start that is not blocked",
 			func(ctx SpecContext) {
-				blockedCh, above := holdIndexed(ctx, "Schematic 1", 250)
-				heldCh, below := holdIndexed(ctx, "Schematic 2", 100)
+				blockedCh, above := holdStored(ctx, "Schematic 1", 250)
+				heldCh, below := holdStored(ctx, "Schematic 2", 100)
 				key, t, fail := startFailing(ctx, blockedCh, heldCh)
 				message := func() string {
+					GinkgoHelper()
 					return MustSucceed(retrieveStatus(ctx, key)).Message
 				}
 				Eventually(message).Should(Equal("Writes blocked"))
 				fail()
-				Eventually(holders(ctx, heldCh)).Should(Equal([]string{"Schematic 2"}))
+				Eventually(holders(heldCh)).Should(Equal([]string{"Schematic 2"}))
 				Expect(message()).To(Equal("Writes blocked"))
 				Expect(above.Close()).To(Succeed())
 				Expect(below.Close()).To(Succeed())
@@ -2845,13 +3816,13 @@ var _ = Describe("Task", func() {
 				prog := arc.Text{Raw: fmt.Sprintf(`
 					import status
 
-					sequence main {
+					sequence main() {
 					    stage report {
 					        status.set(key_or_name="%s", message="m", variant="info")
 					    }
 					}
 
-					%s => main
+					%s => main()
 				`, name, trig.Name)}
 
 				startText(ctx, prog, "test-entry-status-once")
@@ -2890,13 +3861,13 @@ var _ = Describe("Task", func() {
 				prog := arc.Text{Raw: fmt.Sprintf(`
 					import ranges
 
-					sequence main {
+					sequence main() {
 					    stage report {
 					        ranges.create(name="%s")
 					    }
 					}
 
-					%s => main
+					%s => main()
 				`, name, trig.Name)}
 
 				startText(ctx, prog, "test-entry-range-once")
@@ -3034,7 +4005,7 @@ var _ = Describe("Task", func() {
 				prog := arc.Text{Raw: fmt.Sprintf(`
 					import status
 
-					sequence main {
+					sequence main() {
 					    stage watch {
 					        v str := ""
 					        %s -> select() -> {
@@ -3047,7 +4018,7 @@ var _ = Describe("Task", func() {
 					    }
 					}
 
-					%s => main
+					%s => main()
 				`, data.Name, name, trig.Name)}
 
 				startText(ctx, prog, "test-route-status-var")
@@ -3080,7 +4051,7 @@ var _ = Describe("Task", func() {
 				prog := arc.Text{Raw: fmt.Sprintf(`
 					import status
 
-					sequence main {
+					sequence main() {
 					    stage watch {
 					        sink := %s
 					        %s -> select() -> {
@@ -3093,7 +4064,7 @@ var _ = Describe("Task", func() {
 					    }
 					}
 
-					%s => main
+					%s => main()
 				`, out.Name, data.Name, name, trig.Name)}
 
 				startText(ctx, prog, "test-route-status-alias")
@@ -3181,7 +4152,7 @@ var _ = Describe("Task", func() {
 				prog := arc.Text{Raw: fmt.Sprintf(`
 					import ranges
 
-					sequence main {
+					sequence main() {
 					    stage watch {
 					        v str := ""
 					        %s -> select() -> {
@@ -3190,7 +4161,7 @@ var _ = Describe("Task", func() {
 					    }
 					}
 
-					%s => main
+					%s => main()
 				`, data.Name, name, trig.Name)}
 
 				startText(ctx, prog, "test-route-range-var")
@@ -3249,7 +4220,7 @@ var _ = Describe("Task", func() {
 				prog := arc.Text{Raw: fmt.Sprintf(`
 					import ranges
 
-					sequence main {
+					sequence main() {
 					    stage watch {
 					        sink := %s
 					        %s -> select() -> {
@@ -3258,7 +4229,7 @@ var _ = Describe("Task", func() {
 					    }
 					}
 
-					%s => main
+					%s => main()
 				`, out.Name, data.Name, name, trig.Name)}
 
 				startText(ctx, prog, "test-route-range-alias")
@@ -3370,7 +4341,7 @@ var _ = Describe("Task", func() {
 				prog := arc.Text{Raw: fmt.Sprintf(`
 					import ranges
 
-					sequence main {
+					sequence main() {
 					    stage watch {
 					        v str := ""
 					        %s -> select() -> {
@@ -3380,7 +4351,7 @@ var _ = Describe("Task", func() {
 					    }
 					}
 
-					%s => main
+					%s => main()
 				`, data.Name, name, probe.Name, trig.Name)}
 
 				responses, closeStreamer := openTestStreamer(
@@ -3436,12 +4407,12 @@ var _ = Describe("Task", func() {
 				prog := arc.Text{Raw: fmt.Sprintf(`
 					import ranges
 
-					sequence main {
+					sequence main() {
 					    key := ranges.create("%s")
 					    key -> %s
 					}
 
-					%s => main
+					%s => main()
 				`, name, out.Name, trig.Name)}
 
 				responses, closeStreamer := openTestStreamer(
@@ -3494,7 +4465,7 @@ var _ = Describe("Task", func() {
 				prog := arc.Text{Raw: fmt.Sprintf(`
 					import ranges
 
-					sequence main {
+					sequence main() {
 					    stage watch {
 					        sink := %s
 					        %s -> select() -> {
@@ -3503,7 +4474,7 @@ var _ = Describe("Task", func() {
 					    }
 					}
 
-					%s => main
+					%s => main()
 				`, out.Name, data.Name, name, trig.Name)}
 
 				responses, closeStreamer := openTestStreamer(
@@ -3619,6 +4590,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-status-report",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -3626,7 +4598,7 @@ var _ = Describe("Task", func() {
 					newGraphFactory(reportGraph).ConfigureTask(ctx, svcTask, "cmd-1"),
 				)
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 
 				time.Sleep(20 * time.Millisecond)
 				fw := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -3657,22 +4629,7 @@ var _ = Describe("Task", func() {
 
 	Describe("Interval Timing", func() {
 		It("Should fire intervals without any streaming data", func(ctx SpecContext) {
-			indexCh := &channel.Channel{
-				Name:     "interval_idx_" + uuid.New().String()[:8],
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, indexCh)
-			})).To(Succeed())
-			dataCh := &channel.Channel{
-				Name:       "interval_data_" + uuid.New().String()[:8],
-				LocalIndex: indexCh.LocalKey,
-				DataType:   telem.Uint8T,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, dataCh)
-			})).To(Succeed())
+			dataCh := createStored(ctx, "interval_data")
 
 			prog := arc.Text{
 				Raw: fmt.Sprintf(`
@@ -3693,7 +4650,7 @@ var _ = Describe("Task", func() {
 
 			t := newTask(ctx, newTextFactory(ctx, prog))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			defer func() { Expect(t.Stop()).To(Succeed()) }()
+			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 
 			var fr framer.StreamerResponse
 			Eventually(responses).Should(Receive(&fr))
@@ -3732,6 +4689,7 @@ var _ = Describe("Task", func() {
 					Key:  uuid.New(),
 					Name: "performance-task",
 					Type: arctask.Type,
+					Rack: new(testRack),
 					Config: configToMap(arctask.Config{
 						ArcKey:      uuid.New(),
 						Performance: performance,
@@ -3742,7 +4700,7 @@ var _ = Describe("Task", func() {
 					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
 				)
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 				for range 3 {
 					Eventually(responses).Should(Receive())
 				}
@@ -3753,30 +4711,15 @@ var _ = Describe("Task", func() {
 			Entry("high", arctask.PerformanceHigh),
 		)
 
-		It("Should stamp wall-clock index timestamps for interval -> channel flows",
+		It("Should stamp wall-clock times for interval -> channel flows",
 			func(ctx SpecContext) {
-				idxCh := &channel.Channel{
-					Name:     "timer_wall_idx_" + uuid.New().String()[:8],
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, idxCh)
-				})).To(Succeed())
-				dataCh := &channel.Channel{
-					Name:       "timer_wall_data_" + uuid.New().String()[:8],
-					LocalIndex: idxCh.LocalKey,
-					DataType:   telem.Uint8T,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, dataCh)
-				})).To(Succeed())
+				dataCh := createStored(ctx, "timer_wall_data")
 
 				prog := arc.Text{Raw: fmt.Sprintf(
 					"interval(period=50ms) -> %s\n", dataCh.Name,
 				)}
 				responses, closeStreamer := openTestStreamer(
-					ctx, channel.Keys{idxCh.Key(), dataCh.Key()}, 10,
+					ctx, channel.Keys{dataCh.Key()}, 10,
 				)
 				defer closeStreamer()
 
@@ -3788,63 +4731,610 @@ var _ = Describe("Task", func() {
 				for len(streamed) < 3 {
 					var fr framer.StreamerResponse
 					Eventually(responses).Should(Receive(&fr))
-					for _, ser := range fr.Frame.Get(idxCh.Key()).Series {
-						for i := range int(ser.Len()) {
-							streamed = append(
-								streamed, ser.ValueAt[telem.TimeStamp](i),
-							)
-						}
-					}
+					streamed = append(streamed, stampsOf(fr.Frame, dataCh.Key())...)
 				}
 				for _, ts := range streamed {
 					Expect(ts).To(BeNumerically(">=", wallStart))
 				}
-				Expect(t.Stop()).To(Succeed())
+				Expect(t.Stop(ctx)).To(Succeed())
 
-				iter := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
-					Keys:   []channel.Key{idxCh.Key(), dataCh.Key()},
-					Bounds: telem.TimeRangeMax,
-				}))
-				var persisted []telem.TimeStamp
-				Expect(iter.SeekFirst()).To(BeTrue())
-				for iter.Next(iterator.AutoSpan) {
-					for _, ser := range iter.Value().Get(idxCh.Key()).Series {
-						for i := range int(ser.Len()) {
-							persisted = append(
-								persisted, ser.ValueAt[telem.TimeStamp](i),
-							)
-						}
-					}
-				}
-				Expect(iter.Close()).To(Succeed())
+				_, persisted := readStored(ctx, dataCh)
 				Expect(len(persisted)).To(BeNumerically(">=", 3))
 				for _, ts := range persisted {
 					Expect(ts).To(BeNumerically(">=", wallStart))
 				}
 			})
 
-		It("Should resume the clock above stamps forwarded into an index",
+		Describe("Input stamps from several channels into one", func() {
+			const flows = "SRC_1 -> OUT\nSRC_2 -> OUT\nSRC_3 -> OUT"
+			// forward starts program, which writes SRC_1, SRC_2, and so on to OUT. Then
+			// it writes 1, 2, and so on to these channels at stamps, one after the
+			// other. It waits for the output of each of the first passed writes.
+			forward := func(
+				ctx SpecContext,
+				program string,
+				passed int,
+				stamps ...telem.TimeStamp,
+			) (t driver.Task, svcTask task.Task, out channel.Channel) {
+				GinkgoHelper()
+				out = createStored(ctx, "forward_out")
+				responses, closeStreamer := openTestStreamer(
+					ctx, channel.Keys{out.Key()}, len(stamps),
+				)
+				DeferCleanup(closeStreamer)
+				names := make([]string, 0, 2+2*len(stamps))
+				names = append(names, "OUT", out.Name)
+				writers := make([]*framer.Writer, len(stamps))
+				keys := make([]channel.Keys, len(stamps))
+				for i, stamp := range stamps {
+					src := createStored(ctx, "forward_src")
+					names = append(names, fmt.Sprintf("SRC_%d", i+1), src.Name)
+					writers[i], keys[i] = openTimed(ctx, framer.WriterConfig{
+						Keys: channel.Keys{src.Key()}, Start: stamp,
+					})
+					DeferClose(writers[i])
+				}
+				svcTask = task.Task{
+					Key:    uuid.New(),
+					Name:   "test-forward",
+					Type:   arctask.Type,
+					Rack:   new(testRack),
+					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+				}
+				createTask(ctx, svcTask)
+				raw := strings.NewReplacer(names...).Replace(program)
+				t = MustSucceed(newTextFactory(ctx, arc.Text{Raw: raw}).
+					ConfigureTask(ctx, svcTask, "cmd-1"))
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				for i, stamp := range stamps {
+					Expect(writers[i].Write(frame.NewMulti(keys[i], []telem.Series{
+						telem.NewSeriesV(stamp),
+						telem.NewSeriesV(uint8(i + 1)),
+					}))).To(BeTrue())
+					if i < passed {
+						Eventually(responses).Should(Receive())
+					}
+				}
+				return t, svcTask, out
+			}
+
+			It(
+				"Should store each repeat 1ns after the one before",
+				func(ctx SpecContext) {
+					stamp := telem.Now()
+					t, _, out := forward(ctx, flows, 3, stamp, stamp, stamp)
+					Expect(t.Stop(ctx)).To(Succeed())
+					values, stamps := readStored(ctx, out)
+					Expect(values).To(Equal([]uint8{1, 2, 3}))
+					Expect(
+						stamps,
+					).To(Equal([]telem.TimeStamp{stamp, stamp + 1, stamp + 2}))
+				},
+			)
+
+			It(
+				"Should store a stamp below the time of a function's write after it",
+				func(ctx SpecContext) {
+					stamp := telem.Now()
+					t, _, out := forward(
+						ctx,
+						"func f() {x u8} {\n\tOUT = x\n}\nSRC_1 -> f()\nSRC_2 -> OUT",
+						2, stamp, stamp-telem.SecondTS,
+					)
+					Expect(t.Stop(ctx)).To(Succeed())
+					values, stamps := readStored(ctx, out)
+					Expect(values).To(Equal([]uint8{1, 2}))
+					Expect(stamps).To(HaveLen(2))
+					Expect(stamps[0]).To(BeNumerically(">=", stamp))
+					Expect(stamps[1]).To(Equal(stamps[0] + 1))
+				},
+			)
+
+			It(
+				"Should store a late stamp after two that the clock gave in one cycle",
+				func(ctx SpecContext) {
+					first := createVirtualCh(ctx, "forward_first", telem.Uint8T)
+					second := createVirtualCh(ctx, "forward_second", telem.Uint8T)
+					src := createStored(ctx, "forward_late")
+					t, _, out := forward(
+						ctx,
+						first.Name+" -> OUT\n"+second.Name+" -> OUT\n"+
+							src.Name+" -> OUT",
+						0,
+					)
+					responses, closeStreamer := openTestStreamer(
+						ctx, channel.Keys{out.Key()}, 2,
+					)
+					DeferCleanup(closeStreamer)
+					commandKeys := channel.Keys{first.Key(), second.Key()}
+					commands := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           commandKeys,
+						Start:          telem.Now(),
+						ControlSubject: testSubject,
+					}))
+					Expect(commands.Write(frame.NewMulti(commandKeys, []telem.Series{
+						telem.NewSeriesV[uint8](1),
+						telem.NewSeriesV[uint8](1),
+					}))).To(BeTrue())
+					Eventually(responses).Should(Receive())
+					late := telem.Now() - telem.SecondTS
+					sensor, srcKeys := openTimed(ctx, framer.WriterConfig{
+						Keys: channel.Keys{src.Key()}, Start: late,
+					})
+					DeferClose(sensor)
+					Expect(sensor.Write(frame.NewMulti(srcKeys, []telem.Series{
+						telem.NewSeriesV(late),
+						telem.NewSeriesV[uint8](3),
+					}))).To(BeTrue())
+					Eventually(responses).Should(Receive())
+					Expect(t.Stop(ctx)).To(Succeed())
+					values, stamps := readStored(ctx, out)
+					Expect(values).To(Equal([]uint8{1, 1, 3}))
+					Expect(stamps).To(HaveLen(3))
+					Expect(stamps[0]).To(BeNumerically(">", late))
+					Expect(stamps[1:]).To(Equal([]telem.TimeStamp{
+						stamps[0] + 1, stamps[0] + 2,
+					}))
+				},
+			)
+
+			It(
+				"Should keep its clock when a device ahead of it repeats a time",
+				func(ctx SpecContext) {
+					stamp := telem.Now()
+					ahead := stamp + 5*telem.SecondTS
+					other := createStored(ctx, "forward_other")
+					responses, closeStreamer := openTestStreamer(
+						ctx, channel.Keys{other.Key()}, 1,
+					)
+					DeferCleanup(closeStreamer)
+					t, _, out := forward(
+						ctx,
+						"func f() {x u8} {\n\t"+other.Name+" = x\n}\n"+
+							"SRC_1 -> OUT\nSRC_2 -> OUT\nSRC_3 -> f()",
+						2, ahead, ahead, stamp,
+					)
+					Eventually(responses).Should(Receive())
+					Expect(t.Stop(ctx)).To(Succeed())
+					_, stamps := readStored(ctx, out)
+					Expect(stamps).To(Equal([]telem.TimeStamp{ahead, ahead + 1}))
+					values, stamps := readStored(ctx, other)
+					Expect(values).To(Equal([]uint8{3}))
+					Expect(stamps).To(HaveLen(1))
+					Expect(stamps[0]).To(BeNumerically(">=", stamp))
+					Expect(stamps[0]).To(BeNumerically("<", ahead))
+				},
+			)
+
+			It(
+				"Should leave out a stamp that falls below the last one, with a warning",
+				func(ctx SpecContext) {
+					stamp := telem.Now()
+					t, svcTask, out := forward(
+						ctx,
+						flows,
+						2,
+						stamp,
+						stamp,
+						stamp-1,
+					)
+					Eventually(func(g Gomega) {
+						var stat task.Status
+						g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+							Where(status.MatchOwners[task.StatusDetails](
+								svcTask.ResourceID(),
+							)).
+							Entry(&stat).Exec(ctx, db)).To(Succeed())
+						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+						g.Expect(stat.Details.Running).To(BeTrue())
+						g.Expect(stat.Message).To(Equal("Core left out samples"))
+						g.Expect(stat.Description).
+							To(ContainSubstring(out.Name + " (1)"))
+					}).Should(Succeed())
+					Expect(t.Stop(ctx)).To(Succeed())
+					values, stamps := readStored(ctx, out)
+					Expect(values).To(Equal([]uint8{1, 2}))
+					Expect(stamps).To(Equal([]telem.TimeStamp{stamp, stamp + 1}))
+				},
+			)
+		})
+
+		Describe("Samples that the Core refuses for their time", func() {
+			// sample is one sample of a sensor.
+			type sample struct {
+				stamp telem.TimeStamp
+				value uint8
+			}
+			// openSensors opens a writer of sensors and their indexes from start. Each
+			// call of the returned function writes one frame with a sample of each.
+			openSensors := func(
+				ctx SpecContext,
+				start telem.TimeStamp,
+				sensors ...channel.Channel,
+			) func(...sample) {
+				GinkgoHelper()
+				w, keys := openTimed(ctx, framer.WriterConfig{
+					Keys: channel.KeysFromChannels(sensors), Start: start,
+				})
+				DeferClose(w)
+				return func(samples ...sample) {
+					GinkgoHelper()
+					series := make([]telem.Series, 0, 2*len(samples))
+					for _, s := range samples {
+						series = append(
+							series,
+							telem.NewSeriesV(s.stamp),
+							telem.NewSeriesV(s.value),
+						)
+					}
+					Expect(w.Write(frame.NewMulti(keys, series))).To(BeTrue())
+				}
+			}
+			// streamValves streams valves. The returned function waits until valve gets
+			// value.
+			streamValves := func(
+				ctx SpecContext,
+				valves ...channel.Channel,
+			) func(valve channel.Channel, value uint8) {
+				GinkgoHelper()
+				responses, closeStreamer := openTestStreamer(
+					ctx, channel.KeysFromChannels(valves), 4,
+				)
+				DeferCleanup(closeStreamer)
+				return func(valve channel.Channel, value uint8) {
+					GinkgoHelper()
+					Eventually(responses).Should(Receive(WithTransform(
+						func(res framer.StreamerResponse) (values []uint8) {
+							for _, s := range res.Frame.Get(valve.Key()).Series {
+								values = append(values, s.Unmarshal[uint8]()...)
+							}
+							return values
+						},
+						ContainElement(value),
+					)))
+				}
+			}
+			retrieveStatus := func(ctx SpecContext, t task.Task) (stat task.Status) {
+				GinkgoHelper()
+				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				return stat
+			}
+			running := func(ctx SpecContext, t task.Task) bool {
+				GinkgoHelper()
+				return retrieveStatus(ctx, t).Details.Running
+			}
+			// matchWarning matches when the status of t is a warning, and t goes on.
+			matchWarning := func(ctx SpecContext, t task.Task) func(Gomega) {
+				return func(g Gomega) {
+					stat := retrieveStatus(ctx, t)
+					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+					g.Expect(stat.Details.Running).To(BeTrue())
+				}
+			}
+
+			// asText and asBlocks return an automation that sends each sample of first
+			// and second to valve.
+			asText := func(
+				ctx context.Context,
+				first, second, valve channel.Channel,
+			) driver.Factory {
+				GinkgoHelper()
+				return newTextFactory(ctx, arc.Text{Raw: fmt.Sprintf(
+					"%s -> %s\n%s -> %s\n",
+					first.Name, valve.Name, second.Name, valve.Name,
+				)})
+			}
+			asBlocks := func(
+				_ context.Context,
+				first, second, valve channel.Channel,
+			) driver.Factory {
+				GinkgoHelper()
+				node := func(key, typ string, ch channel.Channel) graphNodeSpec {
+					return graphNodeSpec{
+						key: key, typ: typ, cfg: map[string]any{"channel": ch.Key()},
+					}
+				}
+				edge := func(source, target string) graph.Edge {
+					return graph.Edge{
+						Source: ir.Handle{Node: source, Param: ir.DefaultOutputParam},
+						Target: ir.Handle{Node: target, Param: ir.DefaultInputParam},
+					}
+				}
+				nodes, inputs := buildGraphNodes(
+					node("first", "on", first), node("first_write", "write", valve),
+					node("second", "on", second), node("second_write", "write", valve),
+				)
+				return newGraphFactory(graph.Graph{
+					Nodes:  nodes,
+					Inputs: inputs,
+					Edges: graph.Edges{
+						edge("first", "first_write"), edge("second", "second_write"),
+					},
+				})
+			}
+
+			DescribeTable("Should go on, and send the next sample", func(
+				ctx SpecContext,
+				automation func(
+					ctx context.Context,
+					first, second, valve channel.Channel,
+				) driver.Factory,
+			) {
+				valve := createStored(ctx, "refused_valve")
+				first := createStored(ctx, "refused_first")
+				second := createStored(ctx, "refused_second")
+				receive := streamValves(ctx, valve)
+				t := startWith(
+					ctx,
+					automation(ctx, first, second, valve),
+					"test-refused",
+				)
+				stamp := telem.Now()
+				older := stamp.Add(-2 * telem.Millisecond)
+				later := stamp.Add(10 * telem.Second)
+				writeFirst := openSensors(ctx, stamp, first)
+				writeSecond := openSensors(ctx, older, second)
+				writeFirst(sample{stamp, 1})
+				receive(valve, 1)
+				writeSecond(sample{older, 2})
+				writeSecond(sample{later, 3})
+				receive(valve, 3)
+				Eventually(matchWarning(ctx, t)).Should(Succeed())
+				Eventually(func(g Gomega) {
+					values, stamps := readStored(ctx, valve)
+					g.Expect(values).To(Equal([]uint8{1, 3}))
+					g.Expect(stamps).To(Equal([]telem.TimeStamp{stamp, later}))
+				}).Should(Succeed())
+			},
+				Entry("of an automation in text", asText),
+				Entry("of an automation in blocks", asBlocks),
+			)
+
+			DescribeTable(
+				"Should store and send the samples after a click that is newer than one",
+				func(ctx SpecContext, age telem.TimeSpan, stored []uint8) {
+					valve := createStored(ctx, "refused_valve")
+					sensor := createStored(ctx, "refused_sensor")
+					receive := streamValves(ctx, valve)
+					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
+						"authority 100\n%s -> %s\n", sensor.Name, valve.Name,
+					)}, "test-refused-click")
+					click := telem.Now()
+					before := click.Add(-telem.Second)
+					later := click.Add(10 * telem.Second)
+					write := openSensors(ctx, before, sensor)
+					write(sample{before, 1})
+					receive(valve, 1)
+					person, keys := openTimed(ctx, framer.WriterConfig{
+						Keys:        channel.Keys{valve.Key()},
+						Start:       click,
+						Authorities: []control.Authority{200},
+						ControlSubject: control.Subject{
+							Name: "Schematic",
+						},
+					})
+					Expect(person.Write(frame.NewMulti(keys, []telem.Series{
+						telem.NewSeriesV(click),
+						telem.NewSeriesV[uint8](9),
+					}))).To(BeTrue())
+					receive(valve, 9)
+					Expect(person.Close()).To(Succeed())
+					write(sample{click.Add(-age), 2})
+					write(sample{later, 3})
+					receive(valve, 3)
+					write(sample{later.Add(telem.Second), 4})
+					receive(valve, 4)
+					Expect(running(ctx, t)).To(BeTrue())
+					Eventually(func(g Gomega) {
+						values, _ := readStored(ctx, valve)
+						g.Expect(values).To(Equal(stored))
+					}).Should(Succeed())
+				},
+				Entry(
+					"at the stamp of the click",
+					telem.TimeSpanZero, []uint8{1, 9, 3, 4},
+				),
+				Entry(
+					"in the gap before the click",
+					telem.Millisecond, []uint8{1, 2, 9, 3, 4},
+				),
+			)
+
+			It(
+				"Should count the samples in one warning a second",
+				func(ctx SpecContext) {
+					valve := createStored(ctx, "refused_valve")
+					first := createStored(ctx, "refused_first")
+					second := createStored(ctx, "refused_second")
+					receive := streamValves(ctx, valve)
+					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
+						"%s -> %s\n%s -> %s\n",
+						first.Name, valve.Name, second.Name, valve.Name,
+					)}, "test-refused-count")
+					stamp := telem.Now()
+					openSensors(ctx, stamp, first)(sample{stamp, 1})
+					receive(valve, 1)
+					var (
+						older  = stamp.Add(-telem.Second)
+						write  = openSensors(ctx, older, second)
+						start  = time.Now()
+						warned = make(set.Set[string])
+					)
+					for i := range 50 {
+						write(sample{older + telem.TimeStamp(i), 2})
+					}
+					Eventually(func() string {
+						stat := retrieveStatus(ctx, t)
+						if stat.Variant == status.VariantWarning {
+							warned.Add(stat.Description)
+						}
+						return stat.Description
+					}, 10*time.Second, 5*time.Millisecond).
+						Should(ContainSubstring(valve.Name + " (50)"))
+					most := int(time.Since(start)/time.Second) + 2
+					Expect(len(warned)).To(BeNumerically("<=", most))
+				},
+			)
+
+			It(
+				"Should store and send the newest sample of a cycle that also has a late "+
+					"one",
+				func(ctx SpecContext) {
+					valve := createStored(ctx, "refused_valve")
+					before := createStored(ctx, "refused_before")
+					first := createStored(ctx, "refused_first")
+					second := createStored(ctx, "refused_second")
+					receive := streamValves(ctx, valve)
+					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
+						"%s -> %s\n%s -> %s\n%s -> %s\n",
+						before.Name, valve.Name,
+						first.Name, valve.Name,
+						second.Name, valve.Name,
+					)}, "test-refused-newest")
+					stamp := telem.Now()
+					older := stamp.Add(-2 * telem.Millisecond)
+					newer := stamp.Add(2 * telem.Millisecond)
+					openSensors(ctx, stamp, before)(sample{stamp, 1})
+					receive(valve, 1)
+					// One frame gives the Arc both samples in one cycle, which it sends
+					// in the order of their time.
+					writeBoth := openSensors(ctx, older, first, second)
+					writeBoth(sample{newer, 2}, sample{older, 3})
+					receive(valve, 2)
+					Eventually(matchWarning(ctx, t)).Should(Succeed())
+					Eventually(func(g Gomega) {
+						values, stamps := readStored(ctx, valve)
+						g.Expect(values).To(Equal([]uint8{1, 2}))
+						g.Expect(stamps).To(Equal([]telem.TimeStamp{stamp, newer}))
+					}).Should(Succeed())
+				},
+			)
+
+			It(
+				"Should store and send the commands of the other valves of a cycle",
+				func(ctx SpecContext) {
+					var sensors, valves [3]channel.Channel
+					names := make([]string, 0, 2*len(valves)+2)
+					for i := range valves {
+						valves[i] = createStored(ctx, "refused_valve")
+						sensors[i] = createStored(ctx, "refused_sensor")
+						names = append(names, sensors[i].Name, valves[i].Name)
+					}
+					first := createStored(ctx, "refused_first")
+					names = append(names, first.Name, valves[1].Name)
+					receive := streamValves(ctx, valves[:]...)
+					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
+						strings.Repeat("%s -> %s\n", 4), lo.ToAnySlice(names)...,
+					)}, "test-refused-cycle")
+					stamp := telem.Now()
+					older := stamp.Add(-2 * telem.Millisecond)
+					writeFirst := openSensors(ctx, stamp, first)
+					// One frame gives the Arc all three samples in one cycle.
+					writeAll := openSensors(ctx, older, sensors[:]...)
+					writeFirst(sample{stamp, 1})
+					receive(valves[1], 1)
+					writeAll(sample{stamp, 2}, sample{older, 3}, sample{stamp, 4})
+					receive(valves[0], 2)
+					Eventually(matchWarning(ctx, t)).Should(Succeed())
+					Eventually(func(g Gomega) {
+						for i, want := range []uint8{2, 1, 4} {
+							values, _ := readStored(ctx, valves[i])
+							g.Expect(values).To(Equal([]uint8{want}))
+						}
+					}).Should(Succeed())
+				},
+			)
+
+			It(
+				"Should store and not send a command that is old, send the next one, and "+
+					"keep the old one in the warning after a late one",
+				func(ctx SpecContext) {
+					valve := createStored(ctx, "old_valve")
+					sensor := createStored(ctx, "old_sensor")
+					repeat := createStored(ctx, "old_repeat")
+					receive := streamValves(ctx, valve)
+					// The Core counts a command from the future at its arrival, and its
+					// clock can be behind telem.Now on Windows.
+					click := telem.Now().Add(-telem.Second)
+					person, keys := openTimed(ctx, framer.WriterConfig{
+						Keys: channel.Keys{valve.Key()}, Start: click,
+					})
+					Expect(person.Write(frame.NewMulti(
+						keys,
+						[]telem.Series{
+							telem.NewSeriesV(click),
+							telem.NewSeriesV[uint8](1),
+						},
+					))).To(BeTrue())
+					Expect(person.Close()).To(Succeed())
+					receive(valve, 1)
+					t := startWith(ctx, newTextFactory(
+						ctx,
+						arc.Text{Raw: fmt.Sprintf(
+							"%s -> %s\n%s -> %s\n",
+							sensor.Name, valve.Name,
+							repeat.Name, valve.Name,
+						)},
+						arctask.FactoryConfig{StatusWindow: telem.Millisecond},
+					), "test-old")
+					old := click.Add(-2 * telem.Second)
+					next := click.Add(telem.Millisecond)
+					write := openSensors(ctx, old, sensor)
+					write(sample{old, 2})
+					Eventually(func(g Gomega) {
+						matchWarning(ctx, t)(g)
+						stat := retrieveStatus(ctx, t)
+						g.Expect(stat.Message).
+							To(Equal("Old commands stored, not sent on"))
+						g.Expect(stat.Description).To(SatisfyAll(
+							ContainSubstring(
+								"since the start, but did not send them on: "+
+									valve.Name+" (1).",
+							),
+							ContainSubstring(", 2s before the other command"),
+						))
+					}).Should(Succeed())
+					write(sample{next, 3})
+					receive(valve, 3)
+					// The Arc moves a time equal to its last one 1 ns ahead, so only
+					// a lower one is late.
+					below := next - 1
+					openSensors(ctx, below, repeat)(sample{below, 4})
+					Eventually(func(g Gomega) {
+						matchWarning(ctx, t)(g)
+						stat := retrieveStatus(ctx, t)
+						g.Expect(stat.Message).
+							To(Equal("Old commands stored, not sent on"))
+						g.Expect(stat.Description).To(MatchRegexp(
+							`did not send them on: %[1]s \(1\)\..* The Core left out `+
+								`samples of these channels since the start: %[1]s \(1\)\.`,
+							valve.Name,
+						))
+					}).Should(Succeed())
+					Eventually(func(g Gomega) {
+						values, stamps := readStored(ctx, valve)
+						g.Expect(values).To(Equal([]uint8{2, 1, 3}))
+						g.Expect(stamps).To(Equal([]telem.TimeStamp{old, click, next}))
+					}).Should(Succeed())
+				},
+			)
+		})
+
+		It("Should resume the clock above stamps forwarded into a channel",
 			func(ctx SpecContext) {
 				src := createVirtualCh(ctx, "stepped_src", telem.Int64T)
-				idxCh := &channel.Channel{
-					Name:     "stepped_idx_" + uuid.New().String()[:8],
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, idxCh)
-				})).To(Succeed())
 				dataCh := &channel.Channel{
-					Name:       "stepped_data_" + uuid.New().String()[:8],
-					LocalIndex: idxCh.LocalKey,
-					DataType:   telem.Int64T,
+					Name:     "stepped_data_" + uuid.New().String()[:8],
+					DataType: telem.Int64T,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, dataCh)
 				})).To(Succeed())
 				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s\n", src.Name, dataCh.Name)}
 				responses, closeStreamer := openTestStreamer(
-					ctx, channel.Keys{idxCh.Key()}, 10,
+					ctx, channel.Keys{dataCh.Key()}, 10,
 				)
 				defer closeStreamer()
 
@@ -3853,7 +5343,7 @@ var _ = Describe("Task", func() {
 					Now: func() telem.TimeStamp { return stepped },
 				}))
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 					Keys:           []channel.Key{src.Key()},
@@ -3871,11 +5361,7 @@ var _ = Describe("Task", func() {
 				for len(streamed) < 6 {
 					var fr framer.StreamerResponse
 					Eventually(responses).Should(Receive(&fr))
-					for _, ser := range fr.Frame.Get(idxCh.Key()).Series {
-						streamed = append(
-							streamed, ser.Unmarshal[telem.TimeStamp]()...,
-						)
-					}
+					streamed = append(streamed, stampsOf(fr.Frame, dataCh.Key())...)
 				}
 				Expect(streamed).To(HaveLen(6))
 				for i := 1; i < len(streamed); i++ {
@@ -3909,7 +5395,7 @@ var _ = Describe("Task", func() {
 
 			t := newTask(ctx, newTextFactory(ctx, prog))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			defer func() { Expect(t.Stop()).To(Succeed()) }()
+			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
@@ -3948,7 +5434,7 @@ var _ = Describe("Task", func() {
 
 			t := newTask(ctx, newTextFactory(ctx, prog))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			defer func() { Expect(t.Stop()).To(Succeed()) }()
+			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 
 			var fr framer.StreamerResponse
 			Eventually(responses).Should(Receive(&fr))
@@ -3985,7 +5471,7 @@ var _ = Describe("Task", func() {
 
 				t := newTask(ctx, newTextFactory(ctx, prog))
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 
 				var (
 					fr     framer.StreamerResponse
@@ -4024,7 +5510,7 @@ var _ = Describe("Task", func() {
 			t := newTask(ctx, newTextFactory(ctx, prog))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 			time.Sleep(50 * time.Millisecond)
-			Expect(t.Stop()).To(Succeed())
+			Expect(t.Stop(ctx)).To(Succeed())
 		})
 	})
 
@@ -4046,7 +5532,7 @@ var _ = Describe("Task", func() {
 
 				t := newTask(ctx, newTextFactory(ctx, prog))
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 
 				var fr framer.StreamerResponse
 				Eventually(responses).Should(Receive(&fr))
@@ -4080,7 +5566,7 @@ var _ = Describe("Task", func() {
 
 				t := newTask(ctx, newTextFactory(ctx, prog))
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 
 				var gotConst, gotExpr bool
 				for !gotConst || !gotExpr {
@@ -4148,7 +5634,7 @@ var _ = Describe("Task", func() {
 
 				t := newTask(ctx, newTextFactory(ctx, prog))
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 
 				var (
 					fr         framer.StreamerResponse
@@ -4182,75 +5668,71 @@ var _ = Describe("Task", func() {
 
 	Describe("Control Authority", func() {
 		// Every spec runs twice: once against a virtual write channel and once
-		// against a persisted channel with its own index, since competing
-		// writers must hold the index too and authority changes must cover it.
-		type writeCh struct {
-			ch  *channel.Channel
-			idx *channel.Channel
+		// against a stored channel.
+		sample := func(ch *channel.Channel, v uint8) frame.Frame {
+			return frame.NewUnary(ch.Key(), telem.NewSeriesV(v))
 		}
-		keysOf := func(c writeCh) channel.Keys {
-			if c.idx == nil {
-				return channel.Keys{c.ch.Key()}
-			}
-			return channel.Keys{c.idx.Key(), c.ch.Key()}
-		}
-		sample := func(c writeCh, v uint8) frame.Frame {
-			if c.idx == nil {
-				return frame.NewUnary(c.ch.Key(), telem.NewSeriesV(v))
-			}
-			return frame.NewMulti(
-				[]channel.Key{c.idx.Key(), c.ch.Key()},
-				[]telem.Series{
-					telem.NewSeriesV(telem.Now()),
-					telem.NewSeriesV(v),
-				},
-			)
-		}
-		// writes reports whether a new writer at authority a can write to c.
-		writes := func(ctx context.Context, c writeCh, a control.Authority) bool {
+		// writes reports whether a new writer at authority a can write to ch.
+		writes := func(
+			ctx context.Context,
+			ch *channel.Channel,
+			a control.Authority,
+		) bool {
 			GinkgoHelper()
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:           keysOf(c),
+				Keys:           channel.Keys{ch.Key()},
 				Start:          telem.Now(),
 				Authorities:    []control.Authority{a},
 				Sync:           new(true),
+				ArrivalTimed:   new(!ch.Virtual),
 				ControlSubject: testSubject,
 			}))
-			ok := MustSucceed(w.Write(sample(c, 99)))
+			ok := MustSucceed(w.Write(sample(ch, 99)))
 			Expect(w.Close()).To(Succeed())
 			return ok
 		}
+		// writeSignal writes v to the virtual channel ch.
+		writeSignal := func(ctx context.Context, ch *channel.Channel, v uint8) {
+			GinkgoHelper()
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           []channel.Key{ch.Key()},
+				Start:          telem.Now(),
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesV(v)))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
+		// startWatched opens a streamer on keys, then starts a task that runs prog.
+		// Both close on cleanup.
+		startWatched := func(
+			ctx context.Context,
+			prog arc.Text,
+			bufferSize int,
+			keys ...channel.Key,
+		) <-chan framer.StreamerResponse {
+			GinkgoHelper()
+			responses, closeStreamer := openTestStreamer(ctx, keys, bufferSize)
+			DeferCleanup(closeStreamer)
+			t := newTask(ctx, newTextFactory(ctx, prog))
+			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) })
+			return responses
+		}
 		variants := []struct {
 			name   string
-			create func(ctx context.Context, prefix string) writeCh
+			create func(ctx context.Context, prefix string) *channel.Channel
 		}{
 			{
 				name: "virtual channels",
-				create: func(ctx context.Context, prefix string) writeCh {
-					return writeCh{ch: createVirtualCh(ctx, prefix, telem.Uint8T)}
+				create: func(ctx context.Context, prefix string) *channel.Channel {
+					return createVirtualCh(ctx, prefix, telem.Uint8T)
 				},
 			},
 			{
-				name: "indexed channels",
-				create: func(ctx context.Context, prefix string) writeCh {
+				name: "stored channels",
+				create: func(ctx context.Context, prefix string) *channel.Channel {
 					GinkgoHelper()
-					idx := &channel.Channel{
-						Name:     prefix + "_time_" + uuid.New().String()[:8],
-						IsIndex:  true,
-						DataType: telem.TimestampT,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return channelSvc.NewWriter(tx).Create(ctx, idx)
-					})).To(Succeed())
-					ch := &channel.Channel{
-						Name:       prefix + "_" + uuid.New().String()[:8],
-						LocalIndex: idx.LocalKey,
-						DataType:   telem.Uint8T,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return channelSvc.NewWriter(tx).Create(ctx, ch)
-					})).To(Succeed())
-					return writeCh{ch: ch, idx: idx}
+					return new(createStored(ctx, prefix))
 				},
 			},
 		}
@@ -4268,37 +5750,15 @@ var _ = Describe("Task", func() {
 								%s = 42
 							}
 							interval(period=50ms) -> output()
-						`, c.ch.Name),
+						`, c.Name),
 						}
 
-						responses, closeStreamer := openTestStreamer(
-							ctx,
-							channel.Keys{c.ch.Key()},
-							2,
-						)
-						defer closeStreamer()
-
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop()).To(Succeed()) }()
+						responses := startWatched(ctx, prog, 2, c.Key())
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 
-						w := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:  keysOf(c),
-								Start: telem.Now(),
-								Authorities: []control.Authority{
-									control.Authority(200),
-								},
-								Sync:           new(true),
-								ControlSubject: testSubject,
-							},
-						))
-						defer func() { Expect(w.Close()).To(Succeed()) }()
-						Expect(w.Write(sample(c, 99))).To(BeTrue())
+						Expect(writes(ctx, c, 200)).To(BeTrue())
 					},
 				)
 
@@ -4313,37 +5773,15 @@ var _ = Describe("Task", func() {
 								%s = 42
 							}
 							interval(period=50ms) -> output()
-						`, c.ch.Name),
+						`, c.Name),
 						}
 
-						responses, closeStreamer := openTestStreamer(
-							ctx,
-							channel.Keys{c.ch.Key()},
-							2,
-						)
-						defer closeStreamer()
-
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop()).To(Succeed()) }()
+						responses := startWatched(ctx, prog, 2, c.Key())
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 
-						w := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:  keysOf(c),
-								Start: telem.Now(),
-								Authorities: []control.Authority{
-									control.Authority(100),
-								},
-								Sync:           new(true),
-								ControlSubject: testSubject,
-							},
-						))
-						defer func() { Expect(w.Close()).To(Succeed()) }()
-						Expect(w.Write(sample(c, 99))).To(BeFalse())
+						Expect(writes(ctx, c, 100)).To(BeFalse())
 					},
 				)
 
@@ -4357,37 +5795,15 @@ var _ = Describe("Task", func() {
 								%s = 42
 							}
 							interval(period=50ms) -> output()
-						`, c.ch.Name),
+						`, c.Name),
 						}
 
-						responses, closeStreamer := openTestStreamer(
-							ctx,
-							channel.Keys{c.ch.Key()},
-							2,
-						)
-						defer closeStreamer()
-
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop()).To(Succeed()) }()
+						responses := startWatched(ctx, prog, 2, c.Key())
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 
-						w := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:  keysOf(c),
-								Start: telem.Now(),
-								Authorities: []control.Authority{
-									control.Authority(254),
-								},
-								Sync:           new(true),
-								ControlSubject: testSubject,
-							},
-						))
-						defer func() { Expect(w.Close()).To(Succeed()) }()
-						Expect(w.Write(sample(c, 99))).To(BeFalse())
+						Expect(writes(ctx, c, 254)).To(BeFalse())
 					},
 				)
 
@@ -4404,52 +5820,23 @@ var _ = Describe("Task", func() {
 								%s = 2
 							}
 							interval(period=50ms) -> output()
-						`, c1.ch.Name, c1.ch.Name, c2.ch.Name),
+						`, c1.Name, c1.Name, c2.Name),
 						}
 
-						responses, closeStreamer := openTestStreamer(
+						responses := startWatched(
 							ctx,
-							channel.Keys{c1.ch.Key(), c2.ch.Key()},
+							prog,
 							2,
+							c1.Key(),
+							c2.Key(),
 						)
-						defer closeStreamer()
-
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop()).To(Succeed()) }()
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 
-						wA := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:  keysOf(c1),
-								Start: telem.Now(),
-								Authorities: []control.Authority{
-									control.Authority(150),
-								},
-								Sync:           new(true),
-								ControlSubject: testSubject,
-							},
-						))
-						defer func() { Expect(wA.Close()).To(Succeed()) }()
-						Expect(wA.Write(sample(c1, 99))).To(BeFalse())
+						Expect(writes(ctx, c1, 150)).To(BeFalse())
 
-						wB := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:  keysOf(c2),
-								Start: telem.Now(),
-								Authorities: []control.Authority{
-									control.Authority(150),
-								},
-								Sync:           new(true),
-								ControlSubject: testSubject,
-							},
-						))
-						defer func() { Expect(wB.Close()).To(Succeed()) }()
-						Expect(wB.Write(sample(c2, 99))).To(BeTrue())
+						Expect(writes(ctx, c2, 150)).To(BeTrue())
 					},
 				)
 
@@ -4464,25 +5851,16 @@ var _ = Describe("Task", func() {
 								%s = 42
 							}
 							interval(period=50ms) -> output()
-						`, c.ch.Name),
+						`, c.Name),
 						}
 
-						responses, closeStreamer := openTestStreamer(
-							ctx,
-							channel.Keys{c.ch.Key()},
-							2,
-						)
-						defer closeStreamer()
-
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop()).To(Succeed()) }()
+						responses := startWatched(ctx, prog, 2, c.Key())
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
-						Expect(fr.Frame.Get(c.ch.Key()).Len()).To(BeEquivalentTo(1))
+						Expect(fr.Frame.Get(c.Key()).Len()).To(BeEquivalentTo(1))
 						Expect(
-							fr.Frame.Get(c.ch.Key()).Series[0].ValueAt[uint8](0),
+							fr.Frame.Get(c.Key()).Series[0].ValueAt[uint8](0),
 						).To(Equal(uint8(42)))
 					},
 				)
@@ -4504,47 +5882,24 @@ var _ = Describe("Task", func() {
 								%s = 42
 							}
 
-							%s => seq
+							%s => seq()
 
-							sequence seq {
+							sequence seq() {
 								stage escalated {
 									1 -> set_authority(value=200)
 								}
 							}
 
 							interval(period=50ms) -> output()
-						`, c.ch.Name, triggerCh.Name),
+						`, c.Name, triggerCh.Name),
 						}
 
-						responses, closeStreamer := openTestStreamer(
-							ctx,
-							channel.Keys{c.ch.Key()},
-							2,
-						)
-						defer closeStreamer()
-
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop()).To(Succeed()) }()
+						responses := startWatched(ctx, prog, 2, c.Key())
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 
-						trigW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{triggerCh.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							trigW.Write(frame.NewUnary(
-								triggerCh.Key(),
-								telem.NewSeriesV[uint8](1),
-							)),
-						).To(BeTrue())
-						Expect(trigW.Close()).To(Succeed())
+						writeSignal(ctx, triggerCh, 1)
 
 						Eventually(func() bool {
 							return writes(ctx, c, 150)
@@ -4569,49 +5924,26 @@ var _ = Describe("Task", func() {
 								%s = 42
 							}
 
-							%s => seq
+							%s => seq()
 
-							sequence seq {
+							sequence seq() {
 								stage deescalated {
 									1 -> set_authority(value=50)
 								}
 							}
 
 							interval(period=50ms) -> output()
-						`, c.ch.Name, triggerCh.Name),
+						`, c.Name, triggerCh.Name),
 						}
 
-						responses, closeStreamer := openTestStreamer(
-							ctx,
-							channel.Keys{c.ch.Key()},
-							2,
-						)
-						defer closeStreamer()
-
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop()).To(Succeed()) }()
+						responses := startWatched(ctx, prog, 2, c.Key())
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 
 						Expect(writes(ctx, c, 100)).To(BeFalse())
 
-						trigW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{triggerCh.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							trigW.Write(frame.NewUnary(
-								triggerCh.Key(),
-								telem.NewSeriesV[uint8](1),
-							)),
-						).To(BeTrue())
-						Expect(trigW.Close()).To(Succeed())
+						writeSignal(ctx, triggerCh, 1)
 
 						Eventually(func() bool {
 							return writes(ctx, c, 100)
@@ -4633,21 +5965,21 @@ var _ = Describe("Task", func() {
 								%s = 1
 							}
 
-							%s => seq
+							%s => seq()
 
-							sequence seq {
+							sequence seq() {
 								stage escalated {
 									1 -> set_authority(value=210, channel=%s)
 								}
 							}
 
 							interval(period=50ms) -> output()
-						`, c.ch.Name, triggerCh.Name, c.ch.Name),
+						`, c.Name, triggerCh.Name, c.Name),
 						}
 
 						responses, closeStreamer := openTestStreamer(
 							ctx,
-							channel.Keys{c.ch.Key()},
+							channel.Keys{c.Key()},
 							50,
 						)
 						defer closeStreamer()
@@ -4655,12 +5987,13 @@ var _ = Describe("Task", func() {
 						operator := MustSucceed(framerSvc.OpenWriter(
 							ctx,
 							framer.WriterConfig{
-								Keys:  keysOf(c),
+								Keys:  channel.Keys{c.Key()},
 								Start: telem.Now(),
 								Authorities: []control.Authority{
 									control.Authority(1),
 								},
 								Sync:           new(true),
+								ArrivalTimed:   new(!c.Virtual),
 								ControlSubject: testSubject,
 							},
 						))
@@ -4672,41 +6005,26 @@ var _ = Describe("Task", func() {
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 						Expect(
-							fr.Frame.Get(c.ch.Key()).Series[0].ValueAt[uint8](0),
+							fr.Frame.Get(c.Key()).Series[0].ValueAt[uint8](0),
 						).To(Equal(uint8(0)))
 
 						t := newTask(ctx, newTextFactory(ctx, prog))
 						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop()).To(Succeed()) }()
+						defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 
-						// The operator holds the write channel (and any index)
-						// at authority 1, so the program's authority-0 writes
-						// stay held back.
+						// The operator holds the write channel at authority 1, so
+						// the program's authority-0 writes stay held back.
 						Consistently(
 							responses,
 							300*time.Millisecond,
 						).ShouldNot(Receive())
 
-						trigW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{triggerCh.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							trigW.Write(frame.NewUnary(
-								triggerCh.Key(),
-								telem.NewSeriesV[uint8](1),
-							)),
-						).To(BeTrue())
-						Expect(trigW.Close()).To(Succeed())
+						writeSignal(ctx, triggerCh, 1)
 
 						Eventually(responses).Should(Receive(&fr))
-						Expect(fr.Frame.Get(c.ch.Key()).Len()).To(BeEquivalentTo(1))
+						Expect(fr.Frame.Get(c.Key()).Len()).To(BeEquivalentTo(1))
 						Expect(
-							fr.Frame.Get(c.ch.Key()).Series[0].ValueAt[uint8](0),
+							fr.Frame.Get(c.Key()).Series[0].ValueAt[uint8](0),
 						).To(Equal(uint8(1)))
 
 						Expect(operator.Write(sample(c, 0))).To(BeFalse())
@@ -4732,9 +6050,9 @@ var _ = Describe("Task", func() {
 								%s = 1
 							}
 
-							%s => seq
+							%s => seq()
 
-							sequence seq {
+							sequence seq() {
 								stage escalated {
 									1 -> set_authority(value=210, channel=%s),
 									%s => released
@@ -4746,74 +6064,38 @@ var _ = Describe("Task", func() {
 
 							interval(period=50ms) -> output()
 						`,
-								c.ch.Name,
+								c.Name,
 								startCh.Name,
-								c.ch.Name,
+								c.Name,
 								releaseCh.Name,
-								c.ch.Name,
+								c.Name,
 							),
 						}
 
 						operator := MustSucceed(framerSvc.OpenWriter(
 							ctx,
 							framer.WriterConfig{
-								Keys:  keysOf(c),
+								Keys:  channel.Keys{c.Key()},
 								Start: telem.Now(),
 								Authorities: []control.Authority{
 									control.Authority(1),
 								},
 								Sync:           new(true),
+								ArrivalTimed:   new(!c.Virtual),
 								ControlSubject: testSubject,
 							},
 						))
 						defer func() { Expect(operator.Close()).To(Succeed()) }()
 
-						responses, closeStreamer := openTestStreamer(
-							ctx,
-							channel.Keys{c.ch.Key()},
-							50,
-						)
-						defer closeStreamer()
+						responses := startWatched(ctx, prog, 50, c.Key())
 
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop()).To(Succeed()) }()
-
-						startW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{startCh.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							startW.Write(frame.NewUnary(
-								startCh.Key(),
-								telem.NewSeriesV[uint8](1),
-							)),
-						).To(BeTrue())
-						Expect(startW.Close()).To(Succeed())
+						writeSignal(ctx, startCh, 1)
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 						Expect(operator.Write(sample(c, 0))).To(BeFalse())
 
-						releaseW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{releaseCh.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							releaseW.Write(frame.NewUnary(
-								releaseCh.Key(),
-								telem.NewSeriesV[uint8](1),
-							)),
-						).To(BeTrue())
-						Expect(releaseW.Close()).To(Succeed())
+						writeSignal(ctx, releaseCh, 1)
 
 						Eventually(func() bool {
 							return MustSucceed(operator.Write(sample(c, 0)))
@@ -4838,52 +6120,29 @@ var _ = Describe("Task", func() {
 								%s = 42
 							}
 
-							%s => seq
+							%s => seq()
 
-							sequence seq {
+							sequence seq() {
 								stage escalated {
 									1 -> set_authority(value=200)
 								}
 							}
 
 							interval(period=50ms) -> output()
-						`, c.ch.Name, triggerCh.Name),
+						`, c.Name, triggerCh.Name),
 						}
 
-						responses, closeStreamer := openTestStreamer(
-							ctx,
-							channel.Keys{c.ch.Key()},
-							2,
-						)
-						defer closeStreamer()
-
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop()).To(Succeed()) }()
+						responses := startWatched(ctx, prog, 2, c.Key())
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 
-						trigW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{triggerCh.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							trigW.Write(frame.NewUnary(
-								triggerCh.Key(),
-								telem.NewSeriesV[uint8](1),
-							)),
-						).To(BeTrue())
-						Expect(trigW.Close()).To(Succeed())
+						writeSignal(ctx, triggerCh, 1)
 
 						Eventually(responses).Should(Receive(&fr))
-						Expect(fr.Frame.Get(c.ch.Key()).Len()).To(BeEquivalentTo(1))
+						Expect(fr.Frame.Get(c.Key()).Len()).To(BeEquivalentTo(1))
 						Expect(
-							fr.Frame.Get(c.ch.Key()).Series[0].ValueAt[uint8](0),
+							fr.Frame.Get(c.Key()).Series[0].ValueAt[uint8](0),
 						).To(Equal(uint8(42)))
 					},
 				)
@@ -4895,72 +6154,27 @@ var _ = Describe("Task", func() {
 						c2 := createWriteCh(ctx, "bb_ch2")
 						stopSignal := createVirtualCh(ctx, "bb_stop", telem.Uint8T)
 						startSignal := createVirtualCh(ctx, "bb_start", telem.Uint8T)
-						prog := bangBangProg(c1.ch, c2.ch, stopSignal, startSignal)
+						prog := bangBangProg(c1, c2, stopSignal, startSignal)
 
-						responses, closeStreamer := openTestStreamer(
+						responses := startWatched(
 							ctx,
-							channel.Keys{c1.ch.Key(), c2.ch.Key()},
+							prog,
 							20,
+							c1.Key(),
+							c2.Key(),
 						)
-						defer closeStreamer()
 
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop()).To(Succeed()) }()
-
-						startW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{startSignal.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							startW.Write(frame.NewUnary(
-								startSignal.Key(),
-								telem.NewSeriesV[uint8](1),
-							)),
-						).To(BeTrue())
-						Expect(startW.Close()).To(Succeed())
+						writeSignal(ctx, startSignal, 1)
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 
-						clearW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{startSignal.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							clearW.Write(frame.NewUnary(
-								startSignal.Key(),
-								telem.NewSeriesV[uint8](0),
-							)),
-						).To(BeTrue())
-						Expect(clearW.Close()).To(Succeed())
+						writeSignal(ctx, startSignal, 0)
 						time.Sleep(100 * time.Millisecond)
 
-						stopW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{stopSignal.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							stopW.Write(frame.NewUnary(
-								stopSignal.Key(),
-								telem.NewSeriesV[uint8](1),
-							)),
-						).To(BeTrue())
-						Expect(stopW.Close()).To(Succeed())
+						writeSignal(ctx, stopSignal, 1)
 
-						for _, c := range []writeCh{c1, c2} {
+						for _, c := range []*channel.Channel{c1, c2} {
 							Eventually(func() bool {
 								return writes(ctx, c, 1)
 							}).Should(BeTrue())
@@ -4975,55 +6189,24 @@ var _ = Describe("Task", func() {
 						c2 := createWriteCh(ctx, "bb2_ch2")
 						stopSignal := createVirtualCh(ctx, "bb2_stop", telem.Uint8T)
 						startSignal := createVirtualCh(ctx, "bb2_start", telem.Uint8T)
-						prog := bangBangProg(c1.ch, c2.ch, stopSignal, startSignal)
+						prog := bangBangProg(c1, c2, stopSignal, startSignal)
 
-						responses, closeStreamer := openTestStreamer(
+						responses := startWatched(
 							ctx,
-							channel.Keys{c1.ch.Key(), c2.ch.Key()},
+							prog,
 							20,
+							c1.Key(),
+							c2.Key(),
 						)
-						defer closeStreamer()
 
-						t := newTask(ctx, newTextFactory(ctx, prog))
-						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-						defer func() { Expect(t.Stop()).To(Succeed()) }()
-
-						startW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{startSignal.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							startW.Write(frame.NewUnary(
-								startSignal.Key(),
-								telem.NewSeriesV[uint8](1),
-							)),
-						).To(BeTrue())
-						Expect(startW.Close()).To(Succeed())
+						writeSignal(ctx, startSignal, 1)
 
 						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 
-						stopW := MustSucceed(framerSvc.OpenWriter(
-							ctx,
-							framer.WriterConfig{
-								Keys:           channel.Keys{stopSignal.Key()},
-								Start:          telem.Now(),
-								ControlSubject: testSubject,
-							},
-						))
-						Expect(
-							stopW.Write(frame.NewUnary(
-								stopSignal.Key(),
-								telem.NewSeriesV[uint8](1),
-							)),
-						).To(BeTrue())
-						Expect(stopW.Close()).To(Succeed())
+						writeSignal(ctx, stopSignal, 1)
 
-						for _, c := range []writeCh{c1, c2} {
+						for _, c := range []*channel.Channel{c1, c2} {
 							Eventually(func() bool {
 								return writes(ctx, c, 100)
 							}).Should(BeTrue())
@@ -5052,6 +6235,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-batch-capacity",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -5068,7 +6252,7 @@ var _ = Describe("Task", func() {
 					Entry(&stat).Exec(ctx, db)).To(Succeed())
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to start task"))
-				Expect(stat.Description).To(ContainSubstring(
+				Expect(stat.Description).To(HaveSuffix(
 					"needs a batch capacity of at least 16 bytes, but it is 8",
 				))
 				Expect(stat.Details.Running).To(BeFalse())
@@ -5084,6 +6268,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-tick-limit",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -5107,7 +6292,7 @@ var _ = Describe("Task", func() {
 				))
 				g.Expect(stat.Details.Running).To(BeFalse())
 			}).Should(Succeed())
-			Expect(t.Stop()).To(MatchError(
+			Expect(t.Stop(ctx)).To(MatchError(
 				"The program ran more than 1000 loop iterations and function calls in " +
 					"one cycle.",
 			))
@@ -5197,19 +6382,56 @@ var _ = Describe("Task", func() {
 			},
 		)
 
+		It("Should report a period that is not positive", func(ctx SpecContext) {
+			out := createVirtualCh(ctx, "zero_live_period", telem.Uint8T)
+			// The start refuses a constant, and a variable that nothing writes is one.
+			svcTask := startText(ctx, arc.Text{Raw: fmt.Sprintf(`
+				import time
+				sequence main() {
+					d i64 ms := 0ms
+					stage run {
+						time.interval(period=d) -> %s
+					}
+					stage later {
+						5000ms -> d
+					}
+				}
+				1 => main()
+			`, out.Name)}, "test-zero-live-period")
+			Eventually(func(g Gomega) {
+				var stat task.Status
+				g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				g.Expect(stat).To(And(
+					HaveField("Message", "Node failed"),
+					HaveField("Description", HaveSuffix(
+						"The interval period must be positive, not 0s",
+					)),
+				))
+			}).Should(Succeed())
+		})
+
 		It(
 			"Should report a sample out of range once a calculated channel that it "+
 				"reads changes type",
 			func(ctx SpecContext) {
 				input := createVirtualCh(ctx, "oor_input", telem.Float64T)
 				output := createVirtualCh(ctx, "oor_output", telem.Int8T)
-				calc := &channel.Channel{
-					Name:       "oor_calc_" + uuid.New().String()[:8],
-					Virtual:    true,
+				record := calculation.Calculation{
 					Expression: fmt.Sprintf("return i8(%s)", input.Name),
 				}
+				var calc channel.Channel
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, calc)
+					created, err := calcSvc.NewWriter(tx).CreateOutput(
+						ctx,
+						&record,
+						channel.Channel{Name: "oor_calc_" + uuid.New().String()[:8]},
+					)
+					if err == nil {
+						calc = created[0]
+					}
+					return err
 				})).To(Succeed())
 				Expect(calc.DataType).To(Equal(telem.Int8T))
 				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s", calc.Name, output.Name)}
@@ -5217,13 +6439,10 @@ var _ = Describe("Task", func() {
 				// The task compiled the channel as int8, and a channel change does not
 				// recompile it.
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := channelSvc.NewWriter(tx).Apply(
+					_, err := calcSvc.NewWriter(tx).Apply(
 						ctx,
-						calc.Key(),
-						channel.NewSetAction(channel.SetPayload{
-							Path:  []string{"expression"},
-							Value: "return " + input.Name,
-						}),
+						record.Key,
+						calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: "return " + input.Name}),
 					)
 					return err
 				})).To(Succeed())
@@ -5255,6 +6474,595 @@ var _ = Describe("Task", func() {
 				}, 10*time.Second, 100*time.Millisecond).Should(Succeed())
 			},
 		)
+
+		Describe("Values at the times of another channel", func() {
+			createText := func(ctx SpecContext, name string) channel.Channel {
+				GinkgoHelper()
+				ch := channel.Channel{
+					Name:     name + "_" + uuid.New().String()[:8],
+					DataType: telem.StringT,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				return ch
+			}
+			samples := []string{"0", "1", "2", "3", "4"}
+			at := func(start telem.TimeStamp, i int) telem.TimeStamp {
+				return start + telem.TimeStamp(i)*telem.MicrosecondTS
+			}
+			// writeWith writes values to ch, one in each frame, at the times of source.
+			// The writer stays open until the end of the spec. The relay drops frames
+			// for a streamer that is 100 of them behind.
+			writeWith := func(
+				ctx SpecContext,
+				ch, source channel.Channel,
+				start telem.TimeStamp,
+				values []string,
+			) {
+				GinkgoHelper()
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{ch.Key()},
+					TimeOf:         source.Key(),
+					Start:          start,
+					ControlSubject: testSubject,
+				}))
+				DeferClose(w)
+				for i, value := range values {
+					Expect(w.Write(frame.NewMulti(
+						channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
+						[]telem.Series{
+							telem.NewSeriesV(at(start, i)),
+							telem.NewSeriesV(value),
+						},
+					))).To(BeTrue())
+				}
+			}
+			// openReader returns a function that waits for the next count samples of
+			// ch.
+			openReader := func(
+				ctx SpecContext,
+				ch channel.Channel,
+				buffer int,
+			) func(count int) []string {
+				GinkgoHelper()
+				responses, stop := openTestStreamer(ctx, channel.Keys{ch.Key()}, buffer)
+				DeferCleanup(stop)
+				return func(count int) []string {
+					GinkgoHelper()
+					values := make([]string, 0, count)
+					for len(values) < count {
+						var res framer.StreamerResponse
+						Eventually(responses, 5*time.Second).Should(Receive(&res))
+						for _, s := range res.Frame.Get(ch.Key()).Series {
+							values = append(values, s.Unmarshal[string]()...)
+						}
+					}
+					return values
+				}
+			}
+			current := func(ctx SpecContext, svcTask task.Task) task.Status {
+				GinkgoHelper()
+				var stat task.Status
+				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				return stat
+			}
+
+			It(
+				"Should use every sample of a writer that is behind another on the same "+
+					"source",
+				func(ctx SpecContext) {
+					count := len(samples)
+					first := createText(ctx, "ahead_first")
+					second := createText(ctx, "ahead_second")
+					firstOut := createText(ctx, "ahead_first_out")
+					secondOut := createText(ctx, "ahead_second_out")
+					startText(ctx, arc.Text{Raw: fmt.Sprintf(
+						"%s -> %s\n%s -> %s",
+						first.Name, firstOut.Name, second.Name, secondOut.Name,
+					)}, "test-behind")
+					firstOutputs := openReader(ctx, firstOut, count)
+					secondOutputs := openReader(ctx, secondOut, count)
+					start := telem.Now()
+					source := createText(ctx, "ahead_source")
+					w, keys := openTimed(ctx, framer.WriterConfig{
+						Keys: channel.Keys{source.Key()}, Start: start,
+					})
+					DeferClose(w)
+					Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+						telem.Arrange(start, count, telem.MicrosecondTS),
+						telem.NewSeries(samples),
+					}))).To(BeTrue())
+					MustCommit(w)
+					writeWith(ctx, first, source, start, samples)
+					Expect(firstOutputs(count)).To(Equal(samples))
+					writeWith(ctx, second, source, start, samples)
+					Expect(secondOutputs(count)).To(Equal(samples))
+				},
+			)
+
+			It("Should use samples whose times another writer sent before", func(
+				ctx SpecContext,
+			) {
+				source := createText(ctx, "ahead_source")
+				echo := createText(ctx, "ahead_echo")
+				first := createText(ctx, "ahead_first")
+				firstOut := createText(ctx, "ahead_first_out")
+				second := createText(ctx, "ahead_second")
+				secondOut := createText(ctx, "ahead_second_out")
+				startText(ctx, arc.Text{Raw: fmt.Sprintf(
+					"%s -> %s\n%s -> %s\n%s -> %s",
+					source.Name, echo.Name, first.Name, firstOut.Name, second.Name,
+					secondOut.Name,
+				)}, "test-again")
+				echoes := openReader(ctx, echo, 6)
+				firstOutputs := openReader(ctx, firstOut, 6)
+				secondOutputs := openReader(ctx, secondOut, 6)
+				start := telem.Now()
+				sourceWriter, keys := openTimed(ctx, framer.WriterConfig{
+					Keys:             channel.Keys{source.Key()},
+					Start:            start,
+					EnableAutoCommit: new(false),
+				})
+				DeferClose(sourceWriter)
+				openOn := func(ch channel.Channel) func(first int, values ...string) {
+					GinkgoHelper()
+					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           channel.Keys{ch.Key()},
+						TimeOf:         source.Key(),
+						Start:          start,
+						ControlSubject: control.Subject{Name: ch.Name},
+					}))
+					DeferClose(w)
+					return func(first int, values ...string) {
+						GinkgoHelper()
+						Expect(w.Write(frame.NewMulti(
+							channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
+							[]telem.Series{
+								telem.Arrange(
+									at(start, first),
+									len(values),
+									telem.MicrosecondTS,
+								),
+								telem.NewSeriesV(values...),
+							},
+						))).To(BeTrue())
+					}
+				}
+				var writeFirst, writeSecond func(first int, values ...string)
+				for i, values := range [][]string{{"0", "1", "2"}, {"3", "4", "5"}} {
+					Expect(sourceWriter.Write(frame.NewMulti(keys, []telem.Series{
+						telem.Arrange(
+							at(start, 3*i),
+							3,
+							telem.MicrosecondTS,
+						),
+						telem.NewSeriesV(values...),
+					}))).To(BeTrue())
+					MustCommit(sourceWriter)
+					Expect(echoes(3)).To(Equal(values))
+					if i == 0 {
+						// Each writer starts at the first stored sample of the source.
+						writeFirst, writeSecond = openOn(first), openOn(second)
+					}
+					writeFirst(3*i, values...)
+					Expect(firstOutputs(3)).To(Equal(values))
+					writeSecond(3*i, values...)
+					Expect(secondOutputs(3)).To(Equal(values))
+				}
+			})
+
+			It(
+				"Should warn when more samples wait than it keeps",
+				func(ctx SpecContext) {
+					source := createText(ctx, "ahead_source")
+					output := createText(ctx, "ahead_output")
+					input := channel.Channel{
+						Name:     "ahead_input_" + uuid.New().String()[:8],
+						DataType: telem.StringT,
+						Virtual:  true,
+						RawKey:   channel.FreeKey,
+					}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return channelSvc.NewWriter(tx).Create(ctx, &input)
+					})).To(Succeed())
+					svcTask := startText(ctx, arc.Text{
+						Raw: input.Name + " -> " + output.Name,
+					}, "test-ahead")
+					outputs := openReader(ctx, output, 1)
+					start := telem.Now()
+					sourceWriter, keys := openTimed(ctx, framer.WriterConfig{
+						Keys: channel.Keys{source.Key()}, Start: start,
+					})
+					DeferClose(sourceWriter)
+					// A calculation writes a free channel on the clock of its input.
+					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           channel.Keys{input.Key()},
+						Start:          start,
+						ControlSubject: testSubject,
+						Aligned:        new(true),
+					}))
+					DeferClose(w)
+					// The first sample has its time, and 16 MiB can wait before the
+					// newest: two of the three large ones.
+					large := strings.Repeat(" ", 6<<20)
+					stamps := telem.NewSeriesV(start)
+					for i, value := range []string{
+						"0", "1" + large, "2" + large, "3" + large, "4",
+					} {
+						sample := telem.NewSeriesV(value)
+						sample.Clock = uint32(keys[0])
+						sample.Alignment = telem.NewAlignment(1, uint32(i))
+						fr := frame.NewUnary(input.Key(), sample)
+						if i == 0 {
+							stamps.Clock, stamps.Alignment = sample.Clock, sample.Alignment
+							fr = fr.Append(keys[0], stamps)
+						}
+						Expect(w.Write(fr)).To(BeTrue())
+					}
+					Expect(outputs(1)).To(Equal([]string{"0"}))
+					var stat task.Status
+					Eventually(func() status.Variant {
+						stat = current(ctx, svcTask)
+						return stat.Variant
+					}).Should(Equal(status.VariantWarning))
+					Expect(stat.Message).To(Equal("Skipped samples of a channel"))
+					Expect(stat.Description).To(MatchRegexp(
+						`^The automation may have left out some samples of (ahead_input_\w+) ` +
+							`\(\d+\), because their times did not arrive\. The stored ` +
+							`data is complete\. Check the writer that gives the times of ` +
+							`ahead_input_\w+\.$`,
+					))
+					Expect(stat.Details.Running).To(BeTrue())
+				},
+			)
+		})
+
+		It("Should warn once and go on when a channel becomes a float", func(
+			ctx SpecContext,
+		) {
+			input := createVirtualCh(ctx, "retype_input", telem.Int64T)
+			output := createVirtualCh(ctx, "retype_output", telem.Int64T)
+			prog := arc.Text{
+				Raw: strings.NewReplacer("IN", input.Name, "OUT", output.Name).
+					Replace(`
+					func count() i64 {
+						n i64 $= 0
+						if IN > 1 {
+							n = n + 1
+						}
+						return n
+					}
+					IN -> count() -> OUT
+				`),
+			}
+			svcTask := startText(ctx, prog, "test-retype")
+			responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
+			defer stop()
+			// count writes one sample to input and returns the count that comes back.
+			count := func(series telem.Series) int64 {
+				GinkgoHelper()
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           []channel.Key{input.Key()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
+				}))
+				defer func() { Expect(w.Close()).To(Succeed()) }()
+				Expect(w.Write(frame.NewUnary(input.Key(), series))).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(responses, 5*time.Second).Should(Receive(&res))
+				got := res.Frame.Get(output.Key())
+				Expect(got.Len()).To(BeEquivalentTo(1))
+				return got.Series[0].ValueAt[int64](0)
+			}
+			current := func(g Gomega) task.Status {
+				var stat task.Status
+				g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				return stat
+			}
+			Expect(count(telem.NewSeriesV[int64](2))).To(BeEquivalentTo(1))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).
+					ChangeDataType(ctx, input.Key(), telem.Float32T)
+			})).To(Succeed())
+			// A restart would set the count back to zero.
+			Expect(count(telem.NewSeriesV[float32](2.5))).To(BeEquivalentTo(2))
+			var warned task.Status
+			Eventually(func(g Gomega) {
+				warned = current(g)
+				g.Expect(warned.Variant).To(Equal(status.VariantWarning))
+				g.Expect(warned.Message).To(Equal("Channel data type changed"))
+				g.Expect(warned.Description).To(Equal(fmt.Sprintf(
+					"The channel %s (%d) now holds float32 samples, but the "+
+						"automation reads them as int64 and drops their fractions. "+
+						"Deploy the automation to read the new type.",
+					input.Name,
+					input.Key(),
+				)))
+				g.Expect(warned.Details.Running).To(BeTrue())
+			}).Should(Succeed())
+			Expect(count(telem.NewSeriesV[float32](3.5))).To(BeEquivalentTo(3))
+			Consistently(func(g Gomega) telem.TimeStamp {
+				return current(g).Time
+			}).WithTimeout(100 * time.Millisecond).Should(Equal(warned.Time))
+		})
+
+		Describe("Units", func() {
+			var (
+				input, output *channel.Channel
+				svcTask       task.Task
+				responses     <-chan framer.StreamerResponse
+			)
+			BeforeEach(func(ctx SpecContext) {
+				input = &channel.Channel{
+					Name:     "unit_input_" + uuid.New().String()[:8],
+					Virtual:  true,
+					DataType: telem.Float64T,
+					Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "kPa"},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, input)
+				})).To(Succeed())
+				output = createVirtualCh(ctx, "unit_output", telem.Float64T)
+				svcTask = startText(ctx, arc.Text{
+					Raw: fmt.Sprintf("%s -> %s", input.Name, output.Name),
+				}, "test-units")
+				var stop func()
+				responses, stop = openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
+				DeferCleanup(stop)
+			})
+			// write writes value to the input in unit.
+			write := func(ctx context.Context, value float64, unit string) {
+				GinkgoHelper()
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           []channel.Key{input.Key()},
+					Units:          map[channel.Key]string{input.Key(): unit},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewUnary(input.Key(), telem.NewSeriesV(value)))).
+					To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			}
+			// next returns the next value of the output.
+			next := func() float64 {
+				GinkgoHelper()
+				var res framer.StreamerResponse
+				Eventually(responses, 5*time.Second).Should(Receive(&res))
+				got := res.Frame.Get(output.Key())
+				Expect(got.Len()).To(BeEquivalentTo(1))
+				return got.Series[0].ValueAt[float64](0)
+			}
+
+			It("Should read each sample in the unit of its channel", func(
+				ctx SpecContext,
+			) {
+				write(ctx, 150, "kPa")
+				Expect(next()).To(Equal(150.0))
+				write(ctx, 2, "bar")
+				Expect(next()).To(Equal(200.0))
+			})
+
+			It("Should leave out samples that do not convert, warn once, and go on",
+				func(ctx SpecContext) {
+					current := func(g Gomega) task.Status {
+						var stat task.Status
+						g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+							Where(status.MatchOwners[task.StatusDetails](
+								svcTask.ResourceID(),
+							)).
+							Entry(&stat).Exec(ctx, db)).To(Succeed())
+						return stat
+					}
+					write(ctx, 5, "V")
+					var warned task.Status
+					Eventually(func(g Gomega) {
+						warned = current(g)
+						g.Expect(warned.Variant).To(Equal(status.VariantWarning))
+						g.Expect(warned.Message).
+							To(Equal("Left out samples of a channel"))
+						g.Expect(warned.Description).To(Equal(fmt.Sprintf(
+							"The channel %s (%d) has samples in V, which do not "+
+								"convert to kPa, the unit that the automation reads. "+
+								"The automation does not use these samples.",
+							input.Name, input.Key(),
+						)))
+						g.Expect(warned.Details.Running).To(BeTrue())
+					}).Should(Succeed())
+					write(ctx, 6, "V")
+					write(ctx, 150, "kPa")
+					Expect(next()).To(Equal(150.0))
+					Expect(current(Default).Time).To(Equal(warned.Time))
+				},
+			)
+		})
+
+		Describe("Program units", func() {
+			// openMoved creates a channel that was in psi before its new samples in
+			// bar.
+			openMoved := func(ctx SpecContext, t telem.DataType) *channel.Channel {
+				GinkgoHelper()
+				ch := &channel.Channel{
+					Name:     "moved_" + uuid.New().String()[:8],
+					Virtual:  true,
+					DataType: t,
+					Unit:     1,
+					Units:    map[channel.UnitKey]string{0: "psi", 1: "bar"},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, ch)
+				})).To(Succeed())
+				return ch
+			}
+			// startKept starts raw as a program that takes each of chs in psi.
+			startKept := func(ctx SpecContext, raw string, chs ...*channel.Channel) {
+				GinkgoHelper()
+				uses := make([]channel.UnitUse, len(chs))
+				for i, ch := range chs {
+					uses[i] = channel.UnitUse{Channel: ch.Key(), Unit: 0}
+				}
+				startWith(ctx, newFactoryWith(func(
+					context.Context, uuid.UUID, rack.Key,
+				) (svcarc.AutomationArc, error) {
+					root := symbol.NewRoot(
+						resolver.New(channelSvc, db, nil, uses...), stl.NewSymbols(),
+					)
+					program, err := arc.CompileText(ctx, arc.Text{Raw: raw}, root)
+					return svcarc.AutomationArc{
+						Key:          uuid.New(),
+						Name:         "test-arc",
+						Program:      &program,
+						ProgramUnits: uses,
+					}, err
+				}), "test-kept-units")
+			}
+			// writeBar writes the values of s, in bar, to ch.
+			writeBar := func(ctx SpecContext, ch *channel.Channel, s telem.Series) {
+				GinkgoHelper()
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           []channel.Key{ch.Key()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewUnary(ch.Key(), s))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			}
+
+			It("Should refuse a first unit for a stored channel that it writes", func(
+				ctx SpecContext,
+			) {
+				input := createVirtualCh(ctx, "in", telem.Uint8T)
+				output := createStored(ctx, "out")
+				startText(
+					ctx,
+					arc.Text{Raw: input.Name + " -> " + output.Name},
+					"test-stored",
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(
+						ctx,
+						output.Key(),
+						channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"}),
+					)
+					return err
+				})).To(MatchError(validate.ErrValidation))
+			})
+
+			It("Should compare a channel in the unit of the program", func(
+				ctx SpecContext,
+			) {
+				input := openMoved(ctx, telem.Float64T)
+				output := createVirtualCh(ctx, "tripped", telem.BooleanT)
+				startKept(ctx, input.Name+" > 50 -> "+output.Name, input)
+				responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
+				defer stop()
+				// trips returns what the program makes of value, in bar.
+				trips := func(value float64) bool {
+					GinkgoHelper()
+					writeBar(ctx, input, telem.NewSeriesV(value))
+					var res framer.StreamerResponse
+					Eventually(responses).Should(Receive(&res))
+					got := res.Frame.Get(output.Key()).Series
+					Expect(got).To(HaveLen(1))
+					return got[0].ValueAt[bool](0)
+				}
+				By("Reading 43.5 psi")
+				Expect(trips(3)).To(BeFalse())
+				By("Reading 58 psi")
+				Expect(trips(4)).To(BeTrue())
+			})
+
+			It("Should keep the fractions of whole numbers in another unit", func(
+				ctx SpecContext,
+			) {
+				input := openMoved(ctx, telem.Int16T)
+				output := createVirtualCh(ctx, "whole_out", telem.Float64T)
+				startKept(ctx, input.Name+" -> "+output.Name, input)
+				responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
+				defer stop()
+				writeBar(ctx, input, telem.NewSeriesV[int16](3))
+				var res framer.StreamerResponse
+				Eventually(responses).Should(Receive(&res))
+				Expect(res.Frame.Get(output.Key()).Series[0].ValueAt[float64](0)).
+					To(BeNumerically("~", 43.5113, 1e-3))
+			})
+
+			It("Should write a channel in the unit of the program", func(
+				ctx SpecContext,
+			) {
+				input := createVirtualCh(ctx, "kept_input", telem.Float64T)
+				output := openMoved(ctx, telem.Float64T)
+				startKept(ctx, input.Name+" -> "+output.Name, output)
+				responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
+				defer stop()
+				writeBar(ctx, input, telem.NewSeriesV(50.0))
+				var res framer.StreamerResponse
+				Eventually(responses).Should(Receive(&res))
+				By("Reading the output in bar, the unit of its new samples")
+				Expect(res.Frame.Get(output.Key()).Series[0].ValueAt[float64](0)).
+					To(BeNumerically("~", 3.44738, 1e-5))
+			})
+		})
+
+		It("Should keep its data types and warn again after a stop and a start", func(
+			ctx SpecContext,
+		) {
+			input := createVirtualCh(ctx, "restart_input", telem.Int64T)
+			output := createVirtualCh(ctx, "restart_output", telem.Int64T)
+			svcTask := task.Task{
+				Key:    uuid.New(),
+				Name:   "test-retype-restart",
+				Type:   arctask.Type,
+				Rack:   new(testRack),
+				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+			}
+			createTask(ctx, svcTask)
+			factory := newTextFactory(ctx, arc.Text{
+				Raw: fmt.Sprintf("%s -> %s", input.Name, output.Name),
+			})
+			t := MustSucceed(factory.ConfigureTask(ctx, svcTask, driver.NoCommand))
+			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := channelSvc.NewWriter(tx)
+				return errors.Combine(
+					w.ChangeDataType(ctx, input.Key(), telem.Float32T),
+					w.ChangeDataType(ctx, output.Key(), telem.Float64T),
+				)
+			})).To(Succeed())
+			responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
+			defer stop()
+			for range 2 {
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           []channel.Key{input.Key()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewUnary(
+					input.Key(), telem.NewSeriesV[float32](2.5),
+				))).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(responses, 5*time.Second).Should(Receive(&res))
+				got := res.Frame.Get(output.Key())
+				Expect(got.Len()).To(BeEquivalentTo(1))
+				Expect(got.Series[0].DataType).To(Equal(telem.Int64T))
+				Expect(got.Series[0].ValueAt[int64](0)).To(BeEquivalentTo(2))
+				Eventually(func(g Gomega) {
+					var stat task.Status
+					g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+						Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
+						Entry(&stat).Exec(ctx, db)).To(Succeed())
+					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+					g.Expect(stat.Message).To(Equal("Channel data type changed"))
+				}).Should(Succeed())
+				Expect(w.Close()).To(Succeed())
+				Expect(t.Exec(ctx, task.Command{Type: "stop"})).To(Succeed())
+			}
+		})
 
 		It("Should read config param channel value correctly", func(ctx SpecContext) {
 			inputCh := createVirtualCh(ctx, "cfg_read_input", telem.Uint8T)
@@ -5293,7 +7101,7 @@ var _ = Describe("Task", func() {
 
 			t := newTask(ctx, newTextFactory(ctx, prog))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			defer func() { Expect(t.Stop()).To(Succeed()) }()
+			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 
 			time.Sleep(20 * time.Millisecond)
 
@@ -5361,6 +7169,7 @@ var _ = Describe("Task", func() {
 				Key:    uuid.New(),
 				Name:   "test-div-recover",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -5376,7 +7185,7 @@ var _ = Describe("Task", func() {
 			defer closeStreamer()
 
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			defer func() { Expect(t.Stop()).To(Succeed()) }()
+			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 
 			time.Sleep(20 * time.Millisecond)
 
@@ -5454,6 +7263,7 @@ var _ = Describe("Task", func() {
 					Key:    uuid.New(),
 					Name:   "test-error-log",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -5470,7 +7280,9 @@ var _ = Describe("Task", func() {
 				responses, closeStreamer := openTestStreamer(ctx, outputs, 100)
 				DeferCleanup(closeStreamer)
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) },
+				)
 				time.Sleep(20 * time.Millisecond)
 				w := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 					Keys:           []channel.Key{inputCh.Key()},
@@ -5567,23 +7379,14 @@ var _ = Describe("Task", func() {
 
 	Describe("Channel Trigger Alignment", func() {
 		// Stage-entry Reset anchors the trigger's mark to the last buffered series, so
-		// index-less sessions poison it only when buffered before watch entry; the
+		// arrival-timed sessions poison it only when buffered before watch entry; the
 		// while-watching entry covers the injection ordering after entry.
 		DescribeTable("fires channel-triggered transitions across writer sessions",
 			func(ctx SpecContext, rogueSessions int, roguesAfterEntry bool) {
 				suffix := uuid.New().String()[:8]
-				idxCh := &channel.Channel{
-					Name:     "trig_align_idx_" + suffix,
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, idxCh)
-				})).To(Succeed())
 				p3 := &channel.Channel{
-					Name:       "trig_align_p3_" + suffix,
-					LocalIndex: idxCh.LocalKey,
-					DataType:   telem.Float32T,
+					Name:     "trig_align_p3_" + suffix,
+					DataType: telem.Float32T,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, p3)
@@ -5607,7 +7410,7 @@ var _ = Describe("Task", func() {
 
 				prog := arc.Text{
 					Raw: fmt.Sprintf(`
-						sequence cooldown {
+						sequence cooldown() {
 							stage watch {
 								(%s < 10) => done
 							}
@@ -5616,7 +7419,7 @@ var _ = Describe("Task", func() {
 							}
 						}
 
-						%s => cooldown
+						%s => cooldown()
 					`, p3.Name, marker.Name, goCh.Name),
 				}
 
@@ -5631,7 +7434,7 @@ var _ = Describe("Task", func() {
 
 				t := newTask(ctx, newTextFactory(ctx, prog))
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 
 				// Stamps after wall-clock entry, or the watch stage drops them.
 				base := telem.Now()
@@ -5640,13 +7443,11 @@ var _ = Describe("Task", func() {
 				}
 
 				By("Streaming p3 above the threshold from the sim session")
-				sim1 := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           channel.Keys{idxCh.Key(), p3.Key()},
-					Start:          at(10),
-					ControlSubject: testSubject,
-				}))
+				sim1, simKeys := openTimed(ctx, framer.WriterConfig{
+					Keys: channel.Keys{p3.Key()}, Start: at(10),
+				})
 				Expect(sim1.Write(frame.NewMulti(
-					[]channel.Key{idxCh.Key(), p3.Key()},
+					simKeys,
 					[]telem.Series{
 						telem.NewSeriesV(at(10), at(11), at(12), at(13)),
 						telem.NewSeriesV[float32](500, 500, 500, 500),
@@ -5654,21 +7455,6 @@ var _ = Describe("Task", func() {
 				))).To(BeTrue())
 				Eventually(p3Out).Should(Receive())
 				Expect(sim1.Close()).To(Succeed())
-
-				By("Extending the index to cover the index-less sessions")
-				wIdx := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           channel.Keys{idxCh.Key()},
-					Start:          at(14),
-					ControlSubject: testSubject,
-				}))
-				Expect(wIdx.Write(frame.NewUnary(
-					idxCh.Key(),
-					telem.NewSeriesV(
-						at(14), at(15), at(16), at(17), at(18),
-						at(19), at(20), at(21), at(22), at(23),
-					),
-				))).To(BeTrue())
-				Expect(wIdx.Close()).To(Succeed())
 
 				enterWatch := func() {
 					GinkgoHelper()
@@ -5688,15 +7474,16 @@ var _ = Describe("Task", func() {
 				}
 
 				if roguesAfterEntry {
-					By("Entering the watch stage before the index-less sessions")
+					By("Entering the watch stage before the arrival-timed sessions")
 					enterWatch()
 				}
 
-				By("Running index-less sessions on p3")
+				By("Running arrival-timed sessions on p3")
 				for i := range rogueSessions {
 					wR := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 						Keys:           channel.Keys{p3.Key()},
 						Start:          at(15 + i),
+						ArrivalTimed:   new(true),
 						ControlSubject: testSubject,
 					}))
 					Expect(wR.Write(frame.NewUnary(
@@ -5708,20 +7495,20 @@ var _ = Describe("Task", func() {
 				}
 
 				if !roguesAfterEntry {
-					By("Entering the watch stage with the index-less sessions buffered")
+					By(
+						"Entering the watch stage with the arrival-timed sessions buffered",
+					)
 					enterWatch()
 				}
 
 				By("Resuming the sim session with p3 below the threshold")
-				sim2 := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           channel.Keys{idxCh.Key(), p3.Key()},
-					Start:          at(40),
-					ControlSubject: testSubject,
-				}))
+				sim2, simKeys := openTimed(ctx, framer.WriterConfig{
+					Keys: channel.Keys{p3.Key()}, Start: at(40),
+				})
 				defer func() { Expect(sim2.Close()).To(Succeed()) }()
 				for i := range 2 {
 					Expect(sim2.Write(frame.NewMulti(
-						[]channel.Key{idxCh.Key(), p3.Key()},
+						simKeys,
 						[]telem.Series{
 							telem.NewSeriesV(at(40 + i)),
 							telem.NewSeriesV[float32](0.01),
@@ -5731,22 +7518,22 @@ var _ = Describe("Task", func() {
 				}
 
 				Eventually(markerOut, time.Second*5).Should(Receive(),
-					"cooldown transition never fired: on() trigger stalled after index-less sessions")
+					"cooldown transition never fired: on() trigger stalled after arrival-timed sessions")
 			},
 			Entry("with a single writer session", 0, false),
-			Entry("after index-less sessions on the trigger channel", 6, false),
-			Entry("with index-less sessions injected while watching", 6, true),
+			Entry("after arrival-timed sessions on the trigger channel", 6, false),
+			Entry("with arrival-timed sessions injected while watching", 6, true),
 		)
 	})
 
 	Describe("Mixed writes to one channel", func() {
 		DescribeTable(
 			"Should store a body write and a flow write from one cycle in time order",
-			func(ctx SpecContext, indexedSource bool, program string, expected []uint8) {
-				outIdx, out := createIndexed(ctx, "mixed_out")
+			func(ctx SpecContext, storedSource bool, program string, expected []uint8) {
+				out := createStored(ctx, "mixed_out")
 				var src channel.Channel
-				if indexedSource {
-					_, src = createIndexed(ctx, "mixed_src")
+				if storedSource {
+					src = createStored(ctx, "mixed_src")
 				} else {
 					src = *createVirtualCh(ctx, "mixed_src", telem.Uint8T)
 				}
@@ -5756,42 +7543,48 @@ var _ = Describe("Task", func() {
 				).Replace(program)}
 				t := newTask(ctx, newTextFactory(ctx, prog))
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 				time.Sleep(20 * time.Millisecond)
 
 				srcStamp := telem.Now()
-				keys := []channel.Key{src.Key()}
-				series := []telem.Series{telem.NewSeriesV[uint8](1)}
-				if indexedSource {
-					keys = append(keys, src.Index())
-					series = append(series, telem.NewSeriesV(srcStamp))
+				if storedSource {
+					fw, keys := openTimed(ctx, framer.WriterConfig{
+						Keys: channel.Keys{src.Key()}, Start: srcStamp,
+					})
+					Expect(fw.Write(frame.NewMulti(keys, []telem.Series{
+						telem.NewSeriesV(srcStamp), telem.NewSeriesV[uint8](1),
+					}))).To(BeTrue())
+					Expect(fw.Close()).To(Succeed())
+				} else {
+					fw := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           channel.Keys{src.Key()},
+						Start:          srcStamp,
+						ControlSubject: testSubject,
+					}))
+					Expect(fw.Write(frame.NewUnary(
+						src.Key(), telem.NewSeriesV[uint8](1),
+					))).To(BeTrue())
+					Expect(fw.Close()).To(Succeed())
 				}
-				fw := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           keys,
-					Start:          srcStamp,
-					ControlSubject: testSubject,
-				}))
-				Expect(fw.Write(frame.NewMulti(keys, series))).To(BeTrue())
-				Expect(fw.Close()).To(Succeed())
 
 				Eventually(func(g Gomega) {
-					values, stamps := readStored(ctx, outIdx, out)
+					values, stamps := readStored(ctx, out)
 					g.Expect(values).To(Equal(expected))
 					g.Expect(stamps).To(HaveLen(2))
 					g.Expect(stamps[1]).To(BeNumerically(">", stamps[0]))
-					if indexedSource {
+					if storedSource {
 						g.Expect(stamps[0]).To(Equal(srcStamp))
 					}
 				}).Should(Succeed())
 			},
 			Entry(
-				"indexed source, func line first",
+				"stored source, func line first",
 				true,
 				"func vent() {\n    OUT = 2\n}\nSRC -> vent()\nSRC -> OUT\n",
 				[]uint8{1, 2},
 			),
 			Entry(
-				"indexed source, flow line first",
+				"stored source, flow line first",
 				true,
 				"func vent() {\n    OUT = 2\n}\nSRC -> OUT\nSRC -> vent()\n",
 				[]uint8{1, 2},
@@ -5812,16 +7605,16 @@ var _ = Describe("Task", func() {
 				"literal flow in a stage",
 				false,
 				"func vent() {\n    OUT = 2\n}\n"+
-					"sequence main {\n    stage a {\n        1 -> OUT\n    }\n}\n"+
-					"SRC -> vent()\nSRC => main\n",
-				[]uint8{1, 2},
+					"sequence main() {\n    stage a {\n        1 -> OUT\n    }\n}\n"+
+					"SRC -> vent()\nSRC => main()\n",
+				[]uint8{2, 1},
 			),
 		)
 
 		It(
 			"Should store a stage's literal after a body write from the stage it leaves",
 			func(ctx SpecContext) {
-				outIdx, out := createIndexed(ctx, "abort_out")
+				out := createStored(ctx, "abort_out")
 				start := createVirtualCh(ctx, "abort_start", telem.Uint8T)
 				src := createVirtualCh(ctx, "abort_src", telem.Uint8T)
 				cmd := createVirtualCh(ctx, "abort_cmd", telem.Uint8T)
@@ -5833,7 +7626,7 @@ var _ = Describe("Task", func() {
 				).Replace(`func guide() {
     OUT = 2
 }
-sequence main {
+sequence main() {
     stage fly {
         SRC -> guide()
         CMD == 1 => abort
@@ -5842,13 +7635,14 @@ sequence main {
         1 -> OUT
     }
 }
-START => main
+START => main()
 `)}
 				t := newTask(ctx, newTextFactory(ctx, prog))
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 				time.Sleep(20 * time.Millisecond)
 				write := func(keys []channel.Key) {
+					GinkgoHelper()
 					series := make([]telem.Series, len(keys))
 					for i := range series {
 						series[i] = telem.NewSeriesV[uint8](1)
@@ -5865,7 +7659,7 @@ START => main
 				time.Sleep(20 * time.Millisecond)
 				write([]channel.Key{src.Key(), cmd.Key()})
 				Eventually(func(g Gomega) {
-					values, stamps := readStored(ctx, outIdx, out)
+					values, stamps := readStored(ctx, out)
 					g.Expect(values).To(Equal([]uint8{2, 1}))
 					g.Expect(stamps).To(HaveLen(2))
 					g.Expect(stamps[1]).To(BeNumerically(">", stamps[0]))
@@ -5878,28 +7672,25 @@ START => main
 		It(
 			"Should store a forwarded stamp from before the task started",
 			func(ctx SpecContext) {
-				srcIdx, src := createIndexed(ctx, "early_src")
-				outIdx, out := createIndexed(ctx, "early_out")
+				src := createStored(ctx, "early_src")
+				out := createStored(ctx, "early_out")
 				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s\n", src.Name, out.Name)}
 				started := telem.Now()
 				t := newTask(ctx, newTextFactory(ctx, prog))
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 
-				keys := []channel.Key{srcIdx.Key(), src.Key()}
 				stamp := started.Add(-telem.Minute)
-				fw := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           keys,
-					Start:          stamp,
-					ControlSubject: testSubject,
-				}))
+				fw, keys := openTimed(ctx, framer.WriterConfig{
+					Keys: channel.Keys{src.Key()}, Start: stamp,
+				})
 				defer func() { Expect(fw.Close()).To(Succeed()) }()
 				Expect(fw.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesV(stamp),
 					telem.NewSeriesV[uint8](1),
 				}))).To(BeTrue())
 				Eventually(func(g Gomega) {
-					_, stamps := readStored(ctx, outIdx, out)
+					_, stamps := readStored(ctx, out)
 					g.Expect(stamps).To(Equal([]telem.TimeStamp{stamp}))
 				}).Should(Succeed())
 			},
@@ -5908,19 +7699,16 @@ START => main
 		It(
 			"Should start when stored data covers the start time",
 			func(ctx SpecContext) {
-				srcIdx, src := createIndexed(ctx, "covered_src")
-				outIdx, out := createIndexed(ctx, "covered_out")
+				src := createStored(ctx, "covered_src")
+				out := createStored(ctx, "covered_out")
 				now := telem.Now()
 				stored := []telem.TimeStamp{
 					now.Add(-telem.Minute),
 					now.Add(telem.Minute),
 				}
-				outKeys := []channel.Key{outIdx.Key(), out.Key()}
-				ow := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           outKeys,
-					Start:          stored[0],
-					ControlSubject: testSubject,
-				}))
+				ow, outKeys := openTimed(ctx, framer.WriterConfig{
+					Keys: channel.Keys{out.Key()}, Start: stored[0],
+				})
 				Expect(ow.Write(frame.NewMulti(outKeys, []telem.Series{
 					telem.NewSeries(stored),
 					telem.NewSeriesV[uint8](1, 2),
@@ -5931,26 +7719,56 @@ START => main
 				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s\n", src.Name, out.Name)}
 				t := newTask(ctx, newTextFactory(ctx, prog))
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop()).To(Succeed()) }()
+				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 
-				srcKeys := []channel.Key{srcIdx.Key(), src.Key()}
 				stamp := now.Add(2 * telem.Minute)
-				sw := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           srcKeys,
-					Start:          stamp,
-					ControlSubject: testSubject,
-				}))
+				sw, srcKeys := openTimed(ctx, framer.WriterConfig{
+					Keys: channel.Keys{src.Key()}, Start: stamp,
+				})
 				defer func() { Expect(sw.Close()).To(Succeed()) }()
 				Expect(sw.Write(frame.NewMulti(srcKeys, []telem.Series{
 					telem.NewSeriesV(stamp),
 					telem.NewSeriesV[uint8](3),
 				}))).To(BeTrue())
 				Eventually(func(g Gomega) {
-					_, stamps := readStored(ctx, outIdx, out)
+					_, stamps := readStored(ctx, out)
 					g.Expect(stamps).To(Equal(append(stored, stamp)))
 				}).Should(Succeed())
 			},
 		)
+	})
+
+	It("Should run a program that uses a str series", func(ctx SpecContext) {
+		out := createVirtualCh(ctx, "str_series_out", telem.StringT)
+		responses, stop := openTestStreamer(ctx, channel.Keys{out.Key()}, 10)
+		DeferCleanup(stop)
+		prog := arc.Text{Raw: fmt.Sprintf(`
+			func unused(s series str) series str {
+				t series str $= []
+				t = s[1:]
+				t[0] += "x"
+				return t
+			}
+			func output() {
+				names := ["a", "b"] + "c"
+				names[0] = "d"
+				same := names != ["d", "d"]
+				r := f"{same[1]}"
+				for name := names {
+					r = r + " " + name
+				}
+				%s = r
+			}
+			interval(period=50ms) -> output()
+		`, out.Name)}
+		startText(ctx, prog, "test-str-series")
+		Eventually(func(g Gomega) {
+			var res framer.StreamerResponse
+			g.Expect(responses).To(Receive(&res))
+			g.Expect(res.Frame.Get(out.Key()).Series).To(HaveLen(1))
+			g.Expect(res.Frame.Get(out.Key()).Series[0].Unmarshal[string]()).
+				To(Equal([]string{"true d bc"}))
+		}).Should(Succeed())
 	})
 
 	Describe("Flows into a channel of another data type", func() {
@@ -5965,6 +7783,7 @@ START => main
 				Key:    uuid.New(),
 				Name:   "test-convert-flow",
 				Type:   arctask.Type,
+				Rack:   new(testRack),
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
@@ -5973,7 +7792,7 @@ START => main
 				newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
 			)
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) })
 			responses, stop := openTestStreamer(ctx, channel.Keys{out.Key()}, 10)
 			DeferCleanup(stop)
 			time.Sleep(20 * time.Millisecond)
@@ -6075,7 +7894,7 @@ START => main
 			time.Sleep(20 * time.Millisecond)
 			t := newTask(ctx, newTextFactory(ctx, prog))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) })
 			got := received(responses, out)
 			Expect(got.DataType).To(Equal(telem.JSONT))
 			Expect(got.Data).To(Equal(telem.NewSeriesV("{}").Data))
@@ -6097,11 +7916,78 @@ START => main
 			time.Sleep(20 * time.Millisecond)
 			t := newTask(ctx, newTextFactory(ctx, prog))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) })
 			got := received(responses, out)
 			Expect(got.DataType).To(Equal(telem.UUIDT))
 			Expect(got.Data).To(Equal(telem.NewSeriesV(id).Data))
 		})
+
+		DescribeTable(
+			"Should report a read of text from a channel that changed to string",
+			func(ctx SpecContext, source string) {
+				in := createVirtualCh(ctx, "retyped_in", telem.Float32T)
+				out := createVirtualCh(ctx, "retyped_out", telem.Float32T)
+				prog := arc.Text{Raw: strings.ReplaceAll(
+					strings.ReplaceAll(source, "IN", in.Name),
+					"OUT",
+					out.Name,
+				)}
+				svcTask := task.Task{
+					Key:    uuid.New(),
+					Name:   "test-retyped-read",
+					Type:   arctask.Type,
+					Rack:   new(testRack),
+					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+				}
+				createTask(ctx, svcTask)
+				t := MustSucceed(
+					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
+				)
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) },
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(
+						ctx,
+						in.Key(),
+						channel.NewSetAction(channel.SetPayload{
+							Path:  []string{"data_type"},
+							Value: telem.StringT,
+						}),
+					)
+					return err
+				})).To(Succeed())
+				in.DataType = telem.StringT
+				write(ctx, in, telem.NewSeriesV("hot"))
+				Eventually(func(g Gomega) {
+					var stat task.Status
+					g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+						Where(status.MatchOwners[task.StatusDetails](
+							svcTask.ResourceID(),
+						)).
+						Entry(&stat).Exec(ctx, db)).To(Succeed())
+					g.Expect(stat.Message).To(Equal("Node failed"))
+					g.Expect(stat.Description).To(SatisfyAll(
+						ContainSubstring(in.Name),
+						ContainSubstring("cannot convert a string series to float32"),
+					))
+					g.Expect(stat.Details.Running).To(BeTrue())
+				}).Should(Succeed())
+			},
+			Entry("in a function body", `
+				func double() {
+					OUT = IN * 2.0
+				}
+				interval(period=50ms) -> double()
+			`),
+			Entry("through a flow", `
+				func double() {v f32} f32 {
+					return v * 2.0
+				}
+				IN -> double() -> OUT
+			`),
+		)
 
 		It("Should report a function body write that does not convert and run on",
 			func(ctx SpecContext) {
@@ -6119,6 +8005,7 @@ START => main
 					Key:    uuid.New(),
 					Name:   "test-body-write",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -6128,7 +8015,9 @@ START => main
 					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
 				)
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) },
+				)
 				Eventually(func(g Gomega) {
 					var stat task.Status
 					g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
@@ -6168,6 +8057,7 @@ START => main
 					Key:    uuid.New(),
 					Name:   "test-body-partial",
 					Type:   arctask.Type,
+					Rack:   new(testRack),
 					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 				}
 				createTask(ctx, svcTask)
@@ -6178,7 +8068,9 @@ START => main
 					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
 				)
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) },
+				)
 				written := map[channel.Key]telem.Series{}
 				Eventually(func(g Gomega) {
 					var res framer.StreamerResponse

@@ -16,7 +16,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 
 import { Keys } from "@/components/keys/Keys";
 import { collapse } from "@/components/nav/collapse";
-import { Page as P } from "@/components/nav/Page";
+import { Page } from "@/components/nav/Page";
 import { REFERENCE_PAGES } from "@/pages/_nav";
 
 const TREE_ID = "page-nav-tree";
@@ -37,7 +37,7 @@ const TREE_ID = "page-nav-tree";
                 <Icon.Sidebar />
             </Button.Button>
         </div>
-        <P id={TREE_ID} nodes={REFERENCE_PAGES} currentPage={Astro.url.pathname} />
+        <Page id={TREE_ID} nodes={REFERENCE_PAGES} currentPage={Astro.url.pathname} />
     </div>
     <div
         class="lyra-tooltip page-nav__tooltip"

@@ -117,9 +117,6 @@ export const newGridBuilder = (prefix?: string): CSSGridBuilder =>
 export const inheritDims = (inherit = true): string | false =>
   inherit && M("inherit-dims");
 
-export const dropRegion = (active: boolean): string | false =>
-  active && B("haul-drop-region");
-
 export const px = (value: number): string => `${value}px`;
 
 export function shade(value: Theming.Shade): string;
@@ -135,9 +132,6 @@ export const colorVar = (
   if (typeof value === "number") return `var(--${PROPERTY_PREFIX}-gray-l${value})`;
   return color.cssString(value);
 };
-
-export const levelSizeVar = (value: string): string =>
-  `var(--${PROPERTY_PREFIX}-${value}-size)`;
 
 /**
  * A style object that also accepts CSS custom properties. Use it in place of

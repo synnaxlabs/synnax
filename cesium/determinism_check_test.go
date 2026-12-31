@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -87,11 +88,11 @@ var _ = Describe("Pointer log determinism check", func() {
 		GinkgoHelper()
 		fs := xfs.NewMem()
 		open := func() (*cesium.DB, func() error) {
+			GinkgoHelper()
 			db := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 			))
@@ -100,25 +101,21 @@ var _ = Describe("Pointer log determinism check", func() {
 				if err := stop(); err != nil {
 					return err
 				}
-				return db.Close()
+				return db.Close(ctx)
 			}
 		}
 		db, closeDB := open()
 		for c := range cesium.ChannelKey(8) {
 			idx, data := 10+2*c, 11+2*c
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key: idx, IsIndex: true, DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key: data, Index: idx, DataType: telem.Int64T,
-				},
-			)).To(Succeed())
+			types := testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{idx, data},
 				Clock:    idx,
 				Start:    telem.SecondTS,
+				Types:    types,
 			}))
 			for i := range telem.TimeStamp(3) {
 				MustSucceed2(w.Write(ctx, telem.MultiFrame(
@@ -129,9 +126,9 @@ var _ = Describe("Pointer log determinism check", func() {
 					},
 				), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Sync()).To(Succeed())
+				Expect(w.Sync(ctx)).To(Succeed())
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		Expect(db.Delete([]cesium.ChannelKey{11, 13})).To(Succeed())
 		Expect(closeDB()).To(Succeed())

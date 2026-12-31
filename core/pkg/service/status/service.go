@@ -13,6 +13,7 @@ package status
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"uuid"
@@ -24,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status/versions"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/observe"
@@ -39,6 +41,9 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -53,7 +58,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("service.status")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -64,7 +69,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Status[any]]
+	table   *gorp.Table[Key, *Status[any]]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -86,7 +91,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(
 		ctx,
-		gorp.TableConfig[Key, Status[any]]{
+		gorp.TableConfig[Key, *Status[any]]{
 			DB:              cfg.DB,
 			Name:            tableName,
 			Indexes:         s.indexes.all(),
@@ -97,9 +102,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			// write does, so the service sets the status as written. The device, rack,
 			// and channel tables need no hook, as a group delete refuses a group that
 			// holds members.
-			OnRewrite: func(_ context.Context, tx gorp.Tx, st Status[any]) error {
+			OnRewrite: func(_ context.Context, tx gorp.Tx, st *Status[any]) error {
 				s.state.Dispatcher().
-					Attach(tx, st.Key, NewCreateAction(CreatePayload{Status: st}))
+					Attach(tx, st.Key, NewCreateAction(CreatePayload{Status: *st}))
 				return nil
 			},
 		},
@@ -115,12 +120,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 func (s *Service) Close() error { return s.closer.Close() }
 
 // Observe returns an observable that notifies callers of changes to status entries.
-func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Status[any]]] {
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, *Status[any]]] {
 	return s.table.Observe()
 }
 
 // Changes returns the changes that c made to statuses.
-func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Status[any]] {
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Status[any]] {
 	return s.table.Changes(c)
 }
 
@@ -149,7 +154,7 @@ func (s *Service) ResolveKeyOrName(
 		return nil, err
 	}
 	var matches []Status[any]
-	if err = s.NewRetrieve[any]().
+	if err := s.NewRetrieve[any]().
 		Where(MatchNames[any](keyOrName)).
 		Entries(&matches).
 		Exec(ctx, snap); err != nil {
@@ -199,11 +204,10 @@ func (s *Service) SetByKeyOrName(
 	ctx context.Context,
 	keyOrName, message, variant string,
 ) (key Key, multipleMatches bool, err error) {
-	// Check before opening a Tx
 	if !Variant(variant).IsValid() {
 		return "", false, errors.Wrap(validate.ErrValidation, "invalid status variant")
 	}
-	if err = s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		matches, err := s.ResolveKeyOrName(ctx, tx, keyOrName)
 		if err != nil {
 			return err
@@ -245,7 +249,7 @@ func (s *Service) SetMissing[D any](
 			continue
 		}
 		st.Key, _ = v2.MigrateKey(st.Owner.String())
-		if err := w.Set(ctx, st.ToAny()); err != nil {
+		if err := w.Set(ctx, new(st.ToAny())); err != nil {
 			return err
 		}
 	}
@@ -255,7 +259,7 @@ func (s *Service) SetMissing[D any](
 // NewMigrationWriter returns a writer that skips reference checks, for the migrations
 // of the tables that status owners live in. Those migrations run before their tables
 // open, so no other caller may use it.
-func (s *Service) NewMigrationWriter(tx gorp.Tx) *gorp.Writer[Key, Status[any]] {
+func (s *Service) NewMigrationWriter(tx gorp.Tx) *gorp.Writer[Key, *Status[any]] {
 	return s.table.NewUncheckedWriter(tx)
 }
 
@@ -272,13 +276,14 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 // NewRetrieve opens a Retrieve query for statuses whose details are of type D.
 func (s *Service) NewRetrieve[D any]() Retrieve[D] {
 	return Retrieve[D]{
-		gorp:    gorp.NewRetrieve[Key, Status[D]](),
+		gorp:    gorp.NewRetrieve[Key, *Status[D]](),
 		indexes: s.indexes,
 	}
 }
 
 // Join returns the status that each resource in ids owns, in the same order. A resource
-// that owns no status gets nil.
+// that owns no status gets nil. A status that was set with no details gets the schema
+// defaults of D.
 func (s *Service) Join[D any](
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -293,6 +298,10 @@ func (s *Service) Join[D any](
 	}
 	byOwner := make(map[resource.ID]*Status[D], len(statuses))
 	for i := range statuses {
+		if d := &statuses[i].Details; reflect.ValueOf(d).Elem().IsZero() {
+			defaults.Prefill(d)
+			defaults.FillGroups(d)
+		}
 		if owner := statuses[i].Owner; owner != nil {
 			byOwner[*owner] = &statuses[i]
 		}

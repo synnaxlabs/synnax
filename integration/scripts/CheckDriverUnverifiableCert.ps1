@@ -40,7 +40,7 @@ listen:
 
 Write-Host "Starting Synnax with a certificate outside the trust anchors..."
 $log = "$work\core.log"
-$cmdArgs = "/c `"`"$binary`" start -m -d `"$work\data`" -c `"$work\config.yaml`" --certs-dir `"$work\certs`" --log-file-path `"$work\logs\synnax.log`" > `"$log`" 2>&1`""
+$cmdArgs = "/c `"`"$binary`" start -m --password synnax-test-password -d `"$work\data`" -c `"$work\config.yaml`" --certs-dir `"$work\certs`" --log-file-path `"$work\logs\synnax.log`" > `"$log`" 2>&1`""
 $process = Start-Process -FilePath "cmd.exe" -ArgumentList $cmdArgs -WindowStyle Hidden -PassThru
 
 try {

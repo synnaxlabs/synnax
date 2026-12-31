@@ -10,8 +10,6 @@
 package server_test
 
 import (
-	"encoding/json/v2"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -19,10 +17,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
-	"github.com/synnaxlabs/x/filter"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Where", Ordered, func() {
@@ -32,12 +28,6 @@ var _ = Describe("Where", Ordered, func() {
 		svc     *server.Service
 	)
 	v = MustSucceed(vectors.Read[server.Server, server.Where]("opcua_servers"))
-	aliases := lo.MapEntries(v.Records, func(
-		alias string,
-		d server.Server,
-	) (server.Key, string) {
-		return d.Key, alias
-	})
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -58,53 +48,15 @@ var _ = Describe("Where", Ordered, func() {
 				return racks.NewWriter(tx).Create(ctx, &r)
 			})).To(Succeed())
 		}
-		for _, d := range v.Records {
-			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[server.Key, server.Server]().Entry(&d).
-					Exec(ctx, tx)
-			})).To(Succeed())
-		}
+		vectors.Create(ctx, whereDB, v)
 	})
 
-	DescribeTable(
-		"Should match the case",
-		func(ctx SpecContext, c vectors.Case[server.Where]) {
-			f := MustSucceed(server.MatchWhere(c.Where))
-			var res []server.Server
-			Expect(svc.NewRetrieve().
-				SkipMissingKeys().
-				Where(f).
-				Entries(&res).
-				Exec(ctx, whereDB)).To(Succeed())
-			Expect(lo.Map(res, func(d server.Server, _ int) string {
-				return aliases[d.Key]
-			})).To(ConsistOf(c.Expected))
-		},
-		lo.Map(v.Cases, func(c vectors.Case[server.Where], _ int) TableEntry {
-			return Entry(c.Name, c)
-		}),
+	vectors.DescribeCases(
+		v,
+		server.MatchWhere,
+		func() server.Retrieve { return svc.NewRetrieve() },
+		func() gorp.Snapshot { return whereDB },
 	)
 
-	It("Should return a path error for an invalid regex", func() {
-		var w server.Where
-		Expect(json.Unmarshal(
-			[]byte(`{"or":[{"key":{"in":[]}},{"name":{"regex":"(a"}}]}`),
-			&w,
-		)).To(Succeed())
-		Expect(server.MatchWhere(w)).Error().To(SatisfyAll(
-			BeAssignableToTypeOf(validate.PathError{}),
-			MatchError(
-				"or.1.name.regex: error parsing regexp: missing closing ): `(a`: "+
-					"validation error",
-			),
-		))
-	})
-
-	It("Should reject a line that sets no operator", func() {
-		Expect(server.MatchWhere(server.Where{Name: &filter.String{}})).
-			Error().To(SatisfyAll(
-			BeAssignableToTypeOf(validate.PathError{}),
-			MatchError(filter.ErrNoOperator),
-		))
-	})
+	vectors.ItRejectsInvalidLines(server.MatchWhere, "name")
 })

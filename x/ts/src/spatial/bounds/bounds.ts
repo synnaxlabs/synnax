@@ -74,13 +74,14 @@ export const construct: Construct = <T extends numeric.Value>(
       b.upper = lower;
     }
   else if (Array.isArray(lower)) {
-    if (lower.length !== 2) throw new Error("bounds: expected array of length 2");
+    if ((lower as readonly unknown[]).length !== 2)
+      throw new Error("bounds: expected array of length 2");
     [b.lower, b.upper] = lower;
   } else {
     b.lower = (lower.lower ?? -Infinity) as T;
     b.upper = (lower.upper ?? Infinity) as T;
   }
-  return options?.makeValid ? makeValid<T>(b) : b;
+  return options.makeValid ? makeValid<T>(b) : b;
 };
 
 export const INFINITE: Bounds = Object.freeze({ lower: -Infinity, upper: Infinity });
@@ -104,10 +105,11 @@ export const equals = <T extends numeric.Value = number>(
   const b = asGiven(_b);
   return a.lower === b.lower && a.upper === b.upper;
 };
-/** @returns a, with lower and upper swapped when lower is greater. */
+/** @returns the bounds, with lower and upper swapped when lower is greater. */
 export const makeValid = <T extends numeric.Value = number>(
-  a: Bounds<T>,
+  crude: Crude<T>,
 ): Bounds<T> => {
+  const a = Array.isArray(crude) ? asGiven(crude) : crude;
   if (a.lower > a.upper) return { lower: a.upper, upper: a.lower };
   return a;
 };

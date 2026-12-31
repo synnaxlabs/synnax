@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from synnax import ranger, status
+from synnax import channel, ranger, status
 from synnax.resource import ID
 from x import color as color_, filter
 
@@ -24,8 +24,10 @@ TYPE_RANGE: Literal["range"] = "range"
 
 TYPE_STATUS: Literal["status"] = "status"
 
+TYPE_CHANNEL: Literal["channel"] = "channel"
 
-Type = Literal["range", "status"]
+
+Type = Literal["range", "status", "channel"]
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -49,6 +51,28 @@ RANGE_LAYOUT_TIMELINE: Literal["timeline"] = "timeline"
 
 
 RangeLayout = Literal["tree", "list", "timeline"]
+
+CHANNEL_GROUPING_FOLDER: Literal["folder"] = "folder"
+
+CHANNEL_GROUPING_DEVICE: Literal["device"] = "device"
+
+CHANNEL_GROUPING_TASK: Literal["task"] = "task"
+
+CHANNEL_GROUPING_NONE: Literal["none"] = "none"
+
+
+ChannelGrouping = Literal["folder", "device", "task", "none"]
+
+STATUS_SORT_SEVERITY: Literal["severity"] = "severity"
+
+STATUS_SORT_NEWEST: Literal["newest"] = "newest"
+
+STATUS_SORT_OLDEST: Literal["oldest"] = "oldest"
+
+STATUS_SORT_NAME: Literal["name"] = "name"
+
+
+StatusSort = Literal["severity", "newest", "oldest", "name"]
 
 Key: TypeAlias = UUID
 
@@ -150,12 +174,21 @@ class StatusView(Base):
 
     type: Literal["status"] = "status"
     where: status.Where | None = None
+    sort: StatusSort = "severity"
+
+
+class ChannelView(Base):
+    """Is a saved view of channels."""
+
+    type: Literal["channel"] = "channel"
+    where: channel.Where | None = None
+    grouping: ChannelGrouping = "folder"
 
 
 # Is a saved, named filter over a list of resources. The type selects the resource
 # the view lists and the shape of its where.
 View = Annotated[
-    RangeView | StatusView,
+    RangeView | StatusView | ChannelView,
     Field(discriminator="type"),
 ]
 

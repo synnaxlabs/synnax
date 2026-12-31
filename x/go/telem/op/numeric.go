@@ -16,8 +16,8 @@ type Numeric[F any] struct {
 	F64, F32, I64, I32, I16, I8, U64, U32, U16, U8 F
 }
 
-// For returns the operation for the data type dt. A timestamp uses the int64
-// operation. ok is false when dt is not numeric.
+// For returns the operation for the data type dt. A timestamp uses the int64 operation.
+// ok is false when dt is not numeric.
 func (n Numeric[F]) For(dt telem.DataType) (f F, ok bool) {
 	switch dt {
 	case telem.Float64T:
@@ -40,7 +40,8 @@ func (n Numeric[F]) For(dt telem.DataType) (f F, ok bool) {
 		return n.U16, true
 	case telem.Uint8T:
 		return n.U8, true
-	case telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT, telem.BooleanT:
+	case telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT, telem.BooleanT,
+		telem.VideoT:
 		fallthrough
 	default:
 		return f, false

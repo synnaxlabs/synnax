@@ -9,9 +9,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import Platforms from "@/components/hardware/Platforms.astro";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The Modbus integration reads and writes the coils and registers of Modbus TCP servers
@@ -47,21 +47,23 @@ port, or on the same serial port, share one connection, and their requests take 
    <Icon.Add /> (**Connect device**), then select **Modbus server**. You can also run
    the "Connect Modbus server" command.
 2. Enter a name for the server.
-3. In **Transport**, select **TCP** for a server on the network, or **Serial** for a
-   device on a serial port.
-4. For TCP, enter the IP address or hostname of the server in **Host**, such as
-   `192.168.1.20`, and its port in **Port**. The default port is `502`.
-5. For serial, enter the port in **Serial port**, such as `/dev/ttyUSB0` on Linux or
-   `COM3` on Windows. Then select the **Baud rate**, **Parity**, and **Stop bits** of
-   the device.
-6. Enter the **Unit ID**. Keep `255` for a TCP server you reach directly. For a unit
-   behind a gateway or on a serial line, enter its unit ID.
-7. In **Byte order**, select the order in which the device sends its bytes. See
-   [byte and word order](/reference/hardware/modbus/read-task#byte-and-word-order).
-8. In **Connect from**, select the Driver that connects to the server. If only one
+3. In **Connect from**, select the Driver that connects to the server. If only one
    running Driver has Modbus enabled, the Console selects it for you.
-9. If the device is slow or limits its requests, change the settings in the **Timing**
-   and **Requests** sections. See [connection options](#connection-options).
+4. In **Transport**, select **TCP** for a server on the network, or **Serial** for a
+   device on a serial port.
+5. For TCP, enter the IP address or hostname of the server in **Host**, such as
+   `192.168.1.20`, and its port in **Port**. The default port is `502`.
+6. For serial, click <Icon.Search /> (**Find ports**) in **Serial port**, then select a
+   port that the Driver found. You can also type the port, such as `/dev/ttyUSB0` on
+   Linux or `COM3` on Windows. A Driver without serial enabled cannot find ports, so
+   type the port. When <Icon.Search /> is off, hover over it for the reason. Then select
+   the **Baud rate**, **Parity**, and **Stop bits** of the device.
+7. Enter the **Unit ID**. Keep `255` for a TCP server you reach directly. For a unit
+   behind a gateway or on a serial line, enter its unit ID.
+8. In **Byte order**, select the order in which the device sends its bytes. See
+   [byte and word order](/reference/hardware/modbus/read-task#byte-and-word-order).
+9. If the device is slow or limits its requests, open the **Timing** or **Requests**
+   section and change its settings. See [connection options](#connection-options).
 10. Click **Connect**.
 
 The Console asks the Driver to read holding register 0 of the unit before it saves the
@@ -88,7 +90,7 @@ A server on a serial port uses the same dialog:
 from synnax import modbus
 from x import net
 
-rack = client.racks.retrieve_embedded_rack("modbus")
+rack = client.racks.retrieve_embedded("modbus")
 server = client.modbus.servers.create(
     modbus.server.Server(
         name="Pump skid PLC",
@@ -114,14 +116,13 @@ server = client.modbus.servers.create(
 )
 ```
 
-Python does not test the connection. The rack sets the Driver that connects to the
-server.
+Python does not test the connection. `rack` sets the Driver that connects to the server.
 
   </Fragment>
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
+const rack = await client.racks.retrieveEmbedded("modbus");
 await client.modbus.servers.create({
   name: "Pump skid PLC",
   rack: rack.key,
@@ -160,25 +161,28 @@ address, the unit ID, the byte order, and **Connect from**. **Timing** holds the
 timeout, the retries, and the request delay. **Requests** holds the other options. The
 **Timeout** and **Request delay** fields take a duration, such as `500ms` or `2s`.
 
-| Console label     | Python field                                           | Default               | Notes                                                                                |
-| ----------------- | ------------------------------------------------------ | --------------------- | ------------------------------------------------------------------------------------ |
-| Transport         | `connection.transport`                                 | `tcp`                 | `tcp` for Modbus TCP, or `rtu` for Modbus RTU on a serial port.                      |
-| Host              | `connection.address.host`                              |                       | TCP only. An IPv4 address, an IPv6 address, or a hostname.                           |
-| Port              | `connection.address.port`                              | `502`                 | TCP only.                                                                            |
-| Serial port       | `connection.serial_port`                               |                       | RTU only. Such as `/dev/ttyUSB0` or `COM3`.                                          |
-| Baud rate         | `connection.baud_rate`                                 | `19200`               | RTU only. See [serial devices](#serial-devices).                                     |
-| Parity            | `connection.parity`                                    | `even`                | RTU only. `none`, `even`, or `odd`.                                                  |
-| Stop bits         | `connection.stop_bits`                                 | `1`                   | RTU only. `1` or `2`.                                                                |
-| Connect from      | `rack`                                                 |                       | The Driver that connects to the server.                                              |
-| Unit ID           | `connection.unit_id`                                   | `255`, or `1` for RTU | The unit that requests go to: 0 to 255 for TCP, and 1 to 247 for RTU.                |
-| Byte order        | `connection.bytes_swapped`, `connection.words_swapped` | Word swap             | See the table below.                                                                 |
-| Timeout           | `connection.timeout`                                   | `1s`                  | The time to connect, and to wait for each reply, from 1 ms to 60 s.                  |
-| Retries           | `connection.retries`                                   | `1`                   | How many times the Driver sends a request again at once after a fault, from 0 to 10. |
-| Request delay     | `request_policy.delay`                                 | `0`                   | The wait between requests on the connection, from 0 to 5 s.                          |
-| Max registers     | `request_policy.max_read_registers`                    | `125`                 | The most registers in one read, from 1 to 125.                                       |
-| Max gap           | `request_policy.max_gap`                               | `125`                 | The widest gap between channels that one read spans. `0` reads only yours.           |
-| Write codes       | `request_policy.write_function`                        | `multiple`            | `multiple` writes with function codes 15 and 16. `single` uses 05 and 06.            |
-| Mask write (FC22) | `request_policy.mask_write_supported`                  | `false`               | Bit writes in a holding register use function code 22, in one request.               |
+| Field                                                  | Default               | Notes                                                                                |
+| ------------------------------------------------------ | --------------------- | ------------------------------------------------------------------------------------ |
+| `connection.transport`                                 |                       | `tcp` for Modbus TCP, or `rtu` for Modbus RTU on a serial port.                      |
+| `connection.address.host`                              |                       | TCP only. An IPv4 address, an IPv6 address, or a hostname.                           |
+| `connection.address.port`                              |                       | TCP only. Absent uses 502.                                                           |
+| `connection.serial_port`                               |                       | RTU only. Such as `/dev/ttyUSB0` or `COM3`.                                          |
+| `connection.baud_rate`                                 | `19200`               | RTU only. See [serial devices](#serial-devices).                                     |
+| `connection.parity`                                    | `"even"`              | RTU only. `none`, `even`, or `odd`.                                                  |
+| `connection.stop_bits`                                 | `1`                   | RTU only. `1` or `2`.                                                                |
+| `rack`                                                 |                       | **Connect from** in the Console. The Driver that connects to the server.             |
+| `connection.unit_id`                                   | `255`, or `1` for RTU | The unit that requests go to: 0 to 255 for TCP, and 1 to 247 for RTU.                |
+| `connection.bytes_swapped`, `connection.words_swapped` | `false`, `false`      | **Byte order** in the Console. Word swap (CDAB). See the table below.                |
+| `connection.timeout`                                   | 1 s                   | The time to connect, and to wait for each reply, from 1 ms to 60 s.                  |
+| `connection.retries`                                   | `1`                   | How many times the Driver sends a request again at once after a fault, from 0 to 10. |
+| `request_policy.delay`                                 | `0`                   | The wait between requests on the connection, from 0 to 5 s.                          |
+| `request_policy.max_read_registers`                    | `125`                 | The most registers in one read, from 1 to 125.                                       |
+| `request_policy.max_write_registers`                   | `123`                 | Not in the Console. The most registers in one write, from 1 to 123.                  |
+| `request_policy.max_read_bits`                         | `2000`                | Not in the Console. The most coils or discrete inputs in one read, from 1 to 2000.   |
+| `request_policy.max_write_bits`                        | `1968`                | Not in the Console. The most coils in one write, from 1 to 1968.                     |
+| `request_policy.max_gap`                               | `125`                 | The widest gap between channels that one read spans. `0` reads only yours.           |
+| `request_policy.write_function`                        | `"multiple"`          | `"multiple"` writes with function codes 15 and 16. `"single"` uses 05 and 06.        |
+| `request_policy.mask_write_supported`                  | `false`               | Bit writes in a holding register use function code 22, in one request.               |
 
 **Byte order** sets the order of every register channel of the server. A channel can
 override it. The letters show the bytes of a 32-bit value in the order the device sends
@@ -192,10 +196,12 @@ them, with A the most significant byte.
 | Little-endian (DCBA) | `True`          | `False`         |
 
 A request that times out or loses its connection is sent again at once, up to
-**Retries** times. When the unit does not reply to three attempts in a row, the Driver
-stops sending requests to it for 10 seconds, so that a unit that is off does not slow
-down the other units on the connection. A connection that fails does not count toward
-the three.
+**Retries** times. A write is never sent again after 3 seconds. When a unit that shares
+its connection with other units does not reply to three attempts in a row, the Driver
+stops sending requests to it for 10 seconds, so that it does not slow down the other
+units. In that time, a command to the unit can get too old, and the write task then
+[drops it](/reference/hardware/tasks#commands-during-an-outage). A connection that fails
+does not count toward the three.
 
 <Divider.Divider x />
 

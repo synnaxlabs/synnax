@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <string>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -29,12 +30,77 @@ TEST(DataSavingWriterMode, testDataSavingEnabled) {
     EXPECT_EQ(mode, synnax::framer::WriterMode::PersistStream);
 }
 
+struct OneGroupCase {
+    std::string name;
+    std::vector<synnax::channel::Channel> channels;
+    std::vector<synnax::channel::Key> keys;
+    std::vector<std::vector<synnax::channel::Key>> groups;
+};
+
+class OneGroupWriterConfigTest : public testing::TestWithParam<OneGroupCase> {};
+
+/// @brief it should group the stored channels and open the writer on the channels
+/// alone.
+TEST_P(OneGroupWriterConfigTest, testGroupsStoredChannels) {
+    const auto &c = GetParam();
+    const auto cfg = one_group_writer_config(
+        c.channels,
+        synnax::framer::WriterMode::PersistStream
+    );
+    EXPECT_EQ(cfg.channels, c.keys);
+    EXPECT_EQ(cfg.time_groups, c.groups);
+    EXPECT_EQ(cfg.mode, synnax::framer::WriterMode::PersistStream);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Cases,
+    OneGroupWriterConfigTest,
+    testing::Values(
+        OneGroupCase{
+            .name = "MixOfVirtualAndStored",
+            .channels = {{.key = 1}, {.key = 2, .is_virtual = true}, {.key = 3}},
+            .keys = {1, 2, 3},
+            .groups = {{1, 3}},
+        },
+        OneGroupCase{
+            .name = "AllStored",
+            .channels = {{.key = 1}, {.key = 2}},
+            .keys = {1, 2},
+            .groups = {{1, 2}},
+        },
+        OneGroupCase{
+            .name = "AllVirtual",
+            .channels =
+                {{.key = 1, .is_virtual = true}, {.key = 2, .is_virtual = true}},
+            .keys = {1, 2},
+            .groups = {},
+        },
+        OneGroupCase{.name = "Empty", .channels = {}, .keys = {}, .groups = {}}
+    ),
+    [](const testing::TestParamInfo<OneGroupCase> &info) { return info.param.name; }
+);
+
 /// @brief it should retry without a limit, at most 5 s apart.
 TEST(UnlimitedRetryConfig, testRetriesWithoutLimit) {
     const auto cfg = unlimited_retry_config("task");
     EXPECT_EQ(cfg.name, "task");
     EXPECT_EQ(cfg.max_retries, x::breaker::RETRY_INFINITELY);
     EXPECT_EQ(cfg.max_interval, 5 * x::telem::SECOND);
+}
+
+/// @brief it should retry a write without a limit, with several tries before a command
+/// gets too old.
+TEST(WriteRetryConfig, RetriesSeveralTimesWithinMaxCommandAge) {
+    const auto cfg = write_retry_config("task");
+    EXPECT_EQ(cfg.name, "task");
+    EXPECT_EQ(cfg.max_retries, x::breaker::RETRY_INFINITELY);
+    EXPECT_EQ(cfg.interval(100), x::telem::SECOND);
+    auto waited = x::telem::TimeSpan::ZERO();
+    std::size_t tries = 1;
+    for (; waited + cfg.interval(tries) < MAX_COMMAND_AGE; tries++)
+        waited = waited + cfg.interval(tries);
+    EXPECT_GE(tries, 5);
+    EXPECT_EQ(write_retry_config("task", 7).max_retries, 7);
 }
 
 /// @brief it should show a license warning at once.
@@ -65,7 +131,7 @@ TEST(CoreWarning, ShowsOtherErrorsAfterTheDelay) {
 /// @brief it should show no warning before the delay, and one once the wait reaches it.
 TEST(CoreWait, WarnsOnceTheWaitReachesTheDelay) {
     CoreWait wait(x::telem::SECOND);
-    const auto t0 = x::telem::TimeStamp(x::telem::SECOND);
+    const auto t0 = x::telem::Timestamp(x::telem::SECOND);
     ASSERT_TRUE(wait.failed(freighter::TRANSPORT, t0).empty());
     ASSERT_EQ(
         wait.failed(freighter::TRANSPORT, t0 + x::telem::SECOND).message,
@@ -76,7 +142,7 @@ TEST(CoreWait, WarnsOnceTheWaitReachesTheDelay) {
 /// @brief it should keep waiting through an open that fails again before the delay.
 TEST(CoreWait, KeepsWaitingThroughAShortOpen) {
     CoreWait wait(x::telem::SECOND);
-    const auto t0 = x::telem::TimeStamp(x::telem::SECOND);
+    const auto t0 = x::telem::Timestamp(x::telem::SECOND);
     ASSERT_TRUE(wait.failed(freighter::TRANSPORT, t0).empty());
     wait.opened(t0 + x::telem::MILLISECOND * 500);
     ASSERT_FALSE(wait.recovered(t0 + x::telem::MILLISECOND * 600));
@@ -88,7 +154,7 @@ TEST(CoreWait, KeepsWaitingThroughAShortOpen) {
 /// @brief it should end the wait once an open lasts the delay.
 TEST(CoreWait, EndsTheWaitAfterALongOpen) {
     CoreWait wait(x::telem::SECOND);
-    const auto t0 = x::telem::TimeStamp(x::telem::SECOND);
+    const auto t0 = x::telem::Timestamp(x::telem::SECOND);
     ASSERT_TRUE(wait.failed(freighter::TRANSPORT, t0).empty());
     wait.opened(t0 + x::telem::SECOND);
     ASSERT_TRUE(wait.recovered(t0 + x::telem::SECOND * 2));
@@ -98,7 +164,7 @@ TEST(CoreWait, EndsTheWaitAfterALongOpen) {
 /// @brief it should forget the wait on reset, as a restart does.
 TEST(CoreWait, ForgetsTheWaitOnReset) {
     CoreWait wait(x::telem::SECOND);
-    const auto t0 = x::telem::TimeStamp(x::telem::SECOND);
+    const auto t0 = x::telem::Timestamp(x::telem::SECOND);
     ASSERT_TRUE(wait.failed(freighter::TRANSPORT, t0).empty());
     wait.reset();
     ASSERT_TRUE(wait.failed(freighter::TRANSPORT, t0 + x::telem::SECOND * 2).empty());
@@ -126,7 +192,7 @@ TEST(CoreWarning, DescribesTheErrorTextAsASentence) {
 /// @brief it should end a license wait as soon as a request opens.
 TEST(CoreWait, EndsALicenseWaitOnOpen) {
     CoreWait wait(x::telem::SECOND * 30);
-    const auto t0 = x::telem::TimeStamp(x::telem::SECOND);
+    const auto t0 = x::telem::Timestamp(x::telem::SECOND);
     ASSERT_FALSE(wait.failed(synnax::errors::LICENSE_MISSING, t0).empty());
     const auto opened = t0 + x::telem::MILLISECOND;
     wait.opened(opened);

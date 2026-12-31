@@ -32,6 +32,7 @@ inline synnax::ni::chassis::Identity identity(const synnax::ni::chassis::Chassis
         .rack = c.rack,
         .serial = c.serial,
         .resource_name = c.resource_name,
+        .alias = c.alias,
         .model = c.model,
     };
 }
@@ -64,6 +65,7 @@ inline synnax::ni::chassis::Chassis merge_identity(
     stored.rack = found.rack;
     stored.serial = found.serial;
     stored.resource_name = found.resource_name;
+    stored.alias = found.alias;
     stored.model = found.model;
     return stored;
 }
@@ -188,7 +190,7 @@ public:
         // Two Drivers that first find the same hardware in one scan window can each
         // create it. Prefer the row on this rack, then the most recently reported one.
         const auto reported = [](const D &res) {
-            return res.status.has_value() ? res.status->time : x::telem::TimeStamp(0);
+            return res.status.has_value() ? res.status->time : x::telem::Timestamp(0);
         };
         const auto it = std::ranges::max_element(matches, [&](const D &a, const D &b) {
             if ((a.rack == found.rack) != (b.rack == found.rack))
@@ -199,7 +201,7 @@ public:
     }
 
     x::errors::Error create(std::vector<D> &created) override {
-        return this->resources().create(created);
+        return this->resources().create(created, {.rename_if_taken = true});
     }
 
     x::errors::Error update_identity(const D &stored, const D &merged) override {

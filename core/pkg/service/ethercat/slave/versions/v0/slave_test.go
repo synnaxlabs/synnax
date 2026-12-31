@@ -104,27 +104,13 @@ var _ = Describe("Slave", func() {
 			"startup_parameters.0.data_type",
 		),
 		Entry(
-			"a read binding without a channel",
-			func(m *v0.Slave) {
-				m.ReadBindings = []v0.ReadBinding{{Index: 0x6000, SubIndex: 1}}
-			},
-			"channel",
-		),
-		Entry(
-			"a write binding without a command channel",
-			func(m *v0.Slave) {
-				m.WriteBindings = []v0.WriteBinding{{Index: 0x7000, SubIndex: 1}}
-			},
-			"command",
-		),
-		Entry(
 			"a zero SYNC0 cycle",
 			func(m *v0.Slave) {
 				m.OpMode = &v0.OpModeChoice{
 					Sync0Cycle: new(telem.TimeSpan(0)),
 				}
 			},
-			"op_mode.sync_0_cycle",
+			"op_mode.sync0_cycle",
 		),
 		Entry(
 			"an over 32-bit SYNC0 cycle",
@@ -133,7 +119,7 @@ var _ = Describe("Slave", func() {
 					Sync0Cycle: new(telem.TimeSpan(4294967296)),
 				}
 			},
-			"op_mode.sync_0_cycle",
+			"op_mode.sync0_cycle",
 		),
 		Entry(
 			"a zero SYNC1 cycle",
@@ -142,7 +128,7 @@ var _ = Describe("Slave", func() {
 					Sync1Cycle: new(telem.TimeSpan(0)),
 				}
 			},
-			"op_mode.sync_1_cycle",
+			"op_mode.sync1_cycle",
 		),
 		Entry(
 			"an over 32-bit SYNC1 cycle",
@@ -151,7 +137,7 @@ var _ = Describe("Slave", func() {
 					Sync1Cycle: new(telem.TimeSpan(4294967296)),
 				}
 			},
-			"op_mode.sync_1_cycle",
+			"op_mode.sync1_cycle",
 		),
 	)
 

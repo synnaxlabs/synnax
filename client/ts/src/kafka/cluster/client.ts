@@ -43,11 +43,7 @@ export const ACTION_CHANNEL_NAME = "sy_kafka_cluster_action_set";
 
 type Stored = Omit<Cluster, "status">;
 
-const schemas = statused.createSchemas(
-  keyZ,
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
@@ -60,7 +56,7 @@ export interface ClientConfig extends statused.Config {}
  * cluster is invalid or its key exists, if its rack does not run Kafka, or if its
  * password or certificates do not exist.
  */
-export class Client extends statused.Client<
+export class Client extends statused.GroupedClient<
   typeof schemas.multiZ,
   Stored,
   Status,
@@ -82,12 +78,7 @@ export class Client extends statused.Client<
       statusZ,
       retrieveResponseZ,
       resourceID,
-      strip: ({ status: _, ...cluster }: Cluster): Stored => cluster,
-      request: {
-        list: { cursor, compare: compareCursors },
-        matches: (d, req) => matches(d, req.where),
-        serverComputed: (req) => serverComputed(req.where),
-      },
+      request: statused.grouped({ cursor, compareCursors, matches, serverComputed }),
       createUnkeyed: true,
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },

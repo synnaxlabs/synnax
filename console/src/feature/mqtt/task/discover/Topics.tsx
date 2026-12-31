@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { icd } from "@synnaxlabs/client";
+import type { icd, mqtt } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
+import { Caret } from "@synnaxlabs/lyra/caret";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -28,7 +28,7 @@ import {
 import pluralize from "pluralize";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { Device } from "@/feature/mqtt/device";
+import { Broker } from "@/feature/mqtt/broker";
 import type { Choices, Reading } from "@/feature/mqtt/task/discover/reuse";
 import { pointerLabel, type Shape, shapesOf } from "@/feature/mqtt/task/entries";
 import type { Leaf } from "@/feature/mqtt/task/leaves";
@@ -54,7 +54,7 @@ const toFilter = (scope: string): string => {
 };
 
 /** A browsed topic with the shapes of its messages, parsed once per listen. */
-export interface ListedTopic extends Omit<Device.KeyedTopic, "shapes"> {
+export interface ListedTopic extends Omit<Broker.KeyedTopic, "shapes"> {
   shapes: Shape[];
 }
 
@@ -159,8 +159,6 @@ export interface Held {
 export interface Reads {
   /** @returns what the shapes of topic read, or undefined when no held message can. */
   readingOf: (topic: ListedTopic) => Reading | undefined;
-  /** @returns whether a search for the ICDs of the stored messages of topic runs. */
-  searching: (topic: string) => boolean;
   /** The choices of each topic, by topic. */
   choices: Map<string, Choices>;
   onChoiceChange: (topic: string, shape: string, choice: icd.MessageKey | null) => void;
@@ -401,8 +399,6 @@ interface TopicValuesProps {
   held?: Held;
   /** What the shapes of the topic read, by position, when a held message can. */
   reading?: Reading;
-  /** Whether a search for the ICDs that the shapes can read runs. */
-  searching?: boolean;
   choices?: Choices;
   onChoiceChange?: (shape: string, choice: icd.MessageKey | null) => void;
   onChange: (value: TopicPick) => void;
@@ -421,7 +417,6 @@ const TopicValues = ({
   whole,
   held,
   reading,
-  searching = false,
   choices = NO_CHOICES,
   onChoiceChange,
   onChange,
@@ -454,7 +449,6 @@ const TopicValues = ({
     const block = own?.block;
     const locked = lockedIndex(shape.leaves, indexOf(shape, own, indexed));
     let note = block?.note;
-    if (note == null && searching) note = ICD.Reuse.SEARCHING;
     if (note == null && shape === format) note = "Used for the format";
     let control: ReactNode;
     const resolved = reading?.resolved[i];
@@ -490,6 +484,7 @@ const TopicValues = ({
         );
     }
     return {
+      key: shape.key,
       title:
         shapes.length > 1 || note != null || control != null
           ? titleOf(shape)
@@ -500,7 +495,7 @@ const TopicValues = ({
       values: shape.leaves.map((l): ICD.Picker.Value => {
         let lock: ICD.Picker.Lock | undefined;
         if (block != null) lock = block.lock;
-        else if (l.pointer === locked) lock = ICD.Picker.INDEX;
+        else if (l.pointer === locked) lock = ICD.Picker.TIME;
         else if (own?.pointers.has(l.pointer) === true) lock = ICD.Picker.TAKEN;
         const notes =
           shape === sent
@@ -589,8 +584,14 @@ const TopicValues = ({
         }
       />
       <Flex.Box y align="start" className={CSS.BE("mqtt-discover", "raw")}>
-        <Button.Button variant="text" size="small" onClick={() => setRaw((r) => !r)}>
-          {raw ? <Icon.Caret.Bottom /> : <Icon.Caret.Right />}
+        <Button.Button
+          variant="text"
+          size="small"
+          gap="small"
+          aria-expanded={raw}
+          onClick={() => setRaw((r) => !r)}
+        >
+          <Caret.Disclosure open={raw} />
           Raw payload
         </Button.Button>
         {raw && (
@@ -628,11 +629,13 @@ export interface TopicListen extends Pick<
 }
 
 /** Listens to the topics that the broker of device publishes. */
-export const useTopicListen = (device: Device.Device): TopicListen => {
+export const useTopicListen = (
+  device: Pick<mqtt.broker.Broker, "key" | "name" | "rack">,
+): TopicListen => {
   const [scope, setScope] = useState("");
   const { result, listen } = ICD.Picker.useListen<Listing>(
     async (client) => {
-      const r = await Device.browseTopics(client, device, toFilter(scope));
+      const r = await Broker.browseTopics(client, device, toFilter(scope));
       const topics = r.topics
         // Sparkplug B payloads are not JSON. They have a tab of their own.
         .filter((t) => !isSparkplugTopic(t.topic))
@@ -765,7 +768,7 @@ export const TopicPicker = ({
 
   const loading = result.variant === "loading";
   let statusText = pluralize("topic", topics.length, true);
-  if (loading) statusText = Device.LISTENING;
+  if (loading) statusText = Broker.LISTENING;
   else if (listing?.truncated === true) statusText += ", list is full";
 
   let pane: ReactNode;
@@ -780,7 +783,6 @@ export const TopicPicker = ({
         whole={whole}
         held={held}
         reading={reads?.readingOf(activeTopic)}
-        searching={reads?.searching(activeTopic.topic)}
         choices={reads?.choices.get(activeTopic.topic)}
         onChoiceChange={(shape, choice) =>
           reads?.onChoiceChange(activeTopic.topic, shape, choice)
@@ -820,7 +822,7 @@ export const TopicPicker = ({
   return (
     <>
       <ICD.Picker.Status
-        duration={Device.BROWSE_DURATION}
+        duration={Broker.BROWSE_DURATION}
         status={statusText}
         loading={loading}
         onListen={listen}

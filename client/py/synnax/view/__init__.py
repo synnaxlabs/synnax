@@ -23,12 +23,15 @@ from synnax.view.actions_gen import (
 from synnax.view.client import Client
 from synnax.view.types_gen import (
     TYPE_RESOURCE_ID,
+    ChannelGrouping,
+    ChannelView,
     Cursor,
     Key,
     Order,
     RangeLayout,
     RangeSort,
     RangeView,
+    StatusSort,
     StatusView,
     Type,
     View,
@@ -40,6 +43,8 @@ from synnax.view.types_gen import (
 __all__ = [
     "TYPE_RESOURCE_ID",
     "Action",
+    "ChannelGrouping",
+    "ChannelView",
     "Client",
     "CreatePayload",
     "Cursor",
@@ -52,6 +57,7 @@ __all__ = [
     "RangeView",
     "RemovePayload",
     "SetPayload",
+    "StatusSort",
     "StatusView",
     "Type",
     "View",

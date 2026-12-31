@@ -38,7 +38,7 @@ var _ = Describe("Tombstone", func() {
 			Group:    &g.Key,
 		}
 		proj := project.Project{Name: "tombstone"}
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := svc.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
@@ -70,8 +70,8 @@ var _ = Describe("Tombstone", func() {
 			apigroup.DeleteRequest{Keys: []group.Key{g.Key}},
 		))
 		Expect(exists(ctx, g.Key)).To(BeFalse())
-		Expect(gorp.NewRetrieve[channel.Key, channel.Tombstone]().
-			Where(gorp.MatchKeys[channel.Key, channel.Tombstone](ch.Key())).
+		Expect(gorp.NewRetrieve[channel.Key, *channel.Tombstone]().
+			Where(gorp.MatchKeys[channel.Key, *channel.Tombstone](ch.Key())).
 			Exists(ctx, db)).To(BeFalse())
 	})
 })

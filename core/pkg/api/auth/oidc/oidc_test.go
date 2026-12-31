@@ -23,9 +23,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/invite"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -63,10 +66,11 @@ func linkAccount(ctx context.Context, token, sub string) oidc.Link {
 var _ = Describe("ServiceConfig", func() {
 	full := func() apioidc.ServiceConfig {
 		return apioidc.ServiceConfig{
-			Auth:    &auth.Service{},
-			OIDC:    &oidc.Service{},
-			Invite:  &invite.Service{},
-			Session: &session.Service{},
+			Auth:     &auth.Service{},
+			OIDC:     &oidc.Service{},
+			Invite:   &invite.Service{},
+			Session:  &session.Service{},
+			Password: &password.Service{},
 		}
 	}
 
@@ -102,6 +106,11 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *apioidc.ServiceConfig) { c.Session = nil },
 				"session: must be non-nil",
 			),
+			Entry(
+				"password",
+				func(c *apioidc.ServiceConfig) { c.Password = nil },
+				"password: must be non-nil",
+			),
 		)
 	})
 
@@ -113,6 +122,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.OIDC).To(BeIdenticalTo(cfg.OIDC))
 			Expect(merged.Invite).To(BeIdenticalTo(cfg.Invite))
 			Expect(merged.Session).To(BeIdenticalTo(cfg.Session))
+			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
 		})
 
 		It("Should keep the receiver's services when the other's are nil", func() {
@@ -122,6 +132,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.OIDC).To(BeIdenticalTo(cfg.OIDC))
 			Expect(merged.Invite).To(BeIdenticalTo(cfg.Invite))
 			Expect(merged.Session).To(BeIdenticalTo(cfg.Session))
+			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
 		})
 	})
 })
@@ -139,8 +150,8 @@ var _ = Describe("Disabled OIDC method", func() {
 		StartRun(other.Run)
 		disabled := newService(MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 			DB: other,
-			Authenticators: map[auth.Method]auth.Authenticator{
-				auth.MethodPassword: passwordSvc,
+			Authenticators: auth.Authenticators{
+				Password: passwordSvc,
 			},
 		})))
 		Expect(disabled.PrepareLink(
@@ -158,7 +169,7 @@ var _ = Describe("OIDC links", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		bob = createUser(ctx, "bob-"+uuid.New().String())
-		bobToken = logIn(ctx, passwordProof(bob.Name, "p"))
+		bobToken = logIn(ctx, passwordProof(bob.Name, "synnax-password"))
 		rootToken = logIn(ctx, passwordProof(creds.Username, creds.Password))
 	})
 
@@ -264,13 +275,39 @@ var _ = Describe("OIDC links", func() {
 			Expect(oidcSvc.NewRetrieve().Where(oidc.MatchKeys(link.Key)).
 				Entry(&oidc.Link{}).Exec(ctx, db)).To(MatchError(query.ErrNotFound))
 			Expect(authSvc.Authenticate(ctx, linkedToken)).Error().
-				To(MatchError(auth.ErrInvalidToken))
+				To(HaveWireType("sy.auth.invalid_token.session_revoked"))
+		})
+		It("Should refuse a login and an invite of a disabled user", func(
+			ctx SpecContext,
+		) {
+			sub := uuid.New().String()
+			linkAccount(ctx, bobToken, sub)
+			invited := createUser(ctx, "invited-"+uuid.New().String())
+			created := MustSucceed(createInvite(
+				authed(ctx, rootToken),
+				apioidc.CreateInviteRequest{User: invited.Key},
+			))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				disable := user.NewSetAction(
+					user.SetPayload{Path: []string{"disabled"}, Value: true},
+				)
+				w := userSvc.NewWriter(tx)
+				return errors.Combine(
+					w.Apply(ctx, bob.Key, disable),
+					w.Apply(ctx, invited.Key, disable),
+				)
+			})).To(Succeed())
+			Expect(authSvc.LogIn(ctx, auth.Proof{
+				Variant: auth.OIDCProof{OIDCCredentials: grantAccount(sub)},
+			})).Error().To(HaveWireType("sy.auth.user_disabled"))
+			Expect(redeem(ctx, created.Token, grantAccount(uuid.New().String()))).
+				Error().To(HaveWireType("sy.auth.user_disabled"))
 		})
 		It("Should deny a user removing another user's link", func(ctx SpecContext) {
 			alice := createUser(ctx, "alice-"+uuid.New().String())
 			link := linkAccount(
 				ctx,
-				logIn(ctx, passwordProof(alice.Name, "p")),
+				logIn(ctx, passwordProof(alice.Name, "synnax-password")),
 				uuid.New().String(),
 			)
 			Expect(unlinkOIDC(

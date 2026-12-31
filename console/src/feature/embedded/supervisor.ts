@@ -9,7 +9,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import z from "zod";
+import * as z from "zod";
 
 /** How a client reaches the embedded Core for the length of one launch. */
 const connectionZ = z.object({

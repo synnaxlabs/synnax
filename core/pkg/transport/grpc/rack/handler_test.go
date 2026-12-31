@@ -73,7 +73,11 @@ var _ = Describe("Retrieve", func() {
 			Where: &svcrack.Where{
 				Or: []svcrack.Where{
 					{Key: &filter.Set[rack.Key]{In: []rack.Key{65537}}},
-					{Integrations: &filter.Contains[string]{Any: []string{"ni"}}},
+					{
+						Integrations: &filter.Contains[svcrack.Integration]{
+							Any: []svcrack.Integration{svcrack.IntegrationNI},
+						},
+					},
 				},
 				Not: &svcrack.Where{Embedded: &filter.Bool{Eq: new(true)}},
 			},
@@ -184,5 +188,20 @@ var _ = Describe("Dispatch", func() {
 		}
 		Expect(translator.Backward(ctx, MustSucceed(translator.Forward(ctx, req)))).
 			To(Equal(req))
+	})
+})
+
+var _ = Describe("Invalid keys", func() {
+	It("Should reject a created rack with a bad group key", func(ctx SpecContext) {
+		transport.RackCreate.BindHandler(func(
+			context.Context,
+			rack.CreateRequest,
+		) (rack.CreateResponse, error) {
+			return rack.CreateResponse{}, nil
+		})
+		Expect(grpcrack.NewRackCreateServiceClient(conn).Exec(
+			ctx,
+			&grpcrack.CreateRequest{Racks: []*rackpb.Rack{{Group: new("bad")}}},
+		)).Error().To(MatchError(ContainSubstring(`"path":["racks"`)))
 	})
 })

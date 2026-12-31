@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, xy } from "@synnaxlabs/x";
+import { box, scheduler, xy } from "@synnaxlabs/x";
 import { type RefObject, useEffect } from "react";
 
 import type { UseDragProps } from "@/cursor/drag";
@@ -78,25 +78,17 @@ export const useVirtualDrag = ({
     const { current: el } = ref;
     // The scope that heard the active gesture start also hears it end.
     let heard: typeof listener = null;
-    let frame: number | null = null;
-    let latest: PointerEvent | null = null;
-
-    const flush = (): void => {
-      frame = null;
-      if (latest == null) return;
-      const e = latest;
-      latest = null;
+    const move = scheduler.throttleToFrame((e: PointerEvent) =>
       callbacksRef.current.onMove?.(
         box.construct(stateRef.current.start, xy.construct(e)),
         e,
-      );
-    };
+      ),
+    );
 
     const handleMove = (e: PointerEvent): void => {
       if (e.pointerId !== stateRef.current.pointerId) return;
       setRef((prev) => ({ ...prev, last: xy.construct(e) }));
-      latest = e;
-      if (frame == null) frame = requestAnimationFrame(flush);
+      move(e);
     };
 
     const handleDown = (e: PointerEvent): void => {
@@ -121,10 +113,7 @@ export const useVirtualDrag = ({
       el.removeEventListener("pointercancel", handleEnd);
       el.onpointermove = null;
       el.releasePointerCapture(e.pointerId);
-      if (frame != null) {
-        cancelAnimationFrame(frame);
-        flush();
-      }
+      move.flush();
       const { start, last } = stateRef.current;
       setRef((prev) => ({ ...prev, pointerId: null }));
       const end = e.type === "pointercancel" ? last : xy.construct(e);
@@ -134,7 +123,7 @@ export const useVirtualDrag = ({
     };
 
     return () => {
-      if (frame != null) cancelAnimationFrame(frame);
+      move.cancel();
       heard?.onEnd();
       el.removeEventListener("pointerdown", handleDown);
       el.removeEventListener("pointerup", handleEnd);

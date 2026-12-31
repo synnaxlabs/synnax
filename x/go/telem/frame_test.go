@@ -15,7 +15,9 @@ import (
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 type AltKey int32
@@ -172,35 +174,6 @@ var _ = Describe("Frame", func() {
 		It("Should work with empty frames", func() {
 			fr := telem.Frame[int32]{}
 			Expect(fr.Count()).To(Equal(0))
-		})
-	})
-
-	Describe("Prepend", func() {
-		It("Should correctly prepend a key and a series to the frame", func() {
-			fr := telem.UnaryFrame[int32](1, telem.NewSeriesV[int32](1, 2, 3))
-			fr = fr.Prepend(2, telem.NewSeriesV[int32](4, 5, 6))
-			Expect(fr.KeysSlice()).To(Equal([]int32{2, 1}))
-			Expect(fr.SeriesSlice()).To(Equal([]telem.Series{
-				telem.NewSeriesV[int32](4, 5, 6),
-				telem.NewSeriesV[int32](1, 2, 3),
-			}))
-		})
-
-		It("Should keep the filter of a filtered frame", func() {
-			fr := telem.MultiFrame(
-				[]int32{1, 2, 3},
-				[]telem.Series{
-					telem.NewSeriesV[int32](1),
-					telem.NewSeriesV[int32](2),
-					telem.NewSeriesV[int32](3),
-				},
-			).KeepKeys(set.New[int32](2))
-			fr = fr.Prepend(9, telem.NewSeriesV[int32](9))
-			Expect(fr.KeysSlice()).To(Equal([]int32{9, 2}))
-			Expect(fr.SeriesSlice()).To(Equal([]telem.Series{
-				telem.NewSeriesV[int32](9),
-				telem.NewSeriesV[int32](2),
-			}))
 		})
 	})
 
@@ -531,6 +504,54 @@ var _ = Describe("Frame", func() {
 			}))
 		})
 
+		It("Should exclude many keys from a frame of many keys", func() {
+			keys := make([]int32, 100)
+			series := make([]telem.Series, 100)
+			for i := range int32(100) {
+				keys[i] = i % 50
+				series[i] = telem.NewSeriesV(i)
+			}
+			excluded := make([]int32, 0, 50)
+			excluded = append(excluded, 2, 1000)
+			for i := range int32(48) {
+				excluded = append(excluded, i)
+			}
+			filtered := telem.MultiFrame(keys, series).ExcludeKeys(excluded)
+			Expect(filtered.KeysSlice()).To(Equal([]int32{48, 49, 48, 49}))
+			Expect(filtered.SeriesSlice()).To(Equal([]telem.Series{
+				telem.NewSeriesV[int32](48),
+				telem.NewSeriesV[int32](49),
+				telem.NewSeriesV[int32](98),
+				telem.NewSeriesV[int32](99),
+			}))
+		})
+
+		It("Should exclude many keys from a frame of few keys", func() {
+			fr := telem.MultiFrame(
+				[]int32{1, 2, 3},
+				[]telem.Series{
+					telem.NewSeriesV[int32](1),
+					telem.NewSeriesV[int32](2),
+					telem.NewSeriesV[int32](3),
+				},
+			)
+			filtered := fr.ExcludeKeys([]int32{2, 4, 5, 6, 7, 8, 9, 10, 11, 12})
+			Expect(filtered.KeysSlice()).To(Equal([]int32{1, 3}))
+		})
+
+		It("Should keep every key when no excluded key is in the frame", func() {
+			keys := make([]int32, 100)
+			series := make([]telem.Series, 100)
+			excluded := make([]int32, 100)
+			for i := range int32(100) {
+				keys[i] = i
+				series[i] = telem.NewSeriesV(i)
+				excluded[i] = 100 + i
+			}
+			filtered := telem.MultiFrame(keys, series).ExcludeKeys(excluded)
+			Expect(filtered.KeysSlice()).To(Equal(keys))
+		})
+
 		It("Should respect masking when excluding keys", func() {
 			fr := telem.MultiFrame(
 				[]int32{1, 2, 3, 4, 5},
@@ -745,6 +766,10 @@ var _ = Describe("Frame", func() {
 
 			series := fr.Get(3)
 			Expect(series.Series).To(BeEmpty())
+		})
+
+		It("Should return no series from an empty frame", func() {
+			Expect(telem.Frame[int32]{}.Get(1).Series).To(BeEmpty())
 		})
 	})
 
@@ -973,6 +998,18 @@ var _ = Describe("Frame", func() {
 			Expect(decoded.Count()).To(Equal(0))
 			Expect(decoded.Len()).To(Equal(int64(0)))
 		})
+
+		DescribeTable(
+			"Should return a validation error when the key and series counts differ",
+			func(data string) {
+				var decoded telem.Frame[int32]
+				Expect(json.Codec.Decode([]byte(data), &decoded)).
+					To(MatchError(validate.ErrValidation))
+				Expect(decoded.Empty()).To(BeTrue())
+			},
+			Entry("more keys", `{"keys":[1,2],"series":[]}`),
+			Entry("more series", `{"keys":[],"series":[{"data_type":"int64"}]}`),
+		)
 	})
 
 	Describe("Len", func() {
@@ -991,8 +1028,8 @@ var _ = Describe("Frame", func() {
 		)
 	})
 
-	Describe("SeriesAt and RawSeriesAt", func() {
-		It("Should correctly get series at index", func() {
+	Describe("RawSeriesAt", func() {
+		It("Should get the series at a raw index", func() {
 			fr := telem.MultiFrame(
 				[]int32{1, 2, 3},
 				[]telem.Series{
@@ -1000,25 +1037,15 @@ var _ = Describe("Frame", func() {
 					telem.NewSeriesV[int32](4, 5, 6),
 					telem.NewSeriesV[int32](7, 8, 9),
 				},
-			)
-
-			Expect(fr.SeriesAt(0)).To(Equal(telem.NewSeriesV[int32](1, 2, 3)))
-			Expect(fr.SeriesAt(1)).To(Equal(telem.NewSeriesV[int32](4, 5, 6)))
-			Expect(fr.SeriesAt(2)).To(Equal(telem.NewSeriesV[int32](7, 8, 9)))
-
-			Expect(fr.SeriesAt(-1)).To(Equal(telem.NewSeriesV[int32](7, 8, 9)))
-			Expect(fr.SeriesAt(-3)).To(Equal(telem.NewSeriesV[int32](1, 2, 3)))
-
-			filtered := fr.KeepKeys(set.New[int32](1, 3))
-			Expect(filtered.SeriesAt(0)).To(Equal(telem.NewSeriesV[int32](1, 2, 3)))
-			Expect(filtered.SeriesAt(1)).To(Equal(telem.NewSeriesV[int32](7, 8, 9)))
-
+			).KeepKeys(set.New[int32](1, 3))
 			Expect(fr.RawSeriesAt(0)).To(Equal(telem.NewSeriesV[int32](1, 2, 3)))
 			Expect(fr.RawSeriesAt(1)).To(Equal(telem.NewSeriesV[int32](4, 5, 6)))
 			Expect(fr.RawSeriesAt(2)).To(Equal(telem.NewSeriesV[int32](7, 8, 9)))
 		})
+	})
 
-		It("Should panic when accessing out of bounds indices", func() {
+	Describe("SetRawSeriesAt", func() {
+		It("Should set the series at a raw index", func() {
 			fr := telem.MultiFrame(
 				[]int32{1, 2},
 				[]telem.Series{
@@ -1026,63 +1053,11 @@ var _ = Describe("Frame", func() {
 					telem.NewSeriesV[int32](4, 5, 6),
 				},
 			)
-
-			Expect(func() { fr.SeriesAt(2) }).To(Panic())
-			Expect(func() { fr.SeriesAt(-3) }).To(Panic())
-
-			filtered := fr.KeepKeys(set.New[int32](1))
-			Expect(func() { filtered.SeriesAt(1) }).To(Panic())
+			replacement := telem.NewSeriesV[int32](20, 21, 22)
+			fr.SetRawSeriesAt(0, replacement)
+			Expect(fr.RawSeriesAt(0)).To(Equal(replacement))
+			Expect(fr.RawSeriesAt(1)).To(Equal(telem.NewSeriesV[int32](4, 5, 6)))
 		})
-	})
-
-	Describe("SetSeriesAt and SetRawSeriesAt", func() {
-		It("Should correctly set series at index", func() {
-			fr := telem.MultiFrame(
-				[]int32{1, 2, 3},
-				[]telem.Series{
-					telem.NewSeriesV[int32](1, 2, 3),
-					telem.NewSeriesV[int32](4, 5, 6),
-					telem.NewSeriesV[int32](7, 8, 9),
-				},
-			)
-
-			newSeries := telem.NewSeriesV[int32](10, 11, 12)
-			fr.SetSeriesAt(1, newSeries)
-			Expect(fr.SeriesAt(1)).To(Equal(newSeries))
-
-			anotherSeries := telem.NewSeriesV[int32](13, 14, 15)
-			fr.SetSeriesAt(-1, anotherSeries)
-			Expect(fr.SeriesAt(2)).To(Equal(anotherSeries))
-
-			filtered := fr.KeepKeys(set.New[int32](1, 3))
-			replacementSeries := telem.NewSeriesV[int32](16, 17, 18)
-			filtered.SetSeriesAt(1, replacementSeries)
-			Expect(filtered.SeriesAt(1)).To(Equal(replacementSeries))
-
-			rawSeries := telem.NewSeriesV[int32](20, 21, 22)
-			fr.SetRawSeriesAt(0, rawSeries)
-			Expect(fr.RawSeriesAt(0)).To(Equal(rawSeries))
-		})
-
-		It("Should panic when accessing a negative index", func() {
-			fr := telem.Frame[int32]{}
-			Expect(func() { fr.SetSeriesAt(-1, telem.Series{}) }).To(Panic())
-		})
-
-		It(
-			"Should panic when accessing an index greater than available series",
-			func() {
-				fr := telem.MultiFrame(
-					[]int32{1, 2, 3},
-					[]telem.Series{
-						telem.NewSeriesV[int32](1, 2, 3),
-						telem.NewSeriesV[int32](4, 5, 6),
-						telem.NewSeriesV[int32](7, 8, 9),
-					},
-				)
-				Expect(func() { fr.SeriesAt(4) }).To(Panic())
-			},
-		)
 	})
 
 	Describe("RawSeries and RawKeys", func() {
@@ -1138,64 +1113,13 @@ var _ = Describe("Frame", func() {
 				telem.NewSeriesV[int32](7, 8, 9),
 			}))
 		})
-	})
 
-	Describe("ShallowCopy", func() {
-		It("Should create a shallow copy of an unmasked frame", func() {
-			original := telem.MultiFrame(
-				[]int32{1, 2, 3},
-				[]telem.Series{
-					telem.NewSeriesV[int32](1, 2, 3),
-					telem.NewSeriesV[int32](4, 5, 6),
-					telem.NewSeriesV[int32](7, 8, 9),
-				},
-			)
-
-			copied := original.ShallowCopy()
-
-			Expect(copied.KeysSlice()).To(Equal(original.KeysSlice()))
-			Expect(copied.SeriesSlice()).To(Equal(original.SeriesSlice()))
-
-			copied = copied.Append(4, telem.NewSeriesV[int32](10, 11, 12))
-			Expect(copied.KeysSlice()).To(HaveLen(4))
-			Expect(original.KeysSlice()).To(HaveLen(3))
-
-			newSeries := telem.NewSeriesV[int32](13, 14, 15)
-			copied.SetSeriesAt(0, newSeries)
-			Expect(copied.SeriesAt(0)).To(Equal(newSeries))
-
-			Expect(original.SeriesAt(0)).NotTo(Equal(newSeries))
-		})
-
-		It("Should preserve masking in the copy", func() {
-			original := telem.MultiFrame(
-				[]int32{1, 2, 3, 4},
-				[]telem.Series{
-					telem.NewSeriesV[int32](1, 2, 3),
-					telem.NewSeriesV[int32](4, 5, 6),
-					telem.NewSeriesV[int32](7, 8, 9),
-					telem.NewSeriesV[int32](10, 11, 12),
-				},
-			)
-
-			filtered := original.KeepKeys(set.New[int32](1, 3))
-			copied := filtered.ShallowCopy()
-
-			Expect(copied.KeysSlice()).To(Equal([]int32{1, 3}))
-			Expect(copied.SeriesSlice()).To(Equal([]telem.Series{
-				telem.NewSeriesV[int32](1, 2, 3),
-				telem.NewSeriesV[int32](7, 8, 9),
-			}))
-
-			furtherFiltered := copied.KeepKeys(set.New[int32](1))
-			Expect(furtherFiltered.KeysSlice()).To(Equal([]int32{1}))
-			Expect(filtered.KeysSlice()).To(Equal([]int32{1, 3}))
-		})
-
-		It("Should handle empty frames", func() {
-			empty := telem.Frame[int32]{}
-			copied := empty.ShallowCopy()
-			Expect(copied.Empty()).To(BeTrue())
+		It("Should keep the spare capacity of the keys", func() {
+			keys := append(make([]int32, 0, 8), 1, 2, 3)
+			series := make([]telem.Series, 3)
+			reinterpreted := telem.MultiFrame(keys, series).UnsafeReinterpretKeysAs[AltKey]()
+			Expect(reinterpreted.RawKeys()).To(Equal([]AltKey{1, 2, 3}))
+			Expect(reinterpreted.RawKeys()).To(HaveCap(8))
 		})
 	})
 
@@ -1297,7 +1221,7 @@ var _ = Describe("Frame", func() {
 			Expect(extended.Count()).To(Equal(100))
 			for i, key := range extended.KeysSlice() {
 				Expect(key).To(Equal(int32(i)))
-				Expect(extended.SeriesAt(i)).To(Equal(telem.NewSeriesV(int32(i))))
+				Expect(SeriesAt(extended, i)).To(Equal(telem.NewSeriesV(int32(i))))
 			}
 		})
 
@@ -1457,177 +1381,6 @@ var _ = Describe("Frame", func() {
 			extended := empty.Extend(masked)
 			Expect(extended.KeysSlice()).To(Equal([]int32{1, 3}))
 			Expect(extended.Count()).To(Equal(2))
-		})
-	})
-
-	Describe("SeriesI", func() {
-		It("Should iterate over all series and indices in an unmasked frame", func() {
-			fr := telem.MultiFrame(
-				[]int32{1, 2, 3},
-				[]telem.Series{
-					telem.NewSeriesV[int32](1, 2, 3),
-					telem.NewSeriesV[int32](4, 5, 6),
-					telem.NewSeriesV[int32](7, 8, 9),
-				},
-			)
-
-			indices := make([]int32, 0)
-			series := make([]telem.Series, 0)
-
-			for i, s := range fr.SeriesI() {
-				indices = append(indices, int32(i))
-				series = append(series, s)
-			}
-
-			Expect(indices).To(Equal([]int32{0, 1, 2}))
-			Expect(series).To(Equal([]telem.Series{
-				telem.NewSeriesV[int32](1, 2, 3),
-				telem.NewSeriesV[int32](4, 5, 6),
-				telem.NewSeriesV[int32](7, 8, 9),
-			}))
-		})
-
-		It("Should respect masking when iterating over series and indices", func() {
-			fr := telem.MultiFrame(
-				[]int32{1, 2, 3, 4, 5},
-				[]telem.Series{
-					telem.NewSeriesV[int32](1, 2, 3),
-					telem.NewSeriesV[int32](4, 5, 6),
-					telem.NewSeriesV[int32](7, 8, 9),
-					telem.NewSeriesV[int32](10, 11, 12),
-					telem.NewSeriesV[int32](13, 14, 15),
-				},
-			)
-
-			filtered := fr.KeepKeys(set.New[int32](1, 3, 5))
-
-			indices := make([]int32, 0)
-			series := make([]telem.Series, 0)
-
-			for i, s := range filtered.SeriesI() {
-				indices = append(indices, int32(i))
-				series = append(series, s)
-			}
-
-			Expect(indices).To(Equal([]int32{0, 1, 2}))
-			Expect(series).To(Equal([]telem.Series{
-				telem.NewSeriesV[int32](1, 2, 3),
-				telem.NewSeriesV[int32](7, 8, 9),
-				telem.NewSeriesV[int32](13, 14, 15),
-			}))
-		})
-
-		It("Should yield the same indices when the sequence is ranged twice", func() {
-			fr := telem.MultiFrame(
-				[]int32{1, 2, 3},
-				[]telem.Series{
-					telem.NewSeriesV[int32](1),
-					telem.NewSeriesV[int32](2),
-					telem.NewSeriesV[int32](3),
-				},
-			)
-			seq := fr.KeepKeys(set.New[int32](1, 3)).SeriesI()
-			for range 2 {
-				indices := make([]int, 0)
-				for i := range seq {
-					indices = append(indices, i)
-				}
-				Expect(indices).To(Equal([]int{0, 1}))
-			}
-		})
-
-		It("Should handle early exits in SeriesI iteration", func() {
-			fr := telem.MultiFrame(
-				[]int32{1, 2, 3, 4, 5},
-				[]telem.Series{
-					telem.NewSeriesV[int32](1, 2, 3),
-					telem.NewSeriesV[int32](4, 5, 6),
-					telem.NewSeriesV[int32](7, 8, 9),
-					telem.NewSeriesV[int32](10, 11, 12),
-					telem.NewSeriesV[int32](13, 14, 15),
-				},
-			)
-
-			// Test early exit
-			count := 0
-			lastIndex := -1
-			lastValue := int32(0)
-
-			for i, s := range fr.SeriesI() {
-				count++
-				lastIndex = i
-				lastValue = s.ValueAt[int32](0)
-				if count == 3 {
-					break
-				}
-			}
-
-			Expect(count).To(Equal(3))
-			Expect(lastIndex).To(Equal(2))
-			Expect(lastValue).To(Equal(int32(7)))
-
-			// Test early exit with masked frame
-			filtered := fr.KeepKeys(set.New[int32](1, 3, 5))
-			count = 0
-			lastIndex = -1
-			lastValue = int32(0)
-
-			for i, s := range filtered.SeriesI() {
-				count++
-				lastIndex = i
-				lastValue = s.ValueAt[int32](0)
-				if count == 2 {
-					break
-				}
-			}
-
-			Expect(count).To(Equal(2))
-			Expect(lastIndex).To(Equal(1))
-			Expect(lastValue).To(Equal(int32(7)))
-		})
-
-		It("Should maintain correct indexing even with sparse filtering", func() {
-			fr := telem.MultiFrame(
-				[]int32{10, 20, 30, 40, 50, 60, 70, 80, 90, 100},
-				[]telem.Series{
-					telem.NewSeriesV[int32](1),
-					telem.NewSeriesV[int32](2),
-					telem.NewSeriesV[int32](3),
-					telem.NewSeriesV[int32](4),
-					telem.NewSeriesV[int32](5),
-					telem.NewSeriesV[int32](6),
-					telem.NewSeriesV[int32](7),
-					telem.NewSeriesV[int32](8),
-					telem.NewSeriesV[int32](9),
-					telem.NewSeriesV[int32](10),
-				},
-			)
-
-			// Select sparse keys
-			filtered := fr.KeepKeys(set.New[int32](10, 50, 90))
-
-			indices := make([]int32, 0)
-			seriesValues := make([]int32, 0)
-
-			for i, s := range filtered.SeriesI() {
-				indices = append(indices, int32(i))
-				seriesValues = append(seriesValues, s.ValueAt[int32](0))
-			}
-
-			// Expect consecutive indices 0, 1, 2 despite filtering out many elements
-			Expect(indices).To(Equal([]int32{0, 1, 2}))
-			Expect(seriesValues).To(Equal([]int32{1, 5, 9}))
-		})
-
-		It("Should handle empty frames", func() {
-			fr := telem.Frame[int32]{}
-
-			hasEntries := false
-			for range fr.SeriesI() {
-				hasEntries = true
-			}
-
-			Expect(hasEntries).To(BeFalse())
 		})
 	})
 

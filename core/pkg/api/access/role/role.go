@@ -13,6 +13,7 @@ package role
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
@@ -41,7 +42,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.access.role")
+	v := validate.New()
 	v.NotNil("rbac", c.RBAC)
 	return v.Error()
 }
@@ -67,12 +68,51 @@ type (
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
 		DispatchKey string `json:"dispatch_key"`
+		// RenameIfTaken gives a role whose name is taken the first free number, such as
+		// "Overview (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken"`
 	}
 	// CreateResponse holds the created roles.
 	CreateResponse struct {
 		Roles []rbacrole.Role `json:"roles"`
 	}
 )
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Roles, func(e rbacrole.Role, _ int) resource.ID {
+		return rbacrole.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the roles of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, rbacrole.Key] {
+	return bind.Replay[CreateResponse, rbacrole.Key]{
+		Index: s.internal.Role.Idempotency(),
+		Keys: func(res CreateResponse) []rbacrole.Key {
+			return lo.Map(
+				res.Roles,
+				func(e rbacrole.Role, _ int) rbacrole.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[rbacrole.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.Role.NewRetrieve().
+				Where(rbacrole.MatchKeys(rec.Keys...)).
+				Entries(&res.Roles).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
+}
 
 // Create creates the roles in the request. It returns a validation error when a role
 // with one of their keys exists.
@@ -81,7 +121,9 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.internal.Role.NewWriter(tx, allowInternal).WithDispatchKey(req.DispatchKey)
+	w := s.internal.Role.NewWriter(tx, allowInternal).
+		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken)
 	if err := w.CreateMany(ctx, &req.Roles); err != nil {
 		return CreateResponse{}, err
 	}

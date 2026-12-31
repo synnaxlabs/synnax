@@ -14,15 +14,23 @@ package v4
 import (
 	"context"
 
+	"github.com/samber/lo"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v3"
+	"github.com/synnaxlabs/x/errors"
 )
 
 func autoMigrateReadConfig(ctx context.Context, old v3.ReadConfig) (ReadConfig, error) {
 	device := migrateReadConfigDevice(ctx, old.Device)
+	channels, err := lo.MapErr(old.Channels, func(v v3.ReadChannel, _ int) (ReadChannel, error) {
+		return MigrateReadChannel(ctx, v)
+	})
+	if err != nil {
+		return ReadConfig{}, err
+	}
 	return ReadConfig{
 		ReadConfig: old.ReadConfig,
 		Device:     device,
-		Channels:   old.Channels,
+		Channels:   channels,
 	}, nil
 }
 
@@ -30,4 +38,51 @@ func autoMigrateWriteConfig(_ context.Context, old v3.WriteConfig) (WriteConfig,
 	return WriteConfig{
 		Channels: old.Channels,
 	}, nil
+}
+
+func autoMigrateReadChannel(_ context.Context, old v3.ReadChannel) (ReadChannel, error) {
+	switch variant := old.Variant.(type) {
+	case nil:
+		return ReadChannel{}, nil
+	case v3.CoilReadChannel:
+		return ReadChannel{Variant: CoilReadChannel{
+			BaseReadChannel: variant.BaseReadChannel,
+		}}, nil
+	case v3.DiscreteInputReadChannel:
+		return ReadChannel{Variant: DiscreteInputReadChannel{
+			BaseReadChannel: variant.BaseReadChannel,
+		}}, nil
+	case v3.HoldingRegisterReadChannel:
+		return ReadChannel{Variant: HoldingRegisterReadChannel{
+			BaseReadChannel: variant.BaseReadChannel,
+			RegisterValue:   variant.RegisterValue,
+		}}, nil
+	case v3.InputRegisterReadChannel:
+		return ReadChannel{Variant: InputRegisterReadChannel{
+			BaseReadChannel: variant.BaseReadChannel,
+			RegisterValue:   variant.RegisterValue,
+		}}, nil
+	case v3.HoldingRegisterStringReadChannel:
+		return ReadChannel{Variant: HoldingRegisterStringReadChannel{
+			BaseReadChannel: variant.BaseReadChannel,
+			RegisterString:  variant.RegisterString,
+		}}, nil
+	case v3.InputRegisterStringReadChannel:
+		return ReadChannel{Variant: InputRegisterStringReadChannel{
+			BaseReadChannel: variant.BaseReadChannel,
+			RegisterString:  variant.RegisterString,
+		}}, nil
+	case v3.HoldingRegisterBitReadChannel:
+		return ReadChannel{Variant: HoldingRegisterBitReadChannel{
+			BaseReadChannel: variant.BaseReadChannel,
+			RegisterBit:     variant.RegisterBit,
+		}}, nil
+	case v3.InputRegisterBitReadChannel:
+		return ReadChannel{Variant: InputRegisterBitReadChannel{
+			BaseReadChannel: variant.BaseReadChannel,
+			RegisterBit:     variant.RegisterBit,
+		}}, nil
+	default:
+		return ReadChannel{}, errors.Newf("unknown ReadChannel variant %T", variant)
+	}
 }

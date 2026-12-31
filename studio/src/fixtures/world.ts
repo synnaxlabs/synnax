@@ -294,7 +294,7 @@ const pastRun = (press: number): Array<Record<string, number>> => {
 };
 
 /** Key of the stand's DAQ card, an NI PXIe module. */
-const DAQ_DEVICE = "01F3A8C2";
+const DAQ_DEVICE = "01f3a8c2-6363-4c1a-9a2e-5b0f2d7e9e21";
 
 /**
  * hardware registers the stand's DAQ card on its own rack with an analog read task that
@@ -305,40 +305,40 @@ const DAQ_DEVICE = "01F3A8C2";
 const hardware = async (
   client: Synnax,
   proj: project.Key,
-  daq: channel.Key,
   key: (name: string) => channel.Key,
 ): Promise<{ rack: rack.Rack; task: task.Task }> => {
   const rack = await client.racks.create({
     name: "Test stand DAQ",
     integrations: ["ni"],
   });
-  await client.devices.create({
+  await client.ni.devices.create({
     key: DAQ_DEVICE,
     rack: rack.key,
     name: "NI PXIe-6363",
-    make: "NI",
+    resourceName: "PXI1Slot2",
     model: "PXIe-6363",
-    location: "PXI1Slot2",
-    configured: true,
-    properties: {
-      is_simulated: false,
-      resource_name: "PXI1Slot2",
-      identifier: "daq",
-      analog_input: {
-        port_count: 32,
-        index: daq,
-        channels: Object.fromEntries(SENSORS.map((s, port) => [String(port), key(s)])),
-      },
-      analog_output: { port_count: 4, state_index: 0, channels: {} },
-      counter_input: { port_count: 4, index: 0, channels: {} },
-      digital_input_output: { port_count: 3, line_counts: [32, 8, 8] },
-      digital_input: { port_count: 3, line_counts: [32, 8, 8], index: 0, channels: {} },
-      digital_output: {
-        port_count: 3,
-        line_counts: [32, 8, 8],
-        state_index: 0,
-        channels: {},
-      },
+    identifier: "daq",
+  });
+  const level = await client.scales.create({
+    name: "Level probe",
+    project: proj,
+    rawUnit: "V",
+    scaledUnit: "%",
+    curve: {
+      type: "map",
+      raw: { lower: 0, upper: 10 },
+      scaled: { lower: 0, upper: 100 },
+    },
+  });
+  const pressure = await client.scales.create({
+    name: "Pressure transducer",
+    project: proj,
+    rawUnit: "V",
+    scaledUnit: "psi",
+    curve: {
+      type: "map",
+      raw: { lower: 0.5, upper: 4.5 },
+      scaled: { lower: 0, upper: 1000 },
     },
   });
   const channels = SENSORS.map((name, port) => {
@@ -354,30 +354,16 @@ const hardware = async (
         ...base,
         type: "ai_voltage" as const,
         terminalConfig: "RSE" as const,
-        range: { lower: 0, upper: 100 },
-        // A 0 to 10 V level probe over the tank's capacity.
-        customScale: {
-          type: "linear" as const,
-          slope: 10,
-          yIntercept: 0,
-          preScaledUnits: "Volts" as const,
-          scaledUnits: "%",
-        },
+        range: { lower: 0, upper: 10 },
+        scale: level.key,
       };
     if (!name.includes("_tc_"))
       return {
         ...base,
         type: "ai_voltage" as const,
         terminalConfig: "RSE" as const,
-        range: { lower: 0, upper: 1000 },
-        // A 0.5 to 4.5 V transducer over 0 to 1000 psi.
-        customScale: {
-          type: "linear" as const,
-          slope: 250,
-          yIntercept: -125,
-          preScaledUnits: "Volts" as const,
-          scaledUnits: "psi",
-        },
+        range: { lower: 0, upper: 5 },
+        scale: pressure.key,
       };
     const cryogenic = name.startsWith("ox");
     return {
@@ -415,9 +401,12 @@ const report = async (
   { rack, task: acquire }: { rack: rack.Rack; task: task.Task },
 ): Promise<void> => {
   await client.statuses.set(rackStatus(rack));
-  await client.statuses.set(
-    deviceStatus(rack.key, { key: DAQ_DEVICE, name: "NI PXIe-6363" }),
-  );
+  const daq = deviceStatus(rack.key, { name: "NI PXIe-6363" });
+  await client.statuses.set({
+    ...daq,
+    owner: ni.device.resourceID(DAQ_DEVICE),
+    details: { ...daq.details, device: DAQ_DEVICE },
+  });
   await client.statuses.set(taskStatus(rack.key, acquire, true));
 };
 
@@ -447,29 +436,13 @@ export const testStand = async ({
   };
   const commanded = [...VALVE_NAMES, START];
   await create([
-    { name: "daq_time", isIndex: true, dataType: "timestamp" },
-    { name: `${LOG}_time`, isIndex: true, dataType: "timestamp" },
-    // Arc stamps commands on wall time, so each command channel gets its own index.
-    ...commanded.map((v) => ({
-      name: `${v}_cmd_time`,
-      isIndex: true,
-      dataType: "timestamp",
-    })),
-  ]);
-  const daq = key("daq_time");
-  await create([
-    ...SENSORS.map((name) => ({ name, dataType: "float32", index: daq })),
-    ...VALVE_NAMES.map((v) => ({ name: `${v}_state`, dataType: "uint8", index: daq })),
-    ...commanded.map((v) => ({
-      name: `${v}_cmd`,
-      dataType: "uint8",
-      index: key(`${v}_cmd_time`),
-    })),
-    { name: LOG, dataType: "string", index: key(`${LOG}_time`) },
+    ...SENSORS.map((name) => ({ name, dataType: "float32" })),
+    ...VALVE_NAMES.map((v) => ({ name: `${v}_state`, dataType: "uint8" })),
+    ...commanded.map((v) => ({ name: `${v}_cmd`, dataType: "uint8" })),
+    { name: LOG, dataType: "string" },
   ]);
 
   const stateChannels = [
-    daq,
     ...SENSORS.map(key),
     ...VALVE_NAMES.map((v) => key(`${v}_state`)),
   ];
@@ -489,7 +462,7 @@ export const testStand = async ({
       ]),
     ]);
     const past = await client.openWriter({ start, channels: stateChannels });
-    await past.write({ [daq]: stamps, ...Object.fromEntries(series) });
+    await past.write({ time: stamps, ...Object.fromEntries(series) });
     await past.close();
     const range = await client.ranges.create({
       name: run.name,
@@ -510,7 +483,7 @@ export const testStand = async ({
   );
   const bundle = new Uint8Array(await new Response(zip.create(files)).arrayBuffer());
   const imported = await client.projects.import(bundle, { filename: "TPC.zip" });
-  const daqHardware = await hardware(client, imported.key, daq, key);
+  const daqHardware = await hardware(client, imported.key, key);
 
   const task = await startArc(
     client,
@@ -521,7 +494,7 @@ export const testStand = async ({
   const writer = await client.openWriter({ start: time, channels: stateChannels });
   const logWriter = await client.openWriter({
     start: time,
-    channels: [key(`${LOG}_time`), key(LOG)],
+    channels: [key(LOG)],
   });
 
   const stand = newStand(180);
@@ -580,9 +553,9 @@ export const testStand = async ({
         for (const v of VALVE_NAMES) push(key(`${v}_state`), stand.state[v]);
       }
       if (stamps.length > 0)
-        await writer.write({ [daq]: stamps, ...Object.fromEntries(values) });
+        await writer.write({ time: stamps, ...Object.fromEntries(values) });
       if (logs.length > 0) {
-        await logWriter.write({ [key(`${LOG}_time`)]: logStamps, [key(LOG)]: logs });
+        await logWriter.write({ time: logStamps, [key(LOG)]: logs });
         logged.push(...logs);
       }
     }

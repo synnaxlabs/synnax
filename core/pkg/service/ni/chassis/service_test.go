@@ -17,6 +17,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
@@ -44,11 +46,11 @@ var _ = Describe("Service", func() {
 	BeforeEach(func(ctx SpecContext) {
 		env = racktestutil.OpenServices(ctx)
 		rackKey = env.Rack.EmbeddedKey
-		svc = MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
+		svc = MustOpen(chassis.OpenService(ctx, hardware.Config{
 			DB:     env.DB,
 			Status: env.Status,
 		}))
-		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
+		devices = MustOpen(device.OpenService(ctx, hardware.Config{
 			DB:     env.DB,
 			Status: env.Status,
 		}))
@@ -58,7 +60,7 @@ var _ = Describe("Service", func() {
 	newChassis := func() chassis.Chassis {
 		return chassis.Chassis{
 			Rack:         rackKey,
-			Name:         "PXIe-1071",
+			Name:         "PXIe-1071 " + uuid.New().String(),
 			Serial:       uuid.New().String(),
 			ResourceName: uuid.New().String(),
 			Model:        "PXIe-1071",
@@ -74,7 +76,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		d := device.Device{
 			Rack:         rackKey,
-			Name:         "PXI-6255",
+			Name:         "PXI-6255 " + uuid.New().String(),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
 			Chassis:      &key,
@@ -104,19 +106,30 @@ var _ = Describe("Service", func() {
 	Describe("OpenService", func() {
 		DescribeTable(
 			"Should reject a config missing a required field",
-			func(ctx SpecContext, field string, unset func(*chassis.ServiceConfig)) {
-				cfg := chassis.ServiceConfig{DB: env.DB, Status: env.Status}
+			func(ctx SpecContext, field string, unset func(*hardware.Config)) {
+				cfg := hardware.Config{DB: env.DB, Status: env.Status}
 				unset(&cfg)
 				Expect(chassis.OpenService(ctx, cfg)).Error().
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
 			},
-			Entry("db", "db", func(c *chassis.ServiceConfig) { c.DB = nil }),
+			Entry("db", "db", func(c *hardware.Config) { c.DB = nil }),
 			Entry(
 				"status",
 				"status",
-				func(c *chassis.ServiceConfig) { c.Status = nil },
+				func(c *hardware.Config) { c.Status = nil },
 			),
 		)
+	})
+
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[chassis.Key]{
+				Keys: []chassis.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
 	})
 
 	Describe("Create", func() {
@@ -417,9 +430,9 @@ var _ = Describe("Service", func() {
 				Message: "Status unknown",
 			}
 			Expect(mDB.WithTx(ctx, func(tx gorp.Tx) error {
-				return mStat.NewMigrationWriter(tx).Set(ctx, stored)
+				return mStat.NewMigrationWriter(tx).Set(ctx, &stored)
 			})).To(Succeed())
-			MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
+			MustOpen(chassis.OpenService(ctx, hardware.Config{
 				DB:     mDB,
 				Status: mStat,
 			}))
@@ -432,4 +445,34 @@ var _ = Describe("Service", func() {
 			Expect(got.Message).To(Equal("Waiting for the Driver"))
 		})
 	})
+
+	racktestutil.DescribeGroups(
+		"chassis",
+		func() racktestutil.Groups[chassis.Key, chassis.Action] {
+			return racktestutil.Groups[chassis.Key, chassis.Action]{
+				Tx:    tx,
+				Racks: env.Rack,
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (chassis.Key, rack.Key, error) {
+					e := newChassis()
+					e.Group = g
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return uuid.Nil(), 0, err
+					}
+					return e.Key, e.Rack, nil
+				},
+				Apply: svc.NewWriter(tx).Apply,
+				Set: func(path string, value any) chassis.Action {
+					return chassis.NewSetAction(
+						chassis.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key chassis.Key) *group.Key {
+					return retrieve(ctx, key).Group
+				},
+			}
+		},
+	)
 })

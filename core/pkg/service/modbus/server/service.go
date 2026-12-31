@@ -14,70 +14,27 @@ package server
 import (
 	"context"
 
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/signals"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
-	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
-	"github.com/synnaxlabs/x/validate"
 )
-
-// ServiceConfig is the configuration for opening a Service.
-type ServiceConfig struct {
-	// DB is the database servers are stored in.
-	//
-	// [REQUIRED]
-	DB *gorp.DB
-	// Status stores each server's status.
-	//
-	// [REQUIRED]
-	Status *status.Service
-	// Signals publishes sy_modbus_server_set, sy_modbus_server_delete, and
-	// sy_modbus_server_action_set.
-	//
-	// [OPTIONAL]
-	Signals *signals.Provider
-	// Instrumentation is used for logging, tracing, and metrics.
-	//
-	// [OPTIONAL]
-	alamos.Instrumentation
-}
-
-var _ config.Config[ServiceConfig] = ServiceConfig{}
-
-// Override implements config.Config.
-func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
-	c.DB = override.Nil(c.DB, other.DB)
-	c.Status = override.Nil(c.Status, other.Status)
-	c.Signals = override.Nil(c.Signals, other.Signals)
-	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
-	return c
-}
-
-// Validate implements config.Config.
-func (c ServiceConfig) Validate() error {
-	v := validate.New("modbus.server")
-	v.NotNil("db", c.DB)
-	v.NotNil("status", c.Status)
-	return v.Error()
-}
 
 // Service stores Modbus servers.
 type Service struct {
-	cfg     ServiceConfig
+	cfg     hardware.Config
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Server]
+	table   *gorp.Table[Key, *Server]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
 
 // OpenService opens a Service. The service must be closed by calling Close.
-func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
-	cfg, err := config.New(ServiceConfig{}, cfgs...)
+func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err error) {
+	cfg, err := config.New(hardware.Config{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -88,11 +45,18 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Server]{
-		DB:              cfg.DB,
-		Name:            tableName,
-		Indexes:         s.indexes.all(),
-		References:      s.indexes.references(),
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Server]{
+		DB:         cfg.DB,
+		Name:       tableName,
+		Indexes:    s.indexes.all(),
+		References: s.indexes.references(),
+		// A channel delete rewrites the server outside any server write, so the service
+		// sends it as a create.
+		OnRewrite: func(_ context.Context, tx gorp.Tx, srv *Server) error {
+			s.state.Dispatcher().
+				Attach(tx, srv.Key, NewCreateAction(CreatePayload{Server: *srv}))
+			return nil
+		},
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err
@@ -120,9 +84,29 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		status:     s.cfg.Status.NewWriter(tx),
 		statuses:   s.cfg.Status,
 		table:      s.table,
+		named:      s.indexes.named(s.table),
+		handled:    s.handled(),
 		dispatcher: s.state.Dispatcher(),
 	}
 }
+
+// handled returns the table of the records with the rule that gives them handles.
+// An upgrade fills them in the order of what each one connects to.
+func (s *Service) handled() group.HandledTable[Key, *Server] {
+	t := s.indexes.handled(s.table)
+	t.OrderOf = func(v *Server) string {
+		return hardware.HandleOrder(v.Rack, addressOf(v.Connection))
+	}
+	return t
+}
+
+// FillHandles gives each stored server with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.handled().Fill(ctx, tx, nil)
+}
+
+// Idempotency returns the idempotency index of Modbus servers.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a query over the stored servers.
 func (s *Service) NewRetrieve() Retrieve {
@@ -130,4 +114,15 @@ func (s *Service) NewRetrieve() Retrieve {
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
 	}
+}
+
+// addressOf returns the address of a TCP connection, or the port of a serial one.
+func addressOf(c Connection) string {
+	switch v := c.Variant.(type) {
+	case TCPConnection:
+		return hardware.AddressText(v.Address)
+	case RtuConnection:
+		return v.SerialPort
+	}
+	return ""
 }

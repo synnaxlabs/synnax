@@ -14,6 +14,7 @@ package color
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -42,7 +43,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.color")
+	v := validate.New()
 	v.NotNil("color", c.Color)
 	return v.Error()
 }
@@ -65,12 +66,51 @@ type CreateRequest struct {
 	Colors []color.Named `json:"colors"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
 	DispatchKey string `json:"dispatch_key"`
+	// RenameIfTaken gives a named color whose name is taken the first free number, such
+	// as "Overview (1)". Without it, a taken name fails the create.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 // CreateResponse holds the created named colors.
 type CreateResponse struct {
 	// Colors are the created named colors, each with its key.
 	Colors []color.Named `json:"colors"`
+}
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Colors, func(e color.Named, _ int) resource.ID {
+		return color.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the named colors of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, color.Key] {
+	return bind.Replay[CreateResponse, color.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []color.Key {
+			return lo.Map(
+				res.Colors,
+				func(e color.Named, _ int) color.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[color.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(color.MatchKeys(rec.Keys...)).
+				Entries(&res.Colors).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
 }
 
 // Create creates the named colors. It returns a validation error when a color is not
@@ -82,6 +122,7 @@ func (s *Service) Create(
 ) (CreateResponse, error) {
 	if err := s.internal.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken).
 		CreateMany(ctx, req.Colors); err != nil {
 		return CreateResponse{}, err
 	}
@@ -131,12 +172,11 @@ func (s *Service) RetrieveBuiltins(
 	return RetrieveBuiltinsResponse{Colors: color.Builtins()}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to one named color. DispatchKey
-// is echoed on the broadcast so the sender recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one named color.
 type DispatchRequest = actions.DispatchRequest[color.Key, color.Action]
 
-// DispatchResponse is the response to a dispatch. Its actions are always empty, as
-// the Core adds none.
+// DispatchResponse carries the actions that the Core added to a dispatch, such as a set
+// of the project that a move into a group of another project needs.
 type DispatchResponse = actions.DispatchResponse[color.Action]
 
 // Dispatch applies the actions to the named color atomically. Subscribers to the named
@@ -146,7 +186,7 @@ func (s *Service) Dispatch(
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	return actions.NoneAdded[color.Action](
+	return actions.Added(
 		s.internal.NewWriter(tx).
 			WithDispatchKey(req.DispatchKey).
 			Apply(ctx, req.Key, req.Actions...),

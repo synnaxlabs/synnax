@@ -131,17 +131,6 @@ var _ = Describe("Translator", func() {
 	})
 })
 
-var _ = Describe("Noop", func() {
-	It("Should not call handlers", func() {
-		var noop observe.Noop[int]
-		called := false
-		noop.OnChange(func(ctx context.Context, v int) {
-			called = true
-		})
-		Expect(called).To(BeFalse())
-	})
-})
-
 var _ = Describe("Merge", func() {
 	It("Should notify on a change to any observable", func(ctx SpecContext) {
 		a, b := observe.New[int](), observe.New[int]()

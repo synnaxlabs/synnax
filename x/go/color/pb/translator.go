@@ -13,11 +13,9 @@ package pb
 
 import "github.com/synnaxlabs/x/color"
 
-// ColorToPB converts a color to its packed protobuf form. It never returns an error.
-func ColorToPB(c color.Color) (*Color, error) { return &Color{Rgba: c.Uint32()}, nil }
+// ColorToPB converts a color to its packed protobuf form.
+func ColorToPB(c color.Color) *Color { return &Color{Rgba: c.Uint32()} }
 
 // ColorFromPB converts a packed protobuf color to a color. A nil message is the zero
-// color. It never returns an error.
-func ColorFromPB(pb *Color) (color.Color, error) {
-	return color.FromUint32(pb.GetRgba()), nil
-}
+// color.
+func ColorFromPB(pb *Color) color.Color { return color.FromUint32(pb.GetRgba()) }

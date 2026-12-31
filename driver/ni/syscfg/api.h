@@ -63,6 +63,13 @@ public:
         NISysCfgResourceHandle *resourceHandle
     ) = 0;
 
+    virtual NISYSCFGCFUNC NextExpertInfo(
+        NISysCfgEnumExpertHandle expertEnumHandle,
+        char expertName[],
+        char displayName[],
+        char version[]
+    ) = 0;
+
     virtual NISYSCFGCFUNC GetResourceProperty(
         NISysCfgResourceHandle resourceHandle,
         NISysCfgResourceProperty propertyID,

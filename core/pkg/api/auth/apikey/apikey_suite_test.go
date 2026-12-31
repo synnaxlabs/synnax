@@ -11,27 +11,25 @@ package apikey_test
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"testing"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	apiapikey "github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
+	authtestutil "github.com/synnaxlabs/synnax/pkg/api/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
-	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
-	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -46,8 +44,9 @@ func TestAPIKey(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
+	// seal seals the tokens of keyed creates in specs.
+	seal        cipher.AEAD
 	db          *gorp.DB
-	node        disttestutil.Node
 	authSvc     *auth.Service
 	passwordSvc *password.Service
 	apiKeySvc   *apikey.Service
@@ -65,53 +64,30 @@ var (
 		apiapikey.RetrieveResponse,
 	]
 	deleteKeys freighter.UnaryHandler[apiapikey.DeleteRequest, struct{}]
+	rotateKey  freighter.UnaryHandler[apiapikey.RotateRequest, apiapikey.CreateResponse]
+	createUser func(context.Context, string, string) user.User
+	grant      func(context.Context, user.Key, access.Action, resource.ID)
 	root       user.User
-	creds      = auth.Credentials{Username: "api-apikey-suite-root", Password: "p"}
+	creds      = auth.Credentials{
+		Username: "api-apikey-suite-root",
+		Password: "synnax-password",
+	}
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	node = disttestutil.NewNode(ctx)
-	db = node.DB
-	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
-		DB:         db,
-		WeakHashes: new(true),
-	}))
-	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
-		DB: db,
-	}))
-	apiKeySvc = MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{DB: db}))
-	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
-		DB: db,
-	}))
-	fixture := MustOpen(rbactestutil.Open(ctx, rbactestutil.Config{
-		DB:     db,
-		User:   userSvc,
-		Status: statusSvc,
-	}))
-	root, _ = MustSucceed2(user.ProvisionRoot(
-		ctx,
-		userSvc,
-		passwordSvc,
-		creds,
-		fixture.RBAC.Builtin.OwnerKey,
+	services := authtestutil.Open(ctx, creds)
+	db, root = services.DB, services.Root
+	passwordSvc, userSvc = services.Password, services.User
+	apiKeySvc, rbacSvc, rackSvc = services.APIKey, services.RBAC, services.Rack
+	authSvc = services.OpenAuth(ctx, nil)
+	createUser, grant = services.CreateUser, services.Grant
+	seal = MustSucceed(cipher.NewGCMWithRandomNonce(
+		MustSucceed(aes.NewCipher(make([]byte, 32))),
 	))
-	rbacSvc, rackSvc = fixture.RBAC, fixture.Rack
-	authSvc = MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
-		DB: db,
-		Authenticators: map[auth.Method]auth.Authenticator{
-			auth.MethodPassword: passwordSvc,
-			auth.MethodAPIKey:   apiKeySvc,
-		},
-	}))
 	apiSvc = newService(authSvc)
-	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders: taskconfig.NewHolders(),
-		DB:      db,
-		RBAC:    rbacSvc,
-		Held:    apiauth.HeldTables(),
-	}))
-	createKey = bind.Write(binder, apiSvc.Create)
+	binder := services.NewBinder()
+	createKey = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	retrieveKeys = bind.Read(binder, func(
 		ctx context.Context,
 		snap bind.Snapshot,
@@ -120,6 +96,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		return apiSvc.Retrieve(ctx, snap, req)
 	})
 	deleteKeys = bind.Write(binder, apiSvc.Delete)
+	rotateKey = bind.Write(binder, apiSvc.Rotate)
 })
 
 func newService(svc *auth.Service) *apiapikey.Service {
@@ -127,6 +104,7 @@ func newService(svc *auth.Service) *apiapikey.Service {
 	return MustSucceed(apiapikey.NewService(apiapikey.ServiceConfig{
 		Auth:   svc,
 		APIKey: apiKeySvc,
+		Seal:   seal,
 	}))
 }
 
@@ -142,33 +120,7 @@ func requestCtx(ctx context.Context) freighter.Context {
 
 func authed(ctx context.Context, token string) freighter.Context {
 	GinkgoHelper()
-	fctx := requestCtx(ctx)
-	fctx.Variant = freighter.VariantUnary
-	fctx.Set(fiber.HeaderAuthorization, "Bearer "+token)
-	var seen freighter.Context
-	MustSucceed(apiauth.Middleware(authSvc).Exec(fctx, freighter.FinalizerFunc(
-		func(c freighter.Context) (freighter.Context, error) {
-			seen = c
-			return c, nil
-		},
-	)))
-	return seen
-}
-
-func createUser(ctx context.Context, username, pwd string) user.User {
-	GinkgoHelper()
-	u := MustSucceed(
-		rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{Name: username}),
-	)
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return passwordSvc.NewWriter(tx).Set(
-			ctx,
-			u.ResourceID(),
-			username,
-			MustSucceed(passwordSvc.Hash(pwd)),
-		)
-	})).To(Succeed())
-	return u
+	return authtestutil.Authed(ctx, authSvc, token)
 }
 
 func passwordProof(username, pwd string) auth.Proof {
@@ -181,16 +133,4 @@ func keyProof(key string) auth.Proof {
 	return auth.Proof{Variant: auth.APIKeyProof{
 		APIKeyCredentials: auth.APIKeyCredentials{Key: key},
 	}}
-}
-
-// grant grants the action on the object to the subject.
-func grant(
-	ctx context.Context,
-	subject user.Key,
-	action access.Action,
-	object resource.ID,
-) {
-	GinkgoHelper()
-	actions := []access.Action{action}
-	MustSucceed(rbactestutil.Grant(ctx, db, rbacSvc, userSvc, subject, actions, object))
 }

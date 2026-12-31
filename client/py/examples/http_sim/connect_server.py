@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 """
-This script connects to an HTTP server by registering it as a device in Synnax.
+This script connects to an HTTP server by registering it in Synnax.
 
 If the server is already connected, the script exits successfully.
 Otherwise, it prompts to create a new HTTP server connection automatically.
@@ -19,7 +19,7 @@ Before running this example:
 2. Start the mock HTTP server:
    uv run python examples/http_sim/server.py
 
-3. Login to Synnax (if not already logged in):
+3. Log in to Synnax (if not already logged in):
    uv run sy login
 
 4. Run this script:
@@ -29,90 +29,53 @@ Configuration:
     Modify the constants below to match your HTTP server.
 """
 
-import sys
-
 import synnax as sy
+from examples.common import registration
+from x import net
 
 # Configuration
 DEVICE_NAME = "HTTP Server"
-HOST = "127.0.0.1:8081"
+HOST = "127.0.0.1"
+PORT = 8081
 
-# Connect to Synnax
 client = sy.Synnax()
 
-print("=" * 70)
-print("HTTP Server Connection Script")
-print("=" * 70)
-print(f"Target Server Name: {DEVICE_NAME}")
-print(f"Host: {HOST}")
-print()
 
-# Check if server already exists
-existing_device = client.devices.retrieve(name=DEVICE_NAME, ignore_not_found=True)
-
-if existing_device is not None:
-    print("✓ Server already connected!")
-    print(f"- Name: {existing_device.name}")
-    print(f"- Key: {existing_device.key}")
-    print(f"- Location: {existing_device.location}")
-    print()
-    print("No action needed - server is ready to use.")
-    print("=" * 70)
-    sys.exit(0)
-
-# Server not found - prompt user for connection method
-print("Server not found")
-print()
-print("Would you like to connect automatically? [Y/N]: ", end="", flush=True)
-
-try:
-    response = input().strip().lower()
-except (KeyboardInterrupt, EOFError):
-    print("\n")
-    response = "n"
-
-if response in ("", "y", "yes"):
-    print()
-    print("Connecting to HTTP server...")
-
-    try:
-        # Get the embedded rack (local driver rack)
-        rack = client.racks.retrieve_embedded_rack("http")
-        print(f"Using rack: {rack.name} (key={rack.key})")
-
-        device = sy.http.Device(
-            host=HOST,
-            secure=False,
+def create() -> list[str]:
+    rack = client.racks.retrieve_embedded("http")
+    print(f"Using rack: {rack.name} (key={rack.key})")
+    created = client.http.servers.create(
+        sy.http.server.Server(
             name=DEVICE_NAME,
             rack=rack.key,
-            health_check=sy.http.HealthCheck(path="/health"),
+            address=net.Address(host=HOST, port=PORT),
+            transport=sy.tls.PlaintextTransport(),
+            health_check=sy.http.server.HealthCheck(path="/health"),
         )
+    )
+    return [
+        f"  - Name: {created.name}",
+        f"  - Key: {created.key}",
+        f"  - Address: {HOST}:{PORT}",
+        f"  - Rack: {rack.name}",
+    ]
 
-        created_device = client.devices.create(device)
 
-        print("✓ Server connected successfully!")
-        print(f"  - Name: {created_device.name}")
-        print(f"  - Key: {created_device.key}")
-        print(f"  - Location: {created_device.location}")
-        print(f"  - Rack: {rack.name}")
-        print()
-        print("Server is ready to use.")
-        print("=" * 70)
-        sys.exit(0)
-
-    except Exception as e:
-        print(f"✗ Failed to connect server: {e}")
-        print()
-        print("Please try connecting manually (see instructions below).")
-        response = "n"  # Fall through to manual instructions
-
-if response in ("n", "no") or response not in ("", "y", "yes"):
-    # Manual connection instructions
-    print()
-    print("To connect manually:")
-    print("1. Open the Synnax Console")
-    print("2. Add a new HTTP server:")
-    print(f"   - Name: {DEVICE_NAME}")
-    print(f"   - Host: {HOST}")
-    print("=" * 70)
-    sys.exit(1)
+registration.connect(
+    title="HTTP Server Connection Script",
+    noun="server",
+    target="HTTP server",
+    details=[f"Target Server Name: {DEVICE_NAME}", f"Address: {HOST}:{PORT}"],
+    find=lambda: next(iter(client.http.servers.retrieve(name=[DEVICE_NAME])), None),
+    describe=lambda server: [
+        f"- Name: {server.name}",
+        f"- Key: {server.key}",
+        f"- Address: {server.address.host}:{server.address.port}",
+    ],
+    create=create,
+    manual=[
+        "2. Add a new HTTP server:",
+        f"   - Name: {DEVICE_NAME}",
+        f"   - Address: {HOST}:{PORT}",
+    ],
+)

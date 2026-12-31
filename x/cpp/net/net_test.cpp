@@ -11,6 +11,7 @@
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/net/json.gen.h"
+#include "x/cpp/net/proto.gen.h"
 #include "x/cpp/net/types.gen.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -83,6 +84,23 @@ TEST(Endpoint, RefusesInvalid) {
         Endpoint::parse(parser);
         ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
     }
+}
+
+/// @brief it should decode the port of an endpoint from protobuf.
+TEST(Endpoint, DecodesPortFromProto) {
+    ::x::net::pb::Endpoint pb;
+    pb.set_host("plc");
+    pb.set_port(502);
+    const auto endpoint = ASSERT_NIL_P(Endpoint::from_proto(pb));
+    EXPECT_EQ(endpoint.port, 502);
+}
+
+/// @brief it should refuse a protobuf port that does not fit in 16 bits.
+TEST(Endpoint, RefusesOutOfRangePortFromProto) {
+    ::x::net::pb::Endpoint pb;
+    pb.set_host("plc");
+    pb.set_port(70000);
+    ASSERT_OCCURRED_AS_P(Endpoint::from_proto(pb), x::errors::DECODE);
 }
 
 /// @brief it should accept an absent host and an IP literal host.

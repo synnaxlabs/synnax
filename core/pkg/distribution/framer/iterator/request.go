@@ -13,6 +13,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/units"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -65,6 +66,14 @@ type Request struct {
 	// API reads it, from the request that opens an iterator of the service layer, so
 	// this layer ignores it.
 	UntimedKeys channel.Keys `json:"untimed_keys"`
+	// Contiguous is true for a reader that uses the alignments of calculated samples
+	// only to pair the series of one frame with their times. The alignments then are
+	// not those of a live stream or of another read, so the reader never joins by them.
+	// As with UntimedKeys, only the API reads it.
+	Contiguous bool `json:"contiguous"`
+	// Units is the unit that the reader gets each channel in. As with UntimedKeys, only
+	// the API reads it.
+	Units units.Selection `json:"units"`
 	// Command is the command to execute on the Iterator.
 	Command Command `json:"command"`
 }
@@ -102,4 +111,7 @@ type Response struct {
 	// Ack is only relevant for variant ResponseVariantAck. Is true if the Iterator
 	// successfully executed the request.
 	Ack bool `json:"ack"`
+	// Units is, in the reply of the API to the request that opens an iterator only, the
+	// selection that gives another reader the same numbers.
+	Units units.Selection `json:"units,omitzero"`
 }

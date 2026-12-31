@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/stratifier"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 )
 
 // edge builds a continuous dataflow edge between two node keys on default
@@ -67,7 +68,7 @@ func collectNodes(members []ir.Member, out *[]ir.Node) {
 func run(prog ir.IR) ir.Scope {
 	diag := &diagnostics.Diagnostics{}
 	diag = stratifier.Stratify(&prog, diag)
-	ExpectWithOffset(1, diag.Ok()).To(BeTrue(), diag.String())
+	ExpectWithOffset(1, diag).To(HaveNoDiagnostics())
 	return prog.Root
 }
 
@@ -436,9 +437,9 @@ var _ = Describe("Stratify", func() {
 		)
 	})
 
-	Describe("Inline routing synth activation", func() {
+	Describe("Anonymous routing synth activation", func() {
 		It(
-			"Should bump an inline synth past its non-inline activator",
+			"Should bump an anonymous synth past its outer activator",
 			func() {
 				outerHandle := ir.Handle{Node: "outer_select", Param: "true"}
 				synth := ir.Scope{
@@ -448,7 +449,7 @@ var _ = Describe("Stratify", func() {
 					Activations: []ir.Activation{
 						{On: outerHandle, Kind: ir.EdgeKindConditional},
 					},
-					Strata: []ir.Members{{ir.Member{NodeKey: new("inline_body")}}},
+					Strata: []ir.Members{{ir.Member{NodeKey: new("anonymous_body")}}},
 				}
 				main := ir.Scope{
 					Key:      "main",
@@ -466,9 +467,9 @@ var _ = Describe("Stratify", func() {
 		)
 
 		It(
-			"Should bump a nested inline synth past its outer-inline activator",
+			"Should bump a nested anonymous synth past its outer-anonymous activator",
 			func() {
-				// When one inline synth activates another, the inner synth must
+				// When one anonymous synth activates another, the inner synth must
 				// land one stratum past the outer so it runs after the outer
 				// fires the activation handle in the same cycle.
 				innerHandle := ir.Handle{Node: "inner_select", Param: "true"}
@@ -497,9 +498,9 @@ var _ = Describe("Stratify", func() {
 		)
 
 		It(
-			"Should chain N-level inline synths across consecutive strata",
+			"Should chain N-level anonymous synths across consecutive strata",
 			func() {
-				// A chain of inline synths each activated by the previous level
+				// A chain of anonymous synths each activated by the previous level
 				// must land one stratum apart so each inner body runs in the
 				// cycle immediately after its outer activates.
 				h1 := ir.Handle{Node: "select_0", Param: "true"}
@@ -553,6 +554,44 @@ var _ = Describe("Stratify", func() {
 				Expect(stratumOf(root, "__inline_3")).To(Equal(3))
 			},
 		)
+
+		It("Should give no order to two scopes that start each other", func() {
+			start := func(nodes ...string) []ir.Activation {
+				activations := make([]ir.Activation, len(nodes))
+				for i, n := range nodes {
+					activations[i] = ir.Activation{
+						On:   ir.Handle{Node: n, Param: "output"},
+						Kind: ir.EdgeKindConditional,
+					}
+				}
+				return activations
+			}
+			a := ir.Scope{
+				Key:         "a",
+				Mode:        ir.ScopeModeParallel,
+				Liveness:    ir.LivenessGated,
+				Activations: start("trigger", "b_line"),
+				Strata:      []ir.Members{{ir.Member{NodeKey: new("a_line")}}},
+			}
+			b := ir.Scope{
+				Key:         "b",
+				Mode:        ir.ScopeModeParallel,
+				Liveness:    ir.LivenessGated,
+				Activations: start("a_line"),
+				Strata:      []ir.Members{{ir.Member{NodeKey: new("b_line")}}},
+			}
+			root := run(programOf(
+				[]ir.Member{
+					{Scope: new(a)},
+					{Scope: new(b)},
+					{NodeKey: new("trigger")},
+				},
+				nil,
+			))
+			Expect(stratumOf(root, "trigger")).To(Equal(0))
+			Expect(stratumOf(root, "a")).To(Equal(1))
+			Expect(stratumOf(root, "b")).To(Equal(0))
+		})
 	})
 })
 

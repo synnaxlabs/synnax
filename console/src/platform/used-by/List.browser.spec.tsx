@@ -11,12 +11,13 @@ import {
   channel,
   DataType,
   ranger,
-  type Synnax as Client,
+  type Synnax,
   TimeRange,
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -31,7 +32,14 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Tree } from "@/platform/tree";
 import { UsedBy } from "@/platform/used-by";
-import { createConsoleWrapper, createTestClientWithGrants } from "@/testutil";
+import {
+  centerOf,
+  createConsoleWrapper,
+  createTestClientWithGrants,
+  getBySelector,
+  getCaret,
+  textLeftOf,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -68,7 +76,7 @@ interface RenderListOptions extends Pick<RenderOptions, "onCaughtError"> {
   /** The tree items that open each type of use. */
   items?: Tree.Items;
   /** The client that reads the uses. */
-  as?: Client;
+  as?: Synnax;
 }
 
 /** Renders the list, and returns a function that renders it again with other props. */
@@ -114,6 +122,23 @@ describe("UsedBy.List", () => {
     expect(headings()).toEqual([null]);
   });
 
+  it("should order the numbers in the names of the uses by value", async () => {
+    const base = uniqueName("use");
+    const names = ["10", "2", "1"].map((n) => `${base}-${n}`);
+    const ranges = await Promise.all(names.map((n) => createRange(n)));
+    await renderList({
+      kind: "secret",
+      uses: ranges.map((r) => ({ id: ranger.resourceID(r.key) })),
+    });
+    await screen.findByText(names[0]);
+    const listed = screen.getAllByText((text) => text.startsWith(base));
+    expect(listed.map((el) => el.textContent)).toEqual([
+      `${base}-1`,
+      `${base}-2`,
+      `${base}-10`,
+    ]);
+  });
+
   it("should list the writes, then the reads, each under a heading with its count", async () => {
     const [reader, writer, other] = await Promise.all([
       createChannel(),
@@ -133,6 +158,25 @@ describe("UsedBy.List", () => {
     expect(reads.getByText("2")).toBeTruthy();
     expect(reads.getByText(reader.name)).toBeTruthy();
     expect(reads.getByText(other.name)).toBeTruthy();
+  });
+
+  it("should line up a heading with the uses below it", async () => {
+    const reader = await createChannel();
+    await renderList(
+      { kind: "channel", uses: [read(reader)] },
+      {
+        items: {
+          channel: Tree.createItem({ typeName: "Channel", icon: <Icon.Channel /> }),
+        },
+      },
+    );
+    const use = await screen.findByText(reader.name);
+    const heading = screen.getByRole("button", { name: /^Read by/ });
+    const icon = getBySelector(use.parentElement!, "svg");
+    expect(Math.abs(centerOf(getCaret(heading)) - centerOf(icon))).toBeLessThan(1);
+    expect(
+      Math.abs(textLeftOf(screen.getByText("Read by")) - textLeftOf(use)),
+    ).toBeLessThan(1);
   });
 
   it("should leave out the heading of a direction that no use has", async () => {

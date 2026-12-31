@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { deep, id, semver, TimeStamp } from "@synnaxlabs/x";
+import { deep, id, strings, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import {
   type Config,
@@ -20,8 +20,10 @@ import {
   type Status,
   type StatusDetails,
 } from "@/connection/status";
+import { version } from "@/connection/version";
 import {
   AuthError,
+  BusyError,
   ExpiredLicenseError,
   MissingCredentialsError,
   MissingLicenseError,
@@ -36,6 +38,8 @@ import type { status } from "@/status";
  */
 export type Event =
   | { type: "check.started" }
+  /** The check ended with a result aimed at an earlier state. */
+  | { type: "check.discarded" }
   | { type: "check.success"; info: Info }
   /** `info` comes from a check without auth, when one answered. */
   | { type: "check.failure"; error: Error; attempt: number; info?: Info }
@@ -55,6 +59,10 @@ const CONNECTED = "Connected";
 const CONNECTING = "Connecting";
 const RECONNECTING = "Reconnecting";
 const UNREACHABLE = "Cannot reach Core";
+const BUSY = "Core is busy";
+const BUSY_DESCRIPTION =
+  "The Core is checking too many passwords at the same time. The client keeps " +
+  "trying, and it connects when the Core has a free slot.";
 const INCOMPATIBLE = "Core version not supported";
 const AUTH_FAILED = "Failed to authenticate";
 const STREAM_DENIED = "No live updates";
@@ -112,32 +120,49 @@ const enterError = (
   ...prev,
   variant: "error",
   message,
-  description,
+  description: strings.startSentence(description),
   details: { ...prev.details, ...details },
 });
 
+// The title follows the latest error, so it changes when a busy Core goes down or an
+// unreachable one comes back busy.
+const enterUnreachable = (
+  prev: Status,
+  details: Partial<StatusDetails> = {},
+): ErrorStatus => {
+  const error = details.error ?? prev.details.error;
+  const cause = { ...details, reason: "unreachable" as const };
+  if (BusyError.matches(error)) return enterError(prev, BUSY, cause, BUSY_DESCRIPTION);
+  return enterError(prev, UNREACHABLE, cause, error?.message);
+};
+
 export const isSelfHealing = (reason: Reason): boolean => reason !== "auth";
-
-// A 0.0 major.minor marks a development build, which pairs with anything.
-const isDev = (version: string): boolean => version.startsWith("0.0.");
-
-const isCompatible = (nodeVersion: string, clientVersion: string): boolean =>
-  isDev(nodeVersion) ||
-  isDev(clientVersion) ||
-  semver.equal(clientVersion, nodeVersion, { patchIgnored: true });
 
 // Exceeded skew clears only below this fraction of the threshold, so skew that hovers
 // at the threshold does not flip the flag on every check.
 const CLOCK_SKEW_CLEAR_FRACTION = 0.5;
 
-const isSkewExceeded = (prev: Status, info: Info, config: Config): boolean => {
+type SkewFacts = Pick<StatusDetails, "clockSkew" | "clockSkewExceeded">;
+
+const NO_SKEW: SkewFacts = { clockSkew: TimeSpan.ZERO, clockSkewExceeded: false };
+
+// The skew is off by up to half the round trip. A check too slow to tell whether the
+// skew is excessive keeps the last skew, unless the two differ by more than the
+// round trip.
+const skewFacts = (prev: Status, info: Info, config: Config): SkewFacts => {
+  const { clockSkew, clockSkewExceeded } =
+    prev.details.clusterKey === info.clusterKey ? prev.details : NO_SKEW;
+  const limit = clockSkewExceeded
+    ? config.clockSkewThreshold.mult(CLOCK_SKEW_CLEAR_FRACTION)
+    : config.clockSkewThreshold;
+  const error = info.roundTrip.div(2);
   const skew = info.clockSkew.abs();
-  const { clockSkewThreshold } = config;
-  const { clockSkewExceeded, clusterKey } = prev.details;
-  if (clockSkewExceeded && clusterKey === info.clusterKey)
-    return !skew.lessThan(clockSkewThreshold.mult(CLOCK_SKEW_CLEAR_FRACTION));
-  // A slow round trip is not skew, so only skew beyond its error bound counts.
-  return skew.greaterThan(clockSkewThreshold.add(info.roundTrip.div(2)));
+  const exceeded = skew.greaterThan(limit.add(error));
+  const inSync = skew.add(error).lessThanOrEqual(limit);
+  const changed = info.clockSkew.sub(clockSkew).abs().greaterThan(info.roundTrip);
+  if (exceeded || inSync || changed)
+    return { clockSkew: info.clockSkew, clockSkewExceeded: exceeded };
+  return { clockSkew, clockSkewExceeded };
 };
 
 const checkFacts = (
@@ -150,9 +175,8 @@ const checkFacts = (
   nodeKey: info.nodeKey,
   // the check traverses the auth middleware, so a response is proof of auth
   authenticated: true,
-  clockSkew: info.clockSkew,
-  clockSkewExceeded: isSkewExceeded(prev, info, config),
-  clientServerCompatible: isCompatible(info.nodeVersion, config.clientVersion),
+  ...skewFacts(prev, info, config),
+  clientServerCompatible: version.isCompatible(info.nodeVersion, config.clientVersion),
   license: info.license,
 });
 
@@ -246,7 +270,7 @@ const reduceCheckFailure = (
   config: Config,
   info?: Info,
 ): Status => {
-  if (info != null && !isCompatible(info.nodeVersion, config.clientVersion))
+  if (info != null && !version.isCompatible(info.nodeVersion, config.clientVersion))
     return enterError(
       prev,
       INCOMPATIBLE,
@@ -259,15 +283,12 @@ const reduceCheckFailure = (
       },
       `Client ${config.clientVersion} cannot work with Core ${info.nodeVersion}.`,
     );
-  if (AuthError.matches(error)) return reduceAuthFailure(prev, error);
+  // a busy Core did not reject the credentials, so the check runs again
+  if (AuthError.matches(error) && !BusyError.matches(error))
+    return reduceAuthFailure(prev, error);
   const escalating = prev.variant === "loading";
   if (escalating && attempt >= config.escalateAfter)
-    return enterError(
-      prev,
-      UNREACHABLE,
-      { reason: "unreachable", error },
-      error.message,
-    );
+    return enterUnreachable(prev, { error });
   // an unlicensed or incompatible Core that stops answering is unreachable
   if (
     prev.variant === "success" ||
@@ -276,6 +297,8 @@ const reduceCheckFailure = (
       (prev.details.reason === "unlicensed" || prev.details.reason === "incompatible"))
   )
     return enter(prev, "loading", RECONNECTING, { error });
+  if (prev.variant === "error" && prev.details.reason === "unreachable")
+    return enterUnreachable(prev, { error });
   return update(prev, { error });
 };
 
@@ -292,6 +315,14 @@ const reduceStreamLive = (prev: Status): Status => {
   });
 };
 
+const reduceStreamDenied = (prev: Status): Status => {
+  // The denial can come before the first check answers. The connection settles when a
+  // check tells which cluster this is.
+  if (prev.details.clusterKey === "")
+    return update(prev, { streamDenied: true, streamLive: false });
+  return enterStreamDenied(prev);
+};
+
 const reduceStreamDrop = (prev: Status, error?: Error): Status => {
   if (prev.variant !== "success") return update(prev, { streamLive: false });
   return enter(prev, "loading", RECONNECTING, { streamLive: false, error });
@@ -299,12 +330,7 @@ const reduceStreamDrop = (prev: Status, error?: Error): Status => {
 
 const reduceRetryExhausted = (prev: Status): Status => {
   if (prev.variant !== "loading") return update(prev, { retry: null });
-  return enterError(
-    prev,
-    UNREACHABLE,
-    { reason: "unreachable", retry: null },
-    prev.details.error?.message,
-  );
+  return enterUnreachable(prev, { retry: null });
 };
 
 /**
@@ -316,6 +342,8 @@ export const reduce = (prev: Status, event: Event, config: Config): Status => {
   switch (event.type) {
     case "check.started":
       return update(prev, { checking: true });
+    case "check.discarded":
+      return update(prev, { checking: false });
     case "check.success":
       return update(reduceCheckSuccess(prev, event.info, config), { checking: false });
     case "check.failure":
@@ -328,7 +356,7 @@ export const reduce = (prev: Status, event: Event, config: Config): Status => {
     case "stream.drop":
       return reduceStreamDrop(prev, event.error);
     case "stream.denied":
-      return enterStreamDenied(prev);
+      return reduceStreamDenied(prev);
     case "auth.success":
       // a login after a rejected one brings the connection back up
       if (prev.variant === "error" && prev.details.reason === "auth")

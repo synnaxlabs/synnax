@@ -7,33 +7,34 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { theme } from "@synnaxlabs/lyra/theme";
+import { schematic } from "@synnaxlabs/client";
+import { theme } from "@synnaxlabs/lyra/theme";
 import {
   bounds,
   box,
   color,
   endpoints,
   location,
+  math,
   notation,
-  scale,
+  type scale,
   text,
   xy,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { color as aetherColor } from "@/color/aether";
 import { telem } from "@/telem/aether";
-import { theming } from "@/theming/aether";
-import type { diagram } from "@/vis/diagram/aether";
-import { Draw2D } from "@/vis/draw2d";
+import { draw2d } from "@/vis/draw2d";
+import { fade } from "@/vis/fade/aether";
+import { live } from "@/vis/live/aether";
 import { render } from "@/vis/render";
-import { staleness } from "@/vis/staleness/aether";
 
-const gaugeState = staleness.stateZ.extend({
+const gaugeState = live.stateZ.extend({
   box: box.box,
-  telem: telem.stringSourceSpecZ.default(telem.noopStringSourceSpec),
-  level: text.levelZ.default("p"),
+  telem: telem.numberSourceSpecZ,
+  level: schematic.gaugeSymbolConfigZ.shape.level,
   color: color.colorZ.optional(),
   precision: z.number().default(2),
   minWidth: z.number().default(60),
@@ -42,7 +43,8 @@ const gaugeState = staleness.stateZ.extend({
   location: location.xy.default({ x: "left", y: "center" }),
   units: z.string().default(""),
   bounds: endpoints.endpointsZ.default({ lower: 0, upper: 100 }),
-  barWidth: z.number().default(12), // Width of the gauge bar in pixels
+  // Width of the gauge bar in pixels
+  barWidth: schematic.gaugeSymbolConfigZ.shape.barWidth,
 });
 
 /**
@@ -54,58 +56,63 @@ export const colorFallback = (
   colors: color.Color[],
 ): color.Color => colors.at(0) ?? color.TRANSPARENT;
 
-const CANVAS_VARIANTS: render.Canvas2DVariant[] = ["upper2d", "lower2d"];
+const PASSES = [render.UPPER_2D];
+
+// The arc spans 270 degrees, with a 90 degree gap at the bottom. It starts at the lower
+// left (135 degrees) and runs clockwise.
+const START_ANGLE = (3 * Math.PI) / 4;
+const ANGLE_RANGE = 2 * Math.PI - Math.PI / 2;
+const END_ANGLE = START_ANGLE + ANGLE_RANGE;
+const LABEL_INWARD_SHIFT = 12;
+
+/** What a view gives a gauge to lay out. */
+interface LayoutContext extends render.LayoutContext {
+  /** Maps the coordinates of the gauge's box to canvas pixels. */
+  viewportScale: scale.XY;
+}
+
+interface Layout extends render.BoxedLayout {
+  transform: scale.XY;
+  /** The value, the units, and the bounds. */
+  labels: draw2d.TextProps[];
+  /** The angle where the value arc ends. */
+  valueAngle: number;
+}
 
 interface InternalState {
-  theme: theme.Theme;
-  render: render.Context;
-  telem: telem.StringSource;
-  draw2d: Draw2D;
-  stopListening?: () => void;
-  staleness: staleness.Registration;
-  requestRender: render.Requestor | null;
-  textColor: color.Color;
+  live: live.Live<number>;
   strokeColor: color.Color;
-  gaugeStartAngle: number;
-  gaugeEndAngle: number;
-  gaugeAngleRange: number;
   outerRadius: number;
   innerRadius: number;
   labelRadius: number;
-  labelInwardShift: number;
   minLabelPos: xy.XY;
   maxLabelPos: xy.XY;
   centerPos: xy.XY;
   valueTextPos: xy.XY;
   unitsTextPos: xy.XY;
-  textLevel: text.Level;
-  labelLevel: text.Level;
+  valueFont: string;
+  unitsFont: string;
+  labelFont: string;
 }
 
 export class Gauge
   extends aether.Leaf<typeof gaugeState, InternalState>
-  implements diagram.Element
+  implements render.Element<LayoutContext, Layout>
 {
   static readonly TYPE = "gauge";
   static readonly z = gaugeState;
   override schema = Gauge.z;
+  readonly passes = PASSES;
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
-    i.render = render.Context.use(ctx);
-    i.theme = theming.use(ctx);
-    i.textColor = this.state.color ?? i.theme.colors.gray.l9;
-    i.telem = telem.useSource(ctx, this.state.telem, i.telem);
-    i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.telem);
-    i.stopListening?.();
-    i.stopListening = i.telem.onChange(() => {
-      i.staleness.received();
-      this.requestRender();
-    });
-    i.requestRender = render.useOptionalRequestor(ctx);
+    i.live = new live.Live(ctx, i.live, this, { source: this.state.telem });
+    const { theme: t } = i.live;
 
-    i.strokeColor =
-      this.state.color ?? colorFallback(i.theme, aetherColor.useSeries(ctx));
+    i.strokeColor = fade.ink(
+      this.state.color ?? colorFallback(t, aetherColor.useSeries(ctx)),
+      this.state.faded,
+    );
 
     const b = this.state.box;
     const baseRadius = box.width(b) / 2;
@@ -114,128 +121,132 @@ export class Gauge
     i.outerRadius = baseRadius - 8;
     i.innerRadius = i.outerRadius - barWidth;
 
-    // The arc spans 270 degrees, with a 90 degree gap at the bottom. It starts at the
-    // lower left (135 degrees) and runs clockwise.
-    const gapSize = Math.PI / 2;
-    i.gaugeStartAngle = (3 * Math.PI) / 4;
-    i.gaugeAngleRange = 2 * Math.PI - gapSize;
-    i.gaugeEndAngle = i.gaugeStartAngle + i.gaugeAngleRange;
-
     i.labelRadius = i.outerRadius + 12;
-    i.labelInwardShift = 12;
     i.centerPos = box.center(b);
 
-    const labelY = i.centerPos.y + i.labelRadius * Math.sin(i.gaugeStartAngle) + 6;
+    const labelY = i.centerPos.y + i.labelRadius * Math.sin(START_ANGLE) + 6;
 
     i.minLabelPos = xy.construct(
-      i.centerPos.x + i.labelRadius * Math.cos(i.gaugeStartAngle) + i.labelInwardShift,
+      i.centerPos.x + i.labelRadius * Math.cos(START_ANGLE) + LABEL_INWARD_SHIFT,
       labelY,
     );
 
     i.maxLabelPos = xy.construct(
-      i.centerPos.x + i.labelRadius * Math.cos(i.gaugeEndAngle) - i.labelInwardShift,
+      i.centerPos.x + i.labelRadius * Math.cos(END_ANGLE) - LABEL_INWARD_SHIFT,
       labelY,
     );
 
     i.valueTextPos = xy.translateY(i.centerPos, -6);
     i.unitsTextPos = xy.translateY(i.centerPos, box.height(b) / 9);
 
-    i.textLevel = this.state.level;
-    i.labelLevel = text.downLevel(text.downLevel(i.textLevel));
-
-    this.requestRender();
+    const { level } = this.state;
+    i.valueFont = theme.fontString(t, { level, weight: 450, variant: "numeric" });
+    i.unitsFont = theme.fontString(t, {
+      level: text.downLevel(level),
+      variant: "numeric",
+    });
+    i.labelFont = theme.fontString(t, {
+      level: text.downLevel(text.downLevel(level)),
+      variant: "numeric",
+    });
   }
 
   override afterDelete(): void {
-    const { internal: i } = this;
-    i.stopListening?.();
-    i.staleness?.cleanup();
-    i.telem.cleanup?.();
-    if (i.requestRender == null)
-      i.render.erase(box.construct(this.state.box), xy.ZERO, ...CANVAS_VARIANTS);
-    else i.requestRender("layout");
+    this.internal.live.cleanup();
   }
 
-  private requestRender(): void {
-    const { requestRender } = this.internal;
-    if (requestRender != null) requestRender("layout");
-    else this.render({});
-  }
-
-  render({ viewportScale = scale.XY.IDENTITY }): void {
+  layout({ viewportScale }: LayoutContext): Layout {
     const { internal: i } = this;
-    const upper2d = i.render.upper2d.applyScale(viewportScale);
-    const draw2d = new Draw2D(upper2d, i.theme);
-    const value = i.telem.value().data;
-
+    i.live.fade.step();
+    const { data: value, unit: units, mismatched } = i.live.source.value();
+    const { precision, notation: n } = this.state;
     const { lower, upper } = this.state.bounds;
-    const valueNum = Number(value);
-    const clampedValue = bounds.clamp(bounds.construct(this.state.bounds), valueNum);
+    // The bounds are in the unit that the source was asked for. With no data, or with a
+    // number in another unit, the arc is empty.
+    const clampedValue =
+      Number.isNaN(value) || mismatched === true
+        ? lower
+        : bounds.clamp(bounds.construct(this.state.bounds), value);
     const range = upper - lower;
     const valueRatio = range === 0 ? 0 : (clampedValue - lower) / range;
-    const valueAngle = i.gaugeStartAngle + valueRatio * i.gaugeAngleRange;
-    draw2d.text({
-      align: "center",
-      text: value,
-      position: i.valueTextPos,
-      shade: 10,
-      level: i.textLevel,
+    const { gray } = i.live.theme.colors;
+    const label = (
+      text: string,
+      position: xy.XY,
+      font: string,
+      c: color.Color,
+    ): draw2d.TextProps => ({
+      text,
+      position,
+      font,
+      color: c,
       justify: "center",
-      weight: 450,
-      variant: "numeric",
+      align: "center",
       useAtlas: true,
     });
-    draw2d.text({
-      align: "center",
-      text: this.state.units,
-      position: i.unitsTextPos,
-      shade: 8,
-      level: text.downLevel(i.textLevel),
-      justify: "center",
-      variant: "numeric",
-      useAtlas: true,
+    const labels = [
+      label(
+        Number.isNaN(value) ? "" : notation.stringifyNumber(value, precision, n),
+        i.valueTextPos,
+        i.valueFont,
+        gray.l10,
+      ),
+      label(units ?? this.state.units, i.unitsTextPos, i.unitsFont, gray.l8),
+      label(
+        math.smartRound(lower, this.state.bounds).toString(),
+        i.minLabelPos,
+        i.labelFont,
+        gray.l7,
+      ),
+      label(
+        math.smartRound(upper, this.state.bounds).toString(),
+        i.maxLabelPos,
+        i.labelFont,
+        gray.l7,
+      ),
+    ];
+    const r = i.outerRadius;
+    const ring = box.construct(xy.translate(i.centerPos, { x: -r, y: -r }), {
+      width: 2 * r,
+      height: 2 * r,
     });
+    const drawn = box.bound([
+      ring,
+      ...labels.map((l) => draw2d.textBox(i.live.renderCtx.text, l)),
+    ]);
+    return {
+      box: viewportScale.box(drawn),
+      transform: viewportScale,
+      labels,
+      valueAngle: START_ANGLE + valueRatio * ANGLE_RANGE,
+    };
+  }
 
-    draw2d.text({
-      align: "center",
-      text: lower.toString(),
-      position: i.minLabelPos,
-      shade: 7,
-      level: i.labelLevel,
-      justify: "center",
-      variant: "numeric",
-      useAtlas: true,
-    });
-
-    draw2d.text({
-      align: "center",
-      text: upper.toString(),
-      position: i.maxLabelPos,
-      shade: 7,
-      level: i.labelLevel,
-      justify: "center",
-      variant: "numeric",
-      useAtlas: true,
-    });
-
-    draw2d.circle({
-      stroke: i.theme.colors.gray.l5,
+  draw({ transform, labels, valueAngle }: Layout): void {
+    const { internal: i } = this;
+    const { gray } = i.live.theme.colors;
+    const canvas = i.live.renderCtx.upper2d;
+    canvas.setTransform(transform);
+    canvas.globalAlpha = i.live.fade.opacity;
+    labels.forEach((l) => canvas.text(l));
+    canvas.circle({
+      stroke: gray.l5,
       radius: { inner: i.innerRadius, outer: i.outerRadius },
       position: i.centerPos,
-      angle: { lower: i.gaugeStartAngle, upper: i.gaugeEndAngle },
+      angle: { lower: START_ANGLE, upper: END_ANGLE },
       lineCap: "round",
     });
-
-    draw2d.circle({
+    canvas.circle({
       stroke: i.strokeColor,
       radius: { inner: i.innerRadius, outer: i.outerRadius },
       position: i.centerPos,
-      angle: {
-        lower: i.gaugeStartAngle,
-        upper: valueAngle,
-      },
+      angle: { lower: START_ANGLE, upper: valueAngle },
       lineCap: "round",
     });
+  }
+
+  afterDraw(): void {
+    this.internal.live.continueFade();
   }
 }
 

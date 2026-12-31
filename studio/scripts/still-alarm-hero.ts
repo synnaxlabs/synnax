@@ -15,10 +15,13 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/client";
+import { location } from "@synnaxlabs/x";
 
 import { capture, fixtures } from "@/index";
 
-import { isolateTab, mosaicTab } from "./common/panels";
+import { startSequence } from "./common/coldflow";
+import { favorite } from "./common/explorer";
+import { openBare } from "./common/table";
 
 export const viewport = { width: 1280, height: 800 };
 
@@ -173,20 +176,32 @@ type CellConfig = Cell["config"];
 /** limitTable lays out every reading with its live value, units, and limits. */
 const limitTable = (keys: Map<string, channel.Key>): table.New => {
   let count = 0;
-  const add = (config: CellConfig): Cell => ({ key: `cell-${count++}`, config });
+  const add = (
+    config: CellConfig,
+    format?: Pick<Cell, "align" | "fillColor">,
+  ): Cell => ({
+    key: `cell-${count++}`,
+    config,
+    ...format,
+  });
   const quiet = (value: string): Cell =>
-    add({ variant: "text", value, level: "h5", textColor: QUIET });
+    add({
+      variant: "text",
+      value,
+      textStyle: { type: "fixed", size: 14, weight: 400 },
+      textColor: QUIET,
+    });
   const header = {
     size: HEADER_HEIGHT,
     cells: ["Sensor", "Value", "", "Warning", "Error"].map((value, i) =>
-      add({
-        variant: "text",
-        value,
-        level: "h5",
-        weight: 600,
-        align: i === 0 ? "start" : "center",
-        fillColor: HEADER_FILL,
-      }),
+      add(
+        {
+          variant: "text",
+          value,
+          textStyle: { type: "fixed", size: 14, weight: 600 },
+        },
+        { align: i === 0 ? location.CENTER_LEFT : undefined, fillColor: HEADER_FILL },
+      ),
     ),
   };
   const rows = LIMITS.map((limit) => {
@@ -197,12 +212,19 @@ const limitTable = (keys: Map<string, channel.Key>): table.New => {
     return {
       size: ROW_HEIGHT,
       cells: [
-        add({ variant: "text", value: label, level: "h4", align: "start" }),
+        add(
+          {
+            variant: "text",
+            value: label,
+            textStyle: { type: "fixed", size: 16, weight: 400 },
+          },
+          { align: location.CENTER_LEFT },
+        ),
         add({
-          variant: "value",
+          variant: "readout",
           channel: key,
           precision: 1,
-          level: "h3",
+          textStyle: { type: "fixed", size: 21, weight: 400 },
           redline: { bands: bands(limit) },
         }),
         quiet(units),
@@ -261,71 +283,22 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await capture.logIn(session, world.project);
     await favorite(
       session,
+      "Open status explorer",
       ALARMS.map((a) => a.name),
     );
-    await session.click(page.getByText("Operations", { exact: true }).first());
-    await session.waitFor(page.locator(".pluto-diagram:visible").first());
-    await session.settle(1500);
-    await capture.searchPalette(session, NAME);
-    await session.waitFor(mosaicTab(session, NAME));
-    await isolateTab(session, NAME);
-    const surface = page.locator(".console-mosaic .console-table:visible").first();
-    // Indicators show while editing, so editing goes off before they hide.
-    for (const option of ["Disable editing", "Hide indicators"]) {
-      await capture.contextMenu(session, surface, option);
-      session.endZoom();
-      await session.settle(300);
-    }
+    await openBare(session, NAME);
     // Opened before the coldflow, so the table settles at its final size.
     await capture.openToolbar(session, "status");
 
-    // Starts the Ox Coldflow sequence, as the schematic's Start Sequence button does.
-    const writer = await client.openWriter({
-      start: TimeStamp.now(),
-      channels: ["start_sim_cmd_time", "start_sim_cmd"],
-    });
-    await writer.write({ start_sim_cmd_time: TimeStamp.now(), start_sim_cmd: 1 });
-    await writer.close();
-    await session.waitFor(() => world.logged.includes("OX MPV open"), 3600);
+    await startSequence(session, world, client);
     // The stand runs on wall time once the capture falls behind it.
     await session.settleWall(3000);
 
     // Set again, so the time since each change reads as the alarm history says.
     await client.statuses.set(alarms(await pageNow()));
-    // On the empty part of the main nav, so nothing on screen shows its hover state.
-    await session.moveTo({ x: 26, y: 600 });
-    // Live values draw on wall time, which virtual ticks outrun.
-    await session.settleWall(2500);
-    await session.settle(1200);
-    await session.still("window");
+    await capture.stillWindow(session, { wall: 2500 });
   } finally {
     await client.close();
     await world.stop();
   }
-};
-
-/**
- * favorite opens the status explorer from the palette, favorites each named status in
- * it, and closes the explorer's tab.
- */
-const favorite = async (
-  session: capture.CaptureSession,
-  names: readonly string[],
-): Promise<void> => {
-  const { page } = session;
-  await capture.commandPalette(session, "Open status explorer");
-  for (const name of names) {
-    const item = page.locator(".lyra-list__item").filter({ hasText: name }).first();
-    await session.waitFor(item);
-    await capture.contextMenu(
-      session,
-      item.getByText(name, { exact: true }).first(),
-      "Favorite",
-    );
-    session.endZoom();
-    await session.settle(300);
-  }
-  const tab = page.locator(".console-mosaic .lyra-tabs__tab.lyra--selected").first();
-  await session.click(tab.locator(".lyra-tabs__close").first(), { zoom: false });
-  await session.settle(500);
 };

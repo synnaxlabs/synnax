@@ -108,6 +108,7 @@ func (d Delete[K, E]) exec(ctx context.Context, tx Tx) error {
 		entries  []E
 		q        = d.retrieve.Entries(&entries).SkipMissingKeys()
 	)
+	q.owned = true
 	if err := q.Exec(ctx, tx); err != nil {
 		return err
 	}

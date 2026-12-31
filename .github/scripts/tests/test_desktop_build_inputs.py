@@ -11,12 +11,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import git, init_repo
 
 SCRIPT = Path(__file__).resolve().parents[1] / "desktop_build_inputs.sh"
-
-
-def git(path: Path, *args: str) -> None:
-    subprocess.run(["git", *args], cwd=path, check=True, capture_output=True)
 
 
 def run(path: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -34,9 +31,7 @@ def inputs(path: Path, *args: str) -> dict[str, str]:
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     """A repository at a commit after core/v0.61.3, with a newer tag on a branch."""
-    git(tmp_path, "init", "-q", "-b", "main")
-    git(tmp_path, "config", "user.email", "ci@synnaxlabs.com")
-    git(tmp_path, "config", "user.name", "ci")
+    init_repo(tmp_path)
     for message in ["root", "0.61", "work"]:
         git(tmp_path, "commit", "-q", "--allow-empty", "-m", message)
     git(tmp_path, "tag", "core/v0.61.0", "HEAD~1")
@@ -94,9 +89,7 @@ class TestDesktopBuildInputs:
     def test_should_fail_without_a_reachable_stable_core_tag(
         self, tmp_path: Path
     ) -> None:
-        git(tmp_path, "init", "-q", "-b", "main")
-        git(tmp_path, "config", "user.email", "ci@synnaxlabs.com")
-        git(tmp_path, "config", "user.name", "ci")
+        init_repo(tmp_path)
         git(tmp_path, "commit", "-q", "--allow-empty", "-m", "root")
         result = run(tmp_path)
         assert result.returncode != 0

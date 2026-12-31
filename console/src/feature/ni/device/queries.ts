@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, type Synnax } from "@synnaxlabs/client";
+import { ni, type Synnax, type task } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
 
@@ -111,7 +111,7 @@ const prefixOf = (identifier?: string): string | null =>
 
 /**
  * Gives each NI device with no identifier the first suggested identifier whose channel
- * names no other device, legacy or NI, uses.
+ * names no other NI device, LabJack device, or EtherCAT slave uses.
  */
 export const { useUpdate: useConfigureMany } = Flux.createUpdate<ni.device.Key[]>({
   name: "NI devices",
@@ -119,17 +119,17 @@ export const { useUpdate: useConfigureMany } = Flux.createUpdate<ni.device.Key[]
   update: async ({ client, data: keys }) => {
     for (const key of keys) {
       // A fresh read sees the identifiers that earlier keys saved.
-      const [niDevices, devices] = await Promise.all([
+      const [niDevices, labjackDevices, slaves] = await Promise.all([
         client.ni.devices.retrieve({}),
-        client.devices.retrieve({}),
+        client.labjack.devices.retrieve({}),
+        client.ethercat.slaves.retrieve({}),
       ]);
       const dev = niDevices.find((d) => d.key === key);
       if (dev == null || dev.identifier != null) continue;
       const taken = new Set(
-        [
-          ...niDevices.filter((d) => d.key !== key).map((d) => prefixOf(d.identifier)),
-          ...devices.map(Device.channelPrefix),
-        ].filter((prefix) => prefix != null),
+        [...niDevices.filter((d) => d.key !== key), ...labjackDevices, ...slaves]
+          .map((d) => prefixOf(d.identifier))
+          .filter((prefix) => prefix != null),
       );
       const identifier = Device.firstFreeIdentifier(
         suggestIdentifiers({ location: dev.alias, name: dev.name }),
@@ -160,6 +160,20 @@ export const { useUpdate: useChangeIdentifier } =
       return data;
     },
   });
+
+export const useReplace = Device.createUseReplace({
+  name: RESOURCE_NAME,
+  replace: async (client, { key, replacement, ports }) =>
+    await client.ni.devices.replace(key, replacement, { ports }),
+  affected: (_, key) => [ni.device.resourceID(key)],
+});
+
+/** Returns what a replace of the device would change in its tasks. */
+export const planReplace = async (
+  client: Synnax,
+  { key, replacement, ports }: Device.ReplaceParams,
+): Promise<task.Refit> =>
+  await client.ni.devices.replace(key, replacement, { ports, dryRun: true });
 
 export type DeleteParams = ni.device.Key | ni.device.Key[];
 

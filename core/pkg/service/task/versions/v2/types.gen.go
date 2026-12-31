@@ -101,7 +101,9 @@ type ReadConfig struct {
 	PersistConfig
 	// SampleRate is the per-channel hardware sample rate, in Hertz.
 	SampleRate telem.Rate `json:"sample_rate" msgpack:"sample_rate"`
-	// StreamRate is the rate at which samples are streamed to Synnax, in Hertz.
+	// StreamRate is the rate at which samples are streamed to Synnax, in Hertz. It must
+	// be at most the sample rate. When only one of the two rates is set, the default of
+	// the other one moves to fit it.
 	StreamRate telem.Rate `json:"stream_rate" msgpack:"stream_rate"`
 }
 
@@ -111,12 +113,27 @@ func (r *ReadConfig) SetDefaults() {
 	r.StreamRate = 5
 }
 
+// ValidateSave returns an error wrapping validate.ErrValidation if a field is above the
+// field that bounds it. Validate does not check it, since a stored value can break it.
+func (r ReadConfig) ValidateSave() error {
+	v := validate.New()
+	v.TernaryLinked(
+		"stream_rate",
+		r.StreamRate > r.SampleRate,
+		"must be less than or equal to the sample rate",
+		"sample_rate",
+	)
+	return v.Error()
+}
+
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	v.GreaterThan("sample_rate", r.SampleRate, 0)
+	v.LessThanEq("sample_rate", r.SampleRate, 1000000000)
 	v.GreaterThanEq("stream_rate", r.StreamRate, 0)
+	v.LessThanEq("stream_rate", r.StreamRate, 1000000000)
 	return v.Error()
 }
 
@@ -144,8 +161,9 @@ func (s *ScanConfig) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScanConfig) Validate() error {
-	v := validate.New("ScanConfig")
+	v := validate.New()
 	v.GreaterThan("rate", s.Rate, 0)
+	v.LessThanEq("rate", s.Rate, 1000000000)
 	return v.Error()
 }
 
@@ -391,7 +409,7 @@ func (u Scale) Type() ScaleType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Scale) Validate() error {
-	v := validate.New("Scale")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }

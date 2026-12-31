@@ -79,6 +79,9 @@ func newPlan(cfg Config) plan {
 		if mixed {
 			syncs, p.armsLater, p.laterAfter = &p.later, true, p.freeAfter
 			acks = acks[p.freeAfter:]
+		} else if cfg.SyncErrorsAfter > 0 {
+			syncs, p.armsLater, p.laterAfter = &p.later, true, cfg.SyncErrorsAfter
+			acks = acks[cfg.SyncErrorsAfter:]
 		}
 		syncs.SyncErrorRate = rate(0.02, 0.1, 0.3)
 		syncs.EvictionRate = rate(0, 0.5, 1)

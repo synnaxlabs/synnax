@@ -15,7 +15,6 @@ from synnax.labjack.types import (
     T4,
     T7,
     T8,
-    Device,
     ReadTask,
     WriteTask,
 )
@@ -35,14 +34,6 @@ from synnax.labjack.types_gen import (
     WriteChannel,
     WriteConfig,
 )
-from synnax.task import (
-    LinearScale,
-    MapScale,
-    NoneScale,
-    PolynomialScale,
-    Scale,
-    TableScale,
-)
 
 __all__ = [
     "MAKE",
@@ -55,19 +46,12 @@ __all__ = [
     "BaseReadChannel",
     "BaseWriteChannel",
     "Client",
-    "Device",
     "DigitalReadChannel",
     "DigitalWriteChannel",
-    "LinearScale",
-    "MapScale",
-    "NoneScale",
-    "PolynomialScale",
     "ReadChannel",
     "ReadConfig",
     "ReadTask",
-    "Scale",
     "ScanConfig",
-    "TableScale",
     "TemperatureUnits",
     "ThermocoupleReadChannel",
     "ThermocoupleType",

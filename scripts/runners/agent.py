@@ -28,7 +28,10 @@ session, and the next session connects again from scratch. Runs at the OS's lowe
 CPU and IO priority and exits if another copy is already running.
 
 The GitHub runner is started and stopped by <runner>_gh_cmd. A stop waits for the
-running job to finish. One minute without Synnax at boot starts the runner anyway.
+running job to finish. One minute without Synnax at boot starts the runner anyway. A
+spot interruption notice or a rebalance recommendation in the instance metadata stops
+the runner after its job and keeps it stopped, whatever gh_cmd says, so no new job
+starts on an instance that EC2 is about to reclaim.
 
 Logs in with the API key in the Parameter Store parameter /runner-agents/api-key, read
 with the role of the instance.
@@ -41,7 +44,10 @@ import json
 import os
 import re
 import sys
-from collections.abc import Mapping
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -74,6 +80,14 @@ SCRIPT = Path(__file__).name
 ABBREVIATIONS = {"windows": "win", "build_bot": "build", "tester": "test"}
 # Measured values cannot be taken over and spoofed.
 PUBLISH_AUTHORITY = sy.Authority.ABSOLUTE
+IMDS = "http://169.254.169.254/latest"
+IMDS_TIMEOUT = 2  # seconds
+# Each path is missing (404) until EC2 posts the notice, which it names.
+NOTICES = {
+    "spot/instance-action": "spot interruption notice",
+    "events/recommendations/rebalance": "rebalance recommendation",
+}
+NOTICE_INTERVAL = 15  # seconds
 
 
 def channel_name(source: str, runner: str) -> str:
@@ -93,8 +107,11 @@ class Control(Protocol):
 
     state: bool | None
     sink: Sink | None
+    held: str | None
 
     def apply(self, enabled: bool, why: str) -> None: ...
+
+    def hold(self, why: str) -> None: ...
 
     def listen(self, client: Core, name: str, state: str, sink: Sink) -> None: ...
 
@@ -107,6 +124,69 @@ class ParameterStore(Protocol):
     def get_parameter(
         self, *, Name: str, WithDecryption: bool = ...
     ) -> Mapping[str, Any]: ...
+
+
+def posted(path: str) -> bool:
+    """Whether the instance metadata holds path, read with an IMDSv2 token."""
+    token_request = urllib.request.Request(
+        f"{IMDS}/api/token",
+        method="PUT",
+        headers={"X-aws-ec2-metadata-token-ttl-seconds": "60"},
+    )
+    with urllib.request.urlopen(token_request, timeout=IMDS_TIMEOUT) as resp:
+        token = resp.read().decode()
+    request = urllib.request.Request(
+        f"{IMDS}/meta-data/{path}", headers={"X-aws-ec2-metadata-token": token}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=IMDS_TIMEOUT):
+            return True
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return False
+        raise
+
+
+class Notices:
+    """Holds the runner stopped once the instance metadata holds a notice that EC2
+    will reclaim this spot instance (see Runner.hold).
+
+    :param posted: Whether the instance metadata holds a path.
+    :param clock: Monotonic seconds.
+    """
+
+    def __init__(
+        self,
+        *,
+        posted: Callable[[str], bool] = posted,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.posted = posted
+        self.clock = clock
+        self.notice: str | None = None
+        self.checked: float | None = None
+        self.warned = False
+
+    def read(self) -> str | None:
+        """The notice found, read at most once per NOTICE_INTERVAL. A notice stays."""
+        now = self.clock()
+        if self.notice is not None or (
+            self.checked is not None and now - self.checked < NOTICE_INTERVAL
+        ):
+            return self.notice
+        self.checked = now
+        try:
+            self.notice = next((n for p, n in NOTICES.items() if self.posted(p)), None)
+        except Exception as e:
+            # A machine outside EC2 has no instance metadata.
+            if not self.warned:
+                warn("instance metadata", e)
+                self.warned = True
+        return self.notice
+
+    def step(self, control: Control) -> None:
+        if control.held is None and (notice := self.read()) is not None:
+            control.hold(notice)
 
 
 def runner_name() -> str | None:
@@ -213,6 +293,7 @@ def run(
     """One connected session, sampling until something breaks. Returning hands control
     back to main(), which connects again; nothing here is fatal."""
     client = connect(args, names, control, store)
+    notices = Notices()
     print(f"reporting {sorted(names.values())}", flush=True)
     psutil.cpu_percent(None)
     loop = sy.Loop(INTERVAL)
@@ -264,6 +345,7 @@ def run(
             if control is None or log is None:
                 continue
             control.tick()
+            notices.step(control)
             try:
                 log.write()
             except Exception as e:

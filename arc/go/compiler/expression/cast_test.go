@@ -675,6 +675,8 @@ var _ = Describe("EmitCast", func() {
 		s   = &types.Unit{Dimensions: types.DimTime, Scale: 1e9, Name: "s"}
 		h   = &types.Unit{Dimensions: types.DimTime, Scale: 3600e9, Name: "h"}
 		pa  = &types.Unit{Dimensions: types.DimPressure, Scale: 1, Name: "Pa"}
+		ppa = &types.Unit{Dimensions: types.DimPressure, Scale: 1e-12, Name: "pPa"}
+		gpa = &types.Unit{Dimensions: types.DimPressure, Scale: 1e9, Name: "GPa"}
 		psi = &types.Unit{Dimensions: types.DimPressure, Scale: 6894.76, Name: "psi"}
 		hz  = &types.Unit{Dimensions: types.DimFrequency, Scale: 1, Name: "hz"}
 		khz = &types.Unit{Dimensions: types.DimFrequency, Scale: 1e3, Name: "khz"}
@@ -699,10 +701,23 @@ var _ = Describe("EmitCast", func() {
 			OpF64Const, float64(1e-3), OpF64Mul),
 		Entry("a 32-bit integer by a factor that fits",
 			in(types.I32(), s), in(types.I32(), ms),
-			OpI32Const, int32(1000), OpI32Mul),
+			OpI64ExtendI32S, OpI64Const, int64(1000), OpI64Mul, OpI32WrapI64),
 		Entry("a 32-bit integer by a factor that does not fit",
 			in(types.I32(), h), in(types.I32(), ns),
-			OpF64ConvertI32S, OpF64Const, float64(3600e9), OpF64Mul, OpI32TruncSatF64S),
+			OpI64ExtendI32S, OpI64Const, int64(3600e9), OpI64Mul, OpI32WrapI64),
+		Entry("a 32-bit integer by a factor that is not whole",
+			in(types.I32(), psi), in(types.I32(), pa),
+			OpF64ConvertI32S, OpF64Const, float64(6894.76), OpF64Mul,
+			OpI64TruncSatF64S, OpI32WrapI64),
+		Entry("a 64-bit integer by a factor above its range",
+			in(types.I64(), gpa), in(types.I64(), ppa),
+			OpI64Const, int64(3875820019684212736), OpI64Mul),
+		Entry("a signed 64-bit integer by a divisor above its range",
+			in(types.I64(), ppa), in(types.I64(), gpa),
+			OpI64Const, int64(math.MaxInt64), OpI64DivS),
+		Entry("an unsigned 64-bit integer by a divisor above its range",
+			in(types.U64(), ppa), in(types.U64(), gpa),
+			OpI64Const, int64(-1), OpI64DivU),
 		Entry("an integer by a factor that is not whole",
 			in(types.I64(), psi), in(types.I64(), pa),
 			OpF64ConvertI64S, OpF64Const, float64(6894.76), OpF64Mul,
@@ -716,6 +731,16 @@ var _ = Describe("EmitCast", func() {
 		Entry("a 64-bit integer to a 32-bit integer",
 			in(types.I64(), ms), in(types.I32(), s),
 			OpI64Const, int64(1000), OpI64DivS, OpI32WrapI64),
+		Entry("a 32-bit integer to an 8-bit integer in a larger unit",
+			in(types.I32(), ms), in(types.I8(), s),
+			OpI64ExtendI32S, OpI64Const, int64(1000), OpI64DivS, OpI32WrapI64,
+			OpI32Const, int32(24), OpI32Shl, OpI32Const, int32(24), OpI32ShrS),
+		Entry("an unsigned integer to a signed integer in a larger unit",
+			in(types.U32(), ms), in(types.I32(), s),
+			OpI64ExtendI32U, OpI64Const, int64(1000), OpI64DivS, OpI32WrapI64),
+		Entry("a signed integer to a wider unsigned integer",
+			in(types.I32(), s), in(types.U64(), ms),
+			OpI64ExtendI32S, OpI64Const, int64(1000), OpI64Mul),
 		Entry("an integer to a float", in(types.I32(), s), in(types.F64(), ms),
 			OpF64ConvertI32S, OpF64Const, float64(1000), OpF64Mul),
 		Entry("a float to an integer", in(types.F64(), s), in(types.I64(), ms),

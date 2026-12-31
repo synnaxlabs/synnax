@@ -16,23 +16,10 @@ import { type payload, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, onTestFinished, vi } from "vitest";
-import { userEvent } from "vitest/browser";
 
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import { findDialogTriggerByText } from "@/testutil";
-
-/**
- * @returns an ICD key that the Core lists before random keys. The Core compares keys
- * from the last byte to the first, and these keys differ only in their first bytes.
- * Give an ICD at this key no messages: other specs expect none ahead of theirs.
- */
-export const createFirstKey = (): icd.Key =>
-  `${uuid.create().slice(0, 19)}8000-000000000000`;
-
-/** @returns an ICD key that the Core lists after each key that ends in six 0 bytes. */
-export const createSecondKey = (): icd.Key =>
-  `${uuid.create().slice(0, 19)}8000-000000000001`;
 
 /**
  * Opens the message format field that shows current, searches for term, such as the
@@ -77,7 +64,7 @@ export const pickMessageFormat = async (
 
 /**
  * Opens the message format field that shows current, and clicks its create item named
- * text, such as "New text message".
+ * text, such as "Create text message".
  */
 export const pickNewMessage = async (current: string, text: string): Promise<void> => {
   fireEvent.click(await findDialogTriggerByText(current));
@@ -87,7 +74,7 @@ export const pickNewMessage = async (current: string, text: string): Promise<voi
 };
 
 /**
- * Picks option, such as "New message", in the select of the held message that the
+ * Picks option, such as "Create message", in the select of the held message that the
  * fields of a shape read or send.
  * @param name - The name of the select. It ends with the message that the select shows,
  * so match its start, such as `/^Message of plant\/oven /`.
@@ -202,7 +189,7 @@ export const typeText = async (
   return input;
 };
 
-/** Waits for input to refuse text, then checks that a hover shows error. */
+/** Waits for input to refuse text, then checks that error shows. */
 export const expectRefused = async (
   input: HTMLInputElement,
   text: string,
@@ -210,12 +197,11 @@ export const expectRefused = async (
 ): Promise<void> => {
   await waitFor(() => expect(input.getAttribute("aria-invalid")).toBe("true"));
   expect(input.value).toBe(text);
-  await userEvent.hover(input);
   await screen.findByText(error);
 };
 
 /** @returns a client of the Owner role that can do only the given actions on ICDs. */
-export const createICDClient = async (
+const createICDClient = async (
   client: Synnax,
   actions: access.Action[],
 ): Promise<Synnax> => {
@@ -251,7 +237,12 @@ export const createEntry = async (
   payload: icd.Payload,
   rest: Partial<bus.ReadEntry> = {},
 ): Promise<bus.ReadEntry> => {
-  const message: icd.Message = { key: uuid.create(), name: "Message 1", payload };
+  const message: icd.Message = {
+    key: uuid.create(),
+    name: "Message 1",
+    payload,
+    replies: [],
+  };
   const format = await client.icds.create({
     name: uniqueName("icd"),
     messages: [message],
@@ -275,7 +266,12 @@ export const createTarget = async (
   payload: icd.Payload,
   rest: Partial<bus.WriteTarget> = {},
 ): Promise<bus.WriteTarget> => {
-  const message: icd.Message = { key: uuid.create(), name: "Message 1", payload };
+  const message: icd.Message = {
+    key: uuid.create(),
+    name: "Message 1",
+    payload,
+    replies: [],
+  };
   const format = await client.icds.create({
     name: uniqueName("icd"),
     messages: [message],
@@ -348,4 +344,23 @@ export const holdBatches = (client: Synnax) => {
   });
   onTestFinished(() => held.mockRestore());
   return { held, release };
+};
+
+/**
+ * @returns a new ICD with one text message, whose one delimited field "level" sits at
+ * position 1.
+ * @param name - Prefixes the names of the message and the ICD.
+ */
+export const createTextFormat = async (client: Synnax, name = "line") => {
+  const level = icd.textFieldZ.parse({
+    name: "level",
+    encoding: "delimited",
+    position: 1,
+  });
+  const message = icd.messageZ.parse({
+    name: uniqueName(name),
+    payload: { format: "text", fields: [level] },
+  });
+  const ic = await client.icds.create({ name: uniqueName(name), messages: [message] });
+  return { level, message, ic };
 };

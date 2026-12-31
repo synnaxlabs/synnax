@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/channel"
 import "schemas/synnax/ranger"
 import "schemas/synnax/status"
 import "schemas/x/color"
@@ -22,8 +23,9 @@ Key = uuid {
 }
 
 Type enum {
-    range  = "range"
-    status = "status"
+    range   = "range"
+    status  = "status"
+    channel = "channel"
 
     @doc value "names the resource that a view lists."
 }
@@ -74,8 +76,21 @@ View union on type Type extends Base {
         where status.Where? {
             @doc value "selects the statuses the view shows. An absent where shows all."
         }
+        sort  StatusSort = severity {
+            @doc value "is the order of the statuses."
+        }
 
         @doc value "is a saved view of statuses."
+    }
+    channel {
+        where    channel.Where?  {
+            @doc value "selects the channels the view shows. An absent where shows all."
+        }
+        grouping ChannelGrouping = folder {
+            @doc value "is how the view groups the channels."
+        }
+
+        @doc value "is a saved view of channels."
     }
 
     action Create {
@@ -138,4 +153,41 @@ Where filter View {
 
     @doc value         "is a filter that selects views."
     @go request_output "core/pkg/api/view"
+}
+
+ChannelGrouping enum {
+    folder = "folder" {
+        @doc value "puts each channel under the group it sits in."
+    }
+    device = "device" {
+        @doc value "puts each channel under the device that feeds it or that it drives."
+    }
+    task   = "task" {
+        @doc value "puts each channel under the task that writes it or reads it."
+    }
+    none   = "none" {
+        @doc value "shows the channels with no groups."
+    }
+
+    @doc value "is how a channel view groups its channels."
+}
+
+StatusSort enum {
+    severity = "severity" {
+        @doc value """
+            puts the most severe variant first: error, warning, loading, info, success,
+            then disabled. Statuses with the same variant are in order of name.
+        """
+    }
+    newest   = "newest" {
+        @doc value "puts the status with the latest time first."
+    }
+    oldest   = "oldest" {
+        @doc value "puts the status with the earliest time first."
+    }
+    name     = "name" {
+        @doc value "puts the statuses in order of name."
+    }
+
+    @doc value "is the order of the statuses in a status view."
 }

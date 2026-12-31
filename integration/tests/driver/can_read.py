@@ -44,7 +44,18 @@ class CANRead(BusReadCase[can.ReadTask]):
             name=name, messages=[sy.icd.Message(name="reading", payload=payload)]
         )
 
-    def task(
-        self, *, name: str, device: sy.device.Key, entries: list[sy.bus.ReadEntry]
-    ) -> can.ReadTask:
-        return can.ReadTask(name=name, device=device, entries=entries)
+    def task(self, *, name: str, entries: list[sy.bus.ReadEntry]) -> can.ReadTask:
+        return can.ReadTask(
+            name=name,
+            device=self.client.can.buses.retrieve(name=self.device_name).key,
+            entries=entries,
+        )
+
+    def set_connection(self, *, simulated: bool) -> None:
+        interface = CANSim.interface if simulated else "vcan-missing"
+        self.client.can.buses.dispatch(
+            self.client.can.buses.retrieve(name=self.device_name).key,
+            can.bus.set(
+                can.bus.SetPayload(path=["adapter", "interface"], value=interface)
+            ),
+        )

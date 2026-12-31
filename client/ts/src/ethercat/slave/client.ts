@@ -34,6 +34,7 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/ethercat/slave/where.gen";
+import { project } from "@/project";
 import { statused } from "@/statused";
 import type { util } from "@/util";
 
@@ -43,11 +44,7 @@ export const DELETE_CHANNEL_NAME = "sy_ethercat_slave_delete";
 
 type Stored = Omit<Slave, "status">;
 
-const schemas = statused.createSchemas(
-  keyZ,
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
@@ -83,14 +80,26 @@ export class Client extends statused.Client<
       statusZ,
       retrieveResponseZ,
       resourceID,
-      strip: ({ status: _, ...slave }: Slave): Stored => slave,
       request: {
         list: { cursor, compare: compareCursors },
-        matches: (d, req) => matches(d, req.where),
-        serverComputed: (req) => serverComputed(req.where),
+        matches: (d, req) => matches(project.MEMBER_LINES, d, req.where),
+        serverComputed: (req) => serverComputed(project.MEMBER_LINES, req.where),
       },
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
+  }
+
+  /**
+   * Gives the slave the module of another slave of the same product on its bus, such as
+   * the unit that takes the place of a broken one, then deletes the other slave. The
+   * slave keeps its name, tasks, and channels. The Core first stops the tasks that run
+   * on the bus, and they stay stopped.
+   * @throws {NotFoundError} if either slave does not exist.
+   * @throws {PathError} if the slaves differ in product or bus.
+   * @throws {ValidationError} if a task uses the replacement or does not stop in time.
+   */
+  async replace(key: Key, replacement: Key): Promise<void> {
+    await this.replaceRequest(key, replacement);
   }
 }

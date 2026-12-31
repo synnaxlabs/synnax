@@ -65,6 +65,10 @@ export const ENTERPRISE_NAV: Nav.PageNavNode = {
       name: "Run as a service",
     },
     {
+      href: "/reference/enterprise/git",
+      name: "Connect a Git repository",
+    },
+    {
       href: "/reference/enterprise/production-checklist",
       name: "Production checklist",
     },
@@ -83,6 +87,10 @@ export const ENTERPRISE_NAV: Nav.PageNavNode = {
         {
           href: "/reference/enterprise/driver/container",
           name: "Run in a container",
+        },
+        {
+          href: "/reference/enterprise/driver/core-outages",
+          name: "Core outages",
         },
         {
           href: "/reference/enterprise/driver/cli-reference",

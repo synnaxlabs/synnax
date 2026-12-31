@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
+	"uuid"
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
@@ -26,11 +27,11 @@ import (
 	"github.com/synnaxlabs/x/testutil"
 )
 
-// MoveWriter writes the entries of a service whose entries sit in a project and can
-// sit in a group of that project.
+// MoveWriter writes the entries of a service whose entries sit in a project and can sit
+// in a group of that project.
 type MoveWriter[K gorp.Key, E gorp.Entry[K], A any] interface {
 	// Create creates e and sets its key.
-	Create(ctx context.Context, e *E) error
+	Create(ctx context.Context, e E) error
 	// Delete deletes the entries with the given keys.
 	Delete(ctx context.Context, keys ...K) error
 	// Apply applies acts to the entry with the given key and returns the actions that
@@ -63,10 +64,10 @@ type Moves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]] struct {
 	// SetName returns the action that renames an entry. The specs apply it beside
 	// moves, so it must not move the entry.
 	SetName func(name string) A
-	// The fields below are read only by DescribeAppliedMoves.
-	//
 	// Resource is the resource type of an entry.
 	Resource resource.Type
+	// The fields below are read only by DescribeAppliedMoves and DescribeTieredMoves.
+	//
 	// HasGroup reads the entries with the given keys that sit in a group when grouped
 	// is true, and the entries that do not when it is false.
 	HasGroup func(
@@ -86,14 +87,17 @@ type Moves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]] struct {
 		groups []group.Key,
 		top *resource.ID,
 	) error
+	// NewInGroup returns an entry with the given name in the group g and the project p,
+	// where p is nil for a Core-wide entry. Only DescribeTieredMoves reads it.
+	NewInGroup func(name string, g group.Key, p *project.Key) E
 	// RemoveGroup is the action that moves an entry out of its group.
 	RemoveGroup A
 	// RemoveProject is the action that removes the project of an entry.
 	RemoveProject A
 }
 
-// ItKeepsConcurrentMoves adds the specs of moves in concurrent transactions. noun
-// names one entry in the spec text. moves runs in each spec, after the suite setup.
+// ItKeepsConcurrentMoves adds the specs of moves in concurrent transactions. noun names
+// one entry in the spec text. moves runs in each spec, after the suite setup.
 func ItKeepsConcurrentMoves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]](
 	noun string,
 	moves func() Moves[K, E, A, W],
@@ -117,6 +121,7 @@ func (m Moves[K, E, A, W]) keepAppliedGroup(ctx context.Context) {
 		groups[i] = group.Group{
 			Name:   fmt.Sprintf("Concurrent %d", i),
 			Parent: new(project.ResourceID(m.Project)),
+			Scope:  m.groupScope(),
 		}
 		m.createTempGroup(ctx, &groups[i])
 	}
@@ -155,7 +160,7 @@ func (m Moves[K, E, A, W]) keepAppliedGroup(ctx context.Context) {
 // concurrent applies move it between groups and projects.
 func (m Moves[K, E, A, W]) keepProjectOfGroup(ctx context.Context) {
 	ginkgo.GinkgoHelper()
-	dest := project.Project{Name: "destination"}
+	dest := project.Project{Name: uuid.New().String()}
 	gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return m.Projects.NewWriter(tx).Create(ctx, &dest)
 	})).To(gomega.Succeed())
@@ -168,8 +173,9 @@ func (m Moves[K, E, A, W]) keepProjectOfGroup(ctx context.Context) {
 	groups := make([]group.Group, len(projects))
 	for i, p := range projects {
 		groups[i] = group.Group{
-			Name:   "moving",
+			Name:   "destination",
 			Parent: new(project.ResourceID(p)),
+			Scope:  m.groupScope(),
 		}
 		m.createTempGroup(ctx, &groups[i])
 	}
@@ -211,6 +217,14 @@ func (m Moves[K, E, A, W]) keepProjectOfGroup(ctx context.Context) {
 	wg.Wait()
 }
 
+// groupScope returns the scope of a group that can hold an entry.
+func (m Moves[K, E, A, W]) groupScope() resource.Type {
+	if group.Tiered(m.Resource) {
+		return m.Resource
+	}
+	return resource.TypeProject
+}
+
 // createTempGroup creates g and deletes it when the spec ends.
 func (m Moves[K, E, A, W]) createTempGroup(ctx context.Context, g *group.Group) {
 	ginkgo.GinkgoHelper()
@@ -230,7 +244,7 @@ func (m Moves[K, E, A, W]) createTemp(ctx context.Context, name string) E {
 	ginkgo.GinkgoHelper()
 	e := m.New(name, m.Project)
 	gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return m.NewWriter(tx).Create(ctx, &e)
+		return m.NewWriter(tx).Create(ctx, e)
 	})).To(gomega.Succeed())
 	ginkgo.DeferCleanup(func(ctx ginkgo.SpecContext) {
 		gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {

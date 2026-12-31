@@ -20,12 +20,74 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	server "github.com/synnaxlabs/synnax/pkg/service/modbus/server/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v4"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
+)
+
+var (
+	fullyPopulatedBaseReadChannel = v4.BaseReadChannel{
+		Key:      "test_1",
+		Name:     "test_2",
+		Disabled: true,
+		Channel:  channel.Key(5),
+		Address:  6,
+	}
+	fullyPopulatedRegisterValue = v4.RegisterValue{
+		DataType:     telem.DataType("test_1"),
+		BytesSwapped: new(bool(false)),
+		WordsSwapped: new(bool(true)),
+	}
+	fullyPopulatedRegisterString = v4.RegisterString{Length: 2, BytesSwapped: new(bool(false))}
+	fullyPopulatedRegisterBit    = v4.RegisterBit{Bit: 2}
 )
 
 var _ = Describe("Codec", func() {
+	Describe("ReadChannel", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v4.ReadChannel) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v4.ReadChannel
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("coil variant", v4.ReadChannel{Variant: v4.CoilReadChannel{BaseReadChannel: fullyPopulatedBaseReadChannel}}),
+			Entry("discrete_input variant", v4.ReadChannel{Variant: v4.DiscreteInputReadChannel{BaseReadChannel: fullyPopulatedBaseReadChannel}}),
+			Entry("holding_register variant", v4.ReadChannel{Variant: v4.HoldingRegisterReadChannel{
+				BaseReadChannel: fullyPopulatedBaseReadChannel,
+				RegisterValue:   fullyPopulatedRegisterValue,
+				Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+				Raw:             new(scale.RawReadings{Channel: channel.Key(4)}),
+			}}),
+			Entry("input_register variant", v4.ReadChannel{Variant: v4.InputRegisterReadChannel{
+				BaseReadChannel: fullyPopulatedBaseReadChannel,
+				RegisterValue:   fullyPopulatedRegisterValue,
+				Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+				Raw:             new(scale.RawReadings{Channel: channel.Key(4)}),
+			}}),
+			Entry("holding_register_string variant", v4.ReadChannel{Variant: v4.HoldingRegisterStringReadChannel{
+				BaseReadChannel: fullyPopulatedBaseReadChannel,
+				RegisterString:  fullyPopulatedRegisterString,
+			}}),
+			Entry("input_register_string variant", v4.ReadChannel{Variant: v4.InputRegisterStringReadChannel{
+				BaseReadChannel: fullyPopulatedBaseReadChannel,
+				RegisterString:  fullyPopulatedRegisterString,
+			}}),
+			Entry("holding_register_bit variant", v4.ReadChannel{Variant: v4.HoldingRegisterBitReadChannel{
+				BaseReadChannel: fullyPopulatedBaseReadChannel,
+				RegisterBit:     fullyPopulatedRegisterBit,
+			}}),
+			Entry("input_register_bit variant", v4.ReadChannel{Variant: v4.InputRegisterBitReadChannel{
+				BaseReadChannel: fullyPopulatedBaseReadChannel,
+				RegisterBit:     fullyPopulatedRegisterBit,
+			}}),
+		)
+	})
 	Describe("ReadConfig", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v4.ReadConfig) {
@@ -44,17 +106,7 @@ var _ = Describe("Codec", func() {
 				SampleRate:         telem.Rate(4.5),
 				StreamRate:         telem.Rate(5.5),
 				Device:             new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-				Channels: []v4.ReadChannel{
-					{Variant: v4.CoilReadChannel{
-						BaseReadChannel: v4.BaseReadChannel{
-							Key:      "test_8",
-							Name:     "test_9",
-							Disabled: false,
-							Channel:  channel.Key(12),
-							Address:  13,
-						},
-					}},
-				},
+				Channels:           []v4.ReadChannel{{Variant: v4.CoilReadChannel{BaseReadChannel: fullyPopulatedBaseReadChannel}}},
 			}),
 			Entry("zero values", v4.ReadConfig{
 				Key:                uuid.Nil(),
@@ -75,6 +127,10 @@ var _ = Describe("Codec", func() {
 				Channels:           []v4.ReadChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v4.ReadConfig]()).To(Equal("modbus_read_config"))
+			Expect(types.Name[*v4.ReadConfig]()).To(Equal("modbus_read_config"))
+		})
 	})
 	Describe("WriteConfig", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -88,39 +144,57 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v4.WriteConfig{
-				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				AutoStart:          false,
-				DataSavingDisabled: true,
-				Device:             new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				AutoStart: false,
+				Device:    new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 				Channels: []v4.WriteChannel{
 					{Variant: v4.CoilWriteChannel{
 						BaseWriteChannel: v4.BaseWriteChannel{
-							Key:      "test_6",
-							Name:     "test_7",
-							Disabled: false,
-							Channel:  channel.Key(10),
-							Address:  11,
+							Key:      "test_5",
+							Name:     "test_6",
+							Disabled: true,
+							Channel:  channel.Key(9),
+							Address:  10,
 						},
 					}},
 				},
 			}),
 			Entry("zero values", v4.WriteConfig{
-				Key:                uuid.Nil(),
-				AutoStart:          false,
-				DataSavingDisabled: false,
-				Device:             nil,
-				Channels:           []v4.WriteChannel{},
+				Key:       uuid.Nil(),
+				AutoStart: false,
+				Device:    nil,
+				Channels:  []v4.WriteChannel{},
 			}),
 			Entry("empty collections", v4.WriteConfig{
-				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				AutoStart:          false,
-				DataSavingDisabled: true,
-				Device:             new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
-				Channels:           []v4.WriteChannel{},
+				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				AutoStart: false,
+				Device:    new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+				Channels:  []v4.WriteChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v4.WriteConfig]()).To(Equal("modbus_write_config"))
+			Expect(types.Name[*v4.WriteConfig]()).To(Equal("modbus_write_config"))
+		})
 	})
 })
+
+func BenchmarkEncodeDecodeReadChannel(b *testing.B) {
+	seed := v4.ReadChannel{Variant: v4.CoilReadChannel{BaseReadChannel: fullyPopulatedBaseReadChannel}}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v4.ReadChannel
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
 
 func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 	seed := v4.ReadConfig{
@@ -130,17 +204,7 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 		SampleRate:         telem.Rate(4.5),
 		StreamRate:         telem.Rate(5.5),
 		Device:             new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-		Channels: []v4.ReadChannel{
-			{Variant: v4.CoilReadChannel{
-				BaseReadChannel: v4.BaseReadChannel{
-					Key:      "test_8",
-					Name:     "test_9",
-					Disabled: false,
-					Channel:  channel.Key(12),
-					Address:  13,
-				},
-			}},
-		},
+		Channels:           []v4.ReadChannel{{Variant: v4.CoilReadChannel{BaseReadChannel: fullyPopulatedBaseReadChannel}}},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -159,18 +223,17 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 
 func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 	seed := v4.WriteConfig{
-		Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		AutoStart:          false,
-		DataSavingDisabled: true,
-		Device:             new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+		Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		AutoStart: false,
+		Device:    new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 		Channels: []v4.WriteChannel{
 			{Variant: v4.CoilWriteChannel{
 				BaseWriteChannel: v4.BaseWriteChannel{
-					Key:      "test_6",
-					Name:     "test_7",
-					Disabled: false,
-					Channel:  channel.Key(10),
-					Address:  11,
+					Key:      "test_5",
+					Name:     "test_6",
+					Disabled: true,
+					Channel:  channel.Key(9),
+					Address:  10,
 				},
 			}},
 		},
@@ -190,6 +253,115 @@ func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 	}
 }
 
+func FuzzDecodeReadChannel(f *testing.F) {
+	{
+		seed := v4.ReadChannel{Variant: v4.CoilReadChannel{BaseReadChannel: fullyPopulatedBaseReadChannel}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.ReadChannel{Variant: v4.DiscreteInputReadChannel{BaseReadChannel: fullyPopulatedBaseReadChannel}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.ReadChannel{Variant: v4.HoldingRegisterReadChannel{
+			BaseReadChannel: fullyPopulatedBaseReadChannel,
+			RegisterValue:   fullyPopulatedRegisterValue,
+			Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+			Raw:             new(scale.RawReadings{Channel: channel.Key(4)}),
+		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.ReadChannel{Variant: v4.InputRegisterReadChannel{
+			BaseReadChannel: fullyPopulatedBaseReadChannel,
+			RegisterValue:   fullyPopulatedRegisterValue,
+			Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+			Raw:             new(scale.RawReadings{Channel: channel.Key(4)}),
+		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.ReadChannel{Variant: v4.HoldingRegisterStringReadChannel{
+			BaseReadChannel: fullyPopulatedBaseReadChannel,
+			RegisterString:  fullyPopulatedRegisterString,
+		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.ReadChannel{Variant: v4.InputRegisterStringReadChannel{
+			BaseReadChannel: fullyPopulatedBaseReadChannel,
+			RegisterString:  fullyPopulatedRegisterString,
+		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.ReadChannel{Variant: v4.HoldingRegisterBitReadChannel{
+			BaseReadChannel: fullyPopulatedBaseReadChannel,
+			RegisterBit:     fullyPopulatedRegisterBit,
+		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.ReadChannel{Variant: v4.InputRegisterBitReadChannel{
+			BaseReadChannel: fullyPopulatedBaseReadChannel,
+			RegisterBit:     fullyPopulatedRegisterBit,
+		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v4.ReadChannel
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v4.ReadChannel
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeReadConfig(f *testing.F) {
 	{
 		seed := v4.ReadConfig{
@@ -199,17 +371,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			SampleRate:         telem.Rate(4.5),
 			StreamRate:         telem.Rate(5.5),
 			Device:             new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-			Channels: []v4.ReadChannel{
-				{Variant: v4.CoilReadChannel{
-					BaseReadChannel: v4.BaseReadChannel{
-						Key:      "test_8",
-						Name:     "test_9",
-						Disabled: false,
-						Channel:  channel.Key(12),
-						Address:  13,
-					},
-				}},
-			},
+			Channels:           []v4.ReadChannel{{Variant: v4.CoilReadChannel{BaseReadChannel: fullyPopulatedBaseReadChannel}}},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -274,18 +436,17 @@ func FuzzDecodeReadConfig(f *testing.F) {
 func FuzzDecodeWriteConfig(f *testing.F) {
 	{
 		seed := v4.WriteConfig{
-			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			AutoStart:          false,
-			DataSavingDisabled: true,
-			Device:             new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			AutoStart: false,
+			Device:    new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 			Channels: []v4.WriteChannel{
 				{Variant: v4.CoilWriteChannel{
 					BaseWriteChannel: v4.BaseWriteChannel{
-						Key:      "test_6",
-						Name:     "test_7",
-						Disabled: false,
-						Channel:  channel.Key(10),
-						Address:  11,
+						Key:      "test_5",
+						Name:     "test_6",
+						Disabled: true,
+						Channel:  channel.Key(9),
+						Address:  10,
 					},
 				}},
 			},
@@ -298,11 +459,10 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 	}
 	{
 		seed := v4.WriteConfig{
-			Key:                uuid.Nil(),
-			AutoStart:          false,
-			DataSavingDisabled: false,
-			Device:             nil,
-			Channels:           []v4.WriteChannel{},
+			Key:       uuid.Nil(),
+			AutoStart: false,
+			Device:    nil,
+			Channels:  []v4.WriteChannel{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -312,11 +472,10 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 	}
 	{
 		seed := v4.WriteConfig{
-			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			AutoStart:          false,
-			DataSavingDisabled: true,
-			Device:             new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
-			Channels:           []v4.WriteChannel{},
+			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			AutoStart: false,
+			Device:    new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+			Channels:  []v4.WriteChannel{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

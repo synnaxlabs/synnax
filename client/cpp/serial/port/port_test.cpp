@@ -11,7 +11,6 @@
 
 #include "gtest/gtest.h"
 
-#include "client/cpp/serial/json.gen.h"
 #include "client/cpp/serial/port/actions.gen.h"
 #include "client/cpp/serial/port/json.gen.h"
 #include "x/cpp/testutil/testutil.h"
@@ -27,9 +26,7 @@ TEST(Port, RoundTrips) {
     p.line.baud_rate = 115200;
     p.line.parity = PARITY_EVEN_;
     p.line.stop_bits = STOP_BITS_TWO;
-    x::json::Parser parser(p.to_json());
-    const auto parsed = Port::parse(parser);
-    ASSERT_NIL(parser.error());
+    const auto parsed = x::testutil::expect_json_round_trip(p);
     ASSERT_EQ(parsed.key, p.key);
     ASSERT_EQ(parsed.path, "/dev/ttyUSB0");
     ASSERT_EQ(parsed.line.baud_rate, 115200);
@@ -37,16 +34,6 @@ TEST(Port, RoundTrips) {
     ASSERT_EQ(parsed.line.parity, PARITY_EVEN_);
     ASSERT_EQ(parsed.line.stop_bits, STOP_BITS_TWO);
     ASSERT_EQ(parsed.line.flow_control, FLOW_CONTROL_NONE);
-}
-
-/// @brief it should parse the legacy properties with the line settings of a port.
-TEST(Properties, ReuseTheLine) {
-    x::json::Parser parser(x::json::json{{"port", "COM3"}, {"parity", PARITY_ODD_}});
-    const auto props = synnax::serial::Properties::parse(parser);
-    ASSERT_NIL(parser.error());
-    ASSERT_EQ(props.port, "COM3");
-    ASSERT_EQ(props.parity, PARITY_ODD_);
-    ASSERT_EQ(props.baud_rate, 9600);
 }
 
 /// @brief it should round trip a set action through JSON.

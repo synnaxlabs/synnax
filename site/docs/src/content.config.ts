@@ -10,12 +10,11 @@
 import { semver } from "@synnaxlabs/x";
 import { glob } from "astro/loaders";
 import { defineCollection } from "astro:content";
-import { z } from "zod";
+import * as z from "zod";
 
-import { choice as clientChoice } from "@/components/client/choice";
-import { choice as platformChoice } from "@/components/platform/choice";
+import { choice } from "@/components/platform/choice";
 
-// A draft is a .md file, so the collection skips it.
+// The notes of the next release are .md files in next/, so the collection skips them.
 const releases = defineCollection({
   loader: glob({ pattern: "*.mdx", base: "./src/releases" }),
   schema: z.object({
@@ -31,41 +30,24 @@ const releases = defineCollection({
 });
 
 /**
- * Loads the pages under a directory of src/docs. Each id is the page's route. A file
- * that starts with an underscore is a partial, not a page.
+ * The reference pages. Each id is the page's route. A file that starts with an
+ * underscore is a partial, not a page.
  */
-const pages = (dir: string) =>
-  glob({
-    pattern: [`${dir}/**/*.mdx`, "!**/_*"],
+const reference = defineCollection({
+  loader: glob({
+    pattern: ["reference/**/*.mdx", "!**/_*"],
     base: "./src/docs",
     generateId: ({ entry }) => entry.replace(/\.mdx$/, "").replace(/\/index$/, ""),
-  });
-
-const pageZ = z.object({
-  title: z.string(),
-  /** The page heading, when it differs from the title. */
-  heading: z.string().optional(),
-  description: z.string(),
-});
-
-const reference = defineCollection({
-  loader: pages("reference"),
-  schema: pageZ.extend({
-    clients: z.array(z.enum(clientChoice.CLIENTS)).optional(),
-    platforms: z.array(z.enum(platformChoice.PLATFORMS)).optional(),
+  }),
+  schema: z.object({
+    title: z.string(),
+    /** The page heading, when it differs from the title. */
+    heading: z.string().optional(),
+    description: z.string(),
+    platforms: z.array(z.enum(choice.PLATFORMS)).optional(),
     breadcrumbHidden: z.boolean().default(false),
     onThisPageHidden: z.boolean().default(false),
   }),
 });
 
-const blog = defineCollection({
-  loader: pages("blog"),
-  schema: pageZ.extend({
-    published: z.coerce.date(),
-    author: z.string().optional(),
-    authorImage: z.url().optional(),
-    authorLink: z.url().optional(),
-  }),
-});
-
-export const collections = { releases, reference, blog };
+export const collections = { releases, reference };

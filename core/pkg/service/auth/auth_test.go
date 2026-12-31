@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -79,4 +80,31 @@ var _ = Describe("Proof", func() {
 			Expect(decoded.Variant).To(BeNil())
 		})
 	})
+})
+
+var _ = Describe("NextVersion", func() {
+	DescribeTable(
+		"Should return a version after the previous one",
+		func(prev, now, expected telem.TimeStamp) {
+			Expect(auth.NextVersion(prev, now)).To(Equal(expected))
+		},
+		Entry(
+			"when the time has moved past it",
+			telem.TimeStamp(5),
+			telem.TimeStamp(9),
+			telem.TimeStamp(9),
+		),
+		Entry(
+			"in the same clock tick",
+			telem.TimeStamp(5),
+			telem.TimeStamp(5),
+			telem.TimeStamp(6),
+		),
+		Entry(
+			"when the clock moved back",
+			telem.TimeStamp(5),
+			telem.TimeStamp(2),
+			telem.TimeStamp(6),
+		),
+	)
 })

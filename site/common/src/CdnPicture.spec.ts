@@ -9,12 +9,13 @@
 
 // @vitest-environment node
 
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import { experimental_AstroContainer } from "astro/container";
 import { JSDOM } from "jsdom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { CDN } from "./cdn";
 import CdnPicture from "./CdnPicture.astro";
+import { image } from "./image";
 import { stubImageSize } from "./testutil/image";
 
 const SRC = `${CDN}/landing/images/hero.png`;
@@ -28,7 +29,7 @@ interface Rendered {
 }
 
 const render = async (props: Record<string, unknown> = {}): Promise<Rendered> => {
-  const container = await AstroContainer.create();
+  const container = await experimental_AstroContainer.create();
   const html = await container.renderToString(CdnPicture, {
     props: { src: SRC, alt: "Hero", sizes: "100vw", ...props },
   });
@@ -48,11 +49,30 @@ const hrefs = (srcset: string): string[] =>
 
 describe("CdnPicture", () => {
   describe("source", () => {
-    it("should read the size of the image from the CDN", async () => {
-      const fetch = stubImageSize(1600, 900);
+    it("should take the recorded size of the image without the network", async () => {
+      vi.restoreAllMocks();
+      const fetch = vi.fn(async () => await Promise.reject(new Error("offline")));
+      vi.stubGlobal("fetch", fetch);
+      const src = `${CDN}/landing/images/lineplot-detail.png`;
+      const { img } = await render({ src });
+      expect(fetch).not.toHaveBeenCalled();
+      expect(img.getAttribute("width")).toBe(String(image.size(src).width));
+      expect(img.getAttribute("height")).toBe(String(image.size(src).height));
+      expect(new Set(hrefs(img.srcset))).toEqual(new Set([src]));
+      vi.unstubAllGlobals();
+    });
+
+    it("should throw for an image with no recorded size", async () => {
+      vi.restoreAllMocks();
+      await expect(render()).rejects.toThrow(
+        `no recorded size for ${SRC}: run pnpm --filter @synnaxlabs/site-common image-sizes ${SRC}`,
+      );
+    });
+
+    it("should read the size of the image at its URL", async () => {
+      const size = stubImageSize(1600, 900);
       const { img } = await render();
-      expect(fetch).toHaveBeenCalledOnce();
-      expect((fetch.mock.calls[0][0] as Request).url).toBe(SRC);
+      expect(size).toHaveBeenCalledWith(SRC);
       expect(new Set(hrefs(img.srcset))).toEqual(new Set([SRC]));
     });
 
@@ -77,6 +97,15 @@ describe("CdnPicture", () => {
       ]);
       expect(new Set(hrefs(sources[0].srcset))).toEqual(new Set([DARK]));
       expect(new Set(hrefs(img.srcset))).toEqual(new Set([SRC]));
+    });
+
+    it("should ship only the dark version on a dark site", async () => {
+      vi.stubEnv("COLOR_SCHEME", "dark");
+      stubImageSize(1600, 900);
+      const { sources, img } = await render({ dark: DARK });
+      vi.unstubAllEnvs();
+      expect(sources.map((s) => [s.media, s.type])).toEqual([["", "image/avif"]]);
+      expect(new Set(hrefs(img.srcset))).toEqual(new Set([DARK]));
     });
 
     it("should offer no dark sources without a dark version", async () => {

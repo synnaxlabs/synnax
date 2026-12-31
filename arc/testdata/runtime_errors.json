@@ -1,0 +1,90 @@
+{
+  "prelude": [
+    "import math",
+    "func join(o f64) {v f64} f64 {",
+    "    return v * 1000.0 + o",
+    "}",
+    "func share(v f64) f64 {",
+    "    return f64(100 / i64(v))",
+    "}",
+    "func label(v f64) str {",
+    "    n := 100 / i64(v)",
+    "    return f\"n{n}\"",
+    "}",
+    "func size(s str) {v f64} f64 {",
+    "    return v * 1000.0 + f64(len(s))",
+    "}",
+    "func shares(v f64) series f64 {",
+    "    return [v, f64(100 / i64(v))]",
+    "}",
+    "func none(v f64) series f64 {",
+    "    s := [v]",
+    "    return s[0:0]",
+    "}",
+    "func count(s series f64) {v f64} f64 {",
+    "    return v * 1000.0 + f64(len(s))",
+    "}"
+  ],
+  "programs": [
+    {
+      "name": "an argument that divides by zero",
+      "source": ["%x% -> join(o=f64(100 / i64(%x%))) -> %out%"],
+      "inputs": [[5], [0], [10], [0], [0], [20]],
+      "expected": [[5020], [], [10010], [], [], [20005]]
+    },
+    {
+      "name": "an argument whose first value is an error",
+      "source": ["%x% -> join(o=f64(100 / i64(%x%))) -> %out%"],
+      "inputs": [[0], [5]],
+      "expected": [[], [5020]]
+    },
+    {
+      "name": "an argument that calls a function",
+      "source": ["%x% -> join(o=share(%x%)) -> %out%"],
+      "inputs": [[5], [0], [10]],
+      "expected": [[5020], [], [10010]]
+    },
+    {
+      "name": "a str argument",
+      "source": ["%x% -> size(s=label(%x%)) -> %out%"],
+      "inputs": [[5], [0], [10]],
+      "expected": [[5003], [], [10003]]
+    },
+    {
+      "name": "a series argument that a function computes",
+      "source": ["%x% -> count(s=shares(%x%)) -> %out%"],
+      "inputs": [[5], [0], [10]],
+      "expected": [[5002], [], [10002]]
+    },
+    {
+      "name": "a series argument that an expression computes",
+      "source": ["%x% -> count(s=f64(100 / i64(%x%)) * [1.0]) -> %out%"],
+      "inputs": [[0], [5], [0]],
+      "expected": [[], [5001], []]
+    },
+    {
+      "name": "an empty series argument, which is not an error",
+      "source": ["%x% -> count(s=none(%x%)) -> %out%"],
+      "inputs": [[5], [10]],
+      "expected": [[5000], [10000]]
+    },
+    {
+      "name": "an argument of a standard library function",
+      "source": ["%x% -> math.avg(count=10 / i64(%x%)) -> %out%"],
+      "inputs": [[10], [0], [10]],
+      "expected": [[10], [], [10]]
+    },
+    {
+      "name": "a step of a sequence waits for its argument",
+      "source": [
+        "sequence main() {",
+        "    set_authority(value=100 / u8(%x%), channel=%out%)",
+        "    1.0 -> %out%",
+        "}",
+        "%x% >= 0.0 => main()"
+      ],
+      "inputs": [[0], [0], [5]],
+      "expected": [[], [], [1]]
+    }
+  ]
+}

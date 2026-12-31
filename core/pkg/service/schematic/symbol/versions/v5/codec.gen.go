@@ -12,8 +12,9 @@
 package v5
 
 import (
-	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -678,6 +679,9 @@ func (p Paint) EncodeOrc(w *orc.Writer) error {
 		if err := v.Value.EncodeOrc(w); err != nil {
 			return err
 		}
+	case ThemePaint:
+		w.String("theme")
+		w.String(string(v.Role))
 	default:
 		return errors.Newf("Paint: nil or unknown variant %T", p.Variant)
 	}
@@ -710,6 +714,16 @@ func (p *Paint) DecodeOrc(r *orc.Reader) error {
 		var v ColorPaint
 		if err = v.Value.DecodeOrc(r); err != nil {
 			return err
+		}
+		p.Variant = v
+	case "theme":
+		var v ThemePaint
+		{
+			rawV, err := r.String()
+			if err != nil {
+				return err
+			}
+			v.Role = GrayRole(rawV)
 		}
 		p.Variant = v
 	default:
@@ -1124,7 +1138,14 @@ func (s *State) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (s Symbol) EncodeOrc(w *orc.Writer) error {
 	w.Write(s.Key[:])
+	w.String(s.Handle)
 	w.String(s.Name)
+	if s.Project != nil {
+		w.Bool(true)
+		w.Write((*s.Project)[:])
+	} else {
+		w.Bool(false)
+	}
 	if err := s.Data.EncodeOrc(w); err != nil {
 		return err
 	}
@@ -1143,8 +1164,24 @@ func (s *Symbol) DecodeOrc(r *orc.Reader) error {
 	if _, err := r.Read(s.Key[:]); err != nil {
 		return err
 	}
+	if s.Handle, err = r.String(); err != nil {
+		return err
+	}
 	if s.Name, err = r.String(); err != nil {
 		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			s.Project = &hv
+		}
 	}
 	if err = s.Data.DecodeOrc(r); err != nil {
 		return err

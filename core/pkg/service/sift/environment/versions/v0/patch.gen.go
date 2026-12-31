@@ -16,6 +16,8 @@ import "github.com/synnaxlabs/x/patch"
 // Patch applies the path action at c, which is not done, to the value.
 func (e *Environment) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "handle":
+		return patch.Value(&e.Handle, c.Next())
 	case "rack":
 		return patch.Value(&e.Rack, c.Next())
 	case "name":
@@ -33,7 +35,11 @@ func (e *Environment) Patch(c patch.Cursor) error {
 		}
 		return e.Transport.Patch(c)
 	case "api_key":
-		return patch.Value(&e.APIKey, c.Next())
+		return patch.OptionalValue(&e.APIKey, c.Next())
+	case "group":
+		return patch.OptionalValue(&e.Group, c.Next())
+	case "project":
+		return patch.OptionalValue(&e.Project, c.Next())
 	default:
 		return c.UnknownField()
 	}

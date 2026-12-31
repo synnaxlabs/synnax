@@ -27,10 +27,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const { page } = session;
     await capture.logIn(session);
     await capture.clearPanel(session);
-    await session.moveTo({ x: 800, y: 450 });
-
-    session.startRecording();
-    await session.hold(1500);
+    await capture.startShot(session);
 
     await capture.openToolbar(session, "device");
     await session.hold(600);
@@ -69,7 +66,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const rack = rackItem(page, DRIVER);
     await session.waitFor(rack);
     await session.click(rack, { text: true });
-    await session.waitFor(capture.treeItem(page, "device:", "Furnace controller"));
+    await session.waitFor(capture.treeItem(page, "opcua_server:", OPCUA.name));
     await session.moveTo({ x: 1000, y: 500 });
     await session.hold(3000);
   } finally {

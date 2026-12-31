@@ -21,72 +21,6 @@ import (
 )
 
 var _ = Describe("Switch", func() {
-	Describe("Switch", func() {
-		Context("Single Inlet", func() {
-			var (
-				ctx    signal.Context
-				cancel context.CancelFunc
-				input  *Stream[int]
-				double *Stream[int]
-				single *Stream[int]
-				sw     *Switch[int]
-			)
-			BeforeEach(func() {
-				ctx, cancel = signal.Isolated()
-				input = NewStream[int](3)
-				double = NewStream[int](3)
-				single = NewStream[int](3)
-				double.SetInletAddress("double")
-				single.SetInletAddress("single")
-				sw = &Switch[int]{}
-				sw.InFrom(input)
-				sw.OutTo(double)
-				sw.OutTo(single)
-			})
-			AfterEach(func() {
-				cancel()
-			})
-			It("Should route values to the correct inlets", func() {
-				sw.Switch = func(ctx context.Context, i int) (address.Address, bool, error) {
-					if i%2 == 0 {
-						return "single", true, nil
-					} else {
-						return "double", true, nil
-					}
-				}
-				sw.Flow(ctx, CloseOutputInletsOnExit())
-				input.Inlet() <- 1
-				input.Inlet() <- 2
-				input.Inlet() <- 3
-				input.Close()
-				Expect(ctx.Wait()).To(Succeed())
-				Expect(<-double.Outlet()).To(Equal(1))
-				Expect(<-single.Outlet()).To(Equal(2))
-				Expect(<-double.Outlet()).To(Equal(3))
-				_, ok := <-double.Outlet()
-				Expect(ok).To(BeFalse())
-			})
-			It("Should exit of the switch returns an error", func() {
-				sw.Switch = func(ctx context.Context, i int) (address.Address, bool, error) {
-					return "", false, errors.New("test error")
-				}
-				sw.Flow(ctx, CloseOutputInletsOnExit())
-				input.Inlet() <- 1
-				input.Inlet() <- 2
-				input.Inlet() <- 3
-				input.Close()
-				Expect(ctx.Wait()).To(MatchError("test error"))
-			})
-			It("Should return an error if the address can't be resolved", func() {
-				sw.Switch = func(ctx context.Context, i int) (address.Address, bool, error) {
-					return "hello", true, nil
-				}
-				sw.Flow(ctx, CloseOutputInletsOnExit(), WithAddress("toCoverThis"))
-				input.Inlet() <- 1
-				Expect(ctx.Wait()).To(MatchError(address.ErrNotFound))
-			})
-		})
-	})
 	Describe("BatchSwitch", func() {
 		var (
 			ctx    signal.Context
@@ -127,14 +61,12 @@ var _ = Describe("Switch", func() {
 			input.Inlet() <- []int{3, 4}
 			input.Inlet() <- []int{5, 6}
 			Expect(ctx.Wait()).To(MatchError("error"))
-			Expect(<-first.Outlet()).To(Equal(1))
-			Expect(<-second.Outlet()).To(Equal(2))
-			Expect(<-first.Outlet()).To(Equal(3))
-			Expect(<-second.Outlet()).To(Equal(4))
-			_, ok := <-first.Outlet()
-			Expect(ok).To(BeFalse())
-			_, ok = <-second.Outlet()
-			Expect(ok).To(BeFalse())
+			Expect(first.Outlet()).To(Receive(Equal(1)))
+			Expect(second.Outlet()).To(Receive(Equal(2)))
+			Expect(first.Outlet()).To(Receive(Equal(3)))
+			Expect(second.Outlet()).To(Receive(Equal(4)))
+			Expect(first.Outlet()).To(BeClosed())
+			Expect(second.Outlet()).To(BeClosed())
 		})
 		It("Should exit if the context is cancelled", func() {
 			sw.Switch = func(

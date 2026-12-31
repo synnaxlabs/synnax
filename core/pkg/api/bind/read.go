@@ -17,8 +17,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/filter"
 )
 
@@ -28,9 +28,9 @@ type Named interface {
 	Named() []resource.ID
 }
 
-// Held is a retrieve request that reads the API keys or sessions of users or racks.
+// Held is a retrieve request that reads records that users or racks hold.
 type Held interface {
-	// Holders returns the users and racks whose API keys or sessions the request reads.
+	// Holders returns the users and racks whose records the request reads.
 	Holders() []resource.ID
 }
 
@@ -54,13 +54,19 @@ func Keys[K any](set *filter.Set[K], id func(K) resource.ID) []resource.ID {
 // subject of the request.
 type Snapshot struct {
 	gorp.Snapshot
-	subject resource.ID
-	allowed func(resource.ID) bool
-	holders *taskconfig.Holders
+	service *Service
+	// granted reports whether the subject can retrieve a record.
+	granted func(resource.ID) bool
+	rights  rbac.Rights
 }
 
+// Rights returns the rights of the subject of the request.
+func (s Snapshot) Rights() rbac.Rights { return s.rights }
+
 // Allowed reports whether the subject of the request can retrieve the record with id.
-func (s Snapshot) Allowed(id resource.ID) bool { return s.allowed(id) }
+func (s Snapshot) Allowed(id resource.ID) bool {
+	return s.granted(id)
+}
 
 // Seq returns the number of the last commit that the snapshot reads. Each action batch
 // with a Seq at or below it is in what the snapshot reads, and no later one is.
@@ -70,19 +76,19 @@ func (s Snapshot) Seq() uint64 { return gorp.SeqOf(s.Snapshot) }
 // config record of a task appears as its task.
 func (s Snapshot) Visible(ids []resource.ID) []resource.ID {
 	return lo.FilterMap(ids, func(id resource.ID, _ int) (resource.ID, bool) {
-		if task, ok := s.holders.TaskOf(
+		if task, ok := s.service.cfg.Holders.TaskOf(
 			gorp.Target{Table: string(id.Type), Key: id.Key},
 		); ok {
 			id = task
 		}
-		return id, s.allowed(id)
+		return id, s.Allowed(id)
 	})
 }
 
 // Enforce returns an error that wraps access.ErrDenied and names the first of ids that
 // the subject of the request cannot retrieve.
 func (s Snapshot) Enforce(ids ...resource.ID) error {
-	return deny(s.subject, s.allowed, ids)
+	return deny(s.rights.Subject(), s.Allowed, ids)
 }
 
 // deny returns an error that wraps access.ErrDenied and names the first of ids that
@@ -107,7 +113,7 @@ func Filter[R any, E interface{ ResourceID() resource.ID }, F any](
 	match func(func(gorp.Context, R, *E) (bool, error)) F,
 ) F {
 	return match(func(_ gorp.Context, _ R, e *E) (bool, error) {
-		return snap.allowed((*e).ResourceID()), nil
+		return snap.Allowed((*e).ResourceID()), nil
 	})
 }
 
@@ -115,7 +121,7 @@ func Filter[R any, E interface{ ResourceID() resource.ID }, F any](
 // write commits while retrieve runs, so retrieve must not write or open a transaction.
 // The subject needs retrieve on each record that a Named request names, and on each
 // holder of a Held request other than itself: as with Write, a subject needs no policy
-// for its own API keys and sessions. Else the handler returns an error that wraps
+// for the records it holds. Else the handler returns an error that wraps
 // access.ErrDenied and names the record. retrieve leaves out the other records that the
 // subject cannot retrieve, through Filter or Snapshot.Allowed. Policies are read once,
 // from the snapshot. An error returns a zero response.
@@ -127,16 +133,15 @@ func Read[RQ, RS freighter.Payload](
 		var res, zero RS
 		if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 			subject := auth.GetSubject(ctx)
-			allowed, err := s.cfg.RBAC.NewEnforcer(snap).
-				Allowed(ctx, subject, access.ActionRetrieve)
+			rights, err := s.cfg.RBAC.NewEnforcer(snap).Rights(ctx, subject)
 			if err != nil {
 				return err
 			}
 			rs := Snapshot{
 				Snapshot: snap,
-				subject:  subject,
-				allowed:  allowed,
-				holders:  s.cfg.Holders,
+				service:  s,
+				granted:  rights.Allowed(access.ActionRetrieve),
+				rights:   rights,
 			}
 			if n, ok := any(req).(Named); ok {
 				if err = rs.Enforce(n.Named()...); err != nil {
@@ -155,4 +160,26 @@ func Read[RQ, RS freighter.Payload](
 		}
 		return res, nil
 	}
+}
+
+// Retrieve binds Read(s, retrieve) to server and lists the route of server in
+// Replayable.
+func Retrieve[RQ, RS freighter.Payload](
+	s *Service,
+	server freighter.UnaryServer[RQ, RS],
+	retrieve func(context.Context, Snapshot, RQ) (RS, error),
+) {
+	RetrieveHandler(s, server, Read(s, retrieve))
+}
+
+// RetrieveHandler binds handler to server and lists the route of server in Replayable,
+// so a client may send a request to it again. handler must change no stored data: it is
+// a handler that Read returns, with work before or after it that changes none.
+func RetrieveHandler[RQ, RS freighter.Payload](
+	s *Service,
+	server freighter.UnaryServer[RQ, RS],
+	handler freighter.UnaryHandler[RQ, RS],
+) {
+	s.mark(s.reads, server)
+	server.BindHandler(handler)
 }

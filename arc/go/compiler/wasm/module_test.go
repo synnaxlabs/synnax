@@ -310,7 +310,28 @@ var _ = Describe("WASM Module", func() {
 			mod.AddExport("memory", wasm.ExportKindMemory, 0)
 			mem := Compile(ctx, mod).ExportedMemories()["memory"]
 			Expect(mem.Min()).To(Equal(uint32(1)))
-			Expect(MustBeOk(mem.Max())).To(Equal(uint32(wasm.MaxMemoryPages)))
+			Expect(MustBeOK(mem.Max())).To(Equal(uint32(wasm.MaxMemoryPages)))
+		})
+
+		It("Should hold data segments past the first page", func(ctx SpecContext) {
+			mod := wasm.NewModule()
+			mod.EnableMemory()
+			mod.AddExport("memory", wasm.ExportKindMemory, 0)
+			data := make([]byte, 70000)
+			data[len(data)-1] = 7
+			offset := mod.AddData(data)
+			rt := wazero.NewRuntime(ctx)
+			DeferCleanup(rt.Close)
+			guest := MustSucceed(rt.Instantiate(ctx, mod.Generate()))
+			stored := MustBeOK(guest.Memory().Read(offset, uint32(len(data))))
+			Expect(stored).To(Equal(data))
+		})
+
+		It("Should place data segments after the reserved memory", func() {
+			mod := wasm.NewModule()
+			mod.Reserve(0x1000)
+			Expect(mod.AddData([]byte{1, 2})).To(Equal(uint32(0x1000)))
+			Expect(mod.AddData([]byte{3})).To(Equal(uint32(0x1002)))
 		})
 
 		It("Should generate valid module without memory", func() {
@@ -386,21 +407,36 @@ var _ = Describe("WASM Module", func() {
 			mod.AddFunction(typeIdx, locals, []byte{})
 
 			bytes := mod.Generate()
-			Expect(bytes).ToNot(BeEmpty())
+			Expect(bytes[len(bytes)-12:]).To(Equal([]byte{
+				0x0a, 0x0a, // code section, 10 bytes
+				0x01, 0x08, // one function, 8 bytes
+				0x03, // three local groups
+				0x03, byte(wasm.I32),
+				0x02, byte(wasm.I64),
+				0x01, byte(wasm.F32),
+				byte(wasm.OpEnd),
+			}))
 		})
 
-		It("Should handle function with no locals", func() {
+		It("Should handle function with no locals", func(ctx SpecContext) {
 			mod := wasm.NewModule()
 			ft := wasm.FunctionType{
 				Params:  []wasm.ValueType{wasm.I32},
 				Results: []wasm.ValueType{wasm.I32},
 			}
 			typeIdx := mod.AddType(ft)
-			body := []byte{0x20, 0x00, 0x0b} // local.get 0, end
+			body := []byte{byte(wasm.OpLocalGet), 0x00}
 			mod.AddFunction(typeIdx, []wasm.ValueType{}, body)
+			Compile(ctx, mod)
 
 			bytes := mod.Generate()
-			Expect(bytes).ToNot(BeEmpty())
+			Expect(bytes[len(bytes)-8:]).To(Equal([]byte{
+				0x0a, 0x06, // code section, 6 bytes
+				0x01, 0x04, // one function, 4 bytes
+				0x00, // no locals
+				byte(wasm.OpLocalGet), 0x00,
+				byte(wasm.OpEnd),
+			}))
 		})
 	})
 

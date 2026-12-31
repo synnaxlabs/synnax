@@ -131,7 +131,7 @@ class Master final : public master::Master {
     /// @brief whether IgH aligned the slave clocks to the application time.
     bool clocks_aligned = false;
     /// @brief what dc_time() returns.
-    std::optional<x::telem::TimeStamp> latest_dc;
+    std::optional<x::telem::Timestamp> latest_dc;
     /// @brief whether the latest check() found a slave with its AL error flag set.
     bool faulted = false;
     /// @brief the resets that recover() asked for since check() last found every slave
@@ -201,8 +201,9 @@ public:
     /// @brief resets the master when the latest check() found a slave with its AL error
     /// flag set, since IgH configures such a slave again only after a reset. It brings
     /// the other slaves back to OP by itself. The resets back off until a check() finds
-    /// every slave in OP.
-    void recover(const x::breaker::Breaker &breaker) override;
+    /// every slave in OP. Does not block.
+    /// @returns false.
+    bool recover(const x::breaker::Breaker &breaker) override;
 
     /// @brief does what master::Master::write does. On a running bus, it writes only
     /// the parameters that the slave does not hold, and adds each parameter to the
@@ -234,7 +235,7 @@ public:
     /// runs a DC mode, until a slave gives a working counter, since IgH aligns the
     /// slave clocks to the host clock only after activation, and for a frame that
     /// carried no time.
-    [[nodiscard]] std::optional<x::telem::TimeStamp> dc_time() const override {
+    [[nodiscard]] std::optional<x::telem::Timestamp> dc_time() const override {
         return this->latest_dc;
     }
 

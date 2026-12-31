@@ -11,12 +11,15 @@ package arc
 
 import (
 	"context"
+	"slices"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/query"
 	"go.uber.org/zap"
 )
@@ -34,72 +37,132 @@ import (
 // a burst of edits produces one rewrite instead of one per edit. A text edit moves the
 // Arc's last edit time only when the transaction commits.
 //
+// A move into another folder takes the Arc into the project of the folder, and a
+// new project alone moves it to the root folder. Apply attaches that change as a
+// batch with an empty dispatch key too. In the same transaction, it moves the Arc's
+// task into the new project and drops from the Arc's channel lists each channel that
+// the new project does not see.
+//
 // Apply returns a validation error when the reduced Arc fails Arc.Validate, or when a
-// rename or a move leaves a name that the directory of the Arc cannot hold.
+// rename or a move leaves a name that the folder of the Arc cannot hold.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var (
-		sweep       []Action
-		module      bool
-		pathChanged bool
+		sweep, added []Action
+		module       bool
+		pathChanged  bool
+		prev, next   Base
 	)
-	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, Arc](key)).
-		ChangeErr(func(_ gorp.Context, a Arc) (Arc, error) {
+	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, *Arc](key)).
+		ChangeErr(func(_ gorp.Context, a *Arc) (*Arc, error) {
 			sweep = nil
 			var dead []crdt.ID
 			src, isText := a.Base().Source.Variant.(TextSource)
 			if isText && w.sweeper.quiet(key) {
 				dead = w.sweeper.forgettable(src.Text.Doc)
 			}
-			prev := a.Base()
-			a, err := Reduce(a, acts...)
+			prev = a.Base()
+			reduced, err := Reduce(*a, acts...)
 			if err != nil {
-				return a, err
+				return nil, err
 			}
-			if err = a.Validate(); err != nil {
-				return Arc{}, err
+			*a = reduced
+			if err := a.Validate(); err != nil {
+				return nil, err
 			}
 			module = a.Type() == TypeModule
-			next := a.Base()
-			pathChanged = next.Name != prev.Name ||
-				lo.FromPtr(next.Directory) != lo.FromPtr(prev.Directory)
-			if pathChanged && next.Directory != nil {
-				if err = w.validateEntry(
-					ctx, *next.Directory, ResourceID(key), next.Name, module,
-				); err != nil {
-					return Arc{}, err
-				}
+			if added, pathChanged, err = w.placeArc(ctx, prev, a); err != nil {
+				return nil, err
 			}
+			next = a.Base()
 			if len(dead) > 0 {
 				sweep = []Action{
 					NewForgetCharsAction(ForgetCharsPayload{IDs: dead}),
 				}
-				if a, err = Reduce(a, sweep...); err != nil {
-					return a, err
+				if reduced, err = Reduce(*a, sweep...); err != nil {
+					return nil, err
 				}
+				*a = reduced
 			}
 			return a, nil
 		}).Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	w.attach(key, acts, sweep, module && pathChanged, module)
-	return nil
+	w.attach(key, acts, slices.Concat(added, sweep), module && pathChanged, module)
+	if sameProject(prev.Project, next.Project) {
+		return nil
+	}
+	return gorp.Derive(w.tx, func() error {
+		if err := w.dropUnseen(ctx, next); err != nil {
+			return err
+		}
+		return w.moveTasks(ctx, next)
+	})
+}
+
+// placeArc moves a, the result of an edit of the Arc prev, to where the edit leaves it
+// (Writer.placeEntry). It returns the actions of the changes that the edit did not
+// make, and whether the edit changed the path of the Arc or who sees it.
+func (w Writer) placeArc(
+	ctx context.Context,
+	prev Base,
+	a *Arc,
+) ([]Action, bool, error) {
+	next := a.Base()
+	from := placement{folder: lo.FromPtr(prev.Folder), project: prev.Project}
+	to := placement{folder: lo.FromPtr(next.Folder), project: next.Project}
+	renamed := next.Name != prev.Name
+	if !renamed && to.folder == from.folder &&
+		sameProject(to.project, from.project) {
+		return nil, false, nil
+	}
+	if next.Folder == nil {
+		return nil, true, nil
+	}
+	at, err := w.placeEntry(
+		ctx, from, to, renamed, a.ResourceID(), next.Name, a.Type() == TypeModule,
+	)
+	if err != nil {
+		return nil, false, err
+	}
+	var added []Action
+	if at.folder != to.folder {
+		added = append(added, NewSetFolderAction(
+			SetFolderPayload{Folder: at.folder},
+		))
+	}
+	if !sameProject(at.project, to.project) {
+		added = append(added, newArcProjectAction(at.project))
+	}
+	next.Folder, next.Project = &at.folder, at.project
+	a.SetBase(next)
+	return added, true, nil
+}
+
+func newArcProjectAction(p *project.Key) Action {
+	return newProjectAction(
+		p,
+		func(s patch.Set) Action { return NewSetAction(SetPayload(s)) },
+		func(r patch.Remove) Action { return NewRemoveAction(RemovePayload(r)) },
+	)
 }
 
 // attach registers the work that the commit of an Apply to key runs: the edit time, the
-// dispatch of acts and sweep, and the resyncs. moved is true when a module changed its
-// path.
-func (w Writer) attach(key Key, acts, sweep []Action, moved, module bool) {
-	// The edit time moves before the lock releases, so a later transaction cannot sweep
-	// the characters that this one deletes.
+// dispatch of acts and of added, the actions that the Core adds, and the resyncs. moved
+// is true when a module changed its path or who sees it.
+func (w Writer) attach(key Key, acts, added []Action, moved, module bool) {
+	// The edit time and the write stamp move before the lock releases, so a later
+	// transaction cannot sweep the characters that this one deletes or read the new
+	// text without its stamp.
 	if containsTextEdit(acts) {
 		gorp.BeforeCommit(w.tx, func(context.Context) error {
 			w.sweeper.recordEdit(key)
+			w.written.Move(key)
 			return nil
 		})
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
-	if len(sweep) > 0 {
-		w.dispatcher.WithDispatchKey("").Attach(w.tx, key, sweep...)
+	if len(added) > 0 {
+		w.dispatcher.WithDispatchKey("").Attach(w.tx, key, added...)
 	}
 	w.resyncs.Add(w.tx, key)
 	if moved {
@@ -116,13 +179,13 @@ func (w Writer) attach(key Key, acts, sweep []Action, moved, module bool) {
 // failed write changes neither.
 func (s *Service) followCommit(_ context.Context, c gorp.Commit) {
 	for _, key := range s.resyncs.Of(c) {
-		s.taskSync.Trigger(syncKey{arc: key})
+		trigger(s.cfg.L, s.taskSync, syncKey{arc: key})
 	}
 	for _, key := range s.editedModules.Of(c) {
-		s.importerSync.Trigger(key)
+		trigger(s.cfg.L, s.importerSync, key)
 	}
 	if len(s.pathChanges.Of(c)) > 0 {
-		s.pathSync.Trigger(struct{}{})
+		trigger(s.cfg.L, s.pathSync, struct{}{})
 	}
 	for _, key := range s.deletes.Of(c) {
 		s.sweeper.forget(key)
@@ -140,13 +203,18 @@ type syncKey struct {
 }
 
 // resync stores the channel lists of an Arc's compile and, unless k is a fill, rewrites
-// an automation's task config or a module's compile status from its content. It runs on
-// the task-sync debouncer and compiles the stored Arc before its transaction opens.
+// an automation's task config or a module's compile status from its content. It then
+// also makes an Arc that does the same with the units it ignores follow them. It runs
+// on the task-sync debouncer and compiles the stored Arc before its transaction opens.
 func (s *Service) resync(ctx context.Context, k syncKey) {
+	settle := s.settle
+	if k.fill {
+		settle = nil
+	}
 	s.withArc(ctx, k.arc, "failed to resync arc", func(a Arc) error {
-		b, err := s.Build(ctx, k.arc)
-		if errors.Is(err, channel.ErrLookupsChanged) {
-			s.taskSync.Trigger(k)
+		b, err := s.build(ctx, k.arc, settle)
+		if errors.Is(err, resolver.ErrLookupsChanged) {
+			trigger(s.cfg.L, s.taskSync, k)
 			return nil
 		}
 		if err != nil {
@@ -157,15 +225,15 @@ func (s *Service) resync(ctx context.Context, k syncKey) {
 			if err != nil {
 				return err
 			}
-			// A write committed after the compile. A channel change schedules no resync
-			// of its own, so skip the write and resync again.
+			// A write committed after the compile. A write of a channel that the stored
+			// lists do not hold schedules no resync of its own, so skip the write and
+			// resync again.
 			if !same {
-				s.taskSync.Trigger(k)
+				trigger(s.cfg.L, s.taskSync, k)
 				return nil
 			}
-			if err = s.table.NewRetrieve().
-				Where(gorp.MatchKeys[Key, Arc](k.arc)).
-				Entry(&a).
+			if err := gorp.BindValue(s.table.NewRetrieve().
+				Where(gorp.MatchKeys[Key, *Arc](k.arc)), &a).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
@@ -177,15 +245,41 @@ func (s *Service) resync(ctx context.Context, k syncKey) {
 	})
 }
 
+// StoreLists stores the channel lists of every Arc in tx from its stored text. An Arc
+// that does not compile keeps its lists.
+func (s *Service) StoreLists(ctx context.Context, tx gorp.Tx) error {
+	var arcs []Arc
+	if err := gorp.BindValues(s.table.NewRetrieve(), &arcs).Exec(ctx, tx); err != nil {
+		return err
+	}
+	w := s.NewWriter(tx)
+	for _, a := range arcs {
+		base := a.Base()
+		b, err := s.buildIn(ctx, tx, new(resolver.Lookups), base.Key)
+		if err != nil {
+			return err
+		}
+		if err = w.syncKeys(ctx, base, b); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // FillLists schedules a fill of the channel lists of every stored Arc from its stored
 // text. Call it once the stored text is current, after the migrations that rewrite it.
 func (s *Service) FillLists(ctx context.Context) error {
 	var arcs []Arc
-	if err := s.table.NewRetrieve().Entries(&arcs).Exec(ctx, s.cfg.DB); err != nil {
+	if err := gorp.BindValues(s.table.NewRetrieve(), &arcs).
+		Exec(ctx, s.cfg.DB); err != nil {
 		return err
 	}
 	for _, a := range arcs {
-		s.taskSync.Trigger(syncKey{arc: a.Base().Key, fill: true})
+		if err := s.taskSync.Trigger(
+			syncKey{arc: a.Base().Key, fill: true},
+		); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -198,9 +292,11 @@ func (s *Service) resyncImporters(ctx context.Context, key Key) {
 		if err != nil {
 			return err
 		}
-		keys, err := s.importersOf(ctx, s.cfg.DB, path)
+		keys, err := s.importersOf(
+			ctx, s.cfg.DB, modulePath{project: a.Base().Project, path: path},
+		)
 		for _, k := range keys {
-			s.taskSync.Trigger(syncKey{arc: k})
+			trigger(s.cfg.L, s.taskSync, syncKey{arc: k})
 		}
 		return err
 	})
@@ -215,9 +311,8 @@ func (s *Service) withArc(
 	fn func(Arc) error,
 ) {
 	var a Arc
-	err := s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Arc](key)).
-		Entry(&a).
+	err := gorp.BindValue(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Arc](key)), &a).
 		Exec(ctx, s.cfg.DB)
 	if err == nil {
 		err = fn(a)

@@ -15,7 +15,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, Flux, Location, Status } from "@synnaxlabs/pluto";
+import { Flux, Location, Status } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -66,24 +66,25 @@ const DIALOG_PROPS = { className: CSS.BE("ethercat-slave-select", "dialog") };
 const renderStatus = (entry: unknown): ReactElement | undefined => {
   const parsed = ethercat.slave.slaveZ.safeParse(entry);
   return parsed.success ? (
-    <PDevice.StatusBadge status={parsed.data.status} />
+    <Status.ConnectionBadge status={parsed.data.status} />
   ) : undefined;
 };
 
 const BASE_QUERY = { includeStatus: true } as const;
 
-// A task runs on one bus, so the list keeps the slaves of the master of the first
-// channel's slave.
-const SelectList = ({
+export interface SelectListProps extends Device.SelectListProps {
+  /** Keeps the slaves of one master. Defaults to the slaves of every master. */
+  master?: ethercat.master.Key;
+}
+
+/** Selects an EtherCAT slave. */
+export const SelectList = ({
   value,
   onChange,
   resourceName = "EtherCAT slave",
+  master,
   ...rest
-}: Device.SelectListProps): ReactElement => {
-  const channels = Form.useFieldValue(root.config.channels, { optional: true }) ?? [];
-  const first = channels.find(({ device }) => !primitive.isZero(device))?.device;
-  const { data: firstSlave } = useRetrieve(first == null ? null : { key: first });
-  const master = firstSlave?.master;
+}: SelectListProps): ReactElement => {
   const { data, getItem, subscribe, status, more, search } = Flux.useList<
     ethercat.slave.RetrieveRequest,
     ethercat.slave.Slave,
@@ -117,9 +118,18 @@ const SelectList = ({
   );
 };
 
+// A task runs on one bus, so the list keeps the slaves of the master of the first
+// channel's slave.
+const TaskSelectList = (props: Device.SelectListProps): ReactElement => {
+  const channels = Form.useFieldValue(root.config.channels, { optional: true }) ?? [];
+  const first = channels.find(({ device }) => !primitive.isZero(device))?.device;
+  const { data } = useRetrieve(first == null ? null : { key: first });
+  return <SelectList {...props} master={data?.master} />;
+};
+
 /** Lists and reads EtherCAT slaves from the typed slave table. */
 export const SELECT_SOURCE: Device.SelectSource = {
-  List: SelectList,
+  List: TaskSelectList,
   retrieve: async (client, key) => {
     const { rack, identifier } = await client.ethercat.slaves.retrieve({ key });
     return { rack, configured: identifier !== "" };

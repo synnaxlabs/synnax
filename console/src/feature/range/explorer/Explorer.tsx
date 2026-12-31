@@ -11,14 +11,13 @@ import "@/feature/range/explorer/Explorer.css";
 
 import { ranger, view } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { useDebouncedCallback, useNow } from "@synnaxlabs/lyra/hooks";
+import { useClock, useDebouncedCallback, useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Store } from "@synnaxlabs/lyra/store";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Flux, Ranger } from "@synnaxlabs/pluto";
-import { binary, location, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { binary, location, TimeSpan } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { TAB_TYPE } from "@/feature/range/explorer/external";
@@ -31,63 +30,6 @@ import { Empty } from "@/platform/empty";
 import type { Panel } from "@/platform/panel";
 import { Range } from "@/platform/range";
 import { View } from "@/platform/view";
-
-interface SortSelectProps {
-  value: view.RangeSort;
-  onChange: (value: view.RangeSort) => void;
-  preview: boolean;
-}
-
-interface SortInfo {
-  name: string;
-  icon: Icon.ReactElement;
-}
-
-const SORTS: Record<view.RangeSort, SortInfo> = {
-  newest: { name: "Newest first", icon: <Icon.Arrow.Down /> },
-  oldest: { name: "Oldest first", icon: <Icon.Arrow.Up /> },
-  name: { name: "Name", icon: <Icon.Text /> },
-};
-
-const SORT_NAME_CLASS = CSS.BE("range-explorer", "sort-name");
-
-const SortSelect = ({ value, onChange, preview }: SortSelectProps): ReactElement => (
-  <Select.Simple<view.RangeSort>
-    resourceName="order"
-    searchHidden
-    value={value}
-    onChange={onChange}
-    preview={preview}
-    className={CSS.BE("range-explorer", "sort")}
-    triggerProps={{
-      variant: "text",
-      size: "medium",
-      hideCaret: true,
-      textColor: 9,
-      className: CSS.BE("range-explorer", "sort-trigger"),
-      tooltip: SORTS[value].name,
-      tooltipLocation: "bottom",
-      hideTooltip: View.textShown(SORT_NAME_CLASS),
-    }}
-  >
-    {view.RANGE_SORTS.map((sort) => (
-      <Select.Item<view.RangeSort>
-        key={sort}
-        itemKey={sort}
-        // A narrow toolbar hides the name in the trigger, and the menu keeps it.
-        label={
-          <>
-            {SORTS[sort].icon}
-            <span className={SORT_NAME_CLASS}>{SORTS[sort].name}</span>
-          </>
-        }
-      >
-        {SORTS[sort].icon}
-        {SORTS[sort].name}
-      </Select.Item>
-    ))}
-  </Select.Simple>
-);
 
 const NoRanges = (): ReactElement => {
   const openCreate = Range.useCreateModal();
@@ -125,7 +67,8 @@ const Internal = (): ReactElement => {
   const [where, setWhere] = useState(initial.where);
   // The Core reads stages and recent spans at the time of a read, so the list reads at
   // a held instant and reads again when a range it holds could cross the filter.
-  const [at, setAt] = useState(() => TimeStamp.now());
+  const clock = useClock();
+  const [at, setAt] = useState(clock);
   const pinned = where == null ? undefined : Time.pin(where, at);
   // The term that the list reads. The query follows it, so the list never reads a
   // search page without the term, or the term without a search page.
@@ -222,13 +165,18 @@ const Internal = (): ReactElement => {
       search={handleSearch}
       onWhereChange={(next: ranger.Where | undefined) => {
         setWhere(next);
-        setAt(TimeStamp.now());
+        setAt(clock());
       }}
       itemHeight={Tree.itemHeight(layout)}
     >
       <View.Toolbar properties={Filter.PROPERTIES}>
         {searchTerm === "" && (
-          <SortSelect value={sort} onChange={setSort} preview={!editable} />
+          <View.SortSelect
+            sorts={view.RANGE_SORTS}
+            value={sort}
+            onChange={setSort}
+            preview={!editable}
+          />
         )}
         <Tree.LayoutSelect
           value={layout}
@@ -259,8 +207,14 @@ const Internal = (): ReactElement => {
         highlight={root.searchTerm === "" ? undefined : root.searchTerm}
         footer={footer}
       />
+      <DeselectDeleted />
     </View.Form>
   );
+};
+
+const DeselectDeleted = (): null => {
+  Ranger.useDeleteSynchronizer(View.useDeselect());
+  return null;
 };
 
 export const Explorer: Panel.Content = () => (

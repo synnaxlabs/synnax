@@ -14,41 +14,68 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/symbol"
 	arctext "github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 )
 
 // moduleSource returns a loader source that reads the text of the module at an
-// import path, one directory below Arcs per segment. It sees only the modules that
-// every filter matches.
+// import path, one folder below Arcs per segment. It sees only the modules that a
+// program of the project reader sees and that every filter matches.
 func (s *Service) moduleSource(
 	snap gorp.Snapshot,
+	reader *project.Key,
+	channels unitChannels,
 	filters ...Filter,
-) func(context.Context, string) (arctext.Text, error) {
-	return func(ctx context.Context, path string) (arctext.Text, error) {
-		return s.retrieveModuleText(ctx, snap, path, filters...)
+) func(context.Context, string) (arctext.Module, error) {
+	return func(ctx context.Context, path string) (arctext.Module, error) {
+		m, err := s.retrieveModuleText(ctx, snap, reader, path, filters...)
+		if err != nil {
+			return arctext.Module{}, err
+		}
+		return m.in(channels), nil
 	}
 }
 
+// unitChannels returns the channels that a program sees, for a text whose record names
+// units.
+type unitChannels = func(units []channel.UnitUse) symbol.Resolver
+
+// moduleText is what a compile reads of a module: its text, and the units that its
+// record names.
+type moduleText struct {
+	text  arctext.Text
+	units []channel.UnitUse
+}
+
+// in returns the module of m with its channels from channels.
+func (m moduleText) in(channels unitChannels) arctext.Module {
+	return arctext.Module{Text: m.text, Channels: channels(m.units)}
+}
+
 // modulePaths returns a loader function that lists the import path of each text
-// module that readable allows. It reads readable outside the snapshot, since reading
-// the access can open a snapshot of its own.
+// module that a program of the project reader sees and that readable allows. It reads
+// readable outside the snapshot, since reading the access can open a snapshot of its
+// own.
 func (s *Service) modulePaths(
+	reader *project.Key,
 	readable func(context.Context, resource.ID) (bool, error),
 ) func(context.Context) ([]string, error) {
 	return func(ctx context.Context) ([]string, error) {
 		var (
-			dirs []directory.Directory
-			arcs []Arc
+			folders []folder.Folder
+			arcs    []Arc
 		)
 		if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-			if err := s.directories.NewRetrieve().
-				Entries(&dirs).
+			if err := s.folders.NewRetrieve().
+				Entries(&folders).
 				Exec(ctx, snap); err != nil {
 				return err
 			}
@@ -56,14 +83,14 @@ func (s *Service) modulePaths(
 		}); err != nil {
 			return nil, err
 		}
-		byKey := make(map[directory.Key]directory.Directory, len(dirs))
-		for _, d := range dirs {
+		byKey := make(map[folder.Key]folder.Folder, len(folders))
+		for _, d := range folders {
 			byKey[d.Key] = d
 		}
 		paths := make([]string, 0, len(arcs))
 		for _, a := range arcs {
 			if _, ok := a.Base().Source.Variant.(TextSource); !ok ||
-				a.Type() != TypeModule {
+				a.Type() != TypeModule || !sees(reader, a.Base().Project) {
 				continue
 			}
 			ok, err := readable(ctx, a.ResourceID())
@@ -74,7 +101,7 @@ func (s *Service) modulePaths(
 				continue
 			}
 			segments := []string{a.Base().Name}
-			for p := a.Base().Directory; p != nil && *p != s.root; p = byKey[*p].Parent {
+			for p := a.Base().Folder; p != nil && *p != s.root; p = byKey[*p].Parent {
 				segments = append(segments, byKey[*p].Name)
 			}
 			slices.Reverse(segments)
@@ -85,48 +112,63 @@ func (s *Service) modulePaths(
 }
 
 // checkedModuleSource returns a loader source like moduleSource that records each read
-// in lookups. A read gives the same answer when it gives the same text or error.
+// in lookups. A read gives the same answer when it gives the same text and units, or
+// the same error.
 func (s *Service) checkedModuleSource(
 	snap gorp.Snapshot,
-	lookups *channel.Lookups,
-) func(context.Context, string) (arctext.Text, error) {
-	return channel.CheckedRead(
+	lookups *resolver.Lookups,
+	reader *project.Key,
+	channels unitChannels,
+) func(context.Context, string) (arctext.Module, error) {
+	read := resolver.CheckedRead(
 		snap,
 		lookups,
-		func(ctx context.Context, snap gorp.Snapshot, path string) (arctext.Text, error) {
-			return s.retrieveModuleText(ctx, snap, path)
+		func(ctx context.Context, snap gorp.Snapshot, path string) (moduleText, error) {
+			return s.retrieveModuleText(ctx, snap, reader, path)
 		},
-		func(a, b arctext.Text) bool { return a.Raw == b.Raw },
+		func(a, b moduleText) bool {
+			return a.text.Raw == b.text.Raw && slices.Equal(a.units, b.units)
+		},
 	)
+	return func(ctx context.Context, path string) (arctext.Module, error) {
+		m, err := read(ctx, path)
+		if err != nil {
+			return arctext.Module{}, err
+		}
+		return m.in(channels), nil
+	}
 }
 
 func (s *Service) retrieveModuleText(
 	ctx context.Context,
 	snap gorp.Snapshot,
+	reader *project.Key,
 	path string,
 	filters ...Filter,
-) (arctext.Text, error) {
-	a, err := s.retrieveModule(ctx, snap, path, filters...)
+) (moduleText, error) {
+	a, err := s.retrieveModule(ctx, snap, reader, path, filters...)
 	if err != nil {
-		return arctext.Text{}, err
+		return moduleText{}, err
 	}
 	src, ok := a.Base().Source.Variant.(TextSource)
 	if !ok {
-		return arctext.Text{}, errors.Newf(
+		return moduleText{}, errors.Newf(
 			"module %q is a graph and cannot be imported", path,
 		)
 	}
-	return src.Text.Materialize(), nil
+	return moduleText{text: src.Text.Materialize(), units: a.Base().Units}, nil
 }
 
-// retrieveModule returns the module at an import path that every filter matches.
+// retrieveModule returns the module that a program of the project reader sees at an
+// import path and that every filter matches.
 func (s *Service) retrieveModule(
 	ctx context.Context,
 	snap gorp.Snapshot,
+	reader *project.Key,
 	path string,
 	filters ...Filter,
 ) (Arc, error) {
-	a, err := s.retrieveArc(ctx, snap, path, filters...)
+	a, err := s.retrieveArc(ctx, snap, reader, path, filters...)
 	if err != nil {
 		return Arc{}, err
 	}
@@ -136,11 +178,13 @@ func (s *Service) retrieveModule(
 	return a, nil
 }
 
-// retrieveArc returns the Arc of either type at an import path that every filter
-// matches.
+// retrieveArc returns the Arc of either type that a program of the project reader sees
+// at an import path and that every filter matches. Directly below the root, two
+// projects can hold one name, and reader sees at most one entry of it.
 func (s *Service) retrieveArc(
 	ctx context.Context,
 	snap gorp.Snapshot,
+	reader *project.Key,
 	path string,
 	filters ...Filter,
 ) (Arc, error) {
@@ -148,24 +192,27 @@ func (s *Service) retrieveArc(
 	segments := strings.Split(path, ".")
 	parent := s.root
 	for _, name := range segments[:len(segments)-1] {
-		var dirs []directory.Directory
-		if err := s.directories.NewRetrieve().
-			Where(directory.And(
-				directory.MatchParents(parent),
-				directory.MatchNames(name),
+		var folders []folder.Folder
+		if err := s.folders.NewRetrieve().
+			Where(folder.And(
+				folder.MatchParents(parent),
+				folder.MatchNames(name),
 			)).
-			Entries(&dirs).
+			Entries(&folders).
 			Exec(ctx, snap); err != nil {
 			return Arc{}, err
 		}
-		if len(dirs) == 0 {
+		d, ok := lo.Find(folders, func(d folder.Folder) bool {
+			return sees(reader, d.Project)
+		})
+		if !ok {
 			return Arc{}, notFound
 		}
-		parent = dirs[0].Key
+		parent = d.Key
 	}
 	var arcs []Arc
 	q := s.NewRetrieve().Where(And(
-		MatchDirectories(parent),
+		MatchFolders(parent),
 		MatchNames(segments[len(segments)-1]),
 	))
 	for _, f := range filters {
@@ -174,8 +221,9 @@ func (s *Service) retrieveArc(
 	if err := q.Entries(&arcs).Exec(ctx, snap); err != nil {
 		return Arc{}, err
 	}
-	if len(arcs) == 0 {
+	a, ok := lo.Find(arcs, func(a Arc) bool { return sees(reader, a.Base().Project) })
+	if !ok {
 		return Arc{}, notFound
 	}
-	return arcs[0], nil
+	return a, nil
 }

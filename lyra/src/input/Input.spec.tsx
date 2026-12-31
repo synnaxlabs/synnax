@@ -13,12 +13,12 @@ import {
   render,
   type RenderResult,
   screen,
-  waitFor,
 } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Input } from "@/input";
+import { preloadMath, settleMath } from "@/testutil";
 
 describe("Input", () => {
   describe("Text", () => {
@@ -39,29 +39,14 @@ describe("Input", () => {
     });
 
     describe("size", () => {
-      it("should render a small input if the size is small", () => {
-        const c = render(<Input.Text size="small" value="" onChange={vi.fn()} />);
-        const container = c.getByRole("textbox").parentElement;
-        expect(container?.className).toContain("lyra--height-small");
-      });
-
-      it("should render a large input if the size is large", () => {
-        const c = render(<Input.Text size="large" value="" onChange={vi.fn()} />);
-        const container = c.getByRole("textbox").parentElement;
-        expect(container?.className).toContain("lyra--height-large");
-      });
-
-      it("should render a huge input if the size is huge", () => {
-        const c = render(<Input.Text size="huge" value="" onChange={vi.fn()} />);
-        const container = c.getByRole("textbox").parentElement;
-        expect(container?.className).toContain("lyra--height-huge");
-      });
-
-      it("should render a tiny input if the size is tiny", () => {
-        const c = render(<Input.Text size="tiny" value="" onChange={vi.fn()} />);
-        const container = c.getByRole("textbox").parentElement;
-        expect(container?.className).toContain("lyra--height-tiny");
-      });
+      it.each(["small", "large", "huge", "tiny"] as const)(
+        "should render the height of the %s size",
+        (size) => {
+          const c = render(<Input.Text size={size} value="" onChange={vi.fn()} />);
+          const container = c.getByRole("textbox").parentElement;
+          expect(container?.className).toContain(`lyra--height-${size}`);
+        },
+      );
     });
 
     describe("variant", () => {
@@ -120,6 +105,22 @@ describe("Input", () => {
         fireEvent.change(input, { target: { value: "test" } });
         fireEvent.blur(input);
         expect(onChange).toHaveBeenCalledWith("test");
+      });
+
+      it("should add a line on Enter and commit on Mod+Enter in an area", () => {
+        const onChange = vi.fn();
+        render(<Input.Text area value="" onChange={onChange} onlyChangeOnBlur />);
+        const input = screen.getByRole<HTMLTextAreaElement>("textbox");
+        act(() => input.focus());
+        fireEvent.change(input, { target: { value: "one" } });
+        // The browser adds the line, since nothing prevents the key.
+        expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(true);
+        expect(document.activeElement).toBe(input);
+        expect(onChange).not.toHaveBeenCalled();
+        fireEvent.change(input, { target: { value: "one\ntwo" } });
+        fireEvent.keyDown(input, { key: "Enter", metaKey: true });
+        expect(document.activeElement).not.toBe(input);
+        expect(onChange).toHaveBeenCalledExactlyOnceWith("one\ntwo");
       });
 
       it("should discard typed text on Esc and show the stored value", () => {
@@ -232,6 +233,24 @@ describe("Input", () => {
         const input = c.getByRole("textbox");
         fireEvent.focus(input);
         fireEvent.change(input, { target: { value: "" } });
+        fireEvent.blur(input);
+        expect(onChange).not.toHaveBeenCalled();
+        expect(input).toHaveProperty("value", "original");
+      });
+
+      it("should reset to the original value on blur if it holds only spaces", () => {
+        const onChange = vi.fn();
+        const c = render(
+          <Input.Text
+            value="original"
+            onChange={onChange}
+            resetOnBlurIfEmpty
+            onlyChangeOnBlur
+          />,
+        );
+        const input = c.getByRole("textbox");
+        fireEvent.focus(input);
+        fireEvent.change(input, { target: { value: "   " } });
         fireEvent.blur(input);
         expect(onChange).not.toHaveBeenCalled();
         expect(input).toHaveProperty("value", "original");
@@ -485,6 +504,8 @@ describe("Input", () => {
     });
 
     describe("onChange behavior", () => {
+      preloadMath();
+
       it("should call onChange with parsed number", () => {
         const onChange = vi.fn();
         const c = render(<Input.Numeric value={0} onChange={onChange} />);
@@ -500,7 +521,8 @@ describe("Input", () => {
         const input = c.getByRole("textbox");
         fireEvent.change(input, { target: { value: "2 + 3" } });
         fireEvent.blur(input);
-        await waitFor(() => expect(onChange).toHaveBeenCalledWith(5));
+        await settleMath();
+        expect(onChange).toHaveBeenCalledWith(5);
       });
 
       it("should reset to previous value on invalid input", async () => {
@@ -509,7 +531,8 @@ describe("Input", () => {
         const input = c.getByRole("textbox");
         fireEvent.change(input, { target: { value: "invalid" } });
         fireEvent.blur(input);
-        await waitFor(() => expect((input as HTMLInputElement).value).toBe("42"));
+        await settleMath();
+        expect((input as HTMLInputElement).value).toBe("42");
         expect(onChange).not.toHaveBeenCalled();
       });
 
@@ -524,7 +547,10 @@ describe("Input", () => {
     });
 
     describe("bounds", () => {
-      it("should clamp values to bounds", () => {
+      it.each([
+        { name: "upper", value: "15", expected: 10 },
+        { name: "lower", value: "-5", expected: 0 },
+      ])("should clamp values to the $name bound", ({ value, expected }) => {
         const onChange = vi.fn();
         const c = render(
           <Input.Numeric
@@ -534,24 +560,9 @@ describe("Input", () => {
           />,
         );
         const input = c.getByRole("textbox");
-        fireEvent.change(input, { target: { value: "15" } });
+        fireEvent.change(input, { target: { value } });
         fireEvent.blur(input);
-        expect(onChange).toHaveBeenCalledWith(10);
-      });
-
-      it("should clamp negative values to lower bound", () => {
-        const onChange = vi.fn();
-        const c = render(
-          <Input.Numeric
-            value={5}
-            onChange={onChange}
-            bounds={{ lower: 0, upper: 10 }}
-          />,
-        );
-        const input = c.getByRole("textbox");
-        fireEvent.change(input, { target: { value: "-5" } });
-        fireEvent.blur(input);
-        expect(onChange).toHaveBeenCalledWith(0);
+        expect(onChange).toHaveBeenCalledWith(expected);
       });
     });
 

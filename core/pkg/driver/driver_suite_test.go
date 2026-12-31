@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -26,15 +27,21 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
+
+const maxKeyLifetime = 365 * telem.Day
 
 var (
 	db     *gorp.DB
 	mockFS fs.FS
 	keys   *apikey.Service
-	signer svctestutil.Signer
+	// keyClock is the clock of keys. It does not move, so specs know key expiries.
+	keyClock = timetestutil.NewClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	signer   svctestutil.Signer
 	// licenses covers the Core, so the mock Driver registers its rack.
 	licenses *license.Service
 )
@@ -74,13 +81,18 @@ var _ = SynchronizedBeforeSuite(func() []byte {
 	ShouldNotLeakGoroutines()
 	db = DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
-	racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, rack.Rack]{
+	racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, *rack.Rack]{
 		DB:   db,
 		Name: string(resource.TypeRack),
 	}))
 	r := rack.Rack{Key: rackKey, Name: "driver"}
 	Expect(racks.NewCreate().Entry(&r).Exec(ctx, db)).To(Succeed())
-	keys = MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{DB: db}))
+	// The Core caps key lifetimes, so the specs run the Driver's capped key path.
+	keys = MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{
+		DB:          db,
+		MaxLifetime: maxKeyLifetime,
+		Clock:       keyClock,
+	}))
 	signer = svctestutil.NewSigner()
 	licenses = MustOpen(license.OpenService(ctx, license.ServiceConfig{
 		DB:      DeferClose(memkv.New()),

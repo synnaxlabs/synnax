@@ -9,86 +9,11 @@
 
 import { ni } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { NI } from "@/feature/ni";
 
 const DEVICE = "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90";
-
-interface ScaleExpectation {
-  scale: NI.Task.Scale;
-  result: boolean;
-}
-
-describe("scales", () => {
-  const expectations: ScaleExpectation[] = [
-    { scale: NI.Task.createScale("none"), result: true },
-    { scale: NI.Task.createScale("linear"), result: true },
-    { scale: NI.Task.createScale("map"), result: true },
-    { scale: NI.Task.createScale("table"), result: true },
-    {
-      scale: {
-        type: "linear",
-        slope: Infinity,
-        yIntercept: 0,
-        preScaledUnits: "Volts",
-        scaledUnits: "Volts",
-      },
-      result: false,
-    },
-    {
-      scale: {
-        type: "linear",
-        slope: Infinity,
-        yIntercept: 0,
-        preScaledUnits: "Volts",
-        scaledUnits: "Volts",
-      },
-      result: false,
-    },
-    {
-      scale: {
-        type: "map",
-        preScaledUnits: "Volts",
-        scaledUnits: "Volts",
-        preScaledMin: 2,
-        preScaledMax: 1,
-        scaledMin: 0,
-        scaledMax: 1,
-      },
-      result: false,
-    },
-    {
-      scale: {
-        type: "map",
-        preScaledUnits: "Volts",
-        scaledUnits: "Volts",
-        preScaledMin: 0,
-        preScaledMax: 1,
-        scaledMin: 1,
-        scaledMax: 0,
-      },
-      result: false,
-    },
-    {
-      scale: {
-        type: "table",
-        preScaledUnits: "Volts",
-        scaledUnits: "Volts",
-        preScaledVals: [0, -1],
-        scaledVals: [0, 1],
-      },
-      result: false,
-    },
-  ];
-
-  expectations.forEach(({ scale, result }) => {
-    const { type } = scale;
-    it(`should be able to parse ${type} scale`, () => {
-      expect(z.validate(NI.Task.SCALE_SCHEMAS[type], scale)).toEqual(result);
-    });
-  });
-});
 
 describe("analog read task", () => {
   it("should be able to parse a valid task", () => {
@@ -112,6 +37,27 @@ describe("analog read task", () => {
           channels: [{ ...NI.Task.createAIChannel(), key: "0", device: DEVICE }],
         }),
       ).toEqual(true);
+    });
+
+    it("should reject a deploy that reads too many samples at once", () => {
+      const result = NI.Task.deployAnalogReadConfigZ.safeParse({
+        ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
+        device: DEVICE,
+        streamRate: 1,
+        sampleRate: 1000000,
+        channels: Array.from({ length: 101 }, (_, i) => ({
+          ...NI.Task.createAIChannel(),
+          key: `${i}`,
+          port: i,
+          device: DEVICE,
+        })),
+      });
+      expect(result.error?.issues).toContainEqual(
+        expect.objectContaining({
+          path: ["sampleRate"],
+          message: expect.stringContaining("times the stream rate"),
+        }),
+      );
     });
 
     it("should reject sample rate exceeding 1 MHz", () => {
@@ -512,5 +458,62 @@ describe("default ranges", () => {
     ],
   ])("should keep the range of %s", (_, range) => {
     expect(range).toBeUndefined();
+  });
+});
+
+describe("shared channels", () => {
+  const FIX = "Give each its own channel, or switch one off, then deploy the task.";
+  const READ_RATES = { sampleRate: 10, streamRate: 5 };
+
+  it.each([
+    {
+      ports: "ai0 and temperature sensor",
+      schema: NI.Task.deployAnalogReadConfigZ,
+      field: "channel",
+      channels: [
+        NI.Task.createAIChannel("ai_voltage"),
+        NI.Task.createAIChannel("ai_temp_builtin"),
+      ],
+    },
+    {
+      ports: "ctr0 and ctr1",
+      schema: NI.Task.deployCounterReadConfigZ,
+      field: "channel",
+      channels: [NI.Task.createCIChannel(), { ...NI.Task.createCIChannel(), port: 1 }],
+    },
+    {
+      ports: "port0/line0 and port0/line1",
+      schema: NI.Task.deployDigitalReadConfigZ,
+      field: "channel",
+      channels: [NI.Task.createDIChannel(), { ...NI.Task.createDIChannel(), line: 1 }],
+    },
+    {
+      ports: "ao0 and ao1",
+      schema: NI.Task.deployAnalogWriteConfigZ,
+      field: "cmdChannel",
+      channels: [NI.Task.createAOChannel(), { ...NI.Task.createAOChannel(), port: 1 }],
+    },
+    {
+      ports: "port0/line0 and port0/line1",
+      schema: NI.Task.deployDigitalWriteConfigZ,
+      field: "cmdChannel",
+      channels: [NI.Task.createDOChannel(), { ...NI.Task.createDOChannel(), line: 1 }],
+    },
+  ])("should name $ports of a $field", ({ ports, schema, field, channels }) => {
+    const issues = schema.safeParse({
+      ...READ_RATES,
+      stateRate: 10,
+      channels: channels.map((c, i) => ({
+        ...c,
+        key: `k${i}`,
+        device: DEVICE,
+        [field]: 55,
+      })),
+    }).error?.issues;
+    const message = `${ports} both use one channel. ${FIX}`;
+    expect(issues).toEqual([
+      expect.objectContaining({ path: ["channels", 0, field], message }),
+      expect.objectContaining({ path: ["channels", 1, field], message }),
+    ]);
   });
 });

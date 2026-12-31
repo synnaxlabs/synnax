@@ -22,7 +22,7 @@
     background: var(--pluto-gray-l0);
     box-shadow: var(--pluto-shadow-overlay);
 
-    & .console-toolbar__header {
+    & .console-schematic-layers__header {
         padding: 1rem;
         gap: 1rem;
     }
@@ -33,7 +33,7 @@
         box-shadow: none;
         pointer-events: none;
 
-        & .console-toolbar__header {
+        & .console-schematic-layers__header {
             border-bottom-color: transparent;
             background: none;
         }
@@ -130,10 +130,6 @@
 
 .console-schematic-layers__item--drop-after {
     box-shadow: inset 0 -2px 0 var(--pluto-primary-z);
-}
-
-.console-schematic-layers__item--drop-inside {
-    box-shadow: inset 0 0 0 2px var(--pluto-primary-z);
 }
 
 .console-schematic-layers__glyph {

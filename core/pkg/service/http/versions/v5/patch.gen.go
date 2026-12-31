@@ -25,6 +25,18 @@ func (ie *InlineEndpoint) Patch(c patch.Cursor) error {
 		return patch.Value(&ie.Index, c.Next())
 	case "fields":
 		return patch.List(&ie.Fields, c.Next())
+	case "method":
+		return patch.Defaulted(&ie.Method, c.Next(), func(def *InlineEndpoint) {
+			ie.Method = def.Method
+		})
+	case "path":
+		return patch.Value(&ie.Path, c.Next())
+	case "headers":
+		return patch.Value(&ie.Headers, c.Next())
+	case "query_params":
+		return patch.Value(&ie.QueryParams, c.Next())
+	case "body":
+		return patch.Value(&ie.Body, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -40,6 +52,17 @@ func (ie *InlineEndpoint) HashContent(h *content.Hash) {
 	for i0 := range ie.Fields {
 		ie.Fields[i0].HashContent(h)
 	}
+	h.String(string(ie.Method))
+	h.String(ie.Path)
+	h.Len(len(ie.Headers))
+	for i0 := range ie.Headers {
+		ie.Headers[i0].HashContent(h)
+	}
+	h.Len(len(ie.QueryParams))
+	for i0 := range ie.QueryParams {
+		ie.QueryParams[i0].HashContent(h)
+	}
+	h.String(ie.Body)
 }
 
 // Patch applies the path action at c, which is not done, to the value.
@@ -92,6 +115,16 @@ func (iwe *InlineWriteEndpoint) Patch(c patch.Cursor) error {
 		return iwe.Channel.Patch(c)
 	case "fields":
 		return patch.List(&iwe.Fields, c.Next())
+	case "method":
+		return patch.Defaulted(&iwe.Method, c.Next(), func(def *InlineWriteEndpoint) {
+			iwe.Method = def.Method
+		})
+	case "path":
+		return patch.Value(&iwe.Path, c.Next())
+	case "headers":
+		return patch.Value(&iwe.Headers, c.Next())
+	case "query_params":
+		return patch.Value(&iwe.QueryParams, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -107,6 +140,16 @@ func (iwe *InlineWriteEndpoint) HashContent(h *content.Hash) {
 	for i0 := range iwe.Fields {
 		iwe.Fields[i0].HashContent(h)
 	}
+	h.String(string(iwe.Method))
+	h.String(iwe.Path)
+	h.Len(len(iwe.Headers))
+	for i0 := range iwe.Headers {
+		iwe.Headers[i0].HashContent(h)
+	}
+	h.Len(len(iwe.QueryParams))
+	for i0 := range iwe.QueryParams {
+		iwe.QueryParams[i0].HashContent(h)
+	}
 }
 
 // Patch applies the path action at c, which is not done, to the value.
@@ -119,15 +162,7 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 	case "data_saving_disabled":
 		return patch.Value(&rc.PersistConfig.DataSavingDisabled, c.Next())
 	case "device":
-		return patch.Value(&rc.Device, c.Next())
-	case "rate":
-		return patch.Defaulted(&rc.Rate, c.Next(), func(def *ReadConfig) {
-			rc.Rate = def.Rate
-		})
-	case "endpoints":
-		return patch.List(&rc.Endpoints, c.Next())
-	case "nan_fill_enabled":
-		return patch.Value(&rc.NaNFillEnabled, c.Next())
+		return patch.OptionalValue(&rc.Device, c.Next())
 	case "inline":
 		if c = c.Next(); c.Done() || rc.Inline == nil {
 			return patch.OptionalValue(&rc.Inline, c)
@@ -138,6 +173,14 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 		}
 		rc.Inline = &next
 		return nil
+	case "rate":
+		return patch.Defaulted(&rc.Rate, c.Next(), func(def *ReadConfig) {
+			rc.Rate = def.Rate
+		})
+	case "endpoints":
+		return patch.List(&rc.Endpoints, c.Next())
+	case "nan_fill_enabled":
+		return patch.Value(&rc.NaNFillEnabled, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -147,19 +190,24 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 func (rc *ReadConfig) HashContent(h *content.Hash) {
 	h.Bool(rc.PersistConfig.StartConfig.AutoStart)
 	h.Bool(rc.PersistConfig.DataSavingDisabled)
-	h.String(rc.Device)
-	h.Float(float64(rc.Rate))
-	h.Len(len(rc.Endpoints))
-	for i0 := range rc.Endpoints {
-		rc.Endpoints[i0].HashContent(h)
+	if rc.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*rc.Device)[:])
 	}
-	h.Bool(rc.NaNFillEnabled)
 	if rc.Inline == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
 		rc.Inline.HashContent(h)
 	}
+	h.Float(float64(rc.Rate))
+	h.Len(len(rc.Endpoints))
+	for i0 := range rc.Endpoints {
+		rc.Endpoints[i0].HashContent(h)
+	}
+	h.Bool(rc.NaNFillEnabled)
 }
 
 // Patch applies the path action at c, which is not done, to the value.
@@ -169,20 +217,18 @@ func (re *ReadEndpoint) Patch(c patch.Cursor) error {
 		return patch.Value(&re.Key, c.Next())
 	case "disabled":
 		return patch.Value(&re.Disabled, c.Next())
-	case "method":
-		return patch.Defaulted(&re.Method, c.Next(), func(def *ReadEndpoint) {
-			re.Method = def.Method
-		})
-	case "path":
-		return patch.Value(&re.Path, c.Next())
-	case "headers":
-		return patch.Value(&re.Headers, c.Next())
-	case "query_params":
-		return patch.Value(&re.QueryParams, c.Next())
-	case "body":
-		return patch.Value(&re.Body, c.Next())
 	case "icd":
 		return patch.OptionalValue(&re.ICD, c.Next())
+	case "request":
+		if c = c.Next(); c.Done() || re.Request == nil {
+			return patch.OptionalValue(&re.Request, c)
+		}
+		next := *re.Request
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		re.Request = &next
+		return nil
 	case "messages":
 		return patch.Value(&re.Messages, c.Next())
 	default:
@@ -196,22 +242,17 @@ func (re *ReadEndpoint) PatchKey() string { return re.Key }
 // HashContent writes the content of the value to h, without its keys.
 func (re *ReadEndpoint) HashContent(h *content.Hash) {
 	h.Bool(re.Disabled)
-	h.String(string(re.Method))
-	h.String(re.Path)
-	h.Len(len(re.Headers))
-	for i0 := range re.Headers {
-		re.Headers[i0].HashContent(h)
-	}
-	h.Len(len(re.QueryParams))
-	for i0 := range re.QueryParams {
-		re.QueryParams[i0].HashContent(h)
-	}
-	h.String(re.Body)
 	if re.ICD == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
 		h.Bytes((*re.ICD)[:])
+	}
+	if re.Request == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		re.Request.HashContent(h)
 	}
 	h.Len(len(re.Messages))
 	for i0 := range re.Messages {
@@ -227,9 +268,7 @@ func (wc *WriteConfig) Patch(c patch.Cursor) error {
 	case "auto_start":
 		return patch.Value(&wc.StartConfig.AutoStart, c.Next())
 	case "device":
-		return patch.Value(&wc.Device, c.Next())
-	case "endpoints":
-		return patch.List(&wc.Endpoints, c.Next())
+		return patch.OptionalValue(&wc.Device, c.Next())
 	case "inline":
 		if c = c.Next(); c.Done() || wc.Inline == nil {
 			return patch.OptionalValue(&wc.Inline, c)
@@ -240,6 +279,8 @@ func (wc *WriteConfig) Patch(c patch.Cursor) error {
 		}
 		wc.Inline = &next
 		return nil
+	case "endpoints":
+		return patch.List(&wc.Endpoints, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -248,16 +289,21 @@ func (wc *WriteConfig) Patch(c patch.Cursor) error {
 // HashContent writes the content of the value to h, without its keys.
 func (wc *WriteConfig) HashContent(h *content.Hash) {
 	h.Bool(wc.StartConfig.AutoStart)
-	h.String(wc.Device)
-	h.Len(len(wc.Endpoints))
-	for i0 := range wc.Endpoints {
-		wc.Endpoints[i0].HashContent(h)
+	if wc.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*wc.Device)[:])
 	}
 	if wc.Inline == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
 		wc.Inline.HashContent(h)
+	}
+	h.Len(len(wc.Endpoints))
+	for i0 := range wc.Endpoints {
+		wc.Endpoints[i0].HashContent(h)
 	}
 }
 
@@ -268,16 +314,6 @@ func (we *WriteEndpoint) Patch(c patch.Cursor) error {
 		return patch.Value(&we.Key, c.Next())
 	case "disabled":
 		return patch.Value(&we.Disabled, c.Next())
-	case "method":
-		return patch.Defaulted(&we.Method, c.Next(), func(def *WriteEndpoint) {
-			we.Method = def.Method
-		})
-	case "path":
-		return patch.Value(&we.Path, c.Next())
-	case "headers":
-		return patch.Value(&we.Headers, c.Next())
-	case "query_params":
-		return patch.Value(&we.QueryParams, c.Next())
 	case "icd":
 		return patch.OptionalValue(&we.ICD, c.Next())
 	case "message":
@@ -301,16 +337,6 @@ func (we *WriteEndpoint) PatchKey() string { return we.Key }
 // HashContent writes the content of the value to h, without its keys.
 func (we *WriteEndpoint) HashContent(h *content.Hash) {
 	h.Bool(we.Disabled)
-	h.String(string(we.Method))
-	h.String(we.Path)
-	h.Len(len(we.Headers))
-	for i0 := range we.Headers {
-		we.Headers[i0].HashContent(h)
-	}
-	h.Len(len(we.QueryParams))
-	for i0 := range we.QueryParams {
-		we.QueryParams[i0].HashContent(h)
-	}
 	if we.ICD == nil {
 		h.Bool(false)
 	} else {

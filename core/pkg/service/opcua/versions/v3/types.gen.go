@@ -16,21 +16,67 @@ import (
 	"encoding/json/v2"
 	"reflect"
 
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	server "github.com/synnaxlabs/synnax/pkg/service/opcua/server/versions/v0"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
+	"github.com/synnaxlabs/x/defaults"
+	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
 // BaseChannel carries the fields every OPC UA channel shares.
-type BaseChannel = v2.BaseChannel
+type BaseChannel struct {
+	// Key uniquely identifies the channel within the task.
+	Key string `json:"key" msgpack:"key"`
+	// Name is the human-readable channel name.
+	Name string `json:"name" msgpack:"name"`
+	// Disabled is true when the channel is excluded from the task.
+	Disabled bool `json:"disabled" msgpack:"disabled"`
+	// NodeID is the OPC UA node ID the channel is bound to.
+	NodeID string `json:"node_id" msgpack:"node_id"`
+	// NodeName is the browse name of the OPC UA node.
+	NodeName string `json:"node_name" msgpack:"node_name"`
+	// DataType is the data type of the values of the node. Absent takes the type of the
+	// channel that the entry holds, or float32 for a new channel. With a scale, a new
+	// channel is a float64.
+	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
+}
 
 // ReadChannel is a single OPC UA node the task reads from.
-type ReadChannel = v2.ReadChannel
+type ReadChannel struct {
+	BaseChannel
+	// Channel is the Synnax channel that samples are written to.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// Field is the path to a member of the node's structure value. Names join with '.',
+	// and '&' escapes the next character. Empty reads the whole value.
+	Field string `json:"field" msgpack:"field"`
+	// Scale is the key of the scale that turns the reading into the value of the
+	// channel, if any.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
+	// Raw says where the task saves the readings, if it does.
+	Raw *scale.RawReadings `json:"raw,omitzero" msgpack:"raw,omitempty"`
+}
+
+// TimeNode is the OPC UA node that gives the time of each read of a task.
+type TimeNode struct {
+	// NodeID is the OPC UA node ID of the node that gives the time.
+	NodeID string `json:"node_id" msgpack:"node_id"`
+	// NodeName is the browse name of the node.
+	NodeName string `json:"node_name" msgpack:"node_name"`
+	// Field is the path to a member of the node's structure value. Names join with '.',
+	// and '&' escapes the next character. Empty reads the whole value.
+	Field string `json:"field" msgpack:"field"`
+}
 
 // WriteChannel is a single OPC UA node the task drives.
-type WriteChannel = v2.WriteChannel
+type WriteChannel struct {
+	BaseChannel
+	// CmdChannel is the Synnax channel commands are read from.
+	CmdChannel channel.Key `json:"cmd_channel" msgpack:"cmd_channel"`
+}
 
 // Sampling selects how a read task samples its nodes.
 type Sampling = v2.Sampling
@@ -63,6 +109,9 @@ type ReadConfig struct {
 	Sampling Sampling `json:"sampling" msgpack:"sampling"`
 	// Channels are the OPC UA nodes the task acquires.
 	Channels []ReadChannel `json:"channels" msgpack:"channels"`
+	// Time is the node that gives the time of each read. When absent, the Driver stamps
+	// each read.
+	Time *TimeNode `json:"time,omitzero" msgpack:"time,omitempty"`
 	// NaNFillEnabled is true when a bad value of a float channel is written as NaN.
 	// When false, a bad value skips the read for every channel that shares its index.
 	NaNFillEnabled bool `json:"nan_fill_enabled" msgpack:"nan_fill_enabled"`
@@ -78,27 +127,60 @@ func (r *ReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
+// When the input sets one of two fields where one bounds the other, the default of the
+// absent one moves to the given value if the pair would break the bound.
 func (r *ReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain ReadConfig
-	if reflect.ValueOf(*r).IsZero() {
+	fresh := reflect.ValueOf(*r).IsZero()
+	if fresh {
 		r.SetDefaults()
 	}
-	return json.UnmarshalDecode(dec, (*plain)(r))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&r.StreamRate, &r.SampleRate)
+	}
+	if err := json.UnmarshalDecode(dec, (*plain)(r)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
 func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	type plain ReadConfig
-	if reflect.ValueOf(*r).IsZero() {
+	fresh := reflect.ValueOf(*r).IsZero()
+	if fresh {
 		r.SetDefaults()
 	}
-	return dec.Decode((*plain)(r))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&r.StreamRate, &r.SampleRate)
+	}
+	if err := dec.Decode((*plain)(r)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
+	v.MaxSamplesPerRead(
+		"sample_rate",
+		float64(r.SampleRate),
+		float64(r.StreamRate),
+		len(r.Channels),
+		func(i int) bool { return !r.Channels[i].Disabled },
+		100000000,
+		"must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+	)
 	v.Exec(r.ReadConfig.Validate)
 	v.Exec(func() error { return validate.PathedError(r.Sampling.Validate(), "sampling") })
 	return v.Error()
@@ -106,7 +188,7 @@ func (r ReadConfig) Validate() error {
 
 // WriteConfig configures an OPC UA write task.
 type WriteConfig struct {
-	task.PersistConfig
+	task.StartConfig
 	// Device is the key of the OPC UA server the task writes to, if any.
 	Device *server.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Channels are the OPC UA nodes the task drives.

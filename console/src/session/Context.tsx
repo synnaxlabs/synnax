@@ -18,7 +18,6 @@ import {
   useState,
 } from "react";
 
-import { Arc } from "@/session/arc";
 import { Core } from "@/session/core";
 import { ICD } from "@/session/icd";
 import { LinePlot } from "@/session/lineplot";
@@ -31,17 +30,26 @@ import { Range } from "@/session/range";
 import { Runtime } from "@/session/runtime";
 import { Schematic } from "@/session/schematic";
 import { Status } from "@/session/status";
-import { type Action, createStore, type State } from "@/session/store";
+import {
+  type Action,
+  createStore,
+  type CreateStoreOptions,
+  type State,
+} from "@/session/store";
 import { Synchronizer } from "@/session/synchronizer";
 import { Table } from "@/session/table";
 
-export interface ContextProps extends Runtime.CreateDriftProps {
+export interface ContextProps
+  extends Runtime.CreateDriftProps, Pick<CreateStoreOptions, "invite"> {
   children: ReactNode;
 }
 
-export const Context = ({ children, beforeClose }: ContextProps) => {
+export const Context = ({ children, beforeClose, invite }: ContextProps) => {
   const [store] = useState(() =>
-    createStore({ runtime: Runtime.createDrift<State, Action>({ beforeClose }) }),
+    createStore({
+      runtime: Runtime.createDrift<State, Action>({ beforeClose }),
+      invite,
+    }),
   );
   return (
     <Modals.Context>
@@ -51,7 +59,6 @@ export const Context = ({ children, beforeClose }: ContextProps) => {
 };
 
 const MAIN_SYNCHRONIZERS: Synchronizer.Synchronizers<State, Action> = [
-  ...Arc.SYNCHRONIZERS,
   ...Core.SYNCHRONIZERS,
   ...ICD.SYNCHRONIZERS,
   ...LinePlot.SYNCHRONIZERS,
@@ -72,24 +79,19 @@ const ALL_SYNCHRONIZERS: Synchronizer.Synchronizers<State, Action> = [
   ...MAIN_SYNCHRONIZERS,
 ];
 
-/**
- * Mounts the session synchronizers for this window. Must be called below the Pluto
- * providers, in every window.
- * @returns whether a full reconcile pass has completed since the last return-to-cold.
- */
-const useSynchronizers = (): boolean =>
-  Synchronizer.use(Runtime.isMainWindow() ? ALL_SYNCHRONIZERS : WINDOW_SYNCHRONIZERS);
-
 const SettledContext = createContext(false);
 SettledContext.displayName = "Settled";
 
 /**
- * Runs this window's session synchronizers and publishes whether their first
- * reconcile pass has completed. Mounts once per window, above any boundary
- * that could crash the workspace: repair must outlive what it repairs.
+ * Runs this window's session synchronizers and publishes whether their first reconcile
+ * pass has completed since the last return-to-cold. Mounts once per window, below the
+ * Pluto providers and above any boundary that could crash the workspace: repair must
+ * outlive what it repairs.
  */
 export const SettledProvider = ({ children }: PropsWithChildren): ReactElement => {
-  const verified = useSynchronizers();
+  const verified = Synchronizer.use(
+    Runtime.isMainWindow() ? ALL_SYNCHRONIZERS : WINDOW_SYNCHRONIZERS,
+  );
   return <SettledContext value={verified}>{children}</SettledContext>;
 };
 

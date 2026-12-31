@@ -175,25 +175,22 @@ type Codec struct {
 		// decode skip pendingMu when no update is pending.
 		updateAvailable atomic.Bool
 	}
-	// encodeSorter is used to sort source frames that are being encoded. Used instead
-	// of sorting the frame directly in order to avoid excess heap allocations
+	// encodeSorter sorts the source frames of an encode. Sorting the frame itself would
+	// allocate on the heap.
 	encodeSorter sorter
 	// decodeLimit is the most bytes that one decoded frame can hold, or zero for no
 	// limit.
 	decodeLimit int64
-	// codes, kinds, and clocks hold the type codes, the override kinds, and the agreed
-	// clocks of the frame being encoded. See plan.
+	// codes, kinds, clocks, and units hold the type codes, the override kinds, and the
+	// agreed clocks and units of the frame being encoded. See plan.
 	codes  []byte
 	kinds  []byte
 	clocks []uint32
+	units  []uint16
 	// declared and all hold the declared clocks and the key list of the frame being
 	// encoded.
 	declared channel.Keys
 	all      channel.Keys
-	// named holds the clocks that the requested series of the frame being encoded
-	// name, and ownClocks the raw indices of its unrequested own-clock series.
-	named     []uint32
-	ownClocks []int
 }
 
 // Option configures a Codec.
@@ -202,12 +199,14 @@ type Option func(*Codec)
 // WithDecodeLimit makes Decode and DecodeStream reject a frame whose series hold more
 // than limit bytes once decoded. A boolean sample counts one byte, and each series also
 // counts SeriesOverhead. The codec checks each series before it allocates the series.
+// Update, UpdateDecodeOnly, and Stage reject a list of keys that counts more than limit
+// bytes at SeriesOverhead for each key.
 func WithDecodeLimit(limit int64) Option {
 	return func(c *Codec) { c.decodeLimit = limit }
 }
 
 // SeriesOverhead is the bytes that each decoded series counts against the decode limit
-// in addition to its samples.
+// in addition to its samples, and the bytes that each key of an update counts.
 const SeriesOverhead = int64(
 	unsafe.Sizeof(telem.Series{}) + unsafe.Sizeof(channel.Key(0)),
 )
@@ -247,7 +246,8 @@ type ChannelResolver interface {
 
 // NewDynamic creates a new codec that can be dynamically updated by resolving channel
 // data types through the provided ChannelResolver. Codec.Update must be called before
-// the first call to Codec.Encode and Codec.Decode.
+// the first call to Codec.Encode, and Update or UpdateDecodeOnly before the first call
+// to Codec.Decode.
 func NewDynamic(channelResolver ChannelResolver, opts ...Option) *Codec {
 	c := newCodec(opts)
 	c.channelResolver = channelResolver
@@ -276,6 +276,29 @@ func (c *Codec) Update(ctx context.Context, keys []channel.Key) error {
 		return err
 	}
 	c.update(s)
+	return nil
+}
+
+// UpdateDecodeOnly updates the codec to decode frames of the given keys without
+// resolving their data types, since a decoder reads them from the frames. Encode panics
+// while the state is the codec's newest.
+func (c *Codec) UpdateDecodeOnly(keys []channel.Key) error {
+	if err := c.checkKeys(keys); err != nil {
+		return err
+	}
+	c.update(newDecodeOnlyState(keys))
+	return nil
+}
+
+// checkKeys fails when keys counts more than the decode limit.
+func (c *Codec) checkKeys(keys []channel.Key) error {
+	if c.decodeLimit > 0 && int64(len(keys))*SeriesOverhead > c.decodeLimit {
+		return invalidf(
+			"%d channel keys are more than the limit of %d",
+			len(keys),
+			c.decodeLimit/SeriesOverhead,
+		)
+	}
 	return nil
 }
 
@@ -329,6 +352,9 @@ func (c *Codec) Apply(applied int) error {
 // resolve returns the state of keys, with their data types from the channel resolver.
 // It returns an error if the resolver does not return exactly one data type per key.
 func (c *Codec) resolve(ctx context.Context, keys []channel.Key) (*state, error) {
+	if err := c.checkKeys(keys); err != nil {
+		return nil, err
+	}
 	dataTypes, err := c.channelResolver.RetrieveDataTypes(ctx, keys)
 	if err != nil {
 		return nil, err
@@ -344,8 +370,8 @@ func (c *Codec) resolve(ctx context.Context, keys []channel.Key) (*state, error)
 	return newState(keys, dataTypes), nil
 }
 
-// Initialized returns true if the codec was initialized using NewStatic or Update
-// has been called at least once when using NewDynamic.
+// Initialized returns true if the codec was initialized using NewStatic, or if Update
+// or UpdateDecodeOnly has been called at least once when using NewDynamic.
 func (c *Codec) Initialized() bool {
 	return c.mu.seqNum > 0 || c.mu.updateAvailable.Load()
 }
@@ -463,19 +489,23 @@ func (c *Codec) prune(seqNum uint32) {
 	}
 }
 
-func (c *Codec) panicIfNotUpdated(opName string) {
-	if c.mu.seqNum < 1 {
-		panic(
-			"dynamic codec was not updated for first call to " + opName,
-		)
+// encodeState returns the newest state. It panics when UpdateDecodeOnly made the
+// state, since such a state has no types to encode with.
+func (c *Codec) encodeState() *state {
+	s := c.mu.states[c.mu.seqNum]
+	if s.decodeOnly {
+		panic("framer codec: Encode called on a state from UpdateDecodeOnly")
 	}
+	return s
 }
 
 // mergeable returns true when s2 can join s1 in one series: both have the same clock,
-// data type, and alignment multiple, and s2 starts at the alignment where s1 ends. A
-// type with no density never merges, since its alignment bounds cannot be computed.
+// unit, data type, and alignment multiple, and s2 starts at the alignment where s1
+// ends. A type with no density never merges, since its alignment bounds cannot be
+// computed.
 func mergeable(s1, s2 telem.Series) bool {
 	return s1.Clock == s2.Clock &&
+		s1.Unit == s2.Unit &&
 		s1.DataType == s2.DataType &&
 		(s1.DataType.IsVariable() || s1.DataType.Density() != telem.UnknownDensity) &&
 		s1.Multiple() == s2.Multiple() &&
@@ -590,6 +620,7 @@ func mergeRun(rawIndices []int, src framer.Frame) telem.Series {
 				AlignmentMultiple: s.AlignmentMultiple,
 				TimeRange:         s.TimeRange,
 				Clock:             s.Clock,
+				Unit:              s.Unit,
 			}
 		} else {
 			if s.TimeRange.End > mergedSeries.TimeRange.End {
@@ -635,9 +666,11 @@ func (c *Codec) retrieveName(ctx context.Context, key channel.Key) string {
 func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 	c.encodeSorter.reset(src.Count())
 	c.processUpdates()
-	c.panicIfNotUpdated("Encode")
+	if c.mu.seqNum < 1 {
+		panic("dynamic codec was not updated for first call to Encode")
+	}
 	c.prune(c.mu.seqNum)
-	currState := c.mu.states[c.mu.seqNum]
+	currState := c.encodeState()
 	diff := c.sortSeries(src, currState)
 	mergedSeries := c.mergeContiguousSeries(
 		c.encodeSorter.keys,
@@ -649,10 +682,8 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 	if err != nil {
 		return err
 	}
-	for _, msi := range mergedSeries {
-		if err = checkLength(msi.key, msi.series); err != nil {
-			return err
-		}
+	if err = checkLengths(mergedSeries); err != nil {
+		return err
 	}
 	h := newEncodeHeader(
 		mergedSeries,
@@ -672,10 +703,7 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 		c.buf.Write(c.codes)
 	}
 	if clocksDeclaredFlagPos.Get(ext) {
-		c.buf.Uint32(uint32(len(c.declared)))
-		for _, key := range c.declared {
-			c.buf.Uint32(uint32(key))
-		}
+		c.writeDeclared()
 	}
 	if h.fgs.equalLens {
 		c.buf.Uint32(uint32(h.dataSize))
@@ -687,12 +715,7 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 		c.buf.Uint64(uint64(h.alignment))
 	}
 	if overridesPresentFlagPos.Get(ext) {
-		c.buf.Uint32(c.nextOverride(0))
-		for i, msi := range mergedSeries {
-			c.writeKey(h.fgs, msi.key)
-			c.writeOverride(i, msi.series)
-			c.writeSeries(h.fgs, msi.series)
-		}
+		c.writeOverridden(h.fgs, mergedSeries)
 	} else {
 		for _, msi := range mergedSeries {
 			c.writeKey(h.fgs, msi.key)
@@ -703,16 +726,44 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 	return nil
 }
 
+// writeDeclared writes the count and the keys of the declared clocks to c.buf.
+func (c *Codec) writeDeclared() {
+	c.buf.Uint32(uint32(len(c.declared)))
+	for _, key := range c.declared {
+		c.buf.Uint32(uint32(key))
+	}
+}
+
+// writeOverridden writes series to c.buf, each with its override.
+func (c *Codec) writeOverridden(fgs flags, series []mergedSeriesInfo) {
+	c.buf.Uint32(c.nextOverride(0))
+	for i, msi := range series {
+		c.writeKey(fgs, msi.key)
+		c.writeOverride(i, msi.series)
+		c.writeSeries(fgs, msi.series)
+	}
+}
+
+// checkLengths returns the error of checkLength for the first of series that has one.
+func checkLengths(series []mergedSeriesInfo) error {
+	for _, msi := range series {
+		if err := checkLength(msi.key, msi.series); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // sortSeries sorts the series in src that currState requests, and the time series under
-// their own clocks that a requested series names as its clock, by key and raw index
-// into c.encodeSorter, and returns what they change in the agreement. It drops the
-// series of other keys.
+// their own clocks, by key and raw index into c.encodeSorter, and returns what they
+// change in the agreement. It drops the series of other keys. The relay and the
+// iterator choose the time series of a frame, so the codec keeps each one: a streamer
+// sends the time series of a clock that it is owed with no series that names it.
 func (c *Codec) sortSeries(src framer.Frame, currState *state) frameDiff {
 	var (
 		ag   = &currState.enc
 		diff frameDiff
 	)
-	c.named, c.ownClocks = c.named[:0], c.ownClocks[:0]
 	for rawI, s := range src.RawSeries() {
 		if src.ShouldExcludeRaw(rawI) {
 			continue
@@ -721,18 +772,10 @@ func (c *Codec) sortSeries(src framer.Frame, currState *state) frameDiff {
 		if position, ok := currState.index[key]; ok {
 			c.encodeSorter.insert(key, rawI, int32(position))
 			diff.clocks |= s.Clock ^ ag.clocks[position]
+			diff.units |= s.Unit ^ ag.units[position]
 			diff.types = diff.types ||
 				needsTypeOverride(ag.dataTypes[position], s.DataType)
-			if s.Clock != 0 && !slices.Contains(c.named, s.Clock) {
-				c.named = append(c.named, s.Clock)
-			}
 		} else if isOwnClock(key, s) {
-			c.ownClocks = append(c.ownClocks, rawI)
-		}
-	}
-	for _, rawI := range c.ownClocks {
-		key := src.RawKeyAt(rawI)
-		if slices.Contains(c.named, uint32(key)) {
 			c.encodeSorter.insert(key, rawI, -1)
 			diff.declared = true
 		}
@@ -922,7 +965,9 @@ type decodeHeader struct {
 // drops its state, so every later frame of the state fails.
 func (c *Codec) DecodeStream(reader io.Reader) (framer.Frame, error) {
 	c.processUpdates()
-	c.panicIfNotUpdated("Decode")
+	if c.mu.seqNum < 1 {
+		return framer.Frame{}, invalidf("remote sent a frame before the codec had keys")
+	}
 	c.reader.Reset(reader)
 	var h decodeHeader
 	if err := c.readHeader(&h); err != nil {
@@ -1144,6 +1189,7 @@ func (c *Codec) decodeSeries(h *decodeHeader, a *agreed) (telem.Series, error) {
 	s.Alignment = h.alignment
 	s.DataType = a.dataType
 	s.Clock = a.clock
+	s.Unit = a.unit
 	dataLenOrSize := h.dataLen
 	var err error
 	if !h.fgs.equalLens {
@@ -1163,6 +1209,8 @@ func (c *Codec) decodeSeries(h *decodeHeader, a *agreed) (telem.Series, error) {
 			)
 		}
 	case bitLayout:
+	default:
+		panic(errors.Newf("codec: unknown layout %d", a.layout))
 	}
 	h.decoded += size + SeriesOverhead
 	if err = c.checkDecodeLimit(h); err != nil {

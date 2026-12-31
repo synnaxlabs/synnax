@@ -8,20 +8,25 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
+import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
-import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
-import { Telem } from "@/schematic/node/common/telem";
+import { Indicator } from "@/schematic/node/common/indicator";
 import { Primitive } from "@/schematic/node/general/button/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
-import { Button as BaseButton } from "@/vis/button";
+import { control as aetherControl } from "@/telem/control/aether";
+import { Button } from "@/vis/button";
+import { Diagram } from "@/vis/diagram";
+import { Problem } from "@/vis/problem";
 
 export const Symbol = ({
   nodeKey,
+  name,
   selected,
   onConfigChange,
   config: {
@@ -29,19 +34,34 @@ export const Symbol = ({
     orientation = "left",
     commandChannel,
     control,
+    places,
     mode,
     fillColor,
     ...rest
   },
 }: NodeProps<schematic.ButtonNodeConfig>): ReactElement => {
   const resolve = Color.useResolve();
-  const sink = Telem.booleanSink(commandChannel);
-  const { onClick, onMouseDown, onMouseUp } = BaseButton.use({
-    aetherKey: nodeKey,
-    sink,
-    mode,
-  });
+  const sink = aetherControl.setChannelValue({ channel: commandChannel });
+  const { lost: taken, guard } = Control.usePart(nodeKey, name, [commandChannel]);
+  const handlers = Button.use({ aetherKey: nodeKey, sink, mode, guard });
   const deleted = Channel.useDeleted(commandChannel);
+  const unset = primitive.isZero(commandChannel);
+  // A person styles a button before it has a channel, so its colors show meanwhile.
+  const { editable } = Diagram.useContext();
+  const text = label.text || name;
+  const report = Problem.useReport(nodeKey, {
+    name: text,
+    stale: [],
+    missing: [],
+    unmatched: [],
+    unreadable: [],
+    deleted: deleted ? [commandChannel] : [],
+    unset,
+  });
+  Lens.useReport(nodeKey, {
+    control: primitive.isNonZero(commandChannel),
+    lost: taken || deleted,
+  });
   return (
     <Grid.Grid
       orientation={orientation}
@@ -49,24 +69,25 @@ export const Symbol = ({
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
+      places={places}
+      onPlacesChange={onConfigChange}
     >
       <Control.State
+        nodeKey={nodeKey}
         config={control}
         channels={[commandChannel]}
-        onChange={onConfigChange}
         deleted={deleted}
       />
-      {deleted && <Deleted.Item />}
+      {(deleted || unset) && <Indicator.Named {...report} beside="body" />}
       <Primitive.Button
         label={label}
+        text={text}
         mode={mode}
-        onClick={onClick}
-        onMouseDown={onMouseDown}
-        onMouseUp={onMouseUp}
         orientation={orientation}
         fillColor={resolve(fillColor)}
+        {...handlers}
         {...rest}
-        disabled={deleted}
+        disabled={deleted || (unset && !editable)}
       />
     </Grid.Grid>
   );
@@ -78,5 +99,5 @@ export const Preview = ({
   ...rest
 }: schematic.ButtonNodeConfig): ReactElement => {
   const resolve = Color.useResolve();
-  return <Primitive.Button {...rest} fillColor={resolve(fillColor)} />;
+  return <Primitive.Button {...rest} text="Button" fillColor={resolve(fillColor)} />;
 };

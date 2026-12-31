@@ -1,0 +1,27 @@
+{
+  "name": "arc_graph",
+  "source": {
+    "mode": "graph",
+    "graph": {
+      "functions": [],
+      "edges": [],
+      "nodes": [
+        {
+          "key": "on_pt",
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        }
+      ],
+      "inputs": {
+        "on_pt": {
+          "channel": 1048583,
+          "type": "on"
+        }
+      }
+    }
+  },
+  "type": "arc-automation",
+  "version": 4
+}

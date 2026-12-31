@@ -1,0 +1,7 @@
+[
+  {
+    "module": "gorp",
+    "package": ".",
+    "bench": "^BenchmarkOrcTable$"
+  }
+]

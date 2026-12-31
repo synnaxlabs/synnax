@@ -15,7 +15,7 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Label } from "@/platform/label";
 import { createTestLabel, dotColorBeside } from "@/platform/label/testutil";
@@ -213,6 +213,18 @@ describe("Label.Filter.createProperty", () => {
       const picker = await openFilterProperty("Labels");
       fireEvent.click(within(picker).getByText("No labels"));
       await expectWhere({ and: [{ labeled: false }] });
+    });
+
+    it("should pin no labels under the labels", async () => {
+      const [only] = await createLabels(1);
+      await renderFixture();
+      const picker = await openFilterProperty("Labels");
+      const search = await within(picker).findByPlaceholderText("Search labels...");
+      fireEvent.change(search, { target: { value: only.name } });
+      await within(picker).findByText(only.name);
+      const options = within(picker).getAllByRole("option");
+      expect(options.at(-1)?.textContent).toBe("No labels");
+      expect(options.length).toBeGreaterThan(1);
     });
 
     it("should not offer no labels where the filter cannot read it", async () => {

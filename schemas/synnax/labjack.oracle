@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
-import "schemas/synnax/device"
+import "schemas/synnax/labjack_device"
+import "schemas/synnax/scale"
 import "schemas/synnax/task"
 import "schemas/x/telem"
 import "schemas/x/thermocouple"
@@ -48,7 +49,7 @@ BaseReadChannel struct {
         @doc value "is true when the channel is excluded from acquisition."
     }
     channel  channel.Key = 0 {
-        @doc value     "is the Synnax channel that raw samples are written to."
+        @doc value     "is the Synnax channel that samples are written to."
         @ref direction write
         @ref kind      use
         @ref on_delete restrict
@@ -65,21 +66,27 @@ ReadChannel union on type extends BaseReadChannel {
     analog {
         port     string = "AIN0"
         range    float64 = 10 {
-            @doc value       """
+            @doc value """
                 is the largest voltage magnitude the channel reads, in Volts. The
                 channel uses the smallest range of the device that covers it.
             """
-            @validate finite
-            @validate gt     0
         }
-        neg_chan uint16?    {
+        neg_chan uint16?            {
             @doc value """
                 is the AIN port of the negative input for a differential reading on T7
                 devices. When absent, the channel reads against ground.
             """
         }
-        scale    task.Scale = none {
-            @doc value "is the scale applied to raw samples after acquisition."
+        scale    scale.Key?         {
+            @doc value     """
+                is the key of the scale that turns the reading into the value of the
+                channel, if any.
+            """
+            @ref kind      use
+            @ref on_delete restrict
+        }
+        raw      scale.RawReadings? {
+            @doc value "says where the task saves the readings, if it does."
         }
 
         @doc value "reads a voltage from an analog input port."
@@ -96,7 +103,7 @@ ReadChannel union on type extends BaseReadChannel {
         thermocouple_type ThermocoupleType = k {
             @doc value "selects the thermocouple alloy type."
         }
-        neg_chan          uint16?          {
+        neg_chan          uint16?            {
             @doc value """
                 is the AIN port of the thermocouple's negative lead on T7 devices. When
                 absent, the channel reads against ground.
@@ -119,8 +126,16 @@ ReadChannel union on type extends BaseReadChannel {
         units             TemperatureUnits = kelvin {
             @doc value "are the units of the temperature measurement."
         }
-        scale             task.Scale = none {
-            @doc value "is the scale applied to raw samples after acquisition."
+        scale             scale.Key?         {
+            @doc value     """
+                is the key of the scale that turns the reading into the value of the
+                channel, if any.
+            """
+            @ref kind      use
+            @ref on_delete restrict
+        }
+        raw               scale.RawReadings? {
+            @doc value "says where the task saves the readings, if it does."
         }
 
         @doc value "reads temperature from a thermocouple."
@@ -169,7 +184,15 @@ BaseWriteChannel struct {
 
 WriteChannel union on type extends BaseWriteChannel {
     analog {
-        port string = "DAC0"
+        port  string = "DAC0"
+        scale scale.Key? {
+            @doc value     """
+                is the key of the scale that turns the volts of the port into the unit
+                of the command, if any. The task uses it backwards.
+            """
+            @ref kind      use
+            @ref on_delete restrict
+        }
 
         @doc value "drives an analog output on a DAC port."
     }
@@ -186,21 +209,31 @@ WriteChannel union on type extends BaseWriteChannel {
 }
 
 ReadConfig struct extends task.ReadConfig {
-    device                            device.Key = "" {
+    device                            labjack_device.Key? {
         @doc value     "is the key of the device the task acquires from."
         @ref kind      use
         @ref on_delete restrict
     }
-    channels                          ReadChannel[] {
+    inline                            scale.InlineList?   {
+        @cpp omit
+        @doc value  """
+            holds the scales of a config from before scales were records. A write makes
+            a scale for each, and clears them.
+        """
+        @go marshal omit
+        @py omit
+        @ts omit
+    }
+    channels                          ReadChannel[]       {
         @doc value "are the channels the task acquires."
     }
-    device_scan_backlog_warn_on_count uint32?       {
+    device_scan_backlog_warn_on_count uint32?             {
         @doc value """
             is the device-side scan backlog above which the task reports a skew warning.
             When absent, the Driver picks two seconds of scans.
         """
     }
-    ljm_scan_backlog_warn_on_count    uint32?       {
+    ljm_scan_backlog_warn_on_count    uint32?             {
         @doc value """
             is the LJM-side scan backlog above which the task reports a skew warning.
             When absent, the Driver picks one second of scans.
@@ -216,12 +249,17 @@ ReadConfig struct extends task.ReadConfig {
     @retrieve references
 }
 
-WriteConfig struct extends task.WriteConfig {
+WriteConfig struct extends task.PersistConfig {
+    device     labjack_device.Key? {
+        @doc value     "is the key of the device the task writes to."
+        @ref kind      use
+        @ref on_delete restrict
+    }
     state_rate telem.Rate = 10Hz {
         @doc value "is the rate at which output state is reported to Synnax, in Hertz."
         @ts type   "number"
     }
-    channels   WriteChannel[] {
+    channels   WriteChannel[]      {
         @doc value "are the channels the task drives."
     }
 

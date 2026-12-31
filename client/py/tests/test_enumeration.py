@@ -94,10 +94,41 @@ class TestEnumerationClient:
         res = client.enumerations.retrieve(names=[a.name, b.name])
         assert {e.key for e in res} == {a.key, b.key}
 
+    def test_retrieve_by_project(self, client: sy.Synnax) -> None:
+        """Should create an enumeration in a project and retrieve it by that project."""
+        project = client.projects.create(name=str(uuid4()))
+        created = client.enumerations.create(
+            name=f"Mode {uuid4()}", project=project.key
+        )
+        assert created.project == project.key
+        assert client.enumerations.retrieve(projects=project.key) == [created]
+
     def test_retrieve_builtins(self, client: sy.Synnax) -> None:
         """Should retrieve the built-in enumerations that the Core creates."""
         valve = client.enumerations.retrieve(name="Valve")
         assert [(e.value, e.name) for e in valve.entries] == [
+            (0, "Closed"),
+            (1, "Open"),
+        ]
+
+    def test_retrieve_shipped_builtins(self, client: sy.Synnax) -> None:
+        """Should retrieve the shipped values of the built-in enumerations."""
+        builtins = client.enumerations.retrieve_builtins()
+        assert [e.name for e in builtins] == [
+            "Valve",
+            "Normally open valve",
+            "Pump",
+            "Switch",
+            "Light",
+            "Line contents",
+        ]
+        assert [(e.value, e.name) for e in builtins[-1].entries] == [
+            (0, "Empty"),
+            (1, "Gas"),
+            (2, "Liquid"),
+            (3, "Two phase"),
+        ]
+        assert [(e.value, e.name) for e in builtins[0].entries] == [
             (0, "Closed"),
             (1, "Open"),
         ]

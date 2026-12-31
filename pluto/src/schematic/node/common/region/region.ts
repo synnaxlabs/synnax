@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { ValidationError } from "@synnaxlabs/client";
-import { color, type dimensions, map, unique } from "@synnaxlabs/x";
+import { color, type dimensions, map, unique, xy } from "@synnaxlabs/x";
 import DOMPurify from "dompurify";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
@@ -33,6 +33,25 @@ export const parseTrusted = (svg: string): SVGSVGElement | null => {
   return root as unknown as SVGSVGElement;
 };
 
+// viewBoxOf returns the view box of root, or null when it has none with a positive
+// size.
+const viewBoxOf = (root: SVGSVGElement): (xy.XY & dimensions.Dimensions) | null => {
+  const viewBox = root.getAttribute("viewBox");
+  if (!viewBox) return null;
+  const [x, y, width, height] = viewBox
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  if (!(width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height)))
+    return null;
+  return {
+    x: Number.isFinite(x) ? x : 0,
+    y: Number.isFinite(y) ? y : 0,
+    width,
+    height,
+  };
+};
+
 /**
  * @returns the size of the view box of svg, or of its width and height when it has no
  * view box, or null when the markup is empty, malformed, or not rooted in an svg
@@ -42,22 +61,24 @@ export const parseTrusted = (svg: string): SVGSVGElement | null => {
 export const measure = (svg: string): dimensions.Dimensions | null => {
   const root = parseTrusted(svg);
   if (root == null) return null;
-  const viewBox = root.getAttribute("viewBox");
-  if (viewBox) {
-    const [, , width, height] = viewBox
-      .trim()
-      .split(/[\s,]+/)
-      .map(Number);
-    if (width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height))
-      return { width, height };
-  }
+  const box = viewBoxOf(root);
+  if (box != null) return { width: box.width, height: box.height };
   // With no view box, a user unit is a pixel of the root's width and height.
   return { width: pixels(root.width), height: pixels(root.height) };
 };
 
+/**
+ * @returns the top left corner of the view box of root, or the origin when root has no
+ * valid view box.
+ */
+export const origin = (root: SVGSVGElement): xy.XY => {
+  const box = viewBoxOf(root);
+  return box == null ? xy.ZERO : { x: box.x, y: box.y };
+};
+
 // pixels returns the size of length in pixels, or 100 when it has none, as for a
-// missing, percent, or font-relative length. WebKit throws when it reads the value of
-// a font-relative length in a parsed document, so only absolute units are read.
+// missing, percent, or font-relative length. WebKit throws when it reads the value of a
+// font-relative length in a parsed document, so only absolute units are read.
 const pixels = (length: SVGAnimatedLength | undefined): number => {
   if (length == null) return 100;
   const { baseVal: l } = length;
@@ -100,7 +121,7 @@ export const parseSVG = (svg: string): SVGSVGElement | null => {
 
 /// VISUAL_ELEMENTS are the SVG tags that carry paint (fill/stroke) and therefore
 /// participate in region extraction and color normalization.
-export const VISUAL_ELEMENTS = [
+const VISUAL_ELEMENTS = [
   "path",
   "rect",
   "circle",
@@ -124,7 +145,9 @@ const NON_RENDERED_CONTAINERS = new Set([
   "pattern",
 ]);
 
-const isRendered = (el: Element): boolean => {
+/** isRendered returns whether el sits outside every container that renders nothing,
+ * such as a clip path or a mask. */
+export const isRendered = (el: Element): boolean => {
   for (let p = el.parentElement; p != null; p = p.parentElement)
     if (NON_RENDERED_CONTAINERS.has(p.tagName)) return false;
   return true;
@@ -132,7 +155,7 @@ const isRendered = (el: Element): boolean => {
 
 /// collectVisualElements returns every painted shape in the tree, skipping shapes that
 /// live inside non-rendering containers (defs, clipPath, mask, ...).
-export const collectVisualElements = (svg: Element): SVGElement[] =>
+const collectVisualElements = (svg: Element): SVGElement[] =>
   VISUAL_ELEMENTS.flatMap((tag) =>
     Array.from(svg.querySelectorAll<SVGElement>(tag)),
   ).filter(isRendered);
@@ -154,7 +177,7 @@ const parsePaint = (paint: string): color.Color | undefined => {
 };
 
 /**
- * Resolves an SVG paint value to a Color. A missing or unparseable paint reads as
+ * Resolves an SVG paint value to a Color. A missing or unparsable paint reads as
  * fully transparent, which is how an unpainted element renders.
  */
 const normalizeColor = (colorStr: string | null | undefined): color.Color => {
@@ -176,29 +199,15 @@ const REGION_ID_ATTRIBUTE = "data-region-id";
 const hasName = (el: Element): boolean =>
   el.id.length > 0 || (el.getAttribute(REGION_ID_ATTRIBUTE) ?? "") !== "";
 
-/** Returns a CSS selector that matches the element within its SVG. */
-export const selector = (element: Element): string => {
-  if (element.id) return `#${CSS.escape(element.id)}`;
-  const dataRegionId = element.getAttribute(REGION_ID_ATTRIBUTE);
-  if (dataRegionId) return `[data-region-id="${CSS.escape(dataRegionId)}"]`;
-  if (element.classList.length > 0)
-    return `.${Array.from(element.classList, CSS.escape).join(".")}`;
-  const tagName = element.tagName.toLowerCase();
-  const parent = element.parentElement;
-  if (!parent) return tagName;
-  let index = 1;
-  let sibling = element.previousElementSibling;
-  while (sibling) {
-    if (sibling.tagName.toLowerCase() === tagName) index++;
-    sibling = sibling.previousElementSibling;
-  }
-  const parentSelector =
-    parent.tagName.toLowerCase() === "svg"
-      ? ""
-      : parent instanceof SVGElement
-        ? `${selector(parent)} > `
-        : "";
-  return `${parentSelector}${tagName}:nth-of-type(${index})`;
+/**
+ * @returns the selector of the id or data-region-id of shape.
+ * @throws if shape has neither. {@link nameAll} gives one to every shape.
+ */
+export const nameOf = (shape: Element): string => {
+  if (shape.id.length > 0) return `#${CSS.escape(shape.id)}`;
+  const regionID = shape.getAttribute(REGION_ID_ATTRIBUTE) ?? "";
+  if (regionID === "") throw new Error(`the ${shape.localName} has no name`);
+  return `[${REGION_ID_ATTRIBUTE}="${CSS.escape(regionID)}"]`;
 };
 
 /** Region is a part of a drawing whose elements share one stroke and fill color. */
@@ -210,6 +219,10 @@ export interface Region {
   fillColor: color.Color;
 }
 
+/**
+ * Groups the shapes of a drawing by their colors.
+ * @throws if a shape has no name. {@link normalizeSVG} gives one to every shape.
+ */
 export const extract = (svgElement: SVGElement): Region[] => {
   const visualElements = collectVisualElements(svgElement);
   const groups = new Map<string, ElementGroup>();
@@ -221,7 +234,7 @@ export const extract = (svgElement: SVGElement): Region[] => {
       .elements.push(element);
   });
   return Array.from(groups.values()).map((group, index) => {
-    const selectors = group.elements.map(selector);
+    const selectors = group.elements.map(nameOf);
     const uniqueSelectors = unique.unique(selectors);
     const regionIndex = index + 1;
     return {
@@ -333,15 +346,6 @@ export const nameAll = (markup: string): string => {
   return new XMLSerializer().serializeToString(root);
 };
 
-/**
- * @returns the selector of the id or data-region-id of shape.
- * @throws if shape has neither. {@link nameAll} gives one to every shape.
- */
-export const nameOf = (shape: Element): string => {
-  if (!hasName(shape)) throw new Error(`the ${shape.localName} has no name`);
-  return selector(shape);
-};
-
 /// normalizeElement rewrites an SVG in place into the canonical symbol form: every
 /// painted element's effective fill and stroke (resolved via resolveColors) are
 /// flattened onto presentation attributes, <style> blocks are removed, and each shape
@@ -375,7 +379,7 @@ const paintToAttribute = (computed: string): string | null => {
   if (trimmed.startsWith("url(")) return trimmed;
   if (trimmed === "none") return "none";
   const parsed = parsePaint(trimmed);
-  // Fall back to the raw computed value for anything unparseable (e.g. context-fill);
+  // Fall back to the raw computed value for anything unparsable (e.g. context-fill);
   // it remains a valid presentation-attribute value.
   return parsed == null ? trimmed : color.hex(parsed);
 };
@@ -388,12 +392,89 @@ const computedColorResolver: ColorResolver = (el) => {
   };
 };
 
+// The presentation attributes other than fill and stroke that a <style> rule can set.
+const STYLED_PROPERTIES = [
+  "clip-path",
+  "clip-rule",
+  "display",
+  "dominant-baseline",
+  "fill-opacity",
+  "fill-rule",
+  "filter",
+  "font-family",
+  "font-size",
+  "font-style",
+  "font-weight",
+  "letter-spacing",
+  "marker-end",
+  "marker-mid",
+  "marker-start",
+  "mask",
+  "opacity",
+  "paint-order",
+  "stop-color",
+  "stop-opacity",
+  "stroke-dasharray",
+  "stroke-dashoffset",
+  "stroke-linecap",
+  "stroke-linejoin",
+  "stroke-miterlimit",
+  "stroke-opacity",
+  "stroke-width",
+  "text-anchor",
+  "visibility",
+];
+
+const STILL_ATTRIBUTE = "data-pluto-normalize";
+
+type Styled = Map<Element, Array<[property: string, value: string]>>;
+
+const styleRules = (rules: CSSRuleList): CSSStyleRule[] =>
+  Array.from(rules).flatMap((rule) => {
+    if (rule instanceof CSSStyleRule) return [rule];
+    if (rule instanceof CSSGroupingRule) return styleRules(rule.cssRules);
+    return [];
+  });
+
+// styledOf reads the computed value of each property that a <style> rule of svg
+// declares on an element. It decides from the rules, since a declared value can equal
+// the inherited one.
+const styledOf = (svg: SVGSVGElement): Styled => {
+  const rules = Array.from(svg.querySelectorAll("style")).flatMap((el) =>
+    el.sheet == null ? [] : styleRules(el.sheet.cssRules),
+  );
+  return new Map(
+    [svg, ...svg.querySelectorAll("*")].map((el) => {
+      const matched = rules.filter((rule) => el.matches(rule.selectorText));
+      const computed = getComputedStyle(el);
+      const values = STYLED_PROPERTIES.filter((p) =>
+        matched.some((rule) => rule.style.getPropertyValue(p) !== ""),
+      ).map((p): [string, string] => [p, computed.getPropertyValue(p)]);
+      return [el, values];
+    }),
+  );
+};
+
+// keepStyled writes each value of styled onto its element. A look hides and shows a
+// part through its inline display, so display goes inline, where a look can override
+// it.
+const keepStyled = (styled: Styled): void =>
+  styled.forEach((values, el) => {
+    if (!el.isConnected) return;
+    values.forEach(([p, value]) => {
+      if (p === "display" && el instanceof SVGElement) el.style.setProperty(p, value);
+      else el.setAttribute(p, value);
+    });
+  });
+
 /// normalizeSVG parses an SVG string, rewrites it into the canonical symbol form (see
-/// normalizeElement), and serializes it back. Colors are resolved with the browser's
-/// cascade engine, so it must run in a DOM environment; the SVG is briefly attached
-/// off-screen so getComputedStyle can resolve <style> rules and inherited paint. Throws
-/// a ValidationError if the input is empty or does not parse as an SVG, so callers can
-/// surface the failure to the user rather than storing an unusable symbol.
+/// normalizeElement), and serializes it back. It also keeps the other presentation
+/// properties that <style> rules set, such as stroke-width. Colors are resolved with
+/// the browser's cascade engine, so it must run in a DOM environment; the SVG is
+/// briefly attached off-screen so getComputedStyle can resolve <style> rules and
+/// inherited paint. Throws a ValidationError if the input is empty or does not parse as
+/// an SVG, so callers can surface the failure to the user rather than storing an
+/// unusable symbol.
 export const normalizeSVG = (svgString: string): string => {
   if (svgString.trim().length === 0) throw new ValidationError("The file is empty.");
   const svg = parseSVG(svgString);
@@ -403,10 +484,17 @@ export const normalizeSVG = (svgString: string): string => {
   host.setAttribute("aria-hidden", "true");
   host.style.cssText =
     "position:absolute;width:0;height:0;overflow:hidden;opacity:0;pointer-events:none";
+  // Stops animations, so computed values are the base values and not a keyframe.
+  const still = document.createElement("style");
+  still.textContent = `[${STILL_ATTRIBUTE}] *{animation:none!important;transition:none!important}`;
+  host.setAttribute(STILL_ATTRIBUTE, "");
+  host.appendChild(still);
   host.appendChild(svg);
   document.body.appendChild(host);
   try {
+    const styled = styledOf(svg);
     normalizeElement(svg, computedColorResolver);
+    keepStyled(styled);
   } finally {
     host.remove();
   }

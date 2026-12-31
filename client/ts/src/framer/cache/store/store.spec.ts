@@ -22,6 +22,7 @@ import { channel } from "@/channel";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import { store as cacheStore } from "@/framer/cache/store";
+import { alignmentOf } from "@/framer/cache/testutil";
 import { UnexpectedError } from "@/index";
 import { ManualClock } from "@/testutil";
 
@@ -50,9 +51,6 @@ const BLOCK = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile: 100 });
 // Returns a series of BYTES bytes for blocks to share.
 const createShared = (): Series => new Series({ data: new Uint8Array(BYTES) });
 
-// Returns the stamp count of the clock of series that name none.
-const countsOf = (count: number): Map<number, number> => new Map([[0, count]]);
-
 // Returns a piece of float32 values at the block offset of raw block tile, stamped one
 // second apart from the start of the block.
 const createPiece = (
@@ -64,10 +62,28 @@ const createPiece = (
   const { start } = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
   return new Series({
     data: new Float32Array(values),
-    alignment: cacheBlock.alignmentOf(tile, offset),
+    alignment: alignmentOf(tile, offset),
     timeRange: new TimeRange(
       start.add(TimeSpan.seconds(offset)),
       start.add(TimeSpan.seconds(offset + values.length)),
+    ),
+    clock,
+  });
+};
+
+// Returns the stamps of the clock at the block offset of raw block 100, one second
+// apart from the start of the block.
+const createStampsOf = (clock: number, offset: number, count: number): Series => {
+  const seconds = Array.from({ length: count }, (_, i) => offset + i);
+  return new Series({
+    data: new BigInt64Array(
+      seconds.map((s) => BLOCK.start.add(TimeSpan.seconds(s)).valueOf()),
+    ),
+    dataType: DataType.TIMESTAMP,
+    alignment: alignmentOf(100, offset),
+    timeRange: new TimeRange(
+      BLOCK.start.add(TimeSpan.seconds(offset)),
+      BLOCK.start.add(TimeSpan.seconds(offset + count)),
     ),
     clock,
   });
@@ -100,13 +116,14 @@ describe("Store", () => {
   describe("budget", () => {
     it("should evict the least recently used block past the budget", () => {
       const store = new cacheStore.Store({ budget: Size.bytes(2.5 * BYTES) });
-      store.set("a", createBlock());
+      const [a, c] = [createBlock(), createBlock()];
+      store.set("a", a);
       store.set("b", createBlock());
       store.get("a");
-      store.set("c", createBlock());
-      expect(store.get("a")).toBeDefined();
+      store.set("c", c);
+      expect(store.get("a")).toBe(a);
       expect(store.get("b")).toBeUndefined();
-      expect(store.get("c")).toBeDefined();
+      expect(store.get("c")).toBe(c);
     });
 
     it("should count a buffer that blocks share once", () => {
@@ -158,6 +175,52 @@ describe("Store", () => {
       store.set("c", createBlock());
       expect(store.get("a")).toBeDefined();
       expect(store.get("b")).toBeUndefined();
+    });
+
+    it("should keep the stamp block of a held block on its clock past the budget", () => {
+      const store = new cacheStore.Store({ budget: Size.bytes(1) });
+      const fill = (ch: channel.Key, clock: number): cacheBlock.Raw => {
+        const block = store.raw(ch, 100);
+        block.fill([createPiece(0, [1, 2], clock)], BLOCK.end);
+        store.set(cacheBlock.rawKey(ch, 100), block);
+        return block;
+      };
+      const held = store.raw(1, 100);
+      held.pins++;
+      fill(1, 9);
+      fill(8, 8);
+      const stamps = fill(9, 9);
+      store.set("a", createBlock());
+      expect(store.get(cacheBlock.rawKey(1, 100))).toBe(held);
+      expect(store.get(cacheBlock.rawKey(9, 100))).toBe(stamps);
+      expect(store.get(cacheBlock.rawKey(8, 100))).toBeUndefined();
+    });
+
+    it("should drop a data block whose stamp block it evicts", () => {
+      const store = new cacheStore.Store({ budget: Size.bytes(1.5 * BYTES) });
+      const data = store.raw(8, 100);
+      data.fill([createPiece(0, [1, 2], 9)], BLOCK.end);
+      store.set(cacheBlock.rawKey(8, 100), data);
+      const stamps = store.raw(9, 100);
+      stamps.fill([createStampsOf(9, 0, 2)], BLOCK.end);
+      store.set(cacheBlock.rawKey(9, 100), stamps);
+      store.set("a", createBlock());
+      expect(store.get(cacheBlock.rawKey(8, 100))).toBe(data);
+      store.set("b", createBlock());
+      expect(store.get(cacheBlock.rawKey(9, 100))).toBeUndefined();
+      expect(store.get(cacheBlock.rawKey(8, 100))).toBeUndefined();
+    });
+
+    it("should keep the stamp block of the block it sets", () => {
+      const store = new cacheStore.Store({ budget: Size.bytes(1) });
+      const stamps = store.raw(9, 100);
+      stamps.fill([createStampsOf(9, 0, 2)], BLOCK.end);
+      store.set(cacheBlock.rawKey(9, 100), stamps);
+      const data = new cacheBlock.Raw(8, 100);
+      data.fill([createPiece(0, [1, 2], 9)], BLOCK.end);
+      store.set(cacheBlock.rawKey(8, 100), data);
+      expect(store.get(cacheBlock.rawKey(8, 100))).toBe(data);
+      expect(store.get(cacheBlock.rawKey(9, 100))).toBe(stamps);
     });
 
     it("should evict a block past the budget once its fetch settles", async () => {
@@ -309,22 +372,47 @@ describe("Store", () => {
     });
   });
 
+  describe("late samples", () => {
+    const { start, end } = BLOCK;
+
+    it("should keep the newest end of the tiles read, up to now", () => {
+      const store = new cacheStore.Store({ now: () => end });
+      expect(store.tiledTo(1)).toEqual(TimeStamp.MIN);
+      store.setTiled(1, end);
+      store.setTiled(1, start);
+      store.setTiled(1, end.add(TimeSpan.seconds(1)));
+      expect(store.tiledTo(1)).toEqual(end);
+      expect(store.tiledTo(2)).toEqual(TimeStamp.MIN);
+    });
+
+    it("should drop only the open tiles of the channel in the span", () => {
+      const store = new cacheStore.Store();
+      const next = new TimeRange(end, end.add(TimeSpan.minutes(1)));
+      store.set("late", createBlock({ range: BLOCK }));
+      store.set("sealed", createBlock({ range: BLOCK, sealed: true }));
+      store.set("after", createBlock({ range: next }));
+      store.set("other", createBlock({ range: BLOCK, channel: 2 }));
+      const raw = store.raw(1, 100);
+      store.outdate(1, new TimeRange(start, start.add(TimeSpan.seconds(1))));
+      expect(store.get("late")).toBeUndefined();
+      for (const key of ["sealed", "after", "other"])
+        expect(store.get(key)).toBeDefined();
+      expect(store.findRaw(1, 100)).toBe(raw);
+    });
+  });
+
   describe("data types", () => {
     const createFilled = (store: cacheStore.Store) => {
       const block = store.raw(1, 100);
       const f64 = new Series({
         data: new Float64Array([3, 4]),
-        alignment: cacheBlock.alignmentOf(100, 2),
+        alignment: alignmentOf(100, 2),
         timeRange: new TimeRange(
           BLOCK.start.add(TimeSpan.seconds(2)),
           BLOCK.start.add(TimeSpan.seconds(4)),
         ),
       });
-      block.fill(
-        [createPiece(0, [1, 2]), f64],
-        BLOCK.start.add(TimeSpan.seconds(4)),
-        countsOf(4),
-      );
+      block.fill([createPiece(0, [1, 2]), f64], BLOCK.start.add(TimeSpan.seconds(4)));
       store.set(cacheBlock.rawKey(1, 100), block);
       return block;
     };
@@ -356,7 +444,7 @@ describe("Store", () => {
       store.append(block, createPiece(0, [1]));
       const f64 = new Series({
         data: new Float64Array([2]),
-        alignment: cacheBlock.alignmentOf(100, 1),
+        alignment: alignmentOf(100, 1),
         timeRange: new TimeRange(
           BLOCK.start.add(TimeSpan.seconds(1)),
           BLOCK.start.add(TimeSpan.seconds(2)),
@@ -372,22 +460,60 @@ describe("Store", () => {
   });
 
   describe("clock", () => {
-    const createData = (key: channel.Key, index: channel.Key): channel.Payload =>
-      new channel.Channel({ key, name: `d${key}`, dataType: "float32", index }).payload;
+    const DATA = new channel.Channel({
+      key: 1,
+      name: "data",
+      dataType: DataType.FLOAT32,
+    }).payload;
 
-    it("should return the index that the channel names", () => {
+    it("should return the clock of the channel's series, once it has one", () => {
       const store = new cacheStore.Store();
-      store.setChannel(createData(1, 7));
-      expect(store.clock(1)).toBe(7);
-      expect(store.clock(7)).toBe(7);
-      expect(store.clock(2)).toBeUndefined();
+      store.setChannel(DATA);
+      expect(store.clock(1)).toBeUndefined();
+      const block = store.raw(1, 100);
+      block.fill([createPiece(0, [1, 2], 9)], BLOCK.end);
+      store.set(cacheBlock.rawKey(1, 100), block);
+      expect(store.clock(1)).toBe(9);
     });
 
     it("should return the clock of the samples the stream writes", () => {
       const store = new cacheStore.Store({ dynamicBufferSize: 100 });
-      store.setChannel(createData(1, 7));
+      store.setChannel(DATA);
       store.append(store.raw(1, 100), createPiece(0, [1], 9));
       expect(store.clock(1)).toBe(9);
+    });
+  });
+
+  describe("the newest streamed series", () => {
+    const createPayload = (props: { virtual?: boolean; calculated?: boolean }) =>
+      new channel.Channel({
+        key: 1,
+        name: "data",
+        dataType: DataType.FLOAT32,
+        ...props,
+      }).payload;
+
+    it.each([
+      ["a channel that only streams", { virtual: true }, 1],
+      ["a stored channel", {}, undefined],
+      ["a calculated channel", { virtual: true, calculated: true }, undefined],
+    ])("should keep it only for a live channel: %s", (_, props, value) => {
+      const known = new cacheStore.Store();
+      known.setChannel(createPayload(props));
+      known.recordStreamed(1, createPiece(0, [1]));
+      expect(known.newestStreamed(1)?.at(0)).toBe(value);
+
+      const found = new cacheStore.Store();
+      found.recordStreamed(1, createPiece(0, [1]));
+      found.setChannel(createPayload(props));
+      expect(found.newestStreamed(1)?.at(0)).toBe(value);
+    });
+
+    it("should keep the newest one when an older one comes last", () => {
+      const store = new cacheStore.Store();
+      store.recordStreamed(1, createPiece(10, [2]));
+      store.recordStreamed(1, createPiece(0, [1]));
+      expect(store.newestStreamed(1)?.at(0)).toBe(2);
     });
   });
 
@@ -418,13 +544,27 @@ describe("Store", () => {
       block.fill(
         [new Series({ data: new Float32Array([1]), timeRange: BLOCK })],
         BLOCK.end,
-        countsOf(1),
       );
       expect(store.raw(1, 100).fetched).toHaveLength(1);
       clock.advance(TimeSpan.milliseconds(20));
       expect(store.raw(1, 100)).toBe(block);
       expect(block.fetched).toEqual([]);
       expect(block.coveredEnd).toEqual(BLOCK.start);
+    });
+
+    it("should keep the stamps of a stale clock block that the stream adds to", () => {
+      const clock = new ManualClock();
+      const store = new cacheStore.Store({
+        staleThreshold: TimeSpan.milliseconds(20),
+        now: clock.now,
+      });
+      store.raw(9, 100).fill([createStampsOf(9, 0, 2)], BLOCK.end);
+      clock.advance(TimeSpan.milliseconds(20));
+      store.addStamps(9, createStampsOf(9, 5, 1));
+      const stamps = store.findRaw(9, 100)?.stampsOf(createPiece(0, [1, 2], 9));
+      expect(Array.from(stamps ?? [])).toEqual(
+        [0, 1].map((s) => BLOCK.start.add(TimeSpan.seconds(s)).valueOf()),
+      );
     });
 
     it("should keep the fetched samples of a pinned block past the stale threshold", () => {
@@ -434,7 +574,7 @@ describe("Store", () => {
         now: clock.now,
       });
       const series = new Series({ data: new Float32Array([1]), timeRange: BLOCK });
-      store.raw(1, 100).fill([series], BLOCK.end, countsOf(1));
+      store.raw(1, 100).fill([series], BLOCK.end);
       store.raw(1, 100).pins++;
       clock.advance(TimeSpan.milliseconds(20));
       expect(store.raw(1, 100).fetched).toEqual([series]);
@@ -444,30 +584,29 @@ describe("Store", () => {
   });
 
   describe("append", () => {
-    it("should start a new series at a piece of another stretch", () => {
+    it("should start a new series at a piece of another number", () => {
       const store = new cacheStore.Store({ dynamicBufferSize: 100 });
       const block = store.raw(1, 100);
-      const first = createPiece(0, [1, 2]);
-      const second = createPiece(2, [3]);
-      block.mark({ series: first, stretch: 1n });
-      store.append(block, first);
-      block.mark({ series: second, stretch: 2n });
-      store.append(block, second);
+      store.append(block, createPiece(0, [1, 2]));
+      const { timeRange } = createPiece(2, [3]);
+      store.append(
+        block,
+        new Series({
+          data: new Float32Array([3]),
+          alignment: alignmentOf(101, 0),
+          timeRange,
+        }),
+      );
       expect(block.fetched.map((s) => Array.from(s))).toEqual([[1, 2]]);
       expect(Array.from(block.buffer?.leadingBuffer ?? [])).toEqual([3]);
-      expect(block.stretchOf(block.fetched[0])).toBe(1n);
-      expect(block.stretchOf(block.buffer!.leadingBuffer!)).toBe(2n);
+      expect(block.buffer?.leadingBuffer?.alignment).toBe(alignmentOf(101, 0));
     });
 
-    it("should keep pieces of one stretch in one series", () => {
+    it("should keep pieces of one number in one series", () => {
       const store = new cacheStore.Store({ dynamicBufferSize: 100 });
       const block = store.raw(1, 100);
-      const first = createPiece(0, [1, 2]);
-      const second = createPiece(2, [3]);
-      block.mark({ series: first, stretch: 1n });
-      store.append(block, first);
-      block.mark({ series: second, stretch: 1n });
-      store.append(block, second);
+      store.append(block, createPiece(0, [1, 2]));
+      store.append(block, createPiece(2, [3]));
       expect(block.fetched).toHaveLength(0);
       expect(Array.from(block.buffer?.leadingBuffer ?? [])).toEqual([1, 2, 3]);
     });
@@ -479,7 +618,6 @@ describe("Store", () => {
       store.append(block, createPiece(2, [3]));
       expect(store.open(1)).toBe(block);
       expect(block.joined).toBe(true);
-      expect(block.count(0)).toBe(3);
       expect(block.coveredEnd).toEqual(BLOCK.start.add(TimeSpan.seconds(3)));
       expect(block.sealed).toBe(true);
       expect(Array.from(block.buffer?.leadingBuffer ?? [])).toEqual([1, 2, 3]);
@@ -494,7 +632,7 @@ describe("Store", () => {
         next,
         new Series({
           ...createPiece(0, [3]),
-          alignment: cacheBlock.alignmentOf(101, 0),
+          alignment: alignmentOf(101, 0),
         }),
       );
       expect(store.open(1)).toBe(next);
@@ -513,19 +651,11 @@ describe("Store", () => {
         return first;
       };
 
-      it("should count every stamp of the clock when the channel paused at the block end", () => {
+      it("should seal the block complete once the stream moves past it", () => {
         const store = new cacheStore.Store({ dynamicBufferSize: 100 });
-        store.raw(1, 100).fill([], BLOCK.end, new Map([[1, 5]]));
         const first = sealPast(store);
         expect(first.coveredEnd).toEqual(BLOCK.end);
-        expect(first.count(1)).toBe(5);
-      });
-
-      it("should not seal the block complete when no stamp block covers it", () => {
-        const store = new cacheStore.Store({ dynamicBufferSize: 100 });
-        const first = sealPast(store);
-        expect(first.coveredEnd).toEqual(BLOCK.start.add(TimeSpan.seconds(2)));
-        expect(first.count(1)).toBe(2);
+        expect(first.fetched.map((s) => s.clock)).toEqual([1]);
       });
     });
 
@@ -535,7 +665,7 @@ describe("Store", () => {
       const createAt = (offset: number, seconds: number, values: number[]): Series =>
         new Series({
           data: new Float32Array(values),
-          alignment: cacheBlock.alignmentOf(100, offset),
+          alignment: alignmentOf(100, offset),
           timeRange: new TimeRange(
             BLOCK.start.add(TimeSpan.seconds(seconds)),
             BLOCK.start.add(TimeSpan.seconds(seconds + values.length)),
@@ -555,10 +685,7 @@ describe("Store", () => {
         expect(block.buffer?.leadingBuffer?.timeRange.start).toEqual(
           BLOCK.start.add(TimeSpan.seconds(10)),
         );
-        expect(block.buffer?.leadingBuffer?.alignment).toBe(
-          cacheBlock.alignmentOf(100, 2),
-        );
-        expect(block.count(0)).toBe(3);
+        expect(block.buffer?.leadingBuffer?.alignment).toBe(alignmentOf(100, 2));
       });
 
       it("should hold a small buffer for a run of one sample", () => {
@@ -570,62 +697,49 @@ describe("Store", () => {
         expect(block.bytes).toBe(10 * 100 * DataType.FLOAT32.density.valueOf());
       });
 
-      it("should start a run's first streamed piece where the read's series ends", () => {
+      it("should keep a streamed piece's start past a read's series", () => {
         const store = new cacheStore.Store({ dynamicBufferSize: 100 });
         const block = store.raw(1, 100);
-        const end = BLOCK.start.add(TimeSpan.seconds(2));
-        block.fill([createAt(0, 0, [1, 2])], end, countsOf(2));
+        block.fill([createAt(0, 0, [1, 2])], BLOCK.start.add(TimeSpan.seconds(2)));
         store.append(block, createAt(2, 3, [3]));
-        expect(block.buffer?.leadingBuffer?.timeRange.start).toEqual(end);
+        expect(block.buffer?.leadingBuffer?.timeRange.start).toEqual(
+          BLOCK.start.add(TimeSpan.seconds(3)),
+        );
+        expect(block.fetched[0].timeRange.end).toEqual(
+          BLOCK.start.add(TimeSpan.seconds(2)),
+        );
       });
 
       it("should keep a new run's start past a read's series", () => {
         const store = new cacheStore.Store({ dynamicBufferSize: 100 });
         const block = store.raw(1, 100);
-        block.fill(
-          [createAt(0, 0, [1, 2])],
-          BLOCK.start.add(TimeSpan.seconds(2)),
-          countsOf(2),
-        );
+        block.fill([createAt(0, 0, [1, 2])], BLOCK.start.add(TimeSpan.seconds(2)));
         store.append(block, createAt(2, 3, [3]), true);
         expect(block.buffer?.leadingBuffer?.timeRange.start).toEqual(
           BLOCK.start.add(TimeSpan.seconds(3)),
         );
       });
 
-      it("should touch the blocks of a run at their edge", () => {
+      it("should keep each series' span to its own stamps across a pause at a block edge", () => {
         const store = new cacheStore.Store({ dynamicBufferSize: 100 });
         const first = store.raw(1, 100);
         store.append(first, createPiece(0, [1, 2]));
+        // The channel pauses across the edge, and its alignments go on in one number.
         const next = store.raw(1, 101);
+        const start = next.range.start.add(TimeSpan.seconds(5));
         store.append(
           next,
           new Series({
-            ...createPiece(0, [3]),
-            alignment: cacheBlock.alignmentOf(101, 0),
+            data: new Float32Array([3]),
+            alignment: alignmentOf(100, 2),
+            timeRange: start.range(start.add(TimeSpan.seconds(1))),
           }),
         );
-        expect(first.fetched[0].timeRange.end).toEqual(BLOCK.end);
-        expect(next.buffer?.leadingBuffer?.timeRange.start).toEqual(BLOCK.end);
-      });
-
-      it("should touch a read's series in the block before at its edge", () => {
-        const store = new cacheStore.Store({ dynamicBufferSize: 100 });
-        const first = store.raw(1, 100);
-        first.fill(
-          [createAt(0, 0, [1, 2])],
+        expect(first.fetched[0].timeRange.end).toEqual(
           BLOCK.start.add(TimeSpan.seconds(2)),
-          countsOf(2),
         );
-        const next = store.raw(1, 101);
-        store.append(
-          next,
-          new Series({
-            ...createPiece(0, [3]),
-            alignment: cacheBlock.alignmentOf(101, 0),
-          }),
-        );
-        expect(first.fetched[0].timeRange.end).toEqual(BLOCK.end);
+        expect(next.buffer?.leadingBuffer?.timeRange.start).toEqual(start);
+        expect(next.buffer?.leadingBuffer?.alignment).toBe(alignmentOf(100, 2));
       });
 
       it("should keep a new run apart across a block edge", () => {
@@ -638,7 +752,7 @@ describe("Store", () => {
           next,
           new Series({
             data: new Float32Array([3]),
-            alignment: cacheBlock.alignmentOf(101, 0),
+            alignment: alignmentOf(101, 0),
             timeRange: start.range(start.add(TimeSpan.seconds(1))),
           }),
           true,
@@ -647,24 +761,6 @@ describe("Store", () => {
           BLOCK.start.add(TimeSpan.seconds(2)),
         );
         expect(next.buffer?.leadingBuffer?.timeRange.start).toEqual(start);
-      });
-
-      it("should not touch across a block that holds no samples", () => {
-        const store = new cacheStore.Store({ dynamicBufferSize: 100 });
-        const first = store.raw(1, 100);
-        store.append(first, createPiece(0, [1, 2]));
-        const last = store.raw(1, 102);
-        store.append(
-          last,
-          new Series({
-            ...createPiece(0, [3]),
-            alignment: cacheBlock.alignmentOf(102, 0),
-          }),
-        );
-        expect(last.buffer?.leadingBuffer?.timeRange.start).toEqual(last.range.start);
-        expect(first.fetched[0].timeRange.end).toEqual(
-          BLOCK.start.add(TimeSpan.seconds(2)),
-        );
       });
     });
 
@@ -690,7 +786,6 @@ describe("Store", () => {
       expect(store.open(1)).toBeNull();
       expect(block.joined).toBe(false);
       expect(block.coveredEnd).toEqual(BLOCK.start.add(TimeSpan.seconds(2)));
-      expect(block.count(0)).toBe(2);
       expect(block.fetched.flatMap((s) => Array.from(s))).toEqual([1, 2]);
     });
 
@@ -713,33 +808,368 @@ describe("Store", () => {
     });
   });
 
+  it("should seal a passed data block as complete when its clock's stamps cover part of its tile", () => {
+    const now = (): TimeStamp => BLOCK.end.add(TimeSpan.minutes(10));
+    const [index, data] = [1, 2];
+    const store = new cacheStore.Store({ now });
+    // The stamps end short of the tile's end.
+    const stamps = new cacheBlock.Raw(index, 100, now);
+    const covered = BLOCK.start.add(TimeSpan.seconds(30));
+    stamps.fill([createStampsOf(index, 10, 10)], covered, [index]);
+    store.set(cacheBlock.rawKey(index, 100), stamps);
+    // The channel streams a sample into tile 100, then moves on to tile 101. That seals
+    // tile 100 as passed.
+    const first = store.raw(data, 100);
+    store.append(first, createPiece(10, [1], index), true);
+    store.append(store.raw(data, 101), createPiece(10, [2], index, 101), true);
+    expect(first.joined).toBe(false);
+    // Each sample keeps its Core alignment, so the seal needs no stamp of the clock.
+    expect(first.covers(first.range)).toBe(true);
+    expect(first.fetchedOf(index).map((s) => s.alignment)).toEqual([
+      alignmentOf(100, 10),
+    ]);
+    // A read fetches the rest of the stamps.
+    expect(stamps.covers(stamps.range)).toBe(false);
+  });
+
+  it("should keep one clock's series when the floor of another clock passes", () => {
+    const now = (): TimeStamp => BLOCK.end.add(TimeSpan.minutes(10));
+    const [old, current, data] = [1, 2, 3];
+    const store = new cacheStore.Store({ liveSamples: 8, now });
+    // The channel's block holds a sample on the clock it had before, and knows the
+    // clock it has now.
+    const block = new cacheBlock.Raw(data, 100, now);
+    const covered = BLOCK.start.add(TimeSpan.seconds(5));
+    block.fill([createPiece(1, [1], old)], covered, [old, current]);
+    store.set(cacheBlock.rawKey(data, 100), block);
+    // The current clock streams one sample per run until its floor moves twice.
+    const stamps = store.raw(current, 100);
+    for (let i = 0; i < 16; i++)
+      store.append(stamps, createStampsOf(current, 10 + i, 1), true);
+    expect(store.floor(current)?.kept).toBeDefined();
+    expect(block.fetchedOf(old).flatMap((s) => Array.from(s))).toEqual([1]);
+  });
+
+  describe("calculations", () => {
+    // The index of the calculation's primary input, which clocks the calculation.
+    const index = new channel.Channel({
+      key: channel.MIN_KEY + 1,
+      name: "time",
+      dataType: DataType.TIMESTAMP,
+    }).payload;
+    const calc = new channel.Channel({
+      key: channel.MIN_KEY + 2,
+      name: "calc",
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      calculated: true,
+    }).payload;
+
+    // Returns a piece of the channel at the block offset of raw block tile, with a
+    // sample at each stamp: the stamps for the index, and values for the calculation.
+    const createAt = (
+      key: channel.Key,
+      tile: number,
+      offset: number,
+      stamps: TimeStamp[],
+      values: number[],
+    ): Series =>
+      new Series({
+        data:
+          key === index.key
+            ? new BigInt64Array(stamps.map((s) => s.valueOf()))
+            : new Float32Array(values),
+        dataType: key === index.key ? DataType.TIMESTAMP : DataType.FLOAT32,
+        alignment: alignmentOf(tile, offset),
+        timeRange: new TimeRange(
+          stamps[0],
+          stamps.at(-1)!.add(TimeSpan.nanoseconds(1)),
+        ),
+        clock: index.key,
+      });
+
+    // Returns the stamps of seconds from the start of raw block tile.
+    const secondsOf = (tile: number, seconds: number[]): TimeStamp[] => {
+      const { start } = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
+      return seconds.map((s) => start.add(TimeSpan.seconds(s)));
+    };
+
+    // Streams a sample at each of seconds into raw block tile of each of keys, from the
+    // block offset.
+    const stream = (
+      store: cacheStore.Store,
+      tile: number,
+      offset: number,
+      seconds: number[],
+      keys: channel.Key[] = [index.key, calc.key],
+    ): void =>
+      keys.forEach((k) =>
+        store.append(
+          store.raw(k, tile),
+          createAt(k, tile, offset, secondsOf(tile, seconds), seconds),
+        ),
+      );
+
+    const createStore = (props: cacheStore.Props = {}): cacheStore.Store => {
+      const store = new cacheStore.Store({ dynamicBufferSize: 100, ...props });
+      store.setChannel(index);
+      store.setChannel(calc);
+      return store;
+    };
+
+    const held = (store: cacheStore.Store, key: channel.Key): number =>
+      math.sum(store.raw(key, 100).fetched.map((s) => s.length));
+
+    // Fills raw block 100 of each key with the history of one sample at each of
+    // seconds, as a read does.
+    const refill = (store: cacheStore.Store, seconds: number[]): void =>
+      [index.key, calc.key].forEach((k) => {
+        const block = store.raw(k, 100);
+        block.fill([createAt(k, 100, 0, secondsOf(100, seconds), seconds)], BLOCK.end);
+        store.set(cacheBlock.rawKey(k, 100), block);
+      });
+
+    it("should key a calculation by the clock of its series", () => {
+      const store = new cacheStore.Store({ dynamicBufferSize: 100 });
+      store.setChannel(calc);
+      store.setChannel(index);
+      stream(store, 100, 0, [1, 2]);
+      stream(store, 101, 0, [1]);
+      store.yieldToHistory(calc.key, 100);
+      for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(0);
+    });
+
+    it("should keep a calculation's blocks that the stream left until they yield", () => {
+      const store = createStore();
+      stream(store, 100, 0, [1, 2]);
+      stream(store, 101, 0, [1]);
+      for (const key of [index.key, calc.key]) {
+        expect(store.raw(key, 100).covers(BLOCK)).toBe(true);
+        expect(held(store, key)).toBe(2);
+      }
+    });
+
+    it("should give both blocks of a calculation to history when one yields", () => {
+      const store = createStore();
+      stream(store, 100, 0, [1, 2]);
+      stream(store, 101, 0, [1]);
+      store.yieldToHistory(calc.key, 100);
+      for (const key of [index.key, calc.key]) {
+        const block = store.raw(key, 100);
+        expect(block.covers(BLOCK)).toBe(false);
+        expect(block.coveredEnd).toEqual(BLOCK.start);
+        expect(held(store, key)).toBe(0);
+        expect(store.raw(key, 101).joined).toBe(true);
+      }
+    });
+
+    it("should keep the block of a stored channel on the clock of a calculation", () => {
+      const store = createStore();
+      const data = new channel.Channel({
+        key: channel.MIN_KEY + 900,
+        name: "data",
+        dataType: DataType.FLOAT32,
+      });
+      store.setChannel(data);
+      const keys = [index.key, calc.key, data.key];
+      stream(store, 100, 0, [1, 2], keys);
+      stream(store, 101, 0, [1], keys);
+      store.yieldToHistory(calc.key, 100);
+      expect(held(store, calc.key)).toBe(0);
+      expect(held(store, data.key)).toBe(2);
+      expect(store.raw(data.key, 100).covers(BLOCK)).toBe(true);
+    });
+
+    it("should keep a calculation's left blocks until the commit point passes them", () => {
+      const clock = new ManualClock(BLOCK.end.add(TimeSpan.seconds(5)));
+      const store = createStore({ now: clock.now });
+      stream(store, 100, 0, [1, 2]);
+      stream(store, 101, 0, [0.25]);
+      store.yieldToHistory(calc.key, 100);
+      for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(2);
+      clock.advance(store.commitMargin(calc.key));
+      store.yieldToHistory(calc.key, 100);
+      for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(0);
+    });
+
+    it("should give back a calculation's block whose stamps it does not hold", () => {
+      const store = createStore({ now: () => BLOCK.end });
+      const block = store.raw(calc.key, 100);
+      block.fill(
+        [createAt(calc.key, 100, 0, secondsOf(100, [1, 63]), [1, 63])],
+        BLOCK.end,
+      );
+      store.set(cacheBlock.rawKey(calc.key, 100), block);
+      store.settle(calc.key);
+      expect(store.raw(calc.key, 100).coveredEnd).toEqual(BLOCK.start);
+      expect(held(store, calc.key)).toBe(0);
+    });
+
+    it("should give only a calculated channel the long commit margin", () => {
+      const store = createStore();
+      const data = new channel.Channel({
+        key: channel.MIN_KEY + 900,
+        name: "data",
+        dataType: DataType.FLOAT32,
+      });
+      store.setChannel(data);
+      for (const key of [index.key, data.key])
+        expect(store.commitMargin(key)).toEqual(TimeSpan.seconds(1));
+      // The last key is the clock of a calculation.
+      for (const key of [calc.key, calc.key - channel.MIN_KEY])
+        expect(store.commitMargin(key)).toEqual(TimeSpan.seconds(5.5));
+    });
+
+    it("should give a calculation's blocks to history after the stream stops", () => {
+      const store = createStore();
+      stream(store, 100, 0, [1, 2]);
+      store.flush(index.key);
+      store.flush(calc.key);
+      store.yieldToHistory(index.key, 100);
+      for (const key of [index.key, calc.key]) {
+        expect(store.raw(key, 100).coveredEnd).toEqual(BLOCK.start);
+        expect(held(store, key)).toBe(0);
+      }
+    });
+
+    it("should keep both blocks while the stream still writes one of them", () => {
+      const store = createStore();
+      stream(store, 100, 0, [1, 2]);
+      stream(store, 101, 0, [1], [index.key]);
+      store.yieldToHistory(index.key, 100);
+      expect(store.raw(calc.key, 100).joined).toBe(true);
+      expect(held(store, index.key)).toBe(2);
+    });
+
+    it("should keep the streamed samples of a calculation with no history", () => {
+      const store = createStore();
+      store.setHistoryless(index.key, true);
+      store.setHistoryless(calc.key, true);
+      stream(store, 100, 0, [1, 2]);
+      stream(store, 101, 0, [1]);
+      store.yieldToHistory(calc.key, 100);
+      for (const key of [index.key, calc.key]) {
+        expect(store.raw(key, 100).coveredEnd).toEqual(BLOCK.end);
+        expect(held(store, key)).toBe(2);
+      }
+    });
+
+    describe("beside a calculation with no history", () => {
+      const historyless = new channel.Channel({
+        key: calc.key + 50,
+        name: "historyless",
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        calculated: true,
+      });
+      const keys = [index.key, calc.key, historyless.key];
+
+      const createBeside = (): cacheStore.Store => {
+        const store = createStore();
+        store.setChannel(historyless);
+        store.setHistoryless(historyless.key, true);
+        stream(store, 100, 0, [1, 2], keys);
+        return store;
+      };
+
+      it("should give only the blocks that have a history to it", () => {
+        const store = createBeside();
+        stream(store, 101, 0, [1], keys);
+        store.yieldToHistory(calc.key, 100);
+        for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(0);
+        expect(held(store, historyless.key)).toBe(2);
+        expect(store.raw(historyless.key, 100).coveredEnd).toEqual(BLOCK.end);
+      });
+
+      it("should keep the stamps of the samples that stay", () => {
+        const store = createBeside();
+        stream(store, 101, 0, [1], keys);
+        store.yieldToHistory(calc.key, 100);
+        const [samples] = store.raw(historyless.key, 100).fetched;
+        const stamps = store.raw(index.key, 100).stampsOf(samples);
+        expect(Array.from(stamps!)).toEqual(
+          secondsOf(100, [1, 2]).map((t) => t.valueOf()),
+        );
+      });
+
+      it("should keep each block while the stream still writes one of them", () => {
+        const store = createBeside();
+        stream(store, 101, 0, [1], [index.key, calc.key]);
+        store.yieldToHistory(calc.key, 100);
+        expect(store.raw(historyless.key, 100).joined).toBe(true);
+        for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(2);
+      });
+    });
+
+    it("should keep the stamps of a calculation with no history on its own clock", () => {
+      const store = createStore();
+      const clock = calc.key - channel.MIN_KEY;
+      store.setHistoryless(calc.key, true);
+      const own = (key: channel.Key, tile: number, seconds: number[]): void => {
+        const stamps = secondsOf(tile, seconds);
+        const series = new Series({
+          data:
+            key === clock
+              ? new BigInt64Array(stamps.map((s) => s.valueOf()))
+              : new Float32Array(seconds),
+          dataType: key === clock ? DataType.TIMESTAMP : DataType.FLOAT32,
+          alignment: alignmentOf(tile, 0),
+          timeRange: new TimeRange(
+            stamps[0],
+            stamps.at(-1)!.add(TimeSpan.nanoseconds(1)),
+          ),
+          clock,
+        });
+        store.append(store.raw(key, tile), series);
+      };
+      for (const key of [clock, calc.key]) own(key, 100, [1, 2]);
+      for (const key of [clock, calc.key]) own(key, 101, [1]);
+      store.yieldToHistory(calc.key, 100);
+      for (const key of [clock, calc.key]) expect(held(store, key)).toBe(2);
+    });
+
+    it("should keep the history that replaced a calculation's blocks", () => {
+      const store = createStore();
+      stream(store, 100, 0, [1, 2]);
+      stream(store, 101, 0, [1]);
+      store.yieldToHistory(calc.key, 100);
+      refill(store, [1, 1.5, 2]);
+      store.yieldToHistory(calc.key, 100);
+      for (const key of [index.key, calc.key]) {
+        expect(store.raw(key, 100).coveredEnd).toEqual(BLOCK.end);
+        expect(held(store, key)).toBe(3);
+      }
+    });
+  });
+
   describe("live samples", () => {
     const index = new channel.Channel({
       key: 1,
       name: "time",
       dataType: DataType.TIMESTAMP,
-      isIndex: true,
     }).payload;
     const data = new channel.Channel({
       key: 2,
       name: "data",
       dataType: DataType.FLOAT32,
-      index: 1,
     }).payload;
 
-    // Streams the count samples into raw block 100 of the index and data channels, in
+    // Streams the count samples into raw block 100 of the channels with the keys, in
     // pieces of four samples one millisecond apart.
-    const stream = (store: cacheStore.Store, count: number): void => {
+    const stream = (
+      store: cacheStore.Store,
+      count: number,
+      keys: channel.Key[] = [index.key, data.key],
+    ): void => {
       for (let offset = 0; offset < count; offset += 4) {
         const start = BLOCK.start.add(TimeSpan.milliseconds(offset));
         const piece = new Series({
           clock: index.key,
           data: new Float32Array(4),
-          alignment: cacheBlock.alignmentOf(100, offset),
+          alignment: alignmentOf(100, offset),
           timeRange: start.range(start.add(TimeSpan.milliseconds(4))),
         });
-        store.append(store.raw(index.key, 100), piece);
-        store.append(store.raw(data.key, 100), piece);
+        for (const key of keys) store.append(store.raw(key, 100), piece);
       }
     };
 
@@ -751,14 +1181,16 @@ describe("Store", () => {
           .map((s) => s.length),
       );
 
-    const createStore = (now: TimeStamp): cacheStore.Store => {
+    const createStore = (
+      now: TimeStamp,
+      channels: channel.Payload[] = [index, data],
+    ): cacheStore.Store => {
       const store = new cacheStore.Store({
         liveSamples: 64,
         dynamicBufferSize: 8,
         now: () => now,
       });
-      store.setChannel(index);
-      store.setChannel(data);
+      for (const ch of channels) store.setChannel(ch);
       return store;
     };
 
@@ -767,7 +1199,7 @@ describe("Store", () => {
       stream(store, 10_000);
       expect(held(store, index.key)).toBeLessThanOrEqual(64);
       expect(held(store, data.key)).toBeLessThanOrEqual(64);
-      expect(store.raw(index.key, 100).count(index.key)).toBe(10_000);
+      expect(store.floor(index.key)).toBeDefined();
     });
 
     it("should start the samples of the index and its data at one floor", () => {
@@ -785,24 +1217,8 @@ describe("Store", () => {
     });
 
     it("should apply the floor to a data channel read after the index trims", () => {
-      const store = new cacheStore.Store({
-        liveSamples: 64,
-        dynamicBufferSize: 8,
-        now: () => BLOCK.end,
-      });
-      store.setChannel(index);
-      for (let offset = 0; offset < 10_000; offset += 4) {
-        const start = BLOCK.start.add(TimeSpan.milliseconds(offset));
-        store.append(
-          store.raw(index.key, 100),
-          new Series({
-            clock: index.key,
-            data: new Float32Array(4),
-            alignment: cacheBlock.alignmentOf(100, offset),
-            timeRange: start.range(start.add(TimeSpan.milliseconds(4))),
-          }),
-        );
-      }
+      const store = createStore(BLOCK.end, [index]);
+      stream(store, 10_000, [index.key]);
       const floor = store.floor(index.key);
       store.setChannel(data);
       const block = store.raw(data.key, 100);
@@ -812,12 +1228,12 @@ describe("Store", () => {
           new Series({
             clock: index.key,
             data: new Float32Array(10_000),
-            alignment: cacheBlock.alignmentOf(100, 0),
+            alignment: alignmentOf(100, 0),
             timeRange: BLOCK.start.range(end),
           }),
         ],
         end,
-        new Map([[index.key, 10_000]]),
+        [index.key],
       );
       store.set(cacheBlock.rawKey(data.key, 100), block);
       const starts = block.seriesIn(TimeRange.MAX).map((s) => s.timeRange.start);
@@ -827,24 +1243,8 @@ describe("Store", () => {
     });
 
     it("should apply the floor of a clock to the series of that clock only", () => {
-      const store = new cacheStore.Store({
-        liveSamples: 64,
-        dynamicBufferSize: 8,
-        now: () => BLOCK.end,
-      });
-      store.setChannel(index);
-      for (let offset = 0; offset < 10_000; offset += 4) {
-        const start = BLOCK.start.add(TimeSpan.milliseconds(offset));
-        store.append(
-          store.raw(index.key, 100),
-          new Series({
-            clock: index.key,
-            data: new Float32Array(4),
-            alignment: cacheBlock.alignmentOf(100, offset),
-            timeRange: start.range(start.add(TimeSpan.milliseconds(4))),
-          }),
-        );
-      }
+      const store = createStore(BLOCK.end, [index]);
+      stream(store, 10_000, [index.key]);
       const floor = store.floor(index.key);
       store.setChannel(data);
       const block = store.raw(data.key, 100);
@@ -852,7 +1252,7 @@ describe("Store", () => {
       const other = new Series({
         clock: 9,
         data: new Float32Array(10_000),
-        alignment: cacheBlock.alignmentOf(100, 0),
+        alignment: alignmentOf(100, 0),
         timeRange: BLOCK.start.range(end),
       });
       block.fill(
@@ -860,16 +1260,13 @@ describe("Store", () => {
           new Series({
             clock: index.key,
             data: new Float32Array(10_000),
-            alignment: cacheBlock.alignmentOf(100, 0),
+            alignment: alignmentOf(100, 0),
             timeRange: BLOCK.start.range(end),
           }),
           other,
         ],
         end,
-        new Map([
-          [index.key, 10_000],
-          [9, 10_000],
-        ]),
+        [index.key, 9],
       );
       store.set(cacheBlock.rawKey(data.key, 100), block);
       expect(block.fetchedOf(index.key)[0].timeRange.start).toEqual(floor?.kept);
@@ -884,6 +1281,39 @@ describe("Store", () => {
       expect(block.covers(BLOCK)).toBe(false);
     });
 
+    it("should keep the stamps that the stream adds to a clock's block from its floor", () => {
+      const store = createStore(BLOCK.end);
+      let first: Series | undefined;
+      for (let offset = 0; offset < 10_000; offset += 4) {
+        const start = BLOCK.start.add(TimeSpan.milliseconds(offset));
+        const range = start.range(start.add(TimeSpan.milliseconds(4)));
+        const alignment = alignmentOf(100, offset);
+        const piece = new Series({
+          clock: index.key,
+          data: new Float32Array(4),
+          alignment,
+          timeRange: range,
+        });
+        first ??= piece;
+        store.append(store.raw(data.key, 100), piece);
+        store.addStamps(
+          index.key,
+          new Series({
+            data: new BigInt64Array(4).map((_, i) =>
+              start.add(TimeSpan.milliseconds(i)).valueOf(),
+            ),
+            dataType: DataType.TIMESTAMP,
+            alignment,
+            timeRange: range,
+            clock: index.key,
+          }),
+        );
+      }
+      const stamps = store.raw(index.key, 100);
+      expect(stamps.stampsOf(first!)).toBeUndefined();
+      expect(stamps.bytes).toBeLessThanOrEqual(64 * 8);
+    });
+
     // backfill appends count index samples at the next alignment after the stream,
     // stamped from the start of the block, earlier than the floor.
     const backfill = (store: cacheStore.Store, count: number): void => {
@@ -891,7 +1321,7 @@ describe("Store", () => {
       const piece = new Series({
         clock: index.key,
         data: new Float32Array(count),
-        alignment: cacheBlock.alignmentOf(100, 10_000),
+        alignment: alignmentOf(100, 10_000),
         timeRange: start.range(start.add(TimeSpan.milliseconds(count))),
       });
       store.append(store.raw(index.key, 100), piece, true);
@@ -917,7 +1347,40 @@ describe("Store", () => {
           new Series({
             clock: index.key,
             data: new Float32Array(4),
-            alignment: cacheBlock.alignmentOf(100, 10_040 + offset),
+            alignment: alignmentOf(100, 10_040 + offset),
+            timeRange: start.range(start.add(TimeSpan.milliseconds(4))),
+          }),
+          offset === 0,
+        );
+      }
+      expect(store.floor(index.key)?.start.after(floor?.start ?? TimeStamp.MAX)).toBe(
+        true,
+      );
+    });
+
+    it("should move the floor forward for a stream after a write in a newer number", () => {
+      const store = createStore(BLOCK.end);
+      stream(store, 10_000);
+      const floor = store.floor(index.key);
+      const at = BLOCK.start.add(TimeSpan.milliseconds(1));
+      store.append(
+        store.raw(index.key, 100),
+        new Series({
+          clock: index.key,
+          data: new Float32Array(4),
+          alignment: alignmentOf(101, 0),
+          timeRange: at.range(at.add(TimeSpan.milliseconds(4))),
+        }),
+        true,
+      );
+      for (let offset = 0; offset < 400; offset += 4) {
+        const start = BLOCK.start.add(TimeSpan.milliseconds(10_000 + offset));
+        store.append(
+          store.raw(index.key, 100),
+          new Series({
+            clock: index.key,
+            data: new Float32Array(4),
+            alignment: alignmentOf(100, 10_000 + offset),
             timeRange: start.range(start.add(TimeSpan.milliseconds(4))),
           }),
           offset === 0,
@@ -942,7 +1405,7 @@ describe("Store", () => {
           const times = Array.from({ length: 4 }, (_, i) =>
             start.add(TimeSpan.milliseconds(i)).valueOf(),
           );
-          const alignment = cacheBlock.alignmentOf(100, offset);
+          const alignment = alignmentOf(100, offset);
           const timeRange = start.range(start.add(TimeSpan.milliseconds(4)));
           store.append(
             store.raw(index.key, 100),
@@ -981,11 +1444,10 @@ describe("Store", () => {
         const block = store.raw(index.key, 100);
         expect(block.coveredStart).toEqual(floor?.kept);
         expect(block.coveredEnd).toEqual(msAt(9_990));
-        expect(block.count(index.key)).toBe(9_990);
         const series = block.seriesIn(TimeRange.MAX);
         expect(series[0].timeRange.start).toEqual(floor?.kept);
         const last = series[series.length - 1];
-        expect(last.alignmentBounds.upper).toBe(cacheBlock.alignmentOf(100, 9_990));
+        expect(last.alignmentBounds.upper).toBe(alignmentOf(100, 9_990));
         expect(BigInt(last.data[last.length - 1])).toBe(msAt(9_989).valueOf());
       });
 
@@ -1022,10 +1484,9 @@ describe("Store", () => {
         store.invalidate(data.key, new TimeRange(msAt(500), msAt(600)), true);
         const block = store.raw(data.key, 100);
         expect(block.coveredEnd).toEqual(msAt(500));
-        expect(block.count(index.key)).toBe(500);
         const series = block.seriesIn(TimeRange.MAX);
         expect(series[series.length - 1].alignmentBounds.upper).toBe(
-          cacheBlock.alignmentOf(100, 500),
+          alignmentOf(100, 500),
         );
       });
 
@@ -1042,37 +1503,28 @@ describe("Store", () => {
                 clock,
                 data: new BigInt64Array(stamps.map((t) => t.valueOf())),
                 dataType: DataType.TIMESTAMP,
-                alignment: cacheBlock.alignmentOf(100, 0),
+                alignment: alignmentOf(100, 0),
                 timeRange: BLOCK.start.range(end),
               }),
             ],
             end,
-            new Map([[clock, count]]),
           );
           return new Series({
             clock,
             data: new Float32Array(count),
-            alignment: cacheBlock.alignmentOf(100, 0),
+            alignment: alignmentOf(100, 0),
             timeRange: BLOCK.start.range(end),
           });
         };
         const block = store.raw(data.key, 100);
-        block.fill(
-          [createOn(index.key, 1000, 1), createOn(9, 500, 2)],
-          end,
-          new Map([
-            [index.key, 1000],
-            [9, 500],
-          ]),
-        );
+        block.fill([createOn(index.key, 1000, 1), createOn(9, 500, 2)], end);
         store.invalidate(data.key, new TimeRange(msAt(500), msAt(600)), true);
         expect(block.coveredEnd).toEqual(msAt(500));
-        expect([block.count(index.key), block.count(9)]).toEqual([500, 250]);
         expect(block.fetchedOf(index.key).at(-1)?.alignmentBounds.upper).toBe(
-          cacheBlock.alignmentOf(100, 500),
+          alignmentOf(100, 500),
         );
         expect(block.fetchedOf(9).at(-1)?.alignmentBounds.upper).toBe(
-          cacheBlock.alignmentOf(100, 250),
+          alignmentOf(100, 250),
         );
       });
 

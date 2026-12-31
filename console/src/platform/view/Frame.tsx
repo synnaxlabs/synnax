@@ -59,7 +59,8 @@ const ZERO_VARIANTS: {
   [K in view.Type]: Omit<Extract<view.View, { type: K }>, keyof view.Base>;
 } = {
   range: { type: "range", sort: "newest", layout: "tree" },
-  status: { type: "status" },
+  status: { type: "status", sort: "severity" },
+  channel: { type: "channel", grouping: "folder" },
 };
 
 /**
@@ -98,6 +99,7 @@ const Body = ({
   const openTab = Panel.useOpenTab();
   const canChange = Panel.useCanOpenTab();
   const [searchTerm, setSearchTerm] = useState("");
+  const [loading, setLoading] = useState(false);
   const [staticViewKey] = useState(() => uuid.create());
   const staticViews: StaticView[] = [
     {
@@ -150,7 +152,12 @@ const Body = ({
     openInNewTab: canChange === true ? openInNewTab : null,
     getInitialView,
   };
-  const searchValue: SearchContextValue = { term: searchTerm, setTerm: setSearchTerm };
+  const searchValue: SearchContextValue = {
+    term: searchTerm,
+    setTerm: setSearchTerm,
+    loading,
+    setLoading,
+  };
 
   return (
     <Flex.Box full="y" empty className={CSS.BE("view", "frame")}>
@@ -320,6 +327,7 @@ const Strip = ({ onContextMenu, icon, onAnchorChange }: StripProps): ReactElemen
     <Tabs.Selector
       ref={ref}
       aria-label="Views"
+      className={CSS.BE("view", "strip")}
       variant="text"
       size="medium"
       sizing="content"

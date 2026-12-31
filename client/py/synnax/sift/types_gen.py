@@ -15,7 +15,8 @@ from typing import Annotated, override as _override
 
 from pydantic import BaseModel, Field
 
-from synnax import channel as channel_, device as device_, label, ranger, secret, task
+from synnax import channel as channel_, label, ranger, secret, task
+from synnax.sift import environment
 from x import telem
 
 
@@ -44,14 +45,14 @@ class StreamConfig(task.StartConfig):
     """Configures a task that streams live data to Sift.
 
     Attributes:
-        device: Is the key of the Sift device the task sends to.
+        device: Is the key of the Sift environment the task sends to, if any.
         asset: Is the name of the Sift asset that receives the data.
         channels: Are the channels the task sends.
         labels: Are the labels that make a range a Sift run. A range with any of them
             becomes a run once Sift has its data. Empty makes no runs.
     """
 
-    device: device_.Key = ""
+    device: environment.Key | None = None
     asset: str = ""
     channels: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
@@ -64,45 +65,48 @@ class StreamConfig(task.StartConfig):
 
 
 class Position(BaseModel):
-    """Is how far a transfer to Sift has reached on one index.
+    """Is how far a transfer to Sift has reached on one channel.
 
     Attributes:
-        index: Is the index channel the position belongs to.
-        time: Is the time before which Sift confirmed every sample of the channels on
-            the index.
-    """
-
-    index: channel_.Key = Field(ge=0, le=4294967295)
-    time: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
-
-
-class ChannelPosition(BaseModel):
-    """Is how far Sift has confirmed the values of one data channel.
-
-    Attributes:
-        channel: Is the data channel the position belongs to.
-        time: Is the time before which Sift confirmed every value of the channel.
+        channel: Is the channel the position belongs to.
+        time: Is the time before which Sift confirmed every sample of the channel.
     """
 
     channel: channel_.Key = Field(ge=0, le=4294967295)
     time: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
 
 
+class Fill(BaseModel):
+    """Is a span of data that was stored behind the position of a stream, and that Sift
+    has not confirmed.
+
+    Attributes:
+        channel: Is the channel whose data arrived late.
+        time_range: Is the span of the late data.
+    """
+
+    channel: channel_.Key = Field(ge=0, le=4294967295)
+    time_range: telem.TimeRange
+
+
 class UploadDetails(BaseModel):
     """Is the state of an upload to Sift, held in the details of its status.
 
     Attributes:
-        device: Is the key of the Sift device the upload sends to.
+        device: Is the key of the Sift environment the upload sends to.
         range: Is the key of the range whose data the upload sends. An upload of a plain
             time span has none.
         time_range: Is the span of data the upload sends.
         channels: Are the channels the upload sends.
         asset: Is the name of the Sift asset that receives the data.
-        positions: Holds, for each index, how far Sift has confirmed the upload.
+        positions: Holds, for each channel that the upload sends, how far Sift has
+            confirmed it.
         samples: Is the number of values Sift has confirmed.
+        ended: Is true once the upload has ended. A warning on an upload that has not
+            ended means that it retries.
     """
 
-    device: device_.Key
+    device: environment.Key
     range: ranger.Key | None = None
     time_range: telem.TimeRange
     channels: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
@@ -111,6 +115,7 @@ class UploadDetails(BaseModel):
     asset: str
     positions: list[Position] = Field(default_factory=list)
     samples: int = Field(default=0, ge=0, le=18446744073709551615)
+    ended: bool = False
 
 
 class StreamDetails(BaseModel):
@@ -119,11 +124,11 @@ class StreamDetails(BaseModel):
     Attributes:
         start: Is the time the task started to send from, so a range that ends at or
             before it gets no run.
-        positions: Holds, for each index, how far Sift has confirmed the stream.
+        positions: Holds, for each channel that the task sends, how far Sift has
+            confirmed it.
         runs_through: Is the time before which every labeled range that ended has a run.
-        behind: Holds each data channel that was written without its index and whose
-            values Sift has not confirmed. It is empty while every channel arrives with
-            its index.
+        fills: Holds the late data that Sift has not confirmed. It is empty while no
+            data arrives behind the positions.
     """
 
     start: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
@@ -131,4 +136,4 @@ class StreamDetails(BaseModel):
     runs_through: telem.Timestamp = Field(
         ge=-9223372036854775808, le=9223372036854775807
     )
-    behind: list[ChannelPosition] = Field(default_factory=list)
+    fills: list[Fill] = Field(default_factory=list)

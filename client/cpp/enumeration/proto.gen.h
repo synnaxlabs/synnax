@@ -49,7 +49,13 @@ order_field_from_pb(::api::enumeration::pb::OrderField pb) {
         case ::api::enumeration::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -124,6 +130,7 @@ inline std::pair<::service::enumeration::pb::Enumeration, x::errors::Error>
 Enumeration::to_proto() const {
     ::service::enumeration::pb::Enumeration pb;
     pb.set_key(this->key.to_string());
+    pb.set_handle(this->handle);
     pb.set_name(this->name);
     for (const auto &item: this->entries) {
         auto [v, err] = item.to_proto();
@@ -149,6 +156,7 @@ Enumeration::from_proto(const ::service::enumeration::pb::Enumeration &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
+    cpp.handle = pb.handle();
     cpp.name = pb.name();
     if (auto err = x::pb::from_proto_repeated<Entry>(cpp.entries, pb.entries()))
         return {{}, err};
@@ -192,6 +200,11 @@ Where::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_key() = v;
     }
+    if (this->handle.has_value()) {
+        auto [v, err] = this->handle->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_handle() = v;
+    }
     if (this->name.has_value()) {
         auto [v, err] = this->name->to_proto();
         if (err) return {{}, err};
@@ -222,6 +235,11 @@ Where::from_proto(const ::service::enumeration::pb::Where &pb) {
         auto [v, err] = uuid_set_from_proto(pb.key());
         if (err) return {{}, err};
         cpp.key = v;
+    }
+    if (pb.has_handle()) {
+        auto [v, err] = ::x::filter::String::from_proto(pb.handle());
+        if (err) return {{}, err};
+        cpp.handle = v;
     }
     if (pb.has_name()) {
         auto [v, err] = ::x::filter::String::from_proto(pb.name());

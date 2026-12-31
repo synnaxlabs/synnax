@@ -8,10 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { status, type task } from "@synnaxlabs/client";
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Search } from "@/platform/search";
+import { renderWithStatus, UNREACHABLE_STATUS } from "@/testutil";
 
 const taskStatus = (
   variant: status.Variant,
@@ -20,7 +21,7 @@ const taskStatus = (
   status.create<ReturnType<typeof task.statusDetailsZ>>({
     variant,
     message: "Starting task",
-    details: { running, cmd: "", configHash: "", rack: 0 },
+    details: { running, cmd: "", configHash: "" },
   });
 
 const summaryOf = (s: task.Payload["status"]): string | null =>
@@ -38,6 +39,26 @@ describe("Search.TaskSummary", () => {
 
   it("should show the message of a task that is changing state", () => {
     expect(summaryOf(taskStatus("loading", false))).toEqual("Starting task");
+  });
+
+  it("should not call a task running while the Core is unreachable", async () => {
+    await renderWithStatus(
+      <Search.TaskSummary status={taskStatus("success", true)} />,
+      {
+        client: null,
+        status: UNREACHABLE_STATUS,
+      },
+    );
+    expect(screen.getByText("Status unknown")).toBeTruthy();
+    expect(screen.queryByText("Running")).toBeNull();
+  });
+
+  it("should show nothing for a stopped task while the Core is unreachable", async () => {
+    await renderWithStatus(
+      <Search.TaskSummary status={taskStatus("success", false)} />,
+      { client: null, status: UNREACHABLE_STATUS },
+    );
+    expect(screen.queryByText("Status unknown")).toBeNull();
   });
 
   it("should show nothing for a stopped task, or one with no status", () => {

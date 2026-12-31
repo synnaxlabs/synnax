@@ -18,16 +18,22 @@ import (
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -44,6 +50,10 @@ type Services struct {
 	Enumeration *enumeration.Service
 	// ICD stores the ICDs whose messages task configs read and send.
 	ICD *icd.Service
+	// Group stores the groups that channels and legacy devices sit in.
+	Group *group.Service
+	// Rack stores the racks that devices sit on.
+	Rack *rack.Service
 }
 
 // OpenServices opens Services on node. Each service closes when the spec or suite that
@@ -55,7 +65,7 @@ func OpenServices(ctx context.Context, node disttestutil.Node) Services {
 	s.Status = testutil.MustOpen(
 		status.OpenService(ctx, status.ServiceConfig{DB: s.DB}),
 	)
-	groups := testutil.MustOpen(group.OpenService(ctx, group.ServiceConfig{
+	s.Group = testutil.MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB:        s.DB,
 		NameRules: channeltestutil.NameRules(),
 	}))
@@ -66,8 +76,9 @@ func OpenServices(ctx context.Context, node disttestutil.Node) Services {
 		DB:      s.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  s.Status,
-		Group:   groups,
+		Group:   s.Group,
 	}))
+	testutil.StartRun(s.Channel.Run)
 	s.Enumeration = testutil.MustOpen(enumeration.OpenService(
 		ctx,
 		enumeration.ServiceConfig{DB: s.DB},
@@ -76,26 +87,40 @@ func OpenServices(ctx context.Context, node disttestutil.Node) Services {
 		DB:          s.DB,
 		ImEx:        imex.NewService(),
 		Enumeration: s.Enumeration,
+		Scale: testutil.MustOpen(
+			scale.OpenService(ctx, scale.ServiceConfig{DB: s.DB}),
+		),
+	}))
+	roles := testutil.MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: s.DB}))
+	s.Rack = testutil.MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+		DB:      s.DB,
+		HostKey: node.Identity.HostKey,
+		Status:  s.Status,
+		DriverRole: testutil.MustSucceed(
+			racktestutil.CreateDriverRole(ctx, s.DB, roles),
+		),
+		// No Driver reports for the rack, so a check would overwrite task statuses.
+		HealthCheckInterval: telem.Hour,
 	}))
 	return s
 }
 
 // DescribeService describes the bus service of deviceMake that open returns. services
 // runs before each spec, after the suite setup.
-func DescribeService[R, W gorp.Entry[uuid.UUID]](
+func DescribeService[R, W any, PR bus.TaskConfig[R], PW bus.TaskConfig[W]](
 	deviceMake string,
 	services func() Services,
-	open func(ctx context.Context, s Services) *bus.Service[R, W],
+	open func(ctx context.Context, s Services) *bus.Service[R, W, PR, PW],
 ) bool {
 	ginkgo.GinkgoHelper()
-	sp := &serviceSpecs[R, W]{deviceMake: deviceMake}
+	sp := &serviceSpecs[R, W, PR, PW]{deviceMake: deviceMake}
 	return ginkgo.Describe("Service", func() {
 		ginkgo.BeforeEach(func(ctx ginkgo.SpecContext) {
 			sp.s = services()
 			sp.svc = open(ctx, sp.s)
 			sp.ic = icd.ICD{Name: "Pump"}
 			gomega.Expect(sp.s.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return sp.s.ICD.NewWriter(tx).Create(ctx, &sp.ic)
+				return icdtestutil.Create(ctx, tx, sp.s.ICD, &sp.ic)
 			})).To(gomega.Succeed())
 		})
 		sp.itStores()
@@ -106,14 +131,14 @@ func DescribeService[R, W gorp.Entry[uuid.UUID]](
 
 // serviceSpecs holds the service and the ICD that each spec of DescribeService starts
 // from.
-type serviceSpecs[R, W gorp.Entry[uuid.UUID]] struct {
+type serviceSpecs[R, W any, PR bus.TaskConfig[R], PW bus.TaskConfig[W]] struct {
 	deviceMake string
 	s          Services
-	svc        *bus.Service[R, W]
+	svc        *bus.Service[R, W, PR, PW]
 	ic         icd.ICD
 }
 
-func (sp *serviceSpecs[R, W]) itStores() {
+func (sp *serviceSpecs[R, W, PR, PW]) itStores() {
 	ginkgo.It("Should store the configs of read and write tasks", func() {
 		gomega.Expect(sp.svc.Read.Type()).To(gomega.Equal(sp.deviceMake + "_read"))
 		gomega.Expect(sp.svc.Write.Type()).To(gomega.Equal(sp.deviceMake + "_write"))
@@ -133,7 +158,7 @@ func (sp *serviceSpecs[R, W]) itStores() {
 	})
 }
 
-func (sp *serviceSpecs[R, W]) itChecksReads() {
+func (sp *serviceSpecs[R, W, PR, PW]) itChecksReads() {
 	ginkgo.It("Should check each entry of a read task config against its ICD", func(
 		ctx ginkgo.SpecContext,
 	) {
@@ -153,7 +178,7 @@ func (sp *serviceSpecs[R, W]) itChecksReads() {
 	})
 }
 
-func (sp *serviceSpecs[R, W]) itChecksWrites() {
+func (sp *serviceSpecs[R, W, PR, PW]) itChecksWrites() {
 	ginkgo.It("Should check each target of a write task config against its ICD", func(
 		ctx ginkgo.SpecContext,
 	) {

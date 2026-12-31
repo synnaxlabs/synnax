@@ -20,7 +20,10 @@ const lint = (code: string): string[] =>
 
 describe("browsers", () => {
   it("should give the minimums as a Browserslist query", () => {
-    expect(BROWSERS).toBe("chrome >= 122, firefox >= 127, safari >= 17.4");
+    expect(BROWSERS).toBe(
+      "chrome >= 122, and_chr >= 122, edge >= 122, firefox >= 127, safari >= 17.4, " +
+        "ios_saf >= 17.4",
+    );
   });
 
   it("should list the newer features that each minimum supports", () => {
@@ -37,6 +40,12 @@ describe("browsers", () => {
   it("should not list a feature that a minimum does not support", () => {
     // Firefox 127 has none of these.
     for (const id of ["resizable-buffers", "iterator-methods", "promise-try"])
+      expect(NEWER_SUPPORTED_FEATURES).not.toContain(id);
+  });
+
+  it("should not list a feature that a mobile minimum does not support", () => {
+    // Chrome Android 122 has no shared workers, and iOS Safari 17.4 has no popover.
+    for (const id of ["shared-workers", "popover"])
       expect(NEWER_SUPPORTED_FEATURES).not.toContain(id);
   });
 

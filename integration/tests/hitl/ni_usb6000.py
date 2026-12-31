@@ -15,13 +15,14 @@ P0.0 connects to P0.1, and P0.2 connects to AI0.
 from collections.abc import Callable
 
 import synnax as sy
+from framework.utils import create_channel
 from tests.driver.ni_task import (
     NIAnalogReadTaskCase,
     NIDigitalReadTaskCase,
     NIDigitalWriteTaskCase,
     retrieve_present_device,
 )
-from tests.driver.task import create_channel, create_index, delete_channels
+from tests.hitl.loopback import open_loopback
 from x import spatial
 
 LOCATION = "Dev1"
@@ -44,7 +45,6 @@ class USB6000AnalogRead(NIAnalogReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIChannel]:
-        idx = create_index(client, "hitl_usb6000_ai_time")
         return [
             sy.ni.AIVoltageChannel(
                 device=devices[LOCATION].key,
@@ -53,8 +53,7 @@ class USB6000AnalogRead(NIAnalogReadTaskCase):
                     client,
                     name=f"hitl_usb6000_ai_{i}",
                     data_type=sy.DataType.FLOAT32,
-                    index=idx.key,
-                ),
+                ).key,
                 # The USB-6000 measures only against its GND.
                 terminal_config="RSE",
                 range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
@@ -77,7 +76,6 @@ class USB6000DigitalRead(NIDigitalReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.DIChannel]:
-        idx = create_index(client, "hitl_usb6000_di_time")
         return [
             sy.ni.DIChannel(
                 device=devices[LOCATION].key,
@@ -87,8 +85,7 @@ class USB6000DigitalRead(NIDigitalReadTaskCase):
                     client,
                     name=f"hitl_usb6000_di_{line}",
                     data_type=sy.DataType.UINT8,
-                    index=idx.key,
-                ),
+                ).key,
             )
             for line in (1, 3)
         ]
@@ -151,17 +148,11 @@ def _create_output(
     return sy.ni.DOChannel(
         device=device.key,
         cmd_channel=create_channel(
-            client,
-            name=f"hitl_usb6000_do_cmd_{line}",
-            data_type=sy.DataType.UINT8,
-            index=create_index(client, f"hitl_usb6000_do_cmd_{line}_time").key,
-        ),
+            client, f"hitl_usb6000_do_cmd_{line}", data_type=sy.DataType.UINT8
+        ).key,
         state_channel=create_channel(
-            client,
-            name=f"hitl_usb6000_do_state_{line}",
-            data_type=sy.DataType.UINT8,
-            index=create_index(client, f"hitl_usb6000_do_state_{line}_time").key,
-        ),
+            client, f"hitl_usb6000_do_state_{line}", data_type=sy.DataType.UINT8
+        ).key,
         port=0,
         line=line,
     )
@@ -188,26 +179,13 @@ def _loop_back(
         state_rate=10 * sy.Rate.HZ,
         channels=[output],
     )
-    client.tasks.configure(write)
-    cmd_index = client.channels.retrieve(output.cmd_channel).index
-    try:
-        with (
-            read.run(timeout=timeout),
-            write.run(timeout=timeout),
-            client.open_streamer([input_key]) as streamer,
-            client.open_writer(
-                sy.Timestamp.now(),
-                [output.cmd_channel, cmd_index],
-                enable_auto_commit=True,
-            ) as writer,
-        ):
-            for level in _LEVELS:
-                writer.write({output.cmd_channel: level, cmd_index: sy.Timestamp.now()})
-                _wait_for_level(streamer, input_key, level, level_of)
-    finally:
-        # The Core refuses to delete a channel that a task uses.
-        client.tasks.delete(write.key)
-        delete_channels(client, [output.cmd_channel, output.state_channel])
+    with open_loopback(client, read, write, [output], [input_key], timeout) as (
+        streamer,
+        command,
+    ):
+        for level in _LEVELS:
+            command([level])
+            _wait_for_level(streamer, input_key, level, level_of)
 
 
 def _wait_for_level(

@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/encoding/zip"
@@ -47,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.schematic.symbol")
+	v := validate.New()
 	v.NotNil("symbol", c.Symbol)
 	return v.Error()
 }
@@ -74,6 +75,9 @@ type (
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
 		DispatchKey string `json:"dispatch_key"`
+		// RenameIfTaken gives a symbol whose name is taken the first free number, such
+		// as "Overview (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken"`
 	}
 	// CreateResponse carries the created symbols with their keys stamped.
 	CreateResponse struct {
@@ -91,6 +95,7 @@ func (s *Service) Create(
 ) (CreateResponse, error) {
 	if err := s.internal.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken).
 		CreateMany(ctx, &req.Symbols); err != nil {
 		return CreateResponse{}, err
 	}
@@ -102,8 +107,8 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[symbol.Key, symbol.Action]
 
-// DispatchResponse is the response to a dispatch. Its actions are always empty, as
-// the Core adds none.
+// DispatchResponse carries the actions that the Core added to a dispatch, such as a set
+// of the project that a move into a group of another project needs.
 type DispatchResponse = actions.DispatchResponse[symbol.Action]
 
 // Dispatch applies the action sequence to the target symbol atomically. Subscribers to
@@ -113,7 +118,7 @@ func (s *Service) Dispatch(
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	return actions.NoneAdded[symbol.Action](
+	return actions.Added(
 		s.internal.NewWriter(tx).
 			WithDispatchKey(req.DispatchKey).
 			Apply(ctx, req.Key, req.Actions...),
@@ -175,19 +180,23 @@ func (s *Service) fillUses(
 	return nil
 }
 
-// RetrieveBuiltinsResponse holds the built-in symbols.
+// RetrieveBuiltinsResponse holds the built-in symbols and line kinds.
 type RetrieveBuiltinsResponse struct {
 	// Builtins are the symbols that the Core ships, with their states and commands.
 	Builtins []symbol.Builtin `json:"builtins"`
+	// Lines are the line kinds and their states. A line has no commands.
+	Lines []symbol.Builtin `json:"lines"`
 }
 
-// RetrieveBuiltins returns the symbols that the Core ships. Any signed-in subject can
-// read them.
+// RetrieveBuiltins lists the built-in symbols and lines for any signed-in subject.
 func (s *Service) RetrieveBuiltins(
 	context.Context,
 	struct{},
 ) (RetrieveBuiltinsResponse, error) {
-	return RetrieveBuiltinsResponse{Builtins: symbol.Builtins()}, nil
+	return RetrieveBuiltinsResponse{
+		Builtins: symbol.Builtins(),
+		Lines:    schematic.Lines(),
+	}, nil
 }
 
 // DeleteRequest carries the keys of the symbols to delete.

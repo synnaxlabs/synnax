@@ -7,21 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Declarations of the exports below name the resource schema types of the client.
 import {
   actions,
   type group,
   NotFoundError,
   query,
+  type resource as _resource,
   schematic,
 } from "@synnaxlabs/client";
 import { deep, verbs } from "@synnaxlabs/x";
-import type z from "zod";
+import type { z } from "zod";
 
 import { Flux } from "@/flux";
 import { Region } from "@/schematic/node/common/region";
 
 const RESOURCE_NAME = "schematic symbol";
-const GROUP_RESOURCE_NAME = "schematic symbol group";
+const PLURAL_RESOURCE_NAME = "schematic symbols";
+const GROUP_RESOURCE_NAME = "schematic symbol folder";
 
 export type RetrieveQuery = schematic.symbol.RetrieveSingleParams;
 
@@ -35,6 +38,23 @@ export const { use, useResult } = Flux.createRetrieve<
   onChange: ({ client, query }, handler) =>
     client.schematics.symbols.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.schematics.symbols.watch(query).getCached(),
+});
+
+export type RetrieveMultipleQuery = {
+  keys: schematic.symbol.Key[];
+};
+
+export const { useResult: useResultMultiple } = Flux.createRetrieve<
+  RetrieveMultipleQuery,
+  schematic.symbol.Symbol[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  retrieve: async ({ client, query: { keys } }) =>
+    await client.schematics.symbols.retrieve(keys),
+  onChange: ({ client, query: { keys } }, handler) =>
+    client.schematics.symbols.watch(keys).onChange(handler),
+  getCached: ({ client, query: { keys } }) =>
+    client.schematics.symbols.watch(keys).getCached(),
 });
 
 export interface Resolved {
@@ -110,6 +130,7 @@ const named = (symbol: schematic.symbol.Symbol): schematic.symbol.Symbol => ({
 export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   name: RESOURCE_NAME,
   initialValues: {
+    handle: "",
     name: "",
     data: {
       drawing: { type: "svg", markup: "" },

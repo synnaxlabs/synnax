@@ -16,7 +16,6 @@ import pytest
 from pydantic import BaseModel, TypeAdapter
 
 import synnax
-from synnax.device import actions_gen as device_actions
 from synnax.ranger import actions_gen as ranger_actions
 from x.codec import JSONCodec
 
@@ -31,17 +30,6 @@ CASES = [
             "set": {"path": ["time_range", "end"], "value": 100, "guards": []},
         },
         id="range",
-    ),
-    pytest.param(
-        device_actions.Action,
-        device_actions.set(
-            device_actions.SetPayload(path=["properties"], value={"port": 502})
-        ),
-        {
-            "type": "set",
-            "set": {"path": ["properties"], "value": {"port": 502}, "guards": []},
-        },
-        id="device",
     ),
     pytest.param(
         ranger_actions.Action,

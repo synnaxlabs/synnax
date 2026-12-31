@@ -25,6 +25,16 @@ import { CSS } from "@/css";
 import { useContext } from "@/lineplot/Frame";
 import { rule } from "@/lineplot/rule/aether";
 
+/**
+ * Formats the position of a rule.
+ * @param position - The position in the unit that the rule shows.
+ * @returns The position with at least two decimals and three significant digits.
+ */
+export const formatPosition = (position: number): string => {
+  const magnitude = position === 0 ? 0 : Math.floor(Math.log10(Math.abs(position)));
+  return position.toFixed(Math.min(Math.max(2 - magnitude, 2), 100));
+};
+
 export interface RuleProps
   extends
     Omit<
@@ -115,8 +125,6 @@ export const Rule = ({
     },
   });
 
-  const ref = useRef<HTMLDivElement>(null);
-
   const topStyle = { top: `calc(${drag ?? pixelPosition}px - 0.5rem)` };
 
   const borderColor = color.cssString(colorVal);
@@ -133,9 +141,10 @@ export const Rule = ({
 
   const textColor = color.pickByContrast(colorVal, "black", "white");
   const draggable = onPositionChange != null;
+  const shownPosition = formatPosition(value ?? propsPosition);
 
   const content = (
-    <div ref={ref} className={CSS.B("rule")} style={topStyle}>
+    <div className={CSS.B("rule")} style={topStyle}>
       <div
         className={CSS.cls(
           CSS.BE("rule", "drag-handle"),
@@ -164,14 +173,17 @@ export const Rule = ({
         <Divider.Divider y style={colorStyles.divider} />
         <Flex.Box x align="center" className={CSS.BE("rule", "value")}>
           <Text.MaybeEditable
-            value={(value ?? propsPosition).toFixed(2)}
+            value={shownPosition}
             onChange={
               onPositionChange == null
                 ? undefined
                 : (v) => {
                     const num = Number(v);
-                    if (!isFinite(num)) return;
+                    if (!isFinite(num)) return false;
                     onPositionChange(num);
+                    // A text that formats to the shown value would stay on screen,
+                    // as the value it waits for never changes.
+                    return formatPosition(num) !== shownPosition;
                   }
             }
             level="small"

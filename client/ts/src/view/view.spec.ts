@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, id, uuid } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { color, id, uuid, zod } from "@synnaxlabs/x";
+import { describe, expect, it, onTestFinished } from "vitest";
 
-import { NotFoundError, PathError } from "@/index";
+import { type channel, NotFoundError, PathError, type Synnax } from "@/index";
 import { createTestClient, waitForStreamLive } from "@/testutil";
 import { view } from "@/view";
 
@@ -26,7 +26,7 @@ describe("View", () => {
       });
       expect(v.name).toEqual("Test View");
       expect(v).toMatchObject({ type: "range", where: { labels: [label] } });
-      expect(v.key).toBeDefined();
+      expect(await client.views.retrieve(v.key)).toEqual(v);
     });
 
     it("should store a where tree", async () => {
@@ -38,6 +38,19 @@ describe("View", () => {
       const v = await client.views.create({ name: "Statuses", type: "status", where });
       const retrieved = await createTestClient().views.retrieve({ key: v.key });
       expect(retrieved).toMatchObject({ type: "status", where });
+    });
+
+    it("should sort a status view by severity by default", async () => {
+      const client = createTestClient();
+      const [plain, sorted] = await client.views.create([
+        { name: "Plain", type: "status" },
+        { name: "Sorted", type: "status", sort: "name" },
+      ]);
+      const reader = createTestClient();
+      expect(await reader.views.retrieve(plain.key)).toMatchObject({
+        sort: "severity",
+      });
+      expect(await reader.views.retrieve(sorted.key)).toMatchObject({ sort: "name" });
     });
 
     it("should reject a where that the Core cannot run", async () => {
@@ -165,7 +178,7 @@ describe("View", () => {
         name: "view-rename-empty",
         type: "range",
       });
-      await expect(client.views.rename(v.key, "")).rejects.toThrow();
+      await expect(client.views.rename(v.key, "")).rejects.toThrow("name: required");
       expect((await createTestClient().views.retrieve({ key: v.key })).name).toBe(
         "view-rename-empty",
       );
@@ -202,6 +215,88 @@ describe("View", () => {
         sort: "oldest",
         layout: "timeline",
       });
+    });
+
+    it("should set the sort of a status view", async () => {
+      const client = createTestClient();
+      const v = await client.views.create({ name: "view-sort", type: "status" });
+      await client.views.dispatch(v.key, view.set({ path: ["sort"], value: "oldest" }));
+      expect(await client.views.retrieve({ key: v.key })).toMatchObject({
+        sort: "oldest",
+      });
+      const stored = await createTestClient().views.retrieve({ key: v.key });
+      expect(stored).toMatchObject({ type: "status", sort: "oldest" });
+    });
+  });
+
+  describe("channel view", () => {
+    // Each spec deletes its view, so a long-lived Core keeps no channel views.
+    const createChannelView = async (
+      client: Synnax,
+      props: { name: string; where?: channel.Where; grouping?: view.ChannelGrouping },
+    ): Promise<view.View> => {
+      const v = await client.views.create({ ...props, type: "channel" });
+      onTestFinished(async () => await createTestClient().views.delete(v.key));
+      return v;
+    };
+
+    it("should store a channel view with its where and grouping", async () => {
+      const client = createTestClient();
+      const where = { name: { contains: "pt" }, virtual: false };
+      const v = await createChannelView(client, {
+        name: "Pressures",
+        where,
+        grouping: "device",
+      });
+      const stored = await createTestClient().views.retrieve({ key: v.key });
+      expect(stored).toMatchObject({ type: "channel", where, grouping: "device" });
+    });
+
+    it("should start a channel view grouped by folder", async () => {
+      const v = await createChannelView(createTestClient(), { name: "Channels" });
+      expect(v).toMatchObject({ type: "channel", grouping: "folder" });
+    });
+
+    it("should set the where and grouping of a channel view", async () => {
+      const client = createTestClient();
+      const v = await createChannelView(client, { name: "Channels" });
+      await client.views.dispatch(v.key, [
+        view.set({
+          path: ["where"],
+          value: { name: { starts_with: "ox_", case_insensitive: false } },
+        }),
+        view.set({ path: ["grouping"], value: "device" }),
+      ]);
+      const expected = {
+        type: "channel",
+        where: { name: { startsWith: "ox_" } },
+        grouping: "device",
+      };
+      expect(await client.views.retrieve({ key: v.key })).toMatchObject(expected);
+      const stored = await createTestClient().views.retrieve({ key: v.key });
+      expect(stored).toMatchObject(expected);
+    });
+
+    it("should reject a channel where that the Core cannot run", async () => {
+      await expect(
+        createTestClient().views.create({
+          name: "Bad",
+          type: "channel",
+          where: { name: { regex: "(" } },
+        }),
+      ).rejects.toSatisfy(
+        (e) => PathError.matches(e) && e.path.join(".") === "where.name.regex",
+      );
+    });
+
+    it("should refuse an invalid grouping before it sends the edit", async () => {
+      const client = createTestClient();
+      const v = await createChannelView(client, { name: "Channels" });
+      await expect(
+        client.views.dispatch(v.key, view.set({ path: ["grouping"], value: "grid" })),
+      ).rejects.toSatisfy((e) => zod.ParseError.matches(e));
+      const stored = await createTestClient().views.retrieve({ key: v.key });
+      expect(stored).toMatchObject({ type: "channel", grouping: "folder" });
     });
   });
 

@@ -14,8 +14,10 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -66,15 +68,15 @@ func (h *dirHolder) DecodeOrc(r *orc.Reader) (err error) {
 }
 
 var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
-	var holders *gorp.Table[string, dirHolder]
+	var holders *gorp.Table[string, *dirHolder]
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		holders = MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[string, dirHolder]{
+		holders = MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[string, *dirHolder]{
 			DB:   db,
 			Name: "signals_test_dir_holder",
-			References: []gorp.Reference[string, dirHolder]{
+			References: []gorp.Reference[string, *dirHolder]{
 				gorp.NewKeyReference(
-					gorp.KeyReferenceConfig[string, dirHolder, channel.Key]{
+					gorp.KeyReferenceConfig[string, *dirHolder, channel.Key]{
 						Name:     "reads",
 						Table:    "channel",
 						OnDelete: gorp.Restrict,
@@ -84,7 +86,7 @@ var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
 					},
 				),
 				gorp.NewKeyReference(
-					gorp.KeyReferenceConfig[string, dirHolder, channel.Key]{
+					gorp.KeyReferenceConfig[string, *dirHolder, channel.Key]{
 						Name:     "writes",
 						Table:    "channel",
 						OnDelete: gorp.Restrict,
@@ -124,9 +126,7 @@ var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &c)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &c)
 			return c.Key()
 		}
 		usesOf := func(k channel.Key) []channel.Use {
@@ -177,9 +177,7 @@ var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
 		ch := retrieveChannel(ctx, "sy_reference_change")
 		responses := openStreamer(ctx, ch.Key())
 		c := channel.Channel{Name: nextName(), DataType: telem.Float32T, Virtual: true}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &c)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &c)
 		keys := []string{
 			"12:schematic:7", "", "ключ✓\x00\n", strings.Repeat("9:", 5000), ":",
 		}
@@ -187,7 +185,9 @@ var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
 		for i, k := range keys {
 			hs[i] = dirHolder{Key: k, Reads: []channel.Key{c.Key()}}
 		}
-		Expect(holders.NewCreate().Entries(&hs).Exec(ctx, db)).To(Succeed())
+		Expect(
+			holders.NewCreate().Entries(new(lo.ToSlicePtr(hs))).Exec(ctx, db),
+		).To(Succeed())
 		Expect(receiveSamples(responses)).
 			To(Equal([][]byte{[]byte(c.ResourceID().String())}))
 	})

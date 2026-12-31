@@ -13,8 +13,9 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { record } from "@synnaxlabs/x";
 import { plural } from "pluralize";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
+import { ContextMenu } from "@/platform/context-menu";
 import { useContext, useFormContext } from "@/platform/view/context";
 
 export interface ItemsProps<K extends record.Key = record.Key>
@@ -22,19 +23,26 @@ export interface ItemsProps<K extends record.Key = record.Key>
     Omit<List.ScrollProps, "children" | "contextMenu">,
     Pick<List.ItemsProps<K>, "children"> {
   contextMenu?: Menu.ContextMenuProps["menu"];
+  /** Shows when the list holds nothing. Defaults to a line that names the type. */
+  emptyContent?: ReactNode;
+  /** Shows above the items, inside the box that scrolls. */
+  top?: ReactNode;
 }
 
 export const Items = <K extends record.Key>({
   contextMenu,
   children,
+  emptyContent,
+  top,
   ...rest
 }: ItemsProps<K>): ReactElement => {
-  const menuProps = Menu.useContextMenu();
+  const menuProps = ContextMenu.useSelection<K>();
   const { answered } = useFormContext("View.Items");
   return (
     <Menu.ContextMenu menu={contextMenu} {...menuProps}>
       <List.Scroll grow onContextMenu={menuProps.open} {...rest}>
-        <List.Items<K> emptyContent={answered && defaultEmptyContent}>
+        {top}
+        <List.Items<K> emptyContent={answered && (emptyContent ?? defaultEmptyContent)}>
           {children}
         </List.Items>
       </List.Scroll>

@@ -34,11 +34,13 @@ export const Line = ({
   const width = Math.max(1, start.x, end.x);
   const height = Math.max(1, start.y, end.y);
   const ends = { x1: start.x, y1: start.y, x2: end.x, y2: end.y };
+  // The view box lets a host that bounds the svg, such as a thumbnail, scale it down.
   return (
     <svg
       className={CSS.cls(className, CSS.B("line"), CSS.symbolColored)}
       width={width}
       height={height}
+      viewBox={`0 0 ${width} ${height}`}
       style={{ [Primitive.SYMBOL_COLOR]: color.rgbaString(strokeColor) }}
     >
       <line className={CSS.BE("line", "hit")} {...ends} />

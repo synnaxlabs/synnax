@@ -9,7 +9,6 @@
 
 #include <chrono>
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -22,7 +21,6 @@
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
-#include "client/cpp/serial/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/data_type.h"
@@ -30,54 +28,23 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "driver/bus/holders.h"
-#include "driver/bus/receiver.h"
 #include "driver/bus/tasks.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/common/common.h"
+#include "driver/common/holders.h"
 #include "driver/common/read_task.h"
 #include "driver/pipeline/testutil/pipeline.h"
 #include "driver/serial/port.h"
 #include "driver/serial/ports.h"
 #include "driver/serial/pty.h"
 #include "driver/serial/serial.h"
+#include "driver/serial/settings.h"
 #include "driver/task/task.h"
 #include "driver/transport/connection.h"
 #include "driver/transport/errors.h"
 
 namespace driver::serial {
 namespace {
-/// @brief returns a channel of dt with key that index indexes.
-synnax::channel::Channel channel(
-    const synnax::channel::Key key,
-    const x::telem::DataType &dt,
-    const synnax::channel::Key index
-) {
-    synnax::channel::Channel ch;
-    ch.key = key;
-    ch.data_type = dt;
-    ch.index = index;
-    ch.is_index = dt == x::telem::TIMESTAMP_T;
-    return ch;
-}
-
-/// @brief Lines is an ICD of lines such as "T,12.5" whose second item writes to float64
-/// channel 2, on index channel 1.
-struct Lines {
-    synnax::icd::ICD ic;
-    synnax::icd::ReadMessage read;
-    std::map<synnax::channel::Key, synnax::channel::Channel> channels = {
-        {1, channel(1, x::telem::TIMESTAMP_T, 1)},
-        {2, channel(2, x::telem::FLOAT64_T, 1)},
-    };
-
-    Lines() {
-        const auto v = bus::testutil::text_field("v", 1);
-        this->ic = bus::testutil::text_icd(v, {.prefix = "T"});
-        this->read = bus::testutil::read_entry(this->ic, v, 2).messages[0];
-    }
-};
-
 /// @brief SerialReadTask runs read tasks on a pseudo-terminal that plays the device.
 class SerialReadTask : public PtyTest {
 protected:
@@ -88,46 +55,37 @@ protected:
     std::shared_ptr<pipeline::testutil::WriterFactory>
         writes = std::make_shared<pipeline::testutil::WriterFactory>();
     std::shared_ptr<Ports> ports = std::make_shared<Ports>();
-    bus::ReadClaims claims{INTEGRATION_NAME};
+    common::ReadClaims claims{INTEGRATION_NAME};
     Device device;
     std::unique_ptr<common::ReadTask> task;
 
-    /// @brief creates the task of an entry that reads Lines on the port of props, and
-    /// sends poll.
+    /// @brief creates the task of an entry that reads bus::testutil::Lines on the port
+    /// of props, sends the line request at 5 Hz, and sends the line start each time
+    /// the port opens. An empty line sends nothing.
     void create(
-        const synnax::serial::Properties &props,
-        std::optional<synnax::bus::Poll> poll = std::nullopt
+        const Settings &props,
+        const std::string &request = "",
+        const std::string &start = ""
     ) {
-        const Lines lines;
-        auto receiver = ASSERT_NIL_P(
-            bus::Receiver::create(
-                {{.icd = lines.ic.key,
-                  .messages = {lines.read},
-                  .poll = std::move(poll)}},
-                {lines.ic},
-                lines.channels,
-                {},
-                false
-            )
-        );
-        synnax::task::Task t;
-        t.key = x::uuid::create();
-        t.name = "serial read";
+        bus::testutil::Lines lines;
+        auto entry = lines.entry;
+        if (!start.empty())
+            entry.start_request = bus::testutil::add_line(lines.ic, start);
+        if (!request.empty())
+            entry.requests = {{
+                .message = bus::testutil::add_line(lines.ic, request),
+                .rate = x::telem::Rate(5),
+            }};
         this->device = Device{.key = "device", .name = "device", .props = props};
-        auto claim = ASSERT_NIL_P(this->claims.claim("device", t));
-        this->task = std::make_unique<common::ReadTask>(
-            t,
+        this->task = bus::testutil::read_task(
             this->ctx,
-            common::unlimited_retry_config(t.name),
-            std::make_unique<bus::Source>(
-                [ports = this->ports, dev = this->device] {
-                    return ports->acquire(dev);
-                },
-                std::move(claim),
-                std::move(receiver),
-                std::vector{lines.channels.at(2)},
-                true
-            ),
+            "serial read",
+            [ports = this->ports, dev = this->device] { return ports->acquire(dev); },
+            this->claims,
+            "device",
+            entry,
+            lines.ic,
+            false,
             this->writes
         );
     }
@@ -151,22 +109,25 @@ protected:
 TEST_F(SerialReadTask, DecodesFramedMessageIntoFrame) {
     this->create(this->props());
     ASSERT_TRUE(this->task->start("start", this->cancel));
+    const auto before = x::telem::Timestamp::now();
     this->peer_write("T,12.5\n");
     ASSERT_EVENTUALLY_GE(this->writes->writes->size(), 1);
-    ASSERT_EQ(this->writes->config.channels, (std::vector<synnax::channel::Key>{2, 1}));
+    const auto after = x::telem::Timestamp::now();
+    ASSERT_EQ(this->writes->config.channels, std::vector<synnax::channel::Key>{2});
     const auto &fr = this->writes->writes->at(0);
     ASSERT_EQ(fr.at<double>(2, 0), 12.5);
-    ASSERT_GT(fr.at<std::int64_t>(1, 0), 0);
+    ASSERT_NE(fr.times, nullptr);
+    ASSERT_EQ(fr.times->size(), 1U);
+    const auto time = fr.times->at(0).series.at<std::int64_t>(0);
+    EXPECT_GE(time, before.nanoseconds());
+    EXPECT_LE(time, after.nanoseconds());
 }
 
-/// @brief it should send the poll query of an entry on its rate and read the reply.
-TEST_F(SerialReadTask, SendsPollQueryOnItsRate) {
-    this->create(
-        this->props(),
-        synnax::bus::Poll{.query = {'?'}, .rate = x::telem::Rate(5)}
-    );
-    ASSERT_TRUE(this->task->start("start", this->cancel));
+/// @brief it should send the request of an entry on its rate and read the reply.
+TEST_F(SerialReadTask, SendsRequestOnItsRate) {
+    this->create(this->props(), "?");
     const x::telem::Stopwatch sw;
+    ASSERT_TRUE(this->task->start("start", this->cancel));
     ASSERT_EQ(this->peer_read(6), "?\n?\n?\n");
     ASSERT_GE(sw.elapsed(), 400 * x::telem::MILLISECOND);
     this->peer_write("T,7\n");
@@ -190,12 +151,44 @@ TEST_F(SerialReadTask, DropsPartialFrameWhenAnotherTaskReopensPort) {
     ASSERT_EQ(this->writes->writes->at(1).at<double>(2, 0), 7);
 }
 
+/// @brief it should send the start request when the port opens, and again after the
+/// port reopens.
+TEST_F(SerialReadTask, SendsStartRequestEachTimePortOpens) {
+    this->create(this->props(), "", "S");
+    ASSERT_TRUE(this->task->start("start", this->cancel));
+    ASSERT_EQ(this->peer_read(2), "S\n");
+    const auto conn = ASSERT_NIL_P(this->ports->acquire(this->device));
+    conn->lock().fail(x::errors::Error(transport::UNREACHABLE_ERROR, "hung up"));
+    std::this_thread::sleep_until(conn->retry_at());
+    ASSERT_NIL_P(conn->lock().transport());
+    std::string again;
+    const x::telem::Stopwatch sw;
+    while (again.size() < 2 && sw.elapsed() < 5 * x::telem::SECOND)
+        again += this->peer_read(2 - again.size());
+    ASSERT_EQ(again, "S\n");
+    this->peer_write("T,7\n");
+    ASSERT_EVENTUALLY_GE(this->writes->writes->size(), 1);
+    ASSERT_EQ(this->writes->writes->at(0).at<double>(2, 0), 7);
+}
+
+/// @brief it should send the start request again when the task restarts on a port that
+/// another holder keeps open.
+TEST_F(SerialReadTask, SendsStartRequestAgainWhenTaskRestarts) {
+    this->create(this->props(), "", "S");
+    ASSERT_TRUE(this->task->start("start", this->cancel));
+    ASSERT_EQ(this->peer_read(2), "S\n");
+    const auto conn = ASSERT_NIL_P(this->ports->acquire(this->device));
+    this->task->stop("stop", true);
+    ASSERT_TRUE(this->task->start("start", this->cancel));
+    ASSERT_EQ(this->peer_read(2), "S\n");
+}
+
 /// @brief it should warn when the port fails while the task reads, and read again once
 /// the port comes back.
 TEST_F(SerialReadTask, WarnsWhenPortFailsAndReadsWhenItReturns) {
     const Link link(this->path());
     auto props = this->props();
-    props.port = link.path.string();
+    props.path = link.path.string();
     this->create(props);
     ASSERT_TRUE(this->task->start("start", this->cancel));
     this->peer_write("T,5\n");
@@ -228,7 +221,7 @@ TEST_F(SerialReadTask, ReleasesPortOnStop) {
 /// setting.
 TEST_F(SerialReadTask, FailsStartWhenPortRefusesSettings) {
     auto props = this->props();
-    props.data_bits = 9;
+    props.line.data_bits = 9;
     this->create(props);
     ASSERT_FALSE(this->task->start("start", this->cancel));
     const auto status = this->last_status();
@@ -240,7 +233,7 @@ TEST_F(SerialReadTask, FailsStartWhenPortRefusesSettings) {
 /// @brief it should start with a missing port, and warn while it tries to open it.
 TEST_F(SerialReadTask, WarnsWhilePortIsMissing) {
     auto props = this->props();
-    props.port = "/dev/synnax-missing-port";
+    props.path = "/dev/synnax-missing-port";
     this->create(props);
     ASSERT_TRUE(this->task->start("start", this->cancel));
     ASSERT_EVENTUALLY_EQ(this->last_status().message, "Failed to read data");
@@ -248,7 +241,7 @@ TEST_F(SerialReadTask, WarnsWhilePortIsMissing) {
     ASSERT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     ASSERT_TRUE(status.details.running);
     ASSERT_TRUE(
-        status.description.starts_with("failed to open serial port " + props.port)
+        status.description.starts_with("failed to open serial port " + props.path)
     ) << status.description;
 }
 }

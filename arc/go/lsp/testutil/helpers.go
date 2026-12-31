@@ -20,30 +20,27 @@ import (
 	"github.com/synnaxlabs/arc/lsp"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
+	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lsp/testutil"
 	xutil "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/uri"
 )
 
-// defaultNewRoot builds an STL-populated root with no dynamic resolver.
-// Used as the default for test servers that don't override NewRoot.
-func defaultNewRoot() *symbol.Symbol {
-	root := symbol.NewRoot(nil, stl.NewSymbols())
-	return root
-}
+func defaultNewRoot() *symbol.Symbol { return symbol.NewRoot(nil, stl.NewSymbols()) }
 
 // NewModuleRoot builds an STL-populated root that imports the user modules in
 // sources, keyed by import path.
 func NewModuleRoot(sources map[string]string) *symbol.Symbol {
 	loader := text.NewLoader(text.LoaderConfig{
-		Source: func(_ context.Context, path string) (text.Text, error) {
+		Source: func(_ context.Context, path string) (text.Module, error) {
 			src, ok := sources[path]
 			if !ok {
-				return text.Text{}, errors.Wrapf(symbol.ErrModuleNotFound, "%q", path)
+				return text.Module{}, errors.Wrapf(symbol.ErrModuleNotFound, "%q", path)
 			}
-			return text.Text{Raw: src}, nil
+			return text.Module{Text: text.Text{Raw: src}}, nil
 		},
 		Paths: func(context.Context) ([]string, error) {
 			return slices.Sorted(maps.Keys(sources)), nil
@@ -53,20 +50,17 @@ func NewModuleRoot(sources map[string]string) *symbol.Symbol {
 	return symbol.NewRoot(nil, stl.NewSymbols(), symbol.WithModules(loader))
 }
 
-// SetupTestServer creates a new arc LSP server with a MockClient for
-// testing. If the supplied configs do not provide a NewRoot, a default
+// SetupTestServer creates a new arc LSP server with a MockClient for testing, and runs
+// it until the spec ends. If the supplied configs do not provide a NewRoot, a default
 // is applied that builds an STL-populated root with no dynamic resolver.
 func SetupTestServer(cfgs ...lsp.Config) (*lsp.Server, uri.URI) {
 	ginkgo.GinkgoHelper()
-	cfgs = withDefaultNewRoot(cfgs)
-	server := xutil.MustSucceed(lsp.New(cfgs...))
-	docURI := uri.URI("file:///test.arc")
-	server.SetClient(&testutil.MockClient{})
+	server, docURI, _ := SetupTestServerWithClient(cfgs...)
 	return server, docURI
 }
 
-// SetupTestServerWithClient creates a new arc LSP server and returns
-// the server, URI, and the MockClient. NewRoot defaults as in
+// SetupTestServerWithClient creates a new arc LSP server, runs it until the spec ends,
+// and returns the server, URI, and the MockClient. NewRoot defaults as in
 // SetupTestServer.
 func SetupTestServerWithClient(
 	cfgs ...lsp.Config,
@@ -74,17 +68,38 @@ func SetupTestServerWithClient(
 	ginkgo.GinkgoHelper()
 	cfgs = withDefaultNewRoot(cfgs)
 	server := xutil.MustSucceed(lsp.New(cfgs...))
+	xutil.StartRun(server.Run)
 	docURI := uri.URI("file:///test.arc")
 	client := &testutil.MockClient{}
 	server.SetClient(client)
 	return server, docURI, client
 }
 
+// Channel builds a channel symbol with the given ID, name, and data type.
+func Channel(id int, name string, t types.Type) symbol.Symbol {
+	return symbol.Symbol{
+		Name: name,
+		Kind: symbol.KindChannel,
+		Type: types.Chan(t),
+		ID:   id,
+	}
+}
+
+// SetupChannelServer is SetupTestServerWithClient with an STL-populated root that
+// resolves channels.
+func SetupChannelServer(
+	channels ...symbol.Symbol,
+) (*lsp.Server, uri.URI, *testutil.MockClient) {
+	ginkgo.GinkgoHelper()
+	resolver := symboltestutil.StaticResolver(channels)
+	return SetupTestServerWithClient(lsp.Config{NewRoot: func() *symbol.Symbol {
+		return symbol.NewRoot(resolver, stl.NewSymbols())
+	}})
+}
+
 func withDefaultNewRoot(cfgs []lsp.Config) []lsp.Config {
-	for _, c := range cfgs {
-		if c.NewRoot != nil {
-			return cfgs
-		}
+	if slices.ContainsFunc(cfgs, func(c lsp.Config) bool { return c.NewRoot != nil }) {
+		return cfgs
 	}
 	return append(cfgs, lsp.Config{NewRoot: defaultNewRoot})
 }

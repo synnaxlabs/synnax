@@ -13,7 +13,6 @@ package task
 
 import (
 	"context"
-	"strconv"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -21,12 +20,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/task"
 	"github.com/synnaxlabs/synnax/pkg/api/task/pb"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	svctask "github.com/synnaxlabs/synnax/pkg/service/task"
 	taskpb "github.com/synnaxlabs/synnax/pkg/service/task/pb"
-	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
-	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -55,6 +54,12 @@ type (
 		task.DispatchResponse,
 		*emptypb.Empty,
 	]
+	tareServer = grpc.UnaryServer[
+		task.TareRequest,
+		*TareRequest,
+		struct{},
+		*emptypb.Empty,
+	]
 )
 
 type (
@@ -64,6 +69,7 @@ type (
 	deleteRequestTranslator    struct{}
 	dispatchRequestTranslator  struct{}
 	dispatchResponseTranslator struct{}
+	tareRequestTranslator      struct{}
 )
 
 var (
@@ -73,6 +79,7 @@ var (
 	_ grpc.Translator[task.DeleteRequest, *DeleteRequest]     = deleteRequestTranslator{}
 	_ grpc.Translator[task.DispatchRequest, *DispatchRequest] = dispatchRequestTranslator{}
 	_ grpc.Translator[task.DispatchResponse, *emptypb.Empty]  = dispatchResponseTranslator{}
+	_ grpc.Translator[task.TareRequest, *TareRequest]         = tareRequestTranslator{}
 )
 
 func (createRequestTranslator) Forward(
@@ -92,7 +99,7 @@ func (createRequestTranslator) Backward(
 ) (task.CreateRequest, error) {
 	tasks, err := taskpb.TasksFromPB(req.Tasks)
 	if err != nil {
-		return task.CreateRequest{}, err
+		return task.CreateRequest{}, common.Invalid(err, "tasks")
 	}
 	return task.CreateRequest{Tasks: tasks}, nil
 }
@@ -159,7 +166,7 @@ func (deleteRequestTranslator) Backward(
 		return uuid.Parse(k)
 	})
 	if err != nil {
-		return task.DeleteRequest{}, err
+		return task.DeleteRequest{}, common.Invalid(err, "keys")
 	}
 	return task.DeleteRequest{Keys: keys}, nil
 }
@@ -168,12 +175,9 @@ func (dispatchRequestTranslator) Forward(
 	ctx context.Context,
 	req task.DispatchRequest,
 ) (*DispatchRequest, error) {
-	acts := make([][]byte, len(req.Actions))
-	for i, a := range req.Actions {
-		var err error
-		if acts[i], err = json.Codec.Encode(a); err != nil {
-			return nil, err
-		}
+	acts, err := common.EncodeActions(req.Actions)
+	if err != nil {
+		return nil, err
 	}
 	return &DispatchRequest{
 		Key:         req.Key.String(),
@@ -188,17 +192,11 @@ func (dispatchRequestTranslator) Backward(
 ) (task.DispatchRequest, error) {
 	key, err := uuid.Parse(req.Key)
 	if err != nil {
-		return task.DispatchRequest{}, err
+		return task.DispatchRequest{}, common.Invalid(err, "key")
 	}
-	acts := make([]svctask.Action, len(req.Actions))
-	for i, b := range req.Actions {
-		if err := json.Codec.Decode(b, &acts[i]); err != nil {
-			return task.DispatchRequest{}, validate.PathedError(
-				errors.Wrap(validate.ErrValidation, err.Error()),
-				"actions",
-				strconv.Itoa(i),
-			)
-		}
+	acts, err := common.DecodeActions[svctask.Action](req.Actions)
+	if err != nil {
+		return task.DispatchRequest{}, err
 	}
 	return task.DispatchRequest{
 		Key:         key,
@@ -221,6 +219,40 @@ func (dispatchResponseTranslator) Backward(
 	*emptypb.Empty,
 ) (task.DispatchResponse, error) {
 	return task.DispatchResponse{}, nil
+}
+
+func (tareRequestTranslator) Forward(
+	_ context.Context,
+	req task.TareRequest,
+) (*TareRequest, error) {
+	tares, err := taskpb.TaresToPB(req.Tares)
+	if err != nil {
+		return nil, err
+	}
+	return &TareRequest{
+		Key:   req.Key.String(),
+		Tares: tares,
+		Clear: req.Clear.Uint32(),
+	}, nil
+}
+
+func (tareRequestTranslator) Backward(
+	_ context.Context,
+	req *TareRequest,
+) (task.TareRequest, error) {
+	key, err := uuid.Parse(req.Key)
+	if err != nil {
+		return task.TareRequest{}, common.Invalid(err, "key")
+	}
+	tares, err := taskpb.TaresFromPB(req.Tares)
+	if err != nil {
+		return task.TareRequest{}, common.Invalid(err, "tares")
+	}
+	return task.TareRequest{
+		Key:   key,
+		Tares: tares,
+		Clear: channel.KeysFromUint32(req.Clear),
+	}, nil
 }
 
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
@@ -254,6 +286,13 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	t.TaskDispatch = dispatch
+	tare := &tareServer{
+		RequestTranslator:  tareRequestTranslator{},
+		ResponseTranslator: grpc.EmptyTranslator{},
+		ServiceDesc:        &TaskTareService_ServiceDesc,
+		Errors:             errs,
+	}
+	t.TaskTare = tare
 
-	return grpc.CompoundBindableTransport{create, retrieve, del, dispatch}
+	return grpc.CompoundBindableTransport{create, retrieve, del, dispatch, tare}
 }

@@ -30,8 +30,17 @@
 #include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/ranger/pb/ranger.pb.h"
-#include "core/pkg/service/ranger/pb/ranger.pb.h"
+namespace api::ranger::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::ranger::pb {
+class Range;
+class Where;
+}
 
 namespace synnax::ranger {
 
@@ -94,10 +103,10 @@ struct Cursor {
     std::optional<std::string> name;
     /// @brief time_range_start is the time range start of the range at the position,
     /// when the order sorts by it.
-    std::optional<::x::telem::TimeStamp> time_range_start;
+    std::optional<::x::telem::Timestamp> time_range_start;
     /// @brief time_range_end is the time range end of the range at the position, when
     /// the order sorts by it.
-    std::optional<::x::telem::TimeStamp> time_range_end;
+    std::optional<::x::telem::Timestamp> time_range_end;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

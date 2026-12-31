@@ -7,13 +7,15 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import copy
+import io
 import json
 import os
 import pathlib
 import ssl
-from collections.abc import Generator, Iterable, Iterator
+from collections.abc import Generator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from typing import IO, Any
+from typing import IO, Any, Self
 from urllib.parse import unquote, urlencode, urlsplit
 
 from urllib3 import PoolManager, ProxyManager, Retry, make_headers
@@ -21,13 +23,47 @@ from urllib3.exceptions import MaxRetryError, ProtocolError, ReadTimeoutError
 from urllib3.response import BaseHTTPResponse
 
 from freighter.context import Context
-from freighter.exceptions import Timeout, Unreachable
+from freighter.exceptions import (
+    HTTPStatusError,
+    ReceiveOverflow,
+    RequestTooLarge,
+    Timeout,
+    Unreachable,
+)
 from freighter.proxy import resolve
 from freighter.transport import RQ, RS, MiddlewareCollector
 from freighter.url import URL
 from x.codec import Codec
 from x.exceptions import ExceptionPayload, Registry
 from x.fs import FilePath, stream_to_file
+
+REQUEST_SIZE_LIMIT = 4 << 20
+"""The largest request body in bytes that an HTTPClient sends: the default request
+size limit of the Core's router. A body that is not bytes or a file goes out
+unchecked."""
+
+RESPONSE_SIZE_LIMIT = 512 << 20
+"""The largest response body in bytes that an HTTPClient reads into memory by default.
+It is the limit of the TypeScript client. A download or a stream has no limit."""
+
+_CONTENT_TOO_LARGE = 413
+_READ_SIZE = 1 << 20
+
+
+def _body_size(body: bytes | IO[bytes] | Iterable[bytes] | None) -> int | None:
+    """Returns the size in bytes of what is left of body, or None when it is not bytes
+    or a file."""
+    if body is None:
+        return 0
+    if isinstance(body, bytes):
+        return len(body)
+    if not isinstance(body, io.IOBase):
+        return None
+    try:
+        return os.fstat(body.fileno()).st_size - body.tell()
+    except OSError:
+        return None
+
 
 _FILE_CONTENT_TYPES: dict[str, str] = {
     "json": "application/json",
@@ -62,10 +98,10 @@ class HTTPClient(MiddlewareCollector):
     (de)serializes the file and supports any on-disk format the server understands.
 
     - send: typed request, typed response, both via the codec (UnaryClient).
-    - upload: a file path as the request body — the Content-Type is derived from the
-      path extension — with a typed response decoded via the codec. Bytes are streamed
-      from disk in fixed-size blocks so the full body is never held in memory
-      (FileTransport).
+    - upload: a file path as the request body, with the Content-Type that the caller
+      gives or one derived from the path extension, and a typed response decoded via
+      the codec. Bytes are streamed from disk in fixed-size blocks so the full body is
+      never held in memory (FileTransport).
     - download: a typed request encoded via the codec, with the response streamed
       directly into a destination file path whose extension drives the Accept header
       (FileTransport).
@@ -77,6 +113,8 @@ class HTTPClient(MiddlewareCollector):
     _endpoint: URL
     _codec: Codec
     _registry: Registry
+    _retries: Retry | None
+    _response_size_limit: int
 
     def __init__(
         self,
@@ -85,6 +123,7 @@ class HTTPClient(MiddlewareCollector):
         codec: Codec,
         registry: Registry,
         ssl_context: ssl.SSLContext | None = None,
+        response_size_limit: int = RESPONSE_SIZE_LIMIT,
         **kwargs: Any,
     ) -> None:
         """
@@ -94,6 +133,9 @@ class HTTPClient(MiddlewareCollector):
         :param registry: Decodes the errors that the server returns.
         :param ssl_context: The TLS context that verifies the server. The client uses
             HTTPS when set and plain HTTP when None.
+        :param response_size_limit: The largest response body in bytes, after
+            decompression, that the client reads into memory. A larger one raises
+            ReceiveOverflow. A download or a stream has no limit.
 
         The client connects through the proxy that freighter.proxy.resolve picks for
         url, and sends the credentials in the proxy URL.
@@ -104,6 +146,8 @@ class HTTPClient(MiddlewareCollector):
         )
         self._codec = codec
         self._registry = registry
+        self._retries = None
+        self._response_size_limit = response_size_limit
         proxy = resolve(url, secure=ssl_context is not None)
         if proxy is None:
             self._pool = PoolManager(ssl_context=ssl_context, **kwargs)
@@ -122,13 +166,30 @@ class HTTPClient(MiddlewareCollector):
             proxy, proxy_headers=proxy_headers, ssl_context=ssl_context, **kwargs
         )
 
-    def send(self, target: str, req: RQ, res_t: type[RS]) -> RS:
+    def no_retry(self) -> Self:
+        """Returns a client that sends each request once, over the connections of this
+        client. It starts with the middleware of this client, and later calls to use
+        change only the client they are made on."""
+        client = copy.copy(self)
+        client._middleware = self._middleware.copy()
+        client._retries = Retry(total=0)
+        return client
+
+    def send(
+        self,
+        target: str,
+        req: RQ,
+        res_t: type[RS],
+        *,
+        params: dict[str, str] | None = None,
+    ) -> RS:
         """Implements the UnaryClient protocol — typed request, typed response."""
         return self._typed_response_request(
             target=target,
             body=self._codec.encode(req),
             content_type=self._codec.content_type(),
             res_t=res_t,
+            ctx_params=params,
         )
 
     def upload(
@@ -137,17 +198,18 @@ class HTTPClient(MiddlewareCollector):
         req: FilePath,
         res_t: type[RS],
         *,
-        params: dict[str, str] | None = None,
+        params: Mapping[str, object] | None = None,
+        content_type: str | None = None,
     ) -> RS:
         """
         Streams the file at req to target and decodes the response into res_t. The file
         object is handed to urllib3 as the request body and read in fixed-size blocks,
-        so the full body never has to fit in memory. The Content-Type is derived from
-        the file path's extension, while the typed response is decoded via the codec —
-        the two need not agree. Params carry per-transfer metadata out-of-band,
-        JSON-encoded onto a single freighterctx-prefixed query parameter, since the
-        body is the raw file bytes; the file's base name always travels as the
-        file_name key.
+        so the full body never has to fit in memory. The Content-Type is content_type,
+        or for None the one derived from the file path's extension, while the typed
+        response is decoded via the codec — the two need not agree. Params carry
+        per-transfer metadata out-of-band, JSON-encoded onto a single
+        freighterctx-prefixed query parameter, since the body is the raw file bytes;
+        the file's base name always travels as the file_name key.
 
         Retries are disabled for uploads because an upload mutates server state and is
         not assumed to be idempotent: a transient failure that occurs after the server
@@ -157,14 +219,16 @@ class HTTPClient(MiddlewareCollector):
         the concern is request semantics, not the body.) A failed upload surfaces to the
         caller instead, leaving the retry decision to the caller.
         """
-        all_params = {"file_name": os.path.basename(os.fspath(req))}
+        all_params: dict[str, object] = {"file_name": os.path.basename(os.fspath(req))}
         if params is not None:
             all_params.update(params)
+        if content_type is None:
+            content_type = _file_content_type(req)
         with open(req, "rb") as f:
             return self._typed_response_request(
                 target=target,
                 body=f,
-                content_type=_file_content_type(req),
+                content_type=content_type,
                 res_t=res_t,
                 retries=Retry(total=0),
                 params={"params": json.dumps(all_params)},
@@ -202,13 +266,13 @@ class HTTPClient(MiddlewareCollector):
         res_container: list[BaseHTTPResponse | None] = [None]
 
         def finalizer(ctx: Context) -> Context:
-            http_res, out_ctx = self._request(
+            http_res, _, out_ctx = self._request(
                 ctx,
                 url=url,
                 content_type=self._codec.content_type(),
                 accept=accept,
                 body=self._codec.encode(req),
-                preload_content=False,
+                stream=True,
             )
             res_container[0] = http_res
             return out_ctx
@@ -241,24 +305,27 @@ class HTTPClient(MiddlewareCollector):
         res_t: type[RS],
         retries: Retry | None = None,
         params: dict[str, str] | None = None,
+        ctx_params: dict[str, str] | None = None,
     ) -> RS:
         url = self._build_url(target, params)
         in_ctx = Context(protocol=self._endpoint.protocol, target=url, role="client")
+        if ctx_params is not None:
+            in_ctx.params.update(ctx_params)
         res_container: list[RS | None] = [None]
 
         def finalizer(ctx: Context) -> Context:
-            http_res, out_ctx = self._request(
+            _, data, out_ctx = self._request(
                 ctx,
                 url=url,
                 content_type=content_type,
                 accept=self._codec.content_type(),
                 body=body,
-                preload_content=True,
+                stream=False,
                 retries=retries,
             )
-            if len(http_res.data) == 0:
+            if len(data) == 0:
                 raise ValueError(f"expected a non-empty response body from {url!r}")
-            res_container[0] = self._codec.decode(http_res.data, res_t)
+            res_container[0] = self._codec.decode(data, res_t)
             return out_ctx
 
         self.exec(in_ctx, finalizer=finalizer)
@@ -273,18 +340,28 @@ class HTTPClient(MiddlewareCollector):
         content_type: str,
         accept: str,
         body: bytes | IO[bytes] | Iterable[bytes] | None,
-        preload_content: bool,
+        stream: bool,
         retries: Retry | None = None,
-    ) -> tuple[BaseHTTPResponse, Context]:
-        """Issues a POST to url and returns the response alongside an outgoing context.
+    ) -> tuple[BaseHTTPResponse, bytes, Context]:
+        """Issues a POST to url and returns the response, its body, and an outgoing
+        context.
 
         Raises Timeout when no response arrives in time, Unreachable on another
-        transport failure, and the decoded server error on a non-2xx status. On success
-        the response body has not been consumed; when preload_content is False the
-        caller owns release_conn. A retries value of None defers to the pool default;
-        pass Retry(total=0) to disable retries. Never pass False: urllib3 then raises
-        the raw connection error instead of MaxRetryError.
+        transport failure, ReceiveOverflow on a body larger than the client reads, and
+        the decoded server error on a non-2xx status. When stream is True, the body of a
+        success is unread and returned empty, and the caller owns release_conn. A
+        retries value of None defers to the client, then to
+        the pool default; pass Retry(total=0) to disable retries. Never pass False:
+        urllib3 then raises the raw connection error instead of MaxRetryError.
         """
+        size = _body_size(body)
+        if size is not None and size > REQUEST_SIZE_LIMIT:
+            raise RequestTooLarge(
+                f"[freighter] the request to {url} has {size} bytes, and the client "
+                f"sends at most {REQUEST_SIZE_LIMIT}",
+                size,
+                REQUEST_SIZE_LIMIT,
+            )
         out_ctx = Context(protocol=self._endpoint.protocol, target=url, role="client")
         headers = {"Content-Type": content_type, "Accept": accept, **ctx.params}
         try:
@@ -293,9 +370,11 @@ class HTTPClient(MiddlewareCollector):
                 url=url,
                 headers=headers,
                 body=body,
-                preload_content=preload_content,
-                retries=retries,
+                preload_content=False,
+                retries=self._retries if retries is None else retries,
             )
+            ok = 200 <= http_res.status < 300
+            data = b"" if ok and stream else self._read(http_res, url)
         except MaxRetryError as e:
             raise Unreachable(target=url, message=str(e.reason or "Unreachable")) from e
         # urllib3 never retries a read error on a POST, so it raises it unwrapped.
@@ -304,19 +383,40 @@ class HTTPClient(MiddlewareCollector):
         except ProtocolError as e:
             raise Unreachable(target=url, message=str(e)) from e
         out_ctx.params = http_res.headers
-        if not 200 <= http_res.status < 300:
-            try:
-                try:
-                    payload = self._codec.decode(http_res.data, ExceptionPayload)
-                except Exception as e:
-                    raise ValueError(
-                        f"failed to decode error response: {http_res.data!r}"
-                    ) from e
-                decoded = self._registry.decode(payload)
-                if decoded is None:
-                    raise ValueError(f"undecodable error response: {http_res.data!r}")
-                raise decoded
-            finally:
-                if not preload_content:
-                    http_res.release_conn()
-        return http_res, out_ctx
+        if ok:
+            return http_res, data, out_ctx
+        if http_res.status == _CONTENT_TOO_LARGE:
+            raise RequestTooLarge(
+                f"[freighter] {url} refused the request as too large: HTTP 413"
+            )
+        status = HTTPStatusError(
+            f"[freighter] HTTP {http_res.status} from {url}: {http_res.reason}",
+            http_res.status,
+        )
+        try:
+            decoded = self._registry.decode(self._codec.decode(data, ExceptionPayload))
+        except Exception as e:
+            raise status from e
+        raise status if decoded is None else decoded
+
+    def _read(self, http_res: BaseHTTPResponse, url: str) -> bytes:
+        """Returns the whole body of http_res and releases its connection."""
+        chunks: list[bytes] = []
+        size = 0
+        try:
+            for chunk in http_res.stream(_READ_SIZE):
+                size += len(chunk)
+                if size > self._response_size_limit:
+                    raise ReceiveOverflow(
+                        f"[freighter] the response from {url} has more than "
+                        f"{self._response_size_limit} bytes, the most that the client "
+                        "reads"
+                    )
+                chunks.append(chunk)
+        except BaseException:
+            # The connection still holds unread body bytes.
+            http_res.close()
+            raise
+        finally:
+            http_res.release_conn()
+        return b"".join(chunks)

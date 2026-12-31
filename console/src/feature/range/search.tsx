@@ -20,8 +20,8 @@ import { Panel } from "@/platform/panel";
 import { Range } from "@/platform/range";
 import { Search } from "@/platform/search";
 
-// A result can outlive its range, so the open fails loudly instead of showing a tab
-// for a range that is gone.
+// A result can outlive its range, so the open fails loudly instead of showing a tab for
+// a range that is gone.
 const useOpen = (): ((item: resource.Resource) => void) => {
   const client = Synnax.use();
   const open = Range.useOpen();

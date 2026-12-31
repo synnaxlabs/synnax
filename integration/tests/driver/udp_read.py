@@ -22,7 +22,14 @@ class UDPRead(BusReadCase[udp.ReadTask]):
     task_name = "UDP Read"
     channel_prefix = "udp_sim"
 
-    def task(
-        self, *, name: str, device: sy.device.Key, entries: list[sy.bus.ReadEntry]
-    ) -> udp.ReadTask:
-        return udp.ReadTask(name=name, device=device, entries=entries)
+    def task(self, *, name: str, entries: list[sy.bus.ReadEntry]) -> udp.ReadTask:
+        socket = self.client.udp.sockets.retrieve(name=self.device_name)
+        return udp.ReadTask(name=name, device=socket.key, entries=entries)
+
+    def set_connection(self, *, simulated: bool) -> None:
+        # The simulator sends only to client_port.
+        port = UDPSim.client_port if simulated else UDPSim.client_port + 1
+        self.client.udp.sockets.dispatch(
+            self.client.udp.sockets.retrieve(name=self.device_name).key,
+            udp.socket.set(udp.socket.SetPayload(path=["local", "port"], value=port)),
+        )

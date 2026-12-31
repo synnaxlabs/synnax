@@ -95,6 +95,48 @@ class TestSeries:
         assert s[2] == 3
         assert s.data_type == telem.DataType.INT64
 
+    def test_construction_from_np_float64_list(self) -> None:
+        """Should build a FLOAT64 series from a typed list of NumPy float64"""
+        d: list[np.float64] = [np.sin(np.float64(x)) for x in (0.0, 1.0)]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.FLOAT64
+        assert list(s) == [0.0, np.sin(1.0)]
+
+    def test_construction_from_np_int32_list(self) -> None:
+        """Should build an INT32 series from a typed list of NumPy int32"""
+        d: list[np.int32] = [np.int32(1), np.int32(-2)]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.INT32
+        assert list(s) == [1, -2]
+
+    def test_construction_from_np_uint8_list(self) -> None:
+        """Should build a UINT8 series from a typed list of NumPy uint8"""
+        d: list[np.uint8] = [np.uint8(255)]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.UINT8
+        assert list(s) == [255]
+
+    def test_construction_from_np_bool_list(self) -> None:
+        """Should build a BOOLEAN series from a typed list of NumPy bool_"""
+        d: list[np.bool_] = [np.True_, np.False_]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.BOOLEAN
+        assert list(s) == [True, False]
+
+    def test_construction_from_mixed_np_list(self) -> None:
+        """Should promote a list that mixes NumPy scalar types"""
+        d: list[np.number[Any]] = [np.float32(1.5), np.int16(2)]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.FLOAT32
+        assert list(s) == [1.5, 2.0]
+
+    @pytest.mark.parametrize("data", [[1, 2**40], 2**40, [telem.Timestamp(2**40)]])
+    def test_python_ints_to_int64(self, data: telem.CrudeSeries) -> None:
+        """Should hold Python ints as 64-bit samples on every platform"""
+        arr = telem.Series(data).to_numpy()
+        assert arr.dtype == np.int64
+        assert arr[-1] == 2**40
+
     def test_construction_from_series(self) -> None:
         """Should correctly construct the telem.Series from another telem.Series"""
         d = telem.Series([1, 2, 3], data_type=telem.DataType.INT8, alignment=12)
@@ -103,6 +145,32 @@ class TestSeries:
         assert s[2] == 3
         assert s.data_type == telem.DataType.INT8
         assert s.alignment == 12
+
+    def test_construction_from_series_with_data_type(self) -> None:
+        """Should convert the samples of a Series to a new data type"""
+        d = telem.Series([1.0, 2.5], alignment=12)
+        s = telem.Series(d, data_type=telem.DataType.INT32)
+        assert s.data_type == telem.DataType.INT32
+        assert list(s) == [1, 2]
+        assert s.alignment == 12
+
+    def test_construction_from_multi_series_with_data_type(self) -> None:
+        """Should convert the samples of a one-series MultiSeries to a new data type"""
+        ms = telem.MultiSeries([telem.Series([1, 2], data_type=telem.DataType.INT8)])
+        s = telem.Series(ms, data_type=telem.DataType.FLOAT64)
+        assert s.data_type == telem.DataType.FLOAT64
+        assert list(s) == [1.0, 2.0]
+
+    def test_construction_from_multi_series_with_two_series(self) -> None:
+        """Should raise a ValueError for a MultiSeries with more than one series"""
+        ms = telem.MultiSeries([telem.Series([1]), telem.Series([2])])
+        with pytest.raises(ValueError, match="more than one series"):
+            telem.Series(ms)
+
+    def test_construction_from_series_with_invalid_data_type(self) -> None:
+        """Should raise a TypeError when a Series cannot convert to the data type"""
+        with pytest.raises(TypeError, match="Cannot convert"):
+            telem.Series(telem.Series(["a"]), data_type=telem.DataType.FLOAT64)
 
     def test_construction_from_buffer(self) -> None:
         """Should correctly construct the telem.Series from a buffer"""
@@ -254,6 +322,16 @@ class TestSeries:
         assert list(j) == ["a", "b"]
         assert j.alignment == 3
 
+    def test_astype_between_bytes_and_video(self) -> None:
+        """Should convert between bytes and video with the same samples"""
+        samples = [b"\x01\x01\x67", b""]
+        video = telem.Series(samples).astype(telem.DataType.VIDEO)
+        assert video.data_type == telem.DataType.VIDEO
+        assert list(video) == samples
+        back = video.astype(telem.DataType.BYTES)
+        assert back.data_type == telem.DataType.BYTES
+        assert list(back) == samples
+
     @pytest.mark.parametrize(
         ("source", "target"),
         [
@@ -369,12 +447,33 @@ class TestSeries:
         multi = telem.MultiSeries([s1])
         assert telem.Series(multi, alignment_multiple=2).alignment_multiple == 2
 
+    def test_crude_time_range(self) -> None:
+        """Should take the time range as a tuple or a mapping"""
+        s = telem.Series([1, 2], data_type=telem.DataType.INT8, time_range=(1, 5))
+        assert s.time_range == telem.TimeRange(1, 5)
+        s = telem.Series(
+            [1, 2], data_type=telem.DataType.INT8, time_range={"start": 1, "end": 5}
+        )
+        assert s.time_range == telem.TimeRange(1, 5)
+
     def test_astype_keeps_alignment_multiple(self) -> None:
         """Should keep the alignment multiple when converting the data type"""
         s1 = telem.Series([1, 2], data_type=telem.DataType.INT8, alignment_multiple=4)
         converted = s1.astype(telem.DataType.FLOAT64)
         assert converted.alignment_multiple == 4
         assert converted.alignment_bounds.upper == 8
+
+    def test_astype_crude(self) -> None:
+        """Should convert to a data type given as a string or a NumPy type"""
+        s = telem.Series([1, 2], data_type=telem.DataType.INT8)
+        assert s.astype("float64").data_type == telem.DataType.FLOAT64
+        assert s.astype(np.int32).data_type == telem.DataType.INT32
+
+    def test_astype_unknown_name(self) -> None:
+        """Should raise a ValueError for a name that is no data type"""
+        s = telem.Series([1, 2], data_type=telem.DataType.INT8)
+        with pytest.raises(ValueError, match="not a valid data type"):
+            s.astype("float")
 
     def test_clock_defaults_to_zero(self) -> None:
         """Should give a series no clock unless one is set"""
@@ -407,6 +506,50 @@ class TestSeries:
         """Should prefer an explicit clock to the source's clock"""
         s1 = telem.Series([1, 2], data_type=telem.DataType.INT8, clock=5)
         assert telem.Series(s1, clock=7).clock == 7
+
+    def test_unit_defaults_to_none(self) -> None:
+        """Should give a series no unit unless one is set"""
+        s = telem.Series([1, 2], data_type=telem.DataType.INT8)
+        assert (s.unit_key, s.unit, s.target_unit) == (0, "", None)
+
+    def test_unit_kept_by_derived_series(self) -> None:
+        """Should carry the unit into a copy, a slice, a conversion, and a payload"""
+        s1 = telem.Series(
+            [1, 2, 3],
+            data_type=telem.DataType.INT8,
+            unit_key=5,
+            unit="V",
+            target_unit="psi",
+        )
+        multi = telem.MultiSeries([s1])
+        adapter = TypeAdapter(telem.Series)
+        derived = [
+            telem.Series(s1),
+            telem.Series(multi),
+            s1[1:],
+            s1.astype(telem.DataType.FLOAT64),
+            adapter.validate_python(adapter.dump_python(s1)),
+        ]
+        assert [d.unit_key for d in derived] == [5] * len(derived)
+        # A payload holds only the key.
+        shown = [(d.unit, d.target_unit) for d in derived]
+        assert shown == [("V", "psi")] * 4 + [("", None)]
+
+    def test_unit_left_out_when_zero(self) -> None:
+        """Should leave the unit out of a payload when it is zero"""
+        adapter = TypeAdapter(telem.Series)
+        plain = telem.Series([1], data_type=telem.DataType.INT8)
+        assert "unit_key" not in adapter.dump_python(plain, mode="json")
+        united = telem.Series([1], data_type=telem.DataType.INT8, unit_key=5, unit="V")
+        dumped = adapter.dump_python(united, mode="json")
+        assert dumped["unit_key"] == 5
+        assert "unit" not in dumped
+
+    def test_unit_argument_wins(self) -> None:
+        """Should prefer an explicit unit to the source's unit"""
+        s1 = telem.Series([1, 2], data_type=telem.DataType.INT8, unit_key=5, unit="V")
+        s2 = telem.Series(s1, unit_key=7, unit="bar")
+        assert (s2.unit_key, s2.unit) == (7, "bar")
 
     def test_alignment_preserved_from_series(self) -> None:
         """Should preserve alignment when constructing from another telem.Series"""
@@ -498,10 +641,21 @@ class TestSeries:
         assert s.data_type == telem.DataType.TIMESTAMP
         assert list(s) == [telem.Timestamp(10**9), telem.Timestamp(2 * 10**9)]
 
-    def test_construction_from_datetime64_out_of_range(self) -> None:
+    @pytest.mark.parametrize(
+        ("value", "unit"),
+        [("3000-01-01", "s"), ("1000-01-01", "D"), ("3000", "Y"), ("3000-01", "M")],
+    )
+    def test_construction_from_datetime64_out_of_range(
+        self, value: str, unit: str
+    ) -> None:
         """Should reject a datetime64 that does not fit in nanoseconds"""
         with pytest.raises(OverflowError):
-            telem.Series(np.array(["3000-01-01"], dtype="datetime64[s]"))
+            telem.Series(np.array([value], dtype=f"datetime64[{unit}]"))
+
+    def test_construction_from_datetime64_with_nat(self) -> None:
+        """Should keep a NaT beside an in-range datetime64 of a coarse unit"""
+        s = telem.Series(np.array(["1970-01-02", "NaT"], dtype="datetime64[D]"))
+        assert s[0] == telem.Timestamp(86_400 * 10**9)
 
     def test_construction_from_datetime64_list(self) -> None:
         """Should build a timestamp series from a list of datetime64"""
@@ -990,6 +1144,58 @@ class TestMultiSeries:
         """Should have no data type when it holds no series"""
         assert telem.MultiSeries([]).data_type is None
 
+    @staticmethod
+    def _in_unit(unit: str, target_unit: str | None = None) -> telem.Series:
+        return telem.Series(
+            [1, 2],
+            data_type=telem.DataType.FLOAT32,
+            unit=unit,
+            target_unit=target_unit,
+        )
+
+    def test_unit(self) -> None:
+        """Should return the one unit of the series"""
+        s = telem.MultiSeries([self._in_unit("psi"), self._in_unit("psi")])
+        assert s.unit == "psi"
+        assert s.to_numpy().tolist() == [1, 2, 1, 2]
+
+    def test_unit_empty(self) -> None:
+        """Should have no unit when it holds no series"""
+        assert telem.MultiSeries([]).unit == ""
+
+    def test_unit_missing(self) -> None:
+        """Should have no unit when a series has none"""
+        s = telem.MultiSeries([self._in_unit("psi"), self._in_unit("")])
+        assert s.unit == ""
+        assert len(s.to_numpy()) == 4
+
+    def test_two_units_refused_as_one_array(self) -> None:
+        """Should refuse to join the samples of two units"""
+        s = telem.MultiSeries(
+            [self._in_unit("psi"), self._in_unit(""), self._in_unit("V")]
+        )
+        message = (
+            r"cannot read samples in V and in psi as one array: read them in V, or "
+            r"read each series on its own"
+        )
+        with pytest.raises(ValueError, match=message):
+            s.to_numpy()
+        with pytest.raises(ValueError, match=message):
+            _ = s.unit
+
+    def test_target_unit_refused_as_one_array(self) -> None:
+        """Should refuse the array of one series that does not convert to the unit of
+        the read"""
+        s = telem.MultiSeries([self._in_unit("V", "psi")])
+        with pytest.raises(ValueError, match="cannot read samples in V and in psi"):
+            s.to_numpy()
+
+    def test_two_units_read_by_sample(self) -> None:
+        """Should read single samples in two units"""
+        s = telem.MultiSeries([self._in_unit("psi"), self._in_unit("V", "psi")])
+        assert s[3] == 2
+        assert list(s) == [1, 2, 1, 2]
+
     def test_construction_from_tuple(self) -> None:
         """Should accept a tuple and keep the series in order"""
         s1 = telem.Series([1, 2, 3], data_type=telem.DataType.INT8)
@@ -1384,6 +1590,47 @@ class TestArrayOperators:
         """Should not be hashable, like a NumPy array"""
         with pytest.raises(TypeError):
             hash(create())
+
+
+class _Deferring:
+    """An operand that takes over every NumPy ufunc it is part of."""
+
+    def __array_ufunc__(self, ufunc: np.ufunc, method: str, *args: Any) -> Any:
+        return ("deferred", ufunc.__name__)
+
+
+@pytest.mark.telem
+@pytest.mark.series
+class TestArrayOperatorOperands:
+    @pytest.mark.parametrize(
+        "data",
+        [
+            np.array([2**63 + 1, 2**64 - 1], dtype=np.uint64),
+            np.array([0.7, 2.5], dtype=np.float32),
+            np.array([7, 9], dtype=np.int8),
+        ],
+    )
+    def test_divmod_python_scalar(self, data: np.ndarray) -> None:
+        """Should keep the dtype and exact values of NumPy when the other operand of
+        divmod is a Python scalar
+        """
+        s = telem.Series(data)
+        for got, want in (
+            (divmod(s, 3), np.divmod(data, 3)),
+            (divmod(3, s), np.divmod(3, data)),
+        ):
+            for g, w in zip(got, want, strict=True):
+                assert g.dtype == w.dtype
+                assert np.array_equal(g, w)
+
+    def test_defers_to_operand(self) -> None:
+        """Should let an operand that overrides NumPy ufuncs handle divmod and @"""
+        s = _series()
+        d: Any = _Deferring()
+        assert divmod(s, d) == ("deferred", "divmod")
+        assert divmod(d, s) == ("deferred", "divmod")
+        assert s @ d == ("deferred", "matmul")
+        assert d @ s == ("deferred", "matmul")
 
 
 @pytest.mark.telem

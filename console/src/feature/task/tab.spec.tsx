@@ -21,7 +21,7 @@ import { assert, describe, expect, it } from "vitest";
 import { EtherCAT } from "@/feature/ethercat";
 import { createBusSlave, createMaster } from "@/feature/ethercat/testutil";
 import { HTTP } from "@/feature/http";
-import { createHTTPDevice } from "@/feature/http/testutil";
+import { createHTTPServer } from "@/feature/http/testutil";
 import { Task } from "@/feature/task";
 import { Panel } from "@/platform/panel";
 import type { Task as PTask } from "@/platform/task";
@@ -58,11 +58,11 @@ const TabName: FC<PTask.FormTabProps> = () => <Task.TAB.Name />;
 
 describe("task tab", () => {
   it("should render the form editor matching the task row's type", async () => {
-    const dev = await createHTTPDevice(client);
+    const server = await createHTTPServer(client);
     const draft = await client.tasks.create({
       name: uniqueName("http"),
       type: HTTP.Task.READ_TYPE,
-      config: { ...HTTP.Task.READ_SCHEMAS.config.parse({}), device: dev.key },
+      config: { ...HTTP.Task.READ_SCHEMAS.config.parse({}), device: server.key },
     });
     await renderContent(draft.key);
     await findListButton("Add endpoint");
@@ -164,10 +164,7 @@ describe("task tab", () => {
       ),
     );
 
-    const project = await client.projects.create({
-      name: uniqueName("proj"),
-    });
-    await restore({ client, project: project.key, resource: created.resourceID });
+    await restore({ client, resource: created.resourceID });
 
     // Read back through a second client: the restoring client write-throughs its own
     // cache, so retrieving on it would pass even if the Core never got it.
@@ -180,6 +177,22 @@ describe("task tab", () => {
     // The running instance died with the row, so core seeds the restored task as
     // never deployed instead of carrying the corpse's status forward.
     expect(restored.status?.variant).toEqual("disabled");
+  });
+
+  it("should number a restored task whose name another one took", async () => {
+    const { restore } = Task.TAB;
+    assert(restore != null);
+    const draft = { name: uniqueName("taken"), type: "rack_status", config: {} };
+    const { key, resourceID } = await client.tasks.create(draft);
+    await client.tasks.retrieve({ key });
+    await client.tasks.delete(key);
+    await waitFor(() =>
+      expect(query.Deleted.matches(client.tasks.watch(key).getCached())).toBe(true),
+    );
+    await client.tasks.create(draft);
+    await restore({ client, resource: resourceID });
+    const restored = await createTestClient().tasks.retrieve({ key });
+    expect(restored.name).toEqual(`${draft.name} (1)`);
   });
 
   describe("an EtherCAT task", () => {
@@ -219,8 +232,7 @@ describe("task tab", () => {
           true,
         ),
       );
-      const project = await client.projects.create({ name: uniqueName("proj") });
-      await restore({ client, project: project.key, resource: created.resourceID });
+      await restore({ client, resource: created.resourceID });
       return created.key;
     };
 

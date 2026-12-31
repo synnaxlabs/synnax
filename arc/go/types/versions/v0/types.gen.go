@@ -74,13 +74,15 @@ const (
 	KindVarRef Kind = 22
 	// KindBool is a boolean.
 	KindBool Kind = 23
+	// KindStruct is a struct, a group of named fields.
+	KindStruct Kind = 24
 )
 
 // IsValid reports whether k is one of the defined Kind
 // values.
 func (k Kind) IsValid() bool {
 	switch k {
-	case KindInvalid, KindU8, KindU16, KindU32, KindU64, KindI8, KindI16, KindI32, KindI64, KindF32, KindF64, KindString, KindChan, KindSeries, KindVariable, KindNumericConstant, KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant, KindFunction, KindSequence, KindStage, KindVarRef, KindBool:
+	case KindInvalid, KindU8, KindU16, KindU32, KindU64, KindI8, KindI16, KindI32, KindI64, KindF32, KindF64, KindString, KindChan, KindSeries, KindVariable, KindNumericConstant, KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant, KindFunction, KindSequence, KindStage, KindVarRef, KindBool, KindStruct:
 		return true
 	default:
 		return false
@@ -127,7 +129,7 @@ type FunctionProperties struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FunctionProperties) Validate() error {
-	v := validate.New("FunctionProperties")
+	v := validate.New()
 	for i := range f.Inputs {
 		v.Exec(func() error { return validate.PathedError(f.Inputs[i].Validate(), "inputs", strconv.Itoa(i)) })
 	}
@@ -163,7 +165,7 @@ type Type struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t Type) Validate() error {
-	v := validate.New("Type")
+	v := validate.New()
 	v.Ternaryf("kind", !t.Kind.IsValid(), "invalid kind: %v", t.Kind)
 	v.Ternaryf("chan_direction", !t.ChanDirection.IsValid(), "invalid chan_direction: %v", t.ChanDirection)
 	v.Exec(t.FunctionProperties.Validate)
@@ -189,7 +191,7 @@ type Param struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p Param) Validate() error {
-	v := validate.New("Param")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(p.Type.Validate(), "type") })
 	return v.Error()
 }
@@ -231,7 +233,8 @@ type Dimensions struct {
 type Unit struct {
 	// Dimensions contains physical dimension exponents.
 	Dimensions Dimensions `json:"dimensions" msgpack:"dimensions"`
-	// Scale is the scale factor relative to SI base units.
+	// Scale is the scale factor relative to SI base units, or zero for a unit that
+	// converts to no other, such as °C.
 	Scale float64 `json:"scale" msgpack:"scale"`
 	// Name is the unit name (e.g., 'psi', 'ns', 'm/s').
 	Name string `json:"name" msgpack:"name"`

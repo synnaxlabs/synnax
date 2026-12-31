@@ -9,18 +9,17 @@
 
 import { createHmac } from "node:crypto";
 
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { POST } from "@/pages/api/webhooks/clerk";
 import { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
-import { HASH_A, NOW } from "@/server/license/testutil";
+import { useMemory } from "@/server/db/testutil";
+import { NOW } from "@/server/license/testutil";
 import { joined } from "@/server/slack";
 import {
-  createActivation,
   createAPIContext,
+  createDesktop,
   createHarness,
-  createLicense,
   createOrganization,
   createReferral,
   type Harness,
@@ -56,15 +55,10 @@ const userCreated = (data: Record<string, unknown>) => ({
 });
 
 describe("POST /api/webhooks/clerk", () => {
-  let store: Memory;
+  const store = useMemory();
   let h: Harness;
 
-  beforeAll(async () => {
-    store = await openMemory();
-  });
-
   beforeEach(async () => {
-    await store.clear();
     h = createHarness(store);
   });
 
@@ -205,26 +199,7 @@ describe("POST /api/webhooks/clerk", () => {
     };
 
     it("should delete the user's personal organization with its machines", async () => {
-      const personal = await createOrganization(store, {
-        kind: "personal",
-        ownerUserID: "user_ada",
-      });
-      const lic = await createLicense(store, {
-        organization: personal.key,
-        edition: "desktop",
-      });
-      const act = await createActivation(store, {
-        license: lic.key,
-        fingerprint: [HASH_A],
-      });
-      await store.query.insert(schema.event).values({
-        at: NOW,
-        kind: "link",
-        actor: "user_ada",
-        organization: personal.key,
-        license: lic.key,
-        activation: act.key,
-      });
+      await createDesktop(store, "user_ada");
       expect((await post(userDeleted)).status).toBe(204);
       expect(await organizations()).toEqual([]);
       expect(await store.query.select().from(schema.license)).toEqual([]);

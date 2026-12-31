@@ -19,15 +19,18 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Flux, Ranger } from "@synnaxlabs/pluto";
-import { TimeRange, TimeSpan } from "@synnaxlabs/x";
+import { type StringTimeStamp, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { Label } from "@/platform/label";
 import { View } from "@/platform/view";
 
-/** @returns "is" for one value, else "is any of". */
-const isAnyOf = (count: number): string => (count === 1 ? "is" : "is any of");
+const AnyOf = <V,>({ value }: View.Filter.ConditionProps<V[]>): ReactElement => (
+  <View.Filter.ChipOperator>
+    {value.length === 1 ? "is" : "is any of"}
+  </View.Filter.ChipOperator>
+);
 
 /** @returns the names, or a count when there are more than two. */
 const summarize = (names: string[], noun: string): string =>
@@ -67,9 +70,7 @@ const STAGE: View.Filter.Property<ranger.Where, ranger.Stage[]> = {
       : null,
   encode: (stages) => ({ stages }),
   Picker: StagePicker,
-  Operator: ({ value }) => (
-    <View.Filter.ChipOperator>{isAnyOf(value.length)}</View.Filter.ChipOperator>
-  ),
+  Operator: AnyOf,
   Value: ({ value }) => (
     <>
       {value.map((stage) => {
@@ -100,6 +101,9 @@ const TIME_PRESETS: TimePreset[] = [
   { key: "quarter", name: "Last 90 days", span: TimeSpan.days(90) },
 ];
 
+/** The length of the window that the first edit of an empty filter makes. */
+const DEFAULT_WINDOW = TimeSpan.days(7);
+
 const findPreset = (span: TimeSpan): TimePreset | undefined =>
   TIME_PRESETS.find((p) => p.span.equals(span));
 
@@ -112,7 +116,18 @@ const TimePicker = ({
   const range =
     value instanceof TimeRange
       ? value
-      : new TimeRange(now.sub(value ?? TimeSpan.days(7)), now);
+      : new TimeRange(now.sub(value ?? DEFAULT_WINDOW), now);
+  // An empty filter shows no other end, so the first edit picks one that fits.
+  const handleStart = (next: StringTimeStamp): void => {
+    const start = new TimeStamp(BigInt(next));
+    const fits = value != null || start.beforeEq(range.end);
+    onChange(new TimeRange(start, fits ? range.end : start.add(DEFAULT_WINDOW)));
+  };
+  const handleEnd = (next: StringTimeStamp): void => {
+    const end = new TimeStamp(BigInt(next));
+    const fits = value != null || end.afterEq(range.start);
+    onChange(new TimeRange(fits ? range.start : end.sub(DEFAULT_WINDOW), end));
+  };
   return (
     <Select.Frame<string, undefined>
       value={preset}
@@ -135,11 +150,10 @@ const TimePicker = ({
           </Text.Text>
           <Input.Item x label="From" className={CSS.BE("range-filter", "bound")}>
             <Input.DateTime
-              value={value == null ? undefined : range.start.nanoseconds}
-              onChange={(start) =>
-                onChange(new TimeRange(start, range.end).makeValid())
-              }
+              value={value == null ? undefined : String(range.start.valueOf())}
+              onChange={handleStart}
               bound="start"
+              check={value == null ? undefined : (to) => Ranger.checkStart(range, to)}
               resolution={TimeSpan.MINUTE}
               placeholder="Set a start time"
               aria-label="From"
@@ -147,9 +161,10 @@ const TimePicker = ({
           </Input.Item>
           <Input.Item x label="To" className={CSS.BE("range-filter", "bound")}>
             <Input.DateTime
-              value={value == null ? undefined : range.end.nanoseconds}
-              onChange={(end) => onChange(new TimeRange(range.start, end).makeValid())}
+              value={value == null ? undefined : String(range.end.valueOf())}
+              onChange={handleEnd}
               bound="end"
+              check={value == null ? undefined : (to) => Ranger.checkEnd(range, to)}
               resolution={TimeSpan.MINUTE}
               placeholder="Set an end time"
               aria-label="To"
@@ -253,9 +268,7 @@ const PARENT: View.Filter.Property<ranger.Where, ranger.Key[]> = {
       : null,
   encode: (parents) => ({ parents }),
   Picker: ParentPicker,
-  Operator: ({ value }) => (
-    <View.Filter.ChipOperator>{isAnyOf(value.length)}</View.Filter.ChipOperator>
-  ),
+  Operator: AnyOf,
   Value: ParentValue,
 };
 

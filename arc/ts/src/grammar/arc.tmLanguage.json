@@ -21,6 +21,9 @@
       "include": "#strings"
     },
     {
+      "include": "#channel-paths"
+    },
+    {
       "include": "#numbers"
     },
     {
@@ -103,7 +106,7 @@
       "patterns": [
         {
           "name": "meta.for-statement.arc",
-          "begin": "\\bfor\\b",
+          "begin": "(?<!\\.)\\bfor\\b",
           "beginCaptures": {
             "0": {
               "name": "keyword.control.arc"
@@ -119,6 +122,9 @@
             },
             {
               "include": "#strings"
+            },
+            {
+              "include": "#channel-paths"
             },
             {
               "include": "#flow-operators"
@@ -143,7 +149,7 @@
       "patterns": [
         {
           "name": "keyword.control.arc",
-          "match": "\\b(if|else|return|for|break|continue)\\b"
+          "match": "(?<!\\.)\\b(if|else|return|for|break|continue)\\b"
         },
         {
           "name": "keyword.operator.word.arc",
@@ -159,7 +165,7 @@
         },
         {
           "name": "keyword.other.arc",
-          "match": "\\b(func|sequence|stage|next|authority|import|export|as)\\b"
+          "match": "\\b(func|sequence|stage|struct|next|authority|import|export|as)\\b"
         }
       ]
     },
@@ -188,6 +194,21 @@
                 "0": { "name": "punctuation.definition.template-expression.end.arc" }
               },
               "patterns": [{ "include": "$self" }]
+            }
+          ]
+        }
+      ]
+    },
+    "channel-paths": {
+      "patterns": [
+        {
+          "name": "support.type.channel.arc",
+          "begin": "'",
+          "end": "'|$",
+          "patterns": [
+            {
+              "name": "constant.character.escape.arc",
+              "match": "\\\\['\\\\nr]"
             }
           ]
         }
@@ -278,11 +299,11 @@
       "patterns": [
         {
           "name": "support.function.builtin.arc",
-          "match": "\\b(len|now|pow|interval|wait|range)\\b(?=\\s*\\()"
+          "match": "\\b(len|now|pow|interval|wait|range)\\b(?=\\()"
         },
         {
           "name": "entity.name.function.arc",
-          "match": "\\b\\w+\\b(?=\\s*\\()"
+          "match": "\\b\\w+\\b(?=\\()"
         }
       ]
     },
@@ -301,13 +322,13 @@
         },
         {
           "name": "meta.sequence.definition.arc",
-          "begin": "\\b(sequence)\\s+(\\w+)\\s*\\{",
+          "begin": "\\b(sequence)\\s+(\\w+)(?:\\(|\\s*\\{)",
           "beginCaptures": {
             "1": {
               "name": "keyword.other.arc"
             },
             "2": {
-              "name": "entity.name.function.arc"
+              "name": "entity.name.type.sequence.arc"
             }
           },
           "end": "\\}",
@@ -319,13 +340,34 @@
         },
         {
           "name": "meta.stage.definition.arc",
-          "begin": "\\b(stage)\\s+(\\w+)\\s*\\{",
+          "begin": "\\b(stage)\\s+(\\w+)(?:\\(|\\s*\\{)",
           "beginCaptures": {
             "1": {
               "name": "keyword.other.arc"
             },
             "2": {
-              "name": "entity.name.function.arc"
+              "name": "entity.name.type.stage.arc"
+            }
+          },
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "$self"
+            }
+          ]
+        },
+        {
+          "name": "meta.struct.definition.arc",
+          "begin": "^\\s*(?:(export)\\s+)?(struct)\\s+(\\w+)\\s*\\{",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.arc"
+            },
+            "2": {
+              "name": "keyword.other.arc"
+            },
+            "3": {
+              "name": "support.type.composite.arc"
             }
           },
           "end": "\\}",

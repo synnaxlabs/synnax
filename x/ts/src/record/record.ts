@@ -7,9 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { z } from "zod";
+import * as z from "zod";
 
-/** Zod schema for validating record keys. Can be either a string or number. */
+import { narrow } from "@/narrow";
+
+/** Zod schema for validating record keys. */
 export const keyZ = z.union([z.string(), z.number()]);
 
 /** Represents valid key types for record objects. Can be either a string or number. */
@@ -28,13 +30,11 @@ export interface Unknown extends z.infer<ReturnType<typeof unknownZ>> {}
 
 /** Interface for objects that have a key property. */
 export interface Keyed<K extends Key = Key> {
-  /** The key identifier for this object */
   key: K;
 }
 
 /** Interface for objects that have both a key and a name property. */
 export interface KeyedNamed<K extends Key = string> {
-  /** The key identifier for this object */
   key: K;
   /** The display name for this object */
   name: string;
@@ -106,8 +106,7 @@ export const purgeUndefined = <T extends Record<Key, unknown>>(obj: T): T =>
   Object.fromEntries(entries(obj).filter(([_, value]) => value !== undefined)) as T;
 
 /**
- * Removes specified keys from an object. This creates a shallow copy of the object and
- * removes the keys instead of mutating the original object.
+ * Removes keys from a shallow copy of an object. The original object stays unchanged.
  * @returns A new object with the specified keys removed
  *
  * @example
@@ -134,16 +133,16 @@ export interface NullishToEmpty {
 }
 
 /**
- * For required JSON/record fields: coerces null/undefined to empty object {}.
- * Use when the record must always be present and iterable.
+ * For required JSON/record fields: coerces null/undefined to empty object {}. Use when
+ * the record must always be present and iterable.
  *
  * - null → {}
  * - undefined → {}
  * - {} → {}
  * - {data} → {data}
  *
- * Without arguments the value type is unknown. Pass key and value zod schemas
- * to type the resulting record (e.g. for `map<string, Color>` fields).
+ * Without arguments the value type is unknown. Pass key and value zod schemas to type
+ * the resulting record (e.g. for `map<string, Color>` fields).
  */
 export const nullishToEmpty = ((key?: z.ZodType, value?: z.ZodType) => {
   if (key === undefined || value === undefined)
@@ -157,3 +156,44 @@ export const nullishToEmpty = ((key?: z.ZodType, value?: z.ZodType) => {
 
 /** A completely empty record */
 export type Empty = Record<never, never>;
+
+const keyOf = (entry: unknown): unknown => {
+  if (typeof entry === "string") return entry;
+  return narrow.isObject(entry) ? entry.key : undefined;
+};
+
+interface Found {
+  /** indexes holds where each key was. The list can change, so each use checks it. */
+  indexes: Map<unknown, number>;
+  /** read is how many entries the searches have read. */
+  read: number;
+}
+
+const FOUND = new WeakMap<readonly unknown[], Found>();
+
+/**
+ * Finds the entry with the given key in a list whose keys are unique. A string entry is
+ * its own key. The searches of one list read each entry once and remember where it is,
+ * which matters when an entry is slow to read, as in an Immer draft.
+ * @returns the index of the entry, or -1 if the list has none.
+ */
+export const indexOfKey = (list: readonly unknown[], key: string): number => {
+  let found = FOUND.get(list);
+  if (found == null) {
+    found = { indexes: new Map(), read: 0 };
+    FOUND.set(list, found);
+  }
+  const { indexes } = found;
+  const known = indexes.get(key);
+  if (known != null && keyOf(list[known]) === key) return known;
+  while (found.read < list.length) {
+    const i = found.read++;
+    const read = keyOf(list[i]);
+    if (!indexes.has(read)) indexes.set(read, i);
+    if (read === key) return i;
+  }
+  // The entry can have moved since a search read it.
+  const index = list.findIndex((entry) => keyOf(entry) === key);
+  if (index >= 0) indexes.set(key, index);
+  return index;
+};

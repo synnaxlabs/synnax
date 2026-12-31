@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/cluster"
-	"github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -60,7 +59,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 
 // Validate implements config.Config.
 func (c LayerConfig) Validate() error {
-	v := validate.New("distribution")
+	v := validate.New()
 	v.NotNil("storage", c.Storage)
 	if c.Storage != nil {
 		v.NotNil("storage.gorp", c.Storage.Gorp)
@@ -83,13 +82,11 @@ type Layer struct {
 	Identity cluster.Identity
 	// Host is the host node of the Core.
 	Host node.Node
-	// Channel is the distribution-layer channel allocator: it assigns local keys.
+	// Channel is the distribution-layer channel allocator: it assigns channel keys.
 	Channel *channel.Service
 	// Framer is for reading, writing, and streaming frames of telemetry.
 	Framer *framer.Service
-	// Control is for reading and observing the control state of channels.
-	Control *control.Service
-	closer  io.MultiCloser
+	closer io.MultiCloser
 	// guard orders Run against Close.
 	guard lifetime.Guard
 }
@@ -99,10 +96,10 @@ type Layer struct {
 // configuration is invalid, or any services fail to open, OpenLayer returns a nil layer
 // and an error.
 //
-// OpenLayer starts no goroutines, but the control service subscribes to the framer. If
-// the returned error is nil, the Layer must be closed by calling Close after use. None
-// of the services in the Layer should be used after Close is called. It is the
-// caller's responsibility to ensure that the Layer is not accessed after it is closed.
+// OpenLayer starts no goroutines. If the returned error is nil, the Layer must be
+// closed by calling Close after use. None of the services in the Layer should be used
+// after Close is called. It is the caller's responsibility to ensure that the Layer is
+// not accessed after it is closed.
 func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	cfg, err := config.New(LayerConfig{}, cfgs...)
 	if err != nil {
@@ -123,25 +120,18 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	l.DB = cfg.Storage.Gorp
 
 	if l.Channel, err = channel.NewService(ctx, channel.ServiceConfig{
-		Instrumentation: cfg.Child("channel"),
-		HostKey:         l.Identity.HostKey,
-		KV:              cfg.Storage.KV,
+		HostKey: l.Identity.HostKey,
+		KV:      cfg.Storage.KV,
 	}); !ok(err, nil) {
 		return nil, err
 	}
 
 	if l.Framer, err = framer.OpenService(framer.ServiceConfig{
-		Instrumentation:   cfg.Child("framer"),
-		TS:                cfg.Storage.TS,
-		PointerLogEnabled: new(cfg.Storage.PointerLogEnabled),
+		Instrumentation: cfg.Child("framer"),
+		TS:              cfg.Storage.TS,
+		DiskFull:        cfg.Storage.DiskFull,
+		DiskSpace:       cfg.Storage.DiskSpace,
 	}); !ok(err, l.Framer) {
-		return nil, err
-	}
-
-	if l.Control, err = control.OpenService(ctx, control.ServiceConfig{
-		Instrumentation: cfg.Child("control"),
-		Framer:          l.Framer,
-	}); !ok(err, l.Control) {
 		return nil, err
 	}
 

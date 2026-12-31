@@ -20,29 +20,23 @@ import { Mosaic } from "@/app/mosaic";
 import { Nav } from "@/app/nav";
 import { Notifications } from "@/app/notifications";
 import { Guard } from "@/app/window/guard";
-import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
 import { LabJack } from "@/feature/labjack";
 import { NI } from "@/feature/ni";
 import { Panel } from "@/feature/panel";
 import { Persist } from "@/feature/persist";
 import { Project } from "@/feature/project";
-import { FLAGS } from "@/flags";
 import { CSS } from "@/platform/css";
+import { Panel as PlatformPanel } from "@/platform/panel";
 import { Session } from "@/session";
 
-const useListenForLabJackDevices = FLAGS.typedLabJackDevices
-  ? LabJack.Device.useListenForChanges
-  : () => {};
-
 const SideEffect = (): null => {
-  Device.useListenForChanges();
   EtherCAT.Slave.useListenForChanges();
   NI.Device.useListenForChanges();
-  useListenForLabJackDevices();
-  EtherCAT.Device.useListenForReplacements();
+  LabJack.Device.useListenForChanges();
   Notifications.useForward();
   Link.useDeep();
+  PlatformPanel.useOpenPending();
   Persist.useStoreStatus();
   return null;
 };

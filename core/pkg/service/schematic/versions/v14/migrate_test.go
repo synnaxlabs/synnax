@@ -12,6 +12,7 @@ package v14_test
 import (
 	"embed"
 	"encoding/hex"
+	"reflect"
 	"slices"
 	"strings"
 	"uuid"
@@ -26,9 +27,11 @@ import (
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	v14 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
+	servicetext "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	xcolor "github.com/synnaxlabs/x/color/versions/v2"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/orc"
+	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
@@ -49,6 +52,22 @@ func loadWire(name string) []byte {
 	return MustSucceed(hex.DecodeString(strings.ReplaceAll(string(raw), "\n", "")))
 }
 
+// fixedText returns the text style that has a size and a weight of its own.
+func fixedText(size, weight int) servicetext.Ref {
+	return servicetext.Ref{Variant: servicetext.FixedRef{
+		Size:   uint8(size),
+		Weight: uint16(weight),
+	}}
+}
+
+// numeric sets each field of a numeric telemetry config.
+var numeric = v13.NumericTelemConfig{
+	Channel:        1,
+	RollingAverage: 4,
+	Precision:      new(uint8(3)),
+	Notation:       notation.NotationScientific,
+}
+
 func shade(r uint8) *xcolor.Color { return &xcolor.Color{R: r, A: 255} }
 
 func fixed(r uint8) *servicecolor.Ref {
@@ -60,7 +79,7 @@ func fixed(r uint8) *servicecolor.Ref {
 func migrate(ctx SpecContext, db *gorp.DB) *enumeration.Service {
 	GinkgoHelper()
 	enums := MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
-	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v14.Key, v14.Schematic]{
+	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v14.Key, *v14.Schematic]{
 		DB: db,
 		Migrations: []gorp.Migration{v14.NewMigration(v14.MigrationConfig{
 			Intern: func(tx gorp.Tx) symbol.Intern {
@@ -75,7 +94,7 @@ var _ = Describe("Migration", func() {
 	It("Should lift a schematic that v0.62 stored to v14", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, v13.Schematic]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, *v13.Schematic]{DB: db}))
 		old := v13.Schematic{
 			Key:  uuid.New(),
 			Name: "Engine",
@@ -105,20 +124,20 @@ var _ = Describe("Migration", func() {
 				}},
 			}},
 		}
-		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		migrate(ctx, db)
 		var got v14.Schematic
-		Expect(gorp.NewRetrieve[v14.Key, v14.Schematic]().
-			Where(gorp.MatchKeys[v14.Key, v14.Schematic](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v14.Key, *v14.Schematic]().
+			Where(gorp.MatchKeys[v14.Key, *v14.Schematic](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Name).To(Equal("Engine"))
 		Expect(got.Nodes).To(HaveLen(2))
 		box, ok := got.Nodes[0].Config.Variant.(v14.BoxNodeConfig)
 		Expect(ok).To(BeTrue())
 		Expect(box.StrokeColor).To(Equal(fixed(1)))
 		Expect(box.FillColor).To(BeNil())
-		value, ok := got.Nodes[1].Config.Variant.(v14.ValueNodeConfig)
+		value, ok := got.Nodes[1].Config.Variant.(v14.ReadoutNodeConfig)
 		Expect(ok).To(BeTrue())
 		Expect(value.StrokeColor).To(Equal(fixed(2)))
 		Expect(value.TextColor).To(Equal(fixed(3)))
@@ -132,10 +151,48 @@ var _ = Describe("Migration", func() {
 		Expect(got.Edges[0].Source).To(Equal(v14.Handle{Node: "box", Param: "top"}))
 	})
 
+	It("Should drop the looks that a stored symbol with no commands never draws", func(
+		ctx SpecContext,
+	) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, *v13.Schematic]{DB: db}))
+		on := func(value float64) *symbol.Condition {
+			return &symbol.Condition{Variant: symbol.EqualsCondition{
+				State: "active", Values: []float64{value},
+			}}
+		}
+		spec := symbol.Spec{
+			Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{Markup: "<svg/>"}},
+			Looks:   []symbol.Look{{Key: "off", When: on(0)}, {Key: "on", When: on(1)}},
+			Scale:   1,
+		}
+		static := symbol.Symbol{Key: uuid.New(), Name: "Static", Data: spec}
+		valve := symbol.Symbol{
+			Key:  uuid.New(),
+			Name: "Valve",
+			Data: symbol.Actuate(spec),
+		}
+		Expect(gorp.NewCreate[symbol.Key, *symbol.Symbol]().
+			Entries(&[]*symbol.Symbol{&static, &valve}).Exec(ctx, db)).To(Succeed())
+		migrate(ctx, db)
+		looksOf := func(key symbol.Key) []symbol.Look {
+			GinkgoHelper()
+			var got symbol.Symbol
+			Expect(gorp.BindValue(gorp.NewRetrieve[symbol.Key, *symbol.Symbol]().
+				Where(gorp.MatchKeys[symbol.Key, *symbol.Symbol](key)),
+				&got).Exec(ctx, db)).To(Succeed())
+			return got.Data.Looks
+		}
+		Expect(looksOf(static.Key)).To(Equal([]symbol.Look{{Key: "off"}}))
+		Expect(looksOf(valve.Key)).To(Equal(valve.Data.Looks))
+		Expect(valve.Data.Looks).To(HaveLen(2))
+	})
+
 	It("Should store a v0.62 secondary edge as a pipe", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, v13.Schematic]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, *v13.Schematic]{DB: db}))
 		old := v13.Schematic{
 			Key:  uuid.New(),
 			Name: "Vent",
@@ -150,13 +207,13 @@ var _ = Describe("Migration", func() {
 				}},
 			}},
 		}
-		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		migrate(ctx, db)
 		var got v14.Schematic
-		Expect(gorp.NewRetrieve[v14.Key, v14.Schematic]().
-			Where(gorp.MatchKeys[v14.Key, v14.Schematic](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v14.Key, *v14.Schematic]().
+			Where(gorp.MatchKeys[v14.Key, *v14.Schematic](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Edges).To(HaveLen(1))
 		pipe, ok := got.Edges[0].Config.Variant.(v14.PipeEdgeConfig)
 		Expect(ok).To(BeTrue())
@@ -261,6 +318,205 @@ var _ = Describe("MigrateNodeConfig", func() {
 		),
 	)
 
+	DescribeTable(
+		"Should keep the size and the weight that a node drew its text at",
+		func(ctx SpecContext, old v13.NodeConfigVariant, px, weight int) {
+			out := MustSucceed(v14.MigrateNodeConfig(ctx, v13.NodeConfig{Variant: old}))
+			Expect(out.Variant).To(HaveField("TextStyle", Equal(fixedText(px, weight))))
+		},
+		Entry("a text box", v13.TextBoxNodeConfig{Level: text.LevelH5}, 14, 450),
+		Entry("a text box with a level that is not valid",
+			v13.TextBoxNodeConfig{Level: "h9"}, 13, 400),
+		Entry(
+			"a tank, on the canvas",
+			v13.TankNodeConfig{Level: text.LevelH5},
+			14,
+			400,
+		),
+		Entry("a scale, on the canvas",
+			v13.ScaleNodeConfig{Level: text.LevelH5}, 14, 400),
+	)
+
+	DescribeTable("Should keep the settings that a node shares with a table cell",
+		func(ctx SpecContext, old v13.NodeConfigVariant, fields ...string) {
+			out := MustSucceed(v14.MigrateNodeConfig(ctx, v13.NodeConfig{Variant: old}))
+			for _, field := range fields {
+				want := reflect.ValueOf(old).FieldByName(field)
+				Expect(want.IsZero()).To(BeFalse(), "%s is not set", field)
+				Expect(out.Variant).To(HaveField(
+					field, BeEquivalentTo(want.Interface()),
+				))
+			}
+		},
+		Entry(
+			"a button",
+			v13.ButtonNodeConfig{
+				Size:           v13.ComponentSizeLarge,
+				OnClickDelay:   telem.Second,
+				CommandChannel: 1,
+				Mode:           v13.ButtonModePulse,
+			},
+			"Size", "OnClickDelay", "CommandChannel", "Mode",
+		),
+		Entry(
+			"an input",
+			v13.InputNodeConfig{
+				StalenessTimeout: 3 * telem.Second,
+				Size:             v13.ComponentSizeLarge,
+				CommandChannel:   1,
+				StateChannel:     2,
+				Dimensions:       spatial.Dimensions{Width: 10, Height: 20},
+				Disabled:         true,
+				InlineSize:       90,
+				OnClickDelay:     telem.Second,
+			},
+			"StalenessTimeout", "Size", "CommandChannel", "StateChannel", "Dimensions",
+			"Disabled", "InlineSize", "OnClickDelay",
+		),
+		Entry(
+			"a select",
+			v13.SelectNodeConfig{
+				StalenessTimeout: 3 * telem.Second,
+				Size:             v13.ComponentSizeLarge,
+				CommandChannel:   1,
+				StateChannel:     2,
+				InlineSize:       90,
+				Disabled:         true,
+				OnClickDelay:     telem.Second,
+			},
+			"StalenessTimeout", "Size", "CommandChannel", "StateChannel", "InlineSize",
+			"Disabled", "OnClickDelay",
+		),
+		Entry(
+			"a setpoint",
+			v13.SetpointNodeConfig{
+				StalenessTimeout: 3 * telem.Second,
+				Size:             v13.ComponentSizeLarge,
+				CommandChannel:   1,
+				StateChannel:     2,
+				Dimensions:       spatial.Dimensions{Width: 10, Height: 20},
+				Units:            "psi",
+				Disabled:         true,
+				InlineSize:       90,
+				OnClickDelay:     telem.Second,
+			},
+			"StalenessTimeout", "Size", "CommandChannel", "StateChannel", "Dimensions",
+			"Units", "Disabled", "InlineSize", "OnClickDelay",
+		),
+		Entry(
+			"a gauge",
+			v13.GaugeNodeConfig{
+				NumericTelemConfig: numeric,
+				StalenessTimeout:   3 * telem.Second,
+				BarWidth:           12,
+				Units:              "psi",
+				Level:              text.LevelH2,
+			},
+			"Channel", "RollingAverage", "Precision", "Notation", "StalenessTimeout",
+			"BarWidth", "Units", "Level",
+		),
+		Entry(
+			"a value",
+			v13.ValueNodeConfig{
+				NumericTelemConfig: numeric,
+				StalenessTimeout:   3 * telem.Second,
+				Units:              "psi",
+			},
+			"Channel", "RollingAverage", "Precision", "Notation", "StalenessTimeout",
+			"Units",
+		),
+		Entry(
+			"a scale",
+			v13.ScaleNodeConfig{
+				NumericTelemConfig: numeric,
+				StalenessTimeout:   3 * telem.Second,
+				Units:              "psi",
+			},
+			"Channel", "RollingAverage", "Precision", "Notation", "StalenessTimeout",
+			"Units",
+		),
+	)
+
+	DescribeTable("Should raise only a staleness timeout that is the old default",
+		func(ctx SpecContext, old func(telem.TimeSpan) v13.NodeConfigVariant) {
+			timeout := func(stored telem.TimeSpan) any {
+				GinkgoHelper()
+				out := MustSucceed(v14.MigrateNodeConfig(
+					ctx, v13.NodeConfig{Variant: old(stored)},
+				))
+				return reflect.ValueOf(out.Variant).
+					FieldByName("StalenessTimeout").Interface()
+			}
+			Expect(timeout(5 * telem.Second)).To(Equal(30 * telem.Second))
+			Expect(timeout(10 * telem.Second)).To(Equal(10 * telem.Second))
+		},
+		Entry("a toggle", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.PumpNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a solenoid valve", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.SolenoidValveNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a custom actuator", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.CustomActuatorNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a light", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.LightNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a value", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.ValueNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a string display", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.StringDisplayNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a state indicator", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.StateIndicatorNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("an input", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.InputNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a select", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.SelectNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a setpoint", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.SetpointNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a gauge", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.GaugeNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a tank", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.TankNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+		Entry("a scale", func(t telem.TimeSpan) v13.NodeConfigVariant {
+			c := defaults.Fill(v13.ScaleNodeConfig{})
+			c.StalenessTimeout = t
+			return c
+		}),
+	)
+
 	It("Should keep the ends of gauge and tank bounds", func(ctx SpecContext) {
 		b := spatial.Bounds{Lower: 5, Upper: -5}
 		want := spatial.Endpoints{Lower: 5, Upper: -5}
@@ -346,7 +602,22 @@ var _ = Describe("MigrateSegmentedEdgeConfig", func() {
 		Expect(out.StrokeWidth).To(BeEquivalentTo(3))
 	})
 
-	It("Should give the edge an empty small label", func(ctx SpecContext) {
+	It(
+		"Should keep old lines unbound with the default timeout",
+		func(ctx SpecContext) {
+			out := MustSucceed(
+				v14.MigrateSegmentedEdgeConfig(
+					ctx,
+					v13.SegmentedEdgeConfig{StrokeWidth: 3},
+				),
+			)
+			Expect(out.States).To(BeEmpty())
+			Expect(out.StalenessTimeout).To(Equal(30 * telem.Second))
+			Expect(out.Validate()).To(Succeed())
+		},
+	)
+
+	It("Should give the edge an empty label in the Note style", func(ctx SpecContext) {
 		out := MustSucceed(
 			v14.MigrateSegmentedEdgeConfig(
 				ctx,
@@ -354,7 +625,10 @@ var _ = Describe("MigrateSegmentedEdgeConfig", func() {
 			),
 		)
 		Expect(out.Label.Text).To(BeEmpty())
-		Expect(out.Label.Level).To(Equal(text.LevelSmall))
+		Expect(out.Label.TextStyle).To(Equal(defaults.Fill(v14.EdgeLabel{}).TextStyle))
+		Expect(out.Label.TextStyle.Variant).
+			To(BeAssignableToTypeOf(servicetext.NamedRef{}))
+		Expect(out.Label.TextColor).To(BeNil())
 		Expect(out.Label.Positions).To(BeEmpty())
 		Expect(out.Label.Validate()).To(Succeed())
 	})
@@ -377,6 +651,19 @@ var _ = Describe("MigrateScaleIndicatorConfig", func() {
 		},
 	)
 
+	DescribeTable("Should keep the size of its text at weight 400",
+		func(ctx SpecContext, level text.Level, px int) {
+			out := MustSucceed(v14.MigrateScaleIndicatorConfig(
+				ctx,
+				v13.ScaleIndicatorConfig{Level: level},
+			))
+			Expect(out.TextStyle).To(Equal(fixedText(px, 400)))
+		},
+		Entry("h3", text.LevelH3, 21),
+		Entry("small", text.LevelSmall, 12),
+		Entry("a level that is not valid", text.Level("h9"), 13),
+	)
+
 	DescribeTable("Should keep the ends of the bounds",
 		func(ctx SpecContext, old spatial.Bounds) {
 			out := MustSucceed(v14.MigrateScaleIndicatorConfig(
@@ -389,16 +676,6 @@ var _ = Describe("MigrateScaleIndicatorConfig", func() {
 		Entry("reversed", spatial.Bounds{Lower: 9, Upper: 1}),
 		Entry("equal", spatial.Bounds{Lower: 4, Upper: 4}),
 	)
-})
-
-var _ = Describe("MigrateStalenessConfig", func() {
-	It("Should keep the timeout and drop the color", func(ctx SpecContext) {
-		out := MustSucceed(v14.MigrateStalenessConfig(ctx, v13.StalenessConfig{
-			StalenessTimeout: 3 * telem.Second,
-			StalenessColor:   shade(1),
-		}))
-		Expect(out).To(Equal(v14.StalenessConfig{StalenessTimeout: 3 * telem.Second}))
-	})
 })
 
 var _ = Describe("MigrateNode", func() {
@@ -434,6 +711,78 @@ var _ = Describe("MigrateNode", func() {
 		},
 		Entry("locked", true),
 		Entry("unlocked", false),
+	)
+
+	label := func(text string) v13.LabeledConfig {
+		l := defaults.Fill(v13.LabeledConfig{})
+		l.Label.Label = text
+		return l
+	}
+	DescribeTable("Should name a node after its label, at each depth of the label",
+		func(ctx SpecContext, cfg v13.NodeConfigVariant, name string) {
+			out := MustSucceed(v14.MigrateNode(ctx, v13.Node{
+				Key:    "n",
+				Config: v13.NodeConfig{Variant: cfg},
+			}))
+			Expect(out.Name).To(Equal(name))
+		},
+		Entry("its own", v13.BoxNodeConfig{LabeledConfig: label("Bay 1")}, "Bay 1"),
+		Entry("of a static symbol", v13.FilterNodeConfig{
+			LabeledConfig: label("F-1"),
+		}, "F-1"),
+		Entry("of a toggle", v13.PumpNodeConfig{
+			LabeledConfig: label("P-1"),
+		}, "P-1"),
+		Entry("with no text", v13.BoxNodeConfig{LabeledConfig: label("")}, ""),
+		Entry("a text box, which never drew its label", v13.TextBoxNodeConfig{
+			LabeledConfig: label("Text box"),
+			Value:         "Close before start",
+		}, ""),
+		Entry("a group box, which has none", v13.GroupBoxNodeConfig{}, ""),
+		Entry("a line, which has none", v13.LineNodeConfig{}, ""),
+		Entry("no config", nil, ""),
+	)
+})
+
+var _ = Describe("MigrateLabelConfig", func() {
+	It(
+		"Should keep the look of the label and drop its text and side",
+		func(ctx SpecContext) {
+			out := MustSucceed(v14.MigrateLabelConfig(ctx, v13.LabelConfig{
+				Label:         "Vent",
+				Level:         text.LevelH2,
+				Orientation:   spatial.LocationLeft,
+				Direction:     spatial.DirectionY,
+				MaxInlineSize: 90,
+				Align:         v13.FlexAlignmentStart,
+			}))
+			Expect(out).To(Equal(v14.LabelConfig{
+				TextStyle:     fixedText(27, 500),
+				Direction:     spatial.DirectionY,
+				MaxInlineSize: 90,
+				Align:         v14.FlexAlignmentStart,
+			}))
+		},
+	)
+})
+
+var _ = Describe("MigrateLabeledConfig", func() {
+	It(
+		"Should keep the orientation and the look of the label and place no item",
+		func(ctx SpecContext) {
+			out := MustSucceed(v14.MigrateLabeledConfig(ctx, v13.LabeledConfig{
+				Label:       v13.LabelConfig{Label: "Vent", MaxInlineSize: 90},
+				Orientation: spatial.OuterLocationTop,
+			}))
+			Expect(out).To(Equal(v14.LabeledConfig{
+				Label: v14.LabelConfig{
+					TextStyle:     fixedText(13, 400),
+					MaxInlineSize: 90,
+				},
+				Orientation: spatial.OuterLocationTop,
+				Places:      unplaced,
+			}))
+		},
 	)
 })
 
@@ -592,7 +941,7 @@ var _ = Describe("MigrateSchematic", func() {
 			Expect(ok).To(BeTrue())
 			Expect(sel.Enumeration).To(BeNil())
 			Expect(sel.CommandChannel).To(BeEquivalentTo(1048577))
-			ind, ok := out.Nodes[1].Config.Variant.(v14.StateIndicatorNodeConfig)
+			ind, ok := out.Nodes[1].Config.Variant.(v14.ReadoutNodeConfig)
 			Expect(ok).To(BeTrue())
 			Expect(ind.Enumeration).To(BeNil())
 			Expect(ind.Channel).To(BeEquivalentTo(1048578))

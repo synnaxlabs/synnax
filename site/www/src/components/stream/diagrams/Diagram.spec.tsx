@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { render, screen } from "@testing-library/react";
+import { render, within } from "@testing-library/react";
 import type { CSSProperties, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -17,6 +17,8 @@ import { Diagram, type DiagramDef } from "@/components/stream/diagrams";
 const PRIMARY = "var(--pluto-primary-p1)";
 const ERROR = "var(--pluto-error-z)";
 const DIM = "var(--pluto-gray-l5)";
+// The faintest gray that is readable as text.
+const DIM_TEXT = "var(--pluto-gray-l8)";
 
 type NodeDef = DiagramDef["nodes"][number];
 
@@ -46,8 +48,16 @@ const DEF: DiagramDef = {
   ],
 };
 
-const traces = (container: HTMLElement): SVGPathElement[] => [
-  ...container.querySelectorAll<SVGPathElement>("path[id]"),
+const layout = (container: HTMLElement, name: "wide" | "narrow"): HTMLElement =>
+  container.querySelector<HTMLElement>(`.flow-diagram__svg--${name}`)!;
+
+const wide = (): ReturnType<typeof within> => within(layout(document.body, "wide"));
+
+const traces = (
+  container: HTMLElement,
+  name: "wide" | "narrow" = "wide",
+): SVGPathElement[] => [
+  ...layout(container, name).querySelectorAll<SVGPathElement>("path[id]"),
 ];
 
 const particles = (container: HTMLElement, trace: SVGPathElement): number =>
@@ -175,8 +185,10 @@ describe("Diagram", () => {
           <Diagram def={DEF} state={{ ...ZERO_CALC_STATE, activeNodes: ["mid"] }} />
         </>,
       );
-      const ids = traces(container).map((t) => t.id);
-      expect(new Set(ids).size).toBe(4);
+      const ids = [...container.querySelectorAll("path[id]")].map((t) => t.id);
+      // Each diagram draws its two traces in a wide and a narrow layout.
+      expect(ids).toHaveLength(8);
+      expect(new Set(ids).size).toBe(8);
       for (const svg of container.querySelectorAll("svg[viewBox]"))
         for (const mpath of svg.querySelectorAll("mpath"))
           expect(svg.querySelector(mpath.getAttribute("href")!)).not.toBeNull();
@@ -186,9 +198,9 @@ describe("Diagram", () => {
   describe("tabs", () => {
     it("should give each node a tab on each side that has an edge", () => {
       const { container } = render(<Diagram def={DEF} state={ZERO_CALC_STATE} />);
-      const xs = [...container.querySelectorAll('rect[height="18"]')].map((r) =>
-        Number(r.getAttribute("x")),
-      );
+      const xs = [
+        ...layout(container, "wide").querySelectorAll('rect[height="18"]'),
+      ].map((r) => Number(r.getAttribute("x")));
       // Right tabs overlap the node by 14; left tabs extend 10 past it.
       expect(xs.sort((a, b) => a - b)).toEqual([156, 320, 456, 620]);
     });
@@ -202,7 +214,7 @@ describe("Diagram", () => {
           state={{ ...ZERO_CALC_STATE, nodeValues: { mid: "42 psi" } }}
         />,
       );
-      expect(screen.getByText("42 psi")).toBeTruthy();
+      expect(wide().getByText("42 psi")).toBeTruthy();
     });
 
     it("should color each node by its state", () => {
@@ -212,9 +224,20 @@ describe("Diagram", () => {
           state={{ ...ZERO_CALC_STATE, activeNodes: ["src"], alarmNodes: ["out"] }}
         />,
       );
-      expect(screen.getByTestId("src").style.color).toBe(PRIMARY);
-      expect(screen.getByTestId("mid").style.color).toBe(DIM);
-      expect(screen.getByTestId("out").style.color).toBe(ERROR);
+      expect(wide().getByTestId("src").style.color).toBe(PRIMARY);
+      expect(wide().getByTestId("mid").style.color).toBe(DIM);
+      expect(wide().getByTestId("out").style.color).toBe(ERROR);
+    });
+
+    it("should keep the text of an inactive node readable", () => {
+      render(
+        <Diagram
+          def={DEF}
+          state={{ ...ZERO_CALC_STATE, nodeValues: { mid: "42 psi" } }}
+        />,
+      );
+      expect(wide().getByText("mid").style.color).toBe(DIM_TEXT);
+      expect(wide().getByText("42 psi").style.color).toBe(DIM_TEXT);
     });
 
     it("should color an alarm node in the error color even when it is active", () => {
@@ -224,7 +247,7 @@ describe("Diagram", () => {
           state={{ ...ZERO_CALC_STATE, activeNodes: ["src"], alarmNodes: ["src"] }}
         />,
       );
-      expect(screen.getByTestId("src").style.color).toBe(ERROR);
+      expect(wide().getByTestId("src").style.color).toBe(ERROR);
     });
 
     it("should color an excluded node in the error color even when it is active", () => {
@@ -234,14 +257,74 @@ describe("Diagram", () => {
           state={{ ...ZERO_CALC_STATE, activeNodes: ["mid"], excludedNodes: ["mid"] }}
         />,
       );
-      expect(screen.getByTestId("mid").style.color).toBe(ERROR);
+      expect(wide().getByTestId("mid").style.color).toBe(ERROR);
     });
 
     it("should color an excluded node in the error color", () => {
       render(
         <Diagram def={DEF} state={{ ...ZERO_CALC_STATE, excludedNodes: ["mid"] }} />,
       );
-      expect(screen.getByTestId("mid").style.color).toBe(ERROR);
+      expect(wide().getByTestId("mid").style.color).toBe(ERROR);
+    });
+  });
+
+  describe("narrow layout", () => {
+    it("should run its traces from top to bottom", () => {
+      const { container } = render(<Diagram def={DEF} state={ZERO_CALC_STATE} />);
+      expect(traces(container, "narrow").map((t) => t.getAttribute("d"))).toEqual([
+        "M58,82 L58,102",
+        "M58,182 L58,202",
+      ]);
+    });
+
+    it("should turn its traces halfway between two ranks", () => {
+      const { container } = render(
+        <Diagram
+          def={{
+            ...DEF,
+            nodes: [node("a", 100, 50), node("b", 100, 150), node("c", 400)],
+            edges: [{ from: "a", to: "c" }],
+          }}
+          state={ZERO_CALC_STATE}
+        />,
+      );
+      expect(traces(container, "narrow")[0].getAttribute("d")).toBe(
+        "M58,82 L58,87 Q58,92 63,92 L103,92 Q108,92 108,97 L108,102",
+      );
+    });
+
+    it("should turn its tabs to the top and the bottom of each node", () => {
+      const { container } = render(<Diagram def={DEF} state={ZERO_CALC_STATE} />);
+      const turns = [
+        ...layout(container, "narrow").querySelectorAll("g[transform^=rotate]"),
+      ].map((g) => g.getAttribute("transform"));
+      expect(turns).toEqual([
+        "rotate(90 58 72)",
+        "rotate(90 58 172)",
+        "rotate(90 58 112)",
+        "rotate(90 58 212)",
+      ]);
+    });
+
+    it("should show the same values as the wide layout", () => {
+      const { container } = render(
+        <Diagram
+          def={DEF}
+          state={{ ...ZERO_CALC_STATE, nodeValues: { mid: "42 psi" } }}
+        />,
+      );
+      expect(within(layout(container, "narrow")).getByText("42 psi")).toBeTruthy();
+    });
+
+    it("should break the list under a pill onto two lines", () => {
+      const { container } = render(
+        <Diagram
+          def={{ ...DEF, variant: "pill" }}
+          state={{ ...ZERO_CALC_STATE, nodeValues: { src: "NI · LabJack" } }}
+        />,
+      );
+      expect(wide().getByText("NI · LabJack")).toBeTruthy();
+      expect(layout(container, "narrow").textContent).toContain("NI ·\nLabJack");
     });
   });
 
@@ -267,8 +350,8 @@ describe("Diagram", () => {
       const glow = container.querySelector("filter")!.id;
       const pill = container.querySelector(`rect[filter="url(#${glow})"]`)!;
       expect(pill.getAttribute("fill")).toBe("white");
-      expect(screen.queryByText("mid")).toBeNull();
-      expect(screen.queryByText("hub")).toBeNull();
+      expect(wide().queryByText("mid")).toBeNull();
+      expect(wide().queryByText("hub")).toBeNull();
     });
 
     it("should show the label and description of an inactive pill", () => {
@@ -282,13 +365,13 @@ describe("Diagram", () => {
           }}
         />,
       );
-      expect(screen.getByText("src")).toBeTruthy();
-      expect(screen.getByText("NI")).toBeTruthy();
+      expect(wide().getByText("src")).toBeTruthy();
+      expect(wide().getByText("NI")).toBeTruthy();
     });
 
     it("should color every pill tab in the primary color", () => {
       const { container } = render(<Diagram def={PILL} state={ZERO_CALC_STATE} />);
-      const tabs = [...container.querySelectorAll('rect[height="12"]')];
+      const tabs = [...layout(container, "wide").querySelectorAll('rect[height="12"]')];
       expect(tabs).toHaveLength(4);
       for (const tab of tabs) expect(tab.getAttribute("stroke")).toBe(PRIMARY);
     });

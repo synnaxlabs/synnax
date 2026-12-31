@@ -9,15 +9,17 @@
 
 import { NotFoundError } from "@synnaxlabs/client";
 import type { destructor } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
-import type { diagram } from "@/vis/diagram/aether";
 import { staleness } from "@/vis/staleness/aether";
 
 const readingZ = z.object({
-  /** value is the newest value of the source, or null for no data and NaN. */
+  /**
+   * value is the newest value of the source, or null for no data, for NaN, and for a
+   * number that is not in the unit of the source.
+   */
   value: z.number().nullable(),
   stale: z.boolean(),
 });
@@ -50,8 +52,8 @@ const own = <V>(r: Record<string, V>, key: string): V | undefined =>
   Object.hasOwn(r, key) ? r[key] : undefined;
 
 const read = (source: telem.NumberSource): number | null => {
-  const { data } = source.value();
-  return Number.isNaN(data) ? null : data;
+  const { data, mismatched } = source.value();
+  return Number.isNaN(data) || mismatched === true ? null : data;
 };
 
 const release = ({ source, staleness, stopListening }: Reader): void => {
@@ -66,7 +68,7 @@ const release = ({ source, staleness, stopListening }: Reader): void => {
  */
 export class SymbolNode
   extends aether.Leaf<typeof stateZ, {}, typeof methodsZ>
-  implements diagram.Element, aether.HandlersFromSchema<typeof methodsZ>
+  implements aether.HandlersFromSchema<typeof methodsZ>
 {
   static readonly TYPE = "SymbolNode";
   static readonly METHODS = methodsZ;

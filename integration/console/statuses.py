@@ -29,7 +29,6 @@ class StatusesClient(ResourceClient):
             search_placeholder=self.SEARCH_INPUT_PLACEHOLDER,
             static_view_name=self.STATIC_VIEW_NAME,
             tab_name="Status explorer",
-            tab_prefix="Statuses",
         )
 
     def _toolbar_ctx_menu_action(self, name: str, action_text: str) -> None:
@@ -41,7 +40,6 @@ class StatusesClient(ResourceClient):
         self.ctx_menu.action(item, action_text)
 
     def _select_explorer_statuses(self, names: list[str]) -> Locator:
-        """Select multiple explorer statuses via their checkbox labels."""
         return self.layout.select_items(names, get_item_fn=self.get_explorer_item)
 
     def create(
@@ -86,7 +84,6 @@ class StatusesClient(ResourceClient):
         return self.layout.locator_exists(self.get_explorer_item(name))
 
     def wait_for_removed_from_explorer(self, name: str) -> None:
-        """Wait for a status to be removed from the explorer."""
         self.layout.wait_for_hidden(self.get_explorer_item(name))
 
     def get_labels_in_explorer(self, name: str) -> list[str]:
@@ -171,7 +168,6 @@ class StatusesClient(ResourceClient):
         self.layout.show_resource_toolbar("Statuses")
 
     def hide_toolbar(self) -> None:
-        """Hide the statuses toolbar."""
         self.layout.close_left_toolbar()
 
     def get_toolbar_item(self, name: str) -> Locator:
@@ -184,7 +180,6 @@ class StatusesClient(ResourceClient):
         return self.layout.locator_exists(self.get_toolbar_item(name))
 
     def wait_for_removed_from_toolbar(self, name: str) -> None:
-        """Wait for a status to be removed from the toolbar."""
         self.show_toolbar()
         self.layout.wait_for_hidden(self.get_toolbar_item(name))
 

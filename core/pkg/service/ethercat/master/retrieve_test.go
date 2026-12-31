@@ -16,8 +16,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -30,7 +32,7 @@ var _ = Describe("Retrieve", func() {
 	BeforeEach(func(ctx SpecContext) {
 		env := racktestutil.OpenServices(ctx)
 		retrieveDB = env.DB
-		svc = MustOpen(master.OpenService(ctx, master.ServiceConfig{
+		svc = MustOpen(master.OpenService(ctx, hardware.Config{
 			DB:     retrieveDB,
 			Status: env.Status,
 		}))
@@ -46,8 +48,8 @@ var _ = Describe("Retrieve", func() {
 			}
 		})
 		Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[master.Key, master.Master]().
-				Entries(&created).
+			return gorp.NewCreate[master.Key, *master.Master]().
+				Entries(new(lo.ToSlicePtr(created))).
 				Exec(ctx, tx)
 		})).To(Succeed())
 		breaker = created[2]
@@ -59,23 +61,14 @@ var _ = Describe("Retrieve", func() {
 		return lo.Map(res, func(m master.Master, _ int) string { return m.Name })
 	}
 
-	DescribeTable(
-		"Should walk the masters by name, ignoring case",
-		func(ctx SpecContext, dir gorp.Direction, expected []string) {
-			q := svc.NewRetrieve().OrderBy(master.OrderByName(dir))
-			Expect(names(ctx, q)).To(Equal(expected))
+	svctestutil.DescribeNameOrder(
+		"masters",
+		master.OrderByName,
+		func(dir gorp.Direction) master.Order {
+			return master.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 		},
-		Entry("ascending", gorp.DirectionAsc, []string{"amber", "Breaker", "Valve"}),
-		Entry("descending", gorp.DirectionDesc, []string{"Valve", "Breaker", "amber"}),
-	)
-
-	DescribeTable(
-		"Should start strictly past the name and key",
-		func(ctx SpecContext, dir gorp.Direction, expected []string) {
-			o := master.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-			Expect(names(ctx, svc.NewRetrieve().OrderBy(o))).To(Equal(expected))
+		func(ctx SpecContext, o master.Order) []string {
+			return names(ctx, svc.NewRetrieve().OrderBy(o))
 		},
-		Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-		Entry("descending", gorp.DirectionDesc, []string{"amber"}),
 	)
 })

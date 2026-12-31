@@ -10,6 +10,7 @@
 package lineplot_test
 
 import (
+	"context"
 	"strings"
 	"uuid"
 
@@ -48,7 +49,7 @@ func plotChannel(ctx SpecContext) (channel.Channel, apilineplot.CreateRequest) {
 	})).To(Succeed())
 	return ch, apilineplot.CreateRequest{
 		LinePlots: defaults.Fill([]lineplot.LinePlot{{
-			Name:     "Plotted",
+			Name:     uuid.New().String(),
 			Project:  &proj.Key,
 			Channels: lineplot.Channels{Y1: []channel.Key{ch.Key()}},
 		}}),
@@ -59,7 +60,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should leave out the line plots that the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
-		u := newUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		granted := createLinePlot(ctx, "leave-out-granted")
 		createLinePlot(ctx, "leave-out-denied")
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), granted.ResourceID())
@@ -81,6 +82,44 @@ var _ = Describe("Retrieve", func() {
 })
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = newCreator(ctx)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), resource.ID{
+				Type: resource.TypeLineplot,
+			})
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apilineplot.CreateResponse, error) {
+			return create(KeyedCtx(AuthedCtx(ctx, u), key), apilineplot.CreateRequest{
+				LinePlots: defaults.Fill(
+					[]lineplot.LinePlot{{Name: name, Project: &proj.Key}},
+				),
+			})
+		}
+
+		It("Should return the same line plot for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			second := MustSucceed(send(ctx, key))
+			Expect(second.LinePlots).To(HaveLen(1))
+			Expect(second.LinePlots[0].Key).To(Equal(first.LinePlots[0].Key))
+			Expect(second.LinePlots[0].Name).To(Equal(key))
+		})
+
+		ItFailsStaleReplay(
+			send,
+			func(ctx context.Context, res apilineplot.CreateResponse) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.LinePlot.NewWriter(tx).Delete(ctx, res.LinePlots[0].Key)
+				})).To(Succeed())
+			},
+		)
+	})
+
 	It("Should stamp the dispatch key onto the create broadcast", func(
 		ctx SpecContext,
 	) {
@@ -103,7 +142,7 @@ var _ = Describe("Create", func() {
 	It("Should refuse the create without create on the line plot", func(
 		ctx SpecContext,
 	) {
-		u := newUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grant(ctx, access.ActionUpdate, u.ResourceID(), project.ResourceID(proj.Key))
 		lp := defaults.Fill(
 			lineplot.LinePlot{Key: uuid.New(), Name: "Denied", Project: &proj.Key},
@@ -165,8 +204,8 @@ var _ = Describe("Delete", func() {
 		lp lineplot.LinePlot
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = newUser(ctx)
-		lp = createLinePlot(ctx, "Deleted")
+		u = CreateUser(ctx, db, svc)
+		lp = createLinePlot(ctx, uuid.New().String())
 	})
 	deleteAs := func(ctx SpecContext) (struct{}, error) {
 		return del(AuthedCtx(ctx, u), apilineplot.DeleteRequest{
@@ -224,8 +263,8 @@ var _ = Describe("Dispatch", func() {
 		rec *Recorder[lineplot.Key, lineplot.Action]
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = newUser(ctx)
-		lp = createLinePlot(ctx, "Dispatched")
+		u = CreateUser(ctx, db, svc)
+		lp = createLinePlot(ctx, uuid.New().String())
 		rec = &Recorder[lineplot.Key, lineplot.Action]{}
 		DeferCleanup(svc.LinePlot.OnAction(rec.Record))
 	})
@@ -236,26 +275,29 @@ var _ = Describe("Dispatch", func() {
 			Actions:     acts,
 		})
 	}
-	rename := lineplot.NewSetAction(
-		lineplot.SetPayload{Path: []string{"name"}, Value: "Renamed"},
-	)
+	rename := func() lineplot.Action {
+		return lineplot.NewSetAction(lineplot.SetPayload{
+			Path: []string{"name"}, Value: "Renamed " + lp.Key.String(),
+		})
+	}
 	It(
 		"Should refuse a dispatch without update on the line plot and write nothing",
 		func(ctx SpecContext) {
-			Expect(dispatchAs(ctx, rename)).Error().
+			Expect(dispatchAs(ctx, rename())).Error().
 				To(Denied(u, access.ActionUpdate, lp.ResourceID()))
-			Expect(retrieveLinePlot(ctx, lp.Key).Name).To(Equal("Dispatched"))
+			Expect(retrieveLinePlot(ctx, lp.Key).Name).To(Equal(lp.Name))
 			Expect(rec.Snapshot()).To(BeEmpty())
 		},
 	)
 	It("Should stamp the dispatch key onto the action batch", func(ctx SpecContext) {
 		grant(ctx, access.ActionUpdate, u.ResourceID(), lp.ResourceID())
-		MustSucceed(dispatchAs(ctx, rename))
-		Expect(retrieveLinePlot(ctx, lp.Key).Name).To(Equal("Renamed"))
+		MustSucceed(dispatchAs(ctx, rename()))
+		Expect(retrieveLinePlot(ctx, lp.Key).Name).
+			To(Equal("Renamed " + lp.Key.String()))
 		Expect(rec.Snapshot()).To(HaveExactElements(SatisfyAll(
 			HaveField("Key", lp.Key),
 			HaveField("DispatchKey", "dk-dispatch"),
-			HaveField("Actions", []lineplot.Action{rename}),
+			HaveField("Actions", []lineplot.Action{rename()}),
 		)))
 	})
 })
@@ -323,14 +365,7 @@ var _ = Describe("Create in a group", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			u = newCreator(ctx)
-			dest = project.Project{Name: "Create destination"}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Project.NewWriter(tx).Create(ctx, &dest)
-			})).To(Succeed())
-			g = group.Group{Name: "Create destination", Parent: new(dest.ResourceID())}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Group.NewWriter(tx).Create(ctx, &g)
-			})).To(Succeed())
+			dest, g = CreateProjectGroup(ctx, db, svc)
 		})
 		createIn := func(
 			ctx SpecContext,
@@ -338,7 +373,7 @@ var _ = Describe("Create in a group", func() {
 		) (apilineplot.CreateResponse, error) {
 			return create(AuthedCtx(ctx, u), apilineplot.CreateRequest{
 				LinePlots: defaults.Fill([]lineplot.LinePlot{
-					{Project: carried, Name: "Elsewhere", Group: &g.Key},
+					{Project: carried, Name: uuid.New().String(), Group: &g.Key},
 				}),
 			})
 		}
@@ -378,7 +413,7 @@ var _ = Describe("Create in a group", func() {
 
 var _ = Describe("Create with an owner", func() {
 	It("Should refuse the create without update on the owner", func(ctx SpecContext) {
-		u := newUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grant(
 			ctx,
 			access.ActionCreate,
@@ -403,17 +438,10 @@ var _ = Describe("Dispatch of a move", func() {
 		rec    *Recorder[lineplot.Key, lineplot.Action]
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = newUser(ctx)
-		target = createLinePlot(ctx, "Moved")
-		g = createGroup(ctx, "Source")
-		dest = project.Project{Name: "Destination"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Project.NewWriter(tx).Create(ctx, &dest)
-		})).To(Succeed())
-		destG = group.Group{Name: "Destination", Parent: new(dest.ResourceID())}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Group.NewWriter(tx).Create(ctx, &destG)
-		})).To(Succeed())
+		u = CreateUser(ctx, db, svc)
+		target = createLinePlot(ctx, uuid.New().String())
+		g = createGroup(ctx, uuid.New().String())
+		dest, destG = CreateProjectGroup(ctx, db, svc)
 		rec = &Recorder[lineplot.Key, lineplot.Action]{}
 	})
 	setGroup := func(k group.Key) lineplot.Action {

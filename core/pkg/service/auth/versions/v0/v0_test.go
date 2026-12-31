@@ -19,9 +19,15 @@ import (
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("SecureCredentials", func() {
+	It("Should keep the stored name", func() {
+		Expect(types.Name[v0.SecureCredentials]()).To(Equal("SecureCredentials"))
+		Expect(types.Name[*v0.SecureCredentials]()).To(Equal("SecureCredentials"))
+	})
+
 	Describe("GorpKey", func() {
 		It("Should return the username", func() {
 			Expect(v0.SecureCredentials{Username: "root"}.GorpKey()).To(Equal("root"))
@@ -45,15 +51,15 @@ var _ = Describe("NormalizeKeys", func() {
 				e,
 			)
 			table := MustOpen(
-				gorp.OpenTable(ctx, gorp.TableConfig[string, v0.SecureCredentials]{
+				gorp.OpenTable(ctx, gorp.TableConfig[string, *v0.SecureCredentials]{
 					DB:         db,
 					Migrations: []gorp.Migration{v0.NormalizeKeys},
 				}),
 			)
 			var res v0.SecureCredentials
-			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[string, v0.SecureCredentials](e.GorpKey())).
-				Entry(&res).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(table.NewRetrieve().
+				Where(gorp.MatchKeys[string, *v0.SecureCredentials](e.GorpKey())),
+				&res).Exec(ctx, db)).To(Succeed())
 			Expect(res).To(Equal(e))
 			Expect(db.Get(legacy)).Error().To(MatchError(query.ErrNotFound))
 		},

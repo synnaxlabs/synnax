@@ -18,6 +18,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -26,6 +28,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/set"
@@ -43,9 +46,7 @@ func (c *itemCounter) EnterTopLevelItem(*parser.TopLevelItemContext) { c.count++
 
 func (c *itemCounter) EnterStatement(*parser.StatementContext) { c.count++ }
 
-func (c *itemCounter) EnterStageItem(*parser.StageItemContext) { c.count++ }
-
-func (c *itemCounter) EnterSequenceItem(*parser.SequenceItemContext) { c.count++ }
+func (c *itemCounter) EnterBodyItem(*parser.BodyItemContext) { c.count++ }
 
 func countItems(src string) int {
 	GinkgoHelper()
@@ -87,7 +88,7 @@ var _ = Describe("Fast parse", func() {
 		Entry(
 			"'(' on the next line of a declaration",
 			"func f() {\n y := a\n (b)\n}",
-			2,
+			3,
 		),
 		Entry(
 			"'(' that starts a flow after a declaration",
@@ -106,8 +107,9 @@ var _ = Describe("Fast parse", func() {
 		),
 	)
 
-	// A parse that reads to the end of the chain at each link takes 16 times as long
-	// for 4 times the links. Each length takes its fastest of three runs.
+	// A parse that reads to the end of the chain at each link takes 256 times as long
+	// for 16 times the links, and a linear parse 16 times. The bound of 64 is far from
+	// both. Each length takes its fastest of five runs, each after a GC.
 	DescribeTable(
 		"Should parse in time linear in the length of a chain",
 		func(
@@ -115,15 +117,16 @@ var _ = Describe("Fast parse", func() {
 		) {
 			fastest := func(n int) time.Duration {
 				best := time.Duration(math.MaxInt64)
-				for range 3 {
+				for range 5 {
+					runtime.GC()
 					start := time.Now()
 					parse(n)
 					best = min(best, time.Since(start))
 				}
 				return best
 			}
-			short, long := fastest(1_000), fastest(4_000)
-			Expect(long).To(BeNumerically("<", 8*short))
+			short, long := fastest(1_000), fastest(16_000)
+			Expect(long).To(BeNumerically("<", 64*short))
 		},
 		Entry("'-'", func(n int) { MustSucceed(parser.Parse(chain("x - ")(n))) }),
 		Entry("calls", func(n int) { MustSucceed(parser.Parse(chain("x(1) + ")(n))) }),
@@ -182,7 +185,12 @@ var entries = []entry{
 	},
 }
 
-// syntaxErrors collects each syntax error as its position and message.
+// longExpected matches a set of more than 3 expected tokens at the end of an ANTLR
+// message, which the parser leaves out.
+var longExpected = regexp.MustCompile(` expecting \{.*(, .*){3,}\}$`)
+
+// syntaxErrors collects each syntax error as its position and message, with no long set
+// of expected tokens.
 type syntaxErrors struct {
 	*antlr.DefaultErrorListener
 	errs []string
@@ -195,7 +203,52 @@ func (s *syntaxErrors) SyntaxError(
 	msg string,
 	_ antlr.RecognitionException,
 ) {
+	msg = longExpected.ReplaceAllString(msg, "")
 	s.errs = append(s.errs, fmt.Sprintf("%d:%d syntax error: %s", line-1, column, msg))
+}
+
+// markCallParens gives the type CALL_LPAREN to each '(' that touches its operand.
+func markCallParens(tokens []antlr.Token) {
+	var back [2]int
+	var prev antlr.Token
+	for i, t := range tokens {
+		if t.GetChannel() != antlr.TokenDefaultChannel {
+			continue
+		}
+		if t.GetTokenType() == parser.ArcLexerLPAREN && prev != nil &&
+			prev.GetStop()+1 == t.GetStart() && endsOperand(back) {
+			marked := antlr.CommonTokenFactoryDEFAULT.Create(
+				t.GetSource(),
+				parser.ArcParserCALL_LPAREN,
+				"",
+				t.GetChannel(),
+				t.GetStart(),
+				t.GetStop(),
+				t.GetLine(),
+				t.GetColumn(),
+			)
+			marked.SetTokenIndex(t.GetTokenIndex())
+			tokens[i] = marked
+		}
+		back, prev = [2]int{back[1], t.GetTokenType()}, t
+	}
+}
+
+// endsOperand reports whether a call can follow the last of the two types in back.
+func endsOperand(back [2]int) bool {
+	switch back[1] {
+	case parser.ArcLexerIDENTIFIER:
+		return back[0] != parser.ArcLexerFUNC && back[0] != parser.ArcLexerSTAGE &&
+			back[0] != parser.ArcLexerSEQUENCE
+	case parser.ArcLexerFOR:
+		return back[0] == parser.ArcLexerDOT
+	case parser.ArcLexerRPAREN, parser.ArcLexerRBRACKET,
+		parser.ArcLexerINTEGER_LITERAL, parser.ArcLexerFLOAT_LITERAL,
+		parser.ArcLexerSTR_LITERAL, parser.ArcLexerSTR_LITERAL_MULTI,
+		parser.ArcLexerCHANNEL_PATH, parser.ArcLexerTRUE, parser.ArcLexerFALSE:
+		return true
+	}
+	return false
 }
 
 // exactParse parses src with plain SLL prediction, and again with LL prediction when
@@ -211,6 +264,8 @@ func exactParse(src string, rule func(*parser.ArcParser) antlr.ParseTree) (
 	lexer.AddErrorListener(errs)
 	stream := antlr.NewCommonTokenStream(lexer, 0)
 	stream.Fill()
+	markCallParens(stream.GetAllTokens())
+	parser.MarkStructBraces(stream.GetAllTokens())
 	sll := &syntaxErrors{}
 	p := parser.NewArcParser(stream)
 	p.RemoveErrorListeners()
@@ -224,6 +279,17 @@ func exactParse(src string, rule func(*parser.ArcParser) antlr.ParseTree) (
 		p.AddErrorListener(errs)
 		p.GetInterpreter().SetPredictionMode(antlr.PredictionModeLL)
 		tree = rule(p)
+	}
+	if next := stream.LT(1); len(errs.errs) == 0 &&
+		next.GetTokenType() != antlr.TokenEOF {
+		errs.SyntaxError(
+			nil,
+			next,
+			next.GetLine(),
+			next.GetColumn(),
+			"extraneous input '"+next.GetText()+"' expecting <EOF>",
+			nil,
+		)
 	}
 	return tree, errs.errs
 }
@@ -275,6 +341,18 @@ func expectSameAsExact(e entry, src string) {
 	GinkgoHelper()
 	want, wantErrs := exactParse(src, e.parser)
 	tree, diag := e.parse(src)
+	// A space before a paren ends the parse before the fast parse and the exact one.
+	if diag != nil && (*diag)[0].Code == codes.ParenSpacing.Code {
+		return
+	}
+	if diag != nil && (*diag)[0].Code == codes.BraceSpacing.Code {
+		return
+	}
+	// A reserved word that is a name has an error in place of the ones of the grammar.
+	if diag != nil && strings.Contains((*diag)[0].Message, "is a reserved word") {
+		Expect(wantErrs).ToNot(BeEmpty(), "%s: %q", e.name, src)
+		return
+	}
 	if diag != nil {
 		Expect(diagnosticStrings(diag)).To(
 			Equal(append([]string{}, wantErrs...)),

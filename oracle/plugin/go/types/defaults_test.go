@@ -10,6 +10,7 @@
 package types_test
 
 import (
+	"fmt"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -17,6 +18,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/go/types"
 	. "github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 )
 
 var _ = Describe("SetDefaults and Validate generation", func() {
@@ -75,7 +77,7 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 		ExpectContent(resp, "types.gen.go").ToContain(
 			`"github.com/synnaxlabs/x/validate"`,
 			"func (c Cfg) Validate() error {",
-			`validate.New("Cfg")`,
+			`validate.New()`,
 			"!c.Level.IsValid()",
 		)
 	})
@@ -183,6 +185,33 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 	)
 
 	It(
+		"Should key enum validation of a camelCase field by its wire name",
+		func() {
+			source := `
+			@go output "core/pkg/service/x"
+
+			Level enum {
+				h1 = "h1"
+				h2 = "h2"
+			}
+
+			Cfg struct {
+				labelLevel Level
+				keyLevels  map<Level, string>
+			}
+		`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"`json:\"label_level\" msgpack:\"label_level\"`",
+				`v.Ternaryf("label_level", !c.LabelLevel.IsValid(), `+
+					`"invalid label_level: %v", c.LabelLevel)`,
+				`v.Ternaryf("key_levels", !key.IsValid(), `+
+					`"invalid key_levels key: %v", key)`,
+			)
+		},
+	)
+
+	It(
 		"Should validate an optional enum only when it is present",
 		func() {
 			source := `
@@ -283,7 +312,7 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			resp := MustGenerate(source, "x", loader, goPlugin)
 			ExpectContent(resp, "types.gen.go").ToContain(
 				"func (vo Volume) Validate() error {",
-				`v := validate.New("Volume")`,
+				`v := validate.New()`,
 				"!vo.Level.IsValid()",
 			)
 		},
@@ -311,6 +340,113 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			ExpectContent(resp, "types.gen.go").ToContain(
 				"func (in Index) Validate() error {",
 				"in.Items[i].Validate()",
+			)
+		},
+	)
+
+	It(
+		"Should escape a widened receiver that is a Go keyword",
+		func() {
+			source := `
+			@go output "core/pkg/service/x"
+
+			Level enum {
+				h1 = "h1"
+			}
+
+			Item struct {
+				level Level
+			}
+
+			IfBlock struct {
+				items Item[]
+			}
+		`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").
+				ToBeValidGoSource().
+				ToContain("func (ifVal IfBlock) Validate() error {")
+		},
+	)
+
+	It(
+		"Should widen the receiver when the type name would collide with a check index",
+		func() {
+			source := `
+			@go output "core/pkg/service/x"
+
+			Point struct {
+				x float64
+			}
+
+			Index struct {
+				points Point[] { @validate increasing x }
+			}
+
+			Inventory struct {
+				points Point[] { @validate unique x }
+			}
+		`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"func (in Index) Validate() error {",
+				"return in.Points[i-1].X < in.Points[i].X",
+				"func (in Inventory) Validate() error {",
+				"return in.Points[i].X",
+			)
+		},
+	)
+
+	It(
+		"Should widen the receiver when the type name would collide with a nested loop index",
+		func() {
+			source := `
+			@go output "core/pkg/service/x"
+
+			Level enum {
+				h1 = "h1"
+			}
+
+			Item struct {
+				level Level
+			}
+
+			Items = Item[]
+
+			Joint struct {
+				grid Items[]
+			}
+		`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"func (jo Joint) Validate() error {",
+				"jo.Grid[i][j].Validate()",
+			)
+		},
+	)
+
+	It(
+		"Should keep a one-letter j receiver when only a single loop declares an index",
+		func() {
+			source := `
+			@go output "core/pkg/service/x"
+
+			Level enum {
+				h1 = "h1"
+			}
+
+			Item struct {
+				level Level
+			}
+
+			Job struct {
+				items Item[]
+			}
+		`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"func (j Job) Validate() error {",
+				"j.Items[i].Validate()",
 			)
 		},
 	)
@@ -483,6 +619,73 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			},
 		)
 
+		It("Should set a component that the struct inherits", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Parent struct {
+					p int32
+				}
+
+				Child struct extends Parent {
+					c int32
+				}
+
+				Holder struct {
+					x Child = { p = 5, c = 3 }
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"func (h *Holder) SetDefaults() {\n\th.X.P = 5\n\th.X.C = 3\n}",
+			)
+		})
+
+		It("Should allocate an optional component before setting it", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Inner struct {
+					v int32
+				}
+
+				Axis struct {
+					tick  int32?
+					inner Inner?
+				}
+
+				Axes struct {
+					x1 Axis = { tick = 5, inner = { v = 3 } }
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"func (a *Axes) SetDefaults() {\n" +
+					"\t{\n\t\tvar v0 *int32\n\t\tv0 = new(int32(5))\n" +
+					"\t\ta.X1.Tick = v0\n\t}\n" +
+					"\t{\n\t\tvar v0 *Inner\n\t\tv0 = &Inner{}\n\t\tv0.V = 3\n" +
+					"\t\ta.X1.Inner = v0\n\t}\n}",
+			)
+		})
+
+		It("Should allocate an optional fixed-size array component", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Axis struct {
+					pts int32[2]?
+				}
+
+				Axes struct {
+					x1 Axis = { pts = [1, 2] }
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"var v0 *[2]int32\n\t\tv0 = &[2]int32{1, 2}\n\t\ta.X1.Pts = v0",
+			).ToBeValidGoSource()
+		})
+
 		It("Should ignore an all-zero struct default", func() {
 			source := `
 				@go output "core/pkg/service/x"
@@ -540,6 +743,27 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			)
 		})
 
+		It("Should fill an array default through an alias", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Level enum {
+					h1 = "h1"
+					h2 = "h2"
+				}
+
+				Levels = Level[]
+
+				Cfg struct {
+					levels Levels = [h2, h1]
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"c.Levels = Levels{LevelH2, LevelH1}",
+			)
+		})
+
 		It("Should fill an array default of objects", func() {
 			source := `
 				@go output "core/pkg/service/x"
@@ -573,6 +797,60 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 					"v0 := Box[int64]{}",
 					"v0.Value = new(int64(7))",
 					"c.Boxes = []Box[int64]{v0}",
+				)
+			},
+		)
+
+		It(
+			"Should bind a generic struct's type arguments in a struct default",
+			func() {
+				source := `
+				@go output "core/pkg/service/x"
+
+				Mode enum {
+					a = "a"
+					b = "b"
+				}
+
+				Inner struct { name string }
+
+				Box struct<T> { value T }
+
+				Cfg struct {
+					box   Box<Inner> = { value = { name = "x" } }
+					mode  Box<Mode> = { value = b }
+					names Box<string[]> = { value = ["y"] }
+				}
+			`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					`c.Box.Value.Name = "x"`,
+					"c.Mode.Value = ModeB",
+					`c.Names.Value = []string{"y"}`,
+				)
+			},
+		)
+
+		It(
+			"Should give a defaulted type parameter its default in a struct default",
+			func() {
+				source := `
+				@go output "core/pkg/service/x"
+
+				Inner struct { name string }
+
+				Box struct<T = Inner> { value T }
+
+				Cfg struct {
+					box  Box = { value = { name = "x" } }
+					boxes Box[] = [{ value = { name = "y" } }]
+				}
+			`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					"Value Inner",
+					`c.Box.Value.Name = "x"`,
+					`v0.Value.Name = "y"`,
 				)
 			},
 		)
@@ -1185,6 +1463,23 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 					ToNotContain(`NotEmptyString`)
 			},
 		)
+
+		It("Should check a present optional uuid for non_nil", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Cfg struct {
+					role uuid? {
+						@validate non_nil
+					}
+					owner uuid?
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").
+				ToContain(`v.NonZero("role", *c.Role)`).
+				ToNotContain(`v.NonZero("owner"`)
+		})
 
 		It("Should emit NotEmptySlice for a required list", func() {
 			source := `
@@ -1935,6 +2230,173 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			)
 		})
 
+		Describe("lte", func() {
+			It("Should fit absent defaults after the decode and check a save", func() {
+				source := `
+					@go output "core/pkg/service/x"
+
+					Base struct {
+						sample_rate float64 = 10 {
+							@validate gt  0
+							@validate max 1000
+						}
+						stream_rate float64 = 5 {
+							@validate lte sample_rate
+							@validate min 0
+							@validate max 1000
+						}
+					}
+
+					Child struct extends Base {
+						sample_rate float64 = 50
+						stream_rate float64 = 25
+						name        string
+					}
+				`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				const decode = `
+	var pair0 defaults.AtMost[float64]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&c.StreamRate, &c.SampleRate)
+	}
+	if err := %s; err != nil {
+		return err
+	}
+	pair0.Fill(func(v float64) bool {
+		return v >= 0 && v <= 1000 && v > 0
+	})
+	return nil`
+				ExpectContent(resp, "types.gen.go").ToContain(
+					`	fresh := reflect.ValueOf(*c).IsZero()
+	if fresh {
+		c.SetDefaults()
+	}`+fmt.Sprintf(decode, "json.UnmarshalDecode(dec, (*plain)(c))"),
+					fmt.Sprintf(decode, "dec.Decode((*plain)(c))"),
+					`func (b Base) ValidateSave() error {
+	v := validate.New()
+	v.TernaryLinked(
+		"stream_rate",
+		b.StreamRate > b.SampleRate,
+		"must be less than or equal to the sample rate",
+		"sample_rate",
+	)
+	return v.Error()
+}`,
+				).ToNotContain(
+					`func (b *Base) UnmarshalJSONFrom`,
+					`func (c Child) ValidateSave`,
+				)
+			})
+		})
+
+		Describe("max_samples_per_read", func() {
+			It("Should check the samples of the struct items that count", func() {
+				source := `
+					@go output "core/pkg/service/x"
+
+					Chan struct {
+						disabled bool = false
+					}
+
+					Cfg struct {
+						sample_rate float64
+						stream_rate float64
+						channels    Chan[]
+
+						@validate max_samples_per_read 100 sample_rate stream_rate channels unless disabled
+					}
+
+					All struct {
+						sample_rate float64
+						stream_rate float64
+						channels    Chan[]
+
+						@validate max_samples_per_read 100 sample_rate stream_rate channels
+					}
+				`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					`func (c Cfg) Validate() error {`,
+					`v.MaxSamplesPerRead(
+		"sample_rate",
+		float64(c.SampleRate),
+		float64(c.StreamRate),
+		len(c.Channels),
+		func(i int) bool { return !c.Channels[i].Disabled },
+		100,
+		"must be at most 100 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+	)`,
+					`func (a All) Validate() error {`,
+					`		len(a.Channels),
+		nil,
+		100,`,
+				)
+			})
+
+			It("Should read the flag of union items through their base", func() {
+				source := `
+					@go output "core/pkg/service/x"
+
+					Base struct {
+						enabled bool
+					}
+
+					Chan union on type extends Base {
+						a {}
+						b {}
+					}
+
+					Cfg struct {
+						sample_rate float64
+						stream_rate float64
+						channels    Chan[]
+
+						@validate max_samples_per_read 100 sample_rate stream_rate channels if enabled
+					}
+				`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					`func(i int) bool { return c.Channels[i].Base().Enabled },`,
+				)
+			})
+
+			It("Should switch on the variant of union items with no base", func() {
+				source := `
+					@go output "core/pkg/service/x"
+
+					Base struct {
+						disabled bool = false
+						port     uint16
+					}
+
+					Chan union on type extends Base {
+						a {}
+						b { -port }
+					}
+
+					Cfg struct {
+						sample_rate float64
+						stream_rate float64
+						channels    Chan[]
+
+						@validate max_samples_per_read 100 sample_rate stream_rate channels unless disabled
+					}
+				`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					`		func(i int) bool {
+			switch item := c.Channels[i].Variant.(type) {
+			case AChan:
+				return !item.Disabled
+			case BChan:
+				return !item.Disabled
+			}
+			return true
+		},`,
+				)
+			})
+		})
+
 		It("Should check each unique rule of a list", func() {
 			source := `
 				@go output "core/pkg/service/x"
@@ -2154,7 +2616,7 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 				resp := MustGenerate(source, "x", loader, goPlugin)
 				ExpectContent(resp, "types.gen.go").ToContain(
 					"func (u Window) Validate() error {\n" +
-						"\tv := validate.New(\"Window\")\n" +
+						"\tv := validate.New()\n" +
 						"\tv.Ternary(\"variant\", u.Variant == nil, \"required\")\n" +
 						"\treturn v.Error()\n}",
 				)
@@ -2333,6 +2795,49 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			)
 		})
 
+		It("Should parse a uuid key that a union literal sets", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/x"
+
+				Key = uuid
+
+				Ref union on type {
+					named {
+						key Key
+					}
+					fixed {
+						size uint8
+					}
+				}
+
+				Title struct {
+					style Ref = {
+						type = "named",
+						key = "7b0b5b0e-6f0a-4f0e-9a53-0d8a3a1c9f01"
+					}
+				}
+			`, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				`"uuid"`,
+				"v0 := NamedRef{}",
+				`v0.Key = Key(uuid.MustParse("7b0b5b0e-6f0a-4f0e-9a53-0d8a3a1c9f01"))`,
+				"t.Style.Variant = v0",
+			)
+		})
+
+		It("Should parse the default of a uuid field", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/x"
+
+				Holder struct {
+					id uuid = "7b0b5b0e-6f0a-4f0e-9a53-0d8a3a1c9f01"
+				}
+			`, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				`h.ID = uuid.MustParse("7b0b5b0e-6f0a-4f0e-9a53-0d8a3a1c9f01")`,
+			)
+		})
+
 		It("Should fill a union literal nested in a variant", func() {
 			nested := `
 				@go output "core/pkg/service/x"
@@ -2414,6 +2919,81 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 					"v0.Meta = &Meta{}",
 					`v0.Meta.Name = "m"`,
 					"l.Range.Variant = v0",
+				)
+			},
+		)
+
+		It(
+			"Should set the defaults of the structs a literal default builds",
+			func() {
+				source := `
+				@go output "core/pkg/service/x"
+
+				Tab struct {
+					name string
+					size int64 = 5
+				}
+
+				Node union on variant {
+					leaf {
+						meta Tab?
+					}
+					split {
+						size int64
+					}
+				}
+
+				Panel struct {
+					root Node  = { variant = "leaf", meta = { name = "m" } }
+					tabs Tab[] = [{ name = "a" }]
+				}
+			`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					"v0.Meta = &Tab{}\n\t\tv0.Meta.SetDefaults()\n"+
+						"\t\tv0.Meta.Name = \"m\"",
+					"v0 := Tab{}\n\t\tv0.SetDefaults()\n\t\tv0.Name = \"a\"",
+				)
+			},
+		)
+
+		It(
+			"Should fill the default groups of the structs a literal default builds",
+			func() {
+				source := `
+				@go output "core/pkg/service/x"
+
+				Bounds struct {
+					lower float64  = 0 { @default group "range" }
+					upper float64  = 1 { @default group "range" }
+					tags  string[] = ["t"]
+				}
+
+				Node union on variant {
+					leaf {
+						bounds Bounds?
+					}
+					split {
+						size int64
+					}
+				}
+
+				Panel struct {
+					root   Node     = { variant = "leaf", bounds = { lower = 2 } }
+					bounds Bounds[] = [{ upper = 3, tags = [] }]
+				}
+			`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					"v0.Bounds = &Bounds{}\n"+
+						"\t\tv0.Bounds.SetUngroupedDefaults()\n"+
+						"\t\tv0.Bounds.Lower = 2\n"+
+						"\t\tv0.Bounds.DefaultGroups()\n",
+					"v0 := Bounds{}\n"+
+						"\t\tv0.SetUngroupedDefaults()\n"+
+						"\t\tv0.Upper = 3\n"+
+						"\t\tv0.Tags = nil\n"+
+						"\t\tv0.DefaultGroups()\n",
 				)
 			},
 		)
@@ -2717,7 +3297,7 @@ var _ = Describe("Decode-time default generation", func() {
 			Outer struct { ` + field + ` }
 		`
 			table, diag := Analyze(source, "x", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			req := &plugin.Request{Resolutions: table}
 			Expect(goPlugin.Generate(req)).Error().To(MatchError(ContainSubstring(
 				"Outer.items: Base has defaults and another struct embeds it, so it " +
@@ -2750,7 +3330,7 @@ var _ = Describe("Decode-time default generation", func() {
 			Page struct<T> extends Base { items T[] }
 		`
 			table, diag := Analyze(source, "x", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			req := &plugin.Request{Resolutions: table}
 			Expect(goPlugin.Generate(req)).Error().To(MatchError(ContainSubstring(
 				"Page.Base: Base has defaults and another struct embeds it",
@@ -2768,7 +3348,7 @@ var _ = Describe("Decode-time default generation", func() {
 			Node struct<T> { kids Node<Box<T>>[] }
 		`
 			table, diag := Analyze(source, "x", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			req := &plugin.Request{Resolutions: table}
 			Expect(goPlugin.Generate(req)).Error().To(MatchError(ContainSubstring(
 				"Node.kids: Node instantiates itself without end",
@@ -2822,7 +3402,7 @@ var _ = Describe("Decode-time default generation", func() {
 			Page struct<T> { meta Base items T[] }
 		`
 			table, diag := Analyze(source, "x", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			req := &plugin.Request{Resolutions: table}
 			Expect(goPlugin.Generate(req)).Error().To(MatchError(ContainSubstring(
 				"Page.meta: Base has defaults and another struct embeds it",
@@ -2845,7 +3425,7 @@ var _ = Describe("Decode-time default generation", func() {
 			}
 		`
 			table, diag := Analyze(source, "x", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			req := &plugin.Request{Resolutions: table}
 			Expect(goPlugin.Generate(req)).Error().To(MatchError(ContainSubstring(
 				"BoxShape.items: Base has defaults and another struct embeds it, so " +
@@ -3134,7 +3714,7 @@ var _ = Describe("Decode-time default generation", func() {
 				x int32
 				y int32
 			}
-			Parent struct { pos XY = { x = 5 } }
+			Parent struct { pos XY = { x = 5, y = 0 } }
 			Child struct extends Parent { pos XY = { x = 0, y = 3 } }
 		`
 			resp := MustGenerate(source, "x", loader, goPlugin)

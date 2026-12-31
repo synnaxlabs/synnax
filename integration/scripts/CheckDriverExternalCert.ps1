@@ -32,7 +32,7 @@ Copy-Item "$work\foreign\node.crt", "$work\foreign\node.key" -Destination "$work
 
 Write-Host "Starting Synnax with an externally issued certificate on localhost:$port..."
 $log = "$work\core.log"
-$cmdArgs = "/c `"`"$binary`" start -m -d `"$work\data`" --listen localhost:$port --certs-dir `"$work\certs`" --log-file-path `"$work\logs\synnax.log`" > `"$log`" 2>&1`""
+$cmdArgs = "/c `"`"$binary`" start -m --password synnax-test-password -d `"$work\data`" --listen localhost:$port --certs-dir `"$work\certs`" --log-file-path `"$work\logs\synnax.log`" > `"$log`" 2>&1`""
 $process = Start-Process -FilePath "cmd.exe" -ArgumentList $cmdArgs -WindowStyle Hidden -PassThru
 
 try {

@@ -6,7 +6,7 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 `select` is a built-in function, so it needs no `import`.
@@ -29,8 +29,8 @@ In this example, `vlv_open` is a `boolean` channel:
 
 ```arc channels="vlv_open, open_cmd, close_cmd"
 vlv_open -> select() -> {
-    true: 1 -> open_cmd,
-    false: 1 -> close_cmd
+    true: open_cmd,
+    false: close_cmd
 }
 ```
 

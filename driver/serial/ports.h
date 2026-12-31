@@ -13,23 +13,24 @@
 #include <string>
 #include <utility>
 
-#include "client/cpp/serial/types.gen.h"
 #include "x/cpp/errors/errors.h"
 
 #include "driver/bus/device.h"
-#include "driver/bus/holders.h"
+#include "driver/common/holders.h"
+#include "driver/serial/settings.h"
 #include "driver/transport/connection.h"
 
 namespace driver::serial {
-/// @brief Device is a serial device that tasks run on.
-using Device = bus::Device<synnax::serial::Properties>;
+/// @brief Device is a serial port that tasks run on. Its key is the key of the port,
+/// and its properties are the settings that open the port.
+using Device = bus::Device<Settings>;
 
 /// @brief Ports shares the serial ports of an integration among its tasks. Each open
 /// port belongs to one device, whatever path names it. It is safe for concurrent use.
 class Ports {
     transport::Connections connections;
     /// @brief devices holds each open port for its device.
-    std::shared_ptr<bus::Holders> devices = std::make_shared<bus::Holders>();
+    std::shared_ptr<common::Holders> devices = std::make_shared<common::Holders>();
 
 public:
     /// @brief acquires the connection to the port of dev, and opens the port when no

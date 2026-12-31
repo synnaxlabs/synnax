@@ -11,7 +11,7 @@ import { deep, type record, TimeStamp } from "@synnaxlabs/x";
 import { render, renderHook } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Form } from "@/form";
 
@@ -57,6 +57,7 @@ const mockOverride: Form.ContextValue = {
   validateAsync: async () => false,
   has: () => false,
   setStatus: () => {},
+  clearDraft: () => {},
   clearStatus: () => {},
   clearStatuses: () => {},
   addCheck: () => () => {},
@@ -125,7 +126,6 @@ describe("useContext", () => {
 
   describe("override behavior", () => {
     it("should use override even when context is null", () => {
-      // This should not throw even though we're outside a Form context
       const { result } = renderHook(() => Form.useContext(mockOverride));
 
       expect(result.current).toBe(mockOverride);

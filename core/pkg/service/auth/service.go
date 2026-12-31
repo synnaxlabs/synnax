@@ -10,8 +10,8 @@
 package auth
 
 import (
+	"cmp"
 	"context"
-	"crypto/subtle"
 	"maps"
 	"runtime/pprof"
 	"slices"
@@ -19,6 +19,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v3"
@@ -45,7 +46,13 @@ type ServiceConfig struct {
 	// Authenticators checks proofs, one per accepted method.
 	//
 	// [REQUIRED]
-	Authenticators map[Method]Authenticator
+	Authenticators Authenticators
+	// Disabled reports whether a subject cannot log in. The Service checks it in the
+	// transaction that opens each session. A disabled subject keeps its open sessions,
+	// so whoever disables it also ends them.
+	//
+	// [OPTIONAL] - Defaults to no disabled subjects.
+	Disabled func(ctx context.Context, tx gorp.Tx, subject resource.ID) (bool, error)
 	// IdleTimeout ends a session that no request has used for this long.
 	//
 	// [OPTIONAL] - Defaults to [DefaultIdleTimeout].
@@ -74,7 +81,12 @@ const DefaultIdleTimeout = 7 * 24 * time.Hour
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
-	c.Authenticators = override.Nil(c.Authenticators, other.Authenticators)
+	c.Authenticators = override.If(
+		c.Authenticators,
+		other.Authenticators,
+		len(other.Authenticators.Methods()) > 0,
+	)
+	c.Disabled = override.Nil(c.Disabled, other.Disabled)
 	c.IdleTimeout = override.Numeric(c.IdleTimeout, other.IdleTimeout)
 	c.Clock = override.Nil(c.Clock, other.Clock)
 	c.HoldCheckInterval = override.Numeric(c.HoldCheckInterval, other.HoldCheckInterval)
@@ -83,9 +95,13 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("auth")
+	v := validate.New()
 	v.NotNil("db", c.DB)
-	v.Ternary("authenticators", len(c.Authenticators) == 0, "must not be empty")
+	v.Ternary(
+		"authenticators",
+		len(c.Authenticators.Methods()) == 0,
+		"must not be empty",
+	)
 	v.Positive("idle_timeout", c.IdleTimeout)
 	v.NotNil("clock", c.Clock)
 	v.Positive("hold_check_interval", c.HoldCheckInterval)
@@ -95,7 +111,8 @@ func (c ServiceConfig) Validate() error {
 // Service logs subjects in and checks the session tokens their requests carry.
 type Service struct {
 	cfg        ServiceConfig
-	table      *gorp.Table[SessionKey, Session]
+	table      *gorp.Table[SessionKey, *Session]
+	ended      *gorp.Table[SessionKey, *EndedSession]
 	indexes    indexes
 	disconnect observe.Disconnect
 	// guard orders Run against Close.
@@ -132,7 +149,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	s := &Service{cfg: cfg, indexes: newIndexes()}
 	s.mu.holds = make(map[SessionKey]*hold)
 	s.mu.seen = make(map[SessionKey]telem.TimeStamp)
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[SessionKey, Session]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[SessionKey, *Session]{
 		DB:              cfg.DB,
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),
@@ -140,6 +157,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, err
+	}
+	if s.ended, err = gorp.OpenTable(ctx, gorp.TableConfig[SessionKey, *EndedSession]{
+		DB:              cfg.DB,
+		Instrumentation: cfg.Instrumentation,
+	}); err != nil {
+		return nil, errors.Combine(err, s.table.Close())
 	}
 	s.disconnect = s.table.Observe().OnChange(s.endDeletedHolds)
 	return s, nil
@@ -203,13 +226,14 @@ func (s *Service) Close() error {
 		return err
 	}
 	s.disconnect()
-	return s.table.Close()
+	return errors.Combine(s.ended.Close(), s.table.Close())
 }
 
 // Hold marks the session as kept open by a stream. A held session counts as active, so
 // it never idles out, and every Sweep writes its activity. The returned channel closes
 // when the session ends, by revocation or by a sweep. The caller must call release when
-// the stream closes. Hold returns [ErrInvalidToken] when no session has the key.
+// the stream closes. Hold returns [ErrInvalidToken], or the error that says why the
+// session ended, when no session has the key.
 func (s *Service) Hold(
 	ctx context.Context,
 	key SessionKey,
@@ -233,17 +257,15 @@ func (s *Service) Hold(
 		})
 	}
 	// registered before the lookup, so a deletion in between still ends the hold
-	var exists bool
-	err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		exists, err = s.NewRetrieve().Where(MatchKeys(key)).Exists(ctx, snap)
-		return err
-	})
-	if err != nil || !exists {
-		release()
-		if err != nil {
-			return nil, nil, err
+	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		exists, err := s.NewRetrieve().Where(MatchKeys(key)).Exists(ctx, snap)
+		if err != nil || exists {
+			return err
 		}
-		return nil, nil, ErrInvalidToken
+		return s.endedErr(ctx, snap, key, func([]byte) bool { return true })
+	}); err != nil {
+		release()
+		return nil, nil, err
 	}
 	return h.ended, release, nil
 }
@@ -258,8 +280,9 @@ func (s *Service) CheckHolds(ctx context.Context) error {
 		return nil
 	}
 	var (
-		live  set.Set[SessionKey]
-		stale []SessionKey
+		live    set.Set[SessionKey]
+		stale   []SessionKey
+		changed []SessionKey
 	)
 	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		var sessions []Session
@@ -271,14 +294,16 @@ func (s *Service) CheckHolds(ctx context.Context) error {
 		}
 		live = make(set.Set[SessionKey], len(sessions))
 		for _, e := range sessions {
-			current, err := s.current(ctx, snap, e)
-			if err != nil {
-				return err
-			}
-			if current {
+			err := s.assertCurrent(ctx, snap, e)
+			switch {
+			case err == nil:
 				live.Add(e.Key)
-			} else {
+			case errors.Is(err, errPasswordChanged):
+				changed = append(changed, e.Key)
+			case errors.Is(err, ErrInvalidToken):
 				stale = append(stale, e.Key)
+			default:
+				return err
 			}
 		}
 		return nil
@@ -287,6 +312,11 @@ func (s *Service) CheckHolds(ctx context.Context) error {
 	}
 	if len(stale) > 0 {
 		if err := s.logOut(ctx, stale...); err != nil {
+			return err
+		}
+	}
+	if len(changed) > 0 {
+		if err := s.revoke(ctx, EndReasonPasswordChanged, changed...); err != nil {
 			return err
 		}
 	}
@@ -306,8 +336,8 @@ func (s *Service) version(
 	snap gorp.Snapshot,
 	credential uuid.UUID,
 ) (telem.TimeStamp, error) {
-	for _, a := range s.cfg.Authenticators {
-		v, err := a.Version(ctx, snap, credential)
+	for _, m := range s.cfg.Authenticators.Methods() {
+		v, err := s.cfg.Authenticators.get(m).Version(ctx, snap, credential)
 		if !errors.Is(err, query.ErrNotFound) {
 			return v, err
 		}
@@ -315,19 +345,57 @@ func (s *Service) version(
 	return 0, errors.Wrapf(query.ErrNotFound, "credential %s", credential)
 }
 
-// current returns true when the session holds the current version of its credential in
-// snap. A session's version never changes after login. A session whose method is off,
-// or whose credential no longer logs in, is never current.
-func (s *Service) current(
+// assertCurrent returns nil when the session holds the current version of its
+// credential in snap. It returns [errPasswordChanged] when the version is an older one,
+// as a new API key secret keeps its sessions through SetCredentialVersion, and
+// [ErrInvalidToken] when the method is off or the credential no longer logs in.
+func (s *Service) assertCurrent(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	session Session,
-) (bool, error) {
+) error {
 	v, err := s.version(ctx, snap, session.Credential)
 	if errors.Is(err, query.ErrNotFound) || errors.Is(err, ErrInvalidCredentials) {
-		return false, nil
+		return ErrInvalidToken
 	}
-	return err == nil && session.CredentialVersion == v, err
+	if err != nil {
+		return err
+	}
+	if session.CredentialVersion != v {
+		return errPasswordChanged
+	}
+	return nil
+}
+
+// endedErr returns why a session ended: [errSessionRevoked], [errPasswordChanged], or
+// [ErrInvalidToken] when the Core holds no reason or holder refuses the hash of its
+// secret.
+func (s *Service) endedErr(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key SessionKey,
+	holder func(hash []byte) bool,
+) error {
+	var e EndedSession
+	if err := gorp.BindValue(s.ended.NewRetrieve().
+		Where(gorp.MatchKeys[SessionKey, *EndedSession](key)), &e).
+		Exec(ctx, snap); err != nil {
+		if errors.Is(err, query.ErrNotFound) {
+			return ErrInvalidToken
+		}
+		return err
+	}
+	if !holder(e.Hash) {
+		return ErrInvalidToken
+	}
+	switch e.Reason {
+	case EndReasonRevoked:
+		return errSessionRevoked
+	case EndReasonPasswordChanged:
+		return errPasswordChanged
+	default:
+		return errors.Newf("session %s ended for an unknown reason %q", key, e.Reason)
+	}
 }
 
 func (s *Service) endHold(key SessionKey) {
@@ -341,7 +409,7 @@ func (s *Service) endHold(key SessionKey) {
 
 func (s *Service) endDeletedHolds(
 	_ context.Context,
-	changes gorp.TxReader[SessionKey, Session],
+	changes gorp.TxReader[SessionKey, *Session],
 ) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -381,12 +449,12 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 
 // Methods returns the methods the Service accepts, sorted.
 func (s *Service) Methods() []Method {
-	return slices.Sorted(maps.Keys(s.cfg.Authenticators))
+	return s.cfg.Authenticators.Methods()
 }
 
 // Accepts returns a validation error when the Service does not accept method.
 func (s *Service) Accepts(method Method) error {
-	if _, ok := s.cfg.Authenticators[method]; !ok {
+	if s.cfg.Authenticators.get(method) == nil {
 		return errors.Wrapf(validate.ErrValidation, "method %s is not accepted", method)
 	}
 	return nil
@@ -394,7 +462,10 @@ func (s *Service) Accepts(method Method) error {
 
 // LogIn checks the proof with the authenticator for its method and opens a session for
 // the identity it proves. It returns the session and its token, which is shown once. A
-// proof for a method with no authenticator is a validation error.
+// proof for a method with no authenticator is a validation error. It returns
+// [ErrInvalidCredentials] and opens nothing when the credential changes or stops
+// logging in after the check. When the proof is right but the subject is disabled, it
+// returns an error that says so.
 func (s *Service) LogIn(
 	ctx context.Context,
 	proof Proof,
@@ -403,10 +474,10 @@ func (s *Service) LogIn(
 	if err != nil {
 		return Session{}, "", err
 	}
-	if err = s.Accepts(method); err != nil {
+	if err := s.Accepts(method); err != nil {
 		return Session{}, "", err
 	}
-	identity, err := s.cfg.Authenticators[method].Authenticate(ctx, proof)
+	identity, err := s.cfg.Authenticators.get(method).Authenticate(ctx, proof)
 	if err != nil {
 		return Session{}, "", err
 	}
@@ -414,9 +485,28 @@ func (s *Service) LogIn(
 		session Session
 		token   string
 	)
-	if err = s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+		// The proof check ran outside the write lock, since a check can be slow.
+		v, err := s.version(ctx, tx, identity.Credential)
+		if errors.Is(err, query.ErrNotFound) ||
+			(err == nil && v != identity.Version) {
+			return errors.Wrap(
+				ErrInvalidCredentials,
+				"the credential changed after its proof",
+			)
+		}
+		if err != nil {
+			return err
+		}
 		session, token, err = s.NewWriter(tx).open(ctx, identity)
-		return err
+		if err != nil || method != MethodAPIKey {
+			return err
+		}
+		return s.cfg.Authenticators.APIKey.MarkUsed(
+			ctx,
+			tx,
+			map[uuid.UUID]telem.TimeStamp{identity.Credential: session.LastActive},
+		)
 	}); err != nil {
 		return Session{}, "", err
 	}
@@ -424,58 +514,81 @@ func (s *Service) LogIn(
 }
 
 // Authenticate returns the session a token belongs to and counts the request as
-// activity. It returns [ErrInvalidToken] when no session matches the token, the
-// session's credential changed since login or no longer logs in, or its method is off,
-// and [ErrExpiredToken] when the session has been idle for the idle timeout. Both of
-// the latter delete the session. It reads two records under the shared read lock, so
-// it waits for a write that is in progress.
+// activity. It returns [ErrInvalidToken] when no session matches the token, or the
+// session's credential no longer logs in or its method is off. The error says so when a
+// person ended the session or its password changed since login. It returns
+// [ErrExpiredToken] when the session has been idle for the idle timeout. It deletes a
+// session that it refuses. The Core forgets why a session ended after the idle timeout.
+// Authenticate reads two records under the shared read lock, so it waits for a write
+// that is in progress. It stores the SHA-384 hash in place of a SHA-256 hash from an
+// earlier release.
 func (s *Service) Authenticate(ctx context.Context, token string) (Session, error) {
-	key, hash, err := ParseToken(tokenPrefix, token)
+	key, secret, err := ParseToken(tokenPrefix, token)
 	if err != nil {
 		return Session{}, err
 	}
 	var (
-		session Session
-		current bool
+		session      Session
+		currentErr   error
+		match, stale bool
 	)
-	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		if err := s.NewRetrieve().
 			Where(MatchKeys(key)).
 			Entry(&session).
 			Exec(ctx, snap); err != nil {
 			if errors.Is(err, query.ErrNotFound) {
-				return ErrInvalidToken
+				return s.endedErr(ctx, snap, key, func(hash []byte) bool {
+					match, _ := MatchSecret(hash, secret)
+					return match
+				})
 			}
 			return err
 		}
-		if subtle.ConstantTimeCompare(session.Hash, hash) != 1 {
+		if match, stale = MatchSecret(session.Hash, secret); !match {
 			return ErrInvalidToken
 		}
-		current, err = s.current(ctx, snap, session)
-		return err
+		currentErr = s.assertCurrent(ctx, snap, session)
+		return nil
 	}); err != nil {
 		return Session{}, err
 	}
-	if !current {
-		if err = s.logOut(ctx, key); err != nil {
-			return Session{}, err
-		}
-		return Session{}, ErrInvalidToken
+	if currentErr != nil {
+		return Session{}, s.refuse(ctx, key, currentErr)
 	}
 	now := s.now()
 	if !s.see(key, session.LastActive, now) {
-		if err = s.logOut(ctx, key); err != nil {
+		if err := s.logOut(ctx, key); err != nil {
 			return Session{}, err
 		}
 		return Session{}, ErrExpiredToken
 	}
+	if stale {
+		if session.Hash, err = s.rehash(ctx, key, session.Hash, secret); err != nil {
+			return Session{}, err
+		}
+	}
 	if time.Duration(now-session.LastActive) > s.cfg.IdleTimeout/4 {
-		if err = s.touch(ctx, map[SessionKey]telem.TimeStamp{key: now}); err != nil {
+		if err := s.touch(ctx, map[SessionKey]telem.TimeStamp{key: now}); err != nil {
 			return Session{}, err
 		}
 		session.LastActive = now
 	}
 	return session, nil
+}
+
+// refuse returns cause, the error of assertCurrent for the session with the given key.
+// When cause says that the session is not current, refuse first ends the session. It
+// returns the error of that write if it fails.
+func (s *Service) refuse(ctx context.Context, key SessionKey, cause error) error {
+	var err error
+	switch {
+	case errors.Is(cause, errPasswordChanged):
+		err = s.revoke(ctx, EndReasonPasswordChanged, key)
+	case errors.Is(cause, ErrInvalidToken):
+		err = s.logOut(ctx, key)
+	}
+	return cmp.Or(err, cause)
 }
 
 func (s *Service) lastSeen(key SessionKey) telem.TimeStamp {
@@ -521,12 +634,43 @@ func (s *Service) logOut(ctx context.Context, keys ...SessionKey) error {
 	})
 }
 
+// revoke ends the sessions with the given keys and keeps the reason. Unknown keys are
+// ignored.
+func (s *Service) revoke(
+	ctx context.Context,
+	reason EndReason,
+	keys ...SessionKey,
+) error {
+	s.forget(nil, keys...)
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return s.NewWriter(tx).Revoke(ctx, reason, keys...)
+	})
+}
+
+// sweepEnded deletes the reasons that are older than the idle timeout. A client that
+// was away for longer lost its session to the timeout anyway.
+func (s *Service) sweepEnded(ctx context.Context, now telem.TimeStamp) error {
+	cutoff := now - telem.TimeStamp(s.cfg.IdleTimeout)
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return s.ended.NewDelete().
+			Where(gorp.Match(
+				func(_ gorp.Context, e *EndedSession) (bool, error) {
+					return e.Time < cutoff, nil
+				},
+			)).
+			Exec(ctx, tx)
+	})
+}
+
 // Sweep writes the activity of every held session, then ends every other session whose
 // stored activity is older than the idle timeout plus a quarter. A Core writes a
 // session's activity up to a quarter period late, so a stored mark can trail a session
-// that is still live.
+// that is still live. It also forgets why a session ended once the idle timeout passes.
 func (s *Service) Sweep(ctx context.Context) error {
 	now := s.now()
+	if err := s.sweepEnded(ctx, now); err != nil {
+		return err
+	}
 	cutoff := now - telem.TimeStamp(s.cfg.IdleTimeout+s.cfg.IdleTimeout/4)
 	// collected before the read, so a hold registered after it is never ended here
 	held := set.New(s.held()...)
@@ -572,6 +716,24 @@ func (s *Service) Sweep(ctx context.Context) error {
 
 func (s *Service) now() telem.TimeStamp { return telem.NewTimeStamp(s.cfg.Clock.Now()) }
 
+// rehash stores and returns the current hash of secret for the session. It leaves the
+// session alone when its hash changed after the check, and returns [ErrInvalidToken]
+// when the session ended after the check.
+func (s *Service) rehash(
+	ctx context.Context,
+	key SessionKey,
+	checked, secret []byte,
+) ([]byte, error) {
+	hash := HashSecret(secret)
+	return hash, Rehasher[SessionKey, *Session]{
+		Table: s.table,
+		Hash:  func(session *Session) *[]byte { return &session.Hash },
+		Gone:  ErrInvalidToken,
+	}.Rehash(ctx, s.cfg.DB, key, checked, hash)
+}
+
+// touch stores marks as the last activity of the sessions, and as the last use of the
+// API keys that opened them.
 func (s *Service) touch(
 	ctx context.Context,
 	marks map[SessionKey]telem.TimeStamp,
@@ -583,16 +745,23 @@ func (s *Service) touch(
 	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		var sessions []Session
 		// a session that ended since the caller read it has no activity to mark
-		if err := s.table.NewRetrieve().
-			Where(gorp.MatchKeys[SessionKey, Session](keys...)).
-			Entries(&sessions).
+		if err := gorp.BindValues(s.table.NewRetrieve().
+			Where(gorp.MatchKeys[SessionKey, *Session](keys...)), &sessions).
 			Exec(ctx, tx); errors.Skip(err, query.ErrNotFound) != nil {
 			return err
 		}
+		uses := make(map[uuid.UUID]telem.TimeStamp, len(sessions))
 		for i := range sessions {
-			sessions[i].LastActive = marks[sessions[i].Key]
+			mark, credential := marks[sessions[i].Key], sessions[i].Credential
+			sessions[i].LastActive = mark
+			uses[credential] = max(uses[credential], mark)
 		}
-		return s.table.NewCreate().Entries(&sessions).Exec(ctx, tx)
+		if err := s.table.NewCreate().
+			Entries(new(lo.ToSlicePtr(sessions))).
+			Exec(ctx, tx); err != nil || s.cfg.Authenticators.APIKey == nil {
+			return err
+		}
+		return s.cfg.Authenticators.APIKey.MarkUsed(ctx, tx, uses)
 	})
 }
 
@@ -603,24 +772,88 @@ type Writer struct {
 	tx  gorp.Tx
 }
 
-// Delete ends the sessions with the given keys. Unknown keys are ignored.
+// Delete ends the sessions with the given keys, and keeps no reason. It is for a
+// session that its own holder ends or replaces. Unknown keys are ignored.
 func (w Writer) Delete(ctx context.Context, keys ...SessionKey) error {
 	return w.svc.table.NewDelete().
-		Where(gorp.MatchKeys[SessionKey, Session](keys...)).
+		Where(gorp.MatchKeys[SessionKey, *Session](keys...)).
 		Exec(ctx, w.tx)
 }
 
-// RevokeCredential ends every session the credentials opened.
-func (w Writer) RevokeCredential(ctx context.Context, credentials ...uuid.UUID) error {
+// Revoke ends the sessions with the given keys. A client that still holds one of their
+// tokens gets the error of reason for the idle timeout. Unknown keys are ignored.
+func (w Writer) Revoke(
+	ctx context.Context,
+	reason EndReason,
+	keys ...SessionKey,
+) error {
+	return w.revoke(ctx, reason, MatchKeys(keys...))
+}
+
+// RevokeCredential ends every session the credentials opened, as Revoke does.
+func (w Writer) RevokeCredential(
+	ctx context.Context,
+	reason EndReason,
+	credentials ...uuid.UUID,
+) error {
+	return w.revoke(ctx, reason, MatchCredentials(credentials...))
+}
+
+func (w Writer) revoke(ctx context.Context, reason EndReason, filter Filter) error {
+	var sessions []Session
+	if err := w.svc.NewRetrieve().
+		Where(filter).
+		Entries(&sessions).
+		Exec(ctx, w.tx); errors.Skip(err, query.ErrNotFound) != nil {
+		return err
+	}
+	if len(sessions) == 0 {
+		return nil
+	}
+	now := w.svc.now()
+	ended := lo.Map(sessions, func(s Session, _ int) *EndedSession {
+		return &EndedSession{Key: s.Key, Hash: s.Hash, Reason: reason, Time: now}
+	})
+	if err := w.svc.ended.NewCreate().Entries(&ended).Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	return w.Delete(ctx, lo.Map(sessions, func(s Session, _ int) SessionKey {
+		return s.Key
+	})...)
+}
+
+// RevokeSubject ends every session of the subject.
+func (w Writer) RevokeSubject(ctx context.Context, subject resource.ID) error {
 	return w.svc.table.NewDelete().
-		Where(MatchCredentials(credentials...)(w.svc.NewRetrieve())).
+		Where(MatchSubjects(subject)(w.svc.NewRetrieve())).
 		Exec(ctx, w.tx)
+}
+
+// SetCredentialVersion keeps every session of the credential open across a change of
+// its secret to version.
+func (w Writer) SetCredentialVersion(
+	ctx context.Context,
+	credential uuid.UUID,
+	version telem.TimeStamp,
+) error {
+	var sessions []Session
+	if err := w.svc.NewRetrieve().
+		Where(MatchCredentials(credential)).
+		Entries(&sessions).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	for i := range sessions {
+		sessions[i].CredentialVersion = version
+	}
+	return w.svc.table.NewCreate().Entries(new(lo.ToSlicePtr(sessions))).Exec(ctx, w.tx)
 }
 
 // Open opens a session for the subject on the credential at its version in tx, and
 // returns the session and its token, which is shown once. It returns an error wrapping
-// query.ErrNotFound when no authenticator holds the credential, and one wrapping
-// [ErrInvalidCredentials] when the credential no longer logs in.
+// query.ErrNotFound when no authenticator holds the credential, one wrapping
+// [ErrInvalidCredentials] when the credential no longer logs in, and one that says so
+// when the subject is disabled.
 func (w Writer) Open(
 	ctx context.Context,
 	subject resource.ID,
@@ -634,6 +867,15 @@ func (w Writer) Open(
 }
 
 func (w Writer) open(ctx context.Context, identity Identity) (Session, string, error) {
+	if w.svc.cfg.Disabled != nil {
+		disabled, err := w.svc.cfg.Disabled(ctx, w.tx, identity.Subject)
+		if err != nil {
+			return Session{}, "", err
+		}
+		if disabled {
+			return Session{}, "", errUserDisabled
+		}
+	}
 	session := Session{
 		Key:               uuid.New(),
 		Subject:           identity.Subject,
@@ -646,7 +888,7 @@ func (w Writer) open(ctx context.Context, identity Identity) (Session, string, e
 		return Session{}, "", err
 	}
 	session.Hash = hash
-	if err = w.svc.table.NewCreate().Entry(&session).Exec(ctx, w.tx); err != nil {
+	if err := w.svc.table.NewCreate().Entry(&session).Exec(ctx, w.tx); err != nil {
 		return Session{}, "", err
 	}
 	return session, token, nil

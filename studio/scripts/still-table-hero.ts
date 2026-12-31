@@ -7,11 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, type table, TimeStamp } from "@synnaxlabs/client";
+import type { channel, table } from "@synnaxlabs/client";
+import { location } from "@synnaxlabs/x";
 
 import { capture, fixtures } from "@/index";
 
-import { isolateTab, mosaicTab } from "./common/panels";
+import { startSequence } from "./common/coldflow";
+import { openBare } from "./common/table";
 
 export const viewport = { width: 1280, height: 800 };
 
@@ -118,23 +120,42 @@ type CellConfig = Cell["config"];
 /** sensorTable lays out every reading with its label, live value, and units. */
 const sensorTable = (keys: Map<string, channel.Key>): table.New => {
   let count = 0;
-  const add = (config: CellConfig): Cell => ({ key: `cell-${count++}`, config });
+  const add = (
+    config: CellConfig,
+    format?: Pick<Cell, "align" | "fillColor">,
+  ): Cell => ({
+    key: `cell-${count++}`,
+    config,
+    ...format,
+  });
   const reading = ([label, name, kind]: Reading): Cell[] => {
     const key = keys.get(name);
     if (key == null) throw new Error(`the stand has no channel "${name}"`);
     const { units, bands } = KINDS[kind];
     return [
-      add({ variant: "text", value: label, level: "h4", align: "start" }),
+      add(
+        {
+          variant: "text",
+          value: label,
+          textStyle: { type: "fixed", size: 16, weight: 400 },
+        },
+        { align: location.CENTER_LEFT },
+      ),
       add({
-        variant: "value",
+        variant: "readout",
         channel: key,
         precision: 1,
-        level: "h3",
+        textStyle: { type: "fixed", size: 21, weight: 400 },
         redline: {
           bands: bands.map((b, i) => ({ key: `b${i}`, ...b })),
         },
       }),
-      add({ variant: "text", value: units, level: "h4", textColor: UNITS_COLOR }),
+      add({
+        variant: "text",
+        value: units,
+        textStyle: { type: "fixed", size: 16, weight: 400 },
+        textColor: UNITS_COLOR,
+      }),
     ];
   };
   const rows = SECTIONS.flatMap((pair) => [
@@ -142,14 +163,14 @@ const sensorTable = (keys: Map<string, channel.Key>): table.New => {
       size: SECTION_HEIGHT,
       cells: pair.flatMap(({ name }) =>
         [name, "", ""].map((value) =>
-          add({
-            variant: "text",
-            value,
-            level: "h5",
-            weight: 600,
-            align: "start",
-            fillColor: SECTION_FILL,
-          }),
+          add(
+            {
+              variant: "text",
+              value,
+              textStyle: { type: "fixed", size: 14, weight: 600 },
+            },
+            { align: location.CENTER_LEFT, fillColor: SECTION_FILL },
+          ),
         ),
       ),
     },
@@ -175,7 +196,6 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const world = await fixtures.testStand({ now: () => session.now() });
   const client = fixtures.connect();
   try {
-    const { page } = session;
     const tpc = (await client.projects.retrieve({ searchTerm: world.project })).find(
       (p) => p.name === world.project,
     );
@@ -188,30 +208,10 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     });
 
     await capture.logIn(session, world.project);
-    await session.click(page.getByText("Operations", { exact: true }).first());
-    await session.waitFor(page.locator(".pluto-diagram:visible").first());
-    await session.settle(1500);
-    await capture.searchPalette(session, NAME);
-    await session.waitFor(mosaicTab(session, NAME));
-    await isolateTab(session, NAME);
-    const surface = page.locator(".console-mosaic .console-table:visible").first();
-    // Indicators show while editing, so editing goes off before they hide.
-    for (const option of ["Disable editing", "Hide indicators"]) {
-      await capture.contextMenu(session, surface, option);
-      session.endZoom();
-      await session.settle(300);
-    }
+    await openBare(session, NAME);
 
-    // On the empty part of the main nav, so nothing on screen shows its hover state.
-    await session.moveTo({ x: 26, y: 600 });
-    // Starts the Ox Coldflow sequence, as the schematic's Start Sequence button does.
-    const writer = await client.openWriter({
-      start: TimeStamp.now(),
-      channels: ["start_sim_cmd_time", "start_sim_cmd"],
-    });
-    await writer.write({ start_sim_cmd_time: TimeStamp.now(), start_sim_cmd: 1 });
-    await writer.close();
-    await session.waitFor(() => world.logged.includes("OX MPV open"), 3600);
+    await session.moveTo(capture.NAV_PARK);
+    await startSequence(session, world, client);
     // Partway through the coldflow, the OX side is chilled and the pressurant draining.
     // The stand runs on wall time once the capture falls behind it, and it safes about
     // 12 seconds after the OX main valve opens. Live values draw on wall time too.

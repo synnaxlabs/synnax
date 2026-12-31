@@ -8,9 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { MQTT } from "@/feature/mqtt";
+
+const BROKER = "a1b2c3d4-0000-4000-8000-000000000001";
 
 const issuesOf = (result: z.ZodSafeParseResult<unknown>) =>
   (result.error?.issues ?? []).map(({ message, path }) => ({
@@ -34,7 +36,7 @@ describe("MQTT Task Types", () => {
     tag: "temperature",
   };
   const tagEntry = { type: "sparkplug", key: "s1", ...tagID };
-  const readConfig = (...entries: object[]) => ({ device: "dev-001", entries });
+  const readConfig = (...entries: object[]) => ({ device: BROKER, entries });
 
   describe("READ_SCHEMAS", () => {
     it("should validate the type literal", () => {
@@ -241,7 +243,7 @@ describe("MQTT Task Types", () => {
     },
   };
   const tagTarget = { type: "sparkplug", key: "s1", ...tagID };
-  const writeConfig = (...targets: object[]) => ({ device: "dev-001", targets });
+  const writeConfig = (...targets: object[]) => ({ device: BROKER, targets });
 
   describe("WRITE_SCHEMAS", () => {
     it("should validate the type literal", () => {
@@ -322,7 +324,10 @@ describe("MQTT Task Types", () => {
 
     it("should default a Sparkplug B target to the double type", () => {
       const result = MQTT.Task.deployWriteConfigZ.parse(writeConfig(tagTarget));
-      expect(result.targets[0]).toMatchObject({ tagType: "double", channel: 0 });
+      expect(result.targets[0]).toMatchObject({
+        tagType: "double",
+        command: { type: "none" },
+      });
     });
 
     it("should reject a Sparkplug B type that the Core does not send", () => {
@@ -366,7 +371,7 @@ describe("MQTT Task Types", () => {
 describe("MQTT Edge Task", () => {
   const tag = { key: "t1", name: "oven/temperature", channel: 1 };
   const edgeConfig = (...tags: object[]) => ({
-    device: "dev-001",
+    device: BROKER,
     group: "plant",
     edgeNode: "line1",
     tags,
@@ -386,7 +391,7 @@ describe("MQTT Edge Task", () => {
         name: "",
         channel: 0,
         tagType: "double",
-        commandChannel: 0,
+        command: { type: "none" },
         disabled: false,
       });
     });

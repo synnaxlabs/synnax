@@ -32,7 +32,7 @@ TEST(Kind, ProtobufRoundTrip) {
 TEST(Kind, RejectsUnspecifiedFromProto) {
     ASSERT_OCCURRED_AS_P(
         arc::types::kind_from_pb(arc::types::pb::KIND_UNSPECIFIED),
-        x::errors::Error("unrecognized Kind protobuf value")
+        x::errors::DECODE
     );
 }
 
@@ -231,6 +231,10 @@ TEST(InputScale, ScaleOfAnInput) {
     EXPECT_EQ(
         input_scale(with_unit(var_ref(with_unit(i64, "um", 1e-6)), "nm", 1e-9)).first,
         1e3
+    );
+    EXPECT_EQ(
+        input_scale(with_unit(var_ref(with_unit(i64, "°C", 0)), "°C", 0)).first,
+        1
     );
     EXPECT_EQ(input_scale(var_ref(seconds)).first, 1);
     EXPECT_EQ(input_scale(with_unit(var_ref(i64), "ns", 1)).first, 1);

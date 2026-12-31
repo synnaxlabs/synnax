@@ -35,6 +35,7 @@ var _ = Describe("Opener", Ordered, func() {
 		err = nil
 		var cancelCtx context.Context
 		cancelCtx, cancel = context.WithCancel(context.Background())
+		DeferCleanup(cancel)
 		multiCloserCalls = 0
 		closer = xio.MultiCloser{
 			xio.CloserFunc(func() error {

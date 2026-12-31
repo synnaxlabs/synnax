@@ -9,6 +9,8 @@
 
 import { xy } from "@synnaxlabs/x";
 
+import { Path } from "@/schematic/edge/common/path";
+
 /** Part is one straight run of a line, between its rounded corners. */
 export interface Part {
   /** from and to are the ends of the straight run, clear of any corner. */
@@ -27,18 +29,6 @@ export interface Part {
   last: boolean;
 }
 
-/** cornerAt returns the radius of the rounded corner at points[i], as Path.rounded
- * draws it. */
-const cornerAt = (points: xy.XY[], i: number, radius: number): number =>
-  Math.max(
-    0,
-    Math.min(
-      radius,
-      xy.distance(points[i - 1], points[i]) / 2,
-      xy.distance(points[i], points[i + 1]) / 2,
-    ),
-  );
-
 const upright = (degrees: number): number => {
   if (degrees > 90) return degrees - 180;
   if (degrees <= -90) return degrees + 180;
@@ -55,8 +45,8 @@ export const parts = (points: xy.XY[], radius: number): Part[] => {
     const length = xy.distance(a, b);
     if (length === 0) continue;
     const u = xy.scale(xy.sub(b, a), 1 / length);
-    const r0 = i > 1 ? cornerAt(points, i - 1, radius) : 0;
-    const r1 = i < last ? cornerAt(points, i, radius) : 0;
+    const r0 = i > 1 ? Path.radiusAt(points, i - 1, radius) : 0;
+    const r1 = i < last ? Path.radiusAt(points, i, radius) : 0;
     out.push({
       from: xy.translate(a, xy.scale(u, r0)),
       to: xy.translate(b, xy.scale(u, -r1)),
@@ -75,7 +65,7 @@ export const parts = (points: xy.XY[], radius: number): Part[] => {
 export const corners = (points: xy.XY[], radius: number): string => {
   let d = "";
   for (let i = 1; i < points.length - 1; i++) {
-    const r = cornerAt(points, i, radius);
+    const r = Path.radiusAt(points, i, radius);
     if (r <= 0) continue;
     const b = points[i];
     const from = xy.translate(b, xy.scale(xy.normalize(xy.sub(points[i - 1], b)), r));
@@ -153,19 +143,19 @@ export const spread = ([a, b]: Span, extent: number, step: number): number[] => 
  * ribs returns the path of short lines across a tube, `spacing` apart and centered on
  * each part, clear of the line's ends and corners.
  * @param half - is how far each rib reaches from the center of the tube.
- * @param end - is the length at each end of the line that holds no rib.
+ * @param ends - are the lengths at the line's first and last ends that hold no rib.
  */
 export const ribs = (
   points: xy.XY[],
   radius: number,
   half: number,
   spacing: number,
-  end: number,
+  [head, tail]: [number, number],
 ): string => {
   let d = "";
   for (const p of parts(points, radius)) {
-    const lo = p.first ? end : 0;
-    const hi = p.length - (p.last ? end : 0);
+    const lo = p.first ? head : 0;
+    const hi = p.length - (p.last ? tail : 0);
     const n = Math.floor((hi - lo) / spacing);
     if (n < 1) continue;
     const start = lo + (hi - lo - (n - 1) * spacing) / 2;

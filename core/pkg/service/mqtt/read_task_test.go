@@ -24,12 +24,13 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/gorp"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -39,13 +40,14 @@ import (
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap/zapcore"
 )
 
 // field returns the config of one read field, of the kind that ch takes.
 func field(key string, ch channel.Channel, pointer string) map[string]any {
 	GinkgoHelper()
 	return map[string]any{
-		"type":    string(MustBeOk(payload.KindOf(ch.DataType))),
+		"type":    string(MustBeOK(payload.KindOf(ch.DataType))),
 		"key":     key,
 		"name":    key,
 		"channel": ch.Key(),
@@ -67,13 +69,25 @@ func plainEntry(topic string, fields ...map[string]any) map[string]any {
 	}
 }
 
-// stampedEntry returns the config of a plain read entry that writes the "v" field of a
-// payload to data, stamped with its "ts" field in seconds.
-func stampedEntry(topic string, idx, data channel.Channel) map[string]any {
-	time := field("time", idx, "/ts")
-	time["time_format"] = "unix_sec"
-	entry := plainEntry(topic, time, field("v", data, "/v"))
-	entry["index"] = "time"
+// timeField returns the config of the field "ts", a time in format that writes no
+// channel.
+func timeField(format string) map[string]any {
+	return map[string]any{
+		"type":        string(payload.KindTimestamp),
+		"key":         "time",
+		"name":        "time",
+		"pointer":     "/ts",
+		"time_format": format,
+	}
+}
+
+// timedEntry returns the config of a plain read entry that takes the time of a message
+// from its "ts" field, in seconds, and reads fields.
+func timedEntry(topic string, fields ...map[string]any) map[string]any {
+	entry := plainEntry(
+		topic, append([]map[string]any{timeField("unix_sec")}, fields...)...,
+	)
+	entry["time"] = "time"
 	return entry
 }
 
@@ -81,7 +95,7 @@ func stampedEntry(topic string, idx, data channel.Channel) map[string]any {
 // as plainEntry builds it, reads them as the one message of a new ICD.
 func readConfig(
 	ctx context.Context,
-	dev device.Device,
+	dev mqttbroker.Broker,
 	entries ...map[string]any,
 ) msgpack.EncodedJSON {
 	GinkgoHelper()
@@ -96,7 +110,8 @@ func readConfig(
 }
 
 // messageEntry returns entry, as plainEntry builds it, with its fields moved into the
-// one message of a new ICD. A disabled field gets no binding.
+// one message of a new ICD. A field that is disabled or has no channel gets no
+// binding.
 func messageEntry(ctx context.Context, entry map[string]any) map[string]any {
 	GinkgoHelper()
 	specs, ok := entry["fields"].([]any)
@@ -125,11 +140,9 @@ func messageEntry(ctx context.Context, entry map[string]any) map[string]any {
 			f["default"] = v
 		}
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(f)), &fields[i])).To(Succeed())
-		if disabled, ok := spec["disabled"].(bool); !ok || !disabled {
-			bindings = append(
-				bindings,
-				map[string]any{"field": key, "channel": spec["channel"]},
-			)
+		ch, bound := spec["channel"]
+		if disabled, ok := spec["disabled"].(bool); bound && (!ok || !disabled) {
+			bindings = append(bindings, map[string]any{"field": key, "channel": ch})
 		}
 	}
 	topic, ok := entry["topic"].(string)
@@ -140,16 +153,16 @@ func messageEntry(ctx context.Context, entry map[string]any) map[string]any {
 		fields...,
 	)
 	read := map[string]any{"message": m.Key, "bindings": bindings}
-	if index, ok := entry["index"].(string); ok && index != "" {
-		key, ok := keys[index]
+	if time, ok := entry["time"].(string); ok && time != "" {
+		key, ok := keys[time]
 		if !ok {
 			key = uuid.New()
 		}
-		read["index"] = key
+		read["time"] = key
 	}
 	moved := maps.Clone(entry)
 	delete(moved, "fields")
-	delete(moved, "index")
+	delete(moved, "time")
 	moved["icd"] = createICD(ctx, m).Key
 	moved["messages"] = []any{read}
 	return moved
@@ -172,11 +185,13 @@ type burstClient struct {
 // clients publish burst messages to topic as they subscribe to it.
 func newBurstFactory(b *testBroker, topic string, burst int) driver.Factory {
 	GinkgoHelper()
-	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
-		Device:  deviceSvc,
-		Channel: channelSvc,
-		Framer:  framerSvc,
-		DB:      db, Status: statusSvc, ICD: icdSvc,
+	return runFactory(mqtt.FactoryConfig{
+		Brokers:     mqttSvc.Brokers,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+		Channel:     channelSvc,
+		Framer:      framerSvc,
+		DB:          db, Status: statusSvc, ICD: icdSvc,
 		QueueSize:         1,
 		ReconnectInterval: testReconnectInterval,
 		NewClient: func(opts *paho.ClientOptions) paho.Client {
@@ -191,11 +206,11 @@ func newBurstFactory(b *testBroker, topic string, burst int) driver.Factory {
 			c.Client = paho.NewClient(opts)
 			return c
 		},
-	}))
+	})
 }
 
-// Subscribe implements paho.Client. It does not call GinkgoHelper: its caller is the
-// read task, so the helper would move the location of a failure into connection.go.
+// Subscribe implements paho.Client. It asserts with an offset, not GinkgoHelper: its
+// caller is the read task, so the helper would move a failure into connection.go.
 func (c *burstClient) Subscribe(
 	topic string,
 	qos byte,
@@ -205,12 +220,12 @@ func (c *burstClient) Subscribe(
 	if topic != c.topic {
 		return token
 	}
-	Eventually(token.Done()).Should(BeClosed())
-	Expect(token.Error()).To(Succeed())
+	EventuallyWithOffset(0, token.Done()).Should(BeClosed())
+	ExpectWithOffset(0, token.Error()).To(Succeed())
 	for i := range c.burst {
 		c.broker.publish(topic, strconv.Itoa(i), false)
 	}
-	Eventually(c.heard.Load).Should(BeEquivalentTo(c.burst))
+	EventuallyWithOffset(0, c.heard.Load).Should(BeEquivalentTo(c.burst))
 	return token
 }
 
@@ -218,14 +233,14 @@ var _ = Describe("Read task", func() {
 	var (
 		broker  *testBroker
 		rackKey rack.Key
-		dev     device.Device
+		dev     mqttbroker.Broker
 		factory driver.Factory
 	)
 
 	BeforeEach(func(ctx SpecContext) {
-		broker = startBroker(0)
+		broker = startBroker()
 		rackKey = createRack(ctx)
-		dev = createBrokerDevice(ctx, rackKey, broker.port, nil)
+		dev = createBroker(ctx, rackKey, broker.port)
 		factory = newFactory(64)
 	})
 
@@ -251,7 +266,7 @@ var _ = Describe("Read task", func() {
 	Describe("Payload conversion", func() {
 		It("Should write the fields of a JSON payload with its arrival time",
 			func(ctx SpecContext) {
-				idx, data := createIndexed(ctx, telem.Float64T, telem.Int32T)
+				data := createChannels(ctx, telem.Float64T, telem.Int32T)
 				before := telem.Now()
 				t := start(ctx, readConfig(ctx, dev, plainEntry(
 					"plant/line1",
@@ -267,36 +282,57 @@ var _ = Describe("Read task", func() {
 					To(MatchSeriesData(telem.NewSeriesV(23.5)))
 				Expect(stored(ctx, data[1])).
 					To(MatchSeriesData(telem.NewSeriesV[int32](7)))
-				stamp := stored(ctx, idx).ValueAt[telem.TimeStamp](0)
-				Expect(stamp).To(BeNumerically(">=", before))
-				Expect(stamp).To(BeNumerically("<=", telem.Now()))
+				times := storedTimes(ctx, data[0])
+				Expect(times).To(HaveExactElements(And(
+					BeNumerically(">=", before), BeNumerically("<=", telem.Now()),
+				)))
+				Expect(storedTimes(ctx, data[1])).To(Equal(times))
 				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
 			},
 		)
 
-		It("Should take the timestamp from the index field", func(ctx SpecContext) {
-			idx, data := createIndexed(ctx, telem.Float64T)
-			time := field("time", idx, "/ts")
-			time["time_format"] = "unix_ms"
-			entry := plainEntry(
-				"plant/line2", time, field("pressure", data[0], "/pressure"),
-			)
-			entry["index"] = "time"
-			start(ctx, readConfig(ctx, dev, entry))
-			broker.publish("plant/line2", `{"ts":1000,"pressure":1.5}`, false)
-			broker.publish("plant/line2", `{"ts":2000,"pressure":2.5}`, false)
-			Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
-				Should(BeEquivalentTo(2))
-			Expect(stored(ctx, idx)).
-				To(MatchSeriesData(telem.NewSeriesSecondsTSV(1, 2)))
-			Expect(stored(ctx, data[0])).
-				To(MatchSeriesData(telem.NewSeriesV(1.5, 2.5)))
+		It("Should control its channels as the task", func(ctx SpecContext) {
+			data := createChannels(ctx, telem.Float64T)
+			t := start(ctx, readConfig(ctx, dev, plainEntry(
+				"plant/line1", field("temperature", data[0], "/temperature"),
+			)))
+			Eventually(framerSvc.ControlStates).Should(ContainElement(SatisfyAll(
+				HaveField("Resource", data[0].Key()),
+				HaveField("Subject.Name", t.Name),
+				HaveField("Subject.Source", framer.SubjectReference(t.ResourceID())),
+			)))
 		})
+
+		It("Should take the time from the time field, which can write a channel too",
+			func(ctx SpecContext) {
+				data := createChannels(ctx, telem.Float64T, telem.TimestampT)
+				time := field("time", data[1], "/ts")
+				time["time_format"] = "unix_ms"
+				entry := plainEntry(
+					"plant/line2", time, field("pressure", data[0], "/pressure"),
+				)
+				entry["time"] = "time"
+				start(ctx, readConfig(ctx, dev, entry))
+				broker.publish("plant/line2", `{"ts":1000,"pressure":1.5}`, false)
+				broker.publish("plant/line2", `{"ts":2000,"pressure":2.5}`, false)
+				Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
+					Should(BeEquivalentTo(2))
+				Expect(stored(ctx, data[0])).
+					To(MatchSeriesData(telem.NewSeriesV(1.5, 2.5)))
+				Expect(stored(ctx, data[1])).
+					To(MatchSeriesData(telem.NewSeriesSecondsTSV(1, 2)))
+				for _, ch := range data {
+					Expect(storedTimes(ctx, ch)).To(Equal([]telem.TimeStamp{
+						telem.SecondTS, 2 * telem.SecondTS,
+					}))
+				}
+			},
+		)
 
 		It("Should take a bare scalar and a bare word as the whole payload",
 			func(ctx SpecContext) {
-				_, number := createIndexed(ctx, telem.Float32T)
-				_, state := createIndexed(ctx, telem.Uint8T)
+				number := createChannels(ctx, telem.Float32T)
+				state := createChannels(ctx, telem.Uint8T)
 				label := field("state", state[0], "")
 				label["states"] = createStates(ctx, word{"ON", 1}, word{"OFF", 0})
 				start(ctx, readConfig(
@@ -319,7 +355,7 @@ var _ = Describe("Read task", func() {
 
 		It("Should write the fill of a field whose value is absent",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T, telem.Int32T)
+				data := createChannels(ctx, telem.Float64T, telem.Int32T)
 				count := field("count", data[1], "/count")
 				count["fill"] = "-1"
 				start(ctx, readConfig(ctx, dev, plainEntry(
@@ -338,7 +374,7 @@ var _ = Describe("Read task", func() {
 
 		It("Should store a string, and a JSON value as the payload spells it",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.StringT, telem.JSONT)
+				data := createChannels(ctx, telem.StringT, telem.JSONT)
 				start(ctx, readConfig(ctx, dev, plainEntry(
 					"plant/line9",
 					field("s", data[0], "/s"),
@@ -355,7 +391,7 @@ var _ = Describe("Read task", func() {
 
 		It("Should store null and an empty string on JSON, and empty bytes",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.JSONT, telem.BytesT)
+				data := createChannels(ctx, telem.JSONT, telem.BytesT)
 				start(ctx, readConfig(ctx, dev, plainEntry(
 					"plant/line11",
 					field("j", data[0], "/j"),
@@ -372,7 +408,7 @@ var _ = Describe("Read task", func() {
 		)
 
 		It("Should store bytes from base64", func(ctx SpecContext) {
-			_, data := createIndexed(ctx, telem.BytesT)
+			data := createChannels(ctx, telem.BytesT)
 			start(ctx, readConfig(ctx, dev, plainEntry(
 				"plant/line10", field("b", data[0], "/b"),
 			)))
@@ -384,15 +420,17 @@ var _ = Describe("Read task", func() {
 
 		It("Should stream and not store when data saving is disabled",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				cfg := readConfig(ctx, dev, plainEntry(
 					"plant/line3", field("temperature", data[0], ""),
 				))
 				cfg["data_saving_disabled"] = true
+				streamer := stream(ctx, channel.Keys{data[0].Key()})
 				t := start(ctx, cfg)
 				broker.publish("plant/line3", "5", false)
+				Expect(streamer.receive().Get(data[0].Key()).Series).
+					To(HaveExactElements(MatchSeriesData(telem.NewSeriesV(5.0))))
 				broker.publish("plant/line3", "not a number", false)
-				// The second message is rejected, which proves the first was handled.
 				Eventually(func() status.Variant { return taskStatus(ctx, t).Variant }).
 					Should(Equal(status.VariantWarning))
 				Expect(stored(ctx, data[0]).Len()).To(BeZero())
@@ -403,7 +441,7 @@ var _ = Describe("Read task", func() {
 	Describe("Rejected messages", func() {
 		It("Should warn and write nothing for a payload that lacks a field",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T, telem.Float64T)
 				t := start(ctx, readConfig(ctx, dev, plainEntry(
 					"plant/line4",
 					field("a", data[0], "/a"),
@@ -415,8 +453,7 @@ var _ = Describe("Read task", func() {
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Skipped 1 of 1 message"))
 					g.Expect(stat.Description).To(Equal(
-						"Message on topic plant/line4: field b: no value at /b: " +
-							"validation error",
+						"Message on topic plant/line4: field b: no value at /b",
 					))
 					g.Expect(stat.Details.Data).To(HaveKeyWithValue("stats", SatisfyAll(
 						HaveKeyWithValue("read", BeNumerically("==", 1)),
@@ -434,7 +471,7 @@ var _ = Describe("Read task", func() {
 		It("Should clear the warning of a skipped message after the skip hold",
 			func(ctx SpecContext) {
 				factory = newShortHoldFactory()
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				t := start(ctx, readConfig(ctx, dev, plainEntry(
 					"plant/hold", field("v", data[0], "/v"),
 				)))
@@ -452,7 +489,7 @@ var _ = Describe("Read task", func() {
 
 		DescribeTable("Should warn and write nothing for a value that does not convert",
 			func(ctx SpecContext, dt telem.DataType, payload, message string) {
-				_, data := createIndexed(ctx, dt)
+				data := createChannels(ctx, dt)
 				t := start(ctx, readConfig(ctx, dev, plainEntry(
 					"plant/convert", field("v", data[0], "/v"),
 				)))
@@ -479,8 +516,8 @@ var _ = Describe("Read task", func() {
 
 		It("Should reject a timestamp that is not after the last one written",
 			func(ctx SpecContext) {
-				idx, data := createIndexed(ctx, telem.Float64T)
-				entry := stampedEntry("plant/line5", idx, data[0])
+				data := createChannels(ctx, telem.Float64T)
+				entry := timedEntry("plant/line5", field("v", data[0], "/v"))
 				t := start(ctx, readConfig(ctx, dev, entry))
 				broker.publish("plant/line5", `{"ts":10,"v":1}`, false)
 				broker.publish("plant/line5", `{"ts":10,"v":2}`, false)
@@ -489,6 +526,9 @@ var _ = Describe("Read task", func() {
 					Should(BeEquivalentTo(2))
 				Expect(stored(ctx, data[0])).
 					To(MatchSeriesData(telem.NewSeriesV[float64](1, 3)))
+				Expect(storedTimes(ctx, data[0])).To(Equal([]telem.TimeStamp{
+					10 * telem.SecondTS, 11 * telem.SecondTS,
+				}))
 				Expect(taskStatus(ctx, t).Description).
 					To(ContainSubstring(
 						"its timestamp is not after the last one written",
@@ -498,7 +538,7 @@ var _ = Describe("Read task", func() {
 
 		It("Should drop the retained message when the entry ignores it",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				broker.publish("plant/line6", "1", true)
 				entry := plainEntry("plant/line6", field("v", data[0], ""))
 				entry["retained_ignored"] = true
@@ -513,8 +553,8 @@ var _ = Describe("Read task", func() {
 
 		It("Should skip a retained message that the stored data holds, with no warning",
 			func(ctx SpecContext) {
-				idx, data := createIndexed(ctx, telem.Float64T)
-				entry := stampedEntry("plant/line7", idx, data[0])
+				data := createChannels(ctx, telem.Float64T)
+				entry := timedEntry("plant/line7", field("v", data[0], "/v"))
 				t := newTask(
 					ctx,
 					rackKey,
@@ -534,21 +574,88 @@ var _ = Describe("Read task", func() {
 					Should(BeEquivalentTo(3))
 				Expect(stored(ctx, data[0])).
 					To(MatchSeriesData(telem.NewSeriesV[float64](1, 2, 3)))
+				Expect(storedTimes(ctx, data[0])).To(Equal([]telem.TimeStamp{
+					10 * telem.SecondTS, 20 * telem.SecondTS, 30 * telem.SecondTS,
+				}))
 				stat := taskStatus(ctx, t)
 				Expect(stat.Variant).To(Equal(status.VariantSuccess))
 				Expect(stat.Details.Running).To(BeTrue())
 			},
 		)
 
-		It("Should skip a retained message that the stored data holds when another "+
-			"index has no data",
+		It("Should give every channel the time field, and skip a time that does not "+
+			"decode or repeats",
 			func(ctx SpecContext) {
-				idx, data := createIndexed(ctx, telem.Float64T)
-				emptyIdx, emptyData := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T, telem.Float64T)
+				t := start(ctx, readConfig(ctx, dev, timedEntry(
+					"plant/two",
+					field("v", data[0], "/v"),
+					field("w", data[1], "/w"),
+				)))
+				broker.publish("plant/two", `{"ts":10,"v":1,"w":5}`, false)
+				broker.publish("plant/two", `{"ts":10,"v":2,"w":6}`, false)
+				broker.publish("plant/two", `{"ts":"noon","v":3,"w":7}`, false)
+				broker.publish("plant/two", `{"ts":11,"v":4,"w":8}`, false)
+				Eventually(func() int64 { return stored(ctx, data[1]).Len() }).
+					Should(BeEquivalentTo(2))
+				Expect(stored(ctx, data[0])).
+					To(MatchSeriesData(telem.NewSeriesV[float64](1, 4)))
+				Expect(stored(ctx, data[1])).
+					To(MatchSeriesData(telem.NewSeriesV[float64](5, 8)))
+				for _, ch := range data {
+					Expect(storedTimes(ctx, ch)).To(Equal([]telem.TimeStamp{
+						10 * telem.SecondTS, 11 * telem.SecondTS,
+					}))
+				}
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantWarning))
+			},
+		)
+
+		It("Should skip a retained message that only a later channel of a message "+
+			"holds",
+			func(ctx SpecContext) {
+				data := createChannels(ctx, telem.Float64T, telem.Float64T)
+				kept, added := data[0], data[1]
+				stamp := createVirtual(ctx, telem.TimestampT)
+				config := func(fields ...map[string]any) msgpack.EncodedJSON {
+					GinkgoHelper()
+					time := field("time", stamp, "/ts")
+					time["time_format"] = "unix_sec"
+					entry := plainEntry(
+						"plant/line10", append([]map[string]any{time}, fields...)...,
+					)
+					entry["time"] = "time"
+					return readConfig(ctx, dev, entry)
+				}
+				first := run(ctx, newTask(
+					ctx, rackKey, mqtt.ReadTaskType, config(field("v", kept, "/v")),
+				))
+				broker.publish("plant/line10", `{"ts":20,"v":1,"w":10}`, true)
+				Eventually(func() int64 { return stored(ctx, kept).Len() }).
+					Should(BeEquivalentTo(1))
+				Expect(first.Exec(ctx, task.Command{Type: "stop", Key: "stop"})).
+					To(Succeed())
+				t := start(
+					ctx, config(field("w", added, "/w"), field("v", kept, "/v")),
+				)
+				broker.publish("plant/line10", `{"ts":30,"v":2,"w":20}`, false)
+				Eventually(func() int64 { return stored(ctx, added).Len() }).
+					Should(BeEquivalentTo(1))
+				Expect(stored(ctx, kept)).
+					To(MatchSeriesData(telem.NewSeriesV[float64](1, 2)))
+				Expect(stored(ctx, added)).To(MatchSeriesData(telem.NewSeriesV(20.0)))
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+
+		It("Should skip a retained message that the stored data holds when another "+
+			"topic has none",
+			func(ctx SpecContext) {
+				data := createChannels(ctx, telem.Float64T, telem.Float64T)
 				t := newTask(ctx, rackKey, mqtt.ReadTaskType, readConfig(
 					ctx, dev,
-					stampedEntry("plant/line8", idx, data[0]),
-					stampedEntry("plant/line9", emptyIdx, emptyData[0]),
+					timedEntry("plant/line8", field("v", data[0], "/v")),
+					timedEntry("plant/line9", field("v", data[1], "/v")),
 				))
 				first := run(ctx, t)
 				broker.publish("plant/line8", `{"ts":10,"v":1}`, false)
@@ -604,7 +711,7 @@ var _ = Describe("Read task", func() {
 			func(ctx SpecContext) {
 				const burst = 500
 				factory = newBurstFactory(broker, "plant/burst", burst)
-				_, data := createIndexed(ctx, telem.Int64T)
+				data := createChannels(ctx, telem.Int64T)
 				t := start(ctx, readConfig(ctx, dev, plainEntry(
 					"plant/burst", field("v", data[0], ""),
 				)))
@@ -629,8 +736,8 @@ var _ = Describe("Read task", func() {
 	Describe("Connection", func() {
 		It("Should start and stop tasks of two brokers at the same time",
 			func(ctx SpecContext) {
-				other := startBroker(0)
-				otherDev := createBrokerDevice(ctx, rackKey, other.port, nil)
+				other := startBroker()
+				otherDev := createBroker(ctx, rackKey, other.port)
 				ch := createVirtual(ctx, telem.Float64T)
 				tasks := []driver.Task{
 					configure(
@@ -672,8 +779,8 @@ var _ = Describe("Read task", func() {
 
 		It("Should share one connection between the tasks of a broker",
 			func(ctx SpecContext) {
-				_, a := createIndexed(ctx, telem.Float64T)
-				_, b := createIndexed(ctx, telem.Float64T)
+				a := createChannels(ctx, telem.Float64T)
+				b := createChannels(ctx, telem.Float64T)
 				start(
 					ctx,
 					readConfig(ctx, dev, plainEntry("shared/a", field("a", a[0], ""))),
@@ -696,12 +803,12 @@ var _ = Describe("Read task", func() {
 
 		It("Should warn while the broker is down and read again when it returns",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				t := start(ctx, readConfig(ctx, dev, plainEntry(
 					"plant/line7", field("v", data[0], ""),
 				)))
-				port := broker.port
-				broker.stop()
+				broker.refusing.Store(true)
+				broker.dropClients()
 				Eventually(func(g Gomega) {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
@@ -709,7 +816,7 @@ var _ = Describe("Read task", func() {
 					g.Expect(stat.Description).To(Equal("broker is not connected"))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				}, 5*time.Second).Should(Succeed())
-				broker = startBroker(port)
+				broker.refusing.Store(false)
 				Eventually(
 					func() status.Variant { return taskStatus(ctx, t).Variant },
 					10*time.Second,
@@ -729,9 +836,8 @@ var _ = Describe("Read task", func() {
 		It(
 			"Should start with a warning when the broker is down",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
-				port := broker.port
-				broker.stop()
+				data := createChannels(ctx, telem.Float64T)
+				broker.refusing.Store(true)
 				t := newTask(
 					ctx,
 					rackKey,
@@ -750,7 +856,7 @@ var _ = Describe("Read task", func() {
 					g.Expect(stat.Description).To(Equal("broker is not connected"))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				}).Should(Succeed())
-				broker = startBroker(port)
+				broker.refusing.Store(false)
 				Eventually(
 					func() status.Variant { return taskStatus(ctx, t).Variant },
 					10*time.Second,
@@ -767,15 +873,208 @@ var _ = Describe("Read task", func() {
 			},
 		)
 
+		// expectReads checks that t runs and reads topic into ch.
+		expectReads := func(
+			ctx context.Context,
+			t task.Task,
+			topic string,
+			ch channel.Channel,
+		) {
+			GinkgoHelper()
+			Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())
+			Eventually(broker.subscriptions).Should(Equal(1))
+			broker.publish(topic, "5", false)
+			// A task that saw the connection down waits 1 s before it reads again.
+			Eventually(func() int64 { return stored(ctx, ch).Len() }, 5*time.Second).
+				Should(BeEquivalentTo(1))
+		}
+
+		DescribeTable(
+			"Should start when the connection closes under its subscribe",
+			func(ctx SpecContext, queued bool, closeConn func(context.Context)) {
+				data := createChannels(ctx, telem.Float64T)
+				held := newHeldCall(subscribeLine, queued)
+				t := newTask(
+					ctx,
+					rackKey,
+					mqtt.ReadTaskType,
+					readConfig(ctx, dev, plainEntry(
+						"plant/line10", field("v", data[0], ""),
+					)),
+				)
+				configured := configure(ctx, held.factory(), t)
+				started := make(chan error, 1)
+				go func() {
+					started <- configured.Exec(
+						ctx, task.Command{Type: "start", Key: "start"},
+					)
+				}()
+				held.closeUnder(func() {
+					closeConn(ctx)
+					// The next client connects once the old one is gone.
+					Eventually(broker.connectedIDs).Should(HaveLen(2))
+				})
+				Eventually(started).Should(Receive(BeNil()))
+				expectReads(ctx, t, "plant/line10", data[0])
+				// The client blocks a queued subscribe for its write timeout.
+				Eventually(held.returned, 2*heldCallTimeout).Should(BeClosed())
+			},
+			Entry("for an edit of the broker", false, func(ctx context.Context) {
+				editBroker(ctx, dev, "client_id", "line-10")
+			}),
+			Entry("for a dropped connection", false, func(context.Context) {
+				broker.dropClients()
+			}),
+			Entry(
+				"for an edit that blocks the client",
+				true,
+				func(ctx context.Context) {
+					editBroker(ctx, dev, "client_id", "line-10")
+				},
+			),
+			Entry("for a drop that blocks the client", true, func(context.Context) {
+				broker.dropClients()
+			}),
+		)
+
+		DescribeTable(
+			"Should stop when the connection closes under its unsubscribe",
+			func(ctx SpecContext, queued bool, closeConn func(context.Context)) {
+				data := createChannels(ctx, telem.Float64T, telem.Float64T)
+				held := newHeldCall(unsubscribeLine, queued)
+				ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
+				held.ins = ins
+				factory = held.factory()
+				kept := start(ctx, readConfig(ctx, dev, plainEntry(
+					"plant/kept", field("v", data[0], ""),
+				)))
+				stopping := run(ctx, newTask(
+					ctx,
+					rackKey,
+					mqtt.ReadTaskType,
+					readConfig(ctx, dev, plainEntry(
+						"plant/stopped", field("v", data[1], ""),
+					)),
+				))
+				stopped := make(chan error, 1)
+				go func() {
+					stopped <- stopping.Exec(
+						ctx, task.Command{Type: "stop", Key: "stop"},
+					)
+				}()
+				held.closeUnder(func() {
+					closeConn(ctx)
+					// The next client connects while the old one still blocks.
+					Eventually(broker.connectedIDs).Should(HaveLen(2))
+				})
+				Eventually(stopped).Should(Receive(BeNil()))
+				expectReads(ctx, kept, "plant/kept", data[0])
+				Expect(logs.FilterMessage("failed to unsubscribe").All()).To(BeEmpty())
+				// The client blocks a queued unsubscribe for its write timeout.
+				Eventually(held.returned, 2*heldCallTimeout).Should(BeClosed())
+			},
+			Entry("for an edit of the broker", false, func(ctx context.Context) {
+				editBroker(ctx, dev, "client_id", "line-13")
+			}),
+			Entry("for a dropped connection", false, func(context.Context) {
+				broker.dropClients()
+			}),
+			Entry(
+				"for an edit that blocks the client",
+				true,
+				func(ctx context.Context) {
+					editBroker(ctx, dev, "client_id", "line-13")
+				},
+			),
+			Entry("for a drop that blocks the client", true, func(context.Context) {
+				broker.dropClients()
+			}),
+		)
+
+		It("Should start when the network breaks as it writes the subscribe",
+			func(ctx SpecContext) {
+				data := createChannels(ctx, telem.Float64T)
+				t := newTask(
+					ctx,
+					rackKey,
+					mqtt.ReadTaskType,
+					readConfig(ctx, dev, plainEntry(
+						"plant/line11", field("v", data[0], ""),
+					)),
+				)
+				configured := configure(ctx, brokenSubscribeFactory(), t)
+				Expect(configured.Exec(ctx, task.Command{Type: "start", Key: "start"})).
+					To(Succeed())
+				expectReads(ctx, t, "plant/line11", data[0])
+			},
+		)
+
+		It("Should fail to start at once when the client refuses a topic",
+			func(ctx SpecContext) {
+				ch := createVirtual(ctx, telem.Float64T)
+				t := newTask(
+					ctx,
+					rackKey,
+					mqtt.ReadTaskType,
+					readConfig(ctx, dev, plainEntry(
+						"plant/\x00", field("v", ch, ""),
+					)),
+				)
+				configured := configure(ctx, factory, t)
+				started := make(chan error, 1)
+				go func() {
+					started <- configured.Exec(
+						ctx, task.Command{Type: "start", Key: "start"},
+					)
+				}()
+				Eventually(started).Should(Receive(BeNil()))
+				stat := taskStatus(ctx, t)
+				Expect(stat.Message).To(Equal("Failed to start task"))
+				Expect(stat.Description).To(ContainSubstring("null character"))
+			},
+		)
+
+		DescribeTable(
+			"Should fail to start when the broker does not answer a subscribe",
+			func(
+				ctx SpecContext,
+				operationTimeout, startTimeout time.Duration,
+				description string,
+			) {
+				stall := &subscribeStall{operationTimeout: operationTimeout}
+				ch := createVirtual(ctx, telem.Float64T)
+				t := newTask(
+					ctx,
+					rackKey,
+					mqtt.ReadTaskType,
+					readConfig(ctx, dev, plainEntry(
+						"plant/line12", field("v", ch, ""),
+					)),
+				)
+				configured := configure(ctx, stall.factory(), t)
+				startCtx, cancel := context.WithTimeout(ctx, startTimeout)
+				defer cancel()
+				Expect(configured.Exec(
+					startCtx, task.Command{Type: "start", Key: "start"},
+				)).To(Succeed())
+				stat := taskStatus(ctx, t)
+				Expect(stat.Message).To(Equal("Failed to start task"))
+				Expect(stat.Description).To(ContainSubstring(description))
+			},
+			Entry(
+				"until the timeout",
+				200*time.Millisecond, time.Minute, "timed out waiting for the broker",
+			),
+			Entry(
+				"until the start is cancelled",
+				time.Minute, 200*time.Millisecond, "context deadline exceeded",
+			),
+		)
+
 		It("Should fail to start when the broker refuses a topic",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
-				port := broker.port
-				broker.stop()
-				broker = startBrokerWith(brokerOptions{
-					port:    port,
-					refused: []string{"plant/denied"},
-				})
+				data := createChannels(ctx, telem.Float64T)
+				broker.refuseTopics("plant/denied")
 				t := newTask(
 					ctx,
 					rackKey,
@@ -799,16 +1098,12 @@ var _ = Describe("Read task", func() {
 
 		It("Should warn when the broker refuses a topic after it reconnects",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				t := start(ctx, readConfig(ctx, dev, plainEntry(
 					"plant/line9", field("v", data[0], ""),
 				)))
-				port := broker.port
-				broker.stop()
-				broker = startBrokerWith(brokerOptions{
-					port:    port,
-					refused: []string{"plant/line9"},
-				})
+				broker.refuseTopics("plant/line9")
+				broker.dropClients()
 				Eventually(func(g Gomega) {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
@@ -841,25 +1136,6 @@ var _ = Describe("Read task", func() {
 			Expect(stat.Details.Cmd).To(Equal("cmd-1"))
 		}
 
-		It("Should reject a broker whose settings cannot open a client, and say to "+
-			"edit the broker settings", func(ctx SpecContext) {
-			bad := createBrokerDevice(ctx, rackKey, 0, msgpack.EncodedJSON{"port": 0})
-			_, data := createIndexed(ctx, telem.Float64T)
-			t := newTask(ctx, rackKey, mqtt.ReadTaskType, readConfig(
-				ctx, bad, plainEntry("plant/x", field("v", data[0], "")),
-			))
-			const description = "The port must be 1 to 65535. Edit the broker settings."
-			Expect(factory.ConfigureTask(ctx, t, "cmd-1")).Error().To(MatchError(
-				driver.Failure{
-					Message:     "Invalid broker settings",
-					Description: description,
-				},
-			))
-			stat := taskStatus(ctx, t)
-			Expect(stat.Message).To(Equal("Failed to configure task"))
-			Expect(stat.Description).To(Equal(description))
-		})
-
 		DescribeTable(
 			"Should reject a config that is not valid",
 			func(
@@ -874,30 +1150,21 @@ var _ = Describe("Read task", func() {
 			}),
 			Entry("a broker that does not exist",
 				func(context.Context) (msgpack.EncodedJSON, string) {
-					return msgpack.EncodedJSON{"device": "missing"},
-						"broker missing does not exist"
+					missing := uuid.New()
+					return msgpack.EncodedJSON{"device": missing},
+						"device: broker " + missing.String() + " does not exist"
 				},
 			),
-			Entry("a device that is not a broker",
+			Entry("a broker on another rack",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					other := device.Device{
-						Key:      "not-a-broker",
-						Rack:     rackKey,
-						Location: "here",
-						Name:     "Card",
-						Make:     "ni",
-						Model:    "9205",
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return deviceSvc.NewWriter(tx).Create(ctx, &other)
-					})).To(Succeed())
+					other := createBroker(ctx, createRack(ctx), 0)
 					return msgpack.EncodedJSON{"device": other.Key},
-						"Card is not an MQTT broker"
+						"device: broker " + other.Name + " is on another rack"
 				},
 			),
 			Entry("no enabled entries",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					_, data := createIndexed(ctx, telem.Float64T)
+					data := createChannels(ctx, telem.Float64T)
 					entry := plainEntry("plant/x", field("v", data[0], ""))
 					entry["disabled"] = true
 					return readConfig(ctx, dev, entry),
@@ -910,7 +1177,7 @@ var _ = Describe("Read task", func() {
 			}),
 			Entry("a topic with a wildcard",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					_, data := createIndexed(ctx, telem.Float64T)
+					data := createChannels(ctx, telem.Float64T)
 					return readConfig(
 						ctx, dev, plainEntry("plant/+/temp", field("v", data[0], "")),
 					), "topic plant/+/temp: must not hold the wildcards + or #"
@@ -918,7 +1185,7 @@ var _ = Describe("Read task", func() {
 			),
 			Entry("an unknown QoS",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					_, data := createIndexed(ctx, telem.Float64T)
+					data := createChannels(ctx, telem.Float64T)
 					entry := plainEntry("plant/x", field("v", data[0], ""))
 					entry["qos"] = "bogus"
 					return readConfig(ctx, dev, entry), `unknown QoS "bogus"`
@@ -926,8 +1193,8 @@ var _ = Describe("Read task", func() {
 			),
 			Entry("a topic that appears two times",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					_, a := createIndexed(ctx, telem.Float64T)
-					_, b := createIndexed(ctx, telem.Float64T)
+					a := createChannels(ctx, telem.Float64T)
+					b := createChannels(ctx, telem.Float64T)
 					return readConfig(
 						ctx, dev,
 						plainEntry("plant/x", field("a", a[0], "/a")),
@@ -950,7 +1217,7 @@ var _ = Describe("Read task", func() {
 			),
 			Entry("an entry value that does not fit the channel",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					_, data := createIndexed(ctx, telem.Int8T)
+					data := createChannels(ctx, telem.Int8T)
 					f := field("v", data[0], "")
 					f["states"] = createStates(ctx, word{"BIG", 200})
 					return readConfig(ctx, dev, plainEntry("plant/x", f)),
@@ -959,7 +1226,7 @@ var _ = Describe("Read task", func() {
 			),
 			Entry("a kind that the channel does not take",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					_, data := createIndexed(ctx, telem.Int8T)
+					data := createChannels(ctx, telem.Int8T)
 					f := field("v", data[0], "")
 					f["type"] = "float"
 					return readConfig(ctx, dev, plainEntry("plant/x", f)),
@@ -972,84 +1239,46 @@ var _ = Describe("Read task", func() {
 			),
 			Entry("two topics that write to one channel",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					_, data := createIndexed(ctx, telem.Float64T)
+					data := createChannels(ctx, telem.Float64T)
 					return readConfig(
 							ctx, dev,
 							plainEntry("plant/x", field("v", data[0], "")),
 							plainEntry("plant/y", field("v", data[0], "")),
 						), fmt.Sprintf(
-							"channel %d is also written by "+
-								"entries.0.messages.0.bindings.0.channel",
-							data[0].Key(),
+							`field v of message plant/x (topic "plant/x") and field v `+
+								`of message plant/y (topic "plant/y") both use `+
+								"channel %s. Give each its own channel",
+							data[0].Name,
 						)
 				},
 			),
-			Entry("an index field that does not exist",
+			Entry("a time field that does not exist",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					_, data := createIndexed(ctx, telem.Float64T)
+					data := createChannels(ctx, telem.Float64T)
 					entry := plainEntry("plant/x", field("v", data[0], "/v"))
-					entry["index"] = "time"
+					entry["time"] = "time"
 					return readConfig(ctx, dev, entry),
 						"does not exist in message plant/x"
 				},
 			),
-			Entry("an index field that is disabled",
+			Entry("two fields on one channel",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					idx, data := createIndexed(ctx, telem.Float64T)
-					time := field("time", idx, "/ts")
-					time["time_format"] = "unix_ms"
-					time["disabled"] = true
-					entry := plainEntry("plant/x", time, field("v", data[0], "/v"))
-					entry["index"] = "time"
-					return readConfig(ctx, dev, entry),
-						"the index field time has no binding"
-				},
-			),
-			Entry("an index field on a channel that is not an index",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					_, stamps := createIndexed(ctx, telem.TimestampT)
-					time := field("time", stamps[0], "/ts")
-					time["time_format"] = "unix_ms"
-					entry := plainEntry("plant/x", time)
-					entry["index"] = "time"
-					return readConfig(ctx, dev, entry),
-						"the index field time must write to an index channel"
-				},
-			),
-			Entry("an index channel field on a topic with arrival timing",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					idx, data := createIndexed(ctx, telem.Int64T)
-					time := field("time", idx, "/ts")
-					time["time_format"] = "unix_ms"
-					entry := plainEntry("plant/x", time, field("v", data[0], "/v"))
-					return readConfig(ctx, dev, entry), fmt.Sprintf(
-						"field time cannot write to index channel %s, because "+
-							"only the index field can",
-						idx.Name,
-					)
-				},
-			),
-			Entry("a second index channel field",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					idx, data := createIndexed(ctx, telem.Int64T)
-					time := field("time", idx, "/ts")
-					time["time_format"] = "unix_ms"
-					again := field("again", idx, "/ts")
-					again["time_format"] = "unix_ms"
-					entry := plainEntry(
-						"plant/x", time, again, field("v", data[0], "/v"),
-					)
-					entry["index"] = "time"
-					return readConfig(ctx, dev, entry), fmt.Sprintf(
-						"field again cannot write to index channel %s, because "+
-							"only the index field can",
-						idx.Name,
-					)
+					data := createChannels(ctx, telem.Float64T)
+					return readConfig(ctx, dev, plainEntry(
+							"plant/x",
+							field("v", data[0], "/v"),
+							field("again", data[0], "/v"),
+						)), fmt.Sprintf(
+							`field v of message plant/x (topic "plant/x") and field `+
+								`again of message plant/x (topic "plant/x") both use `+
+								"channel %s. Give each its own channel",
+							data[0].Name,
+						)
 				},
 			),
 			Entry("an invalid JSON Pointer",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					_, data := createIndexed(ctx, telem.Float64T)
+					data := createChannels(ctx, telem.Float64T)
 					return readConfig(
 						ctx,
 						dev,
@@ -1070,7 +1299,7 @@ var _ = Describe("Read task", func() {
 
 	Describe("Auto start", func() {
 		It("Should start a task that is configured to start", func(ctx SpecContext) {
-			_, data := createIndexed(ctx, telem.Float64T)
+			data := createChannels(ctx, telem.Float64T)
 			cfg := readConfig(
 				ctx,
 				dev,
@@ -1079,7 +1308,9 @@ var _ = Describe("Read task", func() {
 			cfg["auto_start"] = true
 			t := newTask(ctx, rackKey, mqtt.ReadTaskType, cfg)
 			configured := MustSucceed(factory.ConfigureTask(ctx, t, driver.NoCommand))
-			DeferCleanup(func() { Expect(configured.Stop()).To(Succeed()) })
+			DeferCleanup(
+				func(ctx SpecContext) { Expect(configured.Stop(ctx)).To(Succeed()) },
+			)
 			StartRun(configured.Run)
 			Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())
 		})
@@ -1087,7 +1318,7 @@ var _ = Describe("Read task", func() {
 		It("Should leave the start to the start command of a deploy", func(
 			ctx SpecContext,
 		) {
-			_, data := createIndexed(ctx, telem.Float64T)
+			data := createChannels(ctx, telem.Float64T)
 			cfg := readConfig(
 				ctx,
 				dev,
@@ -1101,13 +1332,8 @@ var _ = Describe("Read task", func() {
 
 		It("Should report a task that fails to start at boot",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
-				port := broker.port
-				broker.stop()
-				broker = startBrokerWith(brokerOptions{
-					port:    port,
-					refused: []string{"plant/denied"},
-				})
+				data := createChannels(ctx, telem.Float64T)
+				broker.refuseTopics("plant/denied")
 				cfg := readConfig(
 					ctx,
 					dev,

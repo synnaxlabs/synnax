@@ -11,23 +11,28 @@ package http
 
 import (
 	"context"
-	"encoding/json/v2"
-	"maps"
+	"fmt"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -83,51 +88,58 @@ const (
 )
 
 // DeviceMigration returns the migration that moves each HTTP device of legacy into the
-// server table, under device.TypedKey of its key. Its credentials become secrets, the
-// read fields and write endpoints of its tasks become bindings, and it keeps its
-// status. It must run after the ICD migrations, as it reads read fields from ICDs. A
-// device whose properties do not decode, whose location does not parse, or whose server
-// is invalid is quarantined. Legacy devices stay in legacy, as task configs still
-// reference them. A device that already has a server is skipped.
+// server table, under device.TypedKey of its key. Its credentials become secrets, and
+// it keeps its status. The query of its location becomes its API key, or goes to its
+// health check and to each request of its tasks. It must run after the ICD migrations,
+// which read the channels that the device stores, and since it writes requests to ICDs.
+// A device whose properties do not decode, whose location does not parse, or whose
+// server is invalid is dropped. A device that already has a server is skipped. Every
+// HTTP device leaves legacy, and a task config whose server did not move loses its
+// server.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_http_typed_servers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var rows []device.Device
-			if err := legacy.NewRetrieve().
-				Where(device.Match(func(
-					_ gorp.Context,
-					_ device.Retrieve,
-					d *device.Device,
-				) (bool, error) {
-					return strings.EqualFold(d.Make, "http"), nil
-				})).
-				Entries(&rows).
-				Exec(ctx, tx); err != nil {
-				return err
-			}
-			bindings, err := s.taskBindings(ctx, tx)
+			devices, err := legacy.RetrieveMake(ctx, tx, "http")
 			if err != nil {
 				return err
 			}
-			for _, d := range rows {
-				m := move{svc: s, tx: tx, ins: ins, d: d, bindings: bindings}
-				if err := m.run(ctx); err != nil {
+			var renames device.Renames
+			for _, d := range devices {
+				m := move{svc: s, tx: tx, ins: ins, d: d, renames: &renames}
+				if err = m.run(ctx); err != nil {
+					return err
+				}
+				if err = legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
 			}
-			return nil
+			if err = renames.Report(ctx, tx, ins, s.cfg.Status); err != nil {
+				return err
+			}
+			if err = clearMissingServers(
+				ctx, tx, s.Servers, ins, func(c *ReadConfig) **server.Key {
+					return &c.Device
+				},
+			); err != nil {
+				return err
+			}
+			return clearMissingServers(
+				ctx, tx, s.Servers, ins, func(c *WriteConfig) **server.Key {
+					return &c.Device
+				},
+			)
 		},
 	)
 }
 
 type move struct {
-	svc      *Service
-	tx       gorp.Tx
-	ins      alamos.Instrumentation
-	d        device.Device
-	bindings map[device.Key][]binding
-	secrets  []secret.Key
+	svc     *Service
+	tx      gorp.Tx
+	ins     alamos.Instrumentation
+	d       device.Device
+	secrets []secret.Key
+	renames *device.Renames
 }
 
 func (m *move) run(ctx context.Context) error {
@@ -139,93 +151,217 @@ func (m *move) run(ctx context.Context) error {
 		return err
 	}
 	var p legacyProperties
-	b, err := json.Marshal(m.d.Properties)
-	if err == nil {
-		err = json.Unmarshal(b, &p)
-	}
-	if err != nil {
-		return m.quarantine(ctx, errors.Wrap(err, "properties do not decode"))
+	if err = device.Decode(m.d, &p); err != nil {
+		return m.dropDevice(ctx, err)
 	}
 	next := server.Server{Key: key, Rack: m.d.Rack, Name: m.d.Name}
 	next.SetDefaults()
-	if next.Address, next.BasePath, err = parseLocation(m.d.Location); err != nil {
-		return m.quarantine(ctx, err)
+	loc, err := parseLocation(m.d.Location)
+	if err != nil {
+		return m.dropDevice(ctx, err)
 	}
+	if p.Version == 0 {
+		p.Auth = m.v0Auth(p)
+	}
+	icds, err := m.serverICDs(ctx, key)
+	if err != nil {
+		return err
+	}
+	next.Address, next.BasePath = loc.address, loc.basePath
 	next.Transport = transport(p)
+	notes := setLimits(&next, p)
+	if p.HealthCheck != nil {
+		var dropped []string
+		next.HealthCheck, dropped = m.healthCheck(*p.HealthCheck)
+		notes = append(notes, dropped...)
+	}
+	notes = append(notes, loc.mergeAuth(&p.Auth, icds, next.HealthCheck.Headers)...)
+	notes = append(
+		notes,
+		loc.takeAPIKey(&p.Auth, icds, next.HealthCheck.QueryParams)...,
+	)
+	var dropped []string
+	loc.query, dropped = keepText(loc.query, "host")
+	notes = append(notes, dropped...)
+	notes = append(notes, addCheckQuery(&next, loc.query)...)
+	if next.Group, err = device.KeepGroup(
+		ctx, m.tx, m.ins, m.d, resource.TypeHTTPServer, next.Rack.ResourceID(),
+	); err != nil {
+		return err
+	}
+	created, err := m.create(ctx, &next, p.Auth)
+	if err != nil || !created {
+		return err
+	}
+	return m.moveUses(ctx, next, icds, loc.query, notes)
+}
+
+// moveUses moves the query, the status, and the tasks of the device to next, the server
+// that replaces it, and reports notes and those of the query.
+func (m *move) moveUses(
+	ctx context.Context,
+	next server.Server,
+	icds map[icd.Key]icd.ICD,
+	query []xhttp.QueryParam,
+	notes []string,
+) error {
+	moved, err := m.moveQuery(ctx, icds, query)
+	if err != nil {
+		return err
+	}
+	if notes = append(notes, moved...); len(notes) > 0 {
+		if err := device.Report(
+			ctx, m.tx, m.svc.cfg.Status, m.d,
+			"Changed server in the update", strings.Join(notes, " "),
+		); err != nil {
+			return err
+		}
+	}
+	return device.CarryStatus[server.StatusDetails](
+		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
+	)
+}
+
+// create creates next with auth, and gives the device the name that next gets. When
+// next is not valid, it drops the device and the secrets of the move, and returns
+// false.
+func (m *move) create(
+	ctx context.Context,
+	next *server.Server,
+	auth legacyAuth,
+) (bool, error) {
+	var err error
+	if next.Auth, err = m.auth(ctx, auth); err == nil {
+		err = m.svc.Servers.NewWriter(m.tx).
+			WithRenameIfTaken(true).
+			WithHandlesLater().
+			Create(ctx, next)
+	}
+	if err == nil {
+		m.renames.Add(next.ResourceID(), m.d.Name, next.Name)
+		m.d.Name = next.Name
+		return true, nil
+	}
+	if !errors.Is(err, validate.ErrValidation) {
+		return false, err
+	}
+	if err := m.svc.cfg.Secret.NewWriter(m.tx).Delete(ctx, m.secrets...); err != nil {
+		return false, err
+	}
+	return false, m.dropDevice(ctx, err)
+}
+
+// addCheckQuery adds the parameters of query to the health check of next. It keeps each
+// one that the check already has, with a note.
+func addCheckQuery(next *server.Server, query []xhttp.QueryParam) []string {
+	var notes []string
+	own := lo.Map(next.HealthCheck.QueryParams, parameterAt)
+	for _, q := range lo.UniqBy(query, parameterOf) {
+		if slices.Contains(own, q.Parameter) {
+			notes = append(
+				notes,
+				fmt.Sprintf("The health check keeps its own `%s`.", q.Parameter),
+			)
+			continue
+		}
+		next.HealthCheck.QueryParams = append(next.HealthCheck.QueryParams, q)
+	}
+	return notes
+}
+
+// setLimits gives next the timeout and the request limit of p, or the nearest value
+// that a server takes, with a note.
+func setLimits(next *server.Server, p legacyProperties) []string {
+	var notes []string
 	next.Timeout = defaultLegacyTimeout
 	if p.TimeoutMs != nil {
-		ms := telem.TimeSpan(*p.TimeoutMs * float64(telem.Millisecond))
-		next.Timeout = min(max(ms, minTimeout), maxTimeout)
+		ms := min(
+			max(*p.TimeoutMs, float64(minTimeout/telem.Millisecond)),
+			float64(maxTimeout/telem.Millisecond),
+		)
+		next.Timeout = telem.TimeSpan(ms * float64(telem.Millisecond))
+		if ms != *p.TimeoutMs {
+			notes = append(notes, fmt.Sprintf(
+				"`timeout_ms` %s was out of range and is now %d.",
+				strconv.FormatFloat(*p.TimeoutMs, 'f', -1, 64),
+				next.Timeout/telem.Millisecond,
+			))
+		}
 	}
 	next.MaxConcurrentRequests = defaultLegacyRequests
 	if p.MaxConcurrentRequests != nil {
 		n := min(max(*p.MaxConcurrentRequests, 1), maxConcurrentRequests)
 		next.MaxConcurrentRequests = uint32(n)
-	}
-	if p.HealthCheck != nil {
-		next.HealthCheck = m.healthCheck(*p.HealthCheck)
-	}
-	if next.Auth, err = m.auth(ctx, p); err == nil {
-		err = m.svc.Servers.NewWriter(m.tx).Create(ctx, &next)
-	}
-	if err != nil {
-		if !errors.Is(err, validate.ErrValidation) {
-			return err
+		if n != *p.MaxConcurrentRequests {
+			notes = append(notes, fmt.Sprintf(
+				"`max_concurrent_requests` %s was out of range and is now %d.",
+				strconv.FormatFloat(*p.MaxConcurrentRequests, 'f', -1, 64),
+				next.MaxConcurrentRequests,
+			))
 		}
-		if err := m.svc.cfg.Secret.NewWriter(m.tx).
-			Delete(ctx, m.secrets...); err != nil {
-			return err
-		}
-		return m.quarantine(ctx, err)
 	}
-	if m.d.Group != nil {
-		m.warn("an HTTP device left its group because typed devices have no groups")
-	}
-	if err = device.CarryStatus[server.StatusDetails](
-		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
-	); err != nil {
-		return err
-	}
-	return m.bind(ctx, next.Key)
+	return notes
 }
 
-func (m *move) quarantine(ctx context.Context, reason error) error {
-	return device.Quarantine(ctx, m.tx, m.ins, m.d, reason.Error())
+func (m *move) dropDevice(ctx context.Context, reason error) error {
+	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason)
 }
 
 func (m *move) warn(msg string) {
 	m.ins.L.Warn(msg, zap.String("key", m.d.Key), zap.String("name", m.d.Name))
 }
 
-// parseLocation splits a legacy location of the form host[:port][/base/path] into an
-// address and a base path.
-func parseLocation(location string) (net.Address, string, error) {
-	rest := location
+// parseLocation splits a legacy location of the form
+// [user[:password]@]host[:port][/base/path][?query]. It leaves out a fragment, which
+// v0.62.1 did not send. Its errors hold no text of raw, which can hold credentials.
+func parseLocation(raw string) (location, error) {
+	rest := raw
 	for _, scheme := range []string{"http://", "https://"} {
 		rest = strings.TrimPrefix(rest, scheme)
 	}
-	u, err := url.Parse("http://" + rest)
+	end := strings.IndexAny(rest, "/?#")
+	if end < 0 {
+		end = len(rest)
+	}
+	host, tail := rest[:end], rest[end:]
+	var loc location
+	if info, after, ok := strings.CutLast(host, "@"); ok {
+		host = after
+		loc.login = parseLogin(info)
+	}
+	// curl took the zone of an IPv6 address after a bare percent sign. It read "%25" as
+	// an escape, unless the zone ended there.
+	if ip, zone, ok := strings.Cut(host, "%"); ok && strings.HasPrefix(host, "[") &&
+		(!strings.HasPrefix(zone, "25") || strings.HasPrefix(zone, "25]")) {
+		host = ip + "%25" + zone
+	}
+	u, err := url.Parse("http://" + host + escapePercents(tail))
+	switch {
+	case err != nil:
+		return location{}, errors.New("location is not a valid URL")
+	case u.Hostname() == "":
+		return location{}, errors.New("location has no host")
+	}
+	name, err := device.NormalHost(u.Hostname())
 	if err != nil {
-		return net.Address{}, "", errors.Wrapf(err, "location %q", location)
+		return location{}, err
 	}
-	if u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return net.Address{}, "", errors.Newf(
-			"location %q is not host:port/path",
-			location,
-		)
-	}
-	addr := net.Address{Host: u.Hostname()}
+	addr := net.Address{Host: name}
 	if p := u.Port(); p != "" {
 		port, err := strconv.ParseUint(p, 10, 16)
 		if err != nil || port == 0 {
-			return net.Address{}, "", errors.Newf(
-				"location %q has a bad port",
-				location,
-			)
+			return location{}, errors.New("location has a bad port")
 		}
 		addr.Port = new(uint16(port))
 	}
-	return addr, u.EscapedPath(), nil
+	loc.address, loc.query = addr, parseQuery(u.RawQuery)
+	// v0.62.1 sent the base path as it stands here. The Driver escapes what a URL
+	// cannot hold.
+	if end = strings.IndexAny(tail, "?#"); end >= 0 {
+		tail = tail[:end]
+	}
+	loc.basePath = strings.ReplaceAll(tail, " ", "%20")
+	return loc, nil
 }
 
 func transport(p legacyProperties) tls.Transport {
@@ -245,7 +381,9 @@ func (m *move) store(ctx context.Context, name, value string) (secret.Key, error
 	s := secret.Secret{Variant: secret.StoredSecret{
 		Base: secret.Base{Name: m.d.Name + " " + name},
 	}}
-	err := m.svc.cfg.Secret.NewWriter(m.tx).Create(ctx, &s, []byte(value))
+	err := m.svc.cfg.Secret.NewWriter(m.tx).
+		WithRenameIfTaken(true).
+		Create(ctx, &s, []byte(value))
 	if err != nil {
 		var zero secret.Key
 		return zero, errors.Wrapf(err, "%s of device %s", name, m.d.Key)
@@ -277,46 +415,51 @@ func (m *move) v0Auth(p legacyProperties) legacyAuth {
 	return a
 }
 
-func (m *move) auth(ctx context.Context, p legacyProperties) (server.Auth, error) {
-	a := p.Auth
-	if p.Version == 0 {
-		a = m.v0Auth(p)
-	}
+func (m *move) auth(ctx context.Context, a legacyAuth) (auth.Auth, error) {
 	var (
-		v   server.AuthVariant
+		v   auth.AuthVariant
 		err error
 	)
 	switch a.Type {
 	case "", "none":
-		v = server.NoneAuth{}
+		v = auth.NoneAuth{}
 	case "bearer":
 		var token secret.Key
 		token, err = m.store(ctx, "token", a.Token)
-		v = server.BearerAuth{Token: token}
+		v = auth.BearerAuth{Token: token}
 	case "basic":
-		var password secret.Key
-		password, err = m.store(ctx, "password", a.Password)
-		v = server.BasicAuth{Username: a.Username, Password: password}
+		// The first colon ends the user name in the header that the Driver sends.
+		name, rest, ok := strings.Cut(a.Username, ":")
+		if ok {
+			a.Password = rest + ":" + a.Password
+		}
+		basic := auth.BasicAuth{Username: name}
+		if a.Password != "" {
+			var password secret.Key
+			password, err = m.store(ctx, "password", a.Password)
+			basic.Password = &password
+		}
+		v = basic
 	case "api_key":
 		var key secret.Key
 		key, err = m.store(ctx, "API key", a.Key)
 		if a.SendAs == "query_param" {
-			v = server.APIKeyQueryParamAuth{Key: key, Parameter: a.Parameter}
+			v = auth.APIKeyQueryParamAuth{Key: key, Parameter: a.Parameter}
 		} else {
-			v = server.APIKeyHeaderAuth{Key: key, Header: strings.TrimSpace(a.Header)}
+			v = auth.APIKeyHeaderAuth{Key: key, Header: strings.TrimSpace(a.Header)}
 		}
 	default:
-		err = errors.Wrapf(validate.ErrValidation, "unknown auth type %q", a.Type)
+		err = validate.Errorf("the auth type is unknown")
 	}
 	if err != nil {
-		return server.Auth{}, err
+		return auth.Auth{}, err
 	}
-	return server.Auth{Variant: v}, nil
+	return auth.Auth{Variant: v}, nil
 }
 
 // healthCheck converts h. A health check that is still invalid takes the default one,
-// with a warning.
-func (m *move) healthCheck(h legacyHealthCheck) server.HealthCheck {
+// with a warning. It returns a note for each change.
+func (m *move) healthCheck(h legacyHealthCheck) (server.HealthCheck, []string) {
 	next := server.HealthCheck{
 		Method: xhttp.Method(h.Method),
 		Path:   strings.TrimSpace(h.Path),
@@ -331,19 +474,10 @@ func (m *move) healthCheck(h legacyHealthCheck) server.HealthCheck {
 			next.Headers = append(next.Headers, header)
 		}
 	}
-	// A query that does not parse stays in the path, which fails validation below.
-	path, query, ok := strings.Cut(next.Path, "?")
-	if values, err := url.ParseQuery(query); ok && err == nil {
-		next.Path = path
-		for _, name := range slices.Sorted(maps.Keys(values)) {
-			for _, value := range values[name] {
-				next.QueryParams = append(
-					next.QueryParams,
-					xhttp.QueryParam{Parameter: name, Value: value},
-				)
-			}
-		}
-	}
+	path, query, _ := strings.Cut(next.Path, "?")
+	next.Path = path
+	var notes []string
+	next.QueryParams, notes = keepText(parseQuery(query), "health check")
 	for _, q := range h.QueryParams {
 		if q.Parameter != "" {
 			next.QueryParams = append(next.QueryParams, q)
@@ -356,8 +490,12 @@ func (m *move) healthCheck(h legacyHealthCheck) server.HealthCheck {
 		m.warn("replaced the invalid health check of an HTTP device with the default")
 		next = server.HealthCheck{}
 		next.SetDefaults()
+		notes = []string{
+			"The health check is not valid, so the server has the default " +
+				"one now.",
+		}
 	}
-	return next
+	return next, notes
 }
 
 // response converts r, or returns nil with a warning when its value does not match its
@@ -382,4 +520,55 @@ func (m *move) response(r legacyResponse) *server.Response {
 		return nil
 	}
 	return &next
+}
+
+// clearMissingServers clears the server of each stored config whose server does not
+// exist, such as the server of a dropped device, with a warning.
+func clearMissingServers[E gorp.Entry[uuid.UUID]](
+	ctx context.Context,
+	tx gorp.Tx,
+	servers *server.Service,
+	ins alamos.Instrumentation,
+	serverOf func(E) **server.Key,
+) error {
+	var cfgs []E
+	if err := gorp.NewRetrieve[uuid.UUID, E]().Entries(&cfgs).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	keys := make(set.Set[server.Key])
+	for i := range cfgs {
+		if k := *serverOf(cfgs[i]); k != nil {
+			keys.Add(*k)
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	var found []server.Server
+	if err := servers.NewRetrieve().
+		Where(server.MatchKeys(keys.Slice()...)).
+		SkipMissingKeys().
+		Entries(&found).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	for _, srv := range found {
+		keys.Remove(srv.Key)
+	}
+	var cleared []E
+	for i := range cfgs {
+		k := serverOf(cfgs[i])
+		if *k == nil || !keys.Contains(**k) {
+			continue
+		}
+		ins.L.Warn(
+			"cleared the server of an HTTP task config, as its device did not move",
+			zap.Stringer("config", cfgs[i].GorpKey()),
+			zap.Stringer("server", **k),
+		)
+		*k = nil
+		cleared = append(cleared, cfgs[i])
+	}
+	return gorp.WrapWriter[uuid.UUID, E](tx).Set(ctx, cleared...)
 }

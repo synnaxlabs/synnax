@@ -26,7 +26,7 @@ const release = (
   prerelease = false,
   draft = false,
   published_at: string | null = null,
-): Release => ({ tag_name, prerelease, draft, published_at });
+): Release => ({ tag_name, prerelease, draft, published_at, assets: [] });
 
 const RELEASES: Release[] = [
   release("console/v0.58.3"),
@@ -371,6 +371,28 @@ describe("releases", () => {
         await expect(releases.previous("core")).rejects.toThrow(
           "GitHub lists no stable core release before 0.59",
         );
+      });
+    });
+
+    describe("has", () => {
+      const listing = [
+        { ...release("core/v0.63.0"), assets: [{ name: "synnax-setup-v0.63.0.pkg" }] },
+        release("core/v0.62.1"),
+      ];
+      const releases = new Releases({ fetch: vi.fn(async () => respond(listing)) });
+
+      it("should find an asset of the release", async () => {
+        expect(await releases.has("core", "0.63.0", "synnax-setup-v0.63.0.pkg")).toBe(
+          true,
+        );
+      });
+
+      it.each([
+        ["a release without the asset", "0.62.1", "synnax-setup-v0.62.1.pkg"],
+        ["an asset of another release", "0.62.1", "synnax-setup-v0.63.0.pkg"],
+        ["a version with no release", "0.64.0", "synnax-setup-v0.64.0.pkg"],
+      ])("should find nothing for %s", async (_, version, asset) => {
+        expect(await releases.has("core", version, asset)).toBe(false);
       });
     });
 

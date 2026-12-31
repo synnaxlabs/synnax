@@ -21,6 +21,12 @@ const renderEditing = (onChange: (value: string) => void = vi.fn()) => {
   return { c, text };
 };
 
+/** Types the value into the text under edit and presses Enter. */
+const commit = (text: HTMLElement, value: string): void => {
+  text.innerText = value;
+  fireEvent.keyDown(text, { key: "Enter" });
+};
+
 describe("Editable", () => {
   describe("rendering", () => {
     it("should render the value as text", () => {
@@ -45,8 +51,7 @@ describe("Editable", () => {
     it("should render committed markup as literal text", () => {
       const value = "<img src=x onerror=alert(1)>";
       const { c, text } = renderEditing();
-      text.innerText = value;
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, value);
       c.rerender(<Text.Editable value="Hello" onChange={vi.fn()} />);
       expect(text.textContent).toBe(value);
       expect(text.querySelector("img")).toBeNull();
@@ -163,8 +168,7 @@ describe("Editable", () => {
     it("should call onChange with the new value when Enter is pressed", () => {
       const onChange = vi.fn();
       const { text } = renderEditing(onChange);
-      text.innerText = "World";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "World");
       expect(onChange).toHaveBeenCalledTimes(1);
       expect(onChange).toHaveBeenCalledWith("World");
     });
@@ -180,25 +184,30 @@ describe("Editable", () => {
     it("should not call onChange when committing the same value", () => {
       const onChange = vi.fn();
       const { text } = renderEditing(onChange);
-      text.innerText = "Hello";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "Hello");
       expect(onChange).not.toHaveBeenCalled();
     });
 
     it("should exit edit mode after Enter is pressed", () => {
       const { text } = renderEditing();
       expect(text.getAttribute("contenteditable")).toBe("true");
-      text.innerText = "World";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "World");
       expect(text.getAttribute("contenteditable")).toBe("false");
     });
+  });
+
+  it("should write nothing on a render that shows the same text", () => {
+    const c = render(<Text.Editable value="Hello" onChange={vi.fn()} />);
+    const writes = new MutationObserver(() => {});
+    writes.observe(c.getByText("Hello"), { childList: true });
+    c.rerender(<Text.Editable value="Hello" color={9} onChange={vi.fn()} />);
+    expect(writes.takeRecords()).toEqual([]);
   });
 
   describe("repainting after a commit", () => {
     it("should keep the committed text while the value prop is stale", () => {
       const { c, text } = renderEditing();
-      text.innerText = "World";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "World");
       expect(text.innerHTML).toBe("World");
       c.rerender(<Text.Editable value="Hello" onChange={vi.fn()} />);
       expect(text.innerHTML).toBe("World");
@@ -206,16 +215,14 @@ describe("Editable", () => {
 
     it("should adopt the value once the write lands", () => {
       const { c, text } = renderEditing();
-      text.innerText = "World";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "World");
       c.rerender(<Text.Editable value="World" onChange={vi.fn()} />);
       expect(text.innerHTML).toBe("World");
     });
 
     it("should show the value again when the write rolls back", () => {
       const { c, text } = renderEditing();
-      text.innerText = "World";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "World");
       c.rerender(<Text.Editable value="World" onChange={vi.fn()} />);
       c.rerender(<Text.Editable value="Hello" onChange={vi.fn()} />);
       expect(text.innerHTML).toBe("Hello");
@@ -223,8 +230,7 @@ describe("Editable", () => {
 
     it("should repaint a remote rename that beats the commit", () => {
       const { c, text } = renderEditing();
-      text.innerText = "World";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "World");
       c.rerender(<Text.Editable value="Elsewhere" onChange={vi.fn()} />);
       expect(text.innerHTML).toBe("Elsewhere");
     });
@@ -232,22 +238,18 @@ describe("Editable", () => {
     it("should commit a rename back to the value while the write is pending", () => {
       const onChange = vi.fn();
       const { text } = renderEditing(onChange);
-      text.innerText = "World";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "World");
       fireEvent.dblClick(text);
-      text.innerText = "Hello";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "Hello");
       expect(onChange).toHaveBeenLastCalledWith("Hello");
       expect(text.innerHTML).toBe("Hello");
     });
 
     it("should hold a rename back to the value while the earlier write lands", () => {
       const { c, text } = renderEditing();
-      text.innerText = "World";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "World");
       fireEvent.dblClick(text);
-      text.innerText = "Hello";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "Hello");
       c.rerender(<Text.Editable value="World" onChange={vi.fn()} />);
       expect(text.innerHTML).toBe("Hello");
       c.rerender(<Text.Editable value="Hello" onChange={vi.fn()} />);
@@ -259,8 +261,7 @@ describe("Editable", () => {
     it("should revert when the handler rejects the committed text", () => {
       const onChange = vi.fn<(value: string) => boolean>(() => false);
       const { c, text } = renderEditing(onChange);
-      text.innerText = "Taken";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "Taken");
       expect(onChange).toHaveBeenCalledWith("Taken");
       expect(text.innerText).toBe("Hello");
       c.rerender(<Text.Editable value="Hello" onChange={onChange} />);
@@ -269,8 +270,7 @@ describe("Editable", () => {
 
     it("should show the pending text when Escape is pressed", () => {
       const { text } = renderEditing();
-      text.innerText = "World";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "World");
       fireEvent.dblClick(text);
       text.innerText = "Other";
       fireEvent.keyDown(text, { key: "Escape" });
@@ -279,22 +279,18 @@ describe("Editable", () => {
 
     it("should show the pending text when an empty commit is refused", () => {
       const { text } = renderEditing();
-      text.innerText = "World";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "World");
       fireEvent.dblClick(text);
-      text.innerText = "";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "");
       expect(text.innerText).toBe("World");
     });
 
     it("should show the first commit when the handler rejects a second", () => {
       const onChange = vi.fn<(value: string) => boolean>((v) => v !== "Taken");
       const { text } = renderEditing(onChange);
-      text.innerText = "World";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "World");
       fireEvent.dblClick(text);
-      text.innerText = "Taken";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "Taken");
       expect(onChange).toHaveBeenLastCalledWith("Taken");
       expect(text.innerText).toBe("World");
     });
@@ -308,8 +304,7 @@ describe("Editable", () => {
       act(() => {
         promise = Text.asyncEdit("rejected");
       });
-      text.innerText = "Taken";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "Taken");
       await expect(promise).resolves.toEqual(["Hello", false]);
     });
   });
@@ -331,6 +326,20 @@ describe("Editable", () => {
     });
   });
 
+  it.each([
+    ["Enter", { isComposing: true }],
+    ["Enter", { keyCode: 229 }],
+    ["Escape", { isComposing: true }],
+  ])("should go on when an input method takes %s (%o)", (key, init) => {
+    const onChange = vi.fn();
+    const { text } = renderEditing(onChange);
+    text.innerText = "World";
+    fireEvent.keyDown(text, { key, ...init });
+    expect(text.getAttribute("contenteditable")).toBe("true");
+    expect(text.innerText).toBe("World");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   describe("focus", () => {
     const renderWithList = () => {
       const c = render(
@@ -348,8 +357,7 @@ describe("Editable", () => {
 
     it("should give the focus back when Enter commits", () => {
       const { list, text } = renderWithList();
-      text.innerText = "World";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "World");
       expect(document.activeElement).toBe(list);
     });
 
@@ -362,8 +370,7 @@ describe("Editable", () => {
 
     it("should blur when nothing held the focus before the edit", () => {
       const { text } = renderEditing();
-      text.innerText = "World";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "World");
       expect(document.activeElement).toBe(document.body);
     });
   });
@@ -404,8 +411,7 @@ describe("Editable", () => {
         promise = Text.asyncEdit("rename-me");
       });
       expect(text.getAttribute("contenteditable")).toBe("true");
-      text.innerText = "World";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "World");
       await expect(promise).resolves.toEqual(["World", true]);
     });
 
@@ -473,8 +479,7 @@ describe("Editable", () => {
       act(() => {
         promise = Text.asyncEdit("relevel");
       });
-      text.innerText = "World";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "World");
       expect(onChange).toHaveBeenCalledWith("World");
       await expect(promise).resolves.toEqual(["World", true]);
     });
@@ -488,8 +493,7 @@ describe("Editable", () => {
       act(() => {
         promise = Text.asyncEdit("same-name");
       });
-      text.innerText = "Hello";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "Hello");
       await expect(promise).resolves.toEqual(["Hello", false]);
     });
 
@@ -538,8 +542,7 @@ describe("Editable", () => {
     it("should reject empty values by default", () => {
       const onChange = vi.fn();
       const { text } = renderEditing(onChange);
-      text.innerText = "";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "");
       expect(onChange).not.toHaveBeenCalled();
       expect(text.innerText).toBe("Hello");
     });
@@ -549,8 +552,7 @@ describe("Editable", () => {
       const c = render(<Text.Editable value="Hello" onChange={onChange} allowEmpty />);
       const text = c.getByText("Hello");
       fireEvent.dblClick(text);
-      text.innerText = "";
-      fireEvent.keyDown(text, { key: "Enter" });
+      commit(text, "");
       expect(onChange).toHaveBeenCalledWith("");
     });
   });

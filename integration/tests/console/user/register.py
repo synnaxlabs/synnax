@@ -71,7 +71,10 @@ class UserRegister(ConsoleCase):
 
         self.log("Logging back in as admin")
         self.console.access.log_out()
-        self.console.access.log_in(username="synnax", password="seldon")
+        self.console.access.log_in(
+            username=self.synnax_connection.username,
+            password=self.synnax_connection.password,
+        )
 
     def test_rename_user(self) -> None:
         """Rename a user via the context menu on the Users page."""
@@ -100,7 +103,10 @@ class UserRegister(ConsoleCase):
 
         self.log("Login succeeded, logging back in as admin")
         self.console.access.log_out()
-        self.console.access.log_in(username="synnax", password="seldon")
+        self.console.access.log_in(
+            username=self.synnax_connection.username,
+            password=self.synnax_connection.password,
+        )
 
     def test_delete_user(self) -> None:
         """Delete a user via the context menu on the Users page."""

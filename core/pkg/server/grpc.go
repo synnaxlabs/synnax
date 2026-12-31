@@ -11,11 +11,13 @@ package server
 
 import (
 	"cmp"
+	"context"
+	"slices"
 	"time"
 
-	"github.com/cockroachdb/cmux"
+	"github.com/synnaxlabs/alamos"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
-	"github.com/synnaxlabs/x/errors"
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/keepalive"
@@ -31,10 +33,17 @@ const (
 	// keepaliveMinTime is the shortest ping interval a client may use. A Driver pings
 	// every 10 s to find a silent network loss in seconds, not minutes.
 	keepaliveMinTime = 5 * time.Second
+	// An HTTP device of the Driver takes responses of up to 16 MiB, so a frame with one
+	// of them fits. The Driver splits a larger frame of several endpoints by its
+	// MAX_MESSAGE_SIZE, which must not be more than this limit.
+	defaultMessageSizeLimit = 32 << 20
+	// defaultRequestSizeLimit is the limit that the HTTP router has for a request.
+	defaultRequestSizeLimit = 4 << 20
 )
 
 // GRPCBranch is a Branch that serves gRPC traffic.
 type GRPCBranch struct {
+	ins    alamos.Instrumentation
 	server *grpc.Server
 	// Transports is a list of bindable transports that the Branch will serve.
 	Transports []fgrpc.BindableTransport
@@ -53,6 +62,21 @@ type GRPCBranch struct {
 	//
 	// [OPTIONAL] - Defaults to 20 seconds.
 	KeepaliveTimeout time.Duration
+	// MessageSizeLimit is the largest message in bytes that the Core reads from a
+	// client. A larger message fails its call. Only a message with a bulk field, such
+	// as a write of a frame, can be larger than RequestSizeLimit.
+	//
+	// [OPTIONAL] - Defaults to 32 MiB.
+	MessageSizeLimit int
+	// RequestSizeLimit is the largest message in bytes that the Core decodes, without
+	// the bulk field of the message. A larger message fails its call.
+	//
+	// [OPTIONAL] - Defaults to 4 MiB.
+	RequestSizeLimit int
+	// ShutdownTimeout bounds how long Stop waits for the calls in flight to return.
+	//
+	// [OPTIONAL] - Defaults to 10 seconds.
+	ShutdownTimeout time.Duration
 }
 
 var _ Branch = (*GRPCBranch)(nil)
@@ -60,8 +84,15 @@ var _ Branch = (*GRPCBranch)(nil)
 // Routing implements Branch.
 func (g *GRPCBranch) Routing() BranchRouting {
 	return BranchRouting{
-		Policy:   RoutingPolicyServeAlwaysPreferSecure,
-		Matchers: []cmux.Matcher{cmux.Any()},
+		Policy: RoutingPolicyServeAlwaysPreferSecure,
+		// A TLS client on an insecure Core reaches gRPC, which sends its SETTINGS at
+		// once. The client reads them as a TLS record of the wrong version and reports
+		// a Core without TLS. With the answer of net/http, some OpenSSL builds report a
+		// record layer failure instead.
+		SettingsMatchers: []SettingsMatcher{
+			matchHTTP2ContentType("application/grpc"),
+			matchTLSHandshake,
+		},
 	}
 }
 
@@ -70,41 +101,72 @@ func (g *GRPCBranch) Key() string { return "grpc" }
 
 // Init implements Branch.
 func (g *GRPCBranch) Init(ctx BranchContext) {
-	g.server = grpc.NewServer(
-		g.credentials(ctx),
-		grpc.MaxConcurrentStreams(
-			cmp.Or(g.MaxConcurrentStreams, defaultMaxConcurrentStreams),
-		),
-		grpc.KeepaliveParams(keepalive.ServerParameters{
-			Time:    cmp.Or(g.KeepaliveTime, defaultKeepaliveTime),
-			Timeout: cmp.Or(g.KeepaliveTimeout, defaultKeepaliveTimeout),
-		}),
-		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
-			MinTime: keepaliveMinTime,
-		}),
-		grpc.ChainUnaryInterceptor(
-			fgrpc.RecoveryUnaryServerInterceptor(ctx.Instrumentation),
-		),
-		grpc.ChainStreamInterceptor(
-			fgrpc.RecoveryStreamServerInterceptor(ctx.Instrumentation),
-		),
-	)
+	g.ins = ctx.Instrumentation
+	g.server = grpc.NewServer(slices.Concat(
+		[]grpc.ServerOption{
+			g.credentials(ctx),
+			grpc.WaitForHandlers(true),
+			grpc.MaxConcurrentStreams(
+				cmp.Or(g.MaxConcurrentStreams, defaultMaxConcurrentStreams),
+			),
+			grpc.MaxRecvMsgSize(cmp.Or(g.MessageSizeLimit, defaultMessageSizeLimit)),
+			grpc.KeepaliveParams(keepalive.ServerParameters{
+				Time:    cmp.Or(g.KeepaliveTime, defaultKeepaliveTime),
+				Timeout: cmp.Or(g.KeepaliveTimeout, defaultKeepaliveTimeout),
+			}),
+			grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
+				MinTime: keepaliveMinTime,
+			}),
+			grpc.ChainUnaryInterceptor(
+				fgrpc.RecoveryUnaryServerInterceptor(
+					ctx.Instrumentation,
+					ctx.FaultGuard,
+				),
+			),
+			grpc.ChainStreamInterceptor(
+				fgrpc.RecoveryStreamServerInterceptor(
+					ctx.Instrumentation,
+					ctx.FaultGuard,
+				),
+			),
+		},
+		fgrpc.LimitMessages(cmp.Or(g.RequestSizeLimit, defaultRequestSizeLimit)),
+	)...)
 	for _, t := range g.Transports {
 		t.BindTo(g.server)
 	}
 }
 
 // Serve implements Branch.
-func (g *GRPCBranch) Serve(ctx BranchContext) error {
-	// Stop can land before this routine reaches Serve. gRPC then refuses to start and
-	// closes the listener itself, which is a clean stop rather than a failure.
-	return errors.Skip(g.server.Serve(ctx.Lis), grpc.ErrServerStopped)
+func (g *GRPCBranch) Serve(_ context.Context, bc BranchContext) error {
+	lis := bc.Lis
+	if *bc.Security.Insecure {
+		// The secure credentials need the connection of the multiplexer itself.
+		lis = handshakeDrainListener{Listener: lis}
+	} else if bc.PlainLoopback {
+		lis = plainLoopbackListener{Listener: lis}
+	}
+	return g.server.Serve(lis)
 }
 
-// Stop implements Branch.
-func (g *GRPCBranch) Stop() {
-	if g.server != nil {
+// Stop implements Branch. It cancels the calls in flight and waits up to
+// ShutdownTimeout for their handlers to return, so that the caller can close what the
+// handlers use, such as the storage that a frame writer syncs as it closes.
+func (g *GRPCBranch) Stop(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(g.ShutdownTimeout, shutdownTimeout))
+	defer cancel()
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
 		g.server.Stop()
+	}()
+	select {
+	case <-stopped:
+	case <-ctx.Done():
+		g.ins.L.Warn(
+			"stopped with grpc calls that did not return in time",
+			zap.Error(ctx.Err()),
+		)
 	}
 }
 
@@ -115,5 +177,7 @@ func (g *GRPCBranch) credentials(ctx BranchContext) grpc.ServerOption {
 	// If we're running in secure mode, use mux credentials that pass TLS handshake
 	// information from the TLS multiplexer to the grpc server, which allows
 	// our services that need mTLS to validate against it.
-	return grpc.Creds(&fgrpc.MuxCredentials{Instrumentation: ctx.Instrumentation})
+	return grpc.Creds(plainLoopbackCredentials{
+		MuxCredentials: &fgrpc.MuxCredentials{Instrumentation: ctx.Instrumentation},
+	})
 }

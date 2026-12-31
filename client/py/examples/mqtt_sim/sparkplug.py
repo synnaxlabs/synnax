@@ -281,6 +281,9 @@ class HostMirror:
                 if name not in tags:
                     continue
                 m.name = name
+                # Sparkplug B declares the data type of a tag only in its birth.
+                if not m.HasField("datatype"):
+                    m.datatype = tags[name].datatype
                 tags[name] = m
             self.broker.publish(
                 f"{MIRROR_PREFIX}{group}/{edge_node}/{m.name}",

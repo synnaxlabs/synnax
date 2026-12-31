@@ -16,7 +16,8 @@ FIO0 | FIO1
 """
 
 import synnax as sy
-from tests.driver.task import DriverTask, create_channel, create_index
+from framework.utils import create_channel
+from tests.driver.task import DriverTask
 from tests.hitl.arc_loop_case import ArcLoopCase
 from tests.hitl.labjack import retrieve_labjack
 from tests.hitl.remote_driver import RemoteDriverCase
@@ -70,11 +71,8 @@ def create_loop_tasks(client: sy.Synnax) -> list[DriverTask[sy.task.StartConfig]
             sy.labjack.DigitalReadChannel(
                 port="FIO1",
                 channel=create_channel(
-                    client,
-                    name="hitl_t7_loop_in",
-                    data_type=sy.DataType.UINT8,
-                    index=create_index(client, "hitl_t7_loop_in_time").key,
-                ),
+                    client, "hitl_t7_loop_in", data_type=sy.DataType.UINT8
+                ).key,
             )
         ],
     )
@@ -85,17 +83,11 @@ def create_loop_tasks(client: sy.Synnax) -> list[DriverTask[sy.task.StartConfig]
             sy.labjack.DigitalWriteChannel(
                 port="FIO0",
                 cmd_channel=create_channel(
-                    client,
-                    name="hitl_t7_loop_cmd",
-                    data_type=sy.DataType.UINT8,
-                    index=create_index(client, "hitl_t7_loop_cmd_time").key,
-                ),
+                    client, "hitl_t7_loop_cmd", data_type=sy.DataType.UINT8
+                ).key,
                 state_channel=create_channel(
-                    client,
-                    name="hitl_t7_loop_state",
-                    data_type=sy.DataType.UINT8,
-                    index=create_index(client, "hitl_t7_loop_state_time").key,
-                ),
+                    client, "hitl_t7_loop_state", data_type=sy.DataType.UINT8
+                ).key,
             )
         ],
     )

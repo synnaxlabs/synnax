@@ -26,6 +26,13 @@ TEST(ErrorTest, ParseErrorGoodWithInformation) {
     ASSERT_NIL(parse(UA_STATUSCODE_GOODRESULTSMAYBEINCOMPLETE));
 }
 
+/// @brief it should return nil error for an uncertain status, such as the one a Browse
+/// returns with the references it could list.
+TEST(ErrorTest, ParseErrorUncertain) {
+    ASSERT_NIL(parse(UA_STATUSCODE_UNCERTAINNOTALLNODESAVAILABLE));
+    ASSERT_NIL(parse_connect(UA_STATUSCODE_UNCERTAIN));
+}
+
 /// @brief it should map timeout status to unreachable error.
 TEST(ErrorTest, testParseErrorConnectionTimeout) {
     ASSERT_OCCURRED_AS(parse(UA_STATUSCODE_BADTIMEOUT), UNREACHABLE);
@@ -161,8 +168,8 @@ TEST(ErrorTest, ParseErrorDescribesUnknownCode) {
 /// @brief it should name the channel, the status, and the reason for a bad status.
 TEST(ErrorTest, ChannelStatusBad) {
     EXPECT_EQ(
-        channel_status("valve", UA_STATUSCODE_BADNOTWRITABLE),
-        "valve returned BadNotWritable. The access level does not allow writing to the "
+        value_status("Channel valve", UA_STATUSCODE_BADNOTWRITABLE),
+        "Channel valve returned BadNotWritable. The access level does not allow writing to the "
         "Node."
     );
 }
@@ -171,8 +178,8 @@ TEST(ErrorTest, ChannelStatusBad) {
 /// status.
 TEST(ErrorTest, ChannelStatusUncertain) {
     EXPECT_EQ(
-        channel_status("pressure", UA_STATUSCODE_UNCERTAINLASTUSABLEVALUE),
-        "pressure returned UncertainLastUsableValue."
+        value_status("Channel pressure", UA_STATUSCODE_UNCERTAINLASTUSABLEVALUE),
+        "Channel pressure returned UncertainLastUsableValue."
     );
 }
 }

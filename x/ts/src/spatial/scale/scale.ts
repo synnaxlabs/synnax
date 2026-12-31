@@ -13,10 +13,7 @@ import { bounds } from "@/spatial/bounds";
 import { box } from "@/spatial/box";
 import type { dimensions } from "@/spatial/dimensions";
 import { location } from "@/spatial/location";
-import type { LinearScale, MapScale } from "@/spatial/scale/types.gen";
 import { xy } from "@/spatial/xy";
-
-export * from "@/spatial/scale/types.gen";
 
 export interface XYTransformT {
   offset: xy.Crude;
@@ -90,14 +87,11 @@ const curriedInvert =
 
 const curriedClamp =
   <T extends numeric.Value>(bound: bounds.Bounds<T>): Operation<T> =>
-  (currScale, _, v) => {
-    v = bounds.clamp<T>(bound, v);
-    return [currScale, v];
-  };
+  (currScale, _, v) => [currScale, bounds.clamp<T>(bound, v)];
 
 /**
- * Transform implements a chain of operations that transform numeric values.
- * A scale can either operate on standard JS numbers or on BigInts, but not both.
+ * Transform implements a chain of operations that transform numeric values. A scale can
+ * either operate on standard JS numbers or on BigInts, but not both.
  */
 export class Transform<T extends numeric.Value = number> {
   private readonly ops: TypedOperation<T>[];
@@ -133,14 +127,6 @@ export class Transform<T extends numeric.Value = number> {
     upper?: T,
   ): Transform<T> {
     return new Transform<T>().scale(upperOrBound, upper);
-  }
-
-  /** @returns a transform that applies a stored linear or map scale. */
-  static fromScale(s: LinearScale | MapScale): Transform {
-    if (s.type === "linear") return Transform.magnify(s.slope).translate(s.offset);
-    const { lower, upper } = s.scaled;
-    const t = Transform.scale<number>(s.preScaled);
-    return (lower > upper ? t.invert() : t).scale(lower, upper);
   }
 
   /** @returns a copy whose next operation translates by value. */
@@ -200,9 +186,7 @@ export class Transform<T extends numeric.Value = number> {
    */
   reBound(lower: T, upper?: T): Transform<T>;
 
-  /**
-   * @returns a copy of he scale with a re-bounding operation applied. This operation
-   */
+  /** @returns a copy whose bounds are replaced by bound, with no scaling applied. */
   reBound(bound: bounds.Bounds<T>): Transform<T>;
 
   reBound(lowerOrBound: T | bounds.Bounds<T>, upper?: T): Transform<T> {

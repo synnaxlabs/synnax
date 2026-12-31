@@ -44,7 +44,7 @@ class ReadRateCase[ReadTaskT: ReadTask](ReadTaskCase[ReadTaskT]):
 
     def _acquire(self, rate: int) -> list[str]:
         assert self.tsk is not None
-        index = self.client.channels.retrieve(self._channel_keys(self.tsk)[0]).index
+        channel = self._channel_keys(self.tsk)[0]
         before = sy.Timestamp.now()
         with self.client.open_streamer(["sy_status_set"]) as statuses:
             with self.tsk.run():
@@ -53,7 +53,8 @@ class ReadRateCase[ReadTaskT: ReadTask](ReadTaskCase[ReadTaskT]):
                 stopping = sy.Timestamp.now()
             problems = self._read_until_stopped(statuses)
         stamps = (
-            self.client.read(sy.TimeRange(before, sy.Timestamp.MAX), index)
+            self.client.read(sy.TimeRange(before, sy.Timestamp.MAX), [channel])
+            .time(channel)
             .to_numpy()
             .astype(np.int64)
         )

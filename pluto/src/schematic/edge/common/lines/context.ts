@@ -25,7 +25,8 @@ export const useLine = (key: string): Line | undefined => {
   return useSyncExternalStore(store.subscribe, () => store.line(key));
 };
 
-/** useMeet returns where the lines at a junction meet, from its center. */
+/** useMeet returns where the lines at a junction or a line part meet, from its
+ * center. */
 export const useMeet = (key: string): xy.XY | undefined => {
   const store = useStore("Lines.useMeet");
   return useSyncExternalStore(store.subscribe, () => store.meet(key));

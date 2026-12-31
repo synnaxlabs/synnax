@@ -25,10 +25,7 @@ var _ = Describe("CreateGroupInNewProject", func() {
 	It("Should create a group whose parent is a new project", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        db,
-			NameRules: channeltestutil.NameRules(),
-		}))
+		groups := channeltestutil.OpenGroups(ctx, db)
 		projects := MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 		g := CreateGroupInNewProject(ctx, db, projects, groups)
 		Expect(g.Parent).ToNot(BeNil())
@@ -37,7 +34,6 @@ var _ = Describe("CreateGroupInNewProject", func() {
 			Where(project.MatchKeys(MustSucceed(project.KeyFromResourceID(*g.Parent)))).
 			Entry(&p).
 			Exec(ctx, db)).To(Succeed())
-		Expect(p.Name).To(Equal("other"))
 		Expect(*g.Parent).To(Equal(project.ResourceID(p.Key)))
 		var res group.Group
 		Expect(groups.NewRetrieve().

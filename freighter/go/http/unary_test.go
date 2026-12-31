@@ -18,9 +18,7 @@ import (
 	"net/http"
 	"strings"
 	"sync/atomic"
-	"time"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
@@ -32,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -46,7 +45,6 @@ var (
 	closingResponses            = make(chan *closingResponse, 1)
 	unaryClient                 freighter.UnaryClient[testutil.Request, testutil.Response]
 	unaryAddr                   address.Address
-	unaryApp                    *fiber.App
 	errFailingEncoderEncodeFail = errors.New("failing encoder: encode rejected by test")
 	errTruncatingEncoderFail    = errors.New("truncating encoder: failed partway")
 )
@@ -58,18 +56,14 @@ type gobHTTPCodec struct{ encoding.Codec }
 
 func (gobHTTPCodec) ContentType() string { return "application/x-gob" }
 
-// failingEncoder is a unary-server response encoder whose Encode/EncodeStream methods
-// always return an error. It is used to drive the encodeAndWrite error path in
-// unary_server.go without modifying production codecs.
+// failingEncoder is a unary-server response encoder whose EncodeStream always returns
+// an error. It is used to drive the encodeAndWrite error path in unary_server.go
+// without modifying production codecs.
 type failingEncoder struct{}
 
 func (failingEncoder) ContentType() string { return "application/x-fail" }
 
-func (failingEncoder) Encode(any) ([]byte, error) {
-	return nil, errFailingEncoderEncodeFail
-}
-
-func (failingEncoder) EncodeStream(io.Writer, any) error {
+func (failingEncoder) EncodeStream(context.Context, io.Writer, any) error {
 	return errFailingEncoderEncodeFail
 }
 
@@ -80,15 +74,7 @@ type repeatingEncoder struct{}
 
 func (repeatingEncoder) ContentType() string { return "application/x-repeat" }
 
-func (e repeatingEncoder) Encode(v any) ([]byte, error) {
-	var buf bytes.Buffer
-	if err := e.EncodeStream(&buf, v); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-func (repeatingEncoder) EncodeStream(w io.Writer, v any) error {
+func (repeatingEncoder) EncodeStream(_ context.Context, w io.Writer, v any) error {
 	res, ok := v.(testutil.Response)
 	if !ok {
 		return errors.Newf("repeating encoder cannot encode %T", v)
@@ -107,16 +93,8 @@ type truncatingEncoder struct{}
 
 func (truncatingEncoder) ContentType() string { return "application/x-truncate" }
 
-func (e truncatingEncoder) Encode(v any) ([]byte, error) {
-	var buf bytes.Buffer
-	if err := e.EncodeStream(&buf, v); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-func (truncatingEncoder) EncodeStream(w io.Writer, v any) error {
-	if err := (repeatingEncoder{}).EncodeStream(w, v); err != nil {
+func (truncatingEncoder) EncodeStream(ctx context.Context, w io.Writer, v any) error {
+	if err := (repeatingEncoder{}).EncodeStream(ctx, w, v); err != nil {
 		return err
 	}
 	return errTruncatingEncoderFail
@@ -129,15 +107,7 @@ type echoingEncoder struct{}
 
 func (echoingEncoder) ContentType() string { return "application/x-echo" }
 
-func (e echoingEncoder) Encode(v any) ([]byte, error) {
-	var buf bytes.Buffer
-	if err := e.EncodeStream(&buf, v); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-func (echoingEncoder) EncodeStream(w io.Writer, v any) error {
+func (echoingEncoder) EncodeStream(_ context.Context, w io.Writer, v any) error {
 	res, ok := v.(testutil.Response)
 	if !ok {
 		return errors.Newf("echoing encoder cannot encode %T", v)
@@ -146,11 +116,28 @@ func (echoingEncoder) EncodeStream(w io.Writer, v any) error {
 	return err
 }
 
+// encodeContexts receives the context that waitingEncoder gets.
+var encodeContexts = make(chan context.Context, 1)
+
+// waitingEncoder is a unary-server response encoder that sends its context on
+// encodeContexts, then writes nothing until the context ends.
+type waitingEncoder struct{}
+
+func (waitingEncoder) ContentType() string { return "application/x-wait" }
+
+func (waitingEncoder) EncodeStream(ctx context.Context, _ io.Writer, _ any) error {
+	encodeContexts <- ctx
+	<-ctx.Done()
+	return ctx.Err()
+}
+
 // failAfterHandlerHeader asks the closing route to fail after its handler returns.
 const failAfterHandlerHeader = "Fail-After-Handler"
 
 // closingResponse is a unary-server response that records whether it was closed.
 type closingResponse struct{ closed atomic.Bool }
+
+var _ io.Closer = (*closingResponse)(nil)
 
 // Close implements io.Closer.
 func (r *closingResponse) Close() error {
@@ -164,15 +151,7 @@ type closingEncoder struct{}
 
 func (closingEncoder) ContentType() string { return "application/x-closing" }
 
-func (e closingEncoder) Encode(v any) ([]byte, error) {
-	var buf bytes.Buffer
-	if err := e.EncodeStream(&buf, v); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-func (closingEncoder) EncodeStream(w io.Writer, v any) error {
+func (closingEncoder) EncodeStream(_ context.Context, w io.Writer, v any) error {
 	if _, ok := v.(*closingResponse); !ok {
 		return errors.Newf("closing encoder cannot encode %T", v)
 	}
@@ -182,34 +161,28 @@ func (closingEncoder) EncodeStream(w io.Writer, v any) error {
 
 var _ = BeforeSuite(func() {
 	ShouldNotLeakGoroutines()
-	unaryApp = newFiberApp(fiber.Config{DisableKeepalive: true})
+	mux := http.NewServeMux()
 	router := MustSucceed(
-		fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errorCodec()}),
+		fhttp.NewRouter(fhttp.RouterConfig{Errors: errorCodec()}),
 	)
-	unaryApp.Get("/health", func(ctx fiber.Ctx) error {
-		return ctx.SendStatus(fiber.StatusOK)
-	})
-	// Endpoint that always responds with a content type the default unary client has
-	// no decoder for. Used to exercise the client's decoder-resolution failure path
-	// against a real server response.
-	unaryApp.Post("/text-plain", func(ctx fiber.Ctx) error {
-		ctx.Set(fiber.HeaderContentType, "text/plain")
-		return ctx.SendString("just text")
-	})
+	mux.Handle("/", router)
 	unaryServer = router.NewUnaryServer[testutil.Request, testutil.Response]("/")
 	unaryServerJSONOnly = router.NewUnaryServer[testutil.Request, testutil.Response](
 		"/json-only",
 		fhttp.WithRequestDecoders(json.Codec),
-		fhttp.WithResponseEncoders(json.Codec),
+		fhttp.WithResponseEncoders(fhttp.NewEncoder(json.Codec)),
 	)
 	unaryServerGobOnly = router.NewUnaryServer[testutil.Request, testutil.Response](
 		"/gob-only",
 		fhttp.WithRequestDecoders(gobCodec),
-		fhttp.WithResponseEncoders(gobCodec),
+		fhttp.WithResponseEncoders(fhttp.NewEncoder(gobCodec)),
 	)
 	unaryServerTwoEncoders = router.NewUnaryServer[testutil.Request, testutil.Response](
 		"/two-encoders",
-		fhttp.WithResponseEncoders(gobCodec, json.Codec),
+		fhttp.WithResponseEncoders(
+			fhttp.NewEncoder(gobCodec),
+			fhttp.NewEncoder(json.Codec),
+		),
 	)
 	unaryServerFailingEncoder = router.NewUnaryServer[testutil.Request, testutil.Response](
 		"/encode-failure",
@@ -223,6 +196,7 @@ var _ = BeforeSuite(func() {
 			repeatingEncoder{},
 			echoingEncoder{},
 			truncatingEncoder{},
+			waitingEncoder{},
 		),
 		fhttp.WithStreamingResponse(repeatingEncoder{}, truncatingEncoder{}),
 	)
@@ -254,26 +228,11 @@ var _ = BeforeSuite(func() {
 		}
 		return oCtx, err
 	}))
-	unaryClient = MustSucceed(
-		fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-			fhttp.UnaryClientConfig{Errors: errorCodec()},
-		),
-	)
-	router.BindTo(unaryApp)
-	unaryAddr = serveApp(unaryApp)
-	Eventually(func(g Gomega) {
-		g.Expect(pollHealth("http://" + unaryAddr.String() + "/health")).To(Succeed())
-	}).WithPolling(1 * time.Millisecond).Should(Succeed())
+	unaryClient = newUnaryClient(json.Codec)
+	_, unaryAddr = serve(mux, false)
 })
 
 var _ = Describe("Unary", func() {
-	Describe("NewUnaryClient", func() {
-		It("Should reject a config without an error codec", func() {
-			Expect(fhttp.NewUnaryClient[testutil.Request, testutil.Response]()).
-				Error().To(MatchError(ContainSubstring("errors: must be non-nil")))
-		})
-	})
-
 	testutil.UnarySuite(func() (
 		freighter.UnaryServer[testutil.Request, testutil.Response],
 		freighter.UnaryClient[testutil.Request, testutil.Response],
@@ -302,7 +261,7 @@ var _ = Describe("Unary", func() {
 			contentType string,
 			accept string,
 			body []byte,
-		) (*http.Response, []byte) {
+		) httptestutil.Response {
 			GinkgoHelper()
 			httpReq := MustSucceed(http.NewRequestWithContext(
 				ctx,
@@ -310,14 +269,11 @@ var _ = Describe("Unary", func() {
 				"http://"+unaryAddr.String()+"/",
 				bytes.NewReader(body),
 			))
-			httpReq.Header.Set(fiber.HeaderContentType, contentType)
+			httpReq.Header.Set("Content-Type", contentType)
 			if accept != "" {
-				httpReq.Header.Set(fiber.HeaderAccept, accept)
+				httpReq.Header.Set("Accept", accept)
 			}
-			httpRes := MustSucceed((&http.Client{}).Do(httpReq))
-			DeferCleanup(func() { Expect(httpRes.Body.Close()).To(Succeed()) })
-			respBody := MustSucceed(io.ReadAll(httpRes.Body))
-			return httpRes, respBody
+			return MustSucceed(httptestutil.Send(http.DefaultClient.Do, httpReq))
 		}
 
 		It(
@@ -326,7 +282,7 @@ var _ = Describe("Unary", func() {
 				bindEcho()
 				req := testutil.Request{ID: 7, Message: "hello"}
 				body := MustSucceed(json.Codec.Encode(req))
-				httpRes, _ := roundTrip(
+				httpRes := roundTrip(
 					ctx,
 					"application/json",
 					"application/x-gob",
@@ -342,7 +298,7 @@ var _ = Describe("Unary", func() {
 				bindEcho()
 				req := testutil.Request{ID: 8, Message: "world"}
 				body := MustSucceed(gobCodec.Encode(req))
-				httpRes, _ := roundTrip(
+				httpRes := roundTrip(
 					ctx,
 					"application/x-gob",
 					"application/json",
@@ -365,22 +321,74 @@ var _ = Describe("Unary", func() {
 					ctx, http.MethodPost, "http://"+unaryAddr.String()+"/two-encoders",
 					bytes.NewReader(MustSucceed(json.Codec.Encode(req))),
 				))
-				httpReq.Header.Set(fiber.HeaderContentType, "application/json")
+				httpReq.Header.Set("Content-Type", "application/json")
 				httpReq.Header.Set(
-					fiber.HeaderAccept,
+					"Accept",
 					"application/json, application/x-gob;q=0.5",
 				)
-				httpRes := MustSucceed((&http.Client{}).Do(httpReq))
-				DeferCleanup(func() { Expect(httpRes.Body.Close()).To(Succeed()) })
+				httpRes := MustSucceed(
+					httptestutil.Send(http.DefaultClient.Do, httpReq),
+				)
 				Expect(httpRes.StatusCode).To(Equal(http.StatusOK))
 				Expect(
-					httpRes.Header.Get(fiber.HeaderContentType),
+					httpRes.Header.Get("Content-Type"),
 				).To(Equal("application/json"))
 				var got testutil.Response
-				respBody := MustSucceed(io.ReadAll(httpRes.Body))
-				Expect(json.Codec.Decode(respBody, &got)).To(Succeed())
+				Expect(json.Codec.Decode(httpRes.Body, &got)).To(Succeed())
 				Expect(got).To(Equal(testutil.Response(req)))
 			},
+		)
+
+		DescribeTable(
+			"should pick the encoder that the highest weighted Accept entry covers",
+			func(ctx context.Context, accept string, status int, contentType string) {
+				unaryServerTwoEncoders.BindHandler(
+					func(_ context.Context, req testutil.Request) (testutil.Response, error) {
+						return testutil.Response(req), nil
+					},
+				)
+				httpReq := MustSucceed(http.NewRequestWithContext(
+					ctx, http.MethodPost, "http://"+unaryAddr.String()+"/two-encoders",
+					bytes.NewReader(MustSucceed(json.Codec.Encode(testutil.Request{}))),
+				))
+				httpReq.Header.Set("Content-Type", "application/json")
+				httpReq.Header.Set("Accept", accept)
+				httpRes := MustSucceed(
+					httptestutil.Send(http.DefaultClient.Do, httpReq),
+				)
+				Expect(httpRes.StatusCode).To(Equal(status))
+				Expect(httpRes.Header.Get("Content-Type")).To(Equal(contentType))
+			},
+			Entry(
+				"when a later entry weighs more",
+				"application/x-gob;q=0.5, application/json",
+				http.StatusOK,
+				"application/json",
+			),
+			Entry(
+				"when a subtype wildcard covers both",
+				"application/*",
+				http.StatusOK,
+				"application/x-gob",
+			),
+			Entry(
+				"when a zero weight refuses the first encoder",
+				"application/x-gob;q=0, */*",
+				http.StatusOK,
+				"application/json",
+			),
+			Entry(
+				"when a media type parameter follows the type",
+				"application/json;charset=utf-8",
+				http.StatusOK,
+				"application/json",
+			),
+			Entry(
+				"unless no entry covers any encoder",
+				"text/html",
+				http.StatusNotAcceptable,
+				"",
+			),
 		)
 
 		It(
@@ -389,13 +397,13 @@ var _ = Describe("Unary", func() {
 				bindEcho()
 				req := testutil.Request{ID: 2, Message: "no-accept"}
 				body := MustSucceed(json.Codec.Encode(req))
-				httpRes, respBody := roundTrip(ctx, "application/json", "", body)
+				httpRes := roundTrip(ctx, "application/json", "", body)
 				Expect(httpRes.StatusCode).To(Equal(http.StatusOK))
 				Expect(
-					httpRes.Header.Get(fiber.HeaderContentType),
+					httpRes.Header.Get("Content-Type"),
 				).To(Equal("application/json"))
 				var got testutil.Response
-				Expect(json.Codec.Decode(respBody, &got)).To(Succeed())
+				Expect(json.Codec.Decode(httpRes.Body, &got)).To(Succeed())
 				Expect(got).To(Equal(testutil.Response(req)))
 			},
 		)
@@ -406,13 +414,13 @@ var _ = Describe("Unary", func() {
 				bindEcho()
 				req := testutil.Request{ID: 3, Message: "wildcard"}
 				body := MustSucceed(json.Codec.Encode(req))
-				httpRes, respBody := roundTrip(ctx, "application/json", "*/*", body)
+				httpRes := roundTrip(ctx, "application/json", "*/*", body)
 				Expect(httpRes.StatusCode).To(Equal(http.StatusOK))
 				Expect(
-					httpRes.Header.Get(fiber.HeaderContentType),
+					httpRes.Header.Get("Content-Type"),
 				).To(Equal("application/json"))
 				var got testutil.Response
-				Expect(json.Codec.Decode(respBody, &got)).To(Succeed())
+				Expect(json.Codec.Decode(httpRes.Body, &got)).To(Succeed())
 				Expect(got).To(Equal(testutil.Response(req)))
 			},
 		)
@@ -423,7 +431,7 @@ var _ = Describe("Unary", func() {
 				bindEcho()
 				req := testutil.Request{ID: 4, Message: "nope"}
 				body := MustSucceed(json.Codec.Encode(req))
-				httpRes, _ := roundTrip(
+				httpRes := roundTrip(
 					ctx,
 					"application/json",
 					"application/octet-stream",
@@ -439,7 +447,7 @@ var _ = Describe("Unary", func() {
 				bindError()
 				req := testutil.Request{ID: 5, Message: "err"}
 				body := MustSucceed(json.Codec.Encode(req))
-				httpRes, respBody := roundTrip(
+				httpRes := roundTrip(
 					ctx,
 					"application/json",
 					"application/json",
@@ -447,10 +455,10 @@ var _ = Describe("Unary", func() {
 				)
 				Expect(httpRes.StatusCode).To(Equal(http.StatusBadRequest))
 				Expect(
-					httpRes.Header.Get(fiber.HeaderContentType),
+					httpRes.Header.Get("Content-Type"),
 				).To(Equal("application/json"))
 				var pld errors.Payload
-				Expect(json.Codec.Decode(respBody, &pld)).To(Succeed())
+				Expect(json.Codec.Decode(httpRes.Body, &pld)).To(Succeed())
 				Expect(errorCodec().Decode(pld)).To(MatchError(testutil.ErrCustom))
 			},
 		)
@@ -463,7 +471,7 @@ var _ = Describe("Unary", func() {
 						return testutil.Response(req), nil
 					},
 				)
-				httpRes, _ := roundTrip(
+				httpRes := roundTrip(
 					ctx,
 					"application/x-not-a-real-codec",
 					"application/json",
@@ -481,7 +489,7 @@ var _ = Describe("Unary", func() {
 						return testutil.Response(req), nil
 					},
 				)
-				httpRes, respBody := roundTrip(
+				httpRes := roundTrip(
 					ctx,
 					"application/json",
 					"application/json",
@@ -489,16 +497,16 @@ var _ = Describe("Unary", func() {
 				)
 				Expect(httpRes.StatusCode).To(Equal(http.StatusBadRequest))
 				Expect(
-					httpRes.Header.Get(fiber.HeaderContentType),
+					httpRes.Header.Get("Content-Type"),
 				).To(Equal("application/json"))
 				var pld errors.Payload
-				Expect(json.Codec.Decode(respBody, &pld)).To(Succeed())
+				Expect(json.Codec.Decode(httpRes.Body, &pld)).To(Succeed())
 				Expect(pld.Type).ToNot(Equal(errors.TypeNil))
 			},
 		)
 
 		It(
-			"should return 500 Internal Server Error when the response encoder fails to encode the handler's result",
+			"should return 400 Bad Request when the response encoder fails to encode the handler's result",
 			func(ctx context.Context) {
 				unaryServerFailingEncoder.BindHandler(
 					func(_ context.Context, req testutil.Request) (testutil.Response, error) {
@@ -516,14 +524,16 @@ var _ = Describe("Unary", func() {
 					"http://"+unaryAddr.String()+"/encode-failure",
 					bytes.NewReader(body),
 				))
-				httpReq.Header.Set(fiber.HeaderContentType, "application/json")
-				httpReq.Header.Set(fiber.HeaderAccept, "application/x-fail")
-				httpRes := MustSucceed((&http.Client{}).Do(httpReq))
-				DeferCleanup(func() { Expect(httpRes.Body.Close()).To(Succeed()) })
-				Expect(httpRes.StatusCode).To(Equal(http.StatusInternalServerError))
-				respBody := MustSucceed(io.ReadAll(httpRes.Body))
+				httpReq.Header.Set("Content-Type", "application/json")
+				httpReq.Header.Set("Accept", "application/x-fail")
+				httpRes := MustSucceed(
+					httptestutil.Send(http.DefaultClient.Do, httpReq),
+				)
+				Expect(httpRes.StatusCode).To(Equal(http.StatusBadRequest))
+				var pld errors.Payload
+				Expect(json.Codec.Decode(httpRes.Body, &pld)).To(Succeed())
 				Expect(
-					string(respBody),
+					pld.Data,
 				).To(ContainSubstring(errFailingEncoderEncodeFail.Error()))
 			},
 		)
@@ -545,17 +555,17 @@ var _ = Describe("Unary", func() {
 					"http://"+unaryAddr.String()+"/encode-failure",
 					bytes.NewReader(body),
 				))
-				httpReq.Header.Set(fiber.HeaderContentType, "application/json")
-				httpReq.Header.Set(fiber.HeaderAccept, "application/x-fail")
-				httpRes := MustSucceed((&http.Client{}).Do(httpReq))
-				DeferCleanup(func() { Expect(httpRes.Body.Close()).To(Succeed()) })
+				httpReq.Header.Set("Content-Type", "application/json")
+				httpReq.Header.Set("Accept", "application/x-fail")
+				httpRes := MustSucceed(
+					httptestutil.Send(http.DefaultClient.Do, httpReq),
+				)
 				Expect(httpRes.StatusCode).To(Equal(http.StatusBadRequest))
 				Expect(
-					httpRes.Header.Get(fiber.HeaderContentType),
+					httpRes.Header.Get("Content-Type"),
 				).To(Equal("application/json"))
 				var pld errors.Payload
-				respBody := MustSucceed(io.ReadAll(httpRes.Body))
-				Expect(json.Codec.Decode(respBody, &pld)).To(Succeed())
+				Expect(json.Codec.Decode(httpRes.Body, &pld)).To(Succeed())
 				Expect(errorCodec().Decode(pld)).To(MatchError(testutil.ErrCustom))
 			},
 		)
@@ -563,7 +573,7 @@ var _ = Describe("Unary", func() {
 
 	Describe("Query Params", func() {
 		// Binds a handler that echoes the named request params back in the response
-		// message, joined by "|", so the test can observe what parseRequestCtx put in
+		// message, joined by "|", so the test can observe what the server put in
 		// freighter.Context.Params.
 		bindParamEcho := func(keys ...string) {
 			unaryServer.BindHandler(
@@ -594,30 +604,26 @@ var _ = Describe("Unary", func() {
 				bytes.NewReader(body),
 			))
 			maps.Copy(httpReq.Header, headers)
-			httpReq.Header.Set(fiber.HeaderContentType, "application/json")
-			httpRes := MustSucceed((&http.Client{}).Do(httpReq))
-			DeferCleanup(func() { Expect(httpRes.Body.Close()).To(Succeed()) })
-			respBody := MustSucceed(io.ReadAll(httpRes.Body))
+			httpReq.Header.Set("Content-Type", "application/json")
+			httpRes := MustSucceed(httptestutil.Send(http.DefaultClient.Do, httpReq))
 			var res testutil.Response
-			Expect(json.Codec.Decode(respBody, &res)).To(Succeed())
+			Expect(json.Codec.Decode(httpRes.Body, &res)).To(Succeed())
 			return res
 		}
 
 		It("should expose the Cookie header as a param", func(ctx context.Context) {
-			bindParamEcho(fiber.HeaderCookie)
+			bindParamEcho("Cookie")
 			body := MustSucceed(json.Codec.Encode(testutil.Request{}))
 			httpReq := MustSucceed(http.NewRequestWithContext(
 				ctx, http.MethodPost,
 				"http://"+unaryAddr.String()+"/",
 				bytes.NewReader(body),
 			))
-			httpReq.Header.Set(fiber.HeaderContentType, "application/json")
-			httpReq.Header.Set(fiber.HeaderCookie, "session=abc; theme=dark")
-			httpRes := MustSucceed((&http.Client{}).Do(httpReq))
-			DeferCleanup(func() { Expect(httpRes.Body.Close()).To(Succeed()) })
-			respBody := MustSucceed(io.ReadAll(httpRes.Body))
+			httpReq.Header.Set("Content-Type", "application/json")
+			httpReq.Header.Set("Cookie", "session=abc; theme=dark")
+			httpRes := MustSucceed(httptestutil.Send(http.DefaultClient.Do, httpReq))
 			var res testutil.Response
-			Expect(json.Codec.Decode(respBody, &res)).To(Succeed())
+			Expect(json.Codec.Decode(httpRes.Body, &res)).To(Succeed())
 			Expect(res.Message).To(Equal("session=abc; theme=dark"))
 		})
 
@@ -660,14 +666,55 @@ var _ = Describe("Unary", func() {
 				)
 				Expect(res.Message).To(Equal("a"))
 			},
-			Entry("Origin", fiber.HeaderOrigin),
-			Entry("an arbitrary header", fiber.HeaderXForwardedHost),
+			Entry("Origin", "Origin"),
+			Entry("an arbitrary header", "X-Forwarded-Host"),
+		)
+
+		DescribeTable(
+			"should ignore a credential in the query",
+			func(ctx context.Context, header string) {
+				names := []string{header, strings.ToLower(header)}
+				bindParamEcho(names...)
+				query := "freighterctx" + names[0] + "=a&freighterctx" + names[1] + "=a"
+				Expect(post(ctx, query, nil).Message).To(Equal("|"))
+			},
+			Entry("Authorization", "Authorization"),
+			Entry("Cookie", "Cookie"),
+			Entry("Proxy-Authorization", "Proxy-Authorization"),
+		)
+
+		It("should expose the Host header as a param", func(ctx context.Context) {
+			bindParamEcho("Host")
+			Expect(post(ctx, "", nil).Message).To(Equal(unaryAddr.String()))
+		})
+
+		DescribeTable(
+			"should not let a query param replace the Host",
+			func(ctx context.Context, query string) {
+				bindParamEcho("Host")
+				Expect(post(ctx, query, nil).Message).To(Equal(unaryAddr.String()))
+			},
+			Entry("named in canonical case", "freighterctxHost=evil"),
+			Entry("named in lower case", "freighterctxhost=evil"),
+		)
+
+		It(
+			"should join the Cookie fields of a request into one param",
+			func(ctx context.Context) {
+				bindParamEcho("Cookie")
+				res := post(
+					ctx,
+					"",
+					http.Header{"Cookie": {"session=abc", "theme=dark"}},
+				)
+				Expect(res.Message).To(Equal("session=abc; theme=dark"))
+			},
 		)
 
 		It(
 			"should let a query param set a header the request does not carry",
 			func(ctx context.Context) {
-				bindParamEcho(fiber.HeaderXForwardedHost)
+				bindParamEcho("X-Forwarded-Host")
 				res := post(ctx, "freighterctxX-Forwarded-Host=b", nil)
 				Expect(res.Message).To(Equal("b"))
 			},
@@ -688,10 +735,11 @@ var _ = Describe("Unary", func() {
 					ctx, http.MethodPost, "http://"+unaryAddr.String()+"/gob-only",
 					bytes.NewReader(MustSucceed(json.Codec.Encode(req))),
 				))
-				httpReq.Header.Set(fiber.HeaderContentType, "application/json")
-				httpReq.Header.Set(fiber.HeaderAccept, "application/x-gob")
-				httpRes := MustSucceed((&http.Client{}).Do(httpReq))
-				DeferCleanup(func() { Expect(httpRes.Body.Close()).To(Succeed()) })
+				httpReq.Header.Set("Content-Type", "application/json")
+				httpReq.Header.Set("Accept", "application/x-gob")
+				httpRes := MustSucceed(
+					httptestutil.Send(http.DefaultClient.Do, httpReq),
+				)
 				Expect(httpRes.StatusCode).To(Equal(http.StatusUnsupportedMediaType))
 			},
 		)
@@ -709,10 +757,11 @@ var _ = Describe("Unary", func() {
 					ctx, http.MethodPost, "http://"+unaryAddr.String()+"/gob-only",
 					bytes.NewReader(MustSucceed(gobCodec.Encode(req))),
 				))
-				httpReq.Header.Set(fiber.HeaderContentType, "application/x-gob")
-				httpReq.Header.Set(fiber.HeaderAccept, "application/json")
-				httpRes := MustSucceed((&http.Client{}).Do(httpReq))
-				DeferCleanup(func() { Expect(httpRes.Body.Close()).To(Succeed()) })
+				httpReq.Header.Set("Content-Type", "application/x-gob")
+				httpReq.Header.Set("Accept", "application/json")
+				httpRes := MustSucceed(
+					httptestutil.Send(http.DefaultClient.Do, httpReq),
+				)
 				Expect(httpRes.StatusCode).To(Equal(http.StatusNotAcceptable))
 			},
 		)
@@ -730,17 +779,17 @@ var _ = Describe("Unary", func() {
 					ctx, http.MethodPost, "http://"+unaryAddr.String()+"/gob-only",
 					bytes.NewReader(MustSucceed(gobCodec.Encode(req))),
 				))
-				httpReq.Header.Set(fiber.HeaderContentType, "application/x-gob")
-				httpReq.Header.Set(fiber.HeaderAccept, "application/x-gob")
-				httpRes := MustSucceed((&http.Client{}).Do(httpReq))
-				DeferCleanup(func() { Expect(httpRes.Body.Close()).To(Succeed()) })
+				httpReq.Header.Set("Content-Type", "application/x-gob")
+				httpReq.Header.Set("Accept", "application/x-gob")
+				httpRes := MustSucceed(
+					httptestutil.Send(http.DefaultClient.Do, httpReq),
+				)
 				Expect(httpRes.StatusCode).To(Equal(http.StatusOK))
 				Expect(
-					httpRes.Header.Get(fiber.HeaderContentType),
+					httpRes.Header.Get("Content-Type"),
 				).To(Equal("application/x-gob"))
-				respBody := MustSucceed(io.ReadAll(httpRes.Body))
 				var got testutil.Response
-				Expect(gobCodec.Decode(respBody, &got)).To(Succeed())
+				Expect(gobCodec.Decode(httpRes.Body, &got)).To(Succeed())
 				Expect(got).To(Equal(testutil.Response(req)))
 			},
 		)
@@ -753,15 +802,7 @@ var _ = Describe("Unary", func() {
 						return testutil.Response{}, testutil.ErrCustom
 					},
 				)
-				client := MustSucceed(
-					fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-						fhttp.UnaryClientConfig{
-							Errors:   errorCodec(),
-							Encoder:  gobCodec,
-							Decoders: []xhttp.Decoder{gobCodec, json.Codec},
-						},
-					),
-				)
+				client := newUnaryClient(gobCodec, gobCodec, json.Codec)
 				Expect(client.Send(
 					ctx,
 					unaryAddr+"/gob-only",
@@ -778,58 +819,56 @@ var _ = Describe("Unary", func() {
 			truncate = "application/x-truncate"
 		)
 		// streamingPost sends req to the streaming route, asking for the given content
-		// encoding, and returns the response.
+		// encoding, and returns the result.
 		streamingPost := func(
 			ctx context.Context,
 			req testutil.Request,
 			accept string,
 			acceptEncoding string,
-		) *http.Response {
+		) (httptestutil.Response, error) {
 			GinkgoHelper()
 			httpReq := MustSucceed(http.NewRequestWithContext(
 				ctx, http.MethodPost, "http://"+unaryAddr.String()+"/streaming",
 				bytes.NewReader(MustSucceed(json.Codec.Encode(req))),
 			))
-			httpReq.Header.Set(fiber.HeaderContentType, "application/json")
-			httpReq.Header.Set(fiber.HeaderAccept, accept)
+			httpReq.Header.Set("Content-Type", "application/json")
+			httpReq.Header.Set("Accept", accept)
 			if acceptEncoding != "" {
-				httpReq.Header.Set(fiber.HeaderAcceptEncoding, acceptEncoding)
+				httpReq.Header.Set("Accept-Encoding", acceptEncoding)
 			}
-			res := MustSucceed((&http.Client{
+			httpReq.Close = true
+			client := &http.Client{
 				Transport: &http.Transport{DisableCompression: true},
-			}).Do(httpReq))
-			DeferCleanup(func() { Expect(res.Body.Close()).To(Succeed()) })
-			return res
+			}
+			return httptestutil.Send(client.Do, httpReq)
 		}
 
-		It("should write the encoder's output as a chunked body", func(
+		It("should write the encoder's output as the body", func(
 			ctx context.Context,
 		) {
-			res := streamingPost(
+			res := MustSucceed(streamingPost(
 				ctx, testutil.Request{ID: 3, Message: "ab"}, repeat, "identity",
-			)
+			))
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
-			Expect(res.TransferEncoding).To(ConsistOf("chunked"))
-			Expect(res.Header.Get(fiber.HeaderContentEncoding)).To(BeEmpty())
-			Expect(io.ReadAll(res.Body)).To(Equal([]byte("ababab")))
+			Expect(res.Header.Get("Content-Encoding")).To(BeEmpty())
+			Expect(res.Body).To(Equal([]byte("ababab")))
 		})
 
 		DescribeTable(
 			"should gzip a compressed encoder's body only when the request accepts gzip",
 			func(ctx context.Context, acceptEncoding, contentEncoding string) {
-				res := streamingPost(
+				res := MustSucceed(streamingPost(
 					ctx, testutil.Request{ID: 3, Message: "ab"}, repeat, acceptEncoding,
-				)
+				))
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
-				Expect(res.Header.Get(fiber.HeaderContentEncoding)).
+				Expect(res.Header.Get("Content-Encoding")).
 					To(Equal(contentEncoding))
-				var body io.Reader = res.Body
+				body := res.Body
 				if contentEncoding == "gzip" {
-					r := MustSucceed(gzip.NewReader(res.Body))
-					DeferCleanup(func() { Expect(r.Close()).To(Succeed()) })
-					body = r
+					r := MustOpen(gzip.NewReader(bytes.NewReader(res.Body)))
+					body = MustSucceed(io.ReadAll(r))
 				}
-				Expect(io.ReadAll(body)).To(Equal([]byte("ababab")))
+				Expect(body).To(Equal([]byte("ababab")))
 			},
 			Entry("when it names gzip", "gzip", "gzip"),
 			Entry("when it weighs gzip below another coding", "br, gzip;q=0.5", "gzip"),
@@ -842,19 +881,18 @@ var _ = Describe("Unary", func() {
 		DescribeTable(
 			"should send an empty body when the encoder writes nothing",
 			func(ctx context.Context, acceptEncoding, contentEncoding string) {
-				res := streamingPost(
+				res := MustSucceed(streamingPost(
 					ctx, testutil.Request{ID: 0, Message: "ab"}, repeat, acceptEncoding,
-				)
+				))
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
-				Expect(res.Header.Get(fiber.HeaderContentEncoding)).
+				Expect(res.Header.Get("Content-Encoding")).
 					To(Equal(contentEncoding))
-				var body io.Reader = res.Body
+				body := res.Body
 				if contentEncoding == "gzip" {
-					r := MustSucceed(gzip.NewReader(res.Body))
-					DeferCleanup(func() { Expect(r.Close()).To(Succeed()) })
-					body = r
+					r := MustOpen(gzip.NewReader(bytes.NewReader(res.Body)))
+					body = MustSucceed(io.ReadAll(r))
 				}
-				Expect(io.ReadAll(body)).To(BeEmpty())
+				Expect(body).To(BeEmpty())
 			},
 			Entry("in an uncompressed body", "identity", ""),
 			Entry("in a gzipped body", "gzip", "gzip"),
@@ -863,30 +901,29 @@ var _ = Describe("Unary", func() {
 		It("should leave an encoder the route did not name uncompressed", func(
 			ctx context.Context,
 		) {
-			res := streamingPost(
+			res := MustSucceed(streamingPost(
 				ctx,
 				testutil.Request{ID: 3, Message: "ab"},
 				echo,
 				"gzip",
-			)
+			))
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
-			Expect(res.TransferEncoding).To(ConsistOf("chunked"))
-			Expect(res.Header.Get(fiber.HeaderContentEncoding)).To(BeEmpty())
-			Expect(io.ReadAll(res.Body)).To(Equal([]byte("ab")))
+			Expect(res.Header.Get("Content-Encoding")).To(BeEmpty())
+			Expect(res.Body).To(Equal([]byte("ab")))
 		})
 
 		DescribeTable(
 			"should answer with a 400 when the encoder fails before the body leaves",
 			func(ctx context.Context, writes int, acceptEncoding string) {
-				res := streamingPost(
+				res := MustSucceed(streamingPost(
 					ctx,
 					testutil.Request{ID: writes, Message: "ab"},
 					truncate,
 					acceptEncoding,
-				)
+				))
 				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
-				Expect(res.Header.Get(fiber.HeaderContentEncoding)).To(BeEmpty())
-				Expect(io.ReadAll(res.Body)).
+				Expect(res.Header.Get("Content-Encoding")).To(BeEmpty())
+				Expect(res.Body).
 					To(ContainSubstring(errTruncatingEncoderFail.Error()))
 			},
 			Entry("before it writes", 0, "identity"),
@@ -895,18 +932,42 @@ var _ = Describe("Unary", func() {
 			Entry("after it buffers part of a gzipped body", 3, "gzip"),
 		)
 
+		It("should end the context of the encoder when the request ends", func(
+			ctx context.Context,
+		) {
+			reqCtx, cancel := context.WithCancel(ctx)
+			done := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(done)
+				httpReq := MustSucceed(http.NewRequestWithContext(
+					reqCtx, http.MethodPost, "http://"+unaryAddr.String()+"/streaming",
+					bytes.NewReader(MustSucceed(json.Codec.Encode(testutil.Request{}))),
+				))
+				httpReq.Header.Set("Content-Type", "application/json")
+				httpReq.Header.Set("Accept", "application/x-wait")
+				Expect(httptestutil.Send(http.DefaultClient.Do, httpReq)).Error().
+					To(MatchError(context.Canceled))
+			}()
+			var encodeCtx context.Context
+			Eventually(encodeContexts).Should(Receive(&encodeCtx))
+			Expect(encodeCtx.Err()).To(Succeed())
+			cancel()
+			Eventually(encodeCtx.Done()).Should(BeClosed())
+			Eventually(done).Should(BeClosed())
+		})
+
 		It("should cut the body short when the encoder fails after part of it leaves",
 			func(ctx context.Context) {
-				res := streamingPost(
+				res, err := streamingPost(
 					ctx,
 					testutil.Request{ID: 8192, Message: "ab"},
 					truncate,
 					"identity",
 				)
-				Expect(res.StatusCode).To(Equal(http.StatusOK))
-				body, err := io.ReadAll(res.Body)
 				Expect(err).To(MatchError(io.ErrUnexpectedEOF))
-				Expect(len(body)).To(BeNumerically("<", 2*8192))
+				Expect(res.StatusCode).To(Equal(http.StatusOK))
+				Expect(len(res.Body)).To(BeNumerically("<", 2*8192))
 			},
 		)
 	})
@@ -917,7 +978,7 @@ var _ = Describe("Unary", func() {
 		closingPost := func(
 			ctx context.Context,
 			failAfterHandler bool,
-		) (*http.Response, *closingResponse) {
+		) (httptestutil.Response, *closingResponse) {
 			GinkgoHelper()
 			httpReq := MustSucceed(http.NewRequestWithContext(
 				ctx,
@@ -927,12 +988,11 @@ var _ = Describe("Unary", func() {
 					MustSucceed(json.Codec.Encode(testutil.Request{})),
 				),
 			))
-			httpReq.Header.Set(fiber.HeaderContentType, "application/json")
+			httpReq.Header.Set("Content-Type", "application/json")
 			if failAfterHandler {
 				httpReq.Header.Set(failAfterHandlerHeader, "true")
 			}
-			res := MustSucceed(http.DefaultClient.Do(httpReq))
-			DeferCleanup(func() { Expect(res.Body.Close()).To(Succeed()) })
+			res := MustSucceed(httptestutil.Send(http.DefaultClient.Do, httpReq))
 			var value *closingResponse
 			Eventually(closingResponses).Should(Receive(&value))
 			return res, value
@@ -949,7 +1009,7 @@ var _ = Describe("Unary", func() {
 		It("should leave a response it encodes open", func(ctx context.Context) {
 			res, value := closingPost(ctx, false)
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
-			Expect(io.ReadAll(res.Body)).To(Equal([]byte("ok")))
+			Expect(res.Body).To(Equal([]byte("ok")))
 			Expect(value.closed.Load()).To(BeFalse())
 		})
 	})
@@ -959,14 +1019,12 @@ var _ = Describe("Unary", func() {
 		// release to fire, then returns context.Canceled. It sends on entered when the
 		// handler starts.
 		serveCancelling := func(
-			ctx context.Context,
 			entered chan<- struct{},
 			release <-chan struct{},
-		) (*fiber.App, address.Address) {
+		) (*http.Server, address.Address) {
 			GinkgoHelper()
-			app := newFiberApp(fiber.Config{})
 			router := MustSucceed(
-				fhttp.NewRouter(ctx, fhttp.RouterConfig{Errors: errorCodec()}),
+				fhttp.NewRouter(fhttp.RouterConfig{Errors: errorCodec()}),
 			)
 			server := router.NewUnaryServer[testutil.Request, testutil.Response]("/")
 			server.BindHandler(
@@ -979,8 +1037,7 @@ var _ = Describe("Unary", func() {
 					return testutil.Response{}, context.Canceled
 				},
 			)
-			router.BindTo(app)
-			return app, serveApp(app)
+			return serve(router, true)
 		}
 		// post sends a request to addr in the background and returns the decoded
 		// error payload of the response on the returned channel.
@@ -994,13 +1051,13 @@ var _ = Describe("Unary", func() {
 					"http://"+addr.String()+"/",
 					bytes.NewReader(MustSucceed(json.Codec.Encode(testutil.Request{}))),
 				))
-				httpReq.Header.Set(fiber.HeaderContentType, "application/json")
-				httpRes := MustSucceed(http.DefaultClient.Do(httpReq))
-				defer func() { Expect(httpRes.Body.Close()).To(Succeed()) }()
+				httpReq.Header.Set("Content-Type", "application/json")
+				httpRes := MustSucceed(
+					httptestutil.Send(http.DefaultClient.Do, httpReq),
+				)
 				Expect(httpRes.StatusCode).To(Equal(http.StatusBadRequest))
 				var pld errors.Payload
-				Expect(json.Codec.Decode(MustSucceed(io.ReadAll(httpRes.Body)), &pld)).
-					To(Succeed())
+				Expect(json.Codec.Decode(httpRes.Body, &pld)).To(Succeed())
 				res <- pld
 			}()
 			return res
@@ -1009,10 +1066,10 @@ var _ = Describe("Unary", func() {
 		It("should encode a request that shutdown cancels as interrupted",
 			func(ctx context.Context) {
 				entered := make(chan struct{}, 1)
-				app, addr := serveCancelling(ctx, entered, nil)
+				srv, addr := serveCancelling(entered, nil)
 				res := post(ctx, addr)
 				Eventually(entered).Should(Receive())
-				Expect(app.Shutdown()).To(Succeed())
+				Expect(srv.Shutdown(ctx)).To(Succeed())
 				var pld errors.Payload
 				Eventually(res).Should(Receive(&pld))
 				Expect(pld.Type).To(Equal("freighter.interrupted"))
@@ -1025,7 +1082,7 @@ var _ = Describe("Unary", func() {
 			func(ctx context.Context) {
 				entered := make(chan struct{}, 1)
 				release := make(chan struct{})
-				_, addr := serveCancelling(ctx, entered, release)
+				_, addr := serveCancelling(entered, release)
 				res := post(ctx, addr)
 				Eventually(entered).Should(Receive())
 				close(release)
@@ -1040,7 +1097,7 @@ var _ = Describe("Unary", func() {
 			func(ctx context.Context) {
 				entered := make(chan struct{}, 1)
 				release := make(chan struct{})
-				_, addr := serveCancelling(ctx, entered, release)
+				_, addr := serveCancelling(entered, release)
 				DeferCleanup(func() { close(release) })
 				reqCtx, cancel := context.WithCancel(ctx)
 				go func() {
@@ -1079,46 +1136,6 @@ var _ = Describe("Unary", func() {
 				Expect(
 					report["emittedContentTypes"],
 				).To(Equal([]string{"application/json"}))
-			},
-		)
-
-		It(
-			"should report the unary client's protocol, sent Content-Type, and accepted Content-Types",
-			func() {
-				report := unaryClient.Report()
-				Expect(report["protocol"]).To(Equal("http"))
-				Expect(report["sentContentType"]).To(Equal("application/json"))
-				Expect(
-					report["acceptedContentTypes"],
-				).To(Equal([]string{"application/json"}))
-			},
-		)
-
-		It("should reflect a custom Encoder in the client report", func() {
-			c := MustSucceed(fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-				fhttp.UnaryClientConfig{
-					Errors:   errorCodec(),
-					Encoder:  gobCodec,
-					Decoders: []xhttp.Decoder{gobCodec},
-				},
-			))
-			report := c.Report()
-			Expect(report["sentContentType"]).To(Equal("application/x-gob"))
-			Expect(
-				report["acceptedContentTypes"],
-			).To(Equal([]string{"application/x-gob"}))
-		})
-	})
-
-	Describe("Client Decoder Resolution", func() {
-		It(
-			"should fail with an unresolved-decoder error when the server response Content-Type has no registered client decoder",
-			func(ctx context.Context) {
-				Expect(unaryClient.Send(
-					ctx,
-					unaryAddr+"/text-plain",
-					testutil.Request{ID: 1, Message: "x"},
-				)).Error().To(MatchError(ContainSubstring("text/plain")))
 			},
 		)
 	})

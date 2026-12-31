@@ -70,7 +70,7 @@ var _ = Describe("Trace", func() {
 			func(specCtx SpecContext) {
 				var tracer *alamos.Tracer
 				Expect(func() {
-					_, sp := tracer.Debug(specCtx, "test")
+					_, sp := tracer.Bench(specCtx, "test")
 					sp.End()
 				}).ToNot(Panic())
 			},
@@ -80,7 +80,7 @@ var _ = Describe("Trace", func() {
 		It(
 			"Should correctly transfer the span from one context to another",
 			func(specCtx SpecContext) {
-				ctx, sp := devIns.T.Debug(specCtx, "test")
+				ctx, sp := devIns.T.Bench(specCtx, "test")
 				sp1 := trace.SpanFromContext(ctx)
 				ctx2 := devIns.T.Transfer(ctx, specCtx)
 				sp2 := trace.SpanFromContext(ctx2)
@@ -92,7 +92,7 @@ var _ = Describe("Trace", func() {
 	Describe("Child", func() {
 		It("Should inject the child path into the span key", func(specCtx SpecContext) {
 			ch := devIns.Child("trace-child")
-			_, sp := ch.T.Debug(specCtx, "test")
+			_, sp := ch.T.Bench(specCtx, "test")
 			Expect(sp.Key()).To(Equal("alamos-test.trace-child.test"))
 			sp.End()
 		})

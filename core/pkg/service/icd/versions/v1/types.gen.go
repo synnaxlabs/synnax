@@ -15,19 +15,26 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
+	http "github.com/synnaxlabs/x/http/versions/v0"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
 // Key is a unique identifier for an ICD.
 type Key = v0.Key
@@ -165,7 +172,158 @@ func (u RawValue) Type() RawValueType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u RawValue) Validate() error {
-	v := validate.New("RawValue")
+	v := validate.New()
+	v.Ternary("type", u.Variant == nil, "required")
+	return v.Error()
+}
+
+// TransportType is the "type" value that selects a variant of Transport.
+type TransportType string
+
+const (
+	// FrameTransportType sends the message in one CAN frame.
+	FrameTransportType TransportType = "frame"
+	// J1939TransportType sends the message as a J1939 parameter group: in one CAN
+	// frame, or, when it is longer than 8 bytes, in several that the J1939-21 transport
+	// protocol joins. The message takes the identifier of the group, not of the frames
+	// that carry its parts.
+	J1939TransportType TransportType = "j1939"
+	// FastPacketTransportType sends the message as an NMEA 2000 fast packet, which
+	// splits up to 223 bytes over several CAN frames.
+	FastPacketTransportType TransportType = "fast_packet"
+)
+
+// TransportVariant is implemented by every Transport variant.
+type TransportVariant interface {
+	isTransportVariant()
+}
+
+// FrameTransport sends the message in one CAN frame.
+type FrameTransport struct {
+}
+
+func (FrameTransport) isTransportVariant() {}
+
+// J1939Transport sends the message as a J1939 parameter group: in one CAN frame, or,
+// when it is longer than 8 bytes, in several that the J1939-21 transport protocol
+// joins. The message takes the identifier of the group, not of the frames that carry
+// its parts.
+type J1939Transport struct {
+}
+
+func (J1939Transport) isTransportVariant() {}
+
+// FastPacketTransport sends the message as an NMEA 2000 fast packet, which splits up to
+// 223 bytes over several CAN frames.
+type FastPacketTransport struct {
+}
+
+func (FastPacketTransport) isTransportVariant() {}
+
+// Transport is how a message crosses a CAN bus.
+type Transport struct {
+	Variant TransportVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u Transport) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case FrameTransport:
+		return json.MarshalEncode(enc, struct {
+			Type TransportType `json:"type"`
+			FrameTransport
+		}{Type: FrameTransportType, FrameTransport: v})
+	case J1939Transport:
+		return json.MarshalEncode(enc, struct {
+			Type TransportType `json:"type"`
+			J1939Transport
+		}{Type: J1939TransportType, J1939Transport: v})
+	case FastPacketTransport:
+		return json.MarshalEncode(enc, struct {
+			Type TransportType `json:"type"`
+			FastPacketTransport
+		}{Type: FastPacketTransportType, FastPacketTransport: v})
+	default:
+		return errors.Newf("Transport: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *Transport) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type TransportType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case FrameTransportType:
+		var v struct {
+			Type TransportType `json:"type"`
+			FrameTransport
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.FrameTransport
+	case J1939TransportType:
+		var v struct {
+			Type TransportType `json:"type"`
+			J1939Transport
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.J1939Transport
+	case FastPacketTransportType:
+		var v struct {
+			Type TransportType `json:"type"`
+			FastPacketTransport
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.FastPacketTransport
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"Transport: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u Transport) Type() TransportType {
+	switch u.Variant.(type) {
+	case FrameTransport:
+		return FrameTransportType
+	case J1939Transport:
+		return J1939TransportType
+	case FastPacketTransport:
+		return FastPacketTransportType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u Transport) Validate() error {
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -198,9 +356,24 @@ type CANIdentifier struct {
 	// Mask is the bit mask applied to both identifiers before matching. When absent the
 	// identifiers must match exactly.
 	Mask *uint32 `json:"mask,omitzero" msgpack:"mask,omitempty"`
+	// Transport is how the message crosses the bus.
+	Transport Transport `json:"transport" msgpack:"transport"`
 }
 
 func (CANIdentifier) isIdentifierVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (c *CANIdentifier) SetDefaults() {
+	c.Transport.Variant = FrameTransport{}
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c CANIdentifier) Validate() error {
+	v := validate.New()
+	v.Exec(func() error { return validate.PathedError(c.Transport.Validate(), "transport") })
+	return v.Error()
+}
 
 // FieldIdentifier matches a binary frame by the raw value of one of its fields.
 type FieldIdentifier struct {
@@ -215,7 +388,7 @@ func (FieldIdentifier) isIdentifierVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FieldIdentifier) Validate() error {
-	v := validate.New("FieldIdentifier")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(f.Value.Validate(), "value") })
 	return v.Error()
 }
@@ -270,6 +443,7 @@ func (u *Identifier) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			Type IdentifierType `json:"type"`
 			CANIdentifier
 		}
+		v.CANIdentifier.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
@@ -307,9 +481,11 @@ func (u Identifier) Type() IdentifierType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Identifier) Validate() error {
-	v := validate.New("Identifier")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
+	case CANIdentifier:
+		v.Exec(variant.Validate)
 	case FieldIdentifier:
 		v.Exec(variant.Validate)
 	}
@@ -348,7 +524,7 @@ func (b *BinaryBaseField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BinaryBaseField) Validate() error {
-	v := validate.New("BinaryBaseField")
+	v := validate.New()
 	v.Ternaryf("byte_order", !b.ByteOrder.IsValid(), "invalid byte_order: %v", b.ByteOrder)
 	v.GreaterThanEq("bit_length", b.BitLength, 1)
 	v.LessThanEq("bit_length", b.BitLength, 64)
@@ -392,7 +568,7 @@ func (f *FloatBinaryField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FloatBinaryField) Validate() error {
-	v := validate.New("FloatBinaryField")
+	v := validate.New()
 	v.Exec(f.BinaryBaseField.Validate)
 	return v.Error()
 }
@@ -415,7 +591,7 @@ func (i *IntegerBinaryField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i IntegerBinaryField) Validate() error {
-	v := validate.New("IntegerBinaryField")
+	v := validate.New()
 	v.Exec(i.BinaryBaseField.Validate)
 	return v.Error()
 }
@@ -438,7 +614,7 @@ func (u *UnsignedBinaryField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (u UnsignedBinaryField) Validate() error {
-	v := validate.New("UnsignedBinaryField")
+	v := validate.New()
 	v.Exec(u.BinaryBaseField.Validate)
 	return v.Error()
 }
@@ -550,7 +726,7 @@ func (u BinaryField) Kind() BinaryFieldType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u BinaryField) Validate() error {
-	v := validate.New("BinaryField")
+	v := validate.New()
 	v.Ternary("kind", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case FloatBinaryField:
@@ -609,7 +785,7 @@ func (t *TextBaseField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TextBaseField) Validate() error {
-	v := validate.New("TextBaseField")
+	v := validate.New()
 	v.Exec(t.BaseField.Validate)
 	return v.Error()
 }
@@ -646,7 +822,7 @@ func (d *DelimitedTextField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DelimitedTextField) Validate() error {
-	v := validate.New("DelimitedTextField")
+	v := validate.New()
 	v.Exec(d.TextBaseField.Validate)
 	return v.Error()
 }
@@ -668,7 +844,7 @@ func (t *TaggedTextField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TaggedTextField) Validate() error {
-	v := validate.New("TaggedTextField")
+	v := validate.New()
 	v.Exec(t.TextBaseField.Validate)
 	return v.Error()
 }
@@ -763,7 +939,7 @@ func (u TextField) Encoding() TextFieldType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u TextField) Validate() error {
-	v := validate.New("TextField")
+	v := validate.New()
 	v.Ternary("encoding", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case DelimitedTextField:
@@ -915,7 +1091,7 @@ func (u TimestampDefault) Type() TimestampDefaultType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u TimestampDefault) Validate() error {
-	v := validate.New("TimestampDefault")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -1036,7 +1212,7 @@ func (u UUIDDefault) Type() UUIDDefaultType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u UUIDDefault) Validate() error {
-	v := validate.New("UUIDDefault")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -1064,7 +1240,7 @@ type States struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s States) Validate() error {
-	v := validate.New("States")
+	v := validate.New()
 	v.Unique("words", "text", len(s.Words), func(i int) any { return s.Words[i].Text })
 	return v.Error()
 }
@@ -1095,7 +1271,7 @@ func (f *FloatJSONField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FloatJSONField) Validate() error {
-	v := validate.New("FloatJSONField")
+	v := validate.New()
 	v.Exec(f.JSONBaseField.Validate)
 	if f.States != nil {
 		v.Exec(func() error { return validate.PathedError(f.States.Validate(), "states") })
@@ -1124,7 +1300,7 @@ func (i *IntegerJSONField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i IntegerJSONField) Validate() error {
-	v := validate.New("IntegerJSONField")
+	v := validate.New()
 	v.Exec(i.JSONBaseField.Validate)
 	if i.States != nil {
 		v.Exec(func() error { return validate.PathedError(i.States.Validate(), "states") })
@@ -1153,7 +1329,7 @@ func (u *UnsignedJSONField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (u UnsignedJSONField) Validate() error {
-	v := validate.New("UnsignedJSONField")
+	v := validate.New()
 	v.Exec(u.JSONBaseField.Validate)
 	if u.States != nil {
 		v.Exec(func() error { return validate.PathedError(u.States.Validate(), "states") })
@@ -1180,7 +1356,7 @@ func (s *StringJSONField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StringJSONField) Validate() error {
-	v := validate.New("StringJSONField")
+	v := validate.New()
 	v.Exec(s.JSONBaseField.Validate)
 	return v.Error()
 }
@@ -1204,7 +1380,7 @@ func (b *BooleanJSONField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BooleanJSONField) Validate() error {
-	v := validate.New("BooleanJSONField")
+	v := validate.New()
 	v.Exec(b.JSONBaseField.Validate)
 	if b.States != nil {
 		v.Exec(func() error { return validate.PathedError(b.States.Validate(), "states") })
@@ -1231,7 +1407,7 @@ func (t *TimestampJSONField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TimestampJSONField) Validate() error {
-	v := validate.New("TimestampJSONField")
+	v := validate.New()
 	v.Ternaryf("time_format", !t.TimeFormat.IsValid(), "invalid time_format: %v", t.TimeFormat)
 	v.Exec(t.JSONBaseField.Validate)
 	if t.Default != nil {
@@ -1258,7 +1434,7 @@ func (j *JSONJSONField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (j JSONJSONField) Validate() error {
-	v := validate.New("JSONJSONField")
+	v := validate.New()
 	v.Exec(j.JSONBaseField.Validate)
 	return v.Error()
 }
@@ -1280,7 +1456,7 @@ func (u *UUIDJSONField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (u UUIDJSONField) Validate() error {
-	v := validate.New("UUIDJSONField")
+	v := validate.New()
 	v.Exec(u.JSONBaseField.Validate)
 	if u.Default != nil {
 		v.Exec(func() error { return validate.PathedError(u.Default.Validate(), "default") })
@@ -1306,7 +1482,7 @@ func (b *BytesJSONField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BytesJSONField) Validate() error {
-	v := validate.New("BytesJSONField")
+	v := validate.New()
 	v.Exec(b.JSONBaseField.Validate)
 	return v.Error()
 }
@@ -1520,7 +1696,7 @@ func (u JSONField) Type() payload.Kind {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u JSONField) Validate() error {
-	v := validate.New("JSONField")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case FloatJSONField:
@@ -1836,7 +2012,7 @@ func (u JSONMatch) Type() JSONMatchType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u JSONMatch) Validate() error {
-	v := validate.New("JSONMatch")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -1907,7 +2083,7 @@ func (BinaryPayload) isPayloadVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BinaryPayload) Validate() error {
-	v := validate.New("BinaryPayload")
+	v := validate.New()
 	if b.Identifier != nil {
 		v.Exec(func() error { return validate.PathedError(b.Identifier.Validate(), "identifier") })
 	}
@@ -1938,7 +2114,7 @@ func (t *TextPayload) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TextPayload) Validate() error {
-	v := validate.New("TextPayload")
+	v := validate.New()
 	v.NotEmptyString("delimiter", t.Delimiter)
 	for i := range t.Fields {
 		v.Exec(func() error { return validate.PathedError(t.Fields[i].Validate(), "fields", strconv.Itoa(i)) })
@@ -1960,7 +2136,7 @@ func (JSONPayload) isPayloadVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (j JSONPayload) Validate() error {
-	v := validate.New("JSONPayload")
+	v := validate.New()
 	if j.Match != nil {
 		v.Exec(func() error { return validate.PathedError(j.Match.Validate(), "match") })
 	}
@@ -2075,7 +2251,7 @@ func (u Payload) Format() payload.Format {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Payload) Validate() error {
-	v := validate.New("Payload")
+	v := validate.New()
 	v.Ternary("format", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case BinaryPayload:
@@ -2084,6 +2260,128 @@ func (u Payload) Validate() error {
 		v.Exec(variant.Validate)
 	case JSONPayload:
 		v.Exec(variant.Validate)
+	}
+	return v.Error()
+}
+
+// HTTPParameterLocation is the part of an HTTP request that carries a parameter.
+type HTTPParameterLocation string
+
+const (
+	// HTTPParameterLocationHeader is a header of the request.
+	HTTPParameterLocationHeader HTTPParameterLocation = "header"
+	// HTTPParameterLocationQuery is a query parameter of the request URL.
+	HTTPParameterLocationQuery HTTPParameterLocation = "query"
+	// HTTPParameterLocationPath is the text between braces in the request path, which
+	// the request sends as one path segment.
+	HTTPParameterLocationPath HTTPParameterLocation = "path"
+)
+
+// IsValid reports whether h is one of the defined HTTPParameterLocation
+// values.
+func (h HTTPParameterLocation) IsValid() bool {
+	switch h {
+	case HTTPParameterLocationHeader, HTTPParameterLocationQuery, HTTPParameterLocationPath:
+		return true
+	default:
+		return false
+	}
+}
+
+// HTTPParameter is a header, query, or path parameter of an HTTP request.
+type HTTPParameter struct {
+	// Key is the unique identifier for the parameter within its message. It is unique
+	// among the keys of the fields of the message too, so a write binding can fill it.
+	Key FieldKey `json:"key" msgpack:"key"`
+	// Name is the header name, the query parameter name, or the name between braces in
+	// the path.
+	Name string `json:"name" msgpack:"name"`
+	// Location is the part of the request that carries the parameter.
+	Location HTTPParameterLocation `json:"location" msgpack:"location"`
+	// Default is the value that the request sends when the task gives none. When
+	// absent, a path parameter needs a value from the task, and a header or a query
+	// parameter with no value from the task is not sent.
+	Default *string `json:"default,omitzero" msgpack:"default,omitempty"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (h *HTTPParameter) SetDefaults() {
+	h.Location = HTTPParameterLocationHeader
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (h *HTTPParameter) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain HTTPParameter
+	if reflect.ValueOf(*h).IsZero() {
+		h.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(h))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (h *HTTPParameter) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain HTTPParameter
+	if reflect.ValueOf(*h).IsZero() {
+		h.SetDefaults()
+	}
+	return dec.Decode((*plain)(h))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (h HTTPParameter) Validate() error {
+	v := validate.New()
+	v.Ternaryf("location", !h.Location.IsValid(), "invalid location: %v", h.Location)
+	return v.Error()
+}
+
+// HTTPRequest is the HTTP request whose body is a message.
+type HTTPRequest struct {
+	// Method is the HTTP method of the request.
+	Method http.Method `json:"method" msgpack:"method"`
+	// Path is the URL path after the base path of the server. A name between braces
+	// takes the value of the path parameter with that name.
+	Path string `json:"path" msgpack:"path"`
+	// Parameters are the headers, query parameters, and path parameters of the request.
+	Parameters []HTTPParameter `json:"parameters" msgpack:"parameters"`
+	// Idempotent is true when the server takes a request sent twice as one, so a task
+	// may send it again after the server may have acted on it. A request of any method
+	// but POST and PATCH is idempotent whatever this value is.
+	Idempotent bool `json:"idempotent" msgpack:"idempotent"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (h *HTTPRequest) SetDefaults() {
+	h.Method = http.MethodGet
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (h *HTTPRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain HTTPRequest
+	if reflect.ValueOf(*h).IsZero() {
+		h.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(h))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (h *HTTPRequest) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain HTTPRequest
+	if reflect.ValueOf(*h).IsZero() {
+		h.SetDefaults()
+	}
+	return dec.Decode((*plain)(h))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (h HTTPRequest) Validate() error {
+	v := validate.New()
+	v.Ternaryf("method", !h.Method.IsValid(), "invalid method: %v", h.Method)
+	for i := range h.Parameters {
+		v.Exec(func() error { return validate.PathedError(h.Parameters[i].Validate(), "parameters", strconv.Itoa(i)) })
 	}
 	return v.Error()
 }
@@ -2099,14 +2397,26 @@ type Message struct {
 	// CycleTime is the send cycle that the protocol states for the message. When absent
 	// the protocol states none.
 	CycleTime *telem.TimeSpan `json:"cycle_time,omitzero" msgpack:"cycle_time,omitempty"`
+	// Replies are the keys of the messages of the ICD that answer the message when a
+	// task sends it as a request. Empty when no message answers it.
+	Replies []MessageKey `json:"replies" msgpack:"replies"`
+	// ReplyTime is the longest time that the device takes to answer the message. When
+	// absent a task waits 100 ms.
+	ReplyTime *telem.TimeSpan `json:"reply_time,omitzero" msgpack:"reply_time,omitempty"`
+	// HTTP is the HTTP request that sends the message as its body. Set when an HTTP
+	// task sends the message.
+	HTTP *HTTPRequest `json:"http,omitzero" msgpack:"http,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (m Message) Validate() error {
-	v := validate.New("Message")
+	v := validate.New()
 	v.NotEmptyString("name", m.Name)
 	v.Exec(func() error { return validate.PathedError(m.Payload.Validate(), "payload") })
+	if m.HTTP != nil {
+		v.Exec(func() error { return validate.PathedError(m.HTTP.Validate(), "http") })
+	}
 	return v.Error()
 }
 
@@ -2170,7 +2480,7 @@ func (c *Checksum) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Checksum) Validate() error {
-	v := validate.New("Checksum")
+	v := validate.New()
 	v.Ternaryf("algorithm", !c.Algorithm.IsValid(), "invalid algorithm: %v", c.Algorithm)
 	v.Ternaryf("byte_order", !c.ByteOrder.IsValid(), "invalid byte_order: %v", c.ByteOrder)
 	return v.Error()
@@ -2240,7 +2550,7 @@ func (d *DelimitedFraming) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DelimitedFraming) Validate() error {
-	v := validate.New("DelimitedFraming")
+	v := validate.New()
 	v.NotEmptyString("delimiter", d.Delimiter)
 	return v.Error()
 }
@@ -2261,7 +2571,7 @@ func (f *FixedFraming) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FixedFraming) Validate() error {
-	v := validate.New("FixedFraming")
+	v := validate.New()
 	v.GreaterThanEq("length", f.Length, 1)
 	v.LessThanEq("length", f.Length, 65536)
 	return v.Error()
@@ -2301,7 +2611,7 @@ func (s *SyncFraming) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SyncFraming) Validate() error {
-	v := validate.New("SyncFraming")
+	v := validate.New()
 	v.Ternaryf("length_size", !s.LengthSize.IsValid(), "invalid length_size: %v", s.LengthSize)
 	v.Ternaryf("byte_order", !s.ByteOrder.IsValid(), "invalid byte_order: %v", s.ByteOrder)
 	v.MinBytes("sync", s.Sync, 1)
@@ -2465,7 +2775,7 @@ func (u Framing) Type() FramingType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Framing) Validate() error {
-	v := validate.New("Framing")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case DelimitedFraming:
@@ -2483,28 +2793,34 @@ func (u Framing) Validate() error {
 type ICD struct {
 	// Key is the unique identifier for the ICD.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the ICD in files, links, and scripts. It is unique in its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the ICD.
 	Name string `json:"name" msgpack:"name"`
-	// Messages are the messages the ICD holds.
-	Messages []Message `json:"messages" msgpack:"messages"`
 	// Framing is how a byte stream splits into the ICD's messages, or absent when each
 	// message arrives whole.
 	Framing *Framing `json:"framing,omitzero" msgpack:"framing,omitempty"`
 	// Uses are the tasks that use the ICD and that the caller can read, filled only
 	// when a retrieve request asks for them.
 	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
+	// Project is the project that holds the ICD. Absent when global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Messages are the messages the ICD holds.
+	Messages []Message `json:"messages" msgpack:"messages"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (ic ICD) Validate() error {
-	v := validate.New("ICD")
+	v := validate.New()
+	v.MaxLength("handle", ic.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(ic.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", ic.Name)
-	for i := range ic.Messages {
-		v.Exec(func() error { return validate.PathedError(ic.Messages[i].Validate(), "messages", strconv.Itoa(i)) })
-	}
 	if ic.Framing != nil {
 		v.Exec(func() error { return validate.PathedError(ic.Framing.Validate(), "framing") })
+	}
+	for i := range ic.Messages {
+		v.Exec(func() error { return validate.PathedError(ic.Messages[i].Validate(), "messages", strconv.Itoa(i)) })
 	}
 	return v.Error()
 }
@@ -2519,17 +2835,26 @@ type ReadBinding struct {
 	// Absent takes the default of the field's kind. The Core ignores it once the
 	// channel exists.
 	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
+	// Scale is the key of the scale that turns the reading into the value of the
+	// channel, if any.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
+	// Raw says where the task saves the readings, if it does.
+	Raw *scale.RawReadings `json:"raw,omitzero" msgpack:"raw,omitempty"`
 }
 
 // ReadMessage reads one message of an ICD.
 type ReadMessage struct {
 	// Message is the key of the ICD message to read.
 	Message MessageKey `json:"message" msgpack:"message"`
-	// Index is the key of the field whose channel indexes the others. Absent when the
+	// Time is the key of the field that gives the time of the message. Absent when the
 	// task stamps samples on arrival, or with the timestamp of the Kafka record.
-	Index *FieldKey `json:"index,omitzero" msgpack:"index,omitempty"`
+	Time *FieldKey `json:"time,omitzero" msgpack:"time,omitempty"`
 	// Bindings are the fields the task reads. A field with no binding is not read.
 	Bindings []ReadBinding `json:"bindings" msgpack:"bindings"`
+	// DisabledBindings are the fields that a person switched off. The task does not
+	// read them. Each keeps its channel and its other settings for when it is switched
+	// on.
+	DisabledBindings []ReadBinding `json:"disabled_bindings" msgpack:"disabled_bindings"`
 }
 
 // WriteValueVariant is implemented by every WriteValue variant.
@@ -2809,7 +3134,7 @@ func (u WriteValue) Type() payload.Kind {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u WriteValue) Validate() error {
-	v := validate.New("WriteValue")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -2861,7 +3186,7 @@ func (ValueWriteBinding) isWriteBindingVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (va ValueWriteBinding) Validate() error {
-	v := validate.New("ValueWriteBinding")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(va.Value.Validate(), "value") })
 	return v.Error()
 }
@@ -2953,7 +3278,7 @@ func (u WriteBinding) Type() WriteBindingType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u WriteBinding) Validate() error {
-	v := validate.New("WriteBinding")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case ValueWriteBinding:
@@ -2994,14 +3319,22 @@ type WriteMessage struct {
 	// Bindings are the fields that command channels or fixed values fill. Each other
 	// field sends its default.
 	Bindings []WriteBinding `json:"bindings" msgpack:"bindings"`
+	// DisabledBindings are the fields that a person switched off. Each sends its
+	// default, and keeps its channel or fixed value for when it is switched on.
+	DisabledBindings []WriteBinding `json:"disabled_bindings" msgpack:"disabled_bindings"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteMessage) Validate() error {
-	v := validate.New("WriteMessage")
+	v := validate.New()
 	for i := range w.Bindings {
 		v.Exec(func() error { return validate.PathedError(w.Bindings[i].Validate(), "bindings", strconv.Itoa(i)) })
+	}
+	for i := range w.DisabledBindings {
+		v.Exec(func() error {
+			return validate.PathedError(w.DisabledBindings[i].Validate(), "disabled_bindings", strconv.Itoa(i))
+		})
 	}
 	return v.Error()
 }

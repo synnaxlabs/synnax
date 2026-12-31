@@ -33,6 +33,7 @@ import { Component } from "@/component";
 import { context } from "@/context";
 import { useCombinedRefs, useInitializerRef, useSyncedRef } from "@/hooks";
 import { type Elements, ElementsContext, ItemsContext } from "@/list/scope";
+import { scrollBehavior } from "@/util";
 
 /** Function interface for getting items from a list by key(s). */
 export interface GetItem<K extends record.Key, E extends record.Keyed<K> | undefined>
@@ -320,7 +321,6 @@ const useDataReader = <K extends record.Key>(
   };
 };
 
-// Returns the key of the mounted item that holds the focus, or null.
 const focusedKey = (elements: Map<record.Key, HTMLElement>): record.Key | null => {
   const { activeElement } = document;
   if (activeElement == null) return null;
@@ -562,15 +562,19 @@ const StaticFrame = <
   const scrollToIndex = (index: number, direction?: location.Y) => {
     const container = itemsElRef.current;
     if (container == null) return;
-    const dirMultiplier = direction === "top" ? 1 : -1;
+    let step = 0;
+    if (direction != null) step = direction === "top" ? 1 : -1;
     let scrollTo: number;
-    const idealHover = index + dirMultiplier;
+    const idealHover = index + step;
     if (bounds.contains({ lower: 0, upper: container.children.length }, idealHover))
-      scrollTo = index + dirMultiplier;
+      scrollTo = idealHover;
     else scrollTo = index;
     const child = container.children[scrollTo] as HTMLElement | undefined;
-    if (child != null)
-      child.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    child?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+      behavior: scrollBehavior(),
+    });
   };
   const elementsRef = useInitializerRef(() => new Map<record.Key, HTMLElement>());
   const elements = useElements(elementsRef, NO_PIN);

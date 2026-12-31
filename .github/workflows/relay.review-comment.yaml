@@ -28,11 +28,11 @@ jobs:
     # A review comment event does not give a member with a private membership the
     # association MEMBER, so the step reads the permission of a person from the API.
     if: >-
-      github.event.comment.in_reply_to_id && !github.event.pull_request.head.repo.fork
+      !github.event.pull_request.head.repo.fork && github.event.comment.in_reply_to_id
       && (github.event.comment.user.type == 'User'
         || contains(fromJSON('["synnax-claude-code[bot]", "synnax-codex[bot]"]'),
           github.event.comment.user.login))
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       actions: write
       pull-requests: read
@@ -63,5 +63,6 @@ jobs:
               *) exit 0 ;;
             esac
           fi
-          gh workflow run dismiss.sedosaur.yaml --ref "$REF" -f pr="$PR" \
-            -f comment="$COMMENT"
+          gh api -X POST \
+            "repos/$GH_REPO/actions/workflows/dismiss.sedosaur.yaml/dispatches" \
+            -f ref="$REF" -f "inputs[pr]=$PR" -f "inputs[comment]=$COMMENT"

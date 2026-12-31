@@ -176,8 +176,17 @@ describe("snap", () => {
     const nudge = (
       position: { x: number; y: number },
       direction: { x: number; y: number },
+      { disabled = false, shift = false } = {},
     ) =>
-      snap.nudge({ mode: "box", position, handles: [], anchor: NO_EDGES, direction });
+      snap.nudge({
+        disabled,
+        mode: "box",
+        position,
+        handles: [],
+        anchor: NO_EDGES,
+        direction,
+        shift,
+      });
 
     it("should move a point on the grid by one grid step", () => {
       expect(nudge({ x: 12, y: 12 }, { x: 1, y: 0 })).toEqual({ x: 6, y: 0 });
@@ -192,8 +201,24 @@ describe("snap", () => {
       expect(nudge({ x: 12, y: 14 }, { x: 0, y: -1 })).toEqual({ x: 0, y: -2 });
     });
 
+    it("should move 1 px with Shift", () => {
+      expect(nudge({ x: 13, y: 12 }, { x: 1, y: 0 }, { shift: true })).toEqual({
+        x: 1,
+        y: 0,
+      });
+    });
+
+    it("should move 1 px with snapping off, and one grid step with Shift", () => {
+      const off = { disabled: true };
+      const up = { x: 0, y: -1 };
+      expect(nudge({ x: 13, y: 13 }, up, off).y).toBe(-1);
+      expect(nudge({ x: 13, y: 13 }, up, { ...off, shift: true }).y).toBe(-snap.GRID);
+    });
+
     it("should move the handle, not the box corner, to the next grid line", () => {
       const d = snap.nudge({
+        disabled: false,
+        shift: false,
         mode: "handles",
         position: { x: 0, y: 1.2 },
         handles: [LEFT],

@@ -82,8 +82,8 @@ var fVesWords = set.New(
 )
 
 // String returns the plural form of the given word. It handles common English
-// pluralization rules including irregular forms, uncountable words, and
-// already-plural detection.
+// pluralization rules including irregular forms, uncountable words, and already-plural
+// detection.
 func String(name string) string {
 	if len(name) == 0 {
 		return name
@@ -91,11 +91,7 @@ func String(name string) string {
 
 	lower := strings.ToLower(name)
 
-	if uncountable.Contains(lower) {
-		return name
-	}
-
-	if irregularPlurals.Contains(lower) {
+	if uncountable.Contains(lower) || irregularPlurals.Contains(lower) {
 		return name
 	}
 
@@ -107,7 +103,9 @@ func String(name string) string {
 		return name
 	}
 
-	if strings.HasSuffix(lower, "fe") {
+	// Words such as "knife" and "life" take -ves. Others, such as "safe" and "cafe",
+	// take -s.
+	if strings.HasSuffix(lower, "ife") {
 		base := name[:len(name)-2]
 		return base + matchSuffixCase(name, "ves")
 	}
@@ -125,10 +123,9 @@ func String(name string) string {
 	}
 
 	if len(name) > 1 && lower[len(lower)-1] == 'y' {
-		// Acronym ending in Y (e.g. "XY", "StickyXY"): the trailing "Y" is the
-		// letter Y of an uppercase abbreviation, not a consonant-y suffix. Add
-		// "s" rather than mangling to "ies". This subsumes the all-uppercase
-		// case ("XY" -> "XYs").
+		// Acronym ending in Y (e.g. "XY", "StickyXY"): the trailing "Y" is the letter Y
+		// of an uppercase abbreviation, not a consonant-y suffix. Add "s" rather than
+		// mangling to "ies". This subsumes the all-uppercase case ("XY" -> "XYs").
 		if name[len(name)-1] == 'Y' && isUpper(name[len(name)-2]) {
 			return name + "s"
 		}
@@ -179,16 +176,12 @@ func isAlreadyPlural(lower string) bool {
 		stem := lower[:n-1]
 		stemEnd := stem[len(stem)-1]
 		// If the stem doesn't end in a sibilant, this looks like a regular plural.
-		if stemEnd != 's' && stemEnd != 'x' && stemEnd != 'z' &&
+		if stemEnd != 'x' && stemEnd != 'z' &&
 			!strings.HasSuffix(stem, "ch") && !strings.HasSuffix(stem, "sh") {
 			// Singular words such as "status", "alias", and "bus" end in 's' too. A
 			// stem that ends in 'u', 'i', or 'a' leaves a singular suffix such as "us",
 			// "is", or "as".
-			if strings.HasSuffix(stem, "u") || strings.HasSuffix(stem, "i") ||
-				strings.HasSuffix(stem, "a") {
-				return false
-			}
-			return true
+			return stemEnd != 'u' && stemEnd != 'i' && stemEnd != 'a'
 		}
 	}
 
@@ -205,9 +198,6 @@ func isVowel(b byte) bool {
 
 // matchCase transforms replacement to match the overall case pattern of original.
 func matchCase(original, replacement string) string {
-	if len(original) == 0 || len(replacement) == 0 {
-		return replacement
-	}
 	if isAllUpper(original) {
 		return strings.ToUpper(replacement)
 	}
@@ -219,9 +209,6 @@ func matchCase(original, replacement string) string {
 
 // matchSuffixCase transforms a suffix to match the case pattern of the end of the word.
 func matchSuffixCase(word, suffix string) string {
-	if len(word) == 0 {
-		return suffix
-	}
 	if isAllUpper(word) {
 		return strings.ToUpper(suffix)
 	}

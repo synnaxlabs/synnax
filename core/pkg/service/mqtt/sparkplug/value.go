@@ -53,7 +53,9 @@ func (v DateTimeValue) String() string { return telem.TimeStamp(v).String() }
 // errValue is returned when a value cannot be sent as a data type.
 var errValue = errors.Wrap(validate.ErrValidation, "value does not fit the data type")
 
-func misfit(v Value, dt any) error { return errors.Wrapf(errValue, "%v as %s", v, dt) }
+func misfit(v Value, dt any) error {
+	return errors.Wrapf(errValue, "%v as %s", v, dt)
+}
 
 type numberKind uint8
 
@@ -101,8 +103,9 @@ func (n number) int64() (int64, bool) {
 		return int64(n.u), n.u <= math.MaxInt64
 	case float:
 		return int64(n.f), n.f == math.Trunc(n.f) && n.f >= -(1<<63) && n.f < 1<<63
+	default:
+		panic("unknown number kind")
 	}
-	panic("unknown number kind")
 }
 
 // uint64 returns n as a uint64. ok is false for a fraction, a NaN, and a number out of
@@ -115,8 +118,9 @@ func (n number) uint64() (uint64, bool) {
 		return n.u, true
 	case float:
 		return uint64(n.f), n.f == math.Trunc(n.f) && n.f >= 0 && n.f < 1<<64
+	default:
+		panic("unknown number kind")
 	}
-	panic("unknown number kind")
 }
 
 func (n number) float64() float64 {
@@ -127,8 +131,9 @@ func (n number) float64() float64 {
 		return float64(n.u)
 	case float:
 		return n.f
+	default:
+		panic("unknown number kind")
 	}
-	panic("unknown number kind")
 }
 
 // float32 returns n as a float32. ok is false for a finite number past the float32
@@ -159,14 +164,18 @@ func Compatible(ch telem.DataType, t DataType) bool {
 			telem.Float32T, telem.Float64T:
 			return true
 		case telem.TimestampT, telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT,
-			telem.BooleanT:
+			telem.BooleanT, telem.VideoT:
+			fallthrough
+		default:
+			return false
 		}
 	case String, Text, UUID:
 		return ch == telem.StringT
 	case DateTime:
 		return ch == telem.TimestampT
+	default:
+		return false
 	}
-	return false
 }
 
 // ValueAt returns sample i of series as a Value. It returns an error that wraps
@@ -197,11 +206,13 @@ func ValueAt(series telem.Series, i int) (Value, error) {
 		return StringValue(series.At(i)), nil
 	case telem.TimestampT:
 		return DateTimeValue(series.ValueAt[telem.TimeStamp](i)), nil
-	case telem.UUIDT, telem.BytesT, telem.JSONT, telem.BooleanT:
+	case telem.UUIDT, telem.BytesT, telem.JSONT, telem.BooleanT, telem.VideoT:
+		fallthrough
+	default:
+		return nil, errors.Wrapf(
+			validate.ErrValidation, "no tag takes samples of %s", series.DataType,
+		)
 	}
-	return nil, errors.Wrapf(
-		validate.ErrValidation, "no tag takes samples of %s", series.DataType,
-	)
 }
 
 // AppendSample appends v to dst as one sample of a channel of type dt, in the encoding
@@ -236,7 +247,8 @@ func AppendSample(dst []byte, dt telem.DataType, v Value) ([]byte, error) {
 		if ts, ok := v.(DateTimeValue); ok {
 			return telem.ByteOrder.AppendUint64(dst, uint64(ts)), nil
 		}
-	case telem.UUIDT, telem.BytesT, telem.JSONT, telem.BooleanT:
+	case telem.UUIDT, telem.BytesT, telem.JSONT, telem.BooleanT, telem.VideoT:
+	default:
 	}
 	return dst, misfit(v, dt)
 }

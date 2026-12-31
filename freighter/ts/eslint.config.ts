@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import cfg, { published } from "@synnaxlabs/eslint-config";
+import cfg, { published, strictConditions } from "@synnaxlabs/eslint-config";
 import type { Linter } from "eslint";
 
-export default [...cfg, published] as Linter.Config[];
+export default [...cfg, published, strictConditions] as Linter.Config[];

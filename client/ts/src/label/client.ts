@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, filter, zod } from "@synnaxlabs/x";
-import z from "zod";
+import { array, zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { createOf, encode, reduceAll } from "@/label/actions";
@@ -18,6 +18,7 @@ import {
   dispatchReqZ,
   dispatchResZ,
   scopedActionZ,
+  set,
 } from "@/label/actions.gen";
 import {
   type Key,
@@ -39,19 +40,21 @@ import {
   shortcutZ,
 } from "@/label/where.gen";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_label_action_set";
 export const DELETE_CHANNEL_NAME = "sy_label_delete";
 
-const createReqZ = z.object({ labels: labelZ.array(), dispatchKey: z.string() });
+const createReqZ = z.object({
+  labels: labelZ.array(),
+  dispatchKey: z.string(),
+  renameIfTaken: z.boolean().optional(),
+});
 const createResZ = z.object({ labels: labelZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
 
-const retrieveMultiParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveMultiParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 
 /** Names one label. */
 export type RetrieveSingleParams = { key: Key };
@@ -85,13 +88,10 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, La
     const dispatcher = new actions.Controller<Key, Label, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/label/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
-      encode,
+      encode: actions.createEncodeAll(reduceAll, encode),
       createOf,
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
@@ -112,33 +112,34 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, La
     this.dispatcher = dispatcher;
   }
 
-  async create(label: New, opts?: query.WriteOptions<Label[]>): Promise<Label>;
-  async create(labels: New[], opts?: query.WriteOptions<Label[]>): Promise<Label[]>;
+  async create(label: New, opts?: query.CreateOptions<Label[]>): Promise<Label>;
+  async create(labels: New[], opts?: query.CreateOptions<Label[]>): Promise<Label[]>;
   async create(
     labels: New | New[],
-    opts: query.WriteOptions<Label[]> = {},
+    opts: query.CreateOptions<Label[]> = {},
   ): Promise<Label | Label[]> {
     const isMany = Array.isArray(labels);
     const optimistic = array
       .toArray(labels)
       .map((l) => zod.parse(labelZ, l, { label: "label" }));
-    const res = await query.optimistic({
-      rollbacks: [this.store.set(optimistic)],
-      onOptimistic: () => opts.onOptimistic?.(optimistic),
-      commit: async () =>
-        await this.dispatcher.create(
-          optimistic.map(({ key }) => key),
-          async (dispatchKey) =>
-            await this.cfg.unary.send(
-              "/label/create",
-              { labels: optimistic, dispatchKey },
-              createReqZ,
-              createResZ,
-            ),
-        ),
-    });
-    this.store.set(res.labels);
-    return isMany ? res.labels : res.labels[0];
+    const created = await this.dispatcher.createDocs(
+      optimistic,
+      opts,
+      async (dispatchKey) =>
+        (
+          await this.cfg.unary.send(
+            "/label/create",
+            { labels: optimistic, dispatchKey, renameIfTaken: opts.renameIfTaken },
+            createReqZ,
+            createResZ,
+          )
+        ).labels,
+    );
+    return isMany ? created : created[0];
+  }
+
+  async rename(key: Key, name: string): Promise<void> {
+    await this.dispatcher.send(key, [set({ path: ["name"], value: name })]);
   }
 
   /**

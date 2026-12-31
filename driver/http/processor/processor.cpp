@@ -13,7 +13,9 @@
 
 #include "absl/log/log.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 
+#include "driver/curl/curl.h"
 #include "driver/http/errors/errors.h"
 #include "driver/http/processor/processor.h"
 
@@ -24,32 +26,20 @@ namespace {
 /// curl_multi_wakeup.
 const auto IDLE_POLL_TIMEOUT = static_cast<int>(x::telem::SECOND.milliseconds());
 
+/// @brief the most connections the pool keeps. Without a limit, curl closes a
+/// connection idle for more than one second once the pool holds more than twice the
+/// transfers in progress, so a device polled at 1 Hz or slower connects again each
+/// poll. curl still closes a connection idle for more than CURLOPT_MAXAGE_CONN.
+constexpr long MAX_CONNECTIONS = 256;
+
 const auto SKIPPED = x::errors::Error(
     http::errors::SKIPPED_ERROR,
     "not sent, an earlier request to the device was unreachable"
 );
-struct CurlGlobal {
-    CurlGlobal() { curl_global_init(CURL_GLOBAL_DEFAULT); }
-    ~CurlGlobal() { curl_global_cleanup(); }
-};
-
-void ensure_curl_initialized() {
-    static CurlGlobal instance;
-}
-
 size_t write_callback(char *ptr, size_t size, size_t nmemb, void *userdata) {
     auto *response = static_cast<std::string *>(userdata);
     response->append(ptr, size * nmemb);
     return size * nmemb;
-}
-
-void set_blob(CURL *handle, const CURLoption option, std::string pem) {
-    curl_blob blob{
-        .data = pem.data(),
-        .len = pem.size(),
-        .flags = CURL_BLOB_COPY,
-    };
-    curl_easy_setopt(handle, option, &blob);
 }
 
 /// @brief returns the scheme, host, and port of url, or an empty string if curl cannot
@@ -73,7 +63,30 @@ std::string origin(const std::string &url) {
     return result;
 }
 
-x::errors::Error parse_curl_error(CURLcode code) {
+/// @brief returns the path of url, or "/" if curl cannot parse it. The query is left
+/// out, since it can hold credentials.
+std::string path(const std::string &url) {
+    CURLU *u = curl_url();
+    std::string result = "/";
+    if (curl_url_set(u, CURLUPART_URL, url.c_str(), 0) == CURLUE_OK) {
+        char *value = nullptr;
+        if (curl_url_get(u, CURLUPART_PATH, &value, 0) == CURLUE_OK && value != nullptr)
+            result = value;
+        curl_free(value);
+    }
+    curl_url_cleanup(u);
+    return result;
+}
+
+/// @returns the URL that the transfer of handle goes to next, after any redirect.
+std::string effective_url(CURL *handle) {
+    char *url = nullptr;
+    curl_easy_getinfo(handle, CURLINFO_EFFECTIVE_URL, &url);
+    return url == nullptr ? "" : url;
+}
+
+/// @param tls whether the transfer used TLS.
+x::errors::Error parse_curl_error(const CURLcode code, const bool tls) {
     if (code == CURLE_OK) return x::errors::NIL;
     const auto code_str = std::to_string(static_cast<int>(code));
     switch (code) {
@@ -90,6 +103,23 @@ x::errors::Error parse_curl_error(CURLcode code) {
                 http::errors::UNREACHABLE_ERROR.sub(code_str),
                 curl_easy_strerror(code)
             );
+        // The device was reached, so these are not unreachable: a later request to the
+        // device must still go out. Over TLS, a refused client certificate also fails
+        // the send or the receive, and curl gives no reliable way to tell it from a
+        // reset, so TLS keeps these critical.
+        case CURLE_SEND_ERROR:
+        case CURLE_RECV_ERROR:
+            if (tls)
+                return x::errors::Error(
+                    http::errors::CRITICAL_ERROR.sub(code_str),
+                    curl_easy_strerror(code)
+                );
+            [[fallthrough]];
+        case CURLE_GOT_NOTHING:
+            return x::errors::Error(
+                http::errors::TEMPORARY_ERROR.sub(code_str),
+                curl_easy_strerror(code)
+            );
         default:
             return x::errors::Error(
                 http::errors::CRITICAL_ERROR.sub(code_str),
@@ -100,13 +130,33 @@ x::errors::Error parse_curl_error(CURLcode code) {
 
 }
 
+bool Processor::keeps_origin(ActiveTransfer &t) {
+    const auto target = origin(effective_url(t.handle));
+    if (target == t.origin) return true;
+    t.refused_origin = target.empty() ? "an unparsable URL" : target;
+    return false;
+}
+
+int Processor::resolver_callback(void *, void *, void *data) {
+    return keeps_origin(*static_cast<ActiveTransfer *>(data)) ? 0 : 1;
+}
+
+int Processor::sockopt_callback(void *data, curl_socket_t, curlsocktype) {
+    auto *t = static_cast<ActiveTransfer *>(data);
+    return keeps_origin(*t) ? CURL_SOCKOPT_OK : CURL_SOCKOPT_ERROR;
+}
+
 int Processor::prereq_callback(void *data, char *, char *, int, int) {
     auto *t = static_cast<ActiveTransfer *>(data);
-    char *url = nullptr;
-    curl_easy_getinfo(t->handle, CURLINFO_EFFECTIVE_URL, &url);
-    const auto target = origin(url == nullptr ? "" : url);
-    if (target == t->origin) return CURL_PREREQFUNC_OK;
-    t->refused_origin = target.empty() ? "an unparsable URL" : target;
+    if (!keeps_origin(*t)) return CURL_PREREQFUNC_ABORT;
+    if (t->idempotent) return CURL_PREREQFUNC_OK;
+    // Holds the status of the previous response, or 0 before the first request.
+    long status_code = 0;
+    curl_easy_getinfo(t->handle, CURLINFO_RESPONSE_CODE, &status_code);
+    // curl sends a GET after a 302 or 303, and keeps it for every later hop.
+    if (status_code == 302 || status_code == 303) t->sends_get = true;
+    if (status_code != 301 || t->sends_get) return CURL_PREREQFUNC_OK;
+    t->moved_to = path(effective_url(t->handle));
     return CURL_PREREQFUNC_ABORT;
 }
 
@@ -117,6 +167,11 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
     double total_secs = 0;
     curl_easy_getinfo(handle, CURLINFO_TOTAL_TIME, &total_secs);
     const auto elapsed = x::telem::TimeSpan(static_cast<int64_t>(total_secs * 1e9));
+    long request_size = 0;
+    curl_easy_getinfo(handle, CURLINFO_REQUEST_SIZE, &request_size);
+    const char *scheme = nullptr;
+    curl_easy_getinfo(handle, CURLINFO_SCHEME, &scheme);
+    const bool tls = scheme != nullptr && absl::EqualsIgnoreCase(scheme, "https");
     if (!has_response_body(t.method)) t.response_body.clear();
 
     x::errors::Error err = x::errors::NIL;
@@ -126,13 +181,20 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
             "refused redirect to " + t.refused_origin +
                 ", a different scheme, host, or port than " + t.origin
         );
+    else if (!t.moved_to.empty())
+        err = x::errors::Error(
+            http::errors::CRITICAL_ERROR,
+            "the device moved the endpoint to " + t.moved_to +
+                " (301 Moved Permanently). Set the endpoint path to it."
+        );
     else if (result_code != CURLE_OK)
-        err = parse_curl_error(result_code);
+        err = parse_curl_error(result_code, tls);
     return {
         Response{
             .status_code = static_cast<int>(status_code),
             .body = std::move(t.response_body),
             .time_range = {t.start, t.start + elapsed},
+            .sent = request_size > 0,
         },
         err,
     };
@@ -144,7 +206,17 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
 
     curl_easy_setopt(handle, CURLOPT_URL, req.url.c_str());
     curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 1L);
+    // A 303 becomes a GET with no body. An idempotent request keeps its method and
+    // body on any other redirect. A request that is not idempotent keeps them only on
+    // a 307 or 308, which say the device did not act on it. It becomes a GET on a
+    // 302, as in browsers, and prereq_callback stops it on a 301.
+    t.idempotent = req.idempotent || is_idempotent(req.method);
+    curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, CURLFOLLOW_OBEYCODE);
+    curl_easy_setopt(
+        handle,
+        CURLOPT_POSTREDIR,
+        t.idempotent ? CURL_REDIR_POST_301 | CURL_REDIR_POST_302 : CURL_REDIR_GET_ALL
+    );
     curl_easy_setopt(
         handle,
         CURLOPT_MAXFILESIZE_LARGE,
@@ -160,25 +232,13 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
     // The callback data is set after the transfer is in its final location (see
     // dispatch()) to avoid a dangling pointer from std::move.
     curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, write_callback);
+    curl_easy_setopt(handle, CURLOPT_RESOLVER_START_FUNCTION, resolver_callback);
+    curl_easy_setopt(handle, CURLOPT_SOCKOPTFUNCTION, sockopt_callback);
     curl_easy_setopt(handle, CURLOPT_PREREQFUNCTION, prereq_callback);
     t.handle = handle;
     t.origin = origin(req.url);
 
-    const auto &tls = req.tls;
-    if (tls.verification_disabled) {
-        curl_easy_setopt(handle, CURLOPT_SSL_VERIFYPEER, 0L);
-        curl_easy_setopt(handle, CURLOPT_SSL_VERIFYHOST, 0L);
-    }
-    if (!tls.certificate_authority.empty())
-        set_blob(handle, CURLOPT_CAINFO_BLOB, tls.certificate_authority);
-    if (!tls.certificate.empty()) {
-        set_blob(handle, CURLOPT_SSLCERT_BLOB, tls.certificate);
-        curl_easy_setopt(handle, CURLOPT_SSLCERTTYPE, "PEM");
-        if (!tls.private_key.empty()) {
-            set_blob(handle, CURLOPT_SSLKEY_BLOB, tls.private_key);
-            curl_easy_setopt(handle, CURLOPT_SSLKEYTYPE, "PEM");
-        }
-    }
+    curl::set_tls(handle, req.tls);
 
     t.method = req.method;
     if (req.method == Method::HEAD)
@@ -212,9 +272,10 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
 
 Processor::Processor(const x::telem::TimeSpan active_poll_timeout):
     active_poll_timeout_ms(static_cast<int>(active_poll_timeout.milliseconds())) {
-    ensure_curl_initialized();
+    curl::init();
     // NOLINTNEXTLINE(cppcoreguidelines-prefer-member-initializer): curl inits first.
     this->multi = curl_multi_init();
+    curl_multi_setopt(this->multi, CURLMOPT_MAXCONNECTS, MAX_CONNECTIONS);
     this->io_thread = std::thread([this] { run(); });
 }
 
@@ -229,7 +290,7 @@ Processor::~Processor() {
 
 bool Processor::dispatch(PendingRequest &&p, Gate &gate) {
     ActiveTransfer t;
-    t.start = x::telem::TimeStamp::now();
+    t.start = x::telem::Timestamp::now();
     t.promise = std::move(p.promise);
     t.base_url = p.request->base_url;
     CURL *handle = create_handle(*p.request, t);
@@ -247,6 +308,8 @@ bool Processor::dispatch(PendingRequest &&p, Gate &gate) {
     // Set the callback data after emplace so it points to the transfer at its final
     // address in the map.
     curl_easy_setopt(handle, CURLOPT_WRITEDATA, &it->second.response_body);
+    curl_easy_setopt(handle, CURLOPT_RESOLVER_START_DATA, &it->second);
+    curl_easy_setopt(handle, CURLOPT_SOCKOPTDATA, &it->second);
     curl_easy_setopt(handle, CURLOPT_PREREQDATA, &it->second);
     curl_multi_add_handle(this->multi, handle);
     gate.in_flight++;
@@ -261,7 +324,11 @@ void Processor::finish(CURL *handle, const ActiveTransfer &t) {
 
 void Processor::fail_all(const x::errors::Error &err) {
     for (auto &[handle, transfer]: this->active) {
-        transfer.promise.set_value({Response{}, err});
+        Response resp{};
+        long request_size = 0;
+        curl_easy_getinfo(handle, CURLINFO_REQUEST_SIZE, &request_size);
+        resp.sent = request_size > 0;
+        transfer.promise.set_value({std::move(resp), err});
         this->finish(handle, transfer);
     }
     this->active.clear();
@@ -334,7 +401,7 @@ void Processor::run() {
             if (unreachable)
                 gate.unreachable_start = std::max(gate.unreachable_start, start);
             else
-                gate.last_reached = x::telem::TimeStamp::now();
+                gate.last_reached = x::telem::Timestamp::now();
             if (!gate.touched) this->touched.push_back(gate_it);
             gate.touched = true;
         }
@@ -349,7 +416,7 @@ void Processor::run() {
                     p.promise.set_value({Response{}, SKIPPED});
                 gate.waiting.clear();
             }
-            gate.unreachable_start = x::telem::TimeStamp(0);
+            gate.unreachable_start = x::telem::Timestamp(0);
             while (gate.in_flight < gate.cap && !gate.waiting.empty()) {
                 auto next = std::move(gate.waiting.front());
                 gate.waiting.pop_front();

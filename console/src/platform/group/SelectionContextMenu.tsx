@@ -12,21 +12,26 @@ import { Access } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/platform/context-menu";
 import { CreateFromSelectionItem } from "@/platform/group/CreateFromSelectionItem";
+import { Impact } from "@/platform/impact";
 import { Tree } from "@/platform/tree";
 
 /** The menu for a tree selection of more than one resource type. */
 export const SelectionContextMenu: Tree.ContextMenu = (props) => {
   const {
-    selection: { ids },
+    selection: { ids, top },
     state,
   } = props;
   const hasUpdatePermission = Access.useUpdateGranted(ids);
   const resources = Tree.useResources(state, ids);
+  // The tree lists an NI module on its rack, so only the NI device menu, which reads
+  // the chassis of each device, can tell whether a module may sit in a group.
+  const groupable = !ids.some(({ type }) => type === "ni_device");
   return (
     <ContextMenu.Menu>
-      {hasUpdatePermission && (
+      {hasUpdatePermission && groupable && (
         <>
           <CreateFromSelectionItem {...props} />
+          <Impact.MoveToTierItem ids={top} />
           <Menu.Divider />
         </>
       )}

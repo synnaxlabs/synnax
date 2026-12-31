@@ -7,33 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type patch, zod } from "@synnaxlabs/x";
-import type { Draft } from "immer";
-import { z } from "zod";
+import { zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { actions } from "@/actions";
-import {
-  type Action,
-  createReduceAll,
-  type HandlerResult,
-  type Handlers,
-} from "@/rack/actions.gen";
-import type { Payload } from "@/rack/types.gen";
+import { type Action, createReduceAll, type Handlers } from "@/rack/actions.gen";
+import { integrationZ, type Payload } from "@/rack/types.gen";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   name: z.string(),
-  integrations: z.string().array(),
+  integrations: zod.dropUnknown(integrationZ),
   version: zod.nullToUndefined(z.string()),
   group: zod.nullToUndefined(z.string()),
 });
 
-const applyPath = (state: Draft<Payload>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
-
 const handlers: Handlers = {
   create: (state, { rack: { status: _, ...rack } }) => actions.replace(state, rack),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**

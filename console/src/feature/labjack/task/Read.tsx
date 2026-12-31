@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, NotFoundError } from "@synnaxlabs/client";
+import { channel, labjack, type Synnax } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { deep, errors, id, primitive } from "@synnaxlabs/x";
+import { deep, id, primitive } from "@synnaxlabs/x";
 import type { FC } from "react";
+import type { z } from "zod";
 
 import { Device } from "@/feature/labjack/device";
 import {
@@ -40,15 +41,14 @@ import {
   READ_SCHEMAS,
   type ReadChannel,
   type ReadSchemas,
+  type TemperatureUnits,
 } from "@/feature/labjack/task/types";
 import { useConfigure } from "@/feature/labjack/task/useConfigure";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<ReadSchemas>>();
-
-const portOf = (c: ReadChannel): string =>
-  `${convertReadChannelTypeToPortType(c.type)}/${c.port}`;
 
 const Properties = () => (
   <>
@@ -56,6 +56,7 @@ const Properties = () => (
     <Flex.Box x wrap>
       <Task.Fields.SampleRate />
       <Task.Fields.StreamRate />
+      <Task.FolderField />
     </Flex.Box>
   </>
 );
@@ -68,23 +69,19 @@ const channelName = (
 
 interface ChannelListItemProps extends Task.ChannelListItemProps {
   model: Device.Model;
-  /** The device's identifier, escaped for channel names. */
-  identifier: string;
 }
 
-const ChannelListItem = ({ model, identifier, ...rest }: ChannelListItemProps) => {
+const ChannelListItem = ({ model, ...rest }: ChannelListItemProps) => {
   const entry = root.config.channels[rest.itemKey];
   const channel = PForm.useFieldValue(entry.channel);
-  const name = PForm.useFieldValue(entry.name);
   const port = PForm.useFieldValue(entry.port);
-  const skipped = Task.useSkipped(root.config.channels, rest.itemKey, portOf);
+  const skipped = PForm.useFieldValue(entry.disabled);
   return (
     <Task.Views.ListAndDetailsChannelItem
       {...rest}
       port={terminalOf(model, port)}
       path={entry}
       channel={channel}
-      defaultName={channelName({ name, port }, identifier)}
       skipped={skipped}
       portMaxChars={maxTerminalChars(model)}
     />
@@ -103,6 +100,51 @@ const DetailsTitle = ({ path, model }: DetailsTitleProps) => {
       Port {terminalOf(model, port)}
     </Task.Views.ItemLabel>
   );
+};
+
+const TEMPERATURE_UNITS: Record<TemperatureUnits, string> = {
+  C: "°C",
+  F: "°F",
+  K: "K",
+};
+
+interface ScalingProps {
+  path: deep.Path<ReadChannel>;
+}
+
+/** The scale of the channel at path. A digital channel takes none. */
+const Scaling = ({ path }: ScalingProps) => {
+  const ch = PForm.useFieldValue(path);
+  const scales = Scale.keysOf(PForm.useFieldValue(root.config.channels));
+  const shared = {
+    channelPath: path.channel,
+    scales,
+    tareable: true,
+    skipped: ch.disabled,
+  };
+  switch (ch.type) {
+    case "analog":
+      return (
+        <Scale.Section
+          path={deep.variant(path, "type", ch.type).scale}
+          rawPath={deep.variant(path, "type", ch.type).raw}
+          unit="V"
+          range={{ lower: -ch.range, upper: ch.range }}
+          {...shared}
+        />
+      );
+    case "thermocouple":
+      return (
+        <Scale.Section
+          path={deep.variant(path, "type", ch.type).scale}
+          rawPath={deep.variant(path, "type", ch.type).raw}
+          unit={TEMPERATURE_UNITS[ch.units]}
+          {...shared}
+        />
+      );
+    case "digital":
+      return null;
+  }
 };
 
 interface ChannelDetailsProps extends Task.Views.DetailsProps<ReadChannel> {
@@ -160,11 +202,16 @@ const ChannelDetails = ({ path, device }: ChannelDetailsProps) => {
           <TypeForm deviceModel={model} path={path} />
         </PForm.Section>
       )}
-      {"scale" in ch && (
-        <PForm.Section title="Scale">
-          <Task.ScaleForm path={deep.variant(path, "type", ch.type).scale} />
-        </PForm.Section>
-      )}
+      <PForm.Section title="Channel">
+        <Task.ChannelField
+          path={path.channel}
+          namePath={path.name}
+          rawPath={
+            ch.type === "digital" ? undefined : deep.variant(path, "type", ch.type).raw
+          }
+        />
+      </PForm.Section>
+      <Scaling path={path} />
     </PForm.Sections>
   );
 };
@@ -185,9 +232,11 @@ const createChannelOn = (
   const next: ReadChannel = {
     ...(template == null
       ? zero
-      : deep.overrideValidItems(zero, template, READ_CHANNEL_SCHEMAS[type])),
-    ...Task.READ_CHANNEL_OVERRIDE,
+      : Task.unbindRead(
+          deep.overrideValidItems(zero, template, READ_CHANNEL_SCHEMAS[type]),
+        )),
     key: id.create(),
+    name: "",
     port: port.key,
   };
   // A differential copy reads against the pair of its own port.
@@ -225,25 +274,17 @@ interface ChannelsFormProps {
 const ChannelsForm = ({ device }: ChannelsFormProps) => {
   const { model } = device;
   const identifier = channel.escapeInvalidName(device.identifier);
-  const properties = Device.useProperties(device.key);
   PForm.useCheck(root.config, uniqueTerminalsZ(model));
   PForm.useCheck(root.config, thermocoupleRateZ(model));
   PForm.useCheck(root.config, mux80AddressLinesZ(model));
   const createChannel = (channels: ReadChannel[], copy?: string) =>
     createNextChannel(channels, model, copy);
   const listItem = ({ key, ...p }: Task.ChannelListItemProps) => (
-    <ChannelListItem key={key} {...p} model={model} identifier={identifier} />
+    <ChannelListItem key={key} {...p} model={model} />
   );
   const details = (p: Task.Views.DetailsProps<ReadChannel>) => (
     <ChannelDetails {...p} device={device} />
   );
-  const resolve = (c: ReadChannel) => {
-    if (properties == null) return null;
-    return {
-      channel:
-        properties[convertReadChannelTypeToPortType(c.type)].channels[c.port] ?? 0,
-    };
-  };
   const detailsTitle = (p: Task.Views.DetailsProps<ReadChannel>) => (
     <DetailsTitle {...p} model={model} />
   );
@@ -273,7 +314,6 @@ const ChannelsForm = ({ device }: ChannelsFormProps) => {
       createChannel={createChannel}
       tareable
       contextMenuItems={Task.readChannelContextMenuItem}
-      resolve={resolve}
       ports={ports}
     />
   );
@@ -281,84 +321,33 @@ const ChannelsForm = ({ device }: ChannelsFormProps) => {
 
 const Form: FC = PlatformDevice.wrapTaskForm({
   use: Device.useView,
+  resourceID: labjack.device.resourceID,
   useConfigure,
   useNoneSelected: Device.useNoneSelected,
   Content: ChannelsForm,
 });
 
-const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
+const checkDevice = async (
+  client: Synnax,
+  config: z.infer<ReadSchemas["config"]>,
+): Promise<void> => {
   const dev = await Device.retrieveTarget(client, config.device);
-  const before = deep.copy(dev.properties);
   PlatformDevice.checkConfigured(dev);
-  let shouldCreateIndex = false;
-  if (dev.properties.readIndex)
-    try {
-      await client.channels.retrieve(dev.properties.readIndex);
-    } catch (e) {
-      if (NotFoundError.matches(e)) shouldCreateIndex = true;
-      else throw errors.fromUnknown(e);
-    }
-  else shouldCreateIndex = true;
-  let modified = false;
-  const identifier = channel.escapeInvalidName(dev.properties.identifier);
-  try {
-    if (shouldCreateIndex) {
-      modified = true;
-      const index = await client.channels.create({
-        name: `${identifier}_time`,
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      dev.properties.readIndex = index.key;
-      // A later refused write must not lose the index, or its name blocks the next one.
-      await Device.writeProperties(client, dev.key, before, dev.properties);
-    }
-    const toCreate: ReadChannel[] = [];
-    for (const c of Task.firstPerPort(config.channels, portOf)) {
-      const type = convertReadChannelTypeToPortType(c.type);
-      const existing = dev.properties[type].channels[c.port];
-      if (primitive.isZero(existing)) toCreate.push(c);
-      else
-        try {
-          await client.channels.retrieve(existing);
-        } catch (e) {
-          if (NotFoundError.matches(e)) toCreate.push(c);
-          else throw errors.fromUnknown(e);
-        }
-    }
-    if (toCreate.length > 0) {
-      modified = true;
-      const channels = await Device.createChannels(
-        client,
-        toCreate.map((c) => ({
-          name: channelName(c, identifier),
-          dataType: c.type === "digital" ? "uint8" : "float32",
-          index: dev.properties.readIndex,
-        })),
-        dev.properties,
-      );
-      channels.forEach((c, i) => {
-        const toCreateC = toCreate[i];
-        const type = convertReadChannelTypeToPortType(toCreateC.type);
-        dev.properties[type].channels[toCreateC.port] = c.key;
-      });
-    }
-  } finally {
-    if (modified) await Device.writeProperties(client, dev.key, before, dev.properties);
-  }
-  config.channels.forEach(
-    (c) =>
-      (c.channel =
-        dev.properties[convertReadChannelTypeToPortType(c.type)].channels[c.port]),
-  );
-  return [config, dev.rack];
+  Task.assertPasses(uniqueTerminalsZ(dev.model), config);
+  Task.assertPasses(thermocoupleRateZ(dev.model), config);
+  Task.assertPasses(mux80AddressLinesZ(dev.model), config);
 };
+
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(root.config.channels)));
 
 export const Read = Task.wrapForm({
   Properties,
   Form,
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
+  saveRule: Task.READ_RATES,
   type: "labjack_read",
-  onConfigure,
+  checkDevice,
+  useRedeployTooltip,
 });

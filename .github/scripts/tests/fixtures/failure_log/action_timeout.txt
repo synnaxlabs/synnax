@@ -1,0 +1,4 @@
+2026-12-09T04:55:49.7404186Z ##[endgroup]
+2026-12-09T04:55:50.4445795Z [command]"C:\Program Files\Git\usr\bin\tar.exe" --posix -cf cache.tzst --exclude cache.tzst -P -C C:/actions-runner/_work/synnax/synnax --files-from manifest.txt --force-local --use-compress-program "zstd -T0"
+2026-12-09T05:04:24.5161130Z ##[error]The action has timed out.
+2026-12-09T05:04:24.5170028Z ##[end-action id=__self.__actions_cache;outcome=failure;conclusion=failure;duration_ms=514800]

@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from freighter import UnaryClient
+from synnax import channel
 from synnax.labjack.device.client import Client as DeviceClient
 
 
@@ -16,5 +17,5 @@ class Client:
 
     devices: DeviceClient
 
-    def __init__(self, *, client: UnaryClient) -> None:
-        self.devices = DeviceClient(client=client)
+    def __init__(self, *, client: UnaryClient, channels: channel.Retriever) -> None:
+        self.devices = DeviceClient(client=client, channels=channels)

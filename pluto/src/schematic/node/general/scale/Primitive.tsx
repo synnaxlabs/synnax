@@ -19,18 +19,12 @@ interface RenderProps extends Partial<
 > {
   levelColor?: color.Crude;
   axisColor?: color.Crude;
-  className?: string;
 }
 
 // Authored at the size the picker shows: neighbors get 0.75 from Primitive.Div, a
 // chassis this one cannot take because it forces fill: none over the bar and caret.
 const WIDTH = 30;
 const HEIGHT = 48;
-const CONTAINER_STYLE: CSSProperties = {
-  width: WIDTH,
-  height: HEIGHT,
-  position: "relative",
-};
 
 const BAR_LEFT = 4;
 const BAR_RIGHT = 16;
@@ -54,66 +48,68 @@ export const Scale = ({
   axisColor,
   levelHidden,
   caretHidden,
-  className,
 }: RenderProps): ReactElement => {
-  const containerStyle: CSSProperties = {
-    ...CONTAINER_STYLE,
+  const style: CSSProperties = {
     [Primitive.SYMBOL_COLOR]: color.rgbaString(levelColor),
   };
   const axis = axisColor == null ? AXIS_FALLBACK : color.hex(axisColor);
+  // The view box lets a host that bounds the svg, such as a thumbnail, scale it down.
   return (
-    <div className={CSS.cls(CSS.symbolColored, className)} style={containerStyle}>
-      <svg width={WIDTH} height={HEIGHT} style={{ position: "absolute" }}>
-        {!levelHidden && (
-          <>
-            <rect
-              x={BAR_LEFT}
-              y={BAR_TOP}
-              width={BAR_RIGHT - BAR_LEFT}
-              height={BAR_BOTTOM - BAR_TOP}
-              rx={2}
-              fill="none"
-              stroke={axis}
-              strokeWidth={1}
-            />
-            <rect
-              x={BAR_LEFT}
-              y={VALUE_Y}
-              width={BAR_RIGHT - BAR_LEFT}
-              height={BAR_BOTTOM - VALUE_Y}
-              rx={2}
-              fill="var(--pluto-symbol-display)"
-            />
-          </>
-        )}
-        {levelHidden && (
-          <line
-            x1={BAR_RIGHT}
-            y1={BAR_TOP}
-            x2={BAR_RIGHT}
-            y2={BAR_BOTTOM}
+    <svg
+      className={CSS.symbolColored}
+      style={style}
+      width={WIDTH}
+      height={HEIGHT}
+      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+    >
+      {levelHidden ? (
+        <line
+          x1={BAR_RIGHT}
+          y1={BAR_TOP}
+          x2={BAR_RIGHT}
+          y2={BAR_BOTTOM}
+          stroke={axis}
+          strokeWidth={1}
+        />
+      ) : (
+        <>
+          <rect
+            x={BAR_LEFT}
+            y={BAR_TOP}
+            width={BAR_RIGHT - BAR_LEFT}
+            height={BAR_BOTTOM - BAR_TOP}
+            rx={2}
+            fill="none"
             stroke={axis}
             strokeWidth={1}
           />
-        )}
-        {TICK_YS.map((y) => (
-          <line
-            key={y}
-            x1={BAR_RIGHT}
-            y1={y}
-            x2={BAR_RIGHT + TICK_LENGTH}
-            y2={y}
-            stroke={axis}
-            strokeWidth={1}
-          />
-        ))}
-        {!caretHidden && (
-          <path
-            d={`M ${BAR_RIGHT} ${VALUE_Y} L ${BAR_RIGHT + CARET_SIZE} ${VALUE_Y - CARET_SIZE} L ${BAR_RIGHT + CARET_SIZE} ${VALUE_Y + CARET_SIZE} Z`}
+          <rect
+            x={BAR_LEFT}
+            y={VALUE_Y}
+            width={BAR_RIGHT - BAR_LEFT}
+            height={BAR_BOTTOM - VALUE_Y}
+            rx={2}
             fill="var(--pluto-symbol-display)"
           />
-        )}
-      </svg>
-    </div>
+        </>
+      )}
+      {TICK_YS.map((y) => (
+        <line
+          key={y}
+          x1={BAR_RIGHT}
+          y1={y}
+          x2={BAR_RIGHT + TICK_LENGTH}
+          y2={y}
+          stroke={axis}
+          strokeWidth={1}
+        />
+      ))}
+      {!caretHidden && (
+        <path
+          d={`M ${BAR_RIGHT} ${VALUE_Y} L ${BAR_RIGHT + CARET_SIZE} ${VALUE_Y - CARET_SIZE} L ${BAR_RIGHT + CARET_SIZE} ${VALUE_Y + CARET_SIZE} Z`}
+          fill="var(--pluto-symbol-display)"
+        />
+      )}
+    </svg>
   );
 };

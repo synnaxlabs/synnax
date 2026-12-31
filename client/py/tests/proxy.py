@@ -70,15 +70,26 @@ class _Pair:
         self.head = b""
         self.upgraded: bool | None = None
 
+    def close(self) -> None:
+        for s in (self.downstream, self.upstream):
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            s.close()
+
 
 class Proxy:
     """A TCP proxy in front of the live Core that can silently kill connections
-    without touching the Core. Point a client at `port`.
+    without touching the Core. Point a client at `host` and `port`.
 
     :param stall_after_open: Blackholes every WebSocket connection right after the
     Core's first message.
     """
 
+    # Windows takes about 2 s to refuse a connection, so a client that tried ::1
+    # before an IPv4-only proxy would start each connection late.
+    host = "127.0.0.1"
     port: int
 
     def __init__(
@@ -89,9 +100,12 @@ class Proxy:
     ) -> None:
         self._target = (host, port)
         self._stalled_after_open = stall_after_open
-        self._server = socket.create_server(("localhost", 0))
+        self._server = socket.create_server((self.host, 0))
         self._server.settimeout(0.05)
         self.port = self._server.getsockname()[1]
+        # The thread that removes a pair under the lock is the only one that closes
+        # its sockets: two threads closing one socket can close another socket's
+        # reused file descriptor, or fail with EBADF, on free-threaded Python.
         self._pairs: set[_Pair] = set()
         self._lock = threading.Lock()
         self._closed = threading.Event()
@@ -134,23 +148,17 @@ class Proxy:
                 if not pair.blackholed:
                     dst.sendall(data)
                 if pair.after_open is not None and pair.after_open.stalled:
-                    self._blackhole(pair)
+                    with self._lock:
+                        self._blackhole(pair)
         except OSError:
             pass
-        if src is pair.downstream:
-            pair.closed_by_client = True
-        if not pair.blackholed:
-            self._drop(pair)
-
-    def _drop(self, pair: _Pair) -> None:
         with self._lock:
+            if src is pair.downstream:
+                pair.closed_by_client = True
+            if pair.blackholed or pair not in self._pairs:
+                return
             self._pairs.discard(pair)
-        for s in (pair.downstream, pair.upstream):
-            try:
-                s.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
-            s.close()
+        pair.close()
 
     @property
     def websockets(self) -> int:
@@ -172,13 +180,12 @@ class Proxy:
         """
         with self._lock:
             pairs = [p for p in self._pairs if not p.blackholed]
-        for pair in pairs:
-            self._blackhole(pair)
+            for pair in pairs:
+                self._blackhole(pair)
         return len(pairs)
 
-    @staticmethod
-    def _blackhole(pair: _Pair) -> None:
-        if pair.blackholed:
+    def _blackhole(self, pair: _Pair) -> None:
+        if pair.blackholed or pair not in self._pairs:
             return
         pair.blackholed = True
         pair.upstream.shutdown(socket.SHUT_RDWR)
@@ -189,6 +196,7 @@ class Proxy:
         self._acceptor.join()
         with self._lock:
             pairs = list(self._pairs)
+            self._pairs.clear()
         for pair in pairs:
-            self._drop(pair)
+            pair.close()
         self._server.close()

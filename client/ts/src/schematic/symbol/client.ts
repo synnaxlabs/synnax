@@ -8,12 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import type { FileTransport, UnaryClient, UploadBody } from "@synnaxlabs/freighter";
-import { array, filter } from "@synnaxlabs/x";
-import { z } from "zod";
+import { array } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { actions } from "@/actions";
+import { sizeChecked } from "@/errors";
 import { group } from "@/group";
 import { imex } from "@/imex";
+import { project } from "@/project";
 import { query } from "@/query";
 import { createOf, reduceAll } from "@/schematic/symbol/actions";
 import {
@@ -39,24 +41,29 @@ import {
 import {
   compareCursors,
   cursor,
+  type Lines,
   LIST_FIELDS,
   matches,
   retrieveInputZ,
   serverComputed,
 } from "@/schematic/symbol/where.gen";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_schematic_symbol_action_set";
 export const DELETE_CHANNEL_NAME = "sy_schematic_symbol_delete";
 
-const createReqZ = z.object({ symbols: symbolZ.array(), dispatchKey: z.string() });
+const LINES: Lines = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
+
+const createReqZ = z.object({
+  symbols: symbolZ.array(),
+  dispatchKey: z.string(),
+  renameIfTaken: z.boolean().optional(),
+});
 const deleteReqZ = z.object({ keys: keyZ.array() });
 
 const retrieveMultiParamsZ = z.union([
   query.keysRequestZ(keyZ),
-  filter.requestInputZ(
-    retrieveRequestZ,
-    retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-  ),
+  util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
 
@@ -75,6 +82,7 @@ const emptyZ = z.object({});
 const exportGroupReqZ = z.object({ key: group.keyZ, encoding: imex.encodingZ });
 const importGroupResZ = z.object({ group: group.groupZ });
 const deleteGroupReqZ = z.object({ key: group.keyZ });
+const retrieveLinesResZ = z.object({ lines: builtinZ.array() });
 const retrieveBuiltinsResZ = z.object({ builtins: builtinZ.array() });
 
 /** A symbol to create. Its group places it; with no group it sits in none. */
@@ -104,6 +112,7 @@ export class Client extends query.Retriever<
   private readonly dispatcher: actions.Controller<Key, Symbol, Action>;
   /** Builds requests that move symbols between groups. */
   readonly setGroupRequest: group.MoveRequest<Key>;
+  readonly setGroup: group.SetGroup<Key>;
 
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
@@ -125,10 +134,7 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Symbol, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(
         cfg.unary,
         "/schematic/symbol/dispatch",
@@ -148,9 +154,8 @@ export class Client extends query.Retriever<
         fetch: async (req) => await uses.fetch(req),
         // A matching symbol whose uses the client does not hold fetches the query
         // again.
-        matches: (sym, req) =>
-          uses.match(sym, req, matches(group.MEMBER_LINES, sym, req.where)),
-        serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
+        matches: (sym, req) => uses.match(sym, req, matches(LINES, sym, req.where)),
+        serverComputed: (req) => serverComputed(LINES, req.where),
         triggers: [uses.trigger],
       },
       compose: (record, q) => uses.compose(record, q),
@@ -162,12 +167,17 @@ export class Client extends query.Retriever<
     this.setGroupRequest = group.createMoveRequest((key, acts) =>
       dispatcher.request("/schematic/symbol/dispatch", key, acts, dispatchResZ),
     );
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 
-  async create(options: CreateParams): Promise<Symbol>;
-  async create(options: CreateMultipleParams): Promise<Symbol[]>;
+  async create(options: CreateParams, opts?: query.NameOptions): Promise<Symbol>;
+  async create(
+    options: CreateMultipleParams,
+    opts?: query.NameOptions,
+  ): Promise<Symbol[]>;
   async create(
     options: CreateParams | CreateMultipleParams,
+    opts: query.NameOptions = {},
   ): Promise<Symbol | Symbol[]> {
     const isMany = "symbols" in options;
     // Parsed once so the create holds the keys it generated.
@@ -177,7 +187,7 @@ export class Client extends query.Retriever<
       async (dispatchKey) =>
         await this.cfg.unary.send(
           "/schematic/symbol/create",
-          { symbols, dispatchKey },
+          { symbols, dispatchKey, renameIfTaken: opts.renameIfTaken },
           createReqZ,
           createResZ,
         ),
@@ -247,15 +257,21 @@ export class Client extends query.Retriever<
    * group and imports every member in a single transaction, so a failure leaves nothing
    * behind.
    * @returns the created group.
+   * @throws {TooLargeError} if the client, the Core or a proxy refuses the file
+   * because of its size.
    * @throws {ValidationError} if the manifest is missing, malformed, or of another
    * bundle kind, if two member names collide, or if a member is not a symbol.
    */
   async importGroup(data: UploadBody): Promise<group.Group> {
-    const res = await this.cfg.file.upload(
-      "/schematic/symbol/group/import",
-      data,
-      { encoding: "ZIP" },
-      importGroupResZ,
+    const res = await sizeChecked(
+      async () =>
+        await this.cfg.file.upload(
+          "/schematic/symbol/group/import",
+          data,
+          { encoding: "ZIP" },
+          importGroupResZ,
+        ),
+      "file",
     );
     this.cfg.groupStore.set(res.group);
     return res.group;
@@ -304,5 +320,16 @@ export class Client extends query.Retriever<
       retrieveBuiltinsResZ,
     );
     return res.builtins;
+  }
+
+  /** Returns the schematic line kinds that the Core ships and the states they read. */
+  async retrieveLines(): Promise<Builtin[]> {
+    const res = await this.cfg.unary.send(
+      "/schematic/symbol/retrieve-builtins",
+      {},
+      emptyZ,
+      retrieveLinesResZ,
+    );
+    return res.lines;
   }
 }

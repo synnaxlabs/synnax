@@ -7,36 +7,31 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type color, ranger, type Synnax } from "@synnaxlabs/client";
-import { bounds, box, TimeRange, TimeStamp } from "@synnaxlabs/x";
-import { z } from "zod";
+import { ranger, type Synnax } from "@synnaxlabs/client";
+import type { theme } from "@synnaxlabs/lyra/theme";
+import { bounds, box, TimeRange, TimeStamp, type xy } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
-import { color as aetherColor } from "@/color/aether";
-import { flux } from "@/flux/aether";
 import type { lineplot } from "@/lineplot/aether";
-import {
-  type Bar,
-  drawBars,
-  drawFills,
-  drawTooltip,
-  hitTest,
-  layout,
-  stripHeight,
-} from "@/lineplot/range/aether/strip";
-import { ranger as aetherRanger } from "@/ranger/aether";
+import { strip } from "@/ranger/aether/strip";
 import { status } from "@/status/aether";
 import { synnax } from "@/synnax/aether";
 import { theming } from "@/theming/aether";
-import { canvas } from "@/vis/canvas/aether";
-import { Draw2D } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 
-export const selectedStateZ = ranger.payloadZ.extend({
+export interface SelectedState extends ranger.Payload {
+  /** The decimal span of the x axis that a zoom to the range shows. */
+  viewport: bounds.Bounds;
+}
+
+const selectedStateZ: z.ZodType<SelectedState> = ranger.payloadZ.extend({
   viewport: bounds.boundsZ(),
 });
 
-export type SelectedState = z.infer<typeof selectedStateZ>;
+/** The range under a press. */
+export const pickedZ = z.object({ variant: z.literal("range"), range: selectedStateZ });
+export type Picked = z.infer<typeof pickedZ>;
 
 export const providerStateZ = z.object({
   visible: z.boolean().optional().default(true),
@@ -44,100 +39,111 @@ export const providerStateZ = z.object({
   menuOpen: z.boolean().default(false),
   hovered: selectedStateZ.or(z.null()),
   count: z.number(),
-  /** The strip's height in pixels, or 0 when no range is in view. */
-  height: z.number().default(0),
 });
 export type ProviderState = z.infer<typeof providerStateZ>;
 
 interface InternalState {
-  retrieve: flux.Retrieve<aetherRanger.ListQuery, ranger.Range[]>;
-  colors: flux.Retrieve<aetherColor.ListQuery, color.Named[]>;
-  named: Map<color.Key, color.Named>;
-  // The fetch window of each segment of the x axis.
-  windows: TimeRange[];
+  annotations: strip.Annotations;
   client: Synnax | null;
   render: render.Context;
-  pointer: canvas.PointerContext;
   requestRender: render.Requestor;
-  draw: Draw2D;
+  theme: theme.Theme;
   runAsync: status.ErrorHandler;
   // Draws the strip again when it next changes on its own.
   timer?: ReturnType<typeof setTimeout>;
 }
 
 export interface ProviderProps {
-  /** The layout of the x axis. */
-  layout: lineplot.Layout;
+  /** The coordinates of the x axis. */
+  coordinates: lineplot.Coordinates;
   region: box.Box;
   timeRange: TimeRange;
   /** The newest sample, when the x axis ends at it. */
   newest?: TimeStamp;
-  /** Draws that the plot runs after every axis draws. The strip adds its tooltip. */
-  raised: Array<() => void>;
   /** The current time. Defaults to the system clock. */
   now?: TimeStamp;
 }
 
-/**
- * The most ranges the annotation strip draws for one viewport. A denser viewport draws
- * none: the strip cannot label them legibly, and the Core answers a limited query in
- * key order, so drawing a truncated answer would show an arbitrary subset that changes
- * as the viewport moves.
- */
-const MAX_ANNOTATIONS = 100;
+export interface LayoutContext extends render.LayoutContext, ProviderProps {}
 
-// The fetch window is the viewport padded by its span on each side, so a pan or a live
-// plot's slide requeries at most once per viewport span.
-const WINDOW_SPANS = 3n;
+/** The bars of the strip in a frame, and what the provider writes after the frame. */
+export interface Layout {
+  props: ProviderProps;
+  now: TimeStamp;
+  /** The bars that the strip draws, inside the region. */
+  bars: strip.Bar[];
+  lanes: number;
+  /** The height of the strip in pixels. */
+  height: number;
+  /** The number of ranges with a bar on the axis. */
+  count: number;
+  /** The time of each segment of the axis. */
+  pieces: TimeRange[];
+  /** Milliseconds until the strip changes on its own, or undefined. */
+  delay: number | undefined;
+  /** The bar of the range whose menu is open, when the menu holds it. */
+  held: strip.Bar | null;
+}
 
-// One over the cap, so a saturated answer is distinguishable from a full one.
-const FETCH_LIMIT = Number(WINDOW_SPANS) * MAX_ANNOTATIONS + 1;
+/** The bar under the pointer, and where the pointer is. */
+export interface Hit {
+  bar: strip.Bar;
+  cursor: xy.XY;
+}
 
-const pad = (viewport: TimeRange): TimeRange =>
-  new TimeRange(
-    viewport.start.sub(viewport.span),
-    viewport.end.add(viewport.span),
-  ).boundBy(TimeRange.MAX);
+// selected returns the range of bar, with the decimal span of the x axis that a zoom
+// to it shows.
+const selected = (
+  { props }: Layout,
+  { range: r, running }: strip.Bar,
+): SelectedState => {
+  const { coordinates, timeRange, newest } = props;
+  // A running range zooms to its newest sample, or to the axis end when not live.
+  const end = running
+    ? TimeStamp.min(r.timeRange.end, newest ?? timeRange.end)
+    : r.timeRange.end;
+  return {
+    key: r.key,
+    parent: r.parent,
+    name: r.name,
+    color: r.color,
+    labels: r.labels,
+    timeRange: r.timeRange,
+    hasChildren: r.hasChildren,
+    viewport: {
+      lower: coordinates.home(Number(r.timeRange.start.valueOf())),
+      upper: coordinates.home(Number(end.valueOf())),
+    },
+  };
+};
 
-// Zooming in 2x also requeries, so a saturated answer does not blank the strip at
-// every deeper zoom.
-const covers = (window: TimeRange, viewport: TimeRange): boolean =>
-  window.contains(viewport) &&
-  window.span.valueOf() <= 2n * WINDOW_SPANS * viewport.span.valueOf();
+/** The pass of the range strip and its fills. */
+export const STRIPS: render.Pass = { key: "strips", canvas: "upper2d" };
+/** The pass of the range tooltip, which draws over the bands of the breaks. */
+export const TOOLTIP: render.Pass = { key: "rangeTooltip", canvas: "upper2d" };
+const PASSES = [STRIPS, TOOLTIP];
 
-// Redraw delays in milliseconds: each second for T+, and 15 Hz while a head pulses. A
-// faster pulse repaints the whole canvas more often for no visible gain.
-const CLOCK_PERIOD = 1000;
-const HEAD_PERIOD = 66;
 // The longest delay setTimeout accepts. It fires a longer one at once.
 const MAX_DELAY = 2 ** 31 - 1;
 
-export class Provider extends aether.Leaf<typeof providerStateZ, InternalState> {
+export class Provider
+  extends aether.Leaf<typeof providerStateZ, InternalState>
+  implements render.Element<LayoutContext, Layout, Hit, Picked>
+{
   static readonly TYPE = "range-provider";
   static readonly stateZ = providerStateZ;
   override schema = providerStateZ;
+  readonly passes = PASSES;
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
-    i.windows ??= [];
     i.render = render.Context.use(ctx);
-    i.draw = new Draw2D(i.render.upper2d, theming.use(ctx));
-    i.pointer = canvas.PointerContext.use(ctx);
+    i.theme = theming.use(ctx);
     i.requestRender = render.useRequestor(ctx);
     i.runAsync = status.useErrorHandler(ctx);
-    i.retrieve ??= new flux.Retrieve({
-      definition: aetherRanger.listDefinition,
-      onChange: () => i.requestRender("tool"),
-      onError: (error) => i.runAsync(error, "Failed to retrieve ranges"),
-    });
-    i.named ??= new Map();
-    i.colors ??= new flux.Retrieve({
-      definition: aetherColor.listDefinition,
-      onChange: () => {
-        i.named = new Map((i.colors.value ?? []).map((c) => [c.key, c]));
-        i.requestRender("tool");
-      },
-      onError: (error) => i.runAsync(error, "Failed to retrieve colors"),
+    i.annotations ??= new strip.Annotations({
+      onChange: () => i.requestRender("tool", "low"),
+      handleError: (...args) => i.runAsync(...args),
     });
     const client = synnax.use(ctx);
     if (client != null) i.client = client;
@@ -145,83 +151,49 @@ export class Provider extends aether.Leaf<typeof providerStateZ, InternalState> 
   }
 
   override afterDelete(): void {
-    this.internal.retrieve.close();
-    this.internal.colors.close();
+    this.internal.annotations.close();
     clearTimeout(this.internal.timer);
   }
 
   // Draws the strip again after delay milliseconds, or never when delay is undefined.
-  // Each render sets it again, so the timer stops when the plot stops drawing.
+  // Each frame sets it again, so the timer stops when the plot stops drawing. Like the
+  // loads above, the timer asks for low priority: no input made the change, so the
+  // strip waits for the budget with the plot's data.
   private redrawIn(delay: number | undefined): void {
     const { internal: i } = this;
     clearTimeout(i.timer);
     i.timer =
       delay == null
         ? undefined
-        : setTimeout(() => i.requestRender("tool"), Math.min(delay, MAX_DELAY));
+        : setTimeout(() => i.requestRender("tool", "low"), Math.min(delay, MAX_DELAY));
   }
 
-  render(props: ProviderProps): void {
-    const {
-      layout: xLayout,
-      region,
-      timeRange,
-      newest,
-      raised,
-      now = TimeStamp.now(),
-    } = props;
+  layout(props: LayoutContext): Layout {
+    const { coordinates, region, timeRange, newest, now = TimeStamp.now() } = props;
     const { internal: i } = this;
     // Each segment fetches its own time, so the strip never asks for a collapsed gap.
     const pieces =
-      xLayout.segments.length < 2
+      coordinates.segments.length < 2
         ? [timeRange]
-        : xLayout.segments.map(({ bounds: b }) =>
+        : coordinates.segments.map(({ bounds: b }) =>
             new TimeRange(b.lower, b.upper).boundBy(timeRange),
           );
-    if (
-      i.windows.length !== pieces.length ||
-      pieces.some((p, j) => !covers(i.windows[j], p))
-    )
-      i.windows = pieces.map(pad);
-    if (i.client != null) {
-      i.retrieve.update(i.client, {
-        where:
-          i.windows.length === 1
-            ? { overlaps: i.windows[0] }
-            : { or: i.windows.map((overlaps) => ({ overlaps })) },
-        limit: FETCH_LIMIT,
-      });
-      i.colors.update(i.client, {});
-    }
-    const { draw } = i;
-    const fetched = i.retrieve.value ?? [];
-    const inView = fetched.filter((r) =>
-      pieces.some(
-        (p) =>
-          r.timeRange.end.valueOf() >= p.start.valueOf() &&
-          r.timeRange.start.valueOf() <= p.end.valueOf(),
-      ),
-    );
-    const saturated = fetched.length >= FETCH_LIMIT || inView.length > MAX_ANNOTATIONS;
     // Lanes pack over the axis bounds, not the viewport, so a range keeps its lane
     // while the viewport moves.
-    const { bars: packed, lanes } = layout(
-      saturated ? [] : inView,
+    const { bars: packed, lanes } = strip.layout(
+      i.annotations.within(pieces),
       region,
-      (v) => box.left(region) + xLayout.pos(v) * box.width(region),
-      draw.theme,
-      i.named,
+      (v) => box.left(region) + coordinates.pos(v) * box.width(region),
+      i.theme,
+      i.annotations.named,
       now,
       newest,
-      xLayout.segments.map((s) => s.extent),
+      coordinates.segments.map((s) => s.extent),
     );
     const bars = packed.filter(
       (b) => b.end >= box.left(region) && b.start <= box.right(region),
     );
-    const count = new Set(packed.map((b) => b.range.key)).size;
-    const height = stripHeight(lanes);
     const { visible, menuOpen, hovered: shown } = this.state;
-    const cursor = i.pointer.at(this.path);
     // A bar changes when its range starts. A running bar enters a view ahead of now
     // when now reaches the start of the view.
     const changes = visible
@@ -230,57 +202,78 @@ export class Provider extends aether.Leaf<typeof providerStateZ, InternalState> 
     const delays = changes
       .filter((t) => now.before(t))
       .map((t) => new TimeRange(now, t).span.milliseconds);
-    const running = visible ? bars.filter((b) => b.running) : [];
-    // A seam that cuts a running bar hides its head, so that piece does not pulse.
-    if (running.some((b) => !b.endCut && b.end <= box.right(region)))
-      delays.push(HEAD_PERIOD);
-    else if (running.length > 0) delays.push(CLOCK_PERIOD);
-    this.redrawIn(delays.length === 0 ? undefined : Math.min(...delays));
+    const running = visible ? strip.runningDelay(bars, region) : undefined;
+    if (running != null) delays.push(running);
     // The range of an open menu stays hovered while a live plot slides it away from the
     // cursor, so the menu keeps acting on the range the user clicked.
-    let hovered: Bar | null = null;
-    if (visible && menuOpen && shown != null)
-      hovered = bars.find((b) => b.range.key === shown.key) ?? null;
-    else if (visible && cursor != null) hovered = hitTest(bars, region, lanes, cursor);
-    if (visible) {
-      const clearScissor = draw.canvas.scissor(
-        box.construct(
-          { x: box.left(region) - 2, y: box.top(region) - height },
-          { x: box.right(region) + 2, y: box.bottom(region) },
-        ),
-      );
-      drawFills(draw, bars, region, hovered);
-      drawBars(draw, bars, region, lanes, hovered, now);
-      clearScissor();
-      // The tooltip draws over the bands of the breaks, which draw after the strip.
-      if (hovered != null && cursor != null && !menuOpen)
-        raised.push(() => drawTooltip(draw, hovered, cursor, region, now));
+    const holds = visible && menuOpen && shown != null;
+    return {
+      props,
+      now,
+      bars,
+      lanes,
+      height: strip.height(lanes),
+      count: new Set(packed.map((b) => b.range.key)).size,
+      pieces,
+      delay: delays.length === 0 ? undefined : Math.min(...delays),
+      held: holds ? (bars.find((b) => b.range.key === shown.key) ?? null) : null,
+    };
+  }
+
+  hit({ bars, lanes, props }: Layout, point: xy.XY, pass: render.Pass): Hit | null {
+    // The tooltip shows beside the pointer, so only the bars take a hit. A bar takes
+    // it while the menu holds another, so the press that closes the menu picks its bar.
+    if (pass !== STRIPS || !this.state.visible) return null;
+    const bar = strip.hitTest(bars, props.region, lanes, point);
+    return bar == null ? null : { bar, cursor: point };
+  }
+
+  draw(layout: Layout, { pass, hit }: render.DrawContext<Hit>): void {
+    if (!this.state.visible) return;
+    const { upper2d, text } = this.internal.render;
+    const { theme } = this.internal;
+    const { bars, lanes, height, now, props } = layout;
+    const { region } = props;
+    if (pass === TOOLTIP) {
+      if (hit != null && !this.state.menuOpen)
+        strip.drawTooltip(upper2d, text, theme, hit.bar, hit.cursor, region, now);
+      return;
     }
-    let hoveredState: SelectedState | null = null;
-    if (hovered != null) {
-      const r = hovered.range;
-      // A running range zooms to its newest sample, or to the axis end when not live.
-      const end = hovered.running
-        ? TimeStamp.min(r.timeRange.end, newest ?? timeRange.end)
-        : r.timeRange.end;
-      hoveredState = {
-        key: r.key,
-        parent: r.parent,
-        name: r.name,
-        color: r.color,
-        labels: r.labels,
-        timeRange: r.timeRange,
-        hasChildren: r.hasChildren,
-        viewport: {
-          lower: xLayout.home(Number(r.timeRange.start.valueOf())),
-          upper: xLayout.home(Number(end.valueOf())),
-        },
-      };
-    }
-    if (hoveredState != null) this.setState((s) => ({ ...s, hovered: hoveredState }));
+    const hovered = this.hovered(layout, hit);
+    upper2d.scissor(
+      box.construct(
+        { x: box.left(region) - 2, y: box.top(region) - height },
+        { x: box.right(region) + 2, y: box.bottom(region) },
+      ),
+    );
+    strip.drawFills(upper2d, theme, bars, region, hovered);
+    strip.drawBars(upper2d, theme, bars, region, lanes, hovered, now);
+  }
+
+  afterDraw(layout: Layout, hit: Hit | null): void {
+    const { internal: i } = this;
+    const { pieces, count } = layout;
+    if (i.client != null) i.annotations.update(i.client, pieces);
+    this.redrawIn(layout.delay);
+    const hovered = this.hovered(layout, hit);
+    const { menuOpen, hovered: shown } = this.state;
+    if (hovered != null)
+      this.setState((s) => ({ ...s, hovered: selected(layout, hovered) }));
     else if (shown != null && !menuOpen)
       this.setState((s) => ({ ...s, hovered: null }));
-    if (this.state.count !== count || this.state.height !== height)
-      this.setState((s) => ({ ...s, count, height }));
+    if (this.state.count !== count) this.setState((s) => ({ ...s, count }));
+  }
+
+  pick(layout: Layout, { bar }: Hit): Picked {
+    return { variant: "range", range: selected(layout, bar) };
+  }
+
+  // hovered returns the bar that the strip draws as hovered: the held bar while the
+  // menu holds it, else the bar under the pointer.
+  private hovered({ held }: Layout, hit: Hit | null): strip.Bar | null {
+    const { visible, menuOpen, hovered } = this.state;
+    if (!visible) return null;
+    if (menuOpen && hovered != null) return held;
+    return hit?.bar ?? null;
   }
 }

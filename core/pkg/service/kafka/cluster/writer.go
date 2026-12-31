@@ -16,7 +16,10 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -30,7 +33,9 @@ type Writer struct {
 	statuses   *status.Service
 	certs      *certificate.Service
 	racks      *rack.Service
-	table      *gorp.Table[Key, Cluster]
+	table      *gorp.Table[Key, *Cluster]
+	named      group.NamedTable[Key, *Cluster]
+	handled    group.HandledTable[Key, *Cluster]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -41,16 +46,41 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "PLC (1)", to a cluster whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
+// WithHandlesLater returns a copy of the writer whose creates leave an empty handle
+// empty. An upgrade uses it, and then calls Service.FillHandles, which orders the
+// records before they choose.
+func (w Writer) WithHandlesLater() Writer {
+	w.handled.FillLater = true
+	return w
+}
+
 // prepare validates c and refuses a rack that does not run Kafka and a client
 // certificate with no private key.
 func (w Writer) prepare(ctx context.Context, c Cluster) error {
 	if err := validateFields(&c); err != nil {
 		return err
 	}
-	if err := w.checkRack(ctx, c); err != nil {
+	if err := hardware.CheckRack(
+		ctx,
+		w.tx,
+		w.racks,
+		c.Rack,
+		Integration,
+	); err != nil {
 		return err
 	}
-	return w.checkClientCertificate(ctx, c)
+	t, ok := c.Transport.Variant.(TLSTransport)
+	if !ok {
+		return nil
+	}
+	return hardware.CheckClientCertificate(ctx, w.tx, w.certs, t.TLS)
 }
 
 func (w Writer) setStatus(ctx context.Context, c Cluster) error {
@@ -71,11 +101,11 @@ func (w Writer) setStatus(ctx context.Context, c Cluster) error {
 
 // Create stores c and writes a pending status when it has none. An existing status
 // takes the name and rack of c. A cluster with a nil key gets a new one. It returns a
-// validation error when a cluster is stored under the key of c, when c is invalid, has
-// no brokers, holds a duplicate broker or read, or names a rack that does not run
-// Kafka, a client certificate with no private key, or a file certificate or secret of
-// another rack. After the transaction commits, Create broadcasts a create action that
-// carries the stored cluster.
+// validation error when a cluster is stored under the key of c, when its name is taken,
+// when c is invalid, has no brokers, holds a duplicate broker, or names a rack that
+// does not run Kafka, a client certificate with no private key, or a file certificate
+// or secret of another rack. After the transaction commits, Create broadcasts a create
+// action that carries the stored cluster.
 func (w Writer) Create(ctx context.Context, c *Cluster) error {
 	if c.Key == uuid.Nil() {
 		c.Key = uuid.New()
@@ -83,7 +113,13 @@ func (w Writer) Create(ctx context.Context, c *Cluster) error {
 	if err := w.prepare(ctx, *c); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(c).Exec(ctx, w.tx); err != nil {
+	if err := w.checkGroup(ctx, *c); err != nil {
+		return err
+	}
+	if err := w.handled.Take(ctx, w.tx, c, w.named.RenameIfTaken); err != nil {
+		return err
+	}
+	if err := w.named.Create(ctx, w.tx, c); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *c); err != nil {
@@ -98,8 +134,8 @@ func (w Writer) Create(ctx context.Context, c *Cluster) error {
 // action edits only its path of the cluster that the transaction reads, so edits to
 // other paths that committed before it survive. An empty action list does nothing.
 // Apply returns an error wrapping validate.ErrValidation when an action is a create or
-// the result is invalid, and an error wrapping query.ErrNotFound when no cluster is
-// stored under key.
+// the result is invalid or has a taken name, and an error wrapping query.ErrNotFound
+// when no cluster is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if len(acts) == 0 {
 		return nil
@@ -114,29 +150,47 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 }
 
 // update applies change to the cluster stored under key. A rename or rack move updates
-// the status, or writes it as unknown when it is missing.
+// the status, or writes a pending one when it is missing.
 func (w Writer) update(
 	ctx context.Context,
 	key Key,
 	change func(Cluster) (Cluster, error),
 ) error {
 	var prev, next Cluster
+	var left bool
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Cluster](key)).
-		ChangeErr(func(_ gorp.Context, c Cluster) (Cluster, error) {
-			prev = c
-			updated, err := change(c)
+		Where(gorp.MatchKeys[Key, *Cluster](key)).
+		ChangeErr(func(_ gorp.Context, c *Cluster) (*Cluster, error) {
+			prev = *c
+			updated, err := change(*c)
 			if err != nil {
-				return Cluster{}, err
+				return nil, err
+			}
+			if err := w.handled.CheckChange(c, &updated); err != nil {
+				return nil, err
+			}
+			if group.KeptOnMove(
+				c.Rack.ResourceID(),
+				updated.Rack.ResourceID(),
+				c.Group,
+				updated.Group,
+			) {
+				updated.Group, left = nil, true
 			}
 			updated.Key = key
-			if err = w.prepare(ctx, updated); err != nil {
-				return Cluster{}, err
+			if err := w.prepare(ctx, updated); err != nil {
+				return nil, err
 			}
 			next = updated
-			return updated, nil
+			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
+		return group.SiblingError(err)
+	}
+	if left {
+		w.leaveGroup(key)
+	}
+	if err := w.checkGroup(ctx, next); err != nil {
 		return err
 	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
@@ -149,6 +203,26 @@ func (w Writer) update(
 // idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Cluster](keys...)).
+		Where(gorp.MatchKeys[Key, *Cluster](keys...)).
 		Exec(ctx, w.tx)
+}
+
+// leaveGroup broadcasts that the record with key left its group. It carries no
+// dispatch key, so the client that moved the record applies it too.
+func (w Writer) leaveGroup(key Key) {
+	w.dispatcher.WithDispatchKey("").Attach(
+		w.tx,
+		key,
+		NewSetAction(SetPayload{Path: []string{"group"}}),
+	)
+}
+
+func (w Writer) checkGroup(ctx context.Context, c Cluster) error {
+	return group.CheckMember(
+		ctx,
+		w.tx,
+		c.Group,
+		resource.TypeKafkaCluster,
+		new(c.Rack.ResourceID()),
+	)
 }

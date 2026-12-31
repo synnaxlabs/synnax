@@ -75,6 +75,7 @@ var _ = Describe("Broadcasts", func() {
 			Key:         e.Key,
 			DispatchKey: "dk",
 			Seq:         frames[0].Seq,
+			ID:          frames[0].ID,
 			Actions: []enumeration.Action{
 				enumeration.NewCreateAction(enumeration.CreatePayload{Enumeration: e}),
 			},
@@ -108,20 +109,21 @@ var _ = Describe("Broadcasts", func() {
 
 		It("Should broadcast the actions with the dispatch key", func(ctx SpecContext) {
 			rec := record()
-			acts := []enumeration.Action{rename("Valve")}
+			acts := []enumeration.Action{rename("Vent")}
 			Expect(apply(ctx, acts...)).To(Succeed())
 			frames := rec.Snapshot()
 			Expect(frames).To(ConsistOf(frame{
 				Key:         e.Key,
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions:     acts,
 			}))
 		})
 
 		It("Should broadcast nothing when an action fails", func(ctx SpecContext) {
 			rec := record()
-			Expect(apply(ctx, rename("Valve"), rename(""))).To(SatisfyAll(
+			Expect(apply(ctx, rename("Vent"), rename(""))).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("name: required")),
 			))
@@ -169,6 +171,7 @@ var _ = Describe("Broadcasts", func() {
 			Expect(frames).To(ConsistOf(frame{
 				Key: e.Key,
 				Seq: frames[0].Seq,
+				ID:  frames[0].ID,
 				Actions: []enumeration.Action{enumeration.NewCreateAction(
 					enumeration.CreatePayload{Enumeration: expected},
 				)},

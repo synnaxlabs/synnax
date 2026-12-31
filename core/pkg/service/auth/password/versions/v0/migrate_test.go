@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/auth/password/versions/v0"
 	authv1 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v1"
@@ -53,7 +54,10 @@ var _ = Describe("NewMove", func() {
 	passwords := func(ctx context.Context) []v0.Password {
 		GinkgoHelper()
 		var ps []v0.Password
-		Expect(gorp.NewRetrieve[v0.Key, v0.Password]().Entries(&ps).Exec(ctx, db)).
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[v0.Key, *v0.Password](), &ps).
+				Exec(ctx, db),
+		).
 			To(Succeed())
 		return ps
 	}
@@ -61,14 +65,16 @@ var _ = Describe("NewMove", func() {
 		GinkgoHelper()
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		Expect(gorp.WrapWriter[userv0.Key, userv0.User](db).Set(ctx, alice)).
+		Expect(gorp.WrapWriter[userv0.Key, *userv0.User](db).Set(ctx, &alice)).
 			To(Succeed())
 		creds := make([]authv1.SecureCredentials, len(usernames))
 		for i, u := range usernames {
 			creds[i] = authv1.SecureCredentials{Username: u, Password: []byte("hash")}
 		}
 		Expect(
-			gorp.WrapWriter[string, authv1.SecureCredentials](db).Set(ctx, creds...),
+			gorp.WrapWriter[string, *authv1.SecureCredentials](
+				db,
+			).Set(ctx, lo.ToSlicePtr(creds)...),
 		).
 			To(Succeed())
 	}
@@ -101,7 +107,7 @@ var _ = Describe("NewMove", func() {
 	})
 	It("Should delete every credential row, owned or not", func(ctx SpecContext) {
 		Expect(run(ctx)).To(Succeed())
-		Expect(gorp.NewRetrieve[string, authv1.SecureCredentials]().
+		Expect(gorp.NewRetrieve[string, *authv1.SecureCredentials]().
 			Exists(ctx, db)).To(BeFalse())
 	})
 	It("Should succeed when nothing is stored", func(ctx SpecContext) {

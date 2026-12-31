@@ -1,15 +1,14 @@
 ---
 title: "Statuses"
 description: "Create, set, find, and delete statuses, and read their notifications."
-clients: ["console", "python", "typescript", "arc"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A status is a named record of the current condition of one thing, such as "Tank
@@ -100,13 +99,16 @@ To set the status once for each change, and to clear it, see
 
   <Fragment slot="console">
 
-Press **S** or click <Icon.Status /> on the left side of the Console to open the
-statuses toolbar. It shows your favorite statuses with their variant, name, message,
-labels, and the time since their last change.
+Press **Alt+S** (**Option+S** on macOS) or click <Icon.Status /> on the left side of the
+Console to open the statuses toolbar. It shows your favorite statuses with their
+variant, name, message, labels, and the time since their last change.
 
 To see every status, run the "Open status explorer" command, or click the explore button
-in the statuses toolbar. In the explorer, search by name and filter by label and by
-variant.
+in the statuses toolbar. In the explorer, search by name, filter by label and by
+variant, and sort by severity, newest first, oldest first, or by name. Severity is the
+default. It lists the variants in this order: error, warning, loading, info, success,
+disabled. Statuses with the same variant are in order of name. In an order by time, a
+status moves when its time changes.
 
   </Fragment>
 
@@ -192,7 +194,8 @@ only their warnings and errors, and only for things that are in use:
 - Every other task, each Driver, and each calculated channel is always in use.
 
 A warning from a task, device, or Driver shows only if it does not clear within 5
-seconds.
+seconds. Until a warning or error clears, it shows again only when its name, variant,
+message, or description changes.
 
 When you send a command to a task, such as start or stop, the Console shows the answer
 unless it is a success, loading, or disabled status.
@@ -224,9 +227,17 @@ while you are away.
 
 Labels group related statuses. Give a status its labels when you create it: select them
 in the Console, or set `labels` in code. A later set keeps the stored labels. To change
-the labels of a status that exists, use the client:
+the labels of a status that exists:
 
-<Client.Tabs exclude={["console", "arc"]}>
+<Client.Tabs exclude={["arc"]}>
+
+  <Fragment slot="console">
+
+In the status explorer, click the labels of the status to open the label picker. On a
+status with no labels, hover over it and click the label button. Select a label to add
+it, or select it again to remove it. You need edit access to the status.
+
+  </Fragment>
 
   <Fragment slot="python">
 

@@ -20,7 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
-	enumerationv0 "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	enumerationv1 "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	symbolv4 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v4"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
@@ -36,10 +36,10 @@ var _ = Describe("ImportCustomNodes", func() {
 	var (
 		db          *gorp.DB
 		src         symbol.Symbol
-		enum        enumerationv0.Enumeration
+		enum        enumerationv1.Enumeration
 		retrievable func(resource.ID) bool
 		calls       []interned
-		keys        []enumerationv0.Key
+		keys        []enumerationv1.Key
 		created     []symbol.Symbol
 	)
 	// states returns the states off and on with the shape a in the colors of each pair.
@@ -88,13 +88,13 @@ var _ = Describe("ImportCustomNodes", func() {
 			},
 		}
 		Expect(
-			gorp.NewCreate[symbolv4.Key, symbolv4.Symbol]().Entry(&old).Exec(ctx, db),
+			gorp.NewCreate[symbolv4.Key, *symbolv4.Symbol]().Entry(&old).Exec(ctx, db),
 		).
 			To(Succeed())
 		enums := MustOpen(
 			enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}),
 		)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[symbol.Key, symbol.Symbol]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[symbol.Key, *symbol.Symbol]{
 			DB: db,
 			Migrations: []gorp.Migration{symbol.NewMigration(symbol.MigrationConfig{
 				Intern: func(tx gorp.Tx) symbol.Intern {
@@ -102,9 +102,8 @@ var _ = Describe("ImportCustomNodes", func() {
 				},
 			})},
 		}))
-		Expect(gorp.NewRetrieve[symbol.Key, symbol.Symbol]().
-			Where(gorp.MatchKeys[symbol.Key, symbol.Symbol](old.Key)).
-			Entry(&src).
+		Expect(gorp.BindValue(gorp.NewRetrieve[symbol.Key, *symbol.Symbol]().
+			Where(gorp.MatchKeys[symbol.Key, *symbol.Symbol](old.Key)), &src).
 			Exec(ctx, db)).To(Succeed())
 		src.Data.Parts = append(src.Data.Parts, symbol.Part{
 			Key:       "b",
@@ -112,16 +111,18 @@ var _ = Describe("ImportCustomNodes", func() {
 			Selectors: []string{".b"},
 		})
 		src.Data.Looks = append(src.Data.Looks, nodePaint)
-		Expect(gorp.NewCreate[symbol.Key, symbol.Symbol]().Entry(&src).Exec(ctx, db)).
+		src.Handle = "valve"
+		Expect(gorp.NewCreate[symbol.Key, *symbol.Symbol]().Entry(&src).Exec(ctx, db)).
 			To(Succeed())
 		state, ok := src.Data.States[0].Variant.(symbol.EnumerationState)
 		Expect(ok).To(BeTrue())
-		Expect(gorp.NewRetrieve[enumerationv0.Key, enumerationv0.Enumeration]().
-			Where(gorp.MatchKeys[enumerationv0.Key, enumerationv0.Enumeration](
-				*state.Enumeration,
-			)).
-			Entry(&enum).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValue(gorp.NewRetrieve[enumerationv1.Key, *enumerationv1.Enumeration]().
+				Where(gorp.MatchKeys[enumerationv1.Key, *enumerationv1.Enumeration](
+					*state.Enumeration,
+				)), &enum).
+				Exec(ctx, db),
+		).To(Succeed())
 	})
 
 	// importNodes imports a schematic named Panel with a node for each of cfgs, and
@@ -149,12 +150,12 @@ var _ = Describe("ImportCustomNodes", func() {
 				func(
 					_ context.Context,
 					name string,
-					entries []enumerationv0.Entry,
-				) (enumerationv0.Enumeration, error) {
+					entries []enumerationv1.Entry,
+				) (enumerationv1.Enumeration, error) {
 					key := uuid.New()
 					calls = append(calls, interned{name: name, entries: entries})
 					keys = append(keys, key)
-					return enumerationv0.Enumeration{Key: key}, nil
+					return enumerationv1.Enumeration{Key: key}, nil
 				},
 				func(_ context.Context, sym *symbol.Symbol) error {
 					sym.Key = uuid.New()
@@ -195,7 +196,7 @@ var _ = Describe("ImportCustomNodes", func() {
 	stopActuating := func(ctx SpecContext) {
 		GinkgoHelper()
 		src.Data.Commands, src.Data.Interactions = nil, nil
-		Expect(gorp.NewCreate[symbol.Key, symbol.Symbol]().Entry(&src).Exec(ctx, db)).
+		Expect(gorp.NewCreate[symbol.Key, *symbol.Symbol]().Entry(&src).Exec(ctx, db)).
 			To(Succeed())
 	}
 	// newFill returns overrides with a fill that no entry carries.
@@ -205,7 +206,7 @@ var _ = Describe("ImportCustomNodes", func() {
 			[2]*xcolor.Color{shade(4), shade(9)},
 		)
 	}
-	colors := func(entries []enumerationv0.Entry) []*servicecolor.Ref {
+	colors := func(entries []enumerationv1.Entry) []*servicecolor.Ref {
 		out := make([]*servicecolor.Ref, len(entries))
 		for i, e := range entries {
 			out[i] = e.Color
@@ -246,6 +247,7 @@ var _ = Describe("ImportCustomNodes", func() {
 		))
 		Expect(created).To(HaveLen(1))
 		c := created[0]
+		Expect(c.Handle).To(BeEmpty())
 		Expect(n.Spec.Variant).To(Equal(symbol.CustomRef{Key: c.Key}))
 		Expect(c.Name).To(Equal("Valve (Panel)"))
 		Expect(c.Group).To(Equal(src.Group))
@@ -262,7 +264,7 @@ var _ = Describe("ImportCustomNodes", func() {
 			BaseState: symbol.BaseState{Key: "level", Name: "Level"},
 		}}
 		src.Data.States = append(src.Data.States, level)
-		Expect(gorp.NewCreate[symbol.Key, symbol.Symbol]().Entry(&src).Exec(ctx, db)).
+		Expect(gorp.NewCreate[symbol.Key, *symbol.Symbol]().Entry(&src).Exec(ctx, db)).
 			To(Succeed())
 		run(ctx, src.Key, states(
 			[2]*xcolor.Color{shade(3), shade(9)},
@@ -284,7 +286,7 @@ var _ = Describe("ImportCustomNodes", func() {
 			Part: new("ghost"),
 			Fill: &symbol.Paint{Variant: symbol.EntryPaint{State: "active"}},
 		}}, src.Data.Looks...)
-		Expect(gorp.NewCreate[symbol.Key, symbol.Symbol]().Entry(&src).Exec(ctx, db)).
+		Expect(gorp.NewCreate[symbol.Key, *symbol.Symbol]().Entry(&src).Exec(ctx, db)).
 			To(Succeed())
 		run(ctx, src.Key, states(
 			[2]*xcolor.Color{shade(3), shade(3)},
@@ -299,7 +301,7 @@ var _ = Describe("ImportCustomNodes", func() {
 	It("Should draw override i on value i when the entries are out of order",
 		func(ctx SpecContext) {
 			slices.Reverse(enum.Entries)
-			Expect(gorp.NewCreate[enumerationv0.Key, enumerationv0.Enumeration]().
+			Expect(gorp.NewCreate[enumerationv1.Key, *enumerationv1.Enumeration]().
 				Entry(&enum).
 				Exec(ctx, db)).To(Succeed())
 			run(ctx, src.Key, states(
@@ -333,8 +335,8 @@ var _ = Describe("ImportCustomNodes", func() {
 
 	It("Should leave a node on its symbol when its user cannot retrieve an "+
 		"enumeration that its copy keeps", func(ctx SpecContext) {
-		mode := enumerationv0.Enumeration{Key: uuid.New(), Name: "Mode"}
-		Expect(gorp.NewCreate[enumerationv0.Key, enumerationv0.Enumeration]().
+		mode := enumerationv1.Enumeration{Key: uuid.New(), Name: "Mode"}
+		Expect(gorp.NewCreate[enumerationv1.Key, *enumerationv1.Enumeration]().
 			Entry(&mode).
 			Exec(ctx, db)).To(Succeed())
 		src.Data.States = append(src.Data.States, symbol.State{
@@ -344,7 +346,7 @@ var _ = Describe("ImportCustomNodes", func() {
 				Match:       symbol.Matcher{Variant: symbol.ExactMatcher{}},
 			},
 		})
-		Expect(gorp.NewCreate[symbol.Key, symbol.Symbol]().Entry(&src).Exec(ctx, db)).
+		Expect(gorp.NewCreate[symbol.Key, *symbol.Symbol]().Entry(&src).Exec(ctx, db)).
 			To(Succeed())
 		retrievable = func(id resource.ID) bool { return id != mode.ResourceID() }
 		n := run(ctx, src.Key, newFill())
@@ -391,12 +393,12 @@ var _ = Describe("ImportCustomNodes", func() {
 
 	It("Should give a custom actuator on a symbol with one state a copy that draws "+
 		"value 1 as value 0 and reads it as the entry On", func(ctx SpecContext) {
-		e := enumerationv0.Enumeration{
+		e := enumerationv1.Enumeration{
 			Key:     uuid.New(),
 			Name:    "Tank",
-			Entries: []enumerationv0.Entry{{Key: "base", Value: 0, Name: "Base"}},
+			Entries: []enumerationv1.Entry{{Key: "base", Value: 0, Name: "Base"}},
 		}
-		Expect(gorp.NewCreate[enumerationv0.Key, enumerationv0.Enumeration]().
+		Expect(gorp.NewCreate[enumerationv1.Key, *enumerationv1.Enumeration]().
 			Entry(&e).
 			Exec(ctx, db)).To(Succeed())
 		on := func(values ...float64) *symbol.Condition {
@@ -414,7 +416,7 @@ var _ = Describe("ImportCustomNodes", func() {
 			Looks: []symbol.Look{{Key: "look-1", When: on(0)}},
 			Scale: 1,
 		}}
-		Expect(gorp.NewCreate[symbol.Key, symbol.Symbol]().Entry(&tank).Exec(ctx, db)).
+		Expect(gorp.NewCreate[symbol.Key, *symbol.Symbol]().Entry(&tank).Exec(ctx, db)).
 			To(Succeed())
 		run(ctx, tank.Key, nil)
 		Expect(created).To(HaveLen(1))
@@ -423,7 +425,7 @@ var _ = Describe("ImportCustomNodes", func() {
 		}))
 		Expect(calls).To(Equal([]interned{{
 			name: "Tank (Panel)",
-			entries: []enumerationv0.Entry{
+			entries: []enumerationv1.Entry{
 				{Key: "base", Value: 0, Name: "Base"},
 				{Key: "on", Value: 1, Name: "On"},
 			},
@@ -450,6 +452,46 @@ var _ = Describe("ImportCustomNodes", func() {
 		Expect(nodes[1].Spec.Variant).To(Equal(symbol.CustomRef{Key: created[1].Key}))
 		Expect(created[0].Data.Commands).To(BeEmpty())
 		Expect(created[1].Data.Commands).To(HaveLen(2))
+	})
+
+	Describe("Places", func() {
+		label := v14.PlacedItem{Item: v14.ItemKindLabel, Side: right}
+		// moved returns the actuator of key and overrides with its label on the right
+		// and its control state on the left.
+		moved := func(
+			key symbol.Key,
+			overrides []symbolv4.State,
+		) v13.CustomActuatorNodeConfig {
+			cfg := actuator(key, overrides)
+			cfg.Label.Orientation, cfg.Control.Orientation = right, left
+			return cfg
+		}
+		both := []v14.PlacedItem{label, {Item: v14.ItemKindControl, Side: left}}
+
+		It("Should keep the sides that a person moved on a custom actuator",
+			func(ctx SpecContext) {
+				Expect(importNodes(ctx, moved(src.Key, nil))[0].Places.Items).
+					To(Equal(both))
+			})
+
+		It("Should keep the sides that a person moved on a node that gets a copy",
+			func(ctx SpecContext) {
+				static := defaults.Fill(v13.CustomStaticNodeConfig{
+					SpecKey: src.Key.String(),
+				})
+				static.StateOverrides = newFill()
+				static.Label.Orientation = right
+				nodes := importNodes(ctx, static, moved(src.Key, newFill()))
+				Expect(created).ToNot(BeEmpty())
+				Expect(nodes[0].Places.Items).To(Equal([]v14.PlacedItem{label}))
+				Expect(nodes[1].Places.Items).To(Equal(both))
+			})
+
+		It("Should keep the sides that a person moved on a node whose symbol the Core "+
+			"lacks", func(ctx SpecContext) {
+			Expect(importNodes(ctx, moved(uuid.New(), stored))[0].Places.Items).
+				To(Equal(both))
+		})
 	})
 
 	It("Should leave a node whose symbol the Core lacks on that symbol",

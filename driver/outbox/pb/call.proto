@@ -11,7 +11,13 @@ syntax = "proto3";
 
 package driver.outbox.pb;
 
-// Call is one Core call in an outbox segment. Each call is one record. A Driver
+// Header is the first record of an outbox segment.
+message Header {
+  // cluster is the 16-byte UUID of the cluster that the calls of the segment are for.
+  bytes cluster = 1;
+}
+
+// Call is one Core call in an outbox segment. Each call is one record after the Header. A Driver
 // refuses to open an outbox with a call kind it cannot send.
 message Call {
   oneof call {

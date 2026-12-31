@@ -12,6 +12,7 @@ package v2_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
@@ -51,8 +52,8 @@ var _ = Describe("ParentMigration", func() {
 			{Key: "orphan", Rack: 65537},
 			{Key: "self", Rack: 65537},
 		}
-		Expect(gorp.NewCreate[v2.Key, v2.Device]().
-			Entries(&stored).
+		Expect(gorp.NewCreate[v2.Key, *v2.Device]().
+			Entries(new(lo.ToSlicePtr(stored))).
 			Exec(ctx, db)).To(Succeed())
 		edges := []ontology.Relationship{
 			parentOf(rackID, deviceID("chassis")),
@@ -62,8 +63,8 @@ var _ = Describe("ParentMigration", func() {
 			parentOf(deviceID("self"), deviceID("self")),
 			toTask,
 		}
-		Expect(gorp.NewCreate[string, ontology.Relationship]().
-			Entries(&edges).
+		Expect(gorp.NewCreate[string, *ontology.Relationship]().
+			Entries(new(lo.ToSlicePtr(edges))).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -71,16 +72,19 @@ var _ = Describe("ParentMigration", func() {
 			Migrations: []gorp.Migration{v2.ParentMigration},
 		})).To(Succeed())
 		var out []v2.Device
-		Expect(gorp.NewRetrieve[v2.Key, v2.Device]().Entries(&out).Exec(ctx, db)).
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[v2.Key, *v2.Device](), &out).Exec(ctx, db),
+		).
 			To(Succeed())
 		devices = make(map[v2.Key]v2.Device, len(out))
 		for _, d := range out {
 			devices[d.Key] = d
 		}
 		retained = nil
-		Expect(gorp.NewRetrieve[string, ontology.Relationship]().
-			Entries(&retained).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[string, *ontology.Relationship](), &retained).
+				Exec(ctx, db),
+		).To(Succeed())
 	})
 
 	It("Should set the parent of a device held by another device", func() {

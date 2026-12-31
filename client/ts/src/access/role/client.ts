@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { filter, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import { zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { createOf, reduceAll } from "@/access/role/actions";
 import { type Action, scopedActionZ } from "@/access/role/actions.gen";
@@ -34,14 +34,12 @@ import {
 } from "@/access/role/where.gen";
 import { actions } from "@/actions";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_role_action_set";
 export const DELETE_CHANNEL_NAME = "sy_role_delete";
 
-const retrieveMultiParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveMultiParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 
 const singleCreateParamsZ = roleZ.transform((r) => ({ roles: [r] }));
 export type SingleCreateParams = z.input<typeof singleCreateParamsZ>;
@@ -51,7 +49,11 @@ export const multipleCreateParamsZ = roleZ.array().transform((roles) => ({ roles
 export const createParamsZ = z.union([singleCreateParamsZ, multipleCreateParamsZ]);
 export type CreateParams = z.input<typeof createParamsZ>;
 
-const createReqZ = z.object({ roles: roleZ.array(), dispatchKey: z.string() });
+const createReqZ = z.object({
+  roles: roleZ.array(),
+  dispatchKey: z.string(),
+  renameIfTaken: z.boolean().optional(),
+});
 
 const createResZ = z.object({ roles: roleZ.array() });
 
@@ -87,10 +89,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ro
     const dispatcher = new actions.Controller<Key, Role, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       reduce: reduceAll,
       createOf,
     });
@@ -112,9 +111,12 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ro
     this.dispatcher = dispatcher;
   }
 
-  async create(role: New): Promise<Role>;
-  async create(roles: New[]): Promise<Role[]>;
-  async create(roles: New | New[]): Promise<Role | Role[]> {
+  async create(role: New, opts?: query.NameOptions): Promise<Role>;
+  async create(roles: New[], opts?: query.NameOptions): Promise<Role[]>;
+  async create(
+    roles: New | New[],
+    opts: query.NameOptions = {},
+  ): Promise<Role | Role[]> {
     const isMany = Array.isArray(roles);
     // Parsed once so the create holds the keys it generated.
     const req = zod.parse(createParamsZ, roles, { label: "role" });
@@ -123,7 +125,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ro
       async (dispatchKey) =>
         await this.cfg.unary.send(
           "/access/role/create",
-          { ...req, dispatchKey },
+          { ...req, dispatchKey, renameIfTaken: opts.renameIfTaken },
           createReqZ,
           createResZ,
         ),

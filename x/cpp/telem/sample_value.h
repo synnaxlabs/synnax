@@ -27,8 +27,6 @@ namespace x::telem {
         "synnax only supports compilation environments with " #size " bit " #type "s"  \
     )
 
-// Do a check to ensure that our compilation environment uses sizes that match
-// those expected by Synnax.
 ASSERT_TYPE_SIZE(float, 4);
 ASSERT_TYPE_SIZE(double, 8);
 ASSERT_TYPE_SIZE(int64_t, 8);
@@ -53,7 +51,7 @@ using SampleValue = std::variant<
     uint32_t, // UINT32
     uint16_t, // UINT16
     uint8_t, // UINT8
-    TimeStamp, // TIMESTAMP
+    Timestamp, // TIMESTAMP
     std::string // STRING
     >;
 
@@ -65,7 +63,7 @@ template<typename T>
             []<typename IT>(const IT &arg) -> std::string {
                 if constexpr (std::is_same_v<std::decay_t<IT>, std::string>)
                     return arg;
-                else if constexpr (std::is_same_v<std::decay_t<IT>, TimeStamp>)
+                else if constexpr (std::is_same_v<std::decay_t<IT>, Timestamp>)
                     return std::to_string(arg.nanoseconds());
                 else if constexpr (std::is_floating_point_v<std::decay_t<IT>>)
                     return x::strings::format_float(arg);
@@ -75,28 +73,28 @@ template<typename T>
             value
         );
     }
-    if constexpr (std::is_same_v<T, TimeStamp>) {
+    if constexpr (std::is_same_v<T, Timestamp>) {
         return std::visit(
-            []<typename IT>(const IT &arg) -> TimeStamp {
+            []<typename IT>(const IT &arg) -> Timestamp {
                 if constexpr (std::is_arithmetic_v<std::decay_t<IT>>) {
-                    return TimeStamp(static_cast<std::int64_t>(arg));
+                    return Timestamp(static_cast<std::int64_t>(arg));
                 } else if constexpr (std::is_same_v<std::decay_t<IT>, std::string>) {
                     try {
-                        return TimeStamp(std::stoll(arg));
+                        return Timestamp(std::stoll(arg));
                     } catch (...) {
                         throw std::runtime_error(
-                            "failed to convert string to TimeStamp"
+                            "failed to convert string to Timestamp"
                         );
                     }
                 }
-                throw std::runtime_error("invalid type conversion to TimeStamp");
+                throw std::runtime_error("invalid type conversion to Timestamp");
             },
             value
         );
     }
-    if (std::holds_alternative<TimeStamp>(value)) {
+    if (std::holds_alternative<Timestamp>(value)) {
         if constexpr (std::is_arithmetic_v<T>)
-            return static_cast<T>(std::get<TimeStamp>(value).nanoseconds());
+            return static_cast<T>(std::get<Timestamp>(value).nanoseconds());
     }
     if (std::holds_alternative<std::string>(value)) {
         const auto &str = std::get<std::string>(value);
@@ -170,7 +168,7 @@ inline void to_proto(const SampleValue &sv, google::protobuf::Value *v) {
         [v]<typename T>(const T &val) {
             if constexpr (std::is_same_v<T, std::string>)
                 v->set_string_value(val);
-            else if constexpr (std::is_same_v<T, TimeStamp>)
+            else if constexpr (std::is_same_v<T, Timestamp>)
                 v->set_number_value(static_cast<double>(val.nanoseconds()));
             else
                 v->set_number_value(static_cast<double>(val));

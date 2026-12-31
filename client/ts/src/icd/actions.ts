@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { patch } from "@synnaxlabs/x";
+import { patch, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 
 import { actions } from "@/actions";
@@ -18,9 +18,12 @@ import {
   type Handlers,
 } from "@/icd/actions.gen";
 import { type ICD, icdZ } from "@/icd/types.gen";
+import { project } from "@/project";
+
+const documentZ = icdZ.extend({ project: zod.nullToUndefined(project.keyZ) });
 
 const applyPath = (state: Draft<ICD>, action: patch.Action): HandlerResult =>
-  actions.applyPath(state, action, icdZ);
+  actions.applyPath(state, action, documentZ);
 
 const handlers: Handlers = {
   create: (state, { icd }) => actions.replace(state, icd),
@@ -40,7 +43,7 @@ export const reduceAll = createReduceAll(handlers);
 export const encode = (state: ICD, action: Action): Action =>
   action.type === "create"
     ? action
-    : patch.camelToSnake(action, { schema: icdZ, data: state });
+    : patch.camelToSnake(action, { schema: documentZ, data: state });
 
 /** @returns the ICD that a create action carries, or undefined for other actions. */
 export const createOf = (action: Action): ICD | undefined =>

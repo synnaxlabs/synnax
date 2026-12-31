@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/vis"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/observe"
@@ -53,6 +54,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
+	// Units returns the units of channels. An import of a file from before a unit on
+	// a cell converted its number reads it, and so does Service.AdoptUnits.
+	//
+	// [OPTIONAL] - Defaults to no channel having a unit.
+	Units vis.UnitsFunc
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -63,12 +69,13 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
+	c.Units = override.Nil(c.Units, other.Units)
 	return c
 }
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("table")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("imex", c.ImEx)
 	return v.Error()
@@ -78,7 +85,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	closer  io.MultiCloser
-	table   *gorp.Table[Key, Table]
+	table   *gorp.Table[Key, *Table]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -98,7 +105,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Table]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Table]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
@@ -106,9 +113,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Migrations: versions.Migrations,
 		// A named color delete rewrites the table outside any table write, so the
 		// service sends the table as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, t Table) error {
+		OnRewrite: func(_ context.Context, tx gorp.Tx, t *Table) error {
 			s.state.Dispatcher().
-				Attach(tx, t.Key, NewCreateAction(CreatePayload{Table: t}))
+				Attach(tx, t.Key, NewCreateAction(CreatePayload{Table: *t}))
 			return nil
 		},
 		Instrumentation: cfg.Instrumentation,
@@ -127,7 +134,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}); !ok(err, nil) {
 			return nil, err
 		}
-		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, Table]{
+		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Table]{
 			Changes:     s.table.Changes,
 			Resource:    ResourceID,
 			SetDisabled: new(true),
@@ -157,9 +164,28 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
 		tx:         tx,
 		tbl:        s.table,
+		named:      s.indexes.named(s.table),
+		handled:    s.indexes.handled(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
 }
+
+// NumberDuplicateNames gives a free name to each stored table whose name another one
+// holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+}
+
+// FillHandles gives each stored table with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.indexes.handled(s.table).Fill(ctx, tx, nil)
+}
+
+// Idempotency returns the idempotency index of tables.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a new query build for retrieving tables from Synnax.
 func (s *Service) NewRetrieve() Retrieve {

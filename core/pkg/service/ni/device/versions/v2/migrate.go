@@ -20,7 +20,7 @@ import (
 )
 
 // Migration lifts stored NI devices from v1 to v2. Each device has no hardware until
-// the Driver reads it.
+// the Driver reads it, and it no longer holds the channels of its ports.
 var Migration = migrate.NewEntry("v63_ni_device_hardware", MigrateDevice)
 
 // MigrateDevice lifts a v1 device to v2. The empty serial or identifier that v1 stored

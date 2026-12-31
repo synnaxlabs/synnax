@@ -27,7 +27,7 @@ import (
 // the trigger in positional binding; externallySatisfied names aren't reported missing.
 func AnalyzeCall[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
-	fnName string,
+	noun, fnName string,
 	fnType types.Type,
 	args []symbol.Argument,
 	hook symbol.ArgumentsHook,
@@ -38,9 +38,15 @@ func AnalyzeCall[T antlr.ParserRuleContext](
 ) {
 	signature := ir.FormatFunctionSignature(fnName, fnType)
 	supplied := set.New[string]()
-	for _, b := range bindArguments(ctx, fnName, fnType, args, signature, trigger) {
+	for _, b := range bindArguments(
+		ctx, noun, fnName, fnType, args, signature, trigger,
+	) {
 		supplied.Add(b.param.Name)
-		checkArgType(ctx, fnName, b.param, b.arg, signature, reciprocalInput)
+		// The call of a stage or sequence checks an argument that names one.
+		if k := b.param.Type.Kind; k == types.KindStage || k == types.KindSequence {
+			continue
+		}
+		checkArgType(ctx, noun, fnName, b.param, b.arg, signature, reciprocalInput)
 	}
 	satisfied := set.New(externallySatisfied...)
 	for _, param := range fnType.Inputs {
@@ -48,8 +54,9 @@ func AnalyzeCall[T antlr.ParserRuleContext](
 			!satisfied.Contains(param.Name) {
 			ctx.Diagnostics.Add(codes.FuncArgMissing.Atf(
 				site,
-				"missing required argument: parameter '%s' of func '%s'",
+				"missing required argument: parameter '%s' of %s '%s'",
 				param.Name,
+				noun,
 				fnName,
 			).WithNote("signature: " + signature))
 		}
@@ -69,7 +76,7 @@ type boundArgument struct {
 // names, out-of-range positions, and duplicates. Type checks are the caller's.
 func bindArguments[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
-	fnName string,
+	noun, fnName string,
 	fnType types.Type,
 	args []symbol.Argument,
 	signature string,
@@ -78,15 +85,16 @@ func bindArguments[T antlr.ParserRuleContext](
 	supplied := set.New[string]()
 	var bound []boundArgument
 	for _, arg := range args {
-		param, ok := matchParam(ctx, fnName, fnType, arg, signature, trigger)
+		param, ok := matchParam(ctx, noun, fnName, fnType, arg, signature, trigger)
 		if !ok {
 			continue
 		}
 		if supplied.Contains(param.Name) {
 			ctx.Diagnostics.Add(codes.FuncArgDuplicate.Atf(
 				arg.AST,
-				"duplicate argument: parameter '%s' of func '%s'",
+				"duplicate argument: parameter '%s' of %s '%s'",
 				param.Name,
+				noun,
 				fnName,
 			).
 				WithNote("signature: " + signature))
@@ -102,7 +110,7 @@ func bindArguments[T antlr.ParserRuleContext](
 // trigger when binding by position. Reports an unknown name or out-of-range arg.
 func matchParam[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
-	fnName string,
+	noun, fnName string,
 	fnType types.Type,
 	arg symbol.Argument,
 	signature string,
@@ -112,7 +120,7 @@ func matchParam[T antlr.ParserRuleContext](
 		param, ok := fnType.Inputs.Get(arg.Name)
 		if !ok {
 			ctx.Diagnostics.Add(codes.FuncArgUnknown.Atf(arg.AST,
-				"unknown parameter: '%s' for func '%s'", arg.Name, fnName).
+				"unknown parameter: '%s' for %s '%s'", arg.Name, noun, fnName).
 				WithNote("signature: " + signature))
 			return types.Param{}, false
 		}
@@ -123,7 +131,8 @@ func matchParam[T antlr.ParserRuleContext](
 		if arg.Index == len(positional) {
 			ctx.Diagnostics.Add(codes.FuncArgExtra.Atf(
 				arg.AST,
-				"too many arguments: func '%s' takes at most %d",
+				"too many arguments: %s '%s' takes at most %d",
+				noun,
 				fnName,
 				len(positional),
 			).WithNote("signature: " + signature))
@@ -167,7 +176,7 @@ func parameterType[T antlr.ParserRuleContext](
 // its value type unless param is itself channel-typed.
 func checkArgType[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
-	fnName string,
+	noun, fnName string,
 	param types.Param,
 	arg symbol.Argument,
 	signature string,
@@ -177,12 +186,33 @@ func checkArgType[T antlr.ParserRuleContext](
 	if !argType.IsValid() {
 		argType = atypes.InferFromExpression(ctx.Child(arg.Expr))
 	}
-	if param.Type.Kind != types.KindChan {
+	switch {
+	case param.Type.Kind != types.KindChan:
 		argType = argType.UnwrapChan()
+	case argType.IsValid() && argType.Kind != types.KindChan:
+		ctx.Diagnostics.Add(codes.ChannelExpected.Atf(
+			arg.AST,
+			"argument for parameter '%s' of %s '%s' must be a channel",
+			param.Name, noun, fnName,
+		).WithNote(codes.ChannelNameNote))
+		return
 	}
 	paramType, check := param.Type, atypes.Check
-	// Lowering warns for a flow variable, which can be a constant.
-	if paramType.Unwrap().Kind != types.KindVariable {
+	// A constraint lets a literal take a series, as in `s + 1`, so it cannot reject a
+	// scalar for a series parameter.
+	if argType.IsValid() && paramType.Kind != types.KindVariable &&
+		(paramType.Kind == types.KindSeries) != (argType.Kind == types.KindSeries) {
+		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
+			arg.AST,
+			"type mismatch: expected %s, got %s in argument '%s' of '%s'",
+			paramType, argType, param.Name, fnName,
+		).WithNote("signature: " + signature))
+		return
+	}
+	// Lowering warns for a flow variable, which can be a constant. A channel parameter
+	// takes the channel and not a value, so nothing converts.
+	if paramType.Kind != types.KindChan &&
+		paramType.Unwrap().Kind != types.KindVariable {
 		converts, ok := CheckUnits(ctx, Write{
 			AST:           arg.AST,
 			Expr:          arg.Expr,

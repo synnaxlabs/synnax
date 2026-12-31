@@ -15,6 +15,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
 )
@@ -28,9 +29,9 @@ const limitStatusKey = "channel_limit"
 // limit also deletes the status.
 func (s *Service) ReportLimit(ctx context.Context) error {
 	var limitErr error
-	// The count is read in the transaction, which runs after each earlier write
-	// commits and updates the count.
-	err := s.db.WithTx(ctx, func(tx gorp.Tx) error {
+	// The count is read in the transaction, which runs after each earlier write commits
+	// and updates the count.
+	err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		limitErr = s.cfg.Limit(types.Uint20(s.CountLimited()))
 		w := s.cfg.Status.NewWriter(tx)
 		if limitErr == nil {
@@ -43,7 +44,7 @@ func (s *Service) ReportLimit(ctx context.Context) error {
 			Description: "The Core holds more channels than its license allows. " +
 				"Existing channels still work, but the Core refuses new channels. " +
 				"Delete channels, or activate a license that allows more. " +
-				limitErr.Error(),
+				stringer.Sentence(limitErr.Error()),
 			Time: telem.Now(),
 		})
 	})

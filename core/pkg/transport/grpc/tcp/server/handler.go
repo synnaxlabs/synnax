@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package server serves the TCP server routes that the C++ client calls over gRPC.
-// It translates requests and responses between protobuf and API types.
+// Package server serves the TCP server routes that the C++ client calls over gRPC. It
+// translates requests and responses between protobuf and API types.
 package server
 
 import (
@@ -19,8 +19,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/tcp/server"
 	"github.com/synnaxlabs/synnax/pkg/api/tcp/server/pb"
 	serverpb "github.com/synnaxlabs/synnax/pkg/service/tcp/server/pb"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
 )
 
 type (
@@ -54,10 +54,7 @@ func (createRequestTranslator) Backward(
 ) (server.CreateRequest, error) {
 	servers, err := serverpb.ServersFromPB(req.Servers)
 	if err != nil {
-		return server.CreateRequest{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, err.Error()),
-			"servers",
-		)
+		return server.CreateRequest{}, common.Invalid(err, "servers")
 	}
 	return server.CreateRequest{Servers: servers}, nil
 }
@@ -73,8 +70,8 @@ func (createResponseTranslator) Forward(
 	return &CreateResponse{Servers: servers}, nil
 }
 
-// New binds the TCP server routes that the C++ client calls to t and returns their
-// gRPC transport.
+// New binds the TCP server routes that the C++ client calls to t and returns their gRPC
+// transport.
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	create := &createServer{
 		RequestTranslator:  createRequestTranslator{},

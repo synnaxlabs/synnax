@@ -7,17 +7,35 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, type destructor, xy } from "@synnaxlabs/x";
+import { color, type destructor, errors, xy } from "@synnaxlabs/x";
 
-import type { Context } from "@/vis/render/context";
+import type { GLContext } from "@/vis/render/GLContext";
 
 const errorCompile = (msg: string): Error =>
   new Error(`failed to compile webgl program: ${msg}`);
 
-/** A general purpose compiler and utility container for workign with WebGL programs. */
+/**
+ * Calls create, which compiles programs on gl. Every compile on a lost context fails,
+ * so a failure then says nothing of the programs.
+ * @returns undefined when the context is lost. Compile again when it is restored.
+ * @throws {Error} if create throws on a live context.
+ */
+export const createPrograms = <T>(
+  gl: WebGL2RenderingContext,
+  create: () => T,
+): T | undefined => {
+  try {
+    return create();
+  } catch (e) {
+    if (gl.isContextLost()) return undefined;
+    throw errors.fromUnknown(e);
+  }
+};
+
+/** A general purpose compiler and utility container for working with WebGL programs. */
 export class GLProgram {
   /** The render context used by this program. */
-  readonly renderCtx: Context;
+  readonly renderCtx: GLContext;
   /** The underlying webgl program. */
   readonly prog: WebGLProgram;
   /** The code for the vertex shader. */
@@ -33,7 +51,7 @@ export class GLProgram {
    * @param vertShader - The vertex shader code.
    * @param fragShader - The fragment shader code.
    */
-  constructor(ctx: Context, vertShader: string, fragShader: string) {
+  constructor(ctx: GLContext, vertShader: string, fragShader: string) {
     this.renderCtx = ctx;
     const prog = ctx.gl.createProgram();
     if (prog == null) throw errorCompile("failed to create program");
@@ -52,6 +70,11 @@ export class GLProgram {
   /** Sets a uniform XY coordinate value. */
   uniformXY(name: string, value: xy.Crude): void {
     this.renderCtx.gl.uniform2fv(this.getUniformLoc(name), xy.couple(value));
+  }
+
+  /** Sets a uniform float value. */
+  uniformFloat(name: string, value: number): void {
+    this.renderCtx.gl.uniform1f(this.getUniformLoc(name), value);
   }
 
   /** Sets a uniform color value. */
@@ -73,6 +96,8 @@ export class GLProgram {
     this.compileShader(this.vertShader, gl.VERTEX_SHADER);
     this.compileShader(this.fragShader, gl.FRAGMENT_SHADER);
     gl.linkProgram(this.prog);
+    const linked = gl.getProgramParameter(this.prog, gl.LINK_STATUS) as GLboolean;
+    if (!linked) throw errorCompile(gl.getProgramInfoLog(this.prog) ?? "unknown");
   }
 
   private compileShader(shader: string, type: number): void {

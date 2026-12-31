@@ -22,6 +22,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -39,15 +41,16 @@ var (
 	rackSvc     *rack.Service
 )
 
+// shipped is the one record that every subject of rbacSvc can retrieve.
+var shipped = resource.ID{Type: resource.TypeTextStyle, Key: "shipped"}
+
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	db = DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		NameRules: channeltestutil.NameRules(),
-		DB:        db,
-	}))
+	groupSvc = channeltestutil.OpenGroups(ctx, db)
 	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+		Cipher:     secrettestutil.NewCipher(),
 		DB:         db,
 		WeakHashes: new(true),
 	}))
@@ -68,17 +71,18 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DriverRole: roles.Builtin.DriverKey,
 	}))
 	rbacSvc = MustSucceed(rbac.NewService(ctx, rbac.ServiceConfig{
-		DB:    db,
-		Roles: roles,
-		User:  userSvc,
-		Rack:  rackSvc,
+		DB:      db,
+		Roles:   roles,
+		User:    userSvc,
+		Rack:    rackSvc,
+		Shipped: []resource.ID{shipped},
 	}))
 	MustSucceed2(
 		user.ProvisionRoot(
 			ctx,
 			userSvc,
 			passwordSvc,
-			auth.Credentials{Username: "suite-root", Password: "p"},
+			auth.Credentials{Username: "suite-root", Password: "synnax-password"},
 			roles.Builtin.OwnerKey,
 		),
 	)

@@ -7,20 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel } from "@synnaxlabs/client";
+import { type channel, log } from "@synnaxlabs/client";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { box, dynamicWindow, staticWindow, xy } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useState } from "react";
 
 import { Aether } from "@/aether";
 import { LinePlot } from "@/lineplot";
+import { Log } from "@/log";
 import { table } from "@/table/aether";
 import { telem } from "@/telem/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { Value } from "@/vis/value";
 
-import type { Case as CaseSpec } from "./cases";
+import type { Case as CaseSpec, CaseName } from "./cases";
 import {
   CANVAS,
+  CONTEND_COLUMNS,
+  CONTEND_LINES,
+  CONTEND_PLOTS,
   LIVE_SPAN,
   TABLE_COLUMNS,
   TABLE_ROWS,
@@ -56,18 +61,25 @@ const useWidth = (resizing: boolean): number => {
 };
 
 interface PlotProps {
+  aetherKey: string;
   live: boolean;
   hover: boolean;
-  /** True when the plot's width changes on each animation frame. */
-  resizing: boolean;
+  width: number;
+  height: number;
   keys: channel.Key[];
 }
 
-const Plot = ({ live, hover, resizing, keys }: PlotProps): ReactElement => {
+const Plot = ({
+  aetherKey,
+  live,
+  hover,
+  width,
+  height,
+  keys,
+}: PlotProps): ReactElement => {
   const window = live ? dynamicWindow(LIVE_SPAN) : staticWindow(WEEK);
-  const width = useWidth(resizing);
   return (
-    <LinePlot.Frame aetherKey="plot" style={{ width, height: PLOT_HEIGHT }}>
+    <LinePlot.Frame aetherKey={aetherKey} style={{ width, height }}>
       <LinePlot.XAxis axisKey="x1" location="bottom" type="time">
         <LinePlot.YAxis axisKey="y1" location="left">
           {keys.map((key, i) => (
@@ -87,10 +99,49 @@ const Plot = ({ live, hover, resizing, keys }: PlotProps): ReactElement => {
   );
 };
 
+// One plot that fills the canvas.
+const Single = ({
+  name,
+  keys,
+}: {
+  name: CaseName;
+  keys: channel.Key[];
+}): ReactElement => {
+  const width = useWidth(name === "resize");
+  return (
+    <Plot
+      aetherKey="plot"
+      live={name === "live"}
+      hover={name === "hover"}
+      width={width}
+      height={PLOT_HEIGHT}
+      keys={keys}
+    />
+  );
+};
+
+// Live plots that each draw their own lines, with a tooltip on the first, so a hover
+// asks for the same frames as the data of every plot.
+const Contend = ({ keys }: { keys: channel.Key[] }): ReactElement => (
+  <Flex.Box x wrap gap={0}>
+    {Array.from({ length: CONTEND_PLOTS }, (_, i) => (
+      <Plot
+        key={i}
+        aetherKey={`plot-${i}`}
+        live
+        hover={i === 0}
+        width={PLOT_WIDTH / CONTEND_COLUMNS}
+        height={PLOT_HEIGHT / Math.ceil(CONTEND_PLOTS / CONTEND_COLUMNS)}
+        keys={keys.slice(i * CONTEND_LINES, (i + 1) * CONTEND_LINES)}
+      />
+    ))}
+  </Flex.Box>
+);
+
 interface ValueNodeProps {
   aetherKey: string;
   box: box.Box;
-  telem: telem.StringSourceSpec;
+  telem: telem.NumberSourceSpec;
   cell: boolean;
 }
 
@@ -99,7 +150,7 @@ const ValueNode = ({ aetherKey, box: b, telem: t, cell }: ValueNodeProps): null 
     aetherKey,
     box: b,
     telem: t,
-    level: cell ? "h5" : "p",
+    look: { size: cell ? 14 : 13, weight: 400 },
     location: { x: "center", y: "center" },
     clip: cell,
     borderRadius: cell ? 2 : undefined,
@@ -124,7 +175,7 @@ const cellBox = ({ count, columns }: Grid, i: number): box.Box => {
   );
 };
 
-// A schematic of values in which only the first changes: the rest show fixed text.
+// A schematic of values in which only the first changes: the rest show fixed numbers.
 const Values = ({ keys }: { keys: channel.Key[] }): ReactElement => {
   const { path } = Aether.useLifecycle({
     type: diagram.Diagram.TYPE,
@@ -141,8 +192,8 @@ const Values = ({ keys }: { keys: channel.Key[] }): ReactElement => {
           box={cellBox(grid, i)}
           telem={
             i === 0
-              ? Value.stringSource({ channel: keys[0] })
-              : telem.fixedString((i * 1.25).toFixed(2))
+              ? telem.streamChannelValue({ channel: keys[0] })
+              : telem.fixedNumber(i * 1.25)
           }
           cell={false}
         />
@@ -166,13 +217,25 @@ const Table = ({ keys }: { keys: channel.Key[] }): ReactElement => {
           key={key}
           aetherKey={`cell-${key}`}
           box={cellBox(grid, i)}
-          telem={Value.stringSource({ channel: key })}
+          telem={telem.streamChannelValue({ channel: key })}
           cell
         />
       ))}
     </Aether.Composite>
   );
 };
+
+const LOG_STYLE = { width: PLOT_WIDTH, height: PLOT_HEIGHT };
+
+// A log of one live channel that follows its newest entry, as the Console's log does
+// until a user scrolls up.
+const LiveLog = ({ keys }: { keys: channel.Key[] }): ReactElement => (
+  <Log.Base
+    telem={Log.streamMultiChannelLog({ channels: [] })}
+    channels={keys.map((key) => log.channelEntryZ.parse({ channel: key }))}
+    style={LOG_STYLE}
+  />
+);
 
 export interface CaseProps {
   spec: CaseSpec;
@@ -182,12 +245,7 @@ export interface CaseProps {
 export const Case = ({ spec: { name }, keys }: CaseProps): ReactElement => {
   if (name === "values") return <Values keys={keys} />;
   if (name === "table") return <Table keys={keys} />;
-  return (
-    <Plot
-      live={name === "live"}
-      hover={name === "hover"}
-      resizing={name === "resize"}
-      keys={keys}
-    />
-  );
+  if (name === "contend") return <Contend keys={keys} />;
+  if (name === "log") return <LiveLog keys={keys} />;
+  return <Single name={name} keys={keys} />;
 };

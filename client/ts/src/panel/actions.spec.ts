@@ -47,6 +47,7 @@ const split = (
 
 const state = (root: panel.Node): panel.Panel => ({
   key: "00000000-0000-0000-0000-000000000000",
+  handle: "panel",
   name: "panel",
   root,
 });
@@ -538,6 +539,19 @@ describe("reduceAll", () => {
         ]);
         expect(tabKeys(next.root)).toEqual([b, a]);
       });
+      it("should collapse a split whose sides both empty when its tabs move out", () => {
+        const { next } = panel.reduceAll(
+          state(split("x", 0.5, leaf(c), split("y", 0.5, leaf(a), leaf(b)))),
+          [
+            panel.insertTabs({
+              tabs: [viewTab(a), viewTab(b)],
+              targetLeaf: 2,
+            }),
+          ],
+        );
+        expect(next.root.variant).toEqual("leaf");
+        expect(tabKeys(next.root)).toEqual([c, a, b]);
+      });
     });
   });
 
@@ -646,30 +660,25 @@ describe("set of the name", () => {
   });
 });
 
-describe("group and project patches", () => {
-  const G1 = "11111111-1111-4111-8111-111111111111";
-  const G2 = "22222222-2222-4222-8222-222222222222";
-  it("should move the document into the group", () => {
-    const doc = state(leaf());
-    expect(
-      panel.reduceAll(doc, [panel.set({ path: ["group"], value: G1 })]).next.group,
-    ).toEqual(G1);
-  });
-  it("should move the document out of its group", () => {
-    const doc = { ...state(leaf()), group: G1 };
-    expect(
-      panel.reduceAll(doc, [panel.remove({ key: "group" })]).next.group,
-    ).toBeUndefined();
-  });
-  it("should restore the previous group through its inverse", () => {
-    const doc = { ...state(leaf()), group: G1 };
-    const { next, inverse } = panel.reduceAll(doc, [panel.remove({ key: "group" })]);
-    expect(panel.reduceAll(next, inverse).next.group).toEqual(G1);
+describe("project patches", () => {
+  const P1 = "11111111-1111-4111-8111-111111111111";
+  const P2 = "22222222-2222-4222-8222-222222222222";
+  it("should clear the project with a set of null, as the Core sends it", () => {
+    const doc = { ...state(leaf()), project: P1 };
+    const { next } = panel.reduceAll(doc, [
+      panel.set({ path: ["project"], value: null }),
+    ]);
+    expect(next).not.toHaveProperty("project");
   });
   it("should move the document into the project", () => {
-    const doc = { ...state(leaf("a")), project: G1 };
+    const doc = { ...state(leaf("a")), project: P1 };
     expect(
-      panel.reduceAll(doc, [panel.set({ path: ["project"], value: G2 })]).next.project,
-    ).toEqual(G2);
+      panel.reduceAll(doc, [panel.set({ path: ["project"], value: P2 })]).next.project,
+    ).toEqual(P2);
+  });
+  it("should refuse a set of a group", () => {
+    expect(() =>
+      panel.reduceAll(state(leaf()), [panel.set({ path: ["group"], value: P1 })]),
+    ).toThrow('no editable field at "group"');
   });
 });

@@ -14,6 +14,7 @@ from urllib.request import Request
 
 import pytest
 import synnax as sy
+from botocore.exceptions import ClientError
 from mypy_boto3_ssm.literals import CommandInvocationStatusType
 from mypy_boto3_ssm.type_defs import CommandPluginTypeDef
 
@@ -32,6 +33,9 @@ from agent_deploy import (
 )
 from scaler import SCALER_CMD
 
+# No test waits out a sleep of the script.
+pytestmark = pytest.mark.usefixtures("sleeps")
+
 COMMIT = "a" * 40
 UBUNTU = "i-0aaa"
 WINDOWS = "i-0bbb"
@@ -47,6 +51,7 @@ def instance(
     state: str = "running",
     runner: bool = True,
     agent: str | None = None,
+    spot: bool = False,
 ) -> dict:
     tags = {"Name": name}
     if runner:
@@ -58,6 +63,7 @@ def instance(
         "state": state,
         "running": state == "running",
         "windows": windows,
+        "spot": spot,
         "tags": tags,
     }
 
@@ -66,7 +72,8 @@ class Fleet:
     """Stands in for AWS: holds the instances, records the commands each one gets, and
     answers the statuses queued for an instance, the last one for good. A status of None
     is a command that SSM does not list yet. A started instance runs at the next look,
-    and SSM rejects an instance for the number of sends in rejections."""
+    and SSM rejects an instance for the number of sends in rejections. An instance in
+    refusals does not start, and raises its error."""
 
     def __init__(self, **instances: dict) -> None:
         self.found = {i.replace("_", "-"): info for i, info in instances.items()}
@@ -75,7 +82,7 @@ class Fleet:
         self.outputs: dict[str, str] = {}
         self.rejections: dict[str, int] = {}
         self.started: list[str] = []
-        self.full = False
+        self.refusals: dict[str, Exception] = {}
         self.ssm = {"us-east-2": self}
         self.ec2 = {"us-east-2": self}
 
@@ -86,8 +93,9 @@ class Fleet:
         return self.found
 
     def start_instances(self, *, InstanceIds: list[str]) -> None:
-        if self.full:
-            raise RuntimeError("InsufficientInstanceCapacity")
+        for iid in InstanceIds:
+            if iid in self.refusals:
+                raise self.refusals[iid]
         self.started.extend(InstanceIds)
         for iid in InstanceIds:
             self.found[iid]["state"] = "pending"
@@ -124,16 +132,12 @@ def send(
     )
 
 
+def refusal(code: str) -> ClientError:
+    return ClientError({"Error": {"Code": code}}, "StartInstances")
+
+
 def cache(*, state: str = "running", agent: str = "bazel_cache") -> dict:
     return instance("bazel-cache-grpc", state=state, runner=False, agent=agent)
-
-
-@pytest.fixture(autouse=True)
-def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[sy.TimeSpan]:
-    """The spans the script sleeps for, which take no time in any test."""
-    spans: list[sy.TimeSpan] = []
-    monkeypatch.setattr(sy, "sleep", spans.append)
-    return spans
 
 
 @pytest.fixture
@@ -279,18 +283,43 @@ class TestStart:
         assert fleet.started == []
         assert list(fleet.sent) == [WINDOWS]
 
+    @pytest.mark.parametrize("spot", [True, False])
+    def test_should_skip_a_runner_with_no_capacity_and_warn(
+        self, fleet: Fleet, capsys: pytest.CaptureFixture[str], spot: bool
+    ) -> None:
+        fleet.found[UBUNTU] = instance("ubuntu-build-new", state="stopped", spot=spot)
+        fleet.refusals[UBUNTU] = refusal("InsufficientInstanceCapacity")
+        assert send(fleet, start_stopped=True)
+        assert list(fleet.sent) == [WINDOWS]
+        out = capsys.readouterr().out
+        assert (
+            "i-0aaa ubuntu-build-new: not started, InsufficientInstanceCapacity\n"
+        ) in out
+        assert "\n::warning::AWS has no capacity to start i-0aaa. " in out
+        assert "Started" not in out
+
+    @pytest.mark.parametrize(
+        ("spot", "error", "reason"),
+        [
+            (False, "UnauthorizedOperation", "UnauthorizedOperation"),
+            (True, "UnauthorizedOperation", "UnauthorizedOperation"),
+            (True, None, "RuntimeError"),
+        ],
+    )
     def test_should_fail_a_runner_that_does_not_start(
         self,
         fleet: Fleet,
-        sleeps: list[sy.TimeSpan],
         capsys: pytest.CaptureFixture[str],
+        spot: bool,
+        error: str | None,
+        reason: str,
     ) -> None:
-        fleet.found[UBUNTU] = instance("ubuntu-build-new", state="stopped")
-        fleet.full = True
+        fleet.found[UBUNTU] = instance("ubuntu-build-new", state="stopped", spot=spot)
+        fleet.refusals[UBUNTU] = refusal(error) if error else RuntimeError("lost")
         assert not send(fleet, start_stopped=True)
-        assert "i-0aaa ubuntu-build-new: not started, RuntimeError\n" in (
-            capsys.readouterr().out
-        )
+        out = capsys.readouterr().out
+        assert f"i-0aaa ubuntu-build-new: not started, {reason}\n" in out
+        assert "::warning::" not in out
 
     def test_should_fail_a_runner_that_does_not_stop_in_time(
         self,
@@ -455,6 +484,20 @@ class TestScalerPaused:
         with scaler_paused(client):
             pass
         assert client.written(SCALER_CMD) == []
+
+    def test_should_say_that_a_scaler_that_was_off_stays_off(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with scaler_paused(Controller(False)):
+            pass
+        assert "scaler was off before the deploy" in capsys.readouterr().out
+
+    def test_should_say_nothing_about_a_scaler_that_was_on(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with scaler_paused(Controller()):
+            pass
+        assert "scaler was off" not in capsys.readouterr().out
 
     def test_should_turn_the_scaler_on_again_when_the_block_fails(self) -> None:
         client = Controller()

@@ -20,10 +20,11 @@ set -euo pipefail
 REPO=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}
 DIR=.github/rulesets
 # Keeps the fields a file sets. GitHub returns the rules in no fixed order.
+GH_API="$(dirname "$0")/gh_api.sh"
 NORMALIZE='{name, target, enforcement, conditions, bypass_actors,
     rules: (.rules | sort_by(.type))}'
 
-LIVE=$(gh api "repos/${REPO}/rulesets?includes_parents=false" --paginate \
+LIVE=$("$GH_API" "repos/${REPO}/rulesets?includes_parents=false" --paginate \
     --jq '.[] | "\(.id)\t\(.name)"')
 LIVE_NAMES=$(cut -f2 <<< "$LIVE" | sed '/^$/d' | sort)
 FILE_NAMES=$(jq -r .name "$DIR"/*.json | sort)
@@ -49,13 +50,14 @@ for FILE in "$DIR"/*.json; do
     [ -n "$ID" ] || continue
     if ! diff -u --label "$FILE" --label "GitHub ruleset $NAME" \
         <(jq -S "$NORMALIZE" "$FILE") \
-        <(gh api "repos/${REPO}/rulesets/${ID}" | jq -S "$NORMALIZE") >&2; then
+        <("$GH_API" "repos/${REPO}/rulesets/${ID}" | jq -S "$NORMALIZE") >&2; then
         STATUS=1
     fi
 done
 
 # Fork code reaches a runner only after a maintainer approves it.
-APPROVAL=$(gh api "repos/${REPO}/actions/permissions/fork-pr-contributor-approval" \
+APPROVAL=$("$GH_API" \
+    "repos/${REPO}/actions/permissions/fork-pr-contributor-approval" \
     --jq .approval_policy)
 if [ "$APPROVAL" != all_external_contributors ]; then
     echo "fork workflow approval is $APPROVAL, not all_external_contributors" >&2

@@ -62,6 +62,8 @@ const std::string_view STR_WAT = R"wat(
     (call $len (local.get 0)))
   (func (export "from_oob") (result i32)
     (call $from_lit (i32.const 65530) (i32.const 100)))
+  (func (export "from_wrapped") (result i32)
+    (call $from_lit (i32.const 0xFFFFFF00) (i32.const 0x200)))
   (func (export "call_from_i32") (param i32) (result i32)
     (call $from_i32 (local.get 0)))
   (func (export "call_from_u32") (param i32) (result i32)
@@ -116,6 +118,12 @@ struct StrModuleFixture {
         return std::get<wasmtime::Func>(instance.get(store, name).value());
     }
 
+    /// @returns the first result of the function name, called with args.
+    wasmtime::Val
+    call(const std::string &name, const std::vector<wasmtime::Val> &args = {}) {
+        return this->get_func(name).call(this->store, args).unwrap()[0];
+    }
+
     void write_spec(const std::string &spec) {
         const auto mem_span = memory.data(store);
         auto *mem = const_cast<uint8_t *>(mem_span.data());
@@ -132,87 +140,78 @@ private:
 
 TEST(StrModule, FromLiteralCreatesStringFromWasmMemory) {
     StrModuleFixture f;
-    auto make_hello = f.get_func("make_hello");
-    auto result = make_hello.call(f.store, {}).unwrap();
-    const auto handle = result[0].i32();
+    const auto result = f.call("make_hello");
+    const auto handle = result.i32();
     EXPECT_GT(handle, 0);
     EXPECT_EQ(f.state->get(handle), "hello");
 }
 
 TEST(StrModule, FromLiteralReturnsZeroForOutOfBounds) {
     StrModuleFixture f;
-    auto from_oob = f.get_func("from_oob");
-    auto result = from_oob.call(f.store, {}).unwrap();
-    EXPECT_EQ(result[0].i32(), 0);
+    const auto result = f.call("from_oob");
+    EXPECT_EQ(result.i32(), 0);
+}
+
+/// @brief it should return no string when the end of the literal is past the last
+/// 32-bit address.
+TEST(StrModule, FromLiteralReturnsZeroForAnEndPastTheAddressSpace) {
+    StrModuleFixture f;
+    EXPECT_EQ(f.call("from_wrapped").i32(), 0);
 }
 
 TEST(StrModule, ConcatCombinesTwoStrings) {
     StrModuleFixture f;
-    auto h1_result = f.get_func("make_hello").call(f.store, {}).unwrap();
-    auto h2_result = f.get_func("make_world").call(f.store, {}).unwrap();
-    const auto h1 = h1_result[0].i32();
-    const auto h2 = h2_result[0].i32();
+    const auto h1 = f.call("make_hello").i32();
+    const auto h2 = f.call("make_world").i32();
 
-    auto concat_fn = f.get_func("concat_handles");
-    auto result = concat_fn.call(f.store, {wasmtime::Val(h1), wasmtime::Val(h2)})
-                      .unwrap();
-    const auto concat_handle = result[0].i32();
+    const auto result = f.call(
+        "concat_handles",
+        {wasmtime::Val(h1), wasmtime::Val(h2)}
+    );
+    const auto concat_handle = result.i32();
     EXPECT_EQ(f.state->get(concat_handle), "hello world");
 }
 
 TEST(StrModule, EqualReturnsTrueForIdenticalStrings) {
     StrModuleFixture f;
-    auto h1_result = f.get_func("make_hello").call(f.store, {}).unwrap();
-    auto h2_result = f.get_func("make_hello").call(f.store, {}).unwrap();
-    const auto h1 = h1_result[0].i32();
-    const auto h2 = h2_result[0].i32();
+    const auto h1 = f.call("make_hello").i32();
+    const auto h2 = f.call("make_hello").i32();
 
-    auto equal_fn = f.get_func("equal_handles");
-    auto result = equal_fn.call(f.store, {wasmtime::Val(h1), wasmtime::Val(h2)})
-                      .unwrap();
-    EXPECT_EQ(result[0].i32(), 1);
+    const auto result = f.call("equal_handles", {wasmtime::Val(h1), wasmtime::Val(h2)});
+    EXPECT_EQ(result.i32(), 1);
 }
 
 TEST(StrModule, EqualReturnsFalseForDifferentStrings) {
     StrModuleFixture f;
-    auto h1_result = f.get_func("make_hello").call(f.store, {}).unwrap();
-    auto h2_result = f.get_func("make_world").call(f.store, {}).unwrap();
-    const auto h1 = h1_result[0].i32();
-    const auto h2 = h2_result[0].i32();
+    const auto h1 = f.call("make_hello").i32();
+    const auto h2 = f.call("make_world").i32();
 
-    auto equal_fn = f.get_func("equal_handles");
-    auto result = equal_fn.call(f.store, {wasmtime::Val(h1), wasmtime::Val(h2)})
-                      .unwrap();
-    EXPECT_EQ(result[0].i32(), 0);
+    const auto result = f.call("equal_handles", {wasmtime::Val(h1), wasmtime::Val(h2)});
+    EXPECT_EQ(result.i32(), 0);
 }
 
 TEST(StrModule, EqualReturnsFalseForInvalidHandle) {
     StrModuleFixture f;
-    auto h1_result = f.get_func("make_hello").call(f.store, {}).unwrap();
-    const auto h1 = h1_result[0].i32();
+    const auto h1 = f.call("make_hello").i32();
 
-    auto equal_fn = f.get_func("equal_handles");
-    auto result = equal_fn
-                      .call(f.store, {wasmtime::Val(h1), wasmtime::Val(int32_t{999})})
-                      .unwrap();
-    EXPECT_EQ(result[0].i32(), 0);
+    const auto result = f.call(
+        "equal_handles",
+        {wasmtime::Val(h1), wasmtime::Val(int32_t{999})}
+    );
+    EXPECT_EQ(result.i32(), 0);
 }
 
 TEST(StrModule, LenReturnsCorrectLength) {
     StrModuleFixture f;
-    auto h_result = f.get_func("make_hello").call(f.store, {}).unwrap();
-    const auto h = h_result[0].i32();
+    const auto h = f.call("make_hello").i32();
 
-    auto len_fn = f.get_func("len_handle");
-    auto result = len_fn.call(f.store, {wasmtime::Val(h)}).unwrap();
-    EXPECT_EQ(result[0].i64(), 5);
+    const auto result = f.call("len_handle", {wasmtime::Val(h)});
+    EXPECT_EQ(result.i64(), 5);
 }
 
 template<typename ValT>
 static std::string call_from(StrModuleFixture &f, const std::string &fn_name, ValT v) {
-    auto fn = f.get_func(fn_name);
-    auto result = fn.call(f.store, {wasmtime::Val(v)}).unwrap();
-    return f.state->get(result[0].i32());
+    return f.state->get(f.call(fn_name, {wasmtime::Val(v)}).i32());
 }
 
 TEST(StrModule, FromI32FormatsSignedIntegers) {
@@ -379,15 +378,13 @@ static std::string call_format(
     const std::string &spec
 ) {
     f.write_spec(spec);
-    auto fn = f.get_func(fn_name);
-    auto result = fn.call(
-                        f.store,
-                        {wasmtime::Val(v),
-                         wasmtime::Val(static_cast<int32_t>(SPEC_OFFSET)),
-                         wasmtime::Val(static_cast<int32_t>(spec.size()))}
+    return f.state->get(f.call(
+                             fn_name,
+                             {wasmtime::Val(v),
+                              wasmtime::Val(static_cast<int32_t>(SPEC_OFFSET)),
+                              wasmtime::Val(static_cast<int32_t>(spec.size()))}
     )
-                      .unwrap();
-    return f.state->get(result[0].i32());
+                            .i32());
 }
 
 TEST(StrModule, FormatI32MatchesGoFmtSprintf) {
@@ -414,6 +411,27 @@ TEST(StrModule, FormatI32MatchesGoFmtSprintf) {
     EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 65, "c"), "A");
 }
 
+/// @brief it should apply the 0 and + flags to the rune verbs %c and %q as Go's fmt
+/// does.
+TEST(StrModule, FormatRuneFlagsMatchGoFmtSprintf) {
+    StrModuleFixture f;
+    const auto fmt = [&f](const int32_t v, const std::string &spec) {
+        return call_format<int32_t>(f, "call_format_i32", v, spec);
+    };
+    EXPECT_EQ(fmt(65, "05c"), "0000A");
+    EXPECT_EQ(fmt(65, "-05c"), "A    ");
+    EXPECT_EQ(fmt(65, "08q"), "00000'A'");
+    EXPECT_EQ(fmt(0xE9, "06q"), "000'\xC3\xA9'");
+    EXPECT_EQ(fmt(0xE9, "q"), "'\xC3\xA9'");
+    EXPECT_EQ(fmt(0xE9, "+q"), "'\\u00e9'");
+    EXPECT_EQ(fmt(0x1F600, "+q"), "'\\U0001f600'");
+    EXPECT_EQ(fmt(0xD800, "q"), "'\xEF\xBF\xBD'");
+    EXPECT_EQ(fmt(0xD800, "+q"), "'\\ufffd'");
+    EXPECT_EQ(fmt(0x110000, "+q"), "'\\ufffd'");
+    EXPECT_EQ(fmt(-1, "q"), "'\xEF\xBF\xBD'");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_u32", -1, "+q"), "'\\ufffd'");
+}
+
 TEST(StrModule, FormatU32MatchesGoFmtSprintf) {
     StrModuleFixture f;
     EXPECT_EQ(call_format<int32_t>(f, "call_format_u32", 255, "x"), "ff");
@@ -434,6 +452,26 @@ TEST(StrModule, FormatU32MatchesGoFmtSprintf) {
         ),
         "ffffffff"
     );
+}
+
+/// @brief it should apply the 0 flag, the # flag, and a zero precision to integers as
+/// Go's fmt does.
+TEST(StrModule, FormatIntFlagsMatchGoFmtSprintf) {
+    StrModuleFixture f;
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 1, "#08x"), "0x00000001");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", -42, "#08x"), "-0x000002a");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_u32", 5, "#08b"), "0b00000101");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 42, "08O"), "0o00000052");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 42, "#O"), "0o052");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 0, "#O"), "0o0");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 8, "#.3o"), "010");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 8, "#08o"), "00000010");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 0, "+.0d"), "");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 0, "#5.0x"), "     ");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 65, "04c"), "000A");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 65, "-04c"), "A   ");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 42, "-08x"), "2a      ");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 42, "08.3x"), "     02a");
 }
 
 TEST(StrModule, FormatI64MatchesGoFmtSprintf) {
@@ -542,6 +580,38 @@ TEST(FormatFloatValue, FormatsEveryVerbWithAndWithoutAlt) {
     EXPECT_EQ(format_float_value("#.3G", 1e-7), "1.00E-07");
 }
 
+/// @brief it should keep a decimal point and 6 significant digits for %#g with no
+/// precision, as Go's fmt does.
+TEST(StrModule, FormatFloatSharpGMatchesGoFmtSprintf) {
+    StrModuleFixture f;
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 1.5, "#g"), "1.50000");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", -2.25, "#g"), "-2.25000");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 0.0, "#g"), "0.00000");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 123456.0, "#g"), "123456.");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 0.000123, "#g"), "0.000123000");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 1e6, "#G"), "1.00000E+06");
+    EXPECT_EQ(
+        call_format<double>(f, "call_format_f64", 1234567.89, "#g"),
+        "1.23456789e+06"
+    );
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 5e-324, "#g"), "5.00000e-324");
+    EXPECT_EQ(call_format<float>(f, "call_format_f32", 0.1f, "#10g"), "  0.100000");
+}
+
+/// @brief it should keep the trailing zeros of %#g with a precision when rounding adds
+/// a digit, as Go's fmt does.
+TEST(StrModule, FormatFloatSharpGKeepsZerosWhenRoundingAddsADigit) {
+    StrModuleFixture f;
+    EXPECT_EQ(
+        call_format<double>(f, "call_format_f64", 999999.5, "#.6g"),
+        "1.00000e+06"
+    );
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 999.5, "#.3G"), "1.00E+03");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", -999.5, "#8.3g"), "-1.00e+03");
+    EXPECT_EQ(call_format<float>(f, "call_format_f32", 999.5f, "#.3g"), "1.00e+03");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 9.5, "#.0g"), "1.e+01");
+}
+
 /// @brief it should return an empty string for a verb that is not a float verb.
 TEST(FormatFloatValue, ReturnsEmptyForUnknownVerb) {
     EXPECT_EQ(format_float_value(".2d", 1.0), "");
@@ -567,15 +637,13 @@ TEST(StrModule, FormatF64HandlesNaNAndInfinity) {
 static std::string
 call_format_str(StrModuleFixture &f, int32_t handle, const std::string &spec) {
     f.write_spec(spec);
-    auto fn = f.get_func("call_format_str");
-    auto result = fn.call(
-                        f.store,
-                        {wasmtime::Val(handle),
-                         wasmtime::Val(static_cast<int32_t>(SPEC_OFFSET)),
-                         wasmtime::Val(static_cast<int32_t>(spec.size()))}
+    return f.state->get(f.call(
+                             "call_format_str",
+                             {wasmtime::Val(handle),
+                              wasmtime::Val(static_cast<int32_t>(SPEC_OFFSET)),
+                              wasmtime::Val(static_cast<int32_t>(spec.size()))}
     )
-                      .unwrap();
-    return f.state->get(result[0].i32());
+                            .i32());
 }
 
 TEST(StrModule, FormatStringWithSVerbPassesThrough) {
@@ -605,6 +673,37 @@ TEST(StrModule, FormatStringWithQVerbQuotesGoStyle) {
     EXPECT_EQ(call_format_str(f, static_cast<int32_t>(h_empty), "q"), "\"\"");
 }
 
+/// @brief it should apply the 0, #, and + flags and escape invalid UTF-8 in string
+/// specs as Go's fmt does.
+TEST(StrModule, FormatStringFlagsMatchGoFmtSprintf) {
+    StrModuleFixture f;
+    const auto fmt = [&f](const std::string &v, const std::string &spec) {
+        return call_format_str(f, static_cast<int32_t>(f.state->create(v)), spec);
+    };
+    EXPECT_EQ(fmt("a", "05s"), "0000a");
+    EXPECT_EQ(fmt("a", "08q"), "00000\"a\"");
+    EXPECT_EQ(fmt("a", "-05s"), "a    ");
+    EXPECT_EQ(fmt("h\xC3\xA9llo", "#q"), "`h\xC3\xA9llo`");
+    EXPECT_EQ(fmt("a\tb", "#q"), "`a\tb`");
+    EXPECT_EQ(fmt("a`b", "#q"), "\"a`b\"");
+    EXPECT_EQ(fmt("a\nb", "#q"), "\"a\\nb\"");
+    EXPECT_EQ(fmt("\xFF", "#q"), "\"\\xff\"");
+    EXPECT_EQ(fmt("h\xC3\xA9llo", "+q"), "\"h\\u00e9llo\"");
+    EXPECT_EQ(fmt("\xF0\x9F\x98\x80", "+q"), "\"\\U0001f600\"");
+    EXPECT_EQ(fmt("\xE6\x97\xA5\xE6\x9C\xAC", "q"), "\"\xE6\x97\xA5\xE6\x9C\xAC\"");
+    EXPECT_EQ(fmt("\xFF", "q"), "\"\\xff\"");
+    EXPECT_EQ(fmt("a\xE2\x82", "q"), "\"a\\xe2\\x82\"");
+    EXPECT_EQ(fmt("\xED\xA0\x80", "q"), "\"\\xed\\xa0\\x80\"");
+    EXPECT_EQ(fmt("\xC0\xAF", "q"), "\"\\xc0\\xaf\"");
+    EXPECT_EQ(
+        fmt("\x80"
+            "abc",
+            ".1s"),
+        "\x80"
+    );
+    EXPECT_EQ(fmt("\x80", "3s"), "  \x80");
+}
+
 TEST(StrModule, FormatStringWithXVerbHexEncodesBytes) {
     StrModuleFixture f;
     const auto handle = f.state->create("abc");
@@ -613,6 +712,36 @@ TEST(StrModule, FormatStringWithXVerbHexEncodesBytes) {
     const auto h_full = f.state->create(std::string("\xDE\xAD", 2));
     EXPECT_EQ(call_format_str(f, static_cast<int32_t>(h_full), "x"), "dead");
     EXPECT_EQ(call_format_str(f, static_cast<int32_t>(h_full), "X"), "DEAD");
+}
+
+/// @brief it should apply precision and the # and space flags to %x of a string as
+/// Go's fmt does.
+TEST(StrModule, FormatStringHexFlagsMatchGoFmtSprintf) {
+    StrModuleFixture f;
+    const auto h = static_cast<int32_t>(f.state->create("abc"));
+    EXPECT_EQ(call_format_str(f, h, ".2x"), "6162");
+    EXPECT_EQ(call_format_str(f, h, ".0x"), "");
+    EXPECT_EQ(call_format_str(f, h, "5.0x"), "     ");
+    EXPECT_EQ(call_format_str(f, h, "#x"), "0x616263");
+    EXPECT_EQ(call_format_str(f, h, "#X"), "0X616263");
+    EXPECT_EQ(call_format_str(f, h, "#.1x"), "0x61");
+    EXPECT_EQ(call_format_str(f, h, " x"), "61 62 63");
+    EXPECT_EQ(call_format_str(f, h, "# X"), "0X61 0X62 0X63");
+    EXPECT_EQ(call_format_str(f, h, "-# 16x"), "0x61 0x62 0x63  ");
+    EXPECT_EQ(call_format_str(f, 0, "#4x"), "    ");
+}
+
+/// @brief it should pad strings with zeros for the 0 flag as Go's fmt does.
+TEST(StrModule, FormatStringZeroFlagMatchesGoFmtSprintf) {
+    StrModuleFixture f;
+    const auto h = static_cast<int32_t>(f.state->create("ab"));
+    EXPECT_EQ(call_format_str(f, h, "05s"), "000ab");
+    EXPECT_EQ(call_format_str(f, h, "05.1s"), "0000a");
+    EXPECT_EQ(call_format_str(f, h, "-05s"), "ab   ");
+    EXPECT_EQ(call_format_str(f, h, "05q"), "0\"ab\"");
+    EXPECT_EQ(call_format_str(f, h, "08x"), "00006162");
+    const auto h_utf8 = static_cast<int32_t>(f.state->create("h\xC3\xA9"));
+    EXPECT_EQ(call_format_str(f, h_utf8, "04s"), "00h\xC3\xA9");
 }
 
 TEST(FormatSpec, ParsesAllSpecComponents) {

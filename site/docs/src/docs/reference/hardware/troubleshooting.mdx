@@ -7,7 +7,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Edition } from "@/components/edition";
 import { Problem } from "@/components/problem";
 import { Releases } from "@/components/releases";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Find the message or symptom that you see, then follow its fix. Each command runs from
@@ -80,6 +80,29 @@ configure task", with this text in the description.
 
 </Edition.Enterprise>
 
+### `Driver needs an update`
+
+<Edition.Enterprise>
+
+<Problem.Body>
+<Problem.Cause>
+
+The Core moved to another minor version while the Driver ran, such as after a Core
+update. The Driver keeps the tasks that run, starts no new ones, and sends their data to
+the Core only after it restarts. Until then, the Console cannot start or stop its tasks.
+
+</Problem.Cause>
+<Problem.Fix>
+
+1. Install the Driver release that matches the version of the Core. See
+   [install the Driver](/reference/enterprise/driver/install).
+2. When the tasks can stop, [restart the Driver](#restart-the-driver).
+
+</Problem.Fix>
+</Problem.Body>
+
+</Edition.Enterprise>
+
 ### `No response to the start command`
 
 <Problem.Body>
@@ -89,6 +112,9 @@ The Driver did not answer the command in 10 seconds. The Driver is running, but 
 device takes too long to start or stop. When a start runs for 60 seconds, the status
 also says "Still working after 1m.", and the Driver keeps working on the command. A
 second start joins the start that runs, so starting the task again does not help.
+
+If the description says that the Driver was away from the Core, the command may be lost.
+The Driver is back, so send the command again.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -186,9 +212,10 @@ hardware** under it. Click it to connect the device and select it.
 </Problem.Cause>
 <Problem.Fix>
 
-- **NI device** -> the Driver skips a device that has no name in NI MAX. Give the device
-  a name in NI MAX. The Driver also skips CompactRIO controllers, but it finds the
-  modules in them.
+- **NI device** -> the Driver finds only the devices that NI-DAQmx or NI PXI Platform
+  Services lists, and skips a device that has no name in NI MAX. Add a network device in
+  NI MAX, and give each device a name there. The Driver also skips CompactRIO
+  controllers, but it finds the modules in them.
 - **Vendor software** -> NI devices need NI-DAQmx, LabJack devices need LJM, and
   EtherCAT on Windows needs Npcap. See the setup page of the integration. NI and LabJack
   devices show after the next scan. After you install Npcap,
@@ -197,8 +224,8 @@ hardware** under it. Click it to connect the device and select it.
   work on NI Linux Real-Time. See
   [supported integrations](/reference/hardware#supported-integrations).
 - **LabJack on the network** -> the Driver can take about a minute to find it.
-- **Modbus, OPC UA, HTTP, serial, TCP, and UDP** -> the Driver does not look for these
-  devices. Connect them by hand. See
+- **Allen-Bradley, Modbus, OPC UA, HTTP, serial, TCP, UDP, WebSocket, and RTSP** ->
+  Synnax does not look for these devices. Connect them by hand. See
   [connect a device](/reference/hardware/devices#connect-a-device).
 
 </Problem.Fix>
@@ -225,7 +252,7 @@ The Driver no longer finds a device that it found before.
 <Problem.Body>
 <Problem.Cause>
 
-The Driver cannot connect to a Modbus, OPC UA, HTTP, TCP, or serial device.
+The Driver cannot connect to a Modbus, OPC UA, HTTP, TCP, WebSocket, or serial device.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -258,8 +285,8 @@ for example "LabJack LJM shared library is not installed".
 1. Install the library from the link in the description. Restart the computer if the
    installer asks.
 2. For Npcap (EtherCAT), [restart the Driver](#restart-the-driver). The Driver looks for
-   Npcap only when it starts. The Driver loads NI-DAQmx, NI System Configuration, and
-   LJM each time it needs them, so these libraries need no restart.
+   Npcap only when it starts. The Driver loads NI-DAQmx, NI System Configuration, LJM,
+   and Kvaser CANlib each time it needs them, so these libraries need no restart.
 3. Start the task again.
 
 </Problem.Fix>
@@ -325,6 +352,25 @@ If the task was running, it keeps running with its old configuration.
 <Problem.Fix>
 
 Review the task in the task tab, then start it again.
+
+</Problem.Fix>
+</Problem.Body>
+
+### `Dropped command` or `Skipped earlier commands`
+
+<Problem.Body>
+<Problem.Cause>
+
+The hardware took no commands for a time, such as after a lost connection. A write task
+drops a command that waited more than 5 seconds, and sends only the newest command of
+each channel. See
+[commands during an outage](/reference/hardware/tasks#commands-during-an-outage).
+
+</Problem.Cause>
+<Problem.Fix>
+
+Fix the connection. Check the state of the hardware, then send the command again. The
+warning clears when the hardware takes a command on each channel that it names.
 
 </Problem.Fix>
 </Problem.Body>

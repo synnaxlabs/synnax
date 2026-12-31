@@ -11,7 +11,8 @@
 // A record marks the field that holds its group with @group. scope names the scope of
 // the groups that can hold the record, and pinned says that the top parent of the group
 // must be the record's holder, or none when the record has no holder. namespaced says
-// that the names of the records and the groups in one group are unique.
+// that the names of the records and the groups in one group are unique. tiered says
+// that a group of the scope can sit directly under a project.
 package group
 
 import (
@@ -46,6 +47,8 @@ type Member struct {
 	// Namespaced is true when the names of the records and the groups in one group are
 	// unique.
 	Namespaced bool
+	// Tiered is true when a group of the scope can sit directly under a project.
+	Tiered bool
 	// Record is the record type, and Field is its field that holds its group.
 	Record resolution.Type
 	Field  resolution.Field
@@ -100,6 +103,9 @@ func Extract(table *resolution.Table) (*Data, error) {
 	if err := checkNamespaced(data.Members); err != nil {
 		return nil, err
 	}
+	if err := checkTiered(data.Members); err != nil {
+		return nil, err
+	}
 	return data, nil
 }
 
@@ -125,6 +131,37 @@ func checkNamespaced(members []Member) error {
 			return errors.Newf(
 				"@group namespaced must mark every member of scope %s or none: %s "+
 					"and %s differ",
+				scope,
+				first.Record.QualifiedName,
+				m.Record.QualifiedName,
+			)
+		}
+	}
+	return nil
+}
+
+// checkTiered returns an error when the members of one scope differ on tiered, since
+// the mark says where the groups of the scope can sit, or when a tiered member is
+// pinned, since its groups then sit under its holder.
+func checkTiered(members []Member) error {
+	tiered := make(map[string]Member)
+	for _, m := range members {
+		if m.Tiered && m.Pinned {
+			return errors.Newf(
+				"%s: @group tiered cannot go with pinned",
+				m.Record.QualifiedName,
+			)
+		}
+		scope := m.Scope.StringValue()
+		first, ok := tiered[scope]
+		if !ok {
+			tiered[scope] = m
+			continue
+		}
+		if first.Tiered != m.Tiered {
+			return errors.Newf(
+				"@group tiered must mark every member of scope %s or none: %s and %s "+
+					"differ",
 				scope,
 				first.Record.QualifiedName,
 				m.Record.QualifiedName,
@@ -182,18 +219,9 @@ func newMember(
 	for _, expr := range domain.Expressions {
 		switch expr.Name {
 		case "scope":
-			if len(expr.Values) != 1 {
-				return Member{}, errors.Newf(
-					"@group needs one value for scope, not %d", len(expr.Values),
-				)
-			}
-			scope, ok := enumMember(data.Enum, valueOf(expr.Values[0]))
-			if !ok {
-				return Member{}, errors.Newf(
-					"@group has scope %s, which %s does not hold",
-					valueOf(expr.Values[0]),
-					data.Enum.QualifiedName,
-				)
+			scope, err := scopeOf(expr, data.Enum)
+			if err != nil {
+				return Member{}, err
 			}
 			m.Scope = scope
 		case "pinned":
@@ -212,6 +240,11 @@ func newMember(
 				)
 			}
 			m.Namespaced = true
+		case "tiered":
+			if len(expr.Values) > 0 {
+				return Member{}, errors.New("@group needs no value for tiered")
+			}
+			m.Tiered = true
 		default:
 			return Member{}, errors.Newf("@group has unknown expression %s", expr.Name)
 		}
@@ -219,23 +252,34 @@ func newMember(
 	if m.Scope.Name == "" {
 		return Member{}, errors.New("@group needs a scope")
 	}
+	var err error
+	if m.Type, err = resourceTypeOf(typ, data.Enum); err != nil {
+		return Member{}, err
+	}
+	return m, nil
+}
+
+// resourceTypeOf returns the member of enum that the @resource type of typ names.
+func resourceTypeOf(typ, enum resolution.Type) (resolution.EnumValue, error) {
 	var name string
 	if expr, ok := typ.Domains["resource"].Expressions.Find("type"); ok &&
 		len(expr.Values) > 0 {
 		name = valueOf(expr.Values[0])
 	}
 	if name == "" {
-		return Member{}, errors.New("@group needs a type with a @resource type")
-	}
-	var ok bool
-	if m.Type, ok = enumMember(data.Enum, name); !ok {
-		return Member{}, errors.Newf(
-			"@group has resource type %s, which %s does not hold",
-			name,
-			data.Enum.QualifiedName,
+		return resolution.EnumValue{}, errors.New(
+			"@group needs a type with a @resource type",
 		)
 	}
-	return m, nil
+	member, ok := enumMember(enum, name)
+	if !ok {
+		return resolution.EnumValue{}, errors.Newf(
+			"@group has resource type %s, which %s does not hold",
+			name,
+			enum.QualifiedName,
+		)
+	}
+	return member, nil
 }
 
 // hasNameField reports whether typ has a string field named name.
@@ -257,6 +301,27 @@ func keyName(typ resolution.Type, table *resolution.Table) string {
 		}
 	}
 	return ""
+}
+
+// scopeOf returns the member of enum that the scope expression expr names.
+func scopeOf(
+	expr resolution.Expression,
+	enum resolution.Type,
+) (resolution.EnumValue, error) {
+	if len(expr.Values) != 1 {
+		return resolution.EnumValue{}, errors.Newf(
+			"@group needs one value for scope, not %d", len(expr.Values),
+		)
+	}
+	scope, ok := enumMember(enum, valueOf(expr.Values[0]))
+	if !ok {
+		return resolution.EnumValue{}, errors.Newf(
+			"@group has scope %s, which %s does not hold",
+			valueOf(expr.Values[0]),
+			enum.QualifiedName,
+		)
+	}
+	return scope, nil
 }
 
 // enumMember returns the member of enum whose value is value.

@@ -12,8 +12,11 @@ package types
 import (
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/doc"
+	"github.com/synnaxlabs/oracle/domain/sensitive"
 	"github.com/synnaxlabs/oracle/internal/casing"
+	"github.com/synnaxlabs/oracle/plugin/py/keywords"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
 	"github.com/synnaxlabs/oracle/resolution"
 )
@@ -28,6 +31,9 @@ type unionData struct {
 	Doc string
 	// DiscName is the discriminator field name (e.g. "type").
 	DiscName string
+	// DiscAlias is the wire name of the discriminator when DiscName escapes it, or
+	// empty.
+	DiscAlias string
 	// Field is the name pydantic's Field is imported as.
 	Field string
 	// Variants lists every variant in declaration order.
@@ -51,6 +57,8 @@ type unionVariantData struct {
 	// model. Populated only for inline variants, whose Synthetic payload has
 	// no standalone model to inherit.
 	Fields []fieldData
+	// ModelConfig is the pydantic model_config of the variant, or empty for none.
+	ModelConfig string
 }
 
 // processUnion builds the template view for a discriminated union. Each variant
@@ -72,46 +80,93 @@ func processUnion(
 		DiscName: fieldName(form.Discriminator),
 		Field:    field,
 	}
+	if wire := casing.FieldSnake(form.Discriminator); wire != ud.DiscName {
+		ud.DiscAlias = wire
+	}
 	for _, v := range form.Variants {
-		vd := unionVariantData{
-			ClassName: casing.VariantTypeName(ud.Name, v.Name),
-			Value:     v.Name,
-			Doc:       doc.Get(v.Domains),
-		}
-		inherited, declared := resolver.VariantBases(form, v, "py", table)
-		for _, ext := range inherited {
-			if parent, ok := ext.Resolve(table); ok {
-				vd.Parents = append(
-					vd.Parents,
-					buildExtendsExpr(ext, parent, table, data),
-				)
-			}
-		}
-		if payload, ok := v.Type.Resolve(table); ok {
-			if v.Inline {
-				pform := resolution.MustForm[resolution.StructForm](payload)
-				parents := resolution.InheritedFields(
-					append(slices.Clone(form.Extends), pform.Extends...), table,
-				)
-				for _, f := range append(slices.Clone(declared), pform.Fields...) {
-					if pf, ok := parents[f.Name]; ok {
-						f = resolution.MergeOverrideField(pf, f)
-					}
-					vd.Fields = append(vd.Fields,
-						processField(f, table, data, nil))
-				}
-			} else {
-				vd.Parents = append(
-					vd.Parents,
-					buildExtendsExpr(v.Type, payload, table, data),
-				)
-			}
-		}
-		if len(vd.Parents) == 0 {
-			data.imports.addPydantic("BaseModel")
-			vd.Parents = append(vd.Parents, "BaseModel")
-		}
-		ud.Variants = append(ud.Variants, vd)
+		ud.Variants = append(ud.Variants, processVariant(ud, form, v, table, data))
 	}
 	return ud
+}
+
+// processVariant builds the template view for the variant v of the union ud.
+func processVariant(
+	ud unionData,
+	form resolution.UnionForm,
+	v resolution.UnionVariant,
+	table *resolution.Table,
+	data *templateData,
+) unionVariantData {
+	vd := unionVariantData{
+		ClassName: casing.VariantTypeName(ud.Name, v.Name),
+		Value:     v.Name,
+		Doc:       doc.Get(v.Domains),
+	}
+	inherited, declared := resolver.VariantBases(form, v, "py", table)
+	hides := sensitive.InRef(v.Type, table) || sensitive.InFields(declared, table)
+	parents := inherited
+	if !v.Inline {
+		parents = append(slices.Clone(inherited), v.Type)
+	}
+	for _, ext := range inherited {
+		if parent, ok := ext.Resolve(table); ok {
+			vd.Parents = append(
+				vd.Parents,
+				buildExtendsExpr(ext, parent, table, data),
+			)
+		}
+	}
+	addPayload(&vd, form, v, declared, table, data)
+	hasAlias := ud.DiscAlias != "" || lo.SomeBy(
+		vd.Fields,
+		func(f fieldData) bool { return f.Alias != "" },
+	)
+	protected := lo.SomeBy(vd.Fields, func(f fieldData) bool {
+		return keywords.Protected(f.Name)
+	})
+	vd.ModelConfig = modelConfig(hasAlias, false, protected)
+	if vd.ModelConfig != "" {
+		data.imports.addPydantic("ConfigDict")
+	}
+	if hides && !inheritsSensitive(parents, table) {
+		vd.Parents = slices.Insert(vd.Parents, 0, data.imports.addSensitiveModel())
+	}
+	if len(vd.Parents) == 0 {
+		data.imports.addPydantic("BaseModel")
+		vd.Parents = append(vd.Parents, "BaseModel")
+	}
+	return vd
+}
+
+// addPayload adds the payload of the variant v of form to vd: the fields of an inline
+// payload after declared, or else the payload struct as a parent.
+func addPayload(
+	vd *unionVariantData,
+	form resolution.UnionForm,
+	v resolution.UnionVariant,
+	declared []resolution.Field,
+	table *resolution.Table,
+	data *templateData,
+) {
+	payload, ok := v.Type.Resolve(table)
+	if !ok {
+		return
+	}
+	if !v.Inline {
+		vd.Parents = append(
+			vd.Parents,
+			buildExtendsExpr(v.Type, payload, table, data),
+		)
+		return
+	}
+	pform := resolution.MustForm[resolution.StructForm](payload)
+	bases := resolution.InheritedFields(
+		slices.Concat(form.Extends, pform.Extends), table,
+	)
+	for _, f := range slices.Concat(declared, pform.Fields) {
+		if pf, ok := bases[f.Name]; ok {
+			f = resolution.MergeOverrideField(pf, f)
+		}
+		vd.Fields = append(vd.Fields, processField(f, table, data, nil))
+	}
 }

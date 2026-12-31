@@ -18,6 +18,7 @@ import { Core } from "@/platform/core";
 import type { TaskContextMenuItem } from "@/platform/device/TaskContextMenuItems";
 import { TreeItemContent } from "@/platform/device/TreeItemContent";
 import type { ConnectParams } from "@/platform/device/types";
+import { Group } from "@/platform/group";
 import { Link } from "@/platform/link";
 import type { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
@@ -32,7 +33,10 @@ export interface StatusTreeItemLocation<R> {
   format?: Location.Format;
 }
 
-export interface CreateStatusTreeItemParams<R extends StatusRecord> {
+export interface CreateStatusTreeItemParams<R extends StatusRecord> extends Pick<
+  Tree.CreateItemParams,
+  "canDrop" | "useDrop"
+> {
   /** What the resource is called in a menu, such as "Modbus server". */
   typeName: string;
   icon: Icon.ReactElement;
@@ -48,8 +52,12 @@ export interface CreateStatusTreeItemParams<R extends StatusRecord> {
   /** Retrieves the record for a copy as JSON item. Without it, no item. */
   retrieve?: Tree.Retrieve;
   linkable?: boolean;
+  /** Lists what shows under the resource. Without it, the item does not expand. */
+  children?: Tree.Children;
   /** Shows where the resource sits, as a device row does. */
   location: StatusTreeItemLocation<R>;
+  /** Whether nothing checks the resource, so its status holds in an outage. */
+  connectionless?: boolean;
 }
 
 /**
@@ -68,10 +76,15 @@ export const createStatusTreeItem = <R extends StatusRecord>({
   taskItems = [],
   retrieve,
   linkable,
+  children,
   location,
+  connectionless,
+  canDrop,
+  useDrop,
 }: CreateStatusTreeItemParams<R>): Tree.Item => {
   const useDeleteResource = Tree.createUseDelete({
     type: typeName,
+    icon,
     useUpdate: useDelete,
     convertKey: String,
   });
@@ -83,7 +96,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
       ? undefined
       : Tree.createUseRename({ useUpdate: useRename, resourceID, convertKey: String });
   const useRenameOrNull = useRenameResource ?? (() => null);
-  const renamable = useRenameResource != null;
+  const renameable = useRenameResource != null;
 
   const TreeContextMenu: Tree.ContextMenu = (props) => {
     const {
@@ -116,6 +129,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
             Edit connection
           </Menu.Item>
         )}
+        {hasUpdatePermission && <Group.CreateFromSelectionItem {...props} />}
         {taskItems.length > 0 && ids.length === 1 && hasCreateTaskPermission && (
           <>
             <Menu.Divider />
@@ -156,9 +170,10 @@ export const createStatusTreeItem = <R extends StatusRecord>({
         resource={resource}
         logo={icon}
         deviceStatus={data?.status}
+        connectionless={connectionless}
         location={data == null ? "" : location.value(data)}
         locationFormat={location.format}
-        renamable={renamable}
+        renameable={renameable}
       />
     );
   };
@@ -167,8 +182,11 @@ export const createStatusTreeItem = <R extends StatusRecord>({
     icon,
     typeName,
     linkable,
+    children,
     useRename: useRenameResource,
     Content,
     ContextMenu: TreeContextMenu,
+    canDrop,
+    useDrop,
   });
 };

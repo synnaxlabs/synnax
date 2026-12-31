@@ -15,13 +15,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
-	graph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
@@ -35,34 +32,14 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 			svc       *channel.Service
 			groups    *group.Service
 			statusSvc *status.Service
+			calcs     calctestutil.Creator
 		)
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
-			node := testutil.NewNode(ctx)
-			db = node.DB
-			groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				DB: db,
-				NameRules: map[resource.Type]group.NameRule{
-					resource.TypeChannel: channel.CheckFolderName,
-				},
-			}))
-			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-			statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-			svc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-				Channel: node.Channel,
-				Framer:  node.Framer,
-				TS:      node.Storage.TS,
-				DB:      db,
-				HostKey: node.Identity.HostKey,
-				Status:  statusSvc,
-				Group:   groups,
-			}))
-			MustOpen(graph.Open(ctx, graph.Config{
-				DB:      db,
-				Channel: svc,
-				Status:  statusSvc,
-				Group:   groups,
-			}))
+			s := openServices(ctx)
+			db, svc, groups = s.db, s.channel, s.groups
+			statusSvc, calcs = s.status, s.calcs
+			s.openGraph(ctx)
 		})
 		folder := func(ctx SpecContext, name string) group.Group {
 			GinkgoHelper()
@@ -93,7 +70,7 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 		}
 		calc := func(ctx SpecContext, name, expression string) channel.Channel {
 			GinkgoHelper()
-			return MustSucceed(calctestutil.Creator{DB: db, Channel: svc}.Create(
+			return MustSucceed(calcs.Create(
 				ctx,
 				calctestutil.Calculation{
 					Name:       name,
@@ -104,9 +81,10 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 		}
 		hasStatus := func(ctx SpecContext, key channel.Key) func() bool {
 			return func() bool {
+				c := MustSucceed(calcs.CalculationOf(ctx, key))
 				var statuses []calculation.Status
 				Expect(statusSvc.NewRetrieve[struct{}]().
-					Where(status.MatchOwners[struct{}](channel.ResourceID(key))).
+					Where(status.MatchOwners[struct{}](calculation.ResourceID(c.Key))).
 					Entries(&statuses).
 					Exec(ctx, db)).To(Succeed())
 				return len(statuses) > 0

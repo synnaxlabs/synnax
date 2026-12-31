@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "preview_driver.sh"
 
@@ -51,28 +52,21 @@ class Checkout:
         scripts = path / ".github" / "scripts"
         scripts.mkdir(parents=True)
         shutil.copy(SCRIPT, scripts / SCRIPT.name)
-        bin_dir = path / "bin"
-        bin_dir.mkdir()
-        for target, body in (
-            (scripts / "check_artifact_cache.sh", FAKE_CACHE),
-            (scripts / "gh_api.sh", FAKE_GH_API),
-            (bin_dir / "gh", FAKE_GH),
-            (bin_dir / "strip", FAKE_STRIP),
-        ):
-            target.write_text(body)
-            target.chmod(0o755)
+        write_stubs(
+            scripts, {"check_artifact_cache.sh": FAKE_CACHE, "gh_api.sh": FAKE_GH_API}
+        )
+        bin_dir = write_stubs(path / "bin", {"gh": FAKE_GH, "strip": FAKE_STRIP})
         (path / "calls").touch()
         (path / "cache").touch()
         self.output = path / "output"
         self.output.touch()
-        self.env = {
-            **os.environ,
-            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-            "FAKE_DIR": str(path),
-            "GITHUB_OUTPUT": str(self.output),
-            "GITHUB_HEAD_SHA": "abc",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-        }
+        self.env = stub_env(
+            bin_dir,
+            FAKE_DIR=str(path),
+            GITHUB_OUTPUT=str(self.output),
+            GITHUB_HEAD_SHA="abc",
+            GITHUB_REPOSITORY="synnaxlabs/synnax",
+        )
 
     def run(self) -> subprocess.CompletedProcess[str]:
         return subprocess.run(

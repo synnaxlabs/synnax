@@ -10,6 +10,7 @@
 package fs
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -59,12 +60,13 @@ func (y *MemFS) Open(fullName string, flag int) (File, error) {
 
 			if flag&os.O_TRUNC != 0 {
 				n.mu.Lock()
-				n.mu.data = n.mu.data[:0]
+				n.truncate(0)
 				n.touch()
 				n.mu.Unlock()
 			}
 
 			ret = &memFile{
+				fs:        y,
 				n:         n,
 				read:      flag&os.O_WRONLY == 0,
 				write:     flag&os.O_WRONLY != 0 || flag&os.O_RDWR != 0,
@@ -80,6 +82,7 @@ func (y *MemFS) Open(fullName string, flag int) (File, error) {
 		node := &memNode{name: frag}
 		dir.children[frag] = node
 		ret = &memFile{
+			fs:        y,
 			n:         node,
 			read:      flag&os.O_WRONLY == 0,
 			write:     flag&os.O_WRONLY != 0 || flag&os.O_RDWR != 0,
@@ -245,7 +248,7 @@ func (y *MemFS) List(dirname string) ([]os.FileInfo, error) {
 		}
 		ret = make([]os.FileInfo, 0, len(dir.children))
 		for _, s := range dir.children {
-			ret = append(ret, s)
+			ret = append(ret, s.info())
 		}
 		return nil
 	}); err != nil {
@@ -256,30 +259,46 @@ func (y *MemFS) List(dirname string) ([]os.FileInfo, error) {
 }
 
 // Stat implements FS.Stat.
-func (y *MemFS) Stat(name string) (stats os.FileInfo, err error) {
-	f, err := y.Open(name, 0)
-	if err != nil {
+func (y *MemFS) Stat(name string) (os.FileInfo, error) {
+	var info os.FileInfo
+	if err := y.walk(name, func(dir *memNode, frag string, final bool) error {
+		if !final {
+			return nil
+		}
+		if frag == "" {
+			return errors.New("memfs: empty filename")
+		}
+		n := dir.children[frag]
+		if n == nil {
+			return &os.PathError{Op: "stat", Path: name, Err: os.ErrNotExist}
+		}
+		info = n.info()
+		return nil
+	}); err != nil {
 		if pe, ok := errors.AsType[*os.PathError](err); ok {
 			pe.Op = "stat"
 		}
 		return nil, err
 	}
-	defer func() { err = errors.Combine(err, f.Close()) }()
-	if stats, err = f.Stat(); err != nil {
-		return nil, err
-	}
-	return stats, nil
+	return info, nil
 }
 
-// memNode holds a file's data or a directory's children, and implements os.FileInfo.
+const memChunkSize = 1 << 20
+
+// memNode holds a file's data or a directory's children.
 type memNode struct {
 	children map[string]*memNode
 	name     string
-	// mu guards the data and modTime of a file. MemFS.mu guards the children of a
-	// directory.
+	// mu guards the data, size, and modTime of a file. MemFS.mu guards the children of
+	// a directory.
 	mu struct {
 		modTime time.Time
-		data    []byte
+		// chunks holds the file in parts of memChunkSize bytes, so that a file grows
+		// with no copy of the bytes before its last part. The bytes of a part past the
+		// end of its chunk are zeros that the node does not hold. Zeros written there
+		// change only size, so a file that a disk preallocates costs no memory.
+		chunks [][]byte
+		size   int64
 		sync.Mutex
 	}
 	refs  atomic.Int32
@@ -290,12 +309,17 @@ func newRootMemNode() *memNode {
 	return &memNode{name: sep, children: make(map[string]*memNode), isDir: true}
 }
 
-func (f *memNode) IsDir() bool { return f.isDir }
-
-func (f *memNode) ModTime() time.Time {
+// info returns the state of f at the time of the call, as os.Stat does. The caller
+// must hold MemFS.mu, which guards the name of f.
+func (f *memNode) info() os.FileInfo {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.mu.modTime
+	return memInfo{
+		name:    f.name,
+		size:    f.mu.size,
+		modTime: f.mu.modTime,
+		isDir:   f.isDir,
+	}
 }
 
 // touch advances the modification time. The caller must hold f.mu. The new time is
@@ -309,24 +333,107 @@ func (f *memNode) touch() {
 	f.mu.modTime = now
 }
 
+// readAt copies the bytes of f from off into p, up to the size of f, and returns their
+// number. The caller must hold f.mu.
+func (f *memNode) readAt(p []byte, off int64) int {
+	n := int(max(min(int64(len(p)), f.mu.size-off), 0))
+	for rest := p[:n]; len(rest) > 0; {
+		i, at := int(off/memChunkSize), int(off%memChunkSize)
+		part := rest[:min(len(rest), memChunkSize-at)]
+		held := 0
+		if i < len(f.mu.chunks) && at < len(f.mu.chunks[i]) {
+			held = copy(part, f.mu.chunks[i][at:])
+		}
+		clear(part[held:])
+		rest, off = rest[len(part):], off+int64(len(part))
+	}
+	return n
+}
+
+// writeAt puts p in f at off. Zeros past the held bytes of a chunk change only the size
+// of f. The caller must hold f.mu.
+func (f *memNode) writeAt(p []byte, off int64) {
+	f.mu.size = max(f.mu.size, off+int64(len(p)))
+	for len(p) > 0 {
+		i, at := int(off/memChunkSize), int(off%memChunkSize)
+		part := p[:min(len(p), memChunkSize-at)]
+		f.writeChunk(i, at, part)
+		p, off = p[len(part):], off+int64(len(part))
+	}
+}
+
+// writeChunk puts p in chunk i of f at the offset at. p must fit in the chunk, and the
+// caller must hold f.mu.
+func (f *memNode) writeChunk(i, at int, p []byte) {
+	held := 0
+	if i < len(f.mu.chunks) {
+		held = len(f.mu.chunks[i])
+	}
+	if at >= held && allZero(p) {
+		return
+	}
+	if n := i + 1 - len(f.mu.chunks); n > 0 {
+		f.mu.chunks = append(f.mu.chunks, make([][]byte, n)...)
+	}
+	if end := at + len(p); end > held {
+		f.mu.chunks[i] = append(f.mu.chunks[i], make([]byte, end-held)...)
+	}
+	copy(f.mu.chunks[i][at:], p)
+}
+
+// truncate sets the size of f and drops the held bytes past it. The caller must hold
+// f.mu.
+func (f *memNode) truncate(size int64) {
+	f.mu.size = size
+	i, at := int(size/memChunkSize), int(size%memChunkSize)
+	if i >= len(f.mu.chunks) {
+		return
+	}
+	f.mu.chunks[i] = f.mu.chunks[i][:min(at, len(f.mu.chunks[i]))]
+	clear(f.mu.chunks[i+1:])
+	f.mu.chunks = f.mu.chunks[:i+1]
+}
+
+// zeroBlock is the block of zeros that allZero compares against.
+var zeroBlock [64 << 10]byte
+
+func allZero(p []byte) bool {
+	for len(p) > 0 {
+		n := min(len(p), len(zeroBlock))
+		if !bytes.Equal(p[:n], zeroBlock[:n]) {
+			return false
+		}
+		p = p[n:]
+	}
+	return true
+}
+
+// memInfo implements os.FileInfo.
+type memInfo struct {
+	modTime time.Time
+	name    string
+	size    int64
+	isDir   bool
+}
+
 const standardPerm = UserRWX | GroupRX | OtherRX
 
-func (f *memNode) Mode() os.FileMode {
-	if f.isDir {
+func (i memInfo) IsDir() bool { return i.isDir }
+
+func (i memInfo) ModTime() time.Time { return i.modTime }
+
+func (i memInfo) Mode() os.FileMode {
+	if i.isDir {
 		return os.ModeDir | standardPerm
 	}
 	return standardPerm
 }
 
-func (f *memNode) Name() string { return f.name }
+func (i memInfo) Name() string { return i.name }
 
-func (f *memNode) Size() int64 {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return int64(len(f.mu.data))
-}
+func (i memInfo) Size() int64 { return i.size }
 
-func (f *memNode) Sys() any { return nil }
+func (i memInfo) Sys() any { return nil }
 
 // walk walks the directory tree for the fullname, calling f at each step. If f returns
 // an error, the walk will be aborted and return that same error.
@@ -418,6 +525,7 @@ func dropDots(name string) string {
 
 // memFile is a reader or writer of a node's data, and implements File.
 type memFile struct {
+	fs          *MemFS
 	n           *memNode
 	rpos        int
 	wpos        int
@@ -444,10 +552,10 @@ func (f *memFile) Read(p []byte) (int, error) {
 	}
 	f.n.mu.Lock()
 	defer f.n.mu.Unlock()
-	if f.rpos >= len(f.n.mu.data) {
+	if int64(f.rpos) >= f.n.mu.size {
 		return 0, io.EOF
 	}
-	n := copy(p, f.n.mu.data[f.rpos:])
+	n := f.n.readAt(p, int64(f.rpos))
 	f.rpos += n
 	return n, nil
 }
@@ -461,10 +569,10 @@ func (f *memFile) ReadAt(p []byte, off int64) (int, error) {
 	}
 	f.n.mu.Lock()
 	defer f.n.mu.Unlock()
-	if off >= int64(len(f.n.mu.data)) {
+	if off >= f.n.mu.size {
 		return 0, io.EOF
 	}
-	n := copy(p, f.n.mu.data[off:])
+	n := f.n.readAt(p, off)
 	if n < len(p) {
 		return n, io.EOF
 	}
@@ -482,20 +590,9 @@ func (f *memFile) Write(p []byte) (int, error) {
 	defer f.n.mu.Unlock()
 	f.n.touch()
 	if f.appending {
-		f.wpos = len(f.n.mu.data)
+		f.wpos = int(f.n.mu.size)
 	}
-	switch {
-	case f.wpos+len(p) <= len(f.n.mu.data):
-		n := copy(f.n.mu.data[f.wpos:f.wpos+len(p)], p)
-		if n != len(p) {
-			panic("stuff")
-		}
-	case f.wpos > len(f.n.mu.data):
-		zeros := make([]byte, f.wpos-len(f.n.mu.data))
-		f.n.mu.data = append(append(f.n.mu.data, zeros...), p...)
-	default:
-		f.n.mu.data = append(f.n.mu.data[:f.wpos], p...)
-	}
+	f.n.writeAt(p, int64(f.wpos))
 	f.wpos += len(p)
 	return len(p), nil
 }
@@ -510,27 +607,12 @@ func (f *memFile) WriteAt(p []byte, ofs int64) (int, error) {
 	f.n.mu.Lock()
 	defer f.n.mu.Unlock()
 	f.n.touch()
-
-	if end := int(ofs) + len(p); end > len(f.n.mu.data) {
-		f.n.mu.data = append(f.n.mu.data, make([]byte, end-len(f.n.mu.data))...)
-	}
-
-	n := copy(f.n.mu.data[int(ofs):int(ofs)+len(p)], p)
-	if n != len(p) {
-		panic(fmt.Sprintf(
-			"expected to copy %d bytes into memfile, only copied %d",
-			len(p),
-			n,
-		))
-	}
-
+	f.n.writeAt(p, ofs)
 	return len(p), nil
 }
 
-// Truncate resizes the file to the given size in bytes. The write offset does not
-// change: if the file handle wrote 10 bytes and the file is then truncated to 5 bytes,
-// the next write leaves null bytes between. The read offset is separate from the write
-// offset, unlike os.File, which has one offset for both.
+// Truncate implements File. Its read offset is separate from its write offset, unlike
+// os.File, which has one offset for both.
 func (f *memFile) Truncate(size int64) error {
 	if !f.write {
 		return errors.New(
@@ -547,17 +629,15 @@ func (f *memFile) Truncate(size int64) error {
 	f.n.mu.Lock()
 	defer f.n.mu.Unlock()
 	f.n.touch()
-
-	if size > int64(len(f.n.mu.data)) {
-		f.n.mu.data = append(f.n.mu.data, make([]byte, size-int64(len(f.n.mu.data)))...)
-	} else {
-		f.n.mu.data = f.n.mu.data[:size]
-	}
-
+	f.n.truncate(size)
 	return nil
 }
 
-func (f *memFile) Stat() (os.FileInfo, error) { return f.n, nil }
+func (f *memFile) Stat() (os.FileInfo, error) {
+	f.fs.mu.Lock()
+	defer f.fs.mu.Unlock()
+	return f.n.info(), nil
+}
 
 // Sync does nothing: a MemFS holds nothing durable.
 func (f *memFile) Sync() error { return nil }

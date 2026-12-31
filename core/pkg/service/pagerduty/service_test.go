@@ -93,7 +93,7 @@ var _ = Describe("Service", func() {
 	createRoutingKey := func(ctx SpecContext) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "Routing key"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return secrets.NewWriter(tx).Create(ctx, &s, []byte(plainKey))
@@ -128,7 +128,7 @@ var _ = Describe("Service", func() {
 			StartRun(db.Run)
 			old := v1.TaskConfig{Key: uuid.New(), RoutingKey: plainKey}
 			old.Alerts = []v1.Alert{{Key: "a", Status: "s"}}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.TaskConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.TaskConfig](db).Set(ctx, &old)).
 				To(Succeed())
 			MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 			svc := MustOpen(pd.OpenService(ctx, pd.ServiceConfig{
@@ -161,7 +161,7 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 			var cfg v2.TaskConfig
 			cfg.Key, cfg.RoutingKey = uuid.New(), new(s.Base().Key)
-			Expect(gorp.WrapWriter[uuid.UUID, v2.TaskConfig](db).Set(ctx, cfg)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v2.TaskConfig](db).Set(ctx, &cfg)).
 				To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:        db,
@@ -204,6 +204,14 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Format", func() {
+		It("Should link the routing key to its secret", func() {
+			Expect(svc.Alert.Format().Links).To(ContainElement(
+				imex.Link{Path: "routing_key", Type: resource.TypeSecret},
+			))
+		})
+	})
+
 	Describe("Prepare", func() {
 		It("Should store a decoded alert config under the given key", func(
 			ctx SpecContext,
@@ -235,7 +243,7 @@ var _ = Describe("Service", func() {
 					db,
 					secrets,
 					routingKeyOf(data),
-					"pagerduty_alert routing key",
+					MustSucceed(tasks.Name(ctx, key))+" routing key",
 				)
 			},
 		)
@@ -280,7 +288,7 @@ var _ = Describe("Service", func() {
 					db,
 					secrets,
 					routingKeyOf(data),
-					"pagerduty_alert routing key",
+					MustSucceed(tasks.Name(ctx, key))+" routing key",
 				)
 			},
 			Entry("a Console-era blob", imex.Version(0), msgpack.EncodedJSON{

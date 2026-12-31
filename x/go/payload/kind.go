@@ -15,7 +15,7 @@ package payload
 import "github.com/synnaxlabs/x/telem"
 
 // KindOf returns the kind of a read field that writes to a channel of data type dt. ok
-// is false when dt is not a known data type.
+// is false when no payload field holds a sample of dt, as for VideoT.
 func KindOf(dt telem.DataType) (k Kind, ok bool) {
 	switch dt {
 	case telem.Float32T, telem.Float64T:
@@ -36,6 +36,8 @@ func KindOf(dt telem.DataType) (k Kind, ok bool) {
 		return KindUUID, true
 	case telem.BytesT:
 		return KindBytes, true
+	case telem.VideoT:
+		fallthrough
 	default:
 		return "", false
 	}

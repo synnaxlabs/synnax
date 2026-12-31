@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	telempb "github.com/synnaxlabs/x/telem/pb"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Frame Translator", func() {
@@ -26,6 +27,7 @@ var _ = Describe("Frame Translator", func() {
 				Alignment:         telem.NewAlignment(1, 5),
 				AlignmentMultiple: 3,
 				Clock:             5,
+				Unit:              3,
 				TimeRange: telem.TimeRange{
 					Start: telem.TimeStamp(1000),
 					End:   telem.TimeStamp(2000),
@@ -33,12 +35,14 @@ var _ = Describe("Frame Translator", func() {
 			}
 			pb := MustSucceed(telempb.SeriesToPB(original))
 			Expect(pb.Clock).To(Equal(uint32(5)))
+			Expect(pb.UnitKey).To(Equal(uint32(3)))
 			result := MustSucceed(telempb.SeriesFromPB(pb))
 			Expect(result.DataType).To(Equal(original.DataType))
 			Expect(result.Data).To(Equal(original.Data))
 			Expect(result.Alignment).To(Equal(original.Alignment))
 			Expect(result.AlignmentMultiple).To(Equal(original.AlignmentMultiple))
 			Expect(result.Clock).To(Equal(original.Clock))
+			Expect(result.Unit).To(Equal(original.Unit))
 			Expect(result.TimeRange.Start).To(Equal(original.TimeRange.Start))
 			Expect(result.TimeRange.End).To(Equal(original.TimeRange.End))
 		})
@@ -113,5 +117,17 @@ var _ = Describe("Frame Translator", func() {
 			result := MustSucceed(telempb.FrameFromPB[uint32](pb))
 			Expect(result.Empty()).To(BeTrue())
 		})
+
+		It(
+			"Should return a validation error when the key and series counts differ",
+			func() {
+				pb := &telempb.Frame{
+					Keys:   []uint32{1, 2},
+					Series: []*telempb.Series{{DataType: string(telem.Int64T)}},
+				}
+				Expect(telempb.FrameFromPB[uint32](pb)).Error().
+					To(MatchError(validate.ErrValidation))
+			},
+		)
 	})
 })

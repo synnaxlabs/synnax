@@ -8,9 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { LabJack } from "@/feature/labjack";
+
+const DEVICE = "0b6b6c1e-5f8a-4d7e-9a43-2c1f7e0d9b52";
 
 describe("readStatusDataZ", () => {
   it("should accept null", () => {
@@ -32,7 +34,7 @@ describe("readConfigZ", () => {
   const deployReadConfigZ = LabJack.Task.deployReadConfigZ;
   it("should validate a valid read configuration", () => {
     const validConfig = {
-      device: "labjack",
+      device: DEVICE,
       channels: [
         {
           key: "1",
@@ -41,7 +43,7 @@ describe("readConfigZ", () => {
           type: "analog",
           name: "Test_AI_Channel",
           port: "AIN0",
-          scale: { type: "none" },
+          scale: "6f1f5a5e-3c0b-4d5e-9a55-6f4f4a2f7c11",
           range: 10,
         },
         {
@@ -63,7 +65,7 @@ describe("readConfigZ", () => {
   });
 
   it("should mint a UUID key when the configuration lacks one", () => {
-    const result = readConfigZ.safeParse({ device: "labjack" });
+    const result = readConfigZ.safeParse({ device: DEVICE });
     expect(result.success).toBe(true);
     expect(result.data?.key).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
@@ -72,7 +74,7 @@ describe("readConfigZ", () => {
 
   it("should reject a configuration with sampleRate exceeding the maximum", () => {
     const configWithInvalidSampleRate = {
-      device: "labjack",
+      device: DEVICE,
       channels: [
         {
           key: "1",
@@ -81,7 +83,6 @@ describe("readConfigZ", () => {
           type: "analog",
           name: "Test_AI_Channel",
           port: "AIN0",
-          scale: { type: "none" },
           range: 10,
         },
       ],
@@ -99,7 +100,7 @@ describe("readConfigZ", () => {
 
   it("should reject a configuration with streamRate exceeding the maximum", () => {
     const configWithInvalidStreamRate = {
-      device: "labjack",
+      device: DEVICE,
       channels: [
         {
           key: "1",
@@ -108,7 +109,6 @@ describe("readConfigZ", () => {
           type: "analog",
           name: "Test_AI_Channel",
           port: "AIN0",
-          scale: { type: "none" },
           range: 10,
         },
       ],
@@ -126,7 +126,7 @@ describe("readConfigZ", () => {
 
   it("should reject a configuration with invalid stream rate refinement", () => {
     const configWithInvalidStreamRateRefinement = {
-      device: "labjack",
+      device: DEVICE,
       channels: [
         {
           key: "1",
@@ -135,7 +135,6 @@ describe("readConfigZ", () => {
           type: "analog",
           name: "Test_AI_Channel",
           port: "AIN0",
-          scale: { type: "none" },
           range: 10,
         },
       ],
@@ -147,56 +146,6 @@ describe("readConfigZ", () => {
       false,
     );
   });
-
-  it("should validate a configuration with linear scale", () => {
-    const configWithLinearScale = {
-      device: "labjack",
-      channels: [
-        {
-          key: "1",
-          channel: 1,
-          disabled: false,
-          type: "analog",
-          name: "ai_with_scale",
-          port: "AIN0",
-          scale: { type: "linear", slope: 2.5, offset: 0.5 },
-          range: 10,
-        },
-      ],
-      sampleRate: 1000,
-      streamRate: 500,
-    };
-
-    expect(readConfigZ.validate(configWithLinearScale)).toBe(true);
-  });
-
-  it("should validate a configuration with map scale", () => {
-    const configWithMapScale = {
-      device: "labjack",
-      channels: [
-        {
-          key: "1",
-          channel: 1,
-          disabled: false,
-          type: "analog",
-          name: "ai_with_map_scale",
-          port: "AIN0",
-          scale: {
-            type: "map",
-            preScaledMin: 0,
-            preScaledMax: 10,
-            scaledMin: 0,
-            scaledMax: 100,
-          },
-          range: 10,
-        },
-      ],
-      sampleRate: 1000,
-      streamRate: 500,
-    };
-
-    expect(readConfigZ.validate(configWithMapScale)).toBe(true);
-  });
 });
 
 describe("writeConfigZ", () => {
@@ -207,7 +156,7 @@ describe("writeConfigZ", () => {
     deployWriteConfigZ.safeParse(writeConfigZ.parse(config));
   it("should validate a valid write configuration", () => {
     const validConfig = {
-      device: "labjack",
+      device: DEVICE,
       channels: [
         {
           key: "1",
@@ -238,7 +187,7 @@ describe("writeConfigZ", () => {
 
   it("should reject a configuration with duplicate command channels", () => {
     const configWithDuplicateCmdChannels = {
-      device: "labjack",
+      device: DEVICE,
       channels: [
         {
           key: "1",
@@ -264,13 +213,15 @@ describe("writeConfigZ", () => {
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error.issues.length).toBeGreaterThan(0);
-      expect(result.error.issues[0].message).toContain("used for multiple channels");
+      expect(result.error.issues[0].message).toContain(
+        "DAC0 and DIO0 both use one channel",
+      );
     }
   });
 
   it("should reject a configuration with duplicate state channels", () => {
     const configWithDuplicateStateChannels = {
-      device: "labjack",
+      device: DEVICE,
       channels: [
         {
           key: "1",
@@ -296,13 +247,15 @@ describe("writeConfigZ", () => {
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error.issues.length).toBeGreaterThan(0);
-      expect(result.error.issues[0].message).toContain("used for multiple channels");
+      expect(result.error.issues[0].message).toContain(
+        "DAC0 and DIO0 both use one channel",
+      );
     }
   });
 
   it("should reject a configuration with stateRate exceeding the maximum", () => {
     const configWithInvalidStateRate = {
-      device: "labjack",
+      device: DEVICE,
       channels: [
         {
           key: "1",
@@ -328,7 +281,7 @@ describe("writeConfigZ", () => {
     // The Core migrates stored configs; the Console only speaks generated shapes, so
     // legacy cmdKey/stateKey fields are stripped rather than translated.
     const v0Config = {
-      device: "labjack",
+      device: DEVICE,
       stateRate: 1000,
       channels: [
         {
@@ -387,12 +340,31 @@ describe("deploy configs", () => {
       }),
     );
   });
+
+  it.each([
+    ["read", LabJack.Task.READ_SCHEMAS.config, LabJack.Task.deployReadConfigZ],
+    ["write", LabJack.Task.WRITE_SCHEMAS.config, LabJack.Task.deployWriteConfigZ],
+  ])("should require a device to deploy a %s task", (_, draftZ, deployZ) => {
+    const issues = deployZ.safeParse({ ...draftZ.parse({}), device: "" }).error?.issues;
+    expect(issues).toContainEqual(
+      expect.objectContaining({ path: ["device"], message: "Device is required" }),
+    );
+  });
+
+  it.each([
+    ["read", LabJack.Task.READ_SCHEMAS.config, LabJack.Task.deployReadConfigZ],
+    ["write", LabJack.Task.WRITE_SCHEMAS.config, LabJack.Task.deployWriteConfigZ],
+  ])("should refuse a generic device key in a %s task", (_, draftZ, deployZ) => {
+    const issues = deployZ.safeParse({ ...draftZ.parse({}), device: "470010001" }).error
+      ?.issues;
+    expect(issues?.some(({ path }) => path[0] === "device")).toBe(true);
+  });
 });
 
 describe("deploy negative channels", () => {
   const deploy = (port: string, negChan?: number) =>
     LabJack.Task.deployReadConfigZ.safeParse({
-      device: "labjack",
+      device: DEVICE,
       sampleRate: 10,
       streamRate: 5,
       channels: [

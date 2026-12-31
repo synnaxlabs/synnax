@@ -17,7 +17,7 @@ const increment = (name: string): string | null => {
   const match = /^(.*?)(\d+)$/.exec(name);
   if (match == null) return null;
   const [, head, digits] = match;
-  return `${head}${String(Number(digits) + 1).padStart(digits.length, "0")}`;
+  return `${head}${String(BigInt(digits) + 1n).padStart(digits.length, "0")}`;
 };
 
 export interface Suggestion {

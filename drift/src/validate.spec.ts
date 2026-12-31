@@ -15,7 +15,9 @@ import { configureMockStore, MockRuntime } from "@/testutil";
 describe("validate", () => {
   it("should reject a dispatched action with an empty type", async () => {
     const store = await configureMockStore();
-    expect(() => store.dispatch({ type: "" })).toThrow();
+    expect(() => store.dispatch({ type: "" })).toThrow(
+      "[drift] - unexpected undefined action type",
+    );
   });
 
   it("should reject an emitted action with an empty type", async () => {
@@ -23,11 +25,11 @@ describe("validate", () => {
     await configureMockStore(runtime);
     expect(() =>
       runtime.subscribeCallback({ action: { type: "" }, emitter: "b" }),
-    ).toThrow();
+    ).toThrow("[drift] - unexpected undefined action type");
   });
 
   it("should accept an action with a type", async () => {
     const store = await configureMockStore();
-    expect(() => store.dispatch({ type: "type" })).not.toThrow();
+    expect(store.dispatch({ type: "type" })).toEqual({ type: "type" });
   });
 });

@@ -7,10 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { rack } from "@synnaxlabs/client";
+
 export const MAKE = "Modbus";
 
 /** The name a rack lists in its integrations when its Driver runs this one. */
-export const INTEGRATION_KEY = "modbus";
+export const INTEGRATION_KEY = rack.integrationZ.enum.modbus;
 
 export type WriteCodes = "multiple" | "single";
 

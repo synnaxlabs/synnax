@@ -29,7 +29,7 @@ TEST(Line, KeepsTheFlagsItDoesNotOwn) {
     s.c_oflag = ONLCR;
     s.c_cflag = HUPCL;
     s.c_lflag = ECHOE;
-    ASSERT_NIL(apply(synnax::serial::Properties{}, s));
+    ASSERT_NIL(apply(synnax::serial::port::Line{}, s));
     EXPECT_TRUE(s.c_iflag & IMAXBEL);
     EXPECT_EQ(s.c_oflag, static_cast<tcflag_t>(ONLCR));
     EXPECT_TRUE(s.c_cflag & HUPCL);
@@ -40,7 +40,7 @@ TEST(Line, KeepsTheFlagsItDoesNotOwn) {
 /// output processing.
 TEST(Line, PutsTheLineInRawMode) {
     auto s = dirty();
-    ASSERT_NIL(apply(synnax::serial::Properties{}, s));
+    ASSERT_NIL(apply(synnax::serial::port::Line{}, s));
     EXPECT_EQ(s.c_iflag, static_cast<tcflag_t>(INPCK | PARMRK));
     EXPECT_EQ(s.c_oflag, static_cast<tcflag_t>(0));
     EXPECT_EQ(s.c_lflag, static_cast<tcflag_t>(0));
@@ -50,13 +50,23 @@ TEST(Line, PutsTheLineInRawMode) {
     EXPECT_EQ(s.c_cc[VTIME], static_cast<cc_t>(0));
 }
 
+/// @brief it should apply software flow control.
+TEST(Line, AppliesSoftwareFlowControl) {
+    synnax::serial::port::Line p;
+    p.flow_control = synnax::serial::port::FLOW_CONTROL_SOFTWARE;
+    auto s = dirty();
+    ASSERT_NIL(apply(p, s));
+    EXPECT_EQ(s.c_iflag, static_cast<tcflag_t>(INPCK | PARMRK | IXON | IXOFF));
+    EXPECT_EQ(s.c_cflag & CRTSCTS, static_cast<tcflag_t>(0));
+}
+
 /// @brief it should apply each character size from 5 to 8 data bits.
 TEST(Line, AppliesEachCharacterSize) {
     const std::array<std::pair<std::uint8_t, tcflag_t>, 4> sizes{
         {{5, CS5}, {6, CS6}, {7, CS7}, {8, CS8}}
     };
     for (const auto &[bits, size]: sizes) {
-        synnax::serial::Properties p;
+        synnax::serial::port::Line p;
         p.data_bits = bits;
         auto s = dirty();
         ASSERT_NIL(apply(p, s));

@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import re
+from uuid import uuid4
 
 import pytest
 
@@ -23,13 +24,22 @@ class TestLicenseClient:
     def test_retrieve(self, client: sy.Synnax) -> None:
         """Should report the Core's license state and host fingerprint."""
         info = client.license.retrieve()
-        assert all(re.fullmatch(r"[0-9a-f]{64}", h) for h in info.fingerprint)
+        assert all(re.fullmatch(r"(2:)?[0-9a-f]{64}", h) for h in info.fingerprint)
+        pbkdf2 = [h for h in info.fingerprint if h.startswith("2:")]
+        assert len(pbkdf2) == len(info.fingerprint) - len(pbkdf2)
         assert (info.license is None) == (info.state == "missing")
 
     def test_activate_invalid_key(self, client: sy.Synnax) -> None:
         """Should refuse a license key that cannot be verified."""
         with pytest.raises(sy.InvalidLicense):
             client.license.activate("not-a-license-key")
+
+    def test_deactivate_unknown(self, client: sy.Synnax) -> None:
+        """Should change nothing when the Core does not hold the license."""
+        before = client.license.retrieve()
+        after = client.license.deactivate(uuid4())
+        assert after.state == before.state
+        assert after.license == before.license
 
     @pytest.mark.parametrize(
         ("type_", "exc"),

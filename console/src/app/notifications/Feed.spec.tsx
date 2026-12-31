@@ -7,7 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, labjack, serial, task, udp } from "@synnaxlabs/client";
+import {
+  can,
+  labjack,
+  type rack,
+  rtsp,
+  serial,
+  task,
+  tcp,
+  udp,
+} from "@synnaxlabs/client";
 import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -16,13 +25,15 @@ import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Notifications } from "@/app/notifications";
+import { createCalculation } from "@/feature/channel/testutil";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
 import { MQTT } from "@/feature/mqtt";
+import { OPCUA } from "@/feature/opcua";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { Sift } from "@/feature/sift";
-import { createTestDevice } from "@/platform/device/testutil";
+import { createServer } from "@/feature/tcp/testutil";
 import { createFileRack } from "@/platform/file-browser/testutil";
 import {
   settleWrites,
@@ -60,13 +71,17 @@ const reply = async (tsk: task.Task): Promise<string> => {
   return message;
 };
 
-const createScanner = async (deviceConfigured: boolean): Promise<task.Task> => {
+const createScanner = async (serverConnected: boolean): Promise<task.Task> => {
   const r = await client.racks.create({ name: uniqueName("rack") });
-  if (deviceConfigured)
-    await createTestDevice(client, { make: EtherCAT.Device.MAKE, rack: r.key });
+  if (serverConnected)
+    await client.opcua.servers.create({
+      rack: r.key,
+      name: uniqueName("opc_server"),
+      connection: { endpoint: "opc.tcp://localhost:4840" },
+    });
   return await r.createTask({
     name: uniqueName("scanner"),
-    type: EtherCAT.Device.HARDWARE.scanType,
+    type: OPCUA.Device.SCAN_TYPE,
     config: {},
     internal: true,
   });
@@ -77,7 +92,7 @@ describe("Notifications.useForward", () => {
     vi.useRealTimers();
   });
 
-  it("should notify a scanner error only with a configured device", async () => {
+  it("should notify a scanner error only with a server on its rack", async () => {
     const unused = await createScanner(false);
     const used = await createScanner(true);
     await renderForward();
@@ -144,12 +159,35 @@ describe("Notifications.useForward", () => {
 
   // Each dialog that sends a command to these scanners shows the reply in place.
   it.each([
-    ["HTTP", HTTP.Device.MAKE, HTTP.Device.SCAN_TYPE],
-    ["Kafka", Kafka.Device.MAKE, Kafka.Device.SCAN_TYPE],
-    ["MQTT", MQTT.Device.MAKE, MQTT.Device.SCAN_TYPE],
-  ])("should not notify a reply of the %s scanner", async (_, make, scanType) => {
-    const r = await client.racks.create({ name: uniqueName("rack") });
-    await createTestDevice(client, { make, rack: r.key });
+    ["CAN", can.SCAN_TYPE, async () => {}],
+    [
+      "HTTP",
+      HTTP.Device.SCAN_TYPE,
+      async (rack: rack.Key) =>
+        await client.http.servers.create({
+          rack,
+          name: uniqueName("http_server"),
+          address: { host: "plc.local" },
+        }),
+    ],
+    [
+      "Kafka",
+      Kafka.Cluster.SCAN_TYPE,
+      async (rack: rack.Key) =>
+        await client.kafka.clusters.create({
+          rack,
+          name: uniqueName("kafka_cluster"),
+          brokers: [{ host: "localhost", port: 9092 }],
+        }),
+    ],
+    ["MQTT", MQTT.Broker.SCAN_TYPE, async () => {}],
+    ["Serial", serial.SCAN_TYPE, async () => {}],
+  ])("should not notify a reply of the %s scanner", async (_, scanType, connect) => {
+    const r = await client.racks.create({
+      name: uniqueName("rack"),
+      integrations: ["kafka"],
+    });
+    await connect(r.key);
     const create = async (type: string, internal: boolean): Promise<task.Task> =>
       await r.createTask({ name: uniqueName("task"), type, config: {}, internal });
     const scanner = await create(scanType, true);
@@ -160,18 +198,16 @@ describe("Notifications.useForward", () => {
     expect(screen.queryByText(scannerMessage)).toBeNull();
   });
 
-  it("should notify a device warning only after 5 s", async () => {
-    vi.useFakeTimers({
-      toFake: ["setTimeout", "clearTimeout"],
-      shouldAdvanceTime: true,
-    });
-    const dev = await createTestDevice(client);
+  // The Core writes "Calculation running" when a calculation recovers.
+  it("should notify a calculation status only when it is a problem", async () => {
+    const owner = await createCalculation(client);
     await renderForward();
-    const message = await writeStatus(client, device.resourceID(dev.key), "warning");
+    const running = await writeStatus(client, owner, "success");
     await settleWrites(client);
-    expect(screen.queryByText(message)).toBeNull();
-    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
-    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.queryByText(running)).toBeNull();
+    expect(
+      await screen.findByText(await writeStatus(client, owner, "error")),
+    ).toBeTruthy();
   });
 
   it("should notify a UDP socket warning only after 5 s", async () => {
@@ -195,7 +231,67 @@ describe("Notifications.useForward", () => {
     expect(await screen.findByText(message)).toBeTruthy();
   });
 
-  it("should notify a LabJack device warning only after 5 s", async () => {
+  it("should notify a TCP server warning only after 5 s", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const s = await createServer(client, r.key);
+    await settleWrites(client);
+    const message = await writeStatus(client, tcp.server.resourceID(s.key), "warning");
+    await settleWrites(client);
+    expect(screen.queryByText(message)).toBeNull();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+
+  it("should notify a CAN bus warning only after 5 s", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const b = await client.can.buses.create({
+      rack: r.key,
+      name: uniqueName("bus"),
+      adapter: { backend: "socketcan", interface: "can0" },
+    });
+    await settleWrites(client);
+    const message = await writeStatus(client, can.bus.resourceID(b.key), "warning");
+    await settleWrites(client);
+    expect(screen.queryByText(message)).toBeNull();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+
+  it("should notify an RTSP camera warning only after 5 s", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    const r = await client.racks.create({
+      name: uniqueName("rack"),
+      integrations: ["rtsp"],
+    });
+    const c = await client.rtsp.cameras.create({
+      rack: r.key,
+      name: uniqueName("camera"),
+      address: { host: "camera.local" },
+    });
+    await settleWrites(client);
+    expect(screen.queryByText("Waiting for the Driver")).toBeNull();
+    const message = await writeStatus(client, rtsp.camera.resourceID(c.key), "warning");
+    await settleWrites(client);
+    expect(screen.queryByText(message)).toBeNull();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+
+  it("should notify a configured LabJack device warning only after 5 s", async () => {
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout"],
       shouldAdvanceTime: true,
@@ -208,7 +304,7 @@ describe("Notifications.useForward", () => {
       serial: Math.floor(Math.random() * 0xfffffffe) + 1,
       connection: "LJM_ctUSB",
       model: "t7",
-      ports: { model: "t7" },
+      identifier: "dev1",
     });
     await settleWrites(client);
     expect(screen.queryByText("Waiting for the Driver")).toBeNull();

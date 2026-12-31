@@ -22,7 +22,17 @@ class TCPRead(BusReadCase[tcp.ReadTask]):
     task_name = "TCP Read"
     channel_prefix = "tcp_sim"
 
-    def task(
-        self, *, name: str, device: sy.device.Key, entries: list[sy.bus.ReadEntry]
-    ) -> tcp.ReadTask:
-        return tcp.ReadTask(name=name, device=device, entries=entries)
+    def task(self, *, name: str, entries: list[sy.bus.ReadEntry]) -> tcp.ReadTask:
+        return tcp.ReadTask(
+            name=name,
+            device=self.client.tcp.servers.retrieve(name=self.device_name).key,
+            entries=entries,
+        )
+
+    def set_connection(self, *, simulated: bool) -> None:
+        # Nothing listens on port 1.
+        port = TCPSim.port if simulated else 1
+        self.client.tcp.servers.dispatch(
+            self.client.tcp.servers.retrieve(name=self.device_name).key,
+            tcp.server.set(tcp.server.SetPayload(path=["address", "port"], value=port)),
+        )

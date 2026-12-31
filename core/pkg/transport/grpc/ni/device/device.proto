@@ -35,6 +35,7 @@ service NIDeviceDeleteService {
 
 message CreateRequest {
   repeated service.ni_device.pb.Device devices = 1;
+  bool rename_if_taken = 2;
 }
 
 message CreateResponse {

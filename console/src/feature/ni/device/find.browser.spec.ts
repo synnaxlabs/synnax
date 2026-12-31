@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen } from "@testing-library/react";
@@ -15,12 +15,15 @@ import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
 import { Device } from "@/platform/device";
-import { createRunningRack } from "@/platform/device/testutil";
-import { findButton, renderModalOpener } from "@/platform/modals/testutil";
+import {
+  findButton,
+  findItemButton,
+  renderModalOpener,
+} from "@/platform/modals/testutil";
 
 const client = createTestClient();
 
-describe("NI.Device.TYPED_HARDWARE find view", () => {
+describe("NI.Device.HARDWARE find view", () => {
   it("should list typed devices and configure the one the user picks", async () => {
     const rack = await createRunningRack(client, NI.Device.INTEGRATION_KEY);
     const dev = await client.ni.devices.create({
@@ -38,12 +41,11 @@ describe("NI.Device.TYPED_HARDWARE find view", () => {
     });
     const { result } = await renderModalOpener(
       Device.useFindModal,
-      [{ hardware: NI.Device.TYPED_HARDWARE }],
+      [{ hardware: NI.Device.HARDWARE }],
       { client },
     );
-    await screen.findByText(dev.name);
     expect(await screen.findByText(configured.name)).toBeTruthy();
-    fireEvent.click(findButton("Configure"));
+    fireEvent.click(await findItemButton(dev.name, "Configure"));
     fireEvent.change(await screen.findByLabelText(/^Identifier/), {
       target: { value: "dev2" },
     });

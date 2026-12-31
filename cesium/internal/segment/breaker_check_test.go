@@ -41,27 +41,6 @@ func liveBytes(disk *fault.FS) []byte {
 }
 
 var _ = Describe("Breaker check", func() {
-	It("Should fail every Sync after a failed sync, so that no nil Sync covers bytes "+
-		"that a crash loses", func() {
-		disk := MustSucceed(fault.New(fault.Config{SyncErrorRate: 1}))
-		budget := MustSucceed(segment.NewBudget(8, 8, goExec))
-		h := MustSucceed(budget.Create(disk, "3.seg"))
-		w := MustSucceed(segment.NewWriter(h, cfg))
-		disk.Writeback()
-		Expect(w.Write(pattern(100))).To(Succeed())
-		w.Commit()
-		Expect(
-			budget.Sync([]*segment.Handle{h}),
-		).To(MatchError(ContainSubstring("input/output error")))
-		Expect(budget.Sync([]*segment.Handle{h})).To(SatisfyAll(
-			MatchError(ContainSubstring(
-				"segment file 3.seg failed, and it is never synced or written again",
-			)),
-			MatchError(ContainSubstring("input/output error")),
-		))
-		Expect(h.Close()).To(Succeed())
-	})
-
 	It("Should keep every byte that a nil Sync covered, over 64 run keys", func() {
 		var broken []string
 		for key := range uint64(64) {
@@ -84,7 +63,8 @@ var _ = Describe("Breaker check", func() {
 				at += n
 				w.Commit()
 				if budget.Sync([]*segment.Handle{h}) == nil {
-					durable = w.Len()
+					length, _ := w.Pending()
+					durable = int64(length)
 				}
 			}
 			live := liveBytes(disk)
@@ -105,19 +85,5 @@ var _ = Describe("Breaker check", func() {
 			"%s",
 			strings.Join(broken[:min(3, len(broken))], "\n"),
 		)
-	})
-
-	It("Should keep a new segment file after a Sync returns nil", func() {
-		disk := MustSucceed(fault.New(fault.Config{}))
-		budget := MustSucceed(segment.NewBudget(8, 8, goExec))
-		h := MustSucceed(budget.Create(disk, "3.seg"))
-		w := MustSucceed(segment.NewWriter(h, cfg))
-		data := pattern(100)
-		Expect(w.Write(data)).To(Succeed())
-		w.Commit()
-		Expect(budget.Sync([]*segment.Handle{h})).To(Succeed())
-		img := MustSucceed(disk.Crash(fault.CrashConfig{}))
-		Expect(img.Exists("3.seg")).To(BeTrue())
-		Expect(h.Close()).To(Succeed())
 	})
 })

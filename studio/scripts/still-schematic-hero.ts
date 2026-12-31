@@ -79,8 +79,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     );
     if ((await held.count()) > 0) await held.first().click();
 
-    // On the empty part of the main nav, so nothing on screen shows its hover state.
-    await session.moveTo({ x: 26, y: 600 });
+    await session.moveTo(capture.NAV_PARK);
     await session.settle(600);
     // The OX tank pressure rises only while OX TPC 1 is open.
     let last = world.read("ox_pt_1");

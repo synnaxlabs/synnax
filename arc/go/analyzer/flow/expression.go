@@ -11,6 +11,7 @@ package flow
 
 import (
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/samber/lo"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/set"
 )
 
 // AnalyzeSingleExpression converts an inline expression into a synthetic function
@@ -87,26 +89,78 @@ func analyzeComputedExpression(ctx acontext.Context[parser.IExpressionContext]) 
 }
 
 // AnalyzeComputedArgs registers a synthetic function for each instance argument
-// that is not a constant literal, a float constant, or a bare name, so lowering can
-// sample it per fire.
+// that is not a constant literal, a float constant, or a bare name other than a
+// channel that an input reads, so lowering can sample it per fire.
 func AnalyzeComputedArgs[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	args []symbol.Argument,
+	fnType types.Type,
+	trigger string,
 ) {
+	positional := fnType.Inputs.Positional(trigger)
 	for _, arg := range args {
-		named := parser.ExpressionName(arg.Expr).Head != ""
-		if named || literal.IsConstant(arg.Expr) {
+		if literal.IsConstant(arg.Expr) {
 			continue
 		}
-		if _, ok := ctx.FloatConstant(arg.Expr); ok {
+		if n := parser.ExpressionName(arg.Expr); n.Head != "" {
+			if !readsChannel(ctx, n, arg, fnType, positional) {
+				continue
+			}
+		} else if _, ok := ctx.FloatConstant(arg.Expr); ok {
 			continue
 		}
 		AnalyzeSingleExpression(ctx.Child(arg.Expr))
 	}
 }
 
-// analyzeWASMCall registers a WASM-only call in a flow as a synthetic expression node.
-func analyzeWASMCall(
+// readsChannel reports whether n, the bare name of arg, passes a channel as a value.
+func readsChannel[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	n parser.Name,
+	arg symbol.Argument,
+	fnType types.Type,
+	positional types.Params,
+) bool {
+	var (
+		param types.Param
+		ok    bool
+	)
+	if arg.Name != "" {
+		param, ok = fnType.Inputs.Get(arg.Name)
+	} else if ok = arg.Index < len(positional); ok {
+		param = positional[arg.Index]
+	}
+	if !ok || param.Type.Kind == types.KindChan {
+		return false
+	}
+	sym, err := ctx.Scope.ResolveName(ctx, n)
+	return err == nil && sym.Type.Kind == types.KindChan
+}
+
+// isExpressionCall reports whether fn is WASM-only or a full call that starts a flow.
+func isExpressionCall(fn parser.IFunctionContext, callee *symbol.Symbol) bool {
+	if callee.Exec == symbol.ExecWASM {
+		return true
+	}
+	args := symbol.FunctionArguments(fn)
+	if callee.Exec != symbol.ExecBoth || callee.Trigger.Target == "" ||
+		len(args) != len(callee.Type.Inputs) {
+		return false
+	}
+	stmt, ok := fn.GetParent().GetParent().(parser.IFlowStatementContext)
+	if !ok || stmt.GetChild(0) != fn.GetParent() {
+		return false
+	}
+	for _, arg := range args {
+		if arg.Name != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// analyzeExpressionCall registers a call in a flow as a synthetic expression node.
+func analyzeExpressionCall(
 	ctx acontext.Context[parser.IFunctionContext],
 	callee *symbol.Symbol,
 	name string,
@@ -135,8 +189,8 @@ func analyzeWASMCall(
 		panic(err)
 	}
 	blockCtx := ctx.WithScope(blockScope)
-	args := inputArguments(blockCtx, ctx.AST, freshType, "")
-	expression.AnalyzeCallSite(blockCtx, callee, name, freshType, args, ctx.AST)
+	freshType, args := inputArguments(blockCtx, ctx.AST, "func", name, freshType, "")
+	expression.AnalyzeCallSite(blockCtx, callee, name, freshType, args, args, ctx.AST)
 }
 
 // LiftVarReads lifts reassigned-variable reads in a synth expression into input
@@ -146,26 +200,20 @@ func LiftVarReads[T antlr.ParserRuleContext](
 	fn *symbol.Symbol,
 	expr parser.IExpressionContext,
 ) {
-	for _, pe := range parser.CollectNamedPrimaries(expr, ctx.FmtStrings) {
-		n := parser.PrimaryName(pe)
-		name := n.String()
+	lift := func(name string, sym *symbol.Symbol) {
 		if _, ok := fn.Type.Inputs.Get(name); ok {
-			continue
-		}
-		sym, err := fn.ResolveName(ctx, n)
-		if err != nil {
-			continue
+			return
 		}
 		exprRead := sym.IsReactive() && sym.SourceID == nil
-		if !sym.Reassigned && !exprRead && !sym.IsComputed() {
-			continue
+		if !sym.Reassigned && !exprRead && !sym.IsComputed() && !sym.IsSequenceInput() {
+			return
 		}
-		// A channel-coupled var lifts as its value type; a node feeds it data.
+		// A channel-coupled var lifts as its value type. A channel parameter stays one.
 		t := sym.Type
-		if t.Kind == types.KindChan {
+		if t.Kind == types.KindChan && !sym.IsSequenceInput() {
 			t = t.Unwrap()
 		}
-		if _, err = fn.Add(ctx, symbol.Symbol{
+		if _, err := fn.Add(ctx, symbol.Symbol{
 			Name:     name,
 			Kind:     symbol.KindInput,
 			Type:     t,
@@ -176,6 +224,76 @@ func LiftVarReads[T antlr.ParserRuleContext](
 		}
 		fn.Type.Inputs = append(fn.Type.Inputs, types.Param{Name: name, Type: t})
 	}
+	for _, pe := range parser.CollectNamedPrimaries(expr, ctx.FmtStrings) {
+		n := parser.PrimaryName(pe)
+		sym, err := fn.ResolveName(ctx, n)
+		if err != nil {
+			continue
+		}
+		if !sym.HoldsStruct() {
+			lift(n.String(), sym)
+			continue
+		}
+		// A call that takes the struct reads each field by the name of the field.
+		for _, field := range passedFields(ctx, fn, expr, n.String(), sym.Struct) {
+			if fieldSym := sym.Field(field.Name); fieldSym != nil {
+				lift(symbol.FieldName(n.String(), field.Name), fieldSym)
+			}
+		}
+	}
+}
+
+// passedFields returns the fields of decl that the calls in node take of holder.
+func passedFields[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	scope *symbol.Symbol,
+	node antlr.Tree,
+	holder string,
+	decl *symbol.Symbol,
+) types.Params {
+	var (
+		used  = make(set.Set[string])
+		known = true
+		visit func(antlr.Tree)
+	)
+	visit = func(n antlr.Tree) {
+		for _, child := range n.GetChildren() {
+			visit(child)
+		}
+		postfix, ok := n.(parser.IPostfixExpressionContext)
+		if !ok || len(postfix.AllFunctionCallSuffix()) == 0 {
+			return
+		}
+		args := postfix.FunctionCallSuffix(0).ArgumentList()
+		if args == nil {
+			return
+		}
+		callee, err := scope.ResolveName(
+			ctx,
+			parser.PrimaryName(postfix.PrimaryExpression()),
+			symbol.WithoutUsageTracking,
+		)
+		for i, arg := range args.AllExpression() {
+			if parser.ExpressionName(parser.Unparen(arg)).String() != holder {
+				continue
+			}
+			if err != nil || i >= len(callee.Type.Inputs) ||
+				callee.Type.Inputs[i].Type.Kind != types.KindStruct {
+				known = false
+				continue
+			}
+			for _, field := range callee.Type.Inputs[i].Type.Inputs {
+				used.Add(field.Name)
+			}
+		}
+	}
+	visit(node)
+	if !known || len(used) == 0 {
+		return decl.Type.Inputs
+	}
+	return lo.Filter(decl.Type.Inputs, func(f types.Param, _ int) bool {
+		return used.Contains(f.Name)
+	})
 }
 
 // BindOutput binds the output of the node registered for expr to t, the type of the

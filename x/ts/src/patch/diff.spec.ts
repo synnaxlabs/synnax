@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { patch } from "@/patch";
 
@@ -20,6 +20,9 @@ const schema = z.discriminatedUnion("variant", [
     label: z.object({ text: z.string(), color: z.string() }).optional(),
     segments: z.array(z.object({ length: z.number() })).optional(),
     ports: z.array(z.object({ key: z.string(), rate: z.number() })).optional(),
+    nozzles: z
+      .record(z.string(), z.object({ at: z.number(), blind: z.boolean() }))
+      .optional(),
   }),
   z.object({ variant: z.literal("tank"), size: z.number() }),
 ]);
@@ -196,6 +199,48 @@ describe("diff", () => {
         { type: "set", set: { path: ["ports"], value: ports, guards: GUARDS } },
       ]);
     });
+
+    it("should turn base into a list with an entry that has an empty key", () => {
+      expectRoundTrip(at([...base.ports, port("")]));
+    });
+  });
+
+  describe("record", () => {
+    const nozzle = (at: number, blind = false) => ({ at, blind });
+    const base = { variant: "valve", size: 1, nozzles: { a: nozzle(0.5) } };
+
+    it("should set a changed entry whole at its key", () => {
+      const next = { ...base, nozzles: { a: nozzle(0.5, true) } };
+      expect(patch.diff(schema, base, next)).toEqual([
+        {
+          type: "set",
+          set: { path: ["nozzles", "a"], value: nozzle(0.5, true), guards: GUARDS },
+        },
+      ]);
+    });
+
+    it("should set an added entry and keep the others", () => {
+      const next = { ...base, nozzles: { ...base.nozzles, b: nozzle(0.25) } };
+      expect(patch.diff(schema, base, next)).toEqual([
+        {
+          type: "set",
+          set: { path: ["nozzles", "b"], value: nozzle(0.25), guards: GUARDS },
+        },
+      ]);
+    });
+
+    it("should remove an entry by its key", () => {
+      expect(patch.diff(schema, base, { ...base, nozzles: {} })).toEqual([
+        { type: "remove", remove: { path: ["nozzles"], key: "a", guards: GUARDS } },
+      ]);
+    });
+
+    it("should turn base into next", () => {
+      const next = { ...base, nozzles: { b: nozzle(0.1), a: nozzle(0.9) } };
+      const doc = structuredClone(base);
+      patch.diff(schema, base, next).forEach((a) => patch.apply(doc, a));
+      expect(doc).toEqual(next);
+    });
   });
 
   it("should set an object whole when its union changes member", () => {
@@ -204,6 +249,13 @@ describe("diff", () => {
     expect(patch.diff(schema, base, next)).toEqual([
       { type: "set", set: { path: [], value: next, guards: [] } },
     ]);
+  });
+
+  it("should skip an equal object that is outside the schema", () => {
+    const base = { variant: "valve", size: 1, extra: { a: 1 } };
+    expect(patch.diff(schema, base, { ...base, size: 2, extra: { a: 1 } })).toEqual(
+      patch.diff(schema, { variant: "valve", size: 1 }, { variant: "valve", size: 2 }),
+    );
   });
 
   it("should throw when a path that differs is outside the schema", () => {

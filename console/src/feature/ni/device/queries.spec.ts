@@ -21,18 +21,12 @@ const client = createTestClient();
 
 describe("typed devices", async () => {
   const rack = await client.racks.create({ name: uniqueName("ni_rack") });
-  const port = await client.channels.create({
-    name: uniqueName("ni_port"),
-    dataType: "float32",
-    virtual: true,
-  });
   const createTyped = async (): Promise<ni.device.Device> =>
     await client.ni.devices.create({
       rack: rack.key,
       name: uniqueName("ni_dev"),
       resourceName: id.create(),
       model: "PXIe-4300",
-      analogInput: { channels: { 0: port.key } },
     });
 
   describe("useRetrieve", () => {
@@ -48,7 +42,7 @@ describe("typed devices", async () => {
   });
 
   describe("useRename", () => {
-    it("should rename the device and keep its configuration", async () => {
+    it("should rename the device and keep its model", async () => {
       const dev = await createTyped();
       const wrapper = await createAsyncSynnaxWrapper({ client });
       const { result } = renderHook(() => NI.Device.useRename(), { wrapper });
@@ -58,12 +52,12 @@ describe("typed devices", async () => {
       });
       const stored = await client.ni.devices.retrieve({ key: dev.key });
       expect(stored.name).toBe(name);
-      expect(stored.analogInput.channels).toEqual({ 0: port.key });
+      expect(stored.model).toBe(dev.model);
     });
   });
 
   describe("useSave", () => {
-    it("should name the device, set its identifier, and keep its ports", async () => {
+    it("should name the device, set its identifier, and keep its model", async () => {
       const dev = await createTyped();
       const wrapper = await createAsyncSynnaxWrapper({ client });
       const { result } = renderHook(() => NI.Device.useSave(), { wrapper });
@@ -74,7 +68,7 @@ describe("typed devices", async () => {
       const stored = await client.ni.devices.retrieve({ key: dev.key });
       expect(stored.name).toBe(name);
       expect(stored.identifier).toBe("dev1");
-      expect(stored.analogInput.channels).toEqual({ 0: port.key });
+      expect(stored.model).toBe(dev.model);
     });
   });
 
@@ -91,6 +85,35 @@ describe("typed devices", async () => {
       const stored = await client.ni.devices.retrieve({ key: dev.key });
       expect(stored.identifier).toBe("dev2");
       expect(stored.name).toBe(dev.name);
+    });
+  });
+
+  describe("useConfigureMany", () => {
+    it("should not give a device the identifier of a LabJack device", async () => {
+      // Letters only, so the first identifier idea is the whole alias, in lower case.
+      const full = `n${id.create().replace(/[^a-z]/gi, "")}`.slice(0, 10).toLowerCase();
+      const dev = await client.ni.devices.create({
+        rack: rack.key,
+        name: uniqueName("ni_dev"),
+        resourceName: id.create(),
+        model: "USB-6000",
+        alias: full,
+      });
+      await client.labjack.devices.create({
+        rack: rack.key,
+        name: uniqueName("t7"),
+        serial: 7,
+        connection: "LJM_ctUSB",
+        model: "t7",
+        identifier: full,
+      });
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const { result } = renderHook(() => NI.Device.useConfigureMany(), { wrapper });
+      await act(async () => {
+        await result.current.updateAsync([dev.key]);
+      });
+      const stored = await client.ni.devices.retrieve({ key: dev.key });
+      expect(stored.identifier).toBe(`${full}_2`);
     });
   });
 

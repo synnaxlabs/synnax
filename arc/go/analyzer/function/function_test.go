@@ -14,11 +14,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
 	"github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/analyzer/function"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 )
@@ -341,6 +343,17 @@ var _ = Describe("Function Analyzer", func() {
 			Entry("a trigger", `func foo() {x f32 bogus} {}`),
 			Entry("an output", `func foo() (a f32 bogus) { a = 1.0 }`),
 		)
+		DescribeTable("should report a stage or sequence as the type of a parameter",
+			func(bCtx SpecContext, src string) {
+				analyzeExpectError(bCtx, src, nil, Equal(
+					"invalid stage or sequence declaration: only a stage or sequence "+
+						"can have a stage or sequence parameter",
+				))
+			},
+			Entry("a stage", `func foo(s stage) {}`),
+			Entry("a sequence", `func foo(x f32, s sequence) {}`),
+			Entry("a stage with a default", `func foo(s stage = 1) {}`),
+		)
 		Describe("error conditions", func() {
 			It("should fail on duplicate function names", func(bCtx SpecContext) {
 				ctx := analyzeProgram(bCtx, `func foo() {} func foo() {}`, nil)
@@ -396,7 +409,7 @@ var _ = Describe("Function Analyzer", func() {
 					Expect(funcScope.ID).To(Equal(0))
 					Expect(funcScope.Name).To(Equal("add"))
 
-					output := MustBeOk(
+					output := MustBeOK(
 						funcScope.Type.Outputs.Get(ir.DefaultOutputParam),
 					)
 					Expect(output.Type).To(Equal(types.F64()))
@@ -437,7 +450,7 @@ var _ = Describe("Function Analyzer", func() {
 					Expect(fScope.Name).To(Equal("controller"))
 
 					By("binding output type")
-					output := MustBeOk(fScope.Type.Outputs.Get(ir.DefaultOutputParam))
+					output := MustBeOK(fScope.Type.Outputs.Get(ir.DefaultOutputParam))
 					Expect(output.Type).To(Equal(types.F64()))
 
 					By("binding all inputs in declaration order")
@@ -1240,11 +1253,81 @@ var _ = Describe("Function Analyzer", func() {
 					),
 				),
 				Entry(
+					"integer for a series input",
+					`func foo(s series i64 = 5) i64 { return len(s) }`,
+					ContainSubstring("cannot assign integer to series i64"),
+				),
+				Entry(
+					"integer for a series parameter",
+					`func foo() {s series i64 = 5} i64 { return len(s) }`,
+					ContainSubstring("cannot assign integer to series i64"),
+				),
+				Entry(
+					"integer for a channel input",
+					`func foo(c chan i64 = 5) i64 { return c }`,
+					ContainSubstring("cannot assign integer to chan i64"),
+				),
+				Entry(
+					"integer for a string input",
+					`func foo(s str = 5) str { return s }`,
+					ContainSubstring("cannot assign integer to str"),
+				),
+				Entry(
+					"integer for a bool input",
+					`func foo(e bool = 1) bool { return e }`,
+					ContainSubstring("cannot assign integer to bool"),
+				),
+				Entry(
+					"negated integer for a bool input",
+					`func foo(e bool = -1) bool { return e }`,
+					ContainSubstring("cannot assign integer to bool"),
+				),
+				Entry(
+					"float for a bool input",
+					`func foo(e bool = 0.5) bool { return e }`,
+					ContainSubstring("cannot assign float to bool"),
+				),
+				Entry(
+					"negated float for a bool input",
+					`func foo(e bool = -0.5) bool { return e }`,
+					ContainSubstring("cannot assign float to bool"),
+				),
+				Entry(
+					"integer with a unit for a bool input",
+					`func foo(e bool = 5ms) bool { return e }`,
+					ContainSubstring("cannot assign integer to bool"),
+				),
+				Entry(
+					"integer for a bool parameter",
+					`func foo() {e bool = 1} bool { return e }`,
+					ContainSubstring("cannot assign integer to bool"),
+				),
+				Entry(
 					"format string with a placeholder",
 					`func foo(s str = f"{x}") str { return s }`,
 					ContainSubstring("is not a compile-time constant"),
 				),
+				Entry(
+					"a call with an argument for a parameter with an invalid default",
+					`func h(a f64, b f64 = "a") f64 { return a + b }
+					func k() {v f64} f64 { return h(v, 2.0) }`,
+					ContainSubstring("invalid default value for input parameter b"),
+				),
 			)
+
+			It("should keep a parameter with an invalid default as optional", func(
+				bCtx SpecContext,
+			) {
+				ctx := analyzeExpectError(
+					bCtx,
+					`func foo() {x i8 = 128} i8 { return x }`,
+					nil,
+					ContainSubstring("out of range for i8"),
+				)
+				Expect(ctx.Scope.Children()[0].Type.Inputs).To(Equal(types.Params{
+					{Name: "x", Type: types.I8(), Value: int8(0)},
+				}))
+			})
 		})
 	})
 
@@ -1351,6 +1434,41 @@ var _ = Describe("Function Analyzer", func() {
 			})
 		})
 
+		Context("an output named output beside another output", func() {
+			It("Should take the outputs with no return", func(bCtx SpecContext) {
+				analyzeExpectSuccess(bCtx, `
+					func split() {x i64} (low i64, output i64) {
+						low = x
+						output = x * 2
+					}
+				`, nil)
+			})
+
+			It("Should reject a return value", func(bCtx SpecContext) {
+				analyzeExpectError(bCtx, `
+					func split() {x i64} (low i64, output i64) {
+						low = x
+						output = x * 2
+						return x
+					}
+				`, nil, ContainSubstring(
+					"cannot return a value from a function with no return type",
+				))
+			})
+
+			It("Should warn when it is never assigned", func(bCtx SpecContext) {
+				ctx := analyzeProgram(bCtx, `
+					func split() {x i64} (low i64, output i64) {
+						low = x
+					}
+				`, nil)
+				Expect(*ctx.Diagnostics).To(HaveLen(1))
+				Expect((*ctx.Diagnostics)[0].Message).To(
+					ContainSubstring("output 'output' is never assigned"),
+				)
+			})
+		})
+
 		Context("output assignment warnings", func() {
 			It(
 				"should warn when named output is never assigned",
@@ -1451,4 +1569,262 @@ var _ = Describe("Function Analyzer", func() {
 			)
 		})
 	})
+})
+
+var _ = Describe("Input lists", func() {
+	// inputList parses the input list of a function with the given parameters.
+	inputList := func(
+		bCtx SpecContext,
+		params string,
+	) (context.Context[parser.IProgramContext], parser.IInputListContext) {
+		GinkgoHelper()
+		prog := MustSucceed(parser.Parse("func f(" + params + ") {}"))
+		ctx := context.NewRoot(bCtx, prog, NewRoot(nil))
+		return ctx, prog.TopLevelItem(0).FunctionDeclaration().InputList()
+	}
+
+	Describe("CollectInputs", func() {
+		It("Should append the type and default of each input", func(bCtx SpecContext) {
+			ctx, list := inputList(bCtx, "valve chan f64, limit f64 = 50.0")
+			var inputs types.Params
+			function.CollectInputs(ctx, list, &inputs)
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+			Expect(inputs).To(Equal(types.Params{
+				{Name: "valve", Type: types.Chan(types.F64())},
+				{Name: "limit", Type: types.F64(), Value: 50.0},
+			}))
+		})
+
+		It("Should append nothing for a missing list", func(bCtx SpecContext) {
+			ctx, _ := inputList(bCtx, "limit f64")
+			var inputs types.Params
+			function.CollectInputs(ctx, nil, &inputs)
+			Expect(inputs).To(BeEmpty())
+		})
+
+		It("Should append a stage and a sequence input with no default", func(
+			bCtx SpecContext,
+		) {
+			ctx, list := inputList(bCtx, "target stage, run sequence = 1")
+			var inputs types.Params
+			function.CollectInputs(ctx, list, &inputs)
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(inputs).To(Equal(types.Params{
+				{Name: "target", Type: types.Stage()},
+				{Name: "run", Type: types.Sequence()},
+			}))
+		})
+
+		It("Should keep an input with a default of the wrong type as optional", func(
+			bCtx SpecContext,
+		) {
+			ctx, list := inputList(bCtx, `limit f64 = "high"`)
+			var inputs types.Params
+			function.CollectInputs(ctx, list, &inputs)
+			Expect(*ctx.Diagnostics).To(HaveLen(1))
+			Expect(inputs).To(Equal(types.Params{
+				{Name: "limit", Type: types.F64(), Value: float64(0)},
+			}))
+		})
+
+		DescribeTable("rejections",
+			func(bCtx SpecContext, params, message string) {
+				ctx, list := inputList(bCtx, params)
+				var inputs types.Params
+				function.CollectInputs(ctx, list, &inputs)
+				Expect(*ctx.Diagnostics).To(HaveLen(1))
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring(message))
+			},
+			Entry("a default of the wrong type", `limit f64 = "high"`,
+				"invalid default value for input parameter limit"),
+			Entry("a scalar default for a series", "limits series f64 = 5",
+				"cannot assign integer to series f64"),
+			Entry("a number default for a bool", "enabled bool = 1",
+				"cannot assign integer to bool"),
+			Entry(
+				"a required input after an optional one",
+				"limit f64 = 1.0, gain f64",
+				"required input parameter gain cannot follow optional input parameters",
+			),
+		)
+	})
+
+	Describe("AddInputsToScope", func() {
+		It("Should add each input to the scope as an input symbol", func(
+			bCtx SpecContext,
+		) {
+			ctx, list := inputList(bCtx, "valve chan f64, limit f64 = 50.0")
+			scope := MustSucceed(ctx.Scope.Add(bCtx, symbol.Symbol{
+				Name: "main", Kind: symbol.KindSequence,
+			}))
+			function.AddInputsToScope(ctx, list, scope)
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+			valve := MustSucceed(scope.Resolve(bCtx, "valve"))
+			Expect(valve.Kind).To(Equal(symbol.KindInput))
+			Expect(valve.Type).To(Equal(types.Chan(types.F64())))
+			limit := MustSucceed(scope.Resolve(bCtx, "limit"))
+			Expect(limit.Kind).To(Equal(symbol.KindInput))
+			Expect(limit.DefaultValue).To(Equal(50.0))
+		})
+
+		It("Should add nothing for a missing list", func(bCtx SpecContext) {
+			ctx, _ := inputList(bCtx, "limit f64")
+			scope := MustSucceed(ctx.Scope.Add(bCtx, symbol.Symbol{
+				Name: "main", Kind: symbol.KindSequence,
+			}))
+			function.AddInputsToScope(ctx, nil, scope)
+			Expect(scope.Children()).To(BeEmpty())
+		})
+
+		It("Should add a stage and a sequence input with no default", func(
+			bCtx SpecContext,
+		) {
+			ctx, list := inputList(bCtx, "target stage, run sequence = 1")
+			scope := MustSucceed(ctx.Scope.Add(bCtx, symbol.Symbol{
+				Name: "main", Kind: symbol.KindSequence,
+			}))
+			function.AddInputsToScope(ctx, list, scope)
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			target := MustSucceed(scope.Resolve(bCtx, "target"))
+			Expect(target.Kind).To(Equal(symbol.KindInput))
+			Expect(target.Type).To(Equal(types.Stage()))
+			run := MustSucceed(scope.Resolve(bCtx, "run"))
+			Expect(run.Type).To(Equal(types.Sequence()))
+			Expect(run.DefaultValue).To(BeNil())
+		})
+
+		DescribeTable("rejections",
+			func(bCtx SpecContext, params, message string) {
+				ctx, list := inputList(bCtx, params)
+				scope := MustSucceed(ctx.Scope.Add(bCtx, symbol.Symbol{
+					Name: "main", Kind: symbol.KindSequence,
+				}))
+				function.AddInputsToScope(ctx, list, scope)
+				Expect(*ctx.Diagnostics).To(HaveLen(1))
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring(message))
+			},
+			Entry("a default of the wrong type", `limit f64 = "high"`,
+				"invalid default value for input parameter limit"),
+			Entry("a scalar default for a series", "limits series f64 = 5",
+				"cannot assign integer to series f64"),
+			Entry("a number default for a bool", "enabled bool = 1",
+				"cannot assign integer to bool"),
+			Entry("two inputs with one name", "limit f64, limit f64",
+				"name limit conflicts with existing input parameter"),
+		)
+	})
+})
+
+var _ = Describe("Struct return types", func() {
+	It("Should give one error for a function that returns a struct", func(
+		bCtx SpecContext,
+	) {
+		analyzeExpectError(
+			bCtx,
+			"struct tank {\n    pt chan f32,\n}\nfunc f() tank {\n    return 1\n}",
+			nil,
+			ContainSubstring("a function cannot return the struct 'tank'"),
+		)
+	})
+
+	It("Should give one error for a return type that is no struct", func(
+		bCtx SpecContext,
+	) {
+		analyzeExpectError(
+			bCtx,
+			"func f() float {\n    return 1\n}",
+			nil,
+			ContainSubstring("undefined symbol: float"),
+		)
+	})
+})
+
+var _ = Describe("Struct parameters", func() {
+	const tank = `
+struct tank {
+    pt    chan f32,
+    out   chan i64,
+    limit f32,
+}
+`
+	DescribeTable("Should keep only the fields of a struct that a function uses",
+		func(bCtx SpecContext, src string, want []string) {
+			ctx := analyzeExpectSuccess(bCtx, tank+src, nil)
+			fn := MustSucceed(ctx.Scope.Resolve(bCtx, "f"))
+			fields := make([]string, 0, len(want))
+			for _, field := range MustBeOK(fn.Type.Inputs.Get("t")).Type.Inputs {
+				fields = append(fields, field.Name)
+			}
+			Expect(fields).To(Equal(want))
+			for _, field := range want {
+				Expect(fn.FindChild("t." + field)).NotTo(BeNil())
+			}
+		},
+		Entry(
+			"a field that the body reads",
+			"func f(t tank) f32 {\n    return t.limit\n}",
+			[]string{"limit"},
+		),
+		Entry(
+			"a field that the body writes",
+			"func f(t tank) {\n    t.out = i64(t.limit)\n}",
+			[]string{"out", "limit"},
+		),
+		Entry(
+			"a field in a format string",
+			"func f(t tank) str {\n    return f\"{t.limit}\"\n}",
+			[]string{"limit"},
+		),
+		Entry(
+			"the fields of the function that takes the struct",
+			"func g(t tank) f32 {\n    return t.pt + t.limit\n}\n"+
+				"func f(t tank) f32 {\n    return g(t)\n}",
+			[]string{"pt", "limit"},
+		),
+		Entry(
+			"the fields of a function two calls away",
+			"func h(t tank) f32 {\n    return t.limit\n}\n"+
+				"func g(t tank) f32 {\n    return h(t)\n}\n"+
+				"func f(t tank) f32 {\n    return g(t)\n}",
+			[]string{"limit"},
+		),
+		Entry(
+			"its own fields and the fields of the function that takes the struct",
+			"func g(t tank) f32 {\n    return t.pt\n}\n"+
+				"func f(t tank) f32 {\n    return g((t)) + t.limit\n}",
+			[]string{"pt", "limit"},
+		),
+		Entry(
+			"its own field beside a call with no argument",
+			"func g() f32 {\n    return 1\n}\n"+
+				"func f(t tank) f32 {\n    return g() + t.limit\n}",
+			[]string{"limit"},
+		),
+		Entry(
+			"no field",
+			"func f(t tank) f32 {\n    return 1\n}",
+			[]string{},
+		),
+	)
+
+	DescribeTable("Should give one error for",
+		func(bCtx SpecContext, src, message string) {
+			analyzeExpectError(bCtx, tank+src, nil, ContainSubstring(message))
+		},
+		Entry(
+			"a default for a struct parameter",
+			"func f(t tank = 1) {\n}",
+			"struct parameter 't' cannot have a default",
+		),
+		Entry(
+			"a parameter type that is no struct",
+			"func f(t pump) {\n}",
+			"undefined symbol: pump",
+		),
+		Entry(
+			"two struct parameters with one name",
+			"func f(t tank, t tank) {\n}",
+			"name t conflicts",
+		),
+	)
 })

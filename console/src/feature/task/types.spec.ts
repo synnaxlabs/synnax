@@ -14,10 +14,11 @@ import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
 import { LabJack } from "@/feature/labjack";
+import { Logix } from "@/feature/logix";
 import { Modbus } from "@/feature/modbus";
-import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
+import { RTSP } from "@/feature/rtsp";
 import { Sift } from "@/feature/sift";
 import { Task } from "@/feature/task";
 
@@ -26,11 +27,13 @@ describe("parseType", () => {
     ["ethercat_read", "EtherCAT read task"],
     ["http_scan", "HTTP scan task"],
     ["labjack_read", "LabJack read task"],
+    ["logix_read", "Allen-Bradley read task"],
     ["modbus_read", "Modbus read task"],
     ["mqtt_read", "MQTT read task"],
     ["ni_analog_read", "NI analog read task"],
     ["opc_read", "OPC UA read task"],
     ["pagerduty_alert", "PagerDuty alert task"],
+    ["rtsp_read", "RTSP read task"],
   ])("should map the vendor prefix of %s to %s", (type, expected) => {
     expect(Task.parseType(type)).toBe(expected);
   });
@@ -49,13 +52,15 @@ describe("getIntegration", () => {
   it.each([
     ["ethercat_read", EtherCAT.Device.INTEGRATION_KEY],
     ["http_read", HTTP.Device.INTEGRATION_KEY],
-    ["kafka_read", Kafka.Device.INTEGRATION_KEY],
+    ["kafka_read", Kafka.Cluster.INTEGRATION_KEY],
     ["labjack_read", LabJack.Device.INTEGRATION_KEY],
+    ["logix_read", Logix.Controller.NETWORK.key],
     ["modbus_read", Modbus.Device.INTEGRATION_KEY],
-    ["mqtt_read", MQTT.Device.INTEGRATION_KEY],
+    ["mqtt_read", "mqtt"],
     ["ni_analog_read", NI.Device.INTEGRATION_KEY],
     ["opc_read", OPCUA.Device.INTEGRATION_KEY],
-    ["sift_stream", Sift.Device.INTEGRATION],
+    ["rtsp_read", RTSP.Camera.NETWORK.key],
+    ["sift_stream", Sift.Environment.INTEGRATION],
   ])("should give %s the integration %s that its Driver lists", (type, key) => {
     expect(Task.getIntegration(type)?.prefix).toBe(key);
   });
@@ -70,6 +75,7 @@ describe("getIcon", () => {
     ["ethercat_read", Icon.Logo.EtherCAT],
     ["http_scan", Icon.Logo.HTTP],
     ["labjack_read", Icon.Logo.LabJack],
+    ["logix_read", Icon.Logo.Rockwell],
     ["modbus_read", Icon.Logo.Modbus],
     ["mqtt_read", Icon.Logo.MQTT],
     ["ni_analog_read", Icon.Logo.NI],

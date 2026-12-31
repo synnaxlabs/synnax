@@ -8,11 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { destructor } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
-import type { diagram } from "@/vis/diagram/aether";
 
 export const stateZ = z.object({
   sink: telem.numberSinkSpecZ.default(telem.noopNumericSinkSpec),
@@ -35,7 +34,7 @@ interface InternalState {
 // the first sample.
 export class Setpoint
   extends aether.Leaf<typeof stateZ, InternalState, typeof methodsZ>
-  implements diagram.Element, aether.HandlersFromSchema<typeof methodsZ>
+  implements aether.HandlersFromSchema<typeof methodsZ>
 {
   static readonly TYPE = "Setpoint";
   static readonly METHODS = methodsZ;
@@ -54,8 +53,9 @@ export class Setpoint
   }
 
   private updateValue(): void {
-    const v = this.internal.source.value().data;
-    const next = Number.isNaN(v) ? null : v;
+    const { data, mismatched } = this.internal.source.value();
+    // A person would read a number in another unit as one in the unit of the field.
+    const next = Number.isNaN(data) || mismatched === true ? null : data;
     if (next !== this.state.value) this.setState((p) => ({ ...p, value: next }));
   }
 

@@ -30,16 +30,16 @@ var _ = Describe("Migration", func() {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, v2.Range]{DB: db}))
-		Expect(gorp.NewCreate[v2.Key, v2.Range]().Entry(&old).Exec(ctx, db)).
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, *v2.Range]{DB: db}))
+		Expect(gorp.NewCreate[v2.Key, *v2.Range]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v3.Key, v3.Range]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v3.Key, *v3.Range]{
 			DB: db, Migrations: []gorp.Migration{v3.Migration},
 		}))
 		var got v3.Range
-		Expect(gorp.NewRetrieve[v3.Key, v3.Range]().
-			Where(gorp.MatchKeys[v3.Key, v3.Range](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v3.Key, *v3.Range]().
+			Where(gorp.MatchKeys[v3.Key, *v3.Range](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		return got
 	}
 

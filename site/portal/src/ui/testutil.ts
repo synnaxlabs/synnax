@@ -11,25 +11,34 @@ import { ResizeObserver } from "@juggle/resize-observer";
 import { afterAll, beforeAll, vi } from "vitest";
 
 /**
- * stubBackground stubs the ResizeObserver, matchMedia, and canvas that Lyra's
- * background uses, which jsdom lacks, for the specs of the enclosing suite.
+ * stubBackground stubs the ResizeObserver and canvas that Lyra's background uses, which
+ * jsdom lacks, for the specs of the enclosing suite.
  */
 export const stubBackground = (): void => {
   beforeAll(() => {
     vi.stubGlobal("ResizeObserver", ResizeObserver);
-    vi.stubGlobal("matchMedia", (media: string): MediaQueryList =>
-      Object.assign(new EventTarget(), {
-        media,
-        matches: false,
-        onchange: null,
-        addListener: () => {},
-        removeListener: () => {},
-      }),
-    );
     HTMLCanvasElement.prototype.getContext = () => null;
   });
 
   afterAll(() => {
     vi.unstubAllGlobals();
   });
+};
+
+/**
+ * createClerkStores returns the stores of `@clerk/astro/client` for a `vi.mock`
+ * factory. Each store hands a new subscriber its current value, and no user signs in.
+ */
+export const createClerkStores = (loaded: () => boolean, clerk: () => unknown) => {
+  const store = <T>(value: () => T) => ({
+    subscribe: (listener: (value: T) => void) => {
+      listener(value());
+      return () => {};
+    },
+  });
+  return {
+    $isLoadedStore: store(loaded),
+    $clerkStore: store(clerk),
+    $userStore: store(() => null),
+  };
 };

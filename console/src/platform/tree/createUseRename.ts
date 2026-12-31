@@ -22,8 +22,8 @@ export interface CreateUseRenameParams<K extends record.Key> {
 }
 
 /**
- * Returns a hook that renames a resource in place: the tree item's name turns
- * editable, and the committed name goes to the Core.
+ * Returns a hook that renames a resource in place: the tree item's name turns editable,
+ * and the committed name goes to the Core.
  */
 export const createUseRename = <K extends record.Key>({
   useUpdate,

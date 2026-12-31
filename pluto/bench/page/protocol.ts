@@ -14,9 +14,9 @@ import type { render } from "@/vis/render";
 
 import { type Case, isLive } from "./cases";
 
-// The page and the worker share these values, and the driver reads the page through
-// the Bench object on the window. Both arms of a comparison load this file from the
-// head, so it may use only APIs that every compared build has.
+// The page and the worker share these values, and the driver reads the page through the
+// Bench object on the window. Both arms of a comparison load this file from the head,
+// so it may use only APIs that every compared build has.
 
 const START = TimeStamp.seconds(1_750_000_000);
 /** The data of a plot that is not live: a week of samples. */
@@ -35,13 +35,19 @@ export const VALUES = 100;
 export const VALUE_COLUMNS = 10;
 export const TABLE_ROWS = 10;
 export const TABLE_COLUMNS = 5;
+/** The number of live plots that the contend case shows. The first has a tooltip. */
+export const CONTEND_PLOTS = 8;
+export const CONTEND_COLUMNS = 4;
+/** The number of lines of each plot of the contend case. */
+export const CONTEND_LINES = 10;
 
 /** The name of the BroadcastChannel that the worker sends its renderer on. */
 export const BROADCAST = "pluto-bench";
 
 const channelCount = ({ name, lines }: Case): number => {
-  if (name === "values") return 1;
+  if (name === "values" || name === "log") return 1;
   if (name === "table") return TABLE_ROWS * TABLE_COLUMNS;
+  if (name === "contend") return CONTEND_PLOTS * CONTEND_LINES;
   return lines;
 };
 
@@ -53,12 +59,12 @@ export const coreProps = (c: Case): SyntheticCoreProps => ({
   channels: channelCount(c),
 });
 
-/** What the worker reads from its own WebGL2 context at start. */
+/** What the worker reads from the WebGL2 context of Pluto's canvas once it has one. */
 export interface RendererInfo {
   type: "renderer";
-  /** The unmasked renderer string, or "none" when the worker has no WebGL2. */
+  /** The unmasked renderer string, or "none" when the canvas has no WebGL2 context. */
   renderer: string;
-  /** True when the worker's context has the GPU timer extension. */
+  /** True when the canvas's context has the GPU timer extension. */
   timer: boolean;
   /** The worker's time origin, so the driver can put its frames on the page's clock. */
   origin: number;

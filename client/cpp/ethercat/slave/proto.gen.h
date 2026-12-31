@@ -31,38 +31,6 @@
 
 namespace synnax::ethercat::slave {
 
-inline std::pair<::service::ethercat_slave::pb::Samples, x::errors::Error>
-samples_to_pb(const std::string &cpp) {
-    static const std::unordered_map<std::string, ::service::ethercat_slave::pb::Samples>
-        kMap = {
-            {SAMPLES_RAW, ::service::ethercat_slave::pb::SAMPLES_RAW},
-            {SAMPLES_CALIBRATED, ::service::ethercat_slave::pb::SAMPLES_CALIBRATED},
-            {SAMPLES_SCALED, ::service::ethercat_slave::pb::SAMPLES_SCALED},
-            {SAMPLES_CALIBRATED_SCALED,
-             ::service::ethercat_slave::pb::SAMPLES_CALIBRATED_SCALED},
-    };
-    auto it = kMap.find(cpp);
-    if (it == kMap.end())
-        return {{}, x::errors::Error("unrecognized Samples value: " + cpp)};
-    return {it->second, x::errors::NIL};
-}
-
-inline std::pair<std::string, x::errors::Error>
-samples_from_pb(::service::ethercat_slave::pb::Samples pb) {
-    switch (pb) {
-        case ::service::ethercat_slave::pb::SAMPLES_RAW:
-            return {SAMPLES_RAW, x::errors::NIL};
-        case ::service::ethercat_slave::pb::SAMPLES_CALIBRATED:
-            return {SAMPLES_CALIBRATED, x::errors::NIL};
-        case ::service::ethercat_slave::pb::SAMPLES_SCALED:
-            return {SAMPLES_SCALED, x::errors::NIL};
-        case ::service::ethercat_slave::pb::SAMPLES_CALIBRATED_SCALED:
-            return {SAMPLES_CALIBRATED_SCALED, x::errors::NIL};
-        default:
-            return {{}, x::errors::Error("unrecognized Samples protobuf value")};
-    }
-}
-
 inline std::pair<::api::ethercat_slave::pb::OrderField, x::errors::Error>
 order_field_to_pb(const std::string &cpp) {
     static const std::unordered_map<std::string, ::api::ethercat_slave::pb::OrderField>
@@ -81,7 +49,13 @@ order_field_from_pb(::api::ethercat_slave::pb::OrderField pb) {
         case ::api::ethercat_slave::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -265,12 +239,24 @@ inline std::pair<OpMode, x::errors::Error>
 OpMode::from_proto(const ::service::ethercat_slave::pb::OpMode &pb) {
     OpMode cpp;
     if (pb.has_name()) cpp.name = pb.name();
-    cpp.assign_activate = pb.assign_activate();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.assign_activate());
+        if (err) return {{}, err};
+        cpp.assign_activate = v;
+    }
     if (pb.has_sync0_cycle())
         cpp.sync0_cycle = ::x::telem::TimeSpan::from_proto(pb.sync0_cycle());
-    cpp.sync0_factor = pb.sync0_factor();
+    {
+        auto [v, err] = x::pb::narrow<std::int16_t>(pb.sync0_factor());
+        if (err) return {{}, err};
+        cpp.sync0_factor = v;
+    }
     cpp.sync0_shift = ::x::telem::TimeSpan::from_proto(pb.sync0_shift());
-    cpp.sync1_factor = pb.sync1_factor();
+    {
+        auto [v, err] = x::pb::narrow<std::int16_t>(pb.sync1_factor());
+        if (err) return {{}, err};
+        cpp.sync1_factor = v;
+    }
     cpp.sync1_shift = ::x::telem::TimeSpan::from_proto(pb.sync1_shift());
     return {cpp, x::errors::NIL};
 }
@@ -290,8 +276,16 @@ OpModeChoice::to_proto() const {
 inline std::pair<OpModeChoice, x::errors::Error>
 OpModeChoice::from_proto(const ::service::ethercat_slave::pb::OpModeChoice &pb) {
     OpModeChoice cpp;
-    cpp.index = pb.index();
-    cpp.assign_activate = pb.assign_activate();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.index());
+        if (err) return {{}, err};
+        cpp.index = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.assign_activate());
+        if (err) return {{}, err};
+        cpp.assign_activate = v;
+    }
     if (pb.has_sync0_cycle())
         cpp.sync0_cycle = ::x::telem::TimeSpan::from_proto(pb.sync0_cycle());
     if (pb.has_sync1_cycle())
@@ -316,9 +310,21 @@ PDOEntry::from_proto(const ::service::ethercat_slave::pb::PDOEntry &pb) {
     PDOEntry cpp;
     cpp.name = pb.name();
     if (pb.has_pdo_name()) cpp.pdo_name = pb.pdo_name();
-    cpp.index = pb.index();
-    cpp.sub_index = pb.sub_index();
-    cpp.bit_length = pb.bit_length();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.index());
+        if (err) return {{}, err};
+        cpp.index = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.sub_index());
+        if (err) return {{}, err};
+        cpp.sub_index = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.bit_length());
+        if (err) return {{}, err};
+        cpp.bit_length = v;
+    }
     cpp.data_type = ::x::telem::DataType::from_proto(pb.data_type());
     return {cpp, x::errors::NIL};
 }
@@ -341,11 +347,27 @@ InputEntry::from_proto(const ::service::ethercat_slave::pb::InputEntry &pb) {
     InputEntry cpp;
     cpp.name = pb.name();
     if (pb.has_pdo_name()) cpp.pdo_name = pb.pdo_name();
-    cpp.index = pb.index();
-    cpp.sub_index = pb.sub_index();
-    cpp.bit_length = pb.bit_length();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.index());
+        if (err) return {{}, err};
+        cpp.index = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.sub_index());
+        if (err) return {{}, err};
+        cpp.sub_index = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.bit_length());
+        if (err) return {{}, err};
+        cpp.bit_length = v;
+    }
     cpp.data_type = ::x::telem::DataType::from_proto(pb.data_type());
-    cpp.pdo_index = pb.pdo_index();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.pdo_index());
+        if (err) return {{}, err};
+        cpp.pdo_index = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -367,11 +389,27 @@ OutputEntry::from_proto(const ::service::ethercat_slave::pb::OutputEntry &pb) {
     OutputEntry cpp;
     cpp.name = pb.name();
     if (pb.has_pdo_name()) cpp.pdo_name = pb.pdo_name();
-    cpp.index = pb.index();
-    cpp.sub_index = pb.sub_index();
-    cpp.bit_length = pb.bit_length();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.index());
+        if (err) return {{}, err};
+        cpp.index = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.sub_index());
+        if (err) return {{}, err};
+        cpp.sub_index = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.bit_length());
+        if (err) return {{}, err};
+        cpp.bit_length = v;
+    }
     cpp.data_type = ::x::telem::DataType::from_proto(pb.data_type());
-    cpp.pdo_index = pb.pdo_index();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.pdo_index());
+        if (err) return {{}, err};
+        cpp.pdo_index = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -401,34 +439,6 @@ PDOs::from_proto(const ::service::ethercat_slave::pb::PDOs &pb) {
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::ethercat_slave::pb::ReadBinding, x::errors::Error>
-ReadBinding::to_proto() const {
-    ::service::ethercat_slave::pb::ReadBinding pb;
-    pb.set_index(this->index);
-    pb.set_sub_index(this->sub_index);
-    {
-        auto [v, err] = samples_to_pb(this->samples);
-        if (err) return {{}, err};
-        pb.set_samples(v);
-    }
-    pb.set_channel(this->channel);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<ReadBinding, x::errors::Error>
-ReadBinding::from_proto(const ::service::ethercat_slave::pb::ReadBinding &pb) {
-    ReadBinding cpp;
-    cpp.index = pb.index();
-    cpp.sub_index = pb.sub_index();
-    {
-        auto [v, err] = samples_from_pb(pb.samples());
-        if (err) return {{}, err};
-        cpp.samples = v;
-    }
-    cpp.channel = pb.channel();
-    return {cpp, x::errors::NIL};
-}
-
 inline std::pair<::service::ethercat_slave::pb::StartupParameterBase, x::errors::Error>
 StartupParameterBase::to_proto() const {
     ::service::ethercat_slave::pb::StartupParameterBase pb;
@@ -443,29 +453,17 @@ StartupParameterBase::from_proto(
     const ::service::ethercat_slave::pb::StartupParameterBase &pb
 ) {
     StartupParameterBase cpp;
-    cpp.index = pb.index();
-    cpp.sub_index = pb.sub_index();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.index());
+        if (err) return {{}, err};
+        cpp.index = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.sub_index());
+        if (err) return {{}, err};
+        cpp.sub_index = v;
+    }
     cpp.name = pb.name();
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::ethercat_slave::pb::WriteBinding, x::errors::Error>
-WriteBinding::to_proto() const {
-    ::service::ethercat_slave::pb::WriteBinding pb;
-    pb.set_index(this->index);
-    pb.set_sub_index(this->sub_index);
-    pb.set_command(this->command);
-    if (this->state.has_value()) pb.set_state(*this->state);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<WriteBinding, x::errors::Error>
-WriteBinding::from_proto(const ::service::ethercat_slave::pb::WriteBinding &pb) {
-    WriteBinding cpp;
-    cpp.index = pb.index();
-    cpp.sub_index = pb.sub_index();
-    cpp.command = pb.command();
-    if (pb.has_state()) cpp.state = pb.state();
     return {cpp, x::errors::NIL};
 }
 
@@ -480,8 +478,16 @@ Address::to_proto() const {
 inline std::pair<Address, x::errors::Error>
 Address::from_proto(const ::service::ethercat_slave::pb::Address &pb) {
     Address cpp;
-    cpp.index = pb.index();
-    cpp.sub_index = pb.sub_index();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.index());
+        if (err) return {{}, err};
+        cpp.index = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.sub_index());
+        if (err) return {{}, err};
+        cpp.sub_index = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -502,8 +508,16 @@ Condition::to_proto() const {
 inline std::pair<Condition, x::errors::Error>
 Condition::from_proto(const ::service::ethercat_slave::pb::Condition &pb) {
     Condition cpp;
-    cpp.index = pb.index();
-    cpp.sub_index = pb.sub_index();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.index());
+        if (err) return {{}, err};
+        cpp.index = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.sub_index());
+        if (err) return {{}, err};
+        cpp.sub_index = v;
+    }
     if (pb.has_values()) {
         cpp.values.emplace();
         for (const auto &item: pb.values().values())
@@ -560,8 +574,16 @@ Setting::to_proto() const {
 inline std::pair<Setting, x::errors::Error>
 Setting::from_proto(const ::service::ethercat_slave::pb::Setting &pb) {
     Setting cpp;
-    cpp.index = pb.index();
-    cpp.sub_index = pb.sub_index();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.index());
+        if (err) return {{}, err};
+        cpp.index = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.sub_index());
+        if (err) return {{}, err};
+        cpp.sub_index = v;
+    }
     cpp.name = pb.name();
     cpp.data_type = ::x::telem::DataType::from_proto(pb.data_type());
     cpp.default_ = pb.default_();
@@ -632,9 +654,21 @@ inline std::pair<Calibration, x::errors::Error>
 Calibration::from_proto(const ::service::ethercat_slave::pb::Calibration &pb) {
     Calibration cpp;
     cpp.data_type = ::x::telem::DataType::from_proto(pb.data_type());
-    cpp.index = pb.index();
-    cpp.gain_sub_index = pb.gain_sub_index();
-    cpp.offset_sub_index = pb.offset_sub_index();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.index());
+        if (err) return {{}, err};
+        cpp.index = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.gain_sub_index());
+        if (err) return {{}, err};
+        cpp.gain_sub_index = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.offset_sub_index());
+        if (err) return {{}, err};
+        cpp.offset_sub_index = v;
+    }
     cpp.divisor = pb.divisor();
     cpp.raw_offset = pb.raw_offset();
     return {cpp, x::errors::NIL};
@@ -657,8 +691,16 @@ CatalogEntry::to_proto() const {
 inline std::pair<CatalogEntry, x::errors::Error>
 CatalogEntry::from_proto(const ::service::ethercat_slave::pb::CatalogEntry &pb) {
     CatalogEntry cpp;
-    cpp.index = pb.index();
-    cpp.sub_index = pb.sub_index();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.index());
+        if (err) return {{}, err};
+        cpp.index = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.sub_index());
+        if (err) return {{}, err};
+        cpp.sub_index = v;
+    }
     if (pb.has_only_read_by()) cpp.only_read_by = pb.only_read_by();
     if (pb.has_calibration()) {
         auto [v, err] = Calibration::from_proto(pb.calibration());
@@ -733,21 +775,36 @@ CatalogMode::to_proto() const {
 inline std::pair<CatalogMode, x::errors::Error>
 CatalogMode::from_proto(const ::service::ethercat_slave::pb::CatalogMode &pb) {
     CatalogMode cpp;
-    cpp.index = pb.index();
-    cpp.sub_index = pb.sub_index();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.index());
+        if (err) return {{}, err};
+        cpp.index = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.sub_index());
+        if (err) return {{}, err};
+        cpp.sub_index = v;
+    }
     cpp.value = pb.value();
     cpp.unlisted = pb.unlisted();
     cpp.shared = pb.shared();
     if (pb.has_shared_with()) cpp.shared_with = pb.shared_with();
     if (pb.has_only_read_by()) cpp.only_read_by = pb.only_read_by();
-    if (pb.has_bus()) cpp.bus = pb.bus();
+    if (pb.has_bus()) {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.bus());
+        if (err) return {{}, err};
+        cpp.bus = v;
+    }
     if (pb.has_op_mode()) {
         auto [v, err] = OpModeChoice::from_proto(pb.op_mode());
         if (err) return {{}, err};
         cpp.op_mode = v;
     }
-    if (pb.has_unlisted_assign_activate())
-        cpp.unlisted_assign_activate = pb.unlisted_assign_activate();
+    if (pb.has_unlisted_assign_activate()) {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.unlisted_assign_activate());
+        if (err) return {{}, err};
+        cpp.unlisted_assign_activate = v;
+    }
     for (const auto &item: pb.switch_()) {
         auto [v, err] = ::synnax::ethercat::slave::startup_parameter_from_proto(item);
         if (err) return {{}, err};
@@ -799,6 +856,7 @@ inline std::pair<::service::ethercat_slave::pb::Slave, x::errors::Error>
 Slave::to_proto() const {
     ::service::ethercat_slave::pb::Slave pb;
     pb.set_key(this->key.to_string());
+    pb.set_handle(this->handle);
     pb.set_rack(this->rack);
     pb.set_name(this->name);
     pb.set_serial(this->serial);
@@ -835,19 +893,6 @@ Slave::to_proto() const {
         if (err) return {{}, err};
         *pb.add_startup_parameters() = v;
     }
-    if (this->read_index.has_value()) pb.set_read_index(*this->read_index);
-    if (this->write_state_index.has_value())
-        pb.set_write_state_index(*this->write_state_index);
-    for (const auto &item: this->read_bindings) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_read_bindings() = v;
-    }
-    for (const auto &item: this->write_bindings) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_write_bindings() = v;
-    }
     if (this->status.has_value()) {
         auto [v, err] = this->status->to_proto();
         if (err) return {{}, err};
@@ -864,6 +909,7 @@ Slave::from_proto(const ::service::ethercat_slave::pb::Slave &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
+    cpp.handle = pb.handle();
     cpp.rack = pb.rack();
     cpp.name = pb.name();
     cpp.serial = pb.serial();
@@ -883,7 +929,7 @@ Slave::from_proto(const ::service::ethercat_slave::pb::Slave &pb) {
     if (auto err = x::pb::from_proto_repeated<OpMode>(cpp.op_modes, pb.op_modes()))
         return {{}, err};
     if (pb.has_switched_at())
-        cpp.switched_at = ::x::telem::TimeStamp::from_proto(pb.switched_at());
+        cpp.switched_at = ::x::telem::Timestamp::from_proto(pb.switched_at());
     if (pb.has_settings()) {
         auto [v, err] = Settings::from_proto(pb.settings());
         if (err) return {{}, err};
@@ -901,18 +947,6 @@ Slave::from_proto(const ::service::ethercat_slave::pb::Slave &pb) {
         if (err) return {{}, err};
         cpp.startup_parameters.push_back(v);
     }
-    if (pb.has_read_index()) cpp.read_index = pb.read_index();
-    if (pb.has_write_state_index()) cpp.write_state_index = pb.write_state_index();
-    if (auto err = x::pb::from_proto_repeated<ReadBinding>(
-            cpp.read_bindings,
-            pb.read_bindings()
-        ))
-        return {{}, err};
-    if (auto err = x::pb::from_proto_repeated<WriteBinding>(
-            cpp.write_bindings,
-            pb.write_bindings()
-        ))
-        return {{}, err};
     if (pb.has_status()) {
         auto [v, err] = Status::from_proto(pb.status());
         if (err) return {{}, err};
@@ -949,6 +983,11 @@ Where::to_proto() const {
         auto [v, err] = uuid_set_to_proto(*this->key);
         if (err) return {{}, err};
         *pb.mutable_key() = v;
+    }
+    if (this->handle.has_value()) {
+        auto [v, err] = this->handle->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_handle() = v;
     }
     if (this->name.has_value()) {
         auto [v, err] = this->name->to_proto();
@@ -1005,6 +1044,11 @@ Where::from_proto(const ::service::ethercat_slave::pb::Where &pb) {
         auto [v, err] = uuid_set_from_proto(pb.key());
         if (err) return {{}, err};
         cpp.key = v;
+    }
+    if (pb.has_handle()) {
+        auto [v, err] = ::x::filter::String::from_proto(pb.handle());
+        if (err) return {{}, err};
+        cpp.handle = v;
     }
     if (pb.has_name()) {
         auto [v, err] = ::x::filter::String::from_proto(pb.name());
@@ -1094,7 +1138,7 @@ Identity::from_proto(const ::service::ethercat_slave::pb::Identity &pb) {
         cpp.settings = v;
     }
     if (pb.has_switched_at())
-        cpp.switched_at = ::x::telem::TimeStamp::from_proto(pb.switched_at());
+        cpp.switched_at = ::x::telem::Timestamp::from_proto(pb.switched_at());
     return {cpp, x::errors::NIL};
 }
 
@@ -1224,7 +1268,11 @@ Int8StartupParameter::from_proto(
     const ::service::ethercat_slave::pb::StartupParameterInt8Payload &pb
 ) {
     Int8StartupParameter cpp;
-    cpp.value = pb.value();
+    {
+        auto [v, err] = x::pb::narrow<std::int8_t>(pb.value());
+        if (err) return {{}, err};
+        cpp.value = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -1241,7 +1289,11 @@ Int16StartupParameter::from_proto(
     const ::service::ethercat_slave::pb::StartupParameterInt16Payload &pb
 ) {
     Int16StartupParameter cpp;
-    cpp.value = pb.value();
+    {
+        auto [v, err] = x::pb::narrow<std::int16_t>(pb.value());
+        if (err) return {{}, err};
+        cpp.value = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -1292,7 +1344,11 @@ Uint8StartupParameter::from_proto(
     const ::service::ethercat_slave::pb::StartupParameterUint8Payload &pb
 ) {
     Uint8StartupParameter cpp;
-    cpp.value = pb.value();
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.value());
+        if (err) return {{}, err};
+        cpp.value = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -1309,7 +1365,11 @@ Uint16StartupParameter::from_proto(
     const ::service::ethercat_slave::pb::StartupParameterUint16Payload &pb
 ) {
     Uint16StartupParameter cpp;
-    cpp.value = pb.value();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.value());
+        if (err) return {{}, err};
+        cpp.value = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -1551,10 +1611,7 @@ inline std::pair<StartupParameter, x::errors::Error> startup_parameter_from_prot
         default:
             return {
                 {},
-                x::errors::Error(
-                    x::errors::VALIDATION,
-                    "StartupParameter: no variant set"
-                )
+                x::errors::Error(x::errors::DECODE, "StartupParameter: no variant set")
             };
     }
 }

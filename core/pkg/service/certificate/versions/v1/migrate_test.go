@@ -27,20 +27,19 @@ var _ = Describe("NewMigration", func() {
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Certificate]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Certificate]{DB: db}))
 		file := v0.Base{Key: uuid.New(), Name: "Plant file"}
 		stored := v0.Base{Key: uuid.New(), Name: "Plant"}
 		details := v0.Details{Subject: "CN=plant", NotAfter: 10}
-		Expect(gorp.NewCreate[v0.Key, v0.Certificate]().Entries(&[]v0.Certificate{
+		Expect(gorp.NewCreate[v0.Key, *v0.Certificate]().Entries(&[]*v0.Certificate{
 			{Variant: v0.FileCertificate{Base: file, CertificatePath: "/c.pem"}},
 			{Variant: v0.StoredCertificate{Base: stored, Pem: "pem", Details: details}},
 		}).Exec(ctx, db)).To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.Certificate]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, *v1.Certificate]{
 			DB: db, Migrations: []gorp.Migration{v1.NewMigration(7)},
 		}))
 		var got []v1.Certificate
-		Expect(gorp.NewRetrieve[v1.Key, v1.Certificate]().
-			Entries(&got).
+		Expect(gorp.BindValues(gorp.NewRetrieve[v1.Key, *v1.Certificate](), &got).
 			Exec(ctx, db)).To(Succeed())
 		Expect(got).To(ConsistOf(
 			v1.Certificate{Variant: v1.FileCertificate{

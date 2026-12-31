@@ -64,20 +64,35 @@ type ArcParserListener interface {
 	// EnterInput is called when entering the input production.
 	EnterInput(c *InputContext)
 
+	// EnterStructType is called when entering the structType production.
+	EnterStructType(c *StructTypeContext)
+
+	// EnterBodyType is called when entering the bodyType production.
+	EnterBodyType(c *BodyTypeContext)
+
+	// EnterStructDeclaration is called when entering the structDeclaration production.
+	EnterStructDeclaration(c *StructDeclarationContext)
+
+	// EnterStructField is called when entering the structField production.
+	EnterStructField(c *StructFieldContext)
+
+	// EnterStructValue is called when entering the structValue production.
+	EnterStructValue(c *StructValueContext)
+
+	// EnterStructFieldValue is called when entering the structFieldValue production.
+	EnterStructFieldValue(c *StructFieldValueContext)
+
 	// EnterSequenceDeclaration is called when entering the sequenceDeclaration production.
 	EnterSequenceDeclaration(c *SequenceDeclarationContext)
-
-	// EnterSequenceItem is called when entering the sequenceItem production.
-	EnterSequenceItem(c *SequenceItemContext)
 
 	// EnterStageDeclaration is called when entering the stageDeclaration production.
 	EnterStageDeclaration(c *StageDeclarationContext)
 
-	// EnterStageBody is called when entering the stageBody production.
-	EnterStageBody(c *StageBodyContext)
+	// EnterBody is called when entering the body production.
+	EnterBody(c *BodyContext)
 
-	// EnterStageItem is called when entering the stageItem production.
-	EnterStageItem(c *StageItemContext)
+	// EnterBodyItem is called when entering the bodyItem production.
+	EnterBodyItem(c *BodyItemContext)
 
 	// EnterSingleInvocation is called when entering the singleInvocation production.
 	EnterSingleInvocation(c *SingleInvocationContext)
@@ -105,6 +120,9 @@ type ArcParserListener interface {
 
 	// EnterFunction is called when entering the function production.
 	EnterFunction(c *FunctionContext)
+
+	// EnterMemberPath is called when entering the memberPath production.
+	EnterMemberPath(c *MemberPathContext)
 
 	// EnterQualifiedIdentifier is called when entering the qualifiedIdentifier production.
 	EnterQualifiedIdentifier(c *QualifiedIdentifierContext)
@@ -135,6 +153,9 @@ type ArcParserListener interface {
 
 	// EnterLocalVariable is called when entering the localVariable production.
 	EnterLocalVariable(c *LocalVariableContext)
+
+	// EnterVariableBody is called when entering the variableBody production.
+	EnterVariableBody(c *VariableBodyContext)
 
 	// EnterStatefulVariable is called when entering the statefulVariable production.
 	EnterStatefulVariable(c *StatefulVariableContext)
@@ -298,20 +319,35 @@ type ArcParserListener interface {
 	// ExitInput is called when exiting the input production.
 	ExitInput(c *InputContext)
 
+	// ExitStructType is called when exiting the structType production.
+	ExitStructType(c *StructTypeContext)
+
+	// ExitBodyType is called when exiting the bodyType production.
+	ExitBodyType(c *BodyTypeContext)
+
+	// ExitStructDeclaration is called when exiting the structDeclaration production.
+	ExitStructDeclaration(c *StructDeclarationContext)
+
+	// ExitStructField is called when exiting the structField production.
+	ExitStructField(c *StructFieldContext)
+
+	// ExitStructValue is called when exiting the structValue production.
+	ExitStructValue(c *StructValueContext)
+
+	// ExitStructFieldValue is called when exiting the structFieldValue production.
+	ExitStructFieldValue(c *StructFieldValueContext)
+
 	// ExitSequenceDeclaration is called when exiting the sequenceDeclaration production.
 	ExitSequenceDeclaration(c *SequenceDeclarationContext)
-
-	// ExitSequenceItem is called when exiting the sequenceItem production.
-	ExitSequenceItem(c *SequenceItemContext)
 
 	// ExitStageDeclaration is called when exiting the stageDeclaration production.
 	ExitStageDeclaration(c *StageDeclarationContext)
 
-	// ExitStageBody is called when exiting the stageBody production.
-	ExitStageBody(c *StageBodyContext)
+	// ExitBody is called when exiting the body production.
+	ExitBody(c *BodyContext)
 
-	// ExitStageItem is called when exiting the stageItem production.
-	ExitStageItem(c *StageItemContext)
+	// ExitBodyItem is called when exiting the bodyItem production.
+	ExitBodyItem(c *BodyItemContext)
 
 	// ExitSingleInvocation is called when exiting the singleInvocation production.
 	ExitSingleInvocation(c *SingleInvocationContext)
@@ -339,6 +375,9 @@ type ArcParserListener interface {
 
 	// ExitFunction is called when exiting the function production.
 	ExitFunction(c *FunctionContext)
+
+	// ExitMemberPath is called when exiting the memberPath production.
+	ExitMemberPath(c *MemberPathContext)
 
 	// ExitQualifiedIdentifier is called when exiting the qualifiedIdentifier production.
 	ExitQualifiedIdentifier(c *QualifiedIdentifierContext)
@@ -369,6 +408,9 @@ type ArcParserListener interface {
 
 	// ExitLocalVariable is called when exiting the localVariable production.
 	ExitLocalVariable(c *LocalVariableContext)
+
+	// ExitVariableBody is called when exiting the variableBody production.
+	ExitVariableBody(c *VariableBodyContext)
 
 	// ExitStatefulVariable is called when exiting the statefulVariable production.
 	ExitStatefulVariable(c *StatefulVariableContext)

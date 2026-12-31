@@ -11,12 +11,12 @@
 # sedosaur GitHub App. The scripts and the policy in `.sedosaur/` come from the commit
 # that started this workflow, on the default branch, never from the pull request or its
 # base. Claude Code gets only read tools, a checkout of the head, and its OAuth token.
-# The App token reaches only the steps that write to GitHub. A replay reviews any commit
-# against any base, posts nothing, and keeps only the record. It can take the policy of
-# another ref, so a new policy can be tried on old commits before it merges. A restore
-# runs no review: it puts the last summary of Sedosaur back in the pull request body.
-# When the dispatch also sets an input of a review, it restores nothing and writes the
-# correct inputs to the step summary. It also replies with them on the pull request,
+# The Sedosaur App token reaches only the steps that write to GitHub. A replay reviews
+# any commit against any base, posts nothing, and keeps only the record. It can take the
+# policy of another ref, so a new policy can be tried on old commits before it merges. A
+# restore runs no review: it puts the last summary of Sedosaur back in the pull request
+# body. When the dispatch also sets an input of a review, it restores nothing and writes
+# the correct inputs to the step summary. It also replies with them on the pull request,
 # except for a replay, which posts nothing.
 
 name: Review - Sedosaur
@@ -76,7 +76,7 @@ jobs:
   start:
     if: ${{ !inputs.restore }}
     name: Prepare the review
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       checks: read
       pull-requests: read
@@ -90,6 +90,32 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Check out the scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            scripts/agent
+
+      - name: Check out the scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            scripts/agent
+
+      - name: Check out the scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -127,7 +153,7 @@ jobs:
       - name: Mint the GitHub App token
         id: app
         if: steps.skip.outputs.skip == 'false'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.SEDOSAUR_CLIENT_ID }}
           private-key: ${{ secrets.SEDOSAUR_APP_PRIVATE_KEY }}
@@ -198,13 +224,10 @@ jobs:
     name: Review
     runs-on: [self-hosted, review]
     timeout-minutes: 30
-    # Claude Code reads Actions runs through the actions MCP server, with
-    # GITHUB_TOKEN. It must hold read scopes only.
+    # Claude Code reads Actions runs through the actions MCP server, with a Claude Code
+    # App token. It must hold read scopes only.
     permissions:
-      actions: read
-      checks: read
       contents: read
-      pull-requests: read
     env:
       PR: ${{ inputs.pr }}
       HEAD_SHA: ${{ needs.start.outputs.head }}
@@ -213,7 +236,7 @@ jobs:
     steps:
       - name: Mint the GitHub App token
         id: app
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.SEDOSAUR_CLIENT_ID }}
           private-key: ${{ secrets.SEDOSAUR_APP_PRIVATE_KEY }}
@@ -294,8 +317,8 @@ jobs:
       # copy in the temporary directory, which the runner empties after the job.
       - name: Install Claude Code
         run: |
-          cp -R .github/agents/cli "$RUNNER_TEMP/claude"
-          npm ci --prefix "$RUNNER_TEMP/claude"
+          cp -R infra/agent-cli "$RUNNER_TEMP/claude"
+          pnpm install --frozen-lockfile --dir "$RUNNER_TEMP/claude"
           echo "$RUNNER_TEMP/claude/node_modules/.bin" >> "$GITHUB_PATH"
 
       # The fleet controller started the runner on a shared Claude login, which only
@@ -307,17 +330,30 @@ jobs:
             -H "X-aws-ec2-metadata-token-ttl-seconds: 60")
           login=$(curl -fsS -H "X-aws-ec2-metadata-token: $imds_token" \
             "$imds/meta-data/tags/instance/login")
-          token=$(uvx --from awscli==1.46.2 aws secretsmanager get-secret-value \
+          token=$(uvx --from awscli==1.46.3 aws secretsmanager get-secret-value \
             --region us-east-1 --secret-id "synnax-agents/logins/$login" \
             --query SecretString --output text)
           echo "::add-mask::$token"
           echo "CLAUDE_CODE_OAUTH_TOKEN=$token" >> "$GITHUB_ENV"
 
+      # The Claude Code App has its own API limit, so the reads do not spend the
+      # GITHUB_TOKEN limit that every workflow shares. The token reads only.
+      - name: Mint the token to read
+        id: read
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.CLAUDE_CODE_CLIENT_ID }}
+          private-key: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
+          permission-actions: read
+          permission-checks: read
+          permission-contents: read
+          permission-pull-requests: read
+
       - name: Review
         id: review
         working-directory: .github/scripts
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.read.outputs.token }}
           BOT: ${{ steps.app.outputs.app-slug }}
           POLICY_DIR: ${{ github.workspace }}
           POLICY_SHA: ${{ steps.policy.outputs.sha }}
@@ -357,7 +393,7 @@ jobs:
       - name: Mint the token to post the review
         if: ${{ !inputs.replay }}
         id: post
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.SEDOSAUR_CLIENT_ID }}
           private-key: ${{ secrets.SEDOSAUR_APP_PRIVATE_KEY }}
@@ -381,12 +417,12 @@ jobs:
       always() && needs.start.outputs.skip == 'false' && needs.start.outputs.carried !=
       'true' && !inputs.replay
     name: Unwatch the pull request
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 10
     steps:
       - name: Mint the GitHub App token
         id: app
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.SEDOSAUR_CLIENT_ID }}
           private-key: ${{ secrets.SEDOSAUR_APP_PRIVATE_KEY }}
@@ -413,12 +449,12 @@ jobs:
       always() && needs.start.outputs.check != '' && needs.review.result != 'success' &&
       needs.start.outputs.carried != 'true'
     name: End the check run
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 10
     steps:
       - name: Mint the GitHub App token
         id: app
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.SEDOSAUR_CLIENT_ID }}
           private-key: ${{ secrets.SEDOSAUR_APP_PRIVATE_KEY }}
@@ -447,7 +483,7 @@ jobs:
   restore:
     if: inputs.restore
     name: Restore the summary
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       actions: read
       checks: read
@@ -470,6 +506,32 @@ jobs:
           fi
 
       - name: Check out the scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            scripts/agent
+
+      - name: Check out the scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            scripts/agent
+
+      - name: Check out the scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -487,7 +549,7 @@ jobs:
       - name: Mint the GitHub App token
         id: app
         if: steps.pr.outputs.refused != 'true'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.SEDOSAUR_CLIENT_ID }}
           private-key: ${{ secrets.SEDOSAUR_APP_PRIVATE_KEY }}
@@ -546,13 +608,35 @@ jobs:
     needs: [start, review, end]
     if: always() && needs.start.outputs.check != ''
     name: Start Check - Review
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       actions: write
       contents: read
     timeout-minutes: 10
     steps:
       - name: Check out the scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Check out the scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Check out the scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false

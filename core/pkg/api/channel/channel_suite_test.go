@@ -11,14 +11,17 @@ package channel_test
 
 import (
 	"testing"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -26,7 +29,9 @@ import (
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -81,30 +86,39 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	dist = testutil.NewNode(ctx)
 	db = dist.DB
 	layer = MustOpenContext(svclayer.Open(ctx, dist))
+	StartRun(layer.Channel.Run)
+	// The announcement specs read the channel action channel, which Signals.Run writes.
+	StartRun(layer.Signals.Run)
 	channelSvc, groupSvc, statusSvc, rbacSvc = layer.Channel, layer.Group, layer.Status,
 		layer.RBAC
 	userSvc = layer.User
 	apiSvc = MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
-		Holders: layer.TaskHolders,
-		DB:      db,
-		RBAC:    rbacSvc,
-		Channel: channelSvc,
-		Status:  statusSvc,
-		Impact:  layer.Impact,
-		Tree:    layer.Tree,
+		DB:          db,
+		RBAC:        rbacSvc,
+		Channel:     channelSvc,
+		Calculation: layer.Calculation,
+		Holders:     layer.TaskHolders,
+		TaskPoints:  layer.TaskPoints,
+		Impact:      layer.Impact,
+		Tree:        layer.Tree,
 	}))
 	binder := MustSucceed(
 		bind.NewService(bind.ServiceConfig{
-			Holders: layer.TaskHolders,
-			DB:      db,
-			RBAC:    rbacSvc,
-			Held:    apiauth.HeldTables(),
-			Mirrors: channel.MirrorTables(),
+			IdempotencySecret: []byte("secret"),
+			Holders:           layer.TaskHolders,
+			DB:                db,
+			RBAC:              rbacSvc,
+			Held:              apiauth.HeldTables(),
+			Mirrors:           channel.MirrorTables(),
 		}),
 	)
-	createChannels = bind.Write(binder, apiSvc.Create)
+	createChannels = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	deleteChannels = bind.Write(binder, apiSvc.Delete)
-	dispatch = bind.Write(binder, apiSvc.Dispatch)
+	dispatch = bind.WritePrepared(
+		binder,
+		apiSvc.PrepareDispatch,
+		apiSvc.DispatchPrepared,
+	)
 	retrieveChannels = bind.Read(binder, apiSvc.Retrieve)
 	countLimited = bind.Read(binder, apiSvc.CountLimited)
 	author = MustSucceed(
@@ -122,4 +136,40 @@ func grantOn(
 	GinkgoHelper()
 	key := MustSucceed(user.KeyFromResourceID(subject))
 	MustSucceed(rbactestutil.Grant(ctx, db, rbacSvc, userSvc, key, actions, objects...))
+}
+
+// deniedOn matches an error that denies the subject the action on the object.
+func deniedOn(
+	subject resource.ID,
+	action access.Action,
+	object resource.ID,
+) types.GomegaMatcher {
+	return SatisfyAll(
+		MatchError(access.ErrDenied),
+		MatchError(access.Denied(subject, action, object).Error()),
+	)
+}
+
+// createSchematic creates a schematic that shows the channel, in its own project.
+func createSchematic(ctx SpecContext, ch channel.Key) schematic.Schematic {
+	GinkgoHelper()
+	proj := project.Project{Name: uuid.New().String()}
+	var value schematic.ReadoutNodeConfig
+	value.SetDefaults()
+	value.Channel = ch
+	sch := schematic.Schematic{
+		Name: uuid.New().String(),
+		Nodes: []schematic.Node{{
+			Key:    "value",
+			Config: schematic.NodeConfig{Variant: value},
+		}},
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		if err := layer.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+			return err
+		}
+		sch.Project = &proj.Key
+		return layer.Schematic.NewWriter(tx).Create(ctx, &sch)
+	})).To(Succeed())
+	return sch
 }

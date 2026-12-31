@@ -9,7 +9,7 @@
 
 import { color, TimeStamp } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { context } from "@/context";
 import { useSyncedRef } from "@/hooks";

@@ -12,9 +12,14 @@ from uuid import uuid4
 import pytest
 
 import synnax as sy
-from synnax import ranger, status, view
-from synnax.view import RangeView, StatusView
+from synnax import channel, ranger, status, view
+from synnax.view import ChannelView, RangeView, StatusView
 from x.testutil import assert_eventually
+
+
+def range_and_status(client: sy.Synnax) -> list[view.View]:
+    """Creates a range view named Range and a status view named Status."""
+    return client.views.create([RangeView(name="Range"), StatusView(name="Status")])
 
 
 @pytest.mark.view
@@ -87,6 +92,18 @@ class TestView:
         assert updated.sort == "name"
         assert updated.icon == "star"
 
+    def test_channel_view(self, client: sy.Synnax) -> None:
+        """Should store the where and the grouping of a channel view."""
+        group = client.groups.create(str(uuid4()), scope="channel")
+        where = channel.Where(within=[group.key])
+        v = client.views.create(
+            ChannelView(name="Channels", where=where, grouping="device")
+        )
+        retrieved = client.views.retrieve(key=v.key)
+        assert isinstance(retrieved, ChannelView)
+        assert retrieved.where == where
+        assert retrieved.grouping == "device"
+
     def test_create_multiple(self, client: sy.Synnax) -> None:
         """Should create multiple views of different types."""
         views = client.views.create(
@@ -143,12 +160,7 @@ class TestView:
 
     def test_retrieve_by_where(self, client: sy.Synnax) -> None:
         """Should retrieve views filtered by a where."""
-        views = client.views.create(
-            [
-                RangeView(name="Range"),
-                StatusView(name="Status"),
-            ]
-        )
+        views = range_and_status(client)
         res = client.views.retrieve(
             keys=[v.key for v in views],
             where=view.Where(type=sy.filter.Set[view.Type](eq="status")),
@@ -158,12 +170,7 @@ class TestView:
 
     def test_retrieve_by_types(self, client: sy.Synnax) -> None:
         """Should retrieve only the views of the given types."""
-        views = client.views.create(
-            [
-                RangeView(name="Range"),
-                StatusView(name="Status"),
-            ]
-        )
+        views = range_and_status(client)
         res = client.views.retrieve(keys=[v.key for v in views], types=["range"])
         assert len(res) == 1
         assert res[0].name == "Range"
@@ -175,9 +182,7 @@ class TestView:
 
     def test_retrieve_type_list(self, client: sy.Synnax) -> None:
         """Should return a list for a list of types, even with one type."""
-        views = client.views.create(
-            [RangeView(name="Range"), StatusView(name="Status")]
-        )
+        views = range_and_status(client)
         res = client.views.retrieve(key=[v.key for v in views], type=["status"])
         assert [r.name for r in res] == ["Status"]
 

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { Context } from "@/vis/line/aether/line";
@@ -23,7 +23,7 @@ export class Host extends aether.Composite<typeof Host.stateZ> {
   override schema = Host.stateZ;
 
   override afterUpdate(ctx: aether.Context): void {
-    Context.create(ctx, render.Context.use(ctx));
+    Context.create(ctx, render.GLContext.use(ctx));
     render.control(ctx, () => {});
   }
 }

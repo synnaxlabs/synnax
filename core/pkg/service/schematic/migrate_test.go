@@ -43,6 +43,7 @@ import (
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	v14 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
 	"github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/kv"
@@ -111,9 +112,8 @@ func retrieveSchematic(
 ) schematic.Schematic {
 	GinkgoHelper()
 	var sc schematic.Schematic
-	Expect(gorp.NewRetrieve[schematic.Key, schematic.Schematic]().
-		Where(gorp.MatchKeys[schematic.Key, schematic.Schematic](key)).
-		Entry(&sc).
+	Expect(gorp.BindValue(gorp.NewRetrieve[schematic.Key, *schematic.Schematic]().
+		Where(gorp.MatchKeys[schematic.Key, *schematic.Schematic](key)), &sc).
 		Exec(ctx, db)).To(Succeed())
 	return sc
 }
@@ -164,8 +164,8 @@ var _ = Describe("Stored v4 symbols", func() {
 		}
 		drawn := v4.Symbol{Key: uuid.New(), Name: "Drawn", Data: spec}
 		static := v4.Symbol{Key: uuid.New(), Name: "Static", Data: spec}
-		Expect(gorp.NewCreate[v4.Key, v4.Symbol]().
-			Entries(&[]v4.Symbol{drawn, static}).
+		Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().
+			Entries(&[]*v4.Symbol{&drawn, &static}).
 			Exec(ctx, db)).To(Succeed())
 		node := func(key string, v v13.NodeConfigVariant) v13.Node {
 			return v13.Node{Key: key, Config: v13.NodeConfig{Variant: v}}
@@ -179,16 +179,15 @@ var _ = Describe("Stored v4 symbols", func() {
 				node("c", v13.CustomActuatorNodeConfig{SpecKey: "not-a-uuid"}),
 			},
 		}
-		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().
 			Entry(&sc).
 			Exec(ctx, db)).To(Succeed())
 		openService(ctx, db)
 		retrieve := func(key symbol.Key) symbol.Symbol {
 			GinkgoHelper()
 			var sym symbol.Symbol
-			Expect(gorp.NewRetrieve[symbol.Key, symbol.Symbol]().
-				Where(gorp.MatchKeys[symbol.Key, symbol.Symbol](key)).
-				Entry(&sym).
+			Expect(gorp.BindValue(gorp.NewRetrieve[symbol.Key, *symbol.Symbol]().
+				Where(gorp.MatchKeys[symbol.Key, *symbol.Symbol](key)), &sym).
 				Exec(ctx, db)).To(Succeed())
 			return sym
 		}
@@ -221,8 +220,8 @@ var _ = Describe("Stored v4 symbols", func() {
 		}
 		drawn := v4.Symbol{Key: uuid.New(), Name: "Drawn", Data: spec}
 		plain := v4.Symbol{Key: uuid.New(), Name: "Plain", Data: spec}
-		Expect(gorp.NewCreate[v4.Key, v4.Symbol]().
-			Entries(&[]v4.Symbol{drawn, plain}).
+		Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().
+			Entries(&[]*v4.Symbol{&drawn, &plain}).
 			Exec(ctx, db)).To(Succeed())
 		sc := v13.Schematic{
 			Key:  uuid.New(),
@@ -231,15 +230,14 @@ var _ = Describe("Stored v4 symbols", func() {
 				Variant: v13.CustomActuatorNodeConfig{SpecKey: drawn.Key.String()},
 			}}},
 		}
-		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().Entry(&sc).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().Entry(&sc).Exec(ctx, db)).
 			To(Succeed())
 		openService(ctx, db)
 		looks := func(key symbol.Key) []symbol.Look {
 			GinkgoHelper()
 			var sym symbol.Symbol
-			Expect(gorp.NewRetrieve[symbol.Key, symbol.Symbol]().
-				Where(gorp.MatchKeys[symbol.Key, symbol.Symbol](key)).
-				Entry(&sym).
+			Expect(gorp.BindValue(gorp.NewRetrieve[symbol.Key, *symbol.Symbol]().
+				Where(gorp.MatchKeys[symbol.Key, *symbol.Symbol](key)), &sym).
 				Exec(ctx, db)).To(Succeed())
 			return sym.Data.Looks
 		}
@@ -283,7 +281,7 @@ var _ = Describe("Stored v4 symbols", func() {
 					FillColor: &blue,
 				}}}},
 			}}
-			Expect(gorp.NewCreate[v4.Key, v4.Symbol]().Entry(&sym).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().Entry(&sym).Exec(ctx, db)).
 				To(Succeed())
 			return sym
 		}
@@ -298,16 +296,15 @@ var _ = Describe("Stored v4 symbols", func() {
 					Variant: v13.CustomActuatorNodeConfig{SpecKey: drawn.Key.String()},
 				}}},
 			}
-			Expect(gorp.NewCreate[v13.Key, v13.Schematic]().Entry(&sc).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().Entry(&sc).Exec(ctx, db)).
 				To(Succeed())
 			openService(ctx, db)
 		}
 		retrieve := func(ctx SpecContext, key symbol.Key) symbol.Symbol {
 			GinkgoHelper()
 			var sym symbol.Symbol
-			Expect(gorp.NewRetrieve[symbol.Key, symbol.Symbol]().
-				Where(gorp.MatchKeys[symbol.Key, symbol.Symbol](key)).
-				Entry(&sym).
+			Expect(gorp.BindValue(gorp.NewRetrieve[symbol.Key, *symbol.Symbol]().
+				Where(gorp.MatchKeys[symbol.Key, *symbol.Symbol](key)), &sym).
 				Exec(ctx, db)).To(Succeed())
 			return sym
 		}
@@ -318,12 +315,13 @@ var _ = Describe("Stored v4 symbols", func() {
 			GinkgoHelper()
 			state := as[symbol.EnumerationState](sym.Data.States[0].Variant)
 			var e enumeration.Enumeration
-			Expect(gorp.NewRetrieve[enumeration.Key, enumeration.Enumeration]().
-				Where(gorp.MatchKeys[enumeration.Key, enumeration.Enumeration](
-					*state.Enumeration,
-				)).
-				Entry(&e).
-				Exec(ctx, db)).To(Succeed())
+			Expect(
+				gorp.BindValue(gorp.NewRetrieve[enumeration.Key, *enumeration.Enumeration]().
+					Where(gorp.MatchKeys[enumeration.Key, *enumeration.Enumeration](
+						*state.Enumeration,
+					)), &e).
+					Exec(ctx, db),
+			).To(Succeed())
 			return e
 		}
 		base := enumeration.Entry{Key: "base", Value: 0, Name: "Base"}
@@ -345,15 +343,16 @@ var _ = Describe("Stored v4 symbols", func() {
 				enumerationOf(ctx, sym).Entries,
 			).To(Equal([]enumeration.Entry{base, on}))
 			var named []enumeration.Enumeration
-			Expect(gorp.NewRetrieve[enumeration.Key, enumeration.Enumeration]().
-				Where(gorp.Match(func(
-					_ gorp.Context,
-					e *enumeration.Enumeration,
-				) (bool, error) {
-					return e.Name == "Tank", nil
-				})).
-				Entries(&named).
-				Exec(ctx, db)).To(Succeed())
+			Expect(
+				gorp.BindValues(gorp.NewRetrieve[enumeration.Key, *enumeration.Enumeration]().
+					Where(gorp.Match(func(
+						_ gorp.Context,
+						e *enumeration.Enumeration,
+					) (bool, error) {
+						return e.Name == "Tank", nil
+					})), &named).
+					Exec(ctx, db),
+			).To(Succeed())
 			Expect(named).To(HaveLen(1))
 		})
 
@@ -378,7 +377,7 @@ var _ = Describe("Stored v4 symbols", func() {
 			Name: "Plain",
 			Data: v4.Spec{SVG: "<svg/>", Variant: "static", Scale: 1},
 		}
-		Expect(gorp.NewCreate[v4.Key, v4.Symbol]().Entry(&plain).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().Entry(&plain).Exec(ctx, db)).
 			To(Succeed())
 		sc := v13.Schematic{
 			Key:  uuid.New(),
@@ -387,7 +386,7 @@ var _ = Describe("Stored v4 symbols", func() {
 				Variant: v13.CustomStaticNodeConfig{SpecKey: plain.Key.String()},
 			}}},
 		}
-		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().Entry(&sc).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().Entry(&sc).Exec(ctx, db)).
 			To(Succeed())
 		openService(ctx, db)
 		n := retrieveSchematic(ctx, db, sc.Key).Nodes[0]
@@ -420,7 +419,7 @@ var _ = Describe("A store from before v0.54", func() {
 					Variant: v13.CustomStaticNodeConfig{SpecKey: sym.Key.String()},
 				}}},
 			}
-			Expect(gorp.NewCreate[v13.Key, v13.Schematic]().Entry(&sc).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().Entry(&sc).Exec(ctx, db)).
 				To(Succeed())
 			openService(ctx, db)
 			n := retrieveSchematic(ctx, db, sc.Key).Nodes[0]
@@ -447,12 +446,12 @@ var _ = Describe("A store from core/v0.61.4", func() {
 				decodeRecord[symbolv3.Symbol]("v0.61.4", "symbol_plain.hex"),
 			}
 			vent, tank, plain := symbols[0], symbols[1], symbols[2]
-			Expect(gorp.NewCreate[symbolv3.Key, symbolv3.Symbol]().
-				Entries(&symbols).
+			Expect(gorp.NewCreate[symbolv3.Key, *symbolv3.Symbol]().
+				Entries(new(lo.ToSlicePtr(symbols))).
 				Exec(ctx, db)).To(Succeed())
 			stored := decodeRecord[v11.Schematic]("v0.61.4", "custom_nodes.hex")
 			Expect(
-				gorp.NewCreate[v11.Key, v11.Schematic]().Entry(&stored).Exec(ctx, db),
+				gorp.NewCreate[v11.Key, *v11.Schematic]().Entry(&stored).Exec(ctx, db),
 			).
 				To(Succeed())
 			openService(ctx, db)
@@ -460,7 +459,7 @@ var _ = Describe("A store from core/v0.61.4", func() {
 			for _, n := range retrieveSchematic(ctx, db, stored.Key).Nodes {
 				cfg, ok := n.Config.Variant.(schematic.SymbolNodeConfig)
 				Expect(ok).To(BeTrue())
-				nodes[cfg.Label.Label] = cfg
+				nodes[n.Name] = cfg
 			}
 			fixedRef := func(c color.Color) *servicecolor.Ref {
 				return &servicecolor.Ref{Variant: servicecolor.FixedRef{Value: c}}
@@ -469,10 +468,12 @@ var _ = Describe("A store from core/v0.61.4", func() {
 				GinkgoHelper()
 				Expect(key).ToNot(BeNil())
 				var e enumeration.Enumeration
-				Expect(gorp.NewRetrieve[enumeration.Key, enumeration.Enumeration]().
-					Where(gorp.MatchKeys[enumeration.Key, enumeration.Enumeration](*key)).
-					Entry(&e).
-					Exec(ctx, db)).To(Succeed())
+				Expect(
+					gorp.BindValue(gorp.NewRetrieve[enumeration.Key, *enumeration.Enumeration]().
+						Where(gorp.MatchKeys[enumeration.Key, *enumeration.Enumeration](*key)),
+						&e).
+						Exec(ctx, db),
+				).To(Succeed())
 				return lo.Map(
 					e.Entries,
 					func(e enumeration.Entry, _ int) *servicecolor.Ref {
@@ -483,9 +484,8 @@ var _ = Describe("A store from core/v0.61.4", func() {
 			retrieve := func(key symbol.Key) symbol.Symbol {
 				GinkgoHelper()
 				var sym symbol.Symbol
-				Expect(gorp.NewRetrieve[symbol.Key, symbol.Symbol]().
-					Where(gorp.MatchKeys[symbol.Key, symbol.Symbol](key)).
-					Entry(&sym).
+				Expect(gorp.BindValue(gorp.NewRetrieve[symbol.Key, *symbol.Symbol]().
+					Where(gorp.MatchKeys[symbol.Key, *symbol.Symbol](key)), &sym).
 					Exec(ctx, db)).To(Succeed())
 				return sym
 			}
@@ -526,25 +526,26 @@ var _ = Describe("A store from core/v0.62.0", func() {
 		db := openShipped(ctx)
 		vent := decodeReleased[v4.Symbol]("symbol_vent_valve.hex")
 		tank := decodeReleased[v4.Symbol]("symbol_tank.hex")
-		Expect(gorp.NewCreate[v4.Key, v4.Symbol]().
-			Entries(&[]v4.Symbol{vent, tank}).
+		Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().
+			Entries(&[]*v4.Symbol{&vent, &tank}).
 			Exec(ctx, db)).To(Succeed())
 		stored := decodeReleased[v13.Schematic]("equipment.hex")
-		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
 		openService(ctx, db)
 		var sc schematic.Schematic
-		Expect(gorp.NewRetrieve[schematic.Key, schematic.Schematic]().
-			Where(gorp.MatchKeys[schematic.Key, schematic.Schematic](stored.Key)).
-			Entry(&sc).
+		Expect(gorp.BindValue(gorp.NewRetrieve[schematic.Key, *schematic.Schematic]().
+			Where(gorp.MatchKeys[schematic.Key, *schematic.Schematic](stored.Key)),
+			&sc).
 			Exec(ctx, db)).To(Succeed())
 		Expect(sc.Nodes).To(HaveLen(len(stored.Nodes)))
 		names := set.New(lo.Map(
 			symbol.Builtins(),
 			func(b symbol.Builtin, _ int) string { return b.Name },
 		)...)
-		var symbols []schematic.SymbolNodeConfig
+		light := symbol.RefVariant(symbol.BuiltinRef{Name: "light"})
+		var symbols, unlabeled []schematic.SymbolNodeConfig
 		nodes := map[string]schematic.SymbolNodeConfig{}
 		for _, n := range sc.Nodes {
 			cfg, ok := n.Config.Variant.(schematic.SymbolNodeConfig)
@@ -554,8 +555,14 @@ var _ = Describe("A store from core/v0.62.0", func() {
 			if ref, ok := cfg.Spec.Variant.(symbol.BuiltinRef); ok {
 				Expect(names.Contains(ref.Name)).To(BeTrue(), ref.Name)
 			}
+			// The label draws the name of its node.
+			Expect(cfg.Label.Text).To(BeEmpty())
+			Expect(cfg.Label.Hidden).To(BeFalse())
 			symbols = append(symbols, cfg)
-			nodes[cfg.Label.Label] = cfg
+			nodes[n.Name] = cfg
+			if n.Name == "" && cfg.Spec.Variant == light {
+				unlabeled = append(unlabeled, cfg)
+			}
 		}
 		Expect(symbols).To(HaveLen(len(stored.Nodes)))
 		match := func(label string) *symbol.Matcher {
@@ -596,30 +603,28 @@ var _ = Describe("A store from core/v0.62.0", func() {
 		}))
 		Expect(source("No channels")).To(Equal(schematic.ChannelSource{}))
 		Expect(nodes["Styled pump"].StalenessTimeout).To(Equal(10 * telem.Second))
-		Expect(
-			nodes["Styled pump"].Control.Authority,
-		).To(HaveValue(BeEquivalentTo(200)))
+		for label, node := range nodes {
+			if label != "Styled pump" {
+				Expect(node.StalenessTimeout).To(Equal(30*telem.Second), label)
+			}
+		}
+		Expect(nodes["Styled pump"].Control.Hidden).To(BeFalse())
 		on := nodes["Manual enabled=True clickable=False"]
 		Expect(on.Disabled).To(BeTrue())
 		Expect(source("Manual enabled=True clickable=False")).
 			To(Equal(schematic.LocalSource{Value: 1}))
 		Expect(nodes["Manual enabled=False clickable=True"].Disabled).To(BeFalse())
-		light := symbol.RefVariant(symbol.BuiltinRef{Name: "light"})
-		unlabeled := lo.Filter(
-			symbols,
-			func(cfg schematic.SymbolNodeConfig, _ int) bool {
-				return cfg.Label.Label == "" && cfg.Spec.Variant == light
-			},
-		)
 		Expect(unlabeled).To(HaveLen(1))
 		onColor := func(key *enumeration.Key) (string, *servicecolor.Ref) {
 			GinkgoHelper()
 			Expect(key).ToNot(BeNil())
 			var e enumeration.Enumeration
-			Expect(gorp.NewRetrieve[enumeration.Key, enumeration.Enumeration]().
-				Where(gorp.MatchKeys[enumeration.Key, enumeration.Enumeration](*key)).
-				Entry(&e).
-				Exec(ctx, db)).To(Succeed())
+			Expect(
+				gorp.BindValue(gorp.NewRetrieve[enumeration.Key, *enumeration.Enumeration]().
+					Where(gorp.MatchKeys[enumeration.Key, *enumeration.Enumeration](*key)),
+					&e).
+					Exec(ctx, db),
+			).To(Succeed())
 			Expect(e.Entries).To(HaveLen(2))
 			return e.Name, e.Entries[1].Color
 		}
@@ -650,9 +655,8 @@ var _ = Describe("A store from core/v0.62.0", func() {
 		ref, ok := nodes["Red tank custom"].Spec.Variant.(symbol.CustomRef)
 		Expect(ok).To(BeTrue())
 		var tankCopy symbol.Symbol
-		Expect(gorp.NewRetrieve[symbol.Key, symbol.Symbol]().
-			Where(gorp.MatchKeys[symbol.Key, symbol.Symbol](ref.Key)).
-			Entry(&tankCopy).
+		Expect(gorp.BindValue(gorp.NewRetrieve[symbol.Key, *symbol.Symbol]().
+			Where(gorp.MatchKeys[symbol.Key, *symbol.Symbol](ref.Key)), &tankCopy).
 			Exec(ctx, db)).To(Succeed())
 		Expect(tankCopy.Name).To(Equal("Tank (Equipment)"))
 		Expect(tankCopy.Group).To(Equal(tank.Group))
@@ -665,7 +669,7 @@ var _ = Describe("A store from core/v0.62.0", func() {
 	It("Should move the lock of each group box onto its node", func(ctx SpecContext) {
 		db := openShipped(ctx)
 		stored := decodeReleased[v13.Schematic]("locked_groups.hex")
-		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
 		openService(ctx, db)
@@ -683,10 +687,34 @@ var _ = Describe("A store from core/v0.62.0", func() {
 		}))
 	})
 
+	It("Should name each node after its label and each line nothing", func(
+		ctx SpecContext,
+	) {
+		db := openShipped(ctx)
+		stored := decodeReleased[v13.Schematic]("shared_points.hex")
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		openService(ctx, db)
+		sc := retrieveSchematic(ctx, db, stored.Key)
+		Expect(lo.Map(sc.Nodes, func(n schematic.Node, _ int) string {
+			return n.Name
+		})).To(Equal([]string{
+			"Tank", "Vent A", "Vent B", "Vent C", "Drain A", "Drain B",
+		}))
+		tank, ok := sc.Nodes[0].Config.Variant.(schematic.TankNodeConfig)
+		Expect(ok).To(BeTrue())
+		Expect(tank.Label.Text).To(BeEmpty())
+		Expect(tank.Label.Hidden).To(BeFalse())
+		for _, e := range sc.Edges {
+			Expect(e.Name).To(BeEmpty())
+		}
+	})
+
 	It("Should keep each line on the handle that it shares", func(ctx SpecContext) {
 		db := openShipped(ctx)
 		stored := decodeReleased[v13.Schematic]("shared_points.hex")
-		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
 		openService(ctx, db)
@@ -713,7 +741,7 @@ var _ = Describe("A store from core/v0.62.0", func() {
 	) {
 		db := openShipped(ctx)
 		stored := decodeReleased[v13.Schematic]("colliding_keys.hex")
-		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
 		openService(ctx, db)
@@ -770,7 +798,7 @@ var _ = Describe("Stored v13 state overrides", func() {
 		GinkgoHelper()
 		db := openShipped(ctx)
 		vent := decodeReleased[v4.Symbol]("symbol_vent_valve.hex")
-		Expect(gorp.NewCreate[v4.Key, v4.Symbol]().Entry(&vent).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().Entry(&vent).Exec(ctx, db)).
 			To(Succeed())
 		stored := v13.Schematic{Key: uuid.New(), Name: "Panel"}
 		for i, states := range edit(vent) {
@@ -781,13 +809,13 @@ var _ = Describe("Stored v13 state overrides", func() {
 				Config: v13.NodeConfig{Variant: cfg},
 			})
 		}
-		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().Entry(&stored).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().Entry(&stored).Exec(ctx, db)).
 			To(Succeed())
 		openService(ctx, db)
 		var sc schematic.Schematic
-		Expect(gorp.NewRetrieve[schematic.Key, schematic.Schematic]().
-			Where(gorp.MatchKeys[schematic.Key, schematic.Schematic](stored.Key)).
-			Entry(&sc).
+		Expect(gorp.BindValue(gorp.NewRetrieve[schematic.Key, *schematic.Schematic]().
+			Where(gorp.MatchKeys[schematic.Key, *schematic.Schematic](stored.Key)),
+			&sc).
 			Exec(ctx, db)).To(Succeed())
 		return db, vent, lo.Map(
 			sc.Nodes,
@@ -820,12 +848,13 @@ var _ = Describe("Stored v13 state overrides", func() {
 		}
 		Expect(n.States[0].Enumeration).ToNot(BeNil())
 		var e enumeration.Enumeration
-		Expect(gorp.NewRetrieve[enumeration.Key, enumeration.Enumeration]().
-			Where(gorp.MatchKeys[enumeration.Key, enumeration.Enumeration](
-				*n.States[0].Enumeration,
-			)).
-			Entry(&e).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValue(gorp.NewRetrieve[enumeration.Key, *enumeration.Enumeration]().
+				Where(gorp.MatchKeys[enumeration.Key, *enumeration.Enumeration](
+					*n.States[0].Enumeration,
+				)), &e).
+				Exec(ctx, db),
+		).To(Succeed())
 		Expect(e.Name).To(Equal("Vent valve: Vent"))
 		Expect(lo.Map(e.Entries, func(e enumeration.Entry, _ int) servicecolor.Ref {
 			return *e.Color
@@ -870,9 +899,8 @@ var _ = Describe("Stored v13 state overrides", func() {
 			Expect(ok).To(BeTrue())
 			Expect(ref.Key).ToNot(Equal(vent.Key))
 			var copied symbol.Symbol
-			Expect(gorp.NewRetrieve[symbol.Key, symbol.Symbol]().
-				Where(gorp.MatchKeys[symbol.Key, symbol.Symbol](ref.Key)).
-				Entry(&copied).
+			Expect(gorp.BindValue(gorp.NewRetrieve[symbol.Key, *symbol.Symbol]().
+				Where(gorp.MatchKeys[symbol.Key, *symbol.Symbol](ref.Key)), &copied).
 				Exec(ctx, db)).To(Succeed())
 			Expect(copied.Name).To(Equal("Vent valve (Panel)"))
 			Expect(copied.Group).To(Equal(vent.Group))
@@ -894,11 +922,10 @@ var _ = Describe("Stored v13 state overrides", func() {
 			})
 			names := lo.Map(nodes, func(n schematic.SymbolNodeConfig, _ int) string {
 				var copied symbol.Symbol
-				Expect(gorp.NewRetrieve[symbol.Key, symbol.Symbol]().
-					Where(gorp.MatchKeys[symbol.Key, symbol.Symbol](
+				Expect(gorp.BindValue(gorp.NewRetrieve[symbol.Key, *symbol.Symbol]().
+					Where(gorp.MatchKeys[symbol.Key, *symbol.Symbol](
 						as[symbol.CustomRef](n.Spec.Variant).Key,
-					)).
-					Entry(&copied).
+					)), &copied).
 					Exec(ctx, db)).To(Succeed())
 				return copied.Name
 			})
@@ -915,7 +942,7 @@ var _ = Describe("Stored v13 state overrides", func() {
 		db := openShipped(ctx)
 		vent := decodeReleased[v4.Symbol]("symbol_vent_valve.hex")
 		vent.Data.Variant = "static"
-		Expect(gorp.NewCreate[v4.Key, v4.Symbol]().Entry(&vent).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().Entry(&vent).Exec(ctx, db)).
 			To(Succeed())
 		c := []color.Color{red, yellow}
 		overrides := paint(vent, c, []color.Color{white, white})[:1]
@@ -924,7 +951,7 @@ var _ = Describe("Stored v13 state overrides", func() {
 		var actuator v13.CustomActuatorNodeConfig
 		actuator.SpecKey, actuator.StateOverrides = vent.Key.String(), overrides
 		// The keys order the schematics in the upgrade.
-		stored := []v13.Schematic{
+		stored := []*v13.Schematic{
 			{
 				Key:   uuid.MustParse("00000000-0000-0000-0000-000000000001"),
 				Name:  "Panel",
@@ -938,23 +965,26 @@ var _ = Describe("Stored v13 state overrides", func() {
 				},
 			},
 		}
-		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().Entries(&stored).Exec(ctx, db)).
+		Expect(
+			gorp.NewCreate[v13.Key, *v13.Schematic]().Entries(&stored).Exec(ctx, db),
+		).
 			To(Succeed())
 		openService(ctx, db)
-		commands := lo.Map(stored, func(old v13.Schematic, _ int) int {
+		commands := lo.Map(stored, func(old *v13.Schematic, _ int) int {
 			var sc schematic.Schematic
-			Expect(gorp.NewRetrieve[schematic.Key, schematic.Schematic]().
-				Where(gorp.MatchKeys[schematic.Key, schematic.Schematic](old.Key)).
-				Entry(&sc).
-				Exec(ctx, db)).To(Succeed())
+			Expect(
+				gorp.BindValue(gorp.NewRetrieve[schematic.Key, *schematic.Schematic]().
+					Where(gorp.MatchKeys[schematic.Key, *schematic.Schematic](old.Key)),
+					&sc).
+					Exec(ctx, db),
+			).To(Succeed())
 			ref := as[symbol.CustomRef](
 				as[schematic.SymbolNodeConfig](sc.Nodes[0].Config.Variant).Spec.Variant,
 			)
 			Expect(ref.Key).ToNot(Equal(vent.Key))
 			var copied symbol.Symbol
-			Expect(gorp.NewRetrieve[symbol.Key, symbol.Symbol]().
-				Where(gorp.MatchKeys[symbol.Key, symbol.Symbol](ref.Key)).
-				Entry(&copied).
+			Expect(gorp.BindValue(gorp.NewRetrieve[symbol.Key, *symbol.Symbol]().
+				Where(gorp.MatchKeys[symbol.Key, *symbol.Symbol](ref.Key)), &copied).
 				Exec(ctx, db)).To(Succeed())
 			return len(copied.Data.Commands)
 		})
@@ -966,7 +996,7 @@ var _ = Describe("Stored v13 state overrides", func() {
 		db := openShipped(ctx)
 		vent := decodeReleased[v4.Symbol]("symbol_vent_valve.hex")
 		vent.Data.Variant = "static"
-		Expect(gorp.NewCreate[v4.Key, v4.Symbol]().Entry(&vent).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().Entry(&vent).Exec(ctx, db)).
 			To(Succeed())
 		states := slices.Clone(vent.Data.States)
 		states[1].Regions = slices.Clone(states[1].Regions)
@@ -978,18 +1008,18 @@ var _ = Describe("Stored v13 state overrides", func() {
 			Name:  "Panel",
 			Nodes: []v13.Node{{Key: "a", Config: v13.NodeConfig{Variant: cfg}}},
 		}
-		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().Entry(&stored).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().Entry(&stored).Exec(ctx, db)).
 			To(Succeed())
 		openService(ctx, db)
 		var sc schematic.Schematic
-		Expect(gorp.NewRetrieve[schematic.Key, schematic.Schematic]().
-			Where(gorp.MatchKeys[schematic.Key, schematic.Schematic](stored.Key)).
-			Entry(&sc).
+		Expect(gorp.BindValue(gorp.NewRetrieve[schematic.Key, *schematic.Schematic]().
+			Where(gorp.MatchKeys[schematic.Key, *schematic.Schematic](stored.Key)),
+			&sc).
 			Exec(ctx, db)).To(Succeed())
 		n := as[schematic.SymbolNodeConfig](sc.Nodes[0].Config.Variant)
 		Expect(n.Spec.Variant).To(Equal(symbol.CustomRef{Key: vent.Key}))
 		Expect(n.States).To(HaveEach(HaveField("Enumeration", BeNil())))
-		Expect(gorp.NewRetrieve[symbol.Key, symbol.Symbol]().Count(ctx, db)).
+		Expect(gorp.NewRetrieve[symbol.Key, *symbol.Symbol]().Count(ctx, db)).
 			To(Equal(1))
 	})
 })
@@ -1125,26 +1155,26 @@ var _ = Describe("Imported v13 state overrides", func() {
 	lookOf := func(ctx SpecContext, db *gorp.DB, key schematic.Key) look {
 		GinkgoHelper()
 		var sc schematic.Schematic
-		Expect(gorp.NewRetrieve[schematic.Key, schematic.Schematic]().
-			Where(gorp.MatchKeys[schematic.Key, schematic.Schematic](key)).
-			Entry(&sc).
+		Expect(gorp.BindValue(gorp.NewRetrieve[schematic.Key, *schematic.Schematic]().
+			Where(gorp.MatchKeys[schematic.Key, *schematic.Schematic](key)), &sc).
 			Exec(ctx, db)).To(Succeed())
 		n := as[schematic.SymbolNodeConfig](sc.Nodes[0].Config.Variant)
 		var l look
-		Expect(gorp.NewRetrieve[symbol.Key, symbol.Symbol]().
-			Where(gorp.MatchKeys[symbol.Key, symbol.Symbol](
+		Expect(gorp.BindValue(gorp.NewRetrieve[symbol.Key, *symbol.Symbol]().
+			Where(gorp.MatchKeys[symbol.Key, *symbol.Symbol](
 				as[symbol.CustomRef](n.Spec.Variant).Key,
-			)).
-			Entry(&l.symbol).
+			)), &l.symbol).
 			Exec(ctx, db)).To(Succeed())
 		e := as[symbol.EnumerationState](l.symbol.Data.States[0].Variant).Enumeration
 		if n.States[0].Enumeration != nil {
 			e = n.States[0].Enumeration
 		}
-		Expect(gorp.NewRetrieve[enumeration.Key, enumeration.Enumeration]().
-			Where(gorp.MatchKeys[enumeration.Key, enumeration.Enumeration](*e)).
-			Entry(&l.entries).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValue(gorp.NewRetrieve[enumeration.Key, *enumeration.Enumeration]().
+				Where(gorp.MatchKeys[enumeration.Key, *enumeration.Enumeration](*e)),
+				&l.entries).
+				Exec(ctx, db),
+		).To(Succeed())
 		return l
 	}
 
@@ -1185,8 +1215,9 @@ var _ = Describe("Imported v13 state overrides", func() {
 		var id resource.ID
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			id, err = write(ctx, tx, imex.ImportOptions{
-				Parent:      proj.ResourceID(),
-				Retrievable: retrievable,
+				Parent:        proj.ResourceID(),
+				RenameIfTaken: true,
+				Retrievable:   retrievable,
 			})
 			return err
 		})).To(Succeed())
@@ -1198,13 +1229,12 @@ var _ = Describe("Imported v13 state overrides", func() {
 		func(ctx SpecContext, retrievable func(symbol.Symbol) func(resource.ID) bool) {
 			db := openShipped(ctx)
 			sym := v4.Symbol{Key: uuid.New(), Name: "Valve", Data: plain}
-			Expect(gorp.NewCreate[v4.Key, v4.Symbol]().Entry(&sym).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().Entry(&sym).Exec(ctx, db)).
 				To(Succeed())
 			svc := openService(ctx, db)
 			var stored symbol.Symbol
-			Expect(gorp.NewRetrieve[symbol.Key, symbol.Symbol]().
-				Where(gorp.MatchKeys[symbol.Key, symbol.Symbol](sym.Key)).
-				Entry(&stored).
+			Expect(gorp.BindValue(gorp.NewRetrieve[symbol.Key, *symbol.Symbol]().
+				Where(gorp.MatchKeys[symbol.Key, *symbol.Symbol](sym.Key)), &stored).
 				Exec(ctx, db)).To(Succeed())
 			key := importFile(
 				ctx,
@@ -1222,7 +1252,7 @@ var _ = Describe("Imported v13 state overrides", func() {
 			Expect(n.Spec.Variant).To(Equal(symbol.CustomRef{Key: sym.Key}))
 			Expect(n.States[0].Enumeration).To(BeNil())
 			Expect(MustSucceed(
-				gorp.NewRetrieve[symbol.Key, symbol.Symbol]().Count(ctx, db),
+				gorp.NewRetrieve[symbol.Key, *symbol.Symbol]().Count(ctx, db),
 			)).To(Equal(1))
 		},
 		Entry("the symbol", func(s symbol.Symbol) func(resource.ID) bool {
@@ -1251,7 +1281,7 @@ var _ = Describe("Imported v13 state overrides", func() {
 			Scale:   1,
 			SVG:     `<svg><rect class="a"/></svg>`,
 		}}
-		Expect(gorp.NewCreate[v4.Key, v4.Symbol]().Entry(&sym).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().Entry(&sym).Exec(ctx, db)).
 			To(Succeed())
 		svc := openService(ctx, db)
 		key := importFile(ctx, db, svc, panel(sym.Key, nil), all)
@@ -1284,15 +1314,15 @@ var _ = Describe("Imported v13 state overrides", func() {
 		sym := v4.Symbol{Key: uuid.New(), Name: "Tank", Data: tank}
 		old := panel(sym.Key, states([]v4.Region{region("a", &red, &white)}))
 		upgradedDB := openShipped(ctx)
-		Expect(gorp.NewCreate[v4.Key, v4.Symbol]().Entry(&sym).Exec(ctx, upgradedDB)).
+		Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().Entry(&sym).Exec(ctx, upgradedDB)).
 			To(Succeed())
-		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().
 			Entry(&old).
 			Exec(ctx, upgradedDB)).To(Succeed())
 		openService(ctx, upgradedDB)
 		upgraded := lookOf(ctx, upgradedDB, old.Key)
 		importedDB := openShipped(ctx)
-		Expect(gorp.NewCreate[v4.Key, v4.Symbol]().Entry(&sym).Exec(ctx, importedDB)).
+		Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().Entry(&sym).Exec(ctx, importedDB)).
 			To(Succeed())
 		svc := openService(ctx, importedDB)
 		imported := lookOf(ctx, importedDB, importFile(ctx, importedDB, svc, old, all))
@@ -1303,19 +1333,64 @@ var _ = Describe("Imported v13 state overrides", func() {
 			To(Equal(drawing(upgraded.symbol.Data, upgraded.entries.Entries)))
 	})
 
+	It("Should keep the sides of the items that a person moved, at upgrade and at "+
+		"import", func(ctx SpecContext) {
+		db := openShipped(ctx)
+		sym := v4.Symbol{Key: uuid.New(), Name: "Valve", Data: plain}
+		Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().Entry(&sym).Exec(ctx, db)).
+			To(Succeed())
+		old := panel(sym.Key, newFill)
+		actuator := as[v13.CustomActuatorNodeConfig](old.Nodes[0].Config.Variant)
+		actuator.Label.Orientation = spatial.LocationRight
+		actuator.Control.Orientation = spatial.LocationLeft
+		old.Nodes[0].Config.Variant = actuator
+		light := defaults.Fill(v13.LightNodeConfig{OnColor: &red})
+		light.Label.Orientation = spatial.LocationRight
+		old.Nodes = append(old.Nodes, v13.Node{
+			Key:    "b",
+			Config: v13.NodeConfig{Variant: light},
+		})
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().Entry(&old).Exec(ctx, db)).
+			To(Succeed())
+		svc := openService(ctx, db)
+		placed := func(key schematic.Key) [][]schematic.PlacedItem {
+			GinkgoHelper()
+			return lo.Map(
+				retrieveSchematic(ctx, db, key).Nodes,
+				func(n schematic.Node, _ int) []schematic.PlacedItem {
+					return as[schematic.SymbolNodeConfig](n.Config.Variant).Places.Items
+				},
+			)
+		}
+		label := schematic.PlacedItem{
+			Item: schematic.ItemKindLabel,
+			Side: spatial.LocationRight,
+		}
+		control := schematic.PlacedItem{
+			Item: schematic.ItemKindControl,
+			Side: spatial.LocationLeft,
+		}
+		want := [][]schematic.PlacedItem{{label, control}, {label}}
+		Expect(placed(old.Key)).To(Equal(want))
+		Expect(placed(importFile(ctx, db, svc, old, all))).To(Equal(want))
+	})
+
 	DescribeTable(
 		"Should import an old file with the look that the upgrade gives it",
 		func(ctx SpecContext, src v4.Spec, overrides []v4.State, want string) {
 			db := openShipped(ctx)
-			sym := v4.Symbol{Key: uuid.New(), Name: "Valve", Data: src}
-			Expect(gorp.NewCreate[v4.Key, v4.Symbol]().Entry(&sym).Exec(ctx, db)).
+			sym := v4.Symbol{Key: uuid.New(), Name: "Vent valve", Data: src}
+			Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().Entry(&sym).Exec(ctx, db)).
 				To(Succeed())
 			old := panel(sym.Key, overrides)
-			Expect(gorp.NewCreate[v13.Key, v13.Schematic]().Entry(&old).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().Entry(&old).Exec(ctx, db)).
 				To(Succeed())
 			svc := openService(ctx, db)
 			upgraded := lookOf(ctx, db, old.Key)
 			imported := lookOf(ctx, db, importFile(ctx, db, svc, old, all))
+			// The upgrade took the names that the import gives, so each name that the
+			// import makes ends in this number.
+			const number = " (1)"
 			outcome := func(l look) string {
 				switch {
 				case l.symbol.Key != sym.Key:
@@ -1327,15 +1402,19 @@ var _ = Describe("Imported v13 state overrides", func() {
 			}
 			Expect(outcome(upgraded)).To(Equal(want))
 			Expect(outcome(imported)).To(Equal(want))
+			if want == "symbol" {
+				Expect(imported.entries).To(Equal(upgraded.entries))
+				return
+			}
 			if want == "copy" {
 				Expect(imported.symbol.Key).ToNot(Equal(upgraded.symbol.Key))
-				Expect(imported.symbol.Name).To(Equal(upgraded.symbol.Name))
+				Expect(imported.symbol.Name).To(Equal(upgraded.symbol.Name + number))
 				Expect(imported.symbol.Group).To(Equal(upgraded.symbol.Group))
 				Expect(drawing(imported.symbol.Data, imported.entries.Entries)).
 					To(Equal(drawing(upgraded.symbol.Data, upgraded.entries.Entries)))
 				return
 			}
-			Expect(imported.entries.Name).To(Equal(upgraded.entries.Name))
+			Expect(imported.entries.Name).To(Equal(upgraded.entries.Name + number))
 			Expect(imported.entries.Entries).To(Equal(upgraded.entries.Entries))
 		},
 		Entry("overrides equal to the symbol", plain, plain.States, "symbol"),
@@ -1419,7 +1498,7 @@ var _ = Describe("Stored v13 selects", func() {
 				}},
 			}}},
 		}
-		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().
 			Entry(&sc).
 			Exec(ctx, db)).To(Succeed())
 		enums := MustOpen(

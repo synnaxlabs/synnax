@@ -37,6 +37,14 @@ const source = `
 		blue     = "blue"
 	}
 
+	Modes = Mode[]
+
+	Box struct<T> { value T }
+
+	Coords float64[3]
+
+	Corners Point[2]
+
 	Point struct {
 		x int32
 		y int32 = 2
@@ -65,6 +73,11 @@ const source = `
 		tags   string[] = ["a", "b"]
 		key    uuid     = create
 		scale  Scale    = none
+		modes  Modes    = [on]
+		coords Coords   = [1, 2, 3]
+		corners Corners = [{ x = 1 }, { x = 3 }]
+		box    Box<Point> = { value = { x = 1 } }
+		boxed  Box<Mode> = { value = on }
 	}
 `
 
@@ -78,7 +91,7 @@ var _ = Describe("Renderer", func() {
 		GinkgoHelper()
 		form, ok := task.Form.(resolution.StructForm)
 		Expect(ok).To(BeTrue())
-		field := MustBeOk(lo.Find(
+		field := MustBeOK(lo.Find(
 			form.Fields,
 			func(f resolution.Field) bool { return f.Name == name },
 		))
@@ -88,7 +101,7 @@ var _ = Describe("Renderer", func() {
 	BeforeEach(func() {
 		loader := testutil.NewMockFileLoader()
 		table := testutil.MustGenerateRequest(source, "task", loader).Resolutions
-		task = MustBeOk(table.Lookup("task", "Task"))
+		task = MustBeOK(table.Lookup("task", "Task"))
 		renderer = defaults.Renderer{
 			Table:    table,
 			FilePath: task.FilePath,
@@ -115,6 +128,15 @@ var _ = Describe("Renderer", func() {
 			Entry("a struct in declaration order", "point", "{.x = 1, .y = 2}"),
 			Entry("an empty struct", "empty", "{}"),
 			Entry("an array", "tags", `{"a", "b"}`),
+			Entry("an array alias", "modes", "{Mode::On}"),
+			Entry("a distinct fixed-size array", "coords", "{{{1, 2, 3}}}"),
+			Entry(
+				"a distinct fixed-size array of structs",
+				"corners",
+				"{{{{.x = 1}, {.x = 3}}}}",
+			),
+			Entry("a generic struct of a struct", "box", "{.value = {.x = 1}}"),
+			Entry("a generic struct of an enum", "boxed", "{.value = Mode::On}"),
 		)
 
 		It("Should construct a union variant in place", func() {
@@ -141,11 +163,11 @@ var _ = Describe("Renderer", func() {
 	Describe("EnumVariant", func() {
 		variant := func(enumName, member string) validation.EnumVariant {
 			GinkgoHelper()
-			typ := MustBeOk(renderer.Table.Lookup("task", enumName))
+			typ := MustBeOK(renderer.Table.Lookup("task", enumName))
 			form, ok := typ.Form.(resolution.EnumForm)
 			Expect(ok).To(BeTrue())
 			values := form.Values
-			value := MustBeOk(lo.Find(
+			value := MustBeOK(lo.Find(
 				values,
 				func(v resolution.EnumValue) bool { return v.Name == member },
 			))

@@ -16,7 +16,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/pluto";
 import { DataType, strings, type xy } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   mergeStartupParameters,

@@ -13,26 +13,28 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"time"
 
-	"github.com/fasthttp/websocket"
-	"github.com/gofiber/fiber/v3"
+	"github.com/gorilla/websocket"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	fhttp "github.com/synnaxlabs/freighter/http"
+	fhttptestutil "github.com/synnaxlabs/freighter/http/testutil"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	apiapikey "github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
 	apioidc "github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
+	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	apilicense "github.com/synnaxlabs/synnax/pkg/api/license"
 	apirack "github.com/synnaxlabs/synnax/pkg/api/rack"
@@ -49,11 +51,12 @@ import (
 	thttp "github.com/synnaxlabs/synnax/pkg/transport/http"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-func openLicensed(ctx SpecContext, creds auth.Credentials) *fiber.App {
+func openLicensed(ctx SpecContext, creds auth.Credentials) *fhttp.Router {
 	GinkgoHelper()
 	node := testutil.NewNode(ctx)
 	signer := svctestutil.NewSigner()
@@ -78,40 +81,32 @@ func openLicensed(ctx SpecContext, creds auth.Credentials) *fiber.App {
 		Distribution: node.Layer,
 		Errors:       errs,
 	}))
-	router := MustSucceed(
-		fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errs}),
-	)
+	router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{Errors: errs}))
 	thttp.Bind(layer, router)
-	app := fiber.New()
-	router.BindTo(app)
-	DeferCleanup(func() { Expect(app.Shutdown()).To(Succeed()) })
-	return app
+	return router
 }
 
 func postJSON(
-	app *fiber.App,
+	app http.Handler,
 	path string,
 	headers map[string]string,
 	body any,
-) *http.Response {
+) httptestutil.Response {
 	GinkgoHelper()
 	req := httptest.NewRequest(
 		http.MethodPost,
 		path,
 		bytes.NewReader(MustSucceed(json.Marshal(body))),
 	)
-	req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-	req.Header.Set(fiber.HeaderAccept, fiber.MIMEApplicationJSON)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	if host, ok := headers[fiber.HeaderHost]; ok {
+	if host, ok := headers["Host"]; ok {
 		req.Host = host
 	}
-	return MustSucceed(app.Test(req, fiber.TestConfig{
-		Timeout:       10 * time.Second,
-		FailOnTimeout: true,
-	}))
+	return httptestutil.Serve(app, req)
 }
 
 // A browser sends back the name and value only, for every Core on the host.
@@ -120,28 +115,23 @@ func withCookie(host string, cs ...*http.Cookie) map[string]string {
 		return c.Name + "=" + c.Value
 	})
 	return map[string]string{
-		fiber.HeaderHost:   host,
-		fiber.HeaderCookie: strings.Join(pairs, "; "),
+		"Host":   host,
+		"Cookie": strings.Join(pairs, "; "),
 	}
 }
 
 var _ = Describe("HTTP", func() {
 	Describe("Bind", func() {
-		var app *fiber.App
+		var app *fhttp.Router
 		BeforeEach(func() {
 			errs := api.NewErrorCodec()
-			router := MustSucceed(
-				fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errs}),
-			)
-			thttp.Bind(apiLayer, router)
-			app = fiber.New()
-			router.BindTo(app)
+			app = MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{Errors: errs}))
+			thttp.Bind(apiLayer, app)
 		})
-		AfterEach(func() { Expect(app.Shutdown()).To(Succeed()) })
 
 		DescribeTable("Should register a route for each API endpoint",
 			func(method, path string) {
-				res := MustSucceed(app.Test(httptest.NewRequest(method, path, nil)))
+				res := httptestutil.Serve(app, httptest.NewRequest(method, path, nil))
 				Expect(res.StatusCode).ToNot(Equal(http.StatusNotFound))
 			},
 			Entry(
@@ -169,17 +159,47 @@ var _ = Describe("HTTP", func() {
 				http.MethodPost,
 				"/api/v1/auth/oidc/invite/redeem",
 			),
+			Entry(
+				"unary invite redeem with password",
+				http.MethodPost,
+				"/api/v1/auth/oidc/invite/redeem-password",
+			),
 			Entry("unary channel create", http.MethodPost, "/api/v1/channel/create"),
+			Entry(
+				"unary installation log retrieve",
+				http.MethodPost,
+				"/api/v1/installation/log/retrieve",
+			),
+			Entry(
+				"unary installation support file",
+				http.MethodPost,
+				"/api/v1/installation/support-file",
+			),
+			Entry(
+				"unary installation restart",
+				http.MethodPost,
+				"/api/v1/installation/restart",
+			),
 			Entry(
 				"unary channel count limited",
 				http.MethodPost,
 				"/api/v1/channel/count-limited",
 			),
 			Entry("unary frame delete", http.MethodPost, "/api/v1/frame/delete"),
+			Entry(
+				"unary frame delete outside ranges",
+				http.MethodPost,
+				"/api/v1/frame/delete/outside-ranges",
+			),
 			Entry("unary frame read", http.MethodPost, "/api/v1/frame/read"),
+			Entry(
+				"unary frame time ranges",
+				http.MethodPost,
+				"/api/v1/frame/times-with-data",
+			),
 			Entry("stream frame writer", http.MethodGet, "/api/v1/frame/write"),
 			Entry("unary task dispatch", http.MethodPost, "/api/v1/task/dispatch"),
-			Entry("unary device dispatch", http.MethodPost, "/api/v1/device/dispatch"),
+			Entry("unary task provision", http.MethodPost, "/api/v1/task/provision"),
 			Entry("unary rack dispatch", http.MethodPost, "/api/v1/rack/dispatch"),
 			Entry(
 				"unary NI device create",
@@ -235,6 +255,16 @@ var _ = Describe("HTTP", func() {
 				"unary MQTT broker retrieve",
 				http.MethodPost,
 				"/api/v1/mqtt/broker/retrieve",
+			),
+			Entry(
+				"unary Logix controller create",
+				http.MethodPost,
+				"/api/v1/logix/controller/create",
+			),
+			Entry(
+				"unary Logix controller retrieve",
+				http.MethodPost,
+				"/api/v1/logix/controller/retrieve",
 			),
 			Entry(
 				"unary Modbus server create",
@@ -351,6 +381,58 @@ var _ = Describe("HTTP", func() {
 				http.MethodPost,
 				"/api/v1/serial/port/delete",
 			),
+			Entry("unary CAN bus create", http.MethodPost, "/api/v1/can/bus/create"),
+			Entry(
+				"unary CAN bus retrieve",
+				http.MethodPost,
+				"/api/v1/can/bus/retrieve",
+			),
+			Entry(
+				"unary CAN bus dispatch",
+				http.MethodPost,
+				"/api/v1/can/bus/dispatch",
+			),
+			Entry("unary CAN bus delete", http.MethodPost, "/api/v1/can/bus/delete"),
+			Entry(
+				"unary WebSocket server create",
+				http.MethodPost,
+				"/api/v1/websocket/server/create",
+			),
+			Entry(
+				"unary WebSocket server retrieve",
+				http.MethodPost,
+				"/api/v1/websocket/server/retrieve",
+			),
+			Entry(
+				"unary WebSocket server dispatch",
+				http.MethodPost,
+				"/api/v1/websocket/server/dispatch",
+			),
+			Entry(
+				"unary WebSocket server delete",
+				http.MethodPost,
+				"/api/v1/websocket/server/delete",
+			),
+			Entry(
+				"unary RTSP camera create",
+				http.MethodPost,
+				"/api/v1/rtsp/camera/create",
+			),
+			Entry(
+				"unary RTSP camera retrieve",
+				http.MethodPost,
+				"/api/v1/rtsp/camera/retrieve",
+			),
+			Entry(
+				"unary RTSP camera dispatch",
+				http.MethodPost,
+				"/api/v1/rtsp/camera/dispatch",
+			),
+			Entry(
+				"unary RTSP camera delete",
+				http.MethodPost,
+				"/api/v1/rtsp/camera/delete",
+			),
 			Entry(
 				"unary MQTT broker dispatch",
 				http.MethodPost,
@@ -412,6 +494,36 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/ethercat/slave/delete",
 			),
 			Entry(
+				"unary Git remote create",
+				http.MethodPost,
+				"/api/v1/git/remote/create",
+			),
+			Entry(
+				"unary Git remote retrieve",
+				http.MethodPost,
+				"/api/v1/git/remote/retrieve",
+			),
+			Entry(
+				"unary Git remote dispatch",
+				http.MethodPost,
+				"/api/v1/git/remote/dispatch",
+			),
+			Entry(
+				"unary Git remote delete",
+				http.MethodPost,
+				"/api/v1/git/remote/delete",
+			),
+			Entry(
+				"unary Git unit retrieve",
+				http.MethodPost,
+				"/api/v1/git/unit/retrieve",
+			),
+			Entry(
+				"unary Git push",
+				http.MethodPost,
+				"/api/v1/git/push",
+			),
+			Entry(
 				"unary Sift environment create",
 				http.MethodPost,
 				"/api/v1/sift/environment/create",
@@ -452,6 +564,16 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/kafka/cluster/delete",
 			),
 			Entry(
+				"unary Logix controller dispatch",
+				http.MethodPost,
+				"/api/v1/logix/controller/dispatch",
+			),
+			Entry(
+				"unary Logix controller delete",
+				http.MethodPost,
+				"/api/v1/logix/controller/delete",
+			),
+			Entry(
 				"unary Modbus server dispatch",
 				http.MethodPost,
 				"/api/v1/modbus/server/dispatch",
@@ -463,14 +585,14 @@ var _ = Describe("HTTP", func() {
 			),
 			Entry("unary status dispatch", http.MethodPost, "/api/v1/status/dispatch"),
 			Entry(
-				"unary range KV create",
+				"unary range metadata create",
 				http.MethodPost,
-				"/api/v1/range/kv/create",
+				"/api/v1/range/metadata/create",
 			),
 			Entry(
-				"unary range KV retrieve",
+				"unary range metadata retrieve",
 				http.MethodPost,
-				"/api/v1/range/kv/retrieve",
+				"/api/v1/range/metadata/retrieve",
 			),
 			Entry("unary view dispatch", http.MethodPost, "/api/v1/view/dispatch"),
 			Entry(
@@ -484,13 +606,29 @@ var _ = Describe("HTTP", func() {
 				http.MethodPost,
 				"/api/v1/certificate/create",
 			),
+			Entry(
+				"unary retention rule create",
+				http.MethodPost,
+				"/api/v1/retention/rule/create",
+			),
+			Entry(
+				"unary retention rule preview",
+				http.MethodPost,
+				"/api/v1/retention/rule/preview",
+			),
+			Entry(
+				"unary retention rule applied",
+				http.MethodPost,
+				"/api/v1/retention/rule/applied",
+			),
 		)
 
 		DescribeTable("Should not register a route for a deleted endpoint",
 			func(path string) {
-				res := MustSucceed(app.Test(
+				res := httptestutil.Serve(
+					app,
 					httptest.NewRequest(http.MethodPost, "/api/v1"+path, nil),
-				))
+				)
 				Expect(res.StatusCode).To(Equal(http.StatusNotFound))
 			},
 			Entry("user rename", "/user/rename"),
@@ -511,14 +649,26 @@ var _ = Describe("HTTP", func() {
 			Entry("schematic symbol set group", "/schematic/symbol/set-group"),
 			Entry("rack rename", "/rack/rename"),
 			Entry("rack set group", "/rack/set-group"),
+			Entry("device create", "/device/create"),
+			Entry("device retrieve", "/device/retrieve"),
+			Entry("device delete", "/device/delete"),
+			Entry("device dispatch", "/device/dispatch"),
 			Entry("device rename", "/device/rename"),
 			Entry("device set group", "/device/set-group"),
 			Entry("task rename", "/task/rename"),
 			Entry("view rename", "/view/rename"),
+			Entry("arc directory create", "/arc/directory/create"),
+			Entry("arc directory retrieve", "/arc/directory/retrieve"),
+			Entry("arc directory dispatch", "/arc/directory/dispatch"),
+			Entry("arc directory delete", "/arc/directory/delete"),
 			Entry("arc directory rename", "/arc/directory/rename"),
 			Entry("arc move", "/arc/move"),
 			Entry("range KV get", "/range/kv/get"),
 			Entry("range KV set", "/range/kv/set"),
+			Entry("range KV create", "/range/kv/create"),
+			Entry("range KV retrieve", "/range/kv/retrieve"),
+			Entry("range KV delete", "/range/kv/delete"),
+			Entry("range KV dispatch", "/range/kv/dispatch"),
 			Entry("status rename", "/status/rename"),
 			Entry("label set", "/label/set"),
 			Entry("label remove", "/label/remove"),
@@ -533,19 +683,20 @@ var _ = Describe("HTTP", func() {
 		)
 
 		It("Should not register a route for an unknown path", func() {
-			res := MustSucceed(app.Test(
+			res := httptestutil.Serve(
+				app,
 				httptest.NewRequest(http.MethodPost, "/api/v1/does-not-exist", nil),
-			))
+			)
 			Expect(res.StatusCode).To(Equal(http.StatusNotFound))
 		})
 	})
 
 	Describe("License gate", func() {
 		var (
-			app    *fiber.App
+			app    *fhttp.Router
 			signer svctestutil.Signer
 		)
-		creds := auth.Credentials{Username: "root", Password: "root"}
+		creds := auth.Credentials{Username: "root", Password: "synnax-password"}
 		BeforeEach(func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
 			signer = svctestutil.NewSigner()
@@ -567,13 +718,8 @@ var _ = Describe("HTTP", func() {
 				Distribution: node.Layer,
 				Errors:       errs,
 			}))
-			router := MustSucceed(
-				fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errs}),
-			)
-			thttp.Bind(layer, router)
-			app = fiber.New()
-			router.BindTo(app)
-			DeferCleanup(func() { Expect(app.Shutdown()).To(Succeed()) })
+			app = MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{Errors: errs}))
+			thttp.Bind(layer, app)
 		})
 		post := func(path, token string, body any) (int, []byte) {
 			GinkgoHelper()
@@ -582,14 +728,13 @@ var _ = Describe("HTTP", func() {
 				path,
 				bytes.NewReader(MustSucceed(json.Marshal(body))),
 			)
-			req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-			req.Header.Set(fiber.HeaderAccept, fiber.MIMEApplicationJSON)
-			req.Header.Set(fiber.HeaderAuthorization, "Bearer "+token)
-			res := MustSucceed(app.Test(req, fiber.TestConfig{
-				Timeout:       10 * time.Second,
-				FailOnTimeout: true,
-			}))
-			return res.StatusCode, MustSucceed(io.ReadAll(res.Body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json")
+			if token != "" {
+				req.Header.Set("Authorization", "Bearer "+token)
+			}
+			res := httptestutil.Serve(app, req)
+			return res.StatusCode, res.Body
 		}
 		logIn := func() string {
 			GinkgoHelper()
@@ -616,11 +761,8 @@ var _ = Describe("HTTP", func() {
 						MustSucceed(msgpack.Codec.Encode(map[string]any{})),
 					),
 				)
-				req.Header.Set(fiber.HeaderContentType, msgpack.Codec.ContentType())
-				res := MustSucceed(app.Test(req, fiber.TestConfig{
-					Timeout:       10 * time.Second,
-					FailOnTimeout: true,
-				}))
+				req.Header.Set("Content-Type", msgpack.Codec.ContentType())
+				res := httptestutil.Serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusUnsupportedMediaType))
 			},
 			Entry("session create", "/api/v1/auth/session/create"),
@@ -637,13 +779,29 @@ var _ = Describe("HTTP", func() {
 			Expect(status).To(Equal(http.StatusBadRequest), string(body))
 			Expect(string(body)).To(ContainSubstring("method oidc is not accepted"))
 		})
+		It("Should reach the invite password route without a session", func() {
+			_, body := post(
+				"/api/v1/auth/oidc/invite/redeem-password",
+				"",
+				apioidc.RedeemInviteWithPasswordRequest{
+					Token: "syi_wrong",
+					Credentials: auth.Credentials{
+						Username: "u",
+						Password: "synnax-password",
+					},
+				},
+			)
+			Expect(string(body)).To(ContainSubstring("invalid credentials"))
+		})
 		It("Should require a session to create an invite", func() {
 			_, body := post(
 				"/api/v1/auth/oidc/invite/create",
 				"",
 				apioidc.CreateInviteRequest{},
 			)
-			Expect(string(body)).To(ContainSubstring("invalid authorization token"))
+			Expect(
+				string(body),
+			).To(ContainSubstring("no authentication token provided"))
 		})
 		It("Should list the accepted methods without a session", func() {
 			status, body := post("/api/v1/auth/methods", "", struct{}{})
@@ -679,9 +837,24 @@ var _ = Describe("HTTP", func() {
 				},
 			),
 			Entry(
+				"password set",
+				"/api/v1/auth/password/set",
+				func() any {
+					return apipassword.SetRequest{
+						Password:        "another-password",
+						CurrentPassword: creds.Password,
+					}
+				},
+			),
+			Entry(
 				"license retrieve",
 				"/api/v1/license/retrieve",
 				func() any { return apilicense.RetrieveRequest{} },
+			),
+			Entry(
+				"installation retrieve",
+				"/api/v1/installation/retrieve",
+				func() any { return struct{}{} },
 			),
 			Entry(
 				"license activate",
@@ -693,6 +866,20 @@ var _ = Describe("HTTP", func() {
 				},
 			),
 		)
+
+		It("Should not set a password without a session", func() {
+			_, body := post(
+				"/api/v1/auth/password/set",
+				"",
+				apipassword.SetRequest{
+					Password:        "another-password",
+					CurrentPassword: creds.Password,
+				},
+			)
+			Expect(
+				string(body),
+			).To(ContainSubstring("no authentication token provided"))
+		})
 
 		It("Should refuse a gated endpoint while no license is active", func() {
 			status, body := post(
@@ -715,9 +902,9 @@ var _ = Describe("HTTP", func() {
 					Cookie: true,
 				}))),
 			)
-			req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-			req.Header.Set(fiber.HeaderAccept, fiber.MIMEApplicationJSON)
-			created := MustSucceed(app.Test(req))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json")
+			created := httptestutil.Serve(app, req)
 			Expect(created.StatusCode).To(Equal(http.StatusOK))
 			cookies := created.Cookies()
 			Expect(cookies).To(HaveLen(1))
@@ -726,19 +913,19 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/channel/retrieve",
 				bytes.NewReader(MustSucceed(json.Marshal(channel.RetrieveRequest{}))),
 			)
-			req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-			req.Header.Set(fiber.HeaderAccept, fiber.MIMEApplicationJSON)
-			req.Header.Set(fiber.HeaderCookie, cookies[0].Name+"="+cookies[0].Value)
-			res := MustSucceed(app.Test(req))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json")
+			req.Header.Set("Cookie", cookies[0].Name+"="+cookies[0].Value)
+			res := httptestutil.Serve(app, req)
 			Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
-			Expect(res.Header.Get(fiber.HeaderAuthorization)).To(BeEmpty())
+			Expect(res.Header.Get("Authorization")).To(BeEmpty())
 		})
 	})
 	Describe("Session cookie", func() {
-		var app *fiber.App
-		creds := auth.Credentials{Username: "root", Password: "root"}
+		var app *fhttp.Router
+		creds := auth.Credentials{Username: "root", Password: "synnax-password"}
 		BeforeEach(func(ctx SpecContext) { app = openLicensed(ctx, creds) })
-		post := func(path string, headers map[string]string, body any) *http.Response {
+		post := func(path string, headers map[string]string, body any) httptestutil.Response {
 			GinkgoHelper()
 			return postJSON(app, path, headers, body)
 		}
@@ -746,16 +933,15 @@ var _ = Describe("HTTP", func() {
 			GinkgoHelper()
 			res := post(
 				"/api/v1/auth/session/create",
-				map[string]string{fiber.HeaderHost: host},
+				map[string]string{"Host": host},
 				session.CreateRequest{
 					Proof:  auth.Proof{Variant: auth.PasswordProof{Credentials: creds}},
 					Cookie: true,
 				},
 			)
-			body := MustSucceed(io.ReadAll(res.Body))
-			Expect(res.StatusCode).To(Equal(http.StatusOK), string(body))
+			Expect(res.StatusCode).To(Equal(http.StatusOK), string(res.Body))
 			var parsed session.CreateResponse
-			Expect(json.Unmarshal(body, &parsed)).To(Succeed())
+			Expect(json.Unmarshal(res.Body, &parsed)).To(Succeed())
 			Expect(parsed.Token).To(BeEmpty())
 			cookies := res.Cookies()
 			Expect(cookies).To(HaveLen(1))
@@ -778,10 +964,9 @@ var _ = Describe("HTTP", func() {
 				withCookie("localhost:9090", cookie),
 				struct{}{},
 			)
-			body := MustSucceed(io.ReadAll(res.Body))
-			Expect(res.StatusCode).To(Equal(http.StatusOK), string(body))
+			Expect(res.StatusCode).To(Equal(http.StatusOK), string(res.Body))
 			var parsed session.RenewResponse
-			Expect(json.Unmarshal(body, &parsed)).To(Succeed())
+			Expect(json.Unmarshal(res.Body, &parsed)).To(Succeed())
 			Expect(parsed.User).ToNot(BeNil())
 			Expect(parsed.User.Name).To(Equal(creds.Username))
 		})
@@ -790,7 +975,7 @@ var _ = Describe("HTTP", func() {
 			func(host, origin string) {
 				cookie := loginWithCookie(host)
 				headers := withCookie(host, cookie)
-				headers[fiber.HeaderOrigin] = origin
+				headers["Origin"] = origin
 				res := post("/api/v1/auth/session/renew", headers, struct{}{})
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
 			},
@@ -812,10 +997,10 @@ var _ = Describe("HTTP", func() {
 			func(path, origin string) {
 				cookie := loginWithCookie("localhost:9090")
 				headers := withCookie("localhost:9090", cookie)
-				headers[fiber.HeaderOrigin] = origin
+				headers["Origin"] = origin
 				res := post(path, headers, struct{}{})
 				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
-				body := string(MustSucceed(io.ReadAll(res.Body)))
+				body := string(res.Body)
 				Expect(body).To(ContainSubstring("sy.auth.access_denied"))
 				Expect(body).To(ContainSubstring("must forward the Host header"))
 				Expect(res.Cookies()).To(BeEmpty())
@@ -852,9 +1037,9 @@ var _ = Describe("HTTP", func() {
 			res := post(
 				"/api/v1/auth/session/renew",
 				map[string]string{
-					fiber.HeaderHost:          "localhost:9090",
-					fiber.HeaderOrigin:        "tauri://localhost",
-					fiber.HeaderAuthorization: "Bearer " + cookie.Value,
+					"Host":          "localhost:9090",
+					"Origin":        "tauri://localhost",
+					"Authorization": "Bearer " + cookie.Value,
 				},
 				struct{}{},
 			)
@@ -863,31 +1048,25 @@ var _ = Describe("HTTP", func() {
 		Describe("Stream", func() {
 			var host string
 			BeforeEach(func() {
-				// Lets fasthttp's idle worker cleaner exit before the leak check.
-				app.Server().MaxIdleWorkerDuration = 100 * time.Millisecond
-				lis := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
-				host = lis.Addr().String()
-				go func() {
-					defer GinkgoRecover()
-					Expect(app.Listener(lis, fiber.ListenConfig{
-						DisableStartupMessage: true,
-					})).To(Succeed())
-				}()
+				StartRun(app.Run)
+				srv := httptest.NewServer(app)
+				DeferCleanup(srv.Close)
+				host = srv.Listener.Addr().String()
 			})
 			open := func(ctx context.Context, origin string) fhttp.WSMessage[struct{}] {
 				GinkgoHelper()
 				cookie := loginWithCookie(host)
 				headers := http.Header{}
-				headers.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-				headers.Set(fiber.HeaderCookie, cookie.Name+"="+cookie.Value)
-				headers.Set(fiber.HeaderOrigin, origin)
-				conn, res := MustSucceed2(websocket.DefaultDialer.DialContext(
+				headers.Set("Content-Type", "application/json")
+				headers.Set("Cookie", cookie.Name+"="+cookie.Value)
+				headers.Set("Origin", origin)
+				conn, _ := MustSucceed2(fhttptestutil.Dial(
 					ctx,
+					websocket.DefaultDialer,
 					"ws://"+host+"/api/v1/frame/stream",
 					headers,
 				))
 				DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
-				Expect(res.Body.Close()).To(Succeed())
 				_, data := MustSucceed2(conn.ReadMessage())
 				var msg fhttp.WSMessage[struct{}]
 				Expect(json.Unmarshal(data, &msg)).To(Succeed())
@@ -937,14 +1116,28 @@ var _ = Describe("HTTP", func() {
 			res := post(
 				"/api/v1/auth/session/renew",
 				map[string]string{
-					fiber.HeaderHost:          "localhost:9090",
-					fiber.HeaderAuthorization: "Bearer " + cookie.Value,
+					"Host":          "localhost:9090",
+					"Authorization": "Bearer " + cookie.Value,
 				},
 				struct{}{},
 			)
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
 			Expect(res.Cookies()).To(BeEmpty())
 		})
+		DescribeTable(
+			"Should read the cookie beside a cookie that another service on the host set",
+			func(other string) {
+				cookie := loginWithCookie("localhost:9090")
+				headers := withCookie("localhost:9090", cookie)
+				headers["Cookie"] = other + "; " + headers["Cookie"]
+				res := post("/api/v1/auth/session/renew", headers, struct{}{})
+				Expect(res.StatusCode).To(Equal(http.StatusOK), string(res.Body))
+			},
+			Entry("a JSON value", `prefs={"theme":"dark"}`),
+			Entry("a value with a backslash", `path=C:\\data`),
+			Entry("a non-ASCII value", "lang=français"),
+			Entry("no name", "consent"),
+		)
 		It("Should keep the sessions of Cores on different ports apart", func() {
 			first := loginWithCookie("localhost:9090")
 			second := loginWithCookie("localhost:9091")
@@ -958,7 +1151,7 @@ var _ = Describe("HTTP", func() {
 				)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
 				var parsed session.RenewResponse
-				Expect(json.NewDecoder(res.Body).Decode(&parsed)).To(Succeed())
+				Expect(json.Unmarshal(res.Body, &parsed)).To(Succeed())
 				return parsed
 			}
 			Expect(renew("localhost:9090").Session.Key).
@@ -967,12 +1160,11 @@ var _ = Describe("HTTP", func() {
 		It("Should authenticate a frame read that carries only the cookie", func() {
 			cookie := loginWithCookie("localhost:9090")
 			headers := withCookie("localhost:9090", cookie)
-			headers[fiber.HeaderAccept] = "text/csv"
+			headers["Accept"] = "text/csv"
 			res := post("/api/v1/frame/read", headers, apiframer.ReadRequest{
 				TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
 			})
-			body := MustSucceed(io.ReadAll(res.Body))
-			Expect(res.StatusCode).To(Equal(http.StatusOK), string(body))
+			Expect(res.StatusCode).To(Equal(http.StatusOK), string(res.Body))
 		})
 		DescribeTable(
 			"Should ignore a client-set session cookie param on a public route",
@@ -995,14 +1187,26 @@ var _ = Describe("HTTP", func() {
 		It("Should refuse a request with neither header nor cookie", func() {
 			res := post("/api/v1/auth/session/renew", nil, struct{}{})
 			Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
-			Expect(MustSucceed(io.ReadAll(res.Body))).To(
+			Expect(res.Body).To(
 				ContainSubstring("sy.auth.missing_credentials"),
 			)
+		})
+		It("Should refuse a session token in the URL", func() {
+			token := url.QueryEscape(
+				"Bearer " + loginWithCookie("localhost:9090").Value,
+			)
+			res := post(
+				"/api/v1/auth/session/renew?freighterctxAuthorization="+token,
+				nil,
+				struct{}{},
+			)
+			Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+			Expect(res.Body).To(ContainSubstring("sy.auth.missing_credentials"))
 		})
 		It("Should read the cookie on every unary route", func() {
 			const unauthenticated = "no authentication token"
 			bare := post("/api/v1/auth/session/renew", nil, struct{}{})
-			Expect(MustSucceed(io.ReadAll(bare.Body))).To(
+			Expect(bare.Body).To(
 				ContainSubstring(unauthenticated),
 			)
 			// An unknown session stops each request at the auth check.
@@ -1010,13 +1214,15 @@ var _ = Describe("HTTP", func() {
 				"localhost:9090",
 				&http.Cookie{Name: "synnax-session-9090", Value: "sys_unknown"},
 			)
-			routes := lo.Filter(app.GetRoutes(true), func(r fiber.Route, _ int) bool {
-				return r.Method == http.MethodPost
+			patterns, ok := app.Report()["routes"].([]string)
+			Expect(ok).To(BeTrue())
+			routes := lo.FilterMap(patterns, func(p string, _ int) (string, bool) {
+				return strings.CutPrefix(p, http.MethodPost+" ")
 			})
 			Expect(routes).ToNot(BeEmpty())
-			unread := lo.FilterMap(routes, func(r fiber.Route, _ int) (string, bool) {
-				body := MustSucceed(io.ReadAll(post(r.Path, headers, struct{}{}).Body))
-				return r.Path, strings.Contains(string(body), unauthenticated)
+			unread := lo.FilterMap(routes, func(path string, _ int) (string, bool) {
+				body := post(path, headers, struct{}{}).Body
+				return path, strings.Contains(string(body), unauthenticated)
 			})
 			Expect(unread).To(BeEmpty())
 		})
@@ -1028,7 +1234,7 @@ var _ = Describe("HTTP", func() {
 				struct{}{},
 			)
 			var parsed session.RenewResponse
-			Expect(json.NewDecoder(renew.Body).Decode(&parsed)).To(Succeed())
+			Expect(json.Unmarshal(renew.Body, &parsed)).To(Succeed())
 			res := post(
 				"/api/v1/auth/session/delete",
 				withCookie("localhost:9090", cookie),
@@ -1048,22 +1254,81 @@ var _ = Describe("HTTP", func() {
 			)
 			Expect(again.StatusCode).To(Equal(http.StatusBadRequest))
 		})
+		Describe("Port 80 cookie on a secure Core on the default port", func() {
+			postTLS := func(path string, cookie *http.Cookie, body any) httptestutil.Response {
+				GinkgoHelper()
+				req := httptest.NewRequest(
+					http.MethodPost,
+					"https://localhost"+path,
+					bytes.NewReader(MustSucceed(json.Marshal(body))),
+				)
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Accept", "application/json")
+				req.Header.Set("Cookie", cookie.Name+"="+cookie.Value)
+				return httptestutil.Serve(app, req)
+			}
+			byName := func(res httptestutil.Response) map[string]*http.Cookie {
+				return lo.SliceToMap(
+					res.Cookies(),
+					func(c *http.Cookie) (string, *http.Cookie) { return c.Name, c },
+				)
+			}
+			It("Should accept the cookie and move it to the port 443 name", func() {
+				old := loginWithCookie("localhost")
+				res := postTLS(
+					"/api/v1/auth/session/retrieve",
+					old,
+					session.RetrieveRequest{},
+				)
+				Expect(res.StatusCode).To(Equal(http.StatusOK))
+				cookies := byName(res)
+				Expect(cookies).To(HaveLen(2))
+				moved := cookies["synnax-session-443"]
+				Expect(moved).ToNot(BeNil())
+				Expect(moved.Value).To(Equal(old.Value))
+				Expect(moved.Secure).To(BeTrue())
+				Expect(moved.MaxAge).
+					To(Equal(int(auth.DefaultIdleTimeout / time.Second)))
+				cleared := cookies["synnax-session-80"]
+				Expect(cleared).ToNot(BeNil())
+				Expect(cleared.Value).To(BeEmpty())
+				Expect(cleared.MaxAge).To(BeNumerically("<", 0))
+			})
+			It("Should clear both cookies when the session logs out", func() {
+				old := loginWithCookie("localhost")
+				renew := postTLS("/api/v1/auth/session/renew", old, struct{}{})
+				Expect(renew.StatusCode).To(Equal(http.StatusOK))
+				var parsed session.RenewResponse
+				Expect(json.Unmarshal(renew.Body, &parsed)).To(Succeed())
+				res := postTLS(
+					"/api/v1/auth/session/delete",
+					old,
+					session.DeleteRequest{Keys: []auth.SessionKey{parsed.Session.Key}},
+				)
+				Expect(res.StatusCode).To(Equal(http.StatusOK))
+				cookies := byName(res)
+				Expect(cookies).To(HaveLen(2))
+				for _, c := range cookies {
+					Expect(c.Value).To(BeEmpty())
+					Expect(c.MaxAge).To(BeNumerically("<", 0))
+				}
+			})
+		})
 	})
 	Describe("Credentials", func() {
-		var app *fiber.App
-		creds := auth.Credentials{Username: "root", Password: "root"}
+		var app *fhttp.Router
+		creds := auth.Credentials{Username: "root", Password: "synnax-password"}
 		BeforeEach(func(ctx SpecContext) { app = openLicensed(ctx, creds) })
 		call := func(path, token string, body, res any) int {
 			GinkgoHelper()
 			r := postJSON(
 				app,
 				path,
-				map[string]string{fiber.HeaderAuthorization: "Bearer " + token},
+				map[string]string{"Authorization": "Bearer " + token},
 				body,
 			)
-			raw := MustSucceed(io.ReadAll(r.Body))
 			if r.StatusCode == http.StatusOK && res != nil {
-				Expect(json.Unmarshal(raw, res)).To(Succeed(), string(raw))
+				Expect(json.Unmarshal(r.Body, res)).To(Succeed(), string(r.Body))
 			}
 			return r.StatusCode
 		}
@@ -1078,6 +1343,112 @@ var _ = Describe("HTTP", func() {
 			)).To(Equal(http.StatusOK))
 			return res.Token
 		}
+		It("Should list the routes that a client can safely send again", func() {
+			var res connectivity.CheckResponse
+			Expect(call("/api/v1/connectivity/check", "", struct{}{}, &res)).
+				To(Equal(http.StatusOK))
+			Expect(res.ReplayableRoutes).To(ContainElements(
+				bind.Route{Path: "/label/create", Keyed: true},
+				bind.Route{Path: "/label/retrieve"},
+				bind.Route{Path: "/channel/retrieve"},
+				bind.Route{Path: "/can/bus/retrieve"},
+				bind.Route{Path: "/calculation/retrieve"},
+				bind.Route{Path: "/rack/create", Keyed: true},
+				bind.Route{Path: "/impact/plan"},
+			))
+			paths := lo.Map(res.ReplayableRoutes, func(r bind.Route, _ int) string {
+				return r.Path
+			})
+			Expect(paths).ToNot(ContainElement("/label/delete"))
+			Expect(paths).ToNot(ContainElement("/channel/dispatch"))
+			Expect(paths).ToNot(ContainElement("/connectivity/check"))
+			Expect(paths).ToNot(ContainElement("/calculation/create"))
+			Expect(paths).ToNot(ContainElement("/impact/apply"))
+		})
+
+		It("Should list the document dispatches as the large routes", func() {
+			var res connectivity.CheckResponse
+			Expect(call("/api/v1/connectivity/check", "", struct{}{}, &res)).
+				To(Equal(http.StatusOK))
+			paths := lo.Map(res.LargeRoutes, func(r bind.LargeRoute, _ int) string {
+				Expect(r.SizeLimit).To(Equal(int64(32 << 20)))
+				return r.Path
+			})
+			Expect(paths).To(ConsistOf(
+				"/arc/dispatch",
+				"/lineplot/dispatch",
+				"/log/dispatch",
+				"/panel/dispatch",
+				"/schematic/dispatch",
+				"/table/dispatch",
+				"/video/dispatch",
+			))
+		})
+
+		DescribeTable("Should limit the body of a request",
+			func(path string, size, status int) {
+				token := logIn(
+					auth.Proof{Variant: auth.PasswordProof{Credentials: creds}},
+				)
+				req := httptest.NewRequest(
+					http.MethodPost,
+					path,
+					strings.NewReader(strings.Repeat(" ", size)),
+				)
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Authorization", "Bearer "+token)
+				Expect(httptestutil.Serve(app, req).StatusCode).To(Equal(status))
+			},
+			Entry(
+				"past the limit of a document",
+				"/api/v1/table/dispatch",
+				32<<20+1,
+				http.StatusRequestEntityTooLarge,
+			),
+			Entry(
+				"at the limit of a document, which holds no JSON",
+				"/api/v1/table/dispatch",
+				32<<20,
+				http.StatusBadRequest,
+			),
+			Entry(
+				"past the limit of another route",
+				"/api/v1/channel/dispatch",
+				4<<20+1,
+				http.StatusRequestEntityTooLarge,
+			),
+			Entry(
+				"past the limit of a batch",
+				"/api/v1/batch",
+				4<<20+1,
+				http.StatusRequestEntityTooLarge,
+			),
+		)
+
+		It("Should not decode a large request with no login", func() {
+			// The body holds no JSON, so a decode would answer with another error.
+			req := httptest.NewRequest(
+				http.MethodPost,
+				"/api/v1/table/dispatch",
+				strings.NewReader(strings.Repeat(" ", 5<<20)),
+			)
+			req.Header.Set("Content-Type", "application/json")
+			res := httptestutil.Serve(app, req)
+			Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+			Expect(string(res.Body)).To(ContainSubstring("sy.auth.missing_credentials"))
+		})
+
+		It("Should leave out the routes for a client that holds their hash", func() {
+			var first, res connectivity.CheckResponse
+			Expect(call("/api/v1/connectivity/check", "", struct{}{}, &first)).
+				To(Equal(http.StatusOK))
+			req := connectivity.CheckRequest{ReplayableHash: first.ReplayableHash}
+			Expect(call("/api/v1/connectivity/check", "", req, &res)).
+				To(Equal(http.StatusOK))
+			Expect(res.ReplayableRoutes).To(BeNil())
+			Expect(res.ReplayableHash).To(Equal(first.ReplayableHash))
+		})
+
 		It("Should create, list, log in with, and delete a key", func() {
 			rootToken := logIn(
 				auth.Proof{Variant: auth.PasswordProof{Credentials: creds}},
@@ -1145,7 +1516,10 @@ var _ = Describe("HTTP", func() {
 			Expect(call(
 				"/api/v1/auth/password/create",
 				token,
-				apipassword.CreateRequest{Username: "other", Password: "new"},
+				apipassword.CreateRequest{
+					Username: "other",
+					Password: "the-new-password",
+				},
 				nil,
 			)).To(Equal(http.StatusBadRequest))
 		})
@@ -1154,7 +1528,10 @@ var _ = Describe("HTTP", func() {
 			Expect(call(
 				"/api/v1/auth/password/set",
 				token,
-				apipassword.SetRequest{Password: "new", CurrentPassword: "wrong"},
+				apipassword.SetRequest{
+					Password:        "the-new-password",
+					CurrentPassword: "wrong",
+				},
 				nil,
 			)).To(Equal(http.StatusBadRequest))
 			var set apipassword.SetResponse
@@ -1162,7 +1539,7 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/auth/password/set",
 				token,
 				apipassword.SetRequest{
-					Password:        "new",
+					Password:        "the-new-password",
 					CurrentPassword: creds.Password,
 				},
 				&set,
@@ -1173,7 +1550,7 @@ var _ = Describe("HTTP", func() {
 				To(Equal(http.StatusOK))
 			logIn(auth.Proof{Variant: auth.PasswordProof{Credentials: auth.Credentials{
 				Username: creds.Username,
-				Password: "new",
+				Password: "the-new-password",
 			}}})
 		})
 		It("Should delete a rack's keys and end their sessions with the rack", func() {
@@ -1196,7 +1573,7 @@ var _ = Describe("HTTP", func() {
 					"/api/v1/auth/api-key/create",
 					rootToken,
 					apiapikey.CreateRequest{
-						Subject: rack.ResourceIDs([]rack.Key{r.Key})[0],
+						Subject: r.Key.ResourceID(),
 						Name:    "rack",
 					},
 					&created,
