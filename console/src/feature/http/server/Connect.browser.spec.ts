@@ -61,12 +61,15 @@ describe("HTTP.Server.useConnectModal", () => {
   it("should say what the closed sections of a server hold", async () => {
     const server = await createServer({
       timeout: TimeSpan.milliseconds(100),
+      connectTimeout: TimeSpan.seconds(2),
       maxConcurrentRequests: 1,
     });
     await renderModalOpener(HTTP.Server.useConnectModal, [{ deviceKey: server.key }], {
       client,
     });
-    await screen.findByRole("button", { name: "Timing 100ms timeout 1 changed" });
+    await screen.findByRole("button", {
+      name: "Timing 100ms timeout, 2s connect timeout 2 changed",
+    });
     screen.getByRole("button", { name: "Requests 1 at once 1 changed" });
   });
 
@@ -149,6 +152,20 @@ describe("HTTP.Server.useConnectModal", () => {
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.timeout).toBe(TimeSpan.seconds(30).nanoseconds);
     expect(stored.connectTimeout).toBe(TimeSpan.seconds(20).nanoseconds);
+  });
+
+  it.each([
+    ["Timeout", "1ms", "Timeout must be 10ms or more"],
+    ["Timeout", "2h", "Timeout must be 1h or less"],
+    ["Connect timeout", "1ms", "Connect timeout must be 10ms or more"],
+    ["Connect timeout", "2h", "Connect timeout must be 1h or less"],
+  ])("should name the field when %s is %s", async (label, value, message) => {
+    await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
+    await openSection("Timing");
+    const input = screen.getByLabelText<HTMLInputElement>(label);
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value } });
+    expect(await screen.findByText(message)).toBeTruthy();
   });
 
   it("should keep a concurrent edit to another field", async () => {

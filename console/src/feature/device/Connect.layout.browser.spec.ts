@@ -43,7 +43,7 @@ describe("the layout of the connect forms", () => {
   });
 
   it.each([
-    ["http", ["Timing 1s timeout", "Requests 6 at once"]],
+    ["http", ["Timing 1s timeout, 5s connect timeout", "Requests 6 at once"]],
     [
       "modbus",
       [
