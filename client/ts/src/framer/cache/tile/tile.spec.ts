@@ -105,6 +105,25 @@ describe("tile", () => {
       expect(Array.from(series)).toEqual([1, 1, 1, 1]);
     });
 
+    it("should share or cache no fetch that began before late samples", async () => {
+      const { reader, calls, store } = createReader();
+      const s = createSpec();
+      const other = createSpec({ key: 2 });
+      const range = grid.tileRange(s);
+      const reads = [reader.read(s), reader.read(other)];
+      reader.outdate(1, range);
+      const fresh = reader.read(s);
+      await Promise.all([...reads, fresh]);
+      const fetched = calls.flatMap(({ keys }) => keys);
+      expect(fetched.filter((k) => k === 2)).toHaveLength(1);
+      expect(store.get(cacheTile.storeKey(s))).toMatchObject({ result: await fresh });
+      expect(await reads[0]).not.toBe(await fresh);
+      const late = reader.read(s);
+      reader.outdate(1, range);
+      await late;
+      expect(store.get(cacheTile.storeKey(other))).toBeDefined();
+    });
+
     it("should reject a read when the block under the tile's key is not a tile", async () => {
       const { reader, store } = createReader();
       store.set("1/10/3/100/min_max", store.raw(1, 0));

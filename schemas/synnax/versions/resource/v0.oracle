@@ -149,6 +149,9 @@ Type enum {
     retention_rule   = "retention_rule" {
         @doc value "identifies a retention rule."
     }
+    text_style       = "text_style" {
+        @doc value "identifies a text style."
+    }
 
     @doc value           "is the type of the resource."
     @removed range_alias "v63_drop_range_alias_statuses" "v63_drop_range_alias_policy_objects" "v63_strip_range_alias_tabs" "v63_drop_range_alias_view_owners"

@@ -331,9 +331,9 @@ func (c *core) sealCopy(s *segEntry, r *log.Replace, sealed Pointers) {
 }
 
 // checkReplace returns an error that wraps ErrRefused when r breaks a rule: its old
-// segment is sealed, its new segment is a new one of the same key, clock, type, and
-// version, and its pointers copy those of the old segment. A new segment of version 2
-// may replace a raw clock segment with no Kept mark, one of version 5 a raw or packed
+// segment is sealed, its new segment is a new one of the same key, clock, type, unit,
+// and version, and its pointers copy those of the old segment. A new segment of version
+// 2 may replace a raw clock segment with no Kept mark, one of version 5 a raw or packed
 // segment of a fixed-density type with no Kept mark, and one of any version a version 0
 // segment.
 func (c *core) checkReplace(r *log.Replace) error {
@@ -348,12 +348,12 @@ func (c *core) checkReplace(r *log.Replace) error {
 			r.New,
 		)
 	case s.key != old.key || s.vis.Clock != old.vis.Clock ||
-		s.vis.DataType != old.vis.DataType ||
+		s.vis.DataType != old.vis.DataType || s.vis.Unit != old.vis.Unit ||
 		(s.vis.Version != old.vis.Version && !encoded(s.vis.Version) &&
 			old.vis.Version != 0):
 		return refuse(
-			"replace of segment %d by %d, which differs in key, clock, type, or "+
-				"version",
+			"replace of segment %d by %d, which differs in key, clock, type, unit, "+
+				"or version",
 			r.Old,
 			r.New,
 		)

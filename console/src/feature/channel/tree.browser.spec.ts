@@ -373,7 +373,7 @@ describe("permission to write the channel", () => {
     });
     expect(await screen.findByText("Copy")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
-    expect(screen.queryByText("Group selection")).toBeNull();
+    expect(screen.queryByText("Move to new folder")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();
   });
 });

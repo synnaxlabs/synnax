@@ -74,6 +74,11 @@ in a color picker has no "+".
   place (`Crop.Crop`). The frame has the corners of the result.
 - A person with no picture shows their initials on a color, never a generic person icon,
   so a list of people stays easy to scan.
+- Each program has its own name and its own tile color, with the same Synnax mark.
+  Synnax Console is a dark tile, and Synnax Desktop is a blue gradient. Synnax Core is a
+  white tile with a blue gradient mark, and Synnax Core Manager uses it too. Synnax
+  Driver is a green tile. No name holds the word "Enterprise". Rejected: a tile shape or
+  a picture for each program.
 - A custom icon looks precise, never cartoony: about 1.5-unit strokes on a 24 grid,
   square ends, corner radii of 1 unit or less, and filled shapes cut by clean gaps.
 - An icon centers on its ink, not its box. A star moves up 3.6% of its box, so it lines
@@ -82,6 +87,14 @@ in a color picker has no "+".
   (`Icon.Visualization`): columns of dots, 2, 4, 1, and 3 high. Do not use the icon of
   one kind of visualization, such as the line plot. Rejected: a bar chart, whose rising
   bars read as a signal meter.
+- Commands that close, zoom, or clear a selection never share a plain sign: each icon
+  shows what the command acts on, with a sign in it. Close tab is a tab with an X, and
+  Close window is a window with an X. Clear selection is four selection corners around
+  an X, and Zoom to selection is the same corners around a solid square. Zoom in and
+  Zoom out are a magnifier with a plus or a minus. Close dialog keeps the plain X, and
+  the zoom buttons over a preview keep the plain minus and plus. These icons have 2-unit
+  strokes and corner radii up to 2.5 units, because they sit in a list next to bold
+  icons, such as the plain magnifier, whose strokes are 2.25 units.
 - In the Console and the docs site, a third-party logo takes the text color. Only an
   identity provider logo, on the Console login screen and in the linked accounts, takes
   its brand colors (`Icon.Colored`). The website's integrations grid tints a logo in its
@@ -103,7 +116,9 @@ in a color picker has no "+".
 - A folder holds its modifier as a knockout. The project icon replaces its top dot with
   the modifier.
 - An explorer icon is a diagonal stack: a solid back copy at top right, cut 1.75 units
-  clear of the front copy at bottom left.
+  clear of the front copy at bottom left. The channel explorer is the exception, because
+  open waves cannot stack: a compass needle between one pair of signal waves, 23 units
+  wide. Rejected: a stack of waves, and the symbol in a magnifier or on cards.
 - An item that adds to a thing that exists uses the plain base icon ("Add to active
   plot").
 
@@ -162,5 +177,6 @@ When unsure, use `prose`.
 - Menus, dropdowns, dialogs, and the palette keep their motion. Use the durations that
   exist: 0.1 s for dropdowns and menus (`--pluto-dialog-animation`), and 0.15 s for
   modals (`--pluto-modal-animation`) and button colors (`--pluto-btn-transition`). Do
-  not add a duration or a curve. One exception is locked: a schematic lens fades over
-  160 ms.
+  not add a duration or a curve. Two exceptions are locked: a schematic lens fades over
+  160 ms, and the flash of a tab lasts 0.7 s (`interaction.md`). With reduced motion,
+  the flash stays for the same time and does not fade.

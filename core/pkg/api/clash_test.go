@@ -74,7 +74,7 @@ var _ = Describe("Name clash", func() {
 				ctx, db, svc.RBAC, svc.User, u.Key, []access.Action{action}, on...,
 			))
 		}
-		hash := MustSucceed(svc.Password.Hash(creds.Password))
+		hash := MustSucceed(svc.Password.Hash(ctx, creds.Password))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Password.NewWriter(tx).
 				Set(ctx, u.ResourceID(), creds.Username, hash)

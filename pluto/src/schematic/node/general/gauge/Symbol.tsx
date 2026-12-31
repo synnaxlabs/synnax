@@ -41,7 +41,7 @@ export const Symbol = (props: NodeProps<schematic.GaugeNodeConfig>): ReactElemen
     nodeKey,
     position,
     config: {
-      level = "p",
+      level,
       strokeColor,
       channel,
       rollingAverage,
@@ -80,8 +80,8 @@ export const Symbol = (props: NodeProps<schematic.GaugeNodeConfig>): ReactElemen
       {...props}
       grid={{ allowRotate: false }}
       stale={stale ? [channel] : []}
-      missing={received || deleted ? [] : [channel]}
-      deleted={deleted}
+      missing={received ? [] : [channel]}
+      deleted={deleted ? [channel] : []}
       unset={primitive.isZero(channel)}
     >
       <div style={dims} className={CSS.B("symbol-primitive")} />

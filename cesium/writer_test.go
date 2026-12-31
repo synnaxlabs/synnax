@@ -1255,11 +1255,11 @@ var _ = Describe("Writer Behavior", func() {
 								By("Closing the writer")
 								Expect(w.Close(ctx)).To(SatisfyAll(
 									MatchError(validate.ErrValidation),
-									MatchError(ContainSubstring(fmt.Sprintf(
-										"overlaps its stored data from %d to %d",
-										10*telem.SecondTS,
-										14*telem.SecondTS,
-									))),
+									MatchError(ContainSubstring(
+										"overlaps its stored data from "+
+											"1970-01-01T00:00:10Z to "+
+											"1970-01-01T00:00:14Z",
+									)),
 								))
 							},
 						)

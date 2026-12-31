@@ -11,7 +11,6 @@ package types
 
 import (
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/synnaxlabs/oracle/plugin"
@@ -42,8 +41,8 @@ func mergeGeneratedGo(a, b []byte) []byte {
 	headA, importsA, bodyA := splitGeneratedGo(string(a))
 	_, importsB, bodyB := splitGeneratedGo(string(b))
 	imports := slices.Concat(importsA, importsB)
-	sort.Strings(imports)
-	imports = dedupe(imports)
+	slices.Sort(imports)
+	imports = slices.Compact(imports)
 	var out strings.Builder
 	out.WriteString(headA)
 	if len(imports) == 1 {
@@ -89,16 +88,4 @@ func splitGeneratedGo(src string) (head string, imports []string, body string) {
 		body = rest
 	}
 	return head, imports, body
-}
-
-func dedupe(in []string) []string {
-	out := in[:0]
-	var last string
-	for _, s := range in {
-		if s != last {
-			out = append(out, s)
-		}
-		last = s
-	}
-	return out
 }

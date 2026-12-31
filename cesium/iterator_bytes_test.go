@@ -153,6 +153,43 @@ var _ = Describe("Chunks of a variable type", func() {
 		Entry("backward, all", telem.Megabyte, true, []int{12}),
 	)
 
+	DescribeTable("Should read the texts of a span beside the numbers", func(
+		ctx SpecContext,
+		bounds telem.TimeRange,
+		move func(context.Context, *cesium.Iterator) bool,
+		first, last int64,
+	) {
+		db, all := open(ctx, even, stretches)
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   bounds,
+			Channels: []cesium.ChannelKey{text, number},
+		}))
+		Expect(move(ctx, iter)).To(BeTrue())
+		Expect(textsOf(iter.Value())).To(Equal(all[first : last+1]))
+		numbers := make([]int64, 0, last-first+1)
+		for value := first; value <= last; value++ {
+			numbers = append(numbers, value)
+		}
+		Expect(int64s(iter.Value(), number)).To(Equal(numbers))
+	},
+		Entry("forward, all", telem.TimeRangeMax,
+			func(ctx context.Context, i *cesium.Iterator) bool {
+				return i.SeekFirst(ctx) && i.Next(ctx, telem.TimeSpanMax)
+			}, int64(0), int64(11)),
+		Entry("backward, all", telem.TimeRangeMax,
+			func(ctx context.Context, i *cesium.Iterator) bool {
+				return i.SeekLast(ctx) && i.Prev(ctx, telem.TimeSpanMax)
+			}, int64(0), int64(11)),
+		Entry("in bounds inside a stretch", (2*second).Range(5*second),
+			func(ctx context.Context, i *cesium.Iterator) bool {
+				return i.SeekFirst(ctx) && i.Next(ctx, telem.TimeSpanMax)
+			}, int64(1), int64(3)),
+		Entry("from a seek", telem.TimeRangeMax,
+			func(ctx context.Context, i *cesium.Iterator) bool {
+				return i.SeekGE(ctx, 22*second) && i.Next(ctx, 2*telem.Second)
+			}, int64(9), int64(10)),
+	)
+
 	DescribeTable(
 		"Should give a sample larger than the bytes a chunk of its own",
 		func(ctx SpecContext, prev bool) {

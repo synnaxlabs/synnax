@@ -9,7 +9,7 @@
 
 import "@/feature/lineplot/LinePlot.css";
 
-import { lineplot, ranger } from "@synnaxlabs/client";
+import { type color, lineplot, ranger } from "@synnaxlabs/client";
 import { useDebouncedCallback } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -19,19 +19,12 @@ import {
   Channel,
   LinePlot as Base,
   Panel as PlutoPanel,
+  Problem,
   Ranger,
   Viewport,
 } from "@synnaxlabs/pluto";
 import type { lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
-import {
-  box,
-  type color,
-  location,
-  TimeRange,
-  TimeSpan,
-  TimeStamp,
-  type xy,
-} from "@synnaxlabs/x";
+import { box, TimeRange, TimeSpan, TimeStamp, type xy } from "@synnaxlabs/x";
 import { type ReactElement, type RefObject, useRef, useState } from "react";
 
 import { Controls } from "@/feature/lineplot/Controls";
@@ -71,11 +64,7 @@ const RangeAnnotationContextMenu = ({
         </Menu.Item>
       }
       onDownload={(ranges) =>
-        download({
-          timeRanges: ranges.map((r) => r.timeRange),
-          lines,
-          name: range.name,
-        })
+        download({ ranges: ranges.map((r) => r.key), lines, name: range.name })
       }
       extraMenuItems={
         <Sift.Range.UploadMenuItem rangeKey={range.key} rangeName={range.name} />
@@ -446,14 +435,12 @@ const Internal = (): ReactElement => {
   };
   const handleRangeVisibleChange = (range: string, v: boolean, isolated: boolean) =>
     handleLegendChange({ variant: "range", range }, v, isolated);
-  const handleRangeColorChange = (rangeKey: string, c: color.Color) => {
+  const handleRangeColorChange = (rangeKey: string, color: color.Ref) => {
     const ref = refs.find((r) => Session.Range.keyOf(r) === rangeKey);
     if (ref == null) return;
     dispatchPlot({
       key,
-      actions: [
-        lineplot.setRangeColor({ range: ref, color: { type: "fixed", value: c } }),
-      ],
+      actions: [lineplot.setRangeColor({ range: ref, color })],
     });
   };
   const handleHoveredChange = (h: Base.Hovered | null) => {
@@ -471,35 +458,21 @@ const Internal = (): ReactElement => {
   // Only setViewport bumps the trigger. A stored viewport came from the plot itself.
   const [applied, setApplied] = useState(vis.viewport);
   if (applied.renderTrigger !== vis.viewport.renderTrigger) setApplied(vis.viewport);
-  const initialViewport = box.reRoot(
-    box.construct(applied.pan, applied.zoom),
-    location.BOTTOM_LEFT,
-  );
 
   Zoom.useResetOnRangeChange({ key });
   const linePlotRef = useRef<Base.FrameRef | null>(null);
 
   const handleError = Status.useErrorHandler();
 
-  // The session outlives the space of a viewport, so it stores a box across the home
-  // view.
-  const toHome = async (b: box.Box): Promise<box.Box> =>
-    (await linePlotRef.current?.getHomeViewport(b)) ?? b;
-
   const handleViewportChange = useDebouncedCallback(
     ({ box: b, stage, mode }: Viewport.UseEvent) => {
-      if (stage !== "end") return;
+      // A reset that the plot makes, such as at the end of a pause, only starts.
+      if (stage !== "end" && mode !== "zoomReset") return;
       if (mode === "select") dispatch(Session.LinePlot.setSelection({ key, box: b }));
       else
         handleError(async () => {
-          const home = await toHome(b);
-          dispatch(
-            Session.LinePlot.storeViewport({
-              key,
-              pan: box.bottomLeft(home),
-              zoom: box.dims(home),
-            }),
-          );
+          const view = await linePlotRef.current?.getPersistedView(b);
+          if (view != null) dispatch(Session.LinePlot.storeViewport({ key, view }));
         }, "Failed to store the view of the plot");
     },
     VIEWPORT_DEBOUNCE,
@@ -514,16 +487,9 @@ const Internal = (): ReactElement => {
     // A view stored after the change would hold the times of the layout before it.
     handleViewportChange.flush();
     handleError(async () => {
-      const home = await toHome(viewport);
-      dispatch(
-        Session.LinePlot.storeBreaks({
-          key,
-          open,
-          pan: box.bottomLeft(home),
-          zoom: box.dims(home),
-          selection,
-        }),
-      );
+      const view = await linePlotRef.current?.getPersistedView(viewport);
+      if (view != null)
+        dispatch(Session.LinePlot.storeBreaks({ key, open, selection, view }));
     }, "Failed to store the breaks of the plot");
   };
 
@@ -584,49 +550,53 @@ const Internal = (): ReactElement => {
   );
 
   return (
-    <div className={CSS.cls(CSS.BE("line-plot", "container"), menuProps.className)}>
-      {hasUpdatePermission && <Hold.Handler pKey={key} />}
-      <Menu.ContextMenu {...menuProps} menu={menuRenderProp}>
-        <Base.LinePlot
-          ref={linePlotRef}
-          aetherKey={key}
-          editable={hasUpdatePermission}
-          ranges={ranges}
-          enableTooltip={enableTooltip}
-          enableMeasure={clickMode === "measure"}
-          measureMode={vis.measure.mode}
-          onMeasureModeChange={handleMeasureModeChange}
-          initialViewport={initialViewport}
-          onViewportChange={handleViewportChange}
-          viewportGestures={gestures}
-          rangeProviderProps={rangeProviderProps}
-          onSelectRule={handleSelectRule}
-          hiddenLines={new Set(hidden.lines)}
-          hiddenRanges={new Set(hidden.ranges)}
-          hiddenTraces={new Set(hidden.traces)}
-          onLineVisibleChange={handleLineVisibleChange}
-          onRangeVisibleChange={handleRangeVisibleChange}
-          onRangeColorChange={hasUpdatePermission ? handleRangeColorChange : undefined}
-          onHoveredChange={handleHoveredChange}
-          onZoomedChange={setZoomed}
-          hold={hold}
-          onHold={handleHold}
-          onContextMenu={handleContextMenu}
-          onDoubleClick={handleDoubleClick}
-          clearOverScan={CLEAR_OVERSCAN}
-          visible={visible}
-          breaksHidden={breaksHidden}
-          onBreakCountsChange={setBreaks}
-          initialOpenBreaks={vis.breaks.open}
-          onOpenBreaksChange={handleOpenBreaksChange}
-        >
-          <Controls
-            hasAnnotations={hasAnnotations}
-            hasBreaks={breaks.open + breaks.closed > 0}
-          />
-        </Base.LinePlot>
-      </Menu.ContextMenu>
-    </div>
+    // A plot has no edit mode: its lines keep reading while a person edits it.
+    <Problem.Provider visible={visible} editable={false}>
+      <div className={CSS.cls(CSS.BE("line-plot", "container"), menuProps.className)}>
+        {hasUpdatePermission && <Hold.Handler pKey={key} />}
+        <Menu.ContextMenu {...menuProps} menu={menuRenderProp}>
+          <Base.LinePlot
+            ref={linePlotRef}
+            editable={hasUpdatePermission}
+            ranges={ranges}
+            enableTooltip={enableTooltip}
+            enableMeasure={clickMode === "measure"}
+            measureMode={vis.measure.mode}
+            onMeasureModeChange={handleMeasureModeChange}
+            initialView={applied.view}
+            onViewportChange={handleViewportChange}
+            viewportGestures={gestures}
+            rangeProviderProps={rangeProviderProps}
+            onSelectRule={handleSelectRule}
+            hiddenLines={new Set(hidden.lines)}
+            hiddenRanges={new Set(hidden.ranges)}
+            hiddenTraces={new Set(hidden.traces)}
+            onLineVisibleChange={handleLineVisibleChange}
+            onRangeVisibleChange={handleRangeVisibleChange}
+            onRangeColorChange={
+              hasUpdatePermission ? handleRangeColorChange : undefined
+            }
+            onHoveredChange={handleHoveredChange}
+            onZoomedChange={setZoomed}
+            hold={hold}
+            onHold={handleHold}
+            onContextMenu={handleContextMenu}
+            onDoubleClick={handleDoubleClick}
+            clearOverScan={CLEAR_OVERSCAN}
+            visible={visible}
+            breaksHidden={breaksHidden}
+            onBreakCountsChange={setBreaks}
+            initialOpenBreaks={vis.breaks.open}
+            onOpenBreaksChange={handleOpenBreaksChange}
+          >
+            <Controls
+              hasAnnotations={hasAnnotations}
+              hasBreaks={breaks.open + breaks.closed > 0}
+            />
+          </Base.LinePlot>
+        </Menu.ContextMenu>
+      </div>
+    </Problem.Provider>
   );
 };
 

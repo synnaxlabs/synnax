@@ -286,7 +286,7 @@ describe("folder impact dialog checks after the busy state commits", () => {
     });
     expect(document.querySelector("dialog")).not.toBeNull();
     release();
-    await findModalWithText("Failed to delete group");
+    await findModalWithText("Failed to delete folder");
     await pressEscape();
     await waitFor(() => expect(document.querySelector("dialog")).toBeNull());
     await expectFolderKept(folder);

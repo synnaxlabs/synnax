@@ -19,6 +19,7 @@ import {
   type Synnax,
 } from "@synnaxlabs/client";
 import {
+  createRequestHold,
   createTestClient,
   failRequests,
   holdRequests,
@@ -28,7 +29,7 @@ import { sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
-import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { createTestLabel, createTestLabelName } from "@/platform/label/testutil";
 import {
@@ -901,6 +902,34 @@ describe("useRuleModal", () => {
     expect(await screen.findByText("128 B")).toBeTruthy();
   });
 
+  it("should show the size after a range changes once the Core saves it", async () => {
+    const { ch, between } = await createTestSavedData(client);
+    const range = await createTestRange(client, { timeRange: between(3, 5) });
+    const hold = createRequestHold((t) => t.endsWith("/range/dispatch"));
+    const previewed = vi.fn();
+    const slow = createTestClient({
+      middleware: [
+        hold.middleware,
+        async (ctx, next) => {
+          const res = await next(ctx);
+          if (ctx.target.endsWith("/retention/rule/preview")) previewed();
+          return res;
+        },
+      ],
+    });
+    await open(targetOf(ch), { client: slow });
+    await pick(AGE, "30 days");
+    expect(await screen.findByText("128 B")).toBeTruthy();
+    hold.engage();
+    previewed.mockClear();
+    const resized = slow.ranges.setTimeRange(range.key, between(3, 7));
+    // The dialog reads the size that the Core held before.
+    await waitFor(() => expect(previewed).toHaveBeenCalled());
+    hold.release();
+    await resized;
+    expect(await screen.findByText("96 B")).toBeTruthy();
+  });
+
   it("should follow a change to the rule of the folder that the user picked", async () => {
     const folder = await createFolder();
     const { ch } = await createTestSavedData(client, { group: folder.id.key });
@@ -1346,6 +1375,7 @@ describe("useRuleModal", () => {
       it("should save the time that the user chose when old data comes", async () => {
         const folder = await createFolder();
         await createHistory(folder.id.key);
+        const old = await createHistory(undefined, 100);
         const range = await createOldRange();
         const rule = await createRule(folder, {
           keep: TimeSpan.days(50),
@@ -1353,7 +1383,9 @@ describe("useRuleModal", () => {
         });
         await open(folder);
         await expectHeld(rule, async () => {
-          await createHistory(folder.id.key, 100);
+          // The dialog reads the data of a channel once, when it joins the folder.
+          const { key } = await client.channels.retrieve(old.name);
+          await client.channels.setGroup(key, folder.id.key);
           await screen.findAllByText(range.name);
         });
       });

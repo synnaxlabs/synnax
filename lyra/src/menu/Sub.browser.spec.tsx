@@ -625,7 +625,7 @@ describe("Menu.Sub", () => {
       const onCreate = vi.fn();
       openContextMenu(<ContextMenu onCreate={onCreate} />);
       fireEvent.click(closed("Labels"));
-      fireEvent.click(screen.getByRole("option", { name: "New label" }));
+      fireEvent.click(screen.getByRole("option", { name: "Create label" }));
       expect(onCreate).toHaveBeenCalledExactlyOnceWith("");
       expect(screen.queryByRole("menu")).toBeNull();
     });

@@ -10,18 +10,15 @@
 import "@/schematic/PipeIndicators.css";
 
 import type { schematic } from "@synnaxlabs/client";
-import { Badge } from "@synnaxlabs/lyra/badge";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { map, xy } from "@synnaxlabs/x";
 import { EdgeLabelRenderer } from "@xyflow/react";
 import { memo, type ReactElement, useSyncExternalStore } from "react";
 
-import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
 import { Lens } from "@/schematic/lens";
-import { Node } from "@/schematic/node";
 import { useAllEdges } from "@/schematic/queries";
 import { Problem } from "@/vis/problem";
 
@@ -70,7 +67,7 @@ const PipeIndicator = memo(
       return <Problem.Reason key={cause.key} cause={cause} part={line.key} />;
     });
     const lost = keys.flatMap((key) => reports.get(key) ?? []);
-    const badges = lost.map(Node.Indicator.badgesOf);
+    const badges = lost.map(Problem.badgesOf);
     return (
       <Tooltip.Dialog hide={!explained || reasons.length === 0}>
         <Flex.Box y>{reasons}</Flex.Box>
@@ -81,14 +78,11 @@ const PipeIndicator = memo(
           )}
           style={{ left: x, top: y }}
         >
-          {lost.some(({ deleted }) => deleted) ? (
-            <Badge.Badge>{Channel.DELETED_TEXT}</Badge.Badge>
-          ) : (
-            <Node.Indicator.Badges
-              stale={badges.some(({ stale }) => stale)}
-              unknown={badges.some(({ unknown }) => unknown)}
-            />
-          )}
+          <Problem.Badges
+            stale={badges.some(({ stale }) => stale)}
+            deleted={badges.some(({ deleted }) => deleted)}
+            unknown={badges.some(({ unknown }) => unknown)}
+          />
         </div>
       </Tooltip.Dialog>
     );
@@ -108,7 +102,7 @@ const Placed = ({ pipes, reports, explained }: PlacedProps): ReactElement => {
   // A symbol with no channel reports too, but its indicator speaks for no lost data.
   const isLost = (key: string): boolean => {
     const report = reports.get(key);
-    return report != null && (report.deleted || Problem.isShown(report));
+    return report != null && Problem.isShown(report);
   };
   return (
     <EdgeLabelRenderer>

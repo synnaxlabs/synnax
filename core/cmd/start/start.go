@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/driver"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/profiler"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/server"
@@ -84,14 +85,17 @@ type CoreConfig struct {
 	Installation *installation.Service
 	insecure     *bool
 	// fips is nil when no flag, environment variable, or config file sets it.
-	fips                 *bool
-	weakPasswordHashes   *bool
-	debug                *bool
+	fips               *bool
+	weakPasswordHashes *bool
+	debug              *bool
+	// profilerPort is the port of the profiler, or zero for no profiler.
+	profilerPort         uint16
 	autoCert             *bool
 	memBacked            *bool
 	noDriver             *bool
 	updateBackupDisabled *bool
 	readsChecked         *bool
+	compressionDisabled  *bool
 	// secretsKeyResetAllowed lets the start clear the secrets that a lost key
 	// encrypted.
 	secretsKeyResetAllowed bool
@@ -119,6 +123,7 @@ type CoreConfig struct {
 	slowConsumerTimeout  time.Duration
 	streamPartSize       int
 	diskReserve          *telem.Size
+	backgroundDiskRate   *telem.Size
 	sessionIdleTimeout   time.Duration
 	idempotencyTTL       time.Duration
 	apiKeyMaxLifetime    time.Duration
@@ -183,10 +188,16 @@ func (c CoreConfig) Validate() error {
 	v.NotNil("no_driver", c.noDriver)
 	v.NotNil("update_backup_disabled", c.updateBackupDisabled)
 	v.NotNil("reads_checked", c.readsChecked)
+	v.NotNil("compression_disabled", c.compressionDisabled)
 	v.Ternary(
 		"disk_reserve",
 		c.diskReserve != nil && *c.diskReserve < 0,
 		"must not be negative",
+	)
+	v.Ternary(
+		"background_disk_rate",
+		c.backgroundDiskRate != nil && *c.backgroundDiskRate <= 0,
+		"must be positive",
 	)
 	v.NotEmptySlice("auth_methods", c.authMethods)
 	for _, m := range c.authMethods {
@@ -245,6 +256,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 		insecure:        override.Nil(c.insecure, other.insecure),
 		fips:            override.Nil(c.fips, other.fips),
 		debug:           override.Nil(c.debug, other.debug),
+		profilerPort:    override.Numeric(c.profilerPort, other.profilerPort),
 		autoCert:        override.Nil(c.autoCert, other.autoCert),
 		licenseKey:      override.String(c.licenseKey, other.licenseKey),
 		memBacked:       override.Nil(c.memBacked, other.memBacked),
@@ -284,7 +296,15 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			other.updateBackupDisabled,
 		),
 		readsChecked: override.Nil(c.readsChecked, other.readsChecked),
-		diskReserve:  override.Nil(c.diskReserve, other.diskReserve),
+		compressionDisabled: override.Nil(
+			c.compressionDisabled,
+			other.compressionDisabled,
+		),
+		diskReserve: override.Nil(c.diskReserve, other.diskReserve),
+		backgroundDiskRate: override.Nil(
+			c.backgroundDiskRate,
+			other.backgroundDiskRate,
+		),
 		// An explicit empty list is kept so that Validate rejects it.
 		authMethods: override.If(
 			c.authMethods,
@@ -433,6 +453,10 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	defer func() { err = b.undo(runCtx, b.close(ctx, err)) }()
 
 	if err = b.prepare(); err != nil || runCtx.Err() != nil {
+		return err
+	}
+	// It comes before the layers, so it can profile their open and their stop.
+	if err = b.openProfiler(ctx); err != nil {
 		return err
 	}
 	if err = b.openStorage(runCtx); err != nil {
@@ -634,6 +658,23 @@ func (b *boot) openWorkDir() error {
 	return nil
 }
 
+// openProfiler opens the profiler with a lifetime in ctx, when the Core has a port for
+// it.
+func (b *boot) openProfiler(ctx context.Context) error {
+	if b.cfg.profilerPort == 0 {
+		return nil
+	}
+	p, err := profiler.Open(ctx, profiler.Config{
+		Instrumentation: b.cfg.Child("profiler"),
+		Port:            &b.cfg.profilerPort,
+	})
+	if err != nil {
+		return err
+	}
+	b.lifetimes.Go(ctx, "profiler", p.Run, p.Close)
+	return nil
+}
+
 func (b *boot) openStorage(ctx context.Context) (err error) {
 	b.cfg.Reporter.Step(installation.StepData)
 	// The storage and service layers report faults before the status service opens, so
@@ -656,6 +697,8 @@ func (b *boot) openStorage(ctx context.Context) (err error) {
 		UpdateBackupDisabled: b.cfg.updateBackupDisabled,
 		ReadsChecked:         b.cfg.readsChecked,
 		DiskReserve:          b.cfg.diskReserve,
+		CompressionDisabled:  b.cfg.compressionDisabled,
+		BackgroundDiskRate:   b.cfg.backgroundDiskRate,
 		ErrorHandler:         b.faults.Handle,
 		ClearHandler:         b.faults.Clear,
 		SpaceHandler: func(telemetry telem.Size, disk storage.DiskSpace) {
@@ -945,7 +988,6 @@ func (b *boot) listen(ctx context.Context) error {
 	b.cfg.Reporter.Step(installation.StepPort)
 	rootServer, err := server.Open(ctx, server.Config{
 		Branches:        b.branches,
-		Debug:           b.cfg.debug,
 		Listeners:       b.listeners,
 		Instrumentation: b.cfg.Child("server"),
 		Security:        server.SecurityConfig{Insecure: b.cfg.insecure},

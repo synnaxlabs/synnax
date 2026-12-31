@@ -16,7 +16,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { box } from "@synnaxlabs/x";
-import { type ReactElement, Suspense, useState } from "react";
+import { type ReactElement, Suspense, useLayoutEffect, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import type { Group } from "@/platform/page/section";
@@ -37,6 +37,24 @@ const useVisibleGroups = (groups: Group[]): Group[] => {
 
 // Below this width, the section list always shows only its icons.
 const NARROW_WIDTH = 800;
+
+interface EndFlashSideEffectProps extends Pick<FrameProps, "page"> {
+  /** The section on screen, which is not always the one that the session holds. */
+  section?: string;
+}
+
+/**
+ * Ends the flash of the tab when the page shows another section or item. That change
+ * already shows that the open worked. It runs before the paint, so no flash shows.
+ */
+const EndFlashSideEffect = ({ page, section }: EndFlashSideEffectProps): null => {
+  const item = Session.Nav.useSelectItem(page);
+  const dispatch = Session.useDispatch();
+  useLayoutEffect(() => {
+    dispatch(Session.Panel.endFlash({}));
+  }, [section, item]);
+  return null;
+};
 
 /** A way out of the page, such as back to the project list. */
 export interface Back {
@@ -84,6 +102,7 @@ export const Frame = ({ page, name, groups, back }: FrameProps): ReactElement =>
   const section = sections.find(({ key }) => key === selected) ?? sections[0];
   return (
     <Flex.Box x full empty ref={ref} className={CSS.B("page")}>
+      <EndFlashSideEffect page={page} section={section?.key} />
       <Flex.Box
         el="nav"
         aria-label={name}

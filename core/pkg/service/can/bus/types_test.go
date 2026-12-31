@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/can/bus"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -30,10 +29,6 @@ var _ = Describe("Bus", func() {
 		Bitrate:    500000,
 		Fd:         &bus.FD{DataBitrate: 2000000},
 		ListenOnly: true,
-		Reads: map[string]bus.ReadChannels{
-			"entry#message": {Channels: map[string]channel.Key{"/rpm": 2}},
-		},
-		Writes: map[string]bus.WriteChannel{"target#cmd": {Channel: 3}},
 	}
 	with := func(change func(*bus.Bus)) bus.Bus {
 		b := valid
@@ -72,8 +67,6 @@ var _ = Describe("Bus", func() {
 		Expect(got.Bitrate).To(Equal(uint32(500000)))
 		Expect(got.Fd).To(BeNil())
 		Expect(got.ListenOnly).To(BeFalse())
-		Expect(got.Reads).To(BeEmpty())
-		Expect(got.Writes).To(BeEmpty())
 	})
 
 	It("Should apply the CAN FD data bitrate default", func() {

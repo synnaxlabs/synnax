@@ -20,7 +20,6 @@ import (
 	apicontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -36,8 +35,6 @@ import (
 var (
 	controllerType = resource.ID{Type: resource.TypeLogixController}
 	statusType     = resource.ID{Type: resource.TypeStatus}
-	// channelType lets a user bind any channel, which a write needs to use it.
-	channelType = resource.ID{Type: resource.TypeChannel}
 )
 
 var _ = Describe("Service", func() {
@@ -429,22 +426,6 @@ var _ = Describe("Service", func() {
 			got := retrieveController(ctx, c.Key)
 			Expect(got.Name).To(Equal("Renamed"))
 			Expect(got.Address).To(Equal(c.Address))
-		})
-
-		It("Should set the writes and keep the name", func(ctx SpecContext) {
-			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 1))
-			c := createController(ctx)
-			grantWrites(ctx, c.Rack)
-			testutil.GrantRetrieve(ctx, db, svc, u, channelType)
-			writes := []controller.Write{{
-				Key:     ch[0].String(),
-				Tag:     "Start",
-				Channel: ch[0],
-			}}
-			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), set(c, "writes", writes)))
-			got := retrieveController(ctx, c.Key)
-			Expect(got.Writes).To(Equal(writes))
-			Expect(got.Name).To(Equal(c.Name))
 		})
 
 		It("Should move a controller only with update access on the new rack", func(

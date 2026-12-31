@@ -31,7 +31,7 @@
 #include "driver/common/sync.h"
 #include "driver/labjack/device/device.h"
 #include "driver/labjack/labjack.h"
-#include "driver/labjack/ljm/LJM_Utilities.h"
+#include "driver/labjack/ljm/LabJackM.h"
 #include "driver/labjack/store.h"
 
 namespace driver::labjack {

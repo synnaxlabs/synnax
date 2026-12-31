@@ -15,6 +15,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { CSS } from "@synnaxlabs/lyra/css";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { fireDragEvent } from "@synnaxlabs/lyra/testutil";
 import { Mosaic, Panel as PPanel } from "@synnaxlabs/pluto";
@@ -47,10 +48,14 @@ import { createPanelWrapper } from "@/platform/panel/testutil";
 import { findModalButton } from "@/platform/tree/testutil";
 import { Session } from "@/session";
 import {
+  awaitTextEditingElement,
+  CaptureStatuses,
+  commitTextEdit,
   countEditableText,
   getIconButton,
   HaulProvider,
   openSubmenu,
+  pickOption,
   type TestStore,
 } from "@/testutil";
 
@@ -123,6 +128,7 @@ const createViewer = async () =>
 const renderStrip = async (
   panels: panel.Panel[],
   projectKey: project.Key,
+  extra?: ReactElement,
 ): Promise<{ store: TestStore; row: panel.Panel[] }> => {
   const { wrapper, store } = await createPanelWrapper({
     client,
@@ -143,6 +149,7 @@ const renderStrip = async (
       <>
         <Panel.Selector />
         <Modals.Stack />
+        {extra}
       </>,
       { wrapper },
     );
@@ -564,6 +571,37 @@ describe("Panel.Selector", () => {
     });
   });
 
+  describe("rename", () => {
+    it.each([
+      ["click", () => fireEvent.pointerDown(document.body)],
+      ["key", () => fireEvent.keyDown(document.body, { key: "a" })],
+    ])(
+      "should show why the Core refuses a taken name until a %s",
+      async (_, dismiss) => {
+        const proj = await client.projects.create({ name: uniqueName("project") });
+        const target = await createProjectPanel(proj.key, { name: "target" });
+        const other = await createProjectPanel(proj.key, { name: "other" });
+        let statuses: Status.NotificationSpec[] = [];
+        await renderStrip(
+          [target, other],
+          proj.key,
+          <CaptureStatuses onStatuses={(s) => (statuses = s)} />,
+        );
+        fireEvent.contextMenu(screen.getByText(target.name));
+        fireEvent.click(await screen.findByText("Rename"));
+        const field = await awaitTextEditingElement();
+        await act(async () => commitTextEdit(field, other.name));
+        const reason = `A panel named ${other.name} already exists`;
+        expect((await screen.findByRole("alert")).textContent).toBe(reason);
+        expect(pillNames().sort()).toEqual([other.name, target.name].sort());
+        expect((await client.panels.retrieve(target.key)).name).toBe(target.name);
+        expect(statuses).toEqual([]);
+        dismiss();
+        await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      },
+    );
+  });
+
   // Deleting the selected panel hands the window to the panel beside it in the
   // strip, the way closing a browser tab does.
   describe("delete", () => {
@@ -666,10 +704,7 @@ describe("Panel.Selector", () => {
     ): Promise<void> => {
       fireEvent.contextMenu(screen.getByText(pan.name));
       const projects = await openSubmenu("Move to project");
-      fireEvent.change(within(projects).getByPlaceholderText("Search projects..."), {
-        target: { value: to.name },
-      });
-      fireEvent.click(await within(projects).findByText(to.name));
+      await pickOption(to.name, "Search projects...", projects);
     };
 
     const moveTo = async (pan: panel.Panel, to: project.Project): Promise<void> => {
@@ -702,6 +737,30 @@ describe("Panel.Selector", () => {
         expect(store.getState().panels.windows.other.selected).toEqual(row[1].key),
       );
       expect(store.getState().panels.windows.other.panels[row[0].key]).toBeUndefined();
+    });
+
+    it("should say why the Core refuses to move a panel to a taken name", async () => {
+      const from = await client.projects.create({ name: uniqueName("project") });
+      const to = await client.projects.create({ name: uniqueName("destination") });
+      const pan = await createProjectPanel(from.key);
+      await client.panels.create({ name: pan.name, project: to.key });
+      let statuses: Status.NotificationSpec[] = [];
+      await renderStrip(
+        [pan],
+        from.key,
+        <CaptureStatuses onStatuses={(s) => (statuses = s)} />,
+      );
+      await pickProject(pan, to);
+      await waitFor(() =>
+        expect(statuses).toEqual([
+          expect.objectContaining({
+            message: "Failed to move to project",
+            description: `A panel named ${pan.name} already exists`,
+          }),
+        ]),
+      );
+      expect(pillNames()).toEqual([pan.name]);
+      expect((await client.panels.retrieve(pan.key)).project).toBe(from.key);
     });
 
     it("should keep a panel on the strip and selected when its move fails", async () => {

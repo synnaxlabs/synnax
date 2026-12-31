@@ -237,7 +237,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type OPCUAServerDispatchServiceClient interface {
-	Exec(ctx context.Context, in *DispatchRequest, opts ...grpc.CallOption) (*DispatchResponse, error)
+	Exec(ctx context.Context, in *DispatchRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
 
 type oPCUAServerDispatchServiceClient struct {
@@ -248,9 +248,9 @@ func NewOPCUAServerDispatchServiceClient(cc grpc.ClientConnInterface) OPCUAServe
 	return &oPCUAServerDispatchServiceClient{cc}
 }
 
-func (c *oPCUAServerDispatchServiceClient) Exec(ctx context.Context, in *DispatchRequest, opts ...grpc.CallOption) (*DispatchResponse, error) {
+func (c *oPCUAServerDispatchServiceClient) Exec(ctx context.Context, in *DispatchRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(DispatchResponse)
+	out := new(emptypb.Empty)
 	err := c.cc.Invoke(ctx, OPCUAServerDispatchService_Exec_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
@@ -262,7 +262,7 @@ func (c *oPCUAServerDispatchServiceClient) Exec(ctx context.Context, in *Dispatc
 // All implementations should embed UnimplementedOPCUAServerDispatchServiceServer
 // for forward compatibility.
 type OPCUAServerDispatchServiceServer interface {
-	Exec(context.Context, *DispatchRequest) (*DispatchResponse, error)
+	Exec(context.Context, *DispatchRequest) (*emptypb.Empty, error)
 }
 
 // UnimplementedOPCUAServerDispatchServiceServer should be embedded to have
@@ -272,7 +272,7 @@ type OPCUAServerDispatchServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedOPCUAServerDispatchServiceServer struct{}
 
-func (UnimplementedOPCUAServerDispatchServiceServer) Exec(context.Context, *DispatchRequest) (*DispatchResponse, error) {
+func (UnimplementedOPCUAServerDispatchServiceServer) Exec(context.Context, *DispatchRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
 }
 func (UnimplementedOPCUAServerDispatchServiceServer) testEmbeddedByValue() {}

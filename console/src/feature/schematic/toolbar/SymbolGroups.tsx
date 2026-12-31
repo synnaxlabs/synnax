@@ -39,11 +39,15 @@ export const useCreateGroup = (): ((
     const name = await rename({
       initialValue: "",
       allowEmpty: false,
-      title: "Schematic.Symbol.Group.Create",
+      title: "Schematic.Symbol.Folder.Create",
       icon: <Icon.Group />,
       action: "Create",
       alternative: offerImport
-        ? { label: "Import group", icon: <Icon.Import />, onClick: () => importGroup() }
+        ? {
+            label: "Import folder",
+            icon: <Icon.Import />,
+            onClick: () => importGroup(),
+          }
         : undefined,
       save: async (name, opts) =>
         await updateAsync(

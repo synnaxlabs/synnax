@@ -275,7 +275,8 @@ func (c *core) create(r *log.Create) error {
 		return refuse("create of segment %d of version 0, which only a conversion "+
 			"makes", r.Segment)
 	case s != nil && (s.key != r.Key || s.vis.Clock != r.Clock ||
-		s.vis.Version != r.Version || s.vis.DataType != r.DataType):
+		s.vis.Version != r.Version || s.vis.DataType != r.DataType ||
+		s.vis.Unit != r.Unit):
 		return refuse("create of segment %d differs from the segment it names",
 			r.Segment)
 	case s != nil:
@@ -287,6 +288,7 @@ func (c *core) create(r *log.Create) error {
 		Clock:    r.Clock,
 		Version:  r.Version,
 		DataType: r.DataType,
+		Unit:     r.Unit,
 	}, visSpan: noSpan(), dur: durable{created: true, span: noSpan()}}
 	c.addSegment(s)
 	c.channel(r.Key).insert(s)

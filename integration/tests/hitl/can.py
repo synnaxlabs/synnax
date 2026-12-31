@@ -39,6 +39,9 @@ _MAX_GAPS = 100
 """The most gaps that a failed case logs."""
 _MAX_DESCRIBED_GAPS = 5
 """The most gaps that the error of a failed case describes."""
+_STEPS_BEFORE_GAP = 5
+"""The steps between frames before a gap that its description shows. A jump can be three
+frames before the gap."""
 _STEPS_AFTER_GAP = 8
 """The steps between frames after a gap that its description shows."""
 
@@ -55,7 +58,7 @@ def find_adapters(
     def listed() -> dict[can.bus.Backend, can.bus.Adapter] | None:
         nonlocal answer
         try:
-            rack = client.racks.retrieve_embedded_rack("can").key
+            rack = client.racks.retrieve_embedded("can").key
             listing = client.can.list_interfaces(rack)
         except (sy.NotFoundError, RuntimeError, TimeoutError) as e:
             # The Driver creates its scan task some seconds after the Core starts.
@@ -92,10 +95,15 @@ def describe_gap(
     """Describes the gap of length values from first, to help find where the frames were
     lost.
 
-    A step over the gap of about one usual step points to a sender that skipped the
-    frames. A step that fits the lost frames shows that they had time to cross the bus.
-    Short steps right after it then point to an adapter with full buffers, and usual
-    ones to a loss after the adapter.
+    Look for a jump, a step long enough for the lost frames, over the gap and in the
+    steps before it. These are signs, not proof:
+
+    - A jump a few frames before the gap points to an adapter with full buffers. Its
+      receive FIFO can still hold older frames, so the step over the gap is short.
+    - A jump over the gap shows that the frames had time to cross the bus. Short steps
+      right after it point to an adapter with full buffers, and usual ones to a loss
+      after the adapter.
+    - No jump in any of these steps points to a sender that skipped the frames.
 
     :param got: The values received.
     :param times: The time of each of got, in nanoseconds.
@@ -113,14 +121,20 @@ def describe_gap(
     steps = np.diff(times) / 1_000
     usual = float(np.median(steps))
     over = (int(times[j]) - int(times[i])) / 1_000
-    after_gap = [f"{s:.0f}" for s in steps[j : j + _STEPS_AFTER_GAP]]
-    next_steps = f"{', '.join(after_gap)} µs" if after_gap else "none"
+    steps_before = _list_steps(steps[max(i - _STEPS_BEFORE_GAP, 0) : i])
+    steps_after = _list_steps(steps[j : j + _STEPS_AFTER_GAP])
     return (
         f"Lost {length} from {first}: read {first - 1} at {_clock(times[i])} and "
         f"{first + length} at {_clock(times[j])}, {over:.0f} µs apart. The usual step "
         f"is {usual:.0f} µs, so {length + 1} steps take {usual * (length + 1):.0f} µs. "
-        f"The next steps are {next_steps}. {commands}"
+        f"The steps before are {steps_before}. The next steps are {steps_after}. "
+        f"{commands}"
     )
+
+
+def _list_steps(steps: np.ndarray) -> str:
+    """Returns steps, in microseconds, as text."""
+    return f"{', '.join(f'{s:.0f}' for s in steps)} µs" if len(steps) > 0 else "none"
 
 
 def _clock(time: int) -> str:
@@ -153,7 +167,7 @@ class StationCase(HardwareCase):
         tasks run on only one of them."""
         bus = self.client.can.buses.create(
             can.bus.Bus(
-                rack=self.client.racks.retrieve_embedded_rack("can").key,
+                rack=self.client.racks.retrieve_embedded("can").key,
                 name=f"HITL CAN {backend} {bitrate}",
                 adapter=self.adapters[backend],
                 bitrate=bitrate,

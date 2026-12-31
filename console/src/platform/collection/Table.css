@@ -73,8 +73,11 @@
     margin-inline: -1rem -1.5rem;
 }
 
+/* As tall as a field, so the buttons keep its line when an error shows under it. */
 .console-collection-table__actions {
     flex-grow: 0;
+    align-items: center;
+    min-height: var(--pluto-height-medium);
 }
 
 /* Items move to their new place when one is added or removed above them. */

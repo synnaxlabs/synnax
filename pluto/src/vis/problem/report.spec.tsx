@@ -8,12 +8,20 @@
 // included in the file licenses/APL.txt.
 
 import type { channel } from "@synnaxlabs/client";
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { act, cleanup, render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Problem } from "@/vis/problem";
+
+const FINE: Problem.Report = {
+  name: "",
+  stale: [],
+  missing: [],
+  unmatched: [],
+  unreadable: [],
+  deleted: [],
+};
 
 describe("reports of parts", () => {
   beforeEach(() => {
@@ -125,6 +133,84 @@ describe("reports of parts", () => {
     });
   });
 
+  describe("useReport", () => {
+    const setup = () => {
+      const reported: (Problem.Report | null)[] = [];
+      const returned = new Set<Problem.Report>();
+      const Reader = (): null => {
+        reported.push(Problem.useReported("a"));
+        return null;
+      };
+      // The reader keeps its identity, so only a new report draws it again.
+      const reader = <Reader />;
+      const Part = (report: Partial<Problem.Report>): null => {
+        returned.add(Problem.useReport("a", { ...FINE, ...report }));
+        return null;
+      };
+      const view = (report: Partial<Problem.Report>): ReactElement => (
+        <Problem.Provider visible editable={false}>
+          {reader}
+          <Part {...report} />
+        </Problem.Provider>
+      );
+      const { rerender } = render(view({}));
+      return {
+        reported,
+        returned,
+        /** Draws the part with the report, and lets the readers hear of it. */
+        draw: (report: Partial<Problem.Report>): void => {
+          rerender(view(report));
+          act(() => {
+            vi.advanceTimersByTime(50);
+          });
+        },
+      };
+    };
+
+    it.each<[string, Partial<Problem.Report>]>([
+      ["stopped", { stale: [1] }],
+      ["never sent", { missing: [1] }],
+      ["names no entry", { unmatched: [1] }],
+      ["could not load", { unreadable: [1] }],
+      ["is deleted", { deleted: [1] }],
+      ["is not set", { unset: true }],
+    ])("should hold a part whose channel %s, until it is fine", (_, wrong) => {
+      const { reported, draw } = setup();
+      draw(wrong);
+      expect(reported).toEqual([null, { ...FINE, ...wrong }]);
+      draw({});
+      expect(reported).toEqual([null, { ...FINE, ...wrong }, null]);
+    });
+
+    it("should count a deleted channel as deleted alone", () => {
+      const { reported, draw } = setup();
+      draw({
+        stale: [1, 2],
+        missing: [1],
+        unmatched: [1],
+        unreadable: [1, 3],
+        deleted: [1],
+      });
+      expect(reported.at(-1)).toEqual({
+        ...FINE,
+        stale: [2],
+        unreadable: [3],
+        deleted: [1],
+      });
+    });
+
+    it("should wake no reader while the part draws again with one problem", () => {
+      const { reported, returned, draw } = setup();
+      draw({ stale: [1] });
+      draw({ stale: [1] });
+      draw({ stale: [1] });
+      expect(reported).toHaveLength(2);
+      expect(returned.size).toBe(2);
+      draw({ stale: [1, 2] });
+      expect(reported).toHaveLength(3);
+    });
+  });
+
   describe("useReports", () => {
     interface ViewProps {
       visible: boolean;
@@ -132,16 +218,7 @@ describe("reports of parts", () => {
     }
 
     const Part = ({ name, silent }: { name: string; silent: channel.Key[] }): null => {
-      const missing = Problem.useMissing(silent);
-      const report = useMemoDeepEqual<Problem.Report>({
-        name,
-        stale: [],
-        missing,
-        unmatched: [],
-        unreadable: [],
-        deleted: false,
-      });
-      Problem.useReport(name, Problem.isShown(report) ? report : null);
+      Problem.useReport(name, { ...FINE, name, missing: Problem.useMissing(silent) });
       return null;
     };
 

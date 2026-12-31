@@ -91,6 +91,8 @@ export interface PanelProps {
   commandChannels: channel.Key[];
   /** Shows first, such as why the symbol has no data. It waits for no channel. */
   header?: ReactElement | null;
+  /** Whether header says that a channel of the symbol was deleted. */
+  deletedExplained?: boolean;
 }
 
 const PREFER: Tooltip.FrameProps["prefer"] = [
@@ -143,28 +145,38 @@ interface SampleAgeProps {
   channel: channel.Key;
 }
 
-// Mounted only once the tooltip shows, so a mouse sweep creates no worker component.
-const SampleAge = ({ channel }: SampleAgeProps): ReactElement => {
+const FrameDivider = (): ReactElement => (
+  <Divider.Divider x className={CSS.BE("schematic-tooltip", "divider")} />
+);
+
+// Mounted only once the tooltip shows, so a mouse sweep creates no worker component. A
+// channel with no known sample, such as a command channel that stores nothing, has no
+// age to show.
+const SampleAge = ({ channel }: SampleAgeProps): ReactElement | null => {
   const time = LatestSample.use({ channel })?.time;
   // The hook counts on the local clock, so the stamp moves by the measured skew.
   const { clockSkew } = Synnax.useConnectionStatus().details;
   const since = Telem.Text.useTimeSpanSince(time?.add(clockSkew) ?? 0).toString(
     "semantic",
   );
+  if (time == null) return null;
   return (
-    <Description.List level="small" justify="between" className={LIST_CLASS}>
-      <Row
-        valueClassName={CSS.BE("schematic-tooltip", "sample-age")}
-        valueVariant="numeric"
-        label={
-          <>
-            <Icon.TimeOutline />
-            Sample age
-          </>
-        }
-        value={time == null ? undefined : since}
-      />
-    </Description.List>
+    <>
+      <FrameDivider />
+      <Description.List level="small" justify="between" className={LIST_CLASS}>
+        <Row
+          valueClassName={CSS.BE("schematic-tooltip", "sample-age")}
+          valueVariant="numeric"
+          label={
+            <>
+              <Icon.TimeOutline />
+              Sample age
+            </>
+          }
+          value={since}
+        />
+      </Description.List>
+    </>
   );
 };
 
@@ -175,6 +187,7 @@ export const Panel = ({
   stateChannels,
   commandChannels,
   header,
+  deletedExplained = false,
 }: PanelProps): ReactElement | null => {
   const { delay, isWarm, markClosed } = Tooltip.useConfig();
   const [visible, setVisible] = useState(false);
@@ -197,6 +210,9 @@ export const Panel = ({
   const keys = channelRows.map(({ key }) => key);
   // The symbol reads the same answers, so the tooltip and the symbol agree.
   const deleted = Channel.useDeletedKeys(keys);
+  // The header then says it all: the symbol has no channel left to name or to time out.
+  const isGone =
+    deletedExplained && keys.length > 0 && keys.every((key) => deleted.has(key));
   // A null query holds the fetch until the delay passes, so mouse sweeps fire nothing.
   const { data } = Channel.useResultMultiple(
     visible && keys.length > 0 ? { where: { key: { in: keys } } } : null,
@@ -207,7 +223,7 @@ export const Panel = ({
     const ch = data?.find((c) => c.key === key);
     if (ch == null) {
       // A retrieve also leaves out a channel the user cannot read.
-      if (!deleted.has(key)) return [];
+      if (!deleted.has(key) || isGone) return [];
       return (
         <Row
           key={`${role}-${key}`}
@@ -248,6 +264,7 @@ export const Panel = ({
   const fields = FIELD_ROWS.flatMap(({ field, label }) => {
     const value = values[field];
     if (value == null) return [];
+    if (field === "stalenessTimeout" && isGone) return [];
     // A zero click delay means none, so the row would only be noise.
     if (field === "onClickDelay" && value === 0) return [];
     const text = SPAN_FIELDS.has(field)
@@ -257,9 +274,6 @@ export const Panel = ({
   });
   const rows = channels.length + fields.length;
   if (rows === 0 && header == null) return null;
-  const divider = (
-    <Divider.Divider x className={CSS.BE("schematic-tooltip", "divider")} />
-  );
   return (
     <Tooltip.Frame
       anchor={anchor}
@@ -267,24 +281,19 @@ export const Panel = ({
       className={CSS.B("schematic-tooltip")}
     >
       {header}
-      {header != null && rows > 0 && divider}
+      {header != null && rows > 0 && <FrameDivider />}
       {channels.length > 0 && (
         <Description.List level="small" justify="between" className={LIST_CLASS}>
           {channels}
         </Description.List>
       )}
-      {channels.length > 0 && fields.length > 0 && divider}
+      {channels.length > 0 && fields.length > 0 && <FrameDivider />}
       {fields.length > 0 && (
         <Description.List level="small" justify="between" className={LIST_CLASS}>
           {fields}
         </Description.List>
       )}
-      {followed != null && (
-        <>
-          {divider}
-          <SampleAge key={followed.key} channel={followed.key} />
-        </>
-      )}
+      {followed != null && <SampleAge key={followed.key} channel={followed.key} />}
     </Tooltip.Frame>
   );
 };

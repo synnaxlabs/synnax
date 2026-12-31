@@ -34,6 +34,12 @@
   the zoom or moves back to the newest data. There is no pixel allowance near the edge,
   only slack for float rounding. A view that follows keeps its span and the place of the
   newest sample. A view of the future waits until the data fills it, then follows.
+- A view that keeps its times keeps the values on each y axis too, also when its auto or
+  manual bounds change. An axis that joins the view, or that gets a new line, shows its
+  normal bounds. A view that follows fits its y axes to the live data.
+- The Session stores a view that keeps its times, or a zoom made in a pause, as exact
+  times and the values of each y axis. It stores any other view as a position. So a
+  reload shows the same data.
 
 ## Plot breaks
 
@@ -88,6 +94,27 @@
   threshold is near the line.
 - A line ends at the newest sample, not at the clock. It breaks where the channel has no
   samples, and dims to 40% when the number goes stale.
+
+## Why data is lost
+
+A plot gives the reason, the count, and the list of a schematic. "Why data is lost" in
+`symbols.md` has the rules that they share.
+
+- The legend shows the clock of a line that stopped sending, or a "?" when its channel
+  has sent nothing. Hover on the line's legend entry gives the reason. Rejected: a clock
+  at the end of the line in the plot.
+- Only a line that can still get samples can be lost: one on a live window, or on a
+  running range. A plot of a past range shows no clock and no count.
+- A line is lost by its own pace: after three times the usual gap between its samples,
+  and never before 30 s. The usual gap is the second longest gap of its last 100
+  samples, so one old outage does not count. A channel stores no rate. Rejected: one
+  fixed time, which calls each slower channel lost between two samples.
+- The count shows and hides with the controls. It stays while its list is open, and
+  while the legend is hidden, because no clock shows then.
+- A line of the list fades the other lines to 25% and their legend entries to 40%. In
+  relative time, the lost line stays bright in every range. When it has left the window,
+  only its legend entry stays bright.
+- A plot has no edit mode, so the clocks, the count, and the reasons always show.
 
 ## Video view
 
@@ -162,6 +189,9 @@
 
 ## Plot legend
 
+- A legend that no one moved starts inside the plot area, 12 px right of the left axis.
+  It follows the edge of the plot when an axis is added or grows, so it covers no axis
+  label. After a drag it keeps its place in the frame.
 - A padded Lyra `Divider` separates the axis groups: the shared border, with 0.5rem
   above and below. A 1 px line with no space was too heavy.
 - In relative time, each range name sits above its channels. The range name is weight
@@ -181,6 +211,8 @@
   the end of a long name, where names often differ.
 - The eyes take no room at rest. On hover the legend grows to the right as they fade in,
   so no text moves.
+- The clock of a line that lost its data sits before the eye, at the right edge. All
+  clocks share one column, the column of the T0 badges, however long the names are.
 - Option or Alt click on an eye shows only that item, and a second one restores what was
   hidden before. A channel hidden in all ranges shows again only in the range whose eye
   the user clicks. A rolling window is named as its saved range is, such as "Rolling

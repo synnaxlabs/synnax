@@ -51,6 +51,29 @@ return.
   infers it from the expression. A derivative gives `float64`.
 </Field.Item>
 
+<Field.Item label="Unit" field="unit" type="string" default='""' changeable>
+  The unit of new samples, such as `psi`. Empty means no unit. Synnax stores the usual
+  symbol of a unit that it knows, so `degC` becomes `°C`. It keeps other text as you
+  typed it, in one line of at most 128 characters. You can [set or correct
+  it](/reference/channels#can-i-change-the-unit-of-a-channel) later.
+</Field.Item>
+
+<Field.Item label="Units" field="units" type="object" changeable={false}>
+  Each unit that the channel has had, by its key. Key `0` is for the samples from before
+  the channel had a unit. Samples whose unit a repair of the Core's data lost have key
+  `65535`, which is never in this list.
+</Field.Item>
+
+<Field.Item
+  label="Unit key"
+  field={{ py: "unit_key", ts: "unitKey" }}
+  type="number"
+  default="0"
+  changeable={false}
+>
+  The key in `units` of the unit of new samples.
+</Field.Item>
+
 <Field.Item
   label="Virtual"
   field="virtual"
@@ -186,10 +209,10 @@ A channel of any data type can store its samples or be virtual.
 ## Name rules
 
 - A name can hold any visible text, such as `PT-01` or `Tank pressure`.
-- A name cannot hold a `.`, which separates the groups of a channel path.
+- A name cannot hold a `.`, which separates the folders of a channel path.
 - A name cannot hold an invisible character, such as a tab, a line break, or a
   zero-width space.
-- Each name is unique in its group. Two channels in different groups can have the same
+- Each name is unique in its folder. Two channels in different folders can have the same
   name. Names are case-sensitive, so `tank_pressure` and `Tank_pressure` are two
   different names.
 - A name at the top level of a project cannot be at the top level of Global. Two
@@ -224,7 +247,7 @@ such as `next`. For example, `'PT-01'`.
     of channels a folder, as the Console does. The top level counts as one group.
   </Problem.Cause>
   <Problem.Fix>
-    Select a different name, or put the channel or the group in another group.
+    Select a different name, or put the channel or the folder in another folder.
   </Problem.Fix>
 </Problem.Item>
 
@@ -241,7 +264,7 @@ such as `next`. For example, `'PT-01'`.
     which one has the name.
   </Problem.Cause>
   <Problem.Fix>
-    Select a different name, or put the channel or the group in another group.
+    Select a different name, or put the channel or the folder in another folder.
   </Problem.Fix>
 </Problem.Item>
 
@@ -249,12 +272,41 @@ such as `next`. For example, `'PT-01'`.
   message={"'<name>' must hold a visible character, and no '.' or invisible character"}
 >
   <Problem.Cause>
-    You created or renamed a channel or a group, and its name does not follow the [name
+    You created or renamed a channel or a folder, and its name does not follow the [name
     rules](#name-rules). The name is only spaces, or holds a `.`, an invisible character
     such as a tab or a zero-width space, or text that is not valid UTF-8.
   </Problem.Cause>
   <Problem.Fix>
-    Give the channel or the group a name without these characters.
+    Give the channel or the folder a name without these characters.
+  </Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+### Units
+
+<Problem.List>
+
+<Problem.Item message={"channel <name> already has the unit <unit>"}>
+  <Problem.Cause>
+    A `set_unit` action gives a first unit to the new samples of a channel. This channel
+    has a unit.
+  </Problem.Cause>
+  <Problem.Fix>
+    If the unit is wrong, [correct
+    it](/reference/channels#can-i-change-the-unit-of-a-channel). To write samples in
+    another unit, name it in the [writer](/reference/client/write-data#writer-options).
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={'cannot change the unit while "<name>" has the channel open'}>
+  <Problem.Cause>
+    A task or a script writes to the channel. Synnax would store its next samples with
+    no unit.
+  </Problem.Cause>
+  <Problem.Fix>
+    Stop the task or the script, set the unit, and start it again. If the stored samples
+    are in the unit too, label them instead, which works while a task writes.
   </Problem.Fix>
 </Problem.Item>
 

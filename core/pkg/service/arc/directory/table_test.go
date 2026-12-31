@@ -184,7 +184,7 @@ var _ = Describe("Table", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return table.NewWriter(tx).Delete(ctx, d.Key)
 			})).
-				To(MatchError(ContainSubstring(`directory "lib" is not empty`)))
+				To(MatchError(ContainSubstring(`folder "lib" is not empty`)))
 		})
 	})
 
@@ -218,7 +218,7 @@ var _ = Describe("Table", func() {
 					[]resource.ID{{Type: resource.TypeArcDirectory, Key: "bad"}},
 				)).Error().To(And(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(`invalid Arc directory key "bad"`)),
+					MatchError(ContainSubstring(`invalid Arc folder key "bad"`)),
 				))
 			},
 		)
@@ -290,12 +290,12 @@ var _ = Describe("ResourceID", func() {
 		Entry(
 			"of another type",
 			resource.ID{Type: resource.TypeChannel, Key: uuid.New().String()},
-			`must be an Arc directory, got "channel"`,
+			`must be an Arc folder, got "channel"`,
 		),
 		Entry(
 			"with a key that is not a UUID",
 			resource.ID{Type: resource.TypeArcDirectory, Key: "bad"},
-			`invalid Arc directory key "bad"`,
+			`invalid Arc folder key "bad"`,
 		),
 	)
 })

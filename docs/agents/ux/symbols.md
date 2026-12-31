@@ -102,8 +102,25 @@
   px/s at nominal and follow the square root of the fraction of nominal. Motion stops
   below 5% and caps at 150%. Ease changes over 250 ms. Data sends more packets at a
   higher rate. Packets already in flight finish their trip.
-- A stale reading freezes the marks at 40% opacity after 5 seconds by default. Reduce
-  motion holds the marks still. A line has no glow.
+- A stale reading freezes the marks at 40% opacity. Reduce motion holds the marks still.
+  A line has no glow.
+
+## Default colors
+
+- A part with no color of its own draws in one gray, gray l10, on both themes: a pipe, a
+  tank, a vessel, a valve, a pump, and the lines and fills of every other symbol. It is
+  the gray of the symbol names. `theme.symbolColor` holds it. Rejected: the brightest
+  ink on pipes and tanks, which is too bright, and tanks brighter than their pipes.
+- A wire with no color (a connection, a capillary, or an electric, power, or data line)
+  stays one step lighter, at gray l9, so the pipes lead. A pneumatic or hydraulic signal
+  draws as a tube, in the default gray.
+- A color that a person picks never changes with this default. A gray picked for a
+  symbol draws as black or white, whichever the theme reads as ink. A gray picked for a
+  line draws as picked.
+- The text of a text box and of a readout stays gray l11. The border of a readout is
+  gray l6.
+- The color picker shows the color that the part draws in while its color is Auto. For
+  the level of a tank, that is the tint of its wall.
 
 ## Line parts
 
@@ -237,16 +254,20 @@
   moves only the dragged item of each symbol. No form has a position or a direction
   field for one item.
 - Items grow away from the body, so a long name or a live number never covers it.
-- The stale and unknown badges sit beside the name, 4 px away, on the side away from the
-  symbol: before the name, or after it when the name is on the right of the symbol. When
-  another item is there, they take the free end of the name. They follow the name when a
-  person moves it. They take no room, so a badge that comes or goes moves nothing. Their
-  ground is solid, and a click on one goes to the symbol.
+- The stale, unknown, and deleted badges sit beside the name, 4 px away, on the side
+  away from the symbol: before the name, or after it when the name is on the right of
+  the symbol. When another item is there, they take the free end of the name. They
+  follow the name when a person moves it. They take no room, so a badge that comes or
+  goes moves nothing. Their ground is solid, and a click on one goes to the symbol.
 - A name inside the drawing, as in an instrument bubble, has no room beside it, so its
   badges sit at the right of the body, or on a side with no item.
 - A symbol that shows no name shows no badge when a named symbol of the schematic shows
   the same problem of the same channel. Otherwise its badge sits at the right of the
   body, or on a side with no item.
+- A symbol whose channel was deleted shows a yellow badge with an X, with no clock and
+  no unknown badge for the same channel. Its hover panel says "Deleted channel" and to
+  pick another one. Rejected: a gray "Deleted channel" text under the symbol, a dashed
+  circle, which reads as the stale clock at 12 px, and a trash icon.
 - A button, a setpoint, a select, an input, a gauge, or a scale with no channel shows a
   gray badge with the None icon in the same place, to the right of a button. A control
   with no channel is grayed out and takes no press, but keeps its look while a person
@@ -275,13 +296,17 @@
 - A line of the list names one cause and the number of symbols it touches. One failed
   task is one line, and so is one lost Driver. A click on a line opens what to fix.
 - Pointing at a line fades every symbol that its cause does not touch.
+- Data is stale after 30 s with no sample. A symbol and a table cell can set their own
+  timeout. A line of a plot waits longer when its channel sends rarely (`plots.md`).
+  Rejected: 5 s, which showed the clock on a healthy channel between two samples, and a
+  timeout from the usual gap of the channel.
 - A channel that has sent nothing counts as lost one second after a symbol or a line
   starts to read it, so a first sample on its way shows no badge.
-- A pipe that lost data shows one badge, however many lines and tees make it: stale,
-  unknown, or "Deleted channel". It sits in the middle of the longest straight stretch
-  of the lines that lost data, on a solid ground, and its hover panel gives the reason.
-  Where no stretch is 60 px long, it shows none when a symbol at the end of a line lost
-  data too.
+- A pipe that lost data shows one badge for each problem, stale, unknown, or deleted,
+  however many lines and tees make it. The badges sit in the middle of the longest
+  straight stretch of the lines that lost data, on a solid ground, and the hover panel
+  gives the reason. Where no stretch is 60 px long, it shows none when a symbol at the
+  end of a line lost data too.
 - A pipe runs on through a tee, a part on the line, and a meter, a check valve, or a
   regulator where two lines meet. It ends at every other symbol, because a wrong join
   hides a loss, and a missed join only draws one more badge. A line that a person still
@@ -358,10 +383,10 @@
 - One symbol, the Readout, shows any channel: a number, text, or the name of an entry
   when it has an enumeration. The channel's type picks between them, so the form asks
   for no kind. Never add a symbol for one kind of content.
-- A new readout is level h4, the medium size: a 28 px box with a 16 px number at
-  weight 500. The units are one level down, 14 px in gray l9, with no divider before
-  them. A readout keeps the level it stores. A readout beside a symbol stores none, so
-  it is always h4.
+- A new readout uses the Readout text style, 16 px at 500, in a 28 px box. The box and
+  the units follow the size of the number: at 16 px the units are 14 px, in gray l9,
+  with no divider before them. A readout beside a symbol has no text style, so it is
+  always 16 px. A button, an input, a setpoint, and a select keep the five size steps.
 - The number, the word, and the text are gray l11, unless the readout has a text color.
 - With no data a readout shows two dashes, never a blank box. They are gray l9, or on a
   fill the quiet color of its units. A setpoint and an input of a schematic stay blank.
@@ -431,7 +456,8 @@
   entry shows as its number. With no data it shows the dashes of a readout, and so does
   the state beside a setpoint or a select.
 - A table cell shows the stale badge as a 14 px tab in its top left corner, on a solid
-  background, and the text keeps its color and place. It is smaller than the badge of a
+  background, and the text keeps its color and place. The badge moves to the top right
+  corner in a cell whose reading starts at the left. It is smaller than the badge of a
   symbol and stays inside the cell, because the cell beside it is another value. A cell
   with a deleted channel says so and has no stale badge. Rejected: a staleness color,
   because it looks the same as a color that a person picks or a redline.
@@ -927,8 +953,8 @@
 
 - The full set has 15 groups, in this order: General, Vessels, Valves, Pumps and
   compressors, Fittings, Flowmeters, Sensors, Safety, Heat exchangers, Mixers and
-  agitators, Control hardware, Power, Propulsion, Test equipment, and Cryogenics. Custom
-  groups come after them.
+  agitators, Control hardware, Power, Propulsion, Test equipment, and Cryogenics. The
+  folders that a user adds come after them.
 - A part goes in the group of what it is, whatever field uses it. A vacuum gauge is a
   sensor, a vacuum chamber and a gas bottle are vessels, a cryopump and a fan are pumps,
   and a vent stack is a safety part. A heater goes with the heat exchangers.
@@ -945,9 +971,10 @@
   The symbols of the picked group fill the rest. Rejected: a vertical toolbar of groups.
 - The symbol search and the Full and ISO switch sit in the toolbar header, after the
   schematic's name.
-- New group is pinned at the end of the group list. Its dialog also offers Import group.
-- A custom group ends in a New symbol cell. The editor of a new symbol has Import symbol
-  in its footer.
+- A set of symbols that a user makes is a folder, and it follows the built-in groups.
+  Create folder is pinned at the end of the list. Its dialog also offers Import folder.
+- A folder ends in a Create symbol cell. The editor of a new symbol has Import symbol in
+  its footer.
 
 ## ISO set
 
@@ -971,8 +998,8 @@
 - An ISO symbol shows its state with a fill: its body fills at 40% of the symbol's color
   while it is open, running, or on, as a full design valve does, and is empty while it
   is not. It never turns gray, and the colors of its entries never show. A symbol with
-  no color strokes and fills in the theme's ink. Each ISO symbol with a state has a body
-  that can fill, so the blades of an agitator are a closed ribbon, not a line. A
+  no color strokes and fills in the default color. Each ISO symbol with a state has a
+  body that can fill, so the blades of an agitator are a closed ribbon, not a line. A
   normally open solenoid fills its valve while open and its coil while energized.
 - The set adds a tank, a cylinder, and a horizontal cylinder. Each holds its level in a
   number state. Gray fills its liquid from the bottom, under a 1.5 px line in the
@@ -980,9 +1007,9 @@
 - An ISO name is `iso_` and the name of the drawing it comes from, such as
   `iso_ball_valve`. The check valve, cap, filter, and burst disc keep the names a
   release shipped, such as `iso_check_valve`. No name in the set says ISO.
-- A pick of a set keeps the selected group when the set holds it, or a group of custom
-  symbols, else selects its twin, such as Valves for ISO Valves, else General. A search
-  looks through the picked set.
+- A pick of a set keeps the selected group when the set holds it, or a folder of the
+  user's symbols, else selects its twin, such as Valves for ISO Valves, else General. A
+  search looks through the picked set.
 
 ## Names and labels
 
@@ -1044,8 +1071,9 @@
   Select same kind adds each symbol that draws the same symbol and each pipe of the same
   variant. Neither adds a group box.
 - The editing keys act only in edit mode. R, ⇧R, the ⌥ keys, ⌘D, ⌥⌘A, ⌥⌘C, ⌥⌘V, and the
-  menu keys act only while the canvas has the focus, so R opens the Ranges toolbar
-  everywhere else. ⌘A, Esc, ⌘G, ⇧⌘G, ⌘Z, ⇧⌘Z, and ⌘' act anywhere in the focused tab.
+  menu keys act only while the canvas has the focus, so ⌥A, ⌥D, ⌥S, and ⌥W open the
+  Arcs, devices, statuses, and visualizations toolbars everywhere else. ⌘A, Esc, ⌘G,
+  ⇧⌘G, ⌘Z, ⇧⌘Z, and ⌘' act anywhere in the focused tab.
 - Keys: R and ⇧R rotate. ⌥A, ⌥H, and ⌥D align left, center, and right. ⌥W, ⌥V, and ⌥S
   align top, middle, and bottom. ⌥⇧H and ⌥⇧V space evenly. ⇧⌘G ungroups. ⇧F10 and the
   Menu key open the menu at the selection, or at the center of the canvas when nothing
@@ -1071,6 +1099,8 @@
   row 24 px below, under the first of the row, and lands at the view center when that
   row leaves the view too. The add and the landing are one undo step. The canvas takes
   the focus, so ⌘D, R, and the arrow keys act on the new symbol at once.
+- A drag of a symbol from the Symbols tab puts no highlight on the canvas. A drag of
+  channels does.
 - ⌘D and Duplicate, after Paste in the menu of symbols, copy the selection right of
   itself by its width plus 24 px, with each line between two copies, and select the
   copy. A ⌘D on that copy repeats the person's move of it. ⌥-drag leaves a copy at the
@@ -1176,9 +1206,12 @@
   items says "N of M" in small gray text. A field whose values differ shows Mixed, a
   select with different values marks no option, and a switch shows the first item.
 - One Color field sets the main color of each item: a symbol's color, else its stroke,
-  else its fill, else its text. One pick is one undo step. Stroke, Fill, and Text show
-  only for items where they are a second color, such as the fill of a box. Items of
-  different kinds that are all on Auto show Auto.
+  else its fill, else its text. One pick is one undo step. Stroke and Fill show only for
+  items where they are a second color, such as the fill of a box. Items of different
+  kinds that are all on Auto show Auto.
+- A Text section holds one style picker for the text of every item, and one color for
+  the items whose text is not their main color. The Label tab has the same pair for the
+  labels, but not for a button, whose label takes its size from the button.
 - Align keeps one symbol still: the symbol that the menu opened on, or the symbol under
   the pointer for the ⌥ keys, else a locked top-level item in the selection. Align never
   moves what a lock holds. Spacing and Straighten lines skip it.
@@ -1241,9 +1274,12 @@
 - A locked symbol, and each member of a locked group, stays editable in Properties.
   Paste makes unlocked copies.
 - The layers panel shows in edit mode only, as an island at the top left of the canvas,
-  built like a toolbar: the layers icon and the title in a `Toolbar.Header`, and a
-  search action that swaps the title for a field. Its button keeps one place open or
-  closed. Closed, only the button shows, as a 24 px outlined square.
+  built like a toolbar: its button and the title in a `Toolbar.Header`, and a search
+  action that swaps the title for a field. The button draws the panel icon
+  (`Icon.Sidebar`), which also hides the list in Settings and in the task forms. It
+  keeps one place open or closed. Closed, only the button shows, as a 24 px outlined
+  square. Rejected: the layers icon, which does not say that it opens or closes; a caret
+  with the word "Layers"; and an X.
 - The panel opens and folds into its button as a clip, with the motion of menus (0.1 s).
   Reduced motion skips the fold. Its right edge resizes it from 180 to 480 px, 240 by
   default. The width and the open state are per schematic, in the session.

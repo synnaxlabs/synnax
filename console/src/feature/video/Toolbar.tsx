@@ -13,7 +13,6 @@ import { type channel, type ranger, video } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Access, Channel, Panel as PPanel, Ranger, Video } from "@synnaxlabs/pluto";
 import { DataType, primitive } from "@synnaxlabs/x";
@@ -35,13 +34,10 @@ const RANGE_QUERY: ranger.RetrieveMultipleParams = { order: Range.NEWEST };
 /** Selects live video. As the zero key, it names no range for the select to read. */
 const LIVE = "";
 const LIVE_FOOTER = (
-  <>
-    <Menu.Divider />
-    <Select.Item<ranger.Key> itemKey={LIVE} label="Live" textValue="Live">
-      <Icon.None />
-      Live
-    </Select.Item>
-  </>
+  <Select.Item<ranger.Key> itemKey={LIVE} label="Live" textValue="Live">
+    <Icon.None />
+    Live
+  </Select.Item>
 );
 
 const Internal = (): ReactElement => {

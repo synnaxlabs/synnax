@@ -110,7 +110,6 @@ export const MoveToFolder = ({ channels }: MoveToFolderProps): ReactElement => {
             }
             footer={
               <>
-                <Menu.Divider />
                 {canCreate && (
                   <Select.CreateItem<group.Key, group.Group>
                     resourceName="folder"

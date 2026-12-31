@@ -16,6 +16,7 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Flux } from "@synnaxlabs/pluto";
+import { strings } from "@synnaxlabs/x";
 import { useState } from "react";
 
 import { createPrompt } from "@/platform/modals/factory";
@@ -66,10 +67,11 @@ const Rename = ({
   const [saving, setSaving] = useState(false);
   useBusy(saving);
   const [error, setError] = useState<string | undefined>(undefined);
-  const blank = name.trim() === "";
+  const trimmed = strings.trimSpace(name);
+  const blank = trimmed === "";
   const handleClick = () => {
     if (!blank) {
-      const reason = validate?.(name);
+      const reason = validate?.(trimmed);
       if (reason == null) return void commit();
       return setError(reason);
     }
@@ -77,7 +79,7 @@ const Rename = ({
     setError(`${label} is required`);
   };
   const commit = async () => {
-    if (save == null) return close(name);
+    if (save == null) return close(trimmed);
     const opts: Flux.UpdateOptions = {
       showError: (error) => {
         const refusal = Flux.refusalOf(error);
@@ -89,12 +91,12 @@ const Rename = ({
     setSaving(true);
     let saved = false;
     try {
-      saved = await save(name, opts);
+      saved = await save(trimmed, opts);
     } catch (e) {
       handleError(e, "Failed to save name");
     }
     setSaving(false);
-    if (saved) close(name);
+    if (saved) close(trimmed);
   };
   return (
     <Modal.Frame>

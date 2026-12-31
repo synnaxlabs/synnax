@@ -14,6 +14,7 @@ package log
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/notation"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
@@ -51,6 +52,10 @@ const (
 	ActionTypeSetChannelTimestampTimeZone = "set_channel_timestamp_time_zone"
 	// ActionTypeSwapChannel is the Type of an Action that carries SwapChannelPayload.
 	ActionTypeSwapChannel = "swap_channel"
+	// ActionTypeSetTextStyle is the Type of an Action that carries SetTextStylePayload.
+	ActionTypeSetTextStyle = "set_text_style"
+	// ActionTypeSetTextColor is the Type of an Action that carries SetTextColorPayload.
+	ActionTypeSetTextColor = "set_text_color"
 	// ActionTypeSetTimestampPrecision is the Type of an Action that carries
 	// SetTimestampPrecisionPayload.
 	ActionTypeSetTimestampPrecision = "set_timestamp_precision"
@@ -151,6 +156,17 @@ type SwapChannelPayload struct {
 	To   channel.Key `json:"to" msgpack:"to"`
 }
 
+// SetTextStylePayload sets the size and weight of every line of the log.
+type SetTextStylePayload struct {
+	TextStyle text.Ref `json:"text_style" msgpack:"text_style"`
+}
+
+// SetTextColorPayload sets the color of the text to a named or a fixed color. Null
+// gives the text the color of its text style, or else the text color of the theme.
+type SetTextColorPayload struct {
+	TextColor *color.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
+}
+
 // SetTimestampPrecisionPayload sets the precision of displayed timestamps (0-9).
 type SetTimestampPrecisionPayload struct {
 	TimestampPrecision uint8 `json:"timestamp_precision" msgpack:"timestamp_precision"`
@@ -198,6 +214,8 @@ type Action struct {
 	SetChannelTimestampFormat   *SetChannelTimestampFormatPayload   `json:"set_channel_timestamp_format,omitzero" msgpack:"set_channel_timestamp_format,omitempty"`
 	SetChannelTimestampTimeZone *SetChannelTimestampTimeZonePayload `json:"set_channel_timestamp_time_zone,omitzero" msgpack:"set_channel_timestamp_time_zone,omitempty"`
 	SwapChannel                 *SwapChannelPayload                 `json:"swap_channel,omitzero" msgpack:"swap_channel,omitempty"`
+	SetTextStyle                *SetTextStylePayload                `json:"set_text_style,omitzero" msgpack:"set_text_style,omitempty"`
+	SetTextColor                *SetTextColorPayload                `json:"set_text_color,omitzero" msgpack:"set_text_color,omitempty"`
 	SetTimestampPrecision       *SetTimestampPrecisionPayload       `json:"set_timestamp_precision,omitzero" msgpack:"set_timestamp_precision,omitempty"`
 	SetChannelNamesHidden       *SetChannelNamesHiddenPayload       `json:"set_channel_names_hidden,omitzero" msgpack:"set_channel_names_hidden,omitempty"`
 	SetTimestampsHidden         *SetTimestampsHiddenPayload         `json:"set_timestamps_hidden,omitzero" msgpack:"set_timestamps_hidden,omitempty"`
@@ -271,6 +289,16 @@ func Reduce(state Log, actions ...Action) (Log, error) {
 				return Log{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.SwapChannel.Handle(state)
+		case ActionTypeSetTextStyle:
+			if a.SetTextStyle == nil {
+				return Log{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.SetTextStyle.Handle(state)
+		case ActionTypeSetTextColor:
+			if a.SetTextColor == nil {
+				return Log{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.SetTextColor.Handle(state)
 		case ActionTypeSetTimestampPrecision:
 			if a.SetTimestampPrecision == nil {
 				return Log{}, union.MissingPayload(a.Type)
@@ -374,6 +402,16 @@ func NewSetChannelTimestampTimeZoneAction(p SetChannelTimestampTimeZonePayload) 
 // NewSwapChannelAction wraps a SwapChannelPayload in an Action envelope.
 func NewSwapChannelAction(p SwapChannelPayload) Action {
 	return Action{Type: ActionTypeSwapChannel, SwapChannel: &p}
+}
+
+// NewSetTextStyleAction wraps a SetTextStylePayload in an Action envelope.
+func NewSetTextStyleAction(p SetTextStylePayload) Action {
+	return Action{Type: ActionTypeSetTextStyle, SetTextStyle: &p}
+}
+
+// NewSetTextColorAction wraps a SetTextColorPayload in an Action envelope.
+func NewSetTextColorAction(p SetTextColorPayload) Action {
+	return Action{Type: ActionTypeSetTextColor, SetTextColor: &p}
 }
 
 // NewSetTimestampPrecisionAction wraps a SetTimestampPrecisionPayload in an Action envelope.

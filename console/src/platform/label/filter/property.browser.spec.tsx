@@ -215,6 +215,18 @@ describe("Label.Filter.createProperty", () => {
       await expectWhere({ and: [{ labeled: false }] });
     });
 
+    it("should pin no labels under the labels", async () => {
+      const [only] = await createLabels(1);
+      await renderFixture();
+      const picker = await openFilterProperty("Labels");
+      const search = await within(picker).findByPlaceholderText("Search labels...");
+      fireEvent.change(search, { target: { value: only.name } });
+      await within(picker).findByText(only.name);
+      const options = within(picker).getAllByRole("option");
+      expect(options.at(-1)?.textContent).toBe("No labels");
+      expect(options.length).toBeGreaterThan(1);
+    });
+
     it("should not offer no labels where the filter cannot read it", async () => {
       await renderFixture(undefined, NO_UNLABELED);
       const picker = await openFilterProperty("Labels");

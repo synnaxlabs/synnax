@@ -137,8 +137,14 @@ type Config struct {
 	Parts []Part
 }
 
-// openPointers is the default of Config.OpenPointers.
-const openPointers = 16 << 20 / 36
+const (
+	// segmentRecord and pointerRecord are the bytes that the records of a segment and
+	// of a pointer take in a head.
+	segmentRecord = 32
+	pointerRecord = 36
+	// openPointers is the default of Config.OpenPointers.
+	openPointers = 16 << 20 / pointerRecord
+)
 
 // Bounds are the bounds of an open segment.
 type Bounds struct {
