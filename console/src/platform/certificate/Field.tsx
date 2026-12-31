@@ -25,15 +25,23 @@ import { Secret } from "@/platform/secret";
 
 const nextMinute = (now: TimeStamp): TimeStamp => now.add(TimeSpan.MINUTE);
 
-interface ControlProps extends Input.Control<certificate.Key> {
+export interface SelectProps extends Input.Control<certificate.Key> {
+  /** The name a created certificate starts with. */
   defaultName: string;
+  /** The rack of the device. The select lists only the file items of this rack. */
   rack: rack.Key;
   preview?: boolean;
+  /** Whether the user may clear the selection. */
   allowNone: boolean;
+  /** Whether the certificate must have a private key, as a client certificate does. */
   privateKeyRequired: boolean;
 }
 
-const Control = ({
+/**
+ * Selects a certificate, or creates one that starts with the default name and selects
+ * it, and shows its details. With allowNone, a cleared selection is the zero key.
+ */
+export const Select = ({
   value,
   onChange,
   defaultName,
@@ -41,7 +49,7 @@ const Control = ({
   allowNone,
   privateKeyRequired,
   preview,
-}: ControlProps): ReactElement => {
+}: SelectProps): ReactElement => {
   const onRack = Secret.whereOnRack(rack);
   const list = Certificate.useList({
     query: { where: privateKeyRequired ? { ...onRack, keyed: true } : onRack },
@@ -65,6 +73,10 @@ const Control = ({
         allowNone: true as const,
       }
     : { value, onChange, allowNone: false as const };
+  const onOtherRack =
+    result.variant === "success" &&
+    result.data.source === "file" &&
+    result.data.rack !== rack;
   return (
     <Flex.Box y gap="small" grow>
       <Picker.Select<certificate.Certificate>
@@ -85,6 +97,7 @@ const Control = ({
             : undefined
         }
         preview={preview}
+        status={onOtherRack ? Secret.OTHER_RACK_DESCRIPTION.status : undefined}
         {...selection}
       />
       {result.variant === "success" && (
@@ -118,7 +131,7 @@ export const Field = ({
 }: FieldProps): ReactElement => (
   <Form.Field<certificate.Key> {...rest}>
     {({ value, onChange, preview }) => (
-      <Control
+      <Select
         value={value}
         onChange={onChange}
         defaultName={defaultName}

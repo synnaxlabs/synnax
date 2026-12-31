@@ -18,8 +18,7 @@ import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import { createSecret } from "@/platform/secret/testutil";
-import { selectFromDropdown } from "@/platform/task/testutil";
-import { findDialogTriggerByText, getInputBounds } from "@/testutil";
+import { findDialogTriggerByText, getInputBounds, setViewport } from "@/testutil";
 
 const client = createTestClient();
 
@@ -30,6 +29,11 @@ const openEdit = async (key: string) =>
   await renderModalOpener(Kafka.Cluster.useConnectModal, [{ deviceKey: key }], {
     client,
   });
+
+const middle = (el: HTMLElement): number => {
+  const { top, height } = el.getBoundingClientRect();
+  return top + height / 2;
+};
 
 describe("Kafka.Cluster.useConnectModal", () => {
   it("should populate the form from an existing cluster", async () => {
@@ -48,6 +52,23 @@ describe("Kafka.Cluster.useConnectModal", () => {
     await screen.findByRole("dialog");
     pressSubmit();
     expect(await screen.findByText("Host is required")).toBeTruthy();
+  });
+
+  it("should keep Remove broker on the line of the host when it needs a host", async () => {
+    const rack = await createRack();
+    await renderModalOpener(Kafka.Cluster.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    fireEvent.click(await screen.findByText("Add broker"));
+    const [host] = await screen.findAllByLabelText(/^Host/);
+    const [remove] = screen.getAllByRole("button", { name: "Remove broker" });
+    const offset = (): number => middle(remove) - middle(host);
+    const before = offset();
+    // The small button ends on the bottom edge of the host.
+    expect(Math.abs(before)).toBeLessThanOrEqual(2);
+    pressSubmit();
+    expect(await screen.findAllByText("Host is required")).toHaveLength(2);
+    expect(offset()).toBe(before);
   });
 
   it("should create a cluster with two brokers and report it", async () => {
@@ -107,7 +128,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
     const cluster = await createTypedCluster(client, rack.key);
     await openEdit(cluster.key);
     await screen.findByDisplayValue(cluster.name);
-    await selectFromDropdown("Plaintext", "TLS");
+    fireEvent.click(screen.getByRole("button", { name: "TLS" }));
     pressSubmit();
     await waitFor(async () =>
       expect(await client.kafka.clusters.retrieve({ key: cluster.key })).toMatchObject({
@@ -124,7 +145,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
     const password = await createSecret(client, []);
     await openEdit(cluster.key);
     await screen.findByDisplayValue(cluster.name);
-    await selectFromDropdown("None", "SCRAM-SHA-512");
+    fireEvent.click(screen.getByRole("button", { name: "SCRAM-SHA-512" }));
     fireEvent.change(await screen.findByLabelText(/^Username/), {
       target: { value: "operator" },
     });
@@ -143,9 +164,10 @@ describe("Kafka.Cluster.useConnectModal", () => {
   });
 
   it("should lay out the login equally wide on one line", async () => {
+    await setViewport(1280, 1000);
     await renderModalOpener(Kafka.Cluster.useConnectModal, [{}], { client });
     await screen.findByRole("dialog");
-    await selectFromDropdown("None", "PLAIN");
+    fireEvent.click(screen.getByRole("button", { name: "PLAIN" }));
     const passwordSelect = await findDialogTriggerByText("Select a secret");
     // The modal moves as it grows, so both boxes are read at one time.
     const password = passwordSelect.getBoundingClientRect();

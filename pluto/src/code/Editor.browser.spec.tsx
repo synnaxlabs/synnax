@@ -9,6 +9,7 @@
 
 import "@/code/Editor.css";
 
+import { Input } from "@synnaxlabs/lyra/input";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import {
@@ -268,6 +269,39 @@ describe("Editor", () => {
     );
     expect(await selectedByTripleClick(getByText(CODE).element())).toContain(CODE);
   });
+
+  it.each(["error", "warning"] as const)(
+    "should show the %s of its field on its border, except while focused",
+    async (status) => {
+      await renderThemed(
+        <Input.Item label="Expression" status={status} helpText="Bad">
+          <Code.Provider openLink={openLink}>
+            <Code.Editor
+              language="plaintext"
+              initialValue={CODE}
+              style={{ width: 600, height: 300 }}
+              bordered
+            />
+          </Code.Provider>
+        </Input.Item>,
+      );
+      await expect
+        .poll(() => document.querySelector(".monaco-editor .view-line > span"), {
+          timeout: MONACO_TIMEOUT,
+        })
+        .not.toBeNull();
+      const frame = document.querySelector(`.${CSS.B("editor")}`)!;
+      const marked = resolve(`var(--pluto-${status}-z)`);
+      expect(computed(frame, "border-top-color")).toBe(marked);
+      await userEvent.click(codeLine());
+      await expect
+        .poll(() => computed(frame, "border-top-color"))
+        .toBe(resolve("var(--pluto-primary-z)"));
+      expect(computed(frame, "outline-style")).toBe("none");
+      (document.activeElement as HTMLElement).blur();
+      await expect.poll(() => computed(frame, "border-top-color")).toBe(marked);
+    },
+  );
 
   describe("hover severity", () => {
     it(

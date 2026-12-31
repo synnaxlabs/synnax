@@ -15,14 +15,14 @@ import {
   createTestClient,
 } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Serial } from "@/feature/serial";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput, selectFromDropdown } from "@/platform/task/testutil";
-import { findDialogTriggerByText } from "@/testutil";
+import { findDialogTriggerByText, setViewport } from "@/testutil";
 
 const client = createTestClient();
 
@@ -56,7 +56,8 @@ describe("Serial.Port.useConnectModal", () => {
     expect(screen.getByDisplayValue("7")).toBeTruthy();
     expect(await findDialogTriggerByText("Even")).toBeTruthy();
     expect(await findDialogTriggerByText("2")).toBeTruthy();
-    expect(await findDialogTriggerByText("RTS/CTS")).toBeTruthy();
+    const flowControl = screen.getByRole("button", { name: "RTS/CTS" });
+    expect(flowControl.classList.contains("lyra--selected")).toBe(true);
   });
 
   it("should start with an empty, focused name", async () => {
@@ -78,14 +79,14 @@ describe("Serial.Port.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: name },
     });
-    fireEvent.change(screen.getByPlaceholderText("/dev/ttyUSB0"), {
+    fireEvent.change(screen.getByLabelText(/^Serial port/), {
       target: { value: " /dev/ttyUSB3\n" },
     });
     commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("9600"), "115200");
     commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("8"), "7");
     await selectFromDropdown("None", "Even");
     await selectFromDropdown("1", "2");
-    await selectFromDropdown("None", "RTS/CTS");
+    fireEvent.click(screen.getByRole("button", { name: "RTS/CTS" }));
     pressSubmit();
     const key = await result();
     if (key == null) throw new Error("the modal closed without a port");
@@ -170,6 +171,14 @@ describe("Serial.Port.useConnectModal", () => {
     expect(stored).toMatchObject({ name: renamed, path: "/dev/ttyUSB4" });
   });
 
+  it("should mark the port as required", async () => {
+    await renderModalOpener(Serial.Port.useConnectModal, [{}], { client });
+    const port = await screen.findByLabelText(/^Serial port/);
+    expect(
+      port.closest(".lyra-input__item")?.querySelector(".lyra-required-indicator"),
+    ).toBeTruthy();
+  });
+
   it("should show the schema error of a blank port at its input", async () => {
     const rack = await createRunningRack(client, Serial.Port.INTEGRATION_KEY);
     await renderModalOpener(Serial.Port.useConnectModal, [{ rack: rack.key }], {
@@ -178,34 +187,29 @@ describe("Serial.Port.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: uniqueName("serial") },
     });
-    fireEvent.change(screen.getByPlaceholderText("/dev/ttyUSB0"), {
+    fireEvent.change(screen.getByLabelText(/^Serial port/), {
       target: { value: "   " },
     });
     pressSubmit();
     expect(await screen.findByText("Port is required")).toBeTruthy();
   });
 
-  it("should put the port with the baud rate and the line settings in pairs", async () => {
+  it("should put the baud rate with the data bits, and the parity with the stop bits", async () => {
+    await setViewport(1280, 1000);
     await renderModalOpener(Serial.Port.useConnectModal, [{}], { client });
-    const box = (el: HTMLElement) => el.getBoundingClientRect();
-    const sameRow = (a: DOMRect, b: DOMRect) => a.top < b.bottom && b.top < a.bottom;
-    const port = box(await screen.findByPlaceholderText("/dev/ttyUSB0"));
-    const baudRate = box(screen.getByDisplayValue("9600"));
-    const dataBits = box(screen.getByDisplayValue("8"));
-    const stopBits = box(await findDialogTriggerByText("1"));
-    // Parity and flow control both start at None, in that order.
-    const [parity, flowControl] = screen
-      .getAllByRole("button")
-      .filter(
-        (b) =>
-          b.getAttribute("aria-haspopup") === "dialog" &&
-          within(b).queryAllByText("None").length > 0,
-      )
-      .map(box);
-    expect(sameRow(port, baudRate)).toBe(true);
-    expect(sameRow(dataBits, parity)).toBe(true);
-    expect(sameRow(stopBits, flowControl)).toBe(true);
-    expect(dataBits.top).toBeGreaterThanOrEqual(port.bottom);
-    expect(stopBits.top).toBeGreaterThanOrEqual(dataBits.bottom);
+    await screen.findByLabelText(/^Serial port/);
+    const label = (text: string) => screen.getByText(text).getBoundingClientRect();
+    const [baudRate, dataBits, parity, stopBits, flowControl] = [
+      "Baud rate",
+      "Data bits",
+      "Parity",
+      "Stop bits",
+      "Flow control",
+    ].map(label);
+    expect(dataBits.top).toBeCloseTo(baudRate.top, 0);
+    expect(stopBits.top).toBeCloseTo(parity.top, 0);
+    expect(stopBits.left).toBeCloseTo(dataBits.left, 0);
+    expect(parity.top).toBeGreaterThan(baudRate.bottom);
+    expect(flowControl.top).toBeGreaterThan(parity.bottom);
   });
 });

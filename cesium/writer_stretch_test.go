@@ -973,9 +973,21 @@ var _ = Describe("Writer stretches", func() {
 			)
 			tr := (second(120) + 1).Range(next[1] + 1)
 			Expect(changes).To(ConsistOf(
-				cesium.HistoryChange{Key: idx, TimeRange: tr},
-				cesium.HistoryChange{Key: data, TimeRange: tr},
-				cesium.HistoryChange{Key: text, TimeRange: tr},
+				cesium.HistoryChange{
+					Key:       idx,
+					TimeRange: tr,
+					Kind:      cesium.HistoryAdded,
+				},
+				cesium.HistoryChange{
+					Key:       data,
+					TimeRange: tr,
+					Kind:      cesium.HistoryAdded,
+				},
+				cesium.HistoryChange{
+					Key:       text,
+					TimeRange: tr,
+					Kind:      cesium.HistoryAdded,
+				},
 			))
 		},
 		Entry("one step after", 130),

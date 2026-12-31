@@ -16,4 +16,5 @@ export {
   type UseClickOutsideProps,
 } from "@/dialog/useClickOutside";
 export { useHoverOpen, type UseHoverOpenReturn } from "@/dialog/useHoverOpen";
+export { STACK_CLASS } from "@/dialog/useModalMotion";
 export * from "@/dialog/Views";

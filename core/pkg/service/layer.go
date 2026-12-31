@@ -39,6 +39,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/activity"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
@@ -112,6 +113,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/task/move"
 	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp"
 	"github.com/synnaxlabs/synnax/pkg/service/text"
@@ -343,6 +345,9 @@ type Layer struct {
 	RBAC *rbac.Service
 	// Password stores passwords and checks proofs of them.
 	Password *password.Service
+	// RootPasswordGenerated is true when OpenLayer generated the root password, so the
+	// RootPasswordFile of its config, if any, holds a new one.
+	RootPasswordGenerated bool
 	// APIKey stores API keys and checks proofs of them.
 	APIKey *apikey.Service
 	// Invite stores one-time invites that link a provider account to a user.
@@ -441,6 +446,8 @@ type Layer struct {
 	TaskStopper *task.Stopper
 	// TaskProvision makes the channels that the configs of tasks leave out.
 	TaskProvision *provision.Service
+	// TaskMove puts the channels of tasks at other addresses.
+	TaskMove *move.Service
 	// Activity finds what a stop of the Core interrupts.
 	Activity *activity.Service
 	// Setup finds whether the first setup is left.
@@ -859,6 +866,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				cfg.Distribution.Channel.IssuedAtFirstOpen,
 			),
 			metadata.ChannelMigration(l.Channel),
+			folder.ChannelMigration(l.Channel),
 		},
 	}); !ok(err, nil) {
 		return nil, err
@@ -1248,6 +1256,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Roles:           roles,
 		User:            l.User,
 		Rack:            l.Rack,
+		Shipped:         text.BuiltinIDs(),
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -1272,6 +1281,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				if err = publishRootPassword(cfg, creds); !ok(err, nil) {
 					return nil, err
 				}
+				l.RootPasswordGenerated = true
 			}
 		}
 		if root, rootPasswordChanged, err = user.ProvisionRoot(
@@ -1309,18 +1319,18 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.OIDC) {
 		return nil, err
 	}
-	pick := func(m auth.Method, a auth.Authenticator) auth.Authenticator {
-		if len(cfg.AuthMethods) > 0 && !slices.Contains(cfg.AuthMethods, m) {
-			return nil
-		}
-		return a
+	accepts := func(m auth.Method) bool {
+		return len(cfg.AuthMethods) == 0 || slices.Contains(cfg.AuthMethods, m)
 	}
-	authenticators := auth.Authenticators{
-		Password: pick(auth.MethodPassword, l.Password),
-		APIKey:   pick(auth.MethodAPIKey, l.APIKey),
+	var authenticators auth.Authenticators
+	if accepts(auth.MethodPassword) {
+		authenticators.Password = l.Password
 	}
-	if len(cfg.OIDCProviders) > 0 {
-		authenticators.OIDC = pick(auth.MethodOIDC, l.OIDC)
+	if accepts(auth.MethodAPIKey) {
+		authenticators.APIKey = l.APIKey
+	}
+	if len(cfg.OIDCProviders) > 0 && accepts(auth.MethodOIDC) {
+		authenticators.OIDC = l.OIDC
 	}
 	if len(authenticators.Methods()) == 0 {
 		return nil, errors.Wrap(
@@ -1328,10 +1338,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			"no login method is accepted: oidc needs at least one provider",
 		)
 	}
+	if authenticators.Password == nil && authenticators.OIDC == nil {
+		cfg.L.Warn("no person can log in except with an API key, because password " +
+			"login is off and no OpenID Connect provider is accepted. To get back " +
+			"in, add password to auth-methods and restart the Core")
+	}
 	if l.Auth, err = auth.OpenService(ctx, auth.ServiceConfig{
 		Instrumentation: cfg.Child("auth"),
 		DB:              cfg.Distribution.DB,
 		Authenticators:  authenticators,
+		Disabled:        l.User.Disabled,
 		IdleTimeout:     cfg.SessionIdleTimeout,
 	}); !ok(err, l.Auth) {
 		return nil, err
@@ -1965,7 +1981,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Resource, err = resource.NewService(resource.ServiceConfig{
 		Providers: map[resource.Type]resource.Provider{
 			resource.TypeArc:             l.Arc.Resources(),
-			resource.TypeArcDirectory:    l.Arc.DirectoryResources(),
+			resource.TypeArcFolder:       l.Arc.FolderResources(),
 			resource.TypeCalculation:     l.Calculation.Resources(),
 			resource.TypeCANBus:          l.CAN.Buses.Resources(),
 			resource.TypeCertificate:     l.Certificate.Resources(),
@@ -2019,6 +2035,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Denied: map[resource.Type]resource.Denial{
 			resource.TypeCalculation: l.Calculation.Denial,
 		},
+	}); !ok(err, nil) {
+		return nil, err
+	}
+	if l.TaskMove, err = move.NewService(move.ServiceConfig{
+		DB:      cfg.Distribution.DB,
+		Task:    l.Task,
+		Configs: taskConfigs,
+		Names:   l.Resource.Names,
+		Named:   l.Resource.Named,
+		Status:  l.Status,
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -2085,6 +2111,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.Device.DropMigration(l.RBAC.Policy),
 			newTimeNameMigration(l.Arc, timeUses),
 			newPathMigration(l.Status),
+			channelKeyMigration,
 			l.Calculation.ClockMigration(calculation.ClockMigrationConfig{
 				Status:       l.Status,
 				Framer:       cfg.Distribution.Framer,

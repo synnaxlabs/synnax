@@ -16,7 +16,7 @@ import {
 import { Form } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { treatment } from "@synnaxlabs/lyra/styletest";
+import { computed, resolve, treatment } from "@synnaxlabs/lyra/styletest";
 import { deep, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -389,9 +389,9 @@ describe("Certificate.Field", () => {
     for (const value of [c.details.subject, fingerprintOf(c)])
       for (const el of screen.getAllByText(value))
         expect(treatment(el), value).toBe("prose");
-    fireEvent.click(screen.getByRole("button", { name: "Hide details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Details", expanded: true }));
     expect(screen.queryByRole("term")).toBeNull();
-    screen.getByRole("button", { name: "Details" });
+    screen.getByRole("button", { name: "Details", expanded: false });
   });
 
   it("clears the certificate on Delete when it allows none", async () => {
@@ -568,7 +568,7 @@ describe("Certificate.Field", () => {
       expect(statuses).toContainEqual(
         expect.objectContaining({
           message: "Failed to read file",
-          description: "empty.crt is empty.",
+          description: '"empty.crt" is empty.',
         }),
       ),
     );
@@ -606,7 +606,7 @@ describe("Certificate.Field", () => {
       expect(statuses).toContainEqual(
         expect.objectContaining({
           message: "Failed to read file",
-          description: "client.der is not a PEM file.",
+          description: '"client.der" is not a PEM file.',
         }),
       ),
     );
@@ -624,8 +624,19 @@ describe("Certificate.Field", () => {
       "placeholder",
       "None",
     );
+    const border = (label: string): string =>
+      computed(getPEMInput(label).closest(".console-pem-input")!, "border-top-color");
+    act(() => getPEMInput("Certificate").focus());
+    expect(border("Certificate")).toBe(resolve("var(--pluto-primary-z)"));
+    act(() => getPEMInput("Certificate").blur());
+    expect(border("Certificate")).toBe(border("Private key"));
     fireEvent.click(findButton("Create"));
     await screen.findByText("Certificate is required");
+    act(() => getPEMInput("Certificate").blur());
+    expect(border("Certificate")).toBe(resolve("var(--pluto-error-z)"));
+    act(() => getPEMInput("Certificate").focus());
+    expect(border("Certificate")).toBe(resolve("var(--pluto-primary-z)"));
+    expect(border("Private key")).not.toBe(border("Certificate"));
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -779,6 +790,7 @@ describe("Certificate.Field", () => {
     setRack(other.key);
     const shown = await screen.findByText("File on another Driver");
     expect(shown.classList).toContain("lyra--status-error");
+    expect(trigger.classList).toContain("lyra--status-error");
     expect(trigger.contains(shown)).toBe(false);
     screen.getByText("·");
     screen.getByText("/etc/synnax/client.crt");

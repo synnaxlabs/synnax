@@ -12,7 +12,6 @@ import type { Icon } from "@synnaxlabs/lyra/icon";
 import type { List } from "@synnaxlabs/lyra/list";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { search } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
@@ -48,6 +47,8 @@ export interface Command extends FC<CommandProps> {
   aliases: string[];
   /** The group of the shortcut sheet that lists the command. */
   job: Job;
+  /** What a person does first to use the keys, unless they work everywhere. */
+  requires?: string;
   /**
    * Whether the palette lists the command. A command that an area provides is visible
    * only while an active area provides it.
@@ -72,65 +73,32 @@ export interface ListItemProps extends Omit<Palette.ListItemProps, "children"> {
   name: string;
   onSelect: () => void;
   icon: Icon.ReactElement;
-  aliases: string[];
   endContent?: ReactElement;
 }
-
-// The alias that explains a match the name alone does not: the one with the most of the
-// words that the name lacks.
-const matchAlias = (
-  name: string,
-  aliases: string[],
-  term: string,
-): string | undefined => {
-  const missing = search
-    .words(term, "")
-    .map(({ index, length }) => term.slice(index, index + length))
-    .filter((word) => !search.matches(name, word, { typos: false }));
-  let best: string | undefined;
-  let most = 0;
-  for (const alias of aliases) {
-    const count = missing.filter((word) => search.matches(alias, word)).length;
-    if (count <= most) continue;
-    best = alias;
-    most = count;
-  }
-  return best;
-};
 
 const ListItem = ({
   name,
   icon,
-  aliases,
   onSelect,
   endContent,
   itemKey,
   ...props
-}: ListItemProps): ReactElement => {
-  const term = Palette.useTerm();
-  const alias = term == null ? undefined : matchAlias(name, aliases, term);
-  return (
-    <Palette.ListItem
-      justify="between"
-      align="center"
-      onSelect={onSelect}
-      itemKey={itemKey}
-      data-command-key={itemKey}
-      {...props}
-    >
-      <Text.Text gap="medium">
-        <span className={CSS.BE("palette", "icon")}>{icon}</span>
-        {name}
-        {alias != null && (
-          <Text.Text el="span" level="small" color={9}>
-            {alias}
-          </Text.Text>
-        )}
-      </Text.Text>
-      {endContent != null && <Flex.Box x>{endContent}</Flex.Box>}
-    </Palette.ListItem>
-  );
-};
+}: ListItemProps): ReactElement => (
+  <Palette.ListItem
+    justify="between"
+    align="center"
+    onSelect={onSelect}
+    itemKey={itemKey}
+    data-command-key={itemKey}
+    {...props}
+  >
+    <Text.Text gap="medium">
+      <span className={CSS.BE("palette", "icon")}>{icon}</span>
+      {name}
+    </Text.Text>
+    {endContent != null && <Flex.Box x>{endContent}</Flex.Box>}
+  </Palette.ListItem>
+);
 
 /**
  * @returns the texts that a search for the command reads: its name, then its aliases.
@@ -239,6 +207,13 @@ export interface CreateParams {
    * which holds only commands that work in every view.
    */
   job?: Job;
+  /**
+   * What a person does first to use the keys, such as "Click a log". The shortcut sheet
+   * shows it when a search finds only keys that do not work now. Name the click that
+   * gives a view the focus, since "Open a log" can be true while another tab has it.
+   * Leave it out when the keys work everywhere.
+   */
+  requires?: string;
 }
 
 export const create = ({
@@ -251,6 +226,7 @@ export const create = ({
   keys = NO_KEYS,
   aliases = NO_ALIASES,
   job = "General",
+  requires,
 }: CreateParams): Command => {
   const useRun = (): (() => void) => {
     const { run } = Shortcut.useContext();
@@ -272,7 +248,6 @@ export const create = ({
         {...listProps}
         name={name}
         icon={icon}
-        aliases={aliases}
         onSelect={onSelect}
         endContent={
           binding != null && (runs == null || runs === key) ? (
@@ -288,6 +263,7 @@ export const create = ({
   Cmd.keys = keys;
   Cmd.aliases = aliases;
   Cmd.job = job;
+  Cmd.requires = requires;
   if (useOnSelect == null) {
     const useAvailable = (): boolean => {
       const visible = useVisible();

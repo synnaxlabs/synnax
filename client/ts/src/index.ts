@@ -61,6 +61,7 @@ export {
   MultipleFoundError,
   NotCachedError,
   NotFoundError,
+  PasswordChangedError,
   PasswordExistsError,
   PathError,
   PlanChangedError,
@@ -70,12 +71,14 @@ export {
   ReversalTooLargeError,
   RouteError,
   SessionEndedError,
+  SessionRevokedError,
   TooLargeError,
   UnauthorizedError,
   UnexpectedError,
   UnsupportedError,
   UnsupportedRuntimeError,
   UploadRejectedError,
+  UserDisabledError,
   ValidationError,
 } from "@/errors";
 export { ethercat } from "@/ethercat";
