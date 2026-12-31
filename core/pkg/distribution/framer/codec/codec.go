@@ -199,12 +199,14 @@ type Option func(*Codec)
 // WithDecodeLimit makes Decode and DecodeStream reject a frame whose series hold more
 // than limit bytes once decoded. A boolean sample counts one byte, and each series also
 // counts SeriesOverhead. The codec checks each series before it allocates the series.
+// Update, UpdateDecodeOnly, and Stage reject a list of keys that counts more than limit
+// bytes at SeriesOverhead for each key.
 func WithDecodeLimit(limit int64) Option {
 	return func(c *Codec) { c.decodeLimit = limit }
 }
 
 // SeriesOverhead is the bytes that each decoded series counts against the decode limit
-// in addition to its samples.
+// in addition to its samples, and the bytes that each key of an update counts.
 const SeriesOverhead = int64(
 	unsafe.Sizeof(telem.Series{}) + unsafe.Sizeof(channel.Key(0)),
 )
@@ -280,8 +282,24 @@ func (c *Codec) Update(ctx context.Context, keys []channel.Key) error {
 // UpdateDecodeOnly updates the codec to decode frames of the given keys without
 // resolving their data types, since a decoder reads them from the frames. Encode panics
 // while the state is the codec's newest.
-func (c *Codec) UpdateDecodeOnly(keys []channel.Key) {
+func (c *Codec) UpdateDecodeOnly(keys []channel.Key) error {
+	if err := c.checkKeys(keys); err != nil {
+		return err
+	}
 	c.update(newDecodeOnlyState(keys))
+	return nil
+}
+
+// checkKeys fails when keys counts more than the decode limit.
+func (c *Codec) checkKeys(keys []channel.Key) error {
+	if c.decodeLimit > 0 && int64(len(keys))*SeriesOverhead > c.decodeLimit {
+		return invalidf(
+			"%d channel keys are more than the limit of %d",
+			len(keys),
+			c.decodeLimit/SeriesOverhead,
+		)
+	}
+	return nil
 }
 
 // Stage resolves the state of keys as Update does, and holds it until Apply takes it,
@@ -334,6 +352,9 @@ func (c *Codec) Apply(applied int) error {
 // resolve returns the state of keys, with their data types from the channel resolver.
 // It returns an error if the resolver does not return exactly one data type per key.
 func (c *Codec) resolve(ctx context.Context, keys []channel.Key) (*state, error) {
+	if err := c.checkKeys(keys); err != nil {
+		return nil, err
+	}
 	dataTypes, err := c.channelResolver.RetrieveDataTypes(ctx, keys)
 	if err != nil {
 		return nil, err

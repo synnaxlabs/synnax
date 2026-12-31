@@ -130,7 +130,10 @@ const Connect = ({
   };
 
   return (
-    <PlatformDevice.ConnectFrame className={CSS.B("modbus-connect")}>
+    <PlatformDevice.ConnectFrame
+      className={CSS.B("modbus-connect")}
+      fullHeight={PlatformDevice.CONNECT_FULL_HEIGHT}
+    >
       <Modal.Header icon={<Icon.Logo.Modbus />}>{HEADER}</Modal.Header>
       <Modal.Body gap="large">
         <Form.Form<typeof formSchema> {...form}>
@@ -156,7 +159,6 @@ const Connect = ({
                     label="Host"
                     padHelpText={false}
                     grow
-                    inputProps={HOST_INPUT_PROPS}
                   />
                   <Address.PortField
                     path={tcp.address.port}
@@ -290,8 +292,6 @@ const NAME_INPUT_PROPS = {
 
 // Matches DEFAULT_TCP_PORT in the Driver, which an absent port takes.
 const DEFAULT_TCP_PORT = 502;
-
-const HOST_INPUT_PROPS = { placeholder: "localhost" } as const;
 
 const UNIT_ID_INPUT_PROPS = {
   tcp: { bounds: { lower: 0, upper: 255 }, integer: true },

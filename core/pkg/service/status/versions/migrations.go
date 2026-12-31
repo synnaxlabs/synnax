@@ -24,5 +24,9 @@ import (
 var Migrations = slices.Concat(
 	[]gorp.Migration{v0.NormalizeKeys, v1.Migration},
 	v2.Migrations,
-	[]gorp.Migration{v2.RangeAliasMigration, v2.TaskRackMigration},
+	[]gorp.Migration{
+		v2.RangeAliasMigration,
+		v2.TaskRackMigration,
+		v2.ArcDirectoryMigration,
+	},
 )
