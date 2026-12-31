@@ -42,6 +42,12 @@ export interface Refit {
   error?: string;
 }
 
+/** How the channels fit the new device, or why the Core refuses the device. */
+interface Judged {
+  fit?: Fit;
+  refusal?: string;
+}
+
 /** What a replace changes, or the port that the Core refuses. */
 interface Plan {
   refit?: task.Refit;
@@ -63,16 +69,17 @@ export const createUseRefit = (
   config: RefitConfig,
   resourceID: (key: string) => resource.ID,
 ): ((pair: Pair | null) => Refit | undefined) => {
-  const { useResult: useFit } = Flux.createRetrieve<Pair, Fit>({
+  const { useResult: useFit } = Flux.createRetrieve<Pair, Judged>({
     name: "Channels of the device",
     retrieve: async ({ client, query: { key, replacement } }) => {
       try {
-        return await retrieveFit(client, config, resourceID(key), replacement);
+        return {
+          fit: await retrieveFit(client, config, resourceID(key), replacement),
+        };
       } catch (e) {
         const err = errors.fromUnknown(e);
-        // The path names a field of the request, which the dialog does not show.
-        if (PathError.matchExact(err)) throw err.error;
-        throw err;
+        if (!PathError.matchExact(err)) throw err;
+        return { refusal: err.error.message };
       }
     },
   });
@@ -93,7 +100,8 @@ export const createUseRefit = (
   const useRefit = (pair: Pair | null): Refit | undefined => {
     const [picksOf, setPicksOf] = useState<Record<string, typeof NO_PICKS>>({});
     const [held, setHeld] = useState<task.Refit>();
-    const { data: fit, status: fitStatus } = useFit(pair);
+    const { data: judged, status: fitStatus } = useFit(pair);
+    const fit = judged?.fit;
     const picks = picksOf[pair?.replacement ?? ""] ?? NO_PICKS;
     const moved = (fit?.lines ?? []).filter(({ key }) => picks[key] != null);
     const newPorts = moved.map(({ key, channel }) => ({ channel, port: picks[key] }));
@@ -111,7 +119,7 @@ export const createUseRefit = (
         effects: [],
         ports: [],
         ready: false,
-        error: failed?.description ?? failed?.message,
+        error: judged?.refusal ?? failed?.description ?? failed?.message,
       };
     const { replacement } = pair;
     const terminalOf = (line: UnfitLine): string | undefined =>
