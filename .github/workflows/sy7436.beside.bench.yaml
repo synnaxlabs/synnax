@@ -1,0 +1,82 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Temporary, on a branch that never merges. A later commit deletes it.
+name: SY-7436 beside commit bench
+on:
+  push:
+    branches: [sy-7436-beside-writes-bench]
+permissions:
+  contents: read
+jobs:
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-build-bot, macos-build-bot]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: fix
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: main
+          ref: 26d3f259a16b8811a3a1c12884d7a3e9ec319437
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: fix/core/go.mod
+          cache: false
+      - name: Build
+        run: |
+          pkg=pkg/distribution/framer/writer
+          cp "fix/core/$pkg/"zz_*_bench_test.go "main/core/$pkg/"
+          for side in main fix; do
+            (cd "$side/core" && go test -c -o "$RUNNER_TEMP/$side.test" "./$pkg")
+          done
+      - name: Specs
+        run: |
+          cd fix/core/pkg/distribution/framer/writer
+          "$RUNNER_TEMP/fix.test" -test.count=1 -ginkgo.no-color > "$RUNNER_TEMP/out.txt" 2>&1 ||
+            echo "suite failed"
+          grep -E '^Ran|Passed|\[FAIL\]|panic:' "$RUNNER_TEMP/out.txt" | sort -u
+          for _ in $(seq 30); do
+            "$RUNNER_TEMP/fix.test" -test.count=1 -ginkgo.no-color \
+              -ginkgo.focus "Commit that waits for its sync" 2>&1 | grep Passed
+          done | sort | uniq -c
+      - name: Bench, five runs of each side in turn
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          cd "$RUNNER_TEMP"
+          uname -a; uptime
+          for run in 1 2 3 4 5; do
+            sides="main fix"
+            if [ $((run % 2)) = 0 ]; then sides="fix main"; fi
+            for side in $sides; do
+              for _ in $(seq 12); do
+                load=$(uptime | sed 's/.*averages*: *//; s/[, ].*//')
+                [ "${load%.*}" -lt 6 ] && break
+                sleep 5
+              done
+              for bench in '^BenchmarkDuringCommit$ 300x' '^BenchmarkDriverFast$ 5x'; do
+                FAST_BOUND_KIB=2048 "./$side.test" -test.run '^$' \
+                  -test.benchtime "${bench#* }" -test.bench "${bench% *}" \
+                  > out.txt 2>&1 || { cat out.txt; exit 1; }
+                grep '^Benchmark' out.txt | sed "s/^/$side $run /"
+              done
+            done
+            uptime
+          done
+      - name: Clean up
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/{main,fix}.test "$RUNNER_TEMP/out.txt"
