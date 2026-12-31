@@ -43,10 +43,18 @@ type Taken struct {
 	Key uint64
 }
 
-// Fills holds the fills that a stream owes its destination. It outlives a reader of the
-// stream, so that the stream also sends the data that arrived late while it was
-// stopped. Fills is safe for concurrent use, and holds its lock only for work in
-// memory.
+// moveBack is a time that the position of a channel must go back to.
+type moveBack struct {
+	to  telem.TimeStamp
+	key uint64
+	// taken is set once a reader moved its position back.
+	taken bool
+}
+
+// Fills holds the fills that a stream owes its destination, and the positions that must
+// go back. It outlives a reader of the stream, so that the stream also sends the data
+// that arrived late while it was stopped. Fills is safe for concurrent use, and holds
+// its lock only for work in memory.
 type Fills struct {
 	mu sync.Mutex
 	// started is false until Start or SetStart. Data stored before then is no part of
@@ -62,7 +70,9 @@ type Fills struct {
 	// one channel neither touch nor overlap.
 	pending map[channel.Key][]telem.TimeRange
 	// taken holds the fills that a reader took and did not confirm, by key.
-	taken   map[uint64]Fill
+	taken map[uint64]Fill
+	// back holds each move back that is not confirmed.
+	back    map[channel.Key]moveBack
 	nextKey uint64
 }
 
@@ -73,23 +83,27 @@ func NewFills(most int) *Fills {
 		most:    most,
 		pending: make(map[channel.Key][]telem.TimeRange),
 		taken:   make(map[uint64]Fill),
+		back:    make(map[channel.Key]moveBack),
 	}
 }
 
 // Start sets the time before which the stream sends nothing, and replaces every fill
-// with owed.
+// with owed. It drops each move back.
 func (f *Fills) Start(start telem.TimeStamp, owed ...Fill) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	clear(f.back)
 	f.begin(start, owed)
 }
 
 // SetStart sets the time before which the stream sends nothing, and keeps the part of
-// each fill from then on. It makes each of them pending again, as Restart does.
+// each fill from then on. It makes each of them pending again, as Restart does. No move
+// back goes past start.
 func (f *Fills) SetStart(start telem.TimeStamp) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.begin(start, toFills(f.all()))
+	f.restartBack()
 }
 
 // begin starts the stream at start with the fills owed. f.mu must be held.
@@ -110,7 +124,7 @@ func (f *Fills) Started() bool {
 }
 
 // Track sets the data channels of the stream, which share the limit of NewFills. It
-// drops the fills of every other channel.
+// drops the fills and the move back of every other channel.
 func (f *Fills) Track(keys channel.Keys) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -124,6 +138,76 @@ func (f *Fills) Track(keys channel.Keys) {
 	maps.DeleteFunc(f.taken, func(_ uint64, t Fill) bool {
 		return !f.keys.Contains(t.Channel)
 	})
+	maps.DeleteFunc(f.back, func(key channel.Key, _ moveBack) bool {
+		return !f.keys.Contains(key)
+	})
+}
+
+// MoveBack makes the stream send again the samples of the channel with key from end on,
+// and none from before its start. Call it when a delete or a loss leaves end as the end
+// of what storage holds: storage does not report a sample from there on as late. It
+// returns false, and does nothing, for a channel that is not tracked and before Start.
+func (f *Fills) MoveBack(key channel.Key, end telem.TimeStamp) (noted bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.started || !f.keys.Contains(key) {
+		return false
+	}
+	to := max(end, f.start)
+	if b, ok := f.back[key]; ok {
+		to = min(to, b.to)
+	}
+	f.nextKey++
+	f.back[key] = moveBack{to: to, key: f.nextKey}
+	return true
+}
+
+// Lower returns positions with each channel moved back that is not confirmed since.
+// Progress saved without it would skip samples after a restart.
+func (f *Fills) Lower(
+	positions map[channel.Key]telem.TimeStamp,
+) map[channel.Key]telem.TimeStamp {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	lowered := maps.Clone(positions)
+	for key, b := range f.back {
+		if pos, ok := lowered[key]; ok {
+			lowered[key] = min(pos, b.to)
+		}
+	}
+	return lowered
+}
+
+// TakeBack returns the positions that must go back, which a later TakeBack does not
+// return again, and what ConfirmBack takes once the destination confirmed them.
+func (f *Fills) TakeBack() (
+	to map[channel.Key]telem.TimeStamp,
+	taken map[channel.Key]uint64,
+) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	to = make(map[channel.Key]telem.TimeStamp)
+	taken = make(map[channel.Key]uint64)
+	for key, b := range f.back {
+		if b.taken {
+			continue
+		}
+		to[key], taken[key] = b.to, b.key
+		b.taken = true
+		f.back[key] = b
+	}
+	return to, taken
+}
+
+// ConfirmBack drops each move back of a TakeBack that no later MoveBack replaced.
+func (f *Fills) ConfirmBack(taken map[channel.Key]uint64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for channelKey, key := range taken {
+		if f.back[channelKey].key == key {
+			delete(f.back, channelKey)
+		}
+	}
 }
 
 // Add adds the part of fill from the start of the stream on, and reports whether that
@@ -223,13 +307,23 @@ func joinNearest(spans []telem.TimeRange) []telem.TimeRange {
 	return slices.Delete(spans, first+1, first+2)
 }
 
-// Restart makes every fill that is not confirmed pending again. A Confirm of a fill
-// taken before Restart does nothing.
+// Restart makes every fill and move back that is not confirmed pending again. A Confirm
+// of a fill taken before Restart does nothing.
 func (f *Fills) Restart() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.pending = f.all()
 	clear(f.taken)
+	f.restartBack()
+}
+
+// restartBack makes each move back pending again, but none past f.start. f.mu must be
+// held.
+func (f *Fills) restartBack() {
+	for key, b := range f.back {
+		b.to, b.taken = max(b.to, f.start), false
+		f.back[key] = b
+	}
 }
 
 // Take returns the pending fills, which a later Take does not return again. It cuts
