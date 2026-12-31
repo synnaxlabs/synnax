@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { connection, installation, MissingCredentialsError } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { cleanup, render, screen } from "@testing-library/react";
@@ -23,6 +24,8 @@ vi.mock("@/session/runtime", async (importOriginal) => {
 import { Auth } from "@/feature/auth";
 import { createCore, createCoreState } from "@/session/core/testutil";
 import { createStatusConsoleWrapper } from "@/testutil";
+
+const client = createTestClient();
 
 const LOGGED_OUT: connection.Status = {
   ...connection.DEFAULT_STATUS,
@@ -59,7 +62,7 @@ describe("the certificate of a Core at login", () => {
       cmd === "core_certificate" ? { state: "unknown", ca: CA } : undefined,
     );
     const { wrapper } = await createStatusConsoleWrapper({
-      client: null,
+      client,
       status: LOGGED_OUT,
       preloadedState: createCoreState([CORE], CORE.key),
     });
