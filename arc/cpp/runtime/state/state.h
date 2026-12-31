@@ -250,9 +250,10 @@ public:
     [[nodiscard]] bool is_output_truthy(size_t output_idx) const;
 
     /// @brief Checks if a series is truthy by examining its last element.
-    /// Empty series are falsy. A series with a last element of zero is falsy.
+    /// Empty series are falsy. A series with a last element of zero is falsy. A series
+    /// of bytes is falsy, since a value that is a series is never a condition.
     [[nodiscard]] static bool is_series_truthy(const x::telem::Series &series) {
-        if (series.empty()) return false;
+        if (series.empty() || series.data_type() == x::telem::BYTES_T) return false;
         const auto last_value = series.at(-1);
         return std::visit(
             []<typename T0>(const T0 &v) -> bool {

@@ -661,14 +661,15 @@ func isSeriesTruthy(s telem.Series) bool {
 }
 
 // slotDataType returns the data type of the series that a value slot of type t holds,
-// and false when t holds none. A channel slot holds channel keys, and a series slot
-// holds samples of its element.
+// and false when t holds none. A channel slot holds channel keys. Each sample of a
+// series slot holds one whole series, as the bytes of its elements.
 func slotDataType(t types.Type) (telem.DataType, bool) {
 	switch {
 	case t.Kind == types.KindChan:
 		return telem.Uint32T, true
 	case t.Kind == types.KindSeries && t.Elem != nil:
-		return slotDataType(*t.Elem)
+		_, ok := t.Elem.ToTelem()
+		return telem.BytesT, ok
 	}
 	return t.ToTelem()
 }

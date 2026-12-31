@@ -467,6 +467,13 @@ TEST(StateTest, IsSeriesTruthy_ZeroValueIsFalsy) {
     EXPECT_FALSE(Node::is_series_truthy(series));
 }
 
+/// @brief it should return false for a value that is a whole series.
+TEST(StateTest, IsSeriesTruthy_WholeSeries) {
+    x::telem::Series series(x::telem::BYTES_T, 0);
+    series.write_bytes("abcdefgh");
+    EXPECT_FALSE(Node::is_series_truthy(series));
+}
+
 /// @brief Test that is_series_truthy returns true for series with non-zero value
 TEST(StateTest, IsSeriesTruthy_NonZeroValueIsTruthy) {
     x::telem::Series series(42.0f);

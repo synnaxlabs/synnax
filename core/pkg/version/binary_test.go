@@ -37,7 +37,7 @@ var _ = Describe("OfBinary", func() {
 		func(ctx SpecContext, v string) {
 			versiontest.WriteBinary(binary, v)
 			Expect(version.OfBinary(ctx, binary)).Error().
-				To(MatchError(binary + " printed no Core version"))
+				To(MatchError("\"" + binary + "\" printed no Core version"))
 		},
 		Entry("no version", ""),
 		Entry("another text", "latest"),

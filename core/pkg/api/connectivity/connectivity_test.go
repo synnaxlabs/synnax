@@ -48,12 +48,14 @@ var _ = Describe("Check", func() {
 		{Path: "/label/create", Keyed: true},
 		{Path: "/label/retrieve"},
 	}
+	large := []bind.LargeRoute{{Path: "/table/dispatch", SizeLimit: 32}}
 	newService := func(lic *license.Service, routes []bind.Route) *connectivity.Service {
 		GinkgoHelper()
 		return MustSucceed(connectivity.NewService(connectivity.ServiceConfig{
 			Identity:   node.Identity,
 			License:    lic,
 			Replayable: func() []bind.Route { return routes },
+			Large:      func() []bind.LargeRoute { return large },
 		}))
 	}
 	check := func(ctx SpecContext, lic *license.Service) connectivity.CheckResponse {
@@ -75,6 +77,7 @@ var _ = Describe("Check", func() {
 		func(ctx SpecContext) {
 			res := check(ctx, openLicense(ctx))
 			Expect(res.ReplayableRoutes).To(Equal(routes))
+			Expect(res.LargeRoutes).To(Equal(large))
 			Expect(res.ReplayableHash).To(HaveLen(16))
 		},
 	)
@@ -88,6 +91,7 @@ var _ = Describe("Check", func() {
 			ReplayableHash: first.ReplayableHash,
 		}))
 		Expect(res.ReplayableRoutes).To(BeNil())
+		Expect(res.LargeRoutes).To(BeNil())
 		Expect(res.ReplayableHash).To(Equal(first.ReplayableHash))
 	})
 
@@ -117,6 +121,26 @@ var _ = Describe("Check", func() {
 		})))
 	})
 
+	It("Should give another hash to another size limit", func(ctx SpecContext) {
+		lic := openLicense(ctx)
+		hash := func(limit int64) string {
+			GinkgoHelper()
+			svc := MustSucceed(connectivity.NewService(connectivity.ServiceConfig{
+				Identity:   node.Identity,
+				License:    lic,
+				Replayable: func() []bind.Route { return routes },
+				Large: func() []bind.LargeRoute {
+					return []bind.LargeRoute{
+						{Path: "/table/dispatch", SizeLimit: limit},
+					}
+				},
+			}))
+			return MustSucceed(svc.Check(ctx, connectivity.CheckRequest{})).
+				ReplayableHash
+		}
+		Expect(hash(32)).ToNot(Equal(hash(64)))
+	})
+
 	It("Should read the routes once", func(ctx SpecContext) {
 		reads := 0
 		svc := MustSucceed(connectivity.NewService(connectivity.ServiceConfig{
@@ -126,6 +150,7 @@ var _ = Describe("Check", func() {
 				reads++
 				return routes
 			},
+			Large: func() []bind.LargeRoute { return large },
 		}))
 		for range 3 {
 			MustSucceed(svc.Check(ctx, connectivity.CheckRequest{}))
@@ -137,7 +162,8 @@ var _ = Describe("Check", func() {
 		b := MustSucceed(json.Marshal(check(ctx, openLicense(ctx))))
 		Expect(string(b)).To(ContainSubstring(
 			`"replayable_routes":[{"path":"/label/create","keyed":true},` +
-				`{"path":"/label/retrieve","keyed":false}]`,
+				`{"path":"/label/retrieve","keyed":false}],` +
+				`"large_routes":[{"path":"/table/dispatch","size_limit":32}]`,
 		))
 	})
 

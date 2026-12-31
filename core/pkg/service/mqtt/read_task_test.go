@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -39,6 +40,7 @@ import (
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap/zapcore"
 )
 
 // field returns the config of one read field, of the kind that ch takes.
@@ -891,7 +893,7 @@ var _ = Describe("Read task", func() {
 			"Should start when the connection closes under its subscribe",
 			func(ctx SpecContext, queued bool, closeConn func(context.Context)) {
 				data := createChannels(ctx, telem.Float64T)
-				held := newHeldSubscribe(queued)
+				held := newHeldCall(subscribeLine, queued)
 				t := newTask(
 					ctx,
 					rackKey,
@@ -915,7 +917,7 @@ var _ = Describe("Read task", func() {
 				Eventually(started).Should(Receive(BeNil()))
 				expectReads(ctx, t, "plant/line10", data[0])
 				// The client blocks a queued subscribe for its write timeout.
-				Eventually(held.returned, 2*heldSubscribeTimeout).Should(BeClosed())
+				Eventually(held.returned, 2*heldCallTimeout).Should(BeClosed())
 			},
 			Entry("for an edit of the broker", false, func(ctx context.Context) {
 				editBroker(ctx, dev, "client_id", "line-10")
@@ -928,6 +930,60 @@ var _ = Describe("Read task", func() {
 				true,
 				func(ctx context.Context) {
 					editBroker(ctx, dev, "client_id", "line-10")
+				},
+			),
+			Entry("for a drop that blocks the client", true, func(context.Context) {
+				broker.dropClients()
+			}),
+		)
+
+		DescribeTable(
+			"Should stop when the connection closes under its unsubscribe",
+			func(ctx SpecContext, queued bool, closeConn func(context.Context)) {
+				data := createChannels(ctx, telem.Float64T, telem.Float64T)
+				held := newHeldCall(unsubscribeLine, queued)
+				ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
+				held.ins = ins
+				factory = held.factory()
+				kept := start(ctx, readConfig(ctx, dev, plainEntry(
+					"plant/kept", field("v", data[0], ""),
+				)))
+				stopping := run(ctx, newTask(
+					ctx,
+					rackKey,
+					mqtt.ReadTaskType,
+					readConfig(ctx, dev, plainEntry(
+						"plant/stopped", field("v", data[1], ""),
+					)),
+				))
+				stopped := make(chan error, 1)
+				go func() {
+					stopped <- stopping.Exec(
+						ctx, task.Command{Type: "stop", Key: "stop"},
+					)
+				}()
+				held.closeUnder(func() {
+					closeConn(ctx)
+					// The next client connects while the old one still blocks.
+					Eventually(broker.connectedIDs).Should(HaveLen(2))
+				})
+				Eventually(stopped).Should(Receive(BeNil()))
+				expectReads(ctx, kept, "plant/kept", data[0])
+				Expect(logs.FilterMessage("failed to unsubscribe").All()).To(BeEmpty())
+				// The client blocks a queued unsubscribe for its write timeout.
+				Eventually(held.returned, 2*heldCallTimeout).Should(BeClosed())
+			},
+			Entry("for an edit of the broker", false, func(ctx context.Context) {
+				editBroker(ctx, dev, "client_id", "line-13")
+			}),
+			Entry("for a dropped connection", false, func(context.Context) {
+				broker.dropClients()
+			}),
+			Entry(
+				"for an edit that blocks the client",
+				true,
+				func(ctx context.Context) {
+					editBroker(ctx, dev, "client_id", "line-13")
 				},
 			),
 			Entry("for a drop that blocks the client", true, func(context.Context) {

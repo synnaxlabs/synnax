@@ -9,10 +9,11 @@
 
 import type { framer, ranger } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { useSpinner } from "@synnaxlabs/lyra/hooks";
+import { useNow, useSpinner } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { compare, type Size, type TimeRange, TimeStamp } from "@synnaxlabs/x";
 import pluralize from "pluralize";
@@ -31,20 +32,21 @@ const LARGEST_FIRST = compare.reverse(
   compare.by<framer.RangeLoss, number>(({ size }) => size.valueOf(), compare.numbers),
 );
 
-const describeSpan = ({ start, end }: TimeRange): string => {
-  const [first, last] = [start, end].map((t) => t.toString("date", "local"));
+const describeSpan = ({ start, end }: TimeRange, now: TimeStamp): string => {
+  const [first, last] = [start, end].map((t) => Telem.Text.formatDate(t, now));
   return first === last ? `on ${first}` : `from ${first} to ${last}`;
 };
 
 const describeSource = (
   { channels, withData, size }: Source,
   stored: TimeRange,
+  now: TimeStamp,
 ): string => {
   const all = pluralize("channel", channels.length, true);
   const holders =
     withData === channels.length ? all : `${withData.toLocaleString()} of ${all}`;
   const saved = `${size.toString("semantic")} of saved data`;
-  return `${holders} with ${saved}, ${describeSpan(stored)}.`;
+  return `${holders} with ${saved}, ${describeSpan(stored, now)}.`;
 };
 
 /** The sizes beside the channels leave out the timestamps that the channels share. */
@@ -102,6 +104,7 @@ export const Outcome = ({
   timeRange,
   ...rest
 }: OutcomeProps): ReactElement => {
+  const now = useNow(Telem.Text.nextMidnight);
   if (timeRange != null && !timeRange.isValid)
     return (
       <SavedData.Outcome>
@@ -117,7 +120,7 @@ export const Outcome = ({
       <SavedData.Outcome>
         <Flex.Box y gap="small">
           <Text.Text>
-            {describeSource(source, source.stored)}
+            {describeSource(source, source.stored, now)}
             {describeTimestamps(source)}
           </Text.Text>
           <Text.Text color={9}>Choose a time to see what will be deleted.</Text.Text>
@@ -125,7 +128,7 @@ export const Outcome = ({
       </SavedData.Outcome>
     );
   }
-  if (loss.error != null)
+  if (loss.error != null && loss.value == null)
     return (
       <SavedData.Outcome>
         <SavedData.Failure error={loss.error} retry={loss.retry} />
@@ -173,6 +176,7 @@ const Losses = ({
   const nothing = taken.size.isZero;
   const ranges = all.ranges.filter(({ key }) => key !== range).sort(LARGEST_FIRST);
   const count = ranges.length + all.hiddenRanges;
+  const drawnByKey = new Map(drawn.map((range) => [range.key, range]));
   const toEnd = timeRange.end.equals(TimeStamp.MAX);
   const whole = toEnd && timeRange.start.equals(TimeStamp.MIN) && !keepRanges;
   const live = toEnd && source != null ? source.live : 0;
@@ -224,27 +228,20 @@ const Losses = ({
           </Text.Text>
         )}
       </SavedData.Total>
-      <SavedData.RangeLosses heading={heading} onHover={onHover}>
+      <SavedData.RangeLosses
+        heading={heading}
+        lines={ranges.map(({ key, name, size }) => ({
+          key,
+          name,
+          timeRange: drawnByKey.get(key)?.timeRange,
+          color: drawnByKey.get(key)?.color,
+          loss: keepRanges ? undefined : size.toString("semantic"),
+        }))}
+        hovered={hovered}
+        onHover={onHover}
+      >
         {count === 0 &&
           (range == null ? "No range loses data." : "No other range loses data.")}
-        {ranges.map(({ key, name, size }) => {
-          const { timeRange, color } = drawn.find((r) => r.key === key) ?? {};
-          return (
-            <SavedData.RangeLine
-              key={key}
-              rangeKey={key}
-              name={name}
-              timeRange={timeRange}
-              color={color}
-              hovered={key === hovered}
-              onHover={onHover}
-            >
-              <Text.Text level="small" color={keepRanges ? 9 : 11}>
-                {keepRanges ? "Kept" : size.toString("semantic")}
-              </Text.Text>
-            </SavedData.RangeLine>
-          );
-        })}
         {all.hiddenRanges > 0 && (
           <Text.Text level="small" color={9} className={CSS.BE(B, "hidden")}>
             {pluralize("range", all.hiddenRanges, true)} that you cannot see
