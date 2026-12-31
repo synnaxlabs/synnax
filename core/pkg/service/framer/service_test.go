@@ -12,6 +12,7 @@ package framer_test
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -859,6 +860,69 @@ var _ = Describe("Service", func() {
 			Expect(framerSvc.DeleteTimeRange(ctx, nil, tr)).
 				To(MatchError(validate.ErrValidation))
 		})
+	})
+
+	Describe("SplitDelete", func() {
+		// open opens a service whose DB holds an entry for each of clocks, the time
+		// channels of v0.62.
+		open := func(ctx SpecContext, clocks channel.Keys) *framer.Service {
+			GinkgoHelper()
+			n := testutil.NewNode(ctx)
+			// The open of the channel service forgets the entries that nothing uses.
+			svc := MustOpen(framer.OpenService(ctx, newFramerConfig(ctx, n)))
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				w := gorp.WrapWriter[channel.Key, *channel.RetiredClock](tx)
+				for _, key := range clocks {
+					if err := w.Set(ctx, &channel.RetiredClock{Key: key}); err != nil {
+						return err
+					}
+				}
+				return nil
+			})).To(Succeed())
+			return svc
+		}
+		// keysFrom returns count keys from first on.
+		keysFrom := func(first, count int) channel.Keys {
+			return lo.Times(count, func(i int) channel.Key {
+				return channel.Key(first + i)
+			})
+		}
+
+		DescribeTable(
+			"Should return groups of at most 500 channels, with the time "+
+				"channels of v0.62 last in groups of their own",
+			func(ctx SpecContext, clocks, others int, sizes ...int) {
+				timing, data := keysFrom(1, clocks), keysFrom(10_001, others)
+				chunks := MustSucceed(open(ctx, timing).
+					SplitDelete(ctx, slices.Concat(timing, data)))
+				Expect(lo.Map(chunks, func(chunk channel.Keys, _ int) int {
+					return len(chunk)
+				})).To(Equal(sizes))
+				Expect(slices.Concat(chunks...)).To(Equal(slices.Concat(data, timing)))
+			},
+			Entry("of data channels only", 0, 1001, 500, 500, 1),
+			Entry(
+				"with room for the time channel in the last group",
+				1,
+				501,
+				500,
+				1,
+				1,
+			),
+			Entry("of many time channels", 501, 1, 1, 500, 1),
+		)
+
+		DescribeTable(
+			"Should return one group of 500 channels or fewer, in their order",
+			func(ctx SpecContext, clocks, others int) {
+				timing := keysFrom(1, clocks)
+				keys := slices.Concat(timing, keysFrom(10_001, others))
+				Expect(open(ctx, timing).SplitDelete(ctx, keys)).
+					To(Equal([]channel.Keys{keys}))
+			},
+			Entry("of 500 with a time channel", 1, 499),
+			Entry("of none", 0, 0),
+		)
 	})
 
 	Describe("DiskUsage", func() {
