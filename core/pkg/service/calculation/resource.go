@@ -84,6 +84,11 @@ func (provider) List(
 	return []resource.Resource{}, nil
 }
 
+// Placed implements resource.Provider. It returns no calculation.
+func (provider) Placed(context.Context, gorp.Snapshot) ([]resource.Placed, error) {
+	return []resource.Placed{}, nil
+}
+
 // Denial implements resource.Denial for calculations. A subject reads a calculation
 // only when it can retrieve the calculation, its output, and each channel that it reads
 // (Denied). An ID that names no calculation needs only itself.

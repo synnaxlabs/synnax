@@ -43,7 +43,6 @@ import {
   type ConsolePreloadedState,
   createConsoleWrapper,
   getIconButton,
-  openContextMenu,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -379,7 +378,12 @@ describe("User.KeySettings", () => {
         <Modals.Stack />
       </>,
     );
-    await openContextMenu(key.name);
+    const more = await screen.findByRole("button", {
+      name: `More actions for ${key.name}`,
+    });
+    await act(async () => {
+      fireEvent.click(more);
+    });
     await clickAndSettle("Delete");
     const confirm = await screen.findByRole("button", { name: "Delete" });
     await act(async () => {

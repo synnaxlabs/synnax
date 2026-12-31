@@ -158,6 +158,10 @@ func (*testService) Match(map[string]any) bool { return false }
 
 func (*testService) RequiresLinks() bool { return false }
 
+func (*testService) Format(string) imex.Format {
+	return imex.Format{Type: resource.TypeChannel, Version: 3}
+}
+
 func (s *testService) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -203,6 +207,8 @@ func (errorService) Match(map[string]any) bool { return false }
 
 func (errorService) RequiresLinks() bool { return false }
 
+func (errorService) Format(string) imex.Format { return imex.Format{} }
+
 func (errorService) Decode(context.Context, imex.Envelope) (imex.Write, error) {
 	return nil, errors.New("importer error: forced failure")
 }
@@ -223,6 +229,8 @@ type noopImporter struct {
 func (noopImporter) Match(map[string]any) bool { return false }
 
 func (n noopImporter) RequiresLinks() bool { return n.required }
+
+func (n noopImporter) Format(string) imex.Format { return imex.Format{Type: n.typ} }
 
 func (n noopImporter) Decode(context.Context, imex.Envelope) (imex.Write, error) {
 	return func(context.Context, gorp.Tx, imex.ImportOptions) (resource.ID, error) {
@@ -285,6 +293,8 @@ var _ imex.Importer = (*moveImporter)(nil)
 func (*moveImporter) Match(map[string]any) bool { return false }
 
 func (*moveImporter) RequiresLinks() bool { return false }
+
+func (*moveImporter) Format(string) imex.Format { return imex.Format{} }
 
 func (m *moveImporter) Decode(context.Context, imex.Envelope) (imex.Write, error) {
 	return func(
@@ -642,6 +652,22 @@ var _ = Describe("Service", func() {
 			))
 			Expect(moves).To(BeFalse())
 			Expect(path).To(BeEmpty())
+		})
+	})
+
+	Describe("Format", func() {
+		It("Should return the format of the importer of the type", func() {
+			Expect(svc.Format(imex.Envelope{Type: string(resource.TypeChannel)})).
+				To(Equal(imex.Format{Type: resource.TypeChannel, Version: 3}))
+		})
+
+		It("Should refuse a type with no importer", func() {
+			Expect(svc.Format(imex.Envelope{Type: "nonexistent"})).Error().To(
+				SatisfyAll(
+					MatchError(ContainSubstring("no importer registered")),
+					MatchError(validate.ErrValidation),
+				),
+			)
 		})
 	})
 

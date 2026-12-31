@@ -17,6 +17,8 @@ const UNSAFE_INTEGER_ERROR =
   "Integers must be from -9007199254740991 to 9007199254740991. Set a larger one " +
   "in the ICD editor.";
 
+const NON_FINITE_ERROR = "Numbers must be finite, as JSON holds no NaN or Infinity";
+
 /** @returns the payload that text parses to, failing the spec when it is refused. */
 const parsed = (format: payload.Format, text: string): icd.Payload => {
   const result = ICD.parseTyped(format, text);
@@ -131,6 +133,19 @@ describe("ICD.parseTyped", () => {
     it("should read a large number with an exponent as a float", () => {
       const fields = jsonFields(parsed("json", '{"gain":1e20}'));
       expect(fields).toMatchObject([{ type: "float", default: 1e20 }]);
+    });
+
+    it.each(['{"gain":1e400}', '{"gain":[1e400]}', '{"a":[{"b":-1e400}]}'])(
+      "should refuse a number past the largest float in %j",
+      (text) => {
+        expect(refused("json", text)).toBe(NON_FINITE_ERROR);
+      },
+    );
+
+    it("should accept a large number inside a string", () => {
+      expect(parsed("json", '{"gain":"1e400"}').fields).toMatchObject([
+        { type: "string", default: "1e400" },
+      ]);
     });
 
     it.each(["not json", "[1]", "1", '"op"', "{}"])("should refuse %j", (text) => {
@@ -252,6 +267,20 @@ describe("ICD.formatTyped", () => {
     delete p.fields[1].default;
     expect(ICD.formatTyped(p)).toBeNull();
   });
+
+  it.each(["NaN", "Infinity", "-Infinity"])(
+    "should give null for a JSON float field whose default is %s",
+    (fallback) => {
+      const gain = icd.jsonFieldZ.parse({
+        name: "gain",
+        pointer: "/gain",
+        type: "float",
+        default: fallback,
+      });
+      const p = icd.jsonPayloadZ.parse({ format: "json", fields: [gain] });
+      expect(ICD.formatTyped(p)).toBeNull();
+    },
+  );
 
   it("should give null for a JSON field with no default", () => {
     const op = icd.jsonFieldZ.parse({ name: "op", pointer: "/op", type: "string" });

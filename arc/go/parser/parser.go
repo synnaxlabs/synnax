@@ -51,6 +51,10 @@ type Config struct {
 	// as a v0.62 Core with channel name validation off did. Only the upgrade of the
 	// text of such a Core sets it.
 	AllowDashedNames bool
+	// FreeLines reads a line end as a space, as a v0.62 Core did: an item continues on
+	// the next line where it can, and items can share a line. Only the upgrade of the
+	// text of such a Core sets it. Without it, the parse is the same for now.
+	FreeLines bool
 }
 
 // ConfigOf returns the effective config from a variadic list: the last entry, or the
@@ -260,9 +264,8 @@ func unwrapRange(r protocol.Range, end protocol.Position) protocol.Range {
 	}
 }
 
-// parseWithContext executes the parsing with proper error handling.
-// It sets up the lexer, parser, and error listener, then invokes the provided
-// parse function to generate the appropriate parse tree node.
+// parseWithContext parses source with parseFn. When a syntax error comes from a
+// reserved word that source uses as a name, it returns only the errors for such words.
 func parseWithContext[T any](
 	source string,
 	cfg Config,
@@ -270,11 +273,42 @@ func parseWithContext[T any](
 	bodyStart int,
 	parseFn func(*ArcParser) T,
 ) (T, *diagnostics.Diagnostics) {
+	result, f, diag := parseSource(source, cfg, position, bodyStart, parseFn)
+	if diag == nil || f.token == nil {
+		return result, diag
+	}
+	at := position
+	if position != nil {
+		// The text that reservedNames parses can be longer than source.
+		end := utf8.RuneCountInString(source)
+		at = func(index int) (int, int) { return position(min(index, end)) }
+	}
+	names := reservedNames(source, f, func(source string) (bool, failure) {
+		_, f, diag := parseSource(source, cfg, at, bodyStart, parseFn)
+		return diag == nil, f
+	})
+	if len(names) > 0 {
+		return result, &names
+	}
+	return result, diag
+}
+
+// parseSource sets up the lexer, the parser, and the error listener, and then invokes
+// parseFn to generate the parse tree node. It also returns the place of the first
+// syntax error. The failure has the tokens of source with no error too, and none when
+// source does not reach the parse.
+func parseSource[T any](
+	source string,
+	cfg Config,
+	position Position,
+	bodyStart int,
+	parseFn func(*ArcParser) T,
+) (T, failure, *diagnostics.Diagnostics) {
 	var zeroT T
 	diag := &diagnostics.Diagnostics{}
 	if len(source) > maxSourceSize {
 		diag.Add(sizeDiagnostic(source))
-		return zeroT, diag
+		return zeroT, failure{}, diag
 	}
 	var (
 		lexer              = newLexer(source, cfg, bodyStart)
@@ -294,11 +328,11 @@ func parseWithContext[T any](
 	stream := antlr.NewCommonTokenStream(tokens, 0)
 	stream.Fill()
 	if exceeded := checkNesting(stream); exceeded != nil {
-		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
+		return zeroT, failure{}, &diagnostics.Diagnostics{exceeded.diagnostic()}
 	}
 	all := stream.GetAllTokens()
 	if gaps := append(parenGaps(all), braceGaps(all)...); len(gaps) > 0 {
-		return zeroT, &gaps
+		return zeroT, failure{}, &gaps
 	}
 	markCallParens(stream.GetAllTokens())
 	MarkStructBraces(stream.GetAllTokens())
@@ -309,15 +343,15 @@ func parseWithContext[T any](
 		result, exceeded = parseExact(stream, limit, errLis, parseFn)
 	}
 	if exceeded != nil {
-		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
+		return zeroT, failure{}, &diagnostics.Diagnostics{exceeded.diagnostic()}
 	}
 	if diag.Ok() {
 		checkEnd(stream, errLis)
 	}
 	if !diag.Ok() {
-		return zeroT, diag
+		return zeroT, failure{token: errLis.first, tokens: stream.GetAllTokens()}, diag
 	}
-	return result, nil
+	return result, failure{tokens: stream.GetAllTokens()}, nil
 }
 
 // checkEnd reports a syntax error to errLis when a parse of stream stopped before EOF.
@@ -343,7 +377,7 @@ func checkEnd(stream *antlr.CommonTokenStream, errLis antlr.ErrorListener) {
 func parseExact[T any](
 	stream *antlr.CommonTokenStream,
 	limit *depthLimit,
-	errLis antlr.ErrorListener,
+	errLis *errorListener,
 	parseFn func(*ArcParser) T,
 ) (T, *depthExceeded) {
 	var (
@@ -357,13 +391,32 @@ func parseExact[T any](
 	result, exceeded := parseWithinLimit(parser, limit, parseFn)
 	if exceeded == nil && sllErr.reported {
 		stream.Seek(0)
-		parser.SetTokenStream(stream)
+		errLis.reach = &reachStream{CommonTokenStream: stream}
+		parser.SetTokenStream(errLis.reach)
 		parser.RemoveErrorListeners()
 		parser.AddErrorListener(errLis)
 		parser.GetInterpreter().SetPredictionMode(antlr.PredictionModeLL)
 		result, exceeded = parseWithinLimit(parser, limit, parseFn)
 	}
 	return result, exceeded
+}
+
+// reachStream records how far the newest prediction reads.
+type reachStream struct {
+	*antlr.CommonTokenStream
+	// farthest is the index of the last token that the prediction reads.
+	farthest int
+}
+
+// Mark starts a prediction.
+func (s *reachStream) Mark() int {
+	s.farthest = s.Index()
+	return s.CommonTokenStream.Mark()
+}
+
+func (s *reachStream) Consume() {
+	s.CommonTokenStream.Consume()
+	s.farthest = max(s.farthest, s.Index())
 }
 
 // parseWithinLimit runs parseFn, returning the depth limit's panic as exceeded.
@@ -411,6 +464,10 @@ type errorListener struct {
 	// position, when set, maps a line and column the lexer counts to the enclosing
 	// source.
 	position func(line, column int) (int, int)
+	// first is the token of the first syntax error, nil when there is none.
+	first antlr.Token
+	// reach is the stream of the parse, nil when no parser reads it.
+	reach *reachStream
 }
 
 // positionedTokens gives each token the position of its first rune in an enclosing
@@ -457,7 +514,7 @@ func (e *errorListener) SyntaxError(
 	line,
 	column int,
 	msg string,
-	_ antlr.RecognitionException,
+	cause antlr.RecognitionException,
 ) {
 	if e.position != nil {
 		line, column = e.position(line, column)
@@ -468,6 +525,13 @@ func (e *errorListener) SyntaxError(
 	)
 	if hint := e.pathHint(recognizer, offending); hint != "" {
 		d = d.WithNote(hint)
+	} else if t, ok := offending.(antlr.Token); ok && e.Empty() {
+		e.first = t
+		// A prediction with full context reports its first token, not the token that no
+		// alternative accepts.
+		if _, ok := cause.(*antlr.NoViableAltException); ok && e.reach != nil {
+			e.first = e.reach.Get(e.reach.farthest)
+		}
 	}
 	e.Add(d)
 }

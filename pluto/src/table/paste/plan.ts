@@ -113,7 +113,7 @@ export const planOf = (
       changes.push(table.setCell({ cell: { key, config: next } }));
       if (lost.length > 0) losses.push({ x, y, lost });
       if (next.variant === config.variant) return;
-      const { minWidth: width = 0 } = Cell.REGISTRY[next.variant];
+      const width = Cell.minWidthOf(next);
       needs.push(Merge.needOf(merges, grown.columns, key, { x, width }));
     };
     if (config.variant === "text") {
