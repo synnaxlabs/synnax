@@ -154,6 +154,35 @@ var _ = Describe("Metadata", Ordered, func() {
 			To(Equal([]metadata.Pair{{Range: r.Key, Key: "key", Value: "a"}}))
 	})
 
+	It("Should name the position and the key of a pair that exists", func(
+		ctx SpecContext,
+	) {
+		r := &ranger.Range{Name: "Range", TimeRange: telem.NewRangeSeconds(5, 10)}
+		Expect(rangerSvc.NewWriter(tx).Create(ctx, r)).To(Succeed())
+		w := metadataSvc.NewWriter(tx)
+		Expect(w.Create(ctx, metadata.Pair{Range: r.Key, Key: "owner", Value: "a"})).
+			To(Succeed())
+		err := w.Create(
+			ctx,
+			metadata.Pair{Range: r.Key, Key: "shift", Value: "b"},
+			metadata.Pair{Range: r.Key, Key: "owner", Value: "c"},
+		)
+		Expect(err).To(BeAssignableToTypeOf(validate.PathError{}))
+		Expect(err).To(MatchError("1.key: owner already exists"))
+	})
+
+	It("Should name the second position of a key that a request repeats", func(
+		ctx SpecContext,
+	) {
+		r := &ranger.Range{Name: "Range", TimeRange: telem.NewRangeSeconds(5, 10)}
+		Expect(rangerSvc.NewWriter(tx).Create(ctx, r)).To(Succeed())
+		Expect(metadataSvc.NewWriter(tx).Create(
+			ctx,
+			metadata.Pair{Range: r.Key, Key: "owner", Value: "a"},
+			metadata.Pair{Range: r.Key, Key: "owner", Value: "b"},
+		)).To(MatchError("1.key: owner already exists"))
+	})
+
 	It("Should reject a pair on a range that does not exist", func(ctx SpecContext) {
 		missing := uuid.New()
 		err := metadataSvc.NewWriter(tx).Create(ctx, []metadata.Pair{

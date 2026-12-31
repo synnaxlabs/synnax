@@ -9,9 +9,14 @@
  * included in the file licenses/APL.txt.
  */
 
-/* The label column fits the longest label, so it holds still as fields show and hide. */
+/* The label column has one width, so nothing moves as fields show and hide. The longest
+   label, "Certificate authority", ends in the gap before its control. The label of a
+   later field in a row, such as Port, sits close to its control. In a narrow window, the
+   fields that share a line go under each other. */
 .console-device-connect-frame {
-    --pluto-form-label-column: minmax(18rem, max-content);
+    --pluto-form-label-column: 18rem;
+    --pluto-form-row-label-gap: 2rem;
 
+    container: form / inline-size;
     width: 155rem;
 }

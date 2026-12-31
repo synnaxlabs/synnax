@@ -9,6 +9,7 @@
 
 import {
   channel,
+  DataType,
   framer,
   group,
   label,
@@ -19,16 +20,18 @@ import {
   type Synnax,
 } from "@synnaxlabs/client";
 import {
+  createRequestHold,
   createTestClient,
   failRequests,
   holdRequests,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
-import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { createTestLabel, createTestLabelName } from "@/platform/label/testutil";
 import {
@@ -181,17 +184,34 @@ const captureStatuses = (): Captured => {
   return { extra, statuses: () => statuses };
 };
 
+/**
+ * Matches the lead, then the time a day after the dialog opened or a day after now. The
+ * Core gives a new rule a day from its preview, and a minute or midnight can pass
+ * between the open and the preview.
+ */
+const startsInADay = (lead: string, opened: TimeStamp): RegExp => {
+  const names = [opened, TimeStamp.now()].map((from) => {
+    const starts = from.add(TimeSpan.DAY);
+    const day = Telem.Text.describeDay(starts, opened).toLowerCase();
+    return `${day} at ${Telem.Text.formatTime(starts, TimeSpan.MINUTE)}`;
+  });
+  return new RegExp(`^${lead} (${names.join("|")})`);
+};
+
 describe("useRuleModal", () => {
   it("should create a rule that starts in a day and spares each range", async () => {
     const { ch } = await createTestSavedData(client);
     const target = targetOf(ch);
     const { extra, statuses } = captureStatuses();
-    await open(target, { extra });
+    const opened = TimeStamp.now();
+    await open(target, { extra, clock: () => opened });
     expect(await screen.findByText("Nothing is deleted")).toBeTruthy();
     expect(isDisabled(findButton("Create rule"))).toBe(true);
     await pick(AGE, "30 days");
     expect(await screen.findByText("160 B")).toBeTruthy();
-    expect(await screen.findByText(/^will be deleted tomorrow at/)).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByText(startsInADay("will be deleted", opened))).toBeTruthy(),
+    );
     await press("Create rule");
     const { keep, keepLonger } = await findRule(target);
     expect(keep?.equals(TimeSpan.days(30))).toBe(true);
@@ -202,7 +222,7 @@ describe("useRuleModal", () => {
           variant: "success",
           name: ch.name,
           message: "Saved retention rule",
-          description: expect.stringMatching(/^Starts to delete tomorrow at/),
+          description: expect.stringMatching(startsInADay("Starts to delete", opened)),
         }),
       ),
     );
@@ -652,6 +672,25 @@ describe("useRuleModal", () => {
     expect((await findRule(target)).keepLonger).toEqual([]);
   });
 
+  it("should name no range while the Core keeps its data", async () => {
+    const ch = await client.channels.create({
+      name: uniqueName("edge"),
+      dataType: DataType.FLOAT64,
+    });
+    // A new rule starts in a day, and the Core rounds its limit down to a full day.
+    const limit = TimeStamp.now().sub(TimeSpan.days(29)).truncate(TimeSpan.DAY);
+    const time = [1, 2].map((second) => limit.add(TimeSpan.seconds(second)));
+    await client.write(time[0], { time, [ch.key]: [1, 2] });
+    await createTestRange(client, {
+      timeRange: new TimeRange(limit, limit.add(TimeSpan.seconds(3))),
+    });
+    const target = targetOf(ch);
+    await createRule(target, { keep: TimeSpan.days(30), keepLonger: [] });
+    await open(target);
+    expect(await screen.findByText("Nothing to delete")).toBeTruthy();
+    expect(screen.getByText("No range loses data.")).toBeTruthy();
+  });
+
   it("should leave out of a range the timestamps that another channel uses", async () => {
     const { ch, at, between } = await createTestSavedData(client);
     const names = [uniqueName("one"), uniqueName("other")];
@@ -901,6 +940,34 @@ describe("useRuleModal", () => {
     expect(await screen.findByText("128 B")).toBeTruthy();
   });
 
+  it("should show the size after a range changes once the Core saves it", async () => {
+    const { ch, between } = await createTestSavedData(client);
+    const range = await createTestRange(client, { timeRange: between(3, 5) });
+    const hold = createRequestHold((t) => t.endsWith("/range/dispatch"));
+    const previewed = vi.fn();
+    const slow = createTestClient({
+      middleware: [
+        hold.middleware,
+        async (ctx, next) => {
+          const res = await next(ctx);
+          if (ctx.target.endsWith("/retention/rule/preview")) previewed();
+          return res;
+        },
+      ],
+    });
+    await open(targetOf(ch), { client: slow });
+    await pick(AGE, "30 days");
+    expect(await screen.findByText("128 B")).toBeTruthy();
+    hold.engage();
+    previewed.mockClear();
+    const resized = slow.ranges.setTimeRange(range.key, between(3, 7));
+    // The dialog reads the size that the Core held before.
+    await waitFor(() => expect(previewed).toHaveBeenCalled());
+    hold.release();
+    await resized;
+    expect(await screen.findByText("96 B")).toBeTruthy();
+  });
+
   it("should follow a change to the rule of the folder that the user picked", async () => {
     const folder = await createFolder();
     const { ch } = await createTestSavedData(client, { group: folder.id.key });
@@ -1004,12 +1071,13 @@ describe("useRuleModal", () => {
     await open(targetOf(ch));
     await pick(AGE, "30 days");
     expect(await screen.findByText("Failed to preview the rule")).toBeTruthy();
-    expect(screen.getByText("the records are gone")).toBeTruthy();
+    expect(screen.getByText("The records are gone")).toBeTruthy();
     expect(isDisabled(findButton("Create rule"))).toBe(true);
     fails = false;
     fireEvent.click(findButton("Try again"));
-    expect(await screen.findByText(/^will be deleted tomorrow at/)).toBeTruthy();
-    expect(isDisabled(findButton("Create rule"))).toBe(false);
+    await waitFor(() => expect(isDisabled(findButton("Create rule"))).toBe(false));
+    expect(await screen.findByText("160 B")).toBeTruthy();
+    expect(screen.queryByText("Failed to preview the rule")).toBeNull();
   });
 
   it("should say why it cannot read the saved data, and read again", async () => {

@@ -54,6 +54,10 @@ inline Base Base::parse(x::json::Parser parser) {
             "writes",
             std::vector<::synnax::channel::Key>{}
         ),
+        .units = parser.field<std::vector<::synnax::channel::UnitUse>>(
+            "units",
+            std::vector<::synnax::channel::UnitUse>{}
+        ),
     };
     static const std::regex handle_pattern(R"re(^([A-Za-z_][A-Za-z0-9_]*)?$)re");
     if (!parser.field_has_err("handle") &&
@@ -76,6 +80,7 @@ inline x::json::json Base::to_json() const {
     j["handle"] = this->handle;
     j["reads"] = this->reads;
     j["writes"] = this->writes;
+    j["units"] = x::json::to_array(this->units);
     return j;
 }
 
@@ -129,6 +134,10 @@ inline Calculation Calculation::parse(x::json::Parser parser) {
         .channel = parser.field<::synnax::channel::Key>("channel"),
         .primary = parser.field<::synnax::channel::Key>("primary"),
         .program = parser.field<::arc::program::Program>("program"),
+        .program_units = parser.field<std::vector<::synnax::channel::UnitUse>>(
+            "program_units",
+            std::vector<::synnax::channel::UnitUse>{}
+        ),
         .cumulative = parser.field<bool>("cumulative", false),
     };
 }
@@ -138,6 +147,7 @@ inline x::json::json Calculation::to_json() const {
     j["channel"] = this->channel;
     j["primary"] = this->primary;
     j["program"] = this->program.to_json();
+    j["program_units"] = x::json::to_array(this->program_units);
     j["cumulative"] = this->cumulative;
     return j;
 }
@@ -257,6 +267,10 @@ inline AutomationArc AutomationArc::parse(x::json::Parser parser) {
     AutomationArc result;
     static_cast<Base &>(result) = Base::parse(parser);
     result.program = parser.field<std::optional<::arc::program::Program>>("program");
+    result.program_units = parser.field<std::vector<::synnax::channel::UnitUse>>(
+        "program_units",
+        std::vector<::synnax::channel::UnitUse>{}
+    );
     result.changes = parser.field<std::vector<Change>>(
         "changes",
         std::vector<Change>{}
@@ -269,6 +283,7 @@ inline x::json::json AutomationArc::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = Base::to_json(); parent.is_object()) j.update(parent);
     if (this->program.has_value()) j["program"] = this->program->to_json();
+    j["program_units"] = x::json::to_array(this->program_units);
     j["changes"] = x::json::to_array(this->changes);
     j["type"] = this->type;
     return j;

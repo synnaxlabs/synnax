@@ -895,7 +895,7 @@ const reasonOf = (err: unknown, step: Step, spec: ChangeSpec): string => {
     // The text of any other path keeps it, since it can point into an imported file.
     const path = err.path.join(".");
     const { message } = err.error;
-    if (/^\d+$/.test(path)) return strings.capitalize(message);
+    if (/^\d+$/.test(path)) return strings.startSentence(message);
     if (/^(\d+\.)?handle$/.test(path)) return Flux.refusalText("handle", message);
   }
   const { description } = Status.fromException(err, "");
@@ -1388,7 +1388,6 @@ const Group = ({
   const pickCount = checkable.length;
   const pickedCount = checkable.filter((e) => picks[e.key] === "delete").length;
   const scrolls = entries.length > DISPLAY_ITEMS;
-  const scrollsClass = scrolls && CSS.M("scrolls");
   const choices = pickable && entries.some((e) => isPickable(e.entry));
   const toggled = entries.filter((e) => toggles(toggle, e.entry));
   const checkedCount =
@@ -1412,7 +1411,12 @@ const Group = ({
       className={CSS.cls(CSS.BE("impact", "group"), choices && CSS.M("choices"))}
       aria-label={title}
     >
-      <Header.Group size="large" open={open} onOpenChange={setOpen}>
+      <Header.Group
+        size="large"
+        open={open}
+        onOpenChange={setOpen}
+        className={CSS.BE("impact", "heading")}
+      >
         {title}
         <Text.Text level="tiny" color={9}>
           {entries.length}
@@ -1424,7 +1428,7 @@ const Group = ({
           align="center"
           justify="end"
           gap="small"
-          className={CSS.cls(CSS.BE("impact", "all"), scrollsClass)}
+          className={CSS.BE("impact", "all")}
         >
           <Check
             label="Delete all too"
@@ -1446,7 +1450,7 @@ const Group = ({
           align="center"
           justify="end"
           gap="small"
-          className={CSS.cls(CSS.BE("impact", "all"), scrollsClass)}
+          className={CSS.BE("impact", "all")}
         >
           <Check
             label={`${toggle.label} all`}
@@ -1719,23 +1723,12 @@ const Dialog = ({
   }, [done, unseenSlow, listing, close]);
   // The modal stays pending until the first plan arrives or the spinner shows, so a
   // plan inside the spinner delay opens the dialog at its final size, and a change that
-  // touches nothing draws no modal at all. Lyra places a modal by its size, so it shows
-  // two frames later, once that place settles. Once shown, it stays shown, also while a
+  // touches nothing draws no modal at all. Once shown, it stays shown, also while a
   // retry plans again.
   const ready = (view != null && !unseen) || planError != null || listing || unseenSlow;
-  const [painted, setPainted] = useState(false);
-  useEffect(() => {
-    if (!ready || painted) return;
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => setPainted(true));
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
-    };
-  }, [ready, painted]);
-  const drawn = Modals.usePending(!painted);
+  const [opened, setOpened] = useState(false);
+  if (ready && !opened) setOpened(true);
+  const drawn = Modals.usePending(!opened);
   const updating = useSpinner(planning && view != null);
   const plural = names.length > 1;
   // After the Core refused a stale plan, the text names the records as they are now.

@@ -120,7 +120,7 @@ stand.trig -> f()
 		_, diagnostics := analyze(ctx, "stand.pt_02 -> stand.valve_cmd")
 		Expect(*diagnostics).To(ContainElement(HaveField(
 			"Message",
-			"stand.pt_02 does not exist",
+			"channel stand.pt_02 does not exist",
 		)), diagnostics.String())
 	})
 
@@ -130,7 +130,7 @@ stand.trig -> f()
 		_, diagnostics := analyze(ctx, "authority.pt_01 -> stand.valve_cmd")
 		Expect(*diagnostics).To(ContainElement(HaveField(
 			"Message",
-			"authority.pt_01 does not exist",
+			"channel authority.pt_01 does not exist",
 		)), diagnostics.String())
 		Expect(diagnostics.String()).To(SatisfyAll(
 			ContainSubstring("note: to name a channel, write 'authority.pt_01'"),

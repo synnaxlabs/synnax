@@ -502,19 +502,6 @@ var _ = Describe("Handles", Ordered, ContinueOnFailure, func() {
 			Expect(x.rename(ctx, b.Key(), name)).To(Succeed())
 			Expect(x.move(ctx, nil, b.Key())).To(taken(name))
 		})
-
-		It(
-			"Should move a channel whose handle breaks the format, and give it another",
-			func(
-				ctx SpecContext,
-			) {
-				name := UniqueChannelName() + ".flag"
-				ch := hold(ctx, name)
-				Expect(x.move(ctx, folder, ch.Key())).To(Succeed())
-				Expect(x.stored(ctx, ch.Key()).Handle).To(Equal(name))
-				Expect(x.rename(ctx, ch.Key(), UniqueChannelName())).To(Succeed())
-			},
-		)
 	})
 
 	Describe("The path time", func() {

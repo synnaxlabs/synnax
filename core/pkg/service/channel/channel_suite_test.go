@@ -246,14 +246,14 @@ func (x fixture) tryFolder(
 	return x.createFolder(ctx, group.Group{Name: name}, parent)
 }
 
-// tryHandle creates a channel folder as tryFolder does, with the handle given and no
-// name, so that a taken handle fails.
+// tryHandle creates a channel folder as tryFolder does, with the handle given, so that a
+// taken handle fails.
 func (x fixture) tryHandle(
 	ctx context.Context,
 	handle string,
 	parent *group.Key,
 ) (group.Group, error) {
-	return x.createFolder(ctx, group.Group{Handle: handle}, parent)
+	return x.createFolder(ctx, group.Group{Name: handle, Handle: handle}, parent)
 }
 
 func (x fixture) createFolder(

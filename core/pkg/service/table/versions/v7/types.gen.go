@@ -596,7 +596,7 @@ type Cell struct {
 	Align *spatial.LocationXY `json:"align,omitzero" msgpack:"align,omitempty"`
 	// Merge is the same for each cell of a merged cell. The cells that share it show as
 	// one cell when they fill a rectangle and only the first one has content. Else each
-	// one shows on its own.
+	// one shows on its own. A cell added among them needs the same value to join them.
 	Merge *string `json:"merge,omitzero" msgpack:"merge,omitempty"`
 }
 

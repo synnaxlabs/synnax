@@ -14,6 +14,7 @@ import { Channel } from "@/channel";
 import { after } from "@/table/after";
 import { Cell } from "@/table/cells";
 import { namesAfter, textAfter } from "@/table/fill/series";
+import { lookOf } from "@/table/format";
 import { clearCopy, ENDS, type Growth, insert } from "@/table/insert";
 import { blockOf, layoutOf } from "@/table/layout";
 import { Merge } from "@/table/merge";
@@ -239,8 +240,7 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
         x,
         y,
         config,
-        fillColor: source.fillColor,
-        align: source.align,
+        ...lookOf(source),
         borders: linesOf(
           { cell: source, index: start[dir] + from, count: size },
           { cell: target, index: start[dir] + to, count: sizeOf(grown) },

@@ -14,6 +14,7 @@ import { Component } from "@synnaxlabs/lyra/component";
 import type { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
+import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement, ReactNode } from "react";
@@ -21,6 +22,7 @@ import type { ReactElement, ReactNode } from "react";
 import { DELETED_TEXT, useDeleted } from "@/channel/Deleted";
 import { Folder } from "@/channel/Folder";
 import { HaulPreview } from "@/channel/HaulPreview";
+import { useMenu } from "@/channel/menu";
 import { type ListQuery, useList, type UseListReturn } from "@/channel/queries";
 import { resolveIcon } from "@/channel/resolveIcon";
 import { HAUL_TYPE } from "@/channel/types";
@@ -92,6 +94,13 @@ const withDefaults = <P extends { className?: string }>(
   className: CSS.cls(TRIGGER_CLASS, props?.className),
 });
 
+// The menu of a channel, for the options of a select and for its chosen channels.
+const useChannelMenu = (): Menu.ContextMenuProps["menu"] => {
+  const menu = useMenu();
+  if (menu == null) return undefined;
+  return ({ keys }) => menu({ keys: keys.map(Number) });
+};
+
 const ChannelTag = (props: Select.MultipleTagProps<channel.Key>): ReactElement => {
   const deleted = useDeleted(props.itemKey);
   return <Select.MultipleTag {...props} missing={deleted ? DELETED_TEXT : undefined} />;
@@ -105,6 +114,7 @@ export const SelectMultiple = ({
   triggerProps,
   ...rest
 }: SelectMultipleProps): ReactElement => {
+  const menu = useChannelMenu();
   const { data, getItem, subscribe, status, more, search, matches } = useList({
     query: withPaths(query),
     filter,
@@ -116,7 +126,9 @@ export const SelectMultiple = ({
       onSearch={search}
       status={status}
       icon={<Icon.Channel />}
-      triggerProps={withDefaults(matches, triggerProps)}
+      triggerProps={{ menu, ...withDefaults(matches, triggerProps) }}
+      menu={menu}
+      closeOnMenuItem
       renderTag={channelTag}
       {...rest}
       resourceName="channel"
@@ -144,6 +156,7 @@ export const SelectSingle = ({
   ...rest
 }: SelectSingleProps): ReactElement => {
   const deleted = useDeleted(rest.value ?? 0);
+  const menu = useChannelMenu();
   const { data, getItem, subscribe, status, more, search, matches } = useList({
     query: withPaths(query),
     filter,
@@ -156,10 +169,13 @@ export const SelectSingle = ({
       haulType={HAUL_TYPE}
       icon={<Icon.Channel />}
       triggerProps={{
+        menu,
         renderEndContent: renderTriggerFolder,
         ...withDefaults(matches, triggerProps),
         ...(deleted && { placeholder: DELETED_TEXT }),
       }}
+      menu={menu}
+      closeOnMenuItem
       {...rest}
       data={data}
       getItem={getItem}

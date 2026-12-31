@@ -20,6 +20,7 @@ import (
 	textpb "github.com/synnaxlabs/arc/text/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelpb "github.com/synnaxlabs/synnax/pkg/service/channel/pb"
 	statuspb "github.com/synnaxlabs/synnax/pkg/service/status/pb"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
@@ -35,6 +36,10 @@ func BaseToPB(r arc.Base) (*Base, error) {
 	if err != nil {
 		return nil, err
 	}
+	unitsVal, err := channelpb.UnitUsesToPB(r.Units)
+	if err != nil {
+		return nil, err
+	}
 	pb := &Base{
 		Name:   r.Name,
 		Handle: r.Handle,
@@ -42,6 +47,7 @@ func BaseToPB(r arc.Base) (*Base, error) {
 		Writes: lo.Map(r.Writes, func(v channel.Key, _ int) uint32 { return uint32(v) }),
 		Key:    r.Key.String(),
 		Source: sourceVal,
+		Units:  unitsVal,
 	}
 	if r.Folder != nil {
 		v := r.Folder.String()
@@ -70,6 +76,10 @@ func BaseFromPB(pb *Base) (arc.Base, error) {
 		if err != nil {
 			return arc.Base{}, err
 		}
+	}
+	r.Units, err = channelpb.UnitUsesFromPB(pb.Units)
+	if err != nil {
+		return arc.Base{}, err
 	}
 	r.Name = pb.Name
 	r.Handle = pb.Handle
@@ -403,11 +413,16 @@ func CalculationToPB(r arc.Calculation) (*Calculation, error) {
 	if err != nil {
 		return nil, err
 	}
+	programUnitsVal, err := channelpb.UnitUsesToPB(r.ProgramUnits)
+	if err != nil {
+		return nil, err
+	}
 	pb := &Calculation{
-		Channel:    uint32(r.Channel),
-		Primary:    uint32(r.Primary),
-		Cumulative: r.Cumulative,
-		Program:    programVal,
+		Channel:      uint32(r.Channel),
+		Primary:      uint32(r.Primary),
+		Cumulative:   r.Cumulative,
+		Program:      programVal,
+		ProgramUnits: programUnitsVal,
 	}
 	return pb, nil
 }
@@ -428,6 +443,10 @@ func CalculationFromPB(pb *Calculation) (arc.Calculation, error) {
 		if err != nil {
 			return arc.Calculation{}, err
 		}
+	}
+	r.ProgramUnits, err = channelpb.UnitUsesFromPB(pb.ProgramUnits)
+	if err != nil {
+		return arc.Calculation{}, err
 	}
 	r.Channel = channel.Key(pb.Channel)
 	r.Primary = channel.Key(pb.Primary)
@@ -582,12 +601,17 @@ func GraphSourcesFromPB(pbs []*SourceGraphPayload) ([]arc.GraphSource, error) {
 
 // AutomationArcToPB converts AutomationArc to ArcAutomationPayload.
 func AutomationArcToPB(r arc.AutomationArc) (*ArcAutomationPayload, error) {
+	programUnitsVal, err := channelpb.UnitUsesToPB(r.ProgramUnits)
+	if err != nil {
+		return nil, err
+	}
 	changesVal, err := ChangesToPB(r.Changes)
 	if err != nil {
 		return nil, err
 	}
 	pb := &ArcAutomationPayload{
-		Changes: changesVal,
+		ProgramUnits: programUnitsVal,
+		Changes:      changesVal,
 	}
 	if r.Program != nil {
 		var err error
@@ -606,6 +630,10 @@ func AutomationArcFromPB(pb *ArcAutomationPayload) (arc.AutomationArc, error) {
 		return r, nil
 	}
 	var err error
+	r.ProgramUnits, err = channelpb.UnitUsesFromPB(pb.ProgramUnits)
+	if err != nil {
+		return arc.AutomationArc{}, err
+	}
 	r.Changes, err = ChangesFromPB(pb.Changes)
 	if err != nil {
 		return arc.AutomationArc{}, err

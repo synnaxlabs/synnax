@@ -12,6 +12,8 @@ package sift_test
 import (
 	"context"
 	"fmt"
+	"path"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -26,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -114,6 +117,34 @@ var _ = Describe("Late data", func() {
 		)
 		put(w, times...)
 		Expect(w.Close()).To(Succeed())
+	}
+
+	// remove deletes the samples of ch from one time to before another.
+	remove := func(ctx context.Context, from, to int) {
+		GinkgoHelper()
+		Expect(framerSvc.DeleteTimeRange(
+			ctx, channel.Keys{ch.Key()}, at(from).Range(at(to)),
+		)).To(Succeed())
+	}
+
+	// segmentFiles returns each segment file, relative to the folder of Cesium.
+	segmentFiles := func() []string {
+		GinkgoHelper()
+		var files []string
+		for _, dir := range MustSucceed(tsFS.List("cesium")) {
+			if !dir.IsDir() {
+				continue
+			}
+			for _, info := range MustSucceed(
+				tsFS.List(path.Join("cesium", dir.Name())),
+			) {
+				if strings.HasSuffix(info.Name(), ".seg") {
+					files = append(files, path.Join(dir.Name(), info.Name()))
+				}
+			}
+		}
+		Expect(files).ToNot(BeEmpty())
+		return files
 	}
 
 	values := func() []any {
@@ -433,6 +464,112 @@ var _ = Describe("Late data", func() {
 		)).To(Succeed())
 		expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
 		Eventually(fillsOf).WithArguments(ctx).Should(BeEmpty())
+	})
+
+	It("Should send samples that an import stores in place of the newest", func(
+		ctx SpecContext,
+	) {
+		Expect(startLive(ctx).Close()).To(Succeed())
+		expectOnce(10.0, 11.0)
+		remove(ctx, 10, 12)
+		store(ctx, 8, 9)
+		expectOnce(8.0, 9.0, 10.0, 11.0)
+	})
+
+	It("Should send samples that an import stores after a failed sync lost the newest",
+		func(ctx SpecContext) {
+			Expect(startLive(ctx).Close()).To(Succeed())
+			// This writer commits at once, and syncs only when it closes.
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:                     channels,
+				Start:                    at(20),
+				ControlSubject:           testSubject,
+				EnableAutoCommit:         new(true),
+				AutoIndexPersistInterval: telem.Hour,
+				Sync:                     new(true),
+			}))
+			put(w, 20, 21)
+			expectOnce(10.0, 11.0, 20.0, 21.0)
+			DeferCleanup(func() { tsFS.SetOptions() })
+			tsFS.SetOptions(WithFailSync(segmentFiles()...))
+			Expect(w.Close()).To(MatchError(ErrFault))
+			tsFS.SetOptions()
+			Expect(channelSvc.End(ch.Key())).To(Equal(at(11) + 1))
+			store(ctx, 15)
+			expectOnce(10.0, 11.0, 15.0, 20.0, 21.0)
+		})
+
+	DescribeTable("Should send samples that an import stores after a delete while the "+
+		"task is stopped",
+		func(ctx SpecContext, reopen bool) {
+			live := startLive(ctx)
+			put(live, 20)
+			Expect(live.Close()).To(Succeed())
+			expectOnce(10.0, 11.0, 20.0)
+			Expect(dt.Stop(ctx)).To(Succeed())
+			remove(ctx, 20, 21)
+			store(ctx, 15)
+			if reopen {
+				Expect(f.Close()).To(Succeed())
+				f = openFactory(factoryConfig())
+			}
+			start(ctx)
+			expectOnce(10.0, 11.0, 15.0, 20.0)
+		},
+		Entry("in one Core", false),
+		Entry("and the Core restarts", true),
+	)
+
+	It("Should save the end that a delete left as the position of a stopped task",
+		func(ctx SpecContext) {
+			Expect(startLive(ctx).Close()).To(Succeed())
+			expectOnce(10.0, 11.0)
+			Expect(dt.Stop(ctx)).To(Succeed())
+			remove(ctx, 11, 12)
+			store(ctx, 12)
+			Eventually(progressOf).WithArguments(ctx).WithTimeout(5 * time.Second).
+				Should(HaveField("Details.Positions", HaveExactElements(
+					sift.Position{Channel: ch.Key(), Time: at(10) + 1},
+				)))
+		})
+
+	It("Should send nothing from before its first start after a delete of all samples",
+		func(ctx SpecContext) {
+			Expect(startLive(ctx).Close()).To(Succeed())
+			expectOnce(10.0, 11.0)
+			remove(ctx, 10, 12)
+			store(ctx, -3_600_000)
+			store(ctx, 8)
+			expectOnce(8.0, 10.0, 11.0)
+		})
+
+	It("Should keep its position after a delete of samples in the middle",
+		func(ctx SpecContext) {
+			live := startLive(ctx)
+			put(live, 12, 13)
+			expectOnce(10.0, 11.0, 12.0, 13.0)
+			remove(ctx, 11, 12)
+			put(live, 14)
+			expectOnce(10.0, 11.0, 12.0, 13.0, 14.0)
+			Eventually(progressOf).WithArguments(ctx).Should(HaveField(
+				"Details.Positions",
+				HaveExactElements(sift.Position{Channel: ch.Key(), Time: at(14) + 1}),
+			))
+		})
+
+	It("Should send an import and the live samples that follow it", func(
+		ctx SpecContext,
+	) {
+		Expect(startLive(ctx).Close()).To(Succeed())
+		expectOnce(10.0, 11.0)
+		remove(ctx, 10, 12)
+		store(ctx, 8, 9)
+		live := openWriter(ctx, 20, framer.WriterModePersistStream, ch.Key())
+		put(live, 20, 21)
+		Expect(live.Close()).To(Succeed())
+		// The live samples go out twice when they stream before the reader moves back.
+		Eventually(values).WithTimeout(5 * time.Second).
+			Should(ConsistOf(8.0, 9.0, 10.0, 11.0, 20.0, 21.0))
 	})
 
 	It("Should leave out a channel whose late data has a type that Sift cannot take",

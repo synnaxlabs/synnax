@@ -109,7 +109,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     const ch = await createChannel(local);
     const count = await countRequests(local);
     await expect(local.channels.lookUp([String(ch.key)])).rejects.toThrow(
-      new NotFoundError(`${ch.key} does not exist`),
+      new NotFoundError(`channel ${ch.key} does not exist`),
     );
     expect(retrieves(count)).toEqual(1);
   });
@@ -438,7 +438,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       const count = await countRequests(local);
       const moved = `${renamed}.${ch.handle}`;
       await expect(local.channels.lookUp([moved])).rejects.toThrow(
-        new NotFoundError(`${moved} does not exist. Did you mean ${path}?`),
+        new NotFoundError(`channel ${moved} does not exist. Did you mean ${path}?`),
       );
       expect(retrieves(count)).toEqual(1);
       hold.release();
@@ -476,7 +476,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       expect(found.key).toEqual(ch.key);
       expect(retrieves(count)).toEqual(0);
       await expect(local.channels.lookUp([path])).rejects.toThrow(
-        new NotFoundError(`${path} does not exist`),
+        new NotFoundError(`channel ${path} does not exist`),
       );
       expect(retrieves(count)).toEqual(1);
     });
@@ -491,7 +491,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
         .toEqual(into.key);
       const count = await countRequests(local);
       await expect(local.channels.lookUp([path])).rejects.toThrow(
-        new NotFoundError(`${path} does not exist. Did you mean ${moved}?`),
+        new NotFoundError(`channel ${path} does not exist. Did you mean ${moved}?`),
       );
       expect(retrieves(count)).toEqual(1);
       expect((await local.channels.lookUp([moved]))[0].key).toEqual(ch.key);
@@ -515,7 +515,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       const count = await countRequests(local);
       await expect(local.channels.lookUp([path])).rejects.toThrow(
         new NotFoundError(
-          `${path} does not exist. Did you mean ${renamed}.${ch.handle}?`,
+          `channel ${path} does not exist. Did you mean ${renamed}.${ch.handle}?`,
         ),
       );
       expect(retrieves(count)).toEqual(1);
@@ -535,7 +535,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
         .toEqual(into.key);
       const count = await countRequests(local);
       await expect(local.channels.lookUp([path])).rejects.toThrow(
-        new NotFoundError(`${path} does not exist. Did you mean ${moved}?`),
+        new NotFoundError(`channel ${path} does not exist. Did you mean ${moved}?`),
       );
       expect(retrieves(count)).toEqual(1);
       expect((await local.channels.lookUp([moved]))[0].key).toEqual(ch.key);
@@ -552,7 +552,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       await expect.poll(() => local.channels.store.has(ch.key)).toBe(false);
       const count = await countRequests(local);
       await expect(local.channels.lookUp([path])).rejects.toThrow(
-        new NotFoundError(`${path} does not exist`),
+        new NotFoundError(`channel ${path} does not exist`),
       );
       expect(retrieves(count)).toEqual(1);
     });

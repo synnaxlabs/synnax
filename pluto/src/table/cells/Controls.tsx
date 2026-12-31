@@ -16,7 +16,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, color, location, primitive, TimeSpan } from "@synnaxlabs/x";
+import { box, color, location, primitive, text, TimeSpan } from "@synnaxlabs/x";
 import {
   type CSSProperties,
   type PropsWithChildren,
@@ -104,7 +104,8 @@ interface UseCommandProps {
 }
 
 interface UseCommandReturn {
-  deleted: boolean;
+  /** deleted holds the channels of the cell that the Core deleted. */
+  deleted: channel.Key[];
   /** lost is true when another took the cell from this table. */
   lost: boolean;
   disabled: boolean;
@@ -116,14 +117,14 @@ const useCommand = (
   variant: Variant,
   { cellKey, commandChannel, stateChannel = 0 }: UseCommandProps,
 ): UseCommandReturn => {
-  const deleted = Channel.useAnyDeleted([commandChannel, stateChannel]);
+  const deleted = [...Channel.useDeletedKeys([commandChannel, stateChannel])];
   const { lost, guard } = Control.Parts.usePart(cellKey, CONTROL_NAMES[variant], [
     commandChannel,
   ]);
   return {
     deleted,
     lost,
-    disabled: deleted || primitive.isZero(commandChannel),
+    disabled: deleted.length > 0 || primitive.isZero(commandChannel),
     guard,
   };
 };
@@ -135,21 +136,26 @@ interface UseSettableReturn extends UseCommandReturn {
   send: (value: number) => boolean;
 }
 
+interface UseSettableProps extends UseCommandProps {
+  /** The unit of the value. */
+  units?: string;
+}
+
 // Registers the command of a cell that follows the value it sends.
-const useSettable = (variant: Variant, props: UseCommandProps): UseSettableReturn => {
-  const { cellKey, commandChannel } = props;
+const useSettable = (variant: Variant, props: UseSettableProps): UseSettableReturn => {
+  const { cellKey, commandChannel, units } = props;
   const command = useCommand(variant, props);
   const { set, value } = BaseSetpoint.use({
     aetherKey: cellKey,
-    sink: control.setChannelValue({ channel: commandChannel }),
-    source: telem.streamChannelValue({ channel: commandChannel }),
+    sink: control.setChannelValue({ channel: commandChannel, units }),
+    source: telem.streamChannelValue({ channel: commandChannel, units }),
   });
   return { ...command, value, send: command.guard(set) };
 };
 
 interface FrameProps extends PropsWithChildren, Pick<VariantProps, "cellKey"> {
   variant: Variant;
-  deleted: boolean;
+  deleted: channel.Key[];
   /** What a copy of the cell gives. A state before the control gives its own. */
   text?: string;
   /** What the cell shows before its control. */
@@ -172,14 +178,15 @@ const Frame = ({
   children,
 }: FrameProps): ReactElement => {
   const editable = useEditable();
-  useShownText(cellKey, deleted ? undefined : text);
+  const isDeleted = deleted.length > 0;
+  useShownText(cellKey, isDeleted ? undefined : text);
   const faded = Problem.useIsFaded(cellKey);
   return (
     <Content kind="control" faded={faded}>
-      {deleted ? (
+      {isDeleted ? (
         <>
           <Channel.Deleted />
-          <Problems cellKey={cellKey} deleted />
+          <Problems cellKey={cellKey} deleted={deleted} />
         </>
       ) : (
         <>
@@ -339,7 +346,10 @@ const State = ({ box: b, children }: StateProps): ReactElement => {
 interface NumberStateProps extends Pick<
   VariantProps<table.SetpointCellConfig>,
   "cellKey" | "box" | "fill" | "stateChannel" | "stalenessTimeout" | "level"
-> {}
+> {
+  /** The unit of the field, which the number shows in when it converts. */
+  units?: string;
+}
 
 // useNumberState draws the number that the device reports on the canvas, so a sample
 // never renders the cell.
@@ -350,12 +360,14 @@ const useNumberState = ({
   stateChannel,
   stalenessTimeout,
   level,
+  units = "",
 }: NumberStateProps): Value.UseReturn => {
   const t = Theming.use();
   return Value.use({
     aetherKey: stateKey(cellKey),
     box: stateBox(b),
-    telem: telem.streamChannelValue({ channel: stateChannel }),
+    telem: telem.streamChannelValue({ channel: stateChannel, units }),
+    group: { width: box.width(stateBox(b)), units, optional: true },
     fill,
     stalenessTimeout,
     look: { size: theme.fontSize(t, level), weight: 400 },
@@ -367,11 +379,24 @@ const useNumberState = ({
 };
 
 const NumberState = (props: NumberStateProps): ReactElement => {
-  const { cellKey, box: b, stateChannel } = props;
-  const { stale, received } = useNumberState(props);
+  const { cellKey, box: b, fill, level, stateChannel } = props;
+  const { stale, received, groupWidth, width, units } = useNumberState(props);
+  const t = Theming.use();
   return (
     <>
-      <State box={b} />
+      <State box={b}>
+        {groupWidth != null && (
+          <Text.Text
+            level={text.downLevel(level)}
+            weight={400}
+            color={theme.mutedTextOn(t, fill)}
+            className={CSS.BE("table", "units")}
+            style={{ left: width }}
+          >
+            {units}
+          </Text.Text>
+        )}
+      </State>
       <Problems
         cellKey={cellKey}
         channel={stateChannel}
@@ -389,22 +414,30 @@ const NumberState = (props: NumberStateProps): ReactElement => {
 export const Setpoint = (
   props: VariantProps<table.SetpointCellConfig>,
 ): ReactElement => {
-  const { units, level, onClickDelay } = props;
+  const { commandChannel, level, onClickDelay } = props;
   const [fillColor] = Color.useValues([props.fillColor]);
-  const { deleted, disabled, value, send } = useSettable("setpoint", props);
+  // The field, its last command, the command it sends, and the number that the device
+  // reports are all in this unit.
+  const { unit: units, conversion } = Readout.useUnit(commandChannel, props.units);
+  const { deleted, disabled, value, send } = useSettable("setpoint", {
+    ...props,
+    units,
+  });
   const hasState = showsState(props, MIN_WIDTHS.setpoint);
+  // Without its units, a converted number reads as one in the unit of the channel.
+  const hasUnits = conversion != null || box.width(props.box) >= MIN_WIDTHS.setpoint;
   return (
     <Frame
       {...props}
       variant="setpoint"
       deleted={deleted}
       text={hasState ? undefined : value?.toString()}
-      state={hasState && <NumberState {...props} />}
+      state={hasState && <NumberState {...props} units={units} />}
     >
       <Command.NumberField
         value={value}
         onSend={send}
-        units={box.width(props.box) < MIN_WIDTHS.setpoint ? undefined : units}
+        units={hasUnits ? units : undefined}
         fillColor={fillColor}
         size={Component.TEXT_LEVEL_SIZES[level]}
         level={level}

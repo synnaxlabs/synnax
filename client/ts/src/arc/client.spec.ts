@@ -40,6 +40,7 @@ const createStreamedClient = async (send: Mock) => {
       cache,
       channels: cache.createTable({ name: "channels" }),
       statuses,
+      lookUpChannels: async () => [],
     }),
     cache,
     statuses,

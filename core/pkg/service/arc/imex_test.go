@@ -55,6 +55,14 @@ var _ = Describe("ImEx", func() {
 		Expect(svc.RequiresLinks()).To(BeFalse())
 	})
 
+	It("Should report that no file can update an Arc", func() {
+		Expect(svc.Format("arc")).To(Equal(imex.Format{
+			Type:    resource.TypeArc,
+			Version: versions.Latest,
+			Links:   versions.Links,
+		}))
+	})
+
 	Describe("Export", func() {
 		It("Should export an Arc as a versioned envelope", func(ctx SpecContext) {
 			a := newAutomation(
@@ -325,8 +333,10 @@ var _ = Describe("ImEx", func() {
 					)
 					return err
 				})).To(SatisfyAll(
-					MatchError(ContainSubstring("arc version 99")),
-					MatchError(ContainSubstring("newer than this Core supports")),
+					MatchError(
+						ContainSubstring(`this Core supports "arc" up to version`),
+					),
+					MatchError(ContainSubstring("the file has version 99")),
 				))
 			},
 		)

@@ -174,6 +174,25 @@ var _ = Describe("Calculator", Ordered, func() {
 		)), out
 	}
 
+	It("Should convert a number with a unit to the unit of its channel", func(
+		ctx SpecContext,
+	) {
+		bases := []channel.Channel{{
+			Handle:     UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
+			Units:    map[channel.UnitKey]string{0: "bar"},
+		}}
+		c, out := open(ctx, nil, &bases, calctestutil.Calculation{
+			Handle:       UniqueChannelName(),
+			Expression: "if " + bases[0].Handle + " > 150kPa { return 1.0 } return 0.0",
+		})
+		fr := frame.NewUnary(bases[0].Key(), telem.NewSeriesV[float64](1, 2))
+		of, _ := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
+		Expect(of.Get(out.Key()).Series).
+			To(ConsistOf(MatchSeriesDataV[float64](0, 1)))
+	})
+
 	Describe("Module", func() {
 		It("Should return the compiled calculation that the calculator runs", func(
 			ctx SpecContext,
@@ -221,12 +240,12 @@ var _ = Describe("Calculator", Ordered, func() {
 				Expression: "return " + base[0].Handle + " * 2",
 			})
 			mod := c.Module()
-			// A series has no density, so the creation of the node panics.
+			// A channel type has no density, so the creation of the node panics.
 			mod.Functions = slices.Clone(mod.Functions)
 			for i, f := range mod.Functions {
 				f.Outputs = slices.Clone(f.Outputs)
 				for j := range f.Outputs {
-					f.Outputs[j].Type = arctypes.Series(arctypes.I64())
+					f.Outputs[j].Type = arctypes.Chan(arctypes.I64())
 				}
 				mod.Functions[i] = f
 			}
@@ -3653,6 +3672,7 @@ var _ = Describe("Calculator", Ordered, func() {
 						channel.Channel{Handle: calc.Handle, Virtual: true},
 						calc.Expression,
 						false,
+						nil,
 					),
 			)
 			calc.DataType = res.ChanDataType

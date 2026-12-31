@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, group, project, resource, type view } from "@synnaxlabs/client";
-import { compare, search, unique } from "@synnaxlabs/x";
+import { compare, map, search, unique } from "@synnaxlabs/x";
 
 import { placesOf } from "@/feature/channel/sources";
 
@@ -253,13 +253,13 @@ export const arrange = (
   if (grouping === "none") return [...shown];
   const membersOf = MEMBERS[grouping];
   const groups = new Map<string, { group: Group; lines: Line[] }>();
-  shown.flatMap(membersOf).forEach(({ group, line }) => {
-    const held = groups.get(group.key);
-    if (held == null) groups.set(group.key, { group, lines: [line] });
-    else held.lines.push(line);
-  });
+  shown
+    .flatMap(membersOf)
+    .forEach(({ group, line }) =>
+      map.getOrInsert(groups, group.key, () => ({ group, lines: [] })).lines.push(line),
+    );
   const named = new Map<string, number>();
-  groups.forEach(({ group: { name } }) => named.set(name, (named.get(name) ?? 0) + 1));
+  groups.forEach(({ group: { name } }) => map.increment(named, name));
   return [...groups.values()]
     .sort((a, b) => GROUP_ORDER(a.group, b.group))
     .flatMap(({ group: { key, name, id, project: holder }, lines }) => {

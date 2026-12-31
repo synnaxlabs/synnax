@@ -11,13 +11,16 @@ package channel
 
 import (
 	"context"
+	"hash/fnv"
 	"maps"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
@@ -30,9 +33,21 @@ const (
 	// maxUnit is the highest key that Channel.Units can have. It never has
 	// telem.NamedUnit or telem.UnknownUnit: two repairs can lose two units.
 	maxUnit = UnitKey(telem.NamedUnit) - 1
+	// minLaterUnit is the lowest key of a unit after the first one of a channel. The
+	// first one gets a key below it.
+	minLaterUnit UnitKey = 1 << 15
 	// maxUnitLength is the most characters that the text of a unit has.
 	maxUnitLength = 128
 )
+
+// UnitLabel is a new text for a unit of a channel. The numbers of its samples stay as
+// they are.
+type UnitLabel struct {
+	// Old is the text that the unit had, or empty for the first unit of the channel.
+	Old string
+	// New is the text that the unit has now, or empty when nobody knows the unit.
+	New string
+}
 
 // setUnit returns c with the unit that text names for its new samples. The samples that
 // c has keep theirs. It returns an error wrapping validate.ErrValidation when c has
@@ -67,8 +82,8 @@ func setUnit(c Channel, text string) (Channel, error) {
 // addUnit returns c with a new entry of c.Units for text, and the key of the entry. It
 // returns an error wrapping validate.ErrValidation when c has no entry left.
 func addUnit(c Channel, text string) (Channel, UnitKey, error) {
-	key := nextUnit(c.Units)
-	if key > maxUnit {
+	key, ok := nextUnit(c.Units, text)
+	if !ok {
 		return Channel{}, 0, validate.PathedError(
 			validate.Errorf("channel %q has had too many units", c.Handle),
 			"unit",
@@ -91,6 +106,7 @@ func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	labels := make(map[Key]UnitLabel)
 	for _, c := range channels {
 		text, err := parseUnit(units[c.Key()])
 		if err != nil {
@@ -111,8 +127,90 @@ func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 			c.Key(),
 			NewLabelUnitAction(LabelUnitPayload{Key: key, Unit: text}),
 		)
+		if label, ok := labelChange(c, next); ok {
+			labels[c.Key()] = label
+		}
+	}
+	return w.unitsLabeled(ctx, labels, nil)
+}
+
+// labelChange returns the label that the unit of prev got in next, and false when it
+// got none. A channel whose units all lost their text gets its first unit again.
+func labelChange(prev, next Channel) (UnitLabel, bool) {
+	key := unitEntry(prev)
+	if prev.Units[key] == "" {
+		text := unitText(next)
+		return UnitLabel{New: text}, text != ""
+	}
+	label := UnitLabel{Old: prev.Units[key], New: next.Units[key]}
+	return label, label.Old != label.New
+}
+
+// unitsLabeled runs the UnitsLabeled hook of the Service for the channels of labels,
+// except for the holders that keep accepts.
+func (w Writer) unitsLabeled(
+	ctx context.Context,
+	labels map[Key]UnitLabel,
+	keep func(holder gorp.Target) bool,
+) error {
+	if f := w.svc.cfg.UnitsLabeled; f != nil && len(labels) > 0 {
+		return f(ctx, w.tx, labels, keep)
 	}
 	return nil
+}
+
+// UnitTexts returns the text of the unit of each channel of keys, as snap holds them,
+// without the channels that have no unit or do not exist. A channel with samples in a
+// unit, but no unit for its new ones, gives the one with the lowest key.
+func (s *Service) UnitTexts(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys ...Key,
+) (map[Key]string, error) {
+	return s.unitTexts(ctx, snap, gorp.MatchKeys[Key, *Channel](keys...))
+}
+
+// AllUnitTexts returns what UnitTexts returns for every channel that snap holds.
+func (s *Service) AllUnitTexts(
+	ctx context.Context,
+	snap gorp.Snapshot,
+) (map[Key]string, error) {
+	return s.unitTexts(ctx, snap, gorp.Match(
+		func(_ gorp.Context, c *Channel) (bool, error) { return len(c.Units) > 0, nil },
+	))
+}
+
+func (s *Service) unitTexts(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	filter gorp.Filter[Key, *Channel],
+) (map[Key]string, error) {
+	var channels []Channel
+	if err := gorp.BindValues(s.table.NewRetrieve().
+		Where(filter).
+		SkipMissingKeys(), &channels).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	units := make(map[Key]string)
+	for _, c := range channels {
+		if text := unitText(c); text != "" {
+			units[c.Key()] = text
+		}
+	}
+	return units, nil
+}
+
+// unitText returns the text of the unitEntry of c, or empty text for none.
+func unitText(c Channel) string { return c.Units[unitEntry(c)] }
+
+// unitEntry returns the entry of c.Units for the new samples of c when it has text, or
+// else the first unit of c.
+func unitEntry(c Channel) UnitKey {
+	if c.UnitText() != "" {
+		return c.Unit
+	}
+	return channel.FirstUnit(c.Units)
 }
 
 // LabelUnit returns c with text as the unit of the entry of c.Units with key. It never
@@ -154,14 +252,32 @@ func parseUnit(text string) (string, error) {
 	return text, v.Error()
 }
 
-// nextUnit returns the key of the next entry of units, which is above maxUnit when none
-// is left.
-func nextUnit(units map[UnitKey]string) UnitKey {
-	var last UnitKey
-	for k := range units {
-		last = max(last, k)
+// nextUnit returns the key of a new entry of units for text, and false when none is
+// left. The key comes from the text. So when an older copy of a channel takes the place
+// of the record, its next unit does not get the key of samples in another unit. The
+// first unit of a channel has a lower key than each later one, and a new unit is never
+// the first one while another has text. The TypeScript client follows the same rule.
+func nextUnit(units map[UnitKey]string, text string) (UnitKey, bool) {
+	low, high := UnlabeledUnit+1, minLaterUnit-1
+	for key, other := range units {
+		// A first unit that lost its text keeps its place.
+		if key != UnlabeledUnit || other != "" {
+			later := max(channel.FirstUnit(units)+1, minLaterUnit)
+			low, high = min(later, maxUnit), maxUnit
+			break
+		}
 	}
-	return last + 1
+	h := fnv.New32a()
+	lo.Must(h.Write([]byte(text)))
+	size := uint32(high-low) + 1
+	start := h.Sum32() % size
+	for i := range size {
+		key := low + UnitKey((start+i)%size)
+		if _, ok := units[key]; !ok {
+			return key, true
+		}
+	}
+	return 0, false
 }
 
 func withUnit(units map[UnitKey]string, key UnitKey, text string) map[UnitKey]string {

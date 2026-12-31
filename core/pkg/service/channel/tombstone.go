@@ -167,7 +167,12 @@ func (t *tombstones) write(
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	dead := Tombstone{Key: c.Key(), Handle: c.Handle, Group: c.Group}
+	dead := Tombstone{
+		Key:     c.Key(),
+		Handle:  c.Handle,
+		Group:   c.Group,
+		Labeled: unitText(*c) != "",
+	}
 	if c.Group == nil {
 		dead.Project = c.Project
 	}
@@ -431,6 +436,10 @@ func (w Writer) heal(
 	if err != nil || len(moves) == 0 {
 		return err
 	}
+	dead := slices.Collect(maps.Keys(moves))
+	if err = w.healUnits(ctx, channels, dead, keep); err != nil {
+		return err
+	}
 	opts := []gorp.RetargetOption{gorp.RetargetFromMissing()}
 	if keep != nil {
 		opts = append(opts, gorp.RetargetKeep(keep))
@@ -438,13 +447,40 @@ func (w Writer) heal(
 	if err = w.Retarget(ctx, moves, w.svc.retargets(), opts...); err != nil {
 		return err
 	}
-	dead := make([]Key, 0, len(moves))
-	for k := range moves {
-		dead = append(dead, k)
-	}
 	return w.svc.tombstones.table.NewDelete().
 		Where(gorp.MatchKeys[Key, *Tombstone](dead...)).
 		Exec(ctx, w.tx)
+}
+
+// healUnits runs the UnitsLabeled hook of the Service for each deleted channel of dead
+// that had no unit, with the unit of the one of channels at its path. It leaves the
+// holders that keep accepts.
+func (w Writer) healUnits(
+	ctx context.Context,
+	channels []Channel,
+	dead []Key,
+	keep func(holder gorp.Target) bool,
+) error {
+	units := make(map[group.Sibling]string)
+	for _, c := range channels {
+		if text := unitText(c); text != "" {
+			units[placeOf(c)] = text
+		}
+	}
+	if len(units) == 0 {
+		return nil
+	}
+	taken, err := w.svc.TombstonesOf(ctx, w.tx, dead...)
+	if err != nil {
+		return err
+	}
+	labels := make(map[Key]UnitLabel, len(taken))
+	for _, t := range taken {
+		if text := units[tombstonePlace(t)]; text != "" && !t.Labeled {
+			labels[t.Key] = UnitLabel{New: text}
+		}
+	}
+	return w.unitsLabeled(ctx, labels, keep)
 }
 
 // Retarget moves the holders of each channel in moves, through the references that only

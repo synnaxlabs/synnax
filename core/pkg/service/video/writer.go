@@ -54,6 +54,36 @@ func (w Writer) Create(ctx context.Context, v *Video) error {
 	if v.Key == uuid.Nil() {
 		v.Key = uuid.New()
 	}
+	return w.write(ctx, v, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, v, w.named.RenameIfTaken); err != nil {
+			return err
+		}
+		return w.named.Create(ctx, tx, v)
+	})
+}
+
+// replace gives v the key and the handle of the stored video view id and writes v in
+// its place, by the rules of Create. It returns an error wrapping query.ErrNotFound
+// when there is none.
+func (w Writer) replace(ctx context.Context, id resource.ID, v *Video) (err error) {
+	if v.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	return group.SiblingError(w.write(ctx, v, w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Video](v.Key)).
+		Change(func(_ gorp.Context, stored *Video) *Video {
+			v.Handle = stored.Handle
+			return v
+		}).
+		Exec))
+}
+
+// write fills in and checks v, then writes it through store.
+func (w Writer) write(
+	ctx context.Context,
+	v *Video,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	if v.Group != nil {
 		proj, err := project.GroupProject(ctx, w.tx, v.Group, resource.TypeVideo)
 		if err != nil {
@@ -67,10 +97,7 @@ func (w Writer) Create(ctx context.Context, v *Video) error {
 	if err := project.CheckMember(v.Project); err != nil {
 		return err
 	}
-	if err := w.handled.Take(ctx, w.tx, v, w.named.RenameIfTaken); err != nil {
-		return err
-	}
-	if err := w.named.Create(ctx, w.tx, v); err != nil {
+	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(

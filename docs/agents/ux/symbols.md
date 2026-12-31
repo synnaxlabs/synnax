@@ -254,16 +254,20 @@
   moves only the dragged item of each symbol. No form has a position or a direction
   field for one item.
 - Items grow away from the body, so a long name or a live number never covers it.
-- The stale and unknown badges sit beside the name, 4 px away, on the side away from the
-  symbol: before the name, or after it when the name is on the right of the symbol. When
-  another item is there, they take the free end of the name. They follow the name when a
-  person moves it. They take no room, so a badge that comes or goes moves nothing. Their
-  ground is solid, and a click on one goes to the symbol.
+- The stale, unknown, and deleted badges sit beside the name, 4 px away, on the side
+  away from the symbol: before the name, or after it when the name is on the right of
+  the symbol. When another item is there, they take the free end of the name. They
+  follow the name when a person moves it. They take no room, so a badge that comes or
+  goes moves nothing. Their ground is solid, and a click on one goes to the symbol.
 - A name inside the drawing, as in an instrument bubble, has no room beside it, so its
   badges sit at the right of the body, or on a side with no item.
 - A symbol that shows no name shows no badge when a named symbol of the schematic shows
   the same problem of the same channel. Otherwise its badge sits at the right of the
   body, or on a side with no item.
+- A symbol whose channel was deleted shows a yellow badge with an X, with no clock and
+  no unknown badge for the same channel. Its hover panel says "Deleted channel" and to
+  pick another one. Rejected: a gray "Deleted channel" text under the symbol, a dashed
+  circle, which reads as the stale clock at 12 px, and a trash icon.
 - A button, a setpoint, a select, an input, a gauge, or a scale with no channel shows a
   gray badge with the None icon in the same place, to the right of a button. A control
   with no channel is grayed out and takes no press, but keeps its look while a person
@@ -298,11 +302,11 @@
   timeout from the usual gap of the channel.
 - A channel that has sent nothing counts as lost one second after a symbol or a line
   starts to read it, so a first sample on its way shows no badge.
-- A pipe that lost data shows one badge, however many lines and tees make it: stale,
-  unknown, or "Deleted channel". It sits in the middle of the longest straight stretch
-  of the lines that lost data, on a solid ground, and its hover panel gives the reason.
-  Where no stretch is 60 px long, it shows none when a symbol at the end of a line lost
-  data too.
+- A pipe that lost data shows one badge for each problem, stale, unknown, or deleted,
+  however many lines and tees make it. The badges sit in the middle of the longest
+  straight stretch of the lines that lost data, on a solid ground, and the hover panel
+  gives the reason. Where no stretch is 60 px long, it shows none when a symbol at the
+  end of a line lost data too.
 - A pipe runs on through a tee, a part on the line, and a meter, a check valve, or a
   regulator where two lines meet. It ends at every other symbol, because a wrong join
   hides a loss, and a missed join only draws one more badge. A line that a person still
@@ -373,6 +377,23 @@
 - A switch rests its knob in the middle while its state is not known, and a click asks
   for Off or On. During a hold, the knob moves across, and a release before the end
   moves it back.
+
+## Units
+
+- A unit on a screen is part of the schematic, table, or plot, and only a person who can
+  edit it can change it. A pick changes only that readout, cell, or axis, never the
+  channel. In view mode a unit is plain text.
+- A readout, gauge, tank, setpoint, or cell follows the unit of its channel, which the
+  form shows as Auto. The list holds only the units that the channel converts to, by
+  their symbol and full name. A channel with no known unit has a free text field, and
+  its text converts nothing.
+- A pick converts the redline, the range, and the nominal rate of the item in the same
+  edit and the same undo, so its color and level stay.
+- A number that does not convert shows in its own unit, with no level and no redline.
+- A converted number always shows its unit, also in a narrow cell and beside a
+  sparkline, where other numbers leave it out. This exception waits for a ruling.
+- The right-click menu shows Units only when the selected items convert to one another.
+- The unit of a plot axis: `plots.md`.
 
 ## Readouts
 

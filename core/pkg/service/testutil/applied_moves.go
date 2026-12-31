@@ -451,7 +451,7 @@ func (s *appliedMoves[K, E, A, W]) itCreatesInTierOfGroup() {
 	ginkgo.It(
 		"Should create a "+s.noun+" in the project of its group",
 		func(ctx ginkgo.SpecContext) {
-			inGroup := s.m.NewInGroup("in project", s.g.Key, nil)
+			inGroup := s.m.NewInGroup("in_project", s.g.Key, nil)
 			wide := s.m.createCoreWideGroup(ctx)
 			inWide := s.m.NewInGroup("Core-wide", wide.Key, &s.m.Project)
 			gomega.Expect(s.m.DB.WithTx(ctx, func(tx gorp.Tx) error {

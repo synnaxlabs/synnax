@@ -6,7 +6,7 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Every value in Arc has a type that the compiler knows before the automation runs. Arc
@@ -120,7 +120,7 @@ the [execution model](/reference/control/arc/execution-model).
 To refer to a channel in a folder by its path, join the handles of the folders and of
 the channel with dots, such as `stand.sensors.pt_01 -> stand.valve_cmd`. A path works in
 each place that a handle works. A path that no channel has fails with `E4011`:
-`stand.pt_02 does not exist`. An automation in a
+`channel stand.pt_02 does not exist`. An automation in a
 [project](/reference/channels#channels-in-a-project) finds the channels of that project
 and the global channels. A global automation finds only global channels.
 
@@ -266,12 +266,12 @@ written to. With `x := 400.0`, `x > 300psi` compares `400.0` with `300.0`.
 
 `mhz` is megahertz. `KB` is 1,024 bytes, the same as `KiB`. Temperature is Kelvin only.
 
-| Operation              | Rule                                                   | Error                                                                                                            |
-| ---------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `+`, `-`, `%`, compare | Units must have the same dimension, or one has no unit | `incompatible dimensions: length^1 vs time^1`                                                                    |
-| `*`, `/`               | Always allowed                                         |                                                                                                                  |
-| `^`                    | A value with a unit needs a literal integer exponent   | `incompatible dimensions: power operation with dimensioned base requires a literal integer exponent: dimensions` |
-| `^`                    | The exponent has no unit                               | `incompatible dimensions: exponent in power operation must be dimensionless, got time^1: dimensions`             |
+| Operation              | Rule                                                                     | Error                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `+`, `-`, `%`, compare | Units must have the same dimension, or one has no unit                   | `incompatible dimensions: length^1 vs time^1`                                                   |
+| `+`, `-`, `%`, compare | Arc converts no unit to °C, °F, or a gauge or absolute pressure, or back | `incompatible units: °C vs K`                                                                   |
+| `*`, `/`               | Always allowed                                                           |                                                                                                 |
+| `^`                    | The exponent has no unit, and the result has none                        | `incompatible dimensions: exponent in power operation must be dimensionless, got s: dimensions` |
 
 Arc has no compound units such as `m/s`. A product or a quotient of two values with a
 unit is a number with no unit: `2s / 500ms` is `4`.
@@ -320,6 +320,32 @@ only `period` of `time.interval` takes a rate. A time span does not convert to a
 | `d i64 ns := 10hz`    | `d` is `100000000` |
 | `d i64 ms := 60hz`    | `d` is `17`        |
 | `time.interval(10hz)` | Fires each 100 ms  |
+
+### Units of channels
+
+Arc uses the [unit of a channel](/reference/channels/reference). With `p_psi` in psi and
+`p_bar` in bar, `p_bar > 50psi` compares `p_bar` with 3.447 bar. A write converts to the
+unit of the channel. A write of a whole series does not convert yet, and does not
+compile when the units differ.
+
+| Code                                   | Result                                                  |
+| -------------------------------------- | ------------------------------------------------------- |
+| `p_psi -> p_bar`                       | Writes the pressure in bar                              |
+| `p_psi * 2 -> p_bar`                   | Writes twice the pressure in bar                        |
+| `p_psi -> temp_k`, a channel in K      | Error, `incompatible dimensions`                        |
+| `p_psi -> raw`, a channel with no unit | Writes the number of `p_psi` as it is                   |
+| `p_bar > 50`                           | Compares with 50 bar: a number takes the channel's unit |
+| `p_psi * 0.0689 -> p_bar`              | Converts twice, because the write already converts      |
+| `f(p_psi)` for `func f(v f64)`         | Error, `missing unit`: write `v f64 psi`                |
+
+An automation from before a channel got its first unit ignores that unit: its numbers
+mean what they meant before. The editor marks each number that the unit would change,
+such as `50psi is 3.44738 bar`. To use the units, start the automation and click
+**Redeploy**. A dialog lists what changes, and **Cancel** keeps the numbers. When the
+unit changes no number, the automation uses it on its own.
+
+An automation skips a sample that was recorded in a unit that does not convert to the
+unit of the channel, and shows a warning.
 
 <Divider.Divider x />
 

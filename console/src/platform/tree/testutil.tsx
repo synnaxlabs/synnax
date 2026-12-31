@@ -715,24 +715,22 @@ export interface ExpectCopiesLinkOptions {
 }
 
 /**
- * Renders the context menu on the resource, clicks "Copy link", and expects the deep
- * link to the resource on the clipboard.
+ * Renders the context menu on the resource, clicks "Copy link", and expects the link
+ * to the resource on the clipboard.
  */
 export const expectCopiesLink = async (
   TreeContextMenu: Tree.ContextMenu,
   { client, id, name }: ExpectCopiesLinkOptions,
 ): Promise<void> => {
   const writeText = stubClipboardWriteText();
-  const core = createCore("Alpha", { clusterKey: "cluster-1" });
+  const core = createCore("Alpha");
   await renderTreeContextMenu(TreeContextMenu, {
     client,
     resources: [createResource(id, name)],
     store: await createTestStore({ preloadedState: createCoreState([core], core.key) }),
   });
   fireEvent.click(await screen.findByText("Copy link"));
-  await waitFor(() =>
-    expect(writeText).toHaveBeenCalledWith(Link.create("cluster-1", id)),
-  );
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith(Link.create(core, id)));
 };
 
 export interface RenderResourceMenuOptions {

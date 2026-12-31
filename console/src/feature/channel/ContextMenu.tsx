@@ -17,6 +17,7 @@ import { Copy } from "@/feature/channel/Copy";
 import { PlotItems } from "@/feature/channel/PlotItems";
 import { Channel } from "@/platform/channel";
 import { ContextMenu as Base } from "@/platform/context-menu";
+import { Device } from "@/platform/device";
 import { Framer } from "@/platform/framer";
 import { Handle } from "@/platform/handle";
 import { Impact } from "@/platform/impact";
@@ -124,6 +125,7 @@ export const ContextMenu = ({
           )}
           {movable.length > 0 && <Channel.MoveToFolder channels={movable} />}
           <Impact.MoveToTierItem ids={ids} />
+          <Device.ChangeSourceMenuItem keys={keys} />
           {editMenuItems}
         </>
       )}

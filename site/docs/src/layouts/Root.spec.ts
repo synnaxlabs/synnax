@@ -9,16 +9,17 @@
 
 // @vitest-environment node
 
+import { elements, text } from "@synnaxlabs/site-common/testutil/hast";
 import type { Element } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it, vi } from "vitest";
 
 import Layout from "@/layouts/Root.astro";
 import { createContainer } from "@/testutil/container";
-import { elements, text } from "@/testutil/hast";
 import { resolve, ROOT, type Version } from "@/util/version";
 
 const TRAINS = ["0.61", "0.60"];
+const FEED = "https://www.synnaxlabs.com/blog/rss.xml";
 const PATH = "/reference/control/";
 
 const build = vi.hoisted((): { version: Version | null } => ({ version: null }));
@@ -81,7 +82,7 @@ describe("Root", () => {
         "/privacy-policy",
         "/privacy-policy",
       ]);
-      expect(feeds(nodes)).toEqual(["/blog/rss.xml"]);
+      expect(feeds(nodes)).toEqual([FEED]);
     });
   });
 
@@ -111,7 +112,7 @@ describe("Root", () => {
         `${ROOT}/privacy-policy`,
         `${ROOT}/privacy-policy`,
       ]);
-      expect(feeds(nodes)).toEqual([`${ROOT}/blog/rss.xml`]);
+      expect(feeds(nodes)).toEqual([FEED]);
     });
   });
 });

@@ -143,7 +143,7 @@ var _ = Describe("Framer", func() {
 		return SatisfyAll(
 			MatchError(access.ErrDenied),
 			MatchError(fmt.Sprintf(
-				"%s cannot retrieve a record that it cannot retrieve: %s",
+				"subject %s cannot retrieve a record that it cannot retrieve: %s",
 				subject,
 				access.ErrDenied,
 			)),
@@ -2060,7 +2060,8 @@ var _ = Describe("Framer", func() {
 				Where(channel.MatchKeys(data.Key())).
 				Entry(&res).
 				Exec(ctx, db)).To(Succeed())
-			Expect(res.Units).To(Equal(map[channel.UnitKey]string{1: "psi"}))
+			Expect(res.Units).To(HaveLen(1))
+			Expect(res.Units).To(ContainElement("psi"))
 			Expect(res.Unit).To(Equal(channel.UnlabeledUnit))
 		})
 

@@ -18,11 +18,12 @@
 package pb
 
 import (
-	pb3 "github.com/synnaxlabs/arc/graph/pb"
-	pb1 "github.com/synnaxlabs/arc/program/pb"
-	pb2 "github.com/synnaxlabs/arc/text/pb"
-	pb4 "github.com/synnaxlabs/synnax/pkg/service/status/pb"
-	pb "github.com/synnaxlabs/x/filter/pb"
+	pb4 "github.com/synnaxlabs/arc/graph/pb"
+	pb2 "github.com/synnaxlabs/arc/program/pb"
+	pb3 "github.com/synnaxlabs/arc/text/pb"
+	pb "github.com/synnaxlabs/synnax/pkg/service/channel/pb"
+	pb5 "github.com/synnaxlabs/synnax/pkg/service/status/pb"
+	pb1 "github.com/synnaxlabs/x/filter/pb"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -214,7 +215,11 @@ type Base struct {
 	// writes are the channels that the Arc writes, as the last compile of its source that
 	// succeeded found them. A graph holds only the channels its functions write, since
 	// each node config holds its own.
-	Writes        []uint32 `protobuf:"varint,7,rep,packed,name=writes,proto3" json:"writes,omitempty"`
+	Writes []uint32 `protobuf:"varint,7,rep,packed,name=writes,proto3" json:"writes,omitempty"`
+	// units are the units that the numbers of the Arc are in, at most one for each
+	// channel. 65535 is no unit: the numbers are from before the channel had one. A
+	// channel of reads or writes with none here has the unit of its new samples.
+	Units         []*pb.UnitUse `protobuf:"bytes,8,rep,name=units,proto3" json:"units,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -294,6 +299,13 @@ func (x *Base) GetReads() []uint32 {
 func (x *Base) GetWrites() []uint32 {
 	if x != nil {
 		return x.Writes
+	}
+	return nil
+}
+
+func (x *Base) GetUnits() []*pb.UnitUse {
+	if x != nil {
+		return x.Units
 	}
 	return nil
 }
@@ -518,9 +530,9 @@ type Where struct {
 	// key selects by key.
 	Key *UuidSet `protobuf:"bytes,4,opt,name=key,proto3,oneof" json:"key,omitempty"`
 	// handle selects by handle.
-	Handle *pb.String `protobuf:"bytes,5,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
+	Handle *pb1.String `protobuf:"bytes,5,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
 	// name selects by name.
-	Name *pb.String `protobuf:"bytes,6,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Name *pb1.String `protobuf:"bytes,6,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// folders matches the Arcs in any of the given folders.
 	Folders       *UuidList `protobuf:"bytes,7,opt,name=folders,proto3" json:"folders,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -585,14 +597,14 @@ func (x *Where) GetKey() *UuidSet {
 	return nil
 }
 
-func (x *Where) GetHandle() *pb.String {
+func (x *Where) GetHandle() *pb1.String {
 	if x != nil {
 		return x.Handle
 	}
 	return nil
 }
 
-func (x *Where) GetName() *pb.String {
+func (x *Where) GetName() *pb1.String {
 	if x != nil {
 		return x.Name
 	}
@@ -617,10 +629,13 @@ type Calculation struct {
 	// clock.
 	Primary uint32 `protobuf:"varint,2,opt,name=primary,proto3" json:"primary,omitempty"`
 	// program is the compiled module that computes the channel.
-	Program *pb1.Program `protobuf:"bytes,3,opt,name=program,proto3" json:"program,omitempty"`
+	Program *pb2.Program `protobuf:"bytes,3,opt,name=program,proto3" json:"program,omitempty"`
+	// program_units is the unit that program reads and writes each of its channels in, as
+	// program_units of an automation.
+	ProgramUnits []*pb.UnitUse `protobuf:"bytes,4,rep,name=program_units,json=programUnits,proto3" json:"program_units,omitempty"`
 	// cumulative is true when a value of the channel depends on every sample since the
 	// calculation started, so a read of stored samples cannot give a live value.
-	Cumulative    bool `protobuf:"varint,4,opt,name=cumulative,proto3" json:"cumulative,omitempty"`
+	Cumulative    bool `protobuf:"varint,5,opt,name=cumulative,proto3" json:"cumulative,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -669,9 +684,16 @@ func (x *Calculation) GetPrimary() uint32 {
 	return 0
 }
 
-func (x *Calculation) GetProgram() *pb1.Program {
+func (x *Calculation) GetProgram() *pb2.Program {
 	if x != nil {
 		return x.Program
+	}
+	return nil
+}
+
+func (x *Calculation) GetProgramUnits() []*pb.UnitUse {
+	if x != nil {
+		return x.ProgramUnits
 	}
 	return nil
 }
@@ -686,7 +708,7 @@ func (x *Calculation) GetCumulative() bool {
 type SourceTextPayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// text is the text-based Arc source code.
-	Text          *pb2.Text `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	Text          *pb3.Text `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -721,7 +743,7 @@ func (*SourceTextPayload) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_arc_pb_arc_proto_rawDescGZIP(), []int{7}
 }
 
-func (x *SourceTextPayload) GetText() *pb2.Text {
+func (x *SourceTextPayload) GetText() *pb3.Text {
 	if x != nil {
 		return x.Text
 	}
@@ -731,7 +753,7 @@ func (x *SourceTextPayload) GetText() *pb2.Text {
 type SourceGraphPayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// graph is the visual dataflow graph representation of the module.
-	Graph         *pb3.Graph `protobuf:"bytes,1,opt,name=graph,proto3" json:"graph,omitempty"`
+	Graph         *pb4.Graph `protobuf:"bytes,1,opt,name=graph,proto3" json:"graph,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -766,7 +788,7 @@ func (*SourceGraphPayload) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_arc_pb_arc_proto_rawDescGZIP(), []int{8}
 }
 
-func (x *SourceGraphPayload) GetGraph() *pb3.Graph {
+func (x *SourceGraphPayload) GetGraph() *pb4.Graph {
 	if x != nil {
 		return x.Graph
 	}
@@ -776,7 +798,12 @@ func (x *SourceGraphPayload) GetGraph() *pb3.Graph {
 type ArcAutomationPayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// program is the compiled module output including IR and WebAssembly bytecode.
-	Program *pb1.Program `protobuf:"bytes,1,opt,name=program,proto3,oneof" json:"program,omitempty"`
+	Program *pb2.Program `protobuf:"bytes,1,opt,name=program,proto3,oneof" json:"program,omitempty"`
+	// program_units is the unit that program reads and writes each of its channels in,
+	// and is empty without program. A stream or a writer of the program names these
+	// units, so a later unit of a channel does not change the numbers of a running
+	// program.
+	ProgramUnits []*pb.UnitUse `protobuf:"bytes,5,rep,name=program_units,json=programUnits,proto3" json:"program_units,omitempty"`
 	// changes is what changed in the automation since its task was deployed.
 	Changes       []*Change `protobuf:"bytes,4,rep,name=changes,proto3" json:"changes,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -813,9 +840,16 @@ func (*ArcAutomationPayload) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_arc_pb_arc_proto_rawDescGZIP(), []int{9}
 }
 
-func (x *ArcAutomationPayload) GetProgram() *pb1.Program {
+func (x *ArcAutomationPayload) GetProgram() *pb2.Program {
 	if x != nil {
 		return x.Program
+	}
+	return nil
+}
+
+func (x *ArcAutomationPayload) GetProgramUnits() []*pb.UnitUse {
+	if x != nil {
+		return x.ProgramUnits
 	}
 	return nil
 }
@@ -830,7 +864,7 @@ func (x *ArcAutomationPayload) GetChanges() []*Change {
 type ArcModulePayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// status is the result of the module's last compile on the Core.
-	Status        *pb4.Status `protobuf:"bytes,1,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status        *pb5.Status `protobuf:"bytes,1,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -865,7 +899,7 @@ func (*ArcModulePayload) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_arc_pb_arc_proto_rawDescGZIP(), []int{10}
 }
 
-func (x *ArcModulePayload) GetStatus() *pb4.Status {
+func (x *ArcModulePayload) GetStatus() *pb5.Status {
 	if x != nil {
 		return x.Status
 	}
@@ -1051,7 +1085,7 @@ var File_core_pkg_service_arc_pb_arc_proto protoreflect.FileDescriptor
 
 const file_core_pkg_service_arc_pb_arc_proto_rawDesc = "" +
 	"\n" +
-	"!core/pkg/service/arc/pb/arc.proto\x12\x0eservice.arc.pb\x1a\x1barc/go/graph/pb/graph.proto\x1a\x1farc/go/program/pb/program.proto\x1a\x19arc/go/text/pb/text.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"\xd0\x01\n" +
+	"!core/pkg/service/arc/pb/arc.proto\x12\x0eservice.arc.pb\x1a\x1barc/go/graph/pb/graph.proto\x1a\x1farc/go/program/pb/program.proto\x1a\x19arc/go/text/pb/text.proto\x1a)core/pkg/service/channel/pb/channel.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"\x83\x02\n" +
 	"\x04Base\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12.\n" +
@@ -1059,8 +1093,10 @@ const file_core_pkg_service_arc_pb_arc_proto_rawDesc = "" +
 	"\x06folder\x18\x04 \x01(\tH\x00R\x06folder\x88\x01\x01\x12\x16\n" +
 	"\x06handle\x18\x05 \x01(\tR\x06handle\x12\x14\n" +
 	"\x05reads\x18\x06 \x03(\rR\x05reads\x12\x16\n" +
-	"\x06writes\x18\a \x03(\rR\x06writesB\t\n" +
-	"\a_folderJ\x04\b\b\x10\t\"v\n" +
+	"\x06writes\x18\a \x03(\rR\x06writes\x121\n" +
+	"\x05units\x18\b \x03(\v2\x1b.service.channel.pb.UnitUseR\x05unitsB\t\n" +
+	"\a_folderJ\x04\b\t\x10\n" +
+	"\"v\n" +
 	"\x06Change\x12(\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x14.service.arc.pb.TypeR\x04type\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12.\n" +
@@ -1084,20 +1120,22 @@ const file_core_pkg_service_arc_pb_arc_proto_rawDesc = "" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\t\n" +
 	"\a_handleB\a\n" +
-	"\x05_nameJ\x04\b\b\x10\t\"\x94\x01\n" +
+	"\x05_nameJ\x04\b\b\x10\t\"\xd6\x01\n" +
 	"\vCalculation\x12\x18\n" +
 	"\achannel\x18\x01 \x01(\rR\achannel\x12\x18\n" +
 	"\aprimary\x18\x02 \x01(\rR\aprimary\x121\n" +
-	"\aprogram\x18\x03 \x01(\v2\x17.arc.program.pb.ProgramR\aprogram\x12\x1e\n" +
+	"\aprogram\x18\x03 \x01(\v2\x17.arc.program.pb.ProgramR\aprogram\x12@\n" +
+	"\rprogram_units\x18\x04 \x03(\v2\x1b.service.channel.pb.UnitUseR\fprogramUnits\x12\x1e\n" +
 	"\n" +
-	"cumulative\x18\x04 \x01(\bR\n" +
+	"cumulative\x18\x05 \x01(\bR\n" +
 	"cumulative\":\n" +
 	"\x11SourceTextPayload\x12%\n" +
 	"\x04text\x18\x01 \x01(\v2\x11.arc.text.pb.TextR\x04text\"?\n" +
 	"\x12SourceGraphPayload\x12)\n" +
-	"\x05graph\x18\x01 \x01(\v2\x13.arc.graph.pb.GraphR\x05graph\"\x98\x01\n" +
+	"\x05graph\x18\x01 \x01(\v2\x13.arc.graph.pb.GraphR\x05graph\"\xda\x01\n" +
 	"\x14ArcAutomationPayload\x126\n" +
-	"\aprogram\x18\x01 \x01(\v2\x17.arc.program.pb.ProgramH\x00R\aprogram\x88\x01\x01\x120\n" +
+	"\aprogram\x18\x01 \x01(\v2\x17.arc.program.pb.ProgramH\x00R\aprogram\x88\x01\x01\x12@\n" +
+	"\rprogram_units\x18\x05 \x03(\v2\x1b.service.channel.pb.UnitUseR\fprogramUnits\x120\n" +
 	"\achanges\x18\x04 \x03(\v2\x16.service.arc.pb.ChangeR\achangesB\n" +
 	"\n" +
 	"\b_programJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04\"U\n" +
@@ -1163,41 +1201,45 @@ var file_core_pkg_service_arc_pb_arc_proto_goTypes = []any{
 	(*ArcModulePayload)(nil),     // 13: service.arc.pb.ArcModulePayload
 	(*Source)(nil),               // 14: service.arc.pb.Source
 	(*Arc)(nil),                  // 15: service.arc.pb.Arc
-	(*pb.String)(nil),            // 16: x.filter.pb.String
-	(*pb1.Program)(nil),          // 17: arc.program.pb.Program
-	(*pb2.Text)(nil),             // 18: arc.text.pb.Text
-	(*pb3.Graph)(nil),            // 19: arc.graph.pb.Graph
-	(*pb4.Status)(nil),           // 20: service.status.pb.Status
+	(*pb.UnitUse)(nil),           // 16: service.channel.pb.UnitUse
+	(*pb1.String)(nil),           // 17: x.filter.pb.String
+	(*pb2.Program)(nil),          // 18: arc.program.pb.Program
+	(*pb3.Text)(nil),             // 19: arc.text.pb.Text
+	(*pb4.Graph)(nil),            // 20: arc.graph.pb.Graph
+	(*pb5.Status)(nil),           // 21: service.status.pb.Status
 }
 var file_core_pkg_service_arc_pb_arc_proto_depIdxs = []int32{
 	14, // 0: service.arc.pb.Base.source:type_name -> service.arc.pb.Source
-	0,  // 1: service.arc.pb.Change.type:type_name -> service.arc.pb.Type
-	1,  // 2: service.arc.pb.Change.kind:type_name -> service.arc.pb.ChangeKind
-	8,  // 3: service.arc.pb.WhereList.values:type_name -> service.arc.pb.Where
-	6,  // 4: service.arc.pb.UuidSet.in:type_name -> service.arc.pb.UuidList
-	5,  // 5: service.arc.pb.Where.and:type_name -> service.arc.pb.WhereList
-	5,  // 6: service.arc.pb.Where.or:type_name -> service.arc.pb.WhereList
-	8,  // 7: service.arc.pb.Where.not:type_name -> service.arc.pb.Where
-	7,  // 8: service.arc.pb.Where.key:type_name -> service.arc.pb.UuidSet
-	16, // 9: service.arc.pb.Where.handle:type_name -> x.filter.pb.String
-	16, // 10: service.arc.pb.Where.name:type_name -> x.filter.pb.String
-	6,  // 11: service.arc.pb.Where.folders:type_name -> service.arc.pb.UuidList
-	17, // 12: service.arc.pb.Calculation.program:type_name -> arc.program.pb.Program
-	18, // 13: service.arc.pb.SourceTextPayload.text:type_name -> arc.text.pb.Text
-	19, // 14: service.arc.pb.SourceGraphPayload.graph:type_name -> arc.graph.pb.Graph
-	17, // 15: service.arc.pb.ArcAutomationPayload.program:type_name -> arc.program.pb.Program
-	4,  // 16: service.arc.pb.ArcAutomationPayload.changes:type_name -> service.arc.pb.Change
-	20, // 17: service.arc.pb.ArcModulePayload.status:type_name -> service.status.pb.Status
-	10, // 18: service.arc.pb.Source.text:type_name -> service.arc.pb.SourceTextPayload
-	11, // 19: service.arc.pb.Source.graph:type_name -> service.arc.pb.SourceGraphPayload
-	3,  // 20: service.arc.pb.Arc.base:type_name -> service.arc.pb.Base
-	12, // 21: service.arc.pb.Arc.automation:type_name -> service.arc.pb.ArcAutomationPayload
-	13, // 22: service.arc.pb.Arc.module:type_name -> service.arc.pb.ArcModulePayload
-	23, // [23:23] is the sub-list for method output_type
-	23, // [23:23] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	16, // 1: service.arc.pb.Base.units:type_name -> service.channel.pb.UnitUse
+	0,  // 2: service.arc.pb.Change.type:type_name -> service.arc.pb.Type
+	1,  // 3: service.arc.pb.Change.kind:type_name -> service.arc.pb.ChangeKind
+	8,  // 4: service.arc.pb.WhereList.values:type_name -> service.arc.pb.Where
+	6,  // 5: service.arc.pb.UuidSet.in:type_name -> service.arc.pb.UuidList
+	5,  // 6: service.arc.pb.Where.and:type_name -> service.arc.pb.WhereList
+	5,  // 7: service.arc.pb.Where.or:type_name -> service.arc.pb.WhereList
+	8,  // 8: service.arc.pb.Where.not:type_name -> service.arc.pb.Where
+	7,  // 9: service.arc.pb.Where.key:type_name -> service.arc.pb.UuidSet
+	17, // 10: service.arc.pb.Where.handle:type_name -> x.filter.pb.String
+	17, // 11: service.arc.pb.Where.name:type_name -> x.filter.pb.String
+	6,  // 12: service.arc.pb.Where.folders:type_name -> service.arc.pb.UuidList
+	18, // 13: service.arc.pb.Calculation.program:type_name -> arc.program.pb.Program
+	16, // 14: service.arc.pb.Calculation.program_units:type_name -> service.channel.pb.UnitUse
+	19, // 15: service.arc.pb.SourceTextPayload.text:type_name -> arc.text.pb.Text
+	20, // 16: service.arc.pb.SourceGraphPayload.graph:type_name -> arc.graph.pb.Graph
+	18, // 17: service.arc.pb.ArcAutomationPayload.program:type_name -> arc.program.pb.Program
+	16, // 18: service.arc.pb.ArcAutomationPayload.program_units:type_name -> service.channel.pb.UnitUse
+	4,  // 19: service.arc.pb.ArcAutomationPayload.changes:type_name -> service.arc.pb.Change
+	21, // 20: service.arc.pb.ArcModulePayload.status:type_name -> service.status.pb.Status
+	10, // 21: service.arc.pb.Source.text:type_name -> service.arc.pb.SourceTextPayload
+	11, // 22: service.arc.pb.Source.graph:type_name -> service.arc.pb.SourceGraphPayload
+	3,  // 23: service.arc.pb.Arc.base:type_name -> service.arc.pb.Base
+	12, // 24: service.arc.pb.Arc.automation:type_name -> service.arc.pb.ArcAutomationPayload
+	13, // 25: service.arc.pb.Arc.module:type_name -> service.arc.pb.ArcModulePayload
+	26, // [26:26] is the sub-list for method output_type
+	26, // [26:26] is the sub-list for method input_type
+	26, // [26:26] is the sub-list for extension type_name
+	26, // [26:26] is the sub-list for extension extendee
+	0,  // [0:26] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_arc_pb_arc_proto_init() }

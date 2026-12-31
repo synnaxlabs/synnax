@@ -414,7 +414,7 @@ var _ = Describe("Paths", Ordered, func() {
 				To(SatisfyAll(
 					MatchError(query.ErrNotFound),
 					MatchError(fmt.Sprintf(
-						"%s does not exist. Did you mean %s?",
+						"channel %s does not exist. Did you mean %s?",
 						missing[0],
 						strings.Join(shown, ", "),
 					)),
@@ -438,7 +438,7 @@ var _ = Describe("Paths", Ordered, func() {
 				digits := atTop.Key().String()
 				paths := []string{digits}
 				Expect(x.svc.KeysByPaths(ctx, x.db, nil, nil, paths)).Error().
-					To(MatchError(digits + " does not exist"))
+					To(MatchError("channel " + digits + " does not exist"))
 				named := x.createIn(ctx, UniqueChannelName(), nil)
 				storeHandle(ctx, x.db, x.svc, named.Key(), digits)
 				Expect(x.svc.KeysByPaths(ctx, x.db, nil, nil, paths)).

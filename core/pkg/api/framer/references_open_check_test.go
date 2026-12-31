@@ -16,7 +16,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -26,7 +25,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Reference changes at open", func() {
@@ -95,21 +93,10 @@ var _ = Describe("Reference changes at open", func() {
 					Should(Receive(BeNil()))
 			}
 		})
-		client, server := freightertestutil.NewStreams[
-			apiframer.StreamerRequest,
-			apiframer.StreamerResponse,
-		](ctx)
-		done := make(chan error, 1)
-		go func() { done <- apiSvc.Stream(subjectCtx(ctx, u.ResourceID()), server) }()
-		DeferCleanup(func() {
-			Expect(client.CloseSend()).To(Succeed())
-			Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
-		})
-		Expect(client.Send(apiframer.StreamerRequest{
-			Keys: channel.Keys{references.Key()},
-		})).To(Succeed())
-		first := MustSucceed(client.Receive())
+		openStream(
+			subjectCtx(ctx, u.ResourceID()),
+			apiframer.StreamerRequest{Keys: channel.Keys{references.Key()}},
+		)
 		stop()
-		Expect(first.Frame.Empty()).To(BeTrue())
 	})
 })

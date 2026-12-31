@@ -17,6 +17,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/text"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -61,6 +62,14 @@ var _ = Describe("Built-in text styles", func() {
 			all[i].Handle = ""
 		}
 		Expect(text.Builtins()).To(ConsistOf(all))
+	})
+
+	It("Should give the resource ID of each one", func() {
+		Expect(text.BuiltinIDs()).To(HaveExactElements(
+			lo.Map(text.Builtins(), func(s text.Style, _ int) resource.ID {
+				return s.ResourceID()
+			}),
+		))
 	})
 
 	It("Should not let a change to one list reach the next", func() {

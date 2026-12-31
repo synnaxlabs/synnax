@@ -39,6 +39,18 @@ UnitKey uint16 {
     @key
 }
 
+UnitUse struct {
+    channel Key     {
+        @doc value "is the channel."
+    }
+    unit    UnitKey {
+        @doc value "is the unit, as its key in the units of the channel."
+    }
+
+    @doc value  "is the unit that a program reads and writes a channel in."
+    @go marshal
+}
+
 Channel struct {
     key       Key                  {
         @doc value "is the key of the channel."

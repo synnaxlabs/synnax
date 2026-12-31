@@ -59,6 +59,7 @@ const createStreamedClient = async (recordCap?: number) => {
     cache,
     channels: cache.createTable({ name: "channels" }),
     statuses,
+    lookUpChannels: async () => [],
   });
   await cache.ensureStreaming();
   return { stream, tasks, statuses };
@@ -229,6 +230,7 @@ describe("task.Client", () => {
         cache,
         channels,
         statuses: new status.Client({ unary, cache }),
+        lookUpChannels: async () => [],
       });
       await cache.ensureStreaming();
       vi.useFakeTimers();

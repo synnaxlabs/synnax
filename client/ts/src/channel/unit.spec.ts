@@ -24,6 +24,20 @@ const create = async (unit?: string) =>
     unit,
   });
 
+// The keys of psi as the first unit of a channel, and of bar as a later one.
+const PSI = 7483;
+const LATER_BAR = 55294;
+// A later unit that takes the last key.
+const LAST = "unit 4798";
+
+// Leaves a channel with no unit whose old samples are in V, so its next unit is not its
+// first.
+const labeledOld = [
+  channel.setUnit({ unit: "psi" }),
+  channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "V" }),
+  channel.labelUnit({ key: PSI, unit: "" }),
+];
+
 describe("unit", () => {
   it("should create a channel with the symbol of its unit", async () => {
     const ch = await create(" PSI");
@@ -67,7 +81,7 @@ describe("unit", () => {
       undefined,
       [
         channel.setUnit({ unit: "psi" }),
-        channel.labelUnit({ key: 1, unit: "" }),
+        channel.labelUnit({ key: PSI, unit: "" }),
         channel.setUnit({ unit: "bar" }),
       ],
     ],
@@ -79,7 +93,7 @@ describe("unit", () => {
     [
       "a wrong label of a later unit",
       undefined,
-      [channel.setUnit({ unit: "psi" }), channel.labelUnit({ key: 1, unit: "bar" })],
+      [channel.setUnit({ unit: "psi" }), channel.labelUnit({ key: PSI, unit: "bar" })],
     ],
     [
       "a label of the samples from before units",
@@ -100,7 +114,7 @@ describe("unit", () => {
       [
         channel.setUnit({ unit: "psi" }),
         channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "V" }),
-        channel.labelUnit({ key: 1, unit: "" }),
+        channel.labelUnit({ key: PSI, unit: "" }),
         channel.setUnit({ unit: "V" }),
       ],
     ],
@@ -110,7 +124,7 @@ describe("unit", () => {
       [
         channel.setUnit({ unit: "psi" }),
         channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "psi" }),
-        channel.labelUnit({ key: 1, unit: "bar" }),
+        channel.labelUnit({ key: PSI, unit: "bar" }),
       ],
     ],
     [
@@ -119,10 +133,64 @@ describe("unit", () => {
       [
         channel.setUnit({ unit: "psi" }),
         channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "V" }),
-        channel.labelUnit({ key: 1, unit: "" }),
+        channel.labelUnit({ key: PSI, unit: "" }),
         channel.setUnit({ unit: "V" }),
-        channel.labelUnit({ key: 1, unit: "V" }),
+        channel.labelUnit({ key: PSI, unit: "V" }),
         channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "bar" }),
+      ],
+    ],
+    ["another way to write a unit", undefined, [channel.setUnit({ unit: " PSI" })]],
+    [
+      "another way to write a label",
+      "psi",
+      [channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "BAR " })],
+    ],
+    [
+      "a unit with characters of several bytes",
+      undefined,
+      [channel.setUnit({ unit: "°C" })],
+    ],
+    ["text that no list holds", undefined, [channel.setUnit({ unit: "widgets" })]],
+    [
+      "a unit after a first one that lost its text",
+      undefined,
+      [
+        channel.setUnit({ unit: "psi" }),
+        channel.labelUnit({ key: PSI, unit: "" }),
+        channel.setUnit({ unit: "psi" }),
+      ],
+    ],
+    [
+      "a unit above the lowest one with text",
+      undefined,
+      [
+        ...labeledOld,
+        channel.setUnit({ unit: "bar" }),
+        channel.labelUnit({ key: LATER_BAR, unit: "" }),
+        channel.setUnit({ unit: "V" }),
+        channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "" }),
+        channel.labelUnit({ key: LATER_BAR, unit: "bar" }),
+        channel.setUnit({ unit: "kPa" }),
+      ],
+    ],
+    [
+      "a later unit whose key an emptied label has",
+      undefined,
+      [
+        ...labeledOld,
+        channel.setUnit({ unit: "bar" }),
+        channel.labelUnit({ key: LATER_BAR, unit: "" }),
+        channel.setUnit({ unit: "bar" }),
+      ],
+    ],
+    [
+      "a later unit after the last key",
+      undefined,
+      [
+        ...labeledOld,
+        channel.setUnit({ unit: LAST }),
+        channel.labelUnit({ key: 65533, unit: "" }),
+        channel.setUnit({ unit: LAST }),
       ],
     ],
   ])("should reduce %s as the Core does", async (_, unit, actions) => {
@@ -135,6 +203,21 @@ describe("unit", () => {
       stored.unitKey,
       stored.units,
     ]);
+  });
+
+  it("should refuse a unit when no entry is left", async () => {
+    const ch = await create();
+    await client.channels.dispatch(ch.key, [
+      ...labeledOld,
+      channel.setUnit({ unit: LAST }),
+      channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "" }),
+    ]);
+    const units = { [channel.UNLABELED_UNIT]: "", [PSI]: "", 65533: LAST };
+    expect(client.channels.store.get(ch.key)?.units).toEqual(units);
+    await expect(
+      client.channels.dispatch(ch.key, channel.setUnit({ unit: "bar" })),
+    ).rejects.toThrow("has had too many units");
+    expect(client.channels.store.get(ch.key)?.units).toEqual(units);
   });
 
   it("should learn a unit that a writer adds", async () => {
@@ -150,7 +233,7 @@ describe("unit", () => {
     try {
       await expect
         .poll(() => live.channels.store.get(ch.key)?.units)
-        .toEqual({ [channel.UNLABELED_UNIT]: "psi", 1: "bar" });
+        .toEqual({ [channel.UNLABELED_UNIT]: "psi", [LATER_BAR]: "bar" });
       expect(live.channels.store.get(ch.key)?.unit).toEqual("psi");
     } finally {
       await writer.close();

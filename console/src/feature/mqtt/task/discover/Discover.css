@@ -23,14 +23,14 @@
     }
 
     .console-mqtt-discover__raw {
-        padding: 2rem 2.5rem 3rem;
+        padding: 2rem calc(2.5rem - var(--pluto-scrollbar-width)) 3rem 2.5rem;
     }
 
     .console-mqtt-discover__raw-text {
         align-self: stretch;
         margin: 1rem 0.5rem 0;
-        padding: 2rem;
-        overflow: auto;
+        padding: 2rem calc(2rem - var(--pluto-scrollbar-width)) 2rem 2rem;
+        overflow: auto var(--pluto-scrollbar-overflow);
         background: var(--pluto-gray-l1);
         border: var(--console-divider);
         border-radius: var(--pluto-border-radius-large);

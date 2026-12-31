@@ -341,7 +341,6 @@ class TestOPCReadTask:
 
     def test_create_and_retrieve_task(
         self,
-        client: sy.Synnax,
         task_targets: TaskTargets,
         opc_server: sy.opcua.server.Key,
     ) -> None:
@@ -360,11 +359,7 @@ class TestOPCReadTask:
                 )
             ],
         )
-        createdTask = task_targets.create(task, "test-task")
-        retrieved = sy.opcua.ReadTask(client.tasks.retrieve(createdTask.key))
-        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
-            exclude={"key"}
-        )
+        task_targets.assert_round_trip(task, "test-task")
 
     def test_nan_fill_enabled_round_trip(
         self,
@@ -448,7 +443,6 @@ class TestOPCWriteTask:
 
     def test_create_and_retrieve_write_task(
         self,
-        client: sy.Synnax,
         task_targets: TaskTargets,
         opc_server: sy.opcua.server.Key,
     ) -> None:
@@ -465,11 +459,7 @@ class TestOPCWriteTask:
                 )
             ],
         )
-        createdTask = task_targets.create(task, "test-write-task")
-        retrieved = sy.opcua.WriteTask(client.tasks.retrieve(createdTask.key))
-        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
-            exclude={"key"}
-        )
+        task_targets.assert_round_trip(task, "test-write-task")
 
     def test_write_task_disabled_channels(self, client: sy.Synnax) -> None:
         """Test that disabled channels are handled correctly."""
@@ -543,21 +533,7 @@ class TestOPCWriteTask:
             ],
         )
 
-        created_task = task_targets.create(original_task, "test-round-trip")
-
-        retrieved_task = sy.opcua.WriteTask(created_task)
-
-        assert retrieved_task.config.device == original_task.config.device
-        assert retrieved_task.config.auto_start == original_task.config.auto_start
-        assert len(retrieved_task.config.channels) == len(original_task.config.channels)
-
-        for orig_ch, retr_ch in zip(
-            original_task.config.channels, retrieved_task.config.channels, strict=True
-        ):
-            assert retr_ch.key == orig_ch.key
-            assert retr_ch.node_id == orig_ch.node_id
-            assert retr_ch.cmd_channel == orig_ch.cmd_channel
-            assert retr_ch.disabled == orig_ch.disabled
+        task_targets.assert_round_trip(original_task, "test-round-trip")
 
 
 @pytest.mark.opcua

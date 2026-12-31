@@ -62,6 +62,7 @@ var publicKeys = keys{
 	"disk-reserve":                    nil,
 	"enable-integrations":             nil,
 	"fips":                            nil,
+	"hsts-max-age":                    nil,
 	"idempotency-ttl":                 nil,
 	"insecure":                        nil,
 	"key-algorithm":                   nil,

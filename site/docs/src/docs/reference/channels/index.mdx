@@ -5,9 +5,9 @@ description: "Learn what channels are, what they are for, and how to choose a ki
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Diagram } from "@/components/diagram";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Diagram } from "@synnaxlabs/site-common/diagram";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A channel is a named stream of time-ordered values from one source. Each value is a
@@ -377,7 +377,12 @@ No number changes.
 - **The first unit**: If the channel stores samples, the Console asks if they are in
   that unit too.
 - **A wrong unit**: The correction covers every sample that the channel has in that
-  unit.
+  unit. The Console first lists the automations and calculations that it changes.
+
+A symbol, a table cell, or a plot axis can already name another unit, such as bar on a
+channel that you label psi. Its text then changes to psi, so it shows the same number as
+before, and a setpoint sends the same command. You need the right to edit each
+schematic, table, and plot that the label changes.
 
 You cannot give a channel that has a unit another one for its new samples. When a script
 writes samples in another unit of the same kind, name the unit in the

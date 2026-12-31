@@ -15,7 +15,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"regexp"
-	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
@@ -119,17 +118,8 @@ type cutover struct {
 }
 
 func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
-	var rows []legacy.Device
-	if err := gorp.BindValues(
-		devices.NewRetrieve().
-			Where(gorp.Match[legacy.Key, *legacy.Device](func(_ gorp.Context, d *legacy.Device) (
-				bool,
-				error,
-			) {
-				return strings.EqualFold(d.Make, "NI"), nil
-			})),
-		&rows,
-	).Exec(ctx, c.tx); err != nil || len(rows) == 0 {
+	rows, err := devices.RetrieveMake(ctx, c.tx, "NI")
+	if err != nil || len(rows) == 0 {
 		return err
 	}
 	if err := disableReplaced(ctx, c.tx, c.ins); err != nil {

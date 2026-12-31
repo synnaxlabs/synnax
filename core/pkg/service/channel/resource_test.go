@@ -26,6 +26,13 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+var _ = DescribeTable("DisplayName", func(ch channel.Channel, shown string) {
+	Expect(channel.DisplayName(ch)).To(Equal(shown))
+},
+	Entry("the name", channel.Channel{Handle: "pt_01", Name: "Tank (psi)"}, "Tank (psi)"),
+	Entry("the handle with no name", channel.Channel{Handle: "pt_01"}, "pt_01"),
+)
+
 var _ = Describe("Resources", func() {
 	createChannel := func(
 		ctx SpecContext,
@@ -149,7 +156,7 @@ var _ = Describe("Resources", func() {
 			[]resource.ID{{Type: resource.TypeChannel, Key: "pump"}},
 		)).Error().To(And(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("pump is not a valid channel key")),
+			MatchError(ContainSubstring("\"pump\" is not a valid channel key")),
 		))
 	})
 
@@ -203,7 +210,7 @@ var _ = Describe("Resource helpers", func() {
 			}
 			Expect(channel.KeysFromResourceIDs(ids)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("a is not a valid channel key")),
+				MatchError(ContainSubstring("\"a\" is not a valid channel key")),
 			))
 		})
 	})

@@ -246,6 +246,7 @@ func (t Tombstone) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.Bool(t.Labeled)
 	return nil
 }
 
@@ -287,6 +288,9 @@ func (t *Tombstone) DecodeOrc(r *orc.Reader) error {
 			}
 			t.Project = &hv
 		}
+	}
+	if t.Labeled, err = r.Bool(); err != nil {
+		return err
 	}
 	return nil
 }
