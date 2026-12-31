@@ -133,7 +133,8 @@ arrive after the call. Both match Python.
   "not yet" on each check, so sensors can arrive in any order. A `timeout` still ends
   the wait. In `remainsTrueFor` it counts as a false sample, because nothing shows that
   the condition held. Any other error of the condition rejects.
-- **The result must be a boolean**: An async one fails, also at run time.
+- **The result must be a boolean**: An async condition does not compile, and the
+  controller also refuses it at run time.
 - **Only the newest sample of a frame counts**, as in Python: a dip inside it is missed.
 
 ### 3.3 Commands
@@ -222,8 +223,7 @@ Releasing control does not move hardware. The last command stays until a new one
   open stream (`freighter/go/http/stream.go`), so it learns of the loss only when a send
   to that computer fails. Until then a sequence at 255 blocks every other writer.
 - **A refused cleanup hides the first error**: After lost control the final `set` is
-  refused too, and its error replaces the first one. The `catch` in §3.0 logs the first
-  one.
+  refused too, and its error replaces the first one. The `catch` in §3.0 logs the first.
 - **Cleanup runs after the abort**: `signal` ends waits, not commands, so `set` still
   works in `finally`. A wait there passes `signal: null`, as `fetch` allows.
 - **A missing `await` skips a wait**: The docs ask for the lint `no-floating-promises`.
@@ -264,8 +264,7 @@ refused a wrong name, a `set` of a `read` channel, and an async condition, as cl
 
 - **Return `false` on a time limit, as Python does**: A result that nobody reads moves
   hardware. Playwright rejects with a `TimeoutError`, as a TypeScript user expects.
-- **Do not wait for the Core in `set`**: Saves about 0.4 ms at the median, but hides a
-  refusal.
+- **Do not wait for the Core in `set`**: Saves about 0.4 ms (p50), but hides a refusal.
 - **Only watch `sy_control`, with no commit in `set`**: The transfer can come too late.
 - **RxJS, or a run engine as in Bluesky**: Plain steps in order read best. An engine
   owns the control flow, which principle 3 advises against.
