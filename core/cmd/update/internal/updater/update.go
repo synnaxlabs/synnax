@@ -167,7 +167,7 @@ func (c *change) do(ctx context.Context, r request, waits bool) (err error) {
 		c.step(installation.UpdateStepDownload)
 	}
 	defer func() {
-		err = errors.Combine(err, remove(inst.New()))
+		err = errors.Combine(err, installation.RemoveBinary(inst.New()))
 		if waits {
 			err = c.errors(err)
 		} else {
@@ -175,7 +175,7 @@ func (c *change) do(ctx context.Context, r request, waits bool) (err error) {
 		}
 	}()
 	if !waits {
-		if err = remove(inst.Waiting()); err != nil {
+		if err = installation.RemoveBinary(inst.Waiting()); err != nil {
 			return err
 		}
 	}
@@ -184,13 +184,13 @@ func (c *change) do(ctx context.Context, r request, waits bool) (err error) {
 	}
 	to := *c.update.To
 	if r.whenIdle {
-		if err = rename(inst.New(), inst.Waiting()); err != nil {
+		if err = installation.MoveBinary(inst.New(), inst.Waiting()); err != nil {
 			return err
 		}
 		waits = false
 		return c.wait(to)
 	}
-	if err = remove(inst.Waiting()); err != nil {
+	if err = installation.RemoveBinary(inst.Waiting()); err != nil {
 		return err
 	}
 	waits = false
@@ -447,7 +447,7 @@ func (c *change) restore(ctx context.Context, to string, cause error) error {
 	// The service can have started Core to again after its error, and Windows does not
 	// replace the binary of a Core that runs.
 	if err = c.Stop(); err == nil {
-		err = rename(inst.Old(), inst.Binary)
+		err = installation.MoveBinary(inst.Old(), inst.Binary)
 	}
 	if err != nil {
 		return c.startAgain(ctx, after(cause, err))

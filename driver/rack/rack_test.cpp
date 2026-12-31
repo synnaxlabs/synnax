@@ -115,6 +115,17 @@ x::args::Parser fresh_args(std::vector<std::string> extra) {
     return x::args::Parser(argv);
 }
 
+/// @brief stores rack and the cluster of client in the rack state file, as a Driver
+/// that ran before leaves them.
+void remember_rack(const synnax::Synnax &client, const synnax::rack::Rack &rack) {
+    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
+    const auto cluster_key = client.connectivity->check().cluster_key;
+    ASSERT_NIL(kv->set(
+        "remote_info",
+        x::json::json{{"rack_key", rack.key}, {"cluster_key", cluster_key}}.dump()
+    ));
+}
+
 /// @brief returns arguments that run the Driver of rack through pipe.
 x::args::Parser piped_args(
     const synnax::Synnax &client,
@@ -132,12 +143,7 @@ x::args::Parser piped_args(
         "--password",
         conn.password,
     });
-    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
-    const auto cluster_key = client.connectivity->check().cluster_key;
-    EXPECT_NIL(kv->set(
-        "remote_info",
-        x::json::json{{"rack_key", rack.key}, {"cluster_key", cluster_key}}.dump()
-    ));
+    remember_rack(client, rack);
     return args;
 }
 
@@ -683,14 +689,7 @@ void expect_outbox_failure(const std::string &fix) {
     const auto client = new_test_client();
     const auto rack = ASSERT_NIL_P(client.racks.create("outbox rack"));
     auto args = core_args();
-    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
-    ASSERT_NIL(kv->set(
-        "remote_info",
-        x::json::json{
-            {"rack_key", rack.key},
-            {"cluster_key", client.connectivity->check().cluster_key}
-        }.dump()
-    ));
+    ASSERT_NO_FATAL_FAILURE(remember_rack(client, rack));
     std::atomic shut_down = false;
     Rack r;
     r.start(args, [&] { shut_down = true; });
@@ -743,14 +742,7 @@ TEST_F(RackTest, ReportsDeletedOutboxCallsOfAnotherCluster) {
     const auto client = new_test_client();
     const auto rack = ASSERT_NIL_P(client.racks.create("other cluster rack"));
     auto args = core_args();
-    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
-    ASSERT_NIL(kv->set(
-        "remote_info",
-        x::json::json{
-            {"rack_key", rack.key},
-            {"cluster_key", client.connectivity->check().cluster_key}
-        }.dump()
-    ));
+    ASSERT_NO_FATAL_FAILURE(remember_rack(client, rack));
     const auto dir = outbox_dir();
     std::filesystem::remove_all(dir);
     x::defer::defer cleanup([&] { std::filesystem::remove_all(dir); });

@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"time"
 
@@ -1430,6 +1431,18 @@ var _ = Describe("HTTP", func() {
 			Expect(res.Body).To(
 				ContainSubstring("sy.auth.missing_credentials"),
 			)
+		})
+		It("Should refuse a session token in the URL", func() {
+			token := url.QueryEscape(
+				"Bearer " + loginWithCookie("localhost:9090").Value,
+			)
+			res := post(
+				"/api/v1/auth/session/renew?freighterctxAuthorization="+token,
+				nil,
+				struct{}{},
+			)
+			Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+			Expect(res.Body).To(ContainSubstring("sy.auth.missing_credentials"))
 		})
 		It("Should read the cookie on every unary route", func() {
 			const unauthenticated = "no authentication token"

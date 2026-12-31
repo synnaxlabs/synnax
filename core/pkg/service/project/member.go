@@ -138,6 +138,21 @@ func ValidateGroup(
 	), "group")
 }
 
+// SharedOwner returns the project of a shared item, such as a named color, that an
+// import under parent writes. It is parent for a file of a tree, and nil, for a global
+// item, when parent is zero or the file is not of a tree. A parent that is not a
+// project is a validation error on the parent field.
+func SharedOwner(parent resource.ID, tree bool) (*Key, error) {
+	if !tree || parent.IsZero() {
+		return nil, nil
+	}
+	p, err := KeyFromResourceID(parent)
+	if err != nil {
+		return nil, validate.PathedError(err, "parent")
+	}
+	return &p, nil
+}
+
 // Placement is the group and project of a record.
 type Placement struct {
 	// Group is the group that holds the record, or nil.

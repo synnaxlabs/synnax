@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { control, zod } from "@synnaxlabs/x";
+import { control, unit as xUnit, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -96,10 +96,10 @@ export const reduceAll = actions.createReduceAll<Payload, Action>((state, action
     }
     case "set_unit": {
       const { unit: prev = "", units = {} } = state;
-      const { unit } = action.setUnit;
+      const unit = xUnit.normalize(action.setUnit.unit);
       if (prev === unit) return actions.NO_OP_RESULT;
       const found = findUnit(units, unit);
-      const key = found ?? nextUnit(units);
+      const key = found ?? nextUnit(units, unit);
       state.unit = unit;
       state.unitKey = key;
       state.units = { ...units, [key]: unit };
@@ -110,7 +110,8 @@ export const reduceAll = actions.createReduceAll<Payload, Action>((state, action
     }
     case "label_unit": {
       const { unitKey, units = {} } = state;
-      const { key, unit } = action.labelUnit;
+      const { key } = action.labelUnit;
+      const unit = xUnit.normalize(action.labelUnit.unit);
       const prev = units[key] ?? "";
       if (prev === unit) return actions.NO_OP_RESULT;
       if (key === unitKey) state.unit = unit;

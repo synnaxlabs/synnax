@@ -171,6 +171,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return nil, err
 		}
 	}
+	if label, ok := labelChange(prev, next); ok {
+		if err = w.unitsLabeled(ctx, map[Key]UnitLabel{key: label}, nil); err != nil {
+			return nil, err
+		}
+	}
 	return computed, nil
 }
 

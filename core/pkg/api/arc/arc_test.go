@@ -1543,6 +1543,11 @@ var _ = Describe("Service", func() {
 				apiarc.UpdateTaskRequest{Unbind: true, Rack: new(rack.Key(1))},
 				"rack: must be empty when unbinding",
 			),
+			Entry(
+				"unbind with the units of the channels",
+				apiarc.UpdateTaskRequest{Unbind: true, UseUnits: true},
+				"use_units: must be empty when unbinding",
+			),
 		)
 
 		It(

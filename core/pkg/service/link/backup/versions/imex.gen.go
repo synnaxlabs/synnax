@@ -30,6 +30,9 @@ const Latest = v0.Version
 var TaskConfigLadder = imex.Ladder[TaskConfig]{
 	First:  v0.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "link", Type: "core_link"},
+	},
 	Decode: decodeTaskConfig,
 }
 

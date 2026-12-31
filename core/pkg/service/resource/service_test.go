@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 func resourcesOf(matches []resource.Match) []resource.Resource {
@@ -361,6 +362,22 @@ var _ = Describe("Service", func() {
 				}).To(PanicWith(ContainSubstring("no provider for type user")))
 			},
 		)
+	})
+
+	Describe("Placed", func() {
+		It("Should return every record of the type", func(ctx SpecContext) {
+			Expect(MustSucceed(svc.Placed(ctx, db, resource.TypeRack))).To(ConsistOf(
+				resource.Placed{ID: racks.id("1"), Name: "pump"},
+				resource.Placed{ID: racks.id("2"), Name: "pump station rack"},
+			))
+		})
+
+		It("Should refuse a type with no Provider", func(ctx SpecContext) {
+			Expect(svc.Placed(ctx, db, resource.TypeLog)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(`unknown resource type "log"`)),
+			))
+		})
 	})
 
 	Describe("Retrieve", func() {

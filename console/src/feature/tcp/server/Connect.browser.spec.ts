@@ -11,14 +11,14 @@ import { tcp } from "@synnaxlabs/client";
 import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, onTestFinished } from "vitest";
-import { page } from "vitest/browser";
+import { describe, expect, it } from "vitest";
 
 import { TCP } from "@/feature/tcp";
 import { expectNarrowPort } from "@/platform/address/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
+import { resizePage } from "@/testutil";
 
 const client = createTestClient();
 
@@ -130,6 +130,7 @@ describe("TCP.Server.useConnectModal", () => {
   });
 
   it("should put the host and the port in one row", async () => {
+    await resizePage(1280, 1000);
     await renderModalOpener(TCP.Server.useConnectModal, [{}], { client });
     const host = (await screen.findByLabelText(/^Host/)).getBoundingClientRect();
     const port = portInput().getBoundingClientRect();
@@ -184,9 +185,7 @@ describe("TCP.Server.useConnectModal", () => {
   });
 
   it("should show a port error on one line under its input and move nothing", async () => {
-    const { innerWidth, innerHeight } = window;
-    await page.viewport(1280, 800);
-    onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+    await resizePage(1280, 800);
     const rack = await createRunningRack(client, TCP.Server.INTEGRATION_KEY);
     await renderModalOpener(TCP.Server.useConnectModal, [{ rack: rack.key }], {
       client,

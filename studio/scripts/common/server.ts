@@ -89,14 +89,16 @@ export const HTTP: Server = {
     await session.type("8081");
     await session.hold(300);
     await session.click(
-      fieldItem(modal, "Transport").getByText("Plain text", { exact: true }),
+      fieldItem(modal, "Health check").getByText("Custom", { exact: true }),
       { text: true },
     );
     await session.hold(400);
-    const path = fieldItem(modal, "Path").locator("input").first();
-    await path.scrollIntoViewIfNeeded();
-    await session.click(path);
+    await session.click(fieldItem(modal, "Request").locator("input").first());
     await session.type("/health");
+    await session.hold(300);
+    const encryption = fieldItem(modal, "Encryption");
+    await encryption.scrollIntoViewIfNeeded();
+    await session.click(encryption.getByText("None", { exact: true }), { text: true });
   },
 };
 

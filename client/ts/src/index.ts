@@ -82,6 +82,7 @@ export {
   UnsupportedError,
   UnsupportedRuntimeError,
   UploadRejectedError,
+  UserDisabledError,
   ValidationError,
 } from "@/errors";
 export { ethercat } from "@/ethercat";
@@ -112,6 +113,7 @@ export { project } from "@/project";
 export { query } from "@/query";
 export { rack } from "@/rack";
 export { ranger } from "@/ranger";
+export { reference } from "@/reference";
 export { resource } from "@/resource";
 export { retention } from "@/retention";
 export { rtsp } from "@/rtsp";
