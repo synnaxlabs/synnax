@@ -55,9 +55,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	svc = layer.Start(ctx, node)
 	apiSvc = MustSucceed(apidevice.NewService(apidevice.ServiceConfig{
-		Device: svc.LabJack.Devices,
-		Status: svc.Status,
-		Move:   svc.TaskMove,
+		LabJack: svc.LabJack,
+		Status:  svc.Status,
+		Move:    svc.TaskMove,
 	}))
 	binder := apitestutil.NewBinder(node.DB, svc)
 	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())

@@ -210,13 +210,16 @@ func (p placer) numbered(
 }
 
 // tagsOf returns the fields of T that a channel has, as configs store them.
-func tagsOf[T any](ch any) (tags T, err error) {
+func tagsOf[T any](ch any) (T, error) {
+	var tags, zero T
 	b, err := json.Marshal(ch)
 	if err != nil {
-		return tags, err
+		return zero, err
 	}
-	err = json.Unmarshal(b, &tags)
-	return tags, err
+	if err = json.Unmarshal(b, &tags); err != nil {
+		return zero, err
+	}
+	return tags, nil
 }
 
 // typeOf returns the type tag of a channel, as configs store it.

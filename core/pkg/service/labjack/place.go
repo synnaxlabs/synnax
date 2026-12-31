@@ -80,8 +80,10 @@ func (p placer) spot(
 	if s.to, err = p.model(ctx, snap, at); err != nil {
 		return spot{}, err
 	}
-	s.from, _, err = p.svc.modelOf(ctx, snap, held)
-	return s, err
+	if s.from, _, err = p.svc.modelOf(ctx, snap, held); err != nil {
+		return spot{}, err
+	}
+	return s, nil
 }
 
 func modelName(model device.Model) string { return strings.ToUpper(string(model)) }

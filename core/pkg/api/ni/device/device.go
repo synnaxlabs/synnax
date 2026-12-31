@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -29,10 +30,10 @@ import (
 
 // ServiceConfig is the configuration for the NI device API service.
 type ServiceConfig struct {
-	// Device stores and retrieves devices.
+	// NI stores, retrieves, and replaces devices.
 	//
 	// [REQUIRED]
-	Device *device.Service
+	NI *ni.Service
 	// Status retrieves device statuses.
 	//
 	// [REQUIRED]
@@ -47,7 +48,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
-	c.Device = override.Nil(c.Device, other.Device)
+	c.NI = override.Nil(c.NI, other.NI)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Move = override.Nil(c.Move, other.Move)
 	return c
@@ -56,7 +57,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
 	v := validate.New()
-	v.NotNil("device", c.Device)
+	v.NotNil("ni", c.NI)
 	v.NotNil("status", c.Status)
 	v.NotNil("move", c.Move)
 	return v.Error()
@@ -108,7 +109,7 @@ func (r CreateResponse) Returned() []resource.ID {
 // Replay reads back the NI devices of a create that carried an idempotency key.
 func (s *Service) Replay() bind.Replay[CreateResponse, device.Key] {
 	return bind.Replay[CreateResponse, device.Key]{
-		Index: s.cfg.Device.Idempotency(),
+		Index: s.cfg.NI.Devices.Idempotency(),
 		Keys: func(res CreateResponse) []device.Key {
 			return lo.Map(
 				res.Devices,
@@ -121,7 +122,7 @@ func (s *Service) Replay() bind.Replay[CreateResponse, device.Key] {
 			rec gorp.IdempotencyRecord[device.Key],
 		) (CreateResponse, error) {
 			var res CreateResponse
-			if err := s.cfg.Device.NewRetrieve().
+			if err := s.cfg.NI.Devices.NewRetrieve().
 				Where(device.MatchKeys(rec.Keys...)).
 				Entries(&res.Devices).
 				Exec(ctx, tx); err != nil {
@@ -141,7 +142,7 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Device.NewWriter(tx).
+	w := s.cfg.NI.Devices.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
 		WithRenameIfTaken(req.RenameIfTaken)
 	for i := range req.Devices {
@@ -171,7 +172,7 @@ func (s *Service) Retrieve(
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
 	res := RetrieveResponse{Seq: snap.Seq()}
-	q, err := ApplyRetrieve(req, s.cfg.Device.NewRetrieve().Entries(&res.Devices))
+	q, err := ApplyRetrieve(req, s.cfg.NI.Devices.NewRetrieve().Entries(&res.Devices))
 	if err != nil {
 		return RetrieveResponse{}, err
 	}
@@ -210,7 +211,7 @@ func (s *Service) Dispatch(
 	req DispatchRequest,
 ) (DispatchResponse, error) {
 	return actions.NoneAdded[device.Action](
-		s.cfg.Device.NewWriter(tx).
+		s.cfg.NI.Devices.NewWriter(tx).
 			WithDispatchKey(req.DispatchKey).
 			Apply(ctx, req.Key, req.Actions...),
 	)
@@ -228,7 +229,7 @@ func (s *Service) Delete(
 	tx gorp.Tx,
 	req DeleteRequest,
 ) (struct{}, error) {
-	return struct{}{}, s.cfg.Device.NewWriter(tx).Delete(ctx, req.Keys...)
+	return struct{}{}, s.cfg.NI.Devices.NewWriter(tx).Delete(ctx, req.Keys...)
 }
 
 // ReplaceRequest carries a device and the device that takes over its hardware.
@@ -279,29 +280,8 @@ func (s *Service) Replace(
 	visible bind.Retrievable,
 	req ReplaceRequest,
 ) (ReplaceResponse, error) {
-	var devices []device.Device
-	if err := s.cfg.Device.NewRetrieve().
-		Where(device.MatchKeys(req.Key, req.Replacement)).
-		Entries(&devices).
-		Exec(ctx, tx); err != nil {
-		return ReplaceResponse{}, err
-	}
-	var res ReplaceResponse
-	if len(devices) == 2 && devices[0].Model != devices[1].Model {
-		var err error
-		if res, err = s.cfg.Move.NewWriter(tx, visible).Refit(ctx, move.Refit{
-			Device:      device.ResourceID(req.Key),
-			Replacement: device.ResourceID(req.Replacement),
-			Changes:     req.Changes,
-			Disable:     req.Disable,
-			DryRun:      req.DryRun,
-		}); err != nil {
-			return ReplaceResponse{}, err
-		}
-	}
-	if err := s.cfg.Device.NewWriter(tx).
-		Replace(ctx, req.Key, req.Replacement); err != nil {
-		return ReplaceResponse{}, err
-	}
-	return res, nil
+	return s.cfg.NI.Replace(
+		ctx, tx, s.cfg.Move.NewWriter(tx, visible), req.Key, req.Replacement,
+		move.Refit{Changes: req.Changes, Disable: req.Disable, DryRun: req.DryRun},
+	)
 }

@@ -571,13 +571,16 @@ func (m *mover) place(ctx context.Context, l *loaded, e *entry) (config.Fit, err
 	if errors.Is(err, validate.ErrValidation) {
 		err = e.fail(err, "to")
 	}
+	if err != nil {
+		return config.Fit{}, err
+	}
 	if at.Device != e.to.Device {
 		// The entry keeps its device, which gets the ports.
 		fit.Edits = lo.Reject(fit.Edits, func(s patch.Set, _ int) bool {
 			return slices.Equal(s.Path, []string{config.DeviceField})
 		})
 	}
-	return fit, err
+	return fit, nil
 }
 
 // stay moves e inside its task.

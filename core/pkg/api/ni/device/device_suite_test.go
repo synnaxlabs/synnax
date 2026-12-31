@@ -55,7 +55,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	svc = layer.Start(ctx, node)
 	apiSvc = MustSucceed(apidevice.NewService(apidevice.ServiceConfig{
-		Device: svc.NI.Devices,
+		NI:     svc.NI,
 		Status: svc.Status,
 		Move:   svc.TaskMove,
 	}))

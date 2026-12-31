@@ -90,15 +90,15 @@ var _ = Describe("Service", func() {
 		DescribeTable("Should reject a config missing a required field",
 			func(field string, unset func(*apidevice.ServiceConfig)) {
 				cfg := apidevice.ServiceConfig{
-					Device: svc.NI.Devices,
+					NI:     svc.NI,
 					Status: svc.Status,
 				}
 				unset(&cfg)
 				Expect(apidevice.NewService(cfg)).Error().
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
 			},
-			Entry("device", "device", func(c *apidevice.ServiceConfig) {
-				c.Device = nil
+			Entry("ni", "ni", func(c *apidevice.ServiceConfig) {
+				c.NI = nil
 			}),
 			Entry("status", "status", func(c *apidevice.ServiceConfig) {
 				c.Status = nil
@@ -107,8 +107,8 @@ var _ = Describe("Service", func() {
 
 		It("Should let a later config override an earlier one", func() {
 			base := apidevice.ServiceConfig{
-				Device: svc.NI.Devices,
-				Move:   svc.TaskMove,
+				NI:   svc.NI,
+				Move: svc.TaskMove,
 			}
 			Expect(apidevice.NewService(base, apidevice.ServiceConfig{
 				Status: svc.Status,
