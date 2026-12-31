@@ -114,12 +114,10 @@ func (s *Service) KeptChannels(
 // AnalyzeText parses and analyzes src, a text of the Arc with key, as a compile of the
 // Arc does, against a root that reads snap and records each lookup in lookups. It
 // returns the scope at a line, counted from 1, and a column in runes, counted from 0,
-// and whether src parses. A src whose only errors are in its lines counts as parsed
-// when
-// parser.Parse returns its tree. For src that does not parse, each position gets a root
-// that holds only the channels. A src that does not compile is not an error.
-// AnalyzeText
-// returns query.ErrNotFound when snap holds no Arc with key.
+// and whether src parses. A src whose only errors are in its lines parses when
+// parser.Parse returns its tree. For src that does not parse, each position gets a
+// root that holds only the channels. A src that does not compile is not an error.
+// AnalyzeText returns query.ErrNotFound when snap holds no Arc with key.
 func (s *Service) AnalyzeText(
 	ctx context.Context,
 	snap gorp.Snapshot,
