@@ -352,7 +352,8 @@ holds, or `float32` for a new channel. With a scale, a new channel is a `float64
 
 An entry with no `data_type`, or with one that is not the type of its node, can leave a
 `Float` or `Double` node on an integer channel. The Driver then drops the fraction of
-each value, and the task shows a warning.
+each value, and the task shows a warning. To keep the fraction, set `data_type` to the
+type of the node, and deploy the task again.
 
 <Divider.Divider x />
 

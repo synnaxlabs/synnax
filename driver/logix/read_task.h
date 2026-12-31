@@ -224,9 +224,6 @@ class ReadTaskSource final : public common::Source {
             const auto read_type = input.read_type();
             auto [value, problem] = readings[i];
             if (!problem) {
-                const auto type = x::telem::DataType::infer(value);
-                if (x::telem::truncates(type, read_type))
-                    this->truncated.insert(common::typed_name(ch));
                 std::tie(value, problem) = x::telem::convert(value, read_type);
                 if (problem)
                     problem = x::errors::Error(
@@ -235,6 +232,9 @@ class ReadTaskSource final : public common::Source {
                     );
             }
             if (!problem) {
+                const auto type = x::telem::DataType::infer(readings[i].value);
+                if (x::telem::truncates(type, read_type))
+                    this->truncated.insert(common::typed_name(ch));
                 values[i] = value;
                 continue;
             }

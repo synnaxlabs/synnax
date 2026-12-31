@@ -27,7 +27,8 @@
 namespace driver::common {
 /// @brief turns the readings of the scaled inputs of a task into the values that their
 /// channels store. A source fills a scaled input as float64, so the value keeps its
-/// precision until the last step.
+/// precision until the last step. It also holds the warning of every channel, scaled or
+/// not, that does not hold its values exactly.
 class Scaler {
     /// @brief the curve of an input and the channel that takes its values.
     struct Scaled {
@@ -63,7 +64,7 @@ public:
 
     /// @brief adds channels with no scale, by typed_name, for which the source dropped
     /// the fraction of a value.
-    /// @returns true when warning() changed.
+    /// @returns true when it added a channel.
     bool add_truncated(const std::set<std::string> &names) {
         const auto held = this->truncated.size();
         this->truncated.insert(names.begin(), names.end());

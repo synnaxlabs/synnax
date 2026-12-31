@@ -239,6 +239,20 @@ TEST_F(LogixReadTest, NamesChannelsThatDropFractions) {
     }
 }
 
+/// @brief it should not name an integer channel when the value does not fit in it.
+TEST_F(LogixReadTest, NamesNoChannelOfABadValue) {
+    this->controller.set<float>("Rate", 1e12F);
+    const auto whole = create_virtual_channel(*this->client, x::telem::INT32_T);
+    this->bind("Rate", whole);
+    const auto source = this->start_source();
+    x::telem::Frame fr;
+    const auto res = source->read(this->breaker, fr);
+    ASSERT_NIL(res.error);
+    EXPECT_FALSE(fr.contains(whole.key));
+    EXPECT_EQ(res.warning.message, "Received bad values");
+    EXPECT_TRUE(res.truncated.empty());
+}
+
 /// @brief it should read a BOOL and one bit of an integer into boolean channels.
 TEST_F(LogixReadTest, ReadsBooleans) {
     this->controller.set<bool>("Run", true);

@@ -289,7 +289,8 @@ class Quality {
     x::telem::TimeSpan stall_delay;
 
 public:
-    /// @brief names the integer channels of float values.
+    /// @brief names the integer channels of float values, which warning leaves to the
+    /// task.
     std::set<std::string> truncated;
 
     explicit Quality(const x::telem::TimeSpan stall_delay): stall_delay(stall_delay) {}
