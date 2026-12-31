@@ -2782,6 +2782,9 @@ func buildChannelReadNode(
 	return newNodeResult(n, "", ir.DefaultOutputParam), true
 }
 
+// channelWriteType is the type of a node that writes a value to a channel.
+const channelWriteType = "write"
+
 func buildChannelWriteNode(
 	name string,
 	sym *symbol.Symbol,
@@ -2792,7 +2795,7 @@ func buildChannelWriteNode(
 	chKey := shell.channelKey(sym)
 	n := ir.Node{
 		Key:      nodeKey,
-		Type:     "write",
+		Type:     channelWriteType,
 		Channels: types.NewChannels(),
 		Inputs: types.Params{
 			{Name: ir.DefaultInputParam, Type: sym.Type.Unwrap()},
@@ -3785,7 +3788,8 @@ func (p *flowChainProcessor) connect(
 	if !checkEdge(p.ctx.Child(flowNode), from, p.edgeKind()) {
 		return false
 	}
-	if scale, ok := sinkScale(from, node, isSink, p.kg); ok {
+	takeSeries(from, node)
+	if scale, ok := sinkScale(p.ctx.Child(flowNode), from, node, isSink, p.kg); ok {
 		p.edges = append(p.edges, ir.Edge{
 			Source: p.prevOutput,
 			Target: scale.input,
@@ -3800,6 +3804,14 @@ func (p *flowChainProcessor) connect(
 		Kind:   p.edgeKind(),
 	})
 	return true
+}
+
+// takeSeries makes node take a whole series when it writes a channel and the edge to it
+// carries values of type from, a series.
+func takeSeries(from types.Type, node nodeResult) {
+	if from.Kind == types.KindSeries && node.node.Type == "write" {
+		node.node.Inputs[0].Type = from
+	}
 }
 
 // checkEdge reports whether an edge of kind can carry a value of type t to the node at
@@ -3858,17 +3870,29 @@ func (p *flowChainProcessor) addArgs(args []ir.Node) {
 	}
 }
 
-// sinkScale returns the node that converts a value of type from for node when node is
-// a sink in another unit, such as a variable. It returns false when the value needs no
-// conversion.
+// sinkScale returns the node that converts a value of type from for node when node, the
+// node of the flow node of ctx, is a sink in another unit, such as a variable or a
+// channel. It returns false when the value needs no conversion.
 func sinkScale(
+	ctx acontext.Context[parser.IFlowNodeContext],
 	from types.Type,
 	node nodeResult,
 	isSink bool,
 	kg *keyGenerator,
 ) (nodeResult, bool) {
+	if !isSink {
+		return nodeResult{}, false
+	}
+	// The output of a generic node gets its unit only when the edges are checked.
+	if from.Kind == types.KindVariable {
+		from = ctx.TypeMap[ctx.AST.Identifier()]
+	}
 	to := node.node.Outputs
-	if !isSink || len(to) == 0 || !types.WriteConverts(from.Unit, to[0].Type.Unit) {
+	// The output of a channel write is its trigger, not the value.
+	if node.node.Type == channelWriteType {
+		to = node.node.Inputs
+	}
+	if len(to) == 0 || !types.WriteConverts(from.Unit, to[0].Type.Unit) {
 		return nodeResult{}, false
 	}
 	return buildScaleNode(from, to[0].Type, kg), true
@@ -4490,7 +4514,7 @@ func analyzeOutputRoutingEntry(
 		if !checkEdge(ctx.Child(flowNode), chain.outputType, edgeKinds[i]) {
 			return nil, nil, nil, false
 		}
-		chain.add(result.node, isSink, edgeKinds[i], kg)
+		chain.add(ctx.Child(flowNode), result.node, isSink, edgeKinds[i], kg)
 	}
 	return chain.nodes, chain.edges, chain.members, true
 }
@@ -4508,12 +4532,14 @@ type routeChain struct {
 // add wires the output of c to node over an edge of kind, through a node that converts
 // its value when node is a sink in another unit, and makes node the end of c.
 func (c *routeChain) add(
+	ctx acontext.Context[parser.IFlowNodeContext],
 	node nodeResult,
 	isSink bool,
 	kind ir.EdgeKind,
 	kg *keyGenerator,
 ) {
-	if scale, ok := sinkScale(c.outputType, node, isSink, kg); ok {
+	takeSeries(c.outputType, node)
+	if scale, ok := sinkScale(ctx, c.outputType, node, isSink, kg); ok {
 		c.connect(scale.input, kind)
 		c.nodes = append(c.nodes, scale.node)
 		c.output = scale.output

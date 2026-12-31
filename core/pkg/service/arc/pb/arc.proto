@@ -16,6 +16,7 @@ package service.arc.pb;
 import "arc/go/graph/pb/graph.proto";
 import "arc/go/program/pb/program.proto";
 import "arc/go/text/pb/text.proto";
+import "core/pkg/service/channel/pb/channel.proto";
 import "core/pkg/service/status/pb/status.proto";
 import "x/go/filter/pb/filter.proto";
 
@@ -47,7 +48,7 @@ enum Mode {
 
 // Base carries the fields that every Arc shares.
 message Base {
-  reserved 7;
+  reserved 8;
   // key is the unique identifier for this module.
   string key = 1;
   // name is a human-readable name for the module.
@@ -64,6 +65,10 @@ message Base {
   // succeeded found them. A graph holds only the channels its functions write, since
   // each node config holds its own.
   repeated uint32 writes = 6;
+  // units are the units that the numbers of the Arc are in, at most one for each
+  // channel. 65535 is no unit: the numbers are from before the channel had one. A
+  // channel of reads or writes with none here has the unit of its new samples.
+  repeated .service.channel.pb.UnitUse units = 7;
 }
 
 // Change is one difference between an automation's content and what its task last ran.

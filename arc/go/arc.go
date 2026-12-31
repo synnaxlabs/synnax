@@ -19,9 +19,11 @@ import (
 	"github.com/synnaxlabs/arc/compiler"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/program"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/x/diagnostics"
 )
 
 type (
@@ -65,13 +67,34 @@ func CompileText(
 	t Text,
 	root *symbol.Symbol,
 ) (Program, error) {
+	return compileText(ctx, t, root, text.Analyze)
+}
+
+// CompileModule parses, analyzes, and compiles the module t on its own, against root.
+// root must have its ambient prelude populated by the caller.
+func CompileModule(
+	ctx context.Context,
+	t Text,
+	root *symbol.Symbol,
+) (Program, error) {
+	return compileText(ctx, t, root, text.AnalyzeModule)
+}
+
+func compileText(
+	ctx context.Context,
+	t Text,
+	root *symbol.Symbol,
+	analyze func(
+		context.Context, Text, *symbol.Symbol, ...parser.Config,
+	) (ir.IR, *diagnostics.Diagnostics),
+) (Program, error) {
 	textWithAST, err := text.Parse(t)
 	if err != nil {
 		return Program{}, err
 	}
-	inter, diagnostics := text.Analyze(ctx, textWithAST, root)
-	if !diagnostics.Ok() {
-		return Program{}, diagnostics
+	inter, diag := analyze(ctx, textWithAST, root)
+	if !diag.Ok() {
+		return Program{}, diag
 	}
 	output, cErr := compiler.Compile(ctx, inter)
 	if cErr != nil {
