@@ -508,7 +508,7 @@ var _ = Describe("Tree files", func() {
 				return l.Task.NewWriter(tx).Create(ctx, &t)
 			})
 			text := treeText(ctx, task.ResourceID(t.Key), nil)
-			Expect(text).To(ContainSubstring(`"channel":"` + own.Name + `"`))
+			Expect(text).To(ContainSubstring(`"channel":"` + own.Handle + `"`))
 			f := fileIn(nil, strings.Replace(text, `"address":1`, `"address":2`, 1))
 			Expect(MustSucceed(apply(ctx, f, "")).Records).
 				To(Equal([]resource.ID{task.ResourceID(t.Key)}))
@@ -753,7 +753,7 @@ var _ = Describe("Tree files", func() {
 				lineplot.ResourceID(plot.Key),
 				func(b map[string]any) {
 					Expect(b).ToNot(HaveKey("ranges"))
-					b["channels"] = map[string]any{"y1": []any{ch.Name}}
+					b["channels"] = map[string]any{"y1": []any{ch.Handle}}
 				},
 			)
 			Expect(MustSucceed(apply(ctx, fileIn(nil, text), "")).Records).

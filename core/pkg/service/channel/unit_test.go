@@ -673,7 +673,7 @@ var _ = Describe("Unit", func() {
 		) {
 			key := create(ctx, nil)
 			Expect(apply(ctx, key, set(" "), label(""), channel.NewSetAction(
-				channel.SetPayload{Path: []string{"description"}, Value: "d"},
+				channel.SetPayload{Path: []string{"name"}, Value: "d"},
 			))).To(Succeed())
 			Expect(add(ctx, texts{key: ""})).To(Succeed())
 			Expect(seen).To(BeEmpty())
