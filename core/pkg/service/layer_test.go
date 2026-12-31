@@ -112,6 +112,7 @@ import (
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	userv0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
@@ -1453,6 +1454,30 @@ var _ = Describe("Layer", func() {
 		),
 	)
 
+	It("Should refuse the login of a disabled user", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		l := MustOpenContext(svclayer.Open(ctx, node))
+		creds := auth.Credentials{Username: "alice", Password: "synnax-password"}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			u, err := l.User.NewWriter(tx).Create(ctx, user.User{
+				Name:     "alice",
+				Role:     l.RBAC.Builtin.ViewerKey,
+				Disabled: true,
+			})
+			if err != nil {
+				return err
+			}
+			hash, err := l.Password.Hash(ctx, creds.Password)
+			if err != nil {
+				return err
+			}
+			return l.Password.NewWriter(tx).
+				Set(ctx, u.ResourceID(), creds.Username, hash)
+		})).To(Succeed())
+		Expect(l.Auth.LogIn(ctx, auth.Proof{
+			Variant: auth.PasswordProof{Credentials: creds},
+		})).Error().To(HaveWireType("sy.auth.user_disabled"))
+	})
 	Describe("Generated root password", func() {
 		var (
 			node testutil.Node

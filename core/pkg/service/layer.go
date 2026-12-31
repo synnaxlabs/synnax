@@ -1346,6 +1346,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("auth"),
 		DB:              cfg.Distribution.DB,
 		Authenticators:  authenticators,
+		Disabled:        l.User.Disabled,
 		IdleTimeout:     cfg.SessionIdleTimeout,
 	}); !ok(err, l.Auth) {
 		return nil, err

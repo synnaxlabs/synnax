@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
@@ -130,24 +131,33 @@ var _ = Describe("ServiceConfig", func() {
 			IdleTimeout:       time.Hour,
 			Clock:             xtime.Real,
 			HoldCheckInterval: time.Second,
+			Disabled: func(context.Context, gorp.Tx, resource.ID) (bool, error) {
+				return true, nil
+			},
 		}
 	})
 	Describe("Override", func() {
-		It("Should take each field from the override when the base is zero", func() {
+		It("Should take each field from the override when the base is zero", func(
+			ctx SpecContext,
+		) {
 			result := auth.ServiceConfig{}.Override(cfg)
 			Expect(result.DB).To(Equal(db))
 			Expect(result.Authenticators).To(Equal(auths))
 			Expect(result.IdleTimeout).To(Equal(time.Hour))
 			Expect(result.Clock).To(Equal(xtime.Real))
 			Expect(result.HoldCheckInterval).To(Equal(time.Second))
+			Expect(result.Disabled(ctx, nil, resource.ID{})).To(BeTrue())
 		})
-		It("Should keep each field from the base when the override is zero", func() {
+		It("Should keep each field from the base when the override is zero", func(
+			ctx SpecContext,
+		) {
 			result := cfg.Override(auth.ServiceConfig{})
 			Expect(result.DB).To(Equal(db))
 			Expect(result.Authenticators).To(Equal(auths))
 			Expect(result.IdleTimeout).To(Equal(time.Hour))
 			Expect(result.Clock).To(Equal(xtime.Real))
 			Expect(result.HoldCheckInterval).To(Equal(time.Second))
+			Expect(result.Disabled(ctx, nil, resource.ID{})).To(BeTrue())
 		})
 	})
 	Describe("Validate", func() {
@@ -198,6 +208,10 @@ var _ = Describe("Service", func() {
 		holdCheck   time.Duration
 		alice       resource.ID
 		username    string
+		// disabled are the subjects that cannot log in, and disabledErr fails the
+		// check.
+		disabled    set.Set[resource.ID]
+		disabledErr error
 	)
 	logIn := func(ctx SpecContext) (auth.Session, string) {
 		GinkgoHelper()
@@ -221,6 +235,7 @@ var _ = Describe("Service", func() {
 		authenticators = auth.Authenticators{Password: pw}
 		alice = subject()
 		username = uuid.New().String()
+		disabled, disabledErr = set.New[resource.ID](), nil
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return pw.NewWriter(tx).
 				Set(ctx, alice, username, hash(ctx, pw, "synnax-password"))
@@ -233,6 +248,9 @@ var _ = Describe("Service", func() {
 			IdleTimeout:       idleTimeout,
 			HoldCheckInterval: holdCheck,
 			Clock:             hookedClock{Clock: clock, hook: &onNow},
+			Disabled: func(_ context.Context, _ gorp.Tx, s resource.ID) (bool, error) {
+				return disabled.Contains(s), disabledErr
+			},
 		}))
 	})
 	Describe("OpenService", func() {
@@ -274,6 +292,22 @@ var _ = Describe("Service", func() {
 		It("Should return the authenticator's error", func(ctx SpecContext) {
 			Expect(svc.LogIn(ctx, proof(username, "wrong"))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should refuse a disabled subject after a right proof", func(
+			ctx SpecContext,
+		) {
+			disabled.Add(alice)
+			Expect(svc.LogIn(ctx, proof(username, "synnax-password"))).Error().
+				To(HaveWireType("sy.auth.user_disabled"))
+			Expect(svc.LogIn(ctx, proof(username, "wrong"))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			Expect(svc.NewRetrieve().Where(auth.MatchSubjects(alice)).
+				Exists(ctx, db)).To(BeFalse())
+		})
+		It("Should return the error of the disabled check", func(ctx SpecContext) {
+			disabledErr = errors.New("check failed")
+			Expect(svc.LogIn(ctx, proof(username, "synnax-password"))).Error().
+				To(MatchError(disabledErr))
 		})
 		It("Should reject a proof with no method", func(ctx SpecContext) {
 			Expect(svc.LogIn(ctx, auth.Proof{})).Error().
@@ -1275,6 +1309,30 @@ var _ = Describe("Service", func() {
 				MustSucceed(svc.Authenticate(ctx, token))
 			})
 		})
+		Describe("RevokeSubject", func() {
+			It("Should end every session of the subject and no other", func(
+				ctx SpecContext,
+			) {
+				_, firstToken := logIn(ctx)
+				_, secondToken := logIn(ctx)
+				bob, bobName := subject(), uuid.New().String()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return pw.NewWriter(tx).
+						Set(ctx, bob, bobName, hash(ctx, pw, "synnax-password"))
+				})).To(Succeed())
+				_, bobToken := MustSucceed2(
+					svc.LogIn(ctx, proof(bobName, "synnax-password")),
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).RevokeSubject(ctx, alice)
+				})).To(Succeed())
+				for _, token := range []string{firstToken, secondToken} {
+					Expect(svc.Authenticate(ctx, token)).Error().
+						To(MatchError(auth.ErrInvalidToken))
+				}
+				MustSucceed(svc.Authenticate(ctx, bobToken))
+			})
+		})
 		Describe("SetCredentialVersion", func() {
 			It("Should keep the sessions of the credential at its new version", func(
 				ctx SpecContext,
@@ -1350,6 +1408,14 @@ var _ = Describe("Service", func() {
 						To(MatchError(auth.ErrInvalidToken))
 				},
 			)
+			It("Should refuse a disabled subject", func(ctx SpecContext) {
+				session, _ := logIn(ctx)
+				disabled.Add(alice)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, _, err := svc.NewWriter(tx).Open(ctx, alice, session.Credential)
+					return err
+				})).To(HaveWireType("sy.auth.user_disabled"))
+			})
 			It("Should reject an unknown credential", func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					_, _, err := svc.NewWriter(tx).Open(ctx, alice, uuid.New())
