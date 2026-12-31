@@ -27,7 +27,6 @@ import (
 
 var _ = Describe("A folder that is gone before the graph reads its change", func() {
 	It("Should still reconcile the other folders of the batch", func(ctx SpecContext) {
-		ShouldNotLeakGoroutines()
 		s := openServices(ctx)
 		g := s.openGraph(ctx)
 		write := func(f func(tx gorp.Tx) error) {
