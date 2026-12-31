@@ -22,54 +22,57 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// SCRATCH, never merged: 10,000 channels with 100 segments each.
+// SCRATCH, never merged: segments of their own, counted before the clock starts.
 var _ = Describe("MEASURE", func() {
-	It("Should time the size and the oldest sample", func(ctx SpecContext) {
-		const channels, segments = 10_000, 100
-		fs := xfs.NewMem()
-		db := MustSucceed(cesium.Open(
-			ctx, "", cesium.WithFS(fs), cesium.WithFileSizeCap(1),
-		))
-		StartRun(db.Run)
-		keys := make([]cesium.ChannelKey, channels)
-		types := make(map[cesium.ChannelKey]telem.DataType, channels)
-		series := make([]telem.Series, channels)
-		for i := range keys {
-			keys[i] = cesium.ChannelKey(i + 1)
-			types[keys[i]] = telem.Int64T
-			series[i] = telem.NewSeriesV[int64](1, 2, 3)
-		}
-		types[keys[0]] = telem.TimestampT
-		began := time.Now()
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys, Clock: keys[0], Types: types,
-		}))
-		for s := range segments {
-			at := telem.TimeStamp(1 + 100*s)
-			series[0] = telem.NewSeriesSecondsTSV(at, at+1, at+2)
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-		}
-		Expect(w.Close(ctx)).To(Succeed())
-		dirs := MustSucceed(fs.List(""))
-		fmt.Printf("MEASURE stored in %v, %d folders\n", time.Since(began), len(dirs))
-		for _, d := range dirs {
-			if d.IsDir() {
-				in := MustSucceed(fs.List(d.Name()))
-				fmt.Printf("MEASURE %s holds %d files\n", d.Name(), len(in))
-				break
+	DescribeTable("Should time the size and the oldest sample",
+		func(ctx SpecContext, channels, segments int) {
+			fs := xfs.NewMem()
+			db := MustSucceed(cesium.Open(
+				ctx, "", cesium.WithFS(fs), cesium.WithFileSizeCap(1),
+			))
+			StartRun(db.Run)
+			keys := make([]cesium.ChannelKey, channels)
+			types := make(map[cesium.ChannelKey]telem.DataType, channels)
+			series := make([]telem.Series, channels)
+			for i := range keys {
+				keys[i] = cesium.ChannelKey(i + 1)
+				types[keys[i]] = telem.Int64T
+				series[i] = telem.NewSeriesV[int64](1, 2, 3)
 			}
-		}
-		e := gmeasure.NewExperiment("size and oldest sample")
-		for range 10 {
-			e.MeasureDuration("10,000 channels", func() {
-				u := MustSucceed(db.DiskUsage(ctx, keys))
-				Expect(u.Channels[keys[9_999]].Stored.Start).To(Equal(telem.SecondTS))
-			})
-			e.MeasureDuration("1,000 channels", func() {
-				MustSucceed(db.DiskUsage(ctx, keys[:1000]))
-			})
-		}
-		fmt.Println("MEASURE\n" + e.String())
-	}, SpecTimeout(8*time.Minute))
+			types[keys[0]] = telem.TimestampT
+			began := time.Now()
+			for s := range segments {
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys, Clock: keys[0], Types: types,
+				}))
+				at := telem.TimeStamp(1 + 100*s)
+				series[0] = telem.NewSeriesSecondsTSV(at, at+1, at+2)
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+				if s%10 == 9 {
+					fmt.Printf("MEASURE %d x %d: %d done after %v\n",
+						channels, segments, s+1, time.Since(began))
+				}
+			}
+			for _, key := range []cesium.ChannelKey{keys[1], keys[channels-1]} {
+				files := MustSucceed(fs.List(fmt.Sprint(key)))
+				fmt.Printf("MEASURE channel %d has %d files\n", key, len(files))
+				Expect(len(files)).To(BeNumerically(">=", segments-1))
+			}
+			e := gmeasure.NewExperiment(fmt.Sprintf("%d x %d", channels, segments))
+			for range 10 {
+				e.MeasureDuration("size and oldest sample", func() {
+					u := MustSucceed(db.DiskUsage(ctx, keys))
+					Expect(u.Channels[keys[channels-1]].Stored.Start).
+						To(Equal(telem.SecondTS))
+				})
+			}
+			fmt.Println("MEASURE\n" + e.String())
+		},
+		Entry("a tenth of the channels, a tenth of the segments", 1_000, 10),
+		Entry("a tenth of the channels", 1_000, 100),
+		Entry("a tenth of the segments", 10_000, 10),
+		SpecTimeout(8*time.Minute),
+	)
 })
