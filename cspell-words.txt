@@ -189,7 +189,6 @@ eeprom
 eest
 einride
 elistt
-ellipsize
 embbadcrc
 emilbon
 emiliano
