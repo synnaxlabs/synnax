@@ -235,7 +235,7 @@ class ChannelCreateError(Exception):
 
 class Creator(Protocol):
     def create(
-        self, channels: list[sy.Channel], /, *, retrieve_if_exists: bool
+        self, channels: list[sy.Channel], /, *, retrieve_if_name_exists: bool
     ) -> list[sy.Channel]: ...
 
     def set_expression(self, key: int, expression: str) -> None: ...
@@ -260,7 +260,7 @@ class Channels:
         """Creates channels, or retrieves the ones whose names exist."""
         try:
             return self.client.channels.create(
-                list(channels), retrieve_if_exists=True
+                list(channels), retrieve_if_name_exists=True
             )
         except Exception as e:
             raise ChannelCreateError(f"{what}: {type(e).__name__}: {e}") from e

@@ -173,7 +173,7 @@ func newTDMSFile(ctx context.Context, res ReadResponse) (*tdmsFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	names, err := tdmsNames(res.Channels)
+	names, err := tdmsNames(columns)
 	if err != nil {
 		return nil, err
 	}
@@ -247,43 +247,34 @@ func (o *tdmsOutput) own(name string) {
 	o.timePath = tdmsPath(name, timeColumn)
 }
 
-// tdmsNames returns the name each of channels takes in the file: its own name, or its
-// name and key when another channel or the time channel shares the name, or when the
-// name is the name of a column of another channel's samples of another type. It returns
-// a validation error when two channels or columns can still take the same name.
-func tdmsNames(channels []channel.Channel) (map[channel.Key]string, error) {
-	counts := map[string]int{timeColumn: 1}
-	for _, ch := range channels {
-		counts[ch.Handle]++
+// tdmsNames returns the name the channel of each of columns takes in the file: the name
+// of its column, followed by its key when that is the name of a column of another
+// channel's samples of another type. It returns a validation error when two channels or
+// columns can still take the same name.
+func tdmsNames(columns []column) (map[channel.Key]string, error) {
+	shared := make(set.Set[string], len(columns))
+	for _, c := range columns {
+		shared.Add(c.name)
 	}
 	var (
-		names  = make(map[channel.Key]string, len(counts))
-		shared = make(set.Set[string], len(counts))
+		names = make(map[channel.Key]string, len(columns))
+		taken = make(map[string]channel.Key, len(columns))
 	)
-	for _, ch := range channels {
-		name := ch.Handle
-		if counts[name] > 1 {
-			name = keyedName(ch)
-		}
-		names[ch.Key()] = name
-		shared.Add(name)
-	}
-	taken := make(map[string]channel.Key, len(names))
-	for _, ch := range channels {
-		name := names[ch.Key()]
+	for _, c := range columns {
+		name := c.name
 		if prefix, ok := typedPrefix(name); ok && shared.Contains(prefix) {
-			name = fmt.Sprintf("%s (%s)", name, ch.Key())
+			name = keyedName(name, c.key)
 		}
 		if other, ok := taken[name]; ok {
-			return nil, nameClashError(other, ch.Key(), name)
+			return nil, nameClashError(other, c.key, name)
 		}
-		names[ch.Key()], taken[name] = name, ch.Key()
+		names[c.key], taken[name] = name, c.key
 	}
-	for _, ch := range channels {
-		name := names[ch.Key()]
+	for _, c := range columns {
+		name := names[c.key]
 		if prefix, ok := typedPrefix(name); ok {
 			if other, ok := taken[prefix]; ok {
-				return nil, nameClashError(other, ch.Key(), name)
+				return nil, nameClashError(other, c.key, name)
 			}
 		}
 	}

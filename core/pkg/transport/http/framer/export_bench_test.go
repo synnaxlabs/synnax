@@ -60,6 +60,9 @@ func openExport(b *testing.B, samples int) (apiframer.ReadResponse, func()) {
 				Contiguous: contiguous,
 			})
 		},
+		Paths: func(context.Context) (map[svcchannel.Key]string, error) {
+			return map[svcchannel.Key]string{data.Key(): data.Handle}, nil
+		},
 		StoredTypes: func(
 			ctx context.Context,
 			key svcchannel.Key,

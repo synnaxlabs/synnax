@@ -128,7 +128,7 @@ export const Fields = ({ fields }: { fields: Field[] }): ReactElement => (
  * The description of a result, first among its facts: the line breaks its author typed,
  * up to three lines, with the matched words marked.
  */
-export const Description = ({ children }: { children: string }): ReactElement => {
+const Description = ({ children }: { children: string }): ReactElement => {
   const term = Palette.useTerm();
   return (
     <Text.Text

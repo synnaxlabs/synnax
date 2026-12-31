@@ -558,7 +558,7 @@ class TestWriteTime:
             sy.ValidationError,
             match=r'^"time" is not a channel\. Writes take time under "time", and '
             r"frame\.time\(channel\) gives a channel's time\. To write to a channel "
-            r'named "time", use its key\.$',
+            r'with the handle "time", use its key\.$',
         ):
             WriteFrameAdapter(retriever=Retriever(client=core)).update(
                 channels, time_groups=groups
@@ -589,7 +589,6 @@ class TestChannelsOfWrite:
             ([], []),
             ({"1048576": [1]}, [1048576]),
             (pd.DataFrame({"1048576": [1]}), [1048576]),
-            ({"1048575": [1], "2024": [1]}, ["1048575", "2024"]),
             ({"0": [1]}, [0]),
             ({"4294967296": [1]}, ["4294967296"]),
             (["65539"], ["65539"]),

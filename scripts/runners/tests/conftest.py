@@ -77,7 +77,7 @@ class ChannelStore:
         self.stored: dict[str, sy.Channel] = {}
 
     def create(
-        self, channels: list[sy.Channel], /, *, retrieve_if_exists: bool
+        self, channels: list[sy.Channel], /, *, retrieve_if_name_exists: bool
     ) -> list[sy.Channel]:
         keys = {c.key for c in self.stored.values()}
         if any(c.key in keys for c in channels):
@@ -85,7 +85,7 @@ class ChannelStore:
         self.created += channels
         out = []
         for c in channels:
-            if c.name not in self.stored or not retrieve_if_exists:
+            if c.name not in self.stored or not retrieve_if_name_exists:
                 c.key = len(self.stored) + 1
                 self.stored[c.name] = c
             out.append(self.stored[c.name])

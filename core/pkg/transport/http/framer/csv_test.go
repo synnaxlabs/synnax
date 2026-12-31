@@ -24,6 +24,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -726,6 +727,45 @@ var _ = Describe("CSV", func() {
 			Expect(string(b)).To(Equal(
 				fmt.Sprintf("time,time (%s)\n1000000000,1\n", channels[0].Key()),
 			))
+		})
+
+		It("Should name each channel by its path, and add its key to a path two share",
+			func(ctx SpecContext) {
+				channels := createChannels(
+					ctx,
+					telem.Float32T,
+					telem.Float32T,
+					telem.Float32T,
+				)
+				res := read(ctx, channels...)
+				res.Paths = func(context.Context) (map[svcchannel.Key]string, error) {
+					return map[svcchannel.Key]string{
+						channels[0].Key(): "stand_a.pt_01",
+						channels[1].Key(): "stand_b.pt_01",
+						channels[2].Key(): "stand_b.pt_01",
+					}, nil
+				}
+				Expect(string(MustSucceed(encode(ctx, csvEncoder, res)))).To(Equal(
+					fmt.Sprintf(
+						"time,stand_a.pt_01,stand_b.pt_01 (%s),stand_b.pt_01 (%s)\n",
+						channels[1].Key(),
+						channels[2].Key(),
+					),
+				))
+			},
+		)
+
+		It("Should fail before the first byte when the paths cannot be read", func(
+			ctx SpecContext,
+		) {
+			res := read(ctx, createChannels(ctx, telem.Float32T)...)
+			errPaths := errors.New("no paths")
+			res.Paths = func(context.Context) (map[svcchannel.Key]string, error) {
+				return nil, errPaths
+			}
+			var buf bytes.Buffer
+			Expect(csvEncoder.EncodeStream(ctx, &buf, res)).To(MatchError(errPaths))
+			Expect(buf.Len()).To(BeZero())
 		})
 
 		It("Should take the oldest rows of every channel together in an earliest read",

@@ -40,6 +40,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
@@ -366,6 +367,66 @@ var _ = Describe("Framer", func() {
 			Expect(iter.Close()).To(Succeed())
 			Expect(res.Channels).To(HaveLen(1))
 			Expect(res.Channels[0].Key()).To(Equal(data.Key()))
+		})
+
+		Describe("Paths", func() {
+			var (
+				folder group.Group
+				nested channel.Channel
+			)
+			BeforeEach(func(ctx SpecContext) {
+				folder = group.Group{
+					Name:   UniqueChannelName(),
+					Scope:  resource.TypeChannel,
+					Handle: UniqueChannelName(),
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Group.NewWriter(tx).Create(ctx, &folder)
+				})).To(Succeed())
+				nested = channel.Channel{
+					Handle:   data.Handle,
+					Name:     "Fuel pressure",
+					DataType: telem.Float32T,
+					Group:    &folder.Key,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &nested)
+				})).To(Succeed())
+			})
+			read := func(
+				ctx context.Context,
+				chs ...channel.Channel,
+			) apiframer.ReadResponse {
+				GinkgoHelper()
+				return MustSucceed(apiSvc.Read(ctx, apiframer.ReadRequest{
+					Keys:       channel.KeysFromChannels(chs),
+					TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
+				}))
+			}
+
+			It("Should return the folders and the handle of each channel", func(
+				ctx SpecContext,
+			) {
+				res := read(rootCtx(ctx), data, nested)
+				Expect(res.Paths(ctx)).To(Equal(map[channel.Key]string{
+					data.Key():   data.Handle,
+					nested.Key(): folder.Handle + "." + nested.Handle,
+				}))
+			})
+
+			It("Should return the handle alone below a folder the caller cannot see",
+				func(ctx SpecContext) {
+					u := createUserGranted(
+						ctx,
+						svcframer.ResourceIDs(channel.Keys{nested.Key()})[0],
+						nested.ResourceID(),
+					)
+					res := read(subjectCtx(ctx, u.ResourceID()), nested)
+					Expect(res.Paths(ctx)).To(Equal(map[channel.Key]string{
+						nested.Key(): nested.Handle,
+					}))
+				},
+			)
 		})
 
 		It("Should reject a read with both latest and earliest", func(

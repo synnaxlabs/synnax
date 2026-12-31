@@ -63,13 +63,9 @@ func (csvEncoder) EncodeStream(ctx context.Context, w io.Writer, value any) erro
 		return err
 	}
 	buf := append(make([]byte, 0, csvFlushSize), timeColumn...)
-	for i, c := range columns {
-		name := c.name
-		if name == timeColumn {
-			name = keyedName(res.Channels[i])
-		}
+	for _, c := range columns {
 		buf = append(buf, ',')
-		buf = appendCSVText(buf, []byte(name))
+		buf = appendCSVText(buf, []byte(c.name))
 	}
 	buf = append(buf, '\n')
 	buf, err = writeCSVRows(w, buf, columns)

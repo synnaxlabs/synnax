@@ -132,12 +132,14 @@ class Retriever:
         return [ch.model_copy(update={"path": None}) for ch in found]
 
     @trace("debug")
-    def look_up(self, channels: Params) -> list[Payload]:
+    def look_up(self, channels: Params, *, include_path: bool = False) -> list[Payload]:
         """Looks up the channel of each key and path of channels, in order, a repeat
         included. Keys alone are read as retrieve reads them. Otherwise, the Core reads
         each string as a path: one with no '.' is the channel of that handle at the top
         level.
 
+        :param include_path: Attaches each channel's path. A channel gets None when the
+            caller cannot see one of its folders.
         :raises NotFoundError: If a lookup finds no channel. For a path, the error names
             the paths of the channels of its handle that the caller can see.
         :raises MultipleFoundError: If several projects hold a channel at a path, and
@@ -148,8 +150,13 @@ class Retriever:
         refs = lookups(channels)
         keys = [r for r in refs if not isinstance(r, str)]
         if len(keys) < len(refs):
-            return self.filter(lookup_request(refs, self.project_key()))
-        by_key = {ch.key: ch for ch in self.retrieve(keys)}
+            req = lookup_request(refs, self.project_key())
+            return self.filter(req.model_copy(update={"include_path": include_path}))
+        where = list_where(keys)
+        if where is None:
+            return []
+        req = RetrieveRequest(where=where, include_path=include_path)
+        by_key = {ch.key: ch for ch in self.filter(req)}
         missing = [k for k in keys if k not in by_key]
         if len(missing) > 0:
             raise NotFoundError(f"channels not found matching {json.dumps(missing)}")

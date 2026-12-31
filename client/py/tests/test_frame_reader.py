@@ -286,6 +286,36 @@ class TestReader:
         assert df[path].tolist() == [1.0, 2.0, 3.0]
         assert df[name].tolist() == [4.0, 5.0, 6.0]
 
+    def test_read_by_key_gives_paths(
+        self, client: sy.Synnax, tmp_path: pathlib.Path
+    ) -> None:
+        """Should show channels read by key under their paths, so two channels with one
+        handle in two folders stay apart in a table and in a CSV file."""
+        handle = f"test_{random_name()}"
+        channels = [
+            client.channels.create(
+                handle=handle, data_type=sy.DataType.FLOAT64, group=g.key
+            )
+            for g in (
+                client.groups.create(f"test_{random_name()}", scope="channel")
+                for _ in range(2)
+            )
+        ]
+        for i, ch in enumerate(channels):
+            _write(client, ch, [float(i)] * 3)
+        keys = [ch.key for ch in channels]
+        paths = [ch.path for ch in client.channels.retrieve(keys, include_path=True)]
+        assert len(set(paths)) == 2
+        fr = client.read(sy.TimeRange.MAX, keys)
+        assert fr.paths == dict(zip(keys, paths, strict=True))
+        df = fr.to_df()
+        assert list(df.columns) == paths
+        assert df[paths[1]].tolist() == [1.0, 1.0, 1.0]
+        dest = tmp_path / "out.csv"
+        client.read_csv(sy.TimeRange.MAX, keys, dest=dest)
+        header = dest.read_text(encoding="utf-8").splitlines()[0]
+        assert header.split(",") == ["time", *paths]
+
     def test_read_partial_channel_to_df(self, client: sy.Synnax) -> None:
         """Should leave a cell blank where a channel has no sample at another's time."""
         full = create_stored(client, sy.DataType.FLOAT64)

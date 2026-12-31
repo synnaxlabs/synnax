@@ -132,6 +132,13 @@ func response(
 			cfg.Keys, cfg.Bounds, cfg.Contiguous = keys, bounds, contiguous
 			return framerSvc.OpenIterator(ctx, cfg)
 		},
+		Paths: func(context.Context) (map[svcchannel.Key]string, error) {
+			paths := make(map[svcchannel.Key]string, len(channels))
+			for _, ch := range channels {
+				paths[ch.Key()] = ch.Handle
+			}
+			return paths, nil
+		},
 		StoredTypes: func(
 			ctx context.Context,
 			key svcchannel.Key,

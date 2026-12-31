@@ -72,6 +72,9 @@ class ChannelUnaryClient:
         if body["strict"] and len(missing) > 0:
             raise NotFoundError(f"{missing[0]} does not exist")
         found = [self._by_ref[r].model_dump() for r in refs if r in self._by_ref]
+        if body.get("include_path"):
+            # Each channel is at the top level.
+            found = [{**ch, "path": ch["handle"]} for ch in found]
         return res_t.model_validate({"channels": found})
 
 

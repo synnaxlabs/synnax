@@ -69,7 +69,7 @@ class ReadFrameAdapter:
     # group of samples and not the samples at the stamps of the group.
     _extremes: bool
     _by_path: bool
-    _handles: dict[channel.Key, str]
+    _paths: dict[channel.Key, str]
     # _columns holds the frame column of each channel: the lookup that names it, or the
     # last one when two name it.
     _columns: dict[channel.Key, channel.Lookup]
@@ -90,7 +90,7 @@ class ReadFrameAdapter:
             isinstance(reduction, LimitReduction) and reduction.aggregation == "min_max"
         )
         self._by_path = False
-        self._handles = {}
+        self._paths = {}
         self._columns = {}
         self._rank = {}
         self._units = ReadUnits(retriever)
@@ -114,7 +114,7 @@ class ReadFrameAdapter:
         as it is, so it can run in a thread while the adapter adapts frames.
         """
         lookups = channel.lookups(channels)
-        found = self.retriever.look_up(lookups)
+        found = self.retriever.look_up(lookups, include_path=True)
         fetched = list({ch.key: ch for ch in found}.values())
         return ReadChannels(lookups=lookups, found=found, fetched=fetched)
 
@@ -129,7 +129,7 @@ class ReadFrameAdapter:
             self.codec.update(
                 keys=self.keys, data_types=[ch.data_type for ch in fetched]
             )
-        self._handles = {ch.key: ch.handle for ch in fetched}
+        self._paths = {ch.key: ch.path for ch in fetched if ch.path is not None}
         self._columns = {ch.key: ref for ch, ref in zip(found, lookups, strict=True)}
         self._by_path = any(isinstance(col, str) for col in self._columns.values())
         self._rank = {}
@@ -158,7 +158,7 @@ class ReadFrameAdapter:
 
     def adapt(self, fr: Frame) -> Frame:
         """Sorts the frame's series into the order of the requested channels, gives each
-        one its unit, and records the handle of each channel and the time series of each
+        one its unit, and records the path of each channel and the time series of each
         clock in the frame, so a frame that holds only time still times the samples of
         an earlier frame. When any channel was requested by path, the frame is keyed by
         the lookup that names each channel.
@@ -176,9 +176,9 @@ class ReadFrameAdapter:
             for k, _ in items
         ]
         fr.series = [s for _, s in items]
-        fr.handles.update(self._handles)
+        fr.paths.update(self._paths)
         if self._by_path:
-            fr._paths.update(
+            fr._lookups.update(
                 {k: col for k, col in self._columns.items() if isinstance(col, str)}
             )
         fr._extremes = self._extremes

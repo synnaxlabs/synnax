@@ -61,7 +61,7 @@ def _read(values: Sequence[sy.Series], times: Sequence[sy.Series]) -> sy.Frame:
     read does.
     """
     frame = sy.Frame([3] * len(values), values)
-    frame.handles = {3: "d"}
+    frame.paths = {3: "d"}
     for time in times:
         frame._add_time(time)
     return frame
@@ -72,7 +72,7 @@ def _by_hand(values: Sequence[sy.Series], times: Sequence[sy.Series]) -> sy.Fram
     clock.
     """
     frame = sy.Frame([3] * len(values) + [t.clock for t in times], [*values, *times])
-    frame.handles = {3: "d"}
+    frame.paths = {3: "d"}
     return frame
 
 
@@ -131,7 +131,7 @@ class TestFrame:
         """Should find a column by the key or the name of its channel, whichever of them
         keys it, and nothing for a channel that is not in the frame."""
         frame = sy.Frame([1, "dog"], [sy.Series([1, 2]), sy.Series([3, 4])])
-        frame.handles = {1: "big", 2: "dog"}
+        frame.paths = {1: "big", 2: "dog"}
         for label, want in ((1, [1, 2]), ("big", [1, 2]), (2, [3, 4]), ("dog", [3, 4])):
             assert label in frame
             assert list(frame[label]) == want
@@ -149,7 +149,7 @@ class TestFrame:
         """Should refuse a name that two channels share, and not match a column of that
         name by a key."""
         frame = sy.Frame([1, 2], [sy.Series([1, 2]), sy.Series([3, 4])])
-        frame.handles = {1: "big", 2: "big"}
+        frame.paths = {1: "big", 2: "big"}
         with pytest.raises(sy.MultipleFoundError):
             frame["big"]
         assert list(frame[2]) == [3, 4]
@@ -159,28 +159,28 @@ class TestFrame:
 
 class TestToDF:
     @pytest.mark.parametrize(
-        ("columns", "names", "want"),
+        ("columns", "paths", "want"),
         [
             pytest.param(
                 [("big", [1, 2]), ("dog", ["x", "y"])],
                 {},
                 {"big": [1, 2], "dog": ["x", "y"]},
-                id="names",
+                id="paths",
             ),
             pytest.param(
                 [(1, [1, 2]), (2, [3, 4])],
                 {1: "big", 2: "dog"},
                 {"big": [1, 2], "dog": [3, 4]},
-                id="known names of keys",
+                id="known paths of keys",
             ),
             pytest.param(
-                [(1, [1]), (2, [2])], {2: "dog"}, {1: [1], "dog": [2]}, id="no name"
+                [(1, [1]), (2, [2])], {2: "dog"}, {1: [1], "dog": [2]}, id="no path"
             ),
             pytest.param(
                 [(1, [1]), (2, [2]), (3, [3])],
                 {1: "big", 2: "big", 3: "dog"},
                 {1: [1], 2: [2], "dog": [3]},
-                id="shared name",
+                id="shared path",
             ),
             pytest.param(
                 [(30, [1, 2]), (10, [3]), (20, [5, 6]), (10, [4])],
@@ -194,22 +194,22 @@ class TestToDF:
     def test_columns(
         self,
         columns: list[tuple[int | str, list[Any]]],
-        names: dict[int, str],
+        paths: dict[int, str],
         want: dict[int | str, list[Any]],
     ) -> None:
-        """Should give one column per channel, under its name, or its key when the name
+        """Should give one column per channel, under its path, or its key when the path
         is not known or is shared."""
         frame = sy.Frame([c for c, _ in columns], [sy.Series(v) for _, v in columns])
-        frame.handles = names
+        frame.paths = paths
         df = frame.to_df()
         assert list(df.columns) == list(want)
         assert _cells(df) == want
 
-    def test_append_merges_names(self) -> None:
-        """Should keep the channel names of an appended frame."""
+    def test_append_merges_paths(self) -> None:
+        """Should keep the channel paths of an appended frame."""
         frame = sy.Frame()
         other = sy.Frame({1: sy.Series([1, 2])})
-        other.handles = {1: "big"}
+        other.paths = {1: "big"}
         frame.append(other)
         assert _cells(frame.to_df()) == {"big": [1, 2]}
 
@@ -284,7 +284,7 @@ class TestToDF:
         """Should join the channels in one sorted UTC index named time, with a blank
         where a channel has no sample, and no column for a time."""
         frame = sy.Frame(channels, series)
-        frame.handles = names
+        frame.paths = names
         df = frame.to_df()
         assert df.index.equals(pd.to_datetime(index, unit="ns", utc=True))
         assert df.index.name == "time"
@@ -681,7 +681,7 @@ class TestTime:
         frame = _read([_values([1.0])], [_stamps([5])])
         assert len(frame["time"]) == 0
         assert frame.get("time") is None
-        frame.handles = {3: "time"}
+        frame.paths = {3: "time"}
         assert list(frame["time"]) == [1.0]
 
 
