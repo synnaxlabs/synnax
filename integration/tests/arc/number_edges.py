@@ -40,6 +40,7 @@ func edges_{t}() {{x {t}}} str {{
     r = r + ";" + str(i64(quotients[1]))
     r = r + ";" + str(i64(remainders[1]))
     r = r + ";" + str(i64(negated[1]))
+    r = r + ";" + str(i64(-x))
     return r
 }}
 ne_{t}_in -> edges_{t}() -> ne_{t}_out
@@ -78,11 +79,11 @@ def _integer_cases(t: str) -> list[EdgeCase]:
     minimum = -(2 ** (int(t[1:]) - 1))
     low, half = str(minimum), str(minimum // 2)
     return [
-        EdgeCase("Minimum", t, minimum, ["0", half, "0", "0", "0", low, "0", low]),
-        EdgeCase("Negative", t, -7, ["0", "-3", "-1", "0", "49", "7", "0", "7"]),
-        EdgeCase("MinusOne", t, -1, ["0", "0", "-1", "-1", "1", "1", "0", "1"]),
-        EdgeCase("Zero", t, 0, ["0", "0", "0", "0", "0", "0", "0", "0"]),
-        EdgeCase("Positive", t, 7, ["0", "3", "1", "0", "49", "-7", "0", "-7"]),
+        EdgeCase("Minimum", t, minimum, ["0", half, "0", "0", "0", low, "0", low, low]),
+        EdgeCase("Negative", t, -7, ["0", "-3", "-1", "0", "49", "7", "0", "7", "7"]),
+        EdgeCase("MinusOne", t, -1, ["0", "0", "-1", "-1", "1", "1", "0", "1", "1"]),
+        EdgeCase("Zero", t, 0, ["0", "0", "0", "0", "0", "0", "0", "0", "0"]),
+        EdgeCase("Positive", t, 7, ["0", "3", "1", "0", "49", "-7", "0", "-7", "-7"]),
     ]
 
 
@@ -104,7 +105,7 @@ class NumberEdges(ArcCase):
 
     - An integer division truncates toward zero, and `%` has the sign of its left side.
     - A negative power of an integer truncates toward zero, and an overflow wraps.
-    - A series wraps as one value does.
+    - A negation wraps, for one value and for a series. A series division also wraps.
     - A float `%` by zero is NaN, and a float division by zero is NaN or infinity.
     """
 
