@@ -1294,8 +1294,8 @@ class Forwarder {
     /// @brief holds the shared segments of the same task and channels, in the same data
     /// types and units, that no reader has open, such as those of a run before a Driver
     /// restart, and puts them first in outage. The backlog writer names one type and
-    /// one unit per channel, so the drainer sends the other segments. Runs once, as
-    /// soon as the header has the channels.
+    /// one unit per channel, so the drainer sends the other segments, also while the
+    /// live writer is open. Runs once, as soon as the header has the channels.
     /// @returns true when it holds at least one segment.
     bool claim() {
         if (this->claimed) return false;
