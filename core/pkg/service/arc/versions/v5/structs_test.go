@@ -71,15 +71,16 @@ var _ = Describe("RenameInGraph", func() {
 	// named returns a graph that uses name in each place that can hold it.
 	named := func(name string) graph.Graph {
 		param := types.Params{{Name: name}, {Name: "other"}}
-		edge := graph.Edge{Key: "e"}
-		edge.Source = ir.Handle{Node: "struct", Param: name}
-		edge.Target = ir.Handle{Node: "n", Param: name}
+		edge := ir.Edge{
+			Source: ir.Handle{Node: "struct", Param: name},
+			Target: ir.Handle{Node: "n", Param: name},
+		}
 		return graph.Graph{
 			Functions: ir.Functions{
 				{Key: name, Inputs: param, Outputs: param},
 				{Key: "other"},
 			},
-			Edges: graph.Edges{edge},
+			Edges: graph.Edges{{Key: "e", Edge: edge}},
 			Inputs: map[string]msgpack.EncodedJSON{
 				"struct": {"type": name, name: 1.0, "label": "struct"},
 			},

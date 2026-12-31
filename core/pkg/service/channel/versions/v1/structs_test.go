@@ -157,6 +157,14 @@ var _ = Describe("Structs", func() {
 		return MustSucceed(s.RewriteAll(ctx, srcs))
 	}
 
+	It("Should fail on a text of an unknown form", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		srcs := []v1.Source{{Text: v1.HeldStruct + " := 1", Form: v1.Form(99)}}
+		s := v1.NewStructs(MustSucceed(v1.DashRename(db, nil)), stl.NewSymbols(), srcs)
+		Expect(s.RewriteAll(ctx, srcs)).Error().
+			To(MatchError(ContainSubstring("unknown text form 99")))
+	})
+
 	DescribeTable("Should give a name that the text declares a new name",
 		func(ctx SpecContext, src, expected string) {
 			res := rewriteAll(ctx, nil, program(src))[0]
