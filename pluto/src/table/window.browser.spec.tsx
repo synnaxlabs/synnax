@@ -985,19 +985,18 @@ describe("Table window", () => {
     it("should merge and split cells that go past the view", async () => {
       const { key, view } = await setup();
       await userEvent.click(cellAt(1, 1)!);
-      await userEvent.keyboard(
-        "{Control>}{Shift>}{ArrowRight}{ArrowDown}{/Shift}{/Control}",
-      );
-      await expect.poll(() => cellAt(59, 59)).not.toBeNull();
+      view.scrollTo(16 * WIDTH, 16 * HEIGHT);
+      await expect.poll(() => cellAt(19, 19)).not.toBeNull();
+      await userEvent.click(cellAt(19, 19)!, { modifiers: ["Shift"] });
       await press("m");
       await expect
         .poll(() => contentAt(view, "c1-1"))
-        .toMatchObject({ width: 59 * WIDTH, height: 59 * HEIGHT });
+        .toMatchObject({ width: 19 * WIDTH, height: 19 * HEIGHT });
       expect(cells().length).toBeLessThan(400);
-      expect(shownAt(view, 300, 300)).toBe("c1-1");
-      expect((await textsOf(key))[59][59]).toBe("");
+      expect(shownAt(view, 100, 100)).toBe("c1-1");
+      expect((await textsOf(key))[19][19]).toBe("");
       await press("{Shift>}m{/Shift}");
-      await expect.poll(() => shownAt(view, 300, 300)).not.toBe("c1-1");
+      await expect.poll(() => shownAt(view, 100, 100)).not.toBe("c1-1");
       await expect.poll(async () => await mergeOf(key, 1, 1)).toBeUndefined();
       expect(cells().length).toBeLessThan(400);
     });

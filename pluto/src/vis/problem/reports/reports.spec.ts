@@ -59,6 +59,17 @@ describe("Reports", () => {
     expect(store.has("stale", 2)).toBe(true);
   });
 
+  it("should show an older report of the part again when the newer one leaves", () => {
+    const store = Reports.createStore();
+    const older = report({ stale: [1] });
+    store.report("a", older);
+    const leave = store.report("a", report({ stale: [2] }));
+    leave();
+    expect(store.all().get("a")).toBe(older);
+    expect(store.has("stale", 1)).toBe(true);
+    expect(store.has("stale", 2)).toBe(false);
+  });
+
   it("should hold one report for each of its parts until they leave together", () => {
     const store = Reports.createStore();
     const shared = report({ stale: [1] });
