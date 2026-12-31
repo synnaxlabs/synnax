@@ -58,7 +58,8 @@ export interface OAuthProps {
   mode: "login" | "sign-up";
   /** target is where to land once the provider logs the user in. */
   target: string;
-  onError: (message: string) => void;
+  /** onError gets the reason of a failed start, or null when a new one begins. */
+  onError: (message: string | null) => void;
 }
 
 /** OAuth renders the Google and Microsoft buttons and a divider under them. */
@@ -68,6 +69,7 @@ export const OAuth = ({ mode, target, onError }: OAuthProps): ReactElement => {
   const start = (strategy: Strategy): void => {
     if (clerk?.client == null) return;
     setPending(strategy);
+    onError(null);
     const params = {
       strategy,
       redirectUrl: withTarget("/sso-callback", target),

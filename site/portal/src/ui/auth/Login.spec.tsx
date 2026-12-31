@@ -19,7 +19,7 @@ import { stubBackground } from "@/ui/testutil";
 // Clerk is the external service the portal signs in through. Its stores hand Login a
 // client that answers each sign-in step as the test asks.
 const clerk = vi.hoisted(() => ({
-  client: { signIn: { create: vi.fn() } },
+  client: { signIn: { create: vi.fn(), authenticateWithRedirect: vi.fn() } },
 }));
 
 vi.mock("@clerk/astro/client", async () =>
@@ -60,6 +60,32 @@ describe("Login", () => {
     expect(input.autocomplete).toBe("username");
   });
 
+  it("should announce why the login failed", async () => {
+    clerk.client.signIn.create.mockRejectedValue(new Error("Clerk is down"));
+    render(<Auth.Login target="/" invited={INVITED} />);
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "hunter2" },
+    });
+    fireEvent.click(screen.getByText("Log in", { selector: "button" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Clerk is down");
+  });
+
+  it("should announce the failure of the newest attempt", async () => {
+    clerk.client.signIn.create.mockRejectedValue(new Error("Clerk is down"));
+    clerk.client.signIn.authenticateWithRedirect.mockRejectedValue(
+      new Error("Google is down"),
+    );
+    render(<Auth.Login target="/" invited={INVITED} />);
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "hunter2" },
+    });
+    fireEvent.click(screen.getByText("Log in", { selector: "button" }));
+    await screen.findByText("Clerk is down");
+    fireEvent.click(screen.getByRole("button", { name: /Continue with Google/ }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect((await screen.findByRole("alert")).textContent).toBe("Google is down");
+  });
+
   it("should tell a visitor at login that accounts get release notes", () => {
     render(<Auth.Login target="/" invited={null} />);
     expect(
@@ -80,16 +106,6 @@ describe("Login", () => {
     await waitFor(() => expect(submit.getAttribute("aria-disabled")).toBe("true"));
     fireEvent.click(submit);
     expect(clerk.client.signIn.create).toHaveBeenCalledTimes(1);
-  });
-
-  it("should announce why the login failed", async () => {
-    clerk.client.signIn.create.mockRejectedValue(new Error("Clerk is down"));
-    render(<Auth.Login target="/" invited={INVITED} />);
-    fireEvent.change(screen.getByLabelText("Password"), {
-      target: { value: "hunter2" },
-    });
-    fireEvent.click(screen.getByText("Log in", { selector: "button" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("Clerk is down");
   });
 
   describe("second step", () => {
