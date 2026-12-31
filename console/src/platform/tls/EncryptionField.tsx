@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { certificate, rack, tls } from "@synnaxlabs/client";
+import type { rack, tls } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
@@ -37,7 +37,7 @@ export const EncryptionField = ({
   rack,
   name,
 }: EncryptionFieldProps): ReactElement => {
-  const { set, remove } = Form.useContext();
+  const { set } = Form.useContext();
   const transport = Form.useFieldValue(path);
   const secured = deep.variant(path, "type", "tls");
   const trust = transport.type === "tls" ? transport.serverTrust.type : null;
@@ -98,24 +98,15 @@ export const EncryptionField = ({
         />
       )}
       {transport.type === "tls" && (
-        <Form.Field<certificate.Key | undefined>
+        <Certificate.Field
           path={secured.clientCertificate}
           label="Client certificate"
+          defaultName={`${name} client certificate`}
+          rack={rack}
           padHelpText={false}
-        >
-          {({ value, onChange }) => (
-            <Certificate.Select
-              value={value ?? ""}
-              onChange={(key) =>
-                key === "" ? remove(secured.clientCertificate) : onChange(key)
-              }
-              defaultName={`${name} client certificate`}
-              rack={rack}
-              allowNone
-              privateKeyRequired
-            />
-          )}
-        </Form.Field>
+          allowNone
+          privateKeyRequired
+        />
       )}
     </>
   );

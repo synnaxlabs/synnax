@@ -46,7 +46,7 @@ import {
   isPlutoDisabled,
   openSection,
   pickOption,
-  setViewport,
+  resizePage,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -353,7 +353,7 @@ describe("OPCUA.Server.useConnectModal", () => {
   });
 
   it("should lay out the login under the buttons, equally wide on one line", async () => {
-    await setViewport(1280, 1000);
+    await resizePage(1280, 1000);
     await openOnRunningRack();
     fireEvent.click(screen.getByText("Username"));
     const passwordSelect = await findDialogTriggerByText("No secret");
@@ -623,7 +623,7 @@ describe("OPCUA.Server.useConnectModal", () => {
   });
 
   it("should put the server certificate note under the trust control", async () => {
-    await setViewport(1280, 1000);
+    await resizePage(1280, 1000);
     await openOnRunningRack();
     fireEvent.click(screen.getByText("Sign"));
     const note = (

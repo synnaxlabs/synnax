@@ -48,12 +48,20 @@ import (
 // symbols they do not handle.
 type OnRename func(_ context.Context, _ *symbol.Symbol, oldName, newName string) error
 
-// Check checks an analysis of a document that has no errors. It runs after the analysis
-// on the root of NewDocumentRoot, so the root holds the lookups of the document
-// (symbol.Symbol.ResolvedChannels). locate returns the range of each token of the
-// document that reads a channel by name. A *diagnostics.Diagnostics error adds its
-// diagnostics to the analysis, and any other error adds one error diagnostic.
-type Check func(ctx context.Context, locate func(name string) []protocol.Range) error
+// Analysis is an analysis of a document that has no errors.
+type Analysis struct {
+	// Locate returns the range of each token of the document that reads a channel by
+	// name.
+	Locate func(name string) []protocol.Range
+	// Analyze analyzes the document again with another root.
+	Analyze func(root *symbol.Symbol) diagnostics.Diagnostics
+}
+
+// Check checks an analysis. It runs after the analysis on the root of NewDocumentRoot,
+// so the root holds the lookups of the document (symbol.Symbol.ResolvedChannels). A
+// *diagnostics.Diagnostics error adds its diagnostics to the analysis, and any other
+// error adds one error diagnostic.
+type Check func(ctx context.Context, analysis Analysis) error
 
 // Config defines the configuration for opening an arc LSP Server.
 type Config struct {
@@ -661,14 +669,17 @@ func (s *Server) analyzeFunctionBlock(
 	if err != nil {
 		return failedAnalysis(err)
 	}
-	aCtx := acontext.NewRoot(ctx, t, root).WithConfig(cfg)
-	statement.AnalyzeFunctionBody(aCtx)
-	docDiag := *parser.UnwrapDiagnostics(aCtx.Diagnostics, content)
-	docIR := ir.IR{Symbols: aCtx.Scope}
+	analyze := func(root *symbol.Symbol) (ir.IR, diagnostics.Diagnostics) {
+		aCtx := acontext.NewRoot(ctx, t, root).WithConfig(cfg)
+		statement.AnalyzeFunctionBody(aCtx)
+		return ir.IR{Symbols: aCtx.Scope},
+			*parser.UnwrapDiagnostics(aCtx.Diagnostics, content)
+	}
+	docIR, docDiag := analyze(root)
 	if check != nil && docDiag.Ok() {
 		docDiag = append(
 			docDiag,
-			checkAnalysis(ctx, check, tokens, content, docIR, true)...,
+			checkAnalysis(ctx, check, tokens, content, docIR, true, analyze)...,
 		)
 	}
 	return translateDiagnostics(docDiag, content), docIR, docDiag
@@ -691,19 +702,22 @@ func (s *Server) analyzeProgram(
 	if err != nil {
 		return failedAnalysis(err)
 	}
-	analyze := text.Analyze
-	if module {
-		analyze = text.AnalyzeModule
+	analyze := func(root *symbol.Symbol) (ir.IR, diagnostics.Diagnostics) {
+		analyze := text.Analyze
+		if module {
+			analyze = text.AnalyzeModule
+		}
+		docIR, diag := analyze(ctx, t, root, cfg)
+		if diag == nil {
+			return docIR, nil
+		}
+		return docIR, *diag
 	}
-	docIR, analysisDiag := analyze(ctx, t, root, cfg)
-	var docDiag diagnostics.Diagnostics
-	if analysisDiag != nil {
-		docDiag = *analysisDiag
-	}
+	docIR, docDiag := analyze(root)
 	if check != nil && docDiag.Ok() {
 		docDiag = append(
 			docDiag,
-			checkAnalysis(ctx, check, tokens, content, docIR, false)...,
+			checkAnalysis(ctx, check, tokens, content, docIR, false, analyze)...,
 		)
 	}
 	if len(docDiag) == 0 {
@@ -713,7 +727,8 @@ func (s *Server) analyzeProgram(
 }
 
 // checkAnalysis returns the diagnostics of check. analysis is the analysis of content,
-// a block when block is true, and tokens holds the tokens of content.
+// a block when block is true, tokens holds the tokens of content, and analyze analyzes
+// content with a root.
 func checkAnalysis(
 	ctx context.Context,
 	check Check,
@@ -721,9 +736,16 @@ func checkAnalysis(
 	content string,
 	analysis ir.IR,
 	block bool,
+	analyze func(*symbol.Symbol) (ir.IR, diagnostics.Diagnostics),
 ) diagnostics.Diagnostics {
-	err := check(ctx, func(name string) []protocol.Range {
-		return channelReads(ctx, tokens.of(content), analysis, block, name)
+	err := check(ctx, Analysis{
+		Locate: func(name string) []protocol.Range {
+			return channelReads(ctx, tokens.of(content), analysis, block, name)
+		},
+		Analyze: func(root *symbol.Symbol) diagnostics.Diagnostics {
+			_, diag := analyze(root)
+			return diag
+		},
 	})
 	if err == nil {
 		return nil

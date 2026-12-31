@@ -15,15 +15,13 @@
 //
 // Basic usage:
 //
-//	tree, err := parser.Parse(`
-//	    struct Range {
-//	        field key uuid {
-//	            domain id
-//	        }
-//	        field name string
+//	tree, diag := parser.Parse(`
+//	    Range struct {
+//	        key  uuid   { @key }
+//	        name string
 //	    }
 //	`)
-//	if err != nil {
+//	if diag != nil && !diag.Ok() {
 //	    // handle parse error
 //	}
 package parser
@@ -43,13 +41,11 @@ import (
 // Example:
 //
 //	tree, diag := parser.Parse(`
-//	    import "schema/core/label"
+//	    import "schemas/synnax/label"
 //
-//	    struct Range {
-//	        field key uuid { domain id }
-//	        field name string {
-//	            domain validate { required }
-//	        }
+//	    Range struct {
+//	        key  uuid   { @key }
+//	        name string { @validate required }
 //	    }
 //	`)
 func Parse(source string) (ISchemaContext, *diagnostics.Diagnostics) {

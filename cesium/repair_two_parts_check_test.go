@@ -13,7 +13,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -24,15 +23,7 @@ var _ = Describe("Repair check of a bad part beside a good part", func() {
 			r := createPartRoot(ctx)
 			Expect(r.write(ctx, 20, 21, 22)).To(Succeed())
 			Expect(r.delete(ctx, 21, 22)).To(Succeed())
-			second := checkpoint.PartName(2)
-			for range 4 {
-				if MustSucceed(r.Exists(second)) {
-					break
-				}
-				r.switchLog(ctx)
-			}
-			Expect(r.Exists(second)).To(BeTrue())
-			Expect(r.Exists(partFile)).To(BeTrue())
+			r.switchToSecondPart(ctx)
 			Expect(r.read(ctx)).To(Equal([]int64{10, 11, 12, 20, 22}))
 			r.close(ctx)
 			r.fail(partFile)

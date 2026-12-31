@@ -26,7 +26,7 @@ import {
 import { Errors } from "@/platform/errors";
 import { Modals } from "@/platform/modals";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
-import { getBySelector, renderWithConsole, setViewport } from "@/testutil";
+import { getBySelector, renderWithConsole, resizePage } from "@/testutil";
 
 const client = createTestClient();
 
@@ -221,7 +221,7 @@ describe("device Configure", () => {
     });
 
     it("should be as wide as the other steps of the connect flow", async () => {
-      await setViewport(1280, 800);
+      await resizePage(1280, 800);
       const getWidth = (): number =>
         getBySelector<HTMLElement>(screen.getByRole("dialog"), ".lyra-dialog__dialog")
           .offsetWidth;

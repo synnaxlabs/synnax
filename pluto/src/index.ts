@@ -55,6 +55,7 @@ export { Control } from "@/telem/control";
 export { control } from "@/telem/control/aether";
 export { Text } from "@/text";
 export { Theming } from "@/theming";
+export { Unit } from "@/unit";
 export { User } from "@/user";
 export { Video } from "@/video";
 export { View } from "@/view";

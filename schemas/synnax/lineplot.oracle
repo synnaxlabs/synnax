@@ -461,6 +461,16 @@ LinePlot struct {
         """
     }
 
+    action SetAxisUnits {
+        key   AxisKey
+        units string
+
+        @doc value """
+            sets the unit that the axis identified by key draws in. It changes no bound
+            and no rule, so send their values in the new unit in the same write.
+        """
+    }
+
     action SetAxisBounds {
         key           AxisKey
         bounds        spatial.ClosedBounds?
@@ -750,6 +760,13 @@ XAxis struct {
     tick_spacing    float64 = 75 {
         @doc value "is the target pixel distance between adjacent tick marks."
     }
+    units           string = "" {
+        @doc value """
+            is the unit that the axis draws in, such as psi. The bounds of the axis and
+            the positions of its rules are in it. Empty follows the first channel of the
+            axis.
+        """
+    }
     kind            XAxisKind = time {
         @doc value "is what the axis plots against."
     }
@@ -792,6 +809,13 @@ YAxis struct {
     }
     tick_spacing    float64 = 75 {
         @doc value "is the target pixel distance between adjacent tick marks."
+    }
+    units           string = "" {
+        @doc value """
+            is the unit that the axis draws in, such as psi. The bounds of the axis and
+            the positions of its rules are in it. Empty follows the first channel of the
+            axis.
+        """
     }
 
     @doc value  "is the configuration of one y-axis."
