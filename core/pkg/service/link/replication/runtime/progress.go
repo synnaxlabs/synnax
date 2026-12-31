@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/engine"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/ranges"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -167,7 +168,7 @@ func (r *registry) claim(
 	ctx context.Context,
 	there uuid.UUID,
 	key link.Key,
-	d Destination,
+	d replication.Destination,
 ) (*progress, error) {
 	p := r.at(there)
 	if err := p.claim(ctx, key, d); err != nil {
@@ -385,7 +386,11 @@ func (p *progress) trackLocked() {
 
 // claim makes the link with key, whose copies are set up by d, that of the progress. It
 // returns an error when the progress is that of another link.
-func (p *progress) claim(ctx context.Context, key link.Key, d Destination) error {
+func (p *progress) claim(
+	ctx context.Context,
+	key link.Key,
+	d replication.Destination,
+) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if held := p.memory.Link; held != (link.Key{}) && held != key {
@@ -605,19 +610,25 @@ func (p *progress) pairsLocked(held holdings) map[project.Key]project.Key {
 }
 
 // toPairs returns pairs by the project here, with the zero key for Global.
-func toPairs(pairs []ProjectPair) map[project.Key]project.Key {
-	return lo.SliceToMap(pairs, func(p ProjectPair) (project.Key, project.Key) {
-		return lo.FromPtr(p.Project), p.There
-	})
+func toPairs(pairs []replication.ProjectPair) map[project.Key]project.Key {
+	return lo.SliceToMap(
+		pairs,
+		func(p replication.ProjectPair) (project.Key, project.Key) {
+			return lo.FromPtr(p.Project), p.There
+		},
+	)
 }
 
 // fromPairs returns pairs in the order of the projects here.
-func fromPairs(pairs map[project.Key]project.Key) []ProjectPair {
-	projects := make([]ProjectPair, 0, len(pairs))
+func fromPairs(pairs map[project.Key]project.Key) []replication.ProjectPair {
+	projects := make([]replication.ProjectPair, 0, len(pairs))
 	for here, there := range pairs {
-		projects = append(projects, ProjectPair{Project: &here, There: there})
+		projects = append(
+			projects,
+			replication.ProjectPair{Project: &here, There: there},
+		)
 	}
-	slices.SortFunc(projects, func(a, b ProjectPair) int {
+	slices.SortFunc(projects, func(a, b replication.ProjectPair) int {
 		return cmp.Compare(a.Project.String(), b.Project.String())
 	})
 	return projects

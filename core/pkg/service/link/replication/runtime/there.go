@@ -362,7 +362,7 @@ func (t *there) create(ctx context.Context, p *placement) error {
 	open := lo.Filter(made, func(ch thereChannel, _ int) bool {
 		above, ok := refused[inside(ch.place())]
 		if ok {
-			p.take(above.Path, ch.Origin.Channel, above.Reason)
+			p.take(above.path, ch.Origin.Channel, above.reason)
 		}
 		return !ok
 	})
@@ -397,7 +397,7 @@ func (t *there) createChannels(
 				return
 			}
 			refusal := p.refusal(p.layout.path(ch.place()), err)
-			p.take(refusal.Path, ch.Origin.Channel, refusal.Reason)
+			p.take(refusal.path, ch.Origin.Channel, refusal.reason)
 		}); err != nil {
 			return err
 		}
@@ -470,7 +470,7 @@ func (t *there) update(
 			at := r.held.place()
 			at.Name = r.name
 			refusal := p.refusal(p.layout.path(at), err)
-			p.take(refusal.Path, r.held.Origin.Channel, refusal.Reason)
+			p.take(refusal.path, r.held.Origin.Channel, refusal.reason)
 		}
 	}
 	for _, ch := range p.here {
@@ -499,7 +499,7 @@ func (t *there) update(
 		}
 		if err != nil {
 			refusal := p.refusal(p.layout.path(held.place()), err)
-			p.take(refusal.Path, ch.Key(), refusal.Reason)
+			p.take(refusal.path, ch.Key(), refusal.reason)
 		}
 	}
 	return nil

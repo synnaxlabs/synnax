@@ -465,8 +465,8 @@ func (p *placement) clash(at group.Sibling) string {
 // refusal returns the taken path of what the other Core refused with err.
 func (p *placement) refusal(path string, err error) takenPath {
 	return takenPath{
-		Path: path,
-		Reason: p.there + " refused it: " + err.Error() + ". Change it there, or " +
+		path: path,
+		reason: p.there + " refused it: " + err.Error() + ". Change it there, or " +
 			"pick another project for them.",
 	}
 }

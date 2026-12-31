@@ -183,6 +183,37 @@ var _ = Describe("Resolve", func() {
 		})
 	})
 
+	Describe("Covers", func() {
+		It("Should return the channels that a rule of the link copies", func(
+			ctx SpecContext,
+		) {
+			virtual := createChannel(
+				ctx, tx, &rig, func(c *channel.Channel) { c.Virtual = true },
+			)
+			create(
+				ctx, plant, new(group.ResourceID(rig)), every(),
+				group.ResourceID(motor),
+			)
+			create(ctx, cloud, nil, every())
+			Expect(svc.Covers(ctx, tx, plant, inRig, inMotor, virtual, global)).
+				To(ConsistOf(inRig))
+			Expect(svc.Covers(ctx, tx, cloud, inRig, inMotor, virtual, global)).
+				To(ConsistOf(inRig, inMotor, global))
+		})
+
+		It("Should return nothing for a link with no rule", func(ctx SpecContext) {
+			create(ctx, cloud, nil, every())
+			Expect(svc.Covers(ctx, tx, plant, inRig)).To(BeEmpty())
+		})
+
+		It("Should leave out a channel that does not exist", func(ctx SpecContext) {
+			create(ctx, plant, nil, every())
+			Expect(svc.Covers(
+				ctx, tx, plant, inRig, distchannel.NewKey(1, 1<<19),
+			)).To(ConsistOf(inRig))
+		})
+	})
+
 	Describe("Draft", func() {
 		It("Should give one change for each way that channels are copied now", func(
 			ctx SpecContext,
