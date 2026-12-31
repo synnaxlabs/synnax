@@ -52,7 +52,7 @@ export const Button = ({
     maxInlineSize: label?.maxInlineSize,
   };
   return (
-    <Primitive.Div orientation={orientation}>
+    <Primitive.Div>
       <BaseButton.Button
         className={CSS.B("symbol-button")}
         style={style}

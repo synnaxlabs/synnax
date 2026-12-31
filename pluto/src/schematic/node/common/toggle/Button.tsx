@@ -17,18 +17,12 @@ import { CSS } from "@/css";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Diagram } from "@/vis/diagram";
 
-export interface ButtonBaseProps extends Omit<
-  ComponentPropsWithRef<"button">,
-  "value"
-> {
+export interface ButtonProps extends Omit<ComponentPropsWithRef<"button">, "value"> {
   onClickDelay?: CrudeTimeSpan;
 }
 
-export interface ButtonProps extends ButtonBaseProps, Primitive.OrientableProps {}
-
 export const Button = ({
   className,
-  orientation = "left",
   onClickDelay = 0,
   onClick,
   onMouseDown,
@@ -57,7 +51,6 @@ export const Button = ({
         CSS.B("symbol-primitive"),
         CSS.B("symbol-primitive-toggle"),
         delayed && CSS.BM("symbol-primitive-toggle", "delayed"),
-        CSS.loc(orientation),
         hold.pressed && CSS.M("pressed"),
         className,
       )}

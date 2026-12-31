@@ -37,7 +37,6 @@
         }
     }
 
-    &.lyra--location-bottom svg,
     & svg.lyra--location-bottom {
         & > g {
             transform-origin: top left;
@@ -45,7 +44,6 @@
         }
     }
 
-    &.lyra--location-top svg,
     & svg.lyra--location-top {
         & > g {
             transform-origin: top left;
@@ -53,7 +51,6 @@
         }
     }
 
-    &.lyra--location-right svg,
     & svg.lyra--location-right {
         & > g {
             transform-origin: top left;

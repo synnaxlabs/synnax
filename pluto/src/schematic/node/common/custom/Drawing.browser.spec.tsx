@@ -525,6 +525,10 @@ const DRAWINGS: [string, string][] = [
     "a moved group",
     `${BODY}<g transform="translate(10 10)"><rect class="marker" x="-10" y="-10" width="10" height="10"/></g>`,
   ],
+  [
+    "a group in a nested svg",
+    `${BODY}<svg width="10" height="10"><g>${MARKER}</g></svg>`,
+  ],
 ];
 
 const createOrientedSpec = (drawing: string): schematic.symbol.Spec =>
@@ -542,7 +546,6 @@ const MARKER_CENTERS: Record<location.Outer, xy.XY> = {
 };
 
 interface ContainerProps {
-  orientation: location.Outer;
   children: ReactElement;
 }
 
@@ -558,7 +561,7 @@ const renderMarkerCenter = async (
   mirrored = false,
 ): Promise<xy.XY> => {
   const { container } = await render(
-    <Container orientation={orientation}>
+    <Container>
       <Custom.Drawing spec={spec} orientation={orientation} mirrored={mirrored} />
     </Container>,
   );
@@ -772,7 +775,7 @@ describe("Custom.Drawing size", () => {
     "should size the drawing by both scales when it faces %s",
     async (orientation, size) => {
       const { container } = await render(
-        <Primitive.Div orientation={orientation}>
+        <Primitive.Div>
           <Custom.Drawing spec={spec} orientation={orientation} scale={1.5} />
         </Primitive.Div>,
       );

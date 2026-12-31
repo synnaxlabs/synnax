@@ -40,10 +40,7 @@ export const Setpoint = ({
   readback,
   ...rest
 }: RenderProps): ReactElement => (
-  <Primitive.Div
-    className={CSS.cls(CSS.B("setpoint"), className)}
-    orientation={orientation}
-  >
+  <Primitive.Div className={CSS.cls(CSS.B("setpoint"), className)}>
     <Handle.Rectangle
       orientation={orientation}
       left={0.5}

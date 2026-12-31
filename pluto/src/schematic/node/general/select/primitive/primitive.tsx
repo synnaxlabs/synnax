@@ -40,10 +40,7 @@ export const Select = ({
   readback,
   ...rest
 }: RenderProps): ReactElement => (
-  <Primitive.Div
-    orientation={orientation}
-    className={CSS.cls(CSS.B("select-symbol"), className)}
-  >
+  <Primitive.Div className={CSS.cls(CSS.B("select-symbol"), className)}>
     <Handle.Rectangle
       orientation={orientation}
       left={0.5}

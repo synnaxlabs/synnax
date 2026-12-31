@@ -52,7 +52,6 @@ export const TextBox = ({
   return (
     <Primitive.Div
       style={style}
-      orientation={orientation}
       className={CSS.cls(
         CSS.B("text-box"),
         CSS.symbolColored,
