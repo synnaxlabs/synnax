@@ -177,8 +177,8 @@ const NUMBER = /^_\d+$/;
 
 /**
  * @returns the help text of a typed name that a deploy numbers, because another channel
- * has it. A planned name for an earlier text says nothing about this one. The Core plans
- * the name without the whitespace at the ends of the typed one.
+ * has it. A planned name for an earlier text says nothing about this one. The Core
+ * plans the name without the whitespace at the ends of the typed one.
  */
 export const numberedHelpText = (typed: string, planned = ""): string | undefined => {
   const name = typed.trim();
