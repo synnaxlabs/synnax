@@ -240,8 +240,8 @@ jobs:
             "$IMAGE" sleep infinity
           docker exec pi sh -euc '
             apt-get update -qq
-            apt-get install -qq --no-install-recommends ca-certificates libopenblas0 \
-              libstdc++6 python3-venv > /dev/null
+            apt-get install -qq --no-install-recommends ca-certificates git \
+              libopenblas0 libstdc++6 python3-venv > /dev/null
             printf "[global]\nextra-index-url=https://www.piwheels.org/simple\n" \
               > /etc/pip.conf
           '
