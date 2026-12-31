@@ -61,8 +61,10 @@ func (c Calls) Warning() (message, description string) {
 	kept := fmt.Sprintf(
 		"The Arc does not compile, so it does not start. Its text calls %s, which Arc no "+
 			"longer has, and the Core found no type for the values, so it kept the "+
-			"text. Make sure that each channel in the text exists. Then use the "+
-			"operator or the name of the channel instead.",
+			"text. Make sure that each channel in the text exists. In place of `on` or "+
+			"`write`, use the name of the channel. In place of a comparison, declare a "+
+			"function that compares its input, and call it. An operator in a flow gives "+
+			"only one value for each batch, not one for each sample.",
 		codeList(c.Kept),
 	)
 	return "Change this Arc by hand", strings.TrimSpace(kept + " " + description)
@@ -180,13 +182,13 @@ func (s *Service) storedRoot(tx gorp.Tx, b Base) (*symbol.Symbol, *pathResolver)
 }
 
 // DisableAutoStart makes each task that runs the Arc with key on a Driver, not on a
-// Core, wait for a person to start it. It reports whether the Arc has such a task.
+// Core, wait for a person to start it. It reports whether it changed a task.
 func (s *Service) DisableAutoStart(
 	ctx context.Context,
 	tx gorp.Tx,
 	key Key,
 	racks *rack.Service,
-) (found bool, err error) {
+) (changed bool, err error) {
 	var tasks []task.Task
 	if err = s.cfg.Task.NewRetrieve().
 		Where(s.cfg.MatchTasks(key)).
@@ -206,7 +208,6 @@ func (s *Service) DisableAutoStart(
 		if core {
 			continue
 		}
-		found = true
 		var cfg taskversions.Config
 		if err = t.Config.Unmarshal(&cfg); err != nil {
 			return false, err
@@ -220,6 +221,7 @@ func (s *Service) DisableAutoStart(
 		})); err != nil {
 			return false, err
 		}
+		changed = true
 	}
-	return found, nil
+	return changed, nil
 }

@@ -11,6 +11,7 @@ package arc_test
 
 import (
 	"crypto/rand"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -34,6 +35,23 @@ var _ = Describe("Import of a call that only the compiler can write", func() {
 		Expect(storedText(ctx, key)).To(Equal(x.Name + " -> " + y.Name + "\n"))
 		Expect(repeatWarnings(ctx, name)).To(BeEmpty())
 	})
+
+	DescribeTable("Should first upgrade the names in the call",
+		func(ctx SpecContext, format, expected string) {
+			x, y := createIn(ctx, "", "calls-dash-x"), createIn(ctx, "", "calls-dash-y")
+			names := strings.NewReplacer("X", x.Name, "Y", y.Name)
+			key := importOlderArc(
+				ctx, "arc-automation", "calls_"+rand.Text(), names.Replace(format),
+			)
+			Expect(storedText(ctx, key)).To(Equal(names.Replace(expected)))
+		},
+		Entry("a write to a channel with a dash",
+			"X -> write(channel=Y)\n", "'X' -> 'Y'\n"),
+		Entry("a read of a channel with a dash",
+			"on(channel=X) -> Y\n", "'X' -> 'Y'\n"),
+		Entry("a variable with the name struct",
+			"struct := 5.0\nX -> write(channel=Y)\n", "struct_1 := 5.0\n'X' -> 'Y'\n"),
+	)
 
 	It("Should store the closest text and warn when none is equal", func(
 		ctx SpecContext,
@@ -65,7 +83,10 @@ var _ = Describe("Import of a call that only the compiler can write", func() {
 			"a call that stays",
 			arc.Calls{Kept: []string{"gt", "on"}},
 			"Change this Arc by hand",
-			ContainSubstring("Its text calls `gt` and `on`"),
+			And(
+				ContainSubstring("Its text calls `gt` and `on`"),
+				ContainSubstring("one value for each batch, not one for each sample"),
+			),
 		),
 		Entry("both kinds, with two channels",
 			arc.Calls{Newest: []string{"a", "b"}, Counts: []string{"c"}},
@@ -197,11 +218,12 @@ var _ = Describe("DisableAutoStart", func() {
 		return a.Base().Key
 	}
 
-	DescribeTable("Should turn off the automatic start of a task on a Driver",
+	DescribeTable("Should turn off the automatic start of a task on a Driver, and "+
+		"report only a task that it changed",
 		func(ctx SpecContext, starts bool) {
 			key := create(ctx, testRack.Key, starts)
 			tx := DeferClose(db.OpenTx())
-			Expect(svc.DisableAutoStart(ctx, tx, key, rackSvc)).To(BeTrue())
+			Expect(svc.DisableAutoStart(ctx, tx, key, rackSvc)).To(Equal(starts))
 			Expect(svc.AutoStarts(ctx, tx, key)).To(BeEmpty())
 		},
 		Entry("that starts by itself", true),
@@ -218,7 +240,7 @@ var _ = Describe("DisableAutoStart", func() {
 		Expect(svc.AutoStarts(ctx, tx, key)).To(HaveLen(1))
 	})
 
-	It("Should report no task for an Arc that has none", func(ctx SpecContext) {
+	It("Should report no change for an Arc that has no task", func(ctx SpecContext) {
 		tx := DeferClose(db.OpenTx())
 		Expect(svc.DisableAutoStart(ctx, tx, uuid.New(), rackSvc)).To(BeFalse())
 	})
