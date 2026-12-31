@@ -348,9 +348,11 @@ channel. When you deploy the task, the Core changes an integer channel of such a
 the data type of the entry.
 
 A script can leave out `data_type`. The entry then takes the type of the channel that it
-holds, or `float32` for a new channel. With a scale, a new channel is a `float64`. If an
-integer channel then takes the values of a `Float` or `Double` node, the Driver drops
-the fraction of each value, and the task shows a warning.
+holds, or `float32` for a new channel. With a scale, a new channel is a `float64`.
+
+An entry with no `data_type`, or with one that is not the type of its node, can leave a
+`Float` or `Double` node on an integer channel. The Driver then drops the fraction of
+each value, and the task shows a warning.
 
 <Divider.Divider x />
 
