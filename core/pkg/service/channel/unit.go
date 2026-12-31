@@ -274,8 +274,8 @@ func (w Writer) healUnits(
 }
 
 // healedUnits returns the move of the numbers beside dead to next. It gives next an
-// entry for each unit of dead that it never had, but
-// none when next has no unit at all: nobody knows that its samples are in one.
+// entry for each unit of dead that it never had, but none when next has no unit at all:
+// nobody knows that its samples are in one.
 func (w Writer) healedUnits(ctx context.Context, dead, next Channel) (UnitMove, error) {
 	healed := make(map[UnitKey]UnitKey, len(dead.Units))
 	known := unitText(next) != ""

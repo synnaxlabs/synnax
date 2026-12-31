@@ -601,7 +601,7 @@ func (w Writer) create(
 	if err = w.heal(ctx, created(channels, written), nil); err != nil {
 		return err
 	}
-	return w.attachCreates(ctx, written)
+	return w.attachCreates(ctx, channels, written)
 }
 
 // validateDescription returns a validation error when the description of ch is not
@@ -770,8 +770,14 @@ func sameGroup(a, b *group.Key) bool {
 	return *a == *b
 }
 
-// attachCreates attaches a create action that holds the stored channel for each key.
-func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
+// attachCreates attaches a create action that holds the stored channel for each key,
+// and
+// gives each of channels the units that its stored channel has.
+func (w Writer) attachCreates(
+	ctx context.Context,
+	channels []Channel,
+	keys Keys,
+) error {
 	if len(keys) == 0 {
 		return nil
 	}
@@ -783,6 +789,13 @@ func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
 	}
 	for _, c := range stored {
 		w.dispatcher.Attach(w.tx, c.Key(), NewCreateAction(CreatePayload{Channel: c}))
+	}
+	// A heal can give a channel the units of the one that it replaces.
+	byKey := lo.KeyBy(stored, Channel.Key)
+	for i, c := range channels {
+		if now, ok := byKey[c.Key()]; ok {
+			channels[i].Units = now.Units
+		}
 	}
 	return nil
 }

@@ -438,6 +438,7 @@ var _ = Describe("Heal", func() {
 				dead, _ := deleteHeld(ctx, before)
 				live := MustSucceed(createWith(ctx, dead.Name, g, after))
 				Expect(moved).To(Equal([]channel.UnitMove{move}))
+				Expect(live.Units).To(Equal(stored))
 				Expect(svc.NewRetrieve().
 					Where(channel.MatchKeys(live.Key())).
 					Entry(&live).

@@ -247,6 +247,31 @@ describe("unit", () => {
     }
   });
 
+  it("should learn the units of a channel that replaces another one", async () => {
+    const live = createTestClient();
+    await waitForCacheCurrent(live);
+    const old = await create("psi");
+    // The calculation keeps psi, so the new channel gets it as an earlier unit.
+    await client.calculations.create({
+      name: id.create(),
+      expression: `return ${old.name} * 2`,
+    });
+    await client.channels.delete(old.key);
+    const { key } = await client.channels.create({
+      name: old.name,
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      unit: "bar",
+    });
+    // A new client has no copy of the channel, so it reads what the Core stores.
+    const fresh = createTestClient({ cache: false });
+    const { unit, units } = await fresh.channels.retrieve(key);
+    expect(unit).toEqual("bar");
+    expect(Object.values(units ?? {}).sort()).toEqual(["bar", "psi"]);
+    await expect.poll(() => live.channels.store.get(key)?.units).toEqual(units);
+    expect(live.channels.store.get(key)?.unit).toEqual("bar");
+  });
+
   it("should read the unit that a create action carries", () => {
     const action = channel.actionZ.parse({
       type: "create",
