@@ -9,68 +9,27 @@
 
 import { actions, query as clientQuery, rack, rtsp, secret } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
+import { deep, primitive, uuid } from "@synnaxlabs/x";
 import * as z from "zod";
+
+import { Device } from "@/platform/device";
 
 const RESOURCE_NAME = "RTSP camera";
 
-const BASE_QUERY = { includeStatus: true } as const;
-
 export type RetrieveQuery = rtsp.camera.RetrieveSingleParams;
 
-/** The RTSP camera with the key, with its status. */
-export const { use, useResult: useRetrieve } = Flux.createRetrieve<
-  RetrieveQuery,
-  rtsp.camera.Camera
->({
-  name: RESOURCE_NAME,
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) => await client.rtsp.cameras.retrieve(query),
-  onChange: ({ client, query }, handler) =>
-    client.rtsp.cameras.watch(query).onChange(handler),
-  getCached: ({ client, query }) => client.rtsp.cameras.watch(query).getCached(),
-});
-
-/** The RTSP cameras that match the query, with their statuses. */
-export const { use: useMultiple } = Flux.createRetrieve<
-  rtsp.camera.RetrieveRequest,
-  rtsp.camera.Camera[]
->({
-  name: "RTSP cameras",
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) =>
-    (await client.rtsp.cameras.watch(query).retrieve()).records,
-  onChange: ({ client, query }, handler) =>
-    client.rtsp.cameras.watch(query).onChange((w) => handler(w?.records)),
-  getCached: ({ client, query }) =>
-    client.rtsp.cameras.watch(query).getCached()?.records,
-});
-
-export interface RenameParams extends Pick<rtsp.camera.Camera, "key" | "name"> {}
-
-export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.RENAME,
-  update: async ({ client, data }) => {
-    const { key, name } = data;
-    await client.rtsp.cameras.dispatch(
-      key,
-      rtsp.camera.set({ path: ["name"], value: name }),
-    );
-    return data;
-  },
-});
-
-export type DeleteParams = rtsp.camera.Key | rtsp.camera.Key[];
-
-export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.DELETE,
-  update: async ({ client, data }) => {
-    await client.rtsp.cameras.delete(data);
-    return data;
-  },
-});
+/** The RTSP cameras, with their statuses. `use` suspends until one loads. */
+export const { use, useRetrieve, useMultiple, useRename, useDelete } =
+  Device.createQueries<
+    rtsp.camera.Camera,
+    rtsp.camera.RetrieveRequest,
+    rtsp.camera.Action
+  >({
+    name: RESOURCE_NAME,
+    pluralName: "RTSP cameras",
+    table: (client) => client.rtsp.cameras,
+    set: rtsp.camera.set,
+  });
 
 // The password field holds an empty string for no password, which a camera leaves out.
 const formAuthZ = z.discriminatedUnion("type", [
