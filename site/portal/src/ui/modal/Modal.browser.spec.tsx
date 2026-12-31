@@ -11,6 +11,7 @@ import "@/styles/main.css";
 import "@/styles/portal.css";
 
 import { Form } from "@synnaxlabs/lyra/form";
+import { deep } from "@synnaxlabs/x";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -47,13 +48,15 @@ describe("Modal.Confirm", () => {
 
 const schema = z.object({ name: z.string().min(1, "Enter a name") });
 
+const path = deep.path<z.infer<typeof schema>>();
+
 const Rename = ({ onSubmit }: { onSubmit: () => Promise<void> }): ReactElement => (
   <Modal.Form
     methods={Form.use({ values: { name: "" }, schema })}
     submit="Rename"
     onSubmit={onSubmit}
   >
-    <Form.TextField path="name" label="Name" />
+    <Form.TextField path={path.name} label="Name" />
   </Modal.Form>
 );
 
