@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/access/policy"
 	"github.com/synnaxlabs/synnax/pkg/api/access/role"
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
-	arcdirectory "github.com/synnaxlabs/synnax/pkg/api/arc/directory"
+	arcfolder "github.com/synnaxlabs/synnax/pkg/api/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
@@ -1232,21 +1232,21 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/arc/update-task",
 		),
-		ArcRetrieveDirectory: unary[
-			arcdirectory.RetrieveRequest,
-			arcdirectory.RetrieveResponse,
-		](router, "/api/v1/arc/directory/retrieve"),
-		ArcCreateDirectory: unary[arc.CreateDirectoryRequest, arc.CreateDirectoryResponse](
+		ArcRetrieveFolder: unary[
+			arcfolder.RetrieveRequest,
+			arcfolder.RetrieveResponse,
+		](router, "/api/v1/arc/folder/retrieve"),
+		ArcCreateFolder: unary[arc.CreateFolderRequest, arc.CreateFolderResponse](
 			router,
-			"/api/v1/arc/directory/create",
+			"/api/v1/arc/folder/create",
 		),
-		ArcDispatchDirectory: unary[arc.DispatchDirectoryRequest, arc.DispatchDirectoryResponse](
+		ArcDispatchFolder: unary[arc.DispatchFolderRequest, arc.DispatchFolderResponse](
 			router,
-			"/api/v1"+api.PathArcDirectoryDispatch,
+			"/api/v1"+api.PathArcFolderDispatch,
 		),
-		ArcDeleteDirectory: unary[arc.DeleteDirectoryRequest, struct{}](
+		ArcDeleteFolder: unary[arc.DeleteFolderRequest, struct{}](
 			router,
-			"/api/v1/arc/directory/delete",
+			"/api/v1/arc/folder/delete",
 		),
 		ArcLSP: stream[arc.LSPMessage, arc.LSPMessage](
 			router,

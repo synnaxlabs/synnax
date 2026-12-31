@@ -70,9 +70,9 @@ func (bv Base) EncodeOrc(w *orc.Writer) error {
 	if err := bv.Source.EncodeOrc(w); err != nil {
 		return err
 	}
-	if bv.Directory != nil {
+	if bv.Folder != nil {
 		w.Bool(true)
-		w.Write((*bv.Directory)[:])
+		w.Write((*bv.Folder)[:])
 	} else {
 		w.Bool(false)
 	}
@@ -122,7 +122,7 @@ func (bv *Base) DecodeOrc(r *orc.Reader) error {
 			if _, err := r.Read(hv[:]); err != nil {
 				return err
 			}
-			bv.Directory = &hv
+			bv.Folder = &hv
 		}
 	}
 	if bv.Handle, err = r.String(); err != nil {

@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -440,15 +440,15 @@ var _ = Describe("Export", func() {
 			})).To(Succeed())
 		}
 		a := createArc(ctx, "purge", "")
-		var root directory.Directory
-		Expect(arcSvc.NewDirectoryRetrieve().
-			Where(directory.MatchNested(false)).
+		var root folder.Folder
+		Expect(arcSvc.NewFolderRetrieve().
+			Where(folder.MatchNested(false)).
 			Entry(&root).
 			Exec(ctx, db)).To(Succeed())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := arcSvc.NewWriter(tx)
-			d := directory.Directory{Name: "interlocks", Project: &proj.Key}
-			if err := w.CreateDirectory(ctx, &d, root.Key); err != nil {
+			d := folder.Folder{Name: "interlocks", Project: &proj.Key}
+			if err := w.CreateFolder(ctx, &d, root.Key); err != nil {
 				return err
 			}
 			return w.Apply(ctx, a.Base().Key, arc.NewSetAction(
@@ -1052,13 +1052,13 @@ var _ = Describe("Import", func() {
 			Exec(ctx, tx)).To(Succeed())
 		Expect(res.Base().Name).To(Equal("Startup"))
 		Expect(textOf(res.Base()).Materialize().Raw).To(Equal("x := 1"))
-		var root directory.Directory
-		Expect(arcSvc.NewDirectoryRetrieve().
-			Where(directory.MatchNested(false)).
+		var root folder.Folder
+		Expect(arcSvc.NewFolderRetrieve().
+			Where(folder.MatchNested(false)).
 			Entry(&root).
 			Exec(ctx, tx)).To(Succeed())
 		Expect(root.Name).To(Equal("Arcs"))
-		Expect(res.Base().Directory).To(HaveValue(Equal(root.Key)))
+		Expect(res.Base().Folder).To(HaveValue(Equal(root.Key)))
 	})
 
 	It("Should reject a bundle whose Arc name is taken", func(ctx SpecContext) {

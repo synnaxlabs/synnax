@@ -39,6 +39,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/activity"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
@@ -859,6 +860,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				cfg.Distribution.Channel.IssuedAtFirstOpen,
 			),
 			metadata.ChannelMigration(l.Channel),
+			folder.ChannelMigration(l.Channel),
 		},
 	}); !ok(err, nil) {
 		return nil, err
@@ -1965,7 +1967,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Resource, err = resource.NewService(resource.ServiceConfig{
 		Providers: map[resource.Type]resource.Provider{
 			resource.TypeArc:             l.Arc.Resources(),
-			resource.TypeArcDirectory:    l.Arc.DirectoryResources(),
+			resource.TypeArcFolder:       l.Arc.FolderResources(),
 			resource.TypeCalculation:     l.Calculation.Resources(),
 			resource.TypeCANBus:          l.CAN.Buses.Resources(),
 			resource.TypeCertificate:     l.Certificate.Resources(),

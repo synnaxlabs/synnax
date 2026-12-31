@@ -71,10 +71,10 @@ type Base struct {
 	Name string `json:"name" msgpack:"name"`
 	// Source is the Arc's source code, written as text or drawn as a graph.
 	Source Source `json:"source" msgpack:"source"`
-	// Directory is the key of the directory that holds the Arc.
-	Directory *uuid.UUID `json:"directory,omitzero" msgpack:"directory,omitempty"`
+	// Folder is the key of the folder that holds the Arc.
+	Folder *uuid.UUID `json:"folder,omitzero" msgpack:"folder,omitempty"`
 	// Handle names the Arc in files, links, and scripts. The handle of a module is the
-	// last segment of its import path. It is unique in its directory. In a create, an
+	// last segment of its import path. It is unique in its folder. In a create, an
 	// empty handle asks the Core to make one from the name.
 	Handle string `json:"handle" msgpack:"handle"`
 	// Reads are the channels that the Arc reads, as the last compile of its source that

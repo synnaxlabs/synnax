@@ -17,7 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/filter"
@@ -29,12 +29,12 @@ var _ = Describe("Handles", func() {
 	var (
 		tx   gorp.Tx
 		w    arc.Writer
-		root directory.Key
+		root folder.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
 		tx = DeferClose(db.OpenTx())
 		w = svc.NewWriter(tx)
-		root = rootDirectory(ctx, tx).Key
+		root = rootFolder(ctx, tx).Key
 	})
 	refuse := func(message string) OmegaMatcher {
 		return SatisfyAll(
@@ -73,11 +73,11 @@ var _ = Describe("Handles", func() {
 			To(Succeed())
 		return a.Base()
 	}
-	storedDirectory := func(ctx SpecContext, key directory.Key) directory.Directory {
+	storedFolder := func(ctx SpecContext, key folder.Key) folder.Folder {
 		GinkgoHelper()
-		var d directory.Directory
-		Expect(svc.NewDirectoryRetrieve().
-			Where(directory.MatchKeys(key)).
+		var d folder.Folder
+		Expect(svc.NewFolderRetrieve().
+			Where(folder.MatchKeys(key)).
 			Entry(&d).
 			Exec(ctx, tx)).To(Succeed())
 		return d
@@ -104,8 +104,8 @@ var _ = Describe("Handles", func() {
 			create(ctx, "Pump Start", "")
 			Expect(create(ctx, "pump start", "").Base().Handle).
 				To(Equal("pump_start_2"))
-			d := directory.Directory{Name: "PUMP START"}
-			Expect(w.CreateDirectory(ctx, &d, root)).To(Succeed())
+			d := folder.Folder{Name: "PUMP START"}
+			Expect(w.CreateFolder(ctx, &d, root)).To(Succeed())
 			Expect(d.Handle).To(Equal("PUMP_START_3"))
 		})
 
@@ -120,8 +120,8 @@ var _ = Describe("Handles", func() {
 			create(ctx, "Pump Start", "pump_start")
 			a := newNamed(arc.TypeAutomation, "Other", handle)
 			Expect(w.Create(ctx, &a)).To(refuse(message))
-			d := directory.Directory{Name: "Other", Handle: handle}
-			Expect(w.CreateDirectory(ctx, &d, root)).To(refuse(message))
+			d := folder.Folder{Name: "Other", Handle: handle}
+			Expect(w.CreateFolder(ctx, &d, root)).To(refuse(message))
 		},
 			Entry(
 				"that an entry has",
@@ -201,13 +201,13 @@ var _ = Describe("Handles", func() {
 	})
 
 	Describe("Move", func() {
-		var lib directory.Directory
+		var lib folder.Folder
 		BeforeEach(func(ctx SpecContext) {
-			lib = directory.Directory{Name: "lib"}
-			Expect(w.CreateDirectory(ctx, &lib, root)).To(Succeed())
+			lib = folder.Folder{Name: "lib"}
+			Expect(w.CreateFolder(ctx, &lib, root)).To(Succeed())
 		})
 
-		It("Should refuse a directory where the handle is taken", func(
+		It("Should refuse a folder where the handle is taken", func(
 			ctx SpecContext,
 		) {
 			first := create(ctx, "Limits", "limits")
@@ -223,7 +223,7 @@ var _ = Describe("Handles", func() {
 			store := func(name string) arc.Arc {
 				GinkgoHelper()
 				a := defaults.Fill(newModule(arc.Base{
-					Key: uuid.New(), Name: name, Handle: name, Directory: &root,
+					Key: uuid.New(), Name: name, Handle: name, Folder: &root,
 				}))
 				Expect(gorp.NewCreate[arc.Key, *arc.Arc]().Entry(&a).Exec(ctx, tx)).
 					To(Succeed())
@@ -260,18 +260,18 @@ var _ = Describe("Handles", func() {
 		// store stores an Arc as a release before handles did.
 		store := func(ctx SpecContext, t arc.Type, b arc.Base) arc.Key {
 			GinkgoHelper()
-			if b.Directory == nil {
-				b.Directory = &root
+			if b.Folder == nil {
+				b.Folder = &root
 			}
 			a := defaults.Fill(newArc(t, b))
 			Expect(gorp.NewCreate[arc.Key, *arc.Arc]().Entry(&a).Exec(ctx, tx)).
 				To(Succeed())
 			return b.Key
 		}
-		storeDirectory := func(ctx SpecContext, d directory.Directory) directory.Key {
+		storeFolder := func(ctx SpecContext, d folder.Folder) folder.Key {
 			GinkgoHelper()
 			d.Parent = &root
-			Expect(gorp.NewCreate[directory.Key, *directory.Directory]().
+			Expect(gorp.NewCreate[folder.Key, *folder.Folder]().
 				Entry(&d).
 				Exec(ctx, tx)).To(Succeed())
 			return d.Key
@@ -290,14 +290,14 @@ var _ = Describe("Handles", func() {
 			module := store(ctx, arc.TypeModule, arc.Base{
 				Key: key(3), Name: "fh_limits",
 			})
-			lib := storeDirectory(ctx, directory.Directory{Key: key(4), Name: "fh_Lib"})
+			lib := storeFolder(ctx, folder.Folder{Key: key(4), Name: "fh_Lib"})
 			inner := store(ctx, arc.TypeModule, arc.Base{
-				Key: key(5), Name: "fh_limits", Directory: &lib,
+				Key: key(5), Name: "fh_limits", Folder: &lib,
 			})
 			fill(ctx)
 			Expect(storedArc(ctx, module).Handle).To(Equal("fh_limits"))
 			Expect(storedArc(ctx, inner).Handle).To(Equal("fh_limits"))
-			Expect(storedDirectory(ctx, lib).Handle).To(Equal("fh_Lib"))
+			Expect(storedFolder(ctx, lib).Handle).To(Equal("fh_Lib"))
 			Expect(storedArc(ctx, odd).Handle).To(Equal("fh_limits_2"))
 			Expect(storedArc(ctx, automation).Handle).To(Equal("fh_limits_3"))
 		})
@@ -328,7 +328,7 @@ var _ = Describe("Handles", func() {
 			a := create(ctx, "Pump Start", "ignition")
 			fill(ctx)
 			Expect(storedArc(ctx, a.Base().Key).Handle).To(Equal("ignition"))
-			Expect(storedDirectory(ctx, root).Handle).To(BeEmpty())
+			Expect(storedFolder(ctx, root).Handle).To(BeEmpty())
 		})
 	})
 })

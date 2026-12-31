@@ -144,7 +144,7 @@ export type Where = {
   key?: filter.Set<typeof keyZ>;
   handle?: filter.String;
   name?: filter.String;
-  directories?: string[];
+  folders?: string[];
   projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
@@ -155,8 +155,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     handle: filter.stringZ.optional(),
     /** name selects by name. */
     name: filter.stringZ.optional(),
-    /** directories matches the Arcs in any of the given directories. */
-    directories: zod.nullToUndefined(z.uuid().array()),
+    /** folders matches the Arcs in any of the given folders. */
+    folders: zod.nullToUndefined(z.uuid().array()),
     /** projects matches the Arcs in any of the given projects. */
     projects: zod.nullToUndefined(project.keyZ.array()),
   },
@@ -182,12 +182,12 @@ const baseZSchema = z.object({
   name: z.string().min(1, "Name is required"),
   /** source is the Arc's source code, written as text or drawn as a graph. */
   source: sourceZ.prefault({ mode: "text" }),
-  /** directory is the key of the directory that holds the Arc. */
-  directory: z.uuid().optional(),
+  /** folder is the key of the folder that holds the Arc. */
+  folder: z.uuid().optional(),
   /**
    * handle names the Arc in files, links, and scripts. The handle of a module is the
-   * last segment of its import path. It is unique in its directory. In a create, an
-   * empty handle asks the Core to make one from the name.
+   * last segment of its import path. It is unique in its folder. In a create, an empty
+   * handle asks the Core to make one from the name.
    */
   handle: z
     .string()

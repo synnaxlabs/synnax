@@ -99,9 +99,7 @@ export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
 export const useType = Scope.bindHook(createSelector(({ type }) => type));
 
-export const useDirectory = Scope.bindHook(
-  createSelector(({ directory }) => directory),
-);
+export const useFolder = Scope.bindHook(createSelector(({ folder }) => folder));
 
 export const { useUpdate: useDelete } = Flux.createUpdate<arc.Key | arc.Key[]>({
   name: PLURAL_RESOURCE_NAME,

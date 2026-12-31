@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	labjack "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
@@ -123,7 +123,7 @@ var _ = Describe("Handles of an older release", func() {
 		})
 	})
 
-	It("Should give Arcs and their directories the names that imports use", func(
+	It("Should give Arcs and their folders the names that imports use", func(
 		ctx SpecContext,
 	) {
 		handles := make(map[string]string)
@@ -135,7 +135,7 @@ var _ = Describe("Handles of an older release", func() {
 			for _, a := range arcs {
 				handles[a.Base().Name] = a.Base().Handle
 			}
-			for _, d := range retrieveAll[directory.Key, *directory.Directory](
+			for _, d := range retrieveAll[folder.Key, *folder.Folder](
 				ctx,
 				n.DB,
 			) {
@@ -145,18 +145,18 @@ var _ = Describe("Handles of an older release", func() {
 			}
 		}
 		start(ctx, func(l *service.Layer) {
-			var root directory.Directory
-			Expect(l.Arc.NewDirectoryRetrieve().Entry(&root).Exec(ctx, n.DB)).
+			var root folder.Folder
+			Expect(l.Arc.NewFolderRetrieve().Entry(&root).Exec(ctx, n.DB)).
 				To(Succeed())
-			lib := directory.Directory{Name: "Tank_Lib", Handle: "other"}
+			lib := folder.Folder{Name: "Tank_Lib", Handle: "other"}
 			text := arc.Source{Variant: arc.TextSource{}}
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				w := l.Arc.NewWriter(tx)
-				if err := w.CreateDirectory(ctx, &lib, root.Key); err != nil {
+				if err := w.CreateFolder(ctx, &lib, root.Key); err != nil {
 					return err
 				}
 				if err := w.Create(ctx, &arc.Arc{Variant: arc.ModuleArc{Base: arc.Base{
-					Name: "Tank", Handle: "a", Directory: &lib.Key, Source: text,
+					Name: "Tank", Handle: "a", Folder: &lib.Key, Source: text,
 				}}}); err != nil {
 					return err
 				}
@@ -172,7 +172,7 @@ var _ = Describe("Handles of an older release", func() {
 			a.SetBase(b)
 			storeOld(ctx, n.DB, a)
 		}
-		for _, d := range retrieveAll[directory.Key, *directory.Directory](ctx, n.DB) {
+		for _, d := range retrieveAll[folder.Key, *folder.Folder](ctx, n.DB) {
 			d.Handle = ""
 			storeOld(ctx, n.DB, d)
 		}

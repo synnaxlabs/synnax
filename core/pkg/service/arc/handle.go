@@ -15,44 +15,44 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/handle"
 )
 
-// FillHandles gives each stored Arc and directory with no handle one from its name. An
-// import path in a text names modules and directories, so a module or a directory whose
-// name can be a handle takes its name as it is. The other modules and directories
+// FillHandles gives each stored Arc and folder with no handle one from its name. An
+// import path in a text names modules and folders, so a module or a folder whose
+// name can be a handle takes its name as it is. The other modules and folders
 // choose next, and the automations last. In each of these groups the global entries
 // choose first, then the lowest key.
 func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 	var (
 		arcs []Arc
-		dirs []directory.Directory
+		dirs []folder.Folder
 	)
 	if err := gorp.BindValues(s.table.NewRetrieve(), &arcs).Exec(ctx, tx); err != nil {
 		return err
 	}
-	if err := s.directories.NewRetrieve().
-		Where(directory.MatchNested(true)).
+	if err := s.folders.NewRetrieve().
+		Where(folder.MatchNested(true)).
 		Entries(&dirs).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
 	var (
 		missing []unhandled
-		beside  = make(map[directory.Key][]entry)
+		beside  = make(map[folder.Key][]entry)
 	)
 	add := func(e entry, module bool) {
 		if e.handle != "" {
-			at := e.placement().directory
+			at := e.placement().folder
 			beside[at] = append(beside[at], e)
 			return
 		}
 		missing = append(missing, unhandled{entry: e, turn: turnOf(e, module)})
 	}
 	for _, d := range dirs {
-		add(directoryEntry(d), true)
+		add(folderEntry(d), true)
 	}
 	for _, a := range arcs {
 		add(arcEntry(a), a.Type() == TypeModule)
@@ -64,9 +64,9 @@ func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 		if u.turn == turnNamed {
 			e.handle = e.name
 		} else {
-			e.handle = w.neighborsAmong(at, beside[at.directory], e.id).freeHandle(e)
+			e.handle = w.neighborsAmong(at, beside[at.folder], e.id).freeHandle(e)
 		}
-		beside[at.directory] = append(beside[at.directory], e)
+		beside[at.folder] = append(beside[at.folder], e)
 		if err := w.storeHandle(ctx, e); err != nil {
 			return err
 		}
@@ -78,9 +78,9 @@ func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 type turn uint8
 
 const (
-	// turnNamed is a module or a directory whose name can be a handle.
+	// turnNamed is a module or a folder whose name can be a handle.
 	turnNamed turn = iota
-	// turnModule is any other module or directory.
+	// turnModule is any other module or folder.
 	turnModule
 	turnAutomation
 )
@@ -121,16 +121,16 @@ func compareGlobalFirst(a, b entry) int {
 	}
 }
 
-// storeHandle writes the handle of e to its stored Arc or directory.
+// storeHandle writes the handle of e to its stored Arc or folder.
 func (w Writer) storeHandle(ctx context.Context, e entry) error {
 	key, err := resource.ParseUUIDKey(e.id)
 	if err != nil {
 		return err
 	}
-	if e.id.Type == resource.TypeArcDirectory {
-		return w.directories.NewWriter(w.tx).Update(ctx, key, func(
-			d directory.Directory,
-		) (directory.Directory, error) {
+	if e.id.Type == resource.TypeArcFolder {
+		return w.folders.NewWriter(w.tx).Update(ctx, key, func(
+			d folder.Folder,
+		) (folder.Folder, error) {
 			d.Handle = e.handle
 			return d, nil
 		})

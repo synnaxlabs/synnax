@@ -18,7 +18,7 @@ import { project } from "@/project";
  * Lines checks the typed lines of a Where against a record. A null entry marks a line
  * that only the Core can check.
  */
-export type Lines = filter.Lines<Arc, Where, "directories" | "projects">;
+export type Lines = filter.Lines<Arc, Where, "folders" | "projects">;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Arc,
@@ -52,8 +52,8 @@ const inputsShape = {
   handle: filter.stringInputZ.exactOptional(),
   /** name selects by name. */
   name: filter.stringInputZ.exactOptional(),
-  /** directories matches the Arcs in any of the given directories. */
-  directories: filter.listInputZ(z.uuid()).exactOptional(),
+  /** folders matches the Arcs in any of the given folders. */
+  folders: filter.listInputZ(z.uuid()).exactOptional(),
   /** projects matches the Arcs in any of the given projects. */
   projects: filter.listInputZ(project.keyZ).exactOptional(),
 };
@@ -91,7 +91,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(
 ): RetrieveInputZ<O> =>
   filter.fieldsInputZ(
     { ...filter.treeInputShape(whereInputZ), ...inputs, ...options },
-    ["and", "or", "not", "key", "handle", "name", "directories", "projects"],
+    ["and", "or", "not", "key", "handle", "name", "folders", "projects"],
   );
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */

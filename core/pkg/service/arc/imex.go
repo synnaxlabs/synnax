@@ -92,7 +92,7 @@ type RetiredIndexes struct {
 // error.
 //
 // The Write ignores the place in opts: the writer puts every new Arc in the root
-// directory, and an import is Core-wide.
+// folder, and an import is Core-wide.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	a, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {

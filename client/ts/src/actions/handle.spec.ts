@@ -27,11 +27,11 @@ const unique = (): string => `h_${id.create().toLowerCase()}`;
 
 const CASES: [string, (c: Synnax) => Records, () => Promise<{ key: string }>][] = [
   [
-    "Arc directory",
-    (c) => c.arcs.directories,
+    "Arc folder",
+    (c) => c.arcs.folders,
     async () => {
-      const { key: parent } = await client.arcs.directories.retrieveRoot();
-      return await client.arcs.directories.create({ name: unique(), parent });
+      const { key: parent } = await client.arcs.folders.retrieveRoot();
+      return await client.arcs.folders.create({ name: unique(), parent });
     },
   ],
   [

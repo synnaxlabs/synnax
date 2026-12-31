@@ -310,10 +310,7 @@ const changes = (set: string, del: string): resource.Channels => ({ set, delete:
 // A null entry is a type with no change channels, whose searches do not stay current.
 const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   arc: changes(arc.SET_CHANNEL_NAME, arc.DELETE_CHANNEL_NAME),
-  arc_directory: changes(
-    arc.directory.ACTION_CHANNEL_NAME,
-    arc.directory.DELETE_CHANNEL_NAME,
-  ),
+  arc_folder: changes(arc.folder.ACTION_CHANNEL_NAME, arc.folder.DELETE_CHANNEL_NAME),
   builtin: null,
   calculation: changes(calculation.SET_CHANNEL_NAME, calculation.DELETE_CHANNEL_NAME),
   can_bus: changes(can.bus.SET_CHANNEL_NAME, can.bus.DELETE_CHANNEL_NAME),

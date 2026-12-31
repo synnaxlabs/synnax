@@ -99,8 +99,8 @@ type Where struct {
 	Handle *filter.String `json:"handle,omitzero" msgpack:"handle,omitempty"`
 	// Name selects by name.
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
-	// Directories matches the Arcs in any of the given directories.
-	Directories []uuid.UUID `json:"directories,omitzero" msgpack:"directories,omitempty"`
+	// Folders matches the Arcs in any of the given folders.
+	Folders []uuid.UUID `json:"folders,omitzero" msgpack:"folders,omitempty"`
 	// Projects matches the Arcs in any of the given projects.
 	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }

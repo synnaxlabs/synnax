@@ -31,8 +31,8 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/program"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/ranges"
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
@@ -227,10 +227,10 @@ type Service struct {
 	closer xio.MultiCloser
 	guard  lifetime.Guard
 	cfg    ServiceConfig
-	// directories stores the directories below root.
-	directories *directory.Table
-	// root is the directory that holds every Arc.
-	root directory.Key
+	// folders stores the folders below root.
+	folders *folder.Table
+	// root is the folder that holds every Arc.
+	root folder.Key
 	// reserved holds the standard module names, which no entry of root may take.
 	reserved set.Set[string]
 	state    *actions.State[Key, Action]
@@ -250,8 +250,8 @@ type Service struct {
 	// names. followCommit then triggers pathSync to resync each Arc with an import.
 	pathChanges *gorp.Attachment[struct{}]
 	pathSync    *debounce.Keyed[struct{}]
-	// directoryState holds the actions that change directories.
-	directoryState *actions.State[directory.Key, directory.Action]
+	// folderState holds the actions that change folders.
+	folderState *actions.State[folder.Key, folder.Action]
 }
 
 // checkedRoot builds the production analysis root: the STL, status, and ranges modules,
@@ -389,11 +389,11 @@ func (s *Service) NewLSP(cfg LSPConfig) (*lsp.Server, error) {
 				Observable: s.table.Observe(),
 				Translate:  moduleChanged,
 			},
-			observe.Translator[gorp.TxReader[directory.Key, *directory.Directory], struct{}]{
-				Observable: s.directories.Observe(),
+			observe.Translator[gorp.TxReader[folder.Key, *folder.Folder], struct{}]{
+				Observable: s.folders.Observe(),
 				Translate: func(
 					context.Context,
-					gorp.TxReader[directory.Key, *directory.Directory],
+					gorp.TxReader[folder.Key, *folder.Folder],
 				) (struct{}, bool) {
 					return struct{}{}, true
 				},
@@ -723,9 +723,9 @@ func (s *Service) Close() error {
 	return s.closer.Close()
 }
 
-// NewDirectoryRetrieve opens a query for Arc directories.
-func (s *Service) NewDirectoryRetrieve() directory.Retrieve {
-	return s.directories.NewRetrieve()
+// NewFolderRetrieve opens a query for Arc folders.
+func (s *Service) NewFolderRetrieve() folder.Retrieve {
+	return s.folders.NewRetrieve()
 }
 
 // CompileProgram compiles the program of the automation with key, compiling again when
@@ -1253,7 +1253,7 @@ func newService(cfg ServiceConfig) *Service {
 		state:         cfg.Table.state,
 		table:         cfg.Table.table,
 		indexes:       cfg.Table.indexes,
-		directories:   cfg.Table.directories,
+		folders:       cfg.Table.folders,
 		root:          cfg.Table.root,
 		drifts:        cfg.Table.drifts,
 		params:        cfg.Table.params,
@@ -1266,8 +1266,8 @@ func newService(cfg ServiceConfig) *Service {
 			cfg.TextSweepQuiescence,
 			cfg.TextSweepThreshold,
 		),
-		written:        stamp.New[Key](),
-		directoryState: actions.NewState[directory.Key, directory.Action](cfg.DB),
+		written:     stamp.New[Key](),
+		folderState: actions.NewState[folder.Key, folder.Action](cfg.DB),
 	}
 }
 
@@ -1324,7 +1324,7 @@ func (s *Service) registerImEx(ok opener) error {
 	return nil
 }
 
-// publishSignals publishes the Arc and directory changes as signals. Like openSyncs, it
+// publishSignals publishes the Arc and folder changes as signals. Like openSyncs, it
 // returns nil when ok rejects a step only because the open context ended.
 func (s *Service) publishSignals(ctx context.Context, ok opener) error {
 	if err := s.cfg.Signals.PublishActions(ctx, signals.ActionConfig[Key, Action]{
@@ -1344,21 +1344,21 @@ func (s *Service) publishSignals(ctx context.Context, ok opener) error {
 	}
 	if err := s.cfg.Signals.PublishTable(
 		ctx,
-		signals.TableConfig[directory.Key, *directory.Directory]{
-			Changes:    s.directories.Changes,
-			Resource:   directory.ResourceID,
-			SetName:    directory.SetChannelName,
-			DeleteName: directory.DeleteChannelName,
+		signals.TableConfig[folder.Key, *folder.Folder]{
+			Changes:    s.folders.Changes,
+			Resource:   folder.ResourceID,
+			SetName:    folder.SetChannelName,
+			DeleteName: folder.DeleteChannelName,
 		},
 	); !ok(err, nil) {
 		return err
 	}
 	return s.cfg.Signals.PublishActions(
 		ctx,
-		signals.ActionConfig[directory.Key, directory.Action]{
-			Name:     "sy_arc_directory_action_set",
-			Actions:  s.directoryState,
-			Resource: directory.ResourceID,
+		signals.ActionConfig[folder.Key, folder.Action]{
+			Name:     folder.ActionChannelName,
+			Actions:  s.folderState,
+			Resource: folder.ResourceID,
 		},
 	)
 }
@@ -1372,38 +1372,30 @@ func (s *Service) OnAction(
 	return s.state.OnChange(handler)
 }
 
-// OnDirectoryAction calls handler with each directory action batch that a transaction
-// attaches, after the transaction commits. It has the contract of OnAction.
-func (s *Service) OnDirectoryAction(
-	handler func(context.Context, actions.Scoped[directory.Key, directory.Action]),
-) observe.Disconnect {
-	return s.directoryState.OnChange(handler)
-}
-
 // NewWriter opens a new writer for creating, updating, and deleting Arcs in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
-		tx:                  tx,
-		root:                s.root,
-		directories:         s.directories,
-		reserved:            s.reserved,
-		channels:            s.cfg.Channel,
-		tasks:               s.cfg.Task,
-		matchTasks:          s.cfg.MatchTasks,
-		status:              s.cfg.Status,
-		table:               s.table,
-		drifts:              s.drifts,
-		dispatcher:          s.state.Dispatcher(),
-		directoryDispatcher: s.directoryState.Dispatcher(),
-		sweeper:             s.sweeper,
-		written:             s.written,
-		resyncs:             s.resyncs,
-		deletes:             s.deletes,
-		editedModules:       s.editedModules,
-		pathChanges:         s.pathChanges,
-		rebuild:             s.buildIn,
-		hashModules:         s.hashModules,
-		now:                 s.cfg.Now,
+		tx:               tx,
+		root:             s.root,
+		folders:          s.folders,
+		reserved:         s.reserved,
+		channels:         s.cfg.Channel,
+		tasks:            s.cfg.Task,
+		matchTasks:       s.cfg.MatchTasks,
+		status:           s.cfg.Status,
+		table:            s.table,
+		drifts:           s.drifts,
+		dispatcher:       s.state.Dispatcher(),
+		folderDispatcher: s.folderState.Dispatcher(),
+		sweeper:          s.sweeper,
+		written:          s.written,
+		resyncs:          s.resyncs,
+		deletes:          s.deletes,
+		editedModules:    s.editedModules,
+		pathChanges:      s.pathChanges,
+		rebuild:          s.buildIn,
+		hashModules:      s.hashModules,
+		now:              s.cfg.Now,
 	}
 }
 
