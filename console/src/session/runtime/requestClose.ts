@@ -9,7 +9,7 @@
 
 import { Drift } from "@synnaxlabs/drift";
 
-import { createDrift, type Engine, ENGINE } from "@/session/runtime/runtime";
+import { createDrift, ENGINE, type Engine } from "@/session/runtime/runtime";
 
 /**
  * Asks the main window to close this window and drop its state, as a normal close does.

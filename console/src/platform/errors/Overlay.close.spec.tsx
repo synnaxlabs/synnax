@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { Drift, MAIN_WINDOW } from "@synnaxlabs/drift";
+import { deep } from "@synnaxlabs/x";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { type FC, type PropsWithChildren, type ReactElement } from "react";
+import type { FC, PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/session/runtime", async (importOriginal) => {
@@ -63,10 +64,10 @@ describe("Errors.Overlay in a second app window", () => {
     mockWindows(MAIN_WINDOW, LABEL);
     const store = await Session.createStore({
       runtime: Session.Runtime.createDrift<Session.State, Session.Action>({}, "tauri"),
-      preloadedState: {
+      preloadedState: deep.copy({
         ...Session.ZERO_STATE,
         [Drift.SLICE_NAME]: createDriftStateWithWindow(KEY, LABEL),
-      },
+      }),
       enablePersistence: false,
       enablePrerender: false,
     });
