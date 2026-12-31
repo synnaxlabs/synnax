@@ -301,6 +301,19 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       expect(hiddenHeight()).toBe(0);
     });
 
+    it("should hold the operation buttons still when the operation changes", async () => {
+      await setViewport(1080, 810);
+      await openModal();
+      const top = (): number => screen.getByText("Min").getBoundingClientRect().top;
+      const initial = top();
+      fireEvent.click(screen.getByText("Min"));
+      await screen.findByText("Reset channel");
+      expect(top()).toBe(initial);
+      fireEvent.click(screen.getByText("Derivative"));
+      await waitFor(() => expect(screen.queryByText("Reset channel")).toBeNull());
+      expect(top()).toBe(initial);
+    });
+
     it("should scroll its fields in a small window", async () => {
       await setViewport(1080, 500);
       await openModal();

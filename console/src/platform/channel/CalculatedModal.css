@@ -32,6 +32,10 @@
     }
 
     .console-operations {
+        /* Fits the help text of a windowed operation, so the buttons hold still when
+        the user picks one. */
+        min-height: 14rem;
+
         /* The window holds a seconds value; the reset channel holds channel names
         and takes the width the window doesn't need. */
         .console-operations__window {
