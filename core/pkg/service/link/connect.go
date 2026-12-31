@@ -631,10 +631,9 @@ func (p *peer) explain(err error) error {
 }
 
 // report sets the status of the link of p: connected, limited to an update, or why it
-// is not connected. It keeps the time of a status while the state stays the same, so
-// the
-// time says since when the state holds. A Core that said that it shuts down does not
-// answer, so its link stays shut down.
+// is not connected. The time of a status says since when its state holds, so it stays
+// when only the reason changes. A Core that said that it shuts down does not answer, so
+// its link stays shut down.
 func (s *Service) report(p *peer, cause error) {
 	if p.ctx.Err() != nil {
 		return
