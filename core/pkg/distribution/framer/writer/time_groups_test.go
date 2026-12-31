@@ -219,7 +219,7 @@ var _ = Describe("Time groups", func() {
 					MatchError(ContainSubstring(text(
 						"channel <%d>: is in the write: channel <%d>: is not in the "+
 							"write. A write holds all or none of the channels of a "+
-							"time group",
+							"time group.",
 						a, b,
 					))),
 				)
@@ -260,7 +260,7 @@ var _ = Describe("Time groups", func() {
 				MatchError(ContainSubstring(text(
 					"channel <%d>: is in the write: channel <%d>: is not in the "+
 						"write. A write holds all or none of the channels of a "+
-						"time group",
+						"time group.",
 					a, b,
 				))),
 			)
@@ -289,7 +289,7 @@ var _ = Describe("Time groups", func() {
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(text(
 					`channel <%d>: has no time in the write. Add "time", or open `+
-						`the writer with arrival_timed`,
+						`the writer with arrival_timed.`,
 					a,
 				))),
 			))
@@ -330,7 +330,7 @@ var _ = Describe("Time groups", func() {
 			Expect(w.Write(timed(w, channel.Keys{a}, 11))).Error().
 				To(MatchError(ContainSubstring(text(
 					"channel <%d>: is in the write: channel <%d>: is not in the write. "+
-						"A write holds all or none of the channels of a time group",
+						"A write holds all or none of the channels of a time group.",
 					a,
 					b,
 				))))
@@ -557,9 +557,10 @@ var _ = Describe("Time groups", func() {
 				}, Equal([]string{"time_of"})),
 				MatchError(ContainSubstring(text(
 					"time_of: channel <%d>: has no stored sample at the start. A "+
-						"writer with time_of starts at a stored sample of that channel",
+						"writer with time_of starts at a stored sample of that channel.",
 					src,
 				))),
+				MatchError(Not(ContainSubstring("validation error"))),
 			))
 		})
 

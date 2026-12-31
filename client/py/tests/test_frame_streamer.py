@@ -555,6 +555,7 @@ class TestAsyncStreamerOpen:
             async with await client.open_async_streamer([], **options) as s:
                 await s.update(1)
         opened, updated = core.requests
+        options["ack_requested"] = False
         assert opened == {"keys": [], **options, "missed_requested": True}
         assert updated == {"keys": [1], **options, "missed_requested": False}
 

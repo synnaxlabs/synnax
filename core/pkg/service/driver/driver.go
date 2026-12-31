@@ -39,6 +39,7 @@ import (
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
@@ -600,7 +601,7 @@ func (d *Driver) reportConfigureFailure(
 		d.ackFailure(ctx, tsk, cmd, "Failed to configure task", fmt.Sprintf(
 			"No integration on this Core runs '%s' tasks. Move the task to a "+
 				"Driver that has the integration. %s",
-			tsk.Type, err,
+			tsk.Type, stringer.Sentence(err.Error()),
 		))
 	case errors.Is(err, context.DeadlineExceeded):
 		ConfigReporter{
@@ -703,7 +704,7 @@ func (d *Driver) refuseCommand(
 	}
 	description := "The task is not running on this Driver. Start the task first."
 	if deployErr != nil {
-		description = deployErr.Error()
+		description = task.ErrorText(deployErr)
 	}
 	if err := d.answer(ctx, tsk, cmd.Key, func(stat *task.Status) bool {
 		// The task moved here while another driver still runs it.
@@ -766,7 +767,7 @@ func (d *Driver) exec(ctx context.Context, t Task, cmd task.Command) {
 	if err == nil || ctx.Err() != nil {
 		return
 	}
-	description := err.Error()
+	description := task.ErrorText(err)
 	switch {
 	case errors.Is(err, ErrUnsupportedCommand):
 		d.cfg.L.Warn(
