@@ -11,14 +11,17 @@ package runtime_test
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
@@ -842,6 +845,68 @@ var _ = Describe("Read back", func() {
 			},
 		)
 
+		It("Should end with its link, and say nothing over the next one", func(
+			ctx SpecContext,
+		) {
+			keys, cfg := copied(ctx)
+			next := here.linkTo(ctx, other, "Lab again")
+			here.apply(ctx, wholeCore(next))
+			says(ctx, next, HaveField(
+				"Message", "Another link already copies to the same Core",
+			))
+			here.cut(cfg.Link)
+			here.readBack(ctx, cfg.Link, all)
+			says(ctx, cfg.Link, waits)
+			// The look that this starts leaves the worker open for a second more, in
+			// which the next link takes its place.
+			here.readBack(ctx, cfg.Link, all)
+			here.deleteLink(ctx, cfg.Link)
+			here.store(ctx, keys, 4)
+			here.arrive(ctx, other, keys, 1, 2, 3, 4)
+			says(ctx, next, SatisfyAll(
+				HaveField("Message", "Every sample is copied"),
+				HaveField("Description", Not(ContainSubstring("back"))),
+			))
+		})
+
+		It("Should end on a stop while the Core waits for the link", func(
+			ctx SpecContext,
+		) {
+			_, cfg := copied(ctx)
+			here.cut(cfg.Link)
+			here.readBack(ctx, cfg.Link, all)
+			says(ctx, cfg.Link, waits)
+			before := MustSucceed(here.statusOf(ctx, cfg.Link)).Time
+			here.isSlow = true
+			here.reopen(ctx)
+			says(ctx, cfg.Link, SatisfyAll(
+				waits, HaveField("Time", BeNumerically(">", before)),
+			))
+			here.runtime.StopReadBack(ctx, cfg.Link)
+			says(ctx, cfg.Link, SatisfyAll(
+				HaveField("Message", "The link is not connected"),
+				HaveField("Details.ReadsBack", BeFalse()),
+			))
+		})
+
+		It("Should start at once after a failure that a person ended", func(
+			ctx SpecContext,
+		) {
+			here.isSlow = true
+			here.reopen(ctx)
+			keys, cfg := copied(ctx)
+			next := here.linkTo(ctx, other, "Lab again")
+			here.apply(ctx, wholeCore(next))
+			says(ctx, next, HaveField(
+				"Message", "Another link already copies to the same Core",
+			))
+			here.lose(ctx, keys)
+			here.deleteLink(ctx, cfg.Link)
+			here.readBack(ctx, next, all)
+			here.regain(ctx, keys, 1, 2, 3)
+			says(ctx, next, isBack)
+		})
+
 		It("Should go on after a person copies everything again", func(
 			ctx SpecContext,
 		) {
@@ -860,6 +925,37 @@ var _ = Describe("Read back", func() {
 			here.restore(cfg.Link)
 			here.regain(ctx, keys, 1, 2, 3, 6)
 			says(ctx, cfg.Link, isBack)
+		})
+
+		It("Should not bring back what a person deletes while the Core forgets the "+
+			"copies", func(ctx SpecContext) {
+			keys, cfg := copied(ctx)
+			cfg.KeepDeleted = true
+			here.apply(ctx, cfg)
+			here.awaitPolicies(ctx)
+			here.cut(cfg.Link)
+			here.readBack(ctx, cfg.Link, all)
+			says(ctx, cfg.Link, waits)
+			var once sync.Once
+			// CopyAgain waits for this listener after it stored the empty memory.
+			DeferCleanup(here.DB.Observe().OnChange(
+				func(context.Context, gorp.Commit) {
+					defer GinkgoRecover()
+					if len(MustSucceed(here.memoryOf(ctx, other)).Positions) == 0 {
+						once.Do(func() { remove(ctx, keys, 2) })
+					}
+				},
+			))
+			Expect(here.runtime.CopyAgain(ctx, cfg.Link)).To(Succeed())
+			Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(int64(1), int64(3)))
+			Eventually(here.memoryOf).WithArguments(ctx, other).
+				WithTimeout(10 * time.Second).
+				Should(HaveField("ReadBack.Deletes", Equal([]runtime.Span{{
+					Channels: keys, TimeRange: (2 * telem.SecondTS).SpanRange(1),
+				}})))
+			here.restore(cfg.Link)
+			says(ctx, cfg.Link, isBack)
+			Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(int64(1), int64(3)))
 		})
 
 		It("Should still miss samples after a person copies everything again", func(
