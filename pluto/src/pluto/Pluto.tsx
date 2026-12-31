@@ -55,6 +55,7 @@ export interface ProviderProps extends PropsWithChildren, Synnax.ProviderProps {
 export const Provider = ({
   children,
   connParams,
+  unreachableCause,
   workerEnabled = true,
   workerURL,
   theming,
@@ -81,7 +82,10 @@ export const Provider = ({
             >
               <Alamos.Provider {...alamos}>
                 <Status.Aggregator {...status}>
-                  <Synnax.Provider connParams={connParams}>
+                  <Synnax.Provider
+                    connParams={connParams}
+                    unreachableCause={unreachableCause}
+                  >
                     <Theming.Provider {...theming}>
                       <Color.Provider {...color}>
                         <Text.Provider>

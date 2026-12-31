@@ -104,6 +104,11 @@ export interface ConnParams extends SynnaxParams {
 
 export interface ProviderProps extends PropsWithChildren {
   connParams?: ConnParams;
+  /**
+   * Why the Core is out of reach, when the caller knows more than the client can see. It
+   * replaces the text of each status that says the Core is unreachable.
+   */
+  unreachableCause?: Pick<connection.ErrorStatus, "message" | "description">;
 }
 
 export const CLOCK_SKEW_EXCEEDED = "clockSkewExceeded";
@@ -182,6 +187,7 @@ export const TestProvider = ({
 export const Provider = ({
   children,
   connParams: connParamsProp,
+  unreachableCause,
 }: ProviderProps): ReactElement => {
   // The client's lifetime keys on param content: a content-equal rewrite of
   // the params object (state hydration) must not tear down the connection.
@@ -230,7 +236,11 @@ export const Provider = ({
   // only replaces such a status, so a first connection adds none.
   const failureShownRef = useRef(false);
 
-  const handleChange = (connStatus: connection.Status) => {
+  const handleChange = (next: connection.Status) => {
+    const connStatus =
+      unreachableCause != null && reasonOf(next) === "unreachable"
+        ? { ...next, ...unreachableCause }
+        : next;
     const prev = ref.current.status;
     const changed =
       prev.variant !== connStatus.variant ||

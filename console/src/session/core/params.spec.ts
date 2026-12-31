@@ -28,7 +28,7 @@ vi.mock("@/session/runtime", async (importOriginal) => {
 });
 
 import { Core } from "@/session/core";
-import { TLS_PROXY_ERROR, TLS_PROXY_REASON } from "@/testutil";
+import { TLS_PROXY_DESCRIPTION, TLS_PROXY_ERROR } from "@/testutil";
 
 const PROXY = "http://127.0.0.1:5000/secret";
 const CA = "a1".repeat(32);
@@ -84,7 +84,7 @@ describe("proxyStatusOf", () => {
     expect(Core.proxyStatusOf({ cnsa2: true })).toMatchObject({
       variant: "error",
       message: "CNSA 2.0 proxy not running",
-      description: TLS_PROXY_REASON,
+      description: TLS_PROXY_DESCRIPTION,
       details: { reason: "unreachable" },
     });
   });
@@ -167,7 +167,7 @@ describe("useProxyReason", () => {
       },
     );
 
-    it("should give plain text to the status", () => {
+    it("should mark the path as code in the status", () => {
       mocks.tlsProxyError = {
         kind: "file",
         step: "write to",
@@ -176,7 +176,7 @@ describe("useProxyReason", () => {
       };
       expect(Core.proxyStatusOf({ cnsa2: true })?.description).toEqual(
         "The Console's CNSA 2.0 proxy did not start. The Console cannot write to " +
-          `${path} because of this error: Access is denied. Restart the Console ` +
+          `\`${path}\` because of this error: Access is denied. Restart the Console ` +
           "after you fix it.",
       );
     });
