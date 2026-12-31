@@ -176,6 +176,20 @@ func (s *serverStream[RQ, RQT, RS, RST]) receiveLoop() {
 	}
 }
 
+// ended returns the error of a call that starts after the handler returned or after ctx
+// ended, and nil when neither is the case.
+func (s *serverStream[RQ, RQT, RS, RST]) ended(ctx context.Context) error {
+	select {
+	case <-s.done:
+		return context.Canceled
+	default:
+	}
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	return nil
+}
+
 // Receive implements the freighter.ServerStream interface. It returns the cause of ctx
 // when ctx ends before a message arrives, and context.Canceled after the handler
 // returned.
@@ -184,6 +198,9 @@ func (s *serverStream[RQ, RQT, RS, RST]) Receive(
 ) (req RQ, err error) {
 	if s.recvErr != nil {
 		return req, s.recvErr
+	}
+	if err = s.ended(ctx); err != nil {
+		return req, err
 	}
 	s.recvOnce.Do(func() {
 		s.recv = make(chan recvResult[RQT])
@@ -211,8 +228,8 @@ func (s *serverStream[RQ, RQT, RS, RST]) Send(ctx context.Context, res RS) error
 	if s.sendErr != nil {
 		return s.sendErr
 	}
-	if ctx.Err() != nil {
-		return context.Cause(ctx)
+	if err := s.ended(ctx); err != nil {
+		return err
 	}
 	tRes, err := s.responseTranslator.Forward(ctx, res)
 	if err != nil {

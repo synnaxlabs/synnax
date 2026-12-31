@@ -127,7 +127,7 @@ var _ = Describe("LimitMessages", func() {
 		conn := connect(func(reg grpc.ServiceRegistrar) {
 			server := newStreamServer()
 			server.BindHandler(func(
-				_ context.Context,
+				ctx context.Context,
 				stream freighter.ServerStream[testutil.Request, testutil.Response],
 			) error {
 				for {

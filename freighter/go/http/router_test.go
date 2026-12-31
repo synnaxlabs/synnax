@@ -943,7 +943,7 @@ var _ = Describe("Router", func() {
 					return next(ctx)
 				}))
 				server.BindHandler(func(
-					_ context.Context,
+					ctx context.Context,
 					stream freighter.ServerStream[testutil.Request, testutil.Response],
 				) error {
 					req, err := stream.Receive(ctx)
@@ -982,7 +982,7 @@ var _ = Describe("Router", func() {
 				handlerEntered := make(chan struct{})
 				received := make(chan error, 1)
 				server.BindHandler(func(
-					_ context.Context,
+					ctx context.Context,
 					stream freighter.ServerStream[testutil.Request, testutil.Response],
 				) error {
 					close(handlerEntered)

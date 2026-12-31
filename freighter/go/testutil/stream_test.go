@@ -55,7 +55,7 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 		)
 		returned := make(chan struct{})
 		abandoned.BindHandler(func(
-			_ context.Context,
+			ctx context.Context,
 			stream freighter.ServerStream[testutil.Request, testutil.Response],
 		) error {
 			defer close(returned)
@@ -253,6 +253,10 @@ var _ = Describe("Receive", func() {
 		rq = testutil.Request
 		rs = testutil.Response
 	)
+	type streams struct {
+		client *testutil.ClientStream[rq, rs]
+		server *testutil.ServerStream[rq, rs]
+	}
 
 	It("Should return the context error when the context is already done", func(
 		ctx SpecContext,
@@ -277,6 +281,60 @@ var _ = Describe("Receive", func() {
 		Consistently(errs).WithTimeout(20 * time.Millisecond).ShouldNot(Receive())
 		cancel()
 		Eventually(errs).Should(Receive(MatchError(context.Canceled)))
+	})
+
+	Describe("Context of one call", func() {
+		type call func(context.Context, streams) error
+		var (
+			serverSend call = func(ctx context.Context, s streams) error {
+				return s.server.Send(ctx, rs{})
+			}
+			serverReceive call = func(ctx context.Context, s streams) error {
+				_, err := s.server.Receive(ctx)
+				return err
+			}
+			clientSend call = func(ctx context.Context, s streams) error {
+				return s.client.Send(ctx, rq{})
+			}
+			clientReceive call = func(ctx context.Context, s streams) error {
+				_, err := s.client.Receive(ctx)
+				return err
+			}
+			entries = []TableEntry{
+				Entry("server send", serverSend),
+				Entry("server receive", serverReceive),
+				Entry("client send", clientSend),
+				Entry("client receive", clientReceive),
+			}
+		)
+		DescribeTable(
+			"Should fail a call whose context is done, and keep the stream open",
+			func(ctx SpecContext, c call) {
+				client, server := testutil.NewStreams[rq, rs](ctx, 1)
+				callCtx, cancel := context.WithCancel(ctx)
+				cancel()
+				Expect(c(callCtx, streams{client: client, server: server})).
+					To(MatchError(context.Canceled))
+				Expect(client.Send(ctx, rq{ID: 1})).To(Succeed())
+				Expect(server.Receive(ctx)).To(Equal(rq{ID: 1}))
+			},
+			entries,
+		)
+		DescribeTable("Should unblock a call when its context ends",
+			func(ctx SpecContext, c call) {
+				client, server := testutil.NewStreams[rq, rs](ctx)
+				callCtx, cancel := context.WithCancel(ctx)
+				errs := make(chan error, 1)
+				go func() {
+					errs <- c(callCtx, streams{client: client, server: server})
+				}()
+				Consistently(errs).WithTimeout(20 * time.Millisecond).
+					ShouldNot(Receive())
+				cancel()
+				Eventually(errs).Should(Receive(MatchError(context.Canceled)))
+			},
+			entries,
+		)
 	})
 
 	It("Should return the same error on every Receive after the first", func(
