@@ -358,6 +358,20 @@ describe("Command.Keyboard", () => {
     ).toBeNull();
   });
 
+  it.each([
+    ["cut", "Cut", "Show keyboard shortcuts"],
+    ["bradley", "Connect Allen-Bradley controller", "Cut"],
+  ])("should match %s with the start of a word", async (term, found, other) => {
+    await renderKeyboard();
+    fireEvent.change(screen.getByPlaceholderText("Search shortcuts"), {
+      target: { value: term },
+    });
+    const button = (name: string) =>
+      screen.queryByRole("button", { name: `Change the keys of ${name}` });
+    expect(button(found)).toBeTruthy();
+    expect(button(other)).toBeNull();
+  });
+
   it("should center the message when no command matches", async () => {
     await renderKeyboard();
     fireEvent.change(screen.getByPlaceholderText("Search shortcuts"), {

@@ -82,7 +82,7 @@ func slaveArg(_ task.Task, cmd task.Command) (resource.ID, error) {
 	if err != nil {
 		return resource.ID{}, errors.Wrapf(
 			validate.ErrValidation,
-			"%s names no EtherCAT device: %q",
+			"command %s names no EtherCAT device: %q",
 			cmd.Type,
 			device,
 		)
@@ -179,22 +179,11 @@ func (s *Service) checkCommands(
 	return s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		var allowed map[access.Action]func(resource.ID) bool
 		for _, cmd := range cmds {
-			var t task.Task
-			err := s.cfg.Task.NewRetrieve().
-				Where(task.MatchKeys(cmd.Task)).
-				Entry(&t).
-				Exec(ctx, snap)
-			if err != nil && !errors.Is(err, query.ErrNotFound) {
-				return err
-			}
-			found := err == nil
-			record, acts, err := ActsOn(t, cmd)
+			need, err := s.accessNeed(ctx, snap, cmd)
 			if err != nil {
 				return err
 			}
-			p, ok := probes[t.Type]
-			probing := ok && p.fromArgs(cmd)
-			if found && !acts && !probing {
+			if need == (commandAccess{}) {
 				continue
 			}
 			if allowed == nil {
@@ -202,21 +191,73 @@ func (s *Service) checkCommands(
 					return err
 				}
 			}
-			if acts && !allowed[access.ActionUpdate](record) {
-				return access.Denied(subject, access.ActionUpdate, record)
+			if err = need.check(subject, allowed); err != nil {
+				return err
 			}
-			if found && !probing {
-				continue
-			}
-			id := task.ResourceID(cmd.Task)
-			if allowed[access.ActionUpdate](id) ||
-				(found && allowed[access.ActionCreate](resource.ID{Type: p.target})) {
-				continue
-			}
-			return access.Denied(subject, access.ActionUpdate, id)
 		}
 		return nil
 	})
+}
+
+// commandAccess is the access that a subject needs to send a command. It is zero for a
+// command that any subject can send.
+type commandAccess struct {
+	// record is the record that needs update access, or zero for none.
+	record resource.ID
+	// task is the task that needs update access, or zero for none.
+	task resource.ID
+	// target is the type whose create access replaces the access on task, or empty for
+	// none.
+	target resource.Type
+}
+
+// accessNeed returns the access that cmd needs, by its task in snap. It returns a
+// validation error when cmd does not name the record that it acts on.
+func (s *Service) accessNeed(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cmd task.Command,
+) (commandAccess, error) {
+	var t task.Task
+	err := s.cfg.Task.NewRetrieve().
+		Where(task.MatchKeys(cmd.Task)).
+		Entry(&t).
+		Exec(ctx, snap)
+	if errors.Is(err, query.ErrNotFound) {
+		return commandAccess{task: task.ResourceID(cmd.Task)}, nil
+	}
+	if err != nil {
+		return commandAccess{}, err
+	}
+	record, acts, err := ActsOn(t, cmd)
+	if err != nil {
+		return commandAccess{}, err
+	}
+	var need commandAccess
+	if acts {
+		need.record = record
+	}
+	if p, ok := probes[t.Type]; ok && p.fromArgs(cmd) {
+		need.task, need.target = task.ResourceID(cmd.Task), p.target
+	}
+	return need, nil
+}
+
+// check returns an error wrapping access.ErrDenied when allowed, the checks of the
+// access of subject, does not cover a.
+func (a commandAccess) check(
+	subject resource.ID,
+	allowed map[access.Action]func(resource.ID) bool,
+) error {
+	update, create := allowed[access.ActionUpdate], allowed[access.ActionCreate]
+	if a.record != (resource.ID{}) && !update(a.record) {
+		return access.Denied(subject, access.ActionUpdate, a.record)
+	}
+	if a.task == (resource.ID{}) || update(a.task) ||
+		(a.target != "" && create(resource.ID{Type: a.target})) {
+		return nil
+	}
+	return access.Denied(subject, access.ActionUpdate, a.task)
 }
 
 // checkedCommands returns the commands in fr that may need an access check. A sample on

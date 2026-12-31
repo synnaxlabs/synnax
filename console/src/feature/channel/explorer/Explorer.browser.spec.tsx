@@ -60,6 +60,7 @@ import {
   getBySelector,
   getCaret,
   openSubmenu,
+  pickOption,
   renderLazy,
   resolveFocusedTab,
   type TestStore,
@@ -822,10 +823,7 @@ describe("channel explorer", () => {
       fireEvent.contextMenu(await findLine(first));
       await screen.findByText("Move to folder");
       const folders = await openSubmenu("Move to folder");
-      fireEvent.change(within(folders).getByPlaceholderText("Search folders..."), {
-        target: { value: folder.name },
-      });
-      fireEvent.click(await within(folders).findByText(folder.name));
+      await pickOption(folder.name, "Search folders...", folders);
       await waitFor(() => expect(screen.queryByText("Reload Console")).toBeNull());
       await waitFor(async () => {
         const moved = await client.channels.retrieve(channels.map(({ key }) => key));
@@ -1051,10 +1049,7 @@ describe("channel explorer", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Filter" }));
       fireEvent.click(await screen.findByRole("menuitem", { name: "Folder" }));
       const picker = await screen.findByRole("dialog", { name: "Folders" });
-      fireEvent.change(within(picker).getByPlaceholderText("Search folders..."), {
-        target: { value: outer.name },
-      });
-      fireEvent.click(await within(picker).findByText(outer.name));
+      await pickOption(outer.name, "Search folders...", picker);
       const list = await screen.findByRole("list", { name: "Channels" });
       await waitFor(() =>
         expect(
@@ -1130,7 +1125,7 @@ describe("channel explorer", () => {
       const { output, description } = await createFailedCalculation(client);
       await renderExplorer(await createView("none"));
       search(output.name);
-      await findLine(output);
+      await waitFor(() => expect(listed()).toEqual([output.name]));
       const indicator = await waitFor(() => {
         const icon = screen
           .getByRole("listitem", { name: output.name })
@@ -1159,6 +1154,7 @@ describe("channel explorer", () => {
       expect(read.payload.calculation).toBeUndefined();
       await renderExplorer(await createView("none"), { viewer: reader });
       search(output.name);
+      await waitFor(() => expect(listed()).toEqual([output.name]));
       const line = await findLine(output);
       await waitFor(() =>
         expect(line.querySelector(".lyra-icon--calculation")).not.toBeNull(),
