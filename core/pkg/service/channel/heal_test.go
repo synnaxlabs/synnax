@@ -362,7 +362,7 @@ var _ = Describe("Heal", func() {
 				has units,
 			) (channel.Channel, error) {
 				ch := channel.Channel{
-					Handle:     name,
+					Handle:   name,
 					Group:    &in.Key,
 					DataType: telem.Float32T,
 					Virtual:  true,

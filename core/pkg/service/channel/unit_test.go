@@ -657,7 +657,7 @@ var _ = Describe("Unit", func() {
 			ctx SpecContext,
 		) {
 			ch := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				Unit:     1,
 				Units:    units{0: "psi", 1: ""},

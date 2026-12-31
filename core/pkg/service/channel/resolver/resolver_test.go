@@ -66,7 +66,7 @@ var _ = Describe("New", func() {
 				expected types.Type,
 			) {
 				ch := &channel.Channel{
-					Handle:     "resolver_units_ch",
+					Handle:   "resolver_units_ch",
 					Virtual:  true,
 					DataType: dt,
 					Unit:     unit,

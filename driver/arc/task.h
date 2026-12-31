@@ -743,7 +743,8 @@ class Task final : public task::Task {
                 if (needed.contains(key))
                     return x::errors::Error(
                         x::errors::VALIDATION,
-                        "The Core cannot compute " + channels.back().name +
+                        "The Core cannot compute " +
+                            synnax::channel::display_name(channels.back()) +
                             ". Fix its expression."
                     );
             }

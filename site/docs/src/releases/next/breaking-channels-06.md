@@ -12,5 +12,5 @@ topic: Channels
   warning status "Changed handle of channel", which gives the old name and the reason.
   Update the old names in your scripts. The update also writes each new handle into
   stored Arc automations and calculated channels. Where it cannot, it keeps the old
-  name, and the warning status "Kept a channel name in text" gives the line. Write the
-  path of the channel that you mean there.
+  name, and the warning status "Kept an old channel name in text" gives the line. Write
+  the path of the channel that you mean there.

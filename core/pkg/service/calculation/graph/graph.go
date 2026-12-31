@@ -471,7 +471,7 @@ func (g *Graph) fetchChannel(
 	return ch, err == nil, err
 }
 
-// renameStatus gives the status of c the new name of its output.
+// renameStatus gives the status of c the new display name of its output.
 func (g *Graph) renameStatus(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -820,8 +820,9 @@ func (p *pass) inspect(
 	if !tracked {
 		prev.Channel = ch
 	}
-	if prev.Handle != ch.Handle {
-		p.renameStatus(ctx, p.tx, c, ch.Handle)
+	name := channel.DisplayName(ch)
+	if channel.DisplayName(prev.Channel) != name {
+		p.renameStatus(ctx, p.tx, c, name)
 	}
 	result, err := p.analyzer.AnalyzeExpression(
 		ctx,
@@ -851,7 +852,7 @@ func (p *pass) inspect(
 			zap.String("name", ch.Handle),
 			zap.Error(err),
 		)
-		p.setNodeStatus(ctx, p.tx, calculation.StatusFromError(c.Key, ch.Handle, err))
+		p.setNodeStatus(ctx, p.tx, calculation.StatusFromError(c.Key, name, err))
 		return false
 	}
 	p.cfg.L.Debug("calculated channel inspected",

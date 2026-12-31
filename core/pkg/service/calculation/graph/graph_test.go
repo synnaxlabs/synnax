@@ -1422,6 +1422,36 @@ var _ = Describe("Graph", func() {
 		)
 
 		It(
+			"Should name the status of a calculation after the name of its output",
+			func(ctx SpecContext) {
+				openGraph(ctx)
+				calc := createBrokenCalc(ctx, "st_name", "st_name_dep")
+				statusName := func() string {
+					s, _ := fetchStatus(ctx, calc.Key())
+					return s.Name
+				}
+				setName := func(name string) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						_, err := channelSvc.NewWriter(tx).Apply(
+							ctx,
+							calc.Key(),
+							channel.NewSetAction(channel.SetPayload{
+								Path: []string{"name"}, Value: name,
+							}),
+						)
+						return err
+					})).To(Succeed())
+				}
+				Eventually(statusName).Should(Equal("st_name"))
+				setName("Tank pressure, filtered")
+				Eventually(statusName).Should(Equal("Tank pressure, filtered"))
+				setName("")
+				Eventually(statusName).Should(Equal("st_name"))
+			},
+		)
+
+		It(
 			"Should clear status when a broken dependency is restored",
 			func(ctx SpecContext) {
 				openGraph(ctx)

@@ -37,6 +37,10 @@ export const ChangeMenuItem = ({ id, changeOf }: ChangeMenuItemProps): ReactElem
   const handleError = Status.useErrorHandler();
   const prompt = Modals.useRename();
   const plan = Impact.useDialog();
+  let users = "Files and scripts";
+  if (ARC_TYPES.includes(id.type)) users = "Files and Arc imports";
+  // Arc and calculations read channels alone, and only their handles have a plan.
+  else if (changeOf != null) users = "Files, scripts, and Arc automations";
   const handleClick = () =>
     handleError(async () => {
       if (client == null) return;
@@ -65,7 +69,7 @@ export const ChangeMenuItem = ({ id, changeOf }: ChangeMenuItemProps): ReactElem
         label: "Handle",
         title: "Handle",
         icon: <Icon.Handle />,
-        description: `Files and ${ARC_TYPES.includes(id.type) ? "Arc imports" : "scripts"} name it by this handle. The old one stops working.`,
+        description: `${users} name it by this handle. The old one stops working.`,
         save,
       });
     }, "Failed to change handle");

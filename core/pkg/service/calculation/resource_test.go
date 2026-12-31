@@ -14,9 +14,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/search"
 	. "github.com/synnaxlabs/x/testutil"
@@ -58,6 +60,28 @@ var _ = Describe("Resources", func() {
 					ID:   calculation.ResourceID(valve),
 					Name: "valve_rate",
 				},
+			))
+		})
+
+		It("Should show the name of an output that has one", func(ctx SpecContext) {
+			out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Handle:     "pump_rate",
+				Expression: "return 1",
+			}))
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := creator.Channel.NewWriter(tx).Apply(
+					ctx,
+					out.Key(),
+					channel.NewSetAction(channel.SetPayload{
+						Path: []string{"name"}, Value: "Pump rate (rpm)",
+					}),
+				)
+				return err
+			})).To(Succeed())
+			calc := MustSucceed(creator.CalculationOf(ctx, out.Key()))
+			id := calculation.ResourceID(calc.Key)
+			Expect(provider.Retrieve(ctx, node.DB, []resource.ID{id})).To(Equal(
+				[]resource.Resource{{ID: id, Name: "Pump rate (rpm)"}},
 			))
 		})
 

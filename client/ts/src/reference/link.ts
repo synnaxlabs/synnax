@@ -20,7 +20,7 @@ export interface Target {
   project?: string;
 }
 
-/** @returns the text that shows the record: its name, or its handle when it has none. */
+/** @returns the text that shows the record: its name, else its handle. */
 export const displayName = ({ name, handle = "" }: Target): string =>
   name === "" ? handle : name;
 

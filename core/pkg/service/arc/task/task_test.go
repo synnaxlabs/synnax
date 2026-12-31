@@ -6893,7 +6893,7 @@ var _ = Describe("Task", func() {
 			openMoved := func(ctx SpecContext, t telem.DataType) *channel.Channel {
 				GinkgoHelper()
 				ch := &channel.Channel{
-					Handle:     "moved_" + uuid.New().String()[:8],
+					Handle:   "moved_" + uuid.New().String()[:8],
 					Virtual:  true,
 					DataType: t,
 					Unit:     1,

@@ -44,7 +44,7 @@ var _ = Describe("UnitChanges", func() {
 	BeforeEach(func(ctx SpecContext) {
 		chs := []channel.Channel{
 			{
-				Handle:     newName(),
+				Handle:   newName(),
 				DataType: telem.Float64T,
 				Units:    map[channel.UnitKey]string{0: "psi"},
 			},
@@ -103,7 +103,7 @@ var _ = Describe("UnitChanges", func() {
 	) {
 		a := program(ctx, "unit_changes_label")
 		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Handle:       newName(),
+			Handle:     newName(),
 			Expression: "return " + pressure.Handle + " + 50psi",
 		}))
 		grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
@@ -142,7 +142,7 @@ var _ = Describe("UnitChanges", func() {
 	DescribeTable("Should only count a calculation that the subject cannot retrieve",
 		func(ctx SpecContext, granted func(out channel.Channel) resource.ID) {
 			out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Handle:       newName(),
+				Handle:     newName(),
 				Expression: "return " + pressure.Handle + " + 50psi",
 			}))
 			grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,

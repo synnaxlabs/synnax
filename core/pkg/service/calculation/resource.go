@@ -67,7 +67,7 @@ func (p provider) Retrieve(
 	}
 	names := make(map[channel.Key]string, len(outputs))
 	for _, ch := range outputs {
-		names[ch.Key()] = ch.Handle
+		names[ch.Key()] = channel.DisplayName(ch)
 	}
 	return lo.Map(calcs, func(c Calculation, _ int) resource.Resource {
 		return resource.Resource{ID: ResourceID(c.Key), Name: names[c.Output]}

@@ -272,7 +272,7 @@ func (s *Service) rejectDefinition(
 ) {
 	err = s.cfg.Channel.NameErrors(ctx, err, nil)
 	st := &Status{
-		Name:        ch.Handle,
+		Name:        channel.DisplayName(ch),
 		Variant:     status.VariantError,
 		Message:     message,
 		Description: errors.MessageWithout(err, validate.ErrValidation),

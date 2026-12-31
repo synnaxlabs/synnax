@@ -122,14 +122,14 @@ var _ = Describe("Compile", func() {
 			ops ...calculation.Operation,
 		) {
 			base := channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Units:    map[channel.UnitKey]string{0: "psi"},
 			}
 			Create(ctx, db, channelSvc, &base)
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Handle:       UniqueChannelName(),
+				Handle:     UniqueChannelName(),
 				Expression: strings.ReplaceAll(expression, "%s", base.Handle),
 				Operations: ops,
 			}))
@@ -169,14 +169,14 @@ var _ = Describe("Compile", func() {
 
 	It("Should read a relabeled channel in its new unit", func(ctx SpecContext) {
 		base := channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Units:    map[channel.UnitKey]string{0: "psi"},
 		}
 		Create(ctx, db, channelSvc, &base)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Handle:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			Expression: "return " + base.Handle + " + 50psi",
 		}))
 		cfg := compiler.Config{
@@ -831,19 +831,19 @@ var _ = Describe("CompileIn", func() {
 	var in, other, out channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		in, other = channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 			Units:    map[channel.UnitKey]string{0: "bar"},
 		}, channel.Channel{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
 		Create(ctx, db, channelSvc, &in)
 		Create(ctx, db, channelSvc, &other)
 		out = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Handle:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			DataType:   telem.Float64T,
 			Expression: "return 1.0",
 		}))

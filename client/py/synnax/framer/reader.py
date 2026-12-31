@@ -74,8 +74,8 @@ class Reader:
 
         :param tr: the time range to read, or a sequence of time ranges in any order.
             The samples of every range arrive in time order.
-        :param channels: the channels to read, by key or by path. A frame read by name
-            is keyed by name.
+        :param channels: the channels to read, by key or by path. A frame read by path
+            is keyed by path.
         :param reduction: how the Core reduces the samples of each channel. Defaults to
             keeping every sample.
         :param untimed: reads the samples with no time, as a caller that returns one

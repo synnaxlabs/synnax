@@ -354,7 +354,7 @@ in `client.readCSV(tr, channels, { latest: 100 })`. `readTDMS` takes the same op
 
 </Client.Tabs>
 
-The first line holds `time`, then the channel handles. Each line holds one timestamp, in
+The first line holds `time`, then the channel paths. Each line holds one timestamp, in
 nanoseconds since the Unix epoch (UTC), then the samples of each channel at that
 timestamp, in time order. A cell is empty where its channel has no sample at that
 timestamp. A channel with the handle `time` takes its key after it, as in

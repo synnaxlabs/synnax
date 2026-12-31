@@ -99,7 +99,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 			ctx SpecContext,
 		) {
 			read := create(ctx, channel.Channel{
-				Handle:     "typed_moved",
+				Handle:   "typed_moved",
 				Virtual:  true,
 				DataType: telem.Int16T,
 				Unit:     1,
@@ -145,7 +145,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 			moved := func(name string) *channel.Channel {
 				GinkgoHelper()
 				return create(ctx, channel.Channel{
-					Handle:     name,
+					Handle:   name,
 					Virtual:  true,
 					DataType: telem.Int16T,
 					Unit:     1,
@@ -196,7 +196,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 			erased := func(name string, units map[channel.UnitKey]string) channel.Key {
 				GinkgoHelper()
 				return create(ctx, channel.Channel{
-					Handle:     name,
+					Handle:   name,
 					Virtual:  true,
 					DataType: telem.Float64T,
 					Units:    units,

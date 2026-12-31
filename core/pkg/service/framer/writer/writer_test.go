@@ -949,7 +949,7 @@ var _ = Describe("Writer", func() {
 			declare := func(ctx SpecContext, dt telem.DataType) channel.Channel {
 				GinkgoHelper()
 				ch := channel.Channel{
-					Handle:     UniqueChannelName(),
+					Handle:   UniqueChannelName(),
 					DataType: dt,
 					Virtual:  true,
 				}

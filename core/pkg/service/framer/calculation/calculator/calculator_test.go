@@ -178,13 +178,13 @@ var _ = Describe("Calculator", Ordered, func() {
 		ctx SpecContext,
 	) {
 		bases := []channel.Channel{{
-			Handle:     UniqueChannelName(),
+			Handle:   UniqueChannelName(),
 			DataType: telem.Float64T,
 			Virtual:  true,
 			Units:    map[channel.UnitKey]string{0: "bar"},
 		}}
 		c, out := open(ctx, nil, &bases, calctestutil.Calculation{
-			Handle:       UniqueChannelName(),
+			Handle:     UniqueChannelName(),
 			Expression: "if " + bases[0].Handle + " > 150kPa { return 1.0 } return 0.0",
 		})
 		fr := frame.NewUnary(bases[0].Key(), telem.NewSeriesV[float64](1, 2))

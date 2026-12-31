@@ -246,8 +246,7 @@ func (w Writer) makeChannels(
 
 // createError puts the path of a slot on err, the error of a create of one channel for
 // each of slots. An error about a name or a handle gets the path of the field that
-// gives
-// the channel both.
+// gives the channel both.
 func createError(err error, slots []config.Slot) error {
 	pathed, ok := errors.AsType[validate.PathError](err)
 	if !ok || len(pathed.Path) == 0 {

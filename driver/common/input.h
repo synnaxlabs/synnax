@@ -166,7 +166,7 @@ bind_raw_channels(const synnax::channel::Client &channels, Inputs &&inputs) {
     for (Input &in: all) {
         if (!in.raw.has_value()) continue;
         auto &raw = *next++;
-        const auto prefix = "Channel " + raw.name +
+        const auto prefix = "Channel " + synnax::channel::display_name(raw) +
                             " cannot take the raw readings of " +
                             synnax::channel::display_name(in.ch) + ": ";
         if (!written.insert(raw.key).second)

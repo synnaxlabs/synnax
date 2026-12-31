@@ -96,7 +96,9 @@ var _ = Describe("Units", func() {
 	// late creates a channel with no unit, for an Arc that is older than the unit.
 	late := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
-		chs := []channel.Channel{{Handle: name, Virtual: true, DataType: telem.Float64T}}
+		chs := []channel.Channel{
+			{Handle: name, Virtual: true, DataType: telem.Float64T},
+		}
 		createChannels(ctx, chs)
 		return chs[0]
 	}
@@ -175,7 +177,7 @@ var _ = Describe("Units", func() {
 		moved := func(ctx SpecContext, name string, t telem.DataType) channel.Channel {
 			GinkgoHelper()
 			chs := []channel.Channel{{
-				Handle:     name,
+				Handle:   name,
 				Virtual:  true,
 				DataType: t,
 				Unit:     1,
@@ -326,7 +328,7 @@ var _ = Describe("Units", func() {
 
 		It("Should take two entries with the same unit as one", func(ctx SpecContext) {
 			chs := []channel.Channel{{
-				Handle:     "au_twice",
+				Handle:   "au_twice",
 				Virtual:  true,
 				DataType: telem.Float64T,
 				Unit:     1,

@@ -18,17 +18,17 @@ import (
 // built-in channels. The name of a channel with no name is its handle.
 func (s *Service) Resources() *resource.TableProvider[Key, *Channel] {
 	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Channel]{
-		Table:  s.table,
-		Search: s.indexes.search,
-		ID:     ResourceID,
-		Key:    func(id resource.ID) (Key, error) { return ParseKey(id.Key) },
+		Table:     s.table,
+		Search:    s.indexes.search,
+		ID:        ResourceID,
+		Key:       func(id resource.ID) (Key, error) { return ParseKey(id.Key) },
 		Name:      func(c *Channel) string { return DisplayName(*c) },
 		HiddenKey: s.IsBuiltin,
 	})
 }
 
-// DisplayName returns the text that names c to a person: its name, or its handle when it
-// has no name.
+// DisplayName returns the text that names c to a person: its name, or its handle when
+// it has no name.
 func DisplayName(c Channel) string {
 	if c.Name == "" {
 		return c.Handle

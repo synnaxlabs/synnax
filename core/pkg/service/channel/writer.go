@@ -933,7 +933,7 @@ func siblings(channels []Channel) []group.Sibling {
 	return out
 }
 
-// nameTaken returns err as a validation error at the request position of the channel
+// handleTaken returns err as a validation error at the request position of the channel
 // whose handle clashes when err is a clash of sibling handles, and returns err
 // unchanged otherwise. places holds the place of each channel of the request, at its
 // position. errors.As finds the gorp.UniqueError of the clash in the error.

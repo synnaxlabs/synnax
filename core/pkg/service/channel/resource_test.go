@@ -26,10 +26,16 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = DescribeTable("DisplayName", func(ch channel.Channel, shown string) {
-	Expect(channel.DisplayName(ch)).To(Equal(shown))
-},
-	Entry("the name", channel.Channel{Handle: "pt_01", Name: "Tank (psi)"}, "Tank (psi)"),
+var _ = DescribeTable(
+	"DisplayName",
+	func(ch channel.Channel, shown string) {
+		Expect(channel.DisplayName(ch)).To(Equal(shown))
+	},
+	Entry(
+		"the name",
+		channel.Channel{Handle: "pt_01", Name: "Tank (psi)"},
+		"Tank (psi)",
+	),
 	Entry("the handle with no name", channel.Channel{Handle: "pt_01"}, "pt_01"),
 )
 

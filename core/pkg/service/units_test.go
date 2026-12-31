@@ -413,7 +413,7 @@ var _ = Describe("Units on screens", func() {
 			})).To(Succeed())
 			Expect(l.Channel.TombstonesOf(ctx, node.DB, key)).To(HaveLen(1))
 			ch := channel.Channel{
-				Handle:     name,
+				Handle:   name,
 				DataType: telem.Float64T,
 				Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "psi"},
 			}

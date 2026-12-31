@@ -195,7 +195,7 @@ export class Frame {
     throw new ValidationError(
       `[Frame] - invalid frame construction parameters. data parameter ust be a frame
     payload, a list of lazy series, a lazy array, a map, or a record keyed by channel
-    path. keys parameter must be a set of channel keys or channel names.`,
+    path. keys parameter must be a set of channel keys or channel paths.`,
     );
   }
 

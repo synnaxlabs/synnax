@@ -446,7 +446,7 @@ var _ = Describe("Units", func() {
 		double := func(ctx context.Context, dataType telem.DataType) {
 			GinkgoHelper()
 			ch = channel.Channel{
-				Handle:     UniqueChannelName(),
+				Handle:   UniqueChannelName(),
 				DataType: dataType,
 				Units:    units{0: "psi", 1: "bar"},
 				Unit:     1,

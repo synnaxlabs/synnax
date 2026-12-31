@@ -508,8 +508,7 @@ func (s *Service) LSP(
 		},
 		Rename: func(ctx context.Context, key channel.Key, to string) error {
 			// Text names a channel by its handle. The LSP renames with a context of its
-			// own, which holds no request
-			// metadata.
+			// own, which holds no request metadata.
 			req := md
 			req.Context = ctx
 			_, err := s.dispatchChannel(req, apichannel.DispatchRequest{

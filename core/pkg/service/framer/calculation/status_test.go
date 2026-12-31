@@ -88,6 +88,38 @@ var _ = Describe("Status", func() {
 		},
 	)
 
+	It("Should show the names of the channels of a failed step", func(ctx SpecContext) {
+		base := channel.Channel{
+			Handle:   UniqueChannelName(),
+			Name:     "Flow rate",
+			DataType: telem.Int64T,
+			Virtual:  true,
+		}
+		commit(ctx, func(tx gorp.Tx) error {
+			return svcs.Channel.NewWriter(tx).Create(ctx, &base)
+		})
+		output := calculate(ctx, "return 100 / %s", base)
+		commit(ctx, func(tx gorp.Tx) error {
+			_, err := svcs.Channel.NewWriter(tx).Apply(
+				ctx,
+				output.Key(),
+				channel.NewSetAction(channel.SetPayload{
+					Path: []string{"name"}, Value: "Fill time",
+				}),
+			)
+			return err
+		})
+		openRequest(ctx, live, output)
+		w := openSource(ctx, []channel.Channel{base})
+		Eventually(func(g Gomega) {
+			w.writeOnce(base, ints(0))
+			g.Expect(storedStatus(ctx, output)).To(SatisfyAll(
+				stepFailed,
+				HaveField("Name", "Fill time"),
+			))
+		}).Should(Succeed())
+	})
+
 	It("Should name the channel of a Cesium error", func(ctx SpecContext) {
 		base := virtual(ctx, telem.Int64T)
 		output := calculate(ctx, "return %s * 2", base)

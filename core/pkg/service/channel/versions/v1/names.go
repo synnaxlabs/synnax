@@ -120,8 +120,6 @@ func markMoves(channels []Channel) ([]bool, set.Set[handle.Handle]) {
 	return moves, taken
 }
 
-func placeOf(
-	c Channel,
-) sibling {
+func placeOf(c Channel) sibling {
 	return sibling{group: lo.FromPtr(c.Group), handle: c.Name}
 }
