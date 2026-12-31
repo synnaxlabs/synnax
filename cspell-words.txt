@@ -189,6 +189,7 @@ eeprom
 eest
 einride
 elistt
+ellipsize
 embbadcrc
 emilbon
 emiliano
@@ -455,6 +456,7 @@ nisyscfgcdecl
 nisyscfgcfunc
 nlohmann
 nmake
+nmcli
 nmea
 noautostart
 nobrowse
