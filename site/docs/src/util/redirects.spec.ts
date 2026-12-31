@@ -55,6 +55,40 @@ describe("vercel.json redirects", () => {
     expect(redirect(path)).toEqual({ status: 308, target: `${WWW}${target}` });
   });
 
+  it.each([
+    ["/guides", "/reference"],
+    ["/guides/analyst/get-started", "/reference"],
+    ["/reference/cluster", "/reference/enterprise"],
+    ["/reference/cluster/quick-start", "/reference/enterprise"],
+    [
+      "/reference/cluster/installing-certificates",
+      "/reference/enterprise/certificates",
+    ],
+    ["/reference/cluster/production", "/reference/enterprise/production-checklist"],
+    ["/reference/cluster/systemd-service", "/reference/enterprise/service"],
+    ["/reference/cluster/requirements", "/reference/enterprise/requirements"],
+    ["/reference/device-drivers", "/reference/hardware"],
+    ["/reference/device-drivers/get-started", "/reference/hardware"],
+    ["/reference/device-drivers/standalone", "/reference/enterprise/driver/install"],
+    ["/reference/device-drivers/timing", "/reference/hardware/tasks"],
+    [
+      "/reference/device-drivers/ni/get-started",
+      "/reference/hardware/ni/configure-device",
+    ],
+    [
+      "/reference/device-drivers/opc-ua/get-started",
+      "/reference/hardware/opc-ua/connect-server",
+    ],
+    ["/reference/device-drivers/pagerduty/alert-task", "/reference/alarms/pagerduty"],
+    [
+      "/reference/device-drivers/ni/analog-read-task",
+      "/reference/hardware/ni/analog-read-task",
+    ],
+  ])("should send %s to its new page, with or without a slash", (path, target) => {
+    expect(redirect(path)).toEqual({ status: 308, target });
+    expect(redirect(`${path}/`)).toEqual({ status: 308, target });
+  });
+
   it("should leave a path that only starts like the blog", () => {
     expect(redirect("/blogs")).toBeNull();
   });
