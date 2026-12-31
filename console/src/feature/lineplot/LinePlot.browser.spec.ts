@@ -325,6 +325,7 @@ describe("LinePlot legend menu", () => {
     const menu = await screen.findByRole("menu");
     expect(await within(menu).findByText("Isolate")).toBeDefined();
     expect(within(menu).queryByText("Labels")).toBeNull();
+    expect(within(menu).queryByText("Undo")).toBeNull();
   });
 
   it("should open the menu of the plot off the legend", async () => {

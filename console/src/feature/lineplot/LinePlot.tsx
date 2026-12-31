@@ -531,6 +531,12 @@ const Internal = (): ReactElement => {
         });
       if (refs.some((r) => r.variant === "key" && r.key === entryKey))
         return <RangeMenu rangeKey={entryKey} primaryMenuItems={compareItems} />;
+      return (
+        <ContextMenu.Menu>
+          {compareItems}
+          <ContextMenu.ReloadConsoleItem />
+        </ContextMenu.Menu>
+      );
     }
     return (
       <ContextMenuContent
