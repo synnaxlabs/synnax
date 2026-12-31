@@ -2503,6 +2503,40 @@ TEST(HTTPWriteTask, WarnsOfEachCommandAfterReplacedMessage) {
     EXPECT_EQ(t.sink->take_warning().message, "Dropped commands");
 }
 
+/// @brief it should count a replaced command and the refused command after it as more
+/// than one in the warning.
+TEST(HTTPWriteTask, WarnsOfReplacedAndRefusedCommands) {
+    testutil::Server server(control_server({.status_code = 400}));
+    ASSERT_NIL(server.start());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
+    auto frame = commands({{1, {1.0, 2.0}}});
+    ASSERT_NIL(sink->write(frame));
+    EXPECT_EQ(server.received_requests().size(), 2);
+    EXPECT_EQ(sink->take_warning().message, "Dropped commands");
+    EXPECT_EQ(sink->held_warning().message, "Dropped command");
+}
+
+/// @brief it should name more than one command in the warning when the newer commands
+/// of a frame replace a refused message that held several.
+TEST(HTTPWriteTask, WarnsOfEachReplacedCommand) {
+    testutil::Server server(
+        control_server({.status_code = 400, .remaining_failures = 1})
+    );
+    ASSERT_NIL(server.start());
+    auto [sink, processor] = make_sink(
+        heater_pump(heater_pump_icd()),
+        server.base_url()
+    );
+    auto frame = commands({{1, {1.0, 2.0}}, {2, {5.0, 6.0}}});
+    ASSERT_NIL(sink->write(frame));
+    EXPECT_TRUE(sink->held_warning().empty());
+    const auto warning = sink->take_warning();
+    EXPECT_EQ(warning.message, "Dropped commands");
+    EXPECT_TRUE(warning.description.ends_with(
+        "The task dropped the commands and sent the next ones."
+    )) << warning.description;
+}
+
 /// @brief it should show a dropped command before a command that waits on another
 /// endpoint.
 TEST(HTTPWriteTask, WarnsOfReplacedCommandBeforeWaitingCommand) {

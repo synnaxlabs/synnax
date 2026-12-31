@@ -332,6 +332,8 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
     std::deque<Queue> queues;
     std::vector<std::string> invalid;
     std::vector<std::string> replaced;
+    // How many commands the messages in replaced held.
+    std::size_t replaced_commands = 0;
     bool refused = false;
     const auto build = [&](Endpoint &e) {
         if (e.retry && Clock::now() >= e.retry->deadline) e.drop();
@@ -419,10 +421,15 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
                 if (e->retry) channels.merge(e->retry->message.channels);
                 e->retry.reset();
                 messages.pop_front();
+                const auto later = messages.size();
                 if (skip_refused(messages, channels)) {
+                    const auto count = channels.size() + later - messages.size();
+                    replaced_commands += count;
                     replaced.push_back(
                         common::error_sentence(err) +
-                        " The task dropped the command and sent the next one."
+                        (count == 1
+                             ? " The task dropped the command and sent the next one."
+                             : " The task dropped the commands and sent the next ones.")
                     );
                     continue;
                 }
@@ -479,8 +486,9 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
     common::Warning warning;
     if (refused || !replaced.empty()) warning = this->held_warning();
     if (!replaced.empty()) {
-        if (!warning.message.starts_with("Dropped "))
-            warning.message = "Dropped command";
+        const bool one = replaced_commands == 1 &&
+                         !warning.message.starts_with("Dropped ");
+        warning.message = one ? "Dropped command" : "Dropped commands";
         replaced.push_back(std::move(warning.description));
         warning.description = join_sentences(replaced);
     }
