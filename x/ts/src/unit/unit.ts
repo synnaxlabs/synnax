@@ -185,8 +185,8 @@ export class Conversion {
    * @param value - The value that a channel stored.
    * @param dataType - The data type of the channel, which rounds what it stores.
    * @returns the setting for the value: the shortest number in the new unit that the
-   * channel stores as the same value, at most 1% from it. When that takes more than ten
-   * digits, it is the full number.
+   * channel stores as the same value, at most 1% from it, or 1% of the offset near the
+   * zero of a temperature. When that takes more than ten digits, it is the full number.
    */
   storedSetting(value: number, dataType: DataType): number {
     const round = roundingOf(dataType);
