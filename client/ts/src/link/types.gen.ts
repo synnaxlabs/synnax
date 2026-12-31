@@ -18,7 +18,13 @@ import { status } from "@/status";
 import { tls } from "@/tls";
 import { user } from "@/user";
 
-export const STATES = ["disconnected", "connected", "shut_down", "connecting"] as const;
+export const STATES = [
+  "disconnected",
+  "connected",
+  "shut_down",
+  "connecting",
+  "other_release",
+] as const;
 const stateZSchema = z.enum(STATES);
 type StateZSchema = typeof stateZSchema;
 export interface StateZ extends StateZSchema {}

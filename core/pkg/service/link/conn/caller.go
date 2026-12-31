@@ -29,27 +29,41 @@ var ErrDown = errors.New("no connection to the other Core")
 // maxIdleStreams is how many streams a Caller keeps open for the next requests.
 const maxIdleStreams = 64
 
-// Caller sends HTTP requests to another Core over the connection that Use holds. The
-// scheme and the host of a request mean nothing to it.
-//
-// A request fails with ErrDown when it never left this Core. It fails with an error
-// that wraps freighter.ErrInterrupted when the connection ended after that, so the
-// other Core may have acted on it.
+// Caller holds a connection over which this Core calls another one.
 type Caller struct {
 	ins   alamos.Instrumentation
-	calls atomic.Pointer[http.Transport]
+	calls atomic.Pointer[Calls]
 }
-
-var _ http.RoundTripper = (*Caller)(nil)
 
 // NewCaller returns a Caller with no connection.
 func NewCaller(ins alamos.Instrumentation) *Caller { return &Caller{ins: ins} }
 
+// Calls returns what calls the other Core over the connection that Use holds now. It
+// never changes to a later connection.
+func (c *Caller) Calls() Calls {
+	if calls := c.calls.Load(); calls != nil {
+		return *calls
+	}
+	return Calls{}
+}
+
+// Calls sends HTTP requests to another Core over one connection. The scheme and the
+// host of a request mean nothing to it. The zero value has no connection.
+//
+// A request fails with ErrDown when it never left this Core. It fails with an error
+// that wraps freighter.ErrInterrupted when the connection ended after that, so the
+// other Core may have acted on it.
+type Calls struct{ transport *http.Transport }
+
+var _ http.RoundTripper = Calls{}
+
 // Use sends requests over conn until it ends, and returns why it ended. The other Core
-// must give its end of the connection to Listener.Serve. One Use can run at a time. Use
-// calls up once requests can go out, and ends conn when up fails. It then returns the
-// error of up, unless that failed because conn ended.
-func (c *Caller) Use(conn *Conn, up func() error) error {
+// must give its end of the connection to Listener.Serve. One Use can run at a time.
+//
+// Use first gives check calls of its own. Calls returns none before check returns nil,
+// and Use then calls up. When check fails, Use ends conn and returns the error of
+// check, unless that failed because conn ended.
+func (c *Caller) Use(conn *Conn, check func(Calls) error, up func()) error {
 	carrier := &http.Transport{
 		Protocols: onlyHTTP2(),
 		HTTP2:     http2Config(),
@@ -62,19 +76,20 @@ func (c *Caller) Use(conn *Conn, up func() error) error {
 	if err != nil {
 		return closeFor(conn, err)
 	}
-	calls := &http.Transport{
+	calls := &Calls{transport: &http.Transport{
 		DialContext: func(context.Context, string, string) (net.Conn, error) {
 			return c.openStream(session, conn)
 		},
 		DisableCompression:  true,
 		MaxIdleConnsPerHost: maxIdleStreams,
-	}
-	defer calls.CloseIdleConnections()
-	c.calls.Store(calls)
-	defer c.calls.CompareAndSwap(calls, nil)
-	if err := up(); err != nil {
+	}}
+	defer calls.transport.CloseIdleConnections()
+	if err := check(*calls); err != nil {
 		return closeFor(conn, err)
 	}
+	c.calls.Store(calls)
+	defer c.calls.CompareAndSwap(calls, nil)
+	up()
 	return conn.wait()
 }
 
@@ -89,9 +104,8 @@ func closeFor(conn *Conn, err error) error {
 }
 
 // RoundTrip implements http.RoundTripper.
-func (c *Caller) RoundTrip(req *http.Request) (*http.Response, error) {
-	calls := c.calls.Load()
-	if calls == nil {
+func (c Calls) RoundTrip(req *http.Request) (*http.Response, error) {
+	if c.transport == nil {
 		if req.Body != nil {
 			return nil, errors.Combine(ErrDown, req.Body.Close())
 		}
@@ -102,7 +116,7 @@ func (c *Caller) RoundTrip(req *http.Request) (*http.Response, error) {
 		GotConn: func(httptrace.GotConnInfo) { isSent.Store(true) },
 	}))
 	out.URL.Scheme, out.URL.Host = "http", "core"
-	res, err := calls.RoundTrip(out)
+	res, err := c.transport.RoundTrip(out)
 	switch {
 	case err == nil:
 		res.Request = req
@@ -120,13 +134,12 @@ func (c *Caller) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // Dial opens a plain connection to the server of the other Core, for a protocol that
 // needs more than requests. The network and the address mean nothing to it. It fails
-// with ErrDown when no connection is up.
-func (c *Caller) Dial(ctx context.Context, network, address string) (net.Conn, error) {
-	calls := c.calls.Load()
-	if calls == nil {
+// with ErrDown when the connection is not up.
+func (c Calls) Dial(ctx context.Context, network, address string) (net.Conn, error) {
+	if c.transport == nil {
 		return nil, ErrDown
 	}
-	stream, err := calls.DialContext(ctx, network, address)
+	stream, err := c.transport.DialContext(ctx, network, address)
 	if err != nil {
 		return nil, errors.Combine(ErrDown, err)
 	}

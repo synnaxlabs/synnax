@@ -324,12 +324,13 @@ var _ = Describe("Session", func() {
 			))
 		})
 
-		It("Should fail with ErrDown for a Core of another release",
+		It("Should fail with ErrDown for a Core of another minor release",
 			func(ctx SpecContext) {
+				b.remove(ctx, key)
 				a.version.Store(new("9.41.0"))
 				other := b.dial(ctx, a, "Core A after its update", false)
 				Eventually(b.statusOf).WithArguments(ctx, other).
-					Should(beDown("runs 9.41.0"))
+					Should(passOnlyUpdate("Core A after its update"))
 				Expect(b.link.Session(ctx, other)).Error().To(SatisfyAll(
 					MatchError(link.ErrDown),
 					MatchError(ContainSubstring("runs 9.41.0 and this Core runs")),
