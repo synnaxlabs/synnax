@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { PropsWithChildren, ReactElement } from "react";
@@ -21,16 +22,43 @@ export const Facts = ({ children }: PropsWithChildren): ReactElement => (
 export interface FactProps {
   label: string;
   value: string;
+  /** copyLabel names a button that copies the value. No button shows without it. */
+  copyLabel?: string;
 }
 
 /** Fact is one labeled value in {@link Facts}. */
-export const Fact = ({ label, value }: FactProps): ReactElement => (
-  <Flex.Box y gap="tiny" className="portal-fact">
-    <Text.Text level="small" color={9}>
-      {label}
-    </Text.Text>
-    <Text.Text level="h5" el="p" weight={500} color={11} overflow="fade">
+export const Fact = ({ label, value, copyLabel }: FactProps): ReactElement => {
+  const text = (
+    <Text.Text
+      level="h5"
+      el="p"
+      weight={500}
+      color={11}
+      overflow="fade"
+      className="portal-fact__value"
+    >
       {value}
     </Text.Text>
-  </Flex.Box>
-);
+  );
+  return (
+    <Flex.Box y gap="tiny" className="portal-fact">
+      <Text.Text level="small" color={9}>
+        {label}
+      </Text.Text>
+      {copyLabel == null ? (
+        text
+      ) : (
+        <Flex.Box x align="center" gap="small" className="portal-fact__copyable">
+          {text}
+          <Button.Copy
+            variant="text"
+            size="small"
+            text={value}
+            aria-label={copyLabel}
+            className="portal-fact__copy"
+          />
+        </Flex.Box>
+      )}
+    </Flex.Box>
+  );
+};
