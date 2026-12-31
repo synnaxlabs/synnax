@@ -17,7 +17,6 @@ import {
   type PlannedDriver,
   sortUpdates,
 } from "@/link/internal/plan";
-import { retrieveUpdate, type UpdateState } from "@/link/internal/state";
 import type { Key } from "@/link/types.gen";
 import type { rack } from "@/rack";
 
@@ -164,10 +163,12 @@ const sendOnce = async (send: () => Promise<void>): Promise<string | undefined> 
 
 type Change = (change: Partial<Omit<CoreProgress, "core">>) => void;
 
-const readBefore = async (client: installation.Client): Promise<UpdateState> => {
-  let info: UpdateState | null;
+const readBefore = async (
+  client: installation.Client,
+): Promise<installation.UpdateState> => {
+  let info: installation.UpdateState | null;
   try {
-    info = await retrieveUpdate(client);
+    info = await client.retrieveUpdate();
   } catch (error) {
     const reason = AccessDeniedError.matches(error) ? "blocked" : "unreachable";
     throw new Stop(reason, messageOf(error));
@@ -182,7 +183,7 @@ const readBefore = async (client: installation.Client): Promise<UpdateState> => 
  */
 const request = async (
   client: installation.Client,
-  { update, updateBlocks, refusedVersion }: UpdateState,
+  { update, updateBlocks, refusedVersion }: installation.UpdateState,
   version: string,
 ): Promise<string | undefined> => {
   if (updateBlocks.length > 0) throw new Stop("blocked", updateBlocks.join(", "));
@@ -223,9 +224,9 @@ const updateCore = async (
   let readError: string | undefined;
   watch.reset();
   do {
-    let info: UpdateState | null;
+    let info: installation.UpdateState | null;
     try {
-      info = await retrieveUpdate(client);
+      info = await client.retrieveUpdate();
     } catch (error) {
       // A Core that restarts, or the link to it, fails in many ways.
       readError = messageOf(error);

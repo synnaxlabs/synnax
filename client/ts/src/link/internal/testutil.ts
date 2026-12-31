@@ -14,7 +14,6 @@ import type { z } from "zod";
 import { LinkDownError, NotFoundError } from "@/errors";
 import { installation } from "@/installation";
 import type { LinkedCaller, OwnCaller } from "@/link/internal/caller";
-import type { UpdateState } from "@/link/internal/state";
 import type { rack } from "@/rack";
 
 type Step = () => void;
@@ -88,7 +87,7 @@ export class ScriptedCore implements OwnCaller, LinkedCaller {
   refusedVersion?: string;
   isService = true;
   isOff = false;
-  update?: NonNullable<UpdateState["update"]>;
+  update?: NonNullable<installation.UpdateState["update"]>;
   /** What happens before each of the next reads. */
   steps: Step[] = [];
   /** The steps after the Core gets a request for an update. */
