@@ -48,8 +48,6 @@ const (
 	UintT DataType = "uint"
 	// Uint8T represents a uint8 type in the schema.
 	Uint8T DataType = "uint8"
-	// Uint16T represents a uint16 type in the schema.
-	Uint16T DataType = "uint16"
 	// Uint32T represents a uint32 type in the schema.
 	Uint32T DataType = "uint32"
 	// Uint64T represents a uint64 type in the schema.
@@ -80,7 +78,6 @@ var (
 		Int64T,
 		UintT,
 		Uint8T,
-		Uint16T,
 		Uint32T,
 		Uint64T,
 	}

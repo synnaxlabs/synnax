@@ -161,7 +161,7 @@ func (n NumberZ) dumpFast(data any) (any, bool) {
 		if v, ok := data.(uint64); ok {
 			return v, true
 		}
-	case NumberT, Int8T, Int16T, UintT, Uint8T, Uint16T:
+	case NumberT, Int8T, Int16T, UintT, Uint8T:
 		// Reflection converts these.
 	case EnumT, StringT, BoolT, ObjectT, UUIDT, ArrayT, MapT, UnionT,
 		DiscriminatedUnionT:
