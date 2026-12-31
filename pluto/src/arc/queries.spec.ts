@@ -686,7 +686,10 @@ describe("Arc queries", () => {
         { name: `high_${id.create()}`, dataType: "boolean", virtual: true },
       ]);
       const created = await createTestArc({
-        source: { mode: "text", text: { raw: `${ch.name} > 50psi -> ${out.name}` } },
+        source: {
+          mode: "text",
+          text: { raw: `${ch.handle} > 50psi -> ${out.handle}` },
+        },
       });
       await expect
         .poll(async () => (await client.arcs.retrieve(created.key)).reads)

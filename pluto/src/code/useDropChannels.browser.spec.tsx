@@ -113,13 +113,13 @@ describe("Code editor channel drops", () => {
     await expect.element(box).not.toHaveAttribute("data-droppable");
   });
 
-  it("should insert a channel's name at the drop, not at the caret", async () => {
+  it("should insert a channel's path at the drop, not at the caret", async () => {
     const { editor, first, drag, drop } = await setUp();
     editor.setPosition({ lineNumber: 1, column: 1 });
     drag(keys(first));
     drop(3);
-    await expect.poll(() => editor.getValue()).toBe(`f(${first.name})`);
-    expect(editor.getPosition()?.column).toBe(3 + first.name.length);
+    await expect.poll(() => editor.getValue()).toBe(`f(${first.handle})`);
+    expect(editor.getPosition()?.column).toBe(3 + first.handle.length);
   });
 
   it("should insert at the drop point after an edit moves it", async () => {
@@ -132,7 +132,7 @@ describe("Code editor channel drops", () => {
         text: "x = ",
       },
     ]);
-    await expect.poll(() => editor.getValue()).toBe(`x = f(${first.name})`);
+    await expect.poll(() => editor.getValue()).toBe(`x = f(${first.handle})`);
   });
 
   it("should undo the drop as one step", async () => {
@@ -140,7 +140,7 @@ describe("Code editor channel drops", () => {
     editor.trigger("keyboard", "type", { text: "a" });
     drag(keys(first));
     drop(4);
-    await expect.poll(() => editor.getValue()).toBe(`af(${first.name})`);
+    await expect.poll(() => editor.getValue()).toBe(`af(${first.handle})`);
     editor.trigger("keyboard", "undo", null);
     expect(editor.getValue()).toBe(`a${CODE}`);
   });
@@ -159,6 +159,8 @@ describe("Code editor channel drops", () => {
     const { editor, first, second, drag, drop } = await setUp();
     drag(keys(first, second));
     drop(3);
-    await expect.poll(() => editor.getValue()).toBe(`f(${first.name}, ${second.name})`);
+    await expect
+      .poll(() => editor.getValue())
+      .toBe(`f(${first.handle}, ${second.handle})`);
   });
 });

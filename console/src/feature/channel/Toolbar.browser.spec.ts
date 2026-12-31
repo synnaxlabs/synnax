@@ -368,7 +368,7 @@ describe("channel/Toolbar moves between parts", () => {
     const source = await createVirtualChannel(client, open.key);
     const { output } = await client.calculations.create({
       name: uniqueName("calc"),
-      expression: `return ${source.name} * 2`,
+      expression: `return ${source.handle} * 2`,
       project: open.key,
     });
     const calculated = await client.channels.retrieve(output);
@@ -387,7 +387,7 @@ describe("channel/Toolbar moves between parts", () => {
     const source = await createVirtualChannel(client);
     await client.calculations.create({
       name: uniqueName("calc"),
-      expression: `return ${source.name} * 2`,
+      expression: `return ${source.handle} * 2`,
       project: other.key,
     });
     await renderChannelToolbar({ open, ...GLOBAL_OPEN });

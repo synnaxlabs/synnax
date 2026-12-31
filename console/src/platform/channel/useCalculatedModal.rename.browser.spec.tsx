@@ -72,7 +72,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       });
       const ch = await newCalculatedChannel(
         client,
-        `return ${input.name} * 2`,
+        `return ${input.handle} * 2`,
         uniqueName("calc"),
       );
       const key = ch.payload.calculation;
@@ -92,7 +92,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         { timeout: MONACO_TIMEOUT },
       );
       const text = () => editor.textContent.replaceAll("\u00a0", " ");
-      await waitFor(() => expect(text()).toBe(`return ${input.name} * 2`));
+      await waitFor(() => expect(text()).toBe(`return ${input.handle} * 2`));
       const position = pointAt(editor, input.name);
       await userEvent.click(editor, { position });
       // The menu shows rename once the language server confirms it at the cursor.

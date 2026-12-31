@@ -306,7 +306,7 @@ describe("channel/search facts", () => {
   it("should name what reads the channel", async () => {
     const ch = await newVirtualChannel(client);
     const name = uniqueName("reader");
-    await client.calculations.create({ name, expression: `return ${ch.name} * 2` });
+    await client.calculations.create({ name, expression: `return ${ch.handle} * 2` });
     await renderChannelPane(ch);
     expect(await findFact("Read by")).toBe(name);
     const icon = getBySelector(document.body, ".console-used-by__summary svg");
@@ -319,7 +319,7 @@ describe("channel/search facts", () => {
     async () => {
       const source = await newVirtualChannel(client);
       const name = uniqueName("calc");
-      await client.calculations.create({ name, expression: `return ${source.name}` });
+      await client.calculations.create({ name, expression: `return ${source.handle}` });
       const calculated = await client.channels.retrieve(name);
       await client.calculations.create({
         name: uniqueName("reader"),

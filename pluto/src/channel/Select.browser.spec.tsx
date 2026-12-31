@@ -685,7 +685,7 @@ describe("Channel select", () => {
       });
       const calculated = await newCalculatedChannel(
         creator,
-        `return ${source.name} * 2`,
+        `return ${source.handle} * 2`,
         `drop_${id.create()}`,
       );
       // A fetch without statuses caches a calculated channel with no status.

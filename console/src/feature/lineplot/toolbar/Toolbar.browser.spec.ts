@@ -294,7 +294,7 @@ describe("lineplot/toolbar/Toolbar", () => {
       });
       const calculated = await newCalculatedChannel(
         client,
-        `return ${source.name} * 2`,
+        `return ${source.handle} * 2`,
         `toolbar_csv_calculated_${suffix}`,
       );
       const download = await openDownload([data.key, calculated.key]);

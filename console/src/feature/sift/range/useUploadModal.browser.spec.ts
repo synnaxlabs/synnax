@@ -277,7 +277,7 @@ describe("Sift.Range.useUploadModal", () => {
     });
     const calc = await newCalculatedChannel(
       client,
-      `return ${data.name} * 2`,
+      `return ${data.handle} * 2`,
       uniqueName("sift_calc"),
     );
     const rng = await createRange();

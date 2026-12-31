@@ -60,7 +60,10 @@ export const createArcBeforeUnits = async (
   const created = await client.arcs.create({
     name: uniqueName("arc"),
     type: "automation",
-    source: { mode: "text", text: { raw: `${input.name} > 50psi -> ${output.name}` } },
+    source: {
+      mode: "text",
+      text: { raw: `${input.handle} > 50psi -> ${output.handle}` },
+    },
   });
   const rck = await client.racks.create({
     name: uniqueName("rack"),

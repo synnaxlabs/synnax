@@ -338,14 +338,14 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       });
       const ch = await newCalculatedChannel(
         client,
-        `return ${input.name} * 2`,
+        `return ${input.handle} * 2`,
         uniqueName("calc"),
       );
       await openModal({ channelKey: ch.key });
-      await waitFor(() => expect(expressionText()).toBe(`return ${input.name} * 2`));
+      await waitFor(() => expect(expressionText()).toBe(`return ${input.handle} * 2`));
       await appendToExpression();
       await waitFor(() =>
-        expect(expressionText()).toBe(`return ${input.name} * 2 + 1`),
+        expect(expressionText()).toBe(`return ${input.handle} * 2 + 1`),
       );
       const renamed = uniqueName("calc_in_renamed");
       await changeHandle(input.key, renamed);
@@ -356,7 +356,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       );
       await pressSave();
       await screen.findAllByText(`undefined symbol: ${input.name}`, { exact: false });
-      expect(expressionText()).toBe(`return ${input.name} * 2 + 1`);
+      expect(expressionText()).toBe(`return ${input.handle} * 2 + 1`);
       expect(await expressionOf(createTestClient(), ch.key)).toBe(
         `return ${renamed} * 2`,
       );

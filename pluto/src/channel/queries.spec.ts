@@ -100,12 +100,12 @@ describe("queries", () => {
   describe("useList", () => {
     it("should leave out built-in channels unless the query sets where.builtin", async () => {
       const ch = await newVirtualChannel(client);
-      const name = { in: [ch.name, project.ACTION_CHANNEL_NAME] };
+      const handle = { in: [ch.handle, project.ACTION_CHANNEL_NAME] };
       const { result } = renderHook(
         () => ({
-          visible: Channel.useList({ query: { where: { handle: name } } }),
+          visible: Channel.useList({ query: { where: { handle } } }),
           builtin: Channel.useList({
-            query: { where: { handle: name, builtin: { eq: true } } },
+            query: { where: { handle, builtin: { eq: true } } },
           }),
         }),
         { wrapper },
@@ -450,7 +450,7 @@ describe("queries", () => {
       const source = await newVirtualChannel(client);
       const calc = await client.calculations.create({
         name: id.create(),
-        expression: `return ${source.name} * 2`,
+        expression: `return ${source.handle} * 2`,
       });
       const { result } = renderHook(
         () => ({
@@ -595,7 +595,7 @@ describe("queries", () => {
       const source = await newVirtualChannel(client);
       const calc = await client.calculations.create({
         name: id.create(),
-        expression: `return ${source.name}`,
+        expression: `return ${source.handle}`,
         operations,
       });
       const { result } = await renderHookSuspended(
@@ -618,7 +618,7 @@ describe("queries", () => {
     it("should create a calculation and its output channel", async () => {
       const source = await newVirtualChannel(client);
       const name = id.create();
-      const expression = `return ${source.name} * 2`;
+      const expression = `return ${source.handle} * 2`;
       const result = openNew({
         name,
         expression,
@@ -650,7 +650,7 @@ describe("queries", () => {
       );
       act(() => {
         result.current.form.set(cpath.name, id.create());
-        result.current.form.set(cpath.expression, `return ${source.name}`);
+        result.current.form.set(cpath.expression, `return ${source.handle}`);
       });
       expect(await save(result)).toBe(true);
       const output = await client.channels.retrieve(result.current.form.value().key);
@@ -663,10 +663,10 @@ describe("queries", () => {
       expect(result.current.form.value()).toMatchObject({
         name: output.name,
         calculation: calc.key,
-        expression: `return ${source.name}`,
+        expression: `return ${source.handle}`,
         operations: [{ type: "none", duration: TimeSpan.ZERO }],
       });
-      const edited = `return ${source.name} * 3`;
+      const edited = `return ${source.handle} * 3`;
       act(() => result.current.form.set(cpath.expression, edited));
       expect(await save(result)).toBe(true);
       expect((await storedOf(calc.key)).expression).toEqual(edited);
@@ -687,7 +687,7 @@ describe("queries", () => {
       const output = await client.channels.retrieve(calc.output);
       expect(output).toMatchObject({ name, handle });
       const stored = await storedOf(calc.key);
-      expect(stored.expression).toEqual(`return ${source.name}`);
+      expect(stored.expression).toEqual(`return ${source.handle}`);
       expect(stored.operations).toEqual([{ ...window, reset: reset.key }]);
     });
 
@@ -771,11 +771,11 @@ describe("queries", () => {
 
     it("should save over an expression that another client set during the edit", async () => {
       const { source, calc, result } = await openCalculation();
-      const edited = `return ${source.name} * 3`;
+      const edited = `return ${source.handle} * 3`;
       act(() => result.current.form.set(cpath.expression, edited));
       await createTestClient().calculations.setExpression(
         calc.key,
-        `return ${source.name} * 5`,
+        `return ${source.handle} * 5`,
       );
       expect(await save(result)).toBe(true);
       expect((await storedOf(calc.key)).expression).toEqual(edited);
@@ -783,7 +783,7 @@ describe("queries", () => {
 
     it("should show a remote change to an untouched expression", async () => {
       const { source, calc, result } = await openCalculation();
-      const remote = `return ${source.name} * 9`;
+      const remote = `return ${source.handle} * 9`;
       await createTestClient().calculations.setExpression(calc.key, remote);
       await waitFor(() =>
         expect(result.current.form.value().expression).toEqual(remote),
@@ -805,9 +805,9 @@ describe("queries", () => {
       const before = await storedOf(calc.key);
       expect(await save(result)).toBe(false);
       const refused = await storedOf(calc.key);
-      expect(refused.expression).toEqual(`return ${source.name}`);
+      expect(refused.expression).toEqual(`return ${source.handle}`);
       expect(refused.operations).toEqual(before.operations);
-      const edited = `return ${source.name} * 7`;
+      const edited = `return ${source.handle} * 7`;
       act(() => result.current.form.set(cpath.expression, edited));
       expect(await save(result)).toBe(true);
       const stored = await storedOf(calc.key);
@@ -913,7 +913,7 @@ describe("queries", () => {
     it("should save a name and an expression edited together, and keep the handle", async () => {
       const { source, calc, result } = await openCalculation();
       const { handle } = await client.channels.retrieve(calc.output);
-      const edited = `return ${source.name} * 3`;
+      const edited = `return ${source.handle} * 3`;
       act(() => {
         result.current.form.set(cpath.name, "Three times the source");
         result.current.form.set(cpath.expression, edited);

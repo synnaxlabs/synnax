@@ -100,7 +100,7 @@ describe("Check: the calculated channel line", () => {
       named.src = await newVirtualChannel(root);
       named.plain = await newVirtualChannel(root);
       named.stored = await newStoredChannel(root);
-      named.output = await newCalculatedChannel(root, `return ${named.src.name} * 2`);
+      named.output = await newCalculatedChannel(root, `return ${named.src.handle} * 2`);
     });
 
     it.each<[string, Where, string[]]>([

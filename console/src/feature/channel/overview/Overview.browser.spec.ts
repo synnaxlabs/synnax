@@ -253,7 +253,7 @@ describe("Channel.Overview", () => {
         type: "automation",
         source: {
           mode: "text",
-          text: { raw: `${input.name} * 2.0 -> ${output.name}` },
+          text: { raw: `${input.handle} * 2.0 -> ${output.handle}` },
         },
       });
       await renderOverview(output.key, { items: ITEMS });
@@ -609,7 +609,10 @@ describe("Channel.Overview", () => {
       const a = await client.arcs.create({
         name: uniqueName("arc"),
         type: "automation",
-        source: { mode: "text", text: { raw: `${ch.name} > 50psi -> ${high.name}` } },
+        source: {
+          mode: "text",
+          text: { raw: `${ch.handle} > 50psi -> ${high.handle}` },
+        },
       });
       // The Core stores the channels of an automation a moment after the create.
       await expect
@@ -931,7 +934,7 @@ describe("Channel.Overview", () => {
     const program = await client.arcs.create({
       name: uniqueName("program"),
       type: "automation",
-      source: { mode: "text", text: { raw: `${ch.name} * 2.0 -> ${output.name}` } },
+      source: { mode: "text", text: { raw: `${ch.handle} * 2.0 -> ${output.handle}` } },
     });
     await renderOverview(ch.key, { items: ITEMS });
     const entry = await findEntry("Source", tsk.name);

@@ -716,7 +716,7 @@ describe("channel explorer", () => {
       const source = await createVirtualChannel(client);
       const { output } = await client.calculations.create({
         name: uniqueName("calc"),
-        expression: `return ${source.name} * 2`,
+        expression: `return ${source.handle} * 2`,
       });
       const calculated = await client.channels.retrieve(output);
       await renderExplorer(await createViewOf("task", [source, calculated]));
@@ -913,7 +913,7 @@ describe("channel explorer", () => {
         type: "automation",
         source: {
           mode: "text",
-          text: { raw: `${ch.name} * 2.0 -> ${output.name}` },
+          text: { raw: `${ch.handle} * 2.0 -> ${output.handle}` },
         },
       });
       await renderExplorer(await createViewOf("none", [ch]));

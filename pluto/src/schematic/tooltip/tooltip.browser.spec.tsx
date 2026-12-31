@@ -65,7 +65,7 @@ const createVirtual = async (): Promise<channel.Channel> =>
 
 const createCalculated = async (): Promise<channel.Channel> => {
   const source = await createVirtual();
-  return await newCalculatedChannel(client, `return ${source.name} * 2`);
+  return await newCalculatedChannel(client, `return ${source.handle} * 2`);
 };
 
 const STREAM_VALUE_TYPE = telem.streamChannelValue({ channel: 0 }).type;

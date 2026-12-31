@@ -287,7 +287,7 @@ describe("useDownloadModal", () => {
       await client.write(at(-7200), { time: [at(-7200)], [old.key]: [-1] });
       const calculated = await newCalculatedChannel(
         client,
-        `return ${input.name} * 2`,
+        `return ${input.handle} * 2`,
         uniqueName("calculated"),
       );
       await open({ channels: [old.key, calculated.key] });
@@ -524,7 +524,7 @@ describe("useDownloadModal", () => {
         const { ch } = await createTestSavedData(client);
         const calculated = await newCalculatedChannel(
           client,
-          `return ${ch.name} * 2`,
+          `return ${ch.handle} * 2`,
           uniqueName("calculated"),
         );
         await open({ channels: [calculated.key] });
@@ -654,7 +654,7 @@ describe("useDownloadModal", () => {
       });
       const calculated = await newCalculatedChannel(
         client,
-        `return ${data.name} * 2`,
+        `return ${data.handle} * 2`,
         `${prefix}_calc`,
       );
       await open({});
@@ -671,7 +671,7 @@ describe("useDownloadModal", () => {
       const { ch } = await createTestSavedData(client, { name: `${prefix}_data` });
       const calculated = await newCalculatedChannel(
         client,
-        `return ${ch.name} * 2`,
+        `return ${ch.handle} * 2`,
         `${prefix}_calc`,
       );
       await open({});

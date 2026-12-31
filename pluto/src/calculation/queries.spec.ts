@@ -29,7 +29,7 @@ const createReading = async () => {
   });
   const calc = await client.calculations.create({
     name: id.create(),
-    expression: `return ${source.name} * 2`,
+    expression: `return ${source.handle} * 2`,
   });
   return { calc, source };
 };

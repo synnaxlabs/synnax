@@ -498,13 +498,13 @@ describe("Channel.ContextMenu", () => {
       await waitFor(() => {
         fireEvent.click(within(copy).getByText("Python code"));
         expect(writeText).toHaveBeenLastCalledWith(
-          `ch = client.channels.retrieve("${ch.name}", project="${holder}")`,
+          `ch = client.channels.retrieve("${ch.handle}", project="${holder}")`,
         );
       });
       fireEvent.click(within(copy).getByText("TypeScript code"));
       await waitFor(() =>
         expect(writeText).toHaveBeenLastCalledWith(
-          `const ch = await client.channels.retrieve("${ch.name}", { project: "${holder}" });`,
+          `const ch = await client.channels.retrieve("${ch.handle}", { project: "${holder}" });`,
         ),
       );
     });
