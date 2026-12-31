@@ -92,9 +92,24 @@ var _ = Describe("Unit literals in arithmetic", func() {
 		Entry("not for a 64-bit integer in a float type",
 			"a i64 min := 200000000000000000\nb f64 s := a\n"+
 				"if b > 1.1e19 { return 1 }\nreturn 0", 1),
-		Entry("not for a difference of 64-bit operands",
-			"a i64 s := 9223372036854776\nb i64 s := 9223372036854775\n"+
-				"c i64 ms := 0\nreturn i64((c + a) - b)", 1000),
+		Entry("a sum of two units",
+			"a i64 s := 9223372036854776\nb i64 ms := 0\nreturn i64(b + a)",
+			9223372036854775807),
+		Entry("not for an operand of a sum that fits",
+			"a i64 s := 9223372036854776\nb i64 ms := -1000\nreturn i64(b + a)",
+			9223372036854775000),
+		Entry("a compound sum of two units",
+			"a i64 s := 9223372036854776\nb i64 ms := 0\nb += a\nreturn i64(b)",
+			9223372036854775807),
+		Entry("not for an operand of a compound sum that fits",
+			"a i64 s := 9223372036854776\nb i64 ms := -1000\nb += a\nreturn i64(b)",
+			9223372036854775000),
+		Entry("a compound sum with a smaller unit",
+			"a i8 s := 120\nb i8 min := 127\nb += a\nreturn i64(b)", 127),
+		Entry("not for a sum in one unit",
+			"a i8 s := 127\nb i8 s := 1\nreturn i64(a + b)", -128),
+		Entry("not for a literal, which has the unit of the variable",
+			"a i8 s := 100\nreturn i64(a + 1min)", -96),
 		Entry("a float in an integer type",
 			"a f64 min := 3.5\nb := i8 s(a)\nreturn i64(b)", 127),
 		Entry("a negative value in an unsigned type",
@@ -157,7 +172,7 @@ var _ = Describe("Unit literals in arithmetic", func() {
 			"a i8 min := 3\nb series i8 s := [100]\nb[0] /= a", "b[0]", 0),
 		Entry("a compound remainder of an element",
 			"a i8 min := 3\nb series i8 s := [100]\nb[0] %= a", "b[0]", 100),
-		Entry("a sum that wraps", "a i8 min := 3\nb i8 s := 1", "a + b", -75),
+		Entry("a difference that fits", "a i8 min := 3\nb i8 s := 100", "a - b", 80),
 	)
 
 	DescribeTable(

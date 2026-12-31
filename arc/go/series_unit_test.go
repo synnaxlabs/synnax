@@ -325,7 +325,7 @@ var _ = Describe("Units of a series", func() {
 		Entry(nil, "u64", "18446744073709551615 psi", "18446744073709551615 Pa", 1),
 	)
 
-	DescribeTable("Should calculate with the values of two units before they wrap",
+	DescribeTable("Should calculate with the exact values of two units",
 		func(ctx SpecContext, kind, left, op, right string, expected int) {
 			for _, form := range forms {
 				value := form[0] + " " + op + " " + form[1]
@@ -341,9 +341,12 @@ var _ = Describe("Units of a series", func() {
 				Expect(got).To(Equal([]int64{int64(expected)}), "%s", value)
 			}
 		},
-		Entry(nil, "i8", "3 min", "+", "1 s", -75),
-		Entry(nil, "i8", "3 min", "-", "1 s", -77),
-		Entry(nil, "i8", "3 min", "*", "1 s", -76),
+		Entry(nil, "i8", "3 min", "+", "1 s", 127),
+		Entry(nil, "i8", "3 min", "-", "1 s", 127),
+		Entry(nil, "i8", "3 min", "*", "1 s", 127),
+		Entry(nil, "i8", "1 s", "-", "3 min", -128),
+		Entry(nil, "i8", "-100 s", "+", "3 min", 80),
+		Entry(nil, "i8", "3 min", "*", "0 s", 0),
 		Entry(nil, "i8", "3 min", "/", "2 s", 90),
 		Entry(nil, "i8", "-3 min", "/", "2 s", -90),
 		Entry(nil, "i8", "100 s", "/", "3 min", 0),
@@ -351,12 +354,14 @@ var _ = Describe("Units of a series", func() {
 		Entry(nil, "i8", "3 min", "%", "100 s", 80),
 		Entry(nil, "i8", "-3 min", "%", "100 s", -80),
 		Entry(nil, "i8", "100 s", "%", "3 min", 100),
-		Entry(nil, "i8", "100 psi", "+", "1 kPa", -78),
+		Entry(nil, "i8", "100 psi", "+", "1 kPa", 127),
 		Entry(nil, "i8", "100 psi", "/", "100 kPa", 6),
 		Entry(nil, "i8", "100 psi", "%", "100 kPa", 89),
 		Entry(nil, "u8", "5 min", "/", "100 s", 3),
 		Entry(nil, "u8", "5 min", "%", "200 s", 100),
-		Entry(nil, "u8", "5 min", "-", "1 s", 43),
+		Entry(nil, "u8", "5 min", "-", "1 s", 255),
+		Entry(nil, "u8", "1 s", "-", "1 min", 0),
+		Entry(nil, "u8", "5 min", "-", "200 s", 100),
 		Entry(nil, "i16", "10 min", "/", "10000 ms", 60),
 		Entry(nil, "i16", "10 min", "%", "7000 ms", 5000),
 		Entry(nil, "u16", "3 min", "/", "50000 ms", 3),
@@ -364,14 +369,18 @@ var _ = Describe("Units of a series", func() {
 		Entry(nil, "i32", "100000 min", "/", "6000 ms", 1000000),
 		Entry(nil, "i32", "100001 min", "%", "7000 ms", 3000),
 		Entry(nil, "i32", "7 ns", "%", "2000000000 d", 7),
-		Entry(nil, "i32", "-2147483648 h", "+", "1 ns", 1),
+		Entry(nil, "i32", "-2147483648 h", "+", "1 ns", -2147483648),
 		Entry(nil, "u32", "3 min", "/", "4000000000 ns", 45),
 		Entry(nil, "u32", "3 min", "%", "3906340864 ns", 308320256),
+		Entry(nil, "i64", "-1000 ms", "+", "9223372036854776 s", 9223372036854775000),
+		Entry(nil, "i64", "0 ms", "+", "9223372036854776 s", 9223372036854775807),
+		Entry(nil, "i64", "0 ms", "-", "9223372036854776 s", -9223372036854775808),
+		Entry(nil, "i64", "9223372036854775807 psi", "+", "1 Pa", 9223372036854775807),
 		Entry(nil, "i64", "5 s", "/", "300 ms", 16),
 		Entry(nil, "i64", "5 s", "%", "300 ms", 200),
 	)
 
-	DescribeTable("Should calculate a compound operator before a value wraps",
+	DescribeTable("Should calculate a compound operator with the exact values",
 		func(ctx SpecContext, kind, op string, expected int) {
 			for _, form := range forms {
 				target := form[0]
@@ -392,7 +401,7 @@ var _ = Describe("Units of a series", func() {
 				Expect(got).To(Equal([]int64{int64(expected)}), "%s", target+op+form[1])
 			}
 		},
-		Entry(nil, "i8", "+=", 24),
+		Entry(nil, "i8", "+=", 127),
 		Entry(nil, "i8", "-=", -80),
 		Entry(nil, "i8", "%=", 100),
 		Entry(nil, "i8", "/=", 0),

@@ -12,6 +12,7 @@ package resolve_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/compiler/resolve"
 	. "github.com/synnaxlabs/arc/compiler/testutil"
 	"github.com/synnaxlabs/arc/compiler/wasm"
@@ -470,6 +471,68 @@ var _ = Describe("Emit", func() {
 			}
 			Expect(names).To(HaveLen(8))
 		})
+	})
+
+	Describe("EmitCalculation", func() {
+		DescribeTable("should call the module function for the calculation",
+			func(c resolve.Calculation, name string, inputs ...types.Type) {
+				Expect(c.Name()).To(Equal(name))
+				Expect(lo.Map(c.Inputs(), func(p types.Param, _ int) types.Type {
+					return p.Type
+				})).To(Equal(inputs))
+				Expect(resolve.Calculations()).To(ContainElement(c))
+				resolver.EmitCalculation(writer, writerID, c)
+				Expect(resolver.References(name)).To(BeTrue())
+				resolver.RegisterLocal(name, 0)
+				Expect(resolver.Finalize(wasmModule)).To(HaveLen(1))
+				Expect(wasmModule.ImportCount()).To(BeZero())
+			},
+			Entry("a sum with a whole factor on the left",
+				resolve.Calculation{Op: "+", Type: types.I64(), Whole: true},
+				"$add_i64_whole_left", types.I64(), types.I64(), types.I64(),
+				types.F64(), types.I64(), types.I64()),
+			Entry("a difference with another factor on the right",
+				resolve.Calculation{Op: "-", Type: types.U64(), LargerRight: true},
+				"$sub_u64_scaled_right", types.U64(), types.U64(), types.F64(),
+				types.U64(), types.U64()),
+		)
+
+		It("should give each function its own name", func() {
+			names := make(map[string]resolve.Calculation)
+			for _, c := range resolve.Calculations() {
+				names[c.Name()] = c
+			}
+			Expect(names).To(HaveLen(24))
+		})
+	})
+
+	Describe("EmitSeriesCalculation", func() {
+		DescribeTable("should import the host function for the operands",
+			func(
+				ctx SpecContext,
+				op string,
+				operands resolve.SeriesOperands,
+				name string,
+			) {
+				Expect(resolver.EmitSeriesCalculation(
+					writer, writerID, op, types.I8(), operands,
+				)).To(Succeed())
+				resolver.Finalize(wasmModule)
+				Expect(ImportNames(ctx, wasmModule)).To(ConsistOf(name))
+			},
+			Entry(nil, "+", resolve.SeriesBoth, "unit_series_add_i8"),
+			Entry(nil, "-", resolve.SeriesLeft, "unit_element_sub_i8"),
+			Entry(nil, "*", resolve.SeriesRight, "unit_element_rmul_i8"),
+		)
+
+		DescribeTable("should reject another operator",
+			func(op string) {
+				Expect(resolver.EmitSeriesCalculation(
+					writer, writerID, op, types.I8(), resolve.SeriesBoth,
+				)).To(MatchError(ContainSubstring("the operator " + op)))
+			},
+			Entry(nil, "/"), Entry(nil, "%"), Entry(nil, "?"),
+		)
 	})
 
 	Describe("EmitSeriesOrder, EmitSeriesWiden, and EmitSeriesNarrow", func() {

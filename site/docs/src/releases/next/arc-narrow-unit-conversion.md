@@ -9,3 +9,5 @@ topic: Arc
   wrapped. Cast to a wider type, such as `s := i64 s(a)`.
 - An operator on two units in Arc uses the exact values for each integer of 32 bits or
   less. Before, an `i32 min` compared with an `i32 ms` could give the wrong result.
+- A sum, a difference, or a product of two units in Arc that does not fit its type stops
+  at the limit of the type, and the automation shows a warning. Before, it wrapped.

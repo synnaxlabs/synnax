@@ -1035,6 +1035,192 @@ TEST(SeriesModule, ConvertNullHandle) {
     EXPECT_EQ(result[0].i32(), 0);
 }
 
+/// @brief expects op of the series left and right, which stops only a result that does
+/// not fit, and records it.
+template<typename T>
+void expect_calculated(
+    const std::string &op,
+    const std::vector<T> &left,
+    const std::vector<T> &right,
+    const double left_factor,
+    const double right_factor,
+    const std::vector<T> &expected,
+    const bool overflows
+) {
+    Wat w;
+    w.forward("unit_series_" + op, "calculate", {"i32", "i32", "f64", "f64"}, "i32");
+    Fixture f(w.str());
+    const auto a = static_cast<int32_t>(f.state->store(x::telem::Series(left)));
+    const auto b = static_cast<int32_t>(f.state->store(x::telem::Series(right)));
+    const auto result = f.call(
+        "calculate",
+        {wasmtime::Val(a),
+         wasmtime::Val(b),
+         wasmtime::Val(left_factor),
+         wasmtime::Val(right_factor)}
+    );
+    EXPECT_EQ(f.state->get(result[0].i32())->values<T>(), expected) << op;
+    EXPECT_EQ(f.state->take_unit_overflow(), overflows) << op;
+}
+
+/// @brief it should stop a result of two units at the bounds of each integer type.
+TEST(SeriesModule, CalculationStopsAtTheBounds) {
+    expect_calculated<int8_t>(
+        "add_i8",
+        {3, -3, 1},
+        {1, 1, 1},
+        60,
+        1,
+        {127, -128, 61},
+        true
+    );
+    expect_calculated<int16_t>("sub_i16", {1}, {10}, 1, 6000, {INT16_MIN}, true);
+    expect_calculated<int32_t>(
+        "mul_i32",
+        {INT32_MAX, 2},
+        {INT32_MAX, -3},
+        1e9,
+        1,
+        {INT32_MAX, INT32_MIN},
+        true
+    );
+    expect_calculated<int64_t>(
+        "add_i64",
+        {0},
+        {9223372036854776},
+        1,
+        1000,
+        {INT64_MAX},
+        true
+    );
+    expect_calculated<int64_t>(
+        "sub_i64",
+        {0, 0},
+        {1, 0},
+        1,
+        1e21,
+        {INT64_MIN, 0},
+        true
+    );
+    expect_calculated<uint8_t>("sub_u8", {1, 100}, {1, 1}, 1, 60, {0, 40}, true);
+    expect_calculated<uint16_t>("add_u16", {100}, {0}, 1000, 1, {UINT16_MAX}, true);
+    expect_calculated<uint32_t>("add_u32", {5}, {0}, 1e9, 1, {UINT32_MAX}, true);
+    expect_calculated<uint64_t>(
+        "sub_u64",
+        {18446744073709551000U},
+        {18446744073709552U},
+        1,
+        1000,
+        {0},
+        true
+    );
+    expect_calculated<uint64_t>(
+        "add_u64",
+        {UINT64_MAX},
+        {1},
+        1,
+        1000,
+        {UINT64_MAX},
+        true
+    );
+}
+
+/// @brief it should give the exact result when it fits, also when an operand does not.
+TEST(SeriesModule, CalculationThatFits) {
+    expect_calculated<int8_t>("add_i8", {-100}, {3}, 1, 60, {80}, false);
+    expect_calculated<int64_t>(
+        "add_i64",
+        {-1000},
+        {9223372036854776},
+        1,
+        1000,
+        {9223372036854775000},
+        false
+    );
+    expect_calculated<int64_t>("add_i64", {}, {}, 60, 1, {}, false);
+}
+
+/// @brief it should truncate an operand by a factor that is not whole, and stop a
+/// result that does not fit.
+TEST(SeriesModule, CalculationByAFactorThatIsNotWhole) {
+    expect_calculated<int64_t>(
+        "add_i64",
+        {5, -5, INT64_MAX},
+        {1, 1, 1},
+        6894.757293168,
+        1,
+        {34474, -34472, INT64_MAX},
+        true
+    );
+    expect_calculated<int64_t>(
+        "sub_i64",
+        {0},
+        {INT64_MAX},
+        1,
+        6894.757293168,
+        {INT64_MIN},
+        true
+    );
+}
+
+/// @brief it should calculate with a scalar on each side of a series.
+TEST(SeriesModule, CalculationWithAScalar) {
+    Wat w;
+    w.forward("unit_element_sub_i8", "sub", {"i32", "i64", "f64", "f64"}, "i32");
+    w.forward("unit_element_rsub_i8", "rsub", {"i64", "i32", "f64", "f64"}, "i32");
+    Fixture f(w.str());
+    const wasmtime::Val minutes(
+        static_cast<int32_t>(
+            f.state->store(x::telem::Series(std::vector<int8_t>{1, 3}))
+        )
+    );
+    const wasmtime::Val scalar(int64_t{-10});
+    const wasmtime::Val one(1.0);
+    const wasmtime::Val sixty(60.0);
+    const auto left = f.call("sub", {minutes, scalar, sixty, one})[0].i32();
+    EXPECT_EQ(f.state->get(left)->values<int8_t>(), (std::vector<int8_t>{70, 127}));
+    const auto right = f.call("rsub", {scalar, minutes, one, sixty})[0].i32();
+    EXPECT_EQ(f.state->get(right)->values<int8_t>(), (std::vector<int8_t>{-70, -128}));
+}
+
+/// @brief it should trap for two series that differ in length.
+TEST(SeriesModule, CalculationLengthMismatch) {
+    Wat w;
+    w.forward("unit_series_add_i8", "add", {"i32", "i32", "f64", "f64"}, "i32");
+    Fixture f(w.str());
+    const auto a = static_cast<int32_t>(
+        f.state->store(x::telem::Series(std::vector<int8_t>{1, 2}))
+    );
+    const auto b = static_cast<int32_t>(
+        f.state->store(x::telem::Series(std::vector<int8_t>{1}))
+    );
+    const std::vector<wasmtime::Val> args{
+        wasmtime::Val(a),
+        wasmtime::Val(b),
+        wasmtime::Val(60.0),
+        wasmtime::Val(1.0)
+    };
+    expect_failure(
+        f.get("add").call(f.store, args),
+        "arc panic: series length mismatch in addition"
+    );
+}
+
+/// @brief it should return handle 0 for a missing series.
+TEST(SeriesModule, CalculationNullHandle) {
+    Wat w;
+    w.forward("unit_series_add_i8", "add", {"i32", "i32", "f64", "f64"}, "i32");
+    w.forward("unit_element_add_i8", "element", {"i32", "i64", "f64", "f64"}, "i32");
+    w.forward("unit_element_radd_i8", "relement", {"i64", "i32", "f64", "f64"}, "i32");
+    Fixture f(w.str());
+    const wasmtime::Val missing(int32_t{999});
+    const wasmtime::Val scalar(int64_t{1});
+    const wasmtime::Val factor(1.0);
+    EXPECT_EQ(f.call("add", {missing, missing, factor, factor})[0].i32(), 0);
+    EXPECT_EQ(f.call("element", {missing, scalar, factor, factor})[0].i32(), 0);
+    EXPECT_EQ(f.call("relement", {scalar, missing, factor, factor})[0].i32(), 0);
+}
+
 /// @brief orders left against the series right, and returns the i8 result.
 template<typename T>
 std::vector<int8_t> order(

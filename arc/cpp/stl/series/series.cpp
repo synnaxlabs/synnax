@@ -424,6 +424,182 @@ void bind_order(
         .unwrap();
 }
 
+/// @brief one side of a calculation with integers of type T in two units.
+template<typename T>
+class UnitOperand {
+    const T *samples;
+    size_t step;
+    double factor;
+    bool whole;
+    uint64_t bits;
+
+    /// @returns the low 64 bits, in two's complement, of the whole number in v. It
+    /// ignores a fraction.
+    static uint64_t low_bits(const double v) {
+        if (std::abs(v) < 0x1p63) return static_cast<uint64_t>(static_cast<int64_t>(v));
+        const auto remainder = std::fmod(v, 0x1p64);
+        if (remainder < 0) return uint64_t{0} - static_cast<uint64_t>(-remainder);
+        return static_cast<uint64_t>(remainder);
+    }
+
+public:
+    /// @param samples the samples, or one scalar for a step of 0.
+    /// @param step 1 for a series, and 0 for a scalar.
+    /// @param factor converts a sample to the smaller unit.
+    UnitOperand(const T *samples, const size_t step, const double factor):
+        samples(samples),
+        step(step),
+        factor(factor),
+        whole(factor == std::trunc(factor)),
+        bits(low_bits(factor)) {}
+
+    /// @returns the sample i in the smaller unit: its low 64 bits, and a value near it.
+    [[nodiscard]] std::pair<uint64_t, double> at(const size_t i) const {
+        const T v = this->samples[i * this->step];
+        const auto estimate = static_cast<double>(v) * this->factor;
+        if (this->whole) return {static_cast<uint64_t>(v) * this->bits, estimate};
+        const auto truncated = std::trunc(estimate);
+        return {low_bits(truncated), truncated};
+    }
+};
+
+/// @brief calculates op for size samples. A result that does not fit stops at the
+/// bounds of T.
+///
+/// A result is exact when its low 64 bits are near its double value, because a wrapped
+/// one is at least 2^64 away. That is more than the error of the double.
+/// @param op is a function object such as std::plus<>.
+/// @returns the results, and whether all of them fit.
+template<typename T, typename Op>
+std::pair<x::telem::Series, bool> calculate_samples(
+    const Op op,
+    const size_t size,
+    const UnitOperand<T> &left,
+    const UnitOperand<T> &right
+) {
+    using Limits = std::numeric_limits<T>;
+    using Wide = std::conditional_t<std::is_same_v<T, uint64_t>, uint64_t, int64_t>;
+    constexpr double MIDDLE = std::is_same_v<T, uint64_t> ? 0x1p63 : 0.0;
+    std::vector<T> out(size);
+    bool all_fit = true;
+    for (size_t i = 0; i < size; i++) {
+        const auto [left_bits, left_near] = left.at(i);
+        const auto [right_bits, right_near] = right.at(i);
+        const uint64_t bits = op(left_bits, right_bits);
+        const double estimate = op(left_near, right_near);
+        const auto wrapped = static_cast<double>(static_cast<Wide>(bits));
+        out[i] = static_cast<T>(bits);
+        if (std::abs(estimate - wrapped) < 0x1p63 &&
+            static_cast<uint64_t>(out[i]) == bits)
+            continue;
+        out[i] = estimate < MIDDLE ? Limits::min() : Limits::max();
+        all_fit = false;
+    }
+    return {x::telem::Series(out), all_fit};
+}
+
+/// @brief registers op for an integer series and a series or a scalar in another unit.
+/// Each side has the factor that converts it to the smaller unit. A scalar is an i64. A
+/// missing series gives handle 0.
+template<typename T, typename Op>
+void bind_calculation(
+    wasmtime::Linker &linker,
+    const std::shared_ptr<State> &ss,
+    const std::string &name,
+    const std::string &what,
+    const Op op
+) {
+    const auto store = [ss, op](
+                           const size_t size,
+                           const UnitOperand<T> &left,
+                           const UnitOperand<T> &right
+                       ) {
+        auto [result, all_fit] = calculate_samples<T>(op, size, left, right);
+        if (!all_fit) ss->set_unit_overflow();
+        return ss->store(std::move(result));
+    };
+    linker
+        .func_wrap(
+            MODULE_NAME,
+            "unit_series_" + name,
+            [ss,
+             what,
+             store](uint32_t a, uint32_t b, double left_factor, double right_factor)
+                -> wasmtime::Result<uint32_t, wasmtime::Trap> {
+                const auto *sa = ss->get(a);
+                const auto *sb = ss->get(b);
+                if (sa == nullptr || sb == nullptr) return uint32_t{0};
+                if (sa->size() != sb->size()) return length_mismatch(what);
+                return store(
+                    sa->size(),
+                    UnitOperand<T>(samples_of<T>(*sa), 1, left_factor),
+                    UnitOperand<T>(samples_of<T>(*sb), 1, right_factor)
+                );
+            }
+        )
+        .unwrap();
+    linker
+        .func_wrap(
+            MODULE_NAME,
+            "unit_element_" + name,
+            [ss, store](
+                uint32_t handle,
+                int64_t value,
+                double left_factor,
+                double right_factor
+            ) -> uint32_t {
+                const auto *s = ss->get(handle);
+                if (s == nullptr) return 0;
+                const auto scalar = static_cast<T>(value);
+                return store(
+                    s->size(),
+                    UnitOperand<T>(samples_of<T>(*s), 1, left_factor),
+                    UnitOperand<T>(&scalar, 0, right_factor)
+                );
+            }
+        )
+        .unwrap();
+    linker
+        .func_wrap(
+            MODULE_NAME,
+            "unit_element_r" + name,
+            [ss, store](
+                int64_t value,
+                uint32_t handle,
+                double left_factor,
+                double right_factor
+            ) -> uint32_t {
+                const auto *s = ss->get(handle);
+                if (s == nullptr) return 0;
+                const auto scalar = static_cast<T>(value);
+                return store(
+                    s->size(),
+                    UnitOperand<T>(&scalar, 0, left_factor),
+                    UnitOperand<T>(samples_of<T>(*s), 1, right_factor)
+                );
+            }
+        )
+        .unwrap();
+}
+
+/// @brief registers +, -, and * for an integer series and an operand in another unit.
+template<typename T>
+void bind_calculations(
+    wasmtime::Linker &linker,
+    const std::shared_ptr<State> &ss,
+    const std::string &suffix
+) {
+    bind_calculation<T>(linker, ss, "add_" + suffix, "addition", std::plus<>());
+    bind_calculation<T>(linker, ss, "sub_" + suffix, "subtraction", std::minus<>());
+    bind_calculation<T>(
+        linker,
+        ss,
+        "mul_" + suffix,
+        "multiplication",
+        std::multiplies<>()
+    );
+}
+
 /// @brief registers a conversion of each sample from one integer type to another, which
 /// wraps. A missing series gives handle 0.
 template<typename From, typename To>
@@ -776,6 +952,15 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
     bind_order<int16_t>(linker, ss, "i16");
     bind_order<int32_t>(linker, ss, "i32");
     bind_order<int64_t>(linker, ss, "i64");
+
+    bind_calculations<uint8_t>(linker, ss, "u8");
+    bind_calculations<uint16_t>(linker, ss, "u16");
+    bind_calculations<uint32_t>(linker, ss, "u32");
+    bind_calculations<uint64_t>(linker, ss, "u64");
+    bind_calculations<int8_t>(linker, ss, "i8");
+    bind_calculations<int16_t>(linker, ss, "i16");
+    bind_calculations<int32_t>(linker, ss, "i32");
+    bind_calculations<int64_t>(linker, ss, "i64");
 
     bind_widen<uint8_t>(linker, ss, "u8");
     bind_widen<uint16_t>(linker, ss, "u16");
