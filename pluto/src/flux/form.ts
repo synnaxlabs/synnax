@@ -667,9 +667,8 @@ export const createForm = <
       // The form re-pointed at another record while this save ran.
       if (!current()) return saved;
       if (saved) dropRefusals();
-      if (!saved) {
-        for (const path of sent) unsaved.current.add(path);
-      } else if (stored.current === persisted.read) stored.current = persisted.written;
+      if (!saved) for (const path of sent) unsaved.current.add(path);
+      else if (stored.current === persisted.read) stored.current = persisted.written;
       // A listener reset landed during the save. It can be older than the write, so
       // keep the written values at the paths this save sent.
       else stored.current = keepPending(persisted.written, "", stored.current, sent);

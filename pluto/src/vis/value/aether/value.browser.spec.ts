@@ -136,7 +136,7 @@ const CASES: Case[] = [
 ];
 
 describe("Value", () => {
-  for (const { zoom, pan, whole } of CASES) {
+  for (const { zoom, pan, whole } of CASES)
     it(`should draw at zoom ${zoom} what a ${zoom}x denser canvas draws`, () => {
       const viewport = scale.XY.magnify(xy.construct(zoom)).translate(pan);
       const zoomed = mount(1, BOX, zoom, pan);
@@ -160,5 +160,4 @@ describe("Value", () => {
         );
       else expect(differing(actual, expected, 64)).toBeLessThan(0.01);
     });
-  }
 });

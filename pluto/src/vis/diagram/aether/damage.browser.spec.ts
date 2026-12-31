@@ -226,7 +226,7 @@ const ALONE: Alone[] = [
 describe("Diagram damage", () => {
   describe("an element alone", () => {
     for (const dpr of [1, 2])
-      for (const { name, child: createChild } of ALONE) {
+      for (const { name, child: createChild } of ALONE)
         it(`should draw ${name} inside its box at dpr ${dpr}`, async () => {
           const child = createChild();
           const zoom = 1.25;
@@ -259,7 +259,6 @@ describe("Diagram damage", () => {
             Math.ceil(box.bottom(layout.box) * dpr),
           );
         });
-      }
   });
 
   // The neighbor overlaps the box of the changed value, so the damage of the change
