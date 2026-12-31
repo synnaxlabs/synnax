@@ -94,8 +94,8 @@ fn reads_a_secret_saved_through_the_encrypted_session() {
 }
 
 #[test]
-fn unlocks_nothing_and_fails_when_two_items_match() {
-    with_keyring("unlocks_nothing_and_fails_when_two_items_match", || {
+fn fails_when_two_items_match() {
+    with_keyring("fails_when_two_items_match", || {
         let secrets = SecretService::connect(EncryptionType::Plain).unwrap();
         let collection = secrets.get_default_collection().unwrap();
         for extra in ["a", "b"] {
