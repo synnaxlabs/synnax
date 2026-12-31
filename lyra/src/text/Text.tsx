@@ -201,11 +201,14 @@ export const Text = <E extends Generic.ElementType = "p">({
 // columns fit on a line of a notification, the narrowest place that shows code.
 const MAX_WHOLE_COLUMNS = 32;
 
-// The scripts with characters two columns wide, such as Chinese and Japanese, start at
-// U+1100.
-const WIDE = /[\u{1100}-\u{10FFFF}]/gu;
+// The blocks of characters that Unicode gives two columns: Hangul, Chinese, Japanese,
+// fullwidth forms, and emoji.
+const WIDE =
+  /[\u1100-\u115F\u2E80-\u303E\u3041-\uA4CF\uA960-\uA97C\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF01-\uFF60\uFFE0-\uFFE6\u{16FE0}-\u{18DFF}\u{1AFF0}-\u{1B2FF}\u{1F200}-\u{1F265}\u{20000}-\u{3FFFD}\p{Emoji_Presentation}]/gu;
 
-const countColumns = (token: string): number => token.replace(WIDE, "00").length;
+// macOS can give a path with each accent as its own character, so compose it first.
+const countColumns = (token: string): number =>
+  token.normalize().replace(WIDE, "00").length;
 
 /** Props for {@link Code}, on top of the props of a code element. */
 export interface CodeProps extends Omit<ComponentPropsWithoutRef<"code">, "children"> {

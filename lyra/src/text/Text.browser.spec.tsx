@@ -230,6 +230,9 @@ describe("Text", () => {
           <Sentence token={token} after="" />
         </div>,
       );
+      // The code font loads each script on first use, which changes the width.
+      const family = resolve("var(--pluto-code-font-family)", "font-family");
+      await document.fonts.load(`1em ${family}`, token);
       const { width } = getByRole("code").element().getBoundingClientRect();
       await unmount();
       return Math.ceil(width);
@@ -241,6 +244,9 @@ describe("Text", () => {
       "synnax start --insecure",
       "/var/log/synnax/core/driver.log",
       "C:\\Users\\田中太郎\\synnax\\ca.pem",
+      "/Users/Nguyễn/Tải xuống/ca.pem",
+      "/Users/Nguyễn/Tải xuống/ca.pem".normalize("NFD"),
+      "/Users/김민준/바탕화면/ca.pem".normalize("NFD"),
     ])("should move %s to the next line whole", async (token) => {
       const starts = new Set<number>();
       const from = await measureToken(token);
