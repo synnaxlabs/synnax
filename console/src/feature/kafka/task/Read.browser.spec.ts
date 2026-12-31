@@ -33,6 +33,7 @@ import { ICD } from "@/platform/icd";
 import {
   createICDReaderClient,
   holdBatches,
+  moveToFolder,
   pickMessage as pickNamedMessage,
   pickMessageFormat,
   pickNewMessage,
@@ -938,6 +939,33 @@ describe("Kafka read form", () => {
         ]),
       );
       expect(screen.queryByRole("treeitem", { name: /^temperature/ })).toBeNull();
+    });
+
+    it("should put the new channels of each record of a topic in the picked folder", async () => {
+      const { name } = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+      });
+      const pump = await createRecord({
+        fields: [createField("pressure", "float")],
+        recordKey: "pump",
+      });
+      const { draft } = await renderRead({
+        fields: [createField("temperature", "float")],
+        records: [pump],
+        topics: [await createTopic("plant", [createField("flow", "float")])],
+      });
+      await moveToFolder(
+        await screen.findByRole("treeitem", { name: /Topic.*oven/ }),
+        name,
+      );
+      await waitFor(async () =>
+        expect(
+          (await retrieveTopics(draft.key)).map(({ records }) =>
+            records.map(({ messages }) => messages[0].bindings[0].name),
+          ),
+        ).toEqual([[`${name}.`, `${name}.`], [""]]),
+      );
     });
 
     it("should not offer to remove a topic chosen with a record", async () => {

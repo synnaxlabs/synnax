@@ -11,7 +11,7 @@ import "@/feature/rtsp/task/Read.css";
 
 import { rtsp } from "@synnaxlabs/client";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { Text } from "@synnaxlabs/lyra/text";
+import { Input } from "@synnaxlabs/lyra/input";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -51,9 +51,9 @@ const Content = (): ReactElement => {
           namePath={path.config.channelName}
         />
         {!savingDisabled && (
-          <Text.Text level="small" color={9}>
+          <Input.HelpText>
             Saving 10 Mbit/s of video fills about 108 GB a day.
-          </Text.Text>
+          </Input.HelpText>
         )}
       </PForm.Section>
     </PForm.Sections>

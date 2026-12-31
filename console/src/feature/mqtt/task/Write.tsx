@@ -63,6 +63,16 @@ const Properties = () => (
 
 const NO_COMMAND: mqtt.WriteCommand = { type: "none" };
 
+/** @returns the command that creates a channel of the name, or of the default one. */
+const createCommand = (name: string): mqtt.WriteCommand =>
+  name === "" ? NO_COMMAND : { type: "create", name };
+
+/** @returns the channel of a command, with the name that deploying gives a new one. */
+const channelOf = (command: mqtt.WriteCommand) => ({
+  channel: command.type === "channel" ? command.channel : 0,
+  name: command.type === "create" ? command.name : "",
+});
+
 const plainPath = (key: string) =>
   deep.variant(root.config.targets[key], "type", "plain");
 
@@ -89,7 +99,6 @@ const SparkplugTargetPane = ({ path }: PaneProps<SparkplugWriteTarget>) => {
   const { set } = PForm.useContext();
   const { command } = target;
   const channelPath = deep.variant(path.command, "type", "channel").channel;
-  // The Core names the channel of an empty name.
   const handleNameChange = (next: string) => set(path.command, createCommand(next));
   const handlePick = (key: channel.Key) =>
     set(path.command, key === 0 ? NO_COMMAND : { type: "channel", channel: key });
@@ -305,16 +314,6 @@ const heldEntry = (target: WriteTarget): HeldEntry =>
 
 const useDiscoverModal = createDiscoverModal(DISCOVER_KIND);
 
-/** @returns the command that creates a channel of the name, or of the default one. */
-const createCommand = (name: string): mqtt.WriteCommand =>
-  name === "" ? NO_COMMAND : { type: "create", name };
-
-/** @returns the channel of a command, with the name that deploying gives a new one. */
-const channelOf = (command: mqtt.WriteCommand) => ({
-  channel: command.type === "channel" ? command.channel : 0,
-  name: command.type === "create" ? command.name : "",
-});
-
 interface TargetsProps {
   device: mqtt.broker.Broker;
   selected: string[];
@@ -366,13 +365,8 @@ const Targets = ({
     return { ...added, command: createCommand(name) };
   };
   const duplicate = (target: WriteTarget): WriteTarget => {
-    if (target.type === "plain")
-      return {
-        ...target,
-        key: id.create(),
-        message: ICD.Write.unbind(target.message),
-      };
-    return inFolderOf({ ...target, key: id.create() }, target);
+    const copy = { ...target, key: id.create() };
+    return copy.type === "plain" ? copy : inFolderOf(copy, target);
   };
   const targetMove = (key: string): ICD.Move => {
     const path = deep.variant(root.config.targets[key], "type", "sparkplug").command;

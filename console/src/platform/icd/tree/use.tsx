@@ -44,8 +44,6 @@ import {
   type ReadSource,
   type TreeField,
   treeFieldOf,
-  unbindField,
-  unbindMessage,
   withoutField,
   withRead,
   withTime,
@@ -485,13 +483,15 @@ export const use = <
     if (held == null) return;
     const message = held.key;
     const field = createMessageField(held.payload);
-    const { bindings } = source.messages[r];
+    const { bindings, disabledBindings } = source.messages[r];
     const node = selected.length > 0 ? byKey.get(selected[0]) : undefined;
     const beside =
       node?.kind === "field" && node.source === sourceKey && node.read === r
         ? node.field.key
         : undefined;
-    const copied = bindings.find((b) => b.field === beside) ?? bindings.at(-1);
+    const copied =
+      [...bindings, ...disabledBindings].find((b) => b.field === beside) ??
+      bindings.at(-1);
     ctx.batch(() => {
       formatOf(formats, source.icd).insert(
         fieldsPath(message),
@@ -533,6 +533,10 @@ export const use = <
     onSelect([]);
   };
 
+  /** @returns a copy of binding on a new channel in the folder of its channel. */
+  const copyBinding = (binding: icd.ReadBinding): icd.ReadBinding =>
+    inheritFolder({ ...Task.unbindRead(binding), name: "" }, binding);
+
   /**
    * Copies each chosen field after it in its message. Each chosen source that reads the
    * field reads its copy into a new channel in the folder of the field's channel.
@@ -562,10 +566,7 @@ export const use = <
         const value = ctx.get(bindings).value;
         const binding = value.find(({ field: key }) => key === field.key);
         if (binding != null)
-          ctx.set(bindings, [
-            ...value,
-            inheritFolder({ ...unbindField(binding), field: copy.key }, binding),
-          ]);
+          ctx.set(bindings, [...value, { ...copyBinding(binding), field: copy.key }]);
         keys.push(fieldKey(source, message, copy.key));
       }
     });
@@ -588,17 +589,13 @@ export const use = <
           { ...ctx.get(deep.widen<S[]>(list)[source]).value, key },
           source,
         );
-        const messages = ctx.get(pathOf(source).messages).value.map((message) => {
-          const copy = unbindMessage(message);
-          const { bindings, disabledBindings } = message;
-          return {
-            ...copy,
-            bindings: copy.bindings.map((b, i) => inheritFolder(b, bindings[i])),
-            disabledBindings: copy.disabledBindings.map((b, i) =>
-              inheritFolder(b, disabledBindings[i]),
-            ),
-          };
-        });
+        const messages = ctx
+          .get(pathOf(source).messages)
+          .value.map((message): icd.ReadMessage => ({
+            ...message,
+            bindings: message.bindings.map(copyBinding),
+            disabledBindings: message.disabledBindings.map(copyBinding),
+          }));
         ctx.set(pathOf(key).messages, messages);
         copies.push({ key, messages });
       }

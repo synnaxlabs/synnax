@@ -452,6 +452,17 @@ describe("ICD.Tree.use", () => {
       fireEvent.click(await screen.findByText("Add field"));
       await awaitNames(["tank.main", "flow", "tank."]);
     });
+
+    it("should add a field in the folder of a selected field that is off", async () => {
+      const { awaitNames } = await renderBindings(
+        [{ field: level.key, name: "main" }],
+        [{ field: spare.key, name: "tank.spare" }],
+      );
+      fireEvent.click(await findItem("spare"));
+      fireEvent.contextMenu(await findItem("s0"));
+      fireEvent.click(await screen.findByText("Add field"));
+      await awaitNames(["main", "tank.", "tank.spare"]);
+    });
   });
 
   describe("delete from ICD", () => {
