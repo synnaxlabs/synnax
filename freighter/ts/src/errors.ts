@@ -29,7 +29,7 @@ export class StreamClosed extends /* @__PURE__ */ FreighterError.sub("stream_clo
 
 /**
  * Error thrown when the unread messages and unjoined message parts of a stream pass its
- * limit in bytes.
+ * limit in bytes, or when a response is larger than the client reads into memory.
  */
 export class ReceiveOverflow
   extends /* @__PURE__ */ FreighterError.sub("receive_overflow") {}

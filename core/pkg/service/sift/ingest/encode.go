@@ -11,6 +11,7 @@ package ingest
 
 import (
 	"cmp"
+	"context"
 	"slices"
 	"time"
 	"uuid"
@@ -37,19 +38,28 @@ type column struct {
 }
 
 // errConversion marks the error of a sample that does not convert exactly to the data
-// type of its Sift channel. Each attempt fails on it again, so it ends Upload or
-// Stream.
+// type of its Sift channel, or to the unit of its channel. Each attempt fails on it
+// again, so it ends Upload or Stream.
 var errConversion = errors.New("failed to convert a sample for Sift")
 
 // keyed holds the series of a frame by channel key.
 type keyed map[channel.Key][]telem.Series
 
-func newKeyed(fr framer.Frame) keyed {
+// keyed returns the series of fr. It returns an error that matches errConversion when
+// one is in a unit that does not convert to that of its channel.
+func (e *Engine) keyed(ctx context.Context, fr framer.Frame) (keyed, error) {
+	fr, mixed, err := e.units.ConvertStrict(ctx, fr)
+	if err != nil {
+		return nil, err
+	}
+	if len(mixed) > 0 {
+		return nil, errors.Mark(mixed[0], errConversion)
+	}
 	k := make(keyed, fr.Count())
 	for key, s := range fr.Entries() {
 		k[key] = append(k[key], s)
 	}
-	return k
+	return k, nil
 }
 
 // from returns the series of k that can hold a sample at or after ts. data holds the
@@ -100,6 +110,8 @@ type batch struct {
 	// when it has none. The position of the channel moves there once requests are sent.
 	channels []channel.Channel
 	last     []telem.TimeStamp
+	// back holds the positions that go back before requests are sent.
+	back Positions
 	// live is set once the reader sends live samples.
 	live bool
 	// checkpoint asks the sender to wait for Sift to confirm, once requests are sent.

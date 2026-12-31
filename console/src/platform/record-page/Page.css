@@ -89,15 +89,6 @@
     margin-left: -0.5rem;
 }
 
-.console-record-page__caret {
-    display: flex;
-    transition: transform 0.1s ease;
-
-    .console-record-page__section--collapsed & {
-        transform: rotate(-90deg);
-    }
-}
-
 .console-record-page__fields {
     padding: 1rem;
 }

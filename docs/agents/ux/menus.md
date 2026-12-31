@@ -54,6 +54,13 @@
 - A resource has one context menu on every surface that shows it. Ranges use the same
   menu in the toolbar, the explorer, the overview, and the plot strip. A surface can add
   items, and the action of a click on the resource comes first.
+- A right click on a channel in a select opens the full channel menu: on an option in
+  the open list, and on a chosen channel, in a read-only single select too. A select
+  that shows only an icon has it in its list only. Shift+F10 opens it on the lit option.
+  It has no Rename, which needs a name to edit in place. Delete in it deletes the
+  channel, after a confirm. An item that acts closes the list too. Esc closes only the
+  menu, and the search keeps the focus. A select in a modal has no channel menu, because
+  Open would open a tab behind the modal.
 - A context menu over a selected item acts on every selected item, those that a scroll
   or a search hides included, in the order of the list. Over any other item, it acts on
   that item only. `ContextMenu.useSelection` does this for a list that draws only the
@@ -168,3 +175,5 @@
   to "Unknown" in an outage. A select of a connectionless integration, such as UDP,
   shows no badge and no status dot, because nothing checks whether the Driver reaches
   its devices.
+- A certificate select shows the certificate's expiry as a badge in the same place,
+  beside the caret. A long name fades before it.

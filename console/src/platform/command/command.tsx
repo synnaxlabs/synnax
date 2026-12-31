@@ -20,6 +20,24 @@ import { Palette } from "@/platform/palette";
 
 export interface CommandProps extends List.ItemProps<string> {}
 
+/**
+ * What a command is for, in the order that the shortcut sheet lists its groups: the
+ * jobs of one view, then those of every view. The toolbars, a long group that never
+ * splits, come last, so that the columns end near the same line.
+ */
+export const JOBS = [
+  "Arrange",
+  "Order",
+  "Selection",
+  "Edit",
+  "View",
+  "Tabs",
+  "General",
+  "Toolbars",
+] as const;
+
+export type Job = (typeof JOBS)[number];
+
 export interface Command extends FC<CommandProps> {
   key: string;
   commandName: string;
@@ -28,6 +46,8 @@ export interface Command extends FC<CommandProps> {
   keys: string[];
   /** Other words that find the command in the palette. */
   aliases: string[];
+  /** The group of the shortcut sheet that lists the command. */
+  job: Job;
   /**
    * Whether the palette lists the command. A command that an area provides is visible
    * only while an active area provides it.
@@ -214,6 +234,11 @@ export interface CreateParams {
    * "preferences" for "Open settings". Leave out the words of the name.
    */
   aliases?: string[];
+  /**
+   * The group of the shortcut sheet that lists the command. Defaults to "General",
+   * which holds only commands that work in every view.
+   */
+  job?: Job;
 }
 
 export const create = ({
@@ -225,6 +250,7 @@ export const create = ({
   useVisible = useAlwaysVisible,
   keys = NO_KEYS,
   aliases = NO_ALIASES,
+  job = "General",
 }: CreateParams): Command => {
   const useRun = (): (() => void) => {
     const { run } = Shortcut.useContext();
@@ -261,6 +287,7 @@ export const create = ({
   Cmd.icon = icon;
   Cmd.keys = keys;
   Cmd.aliases = aliases;
+  Cmd.job = job;
   if (useOnSelect == null) {
     const useAvailable = (): boolean => {
       const visible = useVisible();

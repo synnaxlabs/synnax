@@ -12,11 +12,14 @@ import "@/platform/impact/Dialog.css";
 import {
   AccessDeniedError,
   channel,
+  CrossedLinkError,
+  GlobalLinkError,
   group,
   impact,
   isConnectionError,
   PathError,
   PlanChangedError,
+  project,
   resource,
   type Synnax as Client,
   TooLargeError,
@@ -157,7 +160,10 @@ interface ChangeSpec {
   verb: string;
   /** destructive is true when the apply button warns. */
   destructive: boolean;
-  /** message is the title. to is the new name of a rename, or the group of a move. */
+  /**
+   * message is the title. to is the new name of a rename, or the group, the project, or
+   * Global of a move.
+   */
   message: (names: string[], to?: string) => string;
   /**
    * description says what the change does. empty is true for a plan with no entry, and
@@ -281,6 +287,11 @@ const renameDescription = (change: Change): string =>
   change.type === "rename_channel" && change.dataType != null
     ? `Renames the channel, and changes its data type to ${change.dataType.toString()}.`
     : "Renames the channel.";
+
+const tierDescription = (change: Change): string =>
+  change.type === "move_to_tier" && change.project != null
+    ? "Only the records of a project can use its channels."
+    : "Every project can use global channels.";
 
 /** Says what an import does with the time channels whose replacements it lists. */
 const replacedNote = (one: boolean): string =>
@@ -513,6 +524,23 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
     applyEmpty: true,
     toggle: RECONNECT,
   },
+  move_to_tier: {
+    icon: <Icon.Channel />,
+    breadcrumb: "Channel.Move",
+    noun: "move",
+    verb: "Move",
+    destructive: false,
+    message: (names, to) => `${nameOrCount(names, "Move", "Move", "records")} to ${to}`,
+    description: (_, __, changes, change) =>
+      pathDescription(tierDescription(change), changes),
+    failure: (names) =>
+      nameOrCount(names, "Failed to move", "Failed to move", "records"),
+    denied: (names) => nameOrCount(names, "Cannot move", "Cannot move", "records"),
+    groups: (_, countOf) => pathGroups(MOVED_CHANNELS, "the new paths", countOf),
+    kept: (count) => keptOf(count, true),
+    applyEmpty: true,
+    toggle: RECONNECT,
+  },
   import: {
     icon: <Icon.Import />,
     breadcrumb: "Import",
@@ -594,7 +622,7 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
 const toOf = (change: Change, to: string | undefined): string | undefined =>
   "name" in change ? change.name : to;
 
-/** The names that the title gives the records of a change and the group of a move. */
+/** The names that the title gives the records of a change and where a move goes. */
 interface Heading {
   names: string[];
   to?: string;
@@ -616,18 +644,16 @@ const subjectsOf = (change: Change): resource.ID[] => {
       return change.groups.map((key) => group.resourceID(key));
     case "move_channels":
       return change.channels.map((key) => channel.resourceID(key));
+    case "move_to_tier":
+      return [
+        ...change.groups.map((key) => group.resourceID(key)),
+        ...change.channels.map((key) => channel.resourceID(key)),
+      ];
     case "rename_channel":
       return [channel.resourceID(change.channel)];
     case "rename_group":
       return [group.resourceID(change.group)];
   }
-};
-
-/** Returns the group that change moves its records into, when it is a move into one. */
-const intoOf = (change: Change): group.Key | undefined => {
-  if (change.type === "move_channels") return change.group;
-  if (change.type === "move_groups") return change.parent;
-  return undefined;
 };
 
 // The reads below skip the client cache for channels and groups, since the change
@@ -689,6 +715,24 @@ const retrievePath = async (
 };
 
 /**
+ * Returns the path of the group, or the name of the project, that change moves its
+ * records into, as the Core holds it now. Any other change returns undefined.
+ */
+const retrieveInto = async (
+  client: Client,
+  change: Change,
+): Promise<string | undefined> => {
+  let into: group.Key | undefined;
+  if (change.type === "move_channels") into = change.group;
+  else if (change.type === "move_groups") into = change.parent;
+  else if (change.type === "move_to_tier" && change.project != null) {
+    const id = project.resourceID(change.project);
+    return (await retrieveNames(client, [id])).get(resource.idToString(id));
+  }
+  return into == null ? undefined : await retrievePath(client, into);
+};
+
+/**
  * Returns the names of the records of change as the Core holds them now, and the path
  * of the group that a move goes to. A record or a path that the Core no longer finds
  * keeps its text from opened, the heading that the dialog opened with. An import keeps
@@ -700,11 +744,10 @@ const retrieveHeading = async (
   opened: Heading,
 ): Promise<Heading> => {
   const ids = subjectsOf(change);
-  const into = intoOf(change);
-  if (ids.length === 0 && into == null) return opened;
+  if (ids.length === 0) return opened;
   const [names, to] = await Promise.all([
     retrieveNames(client, ids),
-    into == null ? undefined : retrievePath(client, into),
+    retrieveInto(client, change),
   ]);
   return {
     names: ids.map((id, i) => names.get(resource.idToString(id)) ?? opened.names[i]),
@@ -935,6 +978,23 @@ const ENTRY_ORDER = compare.chain<ResolvedEntry>(
   compare.by(nameOf, compare.natural),
   compare.by((r) => r.key),
 );
+
+/** Returns the rule that a write breaks when it leaves a link between projects. */
+const brokenRule = (err: unknown): string | null => {
+  const cause = PathError.matchExact(err) ? err.error : err;
+  if (GlobalLinkError.matches(cause))
+    return "A global record can use only global records.";
+  if (CrossedLinkError.matches(cause))
+    return "A project cannot use another project's records.";
+  return null;
+};
+
+/** Says that an apply of the records with names failed. */
+const failureOf = (err: unknown, names: string[], spec: ChangeSpec): string => {
+  if (AccessDeniedError.matches(err)) return spec.denied(names);
+  if (unanswered(err)) return "No answer from the Core";
+  return brokenRule(err) ?? spec.failure(names);
+};
 
 interface FooterStatus {
   variant: "error" | "loading";
@@ -1347,7 +1407,12 @@ const Group = ({
       className={CSS.cls(CSS.BE("impact", "group"), choices && CSS.M("choices"))}
       aria-label={title}
     >
-      <Header.Group size="large" open={open} onOpenChange={setOpen}>
+      <Header.Group
+        size="large"
+        open={open}
+        onOpenChange={setOpen}
+        className={CSS.BE("impact", "heading")}
+      >
         {title}
         <Text.Text level="tiny" color={9}>
           {entries.length}
@@ -1739,11 +1804,7 @@ const Dialog = ({
     if (!(failure instanceof PlanChangedError)) {
       setFooter({
         variant: "error",
-        message: AccessDeniedError.matches(failure)
-          ? spec.denied(named)
-          : unanswered(failure)
-            ? "No answer from the Core"
-            : spec.failure(named),
+        message: failureOf(failure, named, spec),
         description: reasonOf(failure, "apply", spec),
       });
       return;
