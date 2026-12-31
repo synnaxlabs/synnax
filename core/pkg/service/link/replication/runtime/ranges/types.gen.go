@@ -14,6 +14,6 @@ package ranges
 import "github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/ranges/versions"
 
 // Memory is what this Core knows of its ranges on one other Core. Only the Core writes
-// it, and it goes with its task. Without it, the copy sends each range again, also
+// it, and it goes with the link. Without it, this Core sends each range again, also
 // those that a person deleted there.
 type Memory = versions.Memory

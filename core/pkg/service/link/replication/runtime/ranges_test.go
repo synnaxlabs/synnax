@@ -23,7 +23,7 @@ import (
 )
 
 var _ = Describe("Ranges", func() {
-	It("Should copy ranges, and say in the task how many the other Core refuses", func(
+	It("Should copy ranges, and say how many the other Core refuses", func(
 		ctx SpecContext,
 	) {
 		here, other := serveSender(ctx, "Engine"), testutil.Serve(ctx, "Lab")
@@ -43,16 +43,15 @@ var _ = Describe("Ranges", func() {
 				Entry(&bad).
 				Exec(ctx, tx)
 		})).To(Succeed())
-		t := here.newTask(ctx, "Copy", wholeCore(here.LinkTo(ctx, other, "Lab")))
-		DeferCleanup(here.start(ctx, t))
-		Eventually(here.statusOf).WithArguments(ctx, t).
+		to := here.linkTo(ctx, other, "Lab")
+		here.apply(ctx, wholeCore(to))
+		Eventually(here.statusOf).WithArguments(ctx, to).
 			WithTimeout(20 * time.Second).
 			Should(SatisfyAll(
 				HaveField("Variant", status.VariantWarning),
-				HaveField("Message", "1 range left out"),
-				HaveField("Description", ContainSubstring(
-					"\"Progress of the ranges to Lab\"",
-				)),
+				HaveField("Message", "Some ranges are not copied"),
+				HaveField("Description", ContainSubstring("1 range")),
+				HaveField("Details.Ranges", BeZero()),
 			))
 		var held ranger.Range
 		Expect(other.Ranger.NewRetrieve().

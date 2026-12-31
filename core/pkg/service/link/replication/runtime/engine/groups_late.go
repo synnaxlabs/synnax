@@ -250,26 +250,41 @@ func (s *groupSender) makeAgain(
 	)
 }
 
+// loseThere deletes the samples in tr of the copies of keys, and owes the values of the
+// groups that this cut.
+func (s *groupSender) loseThere(
+	ctx context.Context,
+	keys channel.Keys,
+	tr telem.TimeRange,
+) error {
+	if err := s.closeBefore(keys, tr.End); err != nil {
+		return err
+	}
+	if err := s.cfg.Remote.DeleteTimeRange(ctx, s.there(keys), tr); err != nil {
+		return err
+	}
+	starts, ends, err := s.around(ctx, keys, tr)
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if cut := starts[key].Range(ends[key]); cut.Start < cut.End {
+			s.owe([]late.Fill{{Channel: key, TimeRange: cut}})
+		}
+	}
+	return nil
+}
+
 // deleteThere makes d, a delete here, on the other Core. The groups that d cut then get
 // the values of what is left of them, and of what came in the time of d since.
 func (s *groupSender) deleteThere(ctx context.Context, d Delete) error {
-	if !s.cfg.KeepsDeleted && !d.Kept {
-		if err := s.closeBefore(d.Channels, d.TimeRange.End); err != nil {
+	crossing, err := s.crossing(ctx, d)
+	if err != nil {
+		return err
+	}
+	if len(crossing) > 0 {
+		if err := s.loseThere(ctx, crossing, d.TimeRange); err != nil {
 			return err
-		}
-		if err := s.cfg.Remote.DeleteTimeRange(
-			ctx, s.there(d.Channels), d.TimeRange,
-		); err != nil {
-			return err
-		}
-		starts, ends, err := s.around(ctx, d.Channels, d.TimeRange)
-		if err != nil {
-			return err
-		}
-		for _, key := range d.Channels {
-			if tr := starts[key].Range(ends[key]); tr.Start < tr.End {
-				s.owe([]late.Fill{{Channel: key, TimeRange: tr}})
-			}
 		}
 	}
 	cut := lo.Filter(d.Channels, func(key channel.Key, _ int) bool {

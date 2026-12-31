@@ -182,6 +182,11 @@ var _ = Describe("Engine", func() {
 		tick telem.TimeSpan
 	)
 	// connect sets up the copy of two new channels of source to target.
+	// crossesNone makes the copies keep what is deleted here.
+	crossesNone := func(context.Context, channel.Keys) (channel.Keys, error) {
+		return nil, nil
+	}
+
 	connect := func(ctx context.Context, source, target testutil.Core) {
 		GinkgoHelper()
 		from, to = source, target
@@ -217,6 +222,11 @@ var _ = Describe("Engine", func() {
 					}
 				}
 				return held, nil
+			},
+			Crosses: func(
+				_ context.Context, keys channel.Keys,
+			) (channel.Keys, error) {
+				return keys, nil
 			},
 			GiveUnits: func(context.Context, map[channel.Key]uint16) error {
 				return nil
@@ -927,7 +937,7 @@ var _ = Describe("Engine", func() {
 	It("Should send samples older than deleted ones that the copies keep", func(
 		ctx SpecContext,
 	) {
-		cfg.KeepsDeleted = true
+		cfg.Crosses = crossesNone
 		start(ctx)
 		store(ctx, svcframer.WriterModePersistStream, 10, 11)
 		store(ctx, svcframer.WriterModePersistStream, 30, 31)
@@ -940,6 +950,49 @@ var _ = Describe("Engine", func() {
 		arrive(ctx, 10, 11, 25, 26, 30, 31)
 		store(ctx, svcframer.WriterModePersistStream, 40, 41)
 		arrive(ctx, 10, 11, 25, 26, 30, 31, 40, 41)
+	})
+
+	It("Should ask right before a delete which copies must lose the samples", func(
+		ctx SpecContext,
+	) {
+		cfg.Crosses = func(context.Context, channel.Keys) (channel.Keys, error) {
+			return keys[:1], nil
+		}
+		start(ctx)
+		store(ctx, svcframer.WriterModePersistStream, 10, 11, 12)
+		arrive(ctx, 10, 11, 12)
+		Expect(
+			from.Framer.DeleteTimeRange(ctx, keys, at(11).Range(at(12))),
+		).To(Succeed())
+		Eventually(deletes.All).WithTimeout(10 * time.Second).Should(BeEmpty())
+		Expect(to.Stored(ctx, copies[0])).To(Equal([]int64{10, 12}))
+		Expect(to.Stored(ctx, copies[1])).To(Equal([]int64{10, 11, 12}))
+	})
+
+	It("Should make no delete while it cannot tell which copies must lose it", func(
+		ctx SpecContext,
+	) {
+		var knows atomic.Bool
+		cfg.Crosses = func(
+			_ context.Context,
+			keys channel.Keys,
+		) (channel.Keys, error) {
+			if !knows.Load() {
+				return nil, errors.New("the policy cannot be read")
+			}
+			return keys, nil
+		}
+		e, _ := start(ctx)
+		store(ctx, svcframer.WriterModePersistStream, 10, 11, 12)
+		arrive(ctx, 10, 11, 12)
+		Expect(
+			from.Framer.DeleteTimeRange(ctx, keys, at(11).Range(at(12))),
+		).To(Succeed())
+		Eventually(func() error { return e.State().Err }).
+			Should(MatchError("the policy cannot be read"))
+		Expect(to.Stored(ctx, copies[0])).To(Equal([]int64{10, 11, 12}))
+		knows.Store(true)
+		arrive(ctx, 10, 12)
 	})
 
 	It("Should make a delete while a late part waits for live frames", func(
@@ -1768,11 +1821,27 @@ var _ = Describe("Engine", func() {
 				[]int64{30, 31, 32, 33}, []point{{30, 31}}),
 		)
 
+		It("Should ask right before a delete which copies must lose the samples", func(
+			ctx SpecContext,
+		) {
+			reduceTo(telem.AggregationAverage)
+			cfg.Crosses = func(context.Context, channel.Keys) (channel.Keys, error) {
+				return keys[:1], nil
+			}
+			store(ctx, svcframer.WriterModePersistStream, ticks(10, 14)...)
+			store(ctx, svcframer.WriterModePersistStream, ticks(30, 34)...)
+			start(ctx)
+			arrive(ctx, point{10, 11}, point{30, 31})
+			remove(ctx, keys, 10, 20)
+			arriveOn(ctx, 0, point{30, 31})
+			arriveOn(ctx, 1, point{10, 11}, point{30, 31})
+		})
+
 		It("Should send samples older than deleted ones that the copy keeps", func(
 			ctx SpecContext,
 		) {
 			reduceTo(telem.AggregationAverage)
-			cfg.KeepsDeleted = true
+			cfg.Crosses = crossesNone
 			store(ctx, svcframer.WriterModePersistStream, ticks(10, 14)...)
 			store(ctx, svcframer.WriterModePersistStream, ticks(30, 34)...)
 			start(ctx)

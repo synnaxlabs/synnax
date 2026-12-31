@@ -13,50 +13,11 @@ package versions
 
 import "github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/versions/v0"
 
-// Item is a part of the channels of a Core.
-type Item = v0.Item
-
-// ItemVariant is implemented by every Item variant.
-type ItemVariant = v0.ItemVariant
-
-// ItemType is the "type" value that selects a variant of Item.
-type ItemType = v0.ItemType
-
-const (
-	// ProjectItemType is every channel of a project.
-	ProjectItemType ItemType = v0.ProjectItemType
-	// GroupItemType is every channel of a channel folder and of the folders in it.
-	GroupItemType ItemType = v0.GroupItemType
-	// ChannelItemType is one channel.
-	ChannelItemType ItemType = v0.ChannelItemType
-)
-
-// ProjectItem is every channel of a project.
-type ProjectItem = v0.ProjectItem
-
-// GroupItem is every channel of a channel folder and of the folders in it.
-type GroupItem = v0.GroupItem
-
-// ChannelItem is one channel.
-type ChannelItem = v0.ChannelItem
-
-// Source says which channels a task copies, and how many of their samples.
-type Source = v0.Source
-
-// ProjectPair is the project on another Core that gets the copies of the channels of a
-// project on this Core.
-type ProjectPair = v0.ProjectPair
-
-// Config configures a task that copies channels to a linked Core.
-type Config = v0.Config
-
 // Position is how far a copy has reached on some channels.
 type Position = v0.Position
-
 // Span is a span of time of some channels.
 type Span = v0.Span
-
 // Memory is what this Core knows of its copies on one other Core. Only the Core writes
-// it, and it goes with its task. Without it, the copy asks the other Core what it holds
-// and sends the rest, also what a person deleted there.
+// it, and it goes with the link, not with the last policy. Without it, this Core asks
+// the other one what it holds and sends the rest, also what a person deleted there.
 type Memory = v0.Memory

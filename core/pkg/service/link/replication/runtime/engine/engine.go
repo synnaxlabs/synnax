@@ -106,11 +106,12 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Deletes *Deletes
-	// KeepsDeleted is true when the copies keep the samples of the deletes here. The
-	// Engine then only looks again for what this Core stores after a delete.
+	// Crosses returns those of keys, channels here, whose copies must lose what is
+	// deleted here. The Engine calls it right before each delete on the other Core. For
+	// the other channels it only looks again for what this Core stores after a delete.
 	//
-	// [OPTIONAL]
-	KeepsDeleted bool
+	// [REQUIRED]
+	Crosses func(ctx context.Context, keys channel.Keys) (channel.Keys, error)
 	// Copies returns the copy of each channel here that the other Core holds now. The
 	// Engine calls it for each attempt, and copies nothing while it returns none.
 	//
@@ -188,7 +189,7 @@ func (c Config) Override(other Config) Config {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Fills = override.Nil(c.Fills, other.Fills)
 	c.Deletes = override.Nil(c.Deletes, other.Deletes)
-	c.KeepsDeleted = c.KeepsDeleted || other.KeepsDeleted
+	c.Crosses = override.Nil(c.Crosses, other.Crosses)
 	c.Copies = override.Nil(c.Copies, other.Copies)
 	c.GiveUnits = override.Nil(c.GiveUnits, other.GiveUnits)
 	c.Positions = override.Nil(c.Positions, other.Positions)
@@ -210,6 +211,7 @@ func (c Config) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("fills", c.Fills)
 	v.NotNil("deletes", c.Deletes)
+	v.NotNil("crosses", c.Crosses)
 	v.NotNil("copies", c.Copies)
 	v.NotNil("give_units", c.GiveUnits)
 	v.NotEmptyString("name", c.Name)
@@ -468,6 +470,14 @@ func (e *Engine) onRefuse(res writer.Response, fills []late.Fill) {
 // deletes, which is pos or an earlier one.
 func (e *Engine) back(key channel.Key, pos telem.TimeStamp) telem.TimeStamp {
 	return max(e.cfg.Deletes.back(key, pos), e.cfg.Start)
+}
+
+// crossing returns the channels of d whose copies must lose its samples now.
+func (e *Engine) crossing(ctx context.Context, d Delete) (channel.Keys, error) {
+	if d.Kept {
+		return nil, nil
+	}
+	return e.cfg.Crosses(ctx, d.Channels)
 }
 
 // owe adds fills to the late spans.

@@ -36,11 +36,11 @@ type next struct {
 // ahead makes what the next start needs on the other Core, and changes nothing of the
 // progress, which the copy to to still uses. It returns errChanged when the next start
 // must do that on its own.
-func (t *copyTask) ahead(ctx context.Context, there *there, to target) (*next, error) {
+func (w *worker) ahead(ctx context.Context, there *there, to target) (*next, error) {
 	if err := to.check(ctx, there); err != nil {
 		return nil, err
 	}
-	p, err := t.factoryCfg.newPlacement(ctx, t.cfg, to.name)
+	p, err := w.cfg.newPlacement(ctx, w.link)
 	if err != nil {
 		return nil, err
 	}
@@ -55,11 +55,8 @@ func (t *copyTask) ahead(ctx context.Context, there *there, to target) (*next, e
 			return nil, errChanged
 		}
 	}
-	paired, unknown, err := to.progress.next(ctx, t.cfg.Link, p.here, held)
-	if err != nil {
-		return nil, err
-	}
-	p.paired = paired
+	var unknown []copied
+	p.paired, unknown = to.progress.next(p.here, held)
 	if err = there.makeCopies(ctx, p, held, unknown); err != nil {
 		return nil, err
 	}
@@ -67,11 +64,11 @@ func (t *copyTask) ahead(ctx context.Context, there *there, to target) (*next, e
 		return nil, err
 	}
 	n := &next{
-		name: to.name, id: to.id, progress: to.progress, placement: p,
+		id: to.id, progress: to.progress, placement: p,
 		held:    held,
 		streams: writer.NewDialed(there.Stream),
 	}
-	if n.copies, n.mirrored, n.refusedUnits, err = t.mirrorCopies(
+	if n.copies, n.mirrored, n.refusedUnits, err = w.mirrorCopies(
 		ctx, there, p.here, held.copies,
 	); err != nil {
 		return nil, err
@@ -86,8 +83,10 @@ func (t *copyTask) ahead(ctx context.Context, there *there, to target) (*next, e
 }
 
 // adopt makes the progress that of the start in n. The copy before it must have ended.
-func (t *copyTask) adopt(ctx context.Context, n *next) (target, error) {
-	progress, err := t.progress.claim(ctx, n.id.ClusterKey, t.task, t.cfg, n.name)
+func (w *worker) adopt(ctx context.Context, n *next) (target, error) {
+	progress, err := w.progress.claim(
+		ctx, n.id.ClusterKey, w.link, n.destination,
+	)
 	if err != nil {
 		return target{}, err
 	}

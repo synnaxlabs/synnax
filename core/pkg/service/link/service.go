@@ -222,6 +222,11 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	}
 }
 
+// Changes returns the changes that c made to links.
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Link] {
+	return s.table.Changes(c)
+}
+
 // Idempotency returns the idempotency index of links.
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 

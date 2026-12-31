@@ -48,7 +48,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/link"
 	linkbackup "github.com/synnaxlabs/synnax/pkg/api/link/backup"
-	linkcopy "github.com/synnaxlabs/synnax/pkg/api/link/copy"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
 	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
@@ -401,7 +400,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		linkbackup.DownloadResponse,
 	]{}
 	t.LinkBackupDelete = noop.UnaryServer[linkbackup.DeleteRequest, struct{}]{}
-	t.LinkCopyPlan = noop.UnaryServer[linkcopy.PlanRequest, linkcopy.PlanResponse]{}
 	t.LinkConnect = noop.UnaryServer[struct{}, struct{}]{}
 	t.LinkPass = noop.UnaryServer[struct{}, struct{}]{}
 

@@ -232,6 +232,41 @@ func (s *Service) Applied(
 	return applied, nil
 }
 
+// Covers returns those of the channels with keys that a rule of the link with the given
+// key copies, as seen by snap. It leaves out a channel that does not exist.
+func (s *Service) Covers(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key link.Key,
+	keys ...channel.Key,
+) (channel.Keys, error) {
+	stored, err := s.rulesOf(ctx, snap, key)
+	if err != nil || len(stored) == 0 {
+		return nil, err
+	}
+	var channels []channel.Channel
+	if err = s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		SkipMissingKeys().
+		Entries(&channels).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	paths, err := channel.Paths(ctx, snap, channels)
+	if err != nil {
+		return nil, err
+	}
+	rules := newByTarget(stored)
+	covered := make(channel.Keys, 0, len(channels))
+	for i, ch := range channels {
+		out, _ := s.outcome(rules, ch, paths[i])
+		if _, ok := out.Variant.(CopiedOutcome); ok {
+			covered = append(covered, ch.Key())
+		}
+	}
+	return covered, nil
+}
+
 // Draft returns what a save of r would change, as seen by snap, without the sizes, and
 // the channels that r would copy. It stores nothing. r takes the place of the rule that
 // its link has for its target. Draft returns the validation errors that a save of r

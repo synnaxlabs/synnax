@@ -260,7 +260,6 @@ var _ = Describe("Delete with the user and the secret", Ordered, func() {
 				Where(task.MatchKeys(t.Key)).
 				Exists(ctx, db)).To(BeFalse())
 		},
-		Entry("a copy", "link_copy"),
 		Entry("a backup", "link_backup"),
 	)
 

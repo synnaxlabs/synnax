@@ -10,7 +10,6 @@
 package runtime
 
 import (
-	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -21,6 +20,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/set"
@@ -131,19 +132,24 @@ func (l *layout) path(at group.Sibling) string {
 	return strings.Join(names, ".")
 }
 
-// placement is what the start of a task does on the other Core.
+// placement is what the start of a copy does on the other Core.
 type placement struct {
-	found
-	// gone holds the kind of each item of the sources that this Core no longer has.
-	gone []string
+	// hasRules is false when the link has no policy and only reads samples back.
+	hasRules bool
+	// here are the channels that a policy copies.
+	here []copied
+	// stored holds the key of each channel of this Core.
+	stored set.Set[channel.Key]
+	// destination is what holds for all copies there.
+	destination replication.Destination
 	// core is the cluster key of this Core.
 	core uuid.UUID
 	// there is the name of the other Core.
 	there string
 	// names holds the name of each project of this Core.
 	names map[project.Key]string
-	// picked holds the projects there that a person chose, and paired those that the
-	// task found or made before, by the project here.
+	// picked holds the projects there that a person chose, and paired those that a
+	// start found or made before, by the project here.
 	picked, paired map[project.Key]project.Key
 	layout         *layout
 	// projects, folders, channels, and renames are what to make there. Each folder
@@ -153,11 +159,22 @@ type placement struct {
 	channels []thereChannel
 	// renames are in the order in which each name is free.
 	renames []rename
-	taken   []TakenPath
+	taken   []takenPath
 	// takenAt holds the index in taken of each path.
 	takenAt map[string]int
 	// unlicensed counts the channels that the license of the other Core refused.
 	unlicensed int
+}
+
+// takenPath is a path on the other Core that a copy needs and cannot have.
+type takenPath struct {
+	// path has the name of its project first. It is that of a folder when the folder
+	// cannot be there.
+	path string
+	// channels are the channels on this Core that cannot use the path.
+	channels channel.Keys
+	// reason says what has the path, and what a person can do.
+	reason string
 }
 
 // rename is a new name of a copy on the other Core.
@@ -168,7 +185,7 @@ type rename struct {
 
 // target returns the project there that gets the channels of the project with key here,
 // and the zero key for Global. gone is true when a person must pick another one, and
-// found is false when the task must make it.
+// found is false when the start must make it.
 func (p *placement) target(here project.Key) (there project.Key, found, gone bool) {
 	there, found = p.picked[here]
 	if !found && here == (project.Key{}) {
@@ -193,31 +210,37 @@ func (p *placement) nameOf(here project.Key) string {
 	return p.names[here]
 }
 
-// newPlacement returns a placement of the channels of cfg on the Core with the name
-// there, which plans nothing yet.
-func (c FactoryConfig) newPlacement(
-	ctx context.Context,
-	cfg Config,
-	there string,
-) (*placement, error) {
-	p := &placement{
-		core:    c.ClusterKey,
-		there:   there,
-		picked:  toPairs(cfg.Projects),
-		takenAt: make(map[string]int),
-	}
+// newPlacement returns a placement of what the policies of the link with key copy,
+// which
+// plans nothing yet.
+func (c Config) newPlacement(ctx context.Context, key link.Key) (*placement, error) {
+	p := &placement{core: c.ClusterKey, takenAt: make(map[string]int)}
 	var projects []project.Project
 	if err := c.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		if p.found, err = c.resolve(ctx, snap, cfg.Sources); err != nil {
+		var l link.Link
+		if err = c.Link.NewRetrieve().
+			Where(link.MatchKeys(key)).
+			Entry(&l).
+			Exec(ctx, snap); err != nil {
 			return err
 		}
-		if p.gone, err = c.goneItems(ctx, snap, cfg.Sources, p.stored); err != nil {
+		p.there = l.Name
+		if p.destination, err = c.Replication.Destination(ctx, snap, key); err != nil {
 			return err
 		}
+		res, err := c.Replication.Resolve(ctx, snap, key)
+		if err != nil {
+			return err
+		}
+		p.hasRules, p.stored = res.HasRules, res.Stored
+		p.here = lo.Map(res.Copied, func(ch replication.Copied, _ int) copied {
+			return newCopied(ch)
+		})
 		return c.Project.NewRetrieve().Entries(&projects).Exec(ctx, snap)
 	}); err != nil {
 		return nil, err
 	}
+	p.picked = toPairs(p.destination.Projects)
 	p.names = lo.SliceToMap(projects, func(p project.Project) (project.Key, string) {
 		return p.Key, p.Name
 	})
@@ -228,10 +251,14 @@ func (c FactoryConfig) newPlacement(
 // apart from their names, descriptions, and units. A copy keeps its place, so another
 // path here only matters while a path there is taken: it can free that one.
 func (p *placement) isSame(before *placement) bool {
-	return slices.EqualFunc(p.here, before.here, func(a, b copied) bool {
-		return a.Key() == b.Key() && a.every == b.every &&
-			a.aggregation == b.aggregation && a.DataType == b.DataType
-	}) && (len(before.taken) == 0 || slices.Equal(p.paths(), before.paths()))
+	return p.hasRules == before.hasRules &&
+		p.destination.From == before.destination.From &&
+		p.destination.KeepDeleted == before.destination.KeepDeleted &&
+		maps.Equal(p.picked, before.picked) &&
+		slices.EqualFunc(p.here, before.here, func(a, b copied) bool {
+			return a.Key() == b.Key() && a.every == b.every &&
+				a.aggregation == b.aggregation && a.DataType == b.DataType
+		}) && (len(before.taken) == 0 || slices.Equal(p.paths(), before.paths()))
 }
 
 // isNamed reports whether each channel of p has the name, the description, and the
@@ -243,7 +270,7 @@ func (p *placement) isNamed(before *placement) bool {
 	})
 }
 
-// paths returns the path here of each channel that the task copies.
+// paths returns the path here of each channel to copy.
 func (p *placement) paths() []string {
 	paths := channel.PathTexts(
 		lo.Map(p.here, func(c copied, _ int) channel.Path { return c.path }),
@@ -254,7 +281,7 @@ func (p *placement) paths() []string {
 	return paths
 }
 
-// pairs returns the pairs of before, with each project that the task found or made. A
+// pairs returns the pairs of before, with each project that the start found or made. A
 // pair stays when its project is gone there, so that nothing makes the project again.
 func (p *placement) pairs() map[project.Key]project.Key {
 	pairs := make(map[project.Key]project.Key, len(p.paired))
@@ -296,7 +323,7 @@ func (p *placement) place(c copied) {
 	if gone {
 		p.take(p.nameOf(c.path.Project), c.Key(), "The project for these channels is "+
 			"gone on "+p.there+", or the user of the link cannot see it. Pick "+
-			"another project in the task.")
+			"another project for them.")
 		return
 	}
 	if !found {
@@ -315,7 +342,7 @@ func (p *placement) place(c copied) {
 		at = group.Sibling{Parent: folder}
 	}
 	at.Name = c.Name
-	if !p.isFree(at, c.Key(), ", or pick another project in the task") {
+	if !p.isFree(at, c.Key(), ", or pick another project for them") {
 		return
 	}
 	made := thereChannel{
@@ -346,7 +373,7 @@ func (p *placement) enter(
 	if held := p.layout.held[at]; held.folder != (group.Key{}) {
 		return held.folder, true
 	}
-	if !p.isFree(at, ch, ", or pick another project in the task") {
+	if !p.isFree(at, ch, ", or pick another project for them") {
 		return group.Key{}, false
 	}
 	made := group.Group{
@@ -436,58 +463,22 @@ func (p *placement) clash(at group.Sibling) string {
 }
 
 // refusal returns the taken path of what the other Core refused with err.
-func (p *placement) refusal(path string, err error) TakenPath {
-	return TakenPath{
+func (p *placement) refusal(path string, err error) takenPath {
+	return takenPath{
 		Path: path,
 		Reason: p.there + " refused it: " + err.Error() + ". Change it there, or " +
-			"pick another project in the task.",
+			"pick another project for them.",
 	}
 }
 
 // take adds the channel with key ch to those that cannot use path.
 func (p *placement) take(path string, ch channel.Key, reason string) {
 	if i, ok := p.takenAt[path]; ok {
-		p.taken[i].Channels = append(p.taken[i].Channels, ch)
+		p.taken[i].channels = append(p.taken[i].channels, ch)
 		return
 	}
 	p.takenAt[path] = len(p.taken)
 	p.taken = append(
-		p.taken, TakenPath{Path: path, Channels: channel.Keys{ch}, Reason: reason},
+		p.taken, takenPath{path: path, channels: channel.Keys{ch}, reason: reason},
 	)
-}
-
-// plan returns the placement as a person sees it.
-func (p *placement) plan() Plan {
-	made := set.New(lo.Map(p.projects, func(p project.Project, _ int) project.Key {
-		return p.Key
-	})...)
-	var projects []PlannedProject
-	for key := range set.New(lo.Map(p.here, func(c copied, _ int) project.Key {
-		return c.path.Project
-	})...) {
-		there, found, gone := p.target(key)
-		if !found && !gone {
-			continue
-		}
-		planned := PlannedProject{Name: p.nameOf(key)}
-		if key != (project.Key{}) {
-			planned.Project = &key
-		}
-		if found && there != (project.Key{}) {
-			planned.Name = p.layout.projects[there]
-		}
-		if there != (project.Key{}) && !made.Contains(there) {
-			planned.There = &there
-		}
-		projects = append(projects, planned)
-	}
-	slices.SortFunc(projects, func(a, b PlannedProject) int {
-		return cmp.Or(
-			cmp.Compare(a.Name, b.Name),
-			cmp.Compare(
-				lo.FromPtr(a.Project).String(), lo.FromPtr(b.Project).String(),
-			),
-		)
-	})
-	return Plan{Projects: projects, Taken: p.taken}
 }

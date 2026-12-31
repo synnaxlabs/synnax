@@ -228,15 +228,18 @@ func (s *liveSender) makeDeletes(
 		if !ok {
 			return nil
 		}
-		var (
-			there channel.Keys
-			since []late.Fill
-		)
+		crossing, err := s.crossing(ctx, d)
+		if err != nil {
+			return err
+		}
 		for _, key := range d.Channels {
 			positions[key] = s.back(key, positions[key])
-			if s.cfg.KeepsDeleted || d.Kept {
-				continue
-			}
+		}
+		var (
+			there = make(channel.Keys, 0, len(crossing))
+			since []late.Fill
+		)
+		for _, key := range crossing {
 			there = append(there, s.copies[key].Key)
 			tr := d.TimeRange
 			tr.End = min(tr.End, positions[key])

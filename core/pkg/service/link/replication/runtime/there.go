@@ -325,7 +325,7 @@ func (t *there) makeCopies(
 func (t *there) create(ctx context.Context, p *placement) error {
 	// refused holds the path and the reason of each project and folder that is not
 	// there, by its key.
-	refused := make(map[uuid.UUID]TakenPath)
+	refused := make(map[uuid.UUID]takenPath)
 	for _, made := range p.projects {
 		_, err := t.Send[projects, projects](
 			ctx, projectCreatePath, projects{Projects: []project.Project{made}},

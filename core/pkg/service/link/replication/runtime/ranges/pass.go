@@ -339,7 +339,7 @@ func (s *pass) isCopy(key ranger.Key) bool {
 }
 
 // place reports whether the other Core has the range with key once creates are made. It
-// adds a parent that the task has not sent yet to them.
+// adds a parent that the copy has not sent yet to them.
 func (s *pass) place(key ranger.Key) bool {
 	if lo.HasKey(s.there, key) || s.created.Contains(key) {
 		return true

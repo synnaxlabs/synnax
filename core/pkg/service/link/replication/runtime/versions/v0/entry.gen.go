@@ -11,16 +11,12 @@
 
 package v0
 
-import "uuid"
-
-// CustomTypeName returns the name of the Gorp table that stores Config.
-func (Config) CustomTypeName() string { return "link_copy_config" }
-
-// GorpKey implements gorp.Entry.
-func (c Config) GorpKey() uuid.UUID { return c.Key }
+import (
+	"uuid"
+)
 
 // CustomTypeName returns the name of the Gorp table that stores Memory.
-func (Memory) CustomTypeName() string { return "link_copy_memory" }
+func (Memory) CustomTypeName() string { return "replication_memory" }
 
 // GorpKey implements gorp.Entry.
 func (m Memory) GorpKey() uuid.UUID { return m.Core }

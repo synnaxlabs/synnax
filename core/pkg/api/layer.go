@@ -64,7 +64,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/link"
 	linkbackup "github.com/synnaxlabs/synnax/pkg/api/link/backup"
-	linkcopy "github.com/synnaxlabs/synnax/pkg/api/link/copy"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
 	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
@@ -484,8 +483,6 @@ type Transport struct {
 		linkbackup.DownloadResponse,
 	]
 	LinkBackupDelete freighter.UnaryServer[linkbackup.DeleteRequest, struct{}]
-	// LinkCopyPlan shows what the start of a copy task does on the other Core.
-	LinkCopyPlan freighter.UnaryServer[linkcopy.PlanRequest, linkcopy.PlanResponse]
 	// LinkConnect is the route over which another Core opens a link. The transport
 	// binds its handler, which needs the request itself.
 	LinkConnect freighter.Transport
@@ -755,7 +752,6 @@ type Layer struct {
 
 	Link            *link.Service
 	LinkBackup      *linkbackup.Service
-	LinkCopy        *linkcopy.Service
 	SiftEnvironment *environment.Service
 	GitRemote       *remote.Service
 	GitUnit         *unit.Service
@@ -1125,7 +1121,6 @@ func (l *Layer) BindTo(t Transport) {
 		t.LinkBackupRetrieve,
 		t.LinkBackupDownload,
 		t.LinkBackupDelete,
-		t.LinkCopyPlan,
 		t.LinkConnect,
 		t.LinkPass,
 
@@ -1704,7 +1699,6 @@ func (l *Layer) BindTo(t Transport) {
 	t.LinkBackupRetrieve.BindHandler(l.LinkBackup.Retrieve)
 	t.LinkBackupDownload.BindHandler(l.LinkBackup.Download)
 	t.LinkBackupDelete.BindHandler(l.LinkBackup.Delete)
-	t.LinkCopyPlan.BindHandler(l.LinkCopy.Plan)
 
 	// GIT REMOTE
 	bind.Create(l.binder, t.GitRemoteCreate, l.GitRemote.Create, l.GitRemote.Replay())
@@ -2284,13 +2278,6 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Access: cfg.Service.RBAC,
 		Link:   cfg.Service.Link,
 		Status: cfg.Service.Status,
-	}); err != nil {
-		return nil, err
-	}
-	if l.LinkCopy, err = linkcopy.NewService(linkcopy.ServiceConfig{
-		DB:   cfg.Distribution.DB,
-		Copy: cfg.Service.LinkCopyFactory,
-		RBAC: cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}
