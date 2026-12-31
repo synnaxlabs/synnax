@@ -165,7 +165,8 @@ int Processor::prereq_callback(void *data, char *, char *, int, int) {
     // Holds the status of the previous response, or 0 before the first request.
     long status_code = 0;
     curl_easy_getinfo(t->handle, CURLINFO_RESPONSE_CODE, &status_code);
-    const bool keeps_method = is_idempotent(t->method);
+    // curl changes a method with no body only on a 303.
+    const bool keeps_method = !has_request_body(t->method);
     // curl sends a GET after a 302 or 303, and keeps it for every later hop.
     if (!keeps_method && (status_code == 302 || status_code == 303))
         t->sends_get = true;
