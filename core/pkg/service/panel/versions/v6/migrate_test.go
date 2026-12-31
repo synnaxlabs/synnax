@@ -133,3 +133,30 @@ var _ = Describe("Migration", func() {
 		},
 	)
 })
+
+var _ = Describe("MigrateTab", func() {
+	key := uuid.New()
+	id := resource.ID{Type: resource.TypeSchematic, Key: uuid.New().String()}
+	DescribeTable("Should keep the content of a tab and name no Core",
+		func(ctx SpecContext, old v5.Tab, want v6.Tab) {
+			Expect(MustSucceed(v6.MigrateTab(ctx, old))).To(Equal(want))
+		},
+		Entry("a resource tab",
+			v5.Tab{Variant: v5.ResourceTab{
+				TabBase: v5.TabBase{Key: key}, Resource: id,
+			}},
+			v6.Tab{Variant: v6.ResourceTab{
+				TabBase: v6.TabBase{Key: key}, Resource: id,
+			}},
+		),
+		Entry("a view tab",
+			v5.Tab{Variant: v5.ViewTab{
+				TabBase: v5.TabBase{Key: key}, View: v5.View{Type: "docs"},
+			}},
+			v6.Tab{Variant: v6.ViewTab{
+				TabBase: v6.TabBase{Key: key}, View: v6.View{Type: "docs"},
+			}},
+		),
+		Entry("a tab with no variant", v5.Tab{}, v6.Tab{}),
+	)
+})

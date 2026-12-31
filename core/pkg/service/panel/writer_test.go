@@ -131,6 +131,9 @@ var _ = Describe("Writer", func() {
 					farTab(uuid.New(), key, core), farTab(uuid.New(), key, core),
 				)
 			}, "duplicate resource in panel tree"),
+			Entry("a zero key for the Core of a tab", func() panel.Node {
+				return leafNode(farTab(uuid.New(), uuid.New(), uuid.Nil()))
+			}, "core: must be non-zero"),
 			Entry("resource tab type outside the registry", func() panel.Node {
 				return leafNode(panel.Tab{Variant: panel.ResourceTab{
 					Key:      uuid.New(),

@@ -14,11 +14,11 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from synnax import color as color_, project as project_, resource as resource_, user
 from synnax.resource import ID
-from x import filter, spatial
+from x import filter, spatial, validate
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -129,7 +129,7 @@ class ResourceTab(TabBase):
 
     variant: Literal["resource"] = "resource"
     resource: resource_.ID
-    core: UUID | None = None
+    core: Annotated[UUID, AfterValidator(validate.non_nil_uuid)] | None = None
 
 
 class ViewTab(TabBase, View):

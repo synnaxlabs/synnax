@@ -75,6 +75,9 @@ func (ResourceTab) isTabVariant() {}
 // schema constraints.
 func (r ResourceTab) Validate() error {
 	v := validate.New()
+	if r.Core != nil {
+		v.NonZero("core", *r.Core)
+	}
 	v.Exec(func() error { return validate.PathedError(r.Resource.Validate(), "resource") })
 	return v.Error()
 }

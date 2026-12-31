@@ -31,6 +31,7 @@ Tab union on variant extends v1.Tab {
                 the Core that stores the panel has it. Never the key of the cluster of
                 that Core itself.
             """
+            @validate non_nil
         }
     }
 }
