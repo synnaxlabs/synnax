@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 // Package builtin defines the built-in roles of the Core and their policies: Owner,
-// Engineer, Operator, Driver, and Viewer. The Core creates each one that is missing on
+// Engineer, Managing Core, Operator, Driver, and Viewer. The Core creates each one that
+// is missing on
 // start, and never changes one that exists.
 package builtin
 
@@ -25,11 +26,12 @@ import (
 // a shipped value of a built-in role or policy adds a migration that sets the value
 // only where the stored record still holds the old one.
 var (
-	ownerKey    = uuid.MustParse("541d8eee-3b70-4b3c-9189-5062523b2634")
-	engineerKey = uuid.MustParse("4381e241-060d-4358-801e-3a3e27274e99")
-	operatorKey = uuid.MustParse("59b561d4-0e9c-4d72-a03b-74a548ce8013")
-	driverKey   = uuid.MustParse("09dc679b-8466-4e90-ad26-a3698e05cf97")
-	viewerKey   = uuid.MustParse("9a658a70-f1d8-4316-be24-c8d3478d9bcc")
+	ownerKey        = uuid.MustParse("541d8eee-3b70-4b3c-9189-5062523b2634")
+	engineerKey     = uuid.MustParse("4381e241-060d-4358-801e-3a3e27274e99")
+	operatorKey     = uuid.MustParse("59b561d4-0e9c-4d72-a03b-74a548ce8013")
+	driverKey       = uuid.MustParse("09dc679b-8466-4e90-ad26-a3698e05cf97")
+	managingCoreKey = uuid.MustParse("e5bd866c-5ea7-4d57-9ed6-5d4ac9e1d9e5")
+	viewerKey       = uuid.MustParse("9a658a70-f1d8-4316-be24-c8d3478d9bcc")
 )
 
 // Role is a built-in role and the policies that it ships with.
@@ -46,6 +48,7 @@ func Roles() []Role {
 		{Role: driverRole, Policies: driverPolicies},
 		{Role: operatorRole, Policies: operatorPolicies},
 		{Role: engineerRole, Policies: engineerPolicies},
+		{Role: managingCoreRole, Policies: managingCorePolicies},
 		{Role: ownerRole, Policies: ownerPolicies},
 	}
 }
@@ -139,6 +142,60 @@ var (
 	}
 )
 
+// engineerObjects are the records that an Engineer and a Managing Core can change.
+var engineerObjects = []resource.ID{
+	{Type: resource.TypeLabel},
+	{Type: resource.TypeLog},
+	{Type: resource.TypeVideo},
+	{Type: resource.TypeNode},
+	{Type: resource.TypeChannel},
+	{Type: resource.TypeGroup},
+	{Type: resource.TypeRange},
+	{Type: resource.TypeFramer},
+	{Type: resource.TypeProject},
+	{Type: resource.TypePanel},
+	{Type: resource.TypeSchematic},
+	{Type: resource.TypeLineplot},
+	{Type: resource.TypeRack},
+	{Type: resource.TypeDevice},
+	{Type: resource.TypeEtherCATMaster},
+	{Type: resource.TypeEtherCATSlave},
+	{Type: resource.TypeHTTPServer},
+	{Type: resource.TypeMqttBroker},
+	{Type: resource.TypeKafkaCluster},
+	{Type: resource.TypeLabjackDevice},
+	{Type: resource.TypeModbusServer},
+	{Type: resource.TypeNIChassis},
+	{Type: resource.TypeNIDevice},
+	{Type: resource.TypeOPCUAServer},
+	{Type: resource.TypeSiftEnvironment},
+	{Type: resource.TypeTCPServer},
+	{Type: resource.TypeUDPSocket},
+	{Type: resource.TypeSerialPort},
+	{Type: resource.TypeCANBus},
+	{Type: resource.TypeWebsocketServer},
+	{Type: resource.TypeLogixController},
+	{Type: resource.TypeRTSPCamera},
+	{Type: resource.TypeTask},
+	{Type: resource.TypeTable},
+	{Type: resource.TypeArc},
+	{Type: resource.TypeArcDirectory},
+	{Type: resource.TypeSchematicSymbol},
+	{Type: resource.TypeStatus},
+	{Type: resource.TypeView},
+	{Type: resource.TypeSecret},
+	{Type: resource.TypeCertificate},
+	{Type: resource.TypeCommit},
+	{Type: resource.TypeGitRemote},
+	{Type: resource.TypeRetentionRule},
+	{Type: resource.TypeColor},
+	{Type: resource.TypeEnumeration},
+	{Type: resource.TypeScale},
+	{Type: resource.TypeTextStyle},
+	{Type: resource.TypeCalculation},
+	{Type: resource.TypeICD},
+}
+
 var (
 	engineerRoleName = "Engineer"
 	engineerRole     = role.Role{
@@ -149,61 +206,10 @@ var (
 	}
 	engineerPolicies = []policy.Policy{
 		{
-			Key:  uuid.MustParse("3f2a7409-1be0-4b1b-b991-7dd19a00dced"),
-			Role: engineerKey,
-			Name: "Engineer Edit Access",
-			Objects: []resource.ID{
-				{Type: resource.TypeLabel},
-				{Type: resource.TypeLog},
-				{Type: resource.TypeVideo},
-				{Type: resource.TypeNode},
-				{Type: resource.TypeChannel},
-				{Type: resource.TypeGroup},
-				{Type: resource.TypeRange},
-				{Type: resource.TypeFramer},
-				{Type: resource.TypeProject},
-				{Type: resource.TypePanel},
-				{Type: resource.TypeSchematic},
-				{Type: resource.TypeLineplot},
-				{Type: resource.TypeRack},
-				{Type: resource.TypeDevice},
-				{Type: resource.TypeEtherCATMaster},
-				{Type: resource.TypeEtherCATSlave},
-				{Type: resource.TypeHTTPServer},
-				{Type: resource.TypeMqttBroker},
-				{Type: resource.TypeKafkaCluster},
-				{Type: resource.TypeLabjackDevice},
-				{Type: resource.TypeModbusServer},
-				{Type: resource.TypeNIChassis},
-				{Type: resource.TypeNIDevice},
-				{Type: resource.TypeOPCUAServer},
-				{Type: resource.TypeSiftEnvironment},
-				{Type: resource.TypeTCPServer},
-				{Type: resource.TypeUDPSocket},
-				{Type: resource.TypeSerialPort},
-				{Type: resource.TypeCANBus},
-				{Type: resource.TypeWebsocketServer},
-				{Type: resource.TypeLogixController},
-				{Type: resource.TypeRTSPCamera},
-				{Type: resource.TypeTask},
-				{Type: resource.TypeTable},
-				{Type: resource.TypeArc},
-				{Type: resource.TypeArcDirectory},
-				{Type: resource.TypeSchematicSymbol},
-				{Type: resource.TypeStatus},
-				{Type: resource.TypeView},
-				{Type: resource.TypeSecret},
-				{Type: resource.TypeCertificate},
-				{Type: resource.TypeCommit},
-				{Type: resource.TypeGitRemote},
-				{Type: resource.TypeRetentionRule},
-				{Type: resource.TypeColor},
-				{Type: resource.TypeEnumeration},
-				{Type: resource.TypeScale},
-				{Type: resource.TypeTextStyle},
-				{Type: resource.TypeCalculation},
-				{Type: resource.TypeICD},
-			},
+			Key:      uuid.MustParse("3f2a7409-1be0-4b1b-b991-7dd19a00dced"),
+			Role:     engineerKey,
+			Name:     "Engineer Edit Access",
+			Objects:  engineerObjects,
 			Actions:  access.AllActions,
 			Internal: true,
 		},
@@ -226,6 +232,49 @@ var (
 			Name:     "Engineer Link View Access",
 			Objects:  linkObjects,
 			Actions:  []access.Action{access.ActionRetrieve},
+			Internal: true,
+		},
+	}
+)
+
+var (
+	managingCoreRoleName = "Managing Core"
+	managingCoreRole     = role.Role{
+		Key:         managingCoreKey,
+		Name:        managingCoreRoleName,
+		Description: "For a linked Core that manages this one. The access of an Engineer, and updates of this Core.",
+		Internal:    true,
+	}
+	managingCorePolicies = []policy.Policy{
+		{
+			Key:      uuid.MustParse("3542e9e3-d0e3-461f-bb48-b6a54b97ae8a"),
+			Role:     managingCoreKey,
+			Name:     "Managing Core Edit Access",
+			Objects:  engineerObjects,
+			Actions:  access.AllActions,
+			Internal: true,
+		},
+		{
+			Key:  uuid.MustParse("4a0dfa40-10d4-4a70-8062-949895ab8d31"),
+			Role: managingCoreKey,
+			Name: "Managing Core View Access",
+			Objects: []resource.ID{
+				{Type: resource.TypeUser},
+				{Type: resource.TypeRole},
+				{Type: resource.TypePolicy},
+				{Type: resource.TypeBuiltin},
+				{Type: resource.TypeCoreLink},
+			},
+			Actions:  []access.Action{access.ActionRetrieve},
+			Internal: true,
+		},
+		{
+			Key:  uuid.MustParse("7b210b15-dcd5-415b-bbd5-8b33bae97553"),
+			Role: managingCoreKey,
+			Name: "Managing Core Update Access",
+			// The whole type also holds the license and the backups.
+			Objects:  []resource.ID{{Type: resource.TypeBuiltin, Key: "version"}},
+			Actions:  []access.Action{access.ActionUpdate},
 			Internal: true,
 		},
 	}

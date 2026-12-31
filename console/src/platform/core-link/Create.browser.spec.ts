@@ -159,13 +159,13 @@ describe("CoreLink.useCreateModal", () => {
     await openDialog();
     expect(
       screen.getByText(
-        "Makes the user Core B on the other Core with the role Engineer.",
+        "Makes the user Core B on the other Core with the role Managing Core. It can change data and setup there, update and restart that Core, and read its log. It cannot change its users, roles, links, or license.",
       ),
     ).toBeTruthy();
     type("Name", "Central");
     expect(
       await screen.findByText(
-        "Makes the user Core B on Central with the role Engineer.",
+        "Makes the user Core B on Central with the role Managing Core. It can change data and setup there, update and restart that Core, and read its log. It cannot change its users, roles, links, or license.",
       ),
     ).toBeTruthy();
     expect(

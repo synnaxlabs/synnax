@@ -22,8 +22,8 @@ import {
 } from "@synnaxlabs/client";
 import { deep, errors, type net, sync, TimeSpan } from "@synnaxlabs/x";
 
-/** The role that the user of this Core gets on the other Core. */
-export const ROLE_THERE = "Engineer";
+/** The role that the user of this Core gets on the other Core, which it can update. */
+export const ROLE_THERE = "Managing Core";
 
 /** The role that the user of the other Core has here, where it only views data. */
 export const ROLE_HERE = "Viewer";

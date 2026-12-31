@@ -296,6 +296,7 @@ var _ = Describe("Built-in role keys", func() {
 			To(ConsistOf(
 				roles.Builtin.OwnerKey,
 				roles.Builtin.EngineerKey,
+				roles.Builtin.ManagingCoreKey,
 				roles.Builtin.OperatorKey,
 				roles.Builtin.DriverKey,
 				roles.Builtin.ViewerKey,

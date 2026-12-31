@@ -150,7 +150,7 @@ const LoginSection = ({ isSaved }: LoginSectionProps): ReactElement => {
         <Text.Text level="small" color={9}>
           {type === "api_key"
             ? `This Core can do on ${thereName} what the user of the API key can.`
-            : describeUser(hereName, `on ${thereName}`, ROLE_THERE)}
+            : `${describeUser(hereName, `on ${thereName}`, ROLE_THERE)} It can change data and setup there, update and restart that Core, and read its log. It cannot change its users, roles, links, or license.`}
         </Text.Text>
       </Form.Aligned>
     </Form.Section>

@@ -81,6 +81,7 @@ export const createTestClientWithPolicy = async (
 export const BUILTIN_ROLES = [
   "Owner",
   "Engineer",
+  "Managing Core",
   "Driver",
   "Operator",
   "Viewer",

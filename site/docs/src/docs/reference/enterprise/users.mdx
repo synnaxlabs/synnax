@@ -499,7 +499,7 @@ back to it. To recover a forgotten root password, restart the Core with a new
 
 ## Roles
 
-A Core has five roles. **All** means create, read, change, and delete.
+A Core has six roles. **All** means create, read, change, and delete.
 
 | Resources                                     | Owner | Engineer | Operator | Driver          | Viewer |
 | --------------------------------------------- | ----- | -------- | -------- | --------------- | ------ |
@@ -513,6 +513,9 @@ A Core has five roles. **All** means create, read, change, and delete.
 
 - **Owner** -> runs the deployment and manages users.
 - **Engineer** -> sets up channels, hardware, automations, and visualizations.
+- **Managing Core** -> given to a
+  [linked Core](/reference/enterprise/linked-cores/connect) that manages this one. It
+  can do what an Engineer can, and it can update and restart this Core and read its log.
 - **Operator** -> runs tests: writes live data to control hardware, and edits ranges. An
   Operator cannot create visualizations. An Operator also cannot switch an EtherCAT
   module to Synnax, turn off the DewesoftX filter, regenerate the OPC UA certificate of

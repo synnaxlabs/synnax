@@ -23,6 +23,8 @@ type ProvisionResult struct {
 	OwnerKey role.Key
 	// EngineerKey is the key of the Engineer role.
 	EngineerKey role.Key
+	// ManagingCoreKey is the key of the Managing Core role.
+	ManagingCoreKey role.Key
 	// OperatorKey is the key of the Operator role.
 	OperatorKey role.Key
 	// DriverKey is the key of the Driver role, which every rack holds.
@@ -73,10 +75,11 @@ func Provision(
 		return ProvisionResult{}, err
 	}
 	return ProvisionResult{
-		OwnerKey:    ownerKey,
-		EngineerKey: engineerKey,
-		OperatorKey: operatorKey,
-		DriverKey:   driverKey,
-		ViewerKey:   viewerKey,
+		OwnerKey:        ownerKey,
+		EngineerKey:     engineerKey,
+		ManagingCoreKey: managingCoreKey,
+		OperatorKey:     operatorKey,
+		DriverKey:       driverKey,
+		ViewerKey:       viewerKey,
 	}, nil
 }

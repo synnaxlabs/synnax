@@ -32,7 +32,7 @@ var _ = Describe("Provision", func() {
 		It(
 			"Should have created all built-in roles during OpenRoles",
 			func(ctx SpecContext) {
-				for _, name := range []string{"Owner", "Engineer", "Driver", "Operator", "Viewer"} {
+				for _, name := range []string{"Owner", "Engineer", "Managing Core", "Driver", "Operator", "Viewer"} {
 					var r role.Role
 					Expect(
 						rbacSvc.Role.NewRetrieve().
@@ -46,7 +46,7 @@ var _ = Describe("Provision", func() {
 			},
 		)
 		It("Should have created policies for each role", func(ctx SpecContext) {
-			for _, name := range []string{"Owner", "Engineer", "Driver", "Operator", "Viewer"} {
+			for _, name := range []string{"Owner", "Engineer", "Managing Core", "Driver", "Operator", "Viewer"} {
 				var r role.Role
 				Expect(
 					rbacSvc.Role.NewRetrieve().

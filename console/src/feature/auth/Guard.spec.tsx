@@ -913,7 +913,7 @@ describe("connection guard permissions", () => {
     );
   };
 
-  it.each(["Owner", "Engineer", "Operator", "Viewer", "Driver"])(
+  it.each(["Owner", "Engineer", "Managing Core", "Operator", "Viewer", "Driver"])(
     "should render the workspace for the %s role",
     async (roleName) => {
       const client = createTestClient();

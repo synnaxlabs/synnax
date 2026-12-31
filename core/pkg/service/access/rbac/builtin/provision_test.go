@@ -272,17 +272,35 @@ var _ = Describe("Provision", func() {
 		),
 	)
 
+	It("Should let a Managing Core change only the version of the built-in objects",
+		func(ctx SpecContext) {
+			provision(ctx)
+			var policies []policy.Policy
+			Expect(policySvc.NewRetrieve().
+				Where(policy.MatchNames("Managing Core Update Access")).
+				Entries(&policies).
+				Exec(ctx, db)).To(Succeed())
+			Expect(policies).To(HaveLen(1))
+			Expect(policies[0].Objects).To(Equal(
+				[]resource.ID{{Type: resource.TypeBuiltin, Key: "version"}},
+			))
+			Expect(policies[0].Actions).To(Equal(
+				[]access.Action{access.ActionUpdate},
+			))
+		})
+
 	It("Should keep the same keys when it runs again", func(ctx SpecContext) {
 		Expect(provision(ctx)).To(Equal(provision(ctx)))
 	})
 
 	It("Should give each built-in role its fixed key", func(ctx SpecContext) {
 		Expect(provision(ctx)).To(Equal(builtin.ProvisionResult{
-			OwnerKey:    uuid.MustParse("541d8eee-3b70-4b3c-9189-5062523b2634"),
-			EngineerKey: uuid.MustParse("4381e241-060d-4358-801e-3a3e27274e99"),
-			OperatorKey: uuid.MustParse("59b561d4-0e9c-4d72-a03b-74a548ce8013"),
-			DriverKey:   uuid.MustParse("09dc679b-8466-4e90-ad26-a3698e05cf97"),
-			ViewerKey:   uuid.MustParse("9a658a70-f1d8-4316-be24-c8d3478d9bcc"),
+			OwnerKey:        uuid.MustParse("541d8eee-3b70-4b3c-9189-5062523b2634"),
+			EngineerKey:     uuid.MustParse("4381e241-060d-4358-801e-3a3e27274e99"),
+			ManagingCoreKey: uuid.MustParse("e5bd866c-5ea7-4d57-9ed6-5d4ac9e1d9e5"),
+			OperatorKey:     uuid.MustParse("59b561d4-0e9c-4d72-a03b-74a548ce8013"),
+			DriverKey:       uuid.MustParse("09dc679b-8466-4e90-ad26-a3698e05cf97"),
+			ViewerKey:       uuid.MustParse("9a658a70-f1d8-4316-be24-c8d3478d9bcc"),
 		}))
 		for _, b := range builtin.Roles() {
 			b.Role.Handle = handle.From(b.Role.Name, "")
