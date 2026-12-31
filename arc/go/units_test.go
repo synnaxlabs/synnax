@@ -64,6 +64,8 @@ var _ = Describe("Units of channels", func() {
 		Entry("from a channel", "p_psi -> out_bar", bar),
 		Entry("from a calculation", "p_psi * 2.0 -> out_bar", 2*bar),
 		Entry("from a literal", "p_psi -> 50psi -> out_bar", bar),
+		Entry("from a sum that starts with a literal in the other unit",
+			"1bar + p_psi + p_psi -> out_bar", 1+2*bar),
 		Entry("from an average", "import math\np_psi -> math.avg() -> out_bar", bar),
 		Entry("from a function output",
 			"func f(v f64 psi) f64 psi { return v }\np_psi -> f(v=p_psi) -> out_bar",
