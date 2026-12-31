@@ -216,6 +216,7 @@ const List = ({ sections, unavailable, term, keys }: ListProps): ReactElement =>
  */
 export const Sheet = (): ReactElement => {
   const ctx = Shortcut.useContext();
+  const [opening, setOpening] = useState(false);
   const [visible, setVisible] = useState(false);
   const [sections, setSections] = useState<Section[]>([]);
   const [unavailable, setUnavailable] = useState<Section[]>([]);
@@ -230,17 +231,20 @@ export const Sheet = (): ReactElement => {
     close();
     ctx.run(Settings.OPEN_KEYBOARD_COMMAND);
   };
-  // The sheet reads the keys at the moment it opens, before it takes the focus.
   Shortcut.useCommand(Command.SHEET_COMMAND, () => {
-    if (visible) {
-      close();
-      return;
-    }
+    if (visible) close();
+    else setOpening(true);
+  });
+  // The command palette still holds the focus when it runs the command. It has given
+  // the focus back by the time of this effect, and the sheet has not taken it yet.
+  useEffect(() => {
+    if (!opening) return;
+    setOpening(false);
     setEditable(ctx.available(Settings.OPEN_KEYBOARD_COMMAND));
     setSections(collect(ctx, getGestures()));
     setUnavailable(collectUnavailable(ctx));
     setVisible(true);
-  });
+  }, [opening]);
   const { term, keys } = search.props;
   return (
     <Dialog.Frame
