@@ -162,8 +162,7 @@ func putValue(dst []byte, density int, v uint64) {
 // layout.
 func (n *nodeImpl) runBatch(ctx node.Context, count int64, stamps sampleStamps) bool {
 	b := n.batch
-	out := n.Output(0)
-	if int(out.DataType.Density()) != b.outDensity || !n.markVarying() {
+	if int(n.scratch[0].DataType.Density()) != b.outDensity || !n.markVarying() {
 		return false
 	}
 	total := uint64(count)
@@ -179,13 +178,14 @@ func (n *nodeImpl) runBatch(ctx node.Context, count int64, stamps sampleStamps) 
 				n.ir.Key,
 				count,
 			))
+			n.clearOutputs()
 			return true
 		}
 	}
-	outTime := n.OutputTime(0)
+	outTime := n.scratchTime[0]
 	if stamps.clock {
 		for i := range count {
-			setValueAt(*outTime, int(i), stamps.at(i))
+			setValueAt(outTime, int(i), stamps.at(i))
 		}
 	} else {
 		copy(outTime.Data, stamps.input.Data)
@@ -262,6 +262,6 @@ func (n *nodeImpl) callSlice(ctx node.Context, start, count uint64) error {
 		return trapCause(err)
 	}
 	outBytes := count * uint64(b.outDensity)
-	copy(n.Output(0).Data[start*uint64(b.outDensity):], n.region(count)[:outBytes])
+	copy(n.scratch[0].Data[start*uint64(b.outDensity):], n.region(count)[:outBytes])
 	return nil
 }

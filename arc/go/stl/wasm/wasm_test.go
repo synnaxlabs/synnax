@@ -744,6 +744,88 @@ var _ = Describe("WASM", func() {
 				).To(Equal([]int64{50, 100, 150}))
 			},
 		)
+
+		Describe("Outputs that a run does not write", func() {
+			var (
+				h    *testHarness
+				n    node.Node
+				send func(...int64) set.Set[string]
+			)
+			BeforeEach(func(ctx SpecContext) {
+				h = newTextHarness(ctx, `
+func split() {x i64} (high i64, low i64, label str) {
+	y := 100 / x
+	if x > 5 {
+		high = y
+		label = f"{y}"
+	} else {
+		low = y
+	}
+}
+x -> split() -> {high: high, low: low, label: label}
+`, []symbol.Symbol{
+					{
+						Name: "x",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.I64()),
+						ID:   100,
+					},
+					{
+						Name: "high",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.I64()),
+						ID:   101,
+					},
+					{
+						Name: "low",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.I64()),
+						ID:   102,
+					},
+					{
+						Name: "label",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.String()),
+						ID:   103,
+					},
+				},
+					channels.Digest{Key: 100, DataType: telem.Int64T},
+					channels.Digest{Key: 101, DataType: telem.Int64T},
+					channels.Digest{Key: 102, DataType: telem.Int64T},
+					channels.Digest{Key: 103, DataType: telem.StringT},
+				)
+				DeferCleanup(h.Close)
+				n = h.CreateNode(ctx, "split_0")
+				send = func(values ...int64) set.Set[string] {
+					h.SetInput(
+						"on_x_0",
+						0,
+						telem.NewSeriesV(values...),
+						stamps(int64(len(values))),
+					)
+					return h.NextChanged(ctx, n, "split_0")
+				}
+			})
+
+			It("Should keep the last value of each", func() {
+				Expect(send(10, 20)).To(HaveLen(2))
+				Expect(send(2)).To(Equal(set.New("low")))
+				Expect(h.Output("split_0", 0)).To(MatchSeriesDataV[int64](10, 5))
+				Expect(h.OutputTime("split_0", 0).Len()).To(Equal(int64(2)))
+				Expect(h.Output("split_0", 1)).To(MatchSeriesDataV[int64](50))
+				Expect(h.Output("split_0", 2)).To(MatchSeriesDataV("10", "5"))
+			})
+
+			It("Should not give a reader the samples before a trap", func() {
+				send(10)
+				held := h.Output("split_0", 0)
+				Expect(send(20, 0)).To(BeEmpty())
+				Expect(h.Errors()).To(HaveLen(1))
+				Expect(held).To(MatchSeriesDataV[int64](10))
+				Expect(h.Output("split_0", 0).Len()).To(BeZero())
+				Expect(h.Output("split_0", 2).Len()).To(BeZero())
+			})
+		})
 	})
 
 	Describe("Runtime Operations - ProgramState Persistence", func() {

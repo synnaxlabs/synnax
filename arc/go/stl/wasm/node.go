@@ -72,12 +72,14 @@ type nodeImpl struct {
 	// series.
 	handleOutputs []bool
 	seriesOutputs []bool
-	// packed holds the samples of each handle output in this cycle, in the layout of
-	// a variable-length series. It swaps with the data of the output at the end.
-	packed   [][]byte
-	strings  *stlstrings.ProgramState
-	series   *stlseries.ProgramState
-	channels *stlchannels.ProgramState
+	// scratch and scratchTime hold the samples and stamps of each output in this cycle.
+	// They swap with those of the output at the end, so an output that a run does not
+	// write keeps its last value.
+	scratch     []telem.Series
+	scratchTime []telem.Series
+	strings     *stlstrings.ProgramState
+	series      *stlseries.ProgramState
+	channels    *stlchannels.ProgramState
 	// batch is nil when the node's signature does not admit vectorization.
 	batch        *batchCall
 	inputsJoined bool
@@ -165,7 +167,7 @@ func (n *nodeImpl) Next(ctx node.Context) {
 	for j := range n.offsets {
 		n.offsets[j] = 0
 	}
-	n.resizeOutputs(maxLength)
+	n.resizeScratch(maxLength)
 	n.copyInputBounds(longestInputIdx)
 	// Dispatcher drivers alternate; no input's time is honest, so stamp the clock.
 	stamps := sampleStamps{clock: longestInputIdx < 0 || n.selIdx >= 0}
@@ -293,18 +295,19 @@ func (n *nodeImpl) longestInput() (int64, int) {
 	return maxLength, longestInputIdx
 }
 
-// resizeOutputs pre-sizes numeric outputs so setValueAt can do fixed-stride writes per
-// sample. A handle output has a variable length, so its samples go to an empty buffer.
-func (n *nodeImpl) resizeOutputs(maxLength int64) {
+// resizeScratch pre-sizes the scratch of each numeric output so setValueAt can do
+// fixed-stride writes per sample. A handle output has a variable length, so its samples
+// go to an empty buffer.
+func (n *nodeImpl) resizeScratch(maxLength int64) {
 	for i := range n.ir.Outputs {
+		scratch := &n.scratch[i]
+		scratch.DataType = n.Output(i).DataType
 		if n.handleOutputs[i] {
-			n.packed[i] = n.packed[i][:0]
+			scratch.Data = scratch.Data[:0]
 		} else {
-			out := n.Output(i)
-			*out = out.Resized(maxLength)
+			*scratch = scratch.Resized(maxLength)
 		}
-		outTime := n.OutputTime(i)
-		*outTime = outTime.Resized(maxLength)
+		n.scratchTime[i] = n.scratchTime[i].Resized(maxLength)
 	}
 }
 
@@ -341,10 +344,10 @@ func (n *nodeImpl) setOutputBounds(
 	timeRange telem.TimeRange,
 ) {
 	for i := range n.ir.Outputs {
-		n.Output(i).Alignment = alignment
-		n.Output(i).TimeRange = timeRange
-		n.OutputTime(i).Alignment = alignment
-		n.OutputTime(i).TimeRange = timeRange
+		n.scratch[i].Alignment = alignment
+		n.scratch[i].TimeRange = timeRange
+		n.scratchTime[i].Alignment = alignment
+		n.scratchTime[i].TimeRange = timeRange
 	}
 }
 
@@ -398,9 +401,7 @@ func (n *nodeImpl) runSamples(
 				i,
 				maxLength,
 			))
-			for j := range n.offsets {
-				n.offsets[j] = 0
-			}
+			n.clearOutputs()
 			return true
 		}
 		n.strings.Release(strs)
@@ -472,9 +473,9 @@ func (n *nodeImpl) appendResults(
 			}
 			appended.add(n.seriesOutputs[j], size)
 		} else {
-			setValueAt(*n.Output(j), n.offsets[j], value.Value)
+			setValueAt(n.scratch[j], n.offsets[j], value.Value)
 		}
-		setValueAt(*n.OutputTime(j), n.offsets[j], ts)
+		setValueAt(n.scratchTime[j], n.offsets[j], ts)
 		n.offsets[j]++
 	}
 }
@@ -482,41 +483,50 @@ func (n *nodeImpl) appendResults(
 // packResult appends a copy of the value of handle to the samples of handle output i.
 // It returns the bytes of the value, and false when no value has the handle.
 func (n *nodeImpl) packResult(i int, handle uint32) (int, bool) {
+	packed := &n.scratch[i].Data
 	if n.seriesOutputs[i] {
 		s, ok := n.series.Get(handle)
 		if !ok {
 			return 0, false
 		}
-		n.packed[i] = telem.ByteOrder.AppendUint32(n.packed[i], uint32(len(s.Data)))
-		n.packed[i] = append(n.packed[i], s.Data...)
+		*packed = telem.ByteOrder.AppendUint32(*packed, uint32(len(s.Data)))
+		*packed = append(*packed, s.Data...)
 		return len(s.Data), true
 	}
 	s, ok := n.strings.Get(handle)
 	if !ok {
 		return 0, false
 	}
-	n.packed[i] = telem.ByteOrder.AppendUint32(n.packed[i], uint32(len(s)))
-	n.packed[i] = append(n.packed[i], s...)
+	*packed = telem.ByteOrder.AppendUint32(*packed, uint32(len(s)))
+	*packed = append(*packed, s...)
 	return len(s), true
 }
 
-func (n *nodeImpl) emitOutputs(ctx node.Context) {
+// clearOutputs empties each output after a trap, so a call that takes one as an
+// argument does not run on an earlier value. A reader can still hold the last data, so
+// the next run must not reuse it.
+func (n *nodeImpl) clearOutputs() {
 	for j := range n.ir.Outputs {
-		out := n.Output(j)
-		switch {
-		case !n.handleOutputs[j]:
-			*out = out.Resized(int64(n.offsets[j]))
-		case n.offsets[j] > 0:
-			out.Data, n.packed[j] = n.packed[j], out.Data
-		default:
-			// A reader can still hold the last data, so the next run must not reuse it.
-			out.Data = nil
+		n.offsets[j] = 0
+		n.Output(j).Data = nil
+		n.OutputTime(j).Data = nil
+	}
+}
+
+// emitOutputs gives each output that the run wrote its new samples.
+func (n *nodeImpl) emitOutputs(ctx node.Context) {
+	for j, count := range n.offsets {
+		if count == 0 {
+			continue
 		}
-		outTime := n.OutputTime(j)
-		*outTime = outTime.Resized(int64(n.offsets[j]))
-		if n.offsets[j] > 0 {
-			n.Emit(ctx, j)
+		out, outTime := n.Output(j), n.OutputTime(j)
+		if !n.handleOutputs[j] {
+			n.scratch[j] = n.scratch[j].Resized(int64(count))
 		}
+		n.scratchTime[j] = n.scratchTime[j].Resized(int64(count))
+		*out, n.scratch[j] = n.scratch[j], *out
+		*outTime, n.scratchTime[j] = n.scratchTime[j], *outTime
+		n.Emit(ctx, j)
 	}
 }
 
