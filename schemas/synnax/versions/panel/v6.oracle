@@ -36,7 +36,7 @@ Panel struct extends v5.Panel {
             names the panel in files, links, and scripts. It is unique in its project.
         """
     }
-    name  resource.Name {
+    name   resource.Name {
         @doc value           "is a human-readable name for the panel."
         @validate min_length 1
     }
