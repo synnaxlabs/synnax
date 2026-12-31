@@ -307,6 +307,15 @@ func (s *sender) statusOf(
 	return stat, err
 }
 
+// loseStatus waits until the link with key has no status of its copies.
+func (s *sender) loseStatus(ctx context.Context, key link.Key) {
+	GinkgoHelper()
+	Eventually(func() error {
+		_, err := s.statusOf(ctx, key)
+		return err
+	}).WithTimeout(10 * time.Second).Should(MatchError(query.ErrNotFound))
+}
+
 // writerOf returns the key of the writer that has control on to of the copy of key.
 func (s *sender) writerOf(
 	ctx context.Context,
@@ -1142,9 +1151,7 @@ var _ = Describe("Copy", func() {
 			ctx SpecContext,
 		) {
 			here.apply(ctx, policies{Destination: replication.Destination{Link: line}})
-			Eventually(here.statusOf).WithArguments(ctx, line).
-				WithTimeout(10 * time.Second).
-				Error().Should(MatchError(query.ErrNotFound))
+			here.loseStatus(ctx, line)
 			here.apply(ctx, everything())
 			here.store(ctx, keys, 5)
 			here.arrive(ctx, other, keys[1:], 1, 2, 5)
@@ -1205,10 +1212,61 @@ var _ = Describe("Copy", func() {
 			))
 		})
 
+		It("Should not come back with a save from the same time", func(
+			ctx SpecContext,
+		) {
+			keys := here.channels(ctx, nil, "p_01")
+			here.store(ctx, keys, 1)
+			here.apply(ctx, everything())
+			here.arrive(ctx, other, keys, 1)
+			// No policy starts a new progress then.
+			here.apply(ctx, policies{Destination: replication.Destination{Link: line}})
+			here.loseStatus(ctx, line)
+			const saves = 8
+			done := make(chan error, saves+1)
+			Expect(here.DB.WithTx(ctx, func(gorp.Tx) error {
+				for range saves {
+					go func() { done <- here.runtime.ReadBack(ctx, line, nil) }()
+				}
+				go func() { done <- here.runtime.CopyAgain(ctx, line) }()
+				Consistently(done).WithTimeout(300 * time.Millisecond).
+					ShouldNot(Receive())
+				return nil
+			})).To(Succeed())
+			for range saves + 1 {
+				Eventually(done).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
+			}
+			Expect(here.memories(ctx)).To(BeZero())
+		})
 		It("Should fail while it cannot tell which Core it is", func(ctx SpecContext) {
 			Expect(here.runtime.CopyAgain(ctx, here.LinkDown(ctx, "Core C"))).
 				To(MatchError(link.ErrDown))
 		})
+	})
+
+	It("Should let every commit go on when a link goes while its progress saves", func(
+		ctx SpecContext,
+	) {
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1)
+		here.apply(ctx, everything())
+		here.arrive(ctx, other, keys, 1)
+		saved, deleted := make(chan error, 1), make(chan error, 1)
+		go func() {
+			defer GinkgoRecover()
+			deleted <- here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				go func() { saved <- here.runtime.ReadBack(ctx, line, nil) }()
+				// The save now waits for this transaction.
+				Consistently(saved).WithTimeout(500 * time.Millisecond).
+					ShouldNot(Receive())
+				return here.Link.NewWriter(tx).Delete(ctx, line)
+			})
+		}()
+		Eventually(deleted).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
+		Eventually(saved).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
+		Eventually(here.memories).WithArguments(ctx).
+			WithTimeout(10 * time.Second).
+			Should(BeZero())
 	})
 
 	Describe("The status", func() {
@@ -1701,6 +1759,58 @@ var _ = Describe("Copy", func() {
 					Should(HaveField("Variant", status.VariantSuccess))
 			},
 		)
+	})
+
+	Describe("What this Core loses while a policy leaves the channel out", func() {
+		// The samples at 1 s, 2 s, and 8 s are gone here, so storage does not report
+		// the one at 5 s as late.
+		replaceAll := func(ctx SpecContext, keys channel.Keys) {
+			GinkgoHelper()
+			Expect(here.Framer.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).
+				To(Succeed())
+			here.store(ctx, keys, 5)
+		}
+
+		It("Should not hide a new sample from a copy that still works", func(
+			ctx SpecContext,
+		) {
+			here.isSlow = true
+			here.reopen(ctx)
+			keys := here.channels(ctx, nil, "p_01", "p_02")
+			here.store(ctx, keys, 1, 2, 8)
+			here.apply(ctx, everything())
+			here.arrive(ctx, other, keys, 1, 2, 8)
+			here.settle(ctx, keys, 8)
+			here.apply(ctx, everything().except(channel.ResourceID(keys[0])))
+			By("Waiting until the policies are read again")
+			third := testutil.Serve(ctx, "Core C")
+			here.apply(ctx, only(
+				here.linkTo(ctx, third, "Core C"), channel.ResourceID(keys[1]),
+			))
+			here.arrive(ctx, third, keys[1:], 1, 2, 8)
+			replaceAll(ctx, keys[:1])
+			here.arrive(ctx, other, keys[:1], 1, 2, 5, 8)
+		})
+
+		It("Should not hide a new sample from the copy that starts next", func(
+			ctx SpecContext,
+		) {
+			keys := here.channels(ctx, nil, "p_01", "p_02")
+			here.store(ctx, keys, 1, 2, 8)
+			w := MustOpen(here.openWriter(ctx, keys))
+			MustSucceed(w.Write(secondsFrame(w, keys, 9)))
+			here.apply(ctx, everything())
+			here.arrive(ctx, other, keys, 1, 2, 8, 9)
+			here.settle(ctx, keys, 9)
+			Expect(w.Close()).To(Succeed())
+			here.apply(ctx, everything().except(channel.ResourceID(keys[0])))
+			Eventually(here.writerOf).WithArguments(ctx, other, keys[0]).
+				WithTimeout(10 * time.Second).
+				Should(BeEmpty())
+			replaceAll(ctx, keys[:1])
+			here.apply(ctx, everything())
+			here.arrive(ctx, other, keys[:1], 1, 2, 5, 8, 9)
+		})
 	})
 
 	Describe("Deletes here", func() {

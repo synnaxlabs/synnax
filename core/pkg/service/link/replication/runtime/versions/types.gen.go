@@ -15,8 +15,10 @@ import "github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/versio
 
 // Position is how far a copy has reached on some channels.
 type Position = v0.Position
+
 // Span is a span of time of some channels.
 type Span = v0.Span
+
 // Memory is what this Core knows of its copies on one other Core. Only the Core writes
 // it, and it goes with the link, not with the last policy. Without it, this Core asks
 // the other one what it holds and sends the rest, also what a person deleted there.

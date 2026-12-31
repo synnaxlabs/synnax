@@ -368,7 +368,7 @@ func (r *Runtime) cover(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			p.coverage.set(set.New(lo.Map(
+			p.coverage.Set(gorp.SeqOf(snap), set.New(lo.Map(
 				res.Copied,
 				func(c replication.Copied, _ int) channel.Key { return c.Key() },
 			)...))
@@ -397,10 +397,23 @@ func (r *Runtime) links(ctx context.Context) (set.Set[link.Key], error) {
 	if err != nil {
 		return nil, err
 	}
+	var asked []link.Key
 	for _, p := range r.progress.all() {
-		if key, asked := p.asksBack(); asked {
-			links.Add(key)
+		if key, ok := p.asksBack(); ok {
+			asked = append(asked, key)
 		}
+	}
+	// A link can be gone since the last save of its progress.
+	var stored []link.Link
+	if err = r.cfg.Link.NewRetrieve().
+		Where(link.MatchKeys(asked...)).
+		SkipMissingKeys().
+		Entries(&stored).
+		Exec(ctx, r.cfg.DB); err != nil {
+		return nil, err
+	}
+	for _, l := range stored {
+		links.Add(l.Key)
 	}
 	return links, nil
 }
@@ -446,11 +459,11 @@ func (r *Runtime) openWorkers(ctx context.Context, links set.Set[link.Key]) {
 }
 
 // ReadBack brings back the samples in tr that the Core at the other end of the link
-// with
-// key holds and this Core does not, also without a policy. It takes each copy there of
-// a channel of this Core, and goes on after a restart. A nil tr ends a read-back. It
-// returns an error that wraps link.ErrDown when this Core has copied nothing over the
-// link yet and the link is down, and validate.ErrValidation when tr is empty.
+// with key holds and this Core does not, also without a policy. It takes each copy
+// there of a channel of this Core, and goes on after a restart. A nil tr ends a
+// read-back. It returns an error that wraps link.ErrDown when this Core has copied
+// nothing over the link yet and the link is down, and validate.ErrValidation when tr is
+// empty.
 func (r *Runtime) ReadBack(
 	ctx context.Context,
 	key link.Key,
@@ -522,11 +535,14 @@ func (r *Runtime) CopyAgain(ctx context.Context, key link.Key) error {
 		if there, err = r.identify(ctx, key); err != nil {
 			return err
 		}
-		if other, held := r.progress.find(there); held && !other.isOf(key) &&
-			!other.isFree() {
-			return errors.Wrap(
-				validate.ErrValidation, "another link copies to the same Core",
-			)
+		if other, held := r.progress.find(there); held {
+			// The link of the progress can be gone since the last save.
+			other.save(ctx)
+			if !other.isOf(key) && !other.isFree() {
+				return errors.Wrap(
+					validate.ErrValidation, "another link copies to the same Core",
+				)
+			}
 		}
 	}
 	r.closeWorker(key)

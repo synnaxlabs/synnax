@@ -21,7 +21,7 @@ import (
 func TestReadback(t *testing.T) {
 	RegisterFailHandler(Fail)
 	msgpack.RegisterUUID()
-	RunSpecs(t, "Link Copy Readback Suite", SuiteConfig())
+	RunSpecs(t, "Replication Readback Suite", SuiteConfig())
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

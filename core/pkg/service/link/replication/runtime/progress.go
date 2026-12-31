@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/coverage"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/engine"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/ranges"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -120,21 +121,16 @@ func (r *registry) readable(there uuid.UUID) error {
 // forget deletes what this Core knows of the Core with cluster key there, also when it
 // cannot read that. Nothing may copy to that Core meanwhile.
 func (r *registry) forget(ctx context.Context, there uuid.UUID) error {
-	if err := r.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		if err := gorp.WrapWriter[uuid.UUID, *Memory](
-			tx,
-		).Delete(ctx, there); err != nil {
-			return err
-		}
-		return r.ranges.Erase(ctx, tx, there)
-	}); err != nil {
+	if err := r.ranges.Forget(ctx, there); err != nil {
 		return err
 	}
-	r.ranges.Forget(there)
+	// The progress stays the same object, since a save can hold it.
+	if err := r.at(there).forget(ctx); err != nil {
+		return err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.unread, there)
-	delete(r.byCore, there)
 	return nil
 }
 
@@ -208,7 +204,7 @@ func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
 	case framer.HistoryDeleted:
 		end := r.cfg.Channel.End(c.Key)
 		for _, p := range r.all() {
-			if p.coverage.lose(c.Key, c.TimeRange, end, true) {
+			if p.coverage.Lose(c.Key, c.TimeRange, end, true) {
 				p.unsaved.Store(true)
 			}
 			p.sinceAsk.Add(c.Key, c.TimeRange, end)
@@ -220,7 +216,7 @@ func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
 			return
 		}
 		for _, p := range r.all() {
-			if p.coverage.lose(c.Key, c.TimeRange, end, false) {
+			if p.coverage.Lose(c.Key, c.TimeRange, end, false) {
 				p.unsaved.Store(true)
 			}
 		}
@@ -228,21 +224,21 @@ func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
 	}
 }
 
-// onCommit ends the progress of each link that c deleted. After a change of a policy,
-// no
-// delete crosses until the Runtime has read the policies. It runs in the commit, so it
-// does no I/O.
+// onCommit makes the next save look whether the link of each progress is gone, once c
+// deleted a link. After a change of a policy, no delete crosses until the Runtime has
+// read the policies. It runs in the commit, and a save waits in its own commit for this
+// one, so it takes no lock that anything holds over a transaction.
 func (r *registry) onCommit(_ context.Context, c gorp.Commit) {
 	for ch := range r.cfg.Link.Changes(c) {
 		if ch.Kind == gorp.ChangeDelete {
 			for _, p := range r.all() {
-				p.end(ch.Key)
+				p.unsaved.Store(true)
 			}
 		}
 	}
 	for range r.cfg.Replication.Changes(c) {
 		for _, p := range r.all() {
-			p.coverage.doubt()
+			p.coverage.Doubt(c.Seq)
 		}
 		return
 	}
@@ -281,14 +277,16 @@ type progress struct {
 	fills    *late.Fills
 	deletes  *engine.Deletes
 	// coverage puts what leaves this Core in deletes.
-	coverage *coverage
+	coverage *coverage.Coverage
 	// sinceAsk holds the deletes here since a person asked for a read-back, while the
 	// other Core keeps what is deleted here. It makes none of them, and no save holds
 	// them.
 	sinceAsk *engine.Deletes
 	// unsaved is set while a change waits for the next save of the registry.
 	unsaved atomic.Bool
-	// mu is taken before a transaction or a snapshot of the DB, never inside one.
+	// mu is taken before a transaction or a snapshot of the DB, never inside one, nor
+	// in
+	// a call for a commit.
 	mu sync.Mutex
 	// memory holds the link, the start, the store, and the pairs of projects. The other
 	// fields hold the rest.
@@ -307,13 +305,8 @@ type progress struct {
 	// keepsDeleted is true when the other Core makes no deletes. The deletes then only
 	// move the positions back.
 	keepsDeleted bool
-	// ended is true once the link is deleted. The next save deletes the progress.
-	ended bool
 	// engine is the engine that copies, and nil while the link does not work.
 	engine *engine.Engine
-	// counted is engine.State.Counted as of the last save. While it is false, the
-	// positions and the late data can leave out older samples.
-	counted bool
 	// onAsk ends the read-back that works when a person asks for another one.
 	onAsk func()
 	// back says how the last read-back goes.
@@ -332,7 +325,7 @@ func newProgress(
 		memory:    Memory{Core: there},
 		fills:     late.NewFills(maxFills),
 		deletes:   deletes,
-		coverage:  newCoverage(deletes),
+		coverage:  coverage.New(deletes),
 		sinceAsk:  engine.NewDeletes(),
 		positions: make(map[channel.Key]telem.TimeStamp),
 		deleted:   make(set.Set[channel.Key]),
@@ -378,6 +371,7 @@ func (p *progress) trackLocked() {
 	keys := channel.Keys(slices.Collect(maps.Keys(p.positions)))
 	p.fills.Track(keys)
 	p.deletes.Track(keys)
+	p.coverage.Track(keys)
 	if !p.keepsDeleted || p.memory.ReadBack == nil {
 		keys = nil
 	}
@@ -408,7 +402,6 @@ func (p *progress) claim(
 		p.forgetLocked()
 	}
 	start := p.memory.Start
-	p.ended = false
 	p.memory.Link, p.memory.Start = key, d.From
 	if p.keepsDeleted && !d.KeepDeleted {
 		// The copies also keep what this Core deleted until now.
@@ -430,14 +423,14 @@ func (p *progress) claim(
 func (p *progress) isOf(key link.Key) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.memory.Link == key && !p.ended
+	return p.memory.Link == key
 }
 
 // isFree reports whether the progress has no link.
 func (p *progress) isFree() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.memory.Link == (link.Key{}) || p.ended
+	return p.memory.Link == (link.Key{})
 }
 
 // core returns the cluster key of the other Core.
@@ -447,12 +440,13 @@ func (p *progress) core() uuid.UUID {
 	return p.memory.Core
 }
 
-// end makes the next save delete the progress when it is that of the link with key.
+// end makes the progress hold nothing when it is that of the link with key. The next
+// save deletes what is stored of it.
 func (p *progress) end(key link.Key) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.memory.Link == key {
-		p.ended = true
+		p.forgetLocked()
 		p.unsaved.Store(true)
 	}
 }
@@ -473,8 +467,22 @@ func (p *progress) forgetLocked() {
 	clear(p.deleted)
 	clear(p.lost)
 	clear(p.left)
-	p.back = ""
+	p.refusedUnits, p.back = nil, ""
 	p.trackLocked()
+}
+
+// forget deletes the progress. Nothing may copy meanwhile.
+func (p *progress) forget(ctx context.Context) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		// This also deletes a damaged record, since it does not read it.
+		return gorp.WrapWriter[uuid.UUID, *Memory](tx).Delete(ctx, p.memory.Core)
+	}); err != nil {
+		return err
+	}
+	p.forgetLocked()
+	return nil
 }
 
 // askBack makes the samples in tr the ones to read back. A nil tr ends a read-back.
@@ -500,7 +508,7 @@ func (p *progress) linkKey() link.Key {
 func (p *progress) asksBack() (link.Key, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.memory.Link, p.memory.ReadBack != nil && !p.ended
+	return p.memory.Link, p.memory.ReadBack != nil
 }
 
 // backText says how the last read-back goes. It is empty without one.
@@ -675,11 +683,11 @@ func (p *progress) begin(pairs map[project.Key]project.Key, added []copied) {
 	p.trackLocked()
 }
 
-// cover makes here the channels that a policy covers.
-func (p *progress) cover(here []copied) {
-	p.coverage.set(set.New(lo.Map(here, func(c copied, _ int) channel.Key {
-		return c.Key()
-	})...))
+// cover makes the channels of from those that a policy covers.
+func (p *progress) cover(from *placement) {
+	p.coverage.Set(from.seq, set.New(lo.Map(
+		from.here, func(c copied, _ int) channel.Key { return c.Key() },
+	)...))
 }
 
 // findDeleted finds the copied channels whose copy is not among copies any more.
@@ -694,42 +702,58 @@ func (p *progress) findDeleted(copies map[channel.Key]thereChannel) {
 	}
 }
 
-// start returns the positions for an engine to go on from.
+// start returns the positions of the channels that an engine copies from now on, with
+// each loss until now. Those after it are in the deletes.
 func (p *progress) start() map[channel.Key]telem.TimeStamp {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return maps.Clone(p.positions)
+	copying := set.New(lo.Filter(
+		lo.Keys(p.positions),
+		func(key channel.Key, _ int) bool { return !p.left.Contains(key) },
+	)...)
+	p.goBackLocked(p.coverage.StartCopy(copying))
+	p.goBackLocked(p.deletes.Ends())
+	return lo.PickBy(p.positions, func(key channel.Key, _ telem.TimeStamp) bool {
+		return copying.Contains(key)
+	})
 }
 
 // follow makes the progress that of e until stop, which saves it.
 func (p *progress) follow(e *engine.Engine) (stop func(context.Context)) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.engine, p.counted = e, false
+	p.engine = e
 	return func(ctx context.Context) {
 		p.save(ctx)
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		p.engine = nil
+		p.coverage.StopCopy()
 	}
+}
+
+// locateLocked makes the positions those of now. p.mu must be held.
+func (p *progress) locateLocked() {
+	// The ends come first: the state holds those of the deletes that the engine made
+	// since.
+	ends := p.deletes.Ends()
+	if p.engine != nil {
+		maps.Copy(p.positions, p.engine.State().Positions)
+	}
+	p.goBackLocked(ends)
+	p.goBackLocked(p.coverage.TakeEnds())
 }
 
 // collectLocked puts what p and its engine hold now in the memory. p.mu must be held.
 func (p *progress) collectLocked() {
-	deletes, ends := p.deletes.All(), p.deletes.Ends()
+	deletes := p.deletes.All()
 	if p.keepsDeleted {
 		// The positions hold all that these deletes change.
 		deletes = nil
 	}
-	if p.engine != nil {
-		// The state comes before the late data, which then holds what the state left
-		// out.
-		state := p.engine.State()
-		p.counted = state.Counted
-		maps.Copy(p.positions, state.Positions)
-	}
-	p.goBackLocked(ends)
-	p.goBackLocked(p.coverage.takeEnds())
+	// The late data, which comes after the state of the engine, holds what the state
+	// left out.
+	p.locateLocked()
 	p.memory.Positions = toPositions(p.positions)
 	p.memory.Fills = toSpans(p.fills.All())
 	p.memory.Deletes = lo.FilterMap(
@@ -750,6 +774,7 @@ func (p *progress) save(ctx context.Context) {
 	// A change during the save sets unsaved again.
 	p.unsaved.Store(false)
 	p.collectLocked()
+	ended := false
 	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		// The link can go between its commit and the save.
 		exists, err := p.cfg.Link.NewRetrieve().
@@ -758,7 +783,7 @@ func (p *progress) save(ctx context.Context) {
 		if err != nil {
 			return err
 		}
-		if p.ended = !exists; p.ended {
+		if ended = !exists; ended {
 			if err = p.cfg.Status.NewWriter(tx).Delete(
 				ctx, StatusKey(p.memory.Link),
 			); err != nil {
@@ -778,7 +803,7 @@ func (p *progress) save(ctx context.Context) {
 		)
 		return
 	}
-	if p.ended {
+	if ended {
 		p.forgetLocked()
 	}
 }
@@ -889,15 +914,12 @@ func countWere(n int, noun string) string {
 }
 
 // owed returns the time of each channel of here that the other Core does not have yet.
-// A
-// channel that never reached it owes everything from the start on, and one whose copy a
-// person deleted there owes nothing.
+// A channel that never reached it owes everything from the start on, and one whose copy
+// a person deleted there owes nothing.
 func (p *progress) owed(here channel.Keys) map[channel.Key][]telem.TimeRange {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.engine != nil {
-		maps.Copy(p.positions, p.engine.State().Positions)
-	}
+	p.locateLocked()
 	owed := make(map[channel.Key][]telem.TimeRange, len(here))
 	for _, key := range here {
 		if p.deleted.Contains(key) {

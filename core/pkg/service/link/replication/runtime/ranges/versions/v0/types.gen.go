@@ -18,6 +18,7 @@ import (
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v6"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
+
 // Memory is what this Core knows of its ranges on one other Core. Only the Core writes
 // it, and it goes with the link. Without it, this Core sends each range again, also
 // those that a person deleted there.
@@ -27,24 +28,23 @@ type Memory struct {
 	// Link is the key of the link over which the ranges go.
 	Link link.Key `json:"link" msgpack:"link"`
 	// Store is the key of the store that held the samples of the other Core. That Core
-// has a new one, and can lack ranges of the progress, after it was rebuilt from a
-// backup.
+	// has a new one, and can lack ranges of the progress, after it was rebuilt from a
+	// backup.
 	Store string `json:"store" msgpack:"store"`
 	// Start is the time before which a range must have ended to stay here.
 	Start telem.TimeStamp `json:"start" msgpack:"start"`
 	// Walked is the last range of the first walk, which goes in the order of the keys.
-// Each range up to it that ends after start is on the other Core or in added.
-// Absent before the walk. The highest key means that the walk ended.
+	// Each range up to it that ends after start is on the other Core or in added.
+	// Absent before the walk. The highest key means that the walk ended.
 	Walked *ranger.Key `json:"walked,omitzero" msgpack:"walked,omitempty"`
 	// Sent are the other ranges that the other Core has got: those after walked, as new
-// ranges and parents do not wait for the walk, and those that ended before start,
-// such as a parent of a later range. This Core never makes one of them again, so
-// one that a person deletes there stays deleted.
+	// ranges and parents do not wait for the walk, and those that ended before start,
+	// such as a parent of a later range. This Core never makes one of them again, so
+	// one that a person deletes there stays deleted.
 	Sent []ranger.Key `json:"sent" msgpack:"sent"`
 	// Added are the ranges that the other Core has not got yet.
 	Added []ranger.Key `json:"added" msgpack:"added"`
 	// Changed are the ranges that changed here since the other Core got them, in their
-// name, times, color, labels, or metadata.
+	// name, times, color, labels, or metadata.
 	Changed []ranger.Key `json:"changed" msgpack:"changed"`
 }
-

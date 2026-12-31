@@ -387,7 +387,7 @@ func (w *worker) prepare(
 	); err != nil {
 		return target{}, err
 	}
-	to.progress.cover(p.here)
+	to.progress.cover(p)
 	held, err := there.holdings(ctx, id.StoreKey)
 	if err != nil {
 		return target{}, err

@@ -17,12 +17,12 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/x/encoding/orc"
-	"github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/ranges/versions/v0"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v6"
+	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
+	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -38,35 +38,35 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v0.Memory{
-Core: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-Link: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-Store: "test_3",
-Start: telem.TimeStamp(5),
-Walked: new(ranger.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
-Sent: []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")},
-Added: []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")},
-Changed: []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808")},
-}),
+				Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Link:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+				Store:   "test_3",
+				Start:   telem.TimeStamp(5),
+				Walked:  new(ranger.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+				Sent:    []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")},
+				Added:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")},
+				Changed: []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808")},
+			}),
 			Entry("zero values", v0.Memory{
-Core: uuid.Nil(),
-Link: uuid.Nil(),
-Store: "",
-Start: telem.TimeStamp(0),
-Walked: nil,
-Sent: []uuid.UUID{},
-Added: []uuid.UUID{},
-Changed: []uuid.UUID{},
-}),
+				Core:    uuid.Nil(),
+				Link:    uuid.Nil(),
+				Store:   "",
+				Start:   telem.TimeStamp(0),
+				Walked:  nil,
+				Sent:    []uuid.UUID{},
+				Added:   []uuid.UUID{},
+				Changed: []uuid.UUID{},
+			}),
 			Entry("empty collections", v0.Memory{
-Core: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-Link: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-Store: "test_3",
-Start: telem.TimeStamp(5),
-Walked: new(ranger.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
-Sent: []uuid.UUID{},
-Added: []uuid.UUID{},
-Changed: []uuid.UUID{},
-}),
+				Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Link:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+				Store:   "test_3",
+				Start:   telem.TimeStamp(5),
+				Walked:  new(ranger.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+				Sent:    []uuid.UUID{},
+				Added:   []uuid.UUID{},
+				Changed: []uuid.UUID{},
+			}),
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.Memory]()).To(Equal("replication_ranges_memory"))
@@ -77,15 +77,15 @@ Changed: []uuid.UUID{},
 
 func BenchmarkEncodeDecodeMemory(b *testing.B) {
 	seed := v0.Memory{
-Core: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-Link: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-Store: "test_3",
-Start: telem.TimeStamp(5),
-Walked: new(ranger.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
-Sent: []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")},
-Added: []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")},
-Changed: []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808")},
-}
+		Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Link:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+		Store:   "test_3",
+		Start:   telem.TimeStamp(5),
+		Walked:  new(ranger.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+		Sent:    []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")},
+		Added:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")},
+		Changed: []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808")},
+	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -104,15 +104,15 @@ Changed: []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808")},
 func FuzzDecodeMemory(f *testing.F) {
 	{
 		seed := v0.Memory{
-Core: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-Link: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-Store: "test_3",
-Start: telem.TimeStamp(5),
-Walked: new(ranger.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
-Sent: []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")},
-Added: []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")},
-Changed: []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808")},
-}
+			Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Link:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+			Store:   "test_3",
+			Start:   telem.TimeStamp(5),
+			Walked:  new(ranger.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+			Sent:    []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")},
+			Added:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")},
+			Changed: []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808")},
+		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -121,15 +121,15 @@ Changed: []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808")},
 	}
 	{
 		seed := v0.Memory{
-Core: uuid.Nil(),
-Link: uuid.Nil(),
-Store: "",
-Start: telem.TimeStamp(0),
-Walked: nil,
-Sent: []uuid.UUID{},
-Added: []uuid.UUID{},
-Changed: []uuid.UUID{},
-}
+			Core:    uuid.Nil(),
+			Link:    uuid.Nil(),
+			Store:   "",
+			Start:   telem.TimeStamp(0),
+			Walked:  nil,
+			Sent:    []uuid.UUID{},
+			Added:   []uuid.UUID{},
+			Changed: []uuid.UUID{},
+		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -138,15 +138,15 @@ Changed: []uuid.UUID{},
 	}
 	{
 		seed := v0.Memory{
-Core: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-Link: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-Store: "test_3",
-Start: telem.TimeStamp(5),
-Walked: new(ranger.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
-Sent: []uuid.UUID{},
-Added: []uuid.UUID{},
-Changed: []uuid.UUID{},
-}
+			Core:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Link:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+			Store:   "test_3",
+			Start:   telem.TimeStamp(5),
+			Walked:  new(ranger.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+			Sent:    []uuid.UUID{},
+			Added:   []uuid.UUID{},
+			Changed: []uuid.UUID{},
+		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

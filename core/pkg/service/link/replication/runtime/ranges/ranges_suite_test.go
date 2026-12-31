@@ -21,7 +21,7 @@ import (
 func TestRanges(t *testing.T) {
 	RegisterFailHandler(Fail)
 	msgpack.RegisterUUID()
-	RunSpecs(t, "Link Copy Ranges Suite", SuiteConfig())
+	RunSpecs(t, "Replication Ranges Suite", SuiteConfig())
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

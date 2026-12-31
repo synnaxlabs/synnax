@@ -25,7 +25,7 @@ var other testutil.Core
 func TestWriter(t *testing.T) {
 	RegisterFailHandler(Fail)
 	msgpack.RegisterUUID()
-	RunSpecs(t, "Link Copy Writer Suite", SuiteConfig())
+	RunSpecs(t, "Replication Writer Suite", SuiteConfig())
 }
 
 var _ = BeforeSuite(func(ctx SpecContext) {

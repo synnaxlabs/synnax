@@ -115,6 +115,22 @@ func (p *progress) forgetLocked() {
 	p.sending, p.problem = nil, ""
 }
 
+// forget deletes the progress, without a read of what the table holds.
+func (p *progress) forget(ctx context.Context) error {
+	p.saveMu.Lock()
+	defer p.saveMu.Unlock()
+	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return gorp.WrapWriter[uuid.UUID, *Memory](tx).Delete(ctx, p.there)
+	}); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.forgetLocked()
+	p.stored = false
+	return nil
+}
+
 // markLocked makes the registry save the progress. p.mu must be held.
 func (p *progress) markLocked() {
 	p.unsaved = true

@@ -21,7 +21,7 @@ import (
 func TestCopy(t *testing.T) {
 	RegisterFailHandler(Fail)
 	msgpack.RegisterUUID()
-	RunSpecs(t, "Link Copy Suite", SuiteConfig())
+	RunSpecs(t, "Replication Runtime Suite", SuiteConfig())
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

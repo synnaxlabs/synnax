@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Annotated, Literal, override as _override
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from synnax import (
     channel as channel_,
@@ -23,7 +23,7 @@ from synnax import (
     task as task_,
 )
 from synnax.link import types_gen
-from x import telem, validate
+from x import telem
 
 
 class ProjectPair(BaseModel):
@@ -36,7 +36,7 @@ class ProjectPair(BaseModel):
     """
 
     project: project_.Key | None = None
-    there: Annotated[UUID, AfterValidator(validate.non_nil_uuid)]
+    there: UUID
 
 
 class ReadBackArgs(BaseModel):
@@ -168,7 +168,7 @@ class Source(BaseModel):
     """
 
     item: Item | None = None
-    every: int = Field(default=1, ge=1, le=4294967295)
+    every: int = Field(default=1, ge=0, le=4294967295)
     aggregation: telem.Aggregation = "decimate"
     excluded: bool = False
 

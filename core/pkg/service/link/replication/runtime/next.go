@@ -91,6 +91,7 @@ func (w *worker) adopt(ctx context.Context, n *next) (target, error) {
 		return target{}, err
 	}
 	n.progress = progress
+	progress.cover(n.placement)
 	unknown := progress.know(n.here, n.stored, n.held)
 	progress.begin(n.pairs(), lo.Filter(unknown, func(c copied, _ int) bool {
 		return lo.HasKey(n.held.copies, c.Key())

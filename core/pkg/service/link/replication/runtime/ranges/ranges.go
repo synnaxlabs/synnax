@@ -189,23 +189,16 @@ func Open(ctx context.Context, cfgs ...Config) (*Registry, error) {
 }
 
 // Unread returns why Open could not read the saved progress, by the cluster key of the
-// other Core. Start no copy to such a Core until an Erase and a Forget, as each range
-// would be sent again, also those that a person deleted there.
+// other Core. Start no copy to such a Core until a Forget, as each range would be sent
+// again, also those that a person deleted there.
 func (r *Registry) Unread() map[uuid.UUID]error { return maps.Clone(r.unread) }
 
-// Erase deletes the saved progress of the ranges to the Core with cluster key there. It
-// does not read the progress, so it also deletes one that is damaged. No Start may copy
-// to this Core. Call Forget once tx is committed.
-func (r *Registry) Erase(ctx context.Context, tx gorp.Tx, there uuid.UUID) error {
-	return gorp.WrapWriter[uuid.UUID, *Memory](tx).Delete(ctx, there)
-}
-
-// Forget drops what the Registry knows of the ranges to the Core with cluster key
-// there. The next Start sends each range again.
-func (r *Registry) Forget(there uuid.UUID) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	delete(r.byCore, there)
+// Forget deletes the progress of the ranges to the Core with cluster key there, also a
+// damaged one. The next Start sends each range again. No Start may copy to this Core
+// meanwhile.
+func (r *Registry) Forget(ctx context.Context, there uuid.UUID) error {
+	// The progress stays the same object, since a save can hold it.
+	return r.at(there).forget(ctx)
 }
 
 // Target is another Core that gets the ranges of this one.

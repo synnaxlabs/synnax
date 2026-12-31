@@ -21,10 +21,11 @@ import (
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
+
 // Position is how far a copy has reached on some channels.
 type Position struct {
 	// Sent is the time before which the other Core has every sample to copy, except
-// those of the fills.
+	// those of the fills.
 	Sent telem.TimeStamp `json:"sent" msgpack:"sent"`
 	// Channels are the channels on this Core that are copied this far.
 	Channels []channel.Key `json:"channels" msgpack:"channels"`
@@ -47,33 +48,32 @@ type Memory struct {
 	// Link is the key of the link over which the copies go.
 	Link link.Key `json:"link" msgpack:"link"`
 	// Store is the key of the store that held the samples of the other Core. That Core
-// has a new one, without the samples of the progress, after it was rebuilt from a
-// backup.
+	// has a new one, without the samples of the progress, after it was rebuilt from a
+	// backup.
 	Store string `json:"store" msgpack:"store"`
 	// Start is the time from which on every sample to copy is sent or in the fills.
 	Start telem.TimeStamp `json:"start" msgpack:"start"`
 	// Positions holds how far each channel is copied. A channel that no policy copies
-// any more stays until it is deleted.
+	// any more stays until it is deleted.
 	Positions []Position `json:"positions" msgpack:"positions"`
 	// Projects are the projects on the other Core that this Core found by name or
-// created. A pair stays when a project gets another name.
+	// created. A pair stays when a project gets another name.
 	Projects []replication.ProjectPair `json:"projects" msgpack:"projects"`
 	// Fills holds the stored samples that the other Core has not got yet: those from
-// before the copy, from a cut, from a slow line, and those written late.
+	// before the copy, from a cut, from a slow line, and those written late.
 	Fills []Span `json:"fills" msgpack:"fills"`
 	// Deleted are the channels on this Core whose copy was deleted on the other Core.
-// This Core does not copy them again.
+	// This Core does not copy them again.
 	Deleted []channel.Key `json:"deleted" msgpack:"deleted"`
 	// Lost are the channels on this Core that the other Core lost when it was rebuilt
-// from a backup, and whose copy is not made again yet.
+	// from a backup, and whose copy is not made again yet.
 	Lost []channel.Key `json:"lost" msgpack:"lost"`
 	// Deletes holds the deletes that the other Core has not made, oldest first.
 	Deletes []Span `json:"deletes" msgpack:"deletes"`
 	// ReadBack holds the samples that a person asked to read back from the other Core.
-// Absent when they are back.
+	// Absent when they are back.
 	ReadBack *telem.TimeRange `json:"read_back,omitzero" msgpack:"read_back,omitempty"`
 }
-
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.

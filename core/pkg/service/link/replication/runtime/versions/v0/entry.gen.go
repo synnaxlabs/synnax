@@ -11,9 +11,7 @@
 
 package v0
 
-import (
-	"uuid"
-)
+import "uuid"
 
 // CustomTypeName returns the name of the Gorp table that stores Memory.
 func (Memory) CustomTypeName() string { return "replication_memory" }

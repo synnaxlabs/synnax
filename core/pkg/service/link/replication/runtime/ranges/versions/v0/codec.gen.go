@@ -12,9 +12,8 @@
 package v0
 
 import (
-
-	"github.com/synnaxlabs/x/encoding/orc"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v6"
+	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"uuid"
 )
@@ -35,21 +34,21 @@ func (mv Memory) EncodeOrc(w *orc.Writer) error {
 	if mv.Sent != nil {
 		w.Uint32(uint32(len(mv.Sent)))
 		for i := range mv.Sent {
-		w.Write(mv.Sent[i][:])
+			w.Write(mv.Sent[i][:])
 		}
 	}
 	w.Bool(mv.Added != nil)
 	if mv.Added != nil {
 		w.Uint32(uint32(len(mv.Added)))
 		for i := range mv.Added {
-		w.Write(mv.Added[i][:])
+			w.Write(mv.Added[i][:])
 		}
 	}
 	w.Bool(mv.Changed != nil)
 	if mv.Changed != nil {
 		w.Uint32(uint32(len(mv.Changed)))
 		for i := range mv.Changed {
-		w.Write(mv.Changed[i][:])
+			w.Write(mv.Changed[i][:])
 		}
 	}
 	return nil
@@ -58,43 +57,88 @@ func (mv Memory) EncodeOrc(w *orc.Writer) error {
 // DecodeOrc reads the value from r in the Orc binary format.
 func (mv *Memory) DecodeOrc(r *orc.Reader) error {
 	var err error
-	if _, err := r.Read(mv.Core[:]); err != nil { return err }
-	if _, err := r.Read(mv.Link[:]); err != nil { return err }
-	if mv.Store, err = r.String(); err != nil { return err }
-	{ rawV, err := r.Int64(); if err != nil { return err }; mv.Start = telem.TimeStamp(rawV) }
-	{ present, err := r.Bool(); if err != nil { return err }
-	if present {
-		var hv ranger.Key
-		if _, err := r.Read(hv[:]); err != nil { return err }
-		mv.Walked = &hv
+	if _, err := r.Read(mv.Core[:]); err != nil {
+		return err
 	}
+	if _, err := r.Read(mv.Link[:]); err != nil {
+		return err
 	}
-	{ present, err := r.Bool(); if err != nil { return err }
-	if present {
-		n, err := r.CollectionLen(); if err != nil { return err }
-		mv.Sent = make([]uuid.UUID, n)
-		for i := range mv.Sent {
-		if _, err := r.Read(mv.Sent[i][:]); err != nil { return err }
+	if mv.Store, err = r.String(); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		mv.Start = telem.TimeStamp(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv ranger.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			mv.Walked = &hv
 		}
 	}
-	}
-	{ present, err := r.Bool(); if err != nil { return err }
-	if present {
-		n, err := r.CollectionLen(); if err != nil { return err }
-		mv.Added = make([]uuid.UUID, n)
-		for i := range mv.Added {
-		if _, err := r.Read(mv.Added[i][:]); err != nil { return err }
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			mv.Sent = make([]uuid.UUID, n)
+			for i := range mv.Sent {
+				if _, err := r.Read(mv.Sent[i][:]); err != nil {
+					return err
+				}
+			}
 		}
 	}
-	}
-	{ present, err := r.Bool(); if err != nil { return err }
-	if present {
-		n, err := r.CollectionLen(); if err != nil { return err }
-		mv.Changed = make([]uuid.UUID, n)
-		for i := range mv.Changed {
-		if _, err := r.Read(mv.Changed[i][:]); err != nil { return err }
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			mv.Added = make([]uuid.UUID, n)
+			for i := range mv.Added {
+				if _, err := r.Read(mv.Added[i][:]); err != nil {
+					return err
+				}
+			}
 		}
 	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			mv.Changed = make([]uuid.UUID, n)
+			for i := range mv.Changed {
+				if _, err := r.Read(mv.Changed[i][:]); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	return nil
 }

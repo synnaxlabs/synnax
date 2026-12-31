@@ -25,7 +25,7 @@ var here, other testutil.Core
 func TestEngine(t *testing.T) {
 	RegisterFailHandler(Fail)
 	msgpack.RegisterUUID()
-	RunSpecs(t, "Link Copy Engine Suite", SuiteConfig())
+	RunSpecs(t, "Replication Engine Suite", SuiteConfig())
 }
 
 var _ = BeforeSuite(func(ctx SpecContext) {

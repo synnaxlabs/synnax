@@ -68,22 +68,22 @@ func (d *Deletes) Track(keys channel.Keys) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.keys = set.New(keys...)
-	d.drop(d.keys)
+	d.drop(func(key channel.Key) bool { return !d.keys.Contains(key) })
 }
 
-// keep drops the deletes of the channels that have no copy to delete from.
-func (d *Deletes) keep(copied set.Set[channel.Key]) {
+// lack drops the deletes of the channels in keys, which have no copy to delete from.
+func (d *Deletes) lack(keys set.Set[channel.Key]) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.drop(copied)
+	d.drop(keys.Contains)
 }
 
-// drop drops the deletes of every channel not in keys. d.mu must be held.
-func (d *Deletes) drop(keys set.Set[channel.Key]) {
+// drop drops the deletes of every channel that ends accepts. d.mu must be held.
+func (d *Deletes) drop(ends func(channel.Key) bool) {
 	for i := range d.list {
 		d.list[i].Channels = slices.DeleteFunc(
 			slices.Clone(d.list[i].Channels), func(key channel.Key) bool {
-				if keys.Contains(key) {
+				if !ends(key) {
 					return false
 				}
 				d.forget(key)

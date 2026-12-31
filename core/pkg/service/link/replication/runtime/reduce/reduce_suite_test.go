@@ -19,7 +19,7 @@ import (
 
 func TestReduce(t *testing.T) {
 	RegisterFailHandler(Fail)
-	RunSpecs(t, "Link Copy Reduce Suite", SuiteConfig())
+	RunSpecs(t, "Replication Reduce Suite", SuiteConfig())
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

@@ -19,12 +19,9 @@ import { project } from "@/project";
 import { task } from "@/task";
 const projectPairZSchema = z.object({
   /** project is the project on this Core. Absent for the Global tier. */
-  project: zod.nullToUndefined(project.keyZ),
+  project: project.keyZ.optional(),
   /** there is the key of the project on the other Core. */
-  there: z
-    .uuid()
-    .min(1, "There is required")
-    .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "There is required"),
+  there: z.uuid(),
 });
 type ProjectPairZSchema = typeof projectPairZSchema;
 export interface ProjectPairZ extends ProjectPairZSchema {}
@@ -194,7 +191,7 @@ const sourceZSchema = z.object({
    */
   item: zod.nullToUndefined(itemZ),
   /** every copies one of this many samples of the clock of each channel. */
-  every: z.uint32().min(1).default(1),
+  every: z.uint32().default(1),
   /**
    * aggregation is what the copy holds for each group of every samples: decimate for
    * the first sample, average for the mean, and min_max for the lowest and the highest.

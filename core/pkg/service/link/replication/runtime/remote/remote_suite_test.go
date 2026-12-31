@@ -21,7 +21,7 @@ import (
 func TestRemote(t *testing.T) {
 	RegisterFailHandler(Fail)
 	msgpack.RegisterUUID()
-	RunSpecs(t, "Link Copy Remote Suite", SuiteConfig())
+	RunSpecs(t, "Replication Remote Suite", SuiteConfig())
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

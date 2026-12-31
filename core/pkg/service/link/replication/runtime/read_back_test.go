@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -507,9 +506,7 @@ var _ = Describe("Read back", func() {
 		here.apply(ctx, wholeCore(to))
 		here.arrive(ctx, other, keys, 1, 2)
 		here.apply(ctx, policies{Destination: replication.Destination{Link: to}})
-		Eventually(here.statusOf).WithArguments(ctx, to).
-			WithTimeout(10 * time.Second).
-			Error().Should(MatchError(query.ErrNotFound))
+		here.loseStatus(ctx, to)
 		here.lose(ctx, keys)
 		here.store(ctx, keys, 5)
 		here.readBack(ctx, to, all)

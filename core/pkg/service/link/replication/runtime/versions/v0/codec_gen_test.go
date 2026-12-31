@@ -17,14 +17,14 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/x/encoding/orc"
-	"github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/types"
-	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/versions/v0"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v4"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/versions/v0"
 	replication "github.com/synnaxlabs/synnax/pkg/service/link/replication/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
+	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
+	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -40,59 +40,59 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v0.Memory{
-Core: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-Link: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-Store: "test_3",
-Start: telem.TimeStamp(5),
-Positions: []v0.Position{v0.Position{Sent: telem.TimeStamp(7), Channels: []channel.Key{channel.Key(8)}}},
-Projects: []replication.ProjectPair{
-replication.ProjectPair{
-Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
-There: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
-},
-},
-Fills: []v0.Span{
-v0.Span{
-Channels: []channel.Key{channel.Key(13)},
-TimeRange: telem.TimeRange{Start: telem.TimeStamp(15), End: telem.TimeStamp(16)},
-},
-},
-Deleted: []channel.Key{channel.Key(17)},
-Lost: []channel.Key{channel.Key(18)},
-Deletes: []v0.Span{
-v0.Span{
-Channels: []channel.Key{channel.Key(20)},
-TimeRange: telem.TimeRange{Start: telem.TimeStamp(22), End: telem.TimeStamp(23)},
-},
-},
-ReadBack: new(telem.TimeRange{Start: telem.TimeStamp(25), End: telem.TimeStamp(26)}),
-}),
+				Core:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Link:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+				Store:     "test_3",
+				Start:     telem.TimeStamp(5),
+				Positions: []v0.Position{{Sent: telem.TimeStamp(7), Channels: []channel.Key{channel.Key(8)}}},
+				Projects: []replication.ProjectPair{
+					{
+						Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+						There:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
+					},
+				},
+				Fills: []v0.Span{
+					{
+						Channels:  []channel.Key{channel.Key(13)},
+						TimeRange: telem.TimeRange{Start: telem.TimeStamp(15), End: telem.TimeStamp(16)},
+					},
+				},
+				Deleted: []channel.Key{channel.Key(17)},
+				Lost:    []channel.Key{channel.Key(18)},
+				Deletes: []v0.Span{
+					{
+						Channels:  []channel.Key{channel.Key(20)},
+						TimeRange: telem.TimeRange{Start: telem.TimeStamp(22), End: telem.TimeStamp(23)},
+					},
+				},
+				ReadBack: new(telem.TimeRange{Start: telem.TimeStamp(25), End: telem.TimeStamp(26)}),
+			}),
 			Entry("zero values", v0.Memory{
-Core: uuid.Nil(),
-Link: uuid.Nil(),
-Store: "",
-Start: telem.TimeStamp(0),
-Positions: []v0.Position{},
-Projects: []replication.ProjectPair{},
-Fills: []v0.Span{},
-Deleted: []channel.Key{},
-Lost: []channel.Key{},
-Deletes: []v0.Span{},
-ReadBack: nil,
-}),
+				Core:      uuid.Nil(),
+				Link:      uuid.Nil(),
+				Store:     "",
+				Start:     telem.TimeStamp(0),
+				Positions: []v0.Position{},
+				Projects:  []replication.ProjectPair{},
+				Fills:     []v0.Span{},
+				Deleted:   []channel.Key{},
+				Lost:      []channel.Key{},
+				Deletes:   []v0.Span{},
+				ReadBack:  nil,
+			}),
 			Entry("empty collections", v0.Memory{
-Core: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-Link: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-Store: "test_3",
-Start: telem.TimeStamp(5),
-Positions: []v0.Position{},
-Projects: []replication.ProjectPair{},
-Fills: []v0.Span{},
-Deleted: []channel.Key{},
-Lost: []channel.Key{},
-Deletes: []v0.Span{},
-ReadBack: new(telem.TimeRange{Start: telem.TimeStamp(13), End: telem.TimeStamp(14)}),
-}),
+				Core:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Link:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+				Store:     "test_3",
+				Start:     telem.TimeStamp(5),
+				Positions: []v0.Position{},
+				Projects:  []replication.ProjectPair{},
+				Fills:     []v0.Span{},
+				Deleted:   []channel.Key{},
+				Lost:      []channel.Key{},
+				Deletes:   []v0.Span{},
+				ReadBack:  new(telem.TimeRange{Start: telem.TimeStamp(13), End: telem.TimeStamp(14)}),
+			}),
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.Memory]()).To(Equal("replication_memory"))
@@ -127,50 +127,50 @@ ReadBack: new(telem.TimeRange{Start: telem.TimeStamp(13), End: telem.TimeStamp(1
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v0.Span{
-Channels: []channel.Key{channel.Key(2)},
-TimeRange: telem.TimeRange{Start: telem.TimeStamp(4), End: telem.TimeStamp(5)},
-}),
+				Channels:  []channel.Key{channel.Key(2)},
+				TimeRange: telem.TimeRange{Start: telem.TimeStamp(4), End: telem.TimeStamp(5)},
+			}),
 			Entry("zero values", v0.Span{
-Channels: []channel.Key{},
-TimeRange: telem.TimeRange{Start: telem.TimeStamp(0), End: telem.TimeStamp(0)},
-}),
+				Channels:  []channel.Key{},
+				TimeRange: telem.TimeRange{Start: telem.TimeStamp(0), End: telem.TimeStamp(0)},
+			}),
 			Entry("empty collections", v0.Span{
-Channels: []channel.Key{},
-TimeRange: telem.TimeRange{Start: telem.TimeStamp(4), End: telem.TimeStamp(5)},
-}),
+				Channels:  []channel.Key{},
+				TimeRange: telem.TimeRange{Start: telem.TimeStamp(4), End: telem.TimeStamp(5)},
+			}),
 		)
 	})
 })
 
 func BenchmarkEncodeDecodeMemory(b *testing.B) {
 	seed := v0.Memory{
-Core: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-Link: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-Store: "test_3",
-Start: telem.TimeStamp(5),
-Positions: []v0.Position{v0.Position{Sent: telem.TimeStamp(7), Channels: []channel.Key{channel.Key(8)}}},
-Projects: []replication.ProjectPair{
-replication.ProjectPair{
-Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
-There: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
-},
-},
-Fills: []v0.Span{
-v0.Span{
-Channels: []channel.Key{channel.Key(13)},
-TimeRange: telem.TimeRange{Start: telem.TimeStamp(15), End: telem.TimeStamp(16)},
-},
-},
-Deleted: []channel.Key{channel.Key(17)},
-Lost: []channel.Key{channel.Key(18)},
-Deletes: []v0.Span{
-v0.Span{
-Channels: []channel.Key{channel.Key(20)},
-TimeRange: telem.TimeRange{Start: telem.TimeStamp(22), End: telem.TimeStamp(23)},
-},
-},
-ReadBack: new(telem.TimeRange{Start: telem.TimeStamp(25), End: telem.TimeStamp(26)}),
-}
+		Core:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Link:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+		Store:     "test_3",
+		Start:     telem.TimeStamp(5),
+		Positions: []v0.Position{{Sent: telem.TimeStamp(7), Channels: []channel.Key{channel.Key(8)}}},
+		Projects: []replication.ProjectPair{
+			{
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+				There:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
+			},
+		},
+		Fills: []v0.Span{
+			{
+				Channels:  []channel.Key{channel.Key(13)},
+				TimeRange: telem.TimeRange{Start: telem.TimeStamp(15), End: telem.TimeStamp(16)},
+			},
+		},
+		Deleted: []channel.Key{channel.Key(17)},
+		Lost:    []channel.Key{channel.Key(18)},
+		Deletes: []v0.Span{
+			{
+				Channels:  []channel.Key{channel.Key(20)},
+				TimeRange: telem.TimeRange{Start: telem.TimeStamp(22), End: telem.TimeStamp(23)},
+			},
+		},
+		ReadBack: new(telem.TimeRange{Start: telem.TimeStamp(25), End: telem.TimeStamp(26)}),
+	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -205,9 +205,9 @@ func BenchmarkEncodeDecodePosition(b *testing.B) {
 
 func BenchmarkEncodeDecodeSpan(b *testing.B) {
 	seed := v0.Span{
-Channels: []channel.Key{channel.Key(2)},
-TimeRange: telem.TimeRange{Start: telem.TimeStamp(4), End: telem.TimeStamp(5)},
-}
+		Channels:  []channel.Key{channel.Key(2)},
+		TimeRange: telem.TimeRange{Start: telem.TimeStamp(4), End: telem.TimeStamp(5)},
+	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -226,33 +226,33 @@ TimeRange: telem.TimeRange{Start: telem.TimeStamp(4), End: telem.TimeStamp(5)},
 func FuzzDecodeMemory(f *testing.F) {
 	{
 		seed := v0.Memory{
-Core: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-Link: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-Store: "test_3",
-Start: telem.TimeStamp(5),
-Positions: []v0.Position{v0.Position{Sent: telem.TimeStamp(7), Channels: []channel.Key{channel.Key(8)}}},
-Projects: []replication.ProjectPair{
-replication.ProjectPair{
-Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
-There: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
-},
-},
-Fills: []v0.Span{
-v0.Span{
-Channels: []channel.Key{channel.Key(13)},
-TimeRange: telem.TimeRange{Start: telem.TimeStamp(15), End: telem.TimeStamp(16)},
-},
-},
-Deleted: []channel.Key{channel.Key(17)},
-Lost: []channel.Key{channel.Key(18)},
-Deletes: []v0.Span{
-v0.Span{
-Channels: []channel.Key{channel.Key(20)},
-TimeRange: telem.TimeRange{Start: telem.TimeStamp(22), End: telem.TimeStamp(23)},
-},
-},
-ReadBack: new(telem.TimeRange{Start: telem.TimeStamp(25), End: telem.TimeStamp(26)}),
-}
+			Core:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Link:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+			Store:     "test_3",
+			Start:     telem.TimeStamp(5),
+			Positions: []v0.Position{{Sent: telem.TimeStamp(7), Channels: []channel.Key{channel.Key(8)}}},
+			Projects: []replication.ProjectPair{
+				{
+					Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
+					There:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
+				},
+			},
+			Fills: []v0.Span{
+				{
+					Channels:  []channel.Key{channel.Key(13)},
+					TimeRange: telem.TimeRange{Start: telem.TimeStamp(15), End: telem.TimeStamp(16)},
+				},
+			},
+			Deleted: []channel.Key{channel.Key(17)},
+			Lost:    []channel.Key{channel.Key(18)},
+			Deletes: []v0.Span{
+				{
+					Channels:  []channel.Key{channel.Key(20)},
+					TimeRange: telem.TimeRange{Start: telem.TimeStamp(22), End: telem.TimeStamp(23)},
+				},
+			},
+			ReadBack: new(telem.TimeRange{Start: telem.TimeStamp(25), End: telem.TimeStamp(26)}),
+		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -261,18 +261,18 @@ ReadBack: new(telem.TimeRange{Start: telem.TimeStamp(25), End: telem.TimeStamp(2
 	}
 	{
 		seed := v0.Memory{
-Core: uuid.Nil(),
-Link: uuid.Nil(),
-Store: "",
-Start: telem.TimeStamp(0),
-Positions: []v0.Position{},
-Projects: []replication.ProjectPair{},
-Fills: []v0.Span{},
-Deleted: []channel.Key{},
-Lost: []channel.Key{},
-Deletes: []v0.Span{},
-ReadBack: nil,
-}
+			Core:      uuid.Nil(),
+			Link:      uuid.Nil(),
+			Store:     "",
+			Start:     telem.TimeStamp(0),
+			Positions: []v0.Position{},
+			Projects:  []replication.ProjectPair{},
+			Fills:     []v0.Span{},
+			Deleted:   []channel.Key{},
+			Lost:      []channel.Key{},
+			Deletes:   []v0.Span{},
+			ReadBack:  nil,
+		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -281,18 +281,18 @@ ReadBack: nil,
 	}
 	{
 		seed := v0.Memory{
-Core: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-Link: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
-Store: "test_3",
-Start: telem.TimeStamp(5),
-Positions: []v0.Position{},
-Projects: []replication.ProjectPair{},
-Fills: []v0.Span{},
-Deleted: []channel.Key{},
-Lost: []channel.Key{},
-Deletes: []v0.Span{},
-ReadBack: new(telem.TimeRange{Start: telem.TimeStamp(13), End: telem.TimeStamp(14)}),
-}
+			Core:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Link:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+			Store:     "test_3",
+			Start:     telem.TimeStamp(5),
+			Positions: []v0.Position{},
+			Projects:  []replication.ProjectPair{},
+			Fills:     []v0.Span{},
+			Deleted:   []channel.Key{},
+			Lost:      []channel.Key{},
+			Deletes:   []v0.Span{},
+			ReadBack:  new(telem.TimeRange{Start: telem.TimeStamp(13), End: telem.TimeStamp(14)}),
+		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -371,9 +371,9 @@ func FuzzDecodePosition(f *testing.F) {
 func FuzzDecodeSpan(f *testing.F) {
 	{
 		seed := v0.Span{
-Channels: []channel.Key{channel.Key(2)},
-TimeRange: telem.TimeRange{Start: telem.TimeStamp(4), End: telem.TimeStamp(5)},
-}
+			Channels:  []channel.Key{channel.Key(2)},
+			TimeRange: telem.TimeRange{Start: telem.TimeStamp(4), End: telem.TimeStamp(5)},
+		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -382,9 +382,9 @@ TimeRange: telem.TimeRange{Start: telem.TimeStamp(4), End: telem.TimeStamp(5)},
 	}
 	{
 		seed := v0.Span{
-Channels: []channel.Key{},
-TimeRange: telem.TimeRange{Start: telem.TimeStamp(0), End: telem.TimeStamp(0)},
-}
+			Channels:  []channel.Key{},
+			TimeRange: telem.TimeRange{Start: telem.TimeStamp(0), End: telem.TimeStamp(0)},
+		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -393,9 +393,9 @@ TimeRange: telem.TimeRange{Start: telem.TimeStamp(0), End: telem.TimeStamp(0)},
 	}
 	{
 		seed := v0.Span{
-Channels: []channel.Key{},
-TimeRange: telem.TimeRange{Start: telem.TimeStamp(4), End: telem.TimeStamp(5)},
-}
+			Channels:  []channel.Key{},
+			TimeRange: telem.TimeRange{Start: telem.TimeStamp(4), End: telem.TimeStamp(5)},
+		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

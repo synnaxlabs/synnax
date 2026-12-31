@@ -134,6 +134,8 @@ func (l *layout) path(at group.Sibling) string {
 
 // placement is what the start of a copy does on the other Core.
 type placement struct {
+	// seq is the number of the last commit that the placement reads.
+	seq uint64
 	// hasRules is false when the link has no policy and only reads samples back.
 	hasRules bool
 	// here are the channels that a policy copies.
@@ -211,8 +213,7 @@ func (p *placement) nameOf(here project.Key) string {
 }
 
 // newPlacement returns a placement of what the policies of the link with key copy,
-// which
-// plans nothing yet.
+// which plans nothing yet.
 func (c Config) newPlacement(ctx context.Context, key link.Key) (*placement, error) {
 	p := &placement{core: c.ClusterKey, takenAt: make(map[string]int)}
 	var projects []project.Project
@@ -232,7 +233,7 @@ func (c Config) newPlacement(ctx context.Context, key link.Key) (*placement, err
 		if err != nil {
 			return err
 		}
-		p.hasRules, p.stored = res.HasRules, res.Stored
+		p.hasRules, p.stored, p.seq = res.HasRules, res.Stored, gorp.SeqOf(snap)
 		p.here = lo.Map(res.Copied, func(ch replication.Copied, _ int) copied {
 			return newCopied(ch)
 		})

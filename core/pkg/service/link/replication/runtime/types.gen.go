@@ -19,8 +19,10 @@ import (
 
 // Position is how far a copy has reached on some channels.
 type Position = versions.Position
+
 // Span is a span of time of some channels.
 type Span = versions.Span
+
 // Memory is what this Core knows of its copies on one other Core. Only the Core writes
 // it, and it goes with the link, not with the last policy. Without it, this Core asks
 // the other one what it holds and sends the rest, also what a person deleted there.
@@ -38,9 +40,8 @@ type Details struct {
 	// Ranges is how many ranges wait to be sent.
 	Ranges uint32 `json:"ranges" msgpack:"ranges"`
 	// Newest is the time before which the other Core has the samples of the channel
-// that is copied the furthest. Zero before the first sample.
+	// that is copied the furthest. Zero before the first sample.
 	Newest telem.TimeStamp `json:"newest" msgpack:"newest"`
 	// ReadsBack is true while samples come back from the other Core.
 	ReadsBack bool `json:"reads_back" msgpack:"reads_back"`
 }
-

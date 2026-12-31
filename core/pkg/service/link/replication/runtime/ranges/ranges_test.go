@@ -260,9 +260,10 @@ func (b *bench) settled(ctx context.Context) {
 // forgotten waits until the Core stores no progress.
 func (b *bench) forgotten(ctx context.Context) {
 	GinkgoHelper()
-	Eventually(b.memory).WithArguments(ctx).
-		WithTimeout(arrival).
-		Error().Should(MatchError(query.ErrNotFound))
+	Eventually(func() error {
+		_, err := b.memory(ctx)
+		return err
+	}).WithTimeout(arrival).Should(MatchError(query.ErrNotFound))
 }
 
 var _ = Describe("Ranges", func() {
@@ -929,10 +930,7 @@ var _ = Describe("Ranges", func() {
 			testutil.Corrupt[uuid.UUID, *ranges.Memory](ctx, b.here.DB)
 			b.open(ctx)
 			Expect(b.registry.Unread()).To(HaveKey(b.there.ClusterKey))
-			inTx(ctx, b.here, func(tx gorp.Tx) error {
-				return b.registry.Erase(ctx, tx, b.there.ClusterKey)
-			})
-			b.registry.Forget(b.there.ClusterKey)
+			Expect(b.registry.Forget(ctx, b.there.ClusterKey)).To(Succeed())
 			Expect(b.memory(ctx)).Error().To(MatchError(query.ErrNotFound))
 
 			By("Sending each range again after it")
@@ -944,10 +942,7 @@ var _ = Describe("Ranges", func() {
 			ctx SpecContext,
 		) {
 			stop()
-			inTx(ctx, b.here, func(tx gorp.Tx) error {
-				return b.registry.Erase(ctx, tx, b.there.ClusterKey)
-			})
-			b.registry.Forget(b.there.ClusterKey)
+			Expect(b.registry.Forget(ctx, b.there.ClusterKey)).To(Succeed())
 			b.start(ctx, 0)
 			b.held(ctx, r.Key)
 			b.settled(ctx)
