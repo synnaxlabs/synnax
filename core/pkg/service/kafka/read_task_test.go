@@ -75,12 +75,14 @@ var _ = Describe("Read task", func() {
 	configure := func(
 		ctx context.Context,
 		cfg kafka.ReadConfig,
+		slots ...task.ChannelSlot,
 	) (driver.Task, task.Task) {
 		GinkgoHelper()
 		if cfg.StartOffset == "" {
 			cfg.StartOffset = kafka.StartOffsetEarliest
 		}
 		t := newTask(ctx, kafka.ReadTaskType, cfg)
+		t.ChannelSlots = slots
 		dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
 		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 		StartRun(dt.Run)
@@ -616,6 +618,7 @@ var _ = Describe("Read task", func() {
 			ctx context.Context,
 			partitions int32,
 			records func(context.Context, channel.Channel) []kafka.ReadRecord,
+			slots ...task.ChannelSlot,
 		) reading {
 			GinkgoHelper()
 			r := reading{data: createChannel(ctx, telem.Float64T), topic: uniqueTopic()}
@@ -623,11 +626,14 @@ var _ = Describe("Read task", func() {
 			r.group = "group-" + r.topic
 			dev := createCluster(ctx, clusterProperties())
 			r.cluster = dev.Key
+			for i := range slots {
+				slots[i].Channel = new(r.data.Key())
+			}
 			r.Task, r.task = configure(ctx, kafka.ReadConfig{
 				Device: new(dev.Key),
 				Topics: oneTopic(r.topic, records(ctx, r.data)),
 				Group:  r.group,
-			})
+			}, slots...)
 			r.streamed = openStreamer(ctx, r.data.Key())
 			return r
 		}
@@ -700,6 +706,33 @@ var _ = Describe("Read task", func() {
 				expectValues(ctx, r, 1250, 1375, 1500, 1625)
 			},
 		)
+
+		It("Should write the records in the unit that the task states", func(
+			ctx SpecContext,
+		) {
+			r := openWith(ctx, 1, stampedRecords, task.ChannelSlot{Unit: "bar"})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := channelSvc.NewWriter(tx).Apply(
+					ctx,
+					r.data.Key(),
+					channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "kPa"}),
+				)
+				return err
+			})).To(Succeed())
+			start(ctx, r.Task, r.task)
+			sendConverted := func(second int) {
+				GinkgoHelper()
+				produce(ctx, record(r.topic, 0, "", second))
+				expectStreamed(r.streamed, r.data.Key(), 100*second)
+			}
+			sendConverted(10)
+			setFull(true)
+			sendConverted(11)
+			sendConverted(12)
+			setFull(false)
+			sendConverted(13)
+			expectValues(ctx, r, 1000, 1100, 1200, 1300)
+		})
 
 		It("Should store the records after a restart on the full disk", func(
 			ctx SpecContext,

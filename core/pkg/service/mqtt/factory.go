@@ -499,6 +499,7 @@ func (f *Factory) configureRead(
 	}); err != nil {
 		return nil, cfg.AutoStart, err
 	}
+	src.units = task.UnitsOf(t, w.keys)
 	rt, err := f.openRead(t, src, w, scaler, cfg.DataSavingDisabled)
 	return rt, cfg.AutoStart, err
 }

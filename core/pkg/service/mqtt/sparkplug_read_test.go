@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
@@ -89,9 +90,14 @@ var _ = Describe("Sparkplug B read entries", func() {
 
 	// start configures and starts a read task, and waits for the birth that answers
 	// its rebirth request.
-	start := func(ctx context.Context, cfg msgpack.EncodedJSON) task.Task {
+	start := func(
+		ctx context.Context,
+		cfg msgpack.EncodedJSON,
+		slots ...task.ChannelSlot,
+	) task.Task {
 		GinkgoHelper()
 		t := newTask(ctx, rackKey, mqtt.ReadTaskType, cfg)
+		t.ChannelSlots = slots
 		configured := configure(ctx, factory, t)
 		before := node.births()
 		Expect(configured.Exec(ctx, task.Command{Type: "start", Key: "start"})).
@@ -336,6 +342,34 @@ var _ = Describe("Sparkplug B read entries", func() {
 			node.data("", past(2), past(3))
 			expectStored(ctx, data[0], 125, 250, 375, 500)
 			Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+		})
+
+		It("Should write the live and the stored values in the unit of the task", func(
+			ctx SpecContext,
+		) {
+			data := createChannels(ctx, telem.Float64T)[0]
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := channelSvc.NewWriter(tx).Apply(
+					ctx,
+					data.Key(),
+					channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "kPa"}),
+				)
+				return err
+			})).To(Succeed())
+			node.setTags("", live(1))
+			start(
+				ctx,
+				readConfig(
+					ctx, dev, tagEntry("plant", "line1", "", "temperature", data),
+				),
+				task.ChannelSlot{Channel: new(data.Key()), Unit: "bar"},
+			)
+			expectStored(ctx, data, 100)
+			node.death()
+			node.setTags("", live(4))
+			node.birth()
+			node.data("", past(2), past(3))
+			expectStored(ctx, data, 100, 200, 300, 400)
 		})
 
 		It("Should save the raw readings of the live and the stored values", func(

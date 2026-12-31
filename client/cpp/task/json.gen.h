@@ -97,6 +97,10 @@ inline ChannelSlot ChannelSlot::parse(x::json::Parser parser) {
         ),
         .channel = parser.field<std::optional<::synnax::channel::Key>>("channel"),
         .unit = parser.field<std::string>("unit", ""),
+        .unit_key = parser.field<::synnax::channel::UnitKey>(
+            "unit_key",
+            ::synnax::channel::UnitKey(0)
+        ),
     };
 }
 
@@ -108,6 +112,7 @@ inline x::json::json ChannelSlot::to_json() const {
     j["accepts"] = this->accepts;
     if (this->channel.has_value()) j["channel"] = *this->channel;
     j["unit"] = this->unit;
+    j["unit_key"] = this->unit_key;
     return j;
 }
 

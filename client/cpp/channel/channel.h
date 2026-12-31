@@ -42,6 +42,10 @@ struct Unit {
     std::string first_text;
 
     bool operator==(const Unit &) const = default;
+
+    /// @returns true when only its text names the unit, since the channel did not have
+    /// it when the caller read it.
+    [[nodiscard]] bool named() const { return this->key == 0 && !this->text.empty(); }
 };
 
 const std::string SET_CHANNEL = "sy_channel_set";

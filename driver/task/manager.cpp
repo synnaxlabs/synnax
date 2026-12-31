@@ -183,7 +183,10 @@ void Manager::discard(
 x::errors::Error Manager::sync_tasks(const bool known_kept) {
     auto [tasks, tasks_err] = this->rack.tasks.retrieve(
         synnax::task::Where{},
-        synnax::task::RetrieveOptions{.include_status = true}
+        synnax::task::RetrieveOptions{
+            .include_status = true,
+            .include_channel_slots = true,
+        }
     );
     if (tasks_err) return tasks_err;
     VLOG(1) << "retrieved " << tasks.size() << " tasks from cluster";
@@ -826,7 +829,10 @@ void Manager::execute_op(
             // An op without the task body needs the fetch, done here to keep
             // the streamer loop off the network.
             if (tsk.key.is_nil()) {
-                auto [fetched, err] = this->rack.tasks.retrieve(op.task_key);
+                auto [fetched, err] = this->rack.tasks.retrieve(
+                    op.task_key,
+                    synnax::task::RetrieveOptions{.include_channel_slots = true}
+                );
                 if (err) {
                     LOG(WARNING) << "failed to retrieve task for start: " << err;
                     // A not-found task was deleted: a status written now would recreate

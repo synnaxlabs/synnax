@@ -1425,18 +1425,24 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should give the unit of each slot in a plan", func(ctx SpecContext) {
-			held := in(ctx, "psi")
+			held, known := in(ctx, "psi"), in(ctx, "bar")
 			t := readTask(dev, analog("a", "AIN0", entry{
 				"channel": held.Key(), "scale": pressure(ctx, "bar"),
 				"raw": entry{"channel": 0},
+			}), analog("b", "AIN1", entry{
+				"channel": known.Key(), "scale": pressure(ctx, "bar"),
 			}))
 			store(ctx, &t)
 			slots := MustSucceed(plan(ctx, t))
-			Expect(slots).To(HaveLen(2))
+			Expect(slots).To(HaveLen(3))
 			Expect(slots[0].Unit).To(Equal("bar"))
+			// The channel never had the unit, so it has no key for it.
+			Expect(slots[0].UnitKey).To(BeZero())
 			Expect(slots[0].Channel).To(HaveValue(Equal(held.Key())))
 			Expect(slots[1].Unit).To(Equal("V"))
 			Expect(slots[1].Channel).To(BeNil())
+			Expect(slots[2].Unit).To(Equal("bar"))
+			Expect(slots[2].UnitKey).To(Equal(known.Unit))
 			Expect(retrieveChannel(ctx, held.Key())).To(Equal(held))
 		})
 

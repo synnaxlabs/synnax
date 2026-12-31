@@ -343,9 +343,8 @@ func (s *Service) Retrieve(
 	}
 	if req.IncludeChannelSlots {
 		for i, t := range res.Tasks {
-			slots, err := s.provision.Plan(ctx, snap, t)
-			// A draft that cannot deploy yet has no slots to show.
-			if errors.Skip(err, validate.ErrValidation) != nil {
+			slots, err := s.provision.Slots(ctx, snap, t)
+			if err != nil {
 				return RetrieveResponse{}, err
 			}
 			res.Tasks[i].ChannelSlots = slots

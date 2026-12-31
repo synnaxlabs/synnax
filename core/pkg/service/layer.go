@@ -2420,6 +2420,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			rtspFactory,
 		},
 		HostKey: cfg.Distribution.Identity.HostKey,
+		Slots:   l.TaskProvision.Slots,
 	}); !ok(err, l.Driver) {
 		return nil, err
 	}

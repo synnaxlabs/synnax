@@ -42,11 +42,7 @@ std::pair<Iterator, x::errors::Error> Client::open_iterator(
     req.mutable_keys()->Add(cfg.channels.begin(), cfg.channels.end());
     *req.mutable_bounds() = bounds;
     req.set_chunk_size(cfg.chunk_size);
-    if (!cfg.units.empty()) {
-        auto &units = *req.mutable_units()->mutable_keys();
-        for (const auto &[key, unit]: cfg.units)
-            units[key] = unit.key;
-    }
+    if (!cfg.units.empty()) select_units(cfg.units, *req.mutable_units());
     // The client uses the alignments of calculated samples only inside one frame.
     req.set_contiguous(true);
     if (auto [_, open_err] = iter.exec(req); open_err) return {Iterator(), open_err};

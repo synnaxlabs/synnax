@@ -15,6 +15,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -135,6 +136,8 @@ type history struct {
 	// are.
 	flushAt time.Time
 	subject control.Subject
+	// units holds the unit that the task states for each channel.
+	units map[channel.Key]string
 	// count is the count of waiting values.
 	count int
 }
@@ -146,6 +149,7 @@ func newHistory(s *readSource) *history {
 		framer:  s.framer,
 		loops:   s.pool.loops,
 		subject: s.subject,
+		units:   s.units,
 		tags:    make(map[channel.Key]*tagGaps),
 	}
 	if len(s.stored) == 0 {
@@ -381,6 +385,7 @@ func (h *history) persist(
 	w, err := h.framer.OpenWriter(ctx, framer.WriterConfig{
 		ControlSubject:    h.subject,
 		Keys:              keys,
+		Units:             lo.PickByKeys(h.units, keys),
 		Start:             start,
 		Mode:              framer.WriterModePersistOnly,
 		ErrOnUnauthorized: new(true),

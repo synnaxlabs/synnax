@@ -300,6 +300,7 @@ func (t *ReadTask) openWriter(
 		},
 		Keys:              t.cfg.Channels,
 		TimeGroups:        t.cfg.TimeGroups,
+		Units:             task.UnitsOf(t.cfg.Task, t.cfg.Channels),
 		Mode:              t.cfg.Mode,
 		ErrOnUnauthorized: new(true),
 	})

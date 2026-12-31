@@ -85,6 +85,7 @@ func ChannelSlotToPB(r task.ChannelSlot) (*ChannelSlot, error) {
 		Name:    r.Name,
 		Accepts: lo.Map(r.Accepts, func(v telem.DataType, _ int) string { return string(v) }),
 		Unit:    r.Unit,
+		UnitKey: uint32(r.UnitKey),
 	}
 	if r.DataType != nil {
 		v := string(*r.DataType)
@@ -107,6 +108,11 @@ func ChannelSlotFromPB(pb *ChannelSlot) (task.ChannelSlot, error) {
 		return r, nil
 	}
 	defaults.Prefill(&r)
+	var err error
+	r.UnitKey, err = xpb.Narrow[channel.UnitKey](pb.UnitKey)
+	if err != nil {
+		return task.ChannelSlot{}, err
+	}
 	r.Path = pb.Path
 	r.Name = pb.Name
 	r.Accepts = lo.Map(pb.Accepts, func(v string, _ int) telem.DataType { return telem.DataType(v) })

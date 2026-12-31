@@ -187,6 +187,7 @@ void expect_header_eq(const Header &actual, const Header &expected) {
     EXPECT_EQ(actual.channels, expected.channels);
     EXPECT_EQ(actual.data_types, expected.data_types);
     EXPECT_EQ(actual.unit_keys, expected.unit_keys);
+    EXPECT_EQ(actual.unit_texts, expected.unit_texts);
     EXPECT_EQ(actual.subject.name, expected.subject.name);
     EXPECT_EQ(actual.subject.group, expected.subject.group);
     EXPECT_EQ(actual.task, expected.task);
@@ -330,6 +331,7 @@ TEST_F(SpoolTest, WritesV1Segment) {
 TEST_F(SpoolTest, ReadsBackTheUnits) {
     auto header = grouped_header();
     header.unit_keys = {2, 0, 65535};
+    header.unit_texts = {{2, "psi"}};
     {
         const auto spool = this->open_spool();
         const auto writer = ASSERT_NIL_P(spool->open_writer(header));
@@ -345,9 +347,11 @@ TEST_F(SpoolTest, ReadsBackTheUnits) {
 TEST(SubsetTest, KeepsTheUnitOfEachChannel) {
     auto header = grouped_header();
     header.unit_keys = {2, 0, 3};
+    header.unit_texts = {{2, "psi"}, {3, "bar"}};
     const auto kept = subset(header, [](const std::uint32_t ch) { return ch == 2; });
     EXPECT_EQ(kept.channels, (std::vector<std::uint32_t>{1, 3}));
     EXPECT_EQ(kept.unit_keys, (std::vector<std::uint16_t>{2, 3}));
+    EXPECT_EQ(kept.unit_texts, (std::map<std::uint32_t, std::string>{{3, "bar"}}));
 }
 
 /// @brief it should read back every header field and the frames after a reopen.

@@ -49,6 +49,16 @@ type step struct {
 	err error
 }
 
+// Slots returns the slots of t as Plan does, or none for a task that cannot deploy yet.
+func (s *Service) Slots(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	t task.Task,
+) ([]task.ChannelSlot, error) {
+	slots, err := s.Plan(ctx, snap, t)
+	return slots, errors.Skip(err, validate.ErrValidation)
+}
+
 // Plan returns the slots of the stored config of t as the next Apply leaves them. A
 // slot that Apply refuses is there too, with what is known of it.
 func (s *Service) Plan(
@@ -73,6 +83,8 @@ func (s *Service) Plan(
 		}
 		if key := st.channel.Key(); key != 0 {
 			out.Channel, out.DataType = new(key), new(types[key])
+			key, _ := st.prev.Distribution().FindUnit(st.slot.Unit)
+			out.UnitKey = channel.UnitKey(key)
 			return out
 		}
 		out.Name = st.channel.Name

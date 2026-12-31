@@ -184,6 +184,7 @@ ChannelSlot::to_proto() const {
     }
     if (this->channel.has_value()) pb.set_channel(*this->channel);
     pb.set_unit(this->unit);
+    pb.set_unit_key(this->unit_key);
     return {pb, x::errors::NIL};
 }
 
@@ -200,6 +201,11 @@ ChannelSlot::from_proto(const ::service::task::pb::ChannelSlot &pb) {
     }
     if (pb.has_channel()) cpp.channel = pb.channel();
     cpp.unit = pb.unit();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.unit_key());
+        if (err) return {{}, err};
+        cpp.unit_key = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
