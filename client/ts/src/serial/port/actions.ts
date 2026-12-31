@@ -24,6 +24,7 @@ import { lineZ, type Port } from "@/serial/port/types.gen";
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
+  handle: z.string(),
   path: z.string(),
   line: lineZ,
   group: zod.nullToUndefined(z.string()),
