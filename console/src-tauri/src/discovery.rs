@@ -20,6 +20,8 @@ use keyring_core::{Entry, Error};
 use serde::ser::{Serialize, SerializeStruct, Serializer};
 use serde_json::{Map, Value};
 
+use crate::credentials;
+
 /// The keychain service and account of the API key.
 pub const KEY_SERVICE: &str = "com.synnaxlabs.desktop";
 pub const KEY_ACCOUNT: &str = "api_key";
@@ -82,16 +84,14 @@ pub fn legacy_path(home: &Path) -> PathBuf {
 
 /// Returns the keychain entry of the API key.
 pub fn key_entry() -> io::Result<Entry> {
-    keyring::Entry::store_status()
-        .as_ref()
-        .map_err(|err| io::Error::other(err.to_string()))?;
-    let mut modifiers = HashMap::new();
     // The uninstall docs name the Windows credential by this target name.
     let target = format!("{KEY_ACCOUNT}@{KEY_SERVICE}");
-    if cfg!(windows) {
-        modifiers.insert("target", target.as_str());
-    }
-    Entry::new_with_modifiers(KEY_SERVICE, KEY_ACCOUNT, &modifiers).map_err(io::Error::other)
+    let modifiers = HashMap::from([("target", target.as_str())]);
+    credentials::entry(
+        KEY_SERVICE,
+        KEY_ACCOUNT,
+        cfg!(windows).then_some(&modifiers),
+    )
 }
 
 /// Returns the API key that Synnax Desktop 1.1 saved in plaintext in the discovery file

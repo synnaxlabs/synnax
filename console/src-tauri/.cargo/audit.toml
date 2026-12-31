@@ -9,8 +9,8 @@
 
 [advisories]
 ignore = [
-    # zvariant, zvariant_derive, and zbus_names merged into zbus 6. keyring's Secret
-    # Service store and tauri-plugin-single-instance still use zbus 5.
+    # zvariant, zvariant_derive, and zbus_names merged into zbus 6. secret-service
+    # and tauri-plugin-single-instance still use zbus 5.
     "RUSTSEC-2026-0370",
     "RUSTSEC-2026-0371",
     "RUSTSEC-2026-0372",

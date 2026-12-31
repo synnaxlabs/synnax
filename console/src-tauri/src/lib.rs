@@ -11,6 +11,7 @@
 
 pub mod background;
 pub mod certificate;
+pub mod credentials;
 pub mod crypto;
 pub mod discovery;
 pub mod failure;
