@@ -380,6 +380,11 @@ type Transport struct {
 	TaskDispatch freighter.UnaryServer[task.DispatchRequest, task.DispatchResponse]
 	// TaskProvision creates or edits a task and makes the channels that it leaves out.
 	TaskProvision freighter.UnaryServer[task.ProvisionRequest, task.ProvisionResponse]
+	// TaskChangeSource changes the sources and outputs of channels.
+	TaskChangeSource freighter.UnaryServer[
+		task.ChangeSourceRequest,
+		task.ChangeSourceResponse,
+	]
 	// TaskTare stores and removes the tares of a task.
 	TaskTare freighter.UnaryServer[task.TareRequest, struct{}]
 	// NI DEVICE
@@ -988,6 +993,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.TaskDelete,
 		t.TaskDispatch,
 		t.TaskProvision,
+		t.TaskChangeSource,
 		t.TaskTare,
 
 		// NI DEVICE
@@ -1493,6 +1499,7 @@ func (l *Layer) BindTo(t Transport) {
 	)
 	t.TaskDispatch.BindHandler(bind.Write(l.binder, l.Task.Dispatch))
 	t.TaskProvision.BindHandler(bind.Write(l.binder, l.Task.Provision))
+	t.TaskChangeSource.BindHandler(bind.WriteRetrievable(l.binder, l.Task.ChangeSource))
 	t.TaskTare.BindHandler(bind.Write(l.binder, l.Task.Tare))
 
 	// NI DEVICE
@@ -2072,6 +2079,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		RBAC:      cfg.Service.RBAC,
 		Stopper:   cfg.Service.TaskStopper,
 		Provision: cfg.Service.TaskProvision,
+		Move:      cfg.Service.TaskMove,
 	}); err != nil {
 		return nil, err
 	}
