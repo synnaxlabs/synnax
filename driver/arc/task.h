@@ -829,7 +829,7 @@ class Task final : public task::Task {
                 if (units_err) return units_err;
                 use_units(
                     added_channels,
-                    streamed_units(this->units, compiled.calculations)
+                    streamed_units(added_channels, this->units, compiled.calculations)
                 );
                 units = common::units_of(added_channels);
             }
@@ -1397,7 +1397,7 @@ public:
             auto streamed = task->calculator.streamed(task->runtime->read_channels);
             auto [channels, ch_err] = ctx->client->channels.retrieve(streamed);
             if (ch_err) return {nullptr, ch_err};
-            use_units(channels, streamed_units(cfg.units, cfg.calculations));
+            use_units(channels, streamed_units(channels, cfg.units, cfg.calculations));
             task->control = std::make_unique<pipeline::Control>(
                 streamer_factory,
                 synnax::framer::StreamerConfig{

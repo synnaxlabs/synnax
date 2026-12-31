@@ -102,12 +102,27 @@ TEST(StreamedUnits, NamesTheUnitsOfTheArcFirst) {
         {.channel = 5, .unit = 1},
         {.channel = 6, .unit = 1},
     };
-    const auto units = streamed_units({{.channel = 5, .unit = 0}}, {calculation});
-    ASSERT_EQ(units.size(), 3U);
     std::vector channels{in_bar(5), in_bar(6)};
     channels[1].unit_key = 0;
-    use_units(channels, units);
+    use_units(
+        channels,
+        streamed_units(channels, {{.channel = 5, .unit = 0}}, {calculation})
+    );
     EXPECT_EQ(channels[0].unit_key, 0);
     EXPECT_EQ(channels[1].unit_key, 1);
+}
+
+/// @brief it should stream whole numbers in the unit that they have now, and in the
+/// unit of the Arc while they have none.
+TEST(StreamedUnits, StreamsWholeNumbersInTheUnitOfNow) {
+    std::vector channels{in_bar(5), in_bar(6)};
+    for (auto &ch: channels)
+        ch.data_type = x::telem::INT16_T;
+    channels[1].unit_key = 2;
+    channels[1].unit.clear();
+    const UnitUses arc{{.channel = 5, .unit = 0}, {.channel = 6, .unit = 0}};
+    use_units(channels, streamed_units(channels, arc, {}));
+    EXPECT_EQ(channels[0].unit_key, 1);
+    EXPECT_EQ(channels[1].unit_key, 0);
 }
 }

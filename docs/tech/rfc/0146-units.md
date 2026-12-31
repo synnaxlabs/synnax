@@ -366,7 +366,8 @@ error in it, which the links of its last good compile can miss.
   channel in another unit does not compile, and the error names both units. The Core
   sends the units of the program, and of each calculation that it reads, beside them.
   The Driver opens one stream for all of them, and each program converts its own
-  samples.
+  samples. A channel of whole numbers streams in the unit that it has now, since a whole
+  number that goes to another unit and back can come out one too low.
 - **Outputs**: An output task reads its command channel, so bar in place of psi moves
   hardware. It names the unit that it states (§3.6) on each open. The Core refuses the
   change while the config of an output task names the channel and states no unit,

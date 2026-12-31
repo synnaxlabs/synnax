@@ -17,6 +17,8 @@
 #include "client/cpp/arc/types.gen.h"
 #include "client/cpp/channel/channel.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/data_type.h"
+#include "x/cpp/unit/unit.h"
 
 #include "arc/cpp/runtime/runtime.h"
 #include "arc/cpp/stl/channels/state.h"
@@ -65,15 +67,24 @@ use_units(std::vector<synnax::channel::Channel> &channels, const UnitUses &uses)
     }
 }
 
-/// @brief returns the units in which to stream the channels of an automation that takes
-/// its channels in the units of uses, and of the calculations that it reads. Each
-/// program converts from the one unit that a channel streams in.
+/// @brief returns the units in which to stream channels for an automation that takes
+/// its channels in the units of uses, and for the calculations that it reads. Each
+/// program converts from the one unit that a channel streams in. Whole numbers stream
+/// in the unit that they have now, since one that goes to another unit and back can
+/// come out one too low.
 inline UnitUses streamed_units(
-    UnitUses uses,
+    const std::vector<synnax::channel::Channel> &channels,
+    const UnitUses &uses,
     const std::vector<synnax::arc::Calculation> &calculations
 ) {
+    UnitUses streamed;
+    for (const auto &ch: channels)
+        if (!ch.unit.empty() && x::unit::measures(ch.data_type) &&
+            ch.data_type != x::telem::FLOAT32_T && ch.data_type != x::telem::FLOAT64_T)
+            streamed.push_back({.channel = ch.key, .unit = ch.unit_key});
+    streamed.insert(streamed.end(), uses.begin(), uses.end());
     for (const auto &c: calculations)
-        uses.insert(uses.end(), c.program_units.begin(), c.program_units.end());
-    return uses;
+        streamed.insert(streamed.end(), c.program_units.begin(), c.program_units.end());
+    return streamed;
 }
 }

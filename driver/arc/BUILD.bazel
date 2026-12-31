@@ -60,6 +60,7 @@ cc_library(
         "//x/cpp/mem",
         "//x/cpp/strings",
         "//x/cpp/telem",
+        "//x/cpp/unit",
         "//x/cpp/uuid",
     ],
 )
@@ -114,6 +115,7 @@ cc_test(
         "//x/cpp/sync",
         "//x/cpp/testutil",
         "//x/cpp/thread/rt",
+        "//x/cpp/unit",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],

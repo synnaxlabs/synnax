@@ -42,6 +42,7 @@
 #include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/thread/rt/rt.h"
+#include "x/cpp/unit/unit.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "arc/cpp/runtime/errors/errors.h"
@@ -6901,6 +6902,51 @@ TEST_F(OutageTest, KeepsTheUnitsOfTheProgram) {
     EXPECT_EQ(
         this->mock_writer->config.units,
         (synnax::framer::Units{{out.key, {.key = 0, .text = "Pa", .first_text = "Pa"}}})
+    );
+}
+
+/// @brief it should give a calculation in the unit of now the whole numbers of a
+/// channel as they are, beside an automation that takes the channel in its unit of
+/// before.
+TEST_F(OutageTest, KeepsWholeNumbersBesideTheUnitOfTheProgram) {
+    const auto in = this->create_channel("in", x::telem::INT16_T);
+    dispatch(in, {{"type", "set_unit"}, {"set_unit", {{"unit", "bar"}}}});
+    dispatch(
+        in,
+        {{"type", "label_unit"}, {"label_unit", {{"key", 0}, {"unit", "psi"}}}}
+    );
+    const auto out = this->create_channel("out", x::telem::FLOAT64_T);
+    const auto same = this->create_channel("same", x::telem::INT16_T);
+    const auto calc = this->create_calculated("calc", in.name + " * 1");
+    const auto control = std::make_shared<HeldSetStreamerFactory>();
+    const auto task = this->create_task(
+        in.name + " -> " + out.name + "\n" + calc.name + " -> " + same.name,
+        ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
+        nullptr,
+        control,
+        nlohmann::json::object(),
+        {{.channel = in.key, .unit = 0}}
+    );
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_EQ(control->units().size(), 1);
+    const auto streamed = control->units()[0].at(in.key);
+    // What the Core sends to a stream in the unit that this one names.
+    x::telem::Series sent(std::vector<std::int16_t>{21});
+    if (streamed.key == 0)
+        sent = x::unit::Conversion::between(
+                   *x::unit::find("bar"),
+                   *x::unit::find("psi")
+        )
+                   ->series(sent);
+    sent.unit_key = streamed.key;
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        [&] {
+            control->push(x::telem::Frame(in.key, sent.deep_copy()));
+            return this->wrote(same.key, static_cast<std::int16_t>(21));
+        }(),
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(50)
     );
 }
 
