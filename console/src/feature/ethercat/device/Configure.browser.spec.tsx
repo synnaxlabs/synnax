@@ -1460,6 +1460,19 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
     });
   });
 
+  it.each([
+    { width: 1110, columns: "stacked" },
+    { width: 1280, columns: "side by side" },
+  ])("should fit its columns $columns at $width px", async ({ width, columns }) => {
+    await setViewport(width, 800);
+    await setup();
+    const [first, second] = screen
+      .getByRole("dialog")
+      .querySelectorAll<HTMLElement>(".lyra-form-sections");
+    expect(second.offsetTop > first.offsetTop).toBe(columns === "stacked");
+    expect(second.scrollWidth).toBe(second.clientWidth);
+  });
+
   describe("actions", () => {
     it("should create a read task for a new slave only after it saves", async () => {
       const identifier = createIdentifier();

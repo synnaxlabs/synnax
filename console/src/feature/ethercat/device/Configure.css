@@ -38,7 +38,7 @@
    step of the connect flow. */
 .console-ethercat-configure__columns {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(76rem, 100%), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(83rem, 100%), 1fr));
     gap: 5rem 10rem;
     align-items: start;
 }
