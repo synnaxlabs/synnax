@@ -34,7 +34,7 @@ interface HandledClient {
 /** The client of each type. A null type has no handle, or no menu that changes it. */
 const CLIENTS: Record<resource.Type, ((client: Synnax) => HandledClient) | null> = {
   arc: (client) => client.arcs,
-  arc_directory: (client) => client.arcs.directories,
+  arc_folder: (client) => client.arcs.folders,
   builtin: null,
   calculation: null,
   can_bus: (client) => client.can.buses,
