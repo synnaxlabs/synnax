@@ -259,6 +259,20 @@ var _ = Describe("Edge task", func() {
 				g.Expect(stall.stalled.Load()).To(BeTrue())
 			})
 		}
+		// The writer waits for its turn behind a blocked NBIRTH.
+		blockBirth := func(ctx context.Context) {
+			GinkgoHelper()
+			host.sendRebirth()
+			Eventually(stall.stalled.Load).Should(BeTrue())
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{ch.Key()},
+				Start:          nextStamp(1),
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesV(1.5)))).
+				To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
 		blockDeath := func(context.Context) {}
 
 		DescribeTable("Should connect again for an edit of the broker",
@@ -270,6 +284,7 @@ var _ = Describe("Edge task", func() {
 				Expect(publishWatchers()).To(BeNumerically(">", 0))
 			},
 			Entry("under an NDATA", blockData),
+			Entry("under an NBIRTH", blockBirth),
 			Entry("under the NDEATH", blockDeath),
 		)
 
@@ -283,6 +298,7 @@ var _ = Describe("Edge task", func() {
 				Expect(publishWatchers()).To(BeNumerically(">", 0))
 			},
 			Entry("under an NDATA", blockData),
+			Entry("under an NBIRTH", blockBirth),
 			Entry("under the NDEATH", blockDeath),
 		)
 	})
