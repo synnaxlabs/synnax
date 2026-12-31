@@ -1719,23 +1719,12 @@ const Dialog = ({
   }, [done, unseenSlow, listing, close]);
   // The modal stays pending until the first plan arrives or the spinner shows, so a
   // plan inside the spinner delay opens the dialog at its final size, and a change that
-  // touches nothing draws no modal at all. Lyra places a modal by its size, so it shows
-  // two frames later, once that place settles. Once shown, it stays shown, also while a
+  // touches nothing draws no modal at all. Once shown, it stays shown, also while a
   // retry plans again.
   const ready = (view != null && !unseen) || planError != null || listing || unseenSlow;
-  const [painted, setPainted] = useState(false);
-  useEffect(() => {
-    if (!ready || painted) return;
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => setPainted(true));
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
-    };
-  }, [ready, painted]);
-  const drawn = Modals.usePending(!painted);
+  const [opened, setOpened] = useState(false);
+  if (ready && !opened) setOpened(true);
+  const drawn = Modals.usePending(!opened);
   const updating = useSpinner(planning && view != null);
   const plural = names.length > 1;
   // After the Core refused a stale plan, the text names the records as they are now.

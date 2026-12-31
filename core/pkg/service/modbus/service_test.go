@@ -43,9 +43,11 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/patch"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // register returns a holding register read channel carrying the given extra fields.
@@ -969,14 +971,15 @@ var _ = Describe("Service", func() {
 				}))
 				id := server.ResourceID(srv)
 				Expect(store().Points(ctx, db, key)).To(Equal([]config.Point{
-					{Channel: channels[0], Device: id, Address: address},
+					{Entry: "a", Channel: channels[0], Device: id, Address: address},
 					{
+						Entry:    "b",
 						Channel:  channels[1],
 						Device:   id,
 						Address:  address,
 						Disabled: true,
 					},
-					{Device: id, Address: address},
+					{Entry: "c", Device: id, Address: address},
 				}))
 			},
 			Entry(
@@ -1047,6 +1050,124 @@ var _ = Describe("Service", func() {
 			),
 		)
 
+		Describe("Place", func() {
+			place := func(
+				ctx SpecContext,
+				store config.Store,
+				ch map[string]any,
+				to string,
+			) ([]patch.Set, error) {
+				GinkgoHelper()
+				ch = maps.Clone(ch)
+				ch["key"], ch["address"] = "a", 5
+				key := MustSucceed(tasks.Create(ctx, store, msgpack.EncodedJSON{
+					"device": srv, "channels": []any{ch},
+				}))
+				return store.Place(ctx, db, key, config.Point{Entry: "a", Address: to})
+			}
+			set := func(field string, value any) patch.Set {
+				return patch.Set{Path: []string{field}, Value: value}
+			}
+
+			It("Should let one output use an address, and any inputs", func() {
+				Expect(svc.Write.Sharing()).To(Equal(config.NotShared))
+				Expect(svc.Read.Sharing()).To(Equal(config.Shared))
+			})
+
+			DescribeTable("Should return the edits that move an entry",
+				func(
+					ctx SpecContext,
+					store func() config.Store,
+					ch map[string]any,
+					to string,
+					edits ...patch.Set,
+				) {
+					Expect(place(ctx, store(), ch, to)).To(Equal(edits))
+				},
+				Entry(
+					"a coil input",
+					func() config.Store { return svc.Read },
+					map[string]any{
+						"type": "coil",
+					},
+					"Coil 9",
+					set("address", uint16(9)),
+				),
+				Entry("a register input", func() config.Store { return svc.Read },
+					map[string]any{"type": "input_register"}, "Input register 65535",
+					set("address", uint16(65535))),
+				Entry("a bit of the same register",
+					func() config.Store { return svc.Read },
+					map[string]any{"type": "holding_register_bit", "bit": 3},
+					"Holding register 5, bit 15", set("bit", uint8(15))),
+				Entry("a bit of another register",
+					func() config.Store { return svc.Write },
+					map[string]any{"type": "holding_register_bit", "bit": 3},
+					"Holding register 6, bit 0",
+					set("address", uint16(6)), set("bit", uint8(0))),
+				Entry("a register output", func() config.Store { return svc.Write },
+					map[string]any{"type": "holding_register"}, "Holding register 0",
+					set("address", uint16(0))),
+				Entry("a number alone", func() config.Store { return svc.Read },
+					map[string]any{"type": "coil"}, "7", set("address", uint16(7))),
+				Entry("a number alone, which keeps the bit",
+					func() config.Store { return svc.Read },
+					map[string]any{"type": "holding_register_bit", "bit": 3}, "6",
+					set("address", uint16(6))),
+			)
+
+			It("Should return no edits for an entry that is already there", func(
+				ctx SpecContext,
+			) {
+				Expect(place(ctx, svc.Read, map[string]any{"type": "coil"}, "Coil 5")).
+					To(BeEmpty())
+			})
+
+			DescribeTable(
+				"Should refuse an address that the entry cannot use",
+				func(ctx SpecContext, ch map[string]any, to string) {
+					Expect(place(ctx, svc.Read, ch, to)).Error().To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("it has an address such as")),
+					))
+				},
+				Entry(
+					"another kind",
+					map[string]any{"type": "coil"},
+					"Input register 5",
+				),
+				Entry("no number", map[string]any{"type": "coil"}, "Coil"),
+				Entry("nothing", map[string]any{"type": "coil"}, ""),
+				Entry("a number that is too large", map[string]any{"type": "coil"},
+					"Coil 65536"),
+				Entry("a bit of a whole register",
+					map[string]any{"type": "holding_register"},
+					"Holding register 5, bit 1"),
+				Entry(
+					"a whole register for a bit",
+					map[string]any{
+						"type": "holding_register_bit",
+					},
+					"Holding register 6",
+				),
+				Entry("a bit past the last one",
+					map[string]any{"type": "holding_register_bit"},
+					"Holding register 5, bit 16"),
+			)
+
+			It("Should return an error for an entry that the config lacks", func(
+				ctx SpecContext,
+			) {
+				for _, store := range []config.Store{svc.Read, svc.Write} {
+					key := MustSucceed(tasks.Create(ctx, store, msgpack.EncodedJSON{}))
+					Expect(
+						store.Place(ctx, db, key, config.Point{Entry: "gone"}),
+					).Error().
+						To(MatchError(query.ErrNotFound))
+				}
+			})
+		})
+
 		DescribeTable("Should return the address of the raw readings of a register",
 			func(ctx SpecContext, registerType, address string) {
 				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
@@ -1061,8 +1182,8 @@ var _ = Describe("Service", func() {
 				}))
 				id := server.ResourceID(srv)
 				Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
-					{Channel: channels[0], Device: id, Address: address},
-					{Channel: channels[1], Device: id, Address: address},
+					{Entry: "a", Channel: channels[0], Device: id, Address: address},
+					{Entry: "a", Channel: channels[1], Device: id, Address: address},
 				}))
 			},
 			Entry("holding register", "holding_register", "Holding register 5"),
