@@ -49,11 +49,11 @@ const taskType = "link_copy"
 // FactoryConfig is the configuration of a Factory.
 type FactoryConfig struct {
 	alamos.Instrumentation
-	// DB opens the transactions that status writes run in.
+	// DB stores what this Core knows of each copy.
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Status stores the progress of each copy.
+	// Status shows the progress of each copy.
 	//
 	// [REQUIRED]
 	Status *status.Service
@@ -210,14 +210,12 @@ func OpenFactory(ctx context.Context, cfgs ...FactoryConfig) (*Factory, error) {
 		return nil, err
 	}
 	f := &Factory{cfg: cfg}
-	if f.progress, err = openRegistry(ctx, cfg); err != nil {
-		return nil, err
-	}
 	if f.ranges, err = ranges.Open(ctx, ranges.Config{
 		Instrumentation: cfg.Instrumentation,
 		DB:              cfg.DB,
 		Status:          cfg.Status,
 		Task:            cfg.Task,
+		Link:            cfg.Link,
 		Range:           cfg.Range,
 		Pair:            cfg.Pair,
 		Label:           cfg.Label,
@@ -226,6 +224,9 @@ func OpenFactory(ctx context.Context, cfgs ...FactoryConfig) (*Factory, error) {
 		Retry:           cfg.Retry,
 	}); err != nil {
 		return nil, err
+	}
+	if f.progress, err = openRegistry(ctx, cfg, f.ranges); err != nil {
+		return nil, errors.Combine(err, f.ranges.Close())
 	}
 	f.disconnects = []observe.Disconnect{
 		cfg.Framer.OnHistoryChange(f.progress.onHistoryChange),
@@ -274,7 +275,7 @@ func (f *Factory) Close() error {
 		}
 		// The ctx of Run has ended, and the changes must still be saved.
 		f.progress.save(context.Background())
-		err = errors.Combine(err, f.ranges.Close())
+		err = errors.Combine(err, errors.Combine(f.ranges.Close(), f.progress.close()))
 	}
 	return err
 }
@@ -326,6 +327,9 @@ func (f *Factory) Plan(ctx context.Context, cfg Config) (Plan, error) {
 	}
 	if len(cfg.Sources) == 0 {
 		return Plan{}, errNoSources
+	}
+	if err := f.progress.readable(ctx); err != nil {
+		return Plan{}, err
 	}
 	var l link.Link
 	if err := f.cfg.Link.NewRetrieve().

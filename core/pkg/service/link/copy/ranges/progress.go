@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
@@ -48,8 +49,9 @@ type refusal struct{ name, reason string }
 // progress is how far the ranges to one other Core have got. It ends with its task. It
 // is safe for concurrent use.
 type progress struct {
-	cfg   Config
-	there uuid.UUID
+	cfg      Config
+	memories *gorp.Table[uuid.UUID, *Memory]
+	there    uuid.UUID
 	// saves tells the registry to save. wake tells work that there is more to send.
 	saves, wake chan struct{}
 	// saveMu keeps the saves in order. A holder can take mu, never the reverse.
@@ -71,34 +73,37 @@ type progress struct {
 	doubted set.Set[ranger.Key]
 	// refused holds the ranges that wait for a change here or for the next start.
 	refused map[ranger.Key]refusal
-	// taskName and name are the names of the task and of the other Core.
-	taskName, name string
 	// problem is why the last pass failed.
 	problem string
-	// working is true while the task copies.
-	working bool
-	// stored is true once a status holds the progress.
+	// stored is true while the table holds the progress.
 	stored bool
 	// unsaved is true while a change waits for a save.
 	unsaved bool
 }
 
-func newProgress(cfg Config, there uuid.UUID, saves chan struct{}) *progress {
+func newProgress(
+	cfg Config,
+	memories *gorp.Table[uuid.UUID, *Memory],
+	there uuid.UUID,
+	saves chan struct{},
+) *progress {
 	p := &progress{
-		cfg: cfg, there: there, saves: saves, wake: make(chan struct{}, 1),
+		cfg:      cfg,
+		memories: memories,
+		there:    there,
+		saves:    saves,
+		wake:     make(chan struct{}, 1),
 	}
 	p.forgetLocked()
 	return p
 }
 
 // load replaces the progress with the saved one.
-func (p *progress) load(s status.Status[Details]) {
-	d := s.Details
-	p.task, p.link, p.store = d.Task, d.Link, d.Store
-	p.start, p.walked = d.Start, d.Walked
-	p.sent, p.added = set.New(d.Sent...), set.New(d.Added...)
-	p.changed = set.New(d.Changed...)
-	p.taskName, p.name = s.Name, strings.TrimPrefix(s.Message, messagePrefix)
+func (p *progress) load(m Memory) {
+	p.task, p.link, p.store = m.Task, m.Link, m.Store
+	p.start, p.walked = m.Start, m.Walked
+	p.sent, p.added = set.New(m.Sent...), set.New(m.Added...)
+	p.changed = set.New(m.Changed...)
 	p.stored = true
 	// The first save ends the progress when its task is gone.
 	p.markLocked()
@@ -129,7 +134,7 @@ func poke(c chan struct{}) {
 }
 
 // end forgets the progress when it is that of the task with key. The next save deletes
-// its status.
+// what the table holds of it, and its status.
 func (p *progress) end(key task.Key) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -191,21 +196,13 @@ func (p *progress) drop(key ranger.Key) {
 }
 
 // claim makes the task of t that of the progress. The progress starts again from
-// nothing when a person deleted its status, when it is that of another task, and when
-// the other Core was rebuilt.
+// nothing when it is that of another task, and when the other Core was rebuilt.
 func (p *progress) claim(ctx context.Context, t Target) error {
 	p.saveMu.Lock()
 	defer p.saveMu.Unlock()
 	p.mu.Lock()
-	stored, start, walked := p.stored, p.start, p.walked
+	start, walked := p.start, p.walked
 	p.mu.Unlock()
-	held := true
-	if stored {
-		var err error
-		if held, err = p.isHeld(ctx, p.cfg.DB); err != nil {
-			return err
-		}
-	}
 	var owed []ranger.Range
 	if walked != nil && t.From < start {
 		if err := p.cfg.Range.NewRetrieve().Where(ranger.Match(func(
@@ -219,13 +216,12 @@ func (p *progress) claim(ctx context.Context, t Target) error {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	isNew := !held || p.task != t.Task.Key
+	isNew := p.task != t.Task.Key
 	if isNew || p.store != t.Identity.StoreKey {
 		// The new walk skips a range that ended before the start and is there only as a
 		// parent, so a rebuilt Core gets the changes of these ranges from here.
 		older := slices.Concat(p.sent.Slice(), p.changed.Slice())
 		p.forgetLocked()
-		p.stored = p.stored && held
 		if !isNew {
 			p.changed.Add(older...)
 		}
@@ -242,8 +238,7 @@ func (p *progress) claim(ctx context.Context, t Target) error {
 	clear(p.doubted)
 	p.task, p.link, p.store = t.Task.Key, t.Link, t.Identity.StoreKey
 	p.start = t.From
-	p.taskName, p.name, p.problem = t.Task.Name, t.Name, ""
-	p.working = true
+	p.problem = ""
 	p.markLocked()
 	return nil
 }
@@ -257,7 +252,6 @@ func (p *progress) work(ctx context.Context, t Target) error {
 	if err != nil {
 		return err
 	}
-	defer p.rest()
 	claimed := false
 	for {
 		if !claimed {
@@ -268,8 +262,10 @@ func (p *progress) work(ctx context.Context, t Target) error {
 		if claimed {
 			more, err = p.step(ctx, t)
 		}
-		if ctx.Err() != nil {
+		select {
+		case <-ctx.Done():
 			return nil
+		default:
 		}
 		if errors.Is(err, errMoved) {
 			t.OnChange()
@@ -292,13 +288,6 @@ func (p *progress) work(ctx context.Context, t Target) error {
 		case <-p.wake:
 		}
 	}
-}
-
-// rest says that the task does not work any more.
-func (p *progress) rest() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.working = false
 }
 
 // report shows err in the status. The task shows a link with no connection.
@@ -470,20 +459,7 @@ func (p *progress) walk(ctx context.Context) (more bool, err error) {
 	return true, nil
 }
 
-// isHeld reports whether snap holds the status of the progress.
-func (p *progress) isHeld(ctx context.Context, snap gorp.Snapshot) (bool, error) {
-	var found []status.Status[Details]
-	err := p.cfg.Status.NewRetrieve[Details]().
-		Where(status.MatchKeys[Details](statusKey(p.there))).
-		SkipMissingKeys().
-		Entries(&found).
-		Exec(ctx, snap)
-	return len(found) > 0, err
-}
-
-// save saves the progress when it changed, and deletes its status when its task is
-// gone. It makes a status only for a task that works, as a person can delete the status
-// of a stopped one.
+// save saves the progress when it changed, and deletes it when its task is gone.
 func (p *progress) save(ctx context.Context) {
 	p.saveMu.Lock()
 	defer p.saveMu.Unlock()
@@ -492,39 +468,29 @@ func (p *progress) save(ctx context.Context) {
 		p.mu.Unlock()
 		return
 	}
-	stored, working, s := p.stored, p.working, p.statusLocked()
+	stored, m, s := p.stored, p.memoryLocked(), p.statusLocked()
 	p.unsaved = false
 	p.mu.Unlock()
 	// The lists have no bound, so no commit waits for the sorts. Their order means
 	// nothing.
 	for _, keys := range [][]ranger.Key{
-		s.Details.Sent, s.Details.Added, s.Details.Changed,
+		m.Sent, m.Added, m.Changed,
 	} {
 		slices.SortFunc(keys, func(a, b ranger.Key) int {
 			return bytes.Compare(a[:], b[:])
 		})
 	}
-	keep := s.Details.Task != (task.Key{})
+	keep := false
 	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		if keep {
-			if keep, err = p.cfg.Task.NewRetrieve().
-				Where(task.MatchKeys(s.Details.Task)).
-				Exists(ctx, tx); err != nil {
-				return err
-			}
+		if keep, err = p.write(ctx, tx, m, s); err != nil || keep || !stored {
+			return err
 		}
-		if keep && !working {
-			if keep, err = p.isHeld(ctx, tx); err != nil {
-				return err
-			}
+		if err = p.memories.NewDelete().
+			Where(gorp.MatchKeys[uuid.UUID, *Memory](p.there)).
+			Exec(ctx, tx); err != nil {
+			return err
 		}
-		if keep {
-			return p.cfg.Status.NewWriter(tx).Set(ctx, &s)
-		}
-		if stored {
-			return p.cfg.Status.NewWriter(tx).Delete(ctx, s.Key)
-		}
-		return nil
+		return p.cfg.Status.NewWriter(tx).Delete(ctx, s.Key)
 	}); err != nil {
 		p.cfg.L.Error(
 			"failed to save the progress of the ranges of a copy",
@@ -539,17 +505,72 @@ func (p *progress) save(ctx context.Context) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.stored = keep
-	if !keep && p.task == s.Details.Task {
+	if !keep && p.task == m.Task {
 		p.forgetLocked()
 	}
 }
 
+// write stores m, and s with the names of its task and of the other Core. It stores
+// nothing and returns false when the task is gone.
+func (p *progress) write(
+	ctx context.Context,
+	tx gorp.Tx,
+	m Memory,
+	s status.Status[any],
+) (bool, error) {
+	if m.Task == (task.Key{}) {
+		return false, nil
+	}
+	var t task.Task
+	if err := p.cfg.Task.NewRetrieve().
+		Where(task.MatchKeys(m.Task)).
+		Entry(&t).
+		Exec(ctx, tx); err != nil {
+		return false, errors.Skip(err, query.ErrNotFound)
+	}
+	if err := p.memories.NewCreate().Entry(&m).Exec(ctx, tx); err != nil {
+		return false, err
+	}
+	var l link.Link
+	if err := p.cfg.Link.NewRetrieve().
+		Where(link.MatchKeys(m.Link)).
+		Entry(&l).
+		Exec(ctx, tx); err != nil {
+		if errors.Is(err, query.ErrNotFound) {
+			// Without its link, the copy waits for the next start of the task.
+			return true, nil
+		}
+		return false, err
+	}
+	s.Name, s.Message = t.Name, Message(l.Name)
+	if err := p.cfg.Status.NewWriter(tx).Set(ctx, &s); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 const messagePrefix = "Progress of the ranges to "
 
-// statusLocked returns the status that holds the progress, with its keys in no order.
-// p.mu must be held.
-func (p *progress) statusLocked() status.Status[Details] {
-	added, changed := p.added.Copy(), p.changed.Copy()
+// memoryLocked returns what a save stores, with its keys in no order. p.mu must be
+// held.
+func (p *progress) memoryLocked() Memory {
+	added, changed := p.owedLocked()
+	return Memory{
+		Core:    p.there,
+		Task:    p.task,
+		Link:    p.link,
+		Store:   p.store,
+		Start:   p.start,
+		Walked:  p.walked,
+		Sent:    p.sent.Slice(),
+		Added:   added.Slice(),
+		Changed: changed.Slice(),
+	}
+}
+
+// owedLocked returns the ranges that wait or are on their way. p.mu must be held.
+func (p *progress) owedLocked() (added, changed set.Set[ranger.Key]) {
+	added, changed = p.added.Copy(), p.changed.Copy()
 	if p.sending != nil {
 		maps.Copy(added, p.sending.added)
 		maps.Copy(changed, p.sending.changed)
@@ -557,23 +578,18 @@ func (p *progress) statusLocked() status.Status[Details] {
 	for key := range added {
 		changed.Remove(key)
 	}
-	s := status.Status[Details]{
+	return added, changed
+}
+
+// statusLocked returns the status that tells a person how far the ranges are, without
+// the names of the task and of the other Core. p.mu must be held.
+func (p *progress) statusLocked() status.Status[any] {
+	added, changed := p.owedLocked()
+	s := status.Status[any]{
 		Key:         statusKey(p.there),
-		Name:        p.taskName,
 		Variant:     status.VariantInfo,
-		Message:     Message(p.name),
 		Description: p.describeLocked(len(added), len(changed)),
 		Time:        telem.Now(),
-		Details: Details{
-			Task:    p.task,
-			Link:    p.link,
-			Store:   p.store,
-			Start:   p.start,
-			Walked:  p.walked,
-			Sent:    p.sent.Slice(),
-			Added:   added.Slice(),
-			Changed: changed.Slice(),
-		},
 	}
 	if p.problem != "" || len(p.refused) > 0 {
 		s.Variant = status.VariantWarning

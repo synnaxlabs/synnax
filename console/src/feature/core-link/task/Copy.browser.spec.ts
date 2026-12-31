@@ -130,8 +130,7 @@ describe("Copy form", () => {
 
   const report = async (
     taskKey: task.Key,
-    sent: TimeStamp,
-    start: TimeStamp = TimeStamp.ZERO,
+    newest?: TimeStamp,
     projects: link.copy.ProjectPair[] = [],
     readBack?: TimeRange,
   ): Promise<void> => {
@@ -146,17 +145,8 @@ describe("Copy form", () => {
         details: {
           task: taskKey,
           link: target.key,
-          store: "a store",
-          start,
-          positions: [
-            { sent: start, channels: [1] },
-            { sent, channels: [2, 3] },
-          ],
+          newest,
           projects,
-          fills: [],
-          deleted: [],
-          lost: [],
-          deletes: [],
           readBack,
         },
       }),
@@ -367,9 +357,7 @@ describe("Copy form", () => {
       await renderCopy(key);
       await screen.findByText(`${here.name} (new)`);
       isMade = true;
-      await report(key, TimeStamp.now(), TimeStamp.ZERO, [
-        { project: here.key, there },
-      ]);
+      await report(key, TimeStamp.now(), [{ project: here.key, there }]);
       await waitFor(() => expect(screen.queryByText(`${here.name} (new)`)).toBeNull());
       // The label of the select and its value.
       expect(screen.getAllByText(here.name)).toHaveLength(2);
@@ -417,8 +405,7 @@ describe("Copy form", () => {
 
     it("should name no newest value while nothing is copied from the start on", async () => {
       const { key } = await createTask(WHOLE);
-      const start = TimeStamp.now().sub(TimeSpan.minutes(5));
-      await report(key, start, start);
+      await report(key);
       await renderCopy(key);
       await screen.findByText("The other Core has a copy of 3 channels.");
       expect(screen.queryByText(/Newest value copied/)).toBeNull();
@@ -522,7 +509,7 @@ describe("Copy form", () => {
 
     const renderRunning = async (readBack?: TimeRange) => {
       const tsk = await createTask(WHOLE);
-      await report(tsk.key, TimeStamp.now(), TimeStamp.ZERO, [], readBack);
+      await report(tsk.key, TimeStamp.now(), [], readBack);
       await reportTaskRunning(client, tsk);
       await renderCopy(tsk.key);
       return tsk;

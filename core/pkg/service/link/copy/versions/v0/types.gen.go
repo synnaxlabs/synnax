@@ -283,3 +283,68 @@ func (c Config) Validate() error {
 	}
 	return v.Error()
 }
+
+// Position is how far a copy has reached on some channels.
+type Position struct {
+	// Sent is the time before which the other Core has every sample to copy, except
+	// those of the fills.
+	Sent telem.TimeStamp `json:"sent" msgpack:"sent"`
+	// Channels are the channels on this Core that are copied this far.
+	Channels []channel.Key `json:"channels" msgpack:"channels"`
+}
+
+// Span is a span of time of some channels.
+type Span struct {
+	// Channels are the channels on this Core.
+	Channels []channel.Key `json:"channels" msgpack:"channels"`
+	// TimeRange holds every sample of the span.
+	TimeRange telem.TimeRange `json:"time_range" msgpack:"time_range"`
+}
+
+// Memory is what this Core knows of its copies on one other Core. Only the Core writes
+// it, and it goes with its task. Without it, the copy asks the other Core what it holds
+// and sends the rest, also what a person deleted there.
+type Memory struct {
+	// Core is the cluster key of the other Core.
+	Core uuid.UUID `json:"core" msgpack:"core"`
+	// Task is the key of the task that copies to the other Core.
+	Task task.Key `json:"task" msgpack:"task"`
+	// Link is the key of the link by which the task reached that Core.
+	Link link.Key `json:"link" msgpack:"link"`
+	// Store is the key of the store that held the samples of the other Core. That Core
+	// has a new one, without the samples of the progress, after it was rebuilt from a
+	// backup.
+	Store string `json:"store" msgpack:"store"`
+	// Start is the time from which on every sample to copy is sent or in the fills.
+	Start telem.TimeStamp `json:"start" msgpack:"start"`
+	// Positions holds how far each channel is copied. A channel that the task no longer
+	// copies stays until it is deleted.
+	Positions []Position `json:"positions" msgpack:"positions"`
+	// Projects are the projects on the other Core that the task found by name or
+	// created. A pair stays when a project gets another name.
+	Projects []ProjectPair `json:"projects" msgpack:"projects"`
+	// Fills holds the stored samples that the other Core has not got yet: those from
+	// before the copy, from a cut, from a slow line, and those written late.
+	Fills []Span `json:"fills" msgpack:"fills"`
+	// Deleted are the channels on this Core whose copy was deleted on the other Core.
+	// The task does not copy them.
+	Deleted []channel.Key `json:"deleted" msgpack:"deleted"`
+	// Lost are the channels on this Core that the other Core lost when it was rebuilt
+	// from a backup, and whose copy the task has not made again.
+	Lost []channel.Key `json:"lost" msgpack:"lost"`
+	// Deletes holds the deletes that the other Core has not made, oldest first.
+	Deletes []Span `json:"deletes" msgpack:"deletes"`
+	// ReadBack holds the samples that a person asked to read back from the other Core.
+	// Absent when they are back.
+	ReadBack *telem.TimeRange `json:"read_back,omitzero" msgpack:"read_back,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (m Memory) Validate() error {
+	v := validate.New()
+	for i := range m.Projects {
+		v.Exec(func() error { return validate.PathedError(m.Projects[i].Validate(), "projects", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}

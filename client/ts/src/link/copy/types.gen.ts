@@ -34,31 +34,6 @@ export interface ProjectPairZ extends ProjectPairZSchema {}
  */
 export const projectPairZ: ProjectPairZ = projectPairZSchema;
 export interface ProjectPair extends z.infer<typeof projectPairZ> {}
-const positionZSchema = z.object({
-  /**
-   * sent is the time before which the other Core has every sample to copy, except those
-   * of the fills.
-   */
-  sent: telem.timeStampZ,
-  /** channels are the channels on this Core that are copied this far. */
-  channels: channel.keyZ.array().default(() => []),
-});
-type PositionZSchema = typeof positionZSchema;
-export interface PositionZ extends PositionZSchema {}
-/** Position is how far a copy has reached on some channels. */
-export const positionZ: PositionZ = positionZSchema;
-export interface Position extends z.infer<typeof positionZ> {}
-const spanZSchema = z.object({
-  /** channels are the channels on this Core. */
-  channels: channel.keyZ.array().default(() => []),
-  /** timeRange holds every sample of the span. */
-  timeRange: telem.timeRangeZ,
-});
-type SpanZSchema = typeof spanZSchema;
-export interface SpanZ extends SpanZSchema {}
-/** Span is a span of time of some channels. */
-export const spanZ: SpanZ = spanZSchema;
-export interface Span extends z.infer<typeof spanZ> {}
 const readBackArgsZSchema = z.object({
   /** timeRange holds the samples to read back. Absent to stop a read-back. */
   timeRange: telem.timeRangeZ.optional(),
@@ -173,40 +148,14 @@ const detailsZSchema = z.object({
   /** link is the key of the link by which the task reached that Core. */
   link: link.keyZ,
   /**
-   * store is the key of the store that held the samples of the other Core. That Core
-   * has a new one, without the samples of the progress, after it was rebuilt from a
-   * backup.
+   * newest is the time before which the other Core has the samples of the channel that
+   * is copied the furthest. Absent before the first sample.
    */
-  store: z.string(),
-  /** start is the time from which on every sample to copy is sent or in the fills. */
-  start: telem.timeStampZ,
-  /**
-   * positions holds how far each channel is copied. A channel that the task no longer
-   * copies stays until it is deleted.
-   */
-  positions: positionZ.array().default(() => []),
+  newest: telem.timeStampZ.optional(),
   /**
    * projects are the projects on the other Core that the task found by name or created.
-   * A pair stays when a project gets another name.
    */
   projects: projectPairZ.array().default(() => []),
-  /**
-   * fills holds the stored samples that the other Core has not got yet: those from
-   * before the copy, from a cut, from a slow line, and those written late.
-   */
-  fills: spanZ.array().default(() => []),
-  /**
-   * deleted are the channels on this Core whose copy was deleted on the other Core. The
-   * task does not copy them.
-   */
-  deleted: channel.keyZ.array().default(() => []),
-  /**
-   * lost are the channels on this Core that the other Core lost when it was rebuilt
-   * from a backup, and whose copy the task has not made again.
-   */
-  lost: channel.keyZ.array().default(() => []),
-  /** deletes holds the deletes that the other Core has not made, oldest first. */
-  deletes: spanZ.array().default(() => []),
   /**
    * readBack holds the samples that a person asked to read back from the other Core.
    * Absent when they are back.
@@ -216,8 +165,8 @@ const detailsZSchema = z.object({
 type DetailsZSchema = typeof detailsZSchema;
 export interface DetailsZ extends DetailsZSchema {}
 /**
- * Details is the progress of all copies to one other Core, held in the details of a
- * status.
+ * Details are the details of the status that tells a person how far the copy to another
+ * Core is. The Core never reads them back.
  */
 export const detailsZ: DetailsZ = detailsZSchema;
 export interface Details extends z.infer<typeof detailsZ> {}
