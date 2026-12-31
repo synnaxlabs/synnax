@@ -12,7 +12,7 @@ import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep } from "@synnaxlabs/x";
+import { deep, sleep } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import * as z from "zod";
@@ -201,7 +201,8 @@ describe("createUseConnectForm", () => {
     fireEvent.click(findButton("Cancel"));
     expect(await result()).toBeNull();
     resolve();
-    await promise;
+    // Gives a save that nothing stops the time to start.
+    await sleep.sleep(1);
     expect(save).not.toHaveBeenCalled();
   });
 });
