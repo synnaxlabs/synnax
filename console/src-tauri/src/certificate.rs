@@ -406,6 +406,7 @@ pub(crate) mod testutil {
 
         /// Signs a certificate with the name and the public key of another CA. It needs
         /// only what the other CA makes public.
+        #[cfg(target_os = "macos")]
         pub(crate) fn cross_sign(&self, other: &Self) -> CertificateDer<'static> {
             let mut params = CertificateParams::default();
             params.is_ca = IsCa::Ca(BasicConstraints::Constrained(1));
