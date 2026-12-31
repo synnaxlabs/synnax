@@ -10,7 +10,8 @@
 import type { channel } from "@synnaxlabs/client";
 import { createTestClient, newVirtualChannel } from "@synnaxlabs/client/testutil";
 import { Channel as PChannel } from "@synnaxlabs/pluto";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/app/channel";
@@ -50,5 +51,22 @@ describe("app channel context", () => {
     await renderSelect(ch.key);
     fireEvent.contextMenu(await screen.findByText(ch.name));
     await expectChannelMenu();
+  });
+
+  it("should rename a channel after its menu and the list close", async () => {
+    const ch = await newVirtualChannel(client);
+    await renderSelect(0, { where: { key: { in: [ch.key] } } });
+    fireEvent.click(screen.getByRole("button", { name: "Channel" }));
+    fireEvent.contextMenu(await screen.findByText(ch.name));
+    const menu = await screen.findByRole("menu");
+    fireEvent.click(await within(menu).findByText("Rename"));
+    const input = await screen.findByDisplayValue(ch.name);
+    expect(screen.queryByRole("menu")).toBeNull();
+    const name = uniqueName("renamed");
+    fireEvent.change(input, { target: { value: name } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(async () =>
+      expect((await client.channels.retrieve(ch.key)).name).toBe(name),
+    );
   });
 });

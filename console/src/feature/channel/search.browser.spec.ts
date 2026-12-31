@@ -352,6 +352,7 @@ describe("channel/search menu", () => {
     const item = createResource(channel.resourceID(ch.key), ch.name);
     await renderResourceMenu(createElement(Item.ContextMenu, { item }), { client });
     await screen.findByText("Move to folder");
+    await screen.findByText(/^(Create log|Edit calculation)$/);
   };
 
   it("should offer the rename of the palette once", async () => {

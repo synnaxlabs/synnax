@@ -62,9 +62,9 @@
   closes only the menu, and the search keeps the focus. A window of time beside the
   ranges is not a range, so it has no menu. A select in a modal has no menu, because an
   item can open a tab behind the modal, and a picker inside a menu has none either.
-- Rename edits the name in place where the item opened from a list or a tree. Anywhere
-  else, such as in a select, on a plot, or on a page, it opens the same dialog as in the
-  search palette, with the name selected and no key in the menu.
+- Rename edits the name in place when the menu opens from a list or a tree. Anywhere
+  else, such as in a select, on a plot, or on a page, it opens the rename dialog of the
+  search palette, with the name selected. The menu then shows no key for Rename.
 - A context menu over a selected item acts on every selected item, those that a scroll
   or a search hides included, in the order of the list. Over any other item, it acts on
   that item only. `ContextMenu.useSelection` does this for a list that draws only the

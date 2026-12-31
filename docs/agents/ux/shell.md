@@ -209,8 +209,8 @@
 - Enter does what a click does. Cmd+Enter does the same in a new place: beside the
   focused tab, or in a new plot or log. Alt+Enter is the most used other action of the
   type, and a type can have none. Cmd+E renames the result, and on a calculated channel
-  it edits the calculation. Cmd+K opens the menu of the result with these actions first.
-  A right-click opens the same menu.
+  it edits the calculation, so its menu has Rename with no key. Cmd+K opens the menu of
+  the result with these actions first. A right-click opens the same menu.
 - Start and Stop of a task or an Arc have no key. They are only in the menu, because a
   wrong key stops a capture or moves hardware.
 - A channel goes to a log when a plot cannot show it: a timestamp channel, a virtual

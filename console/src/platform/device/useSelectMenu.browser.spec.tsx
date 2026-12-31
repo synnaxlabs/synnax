@@ -11,6 +11,7 @@ import { ni } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Flux } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
 import { expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
@@ -19,6 +20,7 @@ import { type ReactElement, Suspense, use } from "react";
 import { describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
+import { ContextMenu } from "@/platform/context-menu";
 import { Device } from "@/platform/device";
 import {
   createTestDevice,
@@ -28,7 +30,11 @@ import {
 import { Modals } from "@/platform/modals";
 import { findLastEnabledButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
-import { createTestClientWithGrants, findDialogTriggerByText } from "@/testutil";
+import {
+  createTestClientWithGrants,
+  findDialogTriggerByText,
+  SHORTCUT_OS,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -156,7 +162,16 @@ describe("Device.Select menu", () => {
 
   it("should rename the device through a dialog, with no key of the tree", async () => {
     const dev = await createTestDevice(client);
-    await renderSelect(dev.key);
+    await renderSelect(
+      dev.key,
+      client,
+      <Shortcut.Provider
+        bindings={{ [ContextMenu.RENAME_COMMAND]: ["F2"] }}
+        os={SHORTCUT_OS}
+      >
+        <SpecSelect />
+      </Shortcut.Provider>,
+    );
     const menu = await openMenu(await findDialogTriggerByText(dev.name));
     const item = (await within(menu).findByText("Rename")).closest("button");
     expect(item?.querySelector('[aria-label="shortcut"]')).toBeNull();

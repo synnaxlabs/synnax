@@ -196,7 +196,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
 
 const REPLACED_ITEMS: MenuItemKey[] = ["openCalculated", "plot", "rename"];
 
-// The palette edits the calculation in place of a rename.
+// Cmd+E edits a calculation, so Rename comes from the channel menu.
 const REPLACED_ON_CALCULATED: MenuItemKey[] = ["openCalculated", "plot"];
 
 const ContextMenu = ({ item }: Search.PartProps): ReactElement => {
