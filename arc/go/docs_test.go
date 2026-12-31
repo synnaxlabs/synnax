@@ -171,7 +171,7 @@ func newCoreModules() []*symbol.Symbol {
 	}
 	function := func(
 		name string,
-		exec symbol.Exec,
+		exec symbol.ExecContext,
 		outputs types.Params,
 		inputs ...types.Param,
 	) *symbol.Symbol {
