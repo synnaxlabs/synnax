@@ -336,7 +336,7 @@ var _ = Describe("gRPC", func() {
 		Eventually(closed, 5*time.Second).Should(Receive(Succeed()))
 	})
 
-	It("Should end a request that takes over a minute to arrive before login", func(
+	It("Should end a request with no session that takes over 10 s to arrive", func(
 		ctx SpecContext,
 	) {
 		clock := timetestutil.NewClock(time.Unix(0, 0))
@@ -356,7 +356,7 @@ var _ = Describe("gRPC", func() {
 		Expect(conn.SetDeadline(deadline)).To(Succeed())
 		MustSucceed(conn.Write(grpcRequest(healthpb.Health_Check_FullMethodName)))
 		Eventually(clock.Pending).Should(Equal(1))
-		clock.Advance(time.Minute)
+		clock.Advance(10 * time.Second)
 		framer := http2.NewFramer(io.Discard, conn)
 		framer.ReadMetaHeaders = hpack.NewDecoder(4<<10, nil)
 		var fields []hpack.HeaderField

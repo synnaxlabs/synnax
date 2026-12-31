@@ -227,22 +227,18 @@ var _ = Describe("UnauthenticatedLimits", func() {
 		Expect(c.status()).To(Equal("0"))
 	})
 
-	It("Should let a slow request finish after a caller authenticates", func(
+	It("Should not limit the request of an authenticated caller", func(
 		ctx SpecContext,
 	) {
 		c := dialPartial(ctx, addr)
-		release <- struct{}{}
-		c.begin(unary, token)
-		c.send(request(10), true)
-		Expect(c.status()).To(Equal("0"))
 		body := request(2 * total)
 		c.begin(unary, token)
-		c.send(body[:total+1], false)
+		c.send(body[:10], false)
 		Expect(c.settle()).To(Succeed())
-		Expect(clock.Pending()).To(BeZero())
+		Eventually(clock.Pending).Should(BeZero())
 		clock.Advance(timeout)
+		c.send(body[10:], true)
 		release <- struct{}{}
-		c.send(body[total+1:], true)
 		Expect(c.status()).To(Equal("0"))
 	})
 

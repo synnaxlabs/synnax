@@ -41,10 +41,6 @@ const (
 	defaultMessageSizeLimit = 32 << 20
 	// defaultRequestSizeLimit is the limit that the HTTP router has for a request.
 	defaultRequestSizeLimit = 4 << 20
-	// loginReceiveTimeout is how long a request can take to arrive on a connection
-	// where no caller has logged in. A request of defaultRequestSizeLimit arrives in
-	// time on a link of 600 kbit/s.
-	loginReceiveTimeout = time.Minute
 	// loginTotalSize is how many bytes of requests in progress the connections where no
 	// caller has logged in hold together.
 	loginTotalSize = 64 << 20
@@ -85,8 +81,9 @@ type GRPCBranch struct {
 	//
 	// [OPTIONAL] - Defaults to 4 MiB.
 	RequestSizeLimit int
-	// Clock schedules the end of the time that a request has to arrive before a caller
-	// logs in on its connection.
+	// Clock schedules the end of the time that a request of a caller with no session
+	// has
+	// to arrive.
 	//
 	// [OPTIONAL] - Defaults to the clock of the system.
 	Clock xtime.Clock
@@ -121,7 +118,7 @@ func (g *GRPCBranch) Init(ctx BranchContext) {
 	g.ins = ctx.Instrumentation
 	limits := fgrpc.UnauthenticatedLimits{
 		Clock:          cmp.Or(g.Clock, xtime.Real),
-		ReceiveTimeout: loginReceiveTimeout,
+		ReceiveTimeout: readTimeout,
 		TotalSize:      loginTotalSize,
 		ConnSize:       loginConnSize,
 	}

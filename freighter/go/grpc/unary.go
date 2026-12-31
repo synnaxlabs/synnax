@@ -90,6 +90,7 @@ func (u *UnaryServer[RQ, RQT, RS, RST]) methodHandler(
 			res, err := u.exec(ctx, func() (RQT, error) {
 				var c requestCapture[RQT, RST]
 				_, decodeErr = generated(&c, ctx, limitDecode(ctx, decode), nil)
+				received(ctx)
 				return c.req, decodeErr
 			})
 			// The error of a decode has a gRPC status, which Errors does not keep.

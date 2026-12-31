@@ -26,14 +26,15 @@ import (
 )
 
 // UnauthenticatedLimits bounds what the connections with no authenticated caller hold
-// in
-// a server. A connection leaves the limits for good when a middleware calls
+// in a server. A connection leaves the limits for good when a middleware calls
 // freighter.Authenticated on one of its requests.
 type UnauthenticatedLimits struct {
 	// Clock schedules the end of ReceiveTimeout.
 	Clock xtime.Clock
-	// ReceiveTimeout bounds how long a unary request takes to arrive, counted from its
-	// headers. A slower request fails with DeadlineExceeded.
+	// ReceiveTimeout bounds how long a request to a UnaryServer takes to arrive,
+	// counted
+	// from its headers. A slower request fails with DeadlineExceeded. The middleware
+	// runs first, so the request of an authenticated caller has no such bound.
 	ReceiveTimeout time.Duration
 	// TotalSize is how many bytes of requests in progress all the connections hold
 	// together. Past it, the server closes each connection that receives more than
@@ -55,17 +56,6 @@ func (l UnauthenticatedLimits) ServerOptions(
 			budget:               &budget{limits: l},
 		}),
 		grpc.InTapHandle(beginRequest),
-		grpc.ChainUnaryInterceptor(func(
-			ctx context.Context,
-			req any,
-			_ *grpc.UnaryServerInfo,
-			handler grpc.UnaryHandler,
-		) (any, error) {
-			if r, ok := ctx.Value(limitedRequestKey{}).(*limitedRequest); ok {
-				r.timer.Stop()
-			}
-			return handler(ctx, req)
-		}),
 		grpc.ChainStreamInterceptor(func(
 			srv any,
 			stream grpc.ServerStream,
@@ -213,7 +203,20 @@ func beginRequest(ctx context.Context, _ *tap.Info) (context.Context, error) {
 		func() { cancel(context.DeadlineExceeded) },
 	)
 	r.detach = context.AfterFunc(ctx, r.end)
-	return freighter.WithOnAuthenticated(r, c.release), nil
+	return freighter.WithOnAuthenticated(r, r.authenticated), nil
+}
+
+// authenticated ends the limits of the request and of its connection.
+func (r *limitedRequest) authenticated() {
+	r.conn.release()
+	r.timer.Stop()
+}
+
+// received ends the time that the unary request of ctx has to arrive.
+func received(ctx context.Context) {
+	if r, ok := ctx.Value(limitedRequestKey{}).(*limitedRequest); ok {
+		r.timer.Stop()
+	}
 }
 
 // end stops counting the request.
