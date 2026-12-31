@@ -567,6 +567,31 @@ var _ = Describe("Picked clocks", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 			return clock
 		}
+		// writeTimeOf writes samples as the data of key on the stored times of source,
+		// at the seconds at.
+		writeTimeOf := func(
+			ctx SpecContext,
+			source, key cesium.ChannelKey,
+			at, samples []telem.TimeStamp,
+		) {
+			GinkgoHelper()
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types: chTypes,
+				Groups: []cesium.Group{
+					{TimeOf: source, Keys: []cesium.ChannelKey{key}},
+				},
+				Start: at[0] * telem.SecondTS,
+			}))
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{w.Clocks()[0], key},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(at...),
+					telem.NewSeriesSecondsTSV(samples...),
+				},
+			))
+			mustCommit(ctx, w)
+			Expect(w.Close(ctx)).To(Succeed())
+		}
 		restart := func(ctx SpecContext) {
 			GinkgoHelper()
 			stop()
@@ -773,22 +798,13 @@ var _ = Describe("Picked clocks", func() {
 				wroteOn(ctx, idx, seconds(10, 11, 12), d1)
 				// The samples of idx from here on are data on the clock other.
 				wroteOn(ctx, other, seconds(20, 21, 22), onOther)
-				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Types: chTypes,
-					Groups: []cesium.Group{{
-						TimeOf: onOther, Keys: []cesium.ChannelKey{idx},
-					}},
-					Start: 20 * telem.SecondTS,
-				}))
-				mustWrite(ctx, w, telem.MultiFrame(
-					[]cesium.ChannelKey{w.Clocks()[0], idx},
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(20, 21, 22),
-						telem.NewSeriesSecondsTSV(120, 121, 122),
-					},
-				))
-				mustCommit(ctx, w)
-				Expect(w.Close(ctx)).To(Succeed())
+				writeTimeOf(
+					ctx,
+					onOther,
+					idx,
+					seconds(20, 21, 22),
+					seconds(120, 121, 122),
+				)
 				if reopened {
 					// The records then lie in parts, and none in memory.
 					switchTwice(now, taken)
@@ -815,6 +831,51 @@ var _ = Describe("Picked clocks", func() {
 			Entry("the clocks first, in parts", true, func() []cesium.ChannelKey {
 				return []cesium.ChannelKey{other, idx, onOther, d1}
 			}),
+		)
+
+		DescribeTable("Should delete old samples of two keys that time each other at "+
+			"other times",
+			func(ctx SpecContext, reopened bool, deleted ...telem.TimeRange) {
+				now := timetestutil.NewClock(
+					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+				)
+				watch, taken := watchHeads()
+				stop()
+				Expect(db.Close(ctx)).To(Succeed())
+				start(ctx, cesium.WithClock(now), watch, cesium.WithPartSize(1))
+				wroteOn(ctx, idx, seconds(10, 11, 12), d1)
+				wroteOn(ctx, other, seconds(20, 21, 22), onOther)
+				// The samples of idx from here on are data on the clock other.
+				writeTimeOf(
+					ctx,
+					onOther,
+					idx,
+					seconds(20, 21, 22),
+					seconds(120, 121, 122),
+				)
+				// The samples of other from here on are data on the clock idx.
+				writeTimeOf(ctx, d1, other, seconds(10, 11, 12), seconds(110, 111, 112))
+				if reopened {
+					// The records then lie in parts, and none in memory.
+					switchTwice(now, taken)
+					restart(ctx)
+				}
+				Expect(db.DeleteTimeRange(
+					ctx, []cesium.ChannelKey{idx, d1, other, onOther}, nil, deleted...,
+				)).To(Succeed())
+				samples, times := stampsOf(ctx, telem.TimeRangeMax)
+				Expect(samples).To(Equal([]int64{120, 121, 122}))
+				Expect(times).To(Equal([]int64{20, 21, 22}))
+				Expect(values(ctx, telem.TimeRangeMax, d1)).To(BeEmpty())
+				Expect(values(ctx, telem.TimeRangeMax, onOther)).
+					To(Equal([]int64{20, 21, 22}))
+			},
+			Entry("in memory", false, telem.NewRangeSeconds(10, 13)),
+			Entry("in memory, around the range that it keeps", false,
+				telem.NewRangeSeconds(10, 13), telem.NewRangeSeconds(30, 31)),
+			Entry("in parts", true, telem.NewRangeSeconds(10, 13)),
+			Entry("in parts, around the range that it keeps", true,
+				telem.NewRangeSeconds(10, 13), telem.NewRangeSeconds(30, 31)),
 		)
 
 		It("Should lose all of its samples in a delete", func(ctx SpecContext) {

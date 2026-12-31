@@ -281,8 +281,9 @@ func readRangeDelete(
 // the clocks of its samples. The state refuses the Tombstones of a clock ahead of those
 // of a key that it times. A key can be the clock of its old samples and have another
 // clock for its new ones, so the clocks come from every record that can reach tr. No
-// order serves keys that time each other, and the state can then refuse the delete. It
-// returns the error of a part that it cannot read. The caller holds a registered count.
+// order serves keys that time each other in the times that d takes, and the state then
+// refuses the delete. It returns the error of a part that it cannot read. The caller
+// holds a registered count.
 func clocksLast(
 	e *store.Engine,
 	d *state.Delete,
@@ -294,19 +295,59 @@ func clocksLast(
 	order := make([]channel.Key, 0, len(left))
 	for len(left) > 1 {
 		found, err := clocksOf(e, left, tr, set.New(left...))
+		if err == nil && len(found) == len(left) {
+			// clocksOf also finds the clocks of samples that d keeps.
+			found, err = clocksOfTaken(e, d, left)
+		}
 		if err != nil {
 			return nil, err
 		}
-		clocks := set.New(found...)
-		if len(clocks) == len(left) {
+		if len(found) == len(left) {
 			break
 		}
+		clocks := set.New(found...)
 		free, timing := lo.FilterReject(left, func(key channel.Key, _ int) bool {
 			return !clocks.Contains(key)
 		})
 		order, left = append(order, free...), timing
 	}
 	return append(order, left...), nil
+}
+
+// clocksOfTaken returns each of keys that is the clock of samples that d takes of
+// another one. Unlike clocksOf, it reads the parts once for each key and time. The
+// caller holds a registered count.
+func clocksOfTaken(
+	e *store.Engine,
+	d *state.Delete,
+	keys []channel.Key,
+) ([]channel.Key, error) {
+	clocks := set.New[channel.Key]()
+	for _, key := range keys {
+		ch := e.LoadChannel(key)
+		if ch == nil {
+			continue
+		}
+		for _, tr := range d.Times(key) {
+			if tr.Start == tr.End {
+				continue
+			}
+			found := read.MemoryClocks(ch, tr)
+			if ch.Oldest != 0 {
+				inParts, err := read.PartClocks(e, ch, tr)
+				if err != nil {
+					return nil, err
+				}
+				found.Add(inParts...)
+			}
+			for clock := range found.Remove(key) {
+				clocks.Add(clock)
+			}
+		}
+	}
+	return lo.Filter(keys, func(key channel.Key, _ int) bool {
+		return clocks.Contains(key)
+	}), nil
 }
 
 // readRangeKeys returns the keys of clocks outside keys for which MayHideClock reports
