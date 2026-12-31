@@ -335,7 +335,11 @@ struct HangupServer::Impl {
         }
         while (read_request(conn)) {
             const auto i = this->requests++;
-            if (i >= this->config.answers.size()) return;
+            if (i >= this->config.answers.size()) {
+                if (const auto &cut = this->config.cut_answer; !cut.empty())
+                    conn.write(cut);
+                return;
+            }
             conn.write(this->config.answers[i]);
         }
     }

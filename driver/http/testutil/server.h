@@ -132,6 +132,9 @@ struct HangupConfig {
     /// @brief the raw responses to the first requests. The connection stays open after
     /// each one, so stop the client before the server.
     std::vector<std::string> answers;
+    /// @brief the raw bytes sent for each later request before the hangup, such as a
+    /// part of a response. Empty sends nothing.
+    std::string cut_answer;
     /// @brief path to the TLS certificate. Empty serves plain HTTP.
     std::string cert_path;
     /// @brief path to the TLS private key.
@@ -142,7 +145,7 @@ struct HangupConfig {
 };
 
 /// @brief a server that reads each request and then ends the connection with no
-/// response, like a device that reboots.
+/// response or a part of one, like a device that reboots.
 class HangupServer {
 public:
     explicit HangupServer(Hangup hangup, HangupConfig config = {});

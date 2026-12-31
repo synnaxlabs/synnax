@@ -243,6 +243,42 @@ TEST(ProcessorTest, ConnectionResetDoesNotSkipQueue) {
     EXPECT_EQ(server.requests(), 2);
 }
 
+/// @brief it should fail a request whose response ends early as temporary, not as
+/// unreachable, and send it only once.
+TEST(ProcessorTest, CutResponseIsTemporary) {
+    for (const std::string cut:
+         {"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc",
+          "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n",
+          "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n",
+          "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 10\r\n\r\nabc"}) {
+        SCOPED_TRACE(cut);
+        testutil::HangupServer server(testutil::Hangup::CLOSE, {.cut_answer = cut});
+        ASSERT_NIL(server.start());
+        Processor proc;
+        const auto req = make_request(server.base_url(), "/", Method::POST);
+        const auto [resp, err] = proc.execute(req);
+        ASSERT_OCCURRED_AS(err, errors::TEMPORARY_ERROR);
+        EXPECT_FALSE(err.matches(errors::UNREACHABLE_ERROR));
+        EXPECT_TRUE(resp.sent);
+        EXPECT_EQ(server.requests(), 1);
+    }
+}
+
+/// @brief it should keep the error class and name the status code of a refusal whose
+/// response ends early.
+TEST(ProcessorTest, CutRefusalKeepsItsErrorClass) {
+    testutil::HangupServer server(
+        testutil::Hangup::CLOSE,
+        {.cut_answer = "HTTP/1.1 400 Bad Request\r\nContent-Length: 10\r\n\r\nabc"}
+    );
+    ASSERT_NIL(server.start());
+    Processor proc;
+    const auto [resp, err] = proc.execute(make_request(server.base_url(), "/"));
+    ASSERT_OCCURRED_AS(err, errors::CRITICAL_ERROR);
+    EXPECT_EQ(err.data(), "returned 400, and the connection closed mid-response");
+    EXPECT_EQ(resp.status_code, 400);
+}
+
 struct ReusedHangupCase {
     testutil::Hangup hangup;
     bool secure;
