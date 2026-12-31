@@ -36,7 +36,7 @@
         "upper": 0.1368159204
       },
       "scale": {
-        "raw_unit": "g",
+        "raw_unit": "g₀",
         "scaled_unit": "accel-custom",
         "raw": {
           "lower": -5.5,
@@ -136,7 +136,7 @@
           }
         ],
         "raw_unit": "V/V",
-        "scaled_unit": "lb",
+        "scaled_unit": "lbf",
         "type": "table"
       },
       "type": "ai_bridge",

@@ -257,6 +257,17 @@ func setDataType(ctx SpecContext, key channel.Key, dt telem.DataType) {
 	})).To(Succeed())
 }
 
+// setUnit gives the new samples of the channel with the given key the unit with text.
+func setUnit(ctx SpecContext, key channel.Key, text string) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		_, err := channels.NewWriter(tx).Apply(
+			ctx, key, channel.NewSetUnitAction(channel.SetUnitPayload{Unit: text}),
+		)
+		return err
+	})).To(Succeed())
+}
+
 // hashOf returns the stored config hash of the task with the given key.
 func hashOf(ctx SpecContext, key task.Key) string {
 	GinkgoHelper()
@@ -720,6 +731,23 @@ var _ = Describe("Service", func() {
 					)
 				}),
 			)
+
+			It("Should give another config hash for a unit after the first", func(
+				ctx SpecContext,
+			) {
+				ch := createChannel(ctx, channel.Channel{})
+				t := readTask(
+					createDevice(ctx, newIdentifier()),
+					digital("a", "DIO4", entry{"channel": ch.Key()}),
+				)
+				Expect(create(ctx, &t)).To(Succeed())
+				setUnit(ctx, ch.Key(), "psi")
+				Expect(hashOf(ctx, t.Key)).To(Equal(t.ConfigHash))
+				setUnit(ctx, ch.Key(), "bar")
+				Expect(hashOf(ctx, t.Key)).ToNot(Equal(t.ConfigHash))
+				setUnit(ctx, ch.Key(), "psi")
+				Expect(hashOf(ctx, t.Key)).To(Equal(t.ConfigHash))
+			})
 
 			It("Should keep the config hash when only the name changes", func(
 				ctx SpecContext,
@@ -1304,6 +1332,20 @@ var _ = Describe("Service", func() {
 			Expect(unitAt(ctx, t, "raw", "channel")).To(Equal("V"))
 			Expect(retrieveChannel(ctx, keyAt(t, "b", "channel")).UnitText()).
 				To(Equal("V"))
+		})
+
+		It("Should state the unit of the port for raw readings", func(ctx SpecContext) {
+			sc := pressure(ctx, "bar")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return scales.NewWriter(tx).Apply(ctx, sc, scale.NewSetAction(
+					scale.SetPayload{Path: []string{"raw_unit"}, Value: "signal"},
+				))
+			})).To(Succeed())
+			t := readTask(dev, analog("a", "AIN0", entry{
+				"scale": sc, "raw": entry{"channel": 0},
+			}))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(unitAt(ctx, t, "raw", "channel")).To(Equal("V"))
 		})
 
 		It("Should move a channel, and keep the unit of its old samples", func(

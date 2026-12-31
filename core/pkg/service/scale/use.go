@@ -23,9 +23,10 @@ import (
 // HashedTables returns the tables of the records that Service.Hash reads.
 func HashedTables() []string { return []string{tableName} }
 
-// Hash writes to h the curve and the raw unit of each scale with keys, read through
-// snap, so an edit to either changes the hash. The rest of a scale does not change what
-// a task writes, so an edit to it does not. For a key that no scale has, it writes only
+// Hash writes to h the curve and the two units of each scale with keys, read through
+// snap, so an edit to one of them changes the hash. The rest of a scale does not change
+// what a task writes, so an edit to it does not. For a key that no scale has, it writes
+// only
 // that the scale is absent.
 func (s *Service) Hash(
 	ctx context.Context,
@@ -49,6 +50,7 @@ func (s *Service) Hash(
 		}
 		h.Bytes(b)
 		h.String(sc.RawUnit)
+		h.String(sc.ScaledUnit)
 	}
 	return nil
 }
