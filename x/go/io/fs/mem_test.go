@@ -11,6 +11,7 @@ package fs_test
 
 import (
 	"bytes"
+	"cmp"
 	"io"
 	"os"
 	"runtime"
@@ -198,11 +199,18 @@ var _ = Describe("Mem", func() {
 			// Both writes grow the bytes of the file. The race detector adds the same
 			// number of allocations to each, so the spec compares them.
 			writeAllocs := func(offset int64) float64 {
-				next := 0
-				return testing.AllocsPerRun(runs, func() {
-					MustSucceed(files[next].WriteAt(block, offset))
+				GinkgoHelper()
+				var (
+					next   int
+					failed error
+				)
+				allocs := testing.AllocsPerRun(runs, func() {
+					_, err := files[next].WriteAt(block, offset)
+					failed = cmp.Or(failed, err)
 					next++
 				})
+				Expect(failed).ToNot(HaveOccurred())
+				return allocs
 			}
 			first := writeAllocs(0)
 			Expect(first).To(BeNumerically("<=", writeAllocs(512)))
@@ -213,7 +221,9 @@ var _ = Describe("Mem", func() {
 		const (
 			count = 16
 			part  = 1 << 20
-			held  = part - 64<<10
+			// The rest of the part is more than the allocator rounds held up by, so the
+			// write of the rest moves the part.
+			held = part - 64<<10
 		)
 		fsys, block := fs.NewMem(), bytes.Repeat([]byte{0xff}, held)
 		files := make([]fs.File, count)
@@ -229,7 +239,6 @@ var _ = Describe("Mem", func() {
 			f := MustOpen(fsys.Open(strconv.Itoa(i)+".bin", os.O_CREATE|os.O_RDWR))
 			MustSucceed(f.WriteAt(block, 0))
 			MustSucceed(f.WriteAt([]byte{1}, part))
-			// This write moves the first part to new bytes.
 			MustSucceed(f.WriteAt(block[:part-held], held))
 			files[i] = f
 		}
