@@ -32,8 +32,8 @@ import { isComposing, isInputOrContentEditable, moveIndex } from "@/util";
  * What the arrow keys of a selection move. A hover is a highlight that the pointer
  * shares and Enter clicks, and it answers keys anywhere in the window. The selection
  * moves itself, Enter double-clicks it, and it answers keys only on the focused element
- * that spreads the handlers of `Select.useKeyboard`. Shift+F10 and the Menu key open the
- * context menu of either one.
+ * that spreads the handlers of `Select.useKeyboard`. Shift+F10 and the Menu key open
+ * the context menu of either one.
  */
 export type Cursor = "hover" | "selection";
 
