@@ -44,7 +44,13 @@ import {
   TLS_PROXY,
 } from "@/testutil";
 
-const mocks = vi.hoisted((): { engine: "web" | "tauri"; tlsProxy?: string } => ({
+interface Mocks {
+  engine: "web" | "tauri";
+  coreEmbedded?: boolean;
+  tlsProxy?: string;
+}
+
+const mocks = vi.hoisted((): Mocks => ({
   engine: "web",
 }));
 
@@ -460,6 +466,7 @@ describe("CoreLink.useCreateModal", () => {
         spy.mockRestore();
         mocks.engine = "web";
         mocks.tlsProxy = undefined;
+        mocks.coreEmbedded = undefined;
       });
       await openDialog();
       type("Name", uniqueName("Central"));
@@ -480,7 +487,11 @@ describe("CoreLink.useCreateModal", () => {
       pressSubmit();
     };
 
-    it("should log in to a Core that sends it through the TLS proxy", async () => {
+    it.each([
+      ["the Console", false],
+      ["Synnax Desktop", true],
+    ])("should log in from %s to a Core that sends it", async (_, coreEmbedded) => {
+      mocks.coreEmbedded = coreEmbedded;
       const { ca, host, urls } = await chooseCA(true);
       logIn();
       await waitFor(

@@ -62,6 +62,12 @@ export interface Rule {
   repliesInPlace?: (params: PlaceParams) => Promise<boolean>;
   /** Whether a warning notifies only if its problem is still open after 5 s. */
   warningsDelayed?: boolean;
+  /**
+   * Whether a problem that notified stays silent until it ends, its name or message
+   * changes, or it turns from a warning into an error. A new cause that only the
+   * description tells then never notifies, so set it only when a place shows the cause.
+   */
+  descriptionsSilent?: boolean;
 }
 
 /** The rule of each feature, by the resource type of the things that own statuses. */
@@ -277,7 +283,13 @@ const createForwarder = ({
     // A problem that turns from a warning into an error is news, even where the warning
     // showed in place.
     const worse = problem.status.variant === "warning" && stat.variant === "error";
-    const changed = Status.identity(problem.status) !== Status.identity(stat);
+    const { name, message } = problem.status;
+    const silent =
+      owner.rule.descriptionsSilent === true &&
+      name === stat.name &&
+      message === stat.message;
+    const changed =
+      !silent && Status.identity(problem.status) !== Status.identity(stat);
     problem.status = stat;
     if (problem.inUse === true && (worse || (problem.notifies === true && changed)))
       checkPlace(problem, owner);
@@ -303,10 +315,10 @@ const createForwarder = ({
  * it. An alarm notifies at once. A state notifies only when it is a warning or an
  * error, its thing is in use, and no place on screen shows it at the time it would
  * notify. A later write of the problem notifies only if the variant, name, message, or
- * description changed. A problem that a place showed when it would notify stays silent
- * until it turns from a warning into an error. A delayed warning would notify only if
- * its status is still bad 5 s after the problem starts. Mount it once, in the main
- * window.
+ * description changed. {@link Rule.descriptionsSilent} narrows that for a problem that
+ * notified. A problem that a place showed when it would notify stays silent until it
+ * turns from a warning into an error. A delayed warning would notify only if its status
+ * is still bad 5 s after the problem starts. Mount it once, in the main window.
  * @param rules - The rules of the features whose things own statuses.
  * @param keyRules - The rules of the features whose statuses no thing owns.
  * @param isShown - Passed to {@link Rule.statesInPlace} and

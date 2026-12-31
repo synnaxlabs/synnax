@@ -75,7 +75,7 @@ type (
 	// SearchResponse holds the resources that match a SearchRequest, closest match
 	// first.
 	SearchResponse struct {
-		Resources []resource.Resource `json:"resources"`
+		Resources []resource.Match `json:"resources"`
 	}
 )
 
@@ -86,7 +86,7 @@ func (s *Service) Search(
 	snap bind.Snapshot,
 	req SearchRequest,
 ) (SearchResponse, error) {
-	resources, err := s.internal.Search(ctx, snap, resource.SearchQuery{
+	matches, err := s.internal.Search(ctx, snap, resource.SearchQuery{
 		Term:   req.SearchTerm,
 		Types:  req.Types,
 		Limit:  req.Limit,
@@ -95,7 +95,7 @@ func (s *Service) Search(
 	if err != nil {
 		return SearchResponse{}, err
 	}
-	return SearchResponse{Resources: resources}, nil
+	return SearchResponse{Resources: matches}, nil
 }
 
 type (

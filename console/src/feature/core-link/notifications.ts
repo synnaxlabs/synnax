@@ -26,18 +26,11 @@ const isOutageShown = async (
   return !OTHER_CAUSES.includes(status?.variant);
 };
 
-/**
- * The notification rule of a link to another Core and of a copy to it. Both notify only
- * on a problem, and on a warning only if it lasts 5 s.
- */
-export const NOTIFICATION_RULE: Notifications.Rule = {
-  kind: () => "state",
-  statesInPlace: async (params) => await isOutageShown(params, params.key),
-  warningsDelayed: true,
-};
+/** A copy notifies only on a problem, and on a warning only if it lasts 5 s. */
+const COPY_RULE: Notifications.Rule = { kind: () => "state", warningsDelayed: true };
 
 const RANGES_RULE: Notifications.Rule = {
-  ...NOTIFICATION_RULE,
+  ...COPY_RULE,
   // The key of the progress names the cluster of the other Core.
   statesInPlace: async (params) => {
     const cluster = params.key.slice(Task.RANGES_PROGRESS_KEY_PREFIX.length);
@@ -47,9 +40,19 @@ const RANGES_RULE: Notifications.Rule = {
   },
 };
 
+/**
+ * The notification rule of a link to another Core. It notifies as a copy does, but one
+ * outage notifies once, however often its reason changes.
+ */
+export const NOTIFICATION_RULE: Notifications.Rule = {
+  ...COPY_RULE,
+  statesInPlace: async (params) => await isOutageShown(params, params.key),
+  descriptionsSilent: true,
+};
+
 /** The notification rules of the progress of a copy, which no thing owns. */
 export const NOTIFICATION_KEY_RULES: Notifications.KeyRules = {
-  [Task.PROGRESS_KEY_PREFIX]: { kind: () => "state", warningsDelayed: true },
+  [Task.PROGRESS_KEY_PREFIX]: COPY_RULE,
   [Task.RANGES_PROGRESS_KEY_PREFIX]: RANGES_RULE,
 };
 

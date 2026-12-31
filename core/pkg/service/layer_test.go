@@ -2142,7 +2142,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Term:  "pump",
 			Types: []resource.Type{resource.TypeNIChassis, resource.TypeNIDevice},
 		}))
-		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+		Expect(lo.Map(res, func(r resource.Match, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(c.ResourceID(), d.ResourceID()))
 	})
@@ -2166,7 +2166,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Term:  "pump",
 			Types: []resource.Type{resource.TypeOPCUAServer},
 		}))
-		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+		Expect(lo.Map(res, func(r resource.Match, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(s.ResourceID()))
 	})
@@ -2189,7 +2189,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Term:  "pump",
 			Types: []resource.Type{resource.TypeLabjackDevice},
 		}))
-		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+		Expect(lo.Map(res, func(r resource.Match, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(d.ResourceID()))
 	})
@@ -2214,7 +2214,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Term:  "gateway",
 			Types: []resource.Type{resource.TypeHTTPServer},
 		}))
-		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+		Expect(lo.Map(res, func(r resource.Match, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(s.ResourceID()))
 	})
@@ -2240,7 +2240,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Term:  "pump broker",
 			Types: []resource.Type{resource.TypeMqttBroker},
 		}))
-		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+		Expect(lo.Map(res, func(r resource.Match, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(b.ResourceID()))
 	})
@@ -2261,7 +2261,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Term:  "flame trench",
 			Types: []resource.Type{resource.TypeRTSPCamera},
 		}))
-		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+		Expect(lo.Map(res, func(r resource.Match, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(c.ResourceID()))
 	})
@@ -2294,7 +2294,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Term:  "pump",
 			Types: []resource.Type{resource.TypeSiftEnvironment},
 		}))
-		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+		Expect(lo.Map(res, func(r resource.Match, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(e.ResourceID()))
 	})
@@ -2317,7 +2317,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Term:  "pump cluster",
 			Types: []resource.Type{resource.TypeKafkaCluster},
 		}))
-		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+		Expect(lo.Map(res, func(r resource.Match, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(c.ResourceID()))
 	})
@@ -2339,7 +2339,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Term:  "turbine",
 			Types: []resource.Type{resource.TypeLogixController},
 		}))
-		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+		Expect(lo.Map(res, func(r resource.Match, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(c.ResourceID()))
 	})
@@ -2362,7 +2362,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Term:  "gateway",
 			Types: []resource.Type{resource.TypeModbusServer},
 		}))
-		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+		Expect(lo.Map(res, func(r resource.Match, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(s.ResourceID()))
 	})
