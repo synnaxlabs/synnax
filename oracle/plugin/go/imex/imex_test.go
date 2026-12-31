@@ -1254,6 +1254,22 @@ Symbol struct {
 			))
 		})
 
+		DescribeTable("Should error when the last version file has no current Log",
+			func(last, expected string) {
+				req := chainRequest(GinkgoT().TempDir(), liveLog, map[int]string{
+					2: logChain(true),
+					3: last,
+				})
+				Expect(p.Generate(req)).Error().
+					To(MatchError(ContainSubstring(expected)))
+			},
+			Entry("in an ended chain",
+				"// Tombstone: log stopped persisting at v3.\n",
+				"declares @go imex, but its version chain ended",
+			),
+			Entry("in a file that does not parse", "Log struct {\n", "v3"),
+		)
+
 		Describe("Hand", func() {
 			// handRequest returns the request for a chain whose v1 patch marks Log
 			// hand-written over a v0 with the bare marker.
