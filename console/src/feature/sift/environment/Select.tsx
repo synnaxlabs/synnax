@@ -104,6 +104,7 @@ const SelectList = ({
 // An environment holds its whole connection, so it is always configured.
 const SOURCE: Device.SelectSource = {
   List: SelectList,
+  resourceID: sift.environment.resourceID,
   retrieve: async (client, key) => {
     const { rack } = await client.sift.environments.retrieve({ key });
     return { rack, configured: true };

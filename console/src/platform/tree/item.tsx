@@ -21,7 +21,7 @@ import type { FC, ReactElement, ReactNode } from "react";
 import { CSS } from "@/platform/css";
 import type { Children } from "@/platform/tree/children";
 import { MatchGroup, useHighlight } from "@/platform/tree/search";
-import type { ContextMenu, Resource } from "@/platform/tree/types";
+import type { ContextMenu, Menu, Resource } from "@/platform/tree/types";
 
 // ItemProps are the props the Tree passes to a resource type's Item. The Item owns its
 // own icon and double-click behavior, so neither is threaded through here.
@@ -122,6 +122,8 @@ export interface Item extends FC<ItemProps> {
   haulItems: HaulItems;
   haulPreview: HaulPreview;
   ContextMenu?: ContextMenu;
+  /** The menu that a surface outside a tree, such as a select, opens on a record. */
+  Menu?: Menu;
   /** A deep link opens a resource of this type. */
   linkable: boolean;
   /** The name of the resource type, such as "Task", when the item gives one. */
@@ -201,6 +203,8 @@ export interface CreateItemParams {
   /** Overrides the default drag preview: the icon, the name, and the type name. */
   haulPreview?: HaulPreview;
   ContextMenu?: ContextMenu;
+  /** The menu that a surface outside a tree, such as a select, opens on a record. */
+  Menu?: Menu;
   /** A deep link opens a resource of this type. */
   linkable?: boolean;
   Content?: Content;
@@ -220,6 +224,7 @@ export const createItem = ({
   typeName,
   haulPreview,
   ContextMenu,
+  Menu,
   linkable = false,
   Content: ContentComp,
 }: CreateItemParams): Item => {
@@ -273,6 +278,7 @@ export const createItem = ({
   item.haulItems = haulItems;
   item.haulPreview = haulPreview ?? defaultHaulPreview;
   item.ContextMenu = ContextMenu;
+  item.Menu = Menu;
   item.linkable = linkable;
   item.typeName = typeName;
   item.selectable = useOnSelect != null;

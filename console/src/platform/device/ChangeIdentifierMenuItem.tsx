@@ -13,14 +13,12 @@ import { Access } from "@synnaxlabs/pluto";
 import type { ComponentType, ReactElement } from "react";
 
 import type { Adapter, ChangeIdentifierParams } from "@/platform/device/adapter";
-import { identifierZ } from "@/platform/device/types";
+import { identifierZ, type SelectionProps } from "@/platform/device/types";
 import { Modals } from "@/platform/modals";
 import type { Tree } from "@/platform/tree";
 
-export interface ChangeIdentifierMenuItemProps extends Pick<
-  Tree.ContextMenuProps,
-  "selection" | "handleError"
-> {}
+export interface ChangeIdentifierMenuItemProps
+  extends SelectionProps, Pick<Tree.ContextMenuProps, "handleError"> {}
 
 interface InternalProps extends Pick<ChangeIdentifierMenuItemProps, "handleError"> {
   icon: string;

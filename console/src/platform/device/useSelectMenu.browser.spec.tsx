@@ -1,0 +1,195 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { ni } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Form } from "@synnaxlabs/lyra/form";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Flux } from "@synnaxlabs/pluto";
+import { verbs } from "@synnaxlabs/x";
+import { expectAlways } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { describe, expect, it } from "vitest";
+import * as z from "zod";
+
+import { Device } from "@/platform/device";
+import {
+  createTestDevice,
+  renderWithDeviceForm,
+  useTestDeviceResult,
+} from "@/platform/device/testutil";
+import { Modals } from "@/platform/modals";
+import { findLastButton } from "@/platform/modals/testutil";
+import { Tree } from "@/platform/tree";
+import { createTestClientWithGrants, findDialogTriggerByText } from "@/testutil";
+
+const client = createTestClient();
+
+const { useUpdate: useDelete } = Flux.createUpdate<string | string[]>({
+  name: "Spec device",
+  verbs: verbs.DELETE,
+  update: async ({ client, data }) => {
+    await client.ni.devices.delete(data);
+    return data;
+  },
+});
+
+const { useUpdate: useRename } = Flux.createUpdate<{ key: string; name: string }>({
+  name: "Spec device",
+  verbs: verbs.RENAME,
+  update: async ({ data }) => data,
+});
+
+const ITEMS: Tree.Items = {
+  ni_device: Device.createStatusTreeItem({
+    typeName: "Spec device",
+    icon: <Icon.Device />,
+    resourceID: ni.device.resourceID,
+    useRetrieve: useTestDeviceResult,
+    useDelete,
+    useRename,
+    location: { value: () => "" },
+  }),
+};
+
+const SOURCE: Device.SelectSource = {
+  List: Device.createTypedList<
+    ni.device.RetrieveRequest,
+    ni.device.Device,
+    ni.device.RetrieveSingleParams
+  >({
+    source: (c) => c.ni.devices,
+    name: "Spec devices",
+    resourceName: "spec device",
+    schema: ni.device.deviceZ,
+    block: "ni-device-select",
+  }),
+  resourceID: ni.device.resourceID,
+  retrieve: async (c, key) => {
+    const { rack } = await c.ni.devices.retrieve({ key });
+    return { rack, configured: true };
+  },
+};
+
+const DEVICE_ICON = <Icon.Device />;
+
+const SpecSelect = (): ReactElement => (
+  <Device.Select icon={DEVICE_ICON} source={SOURCE} onConfigure={() => {}} />
+);
+
+const formZ = z.object({
+  config: z.object({ device: z.string() }),
+  rack: z.number().optional(),
+});
+
+interface ModalSelectProps {
+  deviceKey: string;
+}
+
+const ModalSelect: Modals.Content<ModalSelectProps, void> = ({ deviceKey }) => {
+  const methods = Form.use({
+    schema: formZ,
+    values: { config: { device: deviceKey } },
+  });
+  return (
+    <Form.Form<typeof formZ> {...methods}>
+      <SpecSelect />
+    </Form.Form>
+  );
+};
+
+const useOpen = Modals.create(ModalSelect);
+
+const Opener = ({ deviceKey }: ModalSelectProps): ReactElement => {
+  const open = useOpen();
+  return <button onClick={() => open({ deviceKey })}>Open modal</button>;
+};
+
+const renderSelect = async (
+  deviceKey: string,
+  as = client,
+  ui: ReactElement = <SpecSelect />,
+): Promise<void> => {
+  await renderWithDeviceForm(
+    <Tree.Provider items={ITEMS}>
+      {ui}
+      <Modals.Stack />
+    </Tree.Provider>,
+    { deviceKey, client: as },
+  );
+};
+
+const openMenu = async (target: HTMLElement): Promise<HTMLElement> => {
+  fireEvent.contextMenu(target);
+  return await screen.findByRole("menu");
+};
+
+const findOption = async (name: string): Promise<HTMLElement> => {
+  fireEvent.change(await screen.findByPlaceholderText(/Search/), {
+    target: { value: name },
+  });
+  return await screen.findByRole("option", { name: new RegExp(name) });
+};
+
+describe("Device.Select menu", () => {
+  it("should open the menu of the chosen device, without the items of a tree", async () => {
+    const dev = await createTestDevice(client);
+    await renderSelect(dev.key);
+    const menu = await openMenu(await findDialogTriggerByText(dev.name));
+    await within(menu).findByText("Change handle");
+    within(menu).getByText("Copy");
+    within(menu).getByText("Delete");
+    within(menu).getByText("Reload Console");
+    expect(within(menu).queryByText("Rename")).toBeNull();
+    expect(within(menu).queryByText("Move to new folder")).toBeNull();
+  });
+
+  it("should open the menu of a device in the list, and close the list when an item acts", async () => {
+    const [chosen, other] = await Promise.all([
+      createTestDevice(client),
+      createTestDevice(client),
+    ]);
+    await renderSelect(chosen.key);
+    fireEvent.click(await findDialogTriggerByText(chosen.name));
+    const menu = await openMenu(await findOption(other.name));
+    fireEvent.click(await within(menu).findByText("Delete"));
+    await screen.findByText(`Are you sure you want to delete ${other.name}?`);
+    expect(screen.queryByRole("option", { name: new RegExp(other.name) })).toBeNull();
+    fireEvent.click(findLastButton("Delete"));
+    await waitFor(async () => {
+      const left = await client.ni.devices.retrieve({
+        where: { key: { in: [chosen.key, other.key] } },
+      });
+      expect(left.map(({ key }) => key)).toEqual([chosen.key]);
+    });
+    await findDialogTriggerByText(chosen.name);
+  });
+
+  it("should offer a viewer no item that changes the device", async () => {
+    const dev = await createTestDevice(client);
+    const viewer = await createTestClientWithGrants(client, {
+      retrieve: [ni.device.TYPE_RESOURCE_ID],
+    });
+    await renderSelect(dev.key, viewer);
+    const menu = await openMenu(await findDialogTriggerByText(dev.name));
+    await within(menu).findByText("Copy");
+    expect(within(menu).queryByText("Change handle")).toBeNull();
+    expect(within(menu).queryByText("Delete")).toBeNull();
+  });
+
+  it("should open no menu in a modal", async () => {
+    const dev = await createTestDevice(client);
+    await renderSelect("", client, <Opener deviceKey={dev.key} />);
+    fireEvent.click(await screen.findByText("Open modal"));
+    const trigger = await findDialogTriggerByText(dev.name);
+    fireEvent.contextMenu(trigger);
+    await expectAlways(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+});

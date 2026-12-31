@@ -10,7 +10,12 @@
 export * from "@/platform/tree/children";
 export * from "@/platform/tree/commands";
 export * from "@/platform/tree/commonParent";
-export { type ContextMenus, useItems, useMenuCommands } from "@/platform/tree/context";
+export {
+  type ContextMenus,
+  useItems,
+  useMenuCommands,
+  useRecordMenu,
+} from "@/platform/tree/context";
 export * from "@/platform/tree/CopyContextMenuItem";
 export * from "@/platform/tree/CopyJSONContextMenuItem";
 export { createSearch } from "@/platform/tree/createSearch";

@@ -11,7 +11,7 @@ import type { resource, Synnax } from "@synnaxlabs/client";
 import type { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import type { destructor } from "@synnaxlabs/x";
-import type { FC } from "react";
+import type { FC, ReactNode } from "react";
 
 import type { Panel } from "@/platform/panel";
 import type { Store } from "@/platform/tree/store";
@@ -85,6 +85,18 @@ export interface ContextMenuProps extends BaseProps {
 }
 
 export interface ContextMenu extends FC<ContextMenuProps> {}
+
+export interface MenuProps {
+  /** The records that the menu acts on. There is at least one. */
+  resources: Resource[];
+  /** Edits the name of the record in place. Without it, Rename is absent. */
+  onRename?: (resource: Resource) => void;
+  /** Items that the surface adds, such as Move to new folder in a tree. */
+  editMenuItems?: ReactNode;
+}
+
+/** The menu of the records of one type, on every surface that shows them. */
+export interface Menu extends FC<MenuProps> {}
 
 export interface RootContextMenuProps {
   root: resource.ID;

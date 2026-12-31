@@ -81,6 +81,7 @@ export interface SelectListProps extends Device.SelectListProps {
 export const SelectList = ({
   value,
   onChange,
+  triggerProps,
   resourceName = "EtherCAT slave",
   master,
   ...rest
@@ -111,7 +112,7 @@ export const SelectList = ({
       status={status}
       itemHeight={ITEM_HEIGHT}
       dialogProps={DIALOG_PROPS}
-      triggerProps={{ renderEndContent: renderStatus }}
+      triggerProps={{ renderEndContent: renderStatus, ...triggerProps }}
     >
       {({ key, ...p }) => <ListItem key={key} {...p} />}
     </Select.Single>
@@ -130,6 +131,7 @@ const TaskSelectList = (props: Device.SelectListProps): ReactElement => {
 /** Lists and reads EtherCAT slaves from the typed slave table. */
 export const SELECT_SOURCE: Device.SelectSource = {
   List: TaskSelectList,
+  resourceID: ethercat.slave.resourceID,
   retrieve: async (client, key) => {
     const { rack, identifier } = await client.ethercat.slaves.retrieve({ key });
     return { rack, configured: identifier !== "" };
