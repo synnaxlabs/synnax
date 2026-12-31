@@ -11,11 +11,13 @@
 
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "client/cpp/arc/types.gen.h"
 #include "client/cpp/channel/channel.h"
+#include "client/cpp/framer/framer.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/unit/unit.h"
@@ -23,6 +25,7 @@
 #include "arc/cpp/runtime/runtime.h"
 #include "arc/cpp/stl/channels/state.h"
 #include "arc/cpp/types/types.h"
+#include "driver/common/units.h"
 
 namespace driver::arc {
 /// @brief the unit that a program takes each of its channels in.
@@ -65,6 +68,27 @@ use_units(std::vector<synnax::channel::Channel> &channels, const UnitUses &uses)
         if (const auto text = ch.units->find(ch.unit_key); text != ch.units->end())
             ch.unit = text->second;
     }
+}
+
+/// @brief names the unit that a program writes each of channels in, so its writer keeps
+/// that unit on every open.
+/// @param cfg the writer config to name the units in.
+/// @param channels the channels of the writer, in the units of uses.
+/// @param uses the units of the program. One of them can have lost its text since, and
+/// the samples then have no unit, and not the one that the channel has now.
+inline void name_units(
+    synnax::framer::WriterConfig &cfg,
+    const std::vector<synnax::channel::Channel> &channels,
+    const UnitUses &uses
+) {
+    const std::unordered_set keys(cfg.channels.begin(), cfg.channels.end());
+    std::unordered_set<synnax::channel::Key> used;
+    for (const auto &use: uses)
+        if (use.unit != 0 && keys.contains(use.channel)) used.insert(use.channel);
+    for (const auto &ch: channels)
+        if (used.contains(ch.key))
+            cfg.units.try_emplace(ch.key, common::written_unit_of(ch));
+    common::name_units(cfg, channels);
 }
 
 /// @brief returns the units in which to stream channels for an automation that takes

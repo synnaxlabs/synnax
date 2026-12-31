@@ -129,6 +129,7 @@ cc_test(
         "//arc/cpp/types",
         "//client/cpp/arc",
         "//client/cpp/channel",
+        "//client/cpp/framer",
         "//driver/arc",
         "//x/cpp/errors",
         "//x/cpp/telem",
