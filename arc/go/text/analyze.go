@@ -265,7 +265,12 @@ func (r *bodyRef) member(
 	}
 	if r.variable == nil || r.variable.Target.BodyMember(path) == nil {
 		diag.Add(
-			codes.ChannelUndefined.Atf(r.site, "%s.%s does not exist", r.name, tail),
+			codes.ChannelUndefined.Atf(
+				r.site,
+				"channel %s.%s does not exist",
+				r.name,
+				tail,
+			),
 		)
 		return nil, false
 	}

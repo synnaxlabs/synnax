@@ -83,7 +83,7 @@ func slaveArg(_ task.Task, cmd task.Command) (resource.ID, error) {
 	if err != nil {
 		return resource.ID{}, errors.Wrapf(
 			validate.ErrValidation,
-			"%s names no EtherCAT device: %q",
+			"command %s names no EtherCAT device: %q",
 			cmd.Type,
 			device,
 		)

@@ -48,6 +48,7 @@ aveva
 awst
 azerty
 backplane
+backslashreplace
 backticked
 badc
 basex
@@ -463,6 +464,7 @@ nisyscfgcdecl
 nisyscfgcfunc
 nlohmann
 nmake
+nmcli
 nmea
 noautostart
 nobrowse

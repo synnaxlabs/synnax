@@ -219,7 +219,9 @@ describe("User.Members", () => {
     await renderMembers();
     await search(u.name);
     await openContextMenu(u.name);
-    await confirmDelete();
+    await clickAndSettle("Delete");
+    await screen.findByText(/deletes their password, API keys, provider accounts/);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
     await expect.poll(async () => await deleted(u.key)).toBe(true);
   });
 
