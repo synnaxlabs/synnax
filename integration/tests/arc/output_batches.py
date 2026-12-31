@@ -98,11 +98,11 @@ class OutputBatches(ArcCase):
         create_virtual_channels(self.client, OUTPUTS)
         super().setup()
 
-    def _write(self, values: list[float]) -> None:
+    def _write(self, writer: sy.Writer, values: list[float]) -> None:
         """Write values as one batch."""
         now = sy.Timestamp.now()
         stamps = [now + i * sy.TimeSpan.MICROSECOND for i in range(len(values))]
-        self.writer.write({"time": stamps, "ob_in": values})
+        writer.write({"time": stamps, "ob_in": values})
 
     def _collect(
         self,
@@ -126,10 +126,15 @@ class OutputBatches(ArcCase):
         key = self.task_key(self.arc_name)
         got: dict[str, list[float]] = {name: [] for name, _ in OUTPUTS}
         want: dict[str, list[float]] = {name: [] for name, _ in OUTPUTS}
-        with self.client.open_streamer(list(got)) as stream:
+        with (
+            self.client.open_streamer(list(got)) as stream,
+            self.client.open_writer(
+                sy.Timestamp.now(), "ob_in", enable_auto_commit=True
+            ) as writer,
+        ):
             for case in CASES:
                 self.log(f"[{case.label}] Writing {case.values}")
-                self._write(case.values)
+                self._write(writer, case.values)
                 if not case.count:
                     # An output of the failed batch shows in the next comparison.
                     if not self.wait_for_task_status(key, "integer divide by zero"):
