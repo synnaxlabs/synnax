@@ -9,27 +9,28 @@
 
 import type { resource, Synnax } from "@synnaxlabs/client";
 
-import { Session } from "@/session";
+import { Address } from "@/platform/address";
 
-// A desktop link has the form synnax://cluster/<cluster-key> for a cluster or
+// A link is the URL of the browser Console that a Core serves, with the resource's type
+// and key as query parameters. The page talks to the Core that serves it alone, so the
+// link names no cluster. Releases through 0.62 made desktop links instead, of the form
+// synnax://cluster/<cluster-key> for a cluster or
 // synnax://cluster/<cluster-key>/<resource-type>/<resource-key> for another resource.
-// The cluster names the target rather than a Core record, so a link opens through
-// whichever Core the person receiving it reaches the cluster with. A web link is the
-// served Console's URL with the resource's type and key as query parameters. The page
-// talks to the Core that serves it alone, so a web link names no cluster.
 
 const PREFIX = `synnax://cluster/`;
 
 const TYPE_PARAM = "type";
 const KEY_PARAM = "key";
 
-/** @returns the desktop link to the cluster, or to the resource in it. */
-const createDesktop = (clusterKey: string, id?: resource.ID): string =>
-  id == null ? `${PREFIX}${clusterKey}` : `${PREFIX}${clusterKey}/${id.type}/${id.key}`;
-
-/** @returns the link to the Console at base, or to the resource on it. */
-const createWeb = (base: string, id?: resource.ID): string => {
-  const url = new URL(base);
+/**
+ * @returns the link to the browser Console of the Core, or to the resource on it.
+ * @throws {TypeError} if the address of the Core makes no URL.
+ */
+export const create = (core: Address.Core, id?: resource.ID): string => {
+  let url = new URL(Address.toURL(core));
+  const page = new URL(window.location.href);
+  // A proxy can serve the page under a path, which the address of the Core lacks.
+  if (page.origin === url.origin) url = page;
   url.search = "";
   url.hash = "";
   if (id != null) {
@@ -38,12 +39,6 @@ const createWeb = (base: string, id?: resource.ID): string => {
   }
   return url.toString();
 };
-
-/** @returns the link to the cluster, or to the resource in it, for this runtime. */
-export const create = (clusterKey: string, id?: resource.ID): string =>
-  Session.Runtime.ENGINE === "tauri"
-    ? createDesktop(clusterKey, id)
-    : createWeb(window.location.href, id);
 
 /** @returns url without the parameters of a web link. */
 export const strip = (url: string): string => {
