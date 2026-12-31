@@ -27,7 +27,9 @@ var _ = Describe("TS Constants Plugin", func() {
 		p = constants.New(constants.DefaultOptions())
 	})
 
-	It("Should generate the golden files", func() { ExpectGolden("testdata", p) })
+	DescribeTable("Golden files", func(dir string) {
+		ExpectGolden(dir, p)
+	}, GoldenCases("testdata"))
 
 	It("Should have the name, domains, and requirements of a TS plugin", func() {
 		Expect(p.Name()).To(Equal("ts/constants"))

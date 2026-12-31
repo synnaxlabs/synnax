@@ -22,71 +22,63 @@ import (
 	. "github.com/synnaxlabs/oracle/testutil"
 )
 
+const golden = "-- out/a.go --\npackage a\n\nvar A = 1\n" +
+	"-- out/b.go --\npackage b\n"
+
+var goldenPlugin = &mockPlugin{files: []plugin.File{
+	{Path: "out/b.go", Content: []byte("package b")},
+	{Path: "out/a.go", Content: []byte("package a\n\nvar A = 1\n")},
+}}
+
+var _ = Describe("GoldenCases", func() {
+	DescribeTable("Should give each case to ExpectGolden", func(dir string) {
+		ExpectGolden(dir, goldenPlugin)
+	}, GoldenCases("testdata/golden"))
+
+	DescribeTable("Should fail when there is no case", func(dir string) {
+		failures := InterceptGomegaFailures(func() { ExpectGolden(dir, goldenPlugin) })
+		Expect(failures).To(ConsistOf(ContainSubstring("in.oracle")))
+	}, GoldenCases("testdata/missing"))
+
+	It("Should give one entry for each folder with a schema", func() {
+		Expect(GoldenCases("testdata/golden")).To(HaveLen(2))
+	})
+})
+
 var _ = Describe("ExpectGolden", func() {
-	const golden = "-- out/a.go --\npackage a\n\nvar A = 1\n" +
-		"-- out/b.go --\npackage b\n"
-	var (
-		dir string
-		p   *mockPlugin
-	)
+	var dir string
 	write := func(name, content string) {
 		GinkgoHelper()
-		path := filepath.Join(dir, name)
-		Expect(os.MkdirAll(filepath.Dir(path), 0o755)).To(Succeed())
-		Expect(os.WriteFile(path, []byte(content), 0o644)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644)).
+			To(Succeed())
 	}
 	BeforeEach(func() {
-		dir = GinkgoT().TempDir()
-		write("one/in.oracle", "User struct {}")
-		write("one/out.golden", golden)
-		write("two/in.oracle", "Task struct {}")
-		write("two/out.golden", golden)
-		p = &mockPlugin{files: []plugin.File{
-			{Path: "out/b.go", Content: []byte("package b")},
-			{Path: "out/a.go", Content: []byte("package a\n\nvar A = 1\n")},
-		}}
+		dir = filepath.Join(GinkgoT().TempDir(), "user")
+		Expect(os.Mkdir(dir, 0o755)).To(Succeed())
+		write("in.oracle", "User struct {}")
 	})
 
-	It("Should pass when the output is the golden file of each case", func() {
-		ExpectGolden(dir, p)
-	})
-
-	It("Should fail with the lines that differ in each stale file", func() {
-		stale := strings.Replace(golden, "var A = 1", "var A = 2", 1)
-		write("one/out.golden", stale)
-		write("two/out.golden", stale)
-		failures := InterceptGomegaFailures(func() { ExpectGolden(dir, p) })
+	It("Should fail with the lines that differ when the golden file is stale", func() {
+		write("out.golden", strings.Replace(golden, "var A = 1", "var A = 2", 1))
+		failures := InterceptGomegaFailures(func() { ExpectGolden(dir, goldenPlugin) })
 		Expect(failures).To(ConsistOf(SatisfyAll(
-			ContainSubstring("Run the specs with -update"),
-			ContainSubstring("one/out.golden"),
-			ContainSubstring("two/out.golden"),
+			ContainSubstring("out.golden is stale. Run the specs with -update"),
 			// go-cmp writes some spaces as no-break spaces.
 			MatchRegexp(`(?m)^-[\s\x{a0}]+var A = 2$`),
 			MatchRegexp(`(?m)^\+[\s\x{a0}]+var A = 1$`),
 		)))
 	})
 
-	It("Should fail when a case has no golden file", func() {
-		write("three/in.oracle", "Rack struct {}")
-		failures := InterceptGomegaFailures(func() { ExpectGolden(dir, p) })
-		Expect(failures).To(ConsistOf(ContainSubstring("three/out.golden")))
+	It("Should fail when there is no golden file", func() {
+		failures := InterceptGomegaFailures(func() { ExpectGolden(dir, goldenPlugin) })
+		Expect(failures).To(ConsistOf(ContainSubstring("out.golden is stale")))
 	})
 
-	It("Should fail when there is no case", func() {
-		empty := GinkgoT().TempDir()
-		failures := InterceptGomegaFailures(func() { ExpectGolden(empty, p) })
-		Expect(failures).To(ConsistOf(ContainSubstring("no golden case in " + empty)))
-	})
-
-	It("Should write the golden files with the update flag", func() {
-		write("one/out.golden", "old")
-		write("three/in.oracle", "Rack struct {}")
+	It("Should write the golden file with the update flag", func() {
+		write("out.golden", "old")
 		Expect(flag.Set("update", "true")).To(Succeed())
 		DeferCleanup(func() { Expect(flag.Set("update", "false")).To(Succeed()) })
-		ExpectGolden(dir, p)
-		for _, name := range []string{"one", "three"} {
-			Expect(fs.ReadFile(os.DirFS(dir), name+"/out.golden")).
-				To(BeEquivalentTo(golden))
-		}
+		ExpectGolden(dir, goldenPlugin)
+		Expect(fs.ReadFile(os.DirFS(dir), "out.golden")).To(BeEquivalentTo(golden))
 	})
 })
