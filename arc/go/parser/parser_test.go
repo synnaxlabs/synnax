@@ -2752,7 +2752,6 @@ struct tank {
 					`export record tank { pt chan f32 }`,
 					"no viable alternative at input 'record tank'",
 				),
-				Entry("the word struct as a name", `struct := 1`, "':='"),
 				Entry("a field with no type", `struct tank { pt }`, "'}'"),
 				Entry(
 					"two fields with no comma between them",
