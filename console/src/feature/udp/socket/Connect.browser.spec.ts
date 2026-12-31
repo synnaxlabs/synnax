@@ -203,7 +203,7 @@ describe("UDP.Socket.useConnectModal", () => {
       target: { value: "10.0.0.7" },
     });
     pressSubmit();
-    await expectFieldError(portInputs()[1], "Port must be between 1 and 65535");
+    await expectFieldError(portInputs()[1], "Port is required");
     expect(statuses()).toEqual([]);
   });
 
