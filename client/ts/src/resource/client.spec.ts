@@ -66,7 +66,7 @@ describe("Resource", () => {
       expect(found[0].rank).toBeLessThan(found[1].rank);
     });
 
-    it("should mark the matches partial when no name matches every word", async () => {
+    it("should mark a match that lacks a word of the term partial", async () => {
       const token = randomToken();
       await createGroup(token);
       const found = await client.resources.search({

@@ -32,8 +32,7 @@ class Match(Resource):
     """Orders the matches of one term, also between two Cores. A lower rank is a closer
     match. It is zero for an empty term."""
     partial: bool
-    """Whether no name matches every word of the term, so the search returned the
-    matches of some words. It is the same for every match of a search."""
+    """Partial is true when the match lacks a word of the term."""
 
 
 class _SearchRequest(BaseModel):

@@ -132,8 +132,7 @@ type Match struct {
 	// Rank orders the matches of one term, also between two Cores. A lower rank is a
 	// closer match. It is zero for an empty term.
 	Rank uint32 `json:"rank" msgpack:"rank"`
-	// Partial is true when no name matches every word of the term, so the search
-	// returned the matches of some words. It is the same for every match of a search.
+	// Partial is true when the match lacks a word of the term.
 	Partial bool `json:"partial" msgpack:"partial"`
 }
 
@@ -188,12 +187,15 @@ func (s *Service) Search(
 	if err != nil {
 		return nil, err
 	}
-	ranks := make(map[ID]uint32, len(merged.Keys))
-	for i, rank := range merged.Ranks() {
-		ranks[merged.Keys[i]] = rank
+	ranks, partial := merged.Ranks(), merged.Partial()
+	matches := make(map[ID]Match, len(merged.Keys))
+	for i, id := range merged.Keys {
+		matches[id] = Match{Rank: ranks[i], Partial: partial[i]}
 	}
 	return lo.Map(found, func(r Resource, _ int) Match {
-		return Match{Resource: r, Rank: ranks[r.ID], Partial: !merged.Complete()}
+		m := matches[r.ID]
+		m.Resource = r
+		return m
 	}), nil
 }
 

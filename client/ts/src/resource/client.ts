@@ -67,10 +67,7 @@ const matchZ = resourceZ.and(
      * match. It is zero for an empty term.
      */
     rank: z.uint32(),
-    /**
-     * Whether no name matches every word of the term, so the search returned the
-     * matches of some words. It is the same for every match of a search.
-     */
+    /** Partial is true when the match lacks a word of the term. */
     partial: z.boolean(),
   }),
 );

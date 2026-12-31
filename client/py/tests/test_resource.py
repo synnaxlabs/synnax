@@ -51,7 +51,7 @@ class TestSearch:
         assert_eventually(check)
 
     def test_marks_partial_matches(self, client: sy.Synnax) -> None:
-        """Should mark the matches partial when no name matches every word."""
+        """Should mark a match that lacks a word of the term partial."""
         token = _token()
         group = _create_group(client, token)
 

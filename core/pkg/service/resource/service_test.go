@@ -159,13 +159,28 @@ var _ = Describe("Service", func() {
 			},
 		)
 
-		It("Should mark every match partial when no name matches every word",
+		It("Should mark each match that lacks a word of the term partial",
 			func(ctx SpecContext) {
 				res := MustSucceed(svc.Search(ctx, db, resource.SearchQuery{
 					Term: "valve pump",
 				}))
 				Expect(res).ToNot(BeEmpty())
 				Expect(res).To(HaveEach(HaveField("Partial", BeTrue())))
+			},
+		)
+
+		It("Should not mark a match partial that has every word with its description",
+			func(ctx SpecContext) {
+				channels.create(ctx, db, &channelEntry{
+					Key: "4", Name: "PT-1", Description: "pump valve",
+				})
+				res := MustSucceed(svc.Search(ctx, db, resource.SearchQuery{
+					Term: "valve pump",
+				}))
+				Expect(len(res)).To(BeNumerically(">", 1))
+				for _, m := range res {
+					Expect(m.Partial).To(Equal(m.ID != channels.id("4")), m.Name)
+				}
 			},
 		)
 

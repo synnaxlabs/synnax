@@ -37,9 +37,20 @@ type Result[K comparable] struct {
 // match, and the ranks of one term compare between indexes.
 func (r Result[K]) Ranks() []uint32 { return r.ranks }
 
-// Complete reports whether the primary text of some entry matches every word of the
-// term. Every one of Keys then matches every word.
-func (r Result[K]) Complete() bool { return r.complete }
+// Partial returns, for each of Keys in the same order, whether its entry lacks a word
+// of
+// the term in its primary and secondary text together.
+func (r Result[K]) Partial() []bool {
+	partial := make([]bool, len(r.Keys))
+	if r.complete {
+		return partial
+	}
+	full := set.New(r.fullKeys...)
+	for i, k := range r.Keys {
+		partial[i] = !full.Contains(k)
+	}
+	return partial
+}
 
 // newRank packs a match score and a token count into a rank that sorts higher scores
 // first, then fewer tokens.
