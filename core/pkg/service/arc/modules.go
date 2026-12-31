@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	arctext "github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -27,7 +27,7 @@ import (
 )
 
 // moduleSource returns a loader source that reads the text of the module at an
-// import path, one directory below Arcs per segment. It sees only the modules that a
+// import path, one folder below Arcs per segment. It sees only the modules that a
 // program of the project reader sees and that every filter matches.
 func (s *Service) moduleSource(
 	snap gorp.Snapshot,
@@ -70,12 +70,12 @@ func (s *Service) modulePaths(
 ) func(context.Context) ([]string, error) {
 	return func(ctx context.Context) ([]string, error) {
 		var (
-			dirs []directory.Directory
-			arcs []Arc
+			folders []folder.Folder
+			arcs    []Arc
 		)
 		if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-			if err := s.directories.NewRetrieve().
-				Entries(&dirs).
+			if err := s.folders.NewRetrieve().
+				Entries(&folders).
 				Exec(ctx, snap); err != nil {
 				return err
 			}
@@ -83,8 +83,8 @@ func (s *Service) modulePaths(
 		}); err != nil {
 			return nil, err
 		}
-		byKey := make(map[directory.Key]directory.Directory, len(dirs))
-		for _, d := range dirs {
+		byKey := make(map[folder.Key]folder.Folder, len(folders))
+		for _, d := range folders {
 			byKey[d.Key] = d
 		}
 		paths := make([]string, 0, len(arcs))
@@ -101,7 +101,7 @@ func (s *Service) modulePaths(
 				continue
 			}
 			segments := []string{a.Base().Name}
-			for p := a.Base().Directory; p != nil && *p != s.root; p = byKey[*p].Parent {
+			for p := a.Base().Folder; p != nil && *p != s.root; p = byKey[*p].Parent {
 				segments = append(segments, byKey[*p].Name)
 			}
 			slices.Reverse(segments)
@@ -192,17 +192,17 @@ func (s *Service) retrieveArc(
 	segments := strings.Split(path, ".")
 	parent := s.root
 	for _, name := range segments[:len(segments)-1] {
-		var dirs []directory.Directory
-		if err := s.directories.NewRetrieve().
-			Where(directory.And(
-				directory.MatchParents(parent),
-				directory.MatchNames(name),
+		var folders []folder.Folder
+		if err := s.folders.NewRetrieve().
+			Where(folder.And(
+				folder.MatchParents(parent),
+				folder.MatchNames(name),
 			)).
-			Entries(&dirs).
+			Entries(&folders).
 			Exec(ctx, snap); err != nil {
 			return Arc{}, err
 		}
-		d, ok := lo.Find(dirs, func(d directory.Directory) bool {
+		d, ok := lo.Find(folders, func(d folder.Folder) bool {
 			return sees(reader, d.Project)
 		})
 		if !ok {
@@ -212,7 +212,7 @@ func (s *Service) retrieveArc(
 	}
 	var arcs []Arc
 	q := s.NewRetrieve().Where(And(
-		MatchDirectories(parent),
+		MatchFolders(parent),
 		MatchNames(segments[len(segments)-1]),
 	))
 	for _, f := range filters {

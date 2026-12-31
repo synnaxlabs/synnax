@@ -243,7 +243,7 @@ describe("License.Guard", () => {
     fireEvent.click(findButton("Activate"));
     expect(await screen.findByText("Failed to activate license")).toBeTruthy();
     expect(
-      screen.getByText("a license key has three parts: invalid license: license error"),
+      screen.getByText("A license key has three parts: invalid license: license error"),
     ).toBeTruthy();
     expect(screen.getByText(MISSING_TITLE)).toBeTruthy();
   });

@@ -413,6 +413,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
     const { enumeration, entry } = entries.get(key) ?? {};
     return enumeration != null && entry === null;
   });
+  const isDeleted = deleted.length > 0;
   Lens.useReport(nodeKey, {
     active:
       bound.spec != null &&
@@ -421,7 +422,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
     control: commandChannels.length > 0 && !config.disabled,
     reading: bound.spec != null && isReading(bound.spec, states),
     offNominal: found.some(({ entry }) => entry?.abnormal === true),
-    lost: taken || deleted || Problem.isShown({ stale, missing, unmatched }),
+    lost: taken || Problem.isShown({ stale, missing, unmatched, deleted }),
   });
   const names = useNames(readout, entries);
   const fitted = Coil.useFitted().has(nodeKey);
@@ -467,7 +468,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
         nodeKey={nodeKey}
         config={config.control ?? DEFAULT_CONTROL}
         channels={controlled}
-        deleted={deleted}
+        deleted={isDeleted}
       />
       <Drawn
         {...bound}
@@ -479,10 +480,10 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
         defaulted={Bind.defaulted(states)}
         readings={readings}
         onClick={onClick}
-        partClicks={deleted ? undefined : partClicks}
+        partClicks={isDeleted ? undefined : partClicks}
         onClickDelay={config.onClickDelay}
         anchorRef={setAnchor}
-        disabled={deleted}
+        disabled={isDeleted}
       />
       <Dialog.Frame
         visible={promptVisible}

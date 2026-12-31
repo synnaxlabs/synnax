@@ -14,6 +14,7 @@ import {
   type KeyboardEvent,
   type PropsWithChildren,
   type ReactElement,
+  type RefObject,
   type SyntheticEvent,
   useLayoutEffect,
   useRef,
@@ -26,6 +27,7 @@ import { SURFACE_CLASS, useContext, useInternalContext } from "@/dialog/Frame";
 import { trapTab } from "@/dialog/tabOrder";
 import { PORTAL_OWNER_ATTR } from "@/dialog/useClickOutside";
 import { useDropdownFocus } from "@/dialog/useDropdownFocus";
+import { useModalPlacement } from "@/dialog/useModalPlacement";
 import { Flex } from "@/flex";
 import { useCombinedRefs, usePopover } from "@/hooks";
 import { Portal } from "@/portal";
@@ -49,10 +51,13 @@ type NameProps = Pick<
   "aria-label" | "aria-labelledby" | "aria-describedby"
 >;
 
-interface ModalProps extends PropsWithChildren, NameProps {
+interface ModalProps
+  extends PropsWithChildren, NameProps, Pick<DialogProps, "fullHeight"> {
   /** The id of the frame, so a click or focus in the modal counts as inside it. */
   owner: string;
   pending: boolean;
+  /** Holds the surface in the children. */
+  surfaceRef: RefObject<HTMLElement | null>;
   /** Called when the browser closes this dialog. */
   onClose: () => void;
   onKeyDown: (e: KeyboardEvent<HTMLDialogElement>) => void;
@@ -67,6 +72,8 @@ const Modal = ({
   children,
   owner,
   pending,
+  surfaceRef,
+  fullHeight,
   onClose,
   ...rest
 }: ModalProps): ReactElement => {
@@ -94,6 +101,7 @@ const Modal = ({
       notifyModalChange();
     };
   }, []);
+  useModalPlacement(surfaceRef, shown != null && !pending, fullHeight);
   // A pending dialog cannot take the focus, so it takes it once it draws.
   useLayoutEffect(() => {
     const dialog = ref.current;
@@ -136,7 +144,14 @@ const Modal = ({
 };
 
 /** Props for {@link Dialog}. */
-export interface DialogProps extends Flex.BoxProps<"div"> {}
+export interface DialogProps extends Flex.BoxProps<"div"> {
+  /**
+   * The tallest a modal gets in normal use, in pixels. Set it on a modal that grows, so
+   * it opens where it fits at that height. A modal that opens taller goes by its own
+   * height.
+   */
+  fullHeight?: number;
+}
 
 interface CancelProps {
   onCancel: () => void;
@@ -162,6 +177,7 @@ export const Dialog = ({
   bordered = true,
   rounded = "small",
   children,
+  fullHeight,
   onKeyDown,
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
@@ -174,7 +190,6 @@ export const Dialog = ({
     targetCorner,
     dialogCorner,
     style: ctxStyle,
-    modalPosition,
     trigger,
     pending,
     openOnFocusOutside,
@@ -215,7 +230,6 @@ export const Dialog = ({
         CSS.BEM("dialog", "dialog", dialogCorner.y),
         CSS.visible(placed),
         CSS.M(variant),
-        modal && CSS.BM("dialog", "modal", "position", modalPosition.toString()),
         className,
       )}
       rounded={rounded}
@@ -249,6 +263,8 @@ export const Dialog = ({
       onKeyDown={handleModalKeyDown}
       owner={id}
       pending={pending}
+      surfaceRef={surfaceRef}
+      fullHeight={fullHeight}
       {...name}
     >
       {dialog}

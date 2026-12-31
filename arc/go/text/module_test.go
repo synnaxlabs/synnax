@@ -233,11 +233,11 @@ hidden := fill(out8)
 				`[E4003]: not exported: 'hidden' in module "m"`),
 			Entry("a member that does not exist",
 				"import m\n\ntrig == 1 => m.a.nope",
-				"[E4011]: m.a.nope does not exist"),
+				"[E4011]: channel m.a.nope does not exist"),
 			Entry(
 				"a member that does not exist, alone on a line",
 				"import m\n\nstage holder() {\nm.a.nope\n}\ntrig == 1 => holder()",
-				"[E4011]: m.a.nope does not exist",
+				"[E4011]: channel m.a.nope does not exist",
 			),
 			Entry(
 				"a call of the variable alone on a line",

@@ -603,7 +603,7 @@ describe("useForm", () => {
       expect(await result.current.saveAsync()).toBe(false);
       await waitFor(() =>
         expect(result.current.notifications).toMatchObject([
-          { message: "Failed to create test", description: "refused" },
+          { message: "Failed to create test", description: "Refused" },
         ]),
       );
     });
@@ -874,7 +874,7 @@ describe("useForm", () => {
         ),
       );
       expect(await save().settled()).toBe(false);
-      await expectToast(result, "1.config.display_name: must be unique");
+      await expectToast(result, 'Field "1.config.display_name": must be unique');
       expect(focused).not.toHaveBeenCalled();
     });
 
@@ -888,7 +888,7 @@ describe("useForm", () => {
       });
       expect(await save().settled()).toBe(false);
       expect(result.current.variant).toBe("error");
-      await expectToast(result, "config.owner: must exist");
+      await expectToast(result, 'Field "config.owner": must exist');
       expect(above).not.toHaveBeenCalled();
     });
 
@@ -902,7 +902,7 @@ describe("useForm", () => {
       act(() => result.current.form.set(refused.config.displayName, "Kiln"));
       held.resolve();
       expect(await saving.settled()).toBe(false);
-      await expectToast(result, "config.display_name: must be unique");
+      await expectToast(result, 'Field "config.display_name": must be unique');
       expect(
         result.current.form.get(refused.config.displayName).status.variant,
       ).not.toBe("error");
@@ -921,7 +921,7 @@ describe("useForm", () => {
       });
       held.resolve();
       expect(await saving.settled()).toBe(false);
-      await expectToast(result, "config.display_name: must be unique");
+      await expectToast(result, 'Field "config.display_name": must be unique');
       expect(
         result.current.form.get(refused.config.displayName).status.variant,
       ).not.toBe("error");

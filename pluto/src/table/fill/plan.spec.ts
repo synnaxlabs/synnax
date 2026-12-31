@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { Table } from "@/table";
 import { Fill } from "@/table/fill";
+import { LOOK } from "@/table/testutil";
 
 const RED = { type: "fixed", value: [255, 0, 0, 1] };
 const THICK = table.lineZ.parse({ width: 3 });
@@ -248,17 +249,9 @@ describe("a fill of a table", () => {
   });
 
   describe("the format", () => {
-    it("should copy the fill, the lines, the alignment, and the settings", () => {
-      const format = {
-        fillColor: RED,
-        borders: { left: THICK, bottom: THIN },
-        align: { x: "right", y: "center" },
-      };
-      const t = tableOf([
-        [readout(HT_1, format as Partial<table.Cell>)],
-        [text()],
-        [text()],
-      ]);
+    it("should copy the look, the lines, and the settings", () => {
+      const format = { ...LOOK, borders: { left: THICK, bottom: THIN } };
+      const t = tableOf([[readout(HT_1, format)], [text()], [text()]]);
       const { next } = fill(t, ["a1"], 1);
       const [{ config, ...source }] = t.rows[0].cells;
       expect(next.rows[1].cells[0]).toEqual({
@@ -283,16 +276,11 @@ describe("a fill of a table", () => {
     });
 
     it("should clear the format of a cell that it covers", () => {
-      const format = {
-        fillColor: RED,
-        borders: { left: THICK },
-        align: { x: "right", y: "center" },
-      } as Partial<table.Cell>;
+      const format = { ...LOOK, borders: { left: THICK } };
       const t = tableOf([[text("1")], [text("9", format)]]);
       const [, { cells }] = fill(t, ["a1"], 1).next.rows;
       expect(cells[0]).toMatchObject({ config: { value: "1" }, borders: {} });
-      expect(cells[0].fillColor).toBeUndefined();
-      expect(cells[0].align).toBeUndefined();
+      expect(Table.lookOf(cells[0])).toEqual({});
     });
   });
 
