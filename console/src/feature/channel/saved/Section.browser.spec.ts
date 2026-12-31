@@ -21,6 +21,7 @@ import {
   createTestClient,
   createTestClientWithPolicy,
   failRequests,
+  holdRequests,
 } from "@synnaxlabs/client/testutil";
 import { staticWindow, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
@@ -47,6 +48,7 @@ import { SavedData } from "@/platform/saved-data";
 import { createTestSavedData } from "@/platform/saved-data/testutil";
 import {
   createTestClientWithGrants,
+  getBySelector,
   readMenuLabels,
   resolveFocusedTab,
 } from "@/testutil";
@@ -468,6 +470,22 @@ describe("Channel.Saved", () => {
       expect(readLit()).toEqual([false, false, true, false, false]);
     });
 
+    it("should keep the last size, with a spinner, while a new one loads", async () => {
+      const { ch } = await createTestSavedData(client);
+      const as = createTestClient();
+      await renderOverview(ch.key, { as });
+      const chart = await findChart();
+      click(chart.surface, chart.at(barOf(4)));
+      await expectSize("16 B");
+      const { release } = holdRequests(as, "/frame/delete/preview");
+      drag(chart, barOf(6), barOf(8));
+      const title = await screen.findByRole("button", { name: TITLE });
+      await waitFor(() => getBySelector(title, ".lyra-icon--loading"));
+      expect(title.textContent).toBe("Saved data16 B");
+      release();
+      await expectSize("48 B");
+    });
+
     it("should show no size when the Core cannot say it", async () => {
       const { ch } = await createTestSavedData(client);
       const as = createTestClient();
@@ -483,7 +501,7 @@ describe("Channel.Saved", () => {
       await expectSize("16 B");
       fails = true;
       drag({ surface, at }, barOf(6), barOf(8));
-      // That of the bar before would be wrong.
+      // That of the bar before would stay wrong.
       await screen.findByRole("button", { name: "Saved data" });
     });
 

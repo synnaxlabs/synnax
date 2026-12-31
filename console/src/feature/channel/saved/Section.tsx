@@ -85,7 +85,8 @@ const PickedSize = ({
 }: PickedSizeProps): ReactElement | null => {
   const client = Synnax.use();
   const canDelete = Access.useDeleteGranted(framer.resourceID(String(ch.key)));
-  // After an error, the last size can be that of another pick, but the value cannot.
+  // The value of the last pick stays while that of a new one loads, so the size does
+  // not blink at each bar of a drag. After an error it goes, but last would stay.
   const { value, current } = SavedData.useLoaded(
     client == null || !canDelete ? null : `${ch.key} ${picked.start} ${picked.end}`,
     async () => await client!.previewDelete([ch.key], timeRange),
