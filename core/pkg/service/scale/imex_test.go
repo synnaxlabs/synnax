@@ -108,6 +108,7 @@ var _ = Describe("ImEx", func() {
 		Expect(id).ToNot(Equal(first))
 		expected := retrieve(ctx, first)
 		expected.Key, expected.Name = MustSucceed(uuid.Parse(id.Key)), "PT-104 (1)"
+		expected.Handle = "pt_104_2"
 		Expect(retrieve(ctx, id)).To(Equal(expected))
 	})
 
