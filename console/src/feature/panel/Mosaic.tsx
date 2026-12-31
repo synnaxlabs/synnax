@@ -228,7 +228,7 @@ const Content = (): ReactElement => {
 };
 
 const ScopedContent = (): ReactElement => (
-  <CoreScope.Tab>
+  <CoreScope.Tab fallback={<CoreScope.AwayPane />}>
     <Content />
   </CoreScope.Tab>
 );

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { project } from "@synnaxlabs/client";
+import type { project, Synnax as Client } from "@synnaxlabs/client";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Project, Synnax } from "@synnaxlabs/pluto";
 import { TimeSpan } from "@synnaxlabs/x";
@@ -18,6 +18,20 @@ import { CoreScope } from "@/platform/core-scope";
 import { Session } from "@/session";
 
 type Found = Record<string, CoreScope.Partner>;
+
+// Outside the component, since the React Compiler takes no computed key in a pattern.
+const withPartner = (
+  prev: Found,
+  core: string,
+  client: Client,
+  partner?: project.Key,
+): Found => {
+  if (prev[core]?.client === client && prev[core].project === partner) return prev;
+  const { [core]: _, ...rest } = prev;
+  return partner == null
+    ? rest
+    : { ...rest, [core]: { core, client, project: partner } };
+};
 
 interface FinderProps {
   project: project.Key;
@@ -38,14 +52,7 @@ const Finder = ({ project, onChange }: FinderProps): null => {
       const client = clients.get(key);
       if (client == null) return [];
       const set = (partner?: project.Key) =>
-        onChange((prev) => {
-          if (prev[core]?.client === client && prev[core].project === partner)
-            return prev;
-          const { [core]: _, ...rest } = prev;
-          return partner == null
-            ? rest
-            : { ...rest, [core]: { core, client, project: partner } };
-        });
+        onChange((prev) => withPartner(prev, core, client, partner));
       const list = client.projects.watch({ where: { name: { eq: name } } });
       const release = list.onChange((w) => {
         if (w != null) set(w.records.at(0)?.key);
@@ -79,8 +86,17 @@ export const Partners = ({ children }: PropsWithChildren): ReactElement => {
     const core = status?.details.cluster;
     if (status == null || core == null) return [];
     const { state } = status.details;
-    if (state !== "disconnected" && state !== "shut_down") return [];
-    return [{ core, name, since: Telem.Text.formatTime(status.time, TimeSpan.MINUTE) }];
+    if (state === "connected" || state === "connecting") return [];
+    const since = Telem.Text.formatTime(status.time, TimeSpan.MINUTE);
+    if (state === "other_release")
+      return [{ core, reason: `${name} runs another release. Update the older Core.` }];
+    return [
+      {
+        core,
+        reason: `No connection to ${name} since ${since}.`,
+        next: "This opens by itself when the connection is back.",
+      },
+    ];
   });
   return (
     <CoreScope.AwayContext value={away}>

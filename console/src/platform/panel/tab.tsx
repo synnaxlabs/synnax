@@ -24,7 +24,7 @@ import type { record } from "@synnaxlabs/x";
 import { type FC, lazy, type LazyExoticComponent, type ReactElement } from "react";
 import { useStore } from "react-redux";
 
-import { NameFolder } from "@/platform/panel/Names";
+import { NameLine } from "@/platform/panel/Names";
 import { useFocusedResource } from "@/platform/panel/useFocusedResource";
 import type { Session } from "@/session";
 
@@ -299,15 +299,16 @@ export const createEditableTabName = (
     return (
       <>
         {icon}
-        <Text.MaybeEditable
-          id={tabNameID(tabKey)}
-          value={name}
-          overflow="fade"
-          disabled={!allowRename || !canRename}
-          onChange={(name) => update({ key, name })}
-          {...rest}
-        />
-        <NameFolder name={name} group={group} />
+        <NameLine name={name} group={group}>
+          <Text.MaybeEditable
+            id={tabNameID(tabKey)}
+            value={name}
+            overflow="fade"
+            disabled={!allowRename || !canRename}
+            onChange={(name) => update({ key, name })}
+            {...rest}
+          />
+        </NameLine>
       </>
     );
   };

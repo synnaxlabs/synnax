@@ -10,15 +10,17 @@
 import { context } from "@synnaxlabs/lyra/context";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
+import { Panel } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-/** A linked Core that cannot be reached now. */
+/** A linked Core whose items cannot open now. */
 export interface Away {
   /** The cluster key of the Core. */
   core: string;
-  name: string;
-  /** The time since when it is away, as a person reads it. */
-  since: string;
+  /** Why nothing of it opens now, as a person reads it. */
+  reason: string;
+  /** What happens next with an item that did not open. Default: nothing to add. */
+  next?: string;
 }
 
 const [AwayContext, useAwayContext] = context.create<Away[]>({
@@ -42,11 +44,25 @@ export const AwayDetail = ({ message }: AwayDetailProps): ReactElement => (
     level="small"
     message={message}
     description={useAway()
-      .map(({ name, since }) => `No connection to ${name} since ${since}.`)
+      .map(({ reason }) => reason)
       .join(" ")}
     hideIcon
   />
 );
+
+/** Fills the pane of a tab whose Core is out of reach, and says why and what next. */
+export const AwayPane = (): ReactElement => {
+  const core = Panel.useTabCore();
+  const away = useAway().find((a) => a.core === core);
+  return (
+    <Status.Summary
+      variant="warning"
+      message="Out of reach"
+      description={[away?.reason, away?.next].filter((s) => s != null).join(" ")}
+      center
+    />
+  );
+};
 
 /** The one sign that a part of the project is out of reach. Its tooltip says why. */
 export const AwaySign = (): ReactElement | null => {
