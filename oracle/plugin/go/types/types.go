@@ -898,7 +898,9 @@ func processStruct(entry resolution.Type, data *templateData) (structData, error
 		sd.AtMosts = goAtMosts(entry, validation.AtMosts(entry, data.table), data)
 	}
 	addMethodImports(&sd, data)
-	setReceiver(&sd)
+	if len(sd.Name) > 0 {
+		setReceiver(&sd)
+	}
 	if err := applyDirectives(&sd, entry, form, data); err != nil {
 		return structData{}, err
 	}
@@ -927,9 +929,6 @@ func addStructMethods(
 // setReceiver sets the receiver name of the methods of sd to one that no loop index in
 // their bodies uses.
 func setReceiver(sd *structData) {
-	if len(sd.Name) == 0 {
-		return
-	}
 	indexes := loopIndexes(sd.ValidateRecurse, sd.ConstraintChecks)
 	if sd.SamplesPerRead != nil {
 		indexes = append(indexes, "i")
