@@ -12,6 +12,7 @@ import {
   defaultConnector,
   type FileTransport,
   HTTPClient,
+  type HTTPClientConfig,
   type KeepAlive,
   type Middleware,
   type Replayable,
@@ -51,9 +52,10 @@ export interface TransportConfig {
   connector?: Connector;
   /**
    * The longest a request waits for its response, body included. File transfers have no
-   * limit. Defaults to 60 seconds. Zero or infinity sets no limit.
+   * limit. Defaults to 60 seconds. Zero or infinity sets no limit. A function gives the
+   * limit of each target, or undefined for the default.
    */
-  requestTimeout?: CrudeTimeSpan;
+  requestTimeout?: HTTPClientConfig["timeout"];
   /**
    * The longest a stream waits to open. Defaults to 10 seconds. Zero or infinity sets
    * no limit.

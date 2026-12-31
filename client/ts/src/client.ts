@@ -40,6 +40,7 @@ import { certificate } from "@/certificate";
 import { channel } from "@/channel";
 import { color } from "@/color";
 import { connection } from "@/connection";
+import { maintainsConnection } from "@/connection/client";
 import { control } from "@/control";
 import { enumeration } from "@/enumeration";
 import { env } from "@/env";
@@ -149,7 +150,8 @@ export const synnaxParamsZ = z.object({
   retry: breaker.configZ.optional(),
   /**
    * The longest a request waits for its response, body included. File transfers have no
-   * limit. Defaults to 60 seconds. Zero sets no limit.
+   * limit. Defaults to 60 seconds. Zero sets no limit. The requests that keep the
+   * connection, such as a check or a login, always use the default.
    */
   requestTimeout: TimeSpan.z.optional(),
   /**
@@ -587,17 +589,14 @@ export default class Synnax extends framer.Client {
       replayable: (target, error, params) => this.conn.retries(target, error, params),
       sizeLimit: (target) => this.conn.sizeLimit(target),
       connector,
-      requestTimeout: parsedParams.requestTimeout,
+      // A check with no limit would hold the check loop on a Core that hangs.
+      requestTimeout: (target) =>
+        maintainsConnection(target) ? undefined : parsedParams.requestTimeout,
       streamOpenTimeout: parsedParams.streamOpenTimeout,
       streamKeepAlive: parsedParams.streamKeepAlive,
     });
     transport.use(createErrorsMiddleware(address));
-    const tokenless = new Transport({
-      url: address,
-      insecure,
-      connector,
-      requestTimeout: parsedParams.requestTimeout,
-    });
+    const tokenless = new Transport({ url: address, insecure, connector });
     tokenless.use(createErrorsMiddleware(address));
     // The arrow reads this.channels only when called, after construction completes.
     const retrieveChannels: framer.ChannelRetriever = async (lookups, options) =>
