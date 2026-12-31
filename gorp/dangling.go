@@ -79,8 +79,7 @@ type danglingLookup struct {
 }
 
 // resolves reports whether snap holds the target of l, or for a weak l, whether the
-// table
-// of the target issued its key.
+// table of the target issued its key.
 func (t *Table[K, E]) resolves(
 	ctx context.Context,
 	snap Snapshot,
