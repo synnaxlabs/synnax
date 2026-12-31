@@ -848,6 +848,48 @@ describe("value/aether/Value", () => {
       expect(fillTextAt(recorder, "--")?.x).toBe(100 - GLYPH_WIDTH);
     });
 
+    describe("units", () => {
+      it("should report the unit of its source, and when it must show", () => {
+        const { frame, source } = show(1.5, { width: 200, units: "bar" });
+        expect(frame().state).toMatchObject({ unitsRequired: false });
+        expect(frame().state.units).toBeUndefined();
+        source.setShown({ unit: "psi", converted: true, mismatched: false });
+        expect(frame().state).toMatchObject({ units: "psi", unitsRequired: true });
+        source.setShown({ unit: "°C", converted: false, mismatched: true });
+        expect(frame().state).toMatchObject({ units: "°C", unitsRequired: true });
+        source.setShown({ unit: "bar", converted: false, mismatched: false });
+        expect(frame().state).toMatchObject({ units: "bar", unitsRequired: false });
+      });
+
+      it("should keep room for the unit of its source, not for the one it was given", () => {
+        const { frame, source } = show(1.5, { width: 200, units: "m" });
+        const { x } = frame();
+        source.setShown({ unit: "psi", converted: true });
+        expect(frame().x).toBe(x - GLYPH_WIDTH);
+      });
+
+      it("should center again at once when the unit changes", () => {
+        const { set, frame, source } = show(1000, { width: 200, units: "psi" });
+        source.setShown({ unit: "psi" });
+        frame();
+        source.setShown({ unit: "bar", converted: true });
+        const fresh = show(68.95, { width: 200, units: "bar" }).frame();
+        expect(set(68.95).x).toBe(fresh.x);
+      });
+
+      it("should draw an optional group only while its units must show", () => {
+        const group = { width: 200, units: "psi", optional: true };
+        const { frame, source } = show(1.5, group);
+        const alone = show(1.5, undefined).frame();
+        expect(frame().state.groupWidth).toBeUndefined();
+        source.setShown({ unit: "psi", converted: true });
+        expect(frame().state.groupWidth).toBe(200);
+        expect(frame().x).toBeLessThan(alone.x);
+        source.setShown({ unit: "psi", converted: false });
+        expect(frame().state.groupWidth).toBeUndefined();
+      });
+    });
+
     describe("at a side", () => {
       const UNITS = 3 * GLYPH_WIDTH + BASE;
       const group = { width: 200, units: "psi" };

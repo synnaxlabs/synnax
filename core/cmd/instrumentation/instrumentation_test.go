@@ -51,6 +51,22 @@ var _ = Describe("Configure", func() {
 		Expect(second.Bytes()).To(Equal(log))
 	})
 
+	DescribeTable("Should set only the log level",
+		func(flag string, logged bool) {
+			viper.Set(flag, true)
+			var log bytes.Buffer
+			ins, closeLog := MustSucceed2(instrumentation.Configure(&log))
+			ins.L.Debug("entry")
+			Expect(func() { ins.L.DPanic("defect") }).ToNot(Panic())
+			Expect(closeLog()).To(Succeed())
+			Expect(bytes.Contains(log.Bytes(), []byte(`"msg":"entry"`))).
+				To(Equal(logged))
+		},
+		Entry("to debug with verbose", instrumentation.FlagVerbose, true),
+		Entry("to debug with debug", instrumentation.FlagDebug, true),
+		Entry("to info with neither", "unset", false),
+	)
+
 	It("Should close the log file when the caller calls closeLog", func() {
 		path := filepath.Join(GinkgoT().TempDir(), "synnax.log")
 		viper.Set(instrumentation.FlagLogFilePath, path)

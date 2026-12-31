@@ -42,7 +42,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ ! $issue =~ ^SY-[0-9]+$ ]]; then
-    echo "usage: dispatch_agent_task.sh [--dry-run] [--agent claude|codex] SY-####" >&2
+    echo "usage: dispatch_agent_task.sh [--dry-run] [--agent claude|codex]" \
+        "[--repo owner/name] SY-####" >&2
     exit 2
 fi
 if [[ $agent != claude && $agent != codex ]]; then

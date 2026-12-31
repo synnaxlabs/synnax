@@ -75,7 +75,7 @@ var _ = Describe("Check: decode-only codec states", func() {
 		dec := codec.NewDynamic(decRes)
 		Expect(dec.Initialized()).To(BeFalse())
 		Expect(enc.Update(ctx, channel.Keys{f64Key, i32Key})).To(Succeed())
-		dec.UpdateDecodeOnly(channel.Keys{i32Key, f64Key, f64Key})
+		Expect(dec.UpdateDecodeOnly(channel.Keys{i32Key, f64Key, f64Key})).To(Succeed())
 		Expect(dec.Initialized()).To(BeTrue())
 		first := frame.NewMulti(
 			channel.Keys{f64Key, i32Key},
@@ -85,7 +85,7 @@ var _ = Describe("Check: decode-only codec states", func() {
 		Expect(decoded.Get(f64Key).Series[0]).To(MatchSeriesData(SeriesAt(first, 0)))
 		Expect(decoded.Get(i32Key).Series[0]).To(MatchSeriesData(SeriesAt(first, 1)))
 		Expect(enc.Update(ctx, channel.Keys{i32Key, strKey})).To(Succeed())
-		dec.UpdateDecodeOnly(channel.Keys{strKey, i32Key})
+		Expect(dec.UpdateDecodeOnly(channel.Keys{strKey, i32Key})).To(Succeed())
 		second := frame.NewUnary(strKey, telem.NewSeriesV("a", "bc"))
 		decoded = MustSucceed(dec.Decode(MustSucceed(enc.Encode(ctx, second))))
 		Expect(channel.Keys(decoded.KeysSlice())).To(Equal(channel.Keys{strKey}))
@@ -96,7 +96,7 @@ var _ = Describe("Check: decode-only codec states", func() {
 	It("Should decode a frame of a channel that does not exist", func(ctx SpecContext) {
 		missing := channel.NewKey(1, 99)
 		dec := codec.NewDynamic(&countingResolver{})
-		dec.UpdateDecodeOnly(channel.Keys{missing})
+		Expect(dec.UpdateDecodeOnly(channel.Keys{missing})).To(Succeed())
 		enc := codec.NewStatic(channel.Keys{missing}, []telem.DataType{telem.Int64T})
 		fr := frame.NewUnary(missing, telem.NewSeriesV[int64](4))
 		decoded := MustSucceed(dec.Decode(MustSucceed(enc.Encode(ctx, fr))))
@@ -110,7 +110,7 @@ var _ = Describe("Check: decode-only codec states", func() {
 		Expect(c.Update(ctx, channel.Keys{f64Key})).To(Succeed())
 		fr := frame.NewUnary(f64Key, telem.NewSeriesV(3.0))
 		MustSucceed(c.Encode(ctx, fr))
-		c.UpdateDecodeOnly(channel.Keys{f64Key})
+		Expect(c.UpdateDecodeOnly(channel.Keys{f64Key})).To(Succeed())
 		Expect(func() { MustSucceed(c.Encode(ctx, fr)) }).
 			To(PanicWith(ContainSubstring("UpdateDecodeOnly")))
 		Expect(c.Update(ctx, channel.Keys{f64Key})).To(Succeed())
@@ -119,14 +119,14 @@ var _ = Describe("Check: decode-only codec states", func() {
 		// sequence number.
 		peer := codec.NewDynamic(res)
 		Expect(peer.Update(ctx, channel.Keys{i32Key})).To(Succeed())
-		peer.UpdateDecodeOnly(channel.Keys{i32Key})
-		peer.UpdateDecodeOnly(channel.Keys{f64Key})
+		Expect(peer.UpdateDecodeOnly(channel.Keys{i32Key})).To(Succeed())
+		Expect(peer.UpdateDecodeOnly(channel.Keys{f64Key})).To(Succeed())
 		decoded := MustSucceed(peer.Decode(encoded))
 		Expect(SeriesAt(decoded, 0)).To(MatchSeriesData(SeriesAt(fr, 0)))
 		// A peer one update behind reads the frame against another state.
 		behind := codec.NewDynamic(res)
-		behind.UpdateDecodeOnly(channel.Keys{f64Key})
-		behind.UpdateDecodeOnly(channel.Keys{f64Key})
+		Expect(behind.UpdateDecodeOnly(channel.Keys{f64Key})).To(Succeed())
+		Expect(behind.UpdateDecodeOnly(channel.Keys{f64Key})).To(Succeed())
 		Expect(behind.Decode(encoded)).Error().To(And(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("invalid sequence number 3")),

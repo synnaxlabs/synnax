@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
 
 #include "client/cpp/resource/id.h"
@@ -33,10 +34,19 @@ struct APIKey {
     ::synnax::resource::ID subject;
     /// @brief name is a label that tells the subject's keys apart.
     std::string name;
-    /// @brief created is when the key's current secret was created.
+    /// @brief created is when the key was created.
     ::x::telem::Timestamp created = x::telem::Timestamp(0);
     /// @brief expires is when the key stops logging in. TimeStamp max means never.
     ::x::telem::Timestamp expires = x::telem::Timestamp(0);
+    /// @brief rotated is when the key's current secret was set: at its last rotation,
+    /// or at its creation when it has none.
+    ::x::telem::Timestamp rotated = x::telem::Timestamp(0);
+    /// @brief last_used is about when the key last logged in or one of its sessions was
+    /// last active. Absent when neither happened since the Core began to record it.
+    std::optional<::x::telem::Timestamp> last_used;
+    /// @brief created_by is the user or rack that created the key. Absent when the Core
+    /// created it, when the creator was deleted, or when an earlier release created it.
+    std::optional<::synnax::resource::ID> created_by;
 
     static APIKey parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

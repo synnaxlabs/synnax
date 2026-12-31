@@ -391,10 +391,12 @@
 
 /* WebKit paints the area around everything that moved in a drawing layer, so the lines
    and each drawing that moves get their own. It paints every layer again at each step of
-   opening, so the layers wait until the schematic has opened. Chromium gains nothing
-   from them and draws softer walls. */
+   opening, so the layers wait until the schematic has opened. One layer makes WebKit
+   draw the whole view at 100% and stretch it, so a magnified view has none. Chromium
+   gains nothing from them and draws softer walls. */
 @supports (font: -apple-system-body) {
-    .pluto-diagram--opened :is(.pluto-lines, .pluto-symbol__drawing--moving) {
+    .pluto-diagram--opened:not(.pluto-diagram--magnified)
+        :is(.pluto-lines, .pluto-symbol__drawing--moving) {
         will-change: transform;
     }
 }

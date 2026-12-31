@@ -37,7 +37,6 @@
     position: relative;
     container: palette-list / inline-size;
     flex: 1 1 auto;
-    overflow-y: auto;
 }
 
 .console-palette__body:not(.console-palette__body--paned) > .console-palette__list {

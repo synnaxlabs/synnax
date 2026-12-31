@@ -200,7 +200,7 @@ func outputMemorySize(fn ir.Function) (uint32, error) {
 			)
 		}
 		switch {
-		case oParam.Type.Kind == types.KindString:
+		case oParam.Type.IsHandle():
 			size += 4
 		case oParam.Type.IsFixedWidth():
 			size += xmath.MustNarrow[uint32](oParam.Type.Density())

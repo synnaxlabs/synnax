@@ -219,6 +219,22 @@ export const shown = (rows: RowFormat[]): Map<string, table.Borders> => {
 };
 
 /**
+ * @returns the lines that a cell shows round it. A merged cell keeps the ones on its
+ * right and at its bottom on its last cell.
+ */
+export const around = (
+  rows: RowFormat[],
+  merges: Merge.Merges,
+  cellKey: string,
+): table.Borders => {
+  const all = shown(rows);
+  const { cells } = merges.get(cellKey) ?? { cells: [cellKey] };
+  const { top, left } = all.get(cells[0]) ?? {};
+  const { right, bottom } = all.get(cells[cells.length - 1]) ?? {};
+  return { top, right, bottom, left };
+};
+
+/**
  * @returns the actions that replace the lines of cells, by cell key. Where a cell gets
  * no line, the one that the cell beside it holds stays.
  */
