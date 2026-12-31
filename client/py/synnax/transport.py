@@ -69,7 +69,7 @@ _HANDSHAKE_FAILURES = {"SSLV3_ALERT_HANDSHAKE_FAILURE", "TLS_ALERT_HANDSHAKE_FAI
 
 
 def _trust_ca(path: str) -> ssl.SSLContext:
-    """Returns a context that trusts only the CA certificates in the PEM file at path."""
+    """Returns a context that trusts only the CAs in the PEM file at path."""
     try:
         return ssl.create_default_context(cafile=path)
     except OSError as e:
