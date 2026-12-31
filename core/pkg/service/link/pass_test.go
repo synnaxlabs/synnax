@@ -482,13 +482,13 @@ var _ = Describe("Pass", func() {
 			DeferCleanup(srv.Close)
 			address = srv.URL + "/pass/"
 			req := newRequest(ctx, http.MethodPost, "schematic/dispatch", "")
-			req.ContentLength = int64(len("firstlast"))
+			req.ContentLength = int64(len("first last"))
 			req.Body = io.NopCloser(io.MultiReader(
-				strings.NewReader("first"),
+				strings.NewReader("first "),
 				&lateReader{Reader: strings.NewReader("last"), wait: 4 * readTimeout},
 			))
 			got := send(req)
-			Expect(string(got.Body)).To(Equal("firstlast"))
+			Expect(string(got.Body)).To(Equal("first last"))
 			Expect(got.StatusCode).To(Equal(http.StatusOK))
 		})
 
