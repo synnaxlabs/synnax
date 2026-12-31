@@ -638,8 +638,19 @@ class TestTaskClient:
         assert timer.elapsed() < 10 * sy.TimeSpan.SECOND
         t.join()
 
-    @pytest.mark.parametrize("call", ["task", "start", "stop", "batch"])
-    def test_execute_command_sync_sends_nothing_while_the_driver_starts(
+    @pytest.mark.parametrize(
+        "call",
+        [
+            "task",
+            "start",
+            "stop",
+            "batch",
+            "task without a wait",
+            "batch without a wait",
+            "batch with a hash without a wait",
+        ],
+    )
+    def test_commands_send_nothing_while_the_driver_starts(
         self, client: sy.Synnax, call: str
     ) -> None:
         """A Driver that starts loses a command, so its status raises at once."""
@@ -655,11 +666,26 @@ class TestTaskClient:
             "batch": lambda: client.tasks.execute_commands_sync(
                 [sy.task.NewCommand(task=tsk.key, type="test")], timeout=1
             ),
+            "task without a wait": lambda: tsk.execute_command("test"),
+            "batch without a wait": lambda: client.tasks.execute_commands(
+                [sy.task.NewCommand(task=tsk.key, type="test")]
+            ),
+            "batch with a hash without a wait": lambda: client.tasks.execute_commands(
+                [sy.task.NewCommand(task=tsk.key, type="test", config_hash="hash")]
+            ),
         }
         _set_starting(client, rack.key)
         with client.open_streamer("sy_task_cmd") as s:
             with pytest.raises(RuntimeError, match="Driver is starting"):
                 calls[call]()
+            client.statuses.set(
+                sy.rack.Status(
+                    variant=sy.status.VARIANT_SUCCESS,
+                    message="Driver is running",
+                    details=sy.rack.StatusDetails(running=True),
+                    owner=sy.rack.resource_id(rack.key),
+                )
+            )
             # Any command of the call would come before this one.
             last = tsk.execute_command("last")
             keys: list[str] = []
