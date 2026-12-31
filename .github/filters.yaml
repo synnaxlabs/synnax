@@ -588,6 +588,10 @@ protobuf:
   - buf.yaml
 
 ci_scripts:
+  - "**/Cargo.lock"
+  - "**/go.sum"
+  - "**/pnpm-lock.yaml"
+  - "**/uv.lock"
   - *py
   - .agents/skills/**
   - .github/actions/setup-zstd/**
