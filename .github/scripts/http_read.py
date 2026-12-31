@@ -18,6 +18,12 @@ from collections.abc import Callable
 WAITS = (10.0, 30.0)
 
 
+def _read(request: str | urllib.request.Request, timeout: float) -> bytes:
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        body: bytes = response.read()
+    return body
+
+
 def read(
     request: str | urllib.request.Request,
     timeout: float = 30,
@@ -26,19 +32,16 @@ def read(
     """Returns the body of the response. Tries three times on a network error, a 429, or
     a 5xx, then raises the last error. Any other HTTP error raises at once. A request
     can arrive two times, so it must be safe to repeat."""
-    for wait in (*WAITS, None):
+    for wait in WAITS:
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                body: bytes = response.read()
-            return body
+            return _read(request, timeout)
         # OSError covers URLError, HTTPError, timeouts, and resets.
         except (OSError, http.client.HTTPException) as err:
-            lasting = (
+            if (
                 isinstance(err, urllib.error.HTTPError)
                 and err.code != 429
                 and err.code < 500
-            )
-            if lasting or wait is None:
+            ):
                 raise
             sleep(wait)
-    raise AssertionError("unreachable")
+    return _read(request, timeout)
