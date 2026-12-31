@@ -33,6 +33,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	certfile "github.com/synnaxlabs/synnax/pkg/security/cert/file"
@@ -918,6 +919,7 @@ var _ = Describe("Service", func() {
 			GinkgoHelper()
 			writeListener(dir, lifetime, time.Now())
 			src := MustSucceed(certfile.NewSource(
+				alamos.Instrumentation{},
 				xfs.Default,
 				filepath.Join(dir, "node.crt"),
 				filepath.Join(dir, "node.key"),
@@ -1024,6 +1026,7 @@ var _ = Describe("Service", func() {
 				).To(Succeed())
 			}
 			src := MustSucceed(certfile.NewSource(
+				alamos.Instrumentation{},
 				xfs.Default,
 				filepath.Join(dir, "node.crt"),
 				filepath.Join(dir, "node.key"),
@@ -1413,6 +1416,7 @@ var _ = Describe("Service", func() {
 					os.WriteFile(filepath.Join(dir, "ca.crt"), []byte(ca), 0o600),
 				).To(Succeed())
 				unreadable := MustSucceed(certfile.NewSource(
+					alamos.Instrumentation{},
 					xfs.Default,
 					filepath.Join(dir, "missing.crt"),
 					filepath.Join(dir, "missing.key"),

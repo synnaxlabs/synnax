@@ -23,6 +23,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -65,7 +66,12 @@ func serveCNSA2(dir string) error {
 		_, wErr := io.WriteString(os.Stdout, "error: "+err.Error()+"\n")
 		return wErr
 	}
-	src, err := file.NewSource(certFS, nodeCertPath, nodeKeyPath)
+	src, err := file.NewSource(
+		alamos.Instrumentation{},
+		certFS,
+		nodeCertPath,
+		nodeKeyPath,
+	)
 	if err != nil {
 		return err
 	}

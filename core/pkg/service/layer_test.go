@@ -303,7 +303,12 @@ var _ = Describe("Layer", func() {
 				Listeners: []certificate.Listener{{
 					Address: "localhost:9090",
 					Source: MustSucceed(
-						file.NewSource(certsDir, "node.crt", "node.key"),
+						file.NewSource(
+							alamos.Instrumentation{},
+							certsDir,
+							"node.crt",
+							"node.key",
+						),
 					),
 				}},
 			}))
