@@ -219,8 +219,8 @@ TEST(RenewerTest, RefusesInvalidConfig) {
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     ASSERT_EQ(
         err.data(),
-        "renew_retry_base_interval must be positive, renew_retry_max_interval must be "
-        "at least renew_retry_base_interval"
+        "retry_base_interval must be positive, retry_max_interval must be at least "
+        "retry_base_interval"
     );
 }
 

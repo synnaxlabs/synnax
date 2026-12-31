@@ -51,18 +51,24 @@ struct Config {
             this->retry_max_interval,
             x::telem::SECOND
         );
-        this->check([&p](const std::string &field, const std::string &message) {
-            p.field_err(field, message);
-        });
+        this->check(
+            "renew_",
+            [&p](const std::string &field, const std::string &message) {
+                p.field_err(field, message);
+            }
+        );
     }
 
     /// @returns a validation error that names each setting out of range.
     [[nodiscard]] x::errors::Error validate() const {
         std::string message;
-        this->check([&message](const std::string &field, const std::string &problem) {
-            if (!message.empty()) message += ", ";
-            message += field + " " + problem;
-        });
+        this->check(
+            "",
+            [&message](const std::string &field, const std::string &problem) {
+                if (!message.empty()) message += ", ";
+                message += field + " " + problem;
+            }
+        );
         if (message.empty()) return x::errors::NIL;
         return x::errors::Error(x::errors::VALIDATION, message);
     }
@@ -77,18 +83,18 @@ struct Config {
 
 private:
     /// @brief calls report with the name and the problem of each setting out of range.
+    /// @param retry_prefix comes before the names of the retry settings, which a config
+    /// file spells differently from the fields.
     template<typename Report>
-    void check(const Report &report) const {
+    void check(const std::string &retry_prefix, const Report &report) const {
+        const auto base = retry_prefix + "retry_base_interval";
         if (std::isnan(this->renew_lead) || this->renew_lead <= 0 ||
             this->renew_lead >= 1)
             report("renew_lead", "must be greater than 0 and less than 1");
         if (this->retry_base_interval <= x::telem::TimeSpan(0))
-            report("renew_retry_base_interval", "must be positive");
+            report(base, "must be positive");
         if (this->retry_max_interval < this->retry_base_interval)
-            report(
-                "renew_retry_max_interval",
-                "must be at least renew_retry_base_interval"
-            );
+            report(retry_prefix + "retry_max_interval", "must be at least " + base);
     }
 };
 
