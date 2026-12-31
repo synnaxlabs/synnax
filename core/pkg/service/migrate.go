@@ -228,6 +228,40 @@ var dashedArcMigration = migrate.New(
 	},
 )
 
+// builtinArcMigration gives each declaration of an Arc that has the name of a built-in
+// function a new name (channelv1.Builtins). It runs after dashedArcMigration, since a
+// name such as len-1 is not a use of len.
+var builtinArcMigration = migrate.New(
+	"v63_builtin_arc_names",
+	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+		channels, err := storedChannels(ctx, tx)
+		if err != nil {
+			return err
+		}
+		renames, err := channelv1.DashRename(tx, channels)
+		if err != nil {
+			return err
+		}
+		arcs, err := storedArcs(ctx, tx)
+		if err != nil {
+			return err
+		}
+		srcs := lo.FlatMap(arcs, func(a arc.Arc, _ int) []channelv1.Source {
+			return arc.Texts(a.Type(), a.Base().Source)
+		})
+		w := channelv1.NewBuiltins(renames, storedArcSymbols(), srcs)
+		if err = w.Store(ctx, tx); err != nil {
+			return err
+		}
+		return updateArcs(ctx, tx, arcs, func(
+			a *arc.Arc,
+			_ func(channelv1.Source, channelv1.Result) error,
+		) (bool, error) {
+			return arc.NameBuiltins(ctx, w, a)
+		})
+	},
+)
+
 // arcTextMigration writes the new name of each renamed channel into the text of each
 // Arc and into the function bodies of each graph (channelv1.TextRename). It runs before
 // newRenameReport deletes the staged renames, and before anything compiles an Arc.

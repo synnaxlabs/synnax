@@ -32,8 +32,6 @@ const (
 	// HeldStruct stands for the name struct in stored text, from HoldStructs until
 	// Structs writes its new name.
 	HeldStruct = "sy_v63_held_struct"
-	// firstStructName is the first new name that Structs tries.
-	firstStructName = StructWord + "_1"
 )
 
 // structNameKey holds the new name that the upgrade gave each name struct in the Arcs
@@ -48,9 +46,14 @@ func SetStructName(ctx context.Context, w kv.Writer, name string) error {
 
 // StructName returns the name that SetStructName recorded, or struct_1 for none.
 func StructName(r kv.Reader) (string, error) {
-	value, closer, err := r.Get(structNameKey)
+	return storedName(r, structNameKey, firstName(StructWord))
+}
+
+// storedName returns the name that r holds at key, or first for none.
+func storedName(r kv.Reader, key []byte, first string) (string, error) {
+	value, closer, err := r.Get(key)
 	if errors.Is(err, query.ErrNotFound) {
-		return firstStructName, nil
+		return first, nil
 	}
 	if err != nil {
 		return "", err
@@ -139,7 +142,7 @@ func NewStructs(
 ) Structs {
 	used := namesIn(renames, srcs)
 	used.Add(taken...)
-	name := freeStructName(used)
+	name := freeName(StructWord, used)
 	return Structs{
 		rewriter: Rewriter{Renames: heldRenames(renames), Ambient: ambient},
 		name:     name,
@@ -163,7 +166,7 @@ func NewFileStructs(
 		shared:   shared,
 	}
 	if used := namesIn(renames, srcs); used.Contains(shared) {
-		s.name = freeStructName(used)
+		s.name = freeName(StructWord, used)
 	}
 	return s
 }
@@ -185,14 +188,16 @@ func namesIn(renames *Renames, srcs []Source) set.Set[string] {
 	return used
 }
 
-// freeStructName returns the first of struct_1, struct_2, and so on that used does not
-// hold.
-func freeStructName(used set.Set[string]) string {
-	name := firstStructName
-	for i := 2; used.Contains(name); i++ {
-		name = StructWord + "_" + strconv.Itoa(i)
+// firstName is the first new name that an upgrade tries for name.
+func firstName(name string) string { return name + "_1" }
+
+// freeName returns the first of name_1, name_2, and so on that used does not hold.
+func freeName(name string, used set.Set[string]) string {
+	free := firstName(name)
+	for i := 2; used.Contains(free); i++ {
+		free = name + "_" + strconv.Itoa(i)
 	}
-	return name
+	return free
 }
 
 // heldRenames returns renames with HeldStruct bound to the channel that struct reads.

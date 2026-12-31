@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -253,5 +254,56 @@ var _ = Describe("NameStructs", func() {
 		Expect(fns[0].Inputs[0].Name).To(Equal("struct_1"))
 		Expect(fns[1].Key).To(Equal("struct_1"))
 		Expect(name(ctx, &a)).To(BeFalse())
+	})
+})
+
+var _ = Describe("NameBuiltins", func() {
+	// name names each declaration of a, and reports whether that changed a.
+	name := func(ctx context.Context, a *arc.Arc) bool {
+		GinkgoHelper()
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		w := channelv1.NewBuiltins(
+			MustSucceed(channelv1.DashRename(db, nil)),
+			stl.NewSymbols(),
+			arc.Texts(a.Type(), a.Base().Source),
+		)
+		return MustSucceed(arc.NameBuiltins(ctx, w, a))
+	}
+	drawing := func(g graph.Graph) arc.Arc {
+		return arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Name: "graph", Source: arc.Source{Variant: arc.GraphSource{Graph: g}},
+		}}}
+	}
+
+	It("Should rename a function of a graph, its input, and the nodes that use them",
+		func(ctx SpecContext) {
+			a := drawing(graph.Graph{
+				Functions: ir.Functions{{
+					Key:    "len",
+					Body:   ir.Body{Raw: "{ x := select }"},
+					Inputs: types.Params{{Name: "select", Type: types.F64()}},
+				}},
+				Inputs: map[string]msgpack.EncodedJSON{
+					"n": {"type": "len", "select": 1.0},
+				},
+			})
+			Expect(name(ctx, &a)).To(BeTrue())
+			g := graphOf(a.Base())
+			Expect(g.Functions[0].Key).To(Equal("len_1"))
+			Expect(g.Functions[0].Inputs[0].Name).To(Equal("select_1"))
+			Expect(g.Functions[0].Body.Raw).To(Equal("{ x := select_1 }"))
+			Expect(g.Inputs["n"]).To(Equal(
+				msgpack.EncodedJSON{"type": "len_1", "select_1": 1.0},
+			))
+			Expect(name(ctx, &a)).To(BeFalse())
+		})
+
+	It("Should keep a node of the built-in function", func(ctx SpecContext) {
+		a := drawing(graph.Graph{Inputs: map[string]msgpack.EncodedJSON{
+			"n": {"type": "select"},
+		}})
+		Expect(name(ctx, &a)).To(BeFalse())
+		Expect(graphOf(a.Base()).Inputs["n"]).
+			To(Equal(msgpack.EncodedJSON{"type": "select"}))
 	})
 })

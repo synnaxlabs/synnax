@@ -2122,6 +2122,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			),
 			structArcMigration,
 			dashedArcMigration,
+			builtinArcMigration,
 			moduleClashMigration,
 			arcTextMigration,
 			newRenameReport(l.Resource, l.Status),

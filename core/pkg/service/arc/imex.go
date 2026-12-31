@@ -221,9 +221,10 @@ func (s *Service) writePaths(
 	return slices.Compact(reads), slices.Compact(writes), nil
 }
 
-// upgradeText rewrites, in the texts of a, each name struct (NameStructs) and then each
-// name with a '-' (channelv1.Dashes), which channels resolve. It writes a warning
-// status for each name that it kept or that has a second reading.
+// upgradeText rewrites, in the texts of a, each name struct (NameStructs), then each
+// name with a '-' (channelv1.Dashes), which channels resolve, and then each declaration
+// with the name of a built-in function (NameBuiltins). It writes a warning status for
+// each name that it kept or that has a second reading.
 func (s *Service) upgradeText(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -274,7 +275,14 @@ func (s *Service) upgradeText(
 		return err
 	}
 	a.SetBase(b)
-	return nil
+	builtins, err := channelv1.NewFileBuiltins(
+		renames, ambient, Texts(a.Type(), b.Source), tx,
+	)
+	if err != nil {
+		return err
+	}
+	_, err = NameBuiltins(ctx, builtins, a)
+	return err
 }
 
 // reportRepeats writes a warning status for each channel of used whose name more than
