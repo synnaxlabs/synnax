@@ -63,8 +63,8 @@ const isMarked = (variant?: Status.Variant): boolean =>
 /**
  * Resolves the status props of a control in an {@link Item}. The control's own props
  * win, except its tooltip. When neither help text nor another text shows the message of
- * the item's error or warning, it shows in the tooltip. That tooltip stays mounted while
- * it is empty, so a status that comes or goes never remounts the control.
+ * the item's error or warning, it shows in the tooltip. That tooltip stays mounted
+ * while it is empty, so a status that comes or goes never remounts the control.
  *
  * @param props - The status props of the control.
  * @param bordered - Whether the control has a border at rest. A bordered control takes
