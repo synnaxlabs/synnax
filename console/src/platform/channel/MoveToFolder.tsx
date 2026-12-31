@@ -9,7 +9,7 @@
 
 import "@/platform/channel/MoveToFolder.css";
 
-import { type channel, group } from "@synnaxlabs/client";
+import { type channel, group, type project } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -43,27 +43,24 @@ const Item = ({ home, ...props }: ItemProps): ReactElement | null => {
   );
 };
 
-export interface MoveToFolderProps {
-  channels: readonly channel.Channel[];
+export interface FolderMenuProps {
+  /** The folder of the items, null at the top, or undefined when they differ. */
+  current?: group.Key | null;
+  /** The project of the items. A folder that the menu creates sits at its top. */
+  home?: project.Key;
+  /** Takes the picked folder, or undefined for none. */
+  onMove: (folder?: group.Key) => void;
 }
 
-/**
- * A submenu that moves the channels to a folder, or out of every folder. A folder that
- * it creates sits at the top of the project that holds the channels.
- */
-export const MoveToFolder = ({ channels }: MoveToFolderProps): ReactElement => {
-  const [first] = channels;
-  const shared = channels.every((ch) => ch.group === first.group);
-  const current = shared ? (first.group ?? undefined) : undefined;
-  const home = channels.every((ch) => ch.project === first.project)
-    ? first.project
-    : undefined;
+/** A submenu that moves items to a folder of channels, or out of every folder. */
+export const FolderMenu = ({
+  current: folder,
+  home,
+  onMove,
+}: FolderMenuProps): ReactElement => {
+  const current = folder ?? undefined;
   const canCreate = Access.useCreateGranted(group.TYPE_RESOURCE_ID);
-  const move = useMoveToFolder();
-  const create = useCreateFolder({
-    project: home,
-    onCreate: (key) => move(channels, key),
-  });
+  const create = useCreateFolder({ project: home, onCreate: onMove });
   const { data, getItem, subscribe, status, more, search } = Flux.useList(
     (client) => client.groups,
     {
@@ -79,7 +76,7 @@ export const MoveToFolder = ({ channels }: MoveToFolderProps): ReactElement => {
   // Reads the folders above each listed folder, which name it.
   Group.useResultAncestors({ keys: current == null ? data : [current, ...data] });
   const handleChange = (next: group.Key | null): void => {
-    if (next != null) move(channels, next === NONE ? undefined : next);
+    if (next != null) onMove(next === NONE ? undefined : next);
   };
   return (
     <Menu.Sub itemKey="moveToFolder" textValue="Move to folder">
@@ -88,7 +85,7 @@ export const MoveToFolder = ({ channels }: MoveToFolderProps): ReactElement => {
         Move to folder
       </Menu.SubTrigger>
       <Select.Frame<group.Key, group.Group | undefined>
-        value={shared ? (current ?? NONE) : undefined}
+        value={folder === null ? NONE : current}
         onChange={handleChange}
         data={data}
         getItem={getItem}
@@ -120,7 +117,7 @@ export const MoveToFolder = ({ channels }: MoveToFolderProps): ReactElement => {
                 <Select.Item<group.Key>
                   itemKey={NONE}
                   textValue="No folder"
-                  disabled={shared && current == null}
+                  disabled={folder === null}
                   {...CLOSES}
                 >
                   <Icon.None />
@@ -134,5 +131,28 @@ export const MoveToFolder = ({ channels }: MoveToFolderProps): ReactElement => {
         </Select.Dialog>
       </Select.Frame>
     </Menu.Sub>
+  );
+};
+
+export interface MoveToFolderProps {
+  channels: readonly channel.Channel[];
+}
+
+/** A submenu that moves the channels to a folder, or out of every folder. */
+export const MoveToFolder = ({ channels }: MoveToFolderProps): ReactElement => {
+  const [first] = channels;
+  const move = useMoveToFolder();
+  return (
+    <FolderMenu
+      current={
+        channels.every((ch) => ch.group === first.group)
+          ? (first.group ?? null)
+          : undefined
+      }
+      home={
+        channels.every((ch) => ch.project === first.project) ? first.project : undefined
+      }
+      onMove={(folder) => move(channels, folder)}
+    />
   );
 };
