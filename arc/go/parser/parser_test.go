@@ -2478,7 +2478,7 @@ stage hold() { }`)
 				prog := mustParseProgram(`
 sequence seq() {
     stage hold {
-        condition1 => next,
+        condition1 => next
         condition2 => next
     }
 }`)
@@ -2518,8 +2518,8 @@ sequence seq() {
 				prog := mustParseProgram(`
 sequence seq() {
     stage test {
-        condition1 => next,
-        condition2 => target,
+        condition1 => next
+        condition2 => target
         pressure > target => next
     }
 }`)
@@ -2542,11 +2542,11 @@ sequence seq() {
 				prog := mustParseProgram(`
 sequence main() {
     stage precheck {
-        sensor_ok => next,
+        sensor_ok => next
         abort_btn => abort
     }
     stage pressurize {
-        pressure > target => next,
+        pressure > target => next
         timeout => abort
     }
     stage complete { }

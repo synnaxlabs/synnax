@@ -4739,11 +4739,12 @@ sensor -> math.avg() -> output`
 							ID:   200,
 						},
 					}
-					// The juxtaposition `(1 > 0) select()` never wires the comparison
-					// into select's selector, leaving select's required bool input with
-					// no source. Previously this compiled and panicked at runtime when
-					// the node state tried to materialize a series from a nil value.
-					source := `trigger -> (1 > 0) select() -> { true: "hello" + "!" -> log,}`
+					// A comparison on the line above `select()` is not wired into
+					// select's selector, so select's required bool input has no source.
+					// Previously this compiled and panicked at runtime when the node
+					// state tried to materialize a series from a nil value.
+					source := "trigger -> (1 > 0)\n" +
+						`select() -> { true: "hello" + "!" -> log,}`
 					diags := mustFailAnalyze(ctx, source, resolver...)
 					Expect(
 						diags.String(),
