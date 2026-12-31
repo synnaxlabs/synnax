@@ -225,21 +225,33 @@ export const ContentInPointer = inPointer(Content);
 const ChannelMenuStub = ({
   keys,
   primaryMenuItems,
-}: Channel.MenuProps): ReactElement => (
-  <Menu.Menu>
-    {primaryMenuItems}
-    <Menu.Item itemKey="channel">{`Menu of channel ${keys.join()}`}</Menu.Item>
-  </Menu.Menu>
-);
+  onDownload,
+}: Channel.MenuProps): ReactElement => {
+  const { data = [] } = Channel.useResultMultiple({ where: { key: { in: keys } } });
+  return (
+    <Menu.Menu>
+      {primaryMenuItems}
+      <Menu.Item itemKey="channel">{`Menu of channel ${keys.join()}`}</Menu.Item>
+      {data.length > 0 && (
+        <Menu.Item itemKey="download" onClick={() => onDownload?.(data)}>
+          Download data
+        </Menu.Item>
+      )}
+    </Menu.Menu>
+  );
+};
 
 const channelMenu = Component.renderProp(ChannelMenuStub);
 
-/** The tab content of a plot, with a stub in place of the channel menu. */
-export const ContentWithChannelMenu = (): ReactElement => (
-  <Channel.MenuProvider value={channelMenu}>
-    <ContentInPointer />
-  </Channel.MenuProvider>
-);
+/** Puts a stub of the channel menu above the component. */
+export const withChannelMenu = (Wrapped: ComponentType): ComponentType => {
+  const WithChannelMenu = () => (
+    <Channel.MenuProvider value={channelMenu}>
+      <Wrapped />
+    </Channel.MenuProvider>
+  );
+  return WithChannelMenu;
+};
 
 /** Opens the context menu of the plot that renderLinePlot rendered. */
 export const openPlotMenu = (): void => {

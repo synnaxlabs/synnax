@@ -17,6 +17,8 @@ export interface MenuProps {
   keys: channel.Key[];
   /** Items the surface puts first, such as the actions of a plot on its line. */
   primaryMenuItems?: ReactNode;
+  /** Downloads the data of the channels. Without it, the download form opens. */
+  onDownload?: (channels: channel.Channel[]) => void;
 }
 
 /** Renders the context menu of channels. */

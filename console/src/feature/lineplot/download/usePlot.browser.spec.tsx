@@ -19,7 +19,7 @@ import { findDownloadDialog } from "@/platform/framer/testutil";
 const DownloadButton = (): ReactElement => {
   const { key } = Panel.useTabResource();
   const download = Download.usePlot(key);
-  return <button onClick={download}>Download plot</button>;
+  return <button onClick={() => download()}>Download plot</button>;
 };
 
 describe("Download.usePlot", () => {

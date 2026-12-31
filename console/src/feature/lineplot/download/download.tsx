@@ -57,17 +57,22 @@ export const use = (): ((params: Params) => void) => {
     });
 };
 
-export const usePlot = (key: string): (() => void) => {
+/**
+ * @returns a download on the time that the plot shows, of the channels given, or of
+ * every line of the plot.
+ */
+export const usePlot = (key: string): ((channels?: channel.Channel[]) => void) => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   const download = use();
+  const openModal = Framer.useDownloadModal();
   const lines = useLines(key);
   const ranges = LinePlot.useRanges({ key });
   const name = LinePlot.useName({ key });
   const windows = Session.Range.useResolveWindows(ranges);
   const breaksHidden = Session.LinePlot.useSelectBreaksHidden({ key });
   const openBreaks = Session.LinePlot.useSelectOpenBreaks({ key });
-  return () =>
+  return (channels) =>
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
       const live = windows.some((w) => w.variant === "dynamic");
@@ -84,6 +89,12 @@ export const usePlot = (key: string): (() => void) => {
             newest: end,
             open: openBreaks,
           });
-      download({ timeRanges, lines, name });
+      if (channels == null) return download({ timeRanges, lines, name });
+      openModal({
+        timeRanges,
+        channels: channels.map((ch) => ch.key),
+        name: channels[0].name,
+        icon: <Icon.Channel />,
+      });
     }, "Failed to download plot data");
 };

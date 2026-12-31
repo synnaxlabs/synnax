@@ -15,7 +15,16 @@ import {
   type ranger,
 } from "@synnaxlabs/client";
 import { lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
-import { bounds, box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import {
+  bounds,
+  box,
+  color,
+  dynamicWindow,
+  staticWindow,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -24,7 +33,6 @@ import { LinePlot } from "@/feature/lineplot";
 import {
   client,
   ContentInPointer,
-  ContentWithChannelMenu,
   createPreloadedState,
   createStubRegistry,
   openPlotMenu,
@@ -32,6 +40,7 @@ import {
   pickNamedColor,
   renderLinePlot,
   STUB_REGISTRY,
+  withChannelMenu,
   type WorkerAnswers,
 } from "@/feature/lineplot/testutil";
 import { findDownloadDialog } from "@/platform/framer/testutil";
@@ -258,13 +267,13 @@ describe("LinePlot context menu", () => {
 describe("LinePlot legend menu", () => {
   const renderPlot = async (
     mode: "absolute" | "relative",
-    range: ranger.Ref,
+    ...ranges: ranger.Ref[]
   ): Promise<channel.Channel> => {
     const data = await createDataChannel();
-    await renderLinePlot(ContentWithChannelMenu, {
+    await renderLinePlot(withChannelMenu(ContentInPointer), {
       linePlot: {
         channels: { y1: [data.key] },
-        ranges: [range],
+        ranges,
         axes: { x1: { key: "x1", kind: { type: "time", mode } } },
       },
       additionalRegistry: STUB_REGISTRY,
@@ -275,7 +284,7 @@ describe("LinePlot legend menu", () => {
 
   const TIME_WINDOW: ranger.Ref = {
     variant: "window",
-    window: { variant: "static", timeRange: TIME_RANGE.string },
+    window: staticWindow(TIME_RANGE),
   };
 
   const openEntryMenu = async (name: string): Promise<HTMLElement> => {
@@ -296,12 +305,30 @@ describe("LinePlot legend menu", () => {
     const items = within(menu)
       .getAllByRole("menuitem")
       .map((item) => item.textContent.trim());
-    expect(items).toEqual([
+    expect(items.slice(0, 4)).toEqual([
       "Isolate in this range",
       "Isolate in all ranges",
       "Hide in all ranges",
       `Menu of channel ${data.key}`,
     ]);
+  });
+
+  it("should download a channel on the time of the plot", async () => {
+    const windowOf = (start: number, end: number): ranger.Ref => ({
+      variant: "window",
+      window: staticWindow(
+        new TimeRange(
+          new TimeStamp(new Date(2026, 7, 23, start)),
+          new TimeStamp(new Date(2026, 7, 23, end)),
+        ),
+      ),
+    });
+    const data = await renderPlot("absolute", windowOf(9, 10), windowOf(11, 12));
+    const menu = await openEntryMenu(data.name);
+    fireEvent.click(await within(menu).findByText("Download data"));
+    const dialog = await findDownloadDialog();
+    expect(dialog.textContent).toMatch(/Aug 23, 2026\s*09:00.*10:00.*11:00.*12:00/);
+    expect(await within(dialog).findByText("1 selected")).toBeDefined();
   });
 
   it("should open the range menu on a saved range", async () => {
@@ -326,6 +353,22 @@ describe("LinePlot legend menu", () => {
     expect(await within(menu).findByText("Isolate")).toBeDefined();
     expect(within(menu).queryByText("Labels")).toBeNull();
     expect(within(menu).queryByText("Undo")).toBeNull();
+  });
+
+  it("should open the menu of the plot on a live window in relative time", async () => {
+    await renderPlot("relative", TIME_WINDOW, {
+      variant: "window",
+      window: dynamicWindow(TimeSpan.minutes(5)),
+    });
+    const liveName = await waitFor(() => {
+      const names = document.querySelectorAll(".pluto-legend-name__text");
+      expect(names).toHaveLength(2);
+      return names[1];
+    });
+    fireEvent.contextMenu(liveName);
+    const menu = await screen.findByRole("menu");
+    expect(await within(menu).findByText("Undo")).toBeDefined();
+    expect(within(menu).queryByText("Isolate")).toBeNull();
   });
 
   it("should open the menu of the plot off the legend", async () => {

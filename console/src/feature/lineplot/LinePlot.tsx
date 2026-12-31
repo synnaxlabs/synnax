@@ -27,6 +27,7 @@ import type { lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
 import { box, TimeRange, TimeSpan, TimeStamp, type xy } from "@synnaxlabs/x";
 import { type ReactElement, type RefObject, useRef, useState } from "react";
 
+import { useChannelMenu } from "@/feature/lineplot/ChannelMenu";
 import { Controls } from "@/feature/lineplot/Controls";
 import { Download } from "@/feature/lineplot/download";
 import { Hold } from "@/feature/lineplot/hold";
@@ -499,7 +500,7 @@ const Internal = (): ReactElement => {
   };
 
   const [breaks, setBreaks] = useState<pLineplot.BreakCounts>({ open: 0, closed: 0 });
-  const renderChannelMenu = Channel.useMenu();
+  const renderChannelMenu = useChannelMenu();
   // A key is that of a legend entry: a line, a line of one range, or a range. Off the
   // legend there is none, and the menu is that of the plot.
   const menuRenderProp = ({ keys: [entryKey] }: Menu.ContextMenuMenuProps) => {
@@ -531,12 +532,14 @@ const Internal = (): ReactElement => {
         });
       if (refs.some((r) => r.variant === "key" && r.key === entryKey))
         return <RangeMenu rangeKey={entryKey} primaryMenuItems={compareItems} />;
-      return (
-        <ContextMenu.Menu>
-          {compareItems}
-          <ContextMenu.ReloadConsoleItem />
-        </ContextMenu.Menu>
-      );
+      // A live window has no zero, so the plot does not draw it or act on it.
+      if (ranges.some((r) => r.key === entryKey && r.zero != null))
+        return (
+          <ContextMenu.Menu>
+            {compareItems}
+            <ContextMenu.ReloadConsoleItem />
+          </ContextMenu.Menu>
+        );
     }
     return (
       <ContextMenuContent
