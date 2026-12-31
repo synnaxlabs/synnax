@@ -1533,19 +1533,19 @@ TEST(TestSetNote, ShowsWhileTheTaskRunsWell) {
     const synnax::task::Task task{.name = "task1", .type = "http_read"};
     auto handler = StatusHandler(ctx, task, x::telem::TimeSpan(0));
     handler.send_start("start");
-    handler.set_note("No valid value yet for /a");
+    handler.set_note("Waiting for /a");
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     const auto noted = ctx->snapshot()[1];
     EXPECT_EQ(noted.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(noted.message, "Started task");
-    EXPECT_EQ(noted.description, "No valid value yet for /a");
+    EXPECT_EQ(noted.description, "Waiting for /a");
     handler.set_note("");
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
     EXPECT_EQ(ctx->snapshot()[2].description, "");
-    handler.set_note("No valid value yet for /b");
+    handler.set_note("Waiting for /b");
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 4);
     handler.send_stop("stop");
-    ASSERT_EQ(ctx->snapshot().size(), 5);
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 5);
     EXPECT_EQ(ctx->snapshot()[4].description, "");
 }
 
@@ -1558,11 +1558,11 @@ TEST(TestSetNote, HidesBehindAWarning) {
     handler.send_start("start");
     handler.send_warning("Bad read", "why");
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
-    handler.set_note("No valid value yet for /a");
+    handler.set_note("Waiting for /a");
     handler.clear_warning();
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
     EXPECT_EQ(ctx->snapshot()[1].description, "why");
     EXPECT_EQ(ctx->snapshot()[2].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->snapshot()[2].description, "No valid value yet for /a");
+    EXPECT_EQ(ctx->snapshot()[2].description, "Waiting for /a");
 }
 }

@@ -301,11 +301,13 @@ class ReadTask final : public driver::task::Task {
                                  << warning.description;
                 this->logged_warning = warning;
                 this->p.state.send_warning(warning.message, warning.description);
+                this->p.state.set_note(note);
             } else {
                 this->forget_warning();
+                // The status without the warning shows the note.
+                this->p.state.set_note(note);
                 this->p.state.clear_warning();
             }
-            this->p.state.set_note(note);
             this->process(fr);
             return x::errors::NIL;
         }
