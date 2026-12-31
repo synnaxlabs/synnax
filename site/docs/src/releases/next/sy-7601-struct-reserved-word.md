@@ -8,4 +8,5 @@ topic: Arc
   the next number that is free, and so does an Arc module or a folder of modules named
   `struct`. A channel keeps its name, and the text gets quotes around it: `'struct'`. An
   import of an older Arc file does the same. Change the name in the Arc code that you
-  keep outside Synnax.
+  keep outside Synnax, which now fails with
+  `'struct' is a reserved word and cannot be a name`.
