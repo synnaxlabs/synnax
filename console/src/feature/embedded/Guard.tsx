@@ -182,18 +182,20 @@ const ModuleSideEffect = (): null => {
   useAsyncEffect(
     async (signal) => {
       if (!Session.Runtime.isMainWindow()) return;
+      let failure: string | null;
       try {
-        const failure = await retrieveModuleFailure();
-        if (signal.aborted || failure == null) return;
-        addStatus({
-          key: "fipsModule",
-          variant: "warning",
-          message: "FIPS module not loaded",
-          description: `Synnax works, but it cannot update until the module loads. It failed with this error: ${failure.replace(/\.$/, "")}. Restart Synnax after you fix it.`,
-        });
+        failure = await retrieveModuleFailure();
       } catch (err) {
         if (!signal.aborted) handleError(err, "Failed to check FIPS module");
+        return;
       }
+      if (signal.aborted || failure == null) return;
+      addStatus({
+        key: "fipsModule",
+        variant: "warning",
+        message: "FIPS module not loaded",
+        description: `Synnax works, but it cannot update until the module loads. It failed with this error: ${failure.replace(/\.$/, "")}. Restart Synnax after you fix it.`,
+      });
     },
     [addStatus, handleError],
   );
