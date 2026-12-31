@@ -140,24 +140,24 @@ var _ = Describe("Builtins", func() {
 
 	It("Should keep an exported declaration and its uses", func(ctx SpecContext) {
 		res := rewriteAll(ctx, nil,
-			module("export func len(len f64) f64 {\n    return len\n}\n"+
-				"func g() f64 {\n    return len(len=1.0)\n}"),
-			program("import lib\ny := lib.len(len=2.0)"),
+			module("export func len(select f64) f64 {\n    return select\n}\n"+
+				"func g() f64 {\n    return len(select=1.0)\n}"),
+			program("import lib\ny := lib.len(select=2.0)"),
 		)
 		Expect(res[0].Text).To(Equal(
-			"export func len(len_1 f64) f64 {\n    return len_1\n}\n" +
-				"func g() f64 {\n    return len(len_1=1.0)\n}",
+			"export func len(select_1 f64) f64 {\n    return select_1\n}\n" +
+				"func g() f64 {\n    return len(select_1=1.0)\n}",
 		))
-		Expect(res[1].Text).To(Equal("import lib\ny := lib.len(len_1=2.0)"))
+		Expect(res[1].Text).To(Equal("import lib\ny := lib.len(select_1=2.0)"))
 	})
 
 	It("Should give all texts one name, which no channel holds", func(ctx SpecContext) {
 		res := rewriteAll(ctx, []string{"len_1"},
-			module("export func f(len f64) {}"),
-			program("import lib\nlen_2 := 1.0\nlib.f(len=len_2)"),
+			module("export func f(len f64) f64 {\n    return len\n}"),
+			program("import lib\nlen_2 := 1.0\ny := lib.f(len=len_2)"),
 		)
-		Expect(res[0].Text).To(Equal("export func f(len_3 f64) {}"))
-		Expect(res[1].Text).To(Equal("import lib\nlen_2 := 1.0\nlib.f(len_3=len_2)"))
+		Expect(res[0].Text).To(Equal("export func f(len_3 f64) f64 {\n    return len_3\n}"))
+		Expect(res[1].Text).To(Equal("import lib\nlen_2 := 1.0\ny := lib.f(len_3=len_2)"))
 	})
 
 	It("Should rename an input of a graph function in its body", func(
@@ -216,9 +216,9 @@ var _ = Describe("Builtins", func() {
 			func(ctx SpecContext) {
 				db := DeferClose(gorp.Wrap(memkv.New()))
 				Expect(rewriteFile(ctx, db,
-					"import lib\nlen_1 := 1.0\nlen := 2.0\nlib.f(len=len)",
+					"import lib\nlen_1 := 1.0\nlen := 2.0\ny := lib.f(len=len)",
 				)).To(Equal(
-					"import lib\nlen_1 := 1.0\nlen_2 := 2.0\nlib.f(len_1=len_2)",
+					"import lib\nlen_1 := 1.0\nlen_2 := 2.0\ny := lib.f(len_1=len_2)",
 				))
 			})
 	})

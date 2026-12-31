@@ -69,7 +69,7 @@ var _ = Describe("Built-in name upgrade", func() {
 		n := testutil.NewNode(ctx)
 		storeV062(ctx, n, []string{"in", "out"}, noEdit)
 		automation := storeArcV062(
-			ctx, n, "import m\nlen_1 := f32(2)\nin -> m.len(len=len_1) -> out",
+			ctx, n, "import m\nlen_1 := f32(2)\nin -> m.select(len=len_1) -> out",
 		)
 		root := folderv0.Directory{Key: uuid.New(), Name: "root"}
 		storeFoldersV062(ctx, n, root)
@@ -81,24 +81,24 @@ var _ = Describe("Built-in name upgrade", func() {
 				Directory: &root.Key,
 				Source: arcv4.Source{Variant: arcv4.TextSource{
 					Text: text.Text{Doc: text.Create(
-						"export func len(len f32) {x f32} f32 {\n    return x * len\n}",
+						"export func select(len f32) {x f32} f32 {\n    return x * len\n}",
 					)},
 				}},
 			}},
 		})).To(Succeed())
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceOf(ctx, n, module)).To(Equal(
-			"export func len(len_2 f32) {x f32} f32 {\n    return x * len_2\n}",
+			"export func select(len_2 f32) {x f32} f32 {\n    return x * len_2\n}",
 		))
 		Expect(sourceOf(ctx, n, automation)).To(Equal(
-			"import m\nlen_1 := f32(2)\nin -> m.len(len_2=len_1) -> out",
+			"import m\nlen_1 := f32(2)\nin -> m.select(len_2=len_1) -> out",
 		))
 		MustSucceed(l.Arc.CompileProgram(ctx, automation))
 		imported := importArcV062(
-			ctx, n, l, "arc", "file", "import m\nin -> m.len(len=3.0) -> out",
+			ctx, n, l, "arc", "file", "import m\nin -> m.select(len=3.0) -> out",
 		)
 		Expect(sourceOf(ctx, n, imported)).
-			To(Equal("import m\nin -> m.len(len_2=3.0) -> out"))
+			To(Equal("import m\nin -> m.select(len_2=3.0) -> out"))
 	})
 
 	DescribeTable("Should rename a name of a graph, which then becomes text",
