@@ -40,6 +40,8 @@ interface NewerCoreResult {
   version: string | null;
   /** Whether the last check failed, so that a newer release can exist. */
   failed: boolean;
+  /** Whether the first check has no answer yet. */
+  pending: boolean;
 }
 
 export interface UseNewerCoreReturn extends NewerCoreResult {
@@ -52,6 +54,7 @@ export const useNewerCore = (current: string): UseNewerCoreReturn => {
   const [result, setResult] = useState<NewerCoreResult>({
     version: null,
     failed: false,
+    pending: true,
   });
   const [attempt, setAttempt] = useState(0);
   useAsyncEffect(
@@ -63,18 +66,19 @@ export const useNewerCore = (current: string): UseNewerCoreReturn => {
         if (signal.aborted) return;
         // A network with no internet access cannot reach the docs site.
         console.warn(error);
-        setResult({ version: null, failed: true });
+        setResult({ version: null, failed: true, pending: false });
         return;
       }
-      if (!signal.aborted) setResult({ version, failed: false });
+      if (!signal.aborted) setResult({ version, failed: false, pending: false });
     },
     [current, attempt],
   );
-  const { version, failed } = result;
+  const { version, failed, pending } = result;
   return {
     // After an update, the last answer is still the one for the old version.
     version: version != null && semver.newer(version, current) ? version : null,
     failed,
+    pending,
     check: () => setAttempt((prev) => prev + 1),
   };
 };

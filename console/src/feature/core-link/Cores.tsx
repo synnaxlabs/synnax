@@ -341,11 +341,13 @@ const UpdateButton = ({
   current,
   versions,
 }: UpdateButtonProps): ReactElement | null => {
-  const version = Version.useNewerCore(current).version ?? current;
+  const { version: newer, pending } = Version.useNewerCore(current);
+  const version = newer ?? current;
   const canUpdate = Access.useUpdateGranted(installation.RESOURCE_ID);
   const open = useUpdateModal();
   const isOld = [current, ...versions].some((v) => semver.older(v, version));
-  if (!isOld || !canUpdate) return null;
+  // Before the answer, an update could open for a release that is not the newest.
+  if (pending || !isOld || !canUpdate) return null;
   return (
     <Button.Button variant="outlined" onClick={() => open({ version })}>
       <Icon.Download />
