@@ -9,6 +9,7 @@
 
 import "@/styles/main.css";
 
+import { resolve } from "@synnaxlabs/lyra/styletest";
 import { Text } from "@synnaxlabs/site-common/text";
 import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
@@ -49,6 +50,18 @@ describe("base styles", () => {
       contrast(getComputedStyle(el).color, "#ffffff"),
     );
     expect(border).toBeLessThan(muted);
+  });
+
+  it("should number the steps of an article in the text font", async () => {
+    const { container } = await render(
+      <article className="docs-article">
+        <ol>
+          <li>Open the Console</li>
+        </ol>
+      </article>,
+    );
+    const marker = getComputedStyle(container.querySelector("li")!, "::before");
+    expect(marker.fontFamily).toBe(resolve("var(--pluto-font-family)", "font-family"));
   });
 
   describe.each(["light", "dark"])("code in %s", (scheme) => {
