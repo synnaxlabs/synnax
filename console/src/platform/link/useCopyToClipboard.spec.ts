@@ -46,6 +46,34 @@ describe("Link.useCopyToClipboard", () => {
     );
   });
 
+  it.each([
+    ["localhost", "warning", "This Core's address works only on this computer."],
+    ["127.0.0.2", "warning", "This Core's address works only on this computer."],
+    ["::1", "warning", "This Core's address works only on this computer."],
+    ["10.0.0.4", "success", undefined],
+    ["core.example.com", "success", undefined],
+  ])("copies a link to %s with a %s", async (host, variant, description) => {
+    const { result } = await renderHookWithConsole(() => ({
+      copy: Link.useCopyToClipboard(),
+      notifications: Status.useNotifications(),
+    }));
+    const core = createCore("My Core", { host });
+    act(() => result.current.copy({ core, name: "My Core" }));
+    await waitFor(() =>
+      expect(
+        result.current.notifications.statuses.map((s) => ({
+          variant: s.variant,
+          name: s.name,
+          message: s.message,
+          description: s.description,
+        })),
+      ).toEqual([
+        { variant, name: "My Core", message: "Copied link to clipboard", description },
+      ]),
+    );
+    expect(writeText).toHaveBeenCalledWith(Link.create(core));
+  });
+
   it("reports a Core whose host is not valid", async () => {
     const { result } = await renderHookWithConsole(() => ({
       copy: Link.useCopyToClipboard(),
