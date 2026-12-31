@@ -10,6 +10,8 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
+import { hrefOn } from "@/components/version/links";
+import { MISSING } from "@/missing";
 import { NEXT, ROOT, type Version } from "@/util/version";
 
 interface Props {
@@ -17,7 +19,6 @@ interface Props {
 }
 
 const { version } = Astro.props;
-const path = Astro.url.pathname;
 // Only the newest train's site is sure to be rebuilt when a newer train ships, so
 // every other site names the root as Latest, not by its train.
 const latest = version.status === "latest";
@@ -38,8 +39,9 @@ const current = version.release == null ? "Next" : `v${version.release}`;
         {version.versions.map(({ name, url }) => (
             <li>
                 <a
-                    href={url + path}
+                    href={hrefOn(url, MISSING[url], Astro.url)}
                     data-origin={url}
+                    data-missing={MISSING[url]}
                     aria-current={name === version.name ? "true" : undefined}
                 >
                     <span>{nameOf(name, url)}</span>

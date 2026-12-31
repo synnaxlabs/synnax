@@ -7,15 +7,32 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { normalizeRoute } from "@synnaxlabs/site-common/util/route";
+
+/**
+ * Returns the address of a page on the site of another version, or of the start page of
+ * that site when it lacks the page.
+ * @param missing - The routes that the site lacks, with a space between them.
+ */
+export const hrefOn = (
+  origin: string,
+  missing: string | undefined,
+  { pathname, search, hash }: Pick<URL, "pathname" | "search" | "hash">,
+): string =>
+  missing?.split(" ").includes(normalizeRoute(pathname)) === true
+    ? `${origin}/`
+    : `${origin}${pathname}${search}${hash}`;
+
 /**
  * Keeps the links that `selector` matches on the reader's place in the current page:
  * its path, its query (which holds the tab choices), and its anchor. Each link names
- * the origin of its version in `data-origin`.
+ * the origin of its version in `data-origin`, and the routes that the version lacks in
+ * `data-missing`.
  */
 export const track = (selector: string): void => {
   const follow = (link: HTMLAnchorElement): void => {
-    const { pathname, search, hash } = location;
-    link.href = `${link.dataset.origin}${pathname}${search}${hash}`;
+    const { origin = "", missing } = link.dataset;
+    link.href = hrefOn(origin, missing, new URL(location.href));
   };
   document.addEventListener("astro:page-load", () => {
     for (const link of document.querySelectorAll<HTMLAnchorElement>(selector))

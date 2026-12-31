@@ -13,6 +13,9 @@
 /** The docs version of the build, resolved at build time from `DOCS_VERSION`. */
 declare const __DOCS_VERSION__: import("@/util/version").Version | null;
 
+/** The routes of each older version's site by its origin, read at build time. */
+declare const __DOCS_OLDER_ROUTES__: Record<string, string[]>;
+
 declare namespace App {
   interface Locals {
     releases: import("@/util/releases").Releases;

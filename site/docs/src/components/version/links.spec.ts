@@ -9,7 +9,7 @@
 
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { track } from "@/components/version/links";
+import { hrefOn, track } from "@/components/version/links";
 
 const ORIGIN = "https://next.docs.synnaxlabs.com";
 
@@ -23,6 +23,27 @@ const link = (): HTMLAnchorElement => {
   return a;
 };
 
+describe("hrefOn", () => {
+  const MISSING = "/reference/ranges/sift /reference/visualize/video";
+
+  const on = (page: string, missing?: string): string =>
+    hrefOn(ORIGIN, missing, new URL(page, "https://docs.synnaxlabs.com"));
+
+  it.each(["/reference/ranges/sift?client=arc#set", "/reference/visualize/video/"])(
+    "should give the start page when the version lacks %s",
+    (page) => expect(on(page, MISSING)).toBe(`${ORIGIN}/`),
+  );
+
+  it.each([MISSING, "", undefined])(
+    "should give the same page when the version lacks only %j",
+    (missing) => {
+      expect(on("/reference/ranges?client=arc#set", missing)).toBe(
+        `${ORIGIN}/reference/ranges?client=arc#set`,
+      );
+    },
+  );
+});
+
 describe("track", () => {
   beforeAll(() => track(".tracked"));
 
@@ -31,6 +52,17 @@ describe("track", () => {
     history.replaceState(null, "", "/reference/control/authority?client=arc#set");
     document.dispatchEvent(new Event("astro:page-load"));
     expect(a.href).toEqual(`${ORIGIN}/reference/control/authority?client=arc#set`);
+  });
+
+  it("should point a link at the start page while its version lacks the page", () => {
+    const a = link();
+    a.dataset.missing = "/reference/ranges/sift";
+    history.replaceState(null, "", "/reference/ranges/sift/#set");
+    document.dispatchEvent(new Event("astro:page-load"));
+    expect(a.href).toEqual(`${ORIGIN}/`);
+    history.replaceState(null, "", "/reference/ranges/");
+    document.dispatchEvent(new Event("astro:page-load"));
+    expect(a.href).toEqual(`${ORIGIN}/reference/ranges/`);
   });
 
   it("should follow a query that changed after the page loaded", () => {

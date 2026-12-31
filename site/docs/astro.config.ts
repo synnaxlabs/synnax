@@ -26,6 +26,7 @@ import { HASHES } from "./src/inline";
 import { clients } from "./src/util/clients";
 import { tokenSource } from "./src/util/githubApp";
 import { IMAGES } from "./src/util/images";
+import { fetchOlderRoutes } from "./src/util/olderRoutes";
 import { listReleaseNotes } from "./src/util/releaseNotes";
 import { Releases } from "./src/util/releases";
 import { NEXT, parse, resolve, withSites } from "./src/util/version";
@@ -57,6 +58,7 @@ const version =
         withSites(await releases.trains("core")),
         versionName === NEXT ? null : await releases.onTrain("core", versionName),
       );
+const olderRoutes = version == null ? {} : await fetchOlderRoutes(version);
 
 /** A GitHub credential. Without one, the docs ask GitHub with no token. */
 const SECRET = envField.string({
@@ -86,7 +88,10 @@ export default defineConfig({
     }),
   },
   vite: {
-    define: { __DOCS_VERSION__: JSON.stringify(version) },
+    define: {
+      __DOCS_VERSION__: JSON.stringify(version),
+      __DOCS_OLDER_ROUTES__: JSON.stringify(olderRoutes),
+    },
   },
   markdown: {
     processor: satteri({ hastPlugins: [outline, clients, inlineCode, quantities] }),
