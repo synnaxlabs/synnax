@@ -50,12 +50,15 @@ func FuzzParse(f *testing.F) {
 		"",
 		"import \"schemas/x/label\"\n\n@go output \"core/pkg/label\"\n",
 		"Key = uuid\nName string {\n    @validate required\n}",
-		"Range struct {\n    key uuid { @key }\n    name string = \"a\\n\"\n    n int32?\n}",
+		"Range struct {\n    key uuid { @key }\n" +
+			"    name string = \"a\\n\"\n    n int32?\n}",
 		"Page struct<T, K extends uuid = uuid> extends Base, x.Other {\n    -old\n}",
 		"A struct {\n    rows map<string, Row<T>>\n    fixed uint8[16] = [1, 2]\n}",
-		"A struct {\n    every TimeSpan = 1h30m\n    rate Rate = 25Hz\n    p P = {x = -1.5}\n}",
+		"A struct {\n    every TimeSpan = 1h30m\n" +
+			"    rate Rate = 25Hz\n    p P = {x = -1.5}\n}",
 		"State enum {\n    on = 1\n    off = \"off\" { @doc value \"Off.\" }\n}",
-		"Shape union type kind Base {\n    circle Circle\n    square { side float64 }\n    -line\n}",
+		"Shape union type kind Base {\n    circle Circle\n" +
+			"    square { side float64 }\n    -line\n}",
 		"A struct {\n    action rename { name string }\n    action drop = Drop\n}",
 		"// line\n/* block */ @doc value \"\"\"\n    Text.\n\"\"\"",
 		"Zones const Zone = [{key = \"utc\", offset = 0}]",

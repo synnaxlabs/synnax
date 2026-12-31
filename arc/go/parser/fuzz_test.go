@@ -54,7 +54,8 @@ func FuzzParse(f *testing.F) {
 		"import (\n\ttime\n\tmath.trig as trig\n)",
 		"func add(x f64, y f64 = 1.5) f64 {\n\treturn x + y\n}",
 		"func f(){c chan f64} (a i64, b str) {\n\tn $= 0\n\tn += 1\n\ta = n\n}",
-		"func f() {\n\tfor i, v := [1, 2] {\n\t\tif v > 1 { break } else { continue }\n\t}\n}",
+		"func f() {\n\tfor i, v := [1, 2] {\n" +
+			"\t\tif v > 1 { break } else { continue }\n\t}\n}",
 		"struct Point {x f64, y f64 psi}\np := Point{x = 1, y = 2psi}",
 		"sensor -> avg(window=5s) -> {high: alarm, low: next}",
 		"true => main()\nsequence main() {\n\tstage a {\n\t\tp > 5psi => next\n\t}\n}",
