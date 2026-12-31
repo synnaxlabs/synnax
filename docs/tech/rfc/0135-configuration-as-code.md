@@ -423,14 +423,14 @@ Driver writes two fields of an OPC UA server:
   config keeps that copy until a follow-up to RFC 0120 Phase 54 removes it.
 - **Missing channels**: Wiring that names a path that no channel file and no record
   defines creates the channel at that path on apply. The create step that RFC 0120 Phase
-  54 adds at task save gives its data type, and the path takes the place of the name and
-  folder that the step proposes. A task entry for a port with no wiring gets a channel
-  from the same step, in a folder at the root of the device's owner (RFC 0120 §4.9 item
-  3). The next export writes each one into its folder file and into the device's wiring.
-  The plan lists each new channel, so a typing mistake shows before the apply.
-  Stored-data principle 11.3 fails on an unknown path instead. This is a departure, so
-  that a person can wire new hardware in one file. When the device is global, its new
-  channel and wiring are global changes, so a project apply names them and stops (§4.4).
+  54 adds at task save gives its data type, and the path takes the place of the name
+  that the step proposes. A task entry for a port with no wiring gets a channel from the
+  same step, in a folder at the root of the device's owner (RFC 0120 §4.9 item 3). The
+  next export writes each one into its folder file and into the device's wiring. The
+  plan lists each new channel, so a typing mistake shows before the apply. Stored-data
+  principle 11.3 fails on an unknown path instead. This is a departure, so that a person
+  can wire new hardware in one file. When the device is global, its new channel and
+  wiring are global changes, so a project apply names them and stops (§4.4).
 - **A found device with no record**: The Core never creates one from a file. An NI
   device, for example, requires a rack, a model, and a resource name
   (`schemas/synnax/ni_device.oracle:31`), and only a scan knows them. On a rebuilt Core
