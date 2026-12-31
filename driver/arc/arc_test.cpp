@@ -5809,7 +5809,7 @@ protected:
             ch,
             {{"type", "label_unit"}, {"label_unit", {{"key", 0}, {"unit", "Pa"}}}}
         );
-        return ch;
+        return ASSERT_NIL_P(this->client->channels.retrieve(ch.key));
     }
 
     /// @brief creates a calculated channel that returns expression.
@@ -6892,7 +6892,7 @@ TEST_F(OutageTest, KeepsTheUnitsOfTheProgram) {
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
         [&] {
             x::telem::Series in_kpa(5.0f);
-            in_kpa.unit_key = 1;
+            in_kpa.unit_key = in.unit_key;
             control->push(x::telem::Frame(in.key, std::move(in_kpa)));
             return this->wrote(out.key, 5000.0f) && this->wrote(twice.key, 10.0f);
         }(),
@@ -6966,13 +6966,13 @@ TEST_F(OutageTest, KeepsTheUnitsOfTheProgramOnTheBus) {
     this->start(*task);
     x::defer::defer stop([&] { task->stop("test_stop", true); });
     x::telem::Series in_kpa(5.0f);
-    in_kpa.unit_key = 1;
+    in_kpa.unit_key = in.unit_key;
     this->bus->publish(
         x::telem::Frame(in.key, std::move(in_kpa)),
         bypass::Origin(
             in.key,
             {},
-            {{in.key, {.key = 1, .text = "kPa", .first_text = "Pa"}}}
+            {{in.key, {.key = in.unit_key, .text = "kPa", .first_text = "Pa"}}}
         )
     );
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 5000.0f));
