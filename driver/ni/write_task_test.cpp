@@ -208,20 +208,20 @@ TEST_F(SingleChannelAnalogWriteTest, testStartClaimsFreshHardware) {
 
     wt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     EXPECT_EQ(make_hw_calls, 1);
     // The fixture and the running sink both hold the mock.
     EXPECT_EQ(mock_hw.use_count(), 2);
 
     wt->stop("stop_cmd", true);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     // The stop released the sink's claim on the hardware.
     EXPECT_EQ(mock_hw.use_count(), 1);
 
     wt->start("start_cmd_2", this->cancel);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 3);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 3);
     EXPECT_EQ(make_hw_calls, 2);
-    EXPECT_EQ(ctx->statuses[2].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->snapshot()[2].variant, synnax::status::VARIANT_SUCCESS);
     wt->stop("stop_cmd_2", true);
 }
 
@@ -294,8 +294,8 @@ TEST_F(SingleChannelAnalogWriteTest, testBasicAnalogWrite) {
 
     wt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto first_state = ctx->statuses[0];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    const auto first_state = ctx->snapshot()[0];
     EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(first_state.details.cmd, "start_cmd");
     EXPECT_EQ(first_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -311,8 +311,8 @@ TEST_F(SingleChannelAnalogWriteTest, testBasicAnalogWrite) {
     ASSERT_EVENTUALLY_GE(mock_writer_factory->writes->size(), 6);
 
     wt->stop("stop_cmd", true);
-    ASSERT_EQ(ctx->statuses.size(), 2);
-    const auto second_state = ctx->statuses[1];
+    ASSERT_EQ(ctx->snapshot().size(), 2);
+    const auto second_state = ctx->snapshot()[1];
     EXPECT_EQ(second_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(second_state.details.cmd, "stop_cmd");
     EXPECT_EQ(second_state.variant, synnax::status::VARIANT_SUCCESS);

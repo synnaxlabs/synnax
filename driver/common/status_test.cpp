@@ -1129,7 +1129,7 @@ TEST(TestHandleConfigErr, testErrorReplacingARunningInstanceKeepsItRunning) {
         .type = "ni_analog_read",
         .config_hash = "hash2"
     };
-    ctx->statuses.push_back({
+    synnax::task::Status running{
         .message = "Started task",
         .details =
             {
@@ -1140,7 +1140,8 @@ TEST(TestHandleConfigErr, testErrorReplacingARunningInstanceKeepsItRunning) {
                 .data = x::json::json::object_t{{"rate", 1}},
             },
         .owner = synnax::task::resource_id(task.key),
-    });
+    };
+    ctx->set_status(running);
     auto [tsk, handled] = configure(
         ctx,
         task,
@@ -1195,10 +1196,11 @@ TEST(TestHandleConfigErr, testSendsNoDataForPlainError) {
 /// its failed deploy.
 TEST(TestHandleConfigErr, testFailedDeployOfARunningTaskSendsFieldErrors) {
     const auto ctx = create_context();
-    ctx->statuses.push_back({
+    synnax::task::Status running{
         .details = {.running = true, .data = x::json::json::object_t{{"rate", 1}}},
         .owner = synnax::task::resource_id(TASK.key),
-    });
+    };
+    ctx->set_status(running);
     x::json::Parser parser(x::json::json::object());
     parser.field_err("channels.0.port", "must be positive");
     configure(ctx, TASK, {ConfigureResult{}, parser.error()}, "start_cmd");
@@ -1230,13 +1232,15 @@ TEST(TestHandleConfigErr, testFailedRedeployAnswersNoCommand) {
 TEST(TestHandleConfigErr, testErrorAfterTheInstanceStoppedReportsItStopped) {
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
     const auto owner = synnax::task::resource_id(TASK.key);
-    ctx->statuses.push_back({.details = {.running = true}, .owner = owner});
-    ctx->statuses.push_back({
+    synnax::task::Status running{.details = {.running = true}, .owner = owner};
+    ctx->set_status(running);
+    synnax::task::Status failed{
         .variant = synnax::status::VARIANT_ERROR,
         .message = "Failed to read data",
         .details = {.running = false},
         .owner = owner,
-    });
+    };
+    ctx->set_status(failed);
     configure(
         ctx,
         TASK,
