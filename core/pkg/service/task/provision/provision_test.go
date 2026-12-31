@@ -1590,7 +1590,10 @@ var _ = Describe("Service", func() {
 				ctx SpecContext,
 			) {
 				ch := in(ctx, "psi")
-				t := writeTask(dev, digital("a", "DIO4", entry{"cmd_channel": ch.Key()}))
+				t := writeTask(
+					dev,
+					digital("a", "DIO4", entry{"cmd_channel": ch.Key()}),
+				)
 				store(ctx, &t)
 				Expect(affected(ctx, ch, correct(ch, "bar"))).To(BeEmpty())
 			})

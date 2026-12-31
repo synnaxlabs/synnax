@@ -99,8 +99,7 @@ func (s *Service) Plan(
 
 // Changes returns what the next Apply of each task of keys, in that order, changes in
 // the channels that snap holds. correctUnits is as in Writer.CorrectUnits. A task with
-// a
-// slot that refuses the deploy changes none. Changes returns an error wrapping
+// a slot that refuses the deploy changes none. Changes returns an error wrapping
 // query.ErrNotFound when a task does not exist.
 func (s *Service) Changes(
 	ctx context.Context,
