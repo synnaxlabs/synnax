@@ -94,7 +94,14 @@ const Member = ({ login, ...props }: MemberProps): ReactElement | null => {
           </Flex.Box>
         </List.Cell>
         <List.Cell>
-          <Text.Text overflow="fade">{login?.username}</Text.Text>
+          {login != null &&
+            (login.username == null ? (
+              <Text.Text color={9} title="No username">
+                -
+              </Text.Text>
+            ) : (
+              <Text.Text overflow="fade">{login.username}</Text.Text>
+            ))}
         </List.Cell>
         <List.Cell>{login != null && <Methods login={login} />}</List.Cell>
         <List.Cell>

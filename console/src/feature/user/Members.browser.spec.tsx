@@ -164,6 +164,7 @@ describe("User.Members", () => {
       await search(u.name);
       const member = await findMember(u.name);
       expect(await member.findByText("Cannot log in")).toBeTruthy();
+      expect(member.getByTitle("No username").textContent).toBe("-");
       await openMenu(u.name);
       await clickAndSettle("Manage sign-in");
       const username = uniqueName("ada");
@@ -178,6 +179,7 @@ describe("User.Members", () => {
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
       expect(await member.findByText("Password")).toBeTruthy();
       expect(member.getByText(username)).toBeTruthy();
+      expect(member.queryByTitle("No username")).toBeNull();
       expect(member.queryByText("Cannot log in")).toBeNull();
     });
 
