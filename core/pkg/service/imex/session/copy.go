@@ -549,7 +549,10 @@ func (t *Tree) find(rec fileRecord) (id resource.ID, ok bool, err error) {
 			return resource.ID{}, false, err
 		}
 		r, ok, err := t.recs.get(id)
-		return id, ok && r.readable, err
+		if err != nil {
+			return resource.ID{}, false, err
+		}
+		return id, ok && r.readable, nil
 	}
 	all, err := t.recs.of(rec.typ)
 	if err != nil {

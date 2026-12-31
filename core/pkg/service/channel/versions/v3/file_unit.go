@@ -10,6 +10,7 @@
 package v3
 
 import (
+	"encoding/json/jsontext"
 	"strconv"
 
 	"github.com/synnaxlabs/x/errors"
@@ -49,8 +50,10 @@ func FileUnitsSchema() *jsonschema.Schema {
 				},
 				"unit": {
 					Description: "unit is the text of the unit. Empty means that the " +
-						"numbers are from before the channel had a unit.",
+						"numbers are from before the channel had a unit. This version " +
+						"takes no other text.",
 					Types: jsonschema.Types{jsonschema.TypeString},
+					Const: jsontext.Value(`""`),
 				},
 			},
 			Required:             []string{"channel", "unit"},

@@ -10,15 +10,34 @@
 package v3_test
 
 import (
+	"encoding/json/v2"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
+	"github.com/synnaxlabs/x/jsonschema"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("FileUnit", func() {
 	const ignored = v3.UnitKey(telem.UnknownUnit)
+
+	Describe("FileUnitsSchema", func() {
+		It("Should describe the units that FileUnitsOf returns", func() {
+			Expect(v3.UnitsField).To(Equal("units"))
+			unit := v3.FileUnitsSchema().Items
+			Expect(unit.Required).To(ConsistOf("channel", "unit"))
+			Expect(unit.AdditionalProperties.Never).To(BeTrue())
+			Expect(unit.Properties).To(HaveLen(2))
+			Expect(unit.Properties["channel"].Types).To(ConsistOf(
+				jsonschema.TypeString, jsonschema.TypeInteger,
+			))
+			Expect(json.Marshal(v3.FileUnitsOf([]v3.UnitUse{
+				{Channel: 3, Unit: ignored},
+			})[0].Unit)).To(MatchJSON(unit.Properties["unit"].Const))
+		})
+	})
 
 	Describe("FileUnitsOf", func() {
 		It("Should hold each channel whose unit is ignored, and no other", func() {
