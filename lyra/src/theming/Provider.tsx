@@ -128,6 +128,7 @@ export const useProvider = ({
     return () => query?.removeEventListener("change", listener);
   }, [theme]);
 
+  if (parsedTheme == null) throw new Error(`no theme has the key "${selected}"`);
   return {
     theme: parsedTheme,
     toggleTheme: toggleTheme ?? handleToggle,

@@ -276,7 +276,10 @@ export const Tree = <K extends record.Key, E extends record.Keyed<K>>({
       return undefined;
     }
     if (opens) return (nodes[at + 1]?.depth ?? 0) > depth ? keys[at + 1] : undefined;
-    for (let i = at - 1; i >= 0; i--) if (nodes[i]!.depth < depth) return keys[i];
+    for (let i = at - 1; i >= 0; i--) {
+      const above = nodes[i];
+      if (above != null && above.depth < depth) return keys[i];
+    }
     return undefined;
   };
   return (

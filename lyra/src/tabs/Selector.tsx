@@ -234,7 +234,7 @@ const applyReorderPreview = (
   });
   // Dragging toward the end, the tabs it passed slid back over its slot, so the ghost
   // opens one width short of the last passed tab's trailing edge.
-  const over = tabs[index <= dragged ? index : index - 1]!;
+  const over = tabs.at(index <= dragged ? index : index - 1)!;
   const offset = index <= dragged ? start(over) : start(over) + size(over) - width;
   return { offset, size: width };
 };

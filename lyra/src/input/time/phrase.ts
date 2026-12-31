@@ -418,7 +418,7 @@ type PhraseReader = (tokens: Token[], ctx: Context) => Phrase | null;
 /** Reads `since 8am`, `since monday`: a start until now. */
 const readSince: PhraseReader = (tokens, ctx) => {
   const [first, ...rest] = tokens;
-  if (first.kind !== "word" || first.text !== "since") return null;
+  if (first?.kind !== "word" || first.text !== "since") return null;
   const side = readSide(rest, ctx);
   return side == null ? null : join(side, fixed(ctx.now), ctx);
 };
@@ -476,7 +476,7 @@ const readDays: PhraseReader = (tokens, ctx) => {
 /** Reads two ends: `3h ago to 1h ago`, `monday 3pm to tuesday 4pm`. */
 const readEnds: PhraseReader = (tokens, ctx) => {
   const [first] = tokens;
-  const opening = first.kind === "word" ? first.text : null;
+  const opening = first?.kind === "word" ? first.text : null;
   const separators = opening === "between" ? ["and"] : SEPARATORS;
   const body = opening === "between" || opening === "from" ? tokens.slice(1) : tokens;
   // An end can hold a separator, as `now - 1h to now` does, so each one is tried.

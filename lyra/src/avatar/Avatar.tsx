@@ -21,7 +21,7 @@ const HUES: readonly number[] = [15, 60, 105, 150, 195, 240, 285, 330];
 const hueOf = (name: string): number => {
   let hash = 0;
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return HUES[hash % HUES.length]!;
+  return HUES.at(hash % HUES.length)!;
 };
 
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
