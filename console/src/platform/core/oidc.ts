@@ -115,8 +115,8 @@ const parseCallback = (query: string, state: string): string => {
  * in the browser and waits for it to redirect to a loopback port.
  * @returns The credentials, which the Core accepts once.
  * @throws {UnfinishedLoginError} when the person cancels or the provider denies access.
- * @throws {Error} when the person does not finish within five minutes, or the provider
- * returns another error.
+ * @throws {Error} when the Console could not load its OpenSSL module, the person does not
+ * finish within five minutes, or the provider returns another error.
  */
 export const authorizeDesktop = async (
   login: auth.OIDCLogin,
@@ -215,8 +215,9 @@ export const redeemInviteWithPassword = async (
  * @param signal - Ends the login once aborted, with its abort reason: it then sends
  * nothing more to the Core and saves no token.
  * @throws {UnfinishedLoginError} when the person cancels or the provider denies access.
- * @throws {Error} when the person does not finish within five minutes, the provider
- * returns another error, or the Core rejects the code.
+ * @throws {Error} when the Console could not load its OpenSSL module, the person does not
+ * finish within five minutes, the provider returns another error, or the Core rejects
+ * the code.
  */
 export const logInDesktop = async (
   core: Pick<Session.Core.Core, "key"> & Session.Core.Reach,
