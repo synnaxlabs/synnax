@@ -30,7 +30,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { EOF, StreamClosed, Unreachable } from "@synnaxlabs/freighter";
 import { DataType, id, TimeRange, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
-import { assert, describe, expect, it, type Mock, vi } from "vitest";
+import { assert, describe, expect, it, type Mock, onTestFinished, vi } from "vitest";
 import type { z } from "zod";
 
 import type { aether } from "@/aether/aether";
@@ -135,9 +135,10 @@ const setup = async (
 const setupCommand = async (
   openWriter?: control.OpenWriter,
   props?: Parameters<typeof setup>[2],
+  startWait?: control.StartWait,
 ) => {
   const ch = await createStored();
-  const mounted = await setup([ch.key], openWriter, props);
+  const mounted = await setup([ch.key], openWriter, props, startWait);
   const command = commandOn(mounted.controller, ch.key);
   return { ...mounted, ch, command, stored: async () => await valuesOf(ch.key) };
 };
@@ -569,6 +570,188 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     await controller.set({ [ch.key]: [1] });
     expect(write).toHaveBeenCalledTimes(2);
     expect(openWriter).toHaveBeenCalledTimes(2);
+  });
+
+  describe("when a command waits to be sent", () => {
+    /** A clock that moves only when the spec advances it. */
+    const manualWait = () => {
+      let now = TimeSpan.ZERO;
+      const startWait: control.StartWait = () => {
+        const start = now;
+        return () => now.sub(start);
+      };
+      const advance = (by: TimeSpan): void => {
+        now = now.add(by);
+      };
+      return { startWait, advance };
+    };
+
+    /** Mounts a controller whose first write takes wait, and then loses its stream. */
+    const setupLost = async (wait: TimeSpan) => {
+      const { startWait, advance } = manualWait();
+      const { openWriter, write } = countWriters(
+        vi.fn().mockImplementationOnce(() => {
+          advance(wait);
+          throw new StreamClosed();
+        }),
+      );
+      const mounted = await setupHeld(openWriter, undefined, startWait);
+      return { ...mounted, openWriter, write };
+    };
+
+    it("should drop a command that waited more than 5 seconds", async () => {
+      const { ch, command, statuses, stored, write } = await setupLost(
+        TimeSpan.milliseconds(5001),
+      );
+      command.set(1);
+      await expect
+        .poll(statuses)
+        .toEqual([text("Command not sent", expect.stringContaining(ch.name))]);
+      expect(write).toHaveBeenCalledOnce();
+      command.set(2);
+      await expect.poll(stored).toEqual([2]);
+    });
+
+    it("should name a dropped command by its key when the link drops again", async () => {
+      const { ch, command, controller, openWriter, statuses } = await setupLost(
+        TimeSpan.seconds(6),
+      );
+      const { client: mounted } = controller;
+      assert(mounted != null);
+      const open = openWriter.getMockImplementation();
+      assert(open != null);
+      openWriter.mockImplementation(async (...args) => {
+        const writer = await open(...args);
+        vi.spyOn(mounted.channels, "retrieve").mockRejectedValue(new Unreachable());
+        return writer;
+      });
+      command.set(1);
+      await expect
+        .poll(statuses)
+        .toEqual([
+          text("Command not sent", expect.stringContaining(ch.key.toString())),
+        ]);
+      expect(openWriter).toHaveBeenCalledTimes(2);
+    });
+
+    it("should send a command that waited 5 seconds", async () => {
+      const { command, statuses, stored } = await setupLost(TimeSpan.seconds(5));
+      command.set(1);
+      await expect.poll(stored).toEqual([1]);
+      expect(statuses()).toEqual([]);
+    });
+
+    it("should send the end of a hold however long it waited", async () => {
+      const { command, statuses, stored } = await setupLost(TimeSpan.minutes(1));
+      command.endHold(0);
+      await expect.poll(stored).toEqual([0]);
+      expect(statuses()).toEqual([]);
+    });
+
+    it("should drop a command whose writer took too long to open", async () => {
+      const { startWait, advance } = manualWait();
+      const { openWriter, finishOpen, write } = gateWriters();
+      const { command, statuses } = await setupCommand(
+        openWriter,
+        undefined,
+        startWait,
+      );
+      command.set(1);
+      await expect.poll(() => openWriter).toHaveBeenCalledOnce();
+      advance(TimeSpan.seconds(6));
+      finishOpen();
+      await expect
+        .poll(statuses)
+        .toEqual([text("Command not sent", expect.any(String))]);
+      expect(write).not.toHaveBeenCalled();
+    });
+
+    describe("by the real clocks", () => {
+      /** Mounts a controller that loses its stream when the clocks move. */
+      const setupMoved = async (wall: TimeSpan, monotonic: TimeSpan) => {
+        const wallNow = TimeStamp.now.bind(TimeStamp);
+        const monotonicNow = performance.now.bind(performance);
+        const { openWriter } = countWriters(
+          vi.fn().mockImplementationOnce(() => {
+            const spies = [
+              vi.spyOn(TimeStamp, "now").mockImplementation(() => wallNow().add(wall)),
+              vi
+                .spyOn(performance, "now")
+                .mockImplementation(() => monotonicNow() + monotonic.milliseconds),
+            ];
+            onTestFinished(() => spies.forEach((spy) => spy.mockRestore()));
+            throw new StreamClosed();
+          }),
+        );
+        return await setupHeld(openWriter);
+      };
+
+      it.each([
+        ["only the wall clock moves", TimeSpan.minutes(1), TimeSpan.ZERO],
+        ["the wall clock is set back", TimeSpan.hours(-1), TimeSpan.seconds(6)],
+      ])("should drop an old command when %s", async (_, wall, monotonic) => {
+        const { command, statuses, stored } = await setupMoved(wall, monotonic);
+        command.set(1);
+        await expect
+          .poll(statuses)
+          .toEqual([text("Command not sent", expect.any(String))]);
+        expect(await stored()).toEqual([]);
+      });
+
+      it("should send a new command when the wall clock is set back", async () => {
+        const { command, statuses, stored } = await setupMoved(
+          TimeSpan.hours(-1),
+          TimeSpan.ZERO,
+        );
+        command.set(1);
+        await expect.poll(stored).toEqual([1]);
+        expect(statuses()).toEqual([]);
+      });
+    });
+
+    describe("while it looks up the unit of its channel", () => {
+      /** Mounts a command in bar on a psi channel. Its next lookup takes 6 seconds. */
+      const setupSlowLookup = async () => {
+        const { startWait, advance } = manualWait();
+        const ch = await client.channels.create({
+          name: id.create(),
+          dataType: DataType.FLOAT64,
+          unit: "psi",
+        });
+        const { openWriter, write } = countWriters();
+        const mounted = await setup([ch.key], openWriter, undefined, startWait);
+        const command = commandOn(mounted.controller, ch.key, "bar");
+        mounted.controller.acquire();
+        await expect.poll(mounted.status).toEqual("acquired");
+        const { client: mountedClient } = mounted.controller;
+        assert(mountedClient != null);
+        const { channels } = mountedClient;
+        const retrieve = channels.retrieve.bind(channels);
+        vi.spyOn(channels, "retrieve").mockImplementationOnce(async (...args) => {
+          advance(TimeSpan.seconds(6));
+          return await retrieve(...args);
+        });
+        return { ...mounted, ch, command, write };
+      };
+
+      it("should drop a command", async () => {
+        const { ch, command, statuses, write } = await setupSlowLookup();
+        command.set(1);
+        await expect
+          .poll(statuses)
+          .toEqual([text("Command not sent", expect.stringContaining(ch.name))]);
+        expect(write).not.toHaveBeenCalled();
+      });
+
+      it("should send the end of a hold in the unit of the channel", async () => {
+        const { ch, command, statuses } = await setupSlowLookup();
+        command.endHold(1);
+        await expect
+          .poll(async () => (await valuesOf(ch.key)).map(Number))
+          .toEqual([expect.closeTo(14.503774, 5)]);
+        expect(statuses()).toEqual([]);
+      });
+    });
   });
 
   it("should replay the write when the lost writer also fails to close", async () => {
