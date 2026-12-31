@@ -99,10 +99,13 @@ describe("ChannelNameField", () => {
       expect(input.disabled).toBe(true);
     });
 
-    it("should say when a deploy numbers the typed name", async () => {
+    it.each([
+      ["the typed name", "tank"],
+      ["a typed name with a space at each end", " tank "],
+    ])("should say when a deploy numbers %s", async (_, typed) => {
       const key = planChannelNames(client, [[path.config.channel, "tank_2"]]);
       const Field = () => {
-        const [name, setName] = useState("tank");
+        const [name, setName] = useState(typed);
         return (
           <Task.ChannelNameField
             channel={0}
