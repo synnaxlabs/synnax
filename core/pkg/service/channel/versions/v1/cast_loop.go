@@ -10,11 +10,13 @@
 package v1
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/set"
@@ -30,6 +32,7 @@ type castLoops struct {
 	// literal, so the loop fills one of this length, cut to the length of the operand.
 	longest int
 	taken   set.Set[string]
+	scope   *symbol.Symbol
 }
 
 func newCastLoops(src Source, a Analysis, renames *Renames) castLoops {
@@ -37,6 +40,7 @@ func newCastLoops(src Source, a Analysis, renames *Renames) castLoops {
 		casts:   a.Casts,
 		longest: max(longestSeries(a.AST), 1),
 		taken:   set.New(renames.given...),
+		scope:   a.Scope,
 	}
 	for _, c := range renames.channels {
 		l.taken.Add(c.Name)
@@ -108,7 +112,7 @@ func (l castLoops) write(w castWriter, cast expression.Cast) (
 		return loop, "", "", false
 	}
 	stmt := l.statement(cast)
-	if stmt == nil {
+	if stmt == nil || hidesLen(l.scope, stmt) {
 		return loop, "", "", false
 	}
 	free := func(base string) string {
@@ -189,6 +193,20 @@ func (l castLoops) statement(cast expression.Cast) antlr.ParserRuleContext {
 		}
 	}
 	return nil
+}
+
+// hidesLen reports whether a name that the text declares hides the len of Arc at stmt.
+func hidesLen(root *symbol.Symbol, stmt antlr.ParserRuleContext) bool {
+	start := stmt.GetStart()
+	at := symbol.ScopeAt(root, start.GetLine(), start.GetColumn())
+	for ; at != nil && at.Kind != symbol.KindAmbient; at = at.Parent {
+		if slices.ContainsFunc(at.Children(), func(s *symbol.Symbol) bool {
+			return s.Name == "len"
+		}) {
+			return true
+		}
+	}
+	return false
 }
 
 // isUnder reports whether node stands under root.

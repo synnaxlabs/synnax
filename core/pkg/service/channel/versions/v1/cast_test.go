@@ -227,6 +227,18 @@ var _ = Describe("Casts", func() {
 		}))
 	})
 
+	It("Should write a loop beside a function with a variable named len", func(
+		ctx SpecContext,
+	) {
+		res := rewrite(ctx, v1.Source{
+			Form: v1.FormProgram,
+			Text: "func g() { len := 1 }\n" +
+				"func f() {\n    a series i64 := [3]\n    b := series u64(a)\n}",
+		})
+		Expect(res.Text).To(ContainSubstring("[u64(0)][0:len(cast_in)]"))
+		Expect(res.Casts).To(BeEmpty())
+	})
+
 	DescribeTable("Should cast only the element that the text reads",
 		func(ctx SpecContext, before, expr, expected string, warnings ...v1.Cast) {
 			program := func(last string) string {
@@ -353,6 +365,27 @@ var _ = Describe("Casts", func() {
 				"func f() {\n    a series i64 := [3]\n" +
 				"    n := u64(a[0]) + (series u64(g(a)) * 2)[0]\n}",
 		}, "series u64(g(a))"),
+		Entry("in a calculation with a variable named len", v1.Source{
+			Form: v1.FormCalculation,
+			Text: "len := 1\na series i64 := [3]\nreturn (series u64(a) * 2)[len - 1]",
+		}, "series u64(a)"),
+		Entry("in a function with an input named len", v1.Source{
+			Form: v1.FormProgram,
+			Text: "func f(len i64) u64 {\n    a series i64 := [3]\n" +
+				"    if len > 0 { return (series u64(a) * 2)[0] }\n    return 0\n}",
+		}, "series u64(a)"),
+		Entry("in a program with a function named len", v1.Source{
+			Form: v1.FormProgram,
+			Text: "func len(x i64) i64 { return x }\nfunc f() u64 {\n" +
+				"    a series i64 := [3]\n    return (series u64(a) * 2)[0]\n}",
+		}, "series u64(a)"),
+		Entry("in a graph function beside one named len", v1.Source{
+			Form:      v1.FormBody,
+			Function:  "f",
+			Functions: []v1.GraphFunction{{Key: "len"}, {Key: "f"}},
+			Index:     1,
+			Text:      "{\n    a series i64 := [3]\n    b := series u64(a)\n}",
+		}, "series u64(a)"),
 		Entry("in a module, whose functions can get a longer series", v1.Source{
 			Form: v1.FormModule,
 			Text: "func f(a series i64) u64 {\n    return (series u64(a) * 2)[0]\n}",
