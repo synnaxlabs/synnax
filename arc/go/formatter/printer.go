@@ -367,11 +367,50 @@ func (p *printer) emitToken(
 	ca *commentAttacher,
 ) {
 	tokType := tok.GetTokenType()
-	tokLine := tok.GetLine()
-
 	leadingComments := ca.getLeadingComments(tok)
-	hasLeadingComments := len(leadingComments) > 0
+	p.emitSourceLineBreaks(tok, idx, tokens, len(leadingComments) > 0)
+	if p.atLineStart {
+		p.hang(tokType)
+	}
+	p.emitLeadingCommentsPreFetched(leadingComments)
 
+	switch tokType {
+	case parser.ArcLexerLBRACE:
+		p.handleOpenBrace(idx, tokens)
+	case parser.ArcLexerRBRACE:
+		p.handleCloseBrace(idx, tokens)
+	case parser.ArcLexerLPAREN:
+		p.handleOpenParen(idx, tokens)
+	case parser.ArcLexerRPAREN:
+		p.handleCloseParen(idx, tokens)
+	case parser.ArcLexerLBRACKET:
+		p.handleOpenBracket()
+	case parser.ArcLexerRBRACKET:
+		p.handleCloseBracket()
+	case parser.ArcLexerCOMMA:
+		p.handleComma(idx, tokens)
+	case parser.ArcLexerCOLON:
+		p.handleColon()
+	default:
+		p.handleDefault(tok, idx, tokens)
+	}
+
+	p.lastWasUnaryMinus = p.isUnaryMinus(tokType) ||
+		tokType == parser.ArcLexerMINUS && p.startsItem(tok)
+	p.lastTokenType = tokType
+	p.prevLine = lastLine(tok)
+}
+
+// emitSourceLineBreaks emits the line breaks and blank lines that the source has before
+// tok, where the layout keeps them.
+func (p *printer) emitSourceLineBreaks(
+	tok antlr.Token,
+	idx int,
+	tokens []antlr.Token,
+	hasLeadingComments bool,
+) {
+	tokType := tok.GetTokenType()
+	tokLine := tok.GetLine()
 	if hasLeadingComments && !p.atLineStart && p.inAuthorityParenContext() {
 		// Reordered entries break the source line order, so a comment above an
 		// entry always starts a new line.
@@ -411,37 +450,6 @@ func (p *printer) emitToken(
 			p.writeNewline()
 		}
 	}
-
-	if p.atLineStart {
-		p.hang(tokType)
-	}
-	p.emitLeadingCommentsPreFetched(leadingComments)
-
-	switch tokType {
-	case parser.ArcLexerLBRACE:
-		p.handleOpenBrace(idx, tokens)
-	case parser.ArcLexerRBRACE:
-		p.handleCloseBrace(idx, tokens)
-	case parser.ArcLexerLPAREN:
-		p.handleOpenParen(idx, tokens)
-	case parser.ArcLexerRPAREN:
-		p.handleCloseParen(idx, tokens)
-	case parser.ArcLexerLBRACKET:
-		p.handleOpenBracket()
-	case parser.ArcLexerRBRACKET:
-		p.handleCloseBracket()
-	case parser.ArcLexerCOMMA:
-		p.handleComma(idx, tokens)
-	case parser.ArcLexerCOLON:
-		p.handleColon()
-	default:
-		p.handleDefault(tok, idx, tokens)
-	}
-
-	p.lastWasUnaryMinus = p.isUnaryMinus(tokType) ||
-		tokType == parser.ArcLexerMINUS && p.startsItem(tok)
-	p.lastTokenType = tokType
-	p.prevLine = lastLine(tok)
 }
 
 // lastLine returns the line tok ends on.
@@ -723,18 +731,7 @@ func (p *printer) handleOpenBrace(idx int, tokens []antlr.Token) {
 	}
 
 	if ctx == braceContextStructValue {
-		inline := p.structValueFits(idx, tokens)
-		p.inlineStructValues = append(p.inlineStructValues, inline)
-		// A gap before `{` is an error that only the user can resolve, so it is kept.
-		if p.prevToken != nil && !p.tokensAdjacent(p.prevToken, tokens[idx]) {
-			p.writeSpace()
-		}
-		p.emitChar("{")
-		p.needsSpace = false
-		if !inline {
-			p.pendingBreak = true
-			p.indentLevel++
-		}
+		p.openStructValue(idx, tokens)
 		return
 	}
 
@@ -779,6 +776,22 @@ func (p *printer) handleOpenBrace(idx int, tokens []antlr.Token) {
 	p.indentLevel++
 }
 
+// openStructValue emits the `{` at idx, which starts the fields of a struct value.
+func (p *printer) openStructValue(idx int, tokens []antlr.Token) {
+	inline := p.structValueFits(idx, tokens)
+	p.inlineStructValues = append(p.inlineStructValues, inline)
+	// A gap before `{` is an error that only the user can resolve, so it is kept.
+	if p.prevToken != nil && !p.tokensAdjacent(p.prevToken, tokens[idx]) {
+		p.writeSpace()
+	}
+	p.emitChar("{")
+	p.needsSpace = false
+	if !inline {
+		p.pendingBreak = true
+		p.indentLevel++
+	}
+}
+
 func (p *printer) handleCloseBrace(idx int, tokens []antlr.Token) {
 	p.popDelimiter()
 	ctx := p.popBraceContext()
@@ -797,19 +810,7 @@ func (p *printer) handleCloseBrace(idx int, tokens []antlr.Token) {
 	}
 
 	if ctx == braceContextStructValue {
-		inline := p.inlineStructValues[len(p.inlineStructValues)-1]
-		p.inlineStructValues = p.inlineStructValues[:len(p.inlineStructValues)-1]
-		if inline {
-			p.emitChar("}")
-			return
-		}
-		p.flushPendingTrailingComment()
-		p.indentLevel = max(p.indentLevel-1, 0)
-		if !p.atLineStart {
-			p.writeNewline()
-		}
-		p.writeIndent()
-		p.emitChar("}")
+		p.closeStructValue()
 		return
 	}
 
@@ -844,6 +845,23 @@ func (p *printer) handleCloseBrace(idx int, tokens []antlr.Token) {
 		}
 		p.writeIndent()
 	}
+	p.emitChar("}")
+}
+
+// closeStructValue emits the `}` that ends the fields of a struct value.
+func (p *printer) closeStructValue() {
+	inline := p.inlineStructValues[len(p.inlineStructValues)-1]
+	p.inlineStructValues = p.inlineStructValues[:len(p.inlineStructValues)-1]
+	if inline {
+		p.emitChar("}")
+		return
+	}
+	p.flushPendingTrailingComment()
+	p.indentLevel = max(p.indentLevel-1, 0)
+	if !p.atLineStart {
+		p.writeNewline()
+	}
+	p.writeIndent()
 	p.emitChar("}")
 }
 

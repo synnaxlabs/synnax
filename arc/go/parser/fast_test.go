@@ -352,6 +352,11 @@ func expectSameAsExact(e entry, src string) {
 	if diag != nil && (*diag)[0].Code == codes.BraceSpacing.Code {
 		return
 	}
+	// A reserved word that is a name has an error in place of the ones of the grammar.
+	if diag != nil && strings.Contains((*diag)[0].Message, "is a reserved word") {
+		Expect(wantErrs).ToNot(BeEmpty(), "%s: %q", e.name, src)
+		return
+	}
 	if diag != nil {
 		Expect(diagnosticStrings(diag)).To(
 			Equal(append([]string{}, wantErrs...)),

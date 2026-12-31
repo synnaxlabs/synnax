@@ -120,6 +120,7 @@ export const outline = (
     x: emptyLanes(height + 1, width),
     y: emptyLanes(width + 1, height),
   };
+  if (selected.length === 0) return strokes;
   const keys = new Set(selected);
   const isSelected = (y: number, x: number): boolean => {
     const cell = rows[y]?.cells[x];

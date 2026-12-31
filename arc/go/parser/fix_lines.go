@@ -50,18 +50,18 @@ func fixLines[T antlr.Tree](
 	bodyStart int,
 	parseFn func(*ArcParser) T,
 ) (string, bool) {
-	tree, stream, diag := parseSource(source, cfg, nil, bodyStart, parseFn)
+	tree, parsed, diag := parseSource(source, cfg, nil, bodyStart, parseFn)
 	if diag != nil {
 		return source, false
 	}
-	kept := comments(stream.GetAllTokens())
+	kept := comments(parsed.tokens)
 	runes := []rune(source)
 	var (
 		edits   []edit
 		skipped bool
 	)
 	for _, v := range checkLayout(
-		tree, runes, stream.GetAllTokens(), false, bodyStart > 0,
+		tree, runes, parsed.tokens, false, bodyStart > 0,
 	) {
 		if v.path && !cfg.FreeLines {
 			skipped = true
@@ -74,13 +74,13 @@ func fixLines[T antlr.Tree](
 	}
 	fixed := applyEdits(runes, edits)
 	cfg.FreeLines = false
-	fixedTree, stream, diag := parseSource(fixed, cfg, nil, bodyStart, parseFn)
+	fixedTree, parsed, diag := parseSource(fixed, cfg, nil, bodyStart, parseFn)
 	if diag != nil || shape(fixedTree) != shape(tree) ||
-		!slices.Equal(comments(stream.GetAllTokens()), kept) {
+		!slices.Equal(comments(parsed.tokens), kept) {
 		return source, false
 	}
 	left := checkLayout(
-		fixedTree, []rune(fixed), stream.GetAllTokens(), false, bodyStart > 0,
+		fixedTree, []rune(fixed), parsed.tokens, false, bodyStart > 0,
 	)
 	if slices.ContainsFunc(
 		left,

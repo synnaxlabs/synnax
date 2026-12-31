@@ -9,22 +9,16 @@
  * included in the file licenses/APL.txt.
  */
 
-.console-keyboard__search {
-    flex: 1 1 auto;
-    min-width: 0;
-    padding: 0 1rem;
-    border: var(--pluto-border-width) solid var(--pluto-gray-l5);
-    border-radius: var(--pluto-border-radius-medium);
-    background: var(--pluto-gray-l1);
-}
-
 .console-keyboard__list {
+    /* Where the title of a heading starts, after its caret. */
+    --title: calc(3rem + round(2.666rem, 1px));
+
     padding: 0.5rem;
 }
 
 .console-keyboard__row {
     min-height: var(--pluto-height-medium);
-    padding: 0 0.5rem 0 2rem;
+    padding: 0 0.5rem 0 var(--title);
     border-radius: var(--pluto-border-radius-small);
 
     &:hover {
@@ -48,7 +42,7 @@
 
 .console-keyboard__note,
 .console-keyboard__conflict {
-    padding: 0.25rem 0.5rem 0.5rem 2rem;
+    padding: 0.25rem 0.5rem 0.5rem var(--title);
 }
 
 .console-keyboard__empty {
