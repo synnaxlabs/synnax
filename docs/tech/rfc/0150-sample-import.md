@@ -72,15 +72,16 @@ Data.Import                                            [x]
 | 11 columns, 2 new       | | Column  [time           v] |
 | [x] pressure -> tank.pt1| | Format  [Unix, ns       v] |
 |     psi, float32        | | Zone    UTC, from the file |
-| [x] temp  -> New channel| | Dec 30 14:02 -> 15:41 CST  |
+| [x] temp  -> New channel| | Dec 30 14:02 -> 14:32 CST  |
 |     degC, float64       | +- Preview ------------------+
 | [ ] notes    Left out   | | Time           pressure  te|
 |                         | | 14:02:00.000   101.32    21|
 | New channels go in      | | 14:02:00.001   101.35    21|
 | [Test stand 2        v] | +- Result -------------------+
-|                         | | 1,803,000 rows, 3 problems |
+|                         | | 1,800,000 rows, 3 problems |
 |                         | | line 812: "ERR" in temp ...|
-|                         | | [x] Leave out the 3 cells  |
+|                         | | [x] Leave out 3 cells      |
+|                         | | [x] Create range "run-42"  |
 +-------------------------+ +----------------------------+
  Checked 100%                          Cancel   [Import]
 ```
@@ -178,15 +179,15 @@ The writer opens in `persist` mode with the first time of the file as `start`:
 
 The import commits every 16 MiB of frames and waits for the answer. This bounds the
 memory on both sides, because a WebSocket send does not wait. What is stored is always
-the file up to one row, for all channels of a group.
+the file up to one row, for all its groups, since one commit holds them all.
 
-| Case                         | What happens                                                                                                  |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Cancel                       | The committed rows stay. The status offers "Delete data", which opens that dialog on these channels and times |
-| Connection lost              | It waits, reads the newest stored sample of each group in the time of the file, and goes on after it          |
-| Window closed, Core stopped  | The committed rows stay. The same file imports the rest (§4.6)                                                |
-| Disk full, access removed    | It stops with the error of the Core, and the rows stay                                                        |
-| File changed since the check | Its size or change date differs: it stops                                                                     |
+| Case                         | What happens                                                                                                       |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Cancel                       | The committed rows stay. The status offers "Delete data", which opens that dialog on these channels and times      |
+| Connection lost              | It waits, reads the newest stored time of the channels in the time of the file, and goes on with the rows after it |
+| Window closed, Core stopped  | The committed rows stay. The same file imports the rest (§4.6)                                                     |
+| Disk full, access removed    | It stops with the error of the Core, and the rows stay                                                             |
+| File changed since the check | Its size or change date differs: it stops                                                                          |
 
 When it ends, the import makes a range with the name of the file over its times, unless
 the user cleared its checkbox. Data from last year is on no live plot, and a range is
@@ -202,8 +203,8 @@ how a user finds it.
 | A gap in the times                                                   | None needed. The dialog names the longest gap                              |
 | Stored data in the time of the file                                  | "Import only the rows after <newest stored time>", or pick another channel |
 
-- Import stays blocked until each problem has its choice. The dialog lists the first 100
-  problems, and the counts are exact.
+- Import starts only when each problem has its choice. A press before that shows the
+  error at each one. The dialog lists the first 100 problems, and the counts are exact.
 - **Stored data**: Cesium refuses a write that overlaps stored samples, and names the
   channel. The check asks first, with one read per channel for the newest sample in the
   time of the file. "Only the rows after" serves two needs with one rule: a file that
