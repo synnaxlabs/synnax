@@ -17,8 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil"
-	xfs "github.com/synnaxlabs/x/io/fs"
-	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -27,11 +26,12 @@ func TestCanceledOpenKeepsNoClaim(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const index, waits, free = 1, 2, 3
 		g, ctx := NewWithT(t), t.Context()
-		disk := fstestutil.Intercept(xfs.NewMem())
+		reads := &shutdownReads{}
+		reads.armed.Store(true)
 		db, err := cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(disk),
+			cesium.WithFS(shutdownDisk{fs.NewMem(), reads}),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithClockKeys((&clockLease{}).take),
 		)
@@ -51,7 +51,7 @@ func TestCanceledOpenKeepsNoClaim(t *testing.T) {
 		))).To(Succeed())
 
 		// The delete holds its claim of waits at its first segment read.
-		held := disk.Hold(nth(1, segmentRead))
+		held := reads.hold()
 		deleted := make(chan error, 1)
 		go func() {
 			tr := (11 * telem.SecondTS).Range(12 * telem.SecondTS)
@@ -59,7 +59,7 @@ func TestCanceledOpenKeepsNoClaim(t *testing.T) {
 			deleted <- db.DeleteTimeRange(ctx, keys, nil, tr)
 		}()
 		synctest.Wait()
-		g.Expect(held.Held).To(BeClosed())
+		g.Expect(held.name).To(HavePrefix("2/"))
 
 		cfg := cesium.WriterConfig{
 			Groups: []cesium.Group{
@@ -85,7 +85,7 @@ func TestCanceledOpenKeepsNoClaim(t *testing.T) {
 		w, err := db.OpenWriter(ctx, cfg)
 		g.Expect(err).NotTo(HaveOccurred())
 		g.Expect(w.Close(ctx)).To(Succeed())
-		held.Release()
+		close(held.resume)
 		synctest.Wait()
 		g.Expect(deleted).To(Receive(Succeed()))
 		stop()
