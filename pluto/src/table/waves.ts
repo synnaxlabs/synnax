@@ -51,8 +51,8 @@ interface State {
 const NOTHING: State = { page: null, used: 0 };
 const NONE: Late = new Map();
 
-// A cell fills after the ones of a lower rank: 0 in view at the last step of the zone, 1
-// where a scroll shorter than a step can bring it into view, and 2 further out.
+// A cell fills after the ones of a lower rank: 0 in view at the last step of the zone,
+// 1 where a scroll shorter than a step can bring it into view, and 2 further out.
 type Rank = 0 | 1 | 2;
 const RANKS: Rank[] = [0, 1, 2];
 
