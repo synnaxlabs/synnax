@@ -24,7 +24,8 @@ import (
 
 // SCRATCH, never merged: segments of their own, counted before the clock starts.
 var _ = Describe("MEASURE", func() {
-	DescribeTable("Should time the size and the oldest sample",
+	DescribeTable(
+		"Should time the size and the oldest sample",
 		func(ctx SpecContext, channels, segments int) {
 			fs := xfs.NewMem()
 			db := MustSucceed(cesium.Open(
@@ -70,9 +71,13 @@ var _ = Describe("MEASURE", func() {
 			}
 			fmt.Println("MEASURE\n" + e.String())
 		},
-		Entry("a tenth of the channels, a tenth of the segments", 1_000, 10),
-		Entry("a tenth of the channels", 1_000, 100),
-		Entry("a tenth of the segments", 10_000, 10),
-		SpecTimeout(8*time.Minute),
+		Entry(
+			"a tenth of the channels, a tenth of the segments",
+			SpecTimeout(8*time.Minute),
+			1_000,
+			10,
+		),
+		Entry("a tenth of the channels", SpecTimeout(8*time.Minute), 1_000, 100),
+		Entry("a tenth of the segments", SpecTimeout(8*time.Minute), 10_000, 10),
 	)
 })
