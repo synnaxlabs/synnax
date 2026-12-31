@@ -91,6 +91,16 @@ const channel = await client.channels.retrieve("temperature");
 const samples = await channel.read(tr);
 ```
 
+A `Channel` works in place of a key or a name, also in the methods of the `Frame`:
+
+```typescript
+const frame = await client.read(tr, [channel]);
+const samples = frame.get(channel);
+```
+
+A frame that you read by name finds a `Channel` by its path, which `retrieve` sets only
+with `includePath`. Without a path, the lookup throws a `ValidationError`.
+
   </Fragment>
 
 </Client.Tabs>
