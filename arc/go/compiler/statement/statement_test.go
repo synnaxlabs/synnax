@@ -252,6 +252,9 @@ var _ = Describe("Statement Compiler", func() {
 				for _, t := range []types.Type{types.I64(), types.U64(), types.F64()} {
 					ctx.Resolver.RegisterLocal(resolve.BoundName(t), 0)
 				}
+				for _, c := range resolve.Calculations() {
+					ctx.Resolver.RegisterLocal(c.Name(), 0)
+				}
 				diverged := MustSucceed(statement.CompileBlock(ctx.Child(block)))
 				Expect(diverged).To(BeFalse())
 				Expect(FinalizeContext(ctx)).To(MatchOpcodes(opcodes...))
@@ -968,9 +971,10 @@ var _ = Describe("Statement Compiler", func() {
 		Entry("a sum in the unit of the variable", "+=", "i64",
 			OpI64Const, int64(2), OpLocalSet, 0,
 			OpI64Const, int64(7), OpLocalSet, 1,
-			OpLocalGet, 1,
-			OpLocalGet, 0, OpI64Const, int64(1000), OpI64Mul,
-			OpI64Add, OpLocalSet, 1,
+			OpLocalGet, 1, OpLocalGet, 0,
+			OpI64Const, int64(1000), OpF64Const, float64(1000),
+			OpI64Const, int64(math.MinInt64), OpI64Const, int64(math.MaxInt64),
+			OpCall, uint32(0), OpLocalSet, 1,
 		),
 	)
 

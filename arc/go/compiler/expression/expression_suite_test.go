@@ -164,6 +164,9 @@ func newResolver() *resolve.Resolver {
 	for _, t := range []types.Type{types.I64(), types.U64(), types.F64()} {
 		helpers = append(helpers, resolve.BoundName(t))
 	}
+	for _, c := range resolve.Calculations() {
+		helpers = append(helpers, c.Name())
+	}
 	for i, name := range helpers {
 		resolver.RegisterLocal(name, uint32(i))
 	}

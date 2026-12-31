@@ -283,6 +283,57 @@ func (r *Resolver) EmitSeriesOrder(
 	r.emitImportCallWithSuffix(w, wID, "series", name, ct, suffixForType(elemType))
 }
 
+// SeriesOperands says which operands of a series operator are series.
+type SeriesOperands uint8
+
+const (
+	// SeriesBoth is a series and a series.
+	SeriesBoth SeriesOperands = iota
+	// SeriesLeft is a series and a scalar.
+	SeriesLeft
+	// SeriesRight is a scalar and a series.
+	SeriesRight
+)
+
+// EmitSeriesCalculation emits a call that calculates +, -, or * with integers of
+// elemType in two units. A scalar operand is an i64. Each side has an f64 factor that
+// converts it to a common unit. A result that does not fit stops at the bounds of
+// elemType.
+func (r *Resolver) EmitSeriesCalculation(
+	w *wasm.Writer,
+	wID int,
+	op string,
+	elemType types.Type,
+	operands SeriesOperands,
+) error {
+	name, ok := opToArithName[op]
+	if !ok || op == "/" || op == "%" {
+		return errors.Newf("no calculation with two units for the operator %s", op)
+	}
+	prefix, left, right := "unit_series_", types.I32(), types.I32()
+	switch operands {
+	case SeriesLeft:
+		prefix, right = "unit_element_", types.I64()
+	case SeriesRight:
+		prefix, left = "unit_element_r", types.I64()
+	case SeriesBoth:
+	}
+	r.emitImportCallWithSuffix(
+		w,
+		wID,
+		"series",
+		prefix+name,
+		types.Function(types.FunctionProperties{
+			Inputs: types.Params{
+				{Type: left}, {Type: right}, {Type: types.F64()}, {Type: types.F64()},
+			},
+			Outputs: types.Params{{Type: types.I32()}},
+		}),
+		suffixForType(elemType),
+	)
+	return nil
+}
+
 // EmitSeriesWiden emits a call that converts a series of elemType, an integer of 32
 // bits or less, to an i64 series.
 func (r *Resolver) EmitSeriesWiden(w *wasm.Writer, wID int, elemType types.Type) {
@@ -579,6 +630,67 @@ func (r *Resolver) EmitOrder(w *wasm.Writer, wID int, o Order) {
 	r.EmitLocalCall(w, wID, o.Name(), types.Function(types.FunctionProperties{
 		Inputs:  o.Inputs(),
 		Outputs: types.Params{{Type: types.I32()}},
+	}))
+}
+
+// Calculation identifies a module function that calculates with two 64-bit integers in
+// two units of one dimension.
+type Calculation struct {
+	// Op is "+", "-", or "*".
+	Op string
+	// Type is the type of the two integers, i64 or u64.
+	Type types.Type
+	// Whole is true when a whole factor converts the larger unit to the smaller one.
+	Whole bool
+	// LargerRight is true when the right integer is the one in the larger unit.
+	LargerRight bool
+}
+
+// Calculations returns each calculation function that a module can hold.
+func Calculations() []Calculation {
+	calculations := make([]Calculation, 0, 24)
+	for _, op := range []string{"+", "-", "*"} {
+		for _, o := range Orders() {
+			calculations = append(calculations, Calculation{
+				Op: op, Type: o.Type, Whole: o.Whole, LargerRight: o.LargerRight,
+			})
+		}
+	}
+	return calculations
+}
+
+// Name returns the name of the module function.
+func (c Calculation) Name() string {
+	factor, side := "scaled", "left"
+	if c.Whole {
+		factor = "whole"
+	}
+	if c.LargerRight {
+		side = "right"
+	}
+	return "$" + opToArithName[c.Op] + "_" + c.Type.String() + "_" + factor + "_" + side
+}
+
+// Inputs returns the inputs of the module function: the two integers, the low bits of a
+// whole factor, the factor, and the bounds of the result.
+func (c Calculation) Inputs() types.Params {
+	inputs := types.Params{{Type: c.Type}, {Type: c.Type}}
+	if c.Whole {
+		inputs = append(inputs, types.Param{Type: c.Type})
+	}
+	return append(
+		inputs,
+		types.Param{Type: types.F64()},
+		types.Param{Type: c.Type},
+		types.Param{Type: c.Type},
+	)
+}
+
+// EmitCalculation emits a call to the module function c.
+func (r *Resolver) EmitCalculation(w *wasm.Writer, wID int, c Calculation) {
+	r.EmitLocalCall(w, wID, c.Name(), types.Function(types.FunctionProperties{
+		Inputs:  c.Inputs(),
+		Outputs: types.Params{{Type: c.Type}},
 	}))
 }
 

@@ -97,6 +97,10 @@ func Compile(ctx context.Context, program ir.IR) (Output, error) {
 		helpers,
 		compileBoundFunctions(compCtx, len(compiled)+len(helpers))...,
 	)
+	helpers = append(
+		helpers,
+		compileCalculationFunctions(compCtx, len(compiled)+len(helpers))...,
+	)
 
 	resolver.FinalizeAndPatch(compCtx.Module)
 

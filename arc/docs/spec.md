@@ -230,9 +230,11 @@ and its values have none in the function.
 
 An integer that converts to a unit in which it does not fit its type stops at the bounds
 of the type: `s i8 s := a` with `a i8 min` of 3 holds 127, not 180. The program warns
-one time of this. An operator on two units uses the exact values, and its arithmetic
-result wraps: `a > s` compares 180 with `s`. A 64-bit integer stops at its bounds before
-`/` or `%` uses it, but not before a comparison.
+one time of this. An operator on two units uses the exact values: `a > s` compares 180
+with `s`, and `a - s` is 80 for an `s` of 100. A sum, a difference, or a product of two
+units that does not fit stops at the bounds and warns too. In one unit it wraps, as
+integer math does. A 64-bit integer stops at its bounds before `/` or `%` uses it, but
+not before a comparison.
 
 A series converts as a number does, element by element, in a write and in a calculation.
 The result is a new series:

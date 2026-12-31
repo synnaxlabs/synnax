@@ -175,7 +175,28 @@ OPERATOR_CASES = [
     calculated("mod_i8", "i8", "3 min", "%", "100 s", 80),
     calculated("mod_u16", "u16", "3 min", "%", "50000 ms", 30_000),
     calculated("div_i32", "i32", "100000 min", "/", "6000 ms", 1_000_000),
-    calculated("add_i8", "i8", "3 min", "+", "1 s", -75),
+    calculated("add_i8", "i8", "3 min", "+", "1 s", 127),
+    calculated("add_i8_fits", "i8", "-100 s", "+", "3 min", 80),
+    calculated("sub_u8", "u8", "1 s", "-", "1 min", 0),
+    calculated("mul_i32", "i32", "3000000 s", "*", "2 ms", 2_147_483_647),
+    calculated(
+        "add_i64_fits",
+        "i64",
+        "-1000 ms",
+        "+",
+        "9223372036854776 s",
+        9_223_372_036_854_775_000,
+    ),
+    calculated(
+        "sub_i64", "i64", "0 ms", "-", "9223372036854776 s", -9_223_372_036_854_775_808
+    ),
+    calculated("add_i64_psi", "i64", "9223372036854775807 psi", "+", "1 Pa", 2**63 - 1),
+    Case(
+        "add_compound",
+        "ps series i8 s := [100]\nqs series i8 min := [3]\nps += qs",
+        "ps[0]",
+        127,
+    ),
     Case(
         "mod_compound",
         "ps series i8 s := [100]\nqs series i8 min := [3]\nps %= qs",

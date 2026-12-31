@@ -84,8 +84,8 @@ func unaryArgs(ss *series.ProgramState, lhs, _ telem.Series) []uint64 {
 	return []uint64{testutil.U32(ss.Store(lhs))}
 }
 
-// benchConversion measures a unit conversion of an i64 series by the host func fn.
-func benchConversion(b *testing.B, fn string, factor uint64) {
+// benchConversion measures the host func fn, which takes an i64 series and then args.
+func benchConversion(b *testing.B, fn string, args ...uint64) {
 	b.Helper()
 	for _, size := range []int{1, 1024, 1_000_000} {
 		b.Run(strconv.Itoa(size), func(b *testing.B) {
@@ -108,11 +108,13 @@ func benchConversion(b *testing.B, fn string, factor uint64) {
 				samples[i] = 1500
 			}
 			ser := telem.NewSeries(samples)
+			call := append([]uint64{0}, args...)
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
 				ss.Clear()
-				rt.Call(ctx, "series", fn, testutil.U32(ss.Store(ser)), factor)
+				call[0] = testutil.U32(ss.Store(ser))
+				rt.Call(ctx, "series", fn, call...)
 			}
 		})
 	}
@@ -132,6 +134,12 @@ func BenchmarkConvertBoundedWhole(b *testing.B) {
 
 func BenchmarkConvertBoundedNotWhole(b *testing.B) {
 	benchConversion(b, "convert_i64", testutil.F64(6894.757293168))
+}
+
+func BenchmarkCalculateTwoUnits(b *testing.B) {
+	benchConversion(
+		b, "unit_element_add_i64", 1, testutil.F64(1000), testutil.F64(1),
+	)
 }
 
 func BenchmarkAnd(b *testing.B)       { benchLogical(b, "and", binaryArgs) }
