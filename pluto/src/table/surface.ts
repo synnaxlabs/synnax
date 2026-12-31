@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { useResize } from "@synnaxlabs/lyra/hooks";
 import {
   box,
   type destructor,
@@ -65,9 +66,11 @@ export interface ScrollSource {
 export interface UseSurfaceReturn {
   /** The path of the table in the worker, for the cells below it. */
   path: readonly string[];
+  /** Goes on the container, which holds the element that scrolls. */
+  containerRef: RefCallback<HTMLElement>;
   /** Goes on the element that scrolls the table. */
   scrollRef: RefCallback<HTMLElement>;
-  /** The size of the container without its scroll bars. Zero until it is measured. */
+  /** The size of the container, or zero before it is measured. */
   view: dimensions.Dimensions;
   /** Where the table starts in its container. */
   offset: xy.XY;
@@ -110,9 +113,12 @@ export const useSurface = ({
   // The browser reports a size right before it paints. React renders a store change
   // before that paint and a state update after it, so state would draw a centered table
   // at the top left for one frame.
-  const width = useSyncExternalStore(subscribe, () => box.width(getSnapshot().region));
-  const height = useSyncExternalStore(subscribe, () =>
-    box.height(getSnapshot().region),
+  const width = useSyncExternalStore(subscribe, () => getSnapshot().container.width);
+  const height = useSyncExternalStore(subscribe, () => getSnapshot().container.height);
+  // The layout keeps to the container, whose size no scroll bar changes. A bar that it
+  // shows would otherwise change the layout again.
+  const containerRef = useResize((b) =>
+    setState((s) => ({ ...s, container: box.dims(b) })),
   );
   // No cell shows under a scroll bar, so the canvas draws none there.
   const scrollRef = Canvas.useRegion((region) => setState((s) => ({ ...s, region })), {
@@ -159,6 +165,7 @@ export const useSurface = ({
 
   return {
     path,
+    containerRef,
     scrollRef,
     view: { width, height },
     offset,

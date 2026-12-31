@@ -9,6 +9,7 @@
 
 import "@/table/Table.css";
 
+import { useCombinedRefs } from "@synnaxlabs/lyra/hooks";
 import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -152,6 +153,7 @@ export const Table = ({
   visible,
   onFreeSpaceChange,
   className,
+  ref,
   ...rest
 }: TableProps): ReactElement => {
   const rows = useRows();
@@ -169,6 +171,7 @@ export const Table = ({
   const total = totalOf(sizes);
   const {
     path,
+    containerRef,
     scrollRef,
     view,
     offset,
@@ -187,6 +190,7 @@ export const Table = ({
     inset,
     onFreeSpaceChange,
   });
+  const combinedRef = useCombinedRefs(ref, containerRef);
   const { count: frozenCount } = useFreeze();
   const frozen = Frozen.use({ sizes, count: frozenCount, view, inset });
   // The caller can still hold cells that are gone. An undo brings them back selected,
@@ -363,6 +367,7 @@ export const Table = ({
 
   return (
     <div
+      ref={combinedRef}
       className={CSS.cls(CSS.B("table-surface"), className)}
       onContextMenu={handleContextMenu}
       {...rest}
