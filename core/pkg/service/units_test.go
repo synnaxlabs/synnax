@@ -653,4 +653,58 @@ var _ = Describe("Units of programs", func() {
 			MustSucceed(l.Arc.CompileProgram(ctx, key)).Program.WASM,
 		).To(Equal(before))
 	})
+
+	It("Should compile a program in its own unit after the Core opens again", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		l := MustSucceed(layer.Open(ctx, n))
+		stop := StartRun(l.Arc.Run)
+		pt := channel.Channel{
+			Name:     "pt",
+			DataType: telem.Float64T,
+			Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "psi"},
+		}
+		Create(ctx, n.DB, l.Channel, &pt)
+		Create(ctx, n.DB, l.Channel, &channel.Channel{
+			Name: "high", DataType: telem.BooleanT, Virtual: true,
+		})
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Name: "abort",
+			Source: arc.Source{
+				Variant: arc.TextSource{Text: text.Text{Raw: "pt > 50 -> high"}},
+			},
+		}}}
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Arc.NewWriter(tx).Create(ctx, &a)
+		})).To(Succeed())
+		retrieve := func() arc.Base {
+			GinkgoHelper()
+			var stored arc.Arc
+			Expect(l.Arc.NewRetrieve().
+				Where(arc.MatchKeys(a.Base().Key)).
+				Entry(&stored).
+				Exec(ctx, n.DB)).To(Succeed())
+			return stored.Base()
+		}
+		Eventually(func() []channel.Key { return retrieve().Reads }).
+			WithTimeout(10 * time.Second).
+			Should(ConsistOf(pt.Key()))
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := l.Channel.NewWriter(tx).Apply(ctx, pt.Key(),
+				channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "bar"}))
+			return err
+		})).To(Succeed())
+		before := MustSucceed(l.Arc.CompileProgram(ctx, a.Base().Key))
+		stop()
+		Expect(l.Close(ctx)).To(Succeed())
+
+		l = MustOpenContext(layer.Open(ctx, n))
+		Expect(retrieve().Units).To(Equal([]channel.UnitUse{{Channel: pt.Key()}}))
+		after := MustSucceed(l.Arc.CompileProgram(ctx, a.Base().Key))
+		Expect(after.Program.WASM).To(Equal(before.Program.WASM))
+		Expect(
+			after.ProgramUnits,
+		).To(ContainElement(channel.UnitUse{Channel: pt.Key()}))
+	})
 })
