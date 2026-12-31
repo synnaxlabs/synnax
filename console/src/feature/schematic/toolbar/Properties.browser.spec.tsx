@@ -1107,6 +1107,20 @@ describe("Schematic toolbar Properties", () => {
         ]);
     });
 
+    it("lists no color of another project", async () => {
+      const other = await client.projects.create({ name: uniqueName("project") });
+      const [shared, foreign] = await client.colors.create([
+        { name: uniqueName("color"), light: GREEN },
+        { name: uniqueName("color"), light: BLUE, project: other.key },
+      ]);
+      await renderProperties({ nodeKeys: ["n1", "n2"], createConfig: createBoxConfig });
+      await openTab("Style");
+      await screen.findByText("Colors");
+      fireEvent.click(getSwatches("Fill")[0]);
+      expect(await screen.findByRole("button", { name: shared.name })).toBeDefined();
+      expect(screen.queryByRole("button", { name: foreign.name })).toBeNull();
+    });
+
     it("hides the roles that no selected symbol has", async () => {
       await renderProperties({ nodeKeys: ["n1", "n2"] });
       await openTab("Style");
@@ -2411,6 +2425,38 @@ describe("Schematic toolbar Properties", () => {
       await expect
         .poll(async () => await linesOf(key, "states"))
         .toEqual([[flow], [{ key: "flow", bounds: { lower: 0, upper: 20 } }]]);
+    });
+
+    it("gives lines in two units a nominal rate each", async () => {
+      const flowIn = async (unit: string) => {
+        const { key } = await client.channels.create({
+          name: uniqueName("flow"),
+          dataType: DataType.FLOAT32,
+          virtual: true,
+          unit,
+        });
+        return schematic.stateBindingZ.parse({
+          key: "flow",
+          source: { type: "channel", key },
+        });
+      };
+      const [slow, fast] = [await flowIn("g/s"), await flowIn("kg/s")];
+      const { key } = await renderLines({
+        selected: ["e1", "e2"],
+        e1: { states: [slow] },
+        e2: { states: [fast] },
+      });
+      await openTab("Telemetry");
+      const section = (await screen.findByText("kg/s")).closest<HTMLElement>(
+        ".lyra-form-section",
+      );
+      assertDefined(section);
+      const input = getInputByItemLabel(section, "Nominal");
+      fireEvent.change(input, { target: { value: "20" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => await linesOf(key, "states"))
+        .toEqual([[slow], [{ ...fast, bounds: { lower: 0, upper: 20 } }]]);
     });
 
     it("keeps the nominal rates of a pump and a pipe apart", async () => {

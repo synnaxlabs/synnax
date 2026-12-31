@@ -9,7 +9,7 @@
 
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { color, TimeStamp } from "@synnaxlabs/x";
-import type { CSSProperties, ReactElement } from "react";
+import { type CSSProperties, memo, type ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import {
@@ -34,20 +34,22 @@ const LIGHT = { bar: 0.12, hovered: 0.21, stroke: 0.7, label: 0.34 };
 export interface RangeBarProps {
   layout: Layout;
   bar: DrawnBar;
+  /** A CSS color. Absent for gray. */
+  color?: string;
   hovered: boolean;
   dimmed: boolean;
 }
 
-/** A range in the look of a plot's range strip, with its name beside a narrow bar. */
-export const RangeBar = ({
+const BaseRangeBar = ({
   layout,
   bar: { range, extent, name },
+  color: own,
   hovered,
   dimmed,
 }: RangeBarProps): ReactElement => {
   const theme = Theming.use();
   const shades = color.isDark(theme.colors.gray.l0) ? DARK : LIGHT;
-  const base = color.construct(range.color ?? theme.colors.gray.l8);
+  const base = color.construct(own ?? theme.colors.gray.l8);
   const display = Theming.legible(base, theme);
   const [, chroma, hue] = color.oklch(display);
   const colors = {
@@ -112,3 +114,6 @@ export const RangeBar = ({
     </>
   );
 };
+
+/** A range in the look of a plot's range strip, with its name beside a narrow bar. */
+export const RangeBar = memo(BaseRangeBar);

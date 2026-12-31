@@ -13,6 +13,9 @@ import synnax as sy
 from synnax.channel.client import Channel
 from x.strings import random_name
 
+# The key of psi as the first unit of a channel.
+_PSI = 7483
+
 
 def _create(client: sy.Synnax, unit: str = "") -> Channel:
     return client.channels.create(
@@ -65,11 +68,13 @@ class TestChannelUnit:
             ch.key,
             [
                 sy.channel.set_unit(sy.channel.SetUnitPayload(unit="psi")),
-                sy.channel.label_unit(sy.channel.LabelUnitPayload(key=1, unit="bar")),
+                sy.channel.label_unit(
+                    sy.channel.LabelUnitPayload(key=_PSI, unit="bar")
+                ),
                 sy.channel.label_unit(sy.channel.LabelUnitPayload(key=0, unit="V")),
             ],
         )
         retrieved = client.channels.retrieve(ch.key)
         assert retrieved.unit == "bar"
-        assert retrieved.units == {0: "V", 1: "bar"}
-        assert retrieved.unit_key == 1
+        assert retrieved.units == {0: "V", _PSI: "bar"}
+        assert retrieved.unit_key == _PSI

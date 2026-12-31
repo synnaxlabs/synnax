@@ -13,7 +13,6 @@
 package pb
 
 import (
-	"bytes"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -354,11 +353,7 @@ func (p *Plugin) generateFile(
 	if conflicts := data.Conflicts(); len(conflicts) > 0 {
 		return nil, errors.Newf("import alias conflicts: %v", conflicts)
 	}
-	var buf bytes.Buffer
-	if err := translatorFileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(translatorFileTemplate, data)
 }
 
 // schemaOf returns the namespace and the schema file of the first type in groups, or
