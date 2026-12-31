@@ -201,6 +201,25 @@ export interface TreeProps<K extends record.Key, E extends record.Keyed<K>>
 
 const ITEM_HEIGHT = 27;
 
+const MOVE_KEYS: ReadonlySet<string> = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+]);
+
+// A key typed into an element inside an item, such as a name under edit, targets that
+// element, not the tree.
+const movesSelection = (e: KeyboardEvent<HTMLDivElement>): boolean =>
+  e.target === e.currentTarget &&
+  MOVE_KEYS.has(e.key) &&
+  !e.altKey &&
+  !e.ctrlKey &&
+  !e.metaKey &&
+  !e.shiftKey;
+
 // A consumer's handlers run first, so its preventDefault keeps a key from the tree.
 const Scroll = ({
   onKeyDown,
@@ -214,13 +233,13 @@ const Scroll = ({
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     onKeyDown?.(e);
     keyboard.onKeyDown(e);
-    setKeyed(true);
+    if (movesSelection(e)) setKeyed(true);
   };
   // A Tab that moves focus into the tree lifts its key here.
   const handleKeyUp = (e: KeyboardEvent<HTMLDivElement>) => {
     onKeyUp?.(e);
     keyboard.onKeyUp(e);
-    setKeyed(true);
+    if (e.target === e.currentTarget && e.key === "Tab") setKeyed(true);
   };
   const handleBlur = (e: FocusEvent<HTMLDivElement>) => {
     onBlur?.(e);
@@ -247,7 +266,8 @@ const Scroll = ({
 
 /**
  * Reports whether the keys of the tree rest on the item: it is the sole selected item,
- * and the last press in the tree was a key.
+ * and the keys of the tree, not the pointer, put the selection there or moved focus to
+ * it.
  */
 export const useKeyed = <K extends record.Key>(key: K): boolean => {
   const { sole } = Select.useItemState(key);

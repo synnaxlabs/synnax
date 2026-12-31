@@ -21,7 +21,10 @@ export const [Context, useContext] = context.create<ContextValue>({
   providerName: "Tree.Provider",
 });
 
-/** True while the last press in the tree was a key, until a pointer press or a blur. */
+/**
+ * True once a key moves the selection of the tree or Tab moves focus into it, until a
+ * pointer press in the tree or a blur.
+ */
 export const [KeyedContext, useKeyedContext] = context.create<boolean>({
   defaultValue: false,
   displayName: "Tree.KeyedContext",

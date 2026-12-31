@@ -45,7 +45,9 @@ export interface DialogProps {
   /**
    * Opens the tooltip at once while true, as a keyboard focus does, and closes it when
    * it turns false. For an anchor that shows keyboard focus without taking DOM focus,
-   * such as the item that the keys of a tree move to.
+   * such as the item that the keys of a tree move to. While true, the tooltip stays
+   * open when the pointer leaves or a scroll keeps the anchor in view, and it opens
+   * again after a hover tooltip that takes its place closes.
    */
   open?: boolean;
   children: [ReactNode, ReactElement<ChildProps>];
@@ -89,7 +91,7 @@ export const Dialog = ({
   hide = false,
   open: openProp,
 }: DialogProps): ReactElement => {
-  const { anchor, closing, hover, open, close } = useVisibility();
+  const { anchor, closing, hover, open, hold, close } = useVisibility();
   const visible = anchor != null;
   const id = useId();
   const hideRef = useSyncedRef(hide);
@@ -123,7 +125,7 @@ export const Dialog = ({
   useEffect(() => {
     const el = anchorRef.current;
     if (openProp !== true || el == null || hidden(el)) return;
-    open(el);
+    hold(el);
     return () => close(true);
   }, [openProp]);
 

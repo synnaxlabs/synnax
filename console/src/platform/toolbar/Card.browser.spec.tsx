@@ -16,9 +16,14 @@ import { renderWithConsole } from "@/testutil";
 
 const LONG_NAME = "A visualization name that is much too long to fit ".repeat(4).trim();
 
-const renderCard = async (name: string): Promise<HTMLElement> => {
+const LONG_FACT = "A panel name that is much too long to fit ".repeat(4).trim();
+
+const renderCard = async (
+  name: string,
+  fact: string = "Hot-fire +2",
+): Promise<HTMLElement> => {
   await renderWithConsole(
-    <Toolbar.Card glyph={<span>G</span>} name={name} fact="Hot-fire +2">
+    <Toolbar.Card glyph={<span>G</span>} name={name} fact={fact}>
       <Toolbar.CardSection>Facts</Toolbar.CardSection>
     </Toolbar.Card>,
   );
@@ -34,6 +39,19 @@ describe("Toolbar.Card", () => {
     expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
     expect(computed(name, "text-overflow")).toBe("ellipsis");
     expect(fact.scrollWidth).toBe(fact.clientWidth);
+    expect(fact.getBoundingClientRect().right).toBeLessThanOrEqual(
+      head.getBoundingClientRect().right,
+    );
+  });
+
+  it("should keep half of the head for the name when the fact is long", async () => {
+    const name = await renderCard(LONG_NAME, LONG_FACT);
+    const fact = screen.getByText(LONG_FACT);
+    const head = name.parentElement;
+    assert(head != null);
+    const headWidth = head.getBoundingClientRect().width;
+    expect(fact.getBoundingClientRect().width).toBeLessThanOrEqual(headWidth / 2);
+    expect(name.getBoundingClientRect().width).toBeGreaterThan(headWidth / 3);
     expect(fact.getBoundingClientRect().right).toBeLessThanOrEqual(
       head.getBoundingClientRect().right,
     );

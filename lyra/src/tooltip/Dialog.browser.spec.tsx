@@ -363,6 +363,120 @@ describe("Tooltip.Dialog", () => {
       expect(tooltips[0].textContent).toBe("Keyed tip");
     });
 
+    it("should stay open when the pointer leaves the anchor", () => {
+      const res = render(<Opened open={false} />, { wrapper: Wrapper });
+      const keyed = res.getByText("Keyed");
+      mockRect(keyed);
+      res.rerender(<Opened open />);
+      hover(keyed);
+      unhover(keyed);
+      advance(PAST_CLOSE);
+      expect(getTooltip()?.textContent).toBe("Keyed tip");
+    });
+
+    it("should open again after a hovered tooltip that took its place closes", async () => {
+      const Both = ({ open }: { open: boolean }): ReactElement => (
+        <>
+          <Tooltip.Dialog>
+            Hover tip<button>Hovered</button>
+          </Tooltip.Dialog>
+          <Opened open={open} />
+        </>
+      );
+      const res = render(<Both open={false} />, { wrapper: Wrapper });
+      const hovered = res.getByText("Hovered");
+      mockRect(hovered);
+      mockRect(res.getByText("Keyed"));
+      res.rerender(<Both open />);
+      expect(getTooltip()?.textContent).toBe("Keyed tip");
+      hover(hovered);
+      advance(PAST_DELAY);
+      const tips = (): string[] =>
+        Array.from(document.querySelectorAll(".lyra-tooltip")).map(
+          (el) => el.textContent ?? "",
+        );
+      expect(tips()).toEqual(["Hover tip"]);
+      await act(async () => unhover(hovered));
+      advance(PAST_CLOSE);
+      expect(tips()).toEqual(["Keyed tip"]);
+    });
+
+    it("should stay closed after a hovered tooltip closes once open turns false", async () => {
+      const Both = ({ open }: { open: boolean }): ReactElement => (
+        <>
+          <Tooltip.Dialog>
+            Hover tip<button>Hovered</button>
+          </Tooltip.Dialog>
+          <Opened open={open} />
+        </>
+      );
+      const res = render(<Both open={false} />, { wrapper: Wrapper });
+      const hovered = res.getByText("Hovered");
+      mockRect(hovered);
+      mockRect(res.getByText("Keyed"));
+      res.rerender(<Both open />);
+      hover(hovered);
+      advance(PAST_DELAY);
+      res.rerender(<Both open={false} />);
+      await act(async () => unhover(hovered));
+      advance(PAST_CLOSE);
+      expect(getTooltip()).toBeNull();
+    });
+
+    it("should not open again once it unmounts", async () => {
+      const Both = ({
+        open,
+        keyed,
+      }: {
+        open: boolean;
+        keyed: boolean;
+      }): ReactElement => (
+        <>
+          <Tooltip.Dialog>
+            Hover tip<button>Hovered</button>
+          </Tooltip.Dialog>
+          {keyed && <Opened open={open} />}
+        </>
+      );
+      const res = render(<Both open={false} keyed />, { wrapper: Wrapper });
+      const hovered = res.getByText("Hovered");
+      mockRect(hovered);
+      mockRect(res.getByText("Keyed"));
+      res.rerender(<Both open keyed />);
+      hover(hovered);
+      advance(PAST_DELAY);
+      res.rerender(<Both open keyed={false} />);
+      await act(async () => unhover(hovered));
+      advance(PAST_CLOSE);
+      expect(getTooltip()).toBeNull();
+      hover(hovered);
+      advance(PAST_DELAY);
+      expect(getTooltip()?.textContent).toBe("Hover tip");
+    });
+
+    it("should follow a scroll that keeps the anchor in view", () => {
+      const res = render(<Opened open={false} />, { wrapper: Wrapper });
+      const keyed = res.getByText("Keyed");
+      mockRect(keyed);
+      res.rerender(<Opened open />);
+      const before = getTooltip()?.style.top;
+      mockRect(keyed, createRect(100, 300, 100, 40));
+      fireEvent.scroll(document);
+      const tip = getTooltip();
+      assert(tip != null);
+      expect(tip.style.top).not.toBe(before);
+    });
+
+    it("should close when a scroll moves the anchor out of view", () => {
+      const res = render(<Opened open={false} />, { wrapper: Wrapper });
+      const keyed = res.getByText("Keyed");
+      mockRect(keyed);
+      res.rerender(<Opened open />);
+      mockRect(keyed, createRect(100, -200, 100, 40));
+      fireEvent.scroll(document);
+      expect(getTooltip()).toBeNull();
+    });
+
     it("should stay closed while hide is set", () => {
       const res = render(
         <Tooltip.Dialog open hide>

@@ -403,6 +403,45 @@ describe("hover card", () => {
     await waitFor(() => expect(marked(store)).toEqual(setup.id));
   });
 
+  it("should give the card and the mark back to the keyed plot after a hover", async () => {
+    const setup = await createSetup();
+    const other = await client.linePlots.create({
+      project: setup.projectKey,
+      name: uniqueName("plot"),
+    });
+    const otherID = clientLineplot.resourceID(other.key);
+    await createHolding(setup);
+    await createHolding({ ...setup, id: otherID });
+    const { store } = await renderTree(setup);
+    for (const name of [setup.plot.name, other.name])
+      await within(await findTreeRow(name)).findByRole("img", { name: "Open" });
+    act(() => screen.getByRole("tree").focus());
+    await userEvent.keyboard("{ArrowDown}");
+    const keyedCard = await findCard();
+    const keyedIsFirst = within(keyedCard).queryByText(setup.plot.name) != null;
+    const [keyedName, keyedID] = keyedIsFirst
+      ? [setup.plot.name, setup.id]
+      : [other.name, otherID];
+    const [hoveredName, hoveredID] = keyedIsFirst
+      ? [other.name, otherID]
+      : [setup.plot.name, setup.id];
+    await waitFor(() => expect(marked(store)).toEqual(keyedID));
+    const hovered = await findTreeRow(hoveredName);
+    await userEvent.hover(hovered);
+    await waitFor(() => expect(marked(store)).toEqual(hoveredID));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("tooltip")).queryByText(hoveredName),
+      ).not.toBeNull(),
+    );
+    await userEvent.unhover(hovered);
+    await waitFor(() => expect(marked(store)).toEqual(keyedID));
+    await waitFor(() => {
+      const tips = screen.getAllByRole("tooltip");
+      expect(tips.map((t) => within(t).queryByText(keyedName) != null)).toEqual([true]);
+    });
+  });
+
   it("should leave no card open after a click once the pointer leaves", async () => {
     const setup = await createSetup();
     await renderTree(setup);

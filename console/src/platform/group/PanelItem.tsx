@@ -24,7 +24,6 @@ import {
   useEffect,
   useState,
 } from "react";
-import { useDispatch } from "react-redux";
 
 import { Appearance } from "@/platform/appearance";
 import { CSS } from "@/platform/css";
@@ -44,10 +43,10 @@ const PanelName = ({ panelKey }: { panelKey: panel.Key }): ReactElement => {
   const icon = Panel.useIcon({ key: panelKey });
   const [color] = Color.useValues([Panel.useColor({ key: panelKey })]);
   return (
-    <>
+    <Text.Text level="tiny" color={9} overflow="fade" className={CSS.BE(CARD, "panel")}>
       {Appearance.renderIcon({ icon, color, fallback: Icon.Panel })}
       {name}
-    </>
+    </Text.Text>
   );
 };
 
@@ -96,19 +95,26 @@ const Card = ({
 /**
  * Marks the tabs and panels that hold the resource while on, and clears the mark when
  * it turns off or the item unmounts, as under a filter or a delete that fires no
- * pointer leave.
+ * pointer leave. While on, it takes the mark back when the hover of another item clears
+ * that item's mark.
  */
 const useMark = (id: resource.ID, on: boolean): void => {
-  const dispatch = useDispatch();
+  const store = Session.useStore();
   // A new object for the same resource must not mark it again.
   const key = resource.idToString(id);
   useEffect(() => {
     if (!on) return;
-    dispatch(Session.Panel.mark({ id }));
+    const take = (): void => void store.dispatch(Session.Panel.mark({ id }));
+    take();
+    const unsubscribe = store.subscribe(() => {
+      if (Session.Panel.selectActiveWindow(store.getState())?.state.marked == null)
+        take();
+    });
     return () => {
-      dispatch(Session.Panel.clearMarked({ id }));
+      unsubscribe();
+      store.dispatch(Session.Panel.clearMarked({ id }));
     };
-  }, [on, key, dispatch]);
+  }, [on, key, store]);
 };
 
 /**

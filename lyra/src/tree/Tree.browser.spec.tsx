@@ -118,21 +118,28 @@ const ButtonComponent = (): ReactElement => {
   );
 };
 
-const KeyedItem = ({ itemKey, ...rest }: Tree.ItemProps<string>): ReactElement => {
+interface KeyedItemProps extends Tree.ItemProps<string> {
+  field: boolean;
+}
+
+const KeyedItem = ({ itemKey, field, ...rest }: KeyedItemProps): ReactElement => {
   const keyed = Tree.useKeyed(itemKey);
   return (
     <Tree.Item {...rest} itemKey={itemKey}>
       {keyed ? `${itemKey} keyed` : itemKey}
+      {field && <input aria-label="Field" />}
     </Tree.Item>
   );
 };
 
-const KeyedComponent = (): ReactElement => {
+const KeyedComponent = ({ field = false }: { field?: boolean }): ReactElement => {
   const props = Tree.use({ nodes: NODES, initialExpanded: ["parent", "child"] });
   return (
     <>
       <Tree.Tree {...props} getItem={getItem}>
-        {({ key, ...rest }) => <KeyedItem key={key} {...rest} />}
+        {({ key, ...rest }) => (
+          <KeyedItem key={key} {...rest} field={field && key === "sibling"} />
+        )}
       </Tree.Tree>
       <Button.Button>Outside</Button.Button>
     </>
@@ -457,6 +464,23 @@ describe("Tree keys", () => {
       await expect.poll(keyed).toEqual(["grandchild keyed"]);
       tree().blur();
       await expect.poll(keyed).toEqual([]);
+    });
+
+    it("should report no item for a key that does not move the selection", async () => {
+      const { getByText } = await renderThemed(<KeyedComponent />);
+      await userEvent.click(getByText("sibling", { exact: true }));
+      await userEvent.keyboard("a");
+      expect(keyed()).toEqual([]);
+      await userEvent.keyboard("{ArrowUp}");
+      await expect.poll(keyed).toEqual(["grandchild keyed"]);
+    });
+
+    it("should report no item for keys typed into a field inside it", async () => {
+      const { getByRole } = await renderThemed(<KeyedComponent field />);
+      await userEvent.click(getByRole("textbox", { name: "Field" }));
+      await userEvent.keyboard("{ArrowUp}");
+      expect(selected("sibling")).toBe(true);
+      expect(keyed()).toEqual([]);
     });
 
     it("should report no item while several are selected", async () => {
