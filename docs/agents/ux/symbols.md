@@ -90,11 +90,12 @@
   A boolean or uint8 channel is a state: on moves the marks at nominal speed, and the
   form shows no nominal rate. Any other channel, or a local value, is a rate that sets
   speed and direction. A line whose channel type is not known shows the unknown badge.
-- A line shows its medium. Every medium tints the bore at 10% at rest. While it moves,
-  liquid tints the bore at 40%, and gas and two phase at 35% and 65% of that. Empty
-  clears the bore and stops motion. The tint eases between values over 250 ms. A
-  fitting, a valve, or a pump does not read its line's contents, so its 10% tint stays
-  on an empty line and on a line with no data.
+- A line shows its medium. Every medium tints the bore at 10% at rest. A pipe with no
+  color tints in the gray of its walls, as a tank does. While it moves, liquid tints the
+  bore at 40%, and gas and two phase at 35% and 65% of that. Empty clears the bore and
+  stops motion. The tint eases between values over 250 ms. A fitting, a valve, or a pump
+  does not read its line's contents, so its 10% tint stays on an empty line and on a
+  line with no data.
 - A line keeps the color its user picked in every state: with no flow, empty, stale, or
   with no data. A missing reading or a deleted channel clears the tint and the marks,
   and the badge of its pipe says why ("Why data is lost").
@@ -1136,6 +1137,9 @@
 - Selection and resize grips follow the symbol's body. The opposite grip stays put
   during a resize. A moving part keeps room for its travel. Effects such as sound waves
   leave the grips in place, and labels stay clear of the effects.
+- Symbols and lines stay sharp at every zoom. In WebKit, one element with its own
+  drawing layer, as from `will-change`, blurs the whole view above 100%. A magnified
+  schematic has none.
 - Zoom goes from 25% to 400%. ⌘= and ⌘- step through the browser zoom stops, with or
   without ⇧ as in a browser. A press during a step goes on from that step. ⇧1 fits, ⇧2
   zooms to the selection, and ⇧0 goes to 100%. These keys act in edit and view mode,

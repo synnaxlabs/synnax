@@ -662,6 +662,17 @@ describe("Diagram", () => {
       expect(handleScale(live)).toBe("0.5");
     });
 
+    it("should mark the root as magnified while the zoom is above 100%", async () => {
+      const magnified = CSS.BM("diagram", "magnified");
+      const onViewportChange = await renderFocused(<Diagram.Controls.FitView />);
+      expect(flowRoot().classList).not.toContain(magnified);
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));
+      expect(onViewportChange.mock.lastCall?.[0].zoom).toBe(4);
+      await waitFor(() => expect(flowRoot().classList).toContain(magnified));
+      fireEvent.click(screen.getByRole("button", { name: "Fit view to contents" }));
+      await waitFor(() => expect(flowRoot().classList).not.toContain(magnified));
+    });
+
     it("should write no zoom on the root, whose style every part inherits", async () => {
       await renderFocused();
       fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));

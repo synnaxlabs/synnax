@@ -70,6 +70,10 @@ class Writer {
     return true;
   }
 
+  get magnified(): boolean {
+    return this.zoom > 1;
+  }
+
   /** settle gives the last step to the elements that are not live. */
   settle(): void {
     if (this.root != null) this.writeInside(this.root, MARKED);
@@ -88,21 +92,36 @@ class Writer {
   }
 }
 
-/**
- * @returns a function that gives the zoom to the CSS of the diagram. A write to the
- * root makes the browser compute the style of every item again, so each marked element
- * gets its own. During a zoom only the live ones get each step. The rest get the last
- * one, at once when `last` says that no step follows.
- */
+export interface UseWriteZoomReturn {
+  /** magnified is true once a zoom ends above 100%. */
+  magnified: boolean;
+  /**
+   * writeZoom gives the zoom to the CSS of the diagram. A write to the root makes the
+   * browser compute the style of every item again, so each marked element gets its own.
+   * During a zoom only the live ones get each step. The rest get the last one, at once
+   * when `last` says that no step follows.
+   */
+  writeZoom: (zoom: number, last: boolean) => void;
+}
+
 export const useWriteZoom = (
   rootRef: RefObject<HTMLElement | null>,
-): ((zoom: number, last: boolean) => void) => {
+): UseWriteZoomReturn => {
   const [writer] = useState(() => new Writer());
-  const settle = useDebouncedCallback(() => writer.settle(), SETTLE, [writer]);
-  return (zoom, last) => {
+  const [magnified, setMagnified] = useState(false);
+  const settle = useDebouncedCallback(
+    () => {
+      writer.settle();
+      setMagnified(writer.magnified);
+    },
+    SETTLE,
+    [writer],
+  );
+  const writeZoom = (zoom: number, last: boolean): void => {
     const root = rootRef.current;
     if (root == null || !writer.step(root, zoom)) return;
     settle();
     if (last) settle.flush();
   };
+  return { magnified, writeZoom };
 };
