@@ -258,7 +258,7 @@ describe("schematic/control/Legend", () => {
 
   it("should change the color of a holder and keep the others", async () => {
     const onColorsChange = vi.fn();
-    const colors = { other: color.construct("#010203") };
+    const colors = { other: "#010203" };
     const { lines, findByRole } = mount({ colors, onColorsChange });
     await control.hold({ ...PURGE, channel: 1 });
     const name = lines()[0].querySelector<HTMLElement>(".pluto-control-legend__name");
@@ -270,7 +270,7 @@ describe("schematic/control/Legend", () => {
       fireEvent.blur(hex);
     });
     expect(onColorsChange).toHaveBeenLastCalledWith({
-      ...colors,
+      other: color.construct("#010203"),
       purge: color.construct("#00FF00"),
     });
   });

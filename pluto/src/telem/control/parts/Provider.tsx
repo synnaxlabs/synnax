@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { channel } from "@synnaxlabs/client";
-import { type color, control as xControl, primitive } from "@synnaxlabs/x";
+import { color, control as xControl, primitive, record } from "@synnaxlabs/x";
 import {
   createContext,
   type PropsWithChildren,
@@ -50,11 +50,11 @@ export const useRead = <T,>(read: (store: Store) => T): T | undefined => {
 export const useSnapshot = (part: string): Snapshot =>
   useRead((store) => store.get(part)) ?? EMPTY;
 
-const NO_COLORS: Record<string, color.Color> = {};
+const NO_COLORS: Record<string, color.Crude> = {};
 
 export interface ProviderProps extends PropsWithChildren {
   /** colors holds the colors that a person picked, by the color key of the holder. */
-  colors?: Record<string, color.Color>;
+  colors?: Record<string, color.Crude>;
 }
 
 /**
@@ -62,9 +62,10 @@ export interface ProviderProps extends PropsWithChildren {
  * inside the controller of the view, around everything that shows control.
  */
 export const Provider = ({
-  colors = NO_COLORS,
+  colors: crudeColors = NO_COLORS,
   children,
 }: ProviderProps): ReactElement => {
+  const colors = record.map(crudeColors, (c) => color.construct(c));
   const [store] = useState(() => new Store());
   const { needsControlOf, status } = useContext();
   const { reported: states } = Aether.useControlled({
