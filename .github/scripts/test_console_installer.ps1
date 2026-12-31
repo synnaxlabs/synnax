@@ -61,10 +61,11 @@ function Install-Setup([string]$folder, [string]$arguments) {
 
 function Install-Msi([string]$folder, [string]$arguments) {
     $msi = (Resolve-Path "$folder\*.msi").Path
+    $before = @((Get-ItemProperty $session).PendingFileRenameOperations)
     Invoke-Program "msiexec.exe" "/i `"$msi`" /passive /norestart $arguments" (0, 3010)
     # 3010 is a success, but Windows can wait for a restart to replace a file in use.
     $waiting = (Get-ItemProperty $session).PendingFileRenameOperations |
-        Where-Object { $_ -like "*Synnax*" }
+        Where-Object { $_ -like "*Synnax*" -and $_ -notin $before }
     Assert (-not $waiting) "a restart must replace: $($waiting -join ', ')"
 }
 
