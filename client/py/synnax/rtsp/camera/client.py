@@ -94,6 +94,17 @@ class Client:
     def retrieve(
         self,
         *,
+        handle: str,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        **fields: Any,
+    ) -> Camera: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
         where: Where | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
@@ -130,8 +141,8 @@ class Client:
     ) -> Camera | list[Camera]:
         """Retrieves RTSP cameras. With no arguments, retrieves every camera.
 
-        Each filter field (``key``, ``name``, and ``rack``) takes a value, a list of
-        values, or an operator, and a camera must match every field.
+        Each filter field (``key``, ``handle``, ``name``, and ``rack``) takes a value, a
+        list of values, or an operator, and a camera must match every field.
 
         :param key: Retrieves the one camera with this key.
         :param where: A filter tree that the cameras must also match.
@@ -141,8 +152,8 @@ class Client:
         :param after: Retrieves the cameras strictly past this position in their order.
         :param include_status: Whether to populate the status of each camera.
         :param one: Returns one camera for any filter.
-        :returns: One camera for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of cameras.
+        :returns: One camera for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of cameras.
         :raises NotFoundError: If one camera is wanted and none matches.
         :raises MultipleFoundError: If one camera is wanted and more than one matches.
         """
