@@ -154,12 +154,12 @@ struct ForgetCharsPayload {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief SetDirectoryPayload moves the Arc into the directory with the given key. The
-/// root Arcs directory holds the Arcs at the top level.
-struct SetDirectoryPayload {
-    x::uuid::UUID directory;
+/// @brief SetFolderPayload moves the Arc into the folder with the given key. The root
+/// Arcs folder holds the Arcs at the top level.
+struct SetFolderPayload {
+    x::uuid::UUID folder;
 
-    static SetDirectoryPayload parse(x::json::Parser parser);
+    static SetFolderPayload parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -191,7 +191,7 @@ using Action = std::variant<
     InsertCharPayload,
     DeleteCharPayload,
     ForgetCharsPayload,
-    SetDirectoryPayload,
+    SetFolderPayload,
     SetPayload,
     RemovePayload,
     InsertPayload,
@@ -258,7 +258,7 @@ inline Action forget_chars(ForgetCharsPayload payload) {
 }
 
 /// @brief returns an Action that carries the given payload.
-inline Action set_directory(SetDirectoryPayload payload) {
+inline Action set_folder(SetFolderPayload payload) {
     return payload;
 }
 
@@ -431,15 +431,15 @@ inline x::json::json ForgetCharsPayload::to_json() const {
     return j;
 }
 
-inline SetDirectoryPayload SetDirectoryPayload::parse(x::json::Parser parser) {
-    return SetDirectoryPayload{
-        .directory = parser.field<x::uuid::UUID>("directory"),
+inline SetFolderPayload SetFolderPayload::parse(x::json::Parser parser) {
+    return SetFolderPayload{
+        .folder = parser.field<x::uuid::UUID>("folder"),
     };
 }
 
-inline x::json::json SetDirectoryPayload::to_json() const {
+inline x::json::json SetFolderPayload::to_json() const {
     x::json::json j = x::json::json::object();
-    j["directory"] = this->directory.to_json();
+    j["folder"] = this->folder.to_json();
     return j;
 }
 
@@ -464,8 +464,8 @@ inline Action parse_action(x::json::Parser parser) {
         return DeleteCharPayload::parse(parser.child("delete_char"));
     if (type == "forget_chars")
         return ForgetCharsPayload::parse(parser.child("forget_chars"));
-    if (type == "set_directory")
-        return SetDirectoryPayload::parse(parser.child("set_directory"));
+    if (type == "set_folder")
+        return SetFolderPayload::parse(parser.child("set_folder"));
     if (type == "set") return SetPayload::parse(parser.child("set"));
     if (type == "remove") return RemovePayload::parse(parser.child("remove"));
     if (type == "insert") return InsertPayload::parse(parser.child("insert"));
@@ -501,8 +501,8 @@ inline x::json::json to_json(const Action &value) {
                 type = "delete_char";
             else if constexpr (std::is_same_v<Payload, ForgetCharsPayload>)
                 type = "forget_chars";
-            else if constexpr (std::is_same_v<Payload, SetDirectoryPayload>)
-                type = "set_directory";
+            else if constexpr (std::is_same_v<Payload, SetFolderPayload>)
+                type = "set_folder";
             else if constexpr (std::is_same_v<Payload, SetPayload>)
                 type = "set";
             else if constexpr (std::is_same_v<Payload, RemovePayload>)

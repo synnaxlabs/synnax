@@ -96,17 +96,8 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
 		"v63_modbus_typed_servers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var rows []device.Device
-			if err := gorp.BindValues(
-				cfg.Legacy.NewRetrieve().
-					Where(gorp.Match[device.Key, *device.Device](func(
-						_ gorp.Context,
-						d *device.Device,
-					) (bool, error) {
-						return strings.EqualFold(d.Make, legacyMake), nil
-					})),
-				&rows,
-			).Exec(ctx, tx); err != nil {
+			rows, err := cfg.Legacy.RetrieveMake(ctx, tx, legacyMake)
+			if err != nil {
 				return err
 			}
 			if err := fillFromLocations(ctx, tx, cfg.Channel, rows); err != nil {

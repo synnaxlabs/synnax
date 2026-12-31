@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import { table, text } from "@synnaxlabs/client";
+import { table } from "@synnaxlabs/client";
 import type { Drift } from "@synnaxlabs/drift";
 import { type Control, control, Properties } from "@synnaxlabs/pluto";
+import { record } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Window } from "@/session/window";
@@ -46,8 +47,8 @@ export interface CopiedCell extends z.infer<typeof copiedCellZ> {}
 const copiedZ = z.object({
   /** The block of cells, by row. */
   cells: copiedCellZ.array().array(),
-  /** The size and the weight of each text style in the cells, by the style's key. */
-  looks: z.record(text.keyZ, text.fixedRefZ),
+  /** What replaces each named reference in the cells, by the key of the record. */
+  inlines: z.record(z.string(), record.unknownZ()),
 });
 export interface Copied extends z.infer<typeof copiedZ> {}
 

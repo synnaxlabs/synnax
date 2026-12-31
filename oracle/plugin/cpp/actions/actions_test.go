@@ -35,19 +35,12 @@ var _ = Describe("C++ Actions Plugin", func() {
 		p = actions.New(actions.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(p.Name()).To(Equal("cpp/actions"))
-		})
-
-		It("Should filter on cpp domain", func() {
-			Expect(p.Domains()).To(Equal([]string{"cpp"}))
-		})
-
-		It("Should require cpp/json", func() {
-			Expect(p.Requires()).To(Equal([]string{"cpp/json"}))
-		})
-	})
+	DescribePlugin(
+		actions.New(actions.DefaultOptions()),
+		"cpp/actions",
+		[]string{"cpp"},
+		[]string{"cpp/json"},
+	)
 
 	Describe("Generate", func() {
 		DescribeTable("Should not emit an actions.gen.h file",

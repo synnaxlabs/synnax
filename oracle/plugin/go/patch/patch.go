@@ -17,13 +17,13 @@
 package patch
 
 import (
-	"bytes"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"text/template"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/omit"
 	"github.com/synnaxlabs/oracle/domain/validation"
 	"github.com/synnaxlabs/oracle/internal/casing"
@@ -653,6 +653,36 @@ type fieldData struct {
 	// Defaulted reports that a decode may set the field to a value other than its zero
 	// value, so a removal leaves that value.
 	Defaulted bool
+	// Fit is the call that fits the default to an lte rule with another field, such as
+	// "min(%s, rc.SampleRate)", or empty.
+	Fit string
+}
+
+// Default returns the Go expression of the value that a removal leaves in a defaulted
+// field.
+func (f fieldData) Default() string {
+	if f.Fit == "" {
+		return "def." + f.Selector
+	}
+	return fmt.Sprintf(f.Fit, "def."+f.Selector)
+}
+
+// fits returns the Fit of each field of typ that an lte rule relates to another field,
+// by name. selector returns the Go selector of a field from receiver.
+func fits(
+	typ resolution.Type,
+	fields []resolution.Field,
+	receiver string,
+	selector func(resolution.Field) string,
+	table *resolution.Table,
+) map[string]string {
+	byName := lo.KeyBy(fields, func(f resolution.Field) string { return f.Name })
+	out := make(map[string]string)
+	for _, rule := range validation.AtMosts(typ, table) {
+		out[rule.Field] = "min(%s, " + receiver + "." + selector(byName[rule.Max]) + ")"
+		out[rule.Max] = "max(%s, " + receiver + "." + selector(byName[rule.Field]) + ")"
+	}
+	return out
 }
 
 // kind is how a Patch method applies an action to a field.
@@ -700,11 +730,7 @@ func render(pkg string, nodes []*node, table *resolution.Table) ([]byte, error) 
 			data.Structs = append(data.Structs, sd)
 		}
 	}
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 func structView(
@@ -724,12 +750,14 @@ func structView(
 		Hashed:   n.hashed,
 	}
 	if n.patched {
+		fit := fits(n.typ, fields, sd.Receiver, selector, table)
 		for _, f := range edited {
 			sd.Fields = append(sd.Fields, fieldData{
 				JSONName:  casing.FieldSnake(f.Name),
 				Selector:  selector(f),
 				Kind:      fieldKind(f, table),
 				Defaulted: defaulted(f, table, make(set.Set[string])),
+				Fit:       fit[f.Name],
 			})
 		}
 	}
@@ -1303,7 +1331,7 @@ func ({{$r}} *{{$t}}) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&{{$r}}.{{.Selector}}, c.Next())
 {{- else if .Defaulted}}
 		return patch.Defaulted(&{{$r}}.{{.Selector}}, c.Next(), func(def *{{$t}}) {
-			{{$r}}.{{.Selector}} = def.{{.Selector}}
+			{{$r}}.{{.Selector}} = {{.Default}}
 		})
 {{- else}}
 		return patch.Value(&{{$r}}.{{.Selector}}, c.Next())

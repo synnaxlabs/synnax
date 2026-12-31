@@ -190,7 +190,7 @@ func (s *Service) assertNoPassword(
 		return err
 	}
 	if exists {
-		return errors.Wrapf(auth.ErrPasswordExists, "%s", subject)
+		return errors.Wrapf(auth.ErrPasswordExists, "subject %s", subject)
 	}
 	return nil
 }
@@ -218,7 +218,7 @@ func (s *Service) Create(
 		return struct{}{}, err
 	}
 	if !exists {
-		return struct{}{}, errors.Wrapf(query.ErrNotFound, "%s", subject)
+		return struct{}{}, errors.Wrapf(query.ErrNotFound, "subject %s", subject)
 	}
 	if err = s.assertNoPassword(ctx, tx, subject); err != nil {
 		return struct{}{}, err
