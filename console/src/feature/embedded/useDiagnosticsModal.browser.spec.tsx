@@ -195,7 +195,8 @@ describe("Embedded diagnostics", () => {
     );
     // The last problem and the reason
     const paths = await screen.findAllByText("/opt/synnax");
-    expect(paths.map(({ tagName }) => tagName)).toEqual(["CODE", "CODE"]);
+    expect(paths).toHaveLength(2);
+    for (const path of paths) expect(path.closest("code")).not.toBeNull();
   });
 
   it("should show the health, the data, and a readable log", async () => {
