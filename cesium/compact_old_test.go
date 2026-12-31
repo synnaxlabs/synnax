@@ -272,12 +272,12 @@ var _ = Describe("Copies of old data files", func() {
 			// The groups of equal stamps cross the edges of the blocks.
 			stamps := make([]telem.TimeStamp, oldSamples)
 			jitter := rand.New(rand.NewPCG(1, 2))
+			var last telem.TimeStamp
 			for i := range stamps {
-				if i > 0 && (i+1)%each != 0 {
-					stamps[i] = stamps[i-1]
-					continue
+				if i == 0 || (i+1)%each == 0 {
+					last = stamp((i+1)/each) + telem.TimeStamp(jitter.IntN(1e8))
 				}
-				stamps[i] = stamp((i+1)/each) + telem.TimeStamp(jitter.IntN(1e8))
+				stamps[i] = last
 			}
 			writeAt(stamps, len(stamps))
 			var (
