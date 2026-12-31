@@ -12,6 +12,8 @@ package arc_test
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json/v2"
+	"fmt"
 	"slices"
 	"strings"
 	"uuid"
@@ -19,11 +21,14 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/lsp"
 	. "github.com/synnaxlabs/arc/lsp/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -119,6 +124,16 @@ var _ = Describe("Units", func() {
 			return err
 		})).To(Succeed())
 		ch.Units = map[channel.UnitKey]string{0: unit}
+	}
+
+	// move gives ch another unit, and tells no Arc.
+	move := func(ctx context.Context, ch channel.Channel, unit string) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := channelSvc.NewWriter(tx).Apply(ctx, ch.Key(),
+				channel.NewSetUnitAction(channel.SetUnitPayload{Unit: unit}))
+			return err
+		})).To(Succeed())
 	}
 
 	Describe("CompileProgram", func() {
@@ -399,14 +414,6 @@ var _ = Describe("Units", func() {
 				}, nil)
 			})).To(Succeed())
 		}
-		move := func(ctx context.Context, ch channel.Channel, unit string) {
-			GinkgoHelper()
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := channelSvc.NewWriter(tx).Apply(ctx, ch.Key(),
-					channel.NewSetUnitAction(channel.SetUnitPayload{Unit: unit}))
-				return err
-			})).To(Succeed())
-		}
 
 		It("Should keep the program of an automation when a channel gets another unit",
 			func(ctx SpecContext) {
@@ -678,38 +685,205 @@ var _ = Describe("Units", func() {
 		})
 	})
 
-	Describe("Import", func() {
-		It("Should keep that a program ignores a unit", func(ctx SpecContext) {
-			ch := late(ctx, "au_file")
-			a := newArc(arc.TypeAutomation, arc.Base{
-				Name: "au_file_program",
-				Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
-					Raw: "au_file > 50psi -> au_out",
-				}}},
-			})
-			Expect(write(ctx, func(w arc.Writer) error {
-				return w.Create(ctx, &a)
-			})).To(Succeed())
-			key := a.Base().Key
-			used(ctx, key, ch.Key())
-			label(ctx, &ch, "K")
-			adopt(ctx, first(ch), nil)
-			env := WireRoundTrip(
+	Describe("Files", func() {
+		export := func(ctx context.Context, key arc.Key) imex.Envelope {
+			GinkgoHelper()
+			return WireRoundTrip(
 				MustSucceed(svc.Export(ctx, db, arc.ResourceID(key))),
 			)
-			// The import lands beside the original, where the name is taken.
-			Expect(write(ctx, func(w arc.Writer) error {
-				return w.Delete(ctx, key)
-			})).To(Succeed())
+		}
+		fileUnits := func(ctx context.Context, key arc.Key) []v5.FileUnit {
+			GinkgoHelper()
+			return MustSucceed(versions.DecodeUnits(export(ctx, key)))
+		}
+		importFile := func(ctx context.Context, env imex.Envelope) (arc.Key, error) {
 			var id resource.ID
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				id, err = imexSvc.Import(
-					ctx, tx, env, imex.ImportOptions{Parent: testParent},
-				)
+			if err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				id, err = imexSvc.Import(ctx, tx, env, imex.ImportOptions{
+					Parent: testParent,
+				})
 				return err
+			}); err != nil {
+				return arc.Key{}, err
+			}
+			key, err := uuid.Parse(id.Key)
+			if err != nil {
+				return arc.Key{}, err
+			}
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(write(ctx, func(w arc.Writer) error {
+					return w.Delete(ctx, key)
+				})).To(Succeed())
+			})
+			return key, nil
+		}
+		// file returns the file of an Arc with the text raw and, as JSON, its units.
+		file := func(t arc.Type, raw, units string) imex.Envelope {
+			GinkgoHelper()
+			var env imex.Envelope
+			Expect(json.Unmarshal(fmt.Appendf(nil, `{
+				"version": %d, "type": "arc-%s", "name": "au_file_program",
+				"source": {"mode": "text", "text": {"raw": %q}}, "units": %s
+			}`, versions.Latest, t, raw, units), &env)).To(Succeed())
+			return env
+		}
+
+		It("Should name the unit of each channel that has one", func(ctx SpecContext) {
+			ch := late(ctx, "au_file")
+			key := create(
+				ctx,
+				arc.TypeAutomation,
+				"au_file_program",
+				"au_bar > 50psi -> au_out\nau_file > 2 -> au_out\nau_plain -> au_kelvin",
+			)
+			used(ctx, key, bar.Key(), ch.Key(), plain.Key())
+			kelvin := retrieveChannel(ctx, "au_kelvin")
+			Expect(fileUnits(ctx, key)).To(ConsistOf(
+				v5.FileUnit{Channel: bar.Key(), Unit: "bar"},
+				v5.FileUnit{Channel: kelvin.Key(), Unit: "K"},
+			))
+			By("Naming a unit that the program is older than as no text")
+			label(ctx, &ch, "psi")
+			adopt(ctx, first(ch), nil)
+			Expect(fileUnits(ctx, key)).
+				To(ContainElement(v5.FileUnit{Channel: ch.Key()}))
+		})
+
+		It("Should name the unit that the program keeps", func(ctx SpecContext) {
+			key := create(
+				ctx, arc.TypeAutomation, "au_file_program", "au_bar > 50 -> au_out",
+			)
+			used(ctx, key, bar.Key())
+			move(ctx, bar, "kPa")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.KeepUnits(ctx, tx, bar.Key(), channel.UnitMove{
+					Old: "bar", New: "kPa",
+				}, nil)
 			})).To(Succeed())
-			Expect(units(ctx, MustSucceed(uuid.Parse(id.Key)))).
-				To(ConsistOf(channel.UnitUse{Channel: ch.Key(), Unit: ignored}))
+			Expect(fileUnits(ctx, key)).
+				To(ConsistOf(v5.FileUnit{Channel: bar.Key(), Unit: "bar"}))
+		})
+
+		It("Should compile a file from before a channel got another unit the same way",
+			func(ctx SpecContext) {
+				key := create(
+					ctx, arc.TypeAutomation, "au_file_program", "au_bar > 50 -> au_out",
+				)
+				used(ctx, key, bar.Key())
+				before := MustSucceed(svc.CompileProgram(ctx, key))
+				env := export(ctx, key)
+				Expect(write(ctx, func(w arc.Writer) error {
+					return w.Delete(ctx, key)
+				})).To(Succeed())
+				move(ctx, bar, "kPa")
+				imported := MustSucceed(importFile(ctx, env))
+				Expect(units(ctx, imported)).
+					To(ConsistOf(channel.UnitUse{Channel: bar.Key(), Unit: 0}))
+				after := MustSucceed(svc.CompileProgram(ctx, imported))
+				Expect(after.Program.WASM).To(Equal(before.Program.WASM))
+				Expect(after.ProgramUnits).To(Equal(before.ProgramUnits))
+			})
+
+		DescribeTable("Should read the unit of a file",
+			func(ctx SpecContext, had []string, unit, expected string) {
+				ch := late(ctx, "au_file")
+				for i, text := range had {
+					if i == 0 {
+						label(ctx, &ch, text)
+					} else {
+						move(ctx, ch, text)
+					}
+				}
+				named := fmt.Sprintf(`[{"channel": %d, "unit": %q}]`, ch.Key(), unit)
+				if unit == "none" {
+					named = "[]"
+				}
+				key := MustSucceed(importFile(ctx, file(
+					arc.TypeAutomation, "au_file > 50 -> au_out", named,
+				)))
+				ch = retrieveChannel(ctx, "au_file")
+				texts := lo.Map(units(ctx, key), func(u channel.UnitUse, _ int) string {
+					Expect(u.Channel).To(Equal(ch.Key()))
+					if u.Unit == ignored {
+						return "ignored"
+					}
+					return ch.Units[u.Unit]
+				})
+				if expected == "" {
+					Expect(texts).To(BeEmpty())
+				} else {
+					Expect(texts).To(ConsistOf(expected))
+				}
+				if len(had) > 0 {
+					Expect(ch.UnitText()).To(Equal(had[len(had)-1]))
+				} else {
+					Expect(ch.Units).To(BeEmpty())
+				}
+			},
+			Entry("that the channel has now", []string{"psi", "bar"}, "bar", ""),
+			Entry("that the channel had", []string{"psi", "bar"}, "psi", "psi"),
+			Entry("that the channel never had", []string{"psi"}, "kPa", "kPa"),
+			Entry("of a channel that has none here", nil, "psi", ""),
+			Entry("that the program is older than",
+				[]string{"psi", "bar"}, "", "ignored"),
+			Entry("with no unit for a channel that moved",
+				[]string{"psi", "bar", "kPa"}, "none", "psi"),
+			Entry("with no unit for a channel that did not move",
+				[]string{"psi"}, "none", ""),
+		)
+
+		DescribeTable("Should keep the numbers of an older file",
+			func(ctx SpecContext, t arc.Type, raw string) {
+				create(ctx, arc.TypeModule, "au_names", "export limit := au_bar")
+				move(ctx, bar, "K")
+				key := MustSucceed(importFile(ctx, file(t, raw, "[]")))
+				Expect(units(ctx, key)).
+					To(ConsistOf(channel.UnitUse{Channel: bar.Key(), Unit: 0}))
+			},
+			Entry("of a module",
+				arc.TypeModule, "export func over() bool { return au_bar > 50 }"),
+			Entry("whose program does not compile in the unit of now",
+				arc.TypeAutomation, "au_bar > 50psi -> au_out"),
+			Entry("whose program does not compile",
+				arc.TypeAutomation, "au_bar > 50 -> au_out\nau_bar -> au_nowhere"),
+			Entry("whose program gets the channel from a module",
+				arc.TypeAutomation, "import au_names\n\nau_names.limit > 50 -> au_out"),
+			Entry("whose program writes the channel",
+				arc.TypeAutomation, "au_plain -> au_bar"),
+		)
+
+		It("Should keep the numbers of an older file of a graph", func(
+			ctx SpecContext,
+		) {
+			graph := newArc(
+				arc.TypeAutomation,
+				pipeBase("au_graph", bar.Key(), out.Key()),
+			)
+			id := createDeleted(ctx, graph).ResourceID()
+			var body map[string]any
+			Expect(json.Unmarshal(
+				MustSucceed(json.Marshal(MustSucceed(svc.Export(ctx, db, id)))), &body,
+			)).To(Succeed())
+			Expect(body).To(HaveKey("units"))
+			delete(body, "units")
+			body["name"] = "au_graph_file"
+			var old imex.Envelope
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(body)), &old)).To(Succeed())
+			move(ctx, bar, "kPa")
+			Expect(units(ctx, MustSucceed(importFile(ctx, old)))).
+				To(ConsistOf(channel.UnitUse{Channel: bar.Key(), Unit: 0}))
+		})
+
+		It("Should refuse a unit of two lines", func(ctx SpecContext) {
+			Expect(importFile(ctx, file(
+				arc.TypeAutomation,
+				"au_bar > 50 -> au_out",
+				fmt.Sprintf(`[{"channel": %d, "unit": "k\nPa"}]`, bar.Key()),
+			))).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("units."+bar.Key().String()+".unit: ")),
+				MatchError(ContainSubstring("must be one line of text")),
+			))
 		})
 	})
 

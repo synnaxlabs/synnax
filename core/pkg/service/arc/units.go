@@ -184,18 +184,29 @@ func (s *Service) compileUnits(
 	if err != nil {
 		return arc.Program{}, false, err
 	}
-	var compileErr error
+	program, compiled = s.compileArc(ctx, scope.root, a)
+	return program, compiled, nil
+}
+
+// compileArc compiles a with root, a module on its own. It returns false when a does
+// not compile.
+func (s *Service) compileArc(
+	ctx context.Context,
+	root *symbol.Symbol,
+	a Arc,
+) (program arc.Program, compiled bool) {
+	var err error
 	switch v := a.Variant.(type) {
 	case AutomationArc:
-		program, compileErr = s.compileWith(ctx, scope.root, v)
+		program, err = s.compileWith(ctx, root, v)
 	case ModuleArc:
 		src, ok := v.Source.Variant.(TextSource)
 		if !ok {
-			return arc.Program{}, false, nil
+			return arc.Program{}, false
 		}
-		program, compileErr = arc.CompileModule(ctx, src.Text.Materialize(), scope.root)
+		program, err = arc.CompileModule(ctx, src.Text.Materialize(), root)
 	}
-	return program, compileErr == nil, nil
+	return program, err == nil
 }
 
 // sameProgram returns whether a and b do the same.

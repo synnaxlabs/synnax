@@ -18,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -65,10 +66,15 @@ func (s *Service) Export(
 		return imex.Envelope{}, err
 	}
 	s.prepareExport(&a)
+	units, err := s.exportUnits(ctx, snap, a.Base())
+	if err != nil {
+		return imex.Envelope{}, err
+	}
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: a.Base().Name,
 	}
-	if err = env.Encode(a); err != nil {
+	file := v5.File{Arc: a, FileUnits: v5.FileUnits{Units: units}}
+	if err = env.Encode(file); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
@@ -94,6 +100,10 @@ type RetiredIndexes struct {
 // folder, and an import is Core-wide.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	a, err := versions.DecodeImExEnvelope(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	units, err := versions.DecodeUnits(env)
 	if err != nil {
 		return nil, err
 	}
@@ -132,6 +142,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		}
 		// A file can hold the channel keys of another Core.
 		if _, err := s.table.DropDangling(ctx, tx, &a); err != nil {
+			return resource.ID{}, err
+		}
+		if err := s.importUnits(ctx, tx, &a, units); err != nil {
 			return resource.ID{}, err
 		}
 		w := s.NewWriter(tx)

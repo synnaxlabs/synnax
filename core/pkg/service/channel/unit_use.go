@@ -105,15 +105,15 @@ func FirstUnits(labels map[Key]UnitLabel) map[Key]UnitLabel {
 func IgnoreUnits(uses []UnitUse, used []Key, first map[Key]UnitLabel) []UnitUse {
 	for _, k := range used {
 		if _, ok := first[k]; ok {
-			uses = pinUnit(uses, k, UnitKey(telem.UnknownUnit))
+			uses = PinUnit(uses, k, UnitKey(telem.UnknownUnit))
 		}
 	}
 	return uses
 }
 
-// pinUnit returns uses with an entry that takes the channel with key in unit, unless
+// PinUnit returns uses with an entry that takes the channel with key in unit, unless
 // uses name the channel.
-func pinUnit(uses []UnitUse, key Key, unit UnitKey) []UnitUse {
+func PinUnit(uses []UnitUse, key Key, unit UnitKey) []UnitUse {
 	if slices.ContainsFunc(uses, func(u UnitUse) bool { return u.Channel == key }) {
 		return uses
 	}

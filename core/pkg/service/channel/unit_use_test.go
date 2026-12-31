@@ -224,6 +224,21 @@ var _ = Describe("Units of a program", func() {
 		})
 	})
 
+	Describe("PinUnit", func() {
+		It("Should add an entry for the channel", func() {
+			uses := []channel.UnitUse{{Channel: a, Unit: 1}}
+			Expect(channel.PinUnit(uses, b, 2)).To(Equal([]channel.UnitUse{
+				{Channel: a, Unit: 1}, {Channel: b, Unit: 2},
+			}))
+			Expect(uses).To(HaveLen(1))
+		})
+
+		It("Should keep the entry that the channel has", func() {
+			uses := []channel.UnitUse{{Channel: a, Unit: ignored}}
+			Expect(channel.PinUnit(uses, a, 2)).To(Equal(uses))
+		})
+	})
+
 	Describe("KeepUnits", func() {
 		It("Should drop the units of the channels that are not in use", func() {
 			uses := []channel.UnitUse{{Channel: a}, {Channel: b}}

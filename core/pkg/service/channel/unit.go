@@ -77,7 +77,7 @@ func (m UnitMove) Uses(uses []UnitUse, key Key) []UnitUse {
 		if m.Old == m.New {
 			return uses
 		}
-		return pinUnit(uses, key, m.Key)
+		return PinUnit(uses, key, m.Key)
 	}
 	if m.Healed == nil || uses[at].Unit == UnitKey(telem.UnknownUnit) {
 		return uses
