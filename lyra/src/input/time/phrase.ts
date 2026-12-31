@@ -237,7 +237,7 @@ const readShifted: Reader<Side> = (cursor, ctx) => {
     return fixed(base.start.add(signed(elapsed, sign)));
   }
   const { time, zone } = base;
-  const span = base.kind === "date" ? base.span : spanAt(ctx.today, "day");
+  const span = base.kind === "date" ? base.span : spanAt(todayIn(zone, ctx), "day");
   if (time == null && (!elapsed.isZero || !isDay(span))) return null;
   const shifted = ({ start }: Span): Span => spanAt(shift(start, amount, sign), "day");
   if (elapsed.isZero) {

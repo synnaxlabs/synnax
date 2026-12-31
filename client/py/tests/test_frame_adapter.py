@@ -96,7 +96,8 @@ _TIMESTAMP = _virtual(13, "timestamp", sy.DataType.TIMESTAMP)
 _STRING = _virtual(14, "string", sy.DataType.STRING)
 _JSON = _virtual(15, "json", sy.DataType.JSON)
 _UUID = _virtual(16, "uuid", sy.DataType.UUID)
-_TYPED = [_FLOAT64, _FLOAT32, _INT64, _TIMESTAMP, _STRING, _JSON, _UUID]
+_UINT64 = _virtual(17, "uint64", sy.DataType.UINT64)
+_TYPED = [_FLOAT64, _FLOAT32, _INT64, _TIMESTAMP, _STRING, _JSON, _UUID, _UINT64]
 
 
 def _typed_writer(*, strict: bool = False) -> WriteFrameAdapter:
@@ -177,6 +178,54 @@ class TestWriteFrameAdapter:
             assert frame.channels == [ch.key]
             assert frame.series[0].data_type == ch.data_type
             assert list(frame.series[0]) == values
+
+    @pytest.mark.parametrize("strict", [False, True])
+    @pytest.mark.parametrize(
+        "samples",
+        [
+            2**64 - 1,
+            [2**64 - 1],
+            [1, 2**63],
+            np.uint64(2**64 - 1),
+            [np.uint64(2**64 - 1)],
+            np.array([1, 2**63], dtype=np.uint64),
+            np.array([1, 2**63], dtype=object),
+            pd.Series([1, 2**63], dtype="UInt64"),
+            pd.Series([1, 2**63], dtype=object),
+        ],
+    )
+    def test_uint64_above_int64(self, samples: Any, strict: bool) -> None:
+        """Should keep an integer that only uint64 holds, in each form of a write."""
+        adapter = _typed_writer(strict=strict)
+        want = np.atleast_1d(np.asarray(samples, dtype=np.uint64)).tolist()
+        forms: list[tuple[Any, Any]] = [
+            (_UINT64.key, samples),
+            ([_UINT64.key], [samples]),
+            ({_UINT64.key: samples}, None),
+        ]
+        if not isinstance(samples, (int, np.uint64)):
+            forms.append((pd.DataFrame({_UINT64.name: samples}), None))
+        for data, series in forms:
+            frame = adapter.adapt(data, series)
+            assert frame.channels == [_UINT64.key]
+            assert frame.series[0].data_type == sy.DataType.UINT64
+            assert frame.series[0].to_numpy().tolist() == want
+
+    @pytest.mark.parametrize(
+        ("ch", "samples"),
+        [
+            (_INT64, 2**63),
+            (_INT64, [1, 2**63]),
+            (_UINT64, 2**64),
+            (_UINT64, [-1, 2**63]),
+            (_FLOAT64, 2**63),
+            (_FLOAT32, [1, 2**200]),
+        ],
+    )
+    def test_refuse_overflow(self, ch: Payload, samples: Any) -> None:
+        """Should refuse an integer that the type of the channel cannot hold."""
+        with pytest.raises(OverflowError):
+            _typed_writer().adapt({ch.key: samples})
 
     @pytest.mark.parametrize(
         ("ch", "column", "want"),

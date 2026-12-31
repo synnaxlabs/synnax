@@ -81,35 +81,38 @@ enum CIChannelType {
 
 // Device is an NI module in a chassis, or a standalone USB or PCIe device.
 message Device {
-  reserved 13;
+  reserved 14;
   // key uniquely identifies the device.
   string key = 1;
+  // handle names the device in files, links, and scripts. It is unique among the
+  // devices of its project.
+  string handle = 2;
   // rack is the key of the rack the device is connected to.
-  uint32 rack = 2;
+  uint32 rack = 3;
   // name is a human-readable name for the device.
-  string name = 3;
+  string name = 4;
   // serial is the serial number of the device. Absent on simulated hardware.
-  optional string serial = 4;
+  optional string serial = 5;
   // resource_name is the NI-MAX resource name of the device, a GUID that survives
   // renames.
-  string resource_name = 5;
+  string resource_name = 6;
   // alias is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it on
   // every scan, so it follows a rename.
-  string alias = 6;
+  string alias = 7;
   // model is the product name of the device.
-  string model = 7;
+  string model = 8;
   // chassis is the chassis that holds the device. Absent for a standalone device.
-  optional string chassis = 8;
+  optional string chassis = 9;
   // hardware is what the Driver read from DAQmx about the device. Absent until the
   // Driver reads it.
-  optional Hardware hardware = 9;
+  optional Hardware hardware = 10;
   // identifier is the prefix of the device's channel names. Absent while the device is
   // unconfigured.
-  optional string identifier = 10;
+  optional string identifier = 11;
   // status is the current operational status of the device.
-  optional .service.status.pb.Status status = 11;
+  optional .service.status.pb.Status status = 12;
   // group is the group the device sits in, if any.
-  optional string group = 12;
+  optional string group = 13;
 }
 message WhereList {
   repeated Where values = 1;
@@ -144,7 +147,7 @@ message GroupKeyList {
 
 // Where is a filter that selects NI devices.
 message Where {
-  reserved 15;
+  reserved 16;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.
@@ -153,26 +156,28 @@ message Where {
   optional Where not = 3;
   // key selects by key.
   optional UuidSet key = 4;
+  // handle selects by handle.
+  optional .x.filter.pb.String handle = 5;
   // name selects by name.
-  optional .x.filter.pb.String name = 5;
+  optional .x.filter.pb.String name = 6;
   // serial selects by serial.
-  optional .x.filter.pb.String serial = 6;
+  optional .x.filter.pb.String serial = 7;
   // resource_name selects by resource_name.
-  optional .x.filter.pb.String resource_name = 7;
+  optional .x.filter.pb.String resource_name = 8;
   // alias selects by alias.
-  optional .x.filter.pb.String alias = 8;
+  optional .x.filter.pb.String alias = 9;
   // model selects by model.
-  optional .x.filter.pb.String model = 9;
+  optional .x.filter.pb.String model = 10;
   // rack selects by rack.
-  optional RackKeySet rack = 10;
+  optional RackKeySet rack = 11;
   // chassis selects by chassis.
-  optional UuidSet chassis = 11;
+  optional UuidSet chassis = 12;
   // nested matches the devices in a chassis, or standalone devices when false.
-  optional bool nested = 12;
+  optional bool nested = 13;
   // groups matches the devices in any of the given groups.
-  GroupKeyList groups = 13;
+  GroupKeyList groups = 14;
   // grouped matches the devices in a group, or in no group when false.
-  optional bool grouped = 14;
+  optional bool grouped = 15;
 }
 
 // StatusDetails identifies the device and rack that a status pertains to.

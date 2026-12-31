@@ -39,18 +39,10 @@ func breakOpen(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
 
 func breakWrite(ctx context.Context, db *cesium.DB, seconds ...telem.TimeStamp) {
 	GinkgoHelper()
-	keys := []cesium.ChannelKey{breakIdx, breakData}
-	values := make([]int64, len(seconds))
-	for i, s := range seconds {
-		values[i] = int64(s)
-	}
 	Expect(commitOn(
 		ctx, db, breakIdx, seconds[0]*telem.SecondTS,
 		testutil.Types(withIndex(breakIdx, breakData, telem.Int64T)...),
-		telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(seconds...),
-			telem.NewSeries(values),
-		}),
+		secondsFrame([]cesium.ChannelKey{breakIdx, breakData}, seconds...),
 	)).To(Succeed())
 }
 

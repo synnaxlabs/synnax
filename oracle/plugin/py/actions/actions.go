@@ -14,7 +14,6 @@
 package actions
 
 import (
-	"bytes"
 	"strings"
 	"text/template"
 
@@ -111,11 +110,7 @@ func (p *Plugin) generateFile(
 		return nil, err
 	}
 	data.Imports = imports
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 // reserveActions reserves the names that actions and their fields use in the module of

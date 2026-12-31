@@ -1,0 +1,85 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.lyra-form-section > .lyra-form-section__header.lyra-form-optional-section {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    border-radius: var(--pluto-border-radius);
+    background: none;
+    cursor: pointer;
+
+    /* Each text holds its line, and the summary alone gives way to the rest. */
+    & > * {
+        flex-shrink: 0;
+        order: 0;
+    }
+
+    /* In the margin, so the title starts where the titles with no caret do. */
+    & > .lyra-caret-disclosure {
+        margin-right: -0.5rem;
+        margin-left: -3.5rem;
+    }
+
+    & > .lyra-form-optional-section__summary {
+        flex-shrink: 1;
+        color: var(--pluto-gray-l9);
+    }
+
+    & > .lyra-form-optional-section__changed {
+        order: 2;
+    }
+
+    &::after {
+        min-width: 4rem;
+    }
+
+    &:hover {
+        & > .lyra-form-optional-section__summary {
+            color: var(--pluto-gray-l11);
+        }
+
+        &::after {
+            background: var(--pluto-gray-l9);
+        }
+    }
+
+    &:focus-visible {
+        outline: 1px solid var(--pluto-primary-z);
+        outline-offset: 1rem;
+    }
+}
+
+.lyra-form-sections.lyra--direction-y {
+    /* A box of its own that shares the columns, so the form can scroll to it. */
+    .lyra-form-section__body.lyra-form-optional-section__body {
+        display: grid;
+        grid-column: 1 / -1;
+        grid-template-columns: subgrid;
+        row-gap: 2.5rem;
+        align-items: start;
+
+        /* Room under the last field when the form scrolls to it. */
+        scroll-margin-bottom: 5rem;
+    }
+
+    /* Closed sections in a line read as one list. An open one keeps the space of any
+       section after it. */
+    &
+        > .lyra-form-section:has(> .lyra-form-optional-section[aria-expanded="false"])
+        + .lyra-form-section
+        > .lyra-form-section__header.lyra-form-optional-section {
+        margin-top: 0;
+    }
+}
