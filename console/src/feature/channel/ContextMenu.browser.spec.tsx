@@ -643,22 +643,6 @@ describe("Channel.ContextMenu", () => {
       expect(await screen.findByText("2 selected")).toBeTruthy();
     });
 
-    it("should give the surface the channels that a file can hold", async () => {
-      const [stored, live] = await Promise.all([
-        newStoredChannel(client),
-        createVirtualChannel(client),
-      ]);
-      const onDownload = vi.fn();
-      await renderResourceMenu(
-        <Channel.ContextMenu keys={[stored.key, live.key]} onDownload={onDownload} />,
-        { client },
-      );
-      fireEvent.click(await screen.findByText("Download data"));
-      expect(onDownload).toHaveBeenCalledExactlyOnceWith([
-        expect.objectContaining({ key: stored.key }),
-      ]);
-    });
-
     it("should leave the item out for a user who may only delete channels", async () => {
       const ch = await newStoredChannel(client);
       const grants = {

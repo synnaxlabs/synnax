@@ -593,7 +593,10 @@ describe("lineplot/toolbar/Data", () => {
       fireEvent.click(await screen.findByText("Download data"));
       const dialog = await findDownloadDialog();
       expect(await within(dialog).findByText("2 times")).toBeDefined();
-      expect(dialog.textContent).toMatch(/Aug 23 09:00:00.*Aug 23 .*12:00:00/);
+      // The dialog reads the real clock, and adds the year when it is not this one.
+      expect(dialog.textContent).toMatch(
+        /Aug 23(, 2026)? 09:00:00.*Aug 23(, 2026)? .*12:00:00/,
+      );
       expect(await within(dialog).findByText("1 selected")).toBeDefined();
     });
   });

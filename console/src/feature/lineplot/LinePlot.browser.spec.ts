@@ -318,8 +318,8 @@ describe("LinePlot legend menu", () => {
       variant: "window",
       window: staticWindow(
         new TimeRange(
-          new TimeStamp(new Date(2026, 7, 23, start)),
-          new TimeStamp(new Date(2026, 7, 23, end)),
+          new TimeStamp(new Date(2020, 7, 23, start)),
+          new TimeStamp(new Date(2020, 7, 23, end)),
         ),
       ),
     });
@@ -328,7 +328,9 @@ describe("LinePlot legend menu", () => {
     fireEvent.click(await within(menu).findByText("Download data"));
     const dialog = await findDownloadDialog();
     expect(await within(dialog).findByText("2 times")).toBeDefined();
-    expect(dialog.textContent).toMatch(/Aug 23 09:00:00.*Aug 23 .*12:00:00/);
+    expect(dialog.textContent).toMatch(
+      /Aug 23, 2020 09:00:00.*Aug 23, 2020 .*12:00:00/,
+    );
     expect(await within(dialog).findByText("1 selected")).toBeDefined();
   });
 
@@ -370,6 +372,16 @@ describe("LinePlot legend menu", () => {
     const menu = await screen.findByRole("menu");
     expect(await within(menu).findByText("Undo")).toBeDefined();
     expect(within(menu).queryByText("Isolate")).toBeNull();
+  });
+
+  it("should open the menu of the plot on a deleted channel in absolute time", async () => {
+    const data = await renderPlot("absolute", TIME_WINDOW);
+    await screen.findByText(data.name);
+    const legend = getBySelector<HTMLElement>(document, ".pluto-legend");
+    await client.channels.delete(data.key);
+    fireEvent.contextMenu(await within(legend).findByText("Deleted channel"));
+    expect(await screen.findByText("Undo")).toBeDefined();
+    expect(screen.queryByText(`Menu of channel ${data.key}`)).toBeNull();
   });
 
   it("should open the menu of the plot off the legend", async () => {

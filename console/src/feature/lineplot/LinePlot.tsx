@@ -501,6 +501,7 @@ const Internal = (): ReactElement => {
 
   const [breaks, setBreaks] = useState<pLineplot.BreakCounts>({ open: 0, closed: 0 });
   const renderChannelMenu = useChannelMenu();
+  const deleted = Channel.useDeletedKeys(derived.map((l) => l.yChannel));
   // A key is that of a legend entry: a line, a line of one range, or a range. Off the
   // legend there is none, and the menu is that of the plot.
   const menuRenderProp = ({ keys: [entryKey] }: Menu.ContextMenuMenuProps) => {
@@ -525,7 +526,12 @@ const Internal = (): ReactElement => {
     if (entryKey != null) {
       const lineKey = relative ? Base.parseTraceKey(entryKey, ranges)?.line : entryKey;
       const line = derived.find((l) => l.key === lineKey);
-      if (line != null && renderChannelMenu != null)
+      // In absolute time, the menu of a deleted channel would have no items.
+      if (
+        line != null &&
+        renderChannelMenu != null &&
+        (relative || !deleted.has(line.yChannel))
+      )
         return renderChannelMenu({
           keys: [line.yChannel],
           primaryMenuItems: compareItems,
