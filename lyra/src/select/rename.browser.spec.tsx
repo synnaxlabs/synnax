@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { render, screen, waitFor } from "@testing-library/react";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -18,6 +18,7 @@ import { Menu } from "@/menu";
 import { Select } from "@/select";
 import { TEST_DATA, type TestEntry } from "@/select/testutil";
 import { Shortcut } from "@/shortcut";
+import { renderThemed } from "@/styletest";
 import { disableActEnvironment } from "@/testutil";
 import { Text } from "@/text";
 
@@ -71,11 +72,17 @@ const useProps = () => {
   };
 };
 
-const Single = (): ReactElement => {
+interface SingleProps {
+  renderEndContent?: () => ReactNode;
+}
+
+const Single = ({ renderEndContent }: SingleProps): ReactElement => {
   const [value, setValue] = useState<string | undefined>("1");
+  const { triggerProps, ...rest } = useProps();
   return (
     <Select.Single<string, TestEntry>
-      {...useProps()}
+      {...rest}
+      triggerProps={{ ...triggerProps, renderEndContent }}
       allowNone
       value={value}
       onChange={(next: string | undefined) => {
@@ -185,6 +192,30 @@ describe("Select rename", () => {
       await waitFor(() => expect(onRename).toHaveBeenCalledWith("Other"));
       expect(document.activeElement).toBe(trigger());
     });
+  });
+
+  it("should fit the edit box to the name and move nothing beside it", async () => {
+    await renderThemed(
+      <Shortcut.Provider>
+        <div style={{ display: "flex", flexDirection: "column", width: 300 }}>
+          <Single renderEndContent={() => <span data-testid="end">Offline</span>} />
+        </div>
+      </Shortcut.Provider>,
+    );
+    const end = screen.getByTestId("end").getBoundingClientRect();
+    const label = screen.getByText("First Item").getBoundingClientRect();
+    const name = await rename(screen.getByText("First Item"));
+    const text = document.createRange();
+    text.selectNodeContents(name);
+    const box = name.getBoundingClientRect();
+    expect(box.width).toBeCloseTo(text.getBoundingClientRect().width, 0);
+    expect(box.left).toBeCloseTo(label.left, 0);
+    expect(box.top).toBeCloseTo(label.top, 0);
+    await userEvent.keyboard("A name far wider than the field that holds it, by a lot");
+    expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(end.left);
+    expect(name.scrollLeft).toBeGreaterThan(0);
+    expect(screen.getByTestId("end").getBoundingClientRect().left).toBe(end.left);
+    await userEvent.keyboard("{Escape}");
   });
 
   it("should mount an editor only for the name under edit", async () => {

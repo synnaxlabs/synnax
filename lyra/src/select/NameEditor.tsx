@@ -7,8 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/select/NameEditor.css";
+
 import { type ReactElement, useId, useLayoutEffect, useState } from "react";
 
+import { CSS } from "@/css";
 import type { Menu } from "@/menu";
 import { Text } from "@/text";
 
@@ -44,7 +47,7 @@ export const useNameEdit = (): UseNameEditReturn => {
 };
 
 /** Props for {@link NameEditor}. */
-export interface NameEditorProps extends Pick<Text.TextProps, "id" | "className"> {
+export interface NameEditorProps {
   edit: NameEdit;
   /** The name when the edit starts. */
   children: string;
@@ -53,14 +56,8 @@ export interface NameEditorProps extends Pick<Text.TextProps, "id" | "className"
 /**
  * Takes the place of a name while the user edits it, and starts with the name selected.
  */
-export const NameEditor = ({
-  edit,
-  id: idProp,
-  className,
-  children,
-}: NameEditorProps): ReactElement => {
-  const baseId = useId();
-  const id = idProp ?? baseId;
+export const NameEditor = ({ edit, children }: NameEditorProps): ReactElement => {
+  const id = useId();
   // A change of the name from elsewhere never replaces the text under edit.
   const [name] = useState(children);
   useLayoutEffect(() => {
@@ -76,8 +73,9 @@ export const NameEditor = ({
   };
   return (
     <Text.Editable
+      el="span"
       id={id}
-      className={className}
+      className={CSS.BE("select", "name-editor")}
       value={name}
       onChange={handleChange}
       allowDoubleClick={false}

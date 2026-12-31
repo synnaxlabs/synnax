@@ -210,17 +210,9 @@ export const SingleTrigger = <K extends record.Key>({
     selected != null &&
     (name != null || fixed);
   const edit = triggerMenu.getEdit(selected);
-  let label = (
-    <Label itemKey={selected} id={labelId}>
-      {shown}
-    </Label>
-  );
+  let content: ReactNode = shown;
   if (edit != null && name != null)
-    label = (
-      <NameEditor edit={edit} id={labelId} className={CSS.BE("select", "label")}>
-        {name}
-      </NameEditor>
-    );
+    content = <NameEditor edit={edit}>{name}</NameEditor>;
   const hasMenu = menu != null && item != null && !fixed && !iconOnly;
   const trigger = (
     <Dialog.Trigger
@@ -260,7 +252,11 @@ export const SingleTrigger = <K extends record.Key>({
       ) : (
         resolvedIcon
       )}
-      {!iconOnly && label}
+      {!iconOnly && (
+        <Label itemKey={selected} id={labelId}>
+          {content}
+        </Label>
+      )}
       {endContent != null && (
         <span className={CSS.BE("select-single-trigger", "end")}>{endContent}</span>
       )}
