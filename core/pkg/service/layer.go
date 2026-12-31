@@ -593,7 +593,11 @@ func revokePasswordSessions(
 			Exec(ctx, tx); err != nil {
 			return errors.Wrap(err, "load the root password")
 		}
-		return sessions.NewWriter(tx).RevokeCredential(ctx, p.Key)
+		return sessions.NewWriter(tx).RevokeCredential(
+			ctx,
+			auth.EndReasonPasswordChanged,
+			p.Key,
+		)
 	})
 }
 
@@ -914,6 +918,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Framer:          cfg.Distribution.Framer,
 		Calculation:     l.Calculation,
+		Channel:         l.Channel,
 		Signals:         l.Signals,
 	}); !ok(err, l.History) {
 		return nil, err

@@ -25,11 +25,14 @@ import { Haul } from "@/haul";
 import type { Icon } from "@/icon";
 import { Input } from "@/input";
 import { List } from "@/list";
+import type { Menu } from "@/menu";
+import { CONTEXT_TARGET } from "@/menu/types";
 import { useContext, useSelected } from "@/select/Context";
 import { Label } from "@/select/Label";
 import { staticCanDrop } from "@/select/MultipleTrigger";
 import { useIsFixed, useText } from "@/select/registry";
 import { TriggerClear, useTriggerClear } from "@/select/TriggerClear";
+import { useTriggerMenu } from "@/select/TriggerMenu";
 import { preventEnterWhileOpen } from "@/select/use";
 
 export interface SingleTriggerEntry<K extends record.Key> extends record.KeyedNamed<K> {
@@ -86,6 +89,11 @@ export interface SingleTriggerProps extends Omit<
    * trigger's width no longer depends on the name.
    */
   collapsible?: boolean;
+  /**
+   * The context menu of a chosen item. A right click on the item in the trigger opens
+   * it with the key of that item. A fixed item and an icon-only trigger have none.
+   */
+  menu?: Menu.ContextMenuProps["menu"];
 }
 
 const LABEL_SELECTOR = `:scope > .${CSS.BE("select", "label")}`;
@@ -122,6 +130,7 @@ export const SingleTrigger = <K extends record.Key>({
   hideTooltip,
   id: idProp,
   onKeyDown,
+  menu,
   ...rest
 }: SingleTriggerProps): ReactElement => {
   const allSelected = useSelected<K>();
@@ -133,10 +142,12 @@ export const SingleTrigger = <K extends record.Key>({
   const { name, icon } = item ?? {};
   const resolvedIcon = renderIcon?.(item) ?? icon ?? baseIcon;
   const endContent = iconOnly ? undefined : renderEndContent?.(item);
-  const canDrop: Haul.CanDrop = (hauled) =>
-    canDropProp == null
-      ? staticCanDrop(hauled, haulType, allSelected, disabled, canDropItem)
-      : disabled !== true && canDropProp(hauled);
+  const canDrop: Haul.CanDrop = (hauled) => {
+    if (disabled === true || preview === true) return false;
+    return canDropProp == null
+      ? staticCanDrop(hauled, haulType, allSelected, canDropItem)
+      : canDropProp(hauled);
+  };
   const selectDropped: Haul.OnDrop = ({ items }) => {
     const dropped = Haul.filterByType(haulType, items).filter(
       (h) => canDropItem?.(h) !== false,
@@ -193,17 +204,23 @@ export const SingleTrigger = <K extends record.Key>({
     !iconOnly &&
     selected != null &&
     (name != null || fixed);
-  return (
+  const triggerMenu = useTriggerMenu(menu);
+  const hasMenu = menu != null && item != null && !fixed && !iconOnly;
+  const trigger = (
     <Dialog.Trigger
       id={id}
+      field
       variant={triggerVariant}
       gap="small"
       className={CSS.cls(
         name == null && !fixed ? CSS.BM("select-single-trigger", "empty") : null,
         collapsible && CSS.BM("select-single-trigger", "collapsible"),
         clearShown && clear.className,
+        hasMenu && CONTEXT_TARGET,
         className,
       )}
+      data-menu-key={hasMenu ? selected : undefined}
+      onContextMenu={triggerMenu.onContextMenu}
       disabled={disabled}
       draggable={draggable}
       onDragStart={draggable ? handleDragStart : undefined}
@@ -241,5 +258,11 @@ export const SingleTrigger = <K extends record.Key>({
         </TriggerClear>
       )}
     </Dialog.Trigger>
+  );
+  return (
+    <>
+      {trigger}
+      {triggerMenu.menu}
+    </>
   );
 };

@@ -2353,7 +2353,7 @@ var _ = Describe("ProgramState", func() {
 
 	Describe("LastChanged", func() {
 		It(
-			"Should return the most recently changed input and consume it",
+			"Should return the most recently changed input and consume every input",
 			func(ctx SpecContext) {
 				s := newPairState(ctx)
 				a, b, target := s.Node("a"), s.Node("b"), s.Node("target")
@@ -2365,8 +2365,6 @@ var _ = Describe("ProgramState", func() {
 				b.MarkFresh(0)
 				Expect(MustBeOK(target.LastChanged())).
 					To(MatchSeries(telem.NewSeriesV[int32](2)))
-				Expect(MustBeOK(target.LastChanged())).
-					To(MatchSeries(telem.NewSeriesV[int32](1)))
 				_, ok := target.LastChanged()
 				Expect(ok).To(BeFalse())
 			},
@@ -2667,7 +2665,7 @@ var _ = Describe("ProgramState", func() {
 			},
 			Entry("float", types.F32(), telem.Float32T),
 			Entry("channel keys", types.Chan(types.U8()), telem.Uint32T),
-			Entry("series elements", types.Series(types.I16()), telem.Int16T),
+			Entry("whole series", types.Series(types.I16()), telem.BytesT),
 		)
 
 		It("Should fail for an output type that holds no samples", func() {

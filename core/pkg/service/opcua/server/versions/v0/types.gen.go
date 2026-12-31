@@ -620,8 +620,8 @@ type Connection struct {
 	// SessionTimeout is the timeout of the session.
 	SessionTimeout telem.TimeSpan `json:"session_timeout" msgpack:"session_timeout"`
 	// ReadNodeTimeout is the longest time that reading the details of one node may
-	// take. Absent for the Driver default of 20 seconds.
-	ReadNodeTimeout *telem.TimeSpan `json:"read_node_timeout,omitzero" msgpack:"read_node_timeout,omitempty"`
+	// take.
+	ReadNodeTimeout telem.TimeSpan `json:"read_node_timeout" msgpack:"read_node_timeout"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -631,6 +631,7 @@ func (c *Connection) SetDefaults() {
 	c.ClientTimeout = 5000000000
 	c.SecureChannelLifetime = 600000000000
 	c.SessionTimeout = 1200000000000
+	c.ReadNodeTimeout = 20000000000
 }
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
@@ -665,9 +666,7 @@ func (c Connection) Validate() error {
 	v.GreaterThanEq("secure_channel_lifetime", c.SecureChannelLifetime, 1000000000)
 	v.MultipleOf("secure_channel_lifetime", c.SecureChannelLifetime, 1000000)
 	v.GreaterThanEq("session_timeout", c.SessionTimeout, 1000000000)
-	if c.ReadNodeTimeout != nil {
-		v.GreaterThan("read_node_timeout", *c.ReadNodeTimeout, 0)
-	}
+	v.GreaterThan("read_node_timeout", c.ReadNodeTimeout, 0)
 	v.Exec(func() error { return validate.PathedError(c.Auth.Validate(), "auth") })
 	v.Exec(func() error { return validate.PathedError(c.Security.Validate(), "security") })
 	return v.Error()

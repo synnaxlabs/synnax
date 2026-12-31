@@ -92,6 +92,12 @@ var _ = Describe("Every edit", Ordered, func() {
 	moveGroup := editOf(func(s site) tree.Edit {
 		return e.svc.MoveGroups([]group.Key{s.g.Key}, &s.to.Key)
 	})
+	channelToTop := editOf(func(s site) tree.Edit {
+		return e.svc.MoveToTier([]channel.Key{s.ch.Key()}, nil, nil)
+	})
+	folderToTop := editOf(func(s site) tree.Edit {
+		return e.svc.MoveToTier(nil, []group.Key{s.g.Key}, nil)
+	})
 	ungroup := edit{
 		plan: func(
 			ctx context.Context,
@@ -189,6 +195,9 @@ var _ = Describe("Every edit", Ordered, func() {
 		Entry("the folder of a folder move", moveGroup, folderItself),
 		Entry("the parent of a folder move", moveGroup, parent),
 		Entry("the target of a folder move", moveGroup, target),
+		Entry("the channel of a move to a tier", channelToTop, channelItself),
+		Entry("the folder of a move to a tier", folderToTop, folderItself),
+		Entry("the parent of a move to a tier", folderToTop, parent),
 		Entry("the folder of an ungroup", ungroup, folderItself),
 		Entry("the parent of an ungroup", ungroup, parent),
 		Entry("the folder of a delete", del, folderItself),
@@ -208,6 +217,9 @@ var _ = Describe("Every edit", Ordered, func() {
 		Entry("a channel move elsewhere", move, move),
 		Entry("a folder rename to another name", renameGroup, renameGroup),
 		Entry("a folder move elsewhere", moveGroup, moveGroup),
+		Entry("a move to a tier of a folder", channelToTop, folderToTop),
+		Entry("a move to a tier for a channel move", move, channelToTop),
+		Entry("a move to a tier for a folder move", moveGroup, folderToTop),
 		Entry("a delete for a folder rename", renameGroup, del),
 		Entry("a delete for an ungroup", ungroup, del),
 		Entry("an ungroup for a delete", del, ungroup),
@@ -233,6 +245,9 @@ var _ = Describe("Every edit", Ordered, func() {
 		Entry("the parent of a folder move", moveGroup, func(s *site, g group.Group) {
 			s.to = g
 		}),
+		Entry("a move to a tier", folderToTop, func(s *site, g group.Group) {
+			s.g = g
+		}),
 		Entry("an ungroup", ungroup, func(s *site, g group.Group) { s.g = g }),
 		Entry("a delete", del, func(s *site, g group.Group) { s.g = g }),
 	)
@@ -243,7 +258,7 @@ var _ = Describe("Every edit", Ordered, func() {
 			picks := map[resource.ID]impact.Effect{id(s): impact.EffectRestrict}
 			refused := SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("restrict is not a choice")),
+				MatchError(ContainSubstring("\"restrict\" is not a choice")),
 			)
 			Expect(ed.plan(ctx, s, impact.PlanOptions{Picks: picks})).
 				Error().To(refused)
@@ -253,6 +268,8 @@ var _ = Describe("Every edit", Ordered, func() {
 		Entry("a channel move", move, site.channelID),
 		Entry("a folder rename", renameGroup, site.folderID),
 		Entry("a folder move", moveGroup, site.folderID),
+		Entry("a move of a channel to a tier", channelToTop, site.channelID),
+		Entry("a move of a folder to a tier", folderToTop, site.folderID),
 	)
 
 	// hold gives the name that the edit needs to another channel or folder where the
@@ -330,6 +347,18 @@ var _ = Describe("Every edit", Ordered, func() {
 				holder := e.createNamedFolder(ctx, s.g.Name, &s.to)
 				return holder.ResourceID(), "name: a group named " + s.g.Name +
 					" already exists in the same group"
+			}),
+		Entry("a move of a channel to a tier", channelToTop,
+			func(ctx SpecContext, s site) (resource.ID, string) {
+				holder := e.createChannel(ctx, s.ch.Name, nil)
+				return holder.ResourceID(), "0.name: a channel named " + s.ch.Name +
+					" already exists"
+			}),
+		Entry("a move of a folder to a tier", folderToTop,
+			func(ctx SpecContext, s site) (resource.ID, string) {
+				holder := e.createNamedFolder(ctx, s.g.Name, nil)
+				return holder.ResourceID(), "name: a group named " + s.g.Name +
+					" already exists"
 			}),
 	)
 })

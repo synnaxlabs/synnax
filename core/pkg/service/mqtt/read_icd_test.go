@@ -560,7 +560,7 @@ var _ = Describe("Read task ICD messages", func() {
 				Eventually(func() telem.Series { return stored(ctx, a) }).
 					Should(MatchSeriesData(telem.NewSeriesV[uint8](5)))
 				warned(ctx, t, "Message on topic plant/muxed: field plain: the "+
-					"payload has 2 bytes and the field needs 3: validation error",
+					"payload has 2 bytes and the field needs 3",
 				)
 				Expect(storedTimes(ctx, a)).To(HaveLen(1))
 				Expect(stored(ctx, b).Len()).To(BeZero())
@@ -624,7 +624,7 @@ var _ = Describe("Read task ICD messages", func() {
 			)))
 			broker.publish("plant/line", "L,high", false)
 			warned(ctx, t, "Message on topic plant/line: field level: "+
-				`invalid number "high": validation error`,
+				`invalid number "high"`,
 			)
 			Expect(stored(ctx, data[0]).Len()).To(BeZero())
 		})
@@ -641,7 +641,7 @@ var _ = Describe("Read task ICD messages", func() {
 				)))
 				broker.publish("plant/status", `{"temp":"hot"}`, false)
 				warned(ctx, t, "Message on topic plant/status: field temp: "+
-					`invalid number "hot": validation error`,
+					`invalid number "hot"`,
 				)
 				Expect(stored(ctx, data[0]).Len()).To(BeZero())
 			},
@@ -740,7 +740,7 @@ var _ = Describe("Read task ICD messages", func() {
 			Expect(configureErr(ctx, cfg)).To(MatchError(ContainSubstring(fmt.Sprintf(
 				"entries.1.messages.0.bindings.0.channel: field temp of message "+
 					"Status (topic \"plant/a\") and field temp of message Status "+
-					"(topic \"plant/b\") both use channel %s. Give each its own channel",
+					"(topic \"plant/b\") both use channel %s. Give each its own channel.",
 				f.data[0].Name,
 			))))
 		})

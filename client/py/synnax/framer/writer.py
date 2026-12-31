@@ -80,6 +80,8 @@ class WriterConfig(BaseModel):
     time_groups: list[list[channel.Key]] | None = None
     arrival_timed: bool = False
     time_of: channel.Key | None = None
+    # The unit of the samples of each channel, as text.
+    units: dict[channel.Key, str] = {}
 
 
 class WriterRequest(BaseModel):
@@ -189,6 +191,7 @@ def open_config(
         time_groups=adapter.time_groups,
         arrival_timed=arrival_timed,
         time_of=adapter.time_of,
+        units=adapter.units,
     )
 
 
