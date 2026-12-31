@@ -31,6 +31,9 @@ import { Modals } from "@/platform/modals";
 import { findLastEnabledButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import {
+  awaitTextEditingElement,
+  awaitTextEditingExit,
+  commitTextEdit,
   createTestClientWithGrants,
   findDialogTriggerByText,
   SHORTCUT_OS,
@@ -160,7 +163,7 @@ describe("Device.Select menu", () => {
     expect(within(menu).queryByText("Move to new folder")).toBeNull();
   });
 
-  it("should rename the device through a dialog, with no key of the tree", async () => {
+  it("should rename the device in the field, with no key of the tree", async () => {
     const dev = await createTestDevice(client);
     await renderSelect(
       dev.key,
@@ -176,14 +179,15 @@ describe("Device.Select menu", () => {
     const item = (await within(menu).findByText("Rename")).closest("button");
     expect(item?.querySelector('[aria-label="shortcut"]')).toBeNull();
     fireEvent.click(within(menu).getByText("Rename"));
-    const input = await screen.findByRole("textbox");
-    expect(input).toHaveValue(dev.name);
+    const field = await awaitTextEditingElement();
+    expect(field.textContent).toEqual(dev.name);
     const name = uniqueName("renamed");
-    fireEvent.change(input, { target: { value: name } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    commitTextEdit(field, name);
     await waitFor(async () =>
       expect((await client.ni.devices.retrieve({ key: dev.key })).name).toBe(name),
     );
+    await findDialogTriggerByText(name);
+    await awaitTextEditingExit();
   });
 
   it("should offer no Rename for a type that has none", async () => {

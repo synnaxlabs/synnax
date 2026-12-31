@@ -23,18 +23,18 @@ const FALLBACK = (
   </ContextMenu.Menu>
 );
 
-interface DeviceMenuProps {
+interface DeviceMenuProps extends Pick<Menu.ContextMenuMenuProps, "editName"> {
   id: resource.ID;
 }
 
-const DeviceMenu = ({ id }: DeviceMenuProps): ReactElement => {
+const DeviceMenu = ({ id, editName }: DeviceMenuProps): ReactElement => {
   const item = Tree.useItems()[id.type];
   const { data: resources = [] } = Resource.useResultMultiple({ ids: [id] });
-  const askName = Modals.useAskName("Device");
+  const edit = Modals.useEditName("Device", editName);
   if (item?.Menu == null || resources.length === 0) return FALLBACK;
   const { Menu: Base, OnRename, renameable } = item;
   return (
-    <OnRename askName={(_, name) => askName(name)}>
+    <OnRename editName={edit}>
       {(rename) => (
         <Base resources={resources} onRename={renameable ? rename : undefined} />
       )}
@@ -44,8 +44,8 @@ const DeviceMenu = ({ id }: DeviceMenuProps): ReactElement => {
 
 /**
  * @returns the menu that a select opens on a device: the menu of the device in the
- * Devices toolbar, without the items that need the toolbar. Rename opens a dialog.
- * Undefined in a modal, where a tab that an item opens would sit behind the modal.
+ * Devices toolbar, without the items that need the toolbar. Undefined in a modal, where
+ * a tab that an item opens would sit behind the modal.
  */
 export const useSelectMenu = (
   resourceID: (key: string) => resource.ID,
@@ -53,10 +53,10 @@ export const useSelectMenu = (
   const inModal = Modals.useInside();
   if (inModal) return undefined;
   // The menu can suspend, which would hide the form around the select.
-  return ({ keys }) =>
+  return ({ keys, editName }) =>
     keys.length === 0 ? null : (
       <Errors.SuspenseBoundary loading={FALLBACK}>
-        <DeviceMenu id={resourceID(keys[0])} />
+        <DeviceMenu id={resourceID(keys[0])} editName={editName} />
       </Errors.SuspenseBoundary>
     );
 };

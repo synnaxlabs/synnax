@@ -16,6 +16,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/app/channel";
 import { renderResourceMenu } from "@/platform/tree/testutil";
+import {
+  awaitTextEditingElement,
+  awaitTextEditingExit,
+  commitTextEdit,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -51,6 +56,21 @@ describe("app channel context", () => {
     await renderSelect(ch.key);
     fireEvent.contextMenu(await screen.findByText(ch.name));
     await expectChannelMenu();
+  });
+
+  it("should rename the chosen channel in the field", async () => {
+    const ch = await newVirtualChannel(client);
+    await renderSelect(ch.key);
+    fireEvent.contextMenu(await screen.findByText(ch.name));
+    const menu = await screen.findByRole("menu");
+    fireEvent.click(await within(menu).findByText("Rename"));
+    const name = uniqueName("renamed");
+    commitTextEdit(await awaitTextEditingElement(), name);
+    await waitFor(async () =>
+      expect((await client.channels.retrieve(ch.key)).name).toBe(name),
+    );
+    await screen.findByText(name);
+    await awaitTextEditingExit();
   });
 
   it("should rename a channel after its menu and the list close", async () => {

@@ -10,10 +10,13 @@
 import type { channel } from "@synnaxlabs/client";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { context } from "@synnaxlabs/lyra/context";
+import type { Menu } from "@synnaxlabs/lyra/menu";
 
 export interface MenuProps {
   /** The keys of the channels the menu acts on. */
   keys: channel.Key[];
+  /** Edits the name that the menu opened over. Absent where no name can be edited. */
+  editName?: Menu.EditName;
 }
 
 /** Renders the context menu of channels. */

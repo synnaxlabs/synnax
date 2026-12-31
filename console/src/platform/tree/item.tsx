@@ -21,7 +21,7 @@ import type { FC, ReactElement, ReactNode } from "react";
 import { CSS } from "@/platform/css";
 import type { Children } from "@/platform/tree/children";
 import { MatchGroup, useHighlight } from "@/platform/tree/search";
-import type { AskName, ContextMenu, Menu, Resource } from "@/platform/tree/types";
+import type { ContextMenu, EditName, Menu, Resource } from "@/platform/tree/types";
 
 // ItemProps are the props the Tree passes to a resource type's Item. The Item owns its
 // own icon and double-click behavior, so neither is threaded through here.
@@ -149,8 +149,8 @@ export interface OnDropProps {
 }
 
 export interface OnRenameProps {
-  /** Asks for the new name. Defaults to an edit of the name in the tree. */
-  askName?: AskName;
+  /** Edits the name. Defaults to an edit of the name in the tree. */
+  editName?: EditName;
   children: (onRename: (resource: Resource) => void) => ReactNode;
 }
 
@@ -187,7 +187,7 @@ export interface CreateItemParams {
   icon?: Icon.ReactElement | ((resource: Resource) => Icon.ReactElement);
   useOnSelect?: () => (resource: Resource) => void;
   /** Returns the handler that renames, in place by default. Cmd+E in a tree runs it. */
-  useRename?: (askName?: AskName) => (resource: Resource) => void;
+  useRename?: (editName?: EditName) => (resource: Resource) => void;
   /** Lists the children of a node of this type. */
   children?: Children;
   /** Whether a node of this type expands. Defaults to whether it lists children. */
@@ -259,8 +259,8 @@ export const createItem = ({
     const onSelect = useSelect();
     return children(onSelect);
   };
-  const OnRename = ({ askName, children }: OnRenameProps): ReactNode => {
-    const onRename = useOnRename(askName);
+  const OnRename = ({ editName, children }: OnRenameProps): ReactNode => {
+    const onRename = useOnRename(editName);
     return children(onRename);
   };
   const useItemDrop = useDrop ?? (() => drop);

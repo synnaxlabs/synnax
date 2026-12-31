@@ -192,6 +192,7 @@ export const Header = ({ range }: HeaderProps): ReactElement => {
     mode: canEdit ? "normal" : "preview",
   });
   const plot = Range.useAddToNewPlot();
+  const nameRef = RecordPage.useNameRef();
   return (
     <Form.Form<typeof Ranger.formSchema> {...form}>
       <RecordPage.Header
@@ -227,6 +228,7 @@ export const Header = ({ range }: HeaderProps): ReactElement => {
           showLabel={false}
           className={CSS.BE("record-page", "name")}
           inputProps={{
+            ref: nameRef,
             variant: "text",
             level: "h1",
             placeholder: "Name",

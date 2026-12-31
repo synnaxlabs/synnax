@@ -13,6 +13,7 @@ import { strings } from "@synnaxlabs/x";
 import {
   type KeyboardEvent,
   type ReactElement,
+  type SyntheticEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -41,6 +42,9 @@ export type EditableProps = Omit<TextProps<"p">, "children" | "onChange"> &
     outline?: boolean;
     /** The most characters the field takes. Typed or pasted text past it is dropped. */
     maxLength?: number;
+    /** Whether the keys and clicks of an edit stay in the field, for a name inside an
+     * element that acts on them, such as a button. Defaults to false. */
+    isolated?: boolean;
   };
 
 const NOMINAL_EXIT_KEYS = ["Escape", "Enter"];
@@ -179,6 +183,7 @@ export const Editable = ({
   style,
   outline = true,
   maxLength,
+  isolated = false,
   onInput,
   highlight,
   ...rest
@@ -283,7 +288,12 @@ export const Editable = ({
     }
   };
 
+  const isolate = (e: SyntheticEvent): void => {
+    if (isolated && editable) e.stopPropagation();
+  };
+
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    isolate(e);
     if (ref.current == null) return;
     triggerReflow(ref.current);
     if (!editable || !NOMINAL_EXIT_KEYS.includes(e.key)) return;
@@ -298,7 +308,10 @@ export const Editable = ({
     if (document.activeElement === el) el.blur();
   };
 
-  const handleKeyUp = (e: KeyboardEvent<HTMLDivElement>): void => e.preventDefault();
+  const handleKeyUp = (e: KeyboardEvent<HTMLDivElement>): void => {
+    isolate(e);
+    e.preventDefault();
+  };
 
   useLayoutEffect(() => {
     if (ref.current == null || !editable) return;
@@ -365,6 +378,7 @@ export const Editable = ({
       }}
       onKeyDown={handleKeyDown}
       onKeyUp={handleKeyUp}
+      onClick={isolate}
       onInput={(e) => {
         if (maxLength != null && !e.nativeEvent.isComposing)
           dropOverflow(e.currentTarget, maxLength);

@@ -20,6 +20,7 @@ export * from "@/select/Label";
 export * from "@/select/List";
 export * from "@/select/Multiple";
 export * from "@/select/MultipleTrigger";
+export { type NameEdit, NameEditor } from "@/select/NameEditor";
 export { useKeyboard } from "@/select/scope";
 export * from "@/select/Search";
 export * from "@/select/Simple";

@@ -94,7 +94,7 @@ const withDefaults = <P extends { className?: string }>(
 const useChannelMenu = (): Menu.ContextMenuProps["menu"] => {
   const menu = useMenu();
   if (menu == null) return undefined;
-  return ({ keys }) => menu({ keys: keys.map(Number) });
+  return ({ keys, editName }) => menu({ keys: keys.map(Number), editName });
 };
 
 const ChannelTag = (props: Select.MultipleTagProps<channel.Key>): ReactElement => {

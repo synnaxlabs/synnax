@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { resource, Synnax } from "@synnaxlabs/client";
+import type { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import type { destructor } from "@synnaxlabs/x";
@@ -86,12 +87,9 @@ export interface ContextMenuProps extends BaseProps {
 
 export interface ContextMenu extends FC<ContextMenuProps> {}
 
-/**
- * Asks the user for a new name of a resource. It resolves to null when the resource
- * keeps its name.
- */
-export interface AskName {
-  (id: resource.ID, name: string): Promise<string | null>;
+/** Edits the name of a resource, and saves what the user commits. */
+export interface EditName {
+  (name: string, save: LyraMenu.SaveName): Promise<void>;
 }
 
 export interface MenuProps {

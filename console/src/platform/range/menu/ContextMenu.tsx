@@ -41,8 +41,10 @@ export interface ContextMenuProps {
   primaryMenuItems?: ReactNode;
   /** Items the menu leaves out because the primary items of the surface do the same. */
   replacedItems?: readonly MenuItemKey[];
-  /** Edits the name of the range in place. Without it, Rename opens a dialog. */
+  /** Edits the name of the range in place, in a surface with its own edit. */
   onRename?: (range: ranger.Range) => void;
+  /** Edits the name that the menu opened over. Without either, Rename opens a dialog. */
+  editName?: Menu.EditName;
   /** Starts a child of the range in place. Without it, the create form opens. */
   onStartChild?: (range: ranger.Range) => void;
   /** Stops a running range and starts the one after it. Without it, Next is absent. */
@@ -61,6 +63,7 @@ export const ContextMenu = ({
   primaryMenuItems,
   replacedItems = NO_ITEMS,
   onRename,
+  editName,
   onStartChild,
   onNext,
   onDownload,
@@ -87,8 +90,8 @@ export const ContextMenu = ({
     description: "Deleting a range also deletes its child ranges.",
   });
   const { update: del } = Ranger.useDelete();
-  const { update: rename } = Ranger.useRename();
-  const askName = Modals.useAskName("Range");
+  const { updateAsync: update } = Ranger.useRename();
+  const rename = Modals.useEditName("Range", editName);
   const now = useNow(() => null);
   const inStage = (stage: ranger.Stage) =>
     ranges.filter((r) => Ranger.getStage(r.timeRange, now) === stage);
@@ -102,10 +105,10 @@ export const ContextMenu = ({
     }, "Failed to delete range");
   const handleRename = (range: ranger.Range) => {
     if (onRename != null) return onRename(range);
-    handleError(async () => {
-      const name = await askName(range.name);
-      if (name != null) rename({ key: range.key, name });
-    }, `Failed to rename ${range.name}`);
+    handleError(
+      () => rename(range.name, (name) => update({ key: range.key, name })),
+      `Failed to rename ${range.name}`,
+    );
   };
   const handleDownload = () => {
     if (onDownload != null) return onDownload(ranges);

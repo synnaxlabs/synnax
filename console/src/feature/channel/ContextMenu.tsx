@@ -36,8 +36,10 @@ export interface ContextMenuProps {
   primaryMenuItems?: ReactNode;
   /** Items the menu leaves out because the primary items of the surface do the same. */
   replacedItems?: readonly MenuItemKey[];
-  /** Edits the name of the channel in place. Without it, Rename opens a dialog. */
+  /** Edits the name of the channel in place, in a surface with its own edit. */
   onRename?: (record: channel.Channel) => void;
+  /** Edits the name that the menu opened over. Without either, Rename opens a dialog. */
+  editName?: Menu.EditName;
   /** Items the surface adds after Rename, such as Move to new folder in a tree. */
   editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and link items. */
@@ -52,6 +54,7 @@ export const ContextMenu = ({
   primaryMenuItems,
   replacedItems = NO_ITEMS,
   onRename,
+  editName,
   editMenuItems,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
@@ -66,20 +69,23 @@ export const ContextMenu = ({
   const ids = channel.resourceID(keys);
   const canUpdate = Access.useUpdateGranted(ids);
   const canDelete = Access.useDeleteGranted(ids);
-  const { rename } = Tree.useMenuCommands();
+  const { rename: renameCommand } = Tree.useMenuCommands();
   const openCalculated = Channel.useCalculatedModal();
   const openInProject = Panel.useOpenInProject();
   const canOpenTab = Panel.useCanOpenTab() === true;
   const plan = Impact.useDialog();
-  const askName = Modals.useAskName("Channel");
+  const rename = Modals.useEditName("Channel", editName);
   const handleError = Status.useErrorHandler();
   const handleRename = (ch: channel.Channel) => {
     if (onRename != null) return onRename(ch);
-    handleError(async () => {
-      const name = await askName(ch.name);
-      if (name == null) return;
-      await plan({ change: impact.renameChannel(ch.key, name), names: [ch.name] });
-    }, `Failed to rename ${ch.name}`);
+    handleError(
+      () =>
+        rename(ch.name, async (name) => {
+          const change = impact.renameChannel(ch.key, name);
+          return (await plan({ change, names: [ch.name] })) != null;
+        }),
+      `Failed to rename ${ch.name}`,
+    );
   };
   // A click on empty space, or channels that still load, leave nothing to act on.
   if (channels.length === 0)
@@ -126,7 +132,10 @@ export const ContextMenu = ({
               </Menu.Item>
             )}
           {single != null && !single.builtin && !replacedItems.includes("rename") && (
-            <Base.RenameItem onClick={() => handleRename(single)} shortcut={rename} />
+            <Base.RenameItem
+              onClick={() => handleRename(single)}
+              shortcut={renameCommand}
+            />
           )}
           {movable.length > 0 && <Channel.MoveToFolder channels={movable} />}
           <Impact.MoveToTierItem ids={ids} />
