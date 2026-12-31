@@ -26,7 +26,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { User } from "@/feature/user";
@@ -228,6 +228,20 @@ describe("User.Members", () => {
       await search(u.name);
       const member = await findMember(u.name);
       expect(await member.findByText("Invited")).toBeTruthy();
+      expect(member.queryByText("Cannot log in")).toBeNull();
+    });
+
+    it("should say why the logins are missing after a failed read", async () => {
+      const u = await createBare();
+      const as = createTestClient();
+      vi.spyOn(as.auth.oidc.invites, "retrieve").mockRejectedValue(
+        new Error("no connection"),
+      );
+      await renderMembers(as);
+      expect(await screen.findByText("Failed to retrieve logins")).toBeTruthy();
+      expect(screen.getByText("no connection")).toBeTruthy();
+      await search(u.name);
+      const member = await findMember(u.name);
       expect(member.queryByText("Cannot log in")).toBeNull();
     });
 

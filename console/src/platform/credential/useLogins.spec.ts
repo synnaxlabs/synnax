@@ -58,7 +58,9 @@ describe("useLogins", () => {
       providers: [GOOGLE],
       links: [createLink(key, GOOGLE.issuer)],
     });
-    await waitFor(() => expect(result.current(key)?.methods).toEqual(["Google"]));
+    await waitFor(() =>
+      expect(result.current.loginOf(key)?.methods).toEqual(["Google"]),
+    );
   });
 
   it("should leave out an account of a provider that the Core dropped", async () => {
@@ -68,7 +70,7 @@ describe("useLogins", () => {
       providers: [GOOGLE],
       links: [createLink(key, "https://old.example.com")],
     });
-    await waitFor(() => expect(result.current(key)?.methods).toEqual([]));
+    await waitFor(() => expect(result.current.loginOf(key)?.methods).toEqual([]));
   });
 
   it("should name a provider once for two accounts", async () => {
@@ -79,7 +81,9 @@ describe("useLogins", () => {
       providers: [GOOGLE, other],
       links: [createLink(key, GOOGLE.issuer), createLink(key, other.issuer)],
     });
-    await waitFor(() => expect(result.current(key)?.methods).toEqual(["Google"]));
+    await waitFor(() =>
+      expect(result.current.loginOf(key)?.methods).toEqual(["Google"]),
+    );
   });
 
   it("should count every account when the providers cannot be read", async () => {
@@ -89,6 +93,8 @@ describe("useLogins", () => {
       methodsFailed: true,
       links: [createLink(key, GOOGLE.issuer)],
     });
-    await waitFor(() => expect(result.current(key)?.methods).toEqual(["Provider"]));
+    await waitFor(() =>
+      expect(result.current.loginOf(key)?.methods).toEqual(["Provider"]),
+    );
   });
 });

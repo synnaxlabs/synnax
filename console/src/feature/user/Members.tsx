@@ -15,6 +15,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Flux, User } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
@@ -196,18 +197,23 @@ export const Members = (): ReactElement => {
     pageSize: 100,
   });
   const openRegister = PlatformUser.useRegisterModal();
-  const loginOf = Credential.useLogins();
+  const { loginOf, failure } = Credential.useLogins();
   const canCreate = PlatformUser.useRegisterGranted();
   return (
-    <Collection.Table<user.Key, user.User>
-      list={list}
-      columns={COLUMNS}
-      noun="users"
-      menu={menu}
-      createLabel={canCreate ? "Register user" : undefined}
-      onCreate={() => openRegister()}
-    >
-      {({ key, ...p }) => <Member key={key} login={loginOf(p.itemKey)} {...p} />}
-    </Collection.Table>
+    <Flex.Box y gap="medium">
+      {failure != null && (
+        <Status.Summary level="small" center={false} status={failure} />
+      )}
+      <Collection.Table<user.Key, user.User>
+        list={list}
+        columns={COLUMNS}
+        noun="users"
+        menu={menu}
+        createLabel={canCreate ? "Register user" : undefined}
+        onCreate={() => openRegister()}
+      >
+        {({ key, ...p }) => <Member key={key} login={loginOf(p.itemKey)} {...p} />}
+      </Collection.Table>
+    </Flex.Box>
   );
 };
