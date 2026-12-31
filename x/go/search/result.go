@@ -37,9 +37,8 @@ type Result[K comparable] struct {
 // match, and the ranks of one term compare between indexes.
 func (r Result[K]) Ranks() []uint32 { return r.ranks }
 
-// Partial returns, for each of Keys in the same order, whether its entry lacks a word
-// of
-// the term in its primary and secondary text together.
+// Partial returns, in the order of Keys, whether each entry lacks a word of the term in
+// its primary and secondary text together.
 func (r Result[K]) Partial() []bool {
 	partial := make([]bool, len(r.Keys))
 	if r.complete {
