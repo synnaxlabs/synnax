@@ -197,8 +197,7 @@ func (s *Service) openTasks(
 }
 
 // readLadder returns the ladder of the read configs, which defers the fit of each
-// config
-// that it decodes.
+// config that it decodes.
 func readLadder() imex.Ladder[ReadConfig] {
 	ladder := versions.ReadConfigLadder
 	ladder.Decode = func(
