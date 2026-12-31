@@ -114,7 +114,11 @@ func (s *Service) ConvertCalls(
 	if !ok {
 		return Calls{}, nil
 	}
+	// A file gives a text with no document.
+	src = withDocument(src)
+	b.Source.Variant = src
 	if automation, ok := a.Variant.(AutomationArc); ok {
+		automation.Base = b
 		root, r := s.storedRoot(tx, b)
 		program, err := s.compileWith(ctx, root, automation)
 		if r.err != nil {

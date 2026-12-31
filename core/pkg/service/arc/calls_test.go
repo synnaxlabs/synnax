@@ -95,7 +95,7 @@ var _ = Describe("ConvertCalls", func() {
 		tag := rand.Text()
 		chs := []channel.Channel{
 			{Name: "convert_x_" + tag, Virtual: true, DataType: telem.Float32T},
-			{Name: "convert_high_" + tag, Virtual: true, DataType: telem.Uint8T},
+			{Name: "convert_high_" + tag, Virtual: true, DataType: telem.BooleanT},
 		}
 		createChannels(ctx, chs)
 		x, high = chs[0], chs[1]
