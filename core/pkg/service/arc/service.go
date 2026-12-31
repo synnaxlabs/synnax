@@ -224,11 +224,11 @@ type Service struct {
 	// drifts stores what changed in each deployed automation since its deploy.
 	drifts *gorp.Table[drift.Key, *drift.Record]
 	// params returns the channel params of each standard flow function.
-	params func() channelParams
+	params      func() channelParams
 	channelRefs channelReferences
-	closer xio.MultiCloser
-	guard  lifetime.Guard
-	cfg    ServiceConfig
+	closer      xio.MultiCloser
+	guard       lifetime.Guard
+	cfg         ServiceConfig
 	// folders stores the folders below root.
 	folders *folder.Table
 	// root is the folder that holds every Arc.
