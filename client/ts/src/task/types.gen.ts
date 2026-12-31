@@ -331,14 +331,26 @@ export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
 export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
-const readConfigZSchema = persistConfigZ.extend({
-  sampleRate: z.number().gt(0).max(1000000000).default(10),
-  streamRate: z.number().min(0).max(1000000000).default(5),
-});
+const readConfigZSchema = persistConfigZ
+  .extend({
+    sampleRate: z.number().gt(0).max(1000000000).default(10),
+    streamRate: z.number().min(0).max(1000000000).default(5),
+  })
+  .check(zod.fitDefaults("streamRate", "sampleRate"));
 type ReadConfigZSchema = typeof readConfigZSchema;
 export interface ReadConfigZ extends ReadConfigZSchema {}
 export const readConfigZ: ReadConfigZ = readConfigZSchema;
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}
+
+/**
+ * Adds an issue when streamRate is above sampleRate.
+ * The schema does not, since a stored value can break the rule.
+ */
+export const validateReadConfigStreamRate = zod.atMost(
+  "streamRate",
+  "sampleRate",
+  "Stream rate must be less than or equal to the sample rate",
+);
 
 export const resourceID = resource.createIDFactory<Key>("task");
 export const TYPE_RESOURCE_ID = resourceID("");

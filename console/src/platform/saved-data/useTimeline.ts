@@ -52,6 +52,8 @@ export interface TimelineParams {
   ranges: DrawnRange[];
   /** The stretches of time to measure apart, in order of time. */
   pieces: Piece[];
+  /** Loads the bars again when it changes. */
+  revision?: string;
 }
 
 /** What a {@link Timeline} draws, and where. */
@@ -106,6 +108,7 @@ export const useTimeline = ({
   focus,
   ranges,
   pieces,
+  revision,
 }: TimelineParams): TimelineState => {
   const client = Synnax.use();
   const all = viewFor(stored);
@@ -130,6 +133,7 @@ export const useTimeline = ({
       ? null
       : `${channels.join()} ${keyOf(view)} ${width} ${parts}`,
     async () => await loadBars(client!, channels, view, width, pieces),
+    { revision },
   );
   const bars = (loaded.value?.bars ?? NO_BARS).filter(
     ({ start, end }) => end > view.start && start < view.end,

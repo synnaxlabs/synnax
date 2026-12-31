@@ -42,6 +42,7 @@ import { project } from "@/project";
 // sends a cleared group or project as null.
 const documentZ = z.object({
   name: z.string(),
+  handle: z.string(),
   group: zod.nullToUndefined(group.keyZ),
   project: zod.nullToUndefined(project.keyZ),
 });
