@@ -146,5 +146,17 @@ describe("EtherCAT.Slave.SELECT_SOURCE", async () => {
       );
       expect((await findDialogTrigger()).textContent).not.toContain(other.name);
     });
+
+    it("should not highlight or change for a slave of another master alone", async () => {
+      const first = await createSlave(client, master);
+      const other = await createSlave(client, await createMaster(client, rack.key));
+      await renderSelect(vi.fn(), [{ device: first.key }], haulItems(other));
+      const before = (await findDialogTrigger()).textContent;
+      await startDrag();
+      const trigger = await findDialogTrigger();
+      await waitFor(() => expect(dropHighlight(trigger)).toBe("none"));
+      await act(async () => fireDragEvent(trigger, "drop", CURSOR));
+      expect((await findDialogTrigger()).textContent).toBe(before);
+    });
   });
 });
