@@ -490,21 +490,24 @@ describe("auth guard", () => {
     it.each([
       ["login", "Failed to log in"],
       ["invite", "Failed to redeem invite code"],
-    ])("should say over an open session that the %s failed", async (purpose, message) => {
-      const { statuses } = await renderReturn(CONNECTED, TYPED, null, {
-        purpose,
-        error: "server_error",
-      });
-      await waitFor(() =>
-        expect(statuses()).toEqual([
-          expect.objectContaining({
-            variant: "error",
-            message,
-            description: expect.stringContaining("server_error"),
-          }),
-        ]),
-      );
-    });
+    ])(
+      "should say over an open session that the %s failed",
+      async (purpose, message) => {
+        const { statuses } = await renderReturn(CONNECTED, TYPED, null, {
+          purpose,
+          error: "server_error",
+        });
+        await waitFor(() =>
+          expect(statuses()).toEqual([
+            expect.objectContaining({
+              variant: "error",
+              message,
+              description: expect.stringContaining("server_error"),
+            }),
+          ]),
+        );
+      },
+    );
   });
 
   describe("an invite's return", () => {
