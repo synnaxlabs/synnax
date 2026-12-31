@@ -214,7 +214,8 @@ const createPlot = (
     store,
     joins,
     onWait: (indexes) => joiner.wake(indexes),
-    openStreamer: async (config) => core.openStreamer(config),
+    openStreamer: async (config, { onMissed }) =>
+      core.openStreamer({ ...config, onMissed }),
     removalDelay: TimeSpan.ZERO,
     breaker: BREAKER,
   });

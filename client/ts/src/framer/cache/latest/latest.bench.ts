@@ -42,7 +42,8 @@ const createCore = () => {
     store,
     joins: new join.Joins(store),
     onWait: () => {},
-    openStreamer: async (config) => core.openStreamer(config),
+    openStreamer: async (config, { onMissed }) =>
+      core.openStreamer({ ...config, onMissed }),
     removalDelay: TimeSpan.ZERO,
   });
   const props: cacheLatest.Props = {

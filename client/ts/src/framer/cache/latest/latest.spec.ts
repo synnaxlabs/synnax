@@ -83,7 +83,7 @@ const createLatest = ({
     onWait: () => {},
     openStreamer: async (config, hooks) => {
       onMissed = hooks.onMissed;
-      return core.openStreamer(config);
+      return core.openStreamer({ ...config, onMissed });
     },
     removalDelay: TimeSpan.ZERO,
   });
