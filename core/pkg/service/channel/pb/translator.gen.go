@@ -510,6 +510,9 @@ func WhereToPB(r channel.Where) (*Where, error) {
 		}
 		pb.Devices = &ResourceIdList{Values: vals}
 	}
+	if r.Global != nil {
+		pb.Global = r.Global
+	}
 	return pb, nil
 }
 
@@ -655,6 +658,9 @@ func WhereFromPB(pb *Where) (channel.Where, error) {
 			return channel.Where{}, err
 		}
 		r.Devices = xpb.ListValues(vals)
+	}
+	if pb.Global != nil {
+		r.Global = pb.Global
 	}
 	return r, nil
 }

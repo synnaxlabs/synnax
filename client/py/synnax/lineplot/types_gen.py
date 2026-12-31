@@ -203,7 +203,7 @@ class Line(BaseModel):
 
 
 class Rule(BaseModel):
-    """Is a horizontal or vertical annotation line drawn over the plot.
+    """Is a horizontal or vertical line drawn over the plot.
 
     Attributes:
         key: Is the unique rule identifier within the line plot.
@@ -448,7 +448,7 @@ class LinePlot(BaseModel):
         axes: Bundles per-axis configuration.
         lines: Holds per-line styling and reduction configuration. Each entry styles one
             y-channel across every range the plot shows.
-        rules: Holds annotation rules drawn over the plot.
+        rules: Holds the rules drawn over the plot.
         group: Is the group the line plot sits in, if any.
         project: Is the project that holds the line plot.
     """

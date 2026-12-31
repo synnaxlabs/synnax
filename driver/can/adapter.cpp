@@ -72,13 +72,13 @@ check_modes(const synnax::can::bus::Bus &bus, const bool fd, const bool listen_o
     if (bus.fd.has_value() && !fd)
         return x::errors::Error(
             transport::CONFIG_ERROR,
-            describe(bus.adapter) +
+            "Interface " + describe(bus.adapter) +
                 " has no CAN FD, but the bus uses CAN FD. Turn off CAN FD on the bus."
         );
     if (bus.listen_only && !listen_only)
         return x::errors::Error(
             transport::CONFIG_ERROR,
-            describe(bus.adapter) +
+            "Interface " + describe(bus.adapter) +
                 " has no listen-only mode, but the bus is listen-only. Turn off "
                 "listen-only on the bus."
         );
@@ -96,8 +96,8 @@ x::errors::Error
 unreachable_data_bitrate(const std::string &name, const std::uint32_t bitrate) {
     return x::errors::Error(
         transport::CONFIG_ERROR,
-        name + " cannot run its CAN FD data phase at " + std::to_string(bitrate) +
-            " bit/s. Change the data bitrate of the bus."
+        "Interface " + name + " cannot run its CAN FD data phase at " +
+            std::to_string(bitrate) + " bit/s. Change the data bitrate of the bus."
     );
 }
 
@@ -113,8 +113,9 @@ wrong_backend(const synnax::can::bus::Bus &bus, const std::string &opens) {
 x::errors::Error queue_full(const std::string &name) {
     return x::errors::Error(
         transport::UNREACHABLE_ERROR,
-        name + " cannot queue more frames. Check that another node on the bus "
-               "acknowledges frames, and that its bitrate matches the bus."
+        "Interface " + name +
+            " cannot queue more frames. Check that another node on the bus "
+            "acknowledges frames, and that its bitrate matches the bus."
     );
 }
 }

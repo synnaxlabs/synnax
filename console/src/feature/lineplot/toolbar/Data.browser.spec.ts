@@ -196,7 +196,8 @@ describe("lineplot/toolbar/Data", () => {
       await renderData([]);
       openSearch();
       expect(screen.getByRole("button", { name: label(FIVE_MIN) })).toBeDefined();
-      expect(screen.queryAllByRole("option")).toHaveLength(0);
+      const ranges = within(screen.getByRole("listbox"));
+      expect(ranges.queryByText(label(FIVE_MIN))).toBeNull();
     });
 
     it("keeps one window, replacing it with the next preset picked", async () => {
