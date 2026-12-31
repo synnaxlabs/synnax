@@ -122,9 +122,10 @@ func (d *Deletes) Add(key channel.Key, tr telem.TimeRange, end telem.TimeStamp) 
 }
 
 // AddKept adds samples of the channel with key in tr that this Core has no more, and
-// that the other Core keeps. It does the rest as Add does. A copy that gets averages or
-// extremes can still change: the value of a group that lost some of its samples follows
-// what this Core has left of it.
+// that the other Core keeps. It does the rest as Add does. The value of a group that
+// lost
+// only some of its samples stays there too, until new samples fill that group here. It
+// is then the value of what this Core has.
 func (d *Deletes) AddKept(
 	key channel.Key,
 	tr telem.TimeRange,
