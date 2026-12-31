@@ -32,7 +32,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctls "github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/errors"
 	xnet "github.com/synnaxlabs/x/net"
@@ -387,7 +386,7 @@ func (s *Service) reach(
 	if err != nil {
 		return nil, err
 	}
-	theirs, err := checkRelease(ctx, client, p.link.Load().Name, version.Get())
+	theirs, err := checkRelease(ctx, client, p.link.Load().Name, s.cfg.Version)
 	if theirs.NodeVersion != "" {
 		p.version = &theirs.NodeVersion
 	}

@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
@@ -85,6 +86,11 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to xtime.Real.
 	Clock xtime.Clock
+	// Version is the release of this Core. A link to a Core of another minor release
+	// passes only an update.
+	//
+	// [OPTIONAL] - Defaults to the version of the build.
+	Version string
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL]
@@ -106,6 +112,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.PlaintextServed = override.Nil(c.PlaintextServed, other.PlaintextServed)
 	c.Clock = override.Nil(c.Clock, other.Clock)
+	c.Version = override.String(c.Version, other.Version)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -152,7 +159,7 @@ type Service struct {
 // OpenService opens a Service. The service must be closed by calling Close.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{
-		PlaintextServed: new(false), Clock: xtime.Real,
+		PlaintextServed: new(false), Clock: xtime.Real, Version: version.Get(),
 	}, cfgs...)
 	if err != nil {
 		return nil, err

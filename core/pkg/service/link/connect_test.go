@@ -221,7 +221,7 @@ func openCore(
 	clock := &gatedClock{Clock: timetestutil.NewClock(time.Now())}
 	cfg := link.ServiceConfig{
 		DB: db, Status: stat, Access: acc.RBAC, Clock: clock,
-		PlaintextServed: new(true),
+		PlaintextServed: new(true), Version: version.Get(),
 	}
 	for _, c := range cfgs {
 		cfg = cfg.Override(c)
@@ -240,7 +240,7 @@ func openCore(
 		hold:     make(chan struct{}),
 		held:     make(chan struct{}, 1),
 	}
-	c.version.Store(new(version.Get()))
+	c.version.Store(&cfg.Version)
 	c.cluster = uuid.New()
 	c.token.Store(new("none"))
 	Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1072,12 +1072,23 @@ var _ = Describe("Connections", func() {
 				b.version.Store(new("9.41.0"))
 				key := a.answer(ctx)
 				a.keep()
-				toA := b.dial(ctx, a, "Core A", true)
+				b.dial(ctx, a, "Core A", true)
 				b.keep()
 				Eventually(a.statusOf).WithArguments(ctx, key).
 					Should(passOnlyUpdate("Core B"))
-				By("Saying on the other side which Core is behind")
-				Eventually(b.statusOf).WithArguments(ctx, toA).Should(SatisfyAll(
+				Expect(a.get(ctx, key, "/name")).Error().
+					To(MatchError(ContainSubstring("Core B runs 9.41.0")))
+			})
+
+			It("Should say on each side which Core is behind", func(ctx SpecContext) {
+				newer := openCore(ctx, "Core B", link.ServiceConfig{Version: "9.41.0"})
+				toNewer := a.answer(ctx)
+				a.keep()
+				toA := newer.dial(ctx, a, "Core A", true)
+				newer.keep()
+				Eventually(a.statusOf).WithArguments(ctx, toNewer).
+					Should(passOnlyUpdate("Core B"))
+				Eventually(newer.statusOf).WithArguments(ctx, toA).Should(SatisfyAll(
 					HaveField("Variant", status.VariantWarning),
 					HaveField("Message", "Needs an update"),
 					HaveField("Description", HavePrefix(
@@ -1085,8 +1096,6 @@ var _ = Describe("Connections", func() {
 					)),
 					HaveField("Details.State", link.StateOtherRelease),
 				))
-				Expect(a.get(ctx, key, "/name")).Error().
-					To(MatchError(ContainSubstring("Core B runs 9.41.0")))
 			})
 
 			It("Should take each call again after its update", func(ctx SpecContext) {

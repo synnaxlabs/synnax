@@ -11,6 +11,7 @@ package http_test
 
 import (
 	"net/http"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -86,12 +87,20 @@ var _ = Describe("The role of a managing Core", func() {
 		_, personKey := central.createUser(ctx, "Alice", here)
 		login := logIn(central, personKey)
 		Eventually(func(g Gomega) {
-			refused = refusal(g, postJSON(
-				central.server.Config.Handler,
-				"/api/v1/link/"+key.String()+"/installation/update",
-				login,
-				map[string]string{"version": "99.0.0"},
-			))
+			req, err := http.NewRequestWithContext(
+				ctx, http.MethodPost,
+				central.server.URL+"/api/v1/link/"+key.String()+"/installation/update",
+				strings.NewReader(`{"version":"99.0.0"}`),
+			)
+			g.Expect(err).ToNot(HaveOccurred())
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json")
+			req.Header.Set("Authorization", login["Authorization"])
+			// A recorder cannot answer while it still reads the call, which a link
+			// needs.
+			res, err := httptestutil.Send(central.server.Client().Do, req)
+			g.Expect(err).ToNot(HaveOccurred())
+			refused = refusal(g, res)
 			g.Expect(refused).ToNot(MatchError(link.ErrDown))
 		}, "15s").Should(Succeed())
 		return refused
