@@ -1,0 +1,268 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { link } from "@synnaxlabs/client/link/internal";
+import { Button } from "@synnaxlabs/lyra/button";
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Modal } from "@synnaxlabs/lyra/modal";
+import { Nav } from "@synnaxlabs/lyra/nav";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Status } from "@synnaxlabs/lyra/status";
+import { Text } from "@synnaxlabs/lyra/text";
+import { Synnax } from "@synnaxlabs/pluto";
+import { errors } from "@synnaxlabs/x";
+import { type ReactElement, useState } from "react";
+
+import {
+  canUpdate,
+  describePlanned,
+  describeProgress,
+} from "@/feature/core-link/update";
+import { Modals } from "@/platform/modals";
+import { Version } from "@/platform/version";
+
+interface PlanProps {
+  cores: link.PlannedCore[];
+  version: string;
+  /** The keys of the Cores that the person leaves out. */
+  left: string[];
+  onLeave: (left: string[]) => void;
+}
+
+/** Lists each Core with what the update does to it, in the order of the update. */
+const Plan = ({ cores, version, left, onLeave }: PlanProps): ReactElement => (
+  <Flex.Box y gap="medium" role="group" aria-label="Cores to update">
+    {cores.map((core) => {
+      const { message, description } = describePlanned(core, version);
+      const can = canUpdate(core, version);
+      return (
+        <Modals.ConfirmCheckbox
+          key={core.key}
+          label={message}
+          description={description}
+          disabled={!can}
+          value={can && !left.includes(core.key)}
+          onChange={(update) =>
+            onLeave(
+              update ? left.filter((key) => key !== core.key) : [...left, core.key],
+            )
+          }
+        />
+      );
+    })}
+  </Flex.Box>
+);
+
+interface ProgressProps {
+  progress: link.CoreProgress[];
+  version: string;
+}
+
+/** Lists where each Core is in the update. */
+const Progress = ({ progress, version }: ProgressProps): ReactElement => (
+  <Flex.Box el="ul" y gap="medium" aria-label="Progress">
+    {progress.map((core) => (
+      <Flex.Box el="li" y gap="tiny" key={core.core.key}>
+        <Text.Text weight={450}>{core.core.name}</Text.Text>
+        <Status.Summary level="small" {...describeProgress(core, version)} />
+      </Flex.Box>
+    ))}
+  </Flex.Box>
+);
+
+/** Says how the order ended. */
+const describeEnd = (
+  progress: link.CoreProgress[],
+  isStopped: boolean,
+  version: string,
+): string => {
+  const at = progress.find(({ stage }) => stage !== "done");
+  if (at == null) return `Every Core in this update has ${Version.format(version)}`;
+  const { name } = at.core;
+  if (at.stage === "stopped") return `The update stopped at ${name}`;
+  if (isStopped && at.stage !== "waiting")
+    return `${name} finishes its update by itself`;
+  return `The update stopped before ${name}`;
+};
+
+export interface UpdateModalParams {
+  /** The release to update to. */
+  version: string;
+}
+
+type Phase = "plan" | "update" | "end";
+
+const Update = ({
+  close,
+  version,
+}: Modals.ContentProps<UpdateModalParams, void>): ReactElement => {
+  const client = Synnax.use();
+  const [attempt, setAttempt] = useState(0);
+  const [cores, setCores] = useState<link.PlannedCore[] | null>(null);
+  const [left, setLeft] = useState<string[]>([]);
+  const [error, setError] = useState<Error | null>(null);
+  const [phase, setPhase] = useState<Phase>("plan");
+  const [progress, setProgress] = useState<link.CoreProgress[]>([]);
+  const [controller, setController] = useState<AbortController | null>(null);
+  const [isStopped, setIsStopped] = useState(false);
+  Modals.useBusy(phase === "update");
+  Modals.usePending(cores == null && error == null);
+
+  useAsyncEffect(
+    async (signal) => {
+      if (client == null || signal.aborted) return;
+      try {
+        const planned = await link.planUpdate(client, version);
+        if (signal.aborted) return;
+        setCores(planned);
+        setError(null);
+      } catch (e) {
+        if (!signal.aborted) setError(errors.fromUnknown(e));
+      }
+    },
+    // The client changes when this Core comes back, and that must not plan again.
+    [client == null, version, attempt],
+  );
+
+  const included = (cores ?? []).filter(
+    (core) => canUpdate(core, version) && !left.includes(core.key),
+  );
+
+  const update = async (): Promise<void> => {
+    if (client == null) return;
+    const stop = new AbortController();
+    setController(stop);
+    setIsStopped(false);
+    setError(null);
+    setPhase("update");
+    try {
+      const ended = await link.updateInOrder({
+        client,
+        cores: included,
+        version,
+        onChange: setProgress,
+        signal: stop.signal,
+      });
+      setProgress(ended);
+    } catch (e) {
+      setError(errors.fromUnknown(e));
+    }
+    setPhase("end");
+  };
+
+  const release = Version.format(version);
+  const checkAgain = (): void => {
+    setCores(null);
+    setError(null);
+    setProgress([]);
+    setPhase("plan");
+    setAttempt((prev) => prev + 1);
+  };
+
+  let message: string;
+  let description: string;
+  if (phase === "plan") {
+    message = `Update your Cores to ${release}?`;
+    description =
+      "They update one at a time, from the top. The update stops at the first Core that is not well after it. Each Core backs up its settings, users, and channels first. If its update fails, its earlier release comes back by itself.";
+  } else if (phase === "update") {
+    message = `Updating to ${release}`;
+    description = "Keep this window open. Without it, no other Core starts.";
+  } else {
+    message = describeEnd(progress, isStopped, version);
+    const waiting = progress.filter(({ stage }) => stage === "waiting").length;
+    description =
+      waiting === 0
+        ? ""
+        : "The Cores that wait keep their release. Check again to go on from here.";
+  }
+
+  return (
+    <Modal.Frame>
+      <Modal.Header icon={<Icon.Download />}>Update Cores</Modal.Header>
+      <Modal.Body gap="medium">
+        <Text.Text level="h3" weight={450}>
+          {message}
+        </Text.Text>
+        {description.length > 0 && <Text.Text weight={450}>{description}</Text.Text>}
+        {error != null && (
+          <Status.Summary
+            variant="error"
+            message={phase === "plan" ? "Failed to read the Cores" : "The update ended"}
+            description={error.message}
+          />
+        )}
+        {phase === "plan" && cores == null && error == null && (
+          <Status.Summary variant="loading" message="Reading each Core" />
+        )}
+        {phase === "plan" && cores != null && (
+          <Plan cores={cores} version={version} left={left} onLeave={setLeft} />
+        )}
+        {phase !== "plan" && <Progress progress={progress} version={version} />}
+      </Modal.Body>
+      <Modal.Footer>
+        <Nav.Bar.End x align="center">
+          {phase === "update" ? (
+            <Button.Button
+              variant="outlined"
+              disabled={isStopped}
+              onClick={() => {
+                setIsStopped(true);
+                controller?.abort();
+              }}
+            >
+              Stop after this Core
+            </Button.Button>
+          ) : (
+            <Button.Button
+              variant="outlined"
+              shortcut={Shortcut.CANCEL_COMMAND}
+              onClick={() => close()}
+            >
+              {phase === "plan" ? "Cancel" : "Close"}
+            </Button.Button>
+          )}
+          {phase === "plan" && error == null && (
+            <Button.Button
+              variant="filled"
+              status={
+                included.some(({ activities }) => activities.length > 0)
+                  ? "error"
+                  : "success"
+              }
+              command={Shortcut.SUBMIT_COMMAND}
+              shortcut
+              disabled={client == null || included.length === 0}
+              onClick={() => void update()}
+            >
+              {included.length === 1
+                ? `Update ${included[0].name}`
+                : `Update ${included.length} Cores`}
+            </Button.Button>
+          )}
+          {((phase === "plan" && error != null) ||
+            (phase === "end" && progress.some(({ stage }) => stage !== "done"))) && (
+            <Button.Button variant="filled" onClick={checkAgain}>
+              Check again
+            </Button.Button>
+          )}
+        </Nav.Bar.End>
+      </Modal.Footer>
+    </Modal.Frame>
+  );
+};
+
+/**
+ * Opens the update of this Core and every Core behind it to one release. It shows what
+ * the update interrupts and which Cores cannot update from here, and then updates them
+ * one at a time, this Core last.
+ */
+export const useUpdateModal = Modals.create<UpdateModalParams>(Update);

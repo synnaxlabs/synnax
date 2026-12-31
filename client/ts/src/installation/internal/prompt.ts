@@ -7,24 +7,30 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Activity, State } from "@/installation/types.gen";
+import type { State } from "@/installation/types.gen";
+
+/** What records. A Core of a later release can name a type that is unknown here. */
+export interface Recording {
+  type: string;
+  autoStart?: boolean;
+}
 
 /** @returns whether the activity needs a person to start it after the Core starts. */
-export const staysStopped = (activity: Activity): boolean =>
-  activity.type === "task" && !activity.autoStart;
+export const staysStopped = ({ type, autoStart }: Recording): boolean =>
+  type === "task" && autoStart !== true;
 
 /**
  * @returns the activities, and first the tasks that a person must start again, so that
  * a long list hides none of them.
  */
-export const sortActivities = (activities: Activity[]): Activity[] =>
+export const sortActivities = <R extends Recording>(activities: R[]): R[] =>
   activities.toSorted((a, b) => Number(staysStopped(b)) - Number(staysStopped(a)));
 
 /**
  * @returns what stays stopped after a restart, as a sentence after a space, or nothing
  * when each activity starts again by itself.
  */
-export const describeLeftStopped = (activities: Activity[]): string => {
+export const describeLeftStopped = (activities: Recording[]): string => {
   const count = activities.filter(staysStopped).length;
   if (count === 0) return "";
   if (count === 1)
@@ -33,7 +39,7 @@ export const describeLeftStopped = (activities: Activity[]): string => {
 };
 
 /** @returns the number of activities in words, such as "2 recordings". */
-export const countRecordings = (activities: Activity[]): string =>
+export const countRecordings = (activities: Recording[]): string =>
   `${activities.length} recording${activities.length === 1 ? "" : "s"}`;
 
 /** The words of a question before a change of the Core, or of a problem that it has. */
@@ -57,7 +63,7 @@ export const describePause = (name?: string): string =>
  * @param name - The name of the Core, where a person could mean another one.
  * @returns the question before a restart of a Core with the given activities.
  */
-export const describeRestart = (activities: Activity[], name?: string): Prompt => {
+export const describeRestart = (activities: Recording[], name?: string): Prompt => {
   const core = name ?? "the Core";
   if (activities.length === 0)
     return {

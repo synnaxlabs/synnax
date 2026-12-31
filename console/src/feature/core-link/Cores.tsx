@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { core, link, secret } from "@synnaxlabs/client";
+import { core, installation, link, secret } from "@synnaxlabs/client";
 import { Badge } from "@synnaxlabs/lyra/badge";
+import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useNow } from "@synnaxlabs/lyra/hooks";
@@ -19,7 +20,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Flux, Link, Synnax } from "@synnaxlabs/pluto";
-import { primitive, type record, type TimeStamp, verbs } from "@synnaxlabs/x";
+import { primitive, type record, semver, type TimeStamp, verbs } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useState } from "react";
 
 import { useDeleteModal } from "@/feature/core-link/Delete";
@@ -28,6 +29,7 @@ import { keepOrder, type Readings, sortByNeed } from "@/feature/core-link/order"
 import type { Problem } from "@/feature/core-link/problems";
 import { HereReader, LinkReader, type Reading } from "@/feature/core-link/Reader";
 import { formatSince, nextMinute } from "@/feature/core-link/since";
+import { useUpdateModal } from "@/feature/core-link/UpdateCores";
 import { Collection } from "@/platform/collection";
 import { Connection } from "@/platform/connection";
 import { ContextMenu } from "@/platform/context-menu";
@@ -327,6 +329,31 @@ const useLines = (): Collection.TableData<link.Key, Line> => {
   };
 };
 
+interface UpdateButtonProps {
+  /** The version of this Core. */
+  current: string;
+  /** The versions of the linked Cores. */
+  versions: string[];
+}
+
+/** Opens the update of every Core. Shows nothing while no Core has an old release. */
+const UpdateButton = ({
+  current,
+  versions,
+}: UpdateButtonProps): ReactElement | null => {
+  const version = Version.useNewerCore(current).version ?? current;
+  const canUpdate = Access.useUpdateGranted(installation.RESOURCE_ID);
+  const open = useUpdateModal();
+  const isOld = [current, ...versions].some((v) => semver.older(v, version));
+  if (!isOld || !canUpdate) return null;
+  return (
+    <Button.Button variant="outlined" onClick={() => open({ version })}>
+      <Icon.Download />
+      Update Cores
+    </Button.Button>
+  );
+};
+
 export interface CoresProps {
   /** Shows the service that runs the Core around it. */
   service: ReactNode;
@@ -344,6 +371,10 @@ const CoresTable = ({ service }: CoresProps): ReactElement => {
   const read = (key: link.Key, reading: Reading | null): void =>
     setReadings((prev) => ({ ...prev, [key]: reading ?? undefined }));
   const isOpen = opened != null && list.data.includes(opened);
+  const { nodeVersion } = Synnax.useConnectionStatus().details;
+  const versions = Object.values(readings)
+    .map((reading) => reading?.status?.details.version)
+    .filter((version) => version != null);
   const sorted = sortByNeed(list.data, HERE, readings);
   const shown =
     held != null && (isOpen || isPointed) ? keepOrder(held, sorted) : sorted;
@@ -357,7 +388,12 @@ const CoresTable = ({ service }: CoresProps): ReactElement => {
       }}
       onPointerLeave={() => setIsPointed(false)}
     >
-      <Text.Text level="h5">Cores</Text.Text>
+      <Flex.Box x align="center" justify="between">
+        <Text.Text level="h5">Cores</Text.Text>
+        {primitive.isNonZero(nodeVersion) && (
+          <UpdateButton current={nodeVersion} versions={versions} />
+        )}
+      </Flex.Box>
       {list.data.map((key) =>
         key === HERE ? (
           <HereReader key={key} onChange={(r) => read(key, r)} />

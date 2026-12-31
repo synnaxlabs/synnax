@@ -1,0 +1,266 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { CoreLink } from "@/feature/core-link";
+import { createLinkToItself, deleteMade } from "@/platform/core-link/testutil";
+import { Modals } from "@/platform/modals";
+import { findButton } from "@/platform/modals/testutil";
+import { createConsoleWrapper } from "@/testutil";
+
+const client = createTestClient();
+
+const names: string[] = [];
+
+const OLD = "0.1.0";
+const STARTED = "1790014509000000000";
+
+const json = (body: unknown): Response =>
+  new Response(JSON.stringify(body), {
+    headers: { "Content-Type": "application/json" },
+  });
+
+/** A Core that runs as a service, which no test Core does. */
+interface Scripted {
+  version: string;
+  activities?: object[];
+  updateBlocks?: string[];
+  /** Whether an update of it fails. */
+  fails?: boolean;
+  /** Whether an update of it goes on forever. */
+  hangs?: boolean;
+  update?: object;
+  /** The releases that it was asked for. */
+  asked: string[];
+}
+
+const createScripted = (overrides: Partial<Scripted> = {}): Scripted => ({
+  version: OLD,
+  asked: [],
+  ...overrides,
+});
+
+const answerInfo = (core: Scripted): Response =>
+  json({
+    installation: {
+      state: {
+        version: core.version,
+        data: "/var/lib/synnax",
+        phase: "running",
+        step: "serve",
+        process: 412,
+        started: STARTED,
+        updated: STARTED,
+        addresses: [],
+        activities: core.activities ?? [],
+        disk_full: false,
+      },
+      update: core.update,
+      update_blocks: core.updateBlocks ?? [],
+    },
+  });
+
+const requestUpdate = (core: Scripted, version: string): Response => {
+  core.asked.push(version);
+  if (!core.fails && !core.hangs) core.version = version;
+  else
+    core.update = {
+      from: core.version,
+      to: version,
+      phase: core.fails ? "failed" : "running",
+      step: "install",
+      error: core.fails ? "no space left" : undefined,
+      when_idle: false,
+      undo: false,
+      refused: false,
+      process: 511,
+      started: STARTED,
+      updated: STARTED,
+    };
+  return json({});
+};
+
+/**
+ * Links the test Core to itself, and answers for the service of each side. The linked
+ * side names no cluster, so it counts as another Core.
+ */
+const renderCores = async (here: Scripted, there: Scripted) => {
+  const connected = await client.connect();
+  assert(connected.variant !== "error");
+  const version = connected.details.nodeVersion;
+  assert(version != null);
+  const name = uniqueName("Turbines");
+  names.push(name);
+  const { key } = await createLinkToItself(client, name);
+  await waitFor(async () => {
+    const { status } = await client.links.retrieve({ key, includeStatus: true });
+    expect(status?.details.state).toBe("connected");
+  });
+  const real = globalThis.fetch;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = input instanceof Request ? input.url : input.toString();
+    const [path] = url.split("?");
+    if (path.endsWith("/releases/core/latest.json")) return json({ version });
+    const core = path.includes(`/link/${key}/`) ? there : here;
+    if (path.endsWith("/installation/retrieve")) return answerInfo(core);
+    if (path.endsWith("/installation/update")) {
+      const body = (await new Request(input, init).json()) as { version: string };
+      return requestUpdate(core, body.version);
+    }
+    const res = await real(input, init);
+    if (!path.endsWith("/api/v1/link/retrieve")) return res;
+    const text = (await res.text())
+      .replaceAll(/"cluster":"[^"]*",?/g, "")
+      .replaceAll(/"version":"[^"]*"/g, `"version":"${there.version}"`);
+    return new Response(text, { headers: { "Content-Type": "application/json" } });
+  });
+  const { wrapper } = await createConsoleWrapper({
+    client,
+    connectionStatus: {
+      ...connected,
+      details: { ...connected.details, coreName: "Central" },
+    },
+  });
+  render(
+    <>
+      <CoreLink.Cores service={null} />
+      <Modals.Stack />
+    </>,
+    { wrapper },
+  );
+  await screen.findByRole("option", { name });
+  return { name, version };
+};
+
+const openUpdate = async (): Promise<HTMLElement> => {
+  fireEvent.click(await screen.findByRole("button", { name: "Update Cores" }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByRole("group", { name: "Cores to update" });
+  return dialog;
+};
+
+describe("the update of every Core", () => {
+  beforeAll(async () => {
+    await client.core.rename("Core B");
+  });
+
+  afterEach(async () => {
+    cleanup();
+    vi.restoreAllMocks();
+    await deleteMade(client, names.splice(0));
+  });
+
+  it("should offer no update while every Core has the release", async () => {
+    const connected = await client.connect();
+    assert(connected.variant !== "error" && connected.details.nodeVersion != null);
+    const there = createScripted({ version: connected.details.nodeVersion });
+    const { name } = await renderCores(createScripted(), there);
+    const line = await screen.findByRole("option", { name });
+    await within(line).findByText("Connected");
+    expect(screen.queryByRole("button", { name: "Update Cores" })).toBeNull();
+  });
+
+  it("should list this Core last, with what the update interrupts", async () => {
+    const activities = [
+      { type: "task", name: "Load cells", started: STARTED, auto_start: false },
+      { type: "task", name: "Pressures", started: STARTED, auto_start: true },
+    ];
+    const { name, version } = await renderCores(
+      createScripted({ updateBlocks: ["setting_off"] }),
+      createScripted({ activities }),
+    );
+    const dialog = within(await openUpdate());
+    const [first, last] = dialog.getAllByRole<HTMLInputElement>("checkbox");
+    expect(first).toBe(
+      dialog.getByRole("checkbox", { name: `${name} v${OLD} to v${version}` }),
+    );
+    expect(first.checked).toBe(true);
+    dialog.getByText(
+      "It interrupts 2 recordings: Load cells and Pressures. After that, one task stays stopped until someone starts it.",
+    );
+    expect(last).toBe(dialog.getByRole("checkbox", { name: `Core B v${OLD}` }));
+    expect(last.disabled).toBe(true);
+    expect(last.checked).toBe(false);
+    dialog.getByText(/^Its updates from the Console are off\./);
+  });
+
+  it("should update the linked Core first and this one last", async () => {
+    const here = createScripted();
+    const there = createScripted();
+    const { version } = await renderCores(here, there);
+    const order: string[] = [];
+    here.asked.push = (v) => order.push(`here ${v}`);
+    there.asked.push = (v) => order.push(`there ${v}`);
+    const dialog = await openUpdate();
+    fireEvent.click(findButton("Update 2 Cores"));
+    await within(dialog).findByText(
+      `Every Core in this update has v${version}`,
+      {},
+      { timeout: 15_000 },
+    );
+    expect(order).toEqual([`there ${version}`, `here ${version}`]);
+  });
+
+  it("should stop at the first Core that fails, and say why", async () => {
+    const here = createScripted();
+    const there = createScripted({ fails: true });
+    const { name } = await renderCores(here, there);
+    const dialog = within(await openUpdate());
+    fireEvent.click(findButton("Update 2 Cores"));
+    await dialog.findByText(`The update stopped at ${name}`, {}, { timeout: 15_000 });
+    dialog.getByText("Update failed");
+    dialog.getByText("It went back to its earlier release. no space left");
+    dialog.getByText("Waiting");
+    expect(here.asked).toEqual([]);
+    there.fails = false;
+    fireEvent.click(findButton("Check again"));
+    await waitFor(() => findButton("Update 2 Cores"));
+  });
+
+  it("should leave out a Core that the person unchecks", async () => {
+    const here = createScripted();
+    const there = createScripted();
+    const { version } = await renderCores(here, there);
+    const dialog = within(await openUpdate());
+    fireEvent.click(dialog.getAllByRole("checkbox")[0]);
+    fireEvent.click(findButton("Update Core B"));
+    await dialog.findByText(
+      `Every Core in this update has v${version}`,
+      {},
+      { timeout: 15_000 },
+    );
+    expect(there.asked).toEqual([]);
+    expect(here.asked).toEqual([version]);
+  });
+
+  it("should start no other Core after a stop, and stay open until then", async () => {
+    const here = createScripted();
+    const there = createScripted({ hangs: true });
+    const { name } = await renderCores(here, there);
+    const dialog = within(await openUpdate());
+    fireEvent.click(findButton("Update 2 Cores"));
+    await dialog.findByText("Installing");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    dialog.getByText("Installing");
+    fireEvent.click(findButton("Stop after this Core"));
+    await dialog.findByText(`${name} finishes its update by itself`);
+    expect(here.asked).toEqual([]);
+  });
+});
