@@ -366,11 +366,11 @@ const DeleteSize = 500
 // that a writer records and stored samples that are newer than them. It also fails as
 // channel.Service.CheckOwedTimes does.
 //
-// It deletes from DeleteSize channels at a time, in the order of keys, but from the
-// time channels of v0.62 last. For each such group, it deletes the times between keep
-// in as few steps as storage can, from the newest to the oldest. A step deletes all of
-// its times or none, and a step that fails ends the call. So a call that fails can
-// leave part of the data deleted, and the same call again deletes the rest.
+// It deletes from one chunk of SplitDelete after another. For each chunk, it deletes
+// the times between keep in as few steps as storage can, from the newest to the oldest.
+// A step deletes all of its times or none, and a step that fails ends the call. So a
+// call that fails can leave part of the data deleted, and the same call again deletes
+// the rest.
 func (s *Service) DeleteTimeRange(
 	ctx context.Context,
 	keys channel.Keys,
@@ -380,25 +380,41 @@ func (s *Service) DeleteTimeRange(
 	if err := s.cfg.Channel.CheckOwedTimes(keys...); err != nil {
 		return err
 	}
-	if len(keys) > DeleteSize {
-		// Storage refuses to delete the stamps of samples in a later group.
-		clocks, err := channel.RetiredClocks(ctx, s.cfg.DB)
-		if err != nil {
-			return err
-		}
-		clocking, others := lo.FilterReject(keys, func(k channel.Key, _ int) bool {
-			_, ok := clocks[k]
-			return ok
-		})
-		keys = slices.Concat(others, clocking)
+	chunks, err := s.SplitDelete(ctx, keys)
+	if err != nil {
+		return err
 	}
 	times := deleted(tr, keep)
-	for chunk := range slices.Chunk(keys, DeleteSize) {
-		if err := s.cfg.Framer.DeleteTimeRange(ctx, chunk, times...); err != nil {
+	for _, chunk := range chunks {
+		if err = s.cfg.Framer.DeleteTimeRange(ctx, chunk, times...); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// SplitDelete splits keys into chunks of at most DeleteSize channels, for a delete from
+// one chunk after another. The time channels of v0.62 come last, in chunks of their
+// own, because storage refuses to delete stamps that the samples of a later chunk need.
+func (s *Service) SplitDelete(
+	ctx context.Context,
+	keys channel.Keys,
+) ([]channel.Keys, error) {
+	if len(keys) <= DeleteSize {
+		return lo.Chunk(keys, DeleteSize), nil
+	}
+	clocks, err := channel.RetiredClocks(ctx, s.cfg.DB)
+	if err != nil {
+		return nil, err
+	}
+	timing, others := lo.FilterReject(keys, func(k channel.Key, _ int) bool {
+		_, ok := clocks[k]
+		return ok
+	})
+	return slices.Concat(
+		lo.Chunk(others, DeleteSize),
+		lo.Chunk(timing, DeleteSize),
+	), nil
 }
 
 // PreviewDelete returns what a DeleteTimeRange of keys over tr that keeps each of keep

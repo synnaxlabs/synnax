@@ -18,7 +18,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -374,7 +373,11 @@ func (s *Service) deleteAll(
 			return err
 		}
 		res.waitsFor = lo.Uniq(append(res.waitsFor, waitsFor...))
-		for _, chunk := range lo.Chunk(b.channels, framer.DeleteSize) {
+		chunks, err := s.cfg.Framer.SplitDelete(ctx, b.channels)
+		if err != nil {
+			return err
+		}
+		for _, chunk := range chunks {
 			chunk, deletes, err := s.left(ctx, res.plan, chunk, b.deletes, now)
 			if err != nil {
 				return err
