@@ -75,19 +75,28 @@ const toRows = (channels: Pick<channel.Channel, "key">[]): Row[] =>
     name: "",
   }));
 
-/** A client that holds none of the channels, and that fails reads while told to. */
-const createFailingClient = (error: Error) => {
+const hasKey = (req: unknown, keys: Iterable<channel.Key>): boolean => {
+  const numbers = JSON.stringify(req).match(/\d+/g)?.map(Number) ?? [];
+  return Array.from(keys).some((key) => numbers.includes(key));
+};
+
+/**
+ * A client that holds none of the channels, and that fails each read of a channel in
+ * failing.
+ */
+const createFailingClient = (
+  error: Error,
+  channels: Pick<channel.Channel, "key">[],
+) => {
   // The client also reports the failure of its own background reads.
   const client = createTestClient({ onInternalError: () => {} });
-  const state = { failing: true };
-  // Only the reads by key fail. The client needs its built-in channels to open.
-  failRequests(
+  const failing = new Set(channels.map(({ key }) => key));
+  const { failed } = failRequests(
     client,
-    (target, req) =>
-      state.failing && target === RETRIEVE && JSON.stringify(req).includes('"key"'),
+    (target, req) => target === RETRIEVE && hasKey(req, failing),
     error,
   );
-  return { client, state };
+  return { client, failing, failed };
 };
 
 const renderList = async (client: Synnax, channels: Pick<channel.Channel, "key">[]) =>
@@ -105,18 +114,14 @@ describe("the reads of the channels of a list", () => {
     for (const { name } of channels) await screen.findByText(name);
     const keys = new Set(channels.map(({ key }) => key));
     const reads = send.mock.calls.filter(
-      ([target, req]) =>
-        target === RETRIEVE &&
-        JSON.stringify(req)
-          .match(/\d+/g)
-          ?.some((key) => keys.has(Number(key))),
+      ([target, req]) => target === RETRIEVE && hasKey(req, keys),
     );
     expect(reads).toHaveLength(1);
   });
 
   it("should show why the read failed in the line, tied to each name", async () => {
     const channels = await createChannels(2);
-    const { client } = createFailingClient(new Error("the disk is gone"));
+    const { client } = createFailingClient(new Error("the disk is gone"), channels);
     await renderList(client, channels);
     const line = await screen.findByText(
       "port0 channel: Could not read the channel. The disk is gone.",
@@ -129,12 +134,17 @@ describe("the reads of the channels of a list", () => {
 
   it("should clear the error of a channel once the client holds it", async () => {
     const channels = await createChannels(2);
-    const { client, state } = createFailingClient(new Error("the disk is gone"));
+    const { client, failing, failed } = createFailingClient(
+      new Error("the disk is gone"),
+      channels,
+    );
     await renderList(client, channels);
     await screen.findByText(
       "port0 channel: Could not read the channel. The disk is gone.",
     );
-    state.failing = false;
+    // The request of the list, then the retry of the rows.
+    await waitFor(() => expect(failed()).toBe(2));
+    failing.delete(channels[0].key);
     await act(async () => await client.channels.retrieve(channels[0].key));
     await screen.findByText(channels[0].name);
     expect(
@@ -147,12 +157,17 @@ describe("the reads of the channels of a list", () => {
 
   it("should read only the channel of a row that mounts after a failed read", async () => {
     const channels = await createChannels(2);
-    const { client, state } = createFailingClient(new Error("the disk is gone"));
+    const { client, failing, failed } = createFailingClient(
+      new Error("the disk is gone"),
+      channels,
+    );
     const { form } = await renderList(client, channels);
     const { disabled } = path.config.channels["1"];
     await screen.findByText(/^port0 channel: /);
+    // The request of the list, then the retry of the rows.
+    await waitFor(() => expect(failed()).toBe(2));
     act(() => form.current?.set(disabled, true));
-    state.failing = false;
+    failing.delete(channels[1].key);
     const send = spyOnSend(client);
     act(() => form.current?.set(disabled, false));
     await screen.findByText(channels[1].name);
@@ -182,7 +197,7 @@ describe("the reads of the channels of a list", () => {
 
   it("should show the error of the form in place of a failed read", async () => {
     const channels = await createChannels(1);
-    const { client } = createFailingClient(new Error("the disk is gone"));
+    const { client } = createFailingClient(new Error("the disk is gone"), channels);
     const { form } = await renderList(client, channels);
     await screen.findByText(
       "port0 channel: Could not read the channel. The disk is gone.",
@@ -218,7 +233,7 @@ describe("the read of the channel of a field", () => {
     // The channel select prints the failure of its own read.
     vi.spyOn(console, "error").mockImplementation(() => {});
     const [ch] = await createChannels(1);
-    const { client } = createFailingClient(new Error("the disk is gone"));
+    const { client } = createFailingClient(new Error("the disk is gone"), [ch]);
     await renderInTaskFormWithClient(field(ch.key), {
       client,
       values: { config: { channel: ch.key, channels: toRows([ch]) } },
@@ -230,7 +245,7 @@ describe("the read of the channel of a field", () => {
 
   it("should show nothing under a channel that is gone", async () => {
     const [ch] = await createChannels(1);
-    const { client } = createFailingClient(new NotFoundError("no such channel"));
+    const { client } = createFailingClient(new NotFoundError("no such channel"), [ch]);
     await renderInTaskFormWithClient(
       <Task.ChannelNameField channel={ch.key} path={path.config.channel} />,
       { client },
