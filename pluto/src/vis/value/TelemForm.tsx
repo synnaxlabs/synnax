@@ -15,9 +15,10 @@ import type { PropsWithChildren, ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { Notation } from "@/notation";
+import { Unit } from "@/unit";
 import { Staleness } from "@/vis/staleness";
 
-type ValueTelemFormT = vis.NumericTelemConfig & { units: string };
+type ValueTelemFormT = vis.NumericTelemConfig & Unit.Settings;
 
 const path = deep.path<ValueTelemFormT>();
 
@@ -55,12 +56,7 @@ export const FormatSection = (): ReactElement => {
           bounds={notation.PRECISION_BOUNDS}
         />
       </Input.Item>
-      <Form.TextField
-        path={path.units}
-        label="Units"
-        align="start"
-        padHelpText={false}
-      />
+      <Unit.Field channel={value.channel} settings={value} onChange={onChange} />
     </Form.Section>
   );
 };

@@ -713,7 +713,8 @@ TEST_F(DrainerTest, DrainsASegmentSpooledBeforeAUnitChange) {
         "/channel/dispatch",
         {{"key", this->data.key}, {"actions", x::json::json::array({set})}}
     ));
-    header.unit_keys = {1};
+    const auto in_psi = ASSERT_NIL_P(this->client->channels.retrieve(this->data.key));
+    header.unit_keys = {in_psi.unit_key};
     this->write_segment({start + x::telem::SECOND}, header);
     const auto drainer = this->drainer();
     ASSERT_TRUE(this->drained(drainer.get()));
@@ -728,7 +729,7 @@ TEST_F(DrainerTest, DrainsASegmentSpooledBeforeAUnitChange) {
     ASSERT_TRUE(ASSERT_NIL_P(iter.next(2 * x::telem::SECOND)));
     ASSERT_EQ(iter.value.size(), 2);
     EXPECT_EQ(iter.value.series->at(0).unit_key, 0);
-    EXPECT_EQ(iter.value.series->at(1).unit_key, 1);
+    EXPECT_EQ(iter.value.series->at(1).unit_key, in_psi.unit_key);
     ASSERT_NIL(iter.close());
 }
 

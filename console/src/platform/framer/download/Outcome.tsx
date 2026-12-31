@@ -25,14 +25,20 @@ import { SavedData } from "@/platform/saved-data";
 
 const B = "download";
 
+/** Something that did not load. */
+export interface Failure {
+  message: string;
+  /** Absent when only a reconnect reads again what failed. */
+  retry?: () => void;
+}
+
 export interface ChosenProps {
   time: Time;
   /** The chosen times without their overlaps. Empty until they are known. */
   shown: TimeRange[];
   /** The size of the saved data in the times. Absent until it loads. */
   size?: Size;
-  /** What did not load, when something did not. */
-  failure?: string;
+  failure?: Failure;
   /** Whether the channels have only saved samples, with no calculated channel. */
   allSaved: boolean;
   now: TimeStamp;
@@ -129,9 +135,16 @@ export const Chosen = ({
         </Text.Text>
       )}
       {failure != null && (
-        <Text.Text level="small" status="error">
-          {failure}
-        </Text.Text>
+        <Flex.Box x align="center" gap="large">
+          <Text.Text level="small" status="error">
+            {failure.message}
+          </Text.Text>
+          {failure.retry != null && (
+            <Button.Button size="small" variant="text" onClick={failure.retry}>
+              Try again
+            </Button.Button>
+          )}
+        </Flex.Box>
       )}
     </SavedData.Total>
   );

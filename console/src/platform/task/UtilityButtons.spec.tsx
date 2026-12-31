@@ -444,8 +444,8 @@ describe("UtilityButtons", () => {
     });
   });
 
-  it("should copy a link containing the active cluster and the task key", async () => {
-    const core = createCore("Alpha", { clusterKey: "cluster-1" });
+  it("should copy a link to the task on the active Core", async () => {
+    const core = createCore("Alpha");
     const { container } = await renderInTaskForm(<Task.UtilityButtons />, {
       values: { key: "task_123", name: "My Task", config: {} },
       preloadedState: createCoreState([core], core.key),
@@ -453,7 +453,7 @@ describe("UtilityButtons", () => {
     clickIcon(container, "link");
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     expect(writeText.mock.calls[0][0]).toBe(
-      Link.create("cluster-1", {
+      Link.create(core, {
         type: "task",
         key: "task_123",
       }),

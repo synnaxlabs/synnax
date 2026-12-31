@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { type rack, serial, type Synnax } from "@synnaxlabs/client";
-import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
 
@@ -22,20 +21,13 @@ import {
   setPrefix,
 } from "./icd";
 import { type Connection, connectServerScript } from "./server";
-import { fieldItem, recordTask, setText, type TaskShot } from "./task";
+import { recordTask, setText, type TaskShot } from "./task";
 
 /**
  * The integrations of the serial, TCP, and UDP devices. A video enables only these, so
  * the Driver finds no other hardware on the computer that records it.
  */
 export const INTEGRATIONS = ["serial", "tcp", "udp"];
-
-/** section returns the form section with the given title. */
-const section = (scope: Locator, title: string): Locator =>
-  scope
-    .locator(".lyra-form-section")
-    .filter({ has: scope.page().getByRole("heading", { name: title, exact: true }) })
-    .first();
 
 /** The scale of the serial docs, on the port that the docs name. */
 export const SCALE: Connection = {
@@ -44,7 +36,7 @@ export const SCALE: Connection = {
   name: "Scale",
   treePrefix: "serial_port:",
   fill: async (session, modal) => {
-    await setText(session, modal, "Port", "/dev/ttyUSB0");
+    await setText(session, modal, "Serial port", "/dev/ttyUSB0");
     await setText(session, modal, "Baud rate", "115200");
   },
 };
@@ -68,13 +60,12 @@ export const FLOW_CONTROLLER: Connection = {
   name: "Flow controller",
   treePrefix: "udp_socket:",
   fill: async (session, modal) => {
-    await setText(session, section(modal, "Local"), "Port", "5006");
-    await session.click(fieldItem(modal, "Remote address").getByRole("checkbox"));
-    const remote = section(modal, "Remote");
-    await session.waitFor(fieldItem(remote, "Host"));
-    await session.hold(400);
-    await setText(session, remote, "Host", "192.168.1.30");
-    await setText(session, remote, "Port", "5005");
+    await setText(session, modal, "Port", "5006");
+    await setText(session, modal, "Send to", "192.168.1.30");
+    // The second port is on the line of the address that the socket sends to.
+    await session.click(modal.getByLabel(/^Port/).nth(1));
+    await session.type("5005");
+    await session.hold(300);
   },
 };
 

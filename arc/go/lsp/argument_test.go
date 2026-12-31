@@ -273,10 +273,8 @@ start_cmd => main()
 				root := symbol.NewRoot(
 					StaticResolver{Channel(1, "gain", types.F64())}, stl.NewSymbols(),
 				)
-				return root, func(
-					_ context.Context, locate func(string) []protocol.Range,
-				) error {
-					reads = locate("gain")
+				return root, func(_ context.Context, a lsp.Analysis) error {
+					reads = a.Locate("gain")
 					return nil
 				}, nil
 			},

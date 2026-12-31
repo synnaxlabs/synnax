@@ -9,7 +9,10 @@
 
 import "@/lineplot/Frame.css";
 
-import type { lineplot as lineplotClient } from "@synnaxlabs/client";
+import type {
+  color as clientColor,
+  lineplot as lineplotClient,
+} from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
 import { useEffectCompare, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
@@ -159,6 +162,8 @@ export interface LineSpec {
   key: string;
   legendGroup: string;
   color: color.Crude;
+  /** The stored color of the line. Absent when the theme picks its color. */
+  pickedColor?: clientColor.Ref;
   label: string;
   visible: boolean;
   /** The y axis of the line. */

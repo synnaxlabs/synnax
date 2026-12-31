@@ -61,7 +61,8 @@ export const useField = (
   }: Pick<NodeProps<FieldConfig>, "nodeKey" | "name" | "config">,
   { stale, received, unmatched = false, offNominal }: Readback,
 ): UseFieldReturn => {
-  const deleted = Channel.useAnyDeleted([stateChannel, commandChannel]);
+  const deleted = [...Channel.useDeletedKeys([stateChannel, commandChannel])];
+  const isDeleted = deleted.length > 0;
   const unset = !disabled && primitive.isZero(commandChannel);
   const { editable } = Diagram.useContext();
   const channels = disabled ? [] : [commandChannel];
@@ -73,17 +74,17 @@ export const useField = (
     lost:
       lost ||
       unmatched ||
-      Lens.isLost({ channel: stateChannel, stale, received, deleted }),
+      Lens.isLost({ channel: stateChannel, stale, received, deleted: isDeleted }),
   });
   return {
     channels,
     deleted,
     unset,
     stale,
-    missing: !received && !deleted,
-    unmatched: unmatched && !deleted,
+    missing: !received,
+    unmatched,
     guard,
-    disabled: disabled || deleted || (unset && !editable),
+    disabled: disabled || isDeleted || (unset && !editable),
   };
 };
 
@@ -136,7 +137,7 @@ export const Field = ({
           nodeKey={nodeKey}
           config={control}
           channels={channels}
-          deleted={deleted}
+          deleted={deleted.length > 0}
         />
       }
     />

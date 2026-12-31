@@ -105,3 +105,17 @@ func createReadTask(
 	})).To(Succeed())
 	return tsk
 }
+
+// planAll plans the delete of each id with no effects.
+func planAll(
+	_ context.Context,
+	_ gorp.Snapshot,
+	ids []resource.ID,
+) ([]resource.ID, gorp.DeleteEffects, error) {
+	return ids, gorp.DeleteEffects{}, nil
+}
+
+// deleteNone is the Delete of a deleter that stores nothing.
+func deleteNone(context.Context, gorp.Tx, []resource.ID, gorp.DeleteEffects) error {
+	return nil
+}

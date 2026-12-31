@@ -45,6 +45,9 @@ import { Table } from "@/session/table";
 import { Theme } from "@/session/theme";
 import { Window } from "@/session/window";
 
+// Only Synnax Desktop links an account, and only its app has a keychain.
+const HAS_KEYCHAIN = Runtime.CORE_EMBEDDED && Runtime.ENGINE === "tauri";
+
 const PERSIST_EXCLUDE: Array<Persist.ExcludeFn<State>> = [
   ...Core.PERSIST_EXCLUDE,
   ...LinePlot.PERSIST_EXCLUDE,
@@ -277,6 +280,7 @@ export const createStore = async (opts: CreateStoreOptions = {}): Promise<Store>
       getWindows,
       lens: Window.LENS,
       exclude: PERSIST_EXCLUDE,
+      vault: HAS_KEYCHAIN ? Account.createVault() : undefined,
       migrate: Legacy.migrate,
       openKV,
       onError: onPersistError,

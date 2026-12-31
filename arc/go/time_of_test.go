@@ -46,7 +46,7 @@ var _ = Describe("time.of", func() {
 		return arc.CompileText(ctx, arc.Text{Raw: source}, root)
 	}
 
-	It("Should fail on a local with a type error that names a channel", func(
+	It("Should fail on a local that is not a channel", func(
 		ctx SpecContext,
 	) {
 		Expect(compile(ctx, `
@@ -55,9 +55,10 @@ var _ = Describe("time.of", func() {
 			x := 1.0
 			return time.of(x)
 		}
-		trig -> stamp() -> stamp_out`)).Error().To(MatchError(
-			ContainSubstring("expected a channel, got f64"),
-		))
+		trig -> stamp() -> stamp_out`)).Error().To(MatchError(SatisfyAll(
+			ContainSubstring("argument for parameter 'channel'"),
+			ContainSubstring("must be a channel"),
+		)))
 	})
 
 	It("Should record the read of the channel of a call", func(ctx SpecContext) {
