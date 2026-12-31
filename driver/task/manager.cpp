@@ -355,20 +355,8 @@ x::errors::Error Manager::serve(const std::function<void()> &on_started) {
     do {
         auto [frame, read_err] = this->streamer->read();
         if (read_err) break;
-        for (size_t i = 0; i < frame.size(); i++) {
-            const auto &key = frame.channels->at(i);
-            const auto &series = frame.series->at(i);
-            if (key == this->channels.task_set.key)
-                this->process_task_set(series);
-            else if (key == this->channels.task_delete.key)
-                this->process_task_delete(series);
-            else if (key == this->channels.task_cmd.key)
-                this->process_task_cmd(series);
-            else if (key == this->channels.control_state.key)
-                this->control_states->apply(series);
-            else if (key == this->channels.rack_set.key)
-                this->process_rack_set(series);
-        }
+        for (size_t i = 0; i < frame.size(); i++)
+            this->process_series(frame.channels->at(i), frame.series->at(i));
         // The stream stays open, so the frames after the drop still apply.
         if (this->missed) {
             this->missed = false;
@@ -434,6 +422,32 @@ void Manager::retrieve_rack_name() {
         return;
     }
     this->ctx->set_rack_name(rack.name);
+}
+
+bool holds_type_of(const synnax::channel::Channel &ch, const x::telem::Series &series) {
+    if (series.data_type() == ch.data_type) return true;
+    LOG(WARNING) << "skipped a " << series.data_type() << " series of " << ch.name
+                 << ", which holds " << ch.data_type;
+    return false;
+}
+
+void Manager::process_series(
+    const synnax::channel::Key key,
+    const x::telem::Series &series
+) {
+    const auto carries = [&](const synnax::channel::Channel &ch) {
+        return key == ch.key && holds_type_of(ch, series);
+    };
+    if (carries(this->channels.task_set))
+        this->process_task_set(series);
+    else if (carries(this->channels.task_delete))
+        this->process_task_delete(series);
+    else if (carries(this->channels.task_cmd))
+        this->process_task_cmd(series);
+    else if (carries(this->channels.control_state))
+        this->control_states->apply(series);
+    else if (carries(this->channels.rack_set))
+        this->process_rack_set(series);
 }
 
 void Manager::process_rack_set(const x::telem::Series &series) {

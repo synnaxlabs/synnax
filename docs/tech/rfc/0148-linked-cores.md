@@ -97,9 +97,9 @@ Route union on type {
 - Of the built-in roles, only Owner creates, changes, or deletes a link, because it
   names a user and a key. A person needs `retrieve` on a link to go through it, which
   Engineer, Operator, and Viewer have.
-- The status of a link is `connecting`, `connected`, `disconnected`, or `shut_down`,
-  with the version at the last contact. A Core that stops in good order says goodbye, so
-  its link shows no warning.
+- The status of a link is `connecting`, `connected`, `other_release`, `disconnected`, or
+  `shut_down`, with the version at the last contact. A Core that stops in good order
+  says goodbye, so its link shows no warning.
 
 ### 3.2 The connection
 
@@ -121,10 +121,20 @@ share it, and neither side knows who dialed.
 - **One connection for each user and direction**: A link over which both Cores call has
   two. A new one waits up to 2 s for the old one to end. A second Core with the same key
   is refused.
-- **Releases**: Two Cores on different minor releases do not connect, and the status
-  names both releases. Three things then still work: which Core this is, which release
-  it has, and an update request with its login (Phase 20). Open: whether a request to
-  update a Driver, and a read of its state, cross too.
+- **Releases**: Between two minor releases, a link comes up but passes only an update.
+  Its state is `other_release`, and the status names both releases. The Core that sends
+  a call refuses each one that is not on a fixed list: the connectivity check, the login
+  with its renewal and its logout, a read of the state of the installation, and an
+  update with its resume and its cancel (Phase 20). Each Core on the way checks only the
+  next one, so the list also reaches a Core of another release behind a Core of the same
+  one. Over a link between two minor releases, no call goes on to a second link. The
+  login asks only for the rights that the list needs. The first release that has links
+  holds this list, because the older of two Cores needs it too. A later release can add
+  a field to a call of the list, but never removes one, renames one, or changes its
+  type. A Core also takes a request without the new field. A later release can add a
+  value, such as a new step of an update. So the client that updates linked Cores reads
+  only the fields that it needs, and takes a value that it does not know. Open: whether
+  a request to update a Driver, and a read of its state, cross too.
 
 ### 3.3 The pass-through
 
@@ -143,8 +153,8 @@ holds no type of Core A.
 - A path can name up to 8 links, and each Core on the way narrows the session by its own
   role.
 - A call that never left Core B fails with `sy.link.down`, or with `sy.link.release`
-  when the releases do not work together. A call that Core A may have acted on fails
-  with `freighter.interrupted`. The Console never says that such a command failed.
+  when the other Core has another minor release. A call that Core A may have acted on
+  fails with `freighter.interrupted`. The Console never says that such a command failed.
 - In TypeScript and Python, `client.links.open(...)` returns an ordinary client of the
   other Core.
 
@@ -280,7 +290,7 @@ built-in roles get new policies for links, which the Core creates at its start.
 
 ## 5 Limits
 
-- Two connected Cores run the same minor release.
+- Between two Cores of different minor releases, only an update works.
 - The slowest line is 2 Mbit/s, and 3 Mbit/s when both Cores call each other. A
   satellite line, with a round trip of about 600 ms, leaves little room under 1 s.
 - While the disk of a Core is full, its new samples reach only the copy.

@@ -15,6 +15,8 @@ import type { ReactElement } from "react";
 
 export interface HaulPreviewProps {
   range: ranger.Payload;
+  /** The current time. A start in another year shows its year. */
+  now: TimeStamp;
   /**
    * The color of the range, resolved by the caller: the preview renders outside the
    * Synnax provider.
@@ -30,6 +32,7 @@ export interface HaulPreviewProps {
  */
 export const HaulPreview = ({
   range,
+  now,
   color: rangeColor,
   count,
 }: HaulPreviewProps): ReactElement => {
@@ -37,7 +40,7 @@ export const HaulPreview = ({
   const facts: string[] = [];
   if (tr.start.equals(TimeStamp.MAX)) facts.push("Planned");
   else {
-    facts.push(tr.start.toString("dateTime", "local"));
+    facts.push(tr.start.toString("dateTime", "local", now));
     if (!tr.end.equals(TimeStamp.MAX)) facts.push(tr.span.toString("semantic"));
   }
   return (

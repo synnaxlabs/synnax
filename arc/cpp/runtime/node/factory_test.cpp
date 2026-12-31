@@ -16,19 +16,31 @@
 #include "gtest/gtest.h"
 
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/mem/indirect.h"
+#include "x/cpp/telem/series.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "arc/cpp/ir/ir.h"
 #include "arc/cpp/runtime/node/factory.h"
 #include "arc/cpp/runtime/state/state.h"
+#include "arc/cpp/types/types.h"
 
 namespace arc::runtime::node { namespace {
 
 using Types = std::set<std::string>;
 
+/// @brief counts its runs in a counter that the test holds.
 class MockNode final : public Node {
+    std::shared_ptr<int> runs;
+
 public:
-    x::errors::Error next(Context &) override { return x::errors::NIL; }
+    explicit MockNode(std::shared_ptr<int> runs): runs(std::move(runs)) {}
+
+    x::errors::Error next(Context &) override {
+        ++*this->runs;
+        return x::errors::NIL;
+    }
+
     [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
 };
 
@@ -42,6 +54,7 @@ class MockFactory final : public Factory {
 
 public:
     std::vector<std::string> created;
+    std::shared_ptr<int> runs = std::make_shared<int>(0);
 
     MockFactory(
         std::string module,
@@ -68,7 +81,7 @@ public:
         const Config owned = std::move(cfg);
         this->created.push_back(owned.node.type);
         if (this->err) return {nullptr, this->err};
-        return {std::make_unique<MockNode>(), x::errors::NIL};
+        return {std::make_unique<MockNode>(this->runs), x::errors::NIL};
     }
 };
 
@@ -234,5 +247,60 @@ TEST(MultiFactoryTest, ReportsNotFoundForUnknownType) {
     MultiFactory multi({host});
     Program program("lib.m.g");
     ASSERT_OCCURRED_AS_P(multi.create(program.config()), x::errors::NOT_FOUND);
+}
+
+/// @brief creates a node "f" whose argument reads a node of source_type with no value,
+/// runs it, gives the argument a value, and runs it again.
+/// @returns the count of runs after each step.
+std::vector<int> run_with_argument(const std::string &source_type) {
+    ir::Node source;
+    source.key = "source";
+    source.type = source_type;
+    types::Param out;
+    out.name = ir::default_output_param;
+    out.type = types::Type{.kind = types::Kind::I32};
+    source.outputs.push_back(out);
+    ir::Node call;
+    call.key = "call";
+    call.type = "f";
+    types::Param count;
+    count.name = "count";
+    count.type = types::Type{
+        .kind = types::Kind::VarRef,
+        .name = "source",
+        .elem = x::mem::indirect<types::Type>(types::Type{.kind = types::Kind::I32})
+    };
+    count.value = 0;
+    call.inputs.push_back(count);
+    ir::IR ir;
+    ir.nodes.push_back(source);
+    ir.nodes.push_back(call);
+    const auto state = ASSERT_NIL_P(state::State::open(ir));
+    const auto source_state = ASSERT_NIL_P(state->node("source"));
+
+    auto factory = std::make_shared<MockFactory>("", Types{"f"});
+    MultiFactory multi({factory});
+    const auto node = ASSERT_NIL_P(
+        multi.create(Config(ir, ir.nodes[1], ASSERT_NIL_P(state->node("call"))))
+    );
+    Context ctx{};
+    std::vector<int> runs;
+    EXPECT_NIL(node->next(ctx));
+    runs.push_back(*factory->runs);
+    *source_state.output(0) = x::telem::Series(std::vector<int32_t>{5});
+    EXPECT_NIL(node->next(ctx));
+    runs.push_back(*factory->runs);
+    return runs;
+}
+
+/// @brief it should run a node only when its computed argument has a value.
+TEST(MultiFactoryTest, WaitsForTheValueOfAComputedArgument) {
+    EXPECT_EQ(run_with_argument("expression"), (std::vector<int>{0, 1}));
+}
+
+/// @brief it should run a node whose argument is a variable that has no value yet.
+TEST(MultiFactoryTest, DoesNotWaitForTheValueOfAVariable) {
+    EXPECT_EQ(run_with_argument("variable"), (std::vector<int>{1, 2}));
+    EXPECT_EQ(run_with_argument("stateful_variable"), (std::vector<int>{1, 2}));
 }
 }}
