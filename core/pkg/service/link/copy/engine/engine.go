@@ -343,7 +343,7 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 	copies = lo.OmitBy(copies, func(_ channel.Key, c Copy) bool { return c.Waits })
 	if len(copies) == 0 {
 		// The attempts that failed copied what waits now.
-		e.update(func(s *State) { s.Err, s.Counted = nil, true })
+		e.update(func(s *State) { s.Counted = true })
 		<-ctx.Done()
 		return ctx.Err()
 	}
