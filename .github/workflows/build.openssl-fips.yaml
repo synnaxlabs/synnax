@@ -50,7 +50,7 @@ jobs:
       matrix:
         include:
           # The security policy names Ubuntu 22.04, macOS 15, and Windows Server 2025 as
-          # tested. Ubuntu 22.04 also has the oldest glibc that the Driver supports.
+          # tested, so the Linux module does not build in driver/linux.Dockerfile.
           - os: ubuntu-latest
             os-name: linux
             container: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
