@@ -50,7 +50,7 @@ func openDestinations(
 					Name:     "link",
 					Table:    string(resource.TypeCoreLink),
 					OnDelete: gorp.Cascade,
-					Kind:     gorp.Place,
+					Kind:     gorp.Use,
 					Targets: func(d *Destination) []link.Key {
 						return []link.Key{d.Link}
 					},

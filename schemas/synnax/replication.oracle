@@ -58,7 +58,7 @@ Rule struct {
     }
     link    link.Key      {
         @doc value     "is the key of the link to the Core that gets the copies."
-        @ref kind      place
+        @ref kind      use
         @ref on_delete cascade
     }
     target  resource.ID?  {

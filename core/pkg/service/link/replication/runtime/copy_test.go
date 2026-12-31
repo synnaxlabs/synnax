@@ -1825,6 +1825,40 @@ var _ = Describe("Copy", func() {
 		})
 	})
 
+	DescribeTable(
+		"Should leave out a sample inside what only the other Core kept, until a person "+
+			"deletes that time there and copies again",
+		func(ctx SpecContext, cleared telem.TimeRange, values ...int64) {
+			keys := here.channels(ctx, nil, "p_01", "p_02")
+			here.store(ctx, keys, 1, 2, 8)
+			here.apply(ctx, everything())
+			here.arrive(ctx, other, keys, 1, 2, 8)
+			here.settle(ctx, keys, 8)
+			here.lose(ctx, keys[:1])
+			here.store(ctx, keys[:1], 5)
+			By("Waiting until a later sample of the channel arrives")
+			here.store(ctx, keys[:1], 12)
+			here.arrive(ctx, other, keys[:1], 1, 2, 8, 12)
+			here.settle(ctx, keys, 8)
+			held := MustSucceed(here.copyOf(ctx, other, keys[0])).Key()
+			Expect(other.Stored(ctx, held)).To(Equal([]int64{1, 2, 8, 12}))
+			Expect(other.Framer.DeleteTimeRange(ctx, channel.Keys{held}, cleared)).
+				To(Succeed())
+			Expect(here.runtime.CopyAgain(ctx, line)).To(Succeed())
+			here.arrive(ctx, other, keys[:1], values...)
+		},
+		Entry(
+			"when only the time of the sample is deleted",
+			(4*telem.SecondTS).Range(6*telem.SecondTS),
+			int64(1), int64(2), int64(5), int64(8), int64(12),
+		),
+		Entry(
+			"when the whole stretch is deleted",
+			telem.SecondTS.Range(9*telem.SecondTS),
+			int64(5), int64(12),
+		),
+	)
+
 	Describe("Deletes here", func() {
 		remove := func(ctx context.Context, keys channel.Keys) {
 			GinkgoHelper()

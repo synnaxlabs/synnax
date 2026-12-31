@@ -51,7 +51,7 @@ func newIndexes() indexes {
 			Name:     "link",
 			Table:    "core_link",
 			OnDelete: gorp.Cascade,
-			Kind:     gorp.Place,
+			Kind:     gorp.Use,
 			Targets: func(e *Rule) []link.Key {
 				return []link.Key{e.Link}
 			},

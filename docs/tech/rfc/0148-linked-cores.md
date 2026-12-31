@@ -302,6 +302,13 @@ built-in roles get new policies for links, which the Core creates at its start.
 - While the disk of a Core is full, its new samples reach only the copy.
 - Changes made after the last backup are lost. When one of them corrected the label of a
   unit, the older label crosses to the copy again.
+- Samples that this Core erased and the other Core kept win. A sample stored here later
+  at a time inside that kept stretch does not reach the other Core, and no status says
+  so. To replace the kept ones, a person deletes that time on the other Core and copies
+  again.
+- When the session on the other Core ends in the moment between its check and the
+  handshake of a stream, the client gets the reason of the other Core, and does not log
+  in again by itself.
 - A store that lost samples but kept its identity, such as an old image of a disk, is
   not seen. To send everything again, a person deletes the task and makes it again.
 
