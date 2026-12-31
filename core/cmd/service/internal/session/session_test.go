@@ -25,6 +25,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gleak"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/exit"
@@ -458,6 +459,7 @@ var _ = Describe("Run", func() {
 		ctx SpecContext,
 	) {
 		write(valid)
+		before := gleak.Goroutines()
 		stopped, stop := newStop()
 		defer stop()
 		errs := run(ctx, stopped, session.Config{
@@ -466,6 +468,9 @@ var _ = Describe("Run", func() {
 		})
 		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
 		Expect(read().Phase).To(Equal(installation.PhaseStopped))
+		// Run gave up on the Core, which stops cleanly only while ctx is live.
+		Eventually(gleak.Goroutines).WithContext(ctx).
+			ShouldNot(gleak.HaveLeaked(before))
 	}, SpecTimeout(2*time.Minute))
 
 	Describe("Errors that need a person", func() {
