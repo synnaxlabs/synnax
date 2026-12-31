@@ -17,7 +17,7 @@ import {
 import { createTestClient, requestsTo, spyOnSend } from "@synnaxlabs/client/testutil";
 import { Panel } from "@synnaxlabs/pluto";
 import { Size, TimeRange, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
   renderHook,
@@ -25,7 +25,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { createElement, type PropsWithChildren, type ReactElement } from "react";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { createTestLabel } from "@/platform/label/testutil";
 import { createTestRange } from "@/platform/range/testutil";
@@ -316,6 +316,67 @@ describe("useTrend", () => {
       // The longer rule keeps 960 B, and the other 80 B: 80 B more than there is now.
       expect(nameFill(trend, 4)).toBe("Full in about 3 weeks");
       expect(nameFill(trend, 10)).toBe("Not filling up");
+    });
+  });
+
+  describe("when it is open for a while", () => {
+    /** Longer than the wait between two loads. */
+    const waitLong = async (): Promise<void> =>
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(TimeSpan.minutes(6).milliseconds);
+      });
+
+    // The client compares the clock with the one of the Core, so the clock stays real.
+    const fakeTimers = (): void => {
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout"],
+        shouldAdvanceTime: true,
+      });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+    };
+
+    const expectNoneAsked = async ({ takeAsked }: TabTrend): Promise<void> =>
+      await expectAlways(
+        () => expect(takeAsked()).toEqual([]),
+        TimeSpan.milliseconds(300),
+      );
+
+    it("should load again only while its tab shows", async () => {
+      const keys = await createDaily(10);
+      fakeTimers();
+      const tab = await renderInTab(keys);
+      const { result, takeAsked, show } = tab;
+      const { trend } = result.current;
+      takeAsked();
+      await waitLong();
+      await expectNoneAsked(tab);
+      expect(result.current.trend).toBe(trend);
+      show();
+      await waitLong();
+      await waitFor(() => expect(result.current.trend).not.toBe(trend));
+    });
+
+    it("should count a new range from the next load", async () => {
+      const [key] = await createDaily(40);
+      await createRule(key, { keep: TimeSpan.days(10), keepLonger: [{}] });
+      fakeTimers();
+      const tab = await renderInTab([key]);
+      const { result, takeAsked, show } = tab;
+      show();
+      takeAsked();
+      const now = TimeStamp.now();
+      await createTestRange(client, {
+        timeRange: new TimeRange(now.sub(TimeSpan.days(50)), now.add(TimeSpan.DAY)),
+      });
+      await expectNoneAsked(tab);
+      await waitLong();
+      await waitFor(() =>
+        expect(Retention.nameGrowth(result.current.trend!)).toBe(
+          "About 16 B of new data a day.",
+        ),
+      );
     });
   });
 });

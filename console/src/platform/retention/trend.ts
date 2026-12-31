@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, framer, Synnax as Client } from "@synnaxlabs/client";
-import { useNow } from "@synnaxlabs/lyra/hooks";
+import { useClock } from "@synnaxlabs/lyra/hooks";
 import { Synnax } from "@synnaxlabs/pluto";
 import {
   compare,
@@ -32,6 +32,7 @@ import {
 } from "@/platform/retention/rule";
 import { ruleOf, type Tree } from "@/platform/retention/tree";
 import { SavedData } from "@/platform/saved-data";
+import { Session } from "@/session";
 
 const DAY = Number(TimeSpan.DAY.valueOf());
 
@@ -344,10 +345,14 @@ export interface TrendResult {
   error?: Error;
 }
 
-/** Works out how the size of the saved data goes on from the data of the last days. */
+/**
+ * Works out how the size of the saved data goes on from the data of the last days. A
+ * change to the ranges counts from the next refresh.
+ */
 export const useTrend = (tree?: Tree, usage?: framer.DiskUsage): TrendResult => {
   const client = Synnax.use();
-  const now = useNow((now) => now.add(REFRESH));
+  const clock = useClock();
+  const visible = Session.Panel.useSelectIsSurfaceVisible();
   const rules = [...(tree?.rules.values() ?? [])];
   const stored = usage == null ? undefined : SavedData.storedIn(usage);
   const excepts = rules.some(({ keepLonger }) => keepLonger.length > 0);
@@ -357,14 +362,13 @@ export const useTrend = (tree?: Tree, usage?: framer.DiskUsage): TrendResult => 
   );
   const ready = client != null && usage != null && (ranges != null || !excepts);
   const key = [
-    now.toString(),
     tree?.shape,
     ...rules.map((rule) => `${rule.key} ${hash(draftOf(rule))}`),
-    SavedData.hashRanges(ranges ?? []),
   ].join();
   const loaded = SavedData.useLoaded(
     ready && tree != null ? key : null,
-    async () => await loadTrend(client!, tree!, usage!, ranges ?? [], now),
+    async () => await loadTrend(client!, tree!, usage!, ranges ?? [], clock()),
+    { refresh: visible ? REFRESH : undefined },
   );
   return { trend: loaded.value, error: error ?? loaded.error };
 };
