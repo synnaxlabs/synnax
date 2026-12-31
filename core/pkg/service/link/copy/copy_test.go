@@ -1023,6 +1023,44 @@ var _ = Describe("Copy", func() {
 				Should(HaveField("Variant", status.VariantSuccess))
 		})
 
+		It("Should wait for the units of its only channel, with what it owes", func(
+			ctx SpecContext,
+		) {
+			here.store(ctx, keys, 1, 2)
+			t := here.newTask(ctx, "Copy", everything())
+			stop := here.start(ctx, t)
+			here.arrive(ctx, other, keys, 1, 2)
+			held := MustSucceed(here.copyOf(ctx, other, keys[0]))
+			script := MustSucceed(other.Framer.OpenWriter(
+				context.WithoutCancel(ctx), framer.WriterConfig{
+					Keys:           channel.Keys{held.Key()},
+					ControlSubject: control.Subject{Name: "Script"},
+				},
+			))
+			here.ApplyTo(ctx, keys[0], setPSI)
+			here.store(ctx, keys, 5)
+			waits := func() {
+				GinkgoHelper()
+				Eventually(here.statusOf).WithArguments(ctx, t).
+					WithTimeout(10 * time.Second).
+					Should(SatisfyAll(
+						HaveField("Message", "1 channel not copied to Lab"),
+						HaveField("Description", ContainSubstring("Script")),
+					))
+			}
+			waits()
+
+			By("Keeping a delete over a restart of the task")
+			Expect(here.Framer.DeleteTimeRange(
+				ctx, keys, (2 * telem.SecondTS).Range(3*telem.SecondTS),
+			)).To(Succeed())
+			stop()
+			DeferCleanup(here.start(ctx, t))
+			waits()
+			Expect(script.Close()).To(Succeed())
+			here.arrive(ctx, other, keys, 1, 5)
+		})
+
 		It("Should send each sample in the unit that this Core stores it in", func(
 			ctx SpecContext,
 		) {

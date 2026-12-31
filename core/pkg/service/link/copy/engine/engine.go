@@ -66,6 +66,9 @@ type Copy struct {
 	// Aggregation is what the copy holds of each group. The first sample of a group
 	// goes out at once, and any other value once this Core stored the group.
 	Aggregation telem.Aggregation
+	// Waits is true for a copy that takes no samples yet. The Engine sends it nothing,
+	// and keeps what it owes for a later Engine.
+	Waits bool
 }
 
 // Config is the configuration of an Engine.
@@ -336,14 +339,17 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
+	held := set.New(lo.Keys(copies)...)
+	copies = lo.OmitBy(copies, func(_ channel.Key, c Copy) bool { return c.Waits })
 	if len(copies) == 0 {
-		e.update(func(s *State) { s.Counted = true })
+		// The attempts that failed copied what waits now.
+		e.update(func(s *State) { s.Err, s.Counted = nil, true })
 		<-ctx.Done()
 		return ctx.Err()
 	}
 	samples, groups := bySetting(copies)
 	e.cfg.Fills.Restart()
-	e.cfg.Deletes.keep(set.New(lo.Keys(copies)...))
+	e.cfg.Deletes.keep(held)
 	e.taken, e.uncounted = nil, len(groups)
 	sCtx, cancel := signal.WithCancel(
 		ctx, signal.WithInstrumentation(e.cfg.Instrumentation),

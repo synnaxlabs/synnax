@@ -455,7 +455,7 @@ var _ = Describe("Writer", func() {
 			return other.Channel.NewWriter(tx).Create(ctx, &copied)
 		})).To(Succeed())
 		c := copyTo(copied.Key(), 1)
-		c.LostUnit = true
+		c.Unit, c.LostUnit = telem.UnknownUnit, true
 		cfg.Copies[1] = c
 		w := open(ctx, 10)
 		Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 11))).To(Succeed())

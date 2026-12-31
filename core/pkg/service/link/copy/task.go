@@ -393,9 +393,8 @@ func (t target) held(
 }
 
 // copiesOf returns the copies that the Core of to holds now, and gives them the units
-// of their channels. It leaves out a copy that did not get them. It returns errChanged
-// when the link leads to another Core, or that
-// Core was rebuilt.
+// of their channels. A copy that did not get them waits. It returns errChanged when the
+// link leads to another Core, or that Core was rebuilt.
 func (t *copyTask) copiesOf(
 	ctx context.Context,
 	there *there,
@@ -425,16 +424,22 @@ func (t *copyTask) copiesOf(
 	channels := lo.KeyBy(stored, channel.Channel.Key)
 	copies := make(map[channel.Key]engine.Copy, len(to.here))
 	for _, c := range to.here {
-		if there, ok := held[c.Key()]; ok && !lo.HasKey(refused, c.Key()) {
-			copies[c.Key()] = engine.Copy{
-				Copy: writer.Copy{
-					Key: there.Key, DataType: c.DataType,
-					Unit:     uint16(channels[c.Key()].Unit),
-					LostUnit: there.hasLostUnit(channels[c.Key()]),
-					Every:    c.every,
-				},
-				Aggregation: c.aggregation,
-			}
+		copied, ok := held[c.Key()]
+		if !ok {
+			continue
+		}
+		ch := channels[c.Key()]
+		unit, lost := uint16(ch.Unit), copied.hasLostUnit(ch)
+		if lost {
+			unit = telem.UnknownUnit
+		}
+		copies[c.Key()] = engine.Copy{
+			Copy: writer.Copy{
+				Key: copied.Key, DataType: c.DataType, Unit: unit, LostUnit: lost,
+				Every: c.every,
+			},
+			Aggregation: c.aggregation,
+			Waits:       lo.HasKey(refused, c.Key()),
 		}
 	}
 	return copies, nil
@@ -484,7 +489,7 @@ func (t *copyTask) follow(ctx context.Context, there *there, to *target) bool {
 		lo.Map(p.here, func(c copied, _ int) channel.Channel { return c.Channel }),
 		held.copies,
 	)
-	// A start leaves out the channels whose units are refused, and takes back the rest.
+	// A start makes the channels whose units are refused wait, and takes back the rest.
 	if err != nil || !maps.Equal(refused, to.progress.refusals()) {
 		return true
 	}

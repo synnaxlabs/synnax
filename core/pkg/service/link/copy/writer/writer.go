@@ -47,7 +47,8 @@ type Copy struct {
 	// the other Core must have it, or it must be telem.UnknownUnit.
 	Unit uint16
 	// LostUnit gives the samples here with the key channel.UnlabeledUnit the unknown
-	// unit on the other Core, where that key can have a unit that is not theirs.
+	// unit on the other Core, where that key can have a unit that is not theirs. Unit
+	// must then be telem.UnknownUnit.
 	LostUnit bool
 	// Every keeps the samples whose alignment here is a multiple of it. It must be
 	// above zero.

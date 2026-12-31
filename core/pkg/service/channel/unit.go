@@ -129,8 +129,7 @@ func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 // such as those that this Core lost when it was rebuilt. An entry that a channel has
 // keeps its text, and the new samples of the channel keep their unit. It never adds
 // UnlabeledUnit, which would also label the samples that came since. It returns an
-// error
-// wrapping query.ErrNotFound when no channel has a key, and one wrapping
+// error wrapping query.ErrNotFound when no channel has a key, and one wrapping
 // validate.ErrValidation, at the key of the channel, when an entry is not one that a
 // channel can have.
 func (w Writer) RestoreUnits(
@@ -234,8 +233,7 @@ func MirrorUnits(
 
 // parseEntry returns the form of text that the Core stores for the entry of
 // Channel.Units with key. It returns an error wrapping validate.ErrValidation, at
-// units,
-// when no channel can have the entry.
+// units, when no channel can have the entry.
 func parseEntry(key UnitKey, text string) (string, error) {
 	if key > maxUnit {
 		return "", validate.PathedError(

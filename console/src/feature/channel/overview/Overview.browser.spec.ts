@@ -24,6 +24,7 @@ import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
+import { z } from "zod";
 
 import { preloadOverview, renderOverview } from "@/feature/channel/overview/testutil";
 import { createReadTask, createVirtualChannel } from "@/feature/channel/testutil";
@@ -747,6 +748,37 @@ describe("Channel.Overview", () => {
       await waitFor(async () =>
         expect((await read(ch.key)).units).toEqual({ 0: "psi", 1: "bar" }),
       );
+    });
+
+    it("should only label the samples of a copy, whose origin sets its unit", async () => {
+      // Only a linked Core makes copies, so the client has no call for it.
+      const { channels } = await client.transport.unary.send(
+        "/channel/create",
+        {
+          channels: [
+            {
+              name: uniqueName("copy"),
+              dataType: DataType.FLOAT32,
+              origin: { core: crypto.randomUUID(), channel: 7 },
+            },
+          ],
+          retrieveIfNameExists: false,
+        },
+        z.object({
+          channels: z.record(z.string(), z.unknown()).array(),
+          retrieveIfNameExists: z.boolean(),
+        }),
+        z.object({ channels: z.object({ key: channel.keyZ }).array() }),
+      );
+      const [{ key }] = channels;
+      await renderOverview(key);
+      await fill(await findUnit(), "psi");
+      await screen.findByText(
+        "psi: Pounds per square inch. The numbers stay the same.",
+      );
+      expect(screen.queryByRole("button", { name: "Only new samples" })).toBeNull();
+      await choose("Set unit");
+      await waitFor(async () => expect((await read(key)).units).toEqual({ 0: "psi" }));
     });
 
     it("should take a unit that Synnax does not know, and say so", async () => {
