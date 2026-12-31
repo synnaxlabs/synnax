@@ -16,7 +16,7 @@ import { MARGIN } from "@/table/surface";
 import type { Lane, Lanes } from "@/table/window";
 
 /** How many new cells get their content in one frame. */
-export const WAVE = 50;
+const WAVE = 50;
 
 export interface UseLateArgs {
   rows: RowLayout[];

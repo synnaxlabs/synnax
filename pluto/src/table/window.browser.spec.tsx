@@ -38,6 +38,12 @@ const cellKey = (x: number, y: number): string => `c${x}-${y}`;
 const cellAt = (x: number, y: number): HTMLElement | null =>
   document.getElementById(cellKey(x, y));
 const cells = (): Element[] => [...document.querySelectorAll("td.pluto-table__cell")];
+const isEmpty = (cell: Element): boolean => cell.childElementCount === 0;
+/** Waits until each cell on the page has its content, except the covered ones. */
+const seeAll = async (covered: string[] = []): Promise<void> =>
+  await expect
+    .poll(() => cells().some((cell) => isEmpty(cell) && !covered.includes(cell.id)))
+    .toBe(false);
 
 // One more column takes a table of 50 rows and columns past the limit.
 const ADD = [
@@ -159,6 +165,8 @@ const setup = async ({
   await expect.poll(() => cellAt(0, 0)).not.toBeNull();
   await expect.poll(() => cellAt(5, 5)).not.toBeNull();
   const view = document.querySelector(".pluto-table-surface__scroll")!;
+  // Without an id, a click finds the view by the texts in it, which change in a scroll.
+  view.setAttribute("data-testid", "view");
   return { key, view };
 };
 
@@ -313,10 +321,15 @@ describe("Table window", () => {
     "should keep the content at the %s %s, and the size of each gap",
     async (_y, _x, align) => {
       const { view } = await setup({ align });
+      // A cell can be on the page some frames before its text.
+      const textEl = (x: number, y: number) =>
+        document.getElementById(`${cellKey(x, y)}-text`);
+      const seeText = async (x: number, y: number): Promise<void> =>
+        await expect.poll(() => textEl(x, y)).not.toBeNull();
       // Where the text of a cell is, from the corner of the cell.
       const textOf = (x: number, y: number) => {
         const range = document.createRange();
-        range.selectNodeContents(document.getElementById(`${cellKey(x, y)}-text`)!);
+        range.selectNodeContents(textEl(x, y)!);
         const { left, right, top, bottom } = range.getBoundingClientRect();
         const cell = cellAt(x, y)!.getBoundingClientRect();
         return {
@@ -344,15 +357,15 @@ describe("Table window", () => {
       else expect(first[align.y]).toBeLessThan(first[location.swap(align.y)]);
 
       view.scrollTo(30 * WIDTH, 30 * HEIGHT);
-      await expect.poll(() => cellAt(33, 33)).not.toBeNull();
+      await seeText(33, 33);
       expect(cellAt(2, 3)).toBeNull();
       expect(place(33, 33)).toEqual(placed(33, 33));
       // The last cell comes after a gap for all of the others on each axis.
       view.scrollTo(60 * WIDTH, 60 * HEIGHT);
-      await expect.poll(() => cellAt(59, 59)).not.toBeNull();
+      await seeText(59, 59);
       expect(place(59, 59)).toEqual(placed(59, 59));
       view.scrollTo(0, 0);
-      await expect.poll(() => cellAt(2, 3)).not.toBeNull();
+      await seeText(2, 3);
       expect(textOf(2, 3)).toEqual(first);
       expect(place(2, 3)).toEqual(placed(2, 3));
     },
@@ -437,7 +450,6 @@ describe("Table window", () => {
   });
 
   describe("many new cells at once", () => {
-    const isEmpty = (cell: Element): boolean => cell.childElementCount === 0;
     // Calls onDraw after each change of the page, before the browser paints it.
     const watch = (onDraw: () => void): void => {
       const observer = new MutationObserver(onDraw);
@@ -473,14 +485,16 @@ describe("Table window", () => {
 
     it("should never empty a cell that has its content", async () => {
       const { key, view } = await setup();
-      const filled = new Set(cells());
+      // By key, because a cell that loses its content is a new element.
+      const keysOf = (all: Element[]) => new Set(all.map(({ id }) => id));
+      let filled = keysOf(cells());
       let sawEmpty = false;
       const lost: string[] = [];
       watch(() => {
-        for (const cell of cells())
-          if (!isEmpty(cell)) filled.add(cell);
-          else if (filled.has(cell)) lost.push(cell.id);
-          else sawEmpty = true;
+        const empty = keysOf(cells().filter(isEmpty));
+        lost.push(...[...empty].filter((key) => filled.has(key)));
+        sawEmpty ||= empty.size > 0;
+        filled = keysOf(cells().filter((cell) => !isEmpty(cell)));
       });
       const config = table.cellConfigZ.parse({ variant: "text", value: "new" });
       const adds = Array.from({ length: 6 }, (_, i) => {
@@ -491,7 +505,7 @@ describe("Table window", () => {
       await client.tables.dispatch(key, adds);
       await expect.poll(() => sawEmpty).toBe(true);
       view.scrollTo(0, 4 * HEIGHT);
-      await expect.poll(() => cells().some(isEmpty)).toBe(false);
+      await seeAll();
       expect(lost).toEqual([]);
     });
 
@@ -506,7 +520,7 @@ describe("Table window", () => {
       );
       await userEvent.keyboard("{Control>}{ArrowRight}{ArrowDown}{/Control}");
       await expect.poll(() => empty.size).toBeGreaterThan(0);
-      await expect.poll(() => cells().some(isEmpty)).toBe(false);
+      await seeAll();
       expect(cellAt(LAST, LAST)).not.toBeNull();
       expect(empty).not.toContain(cellKey(LAST, LAST));
     });
@@ -573,6 +587,7 @@ describe("Table window", () => {
     await userEvent.click(labelOf(3));
     view.scrollTo(0, 25 * HEIGHT);
     await expect.poll(() => cellAt(2, 30)).not.toBeNull();
+    await seeAll();
     await userEvent.click(labelOf(30), { modifiers: ["ControlOrMeta"] });
     expect(cellAt(2, 3)).toBeNull();
     const { left: clientX, top } = labelOf(30).getBoundingClientRect();
@@ -930,6 +945,7 @@ describe("Table window", () => {
         document.querySelector(`#resizer-y-r${y} .pluto-table__label`)!;
       await userEvent.click(labelOf(3));
       await scrollTo(view, 20, 25);
+      await seeAll(WIDE);
       await userEvent.click(labelOf(30), { modifiers: ["ControlOrMeta"] });
       const { left: clientX, top } = labelOf(30).getBoundingClientRect();
       const pointer = { pointerId: 1, button: 0, buttons: 1, isPrimary: true, clientX };
@@ -949,6 +965,7 @@ describe("Table window", () => {
       const { key, view } = await setup({ merged: [WIDE] });
       const before = await client.tables.retrieve({ key });
       await scrollTo(view, 20, 0);
+      await seeAll(WIDE);
       await pressAt(view, INSET + 100, INSET + 3 * HEIGHT + 10);
       await expect.poll(() => isSelected(21, 3)).toBe(true);
       const data = take("copy");
@@ -987,6 +1004,7 @@ describe("Table window", () => {
       await userEvent.click(cellAt(1, 1)!);
       view.scrollTo(16 * WIDTH, 16 * HEIGHT);
       await expect.poll(() => cellAt(19, 19)).not.toBeNull();
+      await seeAll();
       await userEvent.click(cellAt(19, 19)!, { modifiers: ["Shift"] });
       await press("m");
       await expect
@@ -1122,6 +1140,7 @@ describe("Table window", () => {
       const { key, view } = await setup(FROZEN);
       view.scrollTo(0, view.scrollHeight);
       await expect.poll(() => cellAt(2, 59)).not.toBeNull();
+      await seeAll();
       await userEvent.click(cellAt(2, 59)!);
       const selector = ".pluto-table-frame__fill-handle";
       await expect.poll(() => document.querySelector(selector)).not.toBeNull();

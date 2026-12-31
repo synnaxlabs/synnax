@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RowLayout } from "@/table/layout";
 import { MARGIN } from "@/table/surface";
-import { useLate, type UseLateArgs, WAVE } from "@/table/waves";
+import { useLate, type UseLateArgs } from "@/table/waves";
 import type { Lane } from "@/table/window";
 
 const SIZE = 10;
@@ -91,7 +91,6 @@ describe("useLate", () => {
       counts.push(keys().length);
     }
     expect(counts).toEqual([350, 300, 250, 200, 150, 100, 50, 0]);
-    expect(WAVE).toBe(50);
   });
 
   it("should begin with the cells in view, from the top", () => {
