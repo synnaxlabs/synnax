@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type auth, connection } from "@synnaxlabs/client";
+import { type auth, connection, InvalidCredentialsError } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { sideGaps } from "@synnaxlabs/lyra/styletest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -58,6 +59,18 @@ const buttonOf = (text: string): HTMLElement => {
   const button = screen.getByText(text).closest("button");
   assert(button != null);
   return button;
+};
+
+const expectInView = async (text: HTMLElement): Promise<void> => {
+  const note = text.closest(".console-login__error");
+  const form = text.closest(".console-login__form");
+  assert(note != null && form != null);
+  await vi.waitFor(() => {
+    const { top, bottom } = note.getBoundingClientRect();
+    const view = form.getBoundingClientRect();
+    expect(top).toBeGreaterThanOrEqual(view.top - 1);
+    expect(bottom).toBeLessThanOrEqual(view.bottom + 1);
+  });
 };
 
 const cardHeight = (): number => {
@@ -175,7 +188,7 @@ describe("auth/Login", () => {
       ["a warning", "access_denied", 600],
       ["an error", "server_error", 1000],
       ["an error", "server_error", 600],
-    ])("should show the end of %s for %s at height %i", async (_, error, height) => {
+    ])("should show all of %s for %s at height %i", async (_, error, height) => {
       const { innerWidth, innerHeight } = window;
       await page.viewport(1280, height);
       onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
@@ -183,14 +196,7 @@ describe("auth/Login", () => {
       await renderReturn(error);
       await screen.findByText("Log in with idp-0");
       const note = screen.getByText(/not in the test stand group/);
-      const box = note.closest(".console-login__error");
-      const form = note.closest(".console-login__form");
-      const card = note.closest(".console-shell__card");
-      assert(box != null && form != null && card != null);
-      const padding = parseFloat(getComputedStyle(form).paddingBottom);
-      const space = (): number =>
-        card.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
-      await vi.waitFor(() => expect(space()).toBeGreaterThanOrEqual(padding - 1));
+      await expectInView(note);
     });
 
     it("should wrap a long word", async () => {
@@ -200,6 +206,47 @@ describe("auth/Login", () => {
       assert(note != null);
       expect(note.scrollWidth).toBe(note.clientWidth);
     });
+  });
+
+  it.each([
+    [1280, 800],
+    [420, 700],
+  ])("should show the error of an invite at %i by %i", async (width, height) => {
+    const { innerWidth, innerHeight } = window;
+    await page.viewport(width, height);
+    onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+    serveProviders(PROVIDERS.slice(0, 2));
+    await renderWithStatus(
+      <Auth.ConnectionGuard>
+        <span>workspace</span>
+      </Auth.ConnectionGuard>,
+      {
+        client: createTestClient(),
+        status: {
+          ...connection.DEFAULT_STATUS,
+          variant: "error",
+          details: {
+            ...connection.DEFAULT_STATUS.details,
+            reason: "auth",
+            error: new InvalidCredentialsError("invalid credentials"),
+          },
+        },
+        preloadedState: {
+          [Session.Core.SLICE_NAME]: {
+            ...Session.Core.ZERO_SLICE_STATE,
+            cores: { [CORE.key]: CORE },
+            order: [CORE.key],
+            selected: CORE.key,
+          },
+          [Session.Link.SLICE_NAME]: {
+            ...Session.Link.ZERO_SLICE_STATE,
+            invite: { core: CORE.key, code: `syi_${"k7Qm2xV9".repeat(8)}` },
+          },
+        },
+      },
+    );
+    await screen.findByText("Log in with idp-1");
+    await expectInView(screen.getByText("Incorrect username or password."));
   });
 
   it("should scroll a list of more Cores than the card holds", async () => {

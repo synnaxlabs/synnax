@@ -64,7 +64,6 @@ const credentialsZ = z.object({
 });
 
 const USERNAME_INPUT_PROPS: Partial<Input.TextProps> = {
-  autoFocus: true,
   size: "large",
   name: "username",
   autoComplete: "username",
@@ -96,6 +95,9 @@ const errorMessage = (status: connection.Status): string | undefined => {
     return "Your session ended. Log in again.";
   return Core.providerRefusal(error) ?? error.message;
 };
+
+const passwordRefused = ({ variant, details }: connection.Status): boolean =>
+  variant === "error" && InvalidCredentialsError.matches(details.error);
 
 const fromCore = (error: unknown): boolean =>
   AuthError.matches(error) || ValidationError.matches(error);
@@ -380,12 +382,13 @@ export const Login = (): ReactElement => {
   const providersFailed = providersFailure != null;
   const message = providersFailed ? undefined : loginMessage;
   const providers = loadedProviders ?? [];
-  const formRef = useRef<HTMLDivElement>(null);
+  const noteRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    // the form scrolls in a short window, which would hide the end of the message
-    const form = formRef.current;
-    if (form != null && message != null) form.scrollTop = form.scrollHeight;
+    // the form scrolls in a short window, which would hide the message
+    if (message != null) noteRef.current?.scrollIntoView({ block: "nearest" });
   }, [message, passwordAccepted, providers.length]);
+  // the username is there after a refused password, so only the password is left to type
+  const passwordFirst = !left && passwordRefused(status);
   // a provider list that is still loading, or failed to load, says nothing yet
   const noLogin = !passwordAccepted && (!oidcAccepted || loadedProviders?.length === 0);
   const handleError = Status.useErrorHandler();
@@ -598,6 +601,8 @@ export const Login = (): ReactElement => {
 
   const errorNote = (
     <Note.Note
+      ref={noteRef}
+      role="alert"
       variant={proxyReason == null ? (notice?.variant ?? "error") : "error"}
       full="x"
       className={CSS.cls(
@@ -626,11 +631,12 @@ export const Login = (): ReactElement => {
           onChange={handleSelectedCoreChange}
         />
       ) : (
-        <Flex.Box ref={formRef} y gap="huge" className={CSS.BE("login", "form")} grow>
+        <Flex.Box y gap="huge" className={CSS.BE("login", "form")} grow>
           {/* a Core that serves the page has no Core list to go back to */}
           {(servingCore == null || inviteShown) && (
             <Button.Button
               variant="text"
+              aria-label="Back"
               className={CSS.BE("login", "back")}
               disabled={redeeming}
               onClick={handleBack}
@@ -713,17 +719,21 @@ export const Login = (): ReactElement => {
                         <Form.TextField
                           path={path.username}
                           required={false}
-                          inputProps={USERNAME_INPUT_PROPS}
+                          inputProps={{
+                            ...USERNAME_INPUT_PROPS,
+                            autoFocus: !passwordFirst,
+                          }}
                         />
                         <Form.TextField
                           path={path.password}
                           helpText={inviteRevealed ? Password.RULE : undefined}
                           required={false}
-                          inputProps={
-                            inviteRevealed
+                          inputProps={{
+                            ...(inviteRevealed
                               ? NEW_PASSWORD_INPUT_PROPS
-                              : PASSWORD_INPUT_PROPS
-                          }
+                              : PASSWORD_INPUT_PROPS),
+                            autoFocus: passwordFirst,
+                          }}
                         />
                       </Flex.Box>
                       <Button.Button
@@ -754,6 +764,7 @@ export const Login = (): ReactElement => {
                       </Flex.Box>
                     )))
                   )}
+                  {!(passwordAccepted && providersFailed) && errorNote}
                   {passwordAccepted && providers.length > 0 && (
                     <Flex.Box x align="center" gap="small" full="x">
                       <Divider.Divider x grow />
@@ -810,9 +821,7 @@ export const Login = (): ReactElement => {
                       I have an invite code
                     </Button.Button>
                   )}
-                  {passwordAccepted && providersFailure != null
-                    ? providersFailure
-                    : errorNote}
+                  {passwordAccepted && providersFailure}
                 </Flex.Box>
               )}
             </Flex.Box>

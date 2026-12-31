@@ -1220,11 +1220,49 @@ describe("Auth login", () => {
     const note = getBySelector(container, ERROR);
     expect(note.textContent).toBe(message);
     expect(note.classList).not.toContain(GHOST);
-    // an invite code control may sit between them on a Core that accepts passwords
+    expect(screen.getByRole("alert")).toBe(note);
     const button = screen.getByRole("button", { name: /Log in/ });
+    expect(button.closest("form")?.nextElementSibling).toBe(note);
+  });
+
+  it("should focus the empty password after a wrong password", async () => {
+    await renderRejected(new InvalidCredentialsError("invalid credentials"));
+    const password = getBySelector(document.body, "input[type='password']");
+    expect(password).toHaveProperty("value", "");
+    expect(document.activeElement).toBe(password);
+  });
+
+  it("should focus the username after an ended session", async () => {
+    await renderRejected(new SessionEndedError("session ended"));
+    expect(document.activeElement).toBe(await screen.findByLabelText(USERNAME_LABEL));
+  });
+
+  it("should show the error above the providers", async () => {
+    const core = await serveAuth(["password", "oidc"], [PROVIDER]);
+    await renderWithStatus(GUARDED, {
+      client,
+      status: rejected(new InvalidCredentialsError("invalid credentials")),
+      preloadedState: {
+        [Session.Core.SLICE_NAME]: {
+          ...Session.Core.ZERO_SLICE_STATE,
+          cores: { [core.key]: core },
+          order: [core.key],
+          selected: core.key,
+        },
+      },
+    });
+    const provider = await screen.findByText("Log in with company-sso");
+    const note = screen.getByRole("alert");
+    expect(note.textContent).toBe("Incorrect username or password.");
     expect(
-      button.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
+      note.compareDocumentPosition(provider) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it("should name the button that goes back", async () => {
+    await renderRejected(new InvalidCredentialsError("invalid credentials"));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByText("Add a Core")).toBeTruthy();
   });
 
   it("should explain a rejected provider login on a passwordless Core", async () => {
