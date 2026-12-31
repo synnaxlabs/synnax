@@ -606,12 +606,18 @@ TEST(HTTPWriteTask, KeepsRunningAfterResponseThatIsTooLarge) {
     EXPECT_EQ(server.received_requests().size(), 2);
 }
 
-/// @brief it should go on after a command that failed because the server does not speak
-/// TLS.
+/// @brief it should go on after a command that failed because the server refused the
+/// TLS connection, which has no client certificate.
 TEST(HTTPWriteTask, KeepsRunningAfterTLSFailure) {
-    testutil::Server server(control_server());
+    const std::string cert_path = "driver/http/testutil/test_cert.pem";
+    auto cfg = control_server();
+    cfg.secure = true;
+    cfg.cert_path = cert_path;
+    cfg.key_path = "driver/http/testutil/test_key.pem";
+    cfg.client_ca_path = cert_path;
+    testutil::Server server(cfg);
     ASSERT_NIL(server.start());
-    const auto url = "https" + server.base_url().substr(std::string("http").size());
+    const auto url = server.base_url();
     auto [sink, processor] = make_sink(single_endpoint_cfg(), url);
     for (const auto v: {1.0, 2.0}) {
         send(*sink, 1, v);

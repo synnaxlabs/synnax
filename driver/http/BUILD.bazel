@@ -83,6 +83,10 @@ cc_test(
 cc_test(
     name = "write_task_test",
     srcs = ["write_task_test.cpp"],
+    data = [
+        "//driver/http/testutil:test_cert.pem",
+        "//driver/http/testutil:test_key.pem",
+    ],
     linkstatic = True,
     tags = [
         "external",
