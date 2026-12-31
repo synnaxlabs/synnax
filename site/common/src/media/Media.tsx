@@ -71,7 +71,8 @@ export const Video = ({
         loop
         muted
         playsInline
-        preload="metadata"
+        // The playback script loads the first frame as the video nears the view.
+        preload="none"
         aria-label={label}
         // With `auto`, the ratio sizes the frame inside the border, not the border box.
         style={{ aspectRatio: `auto ${width} / ${height}`, ...style }}

@@ -21,13 +21,20 @@ const [ID, OTHER_ID] = Object.keys(videos);
 let touch = false;
 let schemeChange: (() => void) | null = null;
 let intersect: IntersectionObserverCallback | null = null;
+let near: IntersectionObserverCallback | null = null;
+const unobserve = vi.fn();
 const load = vi.fn();
 
 class Observer {
-  constructor(callback: IntersectionObserverCallback) {
-    intersect = callback;
+  constructor(
+    callback: IntersectionObserverCallback,
+    { rootMargin }: IntersectionObserverInit,
+  ) {
+    if (rootMargin == null) intersect = callback;
+    else near = callback;
   }
   observe = vi.fn();
+  unobserve = unobserve;
   disconnect = vi.fn();
 }
 
@@ -44,6 +51,11 @@ const scroll = (video: HTMLVideoElement, isIntersecting: boolean): void =>
     [{ target: video, isIntersecting } as unknown as IntersectionObserverEntry],
     {} as IntersectionObserver,
   );
+
+const approach = (video: HTMLVideoElement, isIntersecting: boolean): void =>
+  near?.([{ target: video, isIntersecting } as unknown as IntersectionObserverEntry], {
+    unobserve,
+  } as unknown as IntersectionObserver);
 
 const playing = (video: HTMLVideoElement): boolean =>
   video.parentElement?.classList.contains("docs-video--playing") ?? false;
@@ -96,6 +108,23 @@ describe("video", () => {
   beforeEach(() => {
     touch = false;
     load.mockClear();
+  });
+
+  describe("loading", () => {
+    it("should load nothing of a video far from the view", () => {
+      const [video] = show(ID);
+      approach(video, false);
+      expect(video.getAttribute("preload")).toBe("none");
+    });
+
+    it("should load the first frame of a video that nears the view", () => {
+      const [video, other] = show(ID, OTHER_ID);
+      approach(video, true);
+      expect(video.getAttribute("preload")).toBe("metadata");
+      expect(other.getAttribute("preload")).toBe("none");
+      expect(unobserve).toHaveBeenCalledWith(video);
+      expect(video.paused).toBe(true);
+    });
   });
 
   describe("pointer devices", () => {

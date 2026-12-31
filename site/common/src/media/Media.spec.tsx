@@ -70,7 +70,7 @@ describe("Media", () => {
       expect(video.loop).toBe(true);
       expect(video.hasAttribute("muted")).toBe(true);
       expect(video.hasAttribute("playsinline")).toBe(true);
-      expect(video.getAttribute("preload")).toBe("metadata");
+      expect(video.getAttribute("preload")).toBe("none");
       expect(document.querySelector(".docs-video__play")).not.toBeNull();
     });
 
