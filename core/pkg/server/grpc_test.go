@@ -38,6 +38,7 @@ import (
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/keepalive"
+	"google.golang.org/grpc/metadata"
 )
 
 // http2Preface is the client preface and an empty SETTINGS frame.
@@ -207,6 +208,34 @@ var _ = Describe("gRPC", func() {
 		Entry("by default, at 32 MiB", server.GRPCBranch{}, 32<<20),
 		Entry("when set", server.GRPCBranch{MessageSizeLimit: 1 << 10}, 1<<10),
 	)
+
+	It("Should limit the headers of a call to 100 kB", func(ctx SpecContext) {
+		b := run(server.Config{
+			Listeners: []server.Listener{{Address: localhost}},
+			Security:  server.SecurityConfig{Insecure: new(true)},
+			Branches: []server.Branch{&server.GRPCBranch{
+				Transports: []fgrpc.BindableTransport{
+					healthTransport{Server: health.NewServer()},
+				},
+			}},
+		})
+		conn := MustSucceed(grpc.NewClient(
+			passthrough+xnet.HostPort(b.Addresses()[0], 0),
+			grpc.WithTransportCredentials(insecure.NewCredentials()),
+		))
+		DeferCleanup(conn.Close)
+		client := healthpb.NewHealthClient(conn)
+		check := func(size int) error {
+			_, err := client.Check(
+				metadata.AppendToOutgoingContext(ctx, "key", strings.Repeat("a", size)),
+				&healthpb.HealthCheckRequest{},
+			)
+			return err
+		}
+		Expect(check(99_000)).To(Succeed())
+		// The Core tells the client the limit, so the client does not send the call.
+		Expect(check(100_000)).To(MatchError(ContainSubstring("100000 bytes")))
+	})
 
 	DescribeTable("Should limit a request below the size limit of a message", func(
 		ctx SpecContext, branch server.GRPCBranch, limit int,

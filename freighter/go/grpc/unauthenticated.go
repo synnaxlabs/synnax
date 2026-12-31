@@ -20,8 +20,11 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xtime "github.com/synnaxlabs/x/time"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
+	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/tap"
 )
 
@@ -30,23 +33,38 @@ import (
 // freighter.Authenticated on one of its requests.
 type UnauthenticatedLimits struct {
 	// Clock schedules the end of ReceiveTimeout.
+	//
+	// [REQUIRED]
 	Clock xtime.Clock
 	// ReceiveTimeout bounds how long a request to a UnaryServer takes to arrive,
 	// counted from its headers. A slower request fails with DeadlineExceeded. The
 	// middleware runs first, so the request of an authenticated caller has no such
 	// bound.
+	//
+	// [REQUIRED]
 	ReceiveTimeout time.Duration
-	// TotalSize is how many bytes of requests in progress all the connections hold
-	// together. Past it, the server closes each connection that receives more than
-	// ConnSize.
+	// HeaderSize is the largest decoded size of the headers of a request. It applies to
+	// every caller, because the headers arrive before the middleware runs. It must be
+	// less than ConnSize.
+	//
+	// [REQUIRED]
+	HeaderSize uint32
+	// TotalSize is how many bytes of requests in progress the connections hold together
+	// before each of them can hold no more than ConnSize. The server closes a
+	// connection that goes past both, so the connections hold at most TotalSize and
+	// ConnSize for each connection.
+	//
+	// [REQUIRED]
 	TotalSize int64
 	// ConnSize is how many bytes a connection can always hold, so that a small request,
 	// such as a login, gets through when the others hold TotalSize.
+	//
+	// [REQUIRED]
 	ConnSize int64
 }
 
 // ServerOptions returns the options that apply the limits to a server that uses creds.
-// They set the credentials and the tap handle of the server.
+// They set the credentials, the tap handle, and the header limit of the server.
 func (l UnauthenticatedLimits) ServerOptions(
 	creds credentials.TransportCredentials,
 ) []grpc.ServerOption {
@@ -56,6 +74,7 @@ func (l UnauthenticatedLimits) ServerOptions(
 			budget:               &budget{limits: l},
 		}),
 		grpc.InTapHandle(beginRequest),
+		grpc.MaxHeaderListSize(l.HeaderSize),
 		grpc.ChainStreamInterceptor(func(
 			srv any,
 			stream grpc.ServerStream,
@@ -160,6 +179,15 @@ func (c *limitedConn) drop() {
 	c.held = 0
 }
 
+// endRequest stops counting a request.
+func (c *limitedConn) endRequest() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.requests--; c.requests == 0 {
+		c.drop()
+	}
+}
+
 // release ends the limits of the connection.
 func (c *limitedConn) release() {
 	c.mu.Lock()
@@ -181,8 +209,20 @@ type limitedRequest struct {
 	detach func() bool
 }
 
+// headerSize returns the decoded size of md, with the overhead that HTTP/2 gives each
+// field.
+func headerSize(md metadata.MD) int64 {
+	var size int
+	for key, values := range md {
+		for _, value := range values {
+			size += len(key) + len(value) + 32
+		}
+	}
+	return int64(size)
+}
+
 // beginRequest puts a request under the limits of its connection.
-func beginRequest(ctx context.Context, _ *tap.Info) (context.Context, error) {
+func beginRequest(ctx context.Context, info *tap.Info) (context.Context, error) {
 	p, ok := peer.FromContext(ctx)
 	if !ok {
 		return ctx, nil
@@ -195,6 +235,11 @@ func beginRequest(ctx context.Context, _ *tap.Info) (context.Context, error) {
 	c.mu.Lock()
 	c.requests++
 	c.mu.Unlock()
+	// Compressed headers take far fewer bytes on the connection than in memory.
+	if !c.hold(headerSize(info.Header)) {
+		c.endRequest()
+		return ctx, status.Error(codes.ResourceExhausted, errConnSize.Error())
+	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	r := &limitedRequest{Context: ctx, conn: c}
 	limits := c.budget.limits
@@ -222,11 +267,7 @@ func received(ctx context.Context) {
 // end stops counting the request.
 func (r *limitedRequest) end() {
 	r.timer.Stop()
-	r.conn.mu.Lock()
-	defer r.conn.mu.Unlock()
-	if r.conn.requests--; r.conn.requests == 0 {
-		r.conn.drop()
-	}
+	r.conn.endRequest()
 }
 
 // Value implements context.Context.

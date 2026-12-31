@@ -30,6 +30,7 @@ func BenchmarkUnauthenticatedLimits(b *testing.B) {
 	limits := fgrpc.UnauthenticatedLimits{
 		Clock:          xtime.Real,
 		ReceiveTimeout: time.Minute,
+		HeaderSize:     100 << 10,
 		TotalSize:      64 << 20,
 		ConnSize:       128 << 10,
 	}

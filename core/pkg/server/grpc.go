@@ -42,10 +42,10 @@ const (
 	// defaultRequestSizeLimit is the limit that the HTTP router has for a request.
 	defaultRequestSizeLimit = 4 << 20
 	// loginTotalSize is how many bytes of requests in progress the connections where no
-	// caller has logged in hold together.
+	// caller has logged in hold together before each can hold only loginConnSize.
 	loginTotalSize = 64 << 20
-	// loginConnSize is how many of those bytes one connection can always hold. A login
-	// takes at most 64 KiB, and the headers of its connection fit in the rest.
+	// loginConnSize is how many bytes one of those connections can always hold. A login
+	// takes at most 64 KiB, and its headers, usually under 1 KiB, fit in the rest.
 	loginConnSize = 128 << 10
 )
 
@@ -118,6 +118,7 @@ func (g *GRPCBranch) Init(ctx BranchContext) {
 	limits := fgrpc.UnauthenticatedLimits{
 		Clock:          cmp.Or(g.Clock, xtime.Real),
 		ReceiveTimeout: readTimeout,
+		HeaderSize:     uint32(maxHeaderBytes),
 		TotalSize:      loginTotalSize,
 		ConnSize:       loginConnSize,
 	}

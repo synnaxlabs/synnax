@@ -13,12 +13,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"io"
 	"net"
 	"strings"
+	"syscall"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	. "github.com/synnaxlabs/freighter/grpc/testutil"
@@ -38,6 +41,18 @@ type partialClient struct {
 	net.Conn
 	framer *http2.Framer
 	stream uint32
+	// block is where headers encodes a header block.
+	block   bytes.Buffer
+	headers *hpack.Encoder
+}
+
+// beClosed matches the error of a client whose connection the server closed.
+func beClosed() types.GomegaMatcher {
+	return Or(
+		MatchError(io.EOF),
+		MatchError(syscall.ECONNRESET),
+		MatchError(syscall.EPIPE),
+	)
 }
 
 func dialPartial(ctx context.Context, addr string) *partialClient {
@@ -51,12 +66,19 @@ func dialPartial(ctx context.Context, addr string) *partialClient {
 	MustSucceed(conn.Write([]byte(http2.ClientPreface)))
 	c := &partialClient{Conn: conn, framer: http2.NewFramer(conn, conn), stream: 1}
 	c.framer.ReadMetaHeaders = hpack.NewDecoder(4<<10, nil)
+	c.headers = hpack.NewEncoder(&c.block)
 	Expect(c.framer.WriteSettings()).To(Succeed())
 	return c
 }
 
 // begin sends the headers of a request to method, with token when it is not empty.
 func (c *partialClient) begin(method, token string) {
+	GinkgoHelper()
+	c.beginHeaders(method, token, true)
+}
+
+// beginHeaders is begin, but it leaves the headers unfinished when end is false.
+func (c *partialClient) beginHeaders(method, token string, end bool) {
 	GinkgoHelper()
 	fields := []hpack.HeaderField{
 		{Name: ":method", Value: "POST"},
@@ -69,17 +91,15 @@ func (c *partialClient) begin(method, token string) {
 	if token != "" {
 		fields = append(fields, hpack.HeaderField{Name: "authorization", Value: token})
 	}
-	var block bytes.Buffer
-	enc := hpack.NewEncoder(&block)
-	enc.SetMaxDynamicTableSizeLimit(0)
+	c.block.Reset()
 	for _, f := range fields {
-		Expect(enc.WriteField(f)).To(Succeed())
+		Expect(c.headers.WriteField(f)).To(Succeed())
 	}
 	c.stream += 2
 	Expect(c.framer.WriteHeaders(http2.HeadersFrameParam{
 		StreamID:      c.stream,
-		BlockFragment: block.Bytes(),
-		EndHeaders:    true,
+		BlockFragment: c.block.Bytes(),
+		EndHeaders:    end,
 	})).To(Succeed())
 }
 
@@ -125,12 +145,13 @@ func (c *partialClient) status() (string, error) {
 
 var _ = Describe("UnauthenticatedLimits", func() {
 	const (
-		timeout  = time.Minute
-		total    = 8 << 10
-		connSize = 2 << 10
-		unary    = v1.TestUnaryService_Exec_FullMethodName
-		stream   = v1.TestStreamService_Exec_FullMethodName
-		token    = "token"
+		timeout    = time.Minute
+		headerSize = 1536
+		total      = 8 << 10
+		connSize   = 2 << 10
+		unary      = v1.TestUnaryService_Exec_FullMethodName
+		stream     = v1.TestStreamService_Exec_FullMethodName
+		token      = "token"
 	)
 	var (
 		clock *timetestutil.Clock
@@ -170,6 +191,7 @@ var _ = Describe("UnauthenticatedLimits", func() {
 		limits := fgrpc.UnauthenticatedLimits{
 			Clock:          clock,
 			ReceiveTimeout: timeout,
+			HeaderSize:     headerSize,
 			TotalSize:      total,
 			ConnSize:       connSize,
 		}
@@ -242,6 +264,27 @@ var _ = Describe("UnauthenticatedLimits", func() {
 		Expect(c.status()).To(Equal("0"))
 	})
 
+	It("Should refuse a request with headers over the limit", func(ctx SpecContext) {
+		c := dialPartial(ctx, addr)
+		c.begin(unary, strings.Repeat("a", headerSize))
+		var reset *http2.RSTStreamFrame
+		for reset == nil {
+			reset, _ = MustSucceed(c.framer.ReadFrame()).(*http2.RSTStreamFrame)
+		}
+		Expect(reset.StreamID).To(Equal(c.stream))
+		Expect(reset.ErrCode).To(Equal(http2.ErrCodeFrameSize))
+	})
+
+	It("Should close a connection with unfinished headers over the limit", func(
+		ctx SpecContext,
+	) {
+		c := dialPartial(ctx, addr)
+		c.beginHeaders(unary, strings.Repeat("a", headerSize), false)
+		Expect(c.framer.WriteContinuation(c.stream, false, []byte{0x82})).To(Succeed())
+		_, err := c.status()
+		Expect(err).To(beClosed())
+	})
+
 	Describe("Size", func() {
 		// fill holds nearly all of the total size.
 		fill := func(ctx context.Context) *partialClient {
@@ -260,8 +303,19 @@ var _ = Describe("UnauthenticatedLimits", func() {
 			second := dialPartial(ctx, addr)
 			second.begin(unary, "")
 			second.send(request(total)[:connSize+512], false)
-			Expect(second.settle()).To(HaveOccurred())
+			Expect(second.settle()).To(beClosed())
 			Expect(first.settle()).To(Succeed())
+		})
+
+		It("Should count the decoded size of compressed headers", func(
+			ctx SpecContext,
+		) {
+			fill(ctx)
+			c := dialPartial(ctx, addr)
+			// The second request takes only some bytes on the connection.
+			c.begin(unary, strings.Repeat("a", connSize/3))
+			c.begin(unary, strings.Repeat("a", connSize/3))
+			Expect(c.status()).To(Equal("8"))
 		})
 
 		It("Should take a small request when the total is held", func(
