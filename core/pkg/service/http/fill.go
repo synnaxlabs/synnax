@@ -11,7 +11,6 @@ package http
 
 import (
 	"context"
-	"strings"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
@@ -76,26 +75,6 @@ type channelFiller struct {
 	own     addresses
 }
 
-// legacyServers returns the HTTP devices of legacy.
-func legacyServers(
-	ctx context.Context,
-	tx gorp.Tx,
-	legacy *device.Service,
-) ([]device.Device, error) {
-	var rows []device.Device
-	err := gorp.BindValues(
-		legacy.NewRetrieve().
-			Where(gorp.Match[device.Key, *device.Device](func(
-				_ gorp.Context,
-				d *device.Device,
-			) (bool, error) {
-				return strings.EqualFold(d.Make, "http"), nil
-			})),
-		&rows,
-	).Exec(ctx, tx)
-	return rows, err
-}
-
 // newChannelFiller returns the channelFiller of the HTTP devices of legacy. It leaves
 // out the reads or the writes of a device that do not decode, with a warning.
 func (s *Service) newChannelFiller(
@@ -104,7 +83,7 @@ func (s *Service) newChannelFiller(
 	ins alamos.Instrumentation,
 	legacy *device.Service,
 ) (channelFiller, error) {
-	devices, err := legacyServers(ctx, tx, legacy)
+	devices, err := legacy.RetrieveMake(ctx, tx, "http")
 	if err != nil {
 		return channelFiller{}, err
 	}
