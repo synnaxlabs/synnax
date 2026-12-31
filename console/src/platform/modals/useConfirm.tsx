@@ -80,7 +80,7 @@ const CancelButton = ({
   </Button.Button>
 );
 
-interface AlternativeProps extends Pick<ButtonProps, "label" | "variant"> {
+interface AlternativeProps extends Pick<ButtonProps, "label" | "variant" | "disabled"> {
   onClick: () => void;
 }
 
@@ -122,6 +122,7 @@ export const ConfirmLayout = ({
             <Button.Button
               variant="outlined"
               status={alternative.variant}
+              disabled={alternative.disabled}
               onClick={alternative.onClick}
             >
               {alternative.label}

@@ -15,6 +15,7 @@ import { Color } from "@/color";
 import { Input } from "@/input";
 import { Select } from "@/select";
 import type { Status } from "@/status";
+import { computed, renderThemed, resolve } from "@/styletest";
 import { Theming } from "@/theming";
 
 const textbox = (name?: string): HTMLInputElement =>
@@ -294,13 +295,151 @@ describe("Input.Item", () => {
   });
 
   describe("with help text", () => {
-    it("should show the status as help text, not on the input", () => {
+    it("should show the message as help text, not in a tooltip", () => {
       render(
         item({ showLabel: true, showHelpText: true, status: "error", helpText: "Bad" }),
       );
       expect(screen.getByText("Bad")).toBeTruthy();
-      expect(frame().className).not.toContain("lyra--status");
       expect(hoverTip()).toBeNull();
+    });
+
+    describe.each(["error", "warning"] as const)("%s border", (status) => {
+      const marked = (control: ReactElement): ReactElement =>
+        item({ showLabel: true, showHelpText: true, status, helpText: "Bad", control });
+      const show = async (control: ReactElement): Promise<void> => {
+        await renderThemed(marked(control));
+      };
+      const border = (el: Element): string => computed(el, "border-top-color");
+      const statusColor = (): string => resolve(`var(--pluto-${status}-z)`);
+      const colors = (root: Element): string[] =>
+        [...root.querySelectorAll("*")].map((e) => computed(e, "color"));
+
+      const CONTROLS: [string, ReactElement, string][] = [
+        ["a text input", input(), "lyra-input"],
+        ["a textarea", input({ area: true }), "lyra-input"],
+        [
+          "a numeric input",
+          <Input.Numeric key="numeric" value={1} onChange={vi.fn()} />,
+          "lyra-input",
+        ],
+        [
+          "a time input",
+          <Input.TimeSpan key="time" value={1000} onChange={vi.fn()} />,
+          "lyra-time-editor__trigger",
+        ],
+        [
+          "a typed time input",
+          <Input.TimeSpan key="typed" inline value={1000} onChange={vi.fn()} />,
+          "lyra-input",
+        ],
+        [
+          "a date input",
+          <Input.DateTime key="date" value="2026-01-01T00:00:00Z" onChange={vi.fn()} />,
+          "lyra-time-editor__trigger",
+        ],
+        ["a select", ports(), "lyra-dialog__trigger"],
+        [
+          "a multi select",
+          <Select.Simple<string>
+            key="multiple"
+            multiple
+            value={["1"]}
+            onChange={vi.fn()}
+            resourceName="label"
+          >
+            <Select.Item itemKey="1">Cold</Select.Item>
+          </Select.Simple>,
+          "lyra-dialog__trigger",
+        ],
+        [
+          "a color swatch",
+          <Color.Swatch key="swatch" value="#000000" onChange={vi.fn()} />,
+          "lyra-color-swatch",
+        ],
+      ];
+
+      it.each(CONTROLS)(
+        "should show on %s, not on its value",
+        async (_, control, className) => {
+          const { container } = await renderThemed(
+            <>
+              {control}
+              {marked(control)}
+            </>,
+          );
+          const [plain, el] = container.querySelectorAll(`.${className}`);
+          expect(border(el)).toBe(statusColor());
+          expect(colors(el)).toEqual(colors(plain));
+        },
+      );
+
+      it.each(CONTROLS)(
+        "should give way to the focus of %s and come back after it",
+        async (_, control, className) => {
+          const { container } = await renderThemed(
+            <>
+              {control}
+              {marked(control)}
+            </>,
+          );
+          const [plain, el] = container.querySelectorAll<HTMLElement>(`.${className}`);
+          const look = (root: Element): string[] => [
+            computed(root, "border-top-color"),
+            computed(root, "box-shadow"),
+            computed(root, "outline-style"),
+            ...colors(root),
+          ];
+          const target = (root: HTMLElement): HTMLElement =>
+            root.querySelector<HTMLElement>("input, textarea") ?? root;
+          act(() => target(plain).focus());
+          const focused = look(plain);
+          act(() => target(el).focus());
+          expect(look(el)).toEqual(focused);
+          act(() => target(el).blur());
+          expect(border(el)).toBe(statusColor());
+        },
+      );
+
+      it("should turn blue on a focused input", async () => {
+        await show(input());
+        act(() => textbox().focus());
+        expect(border(frame())).toBe(resolve("var(--pluto-primary-z)"));
+        expect(computed(frame(), "outline-style")).toBe("none");
+        expect(textbox().getAttribute("aria-describedby")).not.toBeNull();
+      });
+
+      it("should leave a select while its list is open", async () => {
+        await show(ports());
+        const trigger = byClass("lyra-dialog__trigger");
+        fireEvent.click(trigger);
+        expect(trigger.getAttribute("aria-expanded")).toBe("true");
+        await expect.poll(() => border(trigger)).toBe(resolve("var(--pluto-gray-l7)"));
+      });
+
+      it.each(["text", "shadow"] as const)(
+        "should not color a %s input, which has no border",
+        async (variant) => {
+          await show(input({ variant }));
+          expect(frame().className).not.toContain("lyra--status");
+          expect(computed(textbox(), "color")).toBe(resolve("var(--pluto-text-color)"));
+        },
+      );
+
+      it("should not color a preview", async () => {
+        await show(input({ preview: true, value: "On" }));
+        expect(byClass("lyra-input").className).not.toContain("lyra--status");
+      });
+
+      it("should keep the border of a disabled input", async () => {
+        await show(input({ disabled: true }));
+        expect(border(frame())).toBe(resolve("var(--pluto-gray-l4)"));
+      });
+
+      it("should not color a text button group", async () => {
+        await show(sideButtons());
+        const button = screen.getByRole("button", { name: "Top" });
+        expect(button.className).not.toContain("lyra--status");
+      });
     });
 
     it("should mark an input with an error and describe it by its help text", () => {

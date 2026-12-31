@@ -17,7 +17,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -373,7 +373,7 @@ func (w *writer) place(rec fileRecord, opts *imex.ImportOptions) error {
 	}
 	if rec.typ == resource.TypeArc {
 		in, err := w.directory(rec.folders)
-		opts.Directory = in
+		opts.Folder = in
 		return err
 	}
 	scope := folderScope(rec.typ)
@@ -412,13 +412,13 @@ func (w *writer) group(scope resource.Type, names []string) (resource.ID, error)
 	})
 }
 
-// directory returns the Arc directory at the path names, or the root directory when
+// directory returns the Arc folder at the path names, or the root folder when
 // names is empty.
 func (w *writer) directory(names []string) (resource.ID, error) {
 	if len(names) == 0 {
-		var root directory.Directory
-		err := w.cfg.Arc.NewDirectoryRetrieve().
-			Where(directory.MatchNested(false)).
+		var root folder.Folder
+		err := w.cfg.Arc.NewFolderRetrieve().
+			Where(folder.MatchNested(false)).
 			Entry(&root).
 			Exec(w.ctx, w.tx)
 		return root.ResourceID(), err
@@ -428,12 +428,12 @@ func (w *writer) directory(names []string) (resource.ID, error) {
 		if err != nil {
 			return resource.ID{}, err
 		}
-		parent, err := directory.KeyFromResourceID(in)
+		parent, err := folder.KeyFromResourceID(in)
 		if err != nil {
 			return resource.ID{}, err
 		}
-		d := directory.Directory{Name: name, Project: w.opts.project}
-		err = w.cfg.Arc.NewWriter(w.tx).CreateDirectory(w.ctx, &d, parent)
+		d := folder.Folder{Name: name, Project: w.opts.project}
+		err = w.cfg.Arc.NewWriter(w.tx).CreateFolder(w.ctx, &d, parent)
 		return d.ResourceID(), err
 	})
 }
@@ -496,15 +496,15 @@ func (w *writer) list(scope resource.Type) error {
 	return nil
 }
 
-// foldersIn returns each stored folder of scope, but not the root directory of Arcs.
+// foldersIn returns each stored folder of scope, but not the root folder of Arcs.
 func (w *writer) foldersIn(scope resource.Type) ([]resource.ID, error) {
 	if scope == resource.TypeArc {
-		var all []directory.Directory
-		err := w.cfg.Arc.NewDirectoryRetrieve().
-			Where(directory.MatchNested(true)).
+		var all []folder.Folder
+		err := w.cfg.Arc.NewFolderRetrieve().
+			Where(folder.MatchNested(true)).
 			Entries(&all).
 			Exec(w.ctx, w.tx)
-		return idsOf(all, directory.Directory.ResourceID), err
+		return idsOf(all, folder.Folder.ResourceID), err
 	}
 	var all []group.Group
 	err := w.cfg.Group.NewRetrieve().

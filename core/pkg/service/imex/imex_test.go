@@ -1135,9 +1135,11 @@ var _ = Describe("ImEx", func() {
 			"Should produce a message naming the resource type, given, and supported versions",
 			func() {
 				Expect(imex.NewErrUnsupportedVersion("log", 5, 1)).To(And(
-					MatchError(ContainSubstring("log version 5")),
-					MatchError(ContainSubstring("newer than this Core supports")),
-					MatchError(ContainSubstring("latest: 1")),
+					MatchError(
+						ContainSubstring(`this Core supports "log" up to version`),
+					),
+					MatchError(ContainSubstring("the file has version 5")),
+					MatchError(ContainSubstring("up to version 1,")),
 				))
 			},
 		)
@@ -1155,8 +1157,10 @@ var _ = Describe("ImEx", func() {
 		It("Should reflect the resource type passed in", func() {
 			Expect(imex.NewErrUnsupportedVersion("schematic", 99, 4)).
 				To(And(
-					MatchError(ContainSubstring("schematic version 99")),
-					MatchError(ContainSubstring("latest: 4")),
+					MatchError(ContainSubstring(
+						`this Core supports "schematic" up to version 4, ` +
+							"and the file has version 99",
+					)),
 				))
 		})
 	})
