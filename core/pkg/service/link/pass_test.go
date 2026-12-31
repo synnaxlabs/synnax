@@ -242,6 +242,26 @@ type serverRecorder struct{ *httptest.ResponseRecorder }
 // EnableFullDuplex does what the writer of a server does for HTTP/2.
 func (serverRecorder) EnableFullDuplex() error { return nil }
 
+// readParts reads "first" of the answer to req, closes release, and reads the rest.
+func readParts(
+	req *http.Request,
+	release chan<- struct{},
+) (first, rest []byte, err error) {
+	res, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { err = errors.Combine(err, res.Body.Close()) }()
+	first = make([]byte, len("first"))
+	_, err = io.ReadFull(res.Body, first)
+	close(release)
+	if err != nil {
+		return nil, nil, err
+	}
+	rest, err = io.ReadAll(res.Body)
+	return first, rest, err
+}
+
 // copyAnswer copies the body of the answer to req to dst.
 func copyAnswer(t http.RoundTripper, req *http.Request, dst io.Writer) error {
 	res, err := t.RoundTrip(req)
@@ -394,7 +414,7 @@ var _ = Describe("Pass", func() {
 			a.api = func(w http.ResponseWriter, r *http.Request) {
 				defer GinkgoRecover()
 				MustSucceed(io.Copy(io.Discard, r.Body))
-				MustSucceed(w.Write([]byte("first ")))
+				MustSucceed(w.Write([]byte("first")))
 				Expect(http.NewResponseController(w).Flush()).To(Succeed())
 				Eventually(ctx, ended).Should(BeClosed())
 				MustSucceed(w.Write([]byte("last")))
@@ -412,15 +432,11 @@ var _ = Describe("Pass", func() {
 			))
 			DeferCleanup(srv.Close)
 			address = srv.URL + "/pass/"
-			res, err := http.DefaultTransport.RoundTrip(
-				newRequest(ctx, http.MethodPost, "channel/retrieve", "{}"),
-			)
-			Expect(err).ToNot(HaveOccurred())
-			defer func() { Expect(res.Body.Close()).To(Succeed()) }()
-			first := make([]byte, len("first "))
-			MustSucceed(io.ReadFull(res.Body, first))
-			close(release)
-			Expect(io.ReadAll(res.Body)).To(BeEquivalentTo("last"))
+			first, rest := MustSucceed2(readParts(
+				newRequest(ctx, http.MethodPost, "channel/retrieve", "{}"), release,
+			))
+			Expect(string(first)).To(Equal("first"))
+			Expect(string(rest)).To(Equal("last"))
 		})
 
 	Describe("To a Core of another minor release", func() {
@@ -868,24 +884,8 @@ var _ = Describe("Pass", func() {
 				<-release
 				MustSucceed(io.WriteString(w, "second"))
 			}
-			// read returns what came before release closed, and what came after.
-			read := func(req *http.Request) (first, rest []byte, err error) {
-				res, err := http.DefaultTransport.RoundTrip(req)
-				if err != nil {
-					return nil, nil, err
-				}
-				defer func() { err = errors.Combine(err, res.Body.Close()) }()
-				first = make([]byte, len("first"))
-				_, err = io.ReadFull(res.Body, first)
-				close(release)
-				if err != nil {
-					return nil, nil, err
-				}
-				rest, err = io.ReadAll(res.Body)
-				return first, rest, err
-			}
-			first, rest := MustSucceed2(read(
-				newRequest(ctx, http.MethodGet, "file", ""),
+			first, rest := MustSucceed2(readParts(
+				newRequest(ctx, http.MethodGet, "file", ""), release,
 			))
 			Expect(string(first)).To(Equal("first"))
 			Expect(string(rest)).To(Equal("second"))
