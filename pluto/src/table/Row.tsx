@@ -17,10 +17,11 @@ import { CSS } from "@/css";
 import { table as aetherTable } from "@/table/aether";
 import type { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
+import { useSingleDispatch } from "@/table/dispatch";
 import type { Frozen } from "@/table/frozen";
 import { Indicator } from "@/table/indicator";
 import { Merge } from "@/table/merge";
-import { useRowCells, useSingleDispatch } from "@/table/queries";
+import { useRowCells } from "@/table/queries";
 import { Selection } from "@/table/selection";
 import type { Lane } from "@/table/window";
 

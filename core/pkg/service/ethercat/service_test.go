@@ -647,6 +647,12 @@ var _ = Describe("Service", func() {
 		),
 		Entry("zero stream rate", 10.0, 0.0, "stream_rate: must be greater than 0"),
 		Entry(
+			"stream rate above the sample rate",
+			2.0,
+			5.0,
+			"stream_rate: must be less than or equal to the sample rate",
+		),
+		Entry(
 			"negative stream rate",
 			10.0,
 			-1.0,
@@ -794,23 +800,26 @@ var _ = Describe("Service", func() {
 			}))
 			Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
 				{
+					Entry:   "a",
 					Channel: channels[0],
 					Device:  slave.ResourceID(device.TypedKey("slave")),
 					Address: "0x6000:01",
 				},
 				{
+					Entry:   "a",
 					Channel: channels[3],
 					Device:  slave.ResourceID(device.TypedKey("slave")),
 					Address: "0x6000:01",
 				},
 				{
+					Entry:    "b",
 					Channel:  channels[1],
 					Device:   slave.ResourceID(device.TypedKey("el1008")),
 					Address:  "0x001A:1F",
 					Disabled: true,
 				},
-				{Channel: channels[2], Address: "Input", Disabled: true},
-				{Address: "0x6010:01"},
+				{Entry: "c", Channel: channels[2], Address: "Input", Disabled: true},
+				{Entry: "d", Address: "0x6010:01"},
 			}))
 		})
 
@@ -1052,10 +1061,10 @@ var _ = Describe("Service", func() {
 			}))
 			id := slave.ResourceID(device.TypedKey("slave"))
 			Expect(svc.Write.Points(ctx, db, key)).To(Equal([]config.Point{
-				{Channel: channels[0], Device: id, Address: "0x7000:01"},
-				{Channel: channels[1], Device: id, Address: "0x7000:01"},
-				{Channel: channels[2], Address: "Output", Disabled: true},
-				{Channel: channels[3], Address: "Output", Disabled: true},
+				{Entry: "a", Channel: channels[0], Device: id, Address: "0x7000:01"},
+				{Entry: "a", Channel: channels[1], Device: id, Address: "0x7000:01"},
+				{Entry: "b", Channel: channels[2], Address: "Output", Disabled: true},
+				{Entry: "b", Channel: channels[3], Address: "Output", Disabled: true},
 			}))
 		})
 	})

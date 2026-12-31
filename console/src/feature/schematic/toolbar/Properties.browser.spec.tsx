@@ -58,6 +58,7 @@ import {
   dragHandle,
   getIconButton,
   getInputByItemLabel,
+  pickOption,
 } from "@/testutil";
 
 const createValveConfig = (): schematic.SymbolNodeConfig =>
@@ -1792,10 +1793,7 @@ describe("Schematic toolbar Properties", () => {
       fireEvent.click(await screen.findByText("Custom symbol"));
       fireEvent.click(await screen.findByText("Select symbol"));
       // Other specs leave symbols on the Core, so the picker searches for this one.
-      fireEvent.change(await screen.findByPlaceholderText(/Search symbols/i), {
-        target: { value: symbol.name },
-      });
-      fireEvent.click(await screen.findByText(symbol.name));
+      await pickOption(symbol.name, "Search symbols...");
       await expect
         .poll(async () => (await wallOf(key))?.outline)
         .toEqual({ type: "custom", key: symbol.key });
@@ -2683,7 +2681,7 @@ describe("Schematic toolbar Properties", () => {
       });
 
       it.each([
-        { reads: "on the page", key: "", shown: LIGHT.colors.gray.l11 },
+        { reads: "on the page", key: "", shown: LIGHT.colors.text },
         { reads: "on the fill", key: uuid.create(), shown: LIGHT.colors.gray.l0 },
       ])("shows an Auto color for page references that reads $reads", async (page) => {
         await renderProperties({
@@ -2699,6 +2697,18 @@ describe("Schematic toolbar Properties", () => {
         await screen.findByText("Wrap width");
         await waitFor(() =>
           expect(shownColor("Color")).toBe(color.cssString(page.shown)),
+        );
+      });
+
+      it("shows the color that labels draw in while their color is Auto", async () => {
+        await renderProperties({
+          nodeKeys: ["n1", "n2"],
+          createConfig: () => Schematic.Node.createConfig({ variant: "tank" }),
+        });
+        await openTab("Label");
+        await screen.findByText("Wrap width");
+        await waitFor(() =>
+          expect(shownColor("Color")).toBe(color.cssString(LIGHT.colors.text)),
         );
       });
 
