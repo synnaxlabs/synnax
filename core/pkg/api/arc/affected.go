@@ -85,6 +85,9 @@ func (r AffectedProgramsRequest) named() ([]resource.ID, error) {
 	v.Ternary(
 		"actions", r.Channel == 0 && len(r.Actions) > 0, "must be empty for no channel",
 	)
+	v.Ternary(
+		"correct_units", r.CorrectUnits && len(r.Tasks) == 0, "must be false for no tasks",
+	)
 	return ids, v.Error()
 }
 

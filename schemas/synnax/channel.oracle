@@ -90,7 +90,10 @@ ProgramChange struct {
 
 AffectedProgram struct {
     record  resource.ID     {
-        @doc value "is the Arc, or the channel that the calculation writes."
+        @doc value """
+            is the Arc, the channel that the calculation writes, or the task that sends
+            out commands.
+        """
     }
     name    string          {
         @doc value "is the name of the record."
@@ -103,7 +106,7 @@ AffectedProgram struct {
 
     @cpp omit
     @doc value """
-        is a record whose program takes other numbers, loses samples, or does not
+        is a record that takes other numbers, loses samples or commands, or does not
         compile, after a change of a channel.
     """
     @go output "core/pkg/service/channel"

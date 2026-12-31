@@ -475,6 +475,11 @@ var _ = Describe("AffectedPrograms", func() {
 			req.Arc, req.Channel = uuid.New(), 0
 			return req
 		}, "must be empty for no channel"),
+		Entry("a correction with no tasks", func() apiarc.AffectedProgramsRequest {
+			req := label("bar")
+			req.CorrectUnits = true
+			return req
+		}, "must be false for no tasks"),
 		Entry("a label of two lines", func() apiarc.AffectedProgramsRequest {
 			return label("p\nsi")
 		}, "must be one line of text"),
