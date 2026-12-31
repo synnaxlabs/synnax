@@ -31,7 +31,7 @@ export interface ContextState extends z.infer<typeof contextStateZ> {}
 
 export interface ContextValue extends ContextState {
   presets: color.Color[];
-  updateFrequent: (color: color.Color) => void;
+  updateFrequent: (color: color.Crude) => void;
 }
 
 export const ZERO_CONTEXT_STATE: ContextState = { frequent: {} };
@@ -91,7 +91,7 @@ export const Provider = ({
 
   const valueRef = useSyncedRef(value);
 
-  const updateFrequent = (colorVal: color.Color) => {
+  const updateFrequent = (colorVal: color.Crude) => {
     const prev = valueRef.current;
     const hex = color.hex(colorVal);
     const count = prev.frequent[hex]?.count ?? 0;
@@ -119,7 +119,7 @@ export const useFrequent = (): color.Color[] => {
 /** @returns the presets of the nearest {@link Provider}. */
 export const usePresets = (): color.Color[] => useContext().presets;
 
-export const useFrequentUpdater = (): ((color: color.Color) => void) => {
+export const useFrequentUpdater = (): ((color: color.Crude) => void) => {
   const { updateFrequent } = useContext();
   return updateFrequent;
 };
