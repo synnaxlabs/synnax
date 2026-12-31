@@ -92,7 +92,7 @@ describe("Modbus.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByLabelText("Name"), {
       target: { value: uniqueName("modbus_server") },
     });
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "gateway.local" },
     });
     commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("255"), "12");
@@ -177,7 +177,7 @@ describe("Modbus.Server.useConnectModal", () => {
       expect(screen.getByLabelText<HTMLInputElement>("Unit ID").value).toBe("1"),
     );
     expect(screen.getByText("Little-endian")).toBeTruthy();
-    expect(screen.queryByPlaceholderText("localhost")).toBeNull();
+    expect(screen.queryByLabelText(/^Host/)).toBeNull();
   });
 
   it("should fill the serial port with one that the Driver finds", async () => {
@@ -271,7 +271,7 @@ describe("Modbus.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByLabelText("Name"), {
       target: { value: uniqueName("modbus_server") },
     });
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "tested.local" },
     });
     const cmd = await testAndSubmit(scan);
@@ -301,7 +301,7 @@ describe("Modbus.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByLabelText("Name"), {
       target: { value: name },
     });
-    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "unreachable.local" },
     });
     const { answered } = await answerNextCommand(client, scan, {
@@ -326,6 +326,15 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(name.value).toBe("");
     pressSubmit();
     expect(await screen.findByText("Name is required")).toBeTruthy();
+  });
+
+  it("should mark the host and the serial port as required", async () => {
+    await renderModalOpener(Modbus.Server.useConnectModal, [{}], { client });
+    const mark = (input: HTMLElement) =>
+      input.closest(".lyra-input__item")?.querySelector(".lyra-required-indicator");
+    expect(mark(await screen.findByLabelText(/^Host/))).toBeTruthy();
+    fireEvent.click(screen.getByText("Serial"));
+    expect(mark(await screen.findByLabelText(/^Serial port/))).toBeTruthy();
   });
 
   it("should not show diagnostics for a new server", async () => {
