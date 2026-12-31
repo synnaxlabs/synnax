@@ -11,6 +11,7 @@ import type { table } from "@synnaxlabs/client";
 import { type direction, xy } from "@synnaxlabs/x";
 import { renderHook } from "@testing-library/react";
 
+import type { Borders } from "@/table/borders";
 import { useDrawn, type UseDrawnReturn } from "@/table/drawn";
 import { formatOf } from "@/table/format";
 import { Frozen } from "@/table/frozen";
@@ -33,6 +34,20 @@ export class ValueFactory implements telem.Factory {
     return telemTest.source<number>(1);
   }
 }
+
+type Lanes = Array<Array<ReturnType<Borders.Strokes["at"]>>>;
+
+/** @returns what every edge of a table draws, by the index and then the span. */
+export const lanesOf = ({
+  count,
+  at,
+}: Borders.Strokes): Record<direction.Direction, Lanes> => {
+  const lanes = (dir: direction.Direction, across: number, along: number): Lanes =>
+    Array.from({ length: across + 1 }, (_, index) =>
+      Array.from({ length: along }, (_, span) => at(dir, index, span)),
+    );
+  return { x: lanes("x", count.y, count.x), y: lanes("y", count.x, count.y) };
+};
 
 /** @returns how a table draws, also while a drag moves its rows (y) or columns (x). */
 export const drawnOf = (
