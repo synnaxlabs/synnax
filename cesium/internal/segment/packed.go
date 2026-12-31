@@ -68,10 +68,10 @@ type Packer struct {
 	limit   int64
 	density int
 	enc     pack.Encoder
-	// clock is true for the stamps of a clock. falls is then true once a stamp does not
-	// rise past last, the one before it.
-	clock, falls bool
-	last         int64
+	// clock is true for the stamps of a clock. refused is then true once a stamp does
+	// not rise past last, the one before it.
+	clock, refused bool
+	last           int64
 	// blocks is the length of the packed blocks that the packer wrote, and raw the
 	// number of their sample bytes.
 	blocks, raw int64
@@ -102,8 +102,7 @@ func NewPacker(w *Writer, limit int64) (*Packer, error) {
 
 // NewClockPacker returns a packer as NewPacker does, for the stamps of a clock. It also
 // stops fitting at a stamp that does not rise past the one before it, as the search in
-// a
-// packed clock needs stamps that rise.
+// a packed clock needs stamps that rise.
 func NewClockPacker(w *Writer, limit int64) (*Packer, error) {
 	p, err := NewPacker(w, limit)
 	if err != nil {
@@ -115,7 +114,7 @@ func NewClockPacker(w *Writer, limit int64) (*Packer, error) {
 
 // Fits reports whether the result still fits.
 func (p *Packer) Fits() bool {
-	return !p.falls && packedSize(p.blocks, p.raw) <= p.limit
+	return !p.refused && packedSize(p.blocks, p.raw) <= p.limit
 }
 
 // Add adds the sample bytes in b. Once the packer does not fit, later calls do nothing.
@@ -139,7 +138,7 @@ func (p *Packer) flush() error {
 			len(p.in), p.density)
 	}
 	if p.clock && !p.rises() {
-		p.falls = true
+		p.refused = true
 		return nil
 	}
 	var h pack.Header
