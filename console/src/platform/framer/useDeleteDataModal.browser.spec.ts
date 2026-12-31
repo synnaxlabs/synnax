@@ -499,7 +499,7 @@ describe("useDeleteDataModal", () => {
     // No refresh in a spec, so the dialog learns of new data only when it checks.
     const refresh = () => TimeSpan.HOUR;
 
-    /** Opens the dialog on all time, with a hold on each read of what a delete takes. */
+    /** Opens the dialog on all time, with a hold on each read of a delete preview. */
     const setup = async (init: { range?: [number, number]; hidden?: boolean } = {}) => {
       const data = await createWritten();
       const range =
@@ -634,6 +634,23 @@ describe("useDeleteDataModal", () => {
       await waitFor(() => findButton("Delete 160 B"));
       expect(deleted).not.toHaveBeenCalled();
       expect(await samplesOf(ch)).toHaveLength(10);
+    });
+
+    it("should forget what it asked when the user chooses another time", async () => {
+      const { deleted, ...data } = await setup();
+      await write(data, 11, 10);
+      await clickDelete();
+      expect(await screen.findByText(/^There is more to delete than the/)).toBeTruthy();
+      await chooseTime("Between");
+      await chooseTime("All time");
+      await waitFor(() => findButton("Delete 320 B"));
+      expect(screen.getByText("This cannot be undone.")).toBeTruthy();
+      await write(data, 21, 20);
+      await clickDelete();
+      expect(
+        await screen.findByText("There is more to delete than the 320 B you saw"),
+      ).toBeTruthy();
+      expect(deleted).not.toHaveBeenCalled();
     });
 
     it("should ask about a larger size also after it asked about a range", async () => {

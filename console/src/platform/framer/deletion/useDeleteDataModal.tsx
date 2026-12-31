@@ -178,6 +178,8 @@ const DeleteData = ({
   const asked = `${target} ${keepRanges}`;
   const [checking, setChecking] = useState<string>();
   const [stop, setStop] = useState<Stop>();
+  // What stopped one delete says nothing of it once the user chose another.
+  if (stop != null && stop.of !== asked) setStop(undefined);
   const stopped = stop?.of === asked ? stop : undefined;
   const check = useRef<AbortController>(null);
   // A delete that the user changes or leaves during its check must not go on.
