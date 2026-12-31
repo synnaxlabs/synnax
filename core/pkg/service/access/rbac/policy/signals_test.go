@@ -10,6 +10,8 @@
 package policy_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -105,6 +107,64 @@ var _ = Describe("Signals", Ordered, func() {
 				HaveField("Set.Path", Equal([]string{"role"})),
 				HaveField("Set.Value", other.Key.String()),
 			))),
+		))
+	})
+
+	It("Should publish nothing for a refused change", func(ctx SpecContext) {
+		type batch = actions.Scoped[policy.Key, policy.Action]
+		acts := env.OpenStreamer(ctx, "sy_policy_action_set")
+		p := policy.Policy{
+			Name:    "read channels",
+			Objects: []resource.ID{{Type: resource.TypeChannel}},
+			Actions: []access.Action{access.ActionRetrieve},
+			Role:    holder.Key,
+		}
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx, false).Create(ctx, &p)
+		})).To(Succeed())
+		Expect(svctestutil.ReceiveJSON[batch](acts).Key).To(Equal(p.Key))
+		set := func(path string, value any) policy.Action {
+			return policy.NewSetAction(
+				policy.SetPayload{Path: []string{path}, Value: value},
+			)
+		}
+		dispatch := func(dispatchKey string, changes ...policy.Action) error {
+			return env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx, false).
+					WithDispatchKey(dispatchKey).
+					Apply(ctx, p.Key, changes...)
+			})
+		}
+		for _, refused := range []policy.Action{
+			set("internal", true),
+			set("role", uuid.New()),
+			set("name", ""),
+			policy.NewCreateAction(policy.CreatePayload{}),
+			policy.NewSetAction(policy.SetPayload{
+				Path:  []string{"objects", "", "type"},
+				Value: resource.TypeRange,
+			}),
+			policy.NewRemoveAction(policy.RemovePayload{Path: []string{"objects"}}),
+			policy.NewRemoveAction(policy.RemovePayload{
+				Path: []string{"actions"},
+				Key:  string(access.ActionRetrieve),
+			}),
+			policy.NewInsertAction(policy.InsertPayload{
+				Path:  []string{"objects"},
+				Value: resource.ID{Type: resource.TypeTask, Key: "5"},
+			}),
+			policy.NewMoveAction(policy.MovePayload{
+				Path: []string{"actions"},
+				Key:  string(access.ActionRetrieve),
+			}),
+		} {
+			Expect(dispatch("refused", set("name", "edit ranges"), refused)).
+				To(HaveOccurred())
+		}
+		Expect(dispatch("allowed", set("name", "edit ranges"))).To(Succeed())
+		Expect(svctestutil.ReceiveJSON[batch](acts)).To(SatisfyAll(
+			HaveField("Key", p.Key),
+			HaveField("DispatchKey", "allowed"),
 		))
 	})
 })

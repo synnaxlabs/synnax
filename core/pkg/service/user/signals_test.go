@@ -174,4 +174,37 @@ var _ = Describe("Signals", func() {
 			),
 		)
 	})
+
+	It("Should publish nothing for a refused change", func(ctx SpecContext) {
+		type batch = actions.Scoped[user.Key, user.Action]
+		acts := env.OpenStreamer(ctx, "sy_user_action_set")
+		u := create(ctx, "ada")
+		Expect(svctestutil.ReceiveJSON[batch](acts).Key).To(Equal(u.Key))
+		change := func(path string, value any) user.Action {
+			return user.NewSetAction(
+				user.SetPayload{Path: []string{path}, Value: value},
+			)
+		}
+		dispatch := func(dispatchKey string, changes ...user.Action) error {
+			return env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return users.NewWriter(tx).
+					WithDispatchKey(dispatchKey).
+					Apply(ctx, u.Key, changes...)
+			})
+		}
+		for _, refused := range []user.Action{
+			change("root_user", true),
+			change("name", ""),
+			change("role", uuid.New()),
+			user.NewCreateAction(user.CreatePayload{User: u}),
+		} {
+			Expect(dispatch("refused", change("name", "grace"), refused)).
+				To(HaveOccurred())
+		}
+		Expect(dispatch("allowed", change("name", "grace"))).To(Succeed())
+		Expect(svctestutil.ReceiveJSON[batch](acts)).To(SatisfyAll(
+			HaveField("Key", u.Key),
+			HaveField("DispatchKey", "allowed"),
+		))
+	})
 })
