@@ -551,7 +551,7 @@ var _ = Describe("Write task", func() {
 						To(MatchRegexp(`^Skipped [\d,]+ of [\d,]+ commands?$`))
 					g.Expect(stat.Description).To(Equal(
 						"Command for target plant/nan: message Command: field v: " +
-							"NaN is not a JSON number: validation error",
+							"NaN is not a JSON number",
 					))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				})
@@ -579,7 +579,7 @@ var _ = Describe("Write task", func() {
 				g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 				g.Expect(stat.Description).To(Equal(
 					"Command for target plant/max: message Command: field v: " +
-						"120 is above the max 100: validation error",
+						"120 is above the max 100",
 				))
 			})
 			command(ctx, ch, telem.NewSeriesV(100.0), func(g Gomega) {

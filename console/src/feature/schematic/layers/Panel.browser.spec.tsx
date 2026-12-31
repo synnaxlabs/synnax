@@ -427,6 +427,17 @@ describe("Layers.Panel", () => {
       expect(documentOf(store, key)?.layers.hidden).toBe(false);
     });
 
+    it("should draw the panel icon on its button, open and closed", async () => {
+      const { store, key } = await renderLayers();
+      const icon = (name: string) =>
+        screen.getByRole("button", { name }).querySelector(".lyra-icon--sidebar");
+      expect(icon("Hide layers")).not.toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Hide layers" }));
+      fireEvent.animationEnd(getLayers(), { animationName: FOLD });
+      await waitFor(() => expect(documentOf(store, key)?.layers.hidden).toBe(true));
+      expect(icon("Show layers")).not.toBeNull();
+    });
+
     it("should open and fold with the duration and curve of a dialog", async () => {
       await renderLayers();
       const island = getLayers();

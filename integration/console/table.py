@@ -444,8 +444,6 @@ class Table(ConsolePage):
         indicator = self._get_indicator("y", row)
         return float(indicator.evaluate("el => el.offsetHeight"))
 
-    SIZE_LABELS = ("XL", "L", "M", "S", "XS")
-
     def set_toolbar_variant(self, variant: str) -> None:
         """Change the selected cells to a type, and accept the loss of their content.
 
@@ -511,23 +509,22 @@ class Table(ConsolePage):
         self.layout.show_visualization_toolbar()
         self.page.get_by_role("tab", name="Style", exact=True).click()
 
-    def set_toolbar_size(self, label: str) -> None:
-        """Click one of the toolbar's Size buttons (XL/L/M/S/XS)."""
-        self.open_style()
-        toolbar = self.layout.show_visualization_toolbar()
-        toolbar.get_by_text(label, exact=True).first.click()
+    def set_text_style(self, name: str) -> None:
+        """Pick a text style for the text of the selected cells."""
+        self._text_style_field().click()
+        dialog = self.page.get_by_role("dialog")
+        dialog.get_by_role("option", name=name, exact=True).click()
+        self.expect_text_style(name)
 
-    def get_toolbar_size(self) -> str | None:
-        """Return the selected Size button label, or None when no size is
-        active (multi-cell anchor has no level or selected cells disagree)."""
+    def expect_text_style(self, name: str) -> None:
+        """Expect the text style that the selected cells share, or "Mixed"."""
+        expect(self._text_style_field()).to_have_accessible_name(f"Style {name}")
+
+    def _text_style_field(self) -> Locator:
+        """The field of the toolbar that picks a text style."""
         self.open_style()
         toolbar = self.layout.show_visualization_toolbar()
-        try:
-            return self.layout.get_selected_button(
-                list(self.SIZE_LABELS), scope=toolbar
-            )
-        except RuntimeError:
-            return None
+        return toolbar.get_by_role("button", name=re.compile("^Style "))
 
     def get_toolbar_cell_count(self) -> int:
         """Read the multi-cell selection count from the toolbar breadcrumb.

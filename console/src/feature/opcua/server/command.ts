@@ -35,16 +35,9 @@ const MARGIN = TimeSpan.seconds(2);
 export const commandTimeout = ({ clientTimeout }: opcua.server.Connection): TimeSpan =>
   new TimeSpan(clientTimeout).mult(2).add(MARGIN);
 
-/** The time that the Driver reads the details of one node for when unset. */
-const DEFAULT_READ_NODE_TIMEOUT = TimeSpan.seconds(20);
-
 /**
  * @returns how long to wait for a read node command, which the Driver stops after the
  * read node timeout of the connection.
  */
 export const readNodeTimeout = (connection: opcua.server.Connection): TimeSpan =>
-  commandTimeout(connection).add(
-    connection.readNodeTimeout == null
-      ? DEFAULT_READ_NODE_TIMEOUT
-      : new TimeSpan(connection.readNodeTimeout),
-  );
+  commandTimeout(connection).add(new TimeSpan(connection.readNodeTimeout));
