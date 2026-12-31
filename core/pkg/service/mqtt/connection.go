@@ -42,7 +42,8 @@ const (
 	// disconnectQuiesce is the time a client gets to finish its work on disconnect.
 	disconnectQuiesce = 250 * time.Millisecond
 	// stateTimeout bounds the offline STATE message of a connection that stops, and the
-	// NDEATH message of an edge node that stops.
+	// NDEATH message of an edge node that stops. A session ends this time after its
+	// context, so a blocked client cannot hold a stop or an edit of the broker longer.
 	stateTimeout = time.Second
 )
 
@@ -1341,7 +1342,8 @@ func (n *network) close() {
 }
 
 // open connects a new client with opts. It makes one attempt, and cancelling ctx
-// aborts that attempt. The caller calls disconnect when it is done with the client.
+// aborts that attempt. The caller calls disconnect when it is done with the client,
+// whose calls return at the latest stateTimeout after ctx ends.
 func open(
 	ctx context.Context,
 	ins alamos.Instrumentation,
@@ -1363,7 +1365,10 @@ func open(
 		},
 	)
 	client = newSession(newClient, opts, operationTimeout)
+	end := client.end
+	release := context.AfterFunc(ctx, func() { time.AfterFunc(stateTimeout, end) })
 	disconnect = func() {
+		release()
 		client.Disconnect(uint(disconnectQuiesce.Milliseconds()))
 		nc.close()
 		client.end()
