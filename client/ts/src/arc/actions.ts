@@ -139,14 +139,14 @@ const handlers: Handlers = {
     if (idx === -1) return actions.NO_OP_RESULT;
     const oldNode = actions.snapshotDraft(graph.nodes[idx]);
     const oldInputs = actions.snapshotDraft(graph.inputs[payload.key]);
+    const touches = (e: ir.Edge): boolean =>
+      e.source.node === payload.key || e.target.node === payload.key;
     const removedEdges = graph.edges
-      .filter((e) => e.source.node === payload.key || e.target.node === payload.key)
+      .filter(touches)
       .map((e) => actions.snapshotDraft(e));
     graph.nodes.splice(idx, 1);
     delete graph.inputs[payload.key];
-    graph.edges = graph.edges.filter(
-      (e) => e.source.node !== payload.key && e.target.node !== payload.key,
-    );
+    graph.edges = graph.edges.filter((e) => !touches(e));
     const inverse: Action[] = [setNode({ node: oldNode })];
     if (oldInputs != null)
       inverse.push(setNodeInputs({ key: payload.key, inputs: oldInputs }));
@@ -264,9 +264,7 @@ export const compact = (list: Action[]): Action[] =>
 // gesture; classifying them all as "move" collapses them into one undoable.
 export const kindOf = (actions: Action[]): string => {
   if (actions.length === 0) return "default";
-  const hasMove = actions.some((a) => a.type === "set_node_position");
-  const onlyMove = actions.every((a) => a.type === "set_node_position");
-  if (hasMove && onlyMove) return "move";
+  if (actions.every((a) => a.type === "set_node_position")) return "move";
   if (actions.length === 1) return actions[0].type;
   return "transaction";
 };
