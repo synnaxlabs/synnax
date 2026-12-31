@@ -1333,6 +1333,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			"no login method is accepted: oidc needs at least one provider",
 		)
 	}
+	if authenticators.Password == nil && authenticators.OIDC == nil {
+		cfg.L.Warn("no person can log in except with an API key, because password " +
+			"login is off and no OpenID Connect provider is accepted. To get back " +
+			"in, add password to auth-methods and restart the Core")
+	}
 	if l.Auth, err = auth.OpenService(ctx, auth.ServiceConfig{
 		Instrumentation: cfg.Child("auth"),
 		DB:              cfg.Distribution.DB,

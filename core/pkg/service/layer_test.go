@@ -2731,6 +2731,50 @@ var _ = Describe("Auth methods", func() {
 			g.Expect(a.Variant).To(BeAssignableToTypeOf(avatar.ProviderAvatar{}))
 		}).Should(Succeed())
 	})
+	DescribeTable(
+		"Should warn at start only when no person can log in without an API key",
+		func(ctx SpecContext, listed []auth.Method, providers, warnings int) {
+			idp := oidctestutil.NewProvider()
+			DeferCleanup(idp.Close)
+			core, logs := observer.New(zapcore.WarnLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core),
+			}))
+			node := testutil.NewNode(ctx)
+			MustOpenContext(svclayer.Open(ctx, node, service.LayerConfig{
+				Instrumentation: alamos.New("service", alamos.WithLogger(logger)),
+				AuthMethods:     listed,
+				OIDCProviders: []oidc.Provider{{
+					Name:     "idp",
+					Issuer:   idp.Issuer(),
+					ClientID: oidctestutil.ClientID,
+				}}[:providers],
+			}))
+			Expect(logs.FilterMessageSnippet("add password to auth-methods").Len()).
+				To(Equal(warnings))
+		},
+		Entry("API key only", []auth.Method{auth.MethodAPIKey}, 0, 1),
+		Entry(
+			"OIDC without a provider",
+			[]auth.Method{auth.MethodAPIKey, auth.MethodOIDC},
+			0,
+			1,
+		),
+		Entry(
+			"a provider with OIDC off",
+			[]auth.Method{auth.MethodAPIKey},
+			1,
+			1,
+		),
+		Entry(
+			"OIDC with a provider",
+			[]auth.Method{auth.MethodAPIKey, auth.MethodOIDC},
+			1,
+			0,
+		),
+		Entry("password only", []auth.Method{auth.MethodPassword}, 0, 0),
+		Entry("every method", []auth.Method{}, 0, 0),
+	)
 	It("Should reject OIDC as the only method without a provider", func(
 		ctx SpecContext,
 	) {
