@@ -48,7 +48,7 @@ interface ContextMenuProps<C extends Channel>
    * The names of the entries are not those of new channels, as the names of Sparkplug
    * tags are not, so no folder applies to them.
    */
-  folderless?: boolean;
+  foreignNames?: boolean;
   path: deep.Path<C[]>;
   contextMenuItems?: Component.RenderProp<ContextMenuItemProps<C>>;
 }
@@ -63,7 +63,7 @@ const ContextMenu = <C extends Channel>({
   onDuplicate,
   onSelect,
   tareable = false,
-  folderless = false,
+  foreignNames = false,
   path,
   remove,
   contextMenuItems,
@@ -85,7 +85,7 @@ const ContextMenu = <C extends Channel>({
   const canRemove = keys.length > 0;
   const canDisable = channels.some(isEnabled);
   const canEnable = channels.some((c) => !isEnabled(c));
-  const named = (folderless ? [] : channels).flatMap((c) =>
+  const named = (foreignNames ? [] : channels).flatMap((c) =>
     nameFieldsOf(c).map((field) => ({
       channel: channelIn(c, field),
       namePath: deep.widen<NamedEntry[]>(path)[c.key][field.name],

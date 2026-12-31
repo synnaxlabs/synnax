@@ -833,6 +833,32 @@ describe("Task", async () => {
             await expect.poll(nameHeld).toBe(name);
           });
 
+          it("should follow a folder that takes the path of the channel", async () => {
+            const { key, channelSlots, subscribe, nameHeld } = await createReader();
+            subscribe();
+            await channelSlots.retrieve(key);
+            const folder = await client.groups.create({
+              name: `slots_${id.create()}`,
+              scope: "channel",
+            });
+            await client.channels.create({
+              name: "level",
+              dataType: "float32",
+              group: folder.key,
+            });
+            const taken = `slots_${id.create()}`;
+            await client.tasks.dispatch(
+              key,
+              task.set({
+                path: ["config", "channels", "a", "name"],
+                value: `${taken}.level`,
+              }),
+            );
+            await expect.poll(nameHeld).toBe(`${taken}.level`);
+            await client.groups.rename(folder.key, taken);
+            await expect.poll(nameHeld).toBe(`${taken}.level_2`);
+          });
+
           it("should end at the newest config when edits come during a read", async () => {
             const { reader, key, dev, channelSlots, subscribe, nameHeld } =
               await createReader();

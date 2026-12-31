@@ -54,7 +54,7 @@ const Footer = ({ label, onAdd }: FooterProps) => {
 
 export interface UseAddProps<C extends Channel> extends Pick<
   BaseProps<C>,
-  "folderless"
+  "foreignNames"
 > {
   path: deep.Path<C[]>;
   createChannel?: ChannelListProps<C>["createChannel"];
@@ -74,7 +74,7 @@ export const useAdd = <C extends Channel>({
   createChannel,
   onSelect,
   checkable = false,
-  folderless = false,
+  foreignNames = false,
   copy,
 }: UseAddProps<C>): (() => void) | undefined => {
   const ctx = Form.useContext();
@@ -85,7 +85,7 @@ export const useAdd = <C extends Channel>({
     const channels = ctx.get(path).value;
     const channel = createChannel(channels, copy);
     if (channel == null) return;
-    if (folderless) push(channel);
+    if (foreignNames) push(channel);
     else addChannels([channel], copy);
     if (!checkable) onSelect([channel.key]);
   };
@@ -129,13 +129,13 @@ export const ChannelList = <C extends Channel>({
   ...rest
 }: ChannelListProps<C>) => {
   const { data, push, remove } = Form.useFieldList(path);
-  const { onSelect, checkable = false, folderless } = rest;
+  const { onSelect, checkable = false, foreignNames } = rest;
   const handleAdd = useAdd({
     path,
     createChannel,
     onSelect,
     checkable,
-    folderless,
+    foreignNames,
     copy: rest.selected[0],
   });
   const handleDuplicate =
