@@ -256,6 +256,15 @@ protected:
             ASSERT_NIL(writer->write(frame_of(static_cast<float>(i))));
     }
 
+    /// @brief sets size to the bytes of a segment of one frame, and leaves dir with no
+    /// segment.
+    void measure_one_frame(std::uint64_t &size) const {
+        const auto spool = this->open_spool();
+        this->write_frames(*spool, header_of(1), 1);
+        size = std::filesystem::file_size(this->dir / "0.seg");
+        ASSERT_NIL(spool->remove(0));
+    }
+
     /// @brief opens a spool, and expects it to set aside the segment file name with an
     /// error that matches cause.
     void
@@ -790,12 +799,7 @@ TEST_F(SpoolTest, RefusesFrameLargerThanCap) {
 /// segment_bytes, and keep the frames in order across segments.
 TEST_F(SpoolTest, StartsNewSegmentAtSegmentBytes) {
     std::uint64_t one = 0;
-    {
-        const auto spool = this->open_spool();
-        this->write_frames(*spool, header_of(1), 1);
-        one = std::filesystem::file_size(this->dir / "0.seg");
-        ASSERT_NIL(spool->remove(0));
-    }
+    ASSERT_NO_FATAL_FAILURE(this->measure_one_frame(one));
     const auto header = header_of(1);
     {
         const auto spool = ASSERT_NIL_P(
@@ -823,12 +827,7 @@ TEST_F(SpoolTest, StartsNewSegmentAtSegmentBytes) {
 /// segment, so the segment of the writer stays open.
 TEST_F(SpoolTest, RefusesTooLargeFrameBeforeNewSegment) {
     std::uint64_t one = 0;
-    {
-        const auto spool = this->open_spool();
-        this->write_frames(*spool, header_of(1), 1);
-        one = std::filesystem::file_size(this->dir / "0.seg");
-        ASSERT_NIL(spool->remove(0));
-    }
+    ASSERT_NO_FATAL_FAILURE(this->measure_one_frame(one));
     const auto spool = ASSERT_NIL_P(
         Spool::open(Config{.dir = this->dir, .segment_bytes = one, .max_payload = 1024})
     );
@@ -845,12 +844,7 @@ TEST_F(SpoolTest, RefusesTooLargeFrameBeforeNewSegment) {
 /// writing.
 TEST_F(SpoolTest, FreesSpaceOfDrainedSegments) {
     std::uint64_t one = 0;
-    {
-        const auto spool = this->open_spool();
-        this->write_frames(*spool, header_of(1), 1);
-        one = std::filesystem::file_size(this->dir / "0.seg");
-        ASSERT_NIL(spool->remove(0));
-    }
+    ASSERT_NO_FATAL_FAILURE(this->measure_one_frame(one));
     const auto spool = ASSERT_NIL_P(
         Spool::open(Config{.dir = this->dir, .cap = 2 * one, .segment_bytes = one})
     );
@@ -2235,12 +2229,7 @@ TEST_F(SpoolTest, KeepsTheErrorOfAFailedSync) {
 /// from close.
 TEST_F(SpoolTest, ReturnsSyncErrorOfNewSegmentFromClose) {
     std::uint64_t one = 0;
-    {
-        const auto spool = this->open_spool();
-        this->write_frames(*spool, header_of(1), 1);
-        one = std::filesystem::file_size(this->dir / "0.seg");
-        ASSERT_NIL(spool->remove(0));
-    }
+    ASSERT_NO_FATAL_FAILURE(this->measure_one_frame(one));
     auto failing = std::make_shared<bool>(false);
     const auto sync_err = x::errors::Error(journal::BASE_ERROR, "disk failed");
     const auto spool = ASSERT_NIL_P(

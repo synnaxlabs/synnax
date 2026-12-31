@@ -13,7 +13,6 @@ package time
 
 import (
 	"context"
-	"strings"
 	stdtime "time"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -166,28 +165,8 @@ func OfSymbol() *symbol.Symbol {
 				{Name: ir.DefaultOutputParam, Type: types.TimeStamp()},
 			},
 		}),
-		Trigger:          symbol.TriggerOnly,
-		Doc:              ofDoc,
-		AnalyzeArguments: nameChannelMismatch,
-	}
-}
-
-// nameChannelMismatch rewords the type mismatch of an argument that is not a channel,
-// which names the channel type of any value as "chan unknown", to "a channel".
-func nameChannelMismatch(
-	diags *diagnostics.Diagnostics,
-	_ antlr.ParserRuleContext,
-	args []symbol.Argument,
-) {
-	for _, arg := range args {
-		if arg.AST == nil {
-			continue
-		}
-		for _, i := range diags.AtLocation(diagnostics.TokenStart(arg.AST.GetStart())) {
-			if d := &(*diags)[i]; d.Code == acodes.TypeMismatch.Code {
-				d.Message = strings.Replace(d.Message, "chan unknown", "a channel", 1)
-			}
-		}
+		Trigger: symbol.TriggerOnly,
+		Doc:     ofDoc,
 	}
 }
 

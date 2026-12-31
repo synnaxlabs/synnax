@@ -727,6 +727,6 @@ var _ = Describe("Construction validation", func() {
 		s := MustSucceed(node.New(prog))
 		cfg := node.Config{Node: prog.Nodes[0], State: s.Node("op")}
 		Expect(op.NewHost().Create(cfg)).Error().
-			To(MatchError("ge does not support data type string"))
+			To(MatchError("the operator ge does not support data type string"))
 	})
 })

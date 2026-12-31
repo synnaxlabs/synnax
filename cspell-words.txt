@@ -49,6 +49,7 @@ aveva
 awst
 azerty
 backplane
+backslashreplace
 backticked
 badc
 basex
@@ -232,6 +233,7 @@ frametimes
 freighterctx
 freighterctxkeep
 freightfluence
+freqs
 fromdate
 fset
 fspath
@@ -297,6 +299,7 @@ headerless
 historizing
 historyless
 hitl
+hkcu
 hklm
 hookkv
 hostedtoolcache
@@ -307,6 +310,7 @@ hotspots
 hotwire
 hresult
 hstring
+hsts
 htmls
 httpapi
 httprequest
@@ -388,6 +392,7 @@ localsubnet
 logix
 logtext
 lookback
+lproj
 lreal
 lsan
 lsappinfo
@@ -408,6 +413,7 @@ mbar
 Mbed
 mbedtls
 mbxprot
+mebibyte
 megasecond
 memkv
 memprofilerate
@@ -462,6 +468,7 @@ nisyscfgcdecl
 nisyscfgcfunc
 nlohmann
 nmake
+nmcli
 nmea
 noautostart
 nobrowse
@@ -511,6 +518,7 @@ opfs
 opkg
 oracleparser
 orientable
+osascript
 ossl
 overlayable
 overrange

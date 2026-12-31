@@ -435,7 +435,9 @@ func (h *Host) Create(nodeCfg node.Config) (node.Node, error) {
 		reductionFn, ok = ops[nodeType].For(dataType)
 	}
 	if !ok {
-		return nil, errors.Newf("%s does not support data type %s", nodeType, dataType)
+		return nil, errors.Newf(
+			"the function %s does not support data type %s", nodeType, dataType,
+		)
 	}
 	resetIdx := -1
 	if _, found := nodeCfg.Program.Edges.FindByTarget(ir.Handle{

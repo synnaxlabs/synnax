@@ -13,10 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
-	"time"
 
-	"github.com/synnaxlabs/synnax/cmd/update/internal/held"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -44,38 +41,14 @@ func writeBinary(path string, r io.Reader) error {
 	return os.Chmod(path, binaryMode)
 }
 
-// whenFree calls op, which moves or removes a binary. Windows refuses that while the
-// process of the binary still ends, and while a virus scanner reads the binary, so
-// there whenFree tries for up to 5 seconds.
-func whenFree(op func() error) error {
-	return held.Retry(held.Config{
-		Held: func(err error) bool {
-			return runtime.GOOS == "windows" && !errors.Is(err, os.ErrNotExist)
-		},
-		Retries:  50,
-		Interval: 100 * time.Millisecond,
-	}, op)
-}
-
-// rename moves the binary at from to the path to.
-func rename(from, to string) error {
-	return whenFree(func() error { return os.Rename(from, to) })
-}
-
-// remove removes the binary at path, and does nothing when there is none.
-func remove(path string) error {
-	err := whenFree(func() error { return os.Remove(path) })
-	return errors.Skip(err, os.ErrNotExist)
-}
-
 // replace moves the binary of inst to inst.Old, then moves the binary at staged in its
 // place.
 func replace(inst installation.Installation, staged string) error {
-	if err := rename(inst.Binary, inst.Old()); err != nil {
+	if err := installation.MoveBinary(inst.Binary, inst.Old()); err != nil {
 		return err
 	}
-	if err := rename(staged, inst.Binary); err != nil {
-		return errors.Combine(err, rename(inst.Old(), inst.Binary))
+	if err := installation.MoveBinary(staged, inst.Binary); err != nil {
+		return errors.Combine(err, installation.MoveBinary(inst.Old(), inst.Binary))
 	}
 	return nil
 }
@@ -84,11 +57,11 @@ func replace(inst installation.Installation, staged string) error {
 // whether that one is in place, which is also true when only the last move failed.
 func swapOld(inst installation.Installation) (swapped bool, err error) {
 	swap := inst.Binary + ".swap"
-	if err = rename(inst.Binary, swap); err != nil {
+	if err = installation.MoveBinary(inst.Binary, swap); err != nil {
 		return false, err
 	}
-	if err = rename(inst.Old(), inst.Binary); err != nil {
-		return false, errors.Combine(err, rename(swap, inst.Binary))
+	if err = installation.MoveBinary(inst.Old(), inst.Binary); err != nil {
+		return false, errors.Combine(err, installation.MoveBinary(swap, inst.Binary))
 	}
-	return true, rename(swap, inst.Old())
+	return true, installation.MoveBinary(swap, inst.Old())
 }

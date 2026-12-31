@@ -36,19 +36,12 @@ var _ = Describe("Go PB Plugin", func() {
 		pbPlugin = pb.New(pb.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(pbPlugin.Name()).To(Equal("go/pb"))
-		})
-
-		It("Should filter on pb domain", func() {
-			Expect(pbPlugin.Domains()).To(Equal([]string{"pb"}))
-		})
-
-		It("Should require go/types and pb/types", func() {
-			Expect(pbPlugin.Requires()).To(Equal([]string{"go/types", "pb/types"}))
-		})
-	})
+	DescribePlugin(
+		pb.New(pb.DefaultOptions()),
+		"go/pb",
+		[]string{"pb"},
+		[]string{"go/types", "pb/types"},
+	)
 
 	Describe("Generate", func() {
 		It("Should translate the recursive Where of a filter", func() {

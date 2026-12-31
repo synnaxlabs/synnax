@@ -30,19 +30,12 @@ var _ = Describe("Go Filter Plugin", func() {
 		p = filter.New(filter.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(p.Name()).To(Equal("go/filter"))
-		})
-
-		It("Should filter on go domain", func() {
-			Expect(p.Domains()).To(Equal([]string{"go"}))
-		})
-
-		It("Should require go/types and go/query", func() {
-			Expect(p.Requires()).To(Equal([]string{"go/types", "go/query"}))
-		})
-	})
+	DescribePlugin(
+		filter.New(filter.DefaultOptions()),
+		"go/filter",
+		[]string{"go"},
+		[]string{"go/types", "go/query"},
+	)
 
 	Describe("Generate", func() {
 		const thing = `
