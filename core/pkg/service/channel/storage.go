@@ -93,7 +93,10 @@ func (s *Service) StoredUnits(
 	tr telem.TimeRange,
 ) ([]UnitKey, error) {
 	stored, err := s.cfg.TS.Units(ctx, cesium.ChannelKey(key), tr)
-	return lo.Map(stored, func(u uint16, _ int) UnitKey { return UnitKey(u) }), err
+	if err != nil {
+		return nil, err
+	}
+	return lo.Map(stored, func(u uint16, _ int) UnitKey { return UnitKey(u) }), nil
 }
 
 // TimesWithData returns the parts of tr that storage holds samples of the channel key

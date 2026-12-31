@@ -239,10 +239,9 @@ func (db *DB) Types(
 
 // Units returns the key of each unit of the samples of key in tr, by the time of its
 // first sample, with no repeats. A sample with no unit gives 0. It reads the pointers
-// of
-// the segments and no samples. A key with no samples in tr has no units. It returns the
-// error of a part that it cannot read, ErrDBClosed after Close, and the error of ctx
-// when ctx ends first.
+// of the segments and no samples. A key with no samples in tr has no units. It returns
+// the error of a part that it cannot read, ErrDBClosed after Close, and the error of
+// ctx when ctx ends first.
 func (db *DB) Units(
 	ctx context.Context,
 	key ChannelKey,

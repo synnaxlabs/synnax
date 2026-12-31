@@ -267,10 +267,12 @@ These rules hold for every reader and writer:
   Two known units still never mix. A channel that went from psi to bar and then to no
   unit has both under a reader with none, and that is the case above.
 - **Wire**: `IteratorRequest` and `StreamerRequest` in `framer.proto` get the units of
-  the reader: a text or a key for each channel, or all as stored. `WriterConfig` gets a
-  map from channel to text, and one to key. The codec sends the unit of a series as it
-  sends its clock: once, and again only when it changes. A client from before this phase
-  refuses a frame that holds a unit.
+  the reader: a text or a key for each channel. Over HTTP, a reader can also ask for all
+  as stored, and the Core answers with the keys. gRPC has neither, because its only
+  client, in C++, names each unit itself. `WriterConfig` gets a map from channel to
+  text, and one to key. The codec sends the unit of a series as it sends its clock:
+  once, and again only when it changes. A client from before this phase refuses a frame
+  that holds a unit.
 
 ```python
 client.read(tr, "ox_tank_pressure")                # all in the channel's unit, bar
