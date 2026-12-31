@@ -401,7 +401,7 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(stored.connection).not.toHaveProperty("address.port");
   });
 
-  it("should make the port field only as wide as the top port", async () => {
+  it("should make the port field narrow and fit the top port", async () => {
     const { server } = await createServer();
     await renderModalOpener(
       Modbus.Server.useConnectModal,

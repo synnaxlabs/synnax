@@ -181,10 +181,7 @@ describe("UDP.Socket.useConnectModal", () => {
   it("should ask for a port on its field when the device only receives", async () => {
     await openNew();
     pressSubmit();
-    await expectFieldError(
-      screen.getByPlaceholderText("Any"),
-      "Port is required when the device only receives",
-    );
+    await expectFieldError(screen.getByPlaceholderText("Any"), "Port is required");
   });
 
   it("should show a remote host that is not a host only on its field", async () => {
@@ -315,7 +312,7 @@ describe("UDP.Socket.useConnectModal", () => {
     },
   );
 
-  it("should make each port field only as wide as the top port", async () => {
+  it("should make each port field narrow and fit the top port", async () => {
     const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
     const created = await createSocket(rack.key);
     await renderModalOpener(UDP.Socket.useConnectModal, [{ deviceKey: created.key }], {

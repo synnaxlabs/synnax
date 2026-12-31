@@ -166,7 +166,7 @@ var _ = Describe("CompileCall", func() {
 		Entry("default value of the wrong type", "bad_default", "", []string{},
 			"unexpected default value type string for i64"),
 		Entry("callee is not a function", "v", "", []string{},
-			"v is not a function"),
+			"'v' is not a function"),
 		Entry("callee is flow-only", "flow_only", "", []string{},
 			"cannot be called inside a func block"),
 		Entry("callee is undefined", "nope", "", []string{},
