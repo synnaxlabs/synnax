@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Status } from "@synnaxlabs/lyra/status";
-import { Synnax, Table } from "@synnaxlabs/pluto";
+import { Channel, Synnax, Table } from "@synnaxlabs/pluto";
 
 import { Category } from "@/feature/table/category";
 import { Session } from "@/session";
@@ -96,7 +96,7 @@ export const useClipboard = (): Clipboard => {
     categories: Category.Key[],
   ): void => {
     const current = getCurrent();
-    if (current == null) return;
+    if (client == null || current == null) return;
     const { rows } = current;
     const sources = assign(block, Table.layoutOf(current), cellKeys);
     const shown = new Map(sources);
@@ -108,7 +108,9 @@ export const useClipboard = (): Clipboard => {
         cells.flatMap(({ key, config: base }) => {
           const source = shown.get(key);
           if (source == null) return [];
-          const next = Category.paste(source.config, base, categories);
+          const next = Category.paste(source.config, base, categories, (key) =>
+            Channel.cachedUnit(client, key),
+          );
           return [{ key, base, next }];
         }),
       ),

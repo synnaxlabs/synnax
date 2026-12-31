@@ -219,7 +219,6 @@ const useClipboardBase = ({
     const merges = Merge.mergesOf(grown);
     const copies = at.flatMap(({ x, y, cell }, i): Copy[] => {
       const { config, borders } = cell;
-      const { minWidth = 0 } = Cell.REGISTRY[config.variant];
       const linesAt = (place: xy.XY): table.Borders => ({
         ...outerLinesOf(grown, place),
         ...borders,
@@ -231,7 +230,8 @@ const useClipboardBase = ({
         ...lookOf(cell),
         borders: linesAt({ x, y }),
         merge: marks[i],
-        width: config.variant === targets[i].config.variant ? 0 : minWidth,
+        width:
+          config.variant === targets[i].config.variant ? 0 : Cell.minWidthOf(config),
       };
       const merged = merges.get(targets[i].key);
       if (cells.length > 1 || merged == null) return [copy];

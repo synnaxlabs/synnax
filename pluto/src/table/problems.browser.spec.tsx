@@ -344,7 +344,10 @@ describe("problems of a table", () => {
             stateChannel: state.key,
           },
         },
-        { held: [{ channel: command.key, key: "purge", name: "Purge sequence" }] },
+        {
+          held: [{ channel: command.key, key: "purge", name: "Purge sequence" }],
+          size: Cell.minWidthOf(Cell.defaultConfig("setpoint")),
+        },
       );
       await s.waitForCauses(1);
       await userEvent.hover(s.cell("valve"), { position: { x: 5, y: 35 } });
@@ -538,8 +541,9 @@ describe("problems of a table", () => {
         enumeration,
       },
     };
-    const plain = await setup(cells, { explains: false, size: 180 });
-    const explained = await setup(cells, { size: 180 });
+    const size = Cell.minWidthOf(Cell.defaultConfig("setpoint"));
+    const plain = await setup(cells, { explains: false, size });
+    const explained = await setup(cells, { size });
     // The causes name a cell only after it started its reads. The plain table mounted
     // before, so its reads are complete too.
     await expect.poll(() => explained.causes()[0]?.parts, TIMEOUT).toHaveLength(5);
