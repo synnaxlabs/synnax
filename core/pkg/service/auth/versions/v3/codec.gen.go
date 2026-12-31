@@ -17,6 +17,52 @@ import (
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (es EndedSession) EncodeOrc(w *orc.Writer) error {
+	w.Write(es.Key[:])
+	w.Bool(es.Hash != nil)
+	if es.Hash != nil {
+		w.WriteWithLen(es.Hash)
+	}
+	w.String(string(es.Reason))
+	w.Int64(int64(es.Time))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (es *EndedSession) DecodeOrc(r *orc.Reader) error {
+	if _, err := r.Read(es.Key[:]); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			es.Hash, err = r.ReadWithLen()
+			if err != nil {
+				return err
+			}
+		}
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		es.Reason = EndReason(rawV)
+	}
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		es.Time = telem.TimeStamp(rawV)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (s Session) EncodeOrc(w *orc.Writer) error {
 	w.Write(s.Key[:])
 	w.Bool(s.Hash != nil)

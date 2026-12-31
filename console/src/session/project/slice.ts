@@ -14,6 +14,8 @@ import * as z from "zod";
 export const sliceStateZ = z.object({
   version: z.literal(0).default(0),
   selected: project.keyZ.optional(),
+  /** The keys of the toolbars whose Global section is open. */
+  globalOpen: z.array(z.string()).default([]),
 });
 
 export interface SliceState extends z.infer<typeof sliceStateZ> {}
@@ -24,6 +26,12 @@ export const SLICE_NAME = "project";
 
 export interface StoreState {
   [SLICE_NAME]: SliceState;
+}
+
+export interface SetGlobalOpenPayload {
+  /** The key of the toolbar. */
+  toolbar: string;
+  open: boolean;
 }
 
 export const { actions, reducer } = createSlice({
@@ -40,9 +48,16 @@ export const { actions, reducer } = createSlice({
       if (state.selected != null && keys.includes(state.selected))
         state.selected = undefined;
     },
+    setGlobalOpen: (
+      state,
+      { payload: { toolbar, open } }: PayloadAction<SetGlobalOpenPayload>,
+    ) => {
+      state.globalOpen = state.globalOpen.filter((key) => key !== toolbar);
+      if (open) state.globalOpen.push(toolbar);
+    },
   },
 });
 
-export const { select, clearSelected, remove } = actions;
+export const { select, clearSelected, remove, setGlobalOpen } = actions;
 
 export type Action = ReturnType<(typeof actions)[keyof typeof actions]>;

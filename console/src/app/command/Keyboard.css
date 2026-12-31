@@ -9,15 +9,6 @@
  * included in the file licenses/APL.txt.
  */
 
-.console-keyboard__search {
-    flex: 1 1 auto;
-    min-width: 0;
-    padding: 0 1rem;
-    border: var(--pluto-border-width) solid var(--pluto-gray-l5);
-    border-radius: var(--pluto-border-radius-medium);
-    background: var(--pluto-gray-l1);
-}
-
 .console-keyboard__list {
     padding: 0.5rem;
 }
