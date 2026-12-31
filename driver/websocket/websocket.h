@@ -10,10 +10,12 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
 #include "client/cpp/rack/types.gen.h"
+#include "client/cpp/secret/secret.h"
 #include "client/cpp/websocket/server/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
@@ -40,6 +42,13 @@ const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
 /// WebSocket server.
 const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
 
+/// @brief SCAN_TASK_TYPE is the type of the task that tests the connection to a
+/// WebSocket server.
+const std::string SCAN_TASK_TYPE = INTEGRATION_NAME + "_scan";
+
+/// @brief SCAN_TASK_NAME is the name of the scan task that the Driver adds to its rack.
+const std::string SCAN_TASK_NAME = "WebSocket Scanner";
+
 /// @brief CONNECT_TIMEOUT bounds the connect and the upgrade of each open of a device.
 const x::telem::TimeSpan CONNECT_TIMEOUT = 2 * x::telem::SECOND;
 
@@ -56,11 +65,13 @@ using Device = bus::Device<synnax::websocket::server::Server>;
 
 /// @brief reads how the Driver connects to server, with the secrets of its login and
 /// its TLS certificates, through reader.
+/// @param grant a spent grant, which secret::Reader::read takes.
 /// @returns transport::CONFIG_ERROR when server names no host, has a maximum message
 /// size of 0, or has a URL that curl cannot parse, and the error of a secret read.
 std::pair<Config, x::errors::Error> read_connection(
     const synnax::websocket::server::Server &server,
-    const secret::Reader &reader
+    const secret::Reader &reader,
+    const std::optional<synnax::secret::Grant> &grant = std::nullopt
 );
 
 /// @brief connects to the server of cfg.

@@ -368,6 +368,26 @@ public:
         return {adapter, x::errors::NIL};
     }
 
+    /// @brief finds the adapter of props on the host, opens it if no port has it open,
+    /// and checks that it has the interface of props. The caller holds mu.
+    std::pair<std::shared_ptr<Adapter>, x::errors::Error>
+    acquire(const synnax::can::bus::GsUSBAdapter &props) {
+        auto [found, list_err] = this->host->list();
+        if (list_err) return {nullptr, list_err};
+        std::erase_if(found, [&props](const Listed &l) {
+            return l.serial != props.serial;
+        });
+        if (const auto err = check_found(found.size(), props)) return {nullptr, err};
+        if (const auto err = check_driver(found.front(), props)) return {nullptr, err};
+        const auto &path = found.front().path;
+        const auto [adapter, open_err] = this->open(path);
+        if (open_err.matches(BUSY_ERROR)) return {nullptr, held(describe(props))};
+        if (open_err) return {nullptr, this->failed(props, path, "open", open_err)};
+        if (props.interface >= adapter->channels.size())
+            return {nullptr, check_found(0, props)};
+        return {adapter, x::errors::NIL};
+    }
+
     /// @returns the number of channels of the adapter at path, or 1 when it does not
     /// tell, as while another program has it open.
     std::size_t count(const std::string &path) {
@@ -700,6 +720,13 @@ Listing Backend::list() {
     return all;
 }
 
+x::errors::Error Backend::verify(const synnax::can::bus::Bus &bus) {
+    const auto *props = std::get_if<synnax::can::bus::GsUSBAdapter>(&bus.adapter);
+    if (props == nullptr) return wrong_backend(bus, "gs_usb adapters");
+    std::lock_guard lock(this->adapters->mu);
+    return this->adapters->acquire(*props).second;
+}
+
 std::pair<std::unique_ptr<Port>, x::errors::Error>
 Backend::open(const synnax::can::bus::Bus &bus, const std::vector<Filter> &filters) {
     const auto *props = std::get_if<synnax::can::bus::GsUSBAdapter>(&bus.adapter);
@@ -707,20 +734,8 @@ Backend::open(const synnax::can::bus::Bus &bus, const std::vector<Filter> &filte
     std::unique_ptr<ChannelPort> port;
     {
         std::lock_guard lock(this->adapters->mu);
-        auto [found, list_err] = this->adapters->host->list();
-        if (list_err) return {nullptr, list_err};
-        std::erase_if(found, [props](const Listed &l) {
-            return l.serial != props->serial;
-        });
-        if (const auto err = check_found(found.size(), *props)) return {nullptr, err};
-        if (const auto err = check_driver(found.front(), *props)) return {nullptr, err};
-        const auto &path = found.front().path;
-        const auto [adapter, open_err] = this->adapters->open(path);
-        if (open_err.matches(BUSY_ERROR)) return {nullptr, held(describe(*props))};
-        if (open_err)
-            return {nullptr, this->adapters->failed(*props, path, "open", open_err)};
-        if (props->interface >= adapter->channels.size())
-            return {nullptr, check_found(0, *props)};
+        const auto [adapter, err] = this->adapters->acquire(*props);
+        if (err) return {nullptr, err};
         std::lock_guard state(adapter->mu);
         auto &channel = adapter->channels[props->interface];
         if (channel.open)

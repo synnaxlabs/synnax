@@ -29,8 +29,8 @@ const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
 /// a CAN bus.
 const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
 
-/// @brief SCAN_TASK_TYPE is the type of the task that lists the CAN interfaces of the
-/// host.
+/// @brief SCAN_TASK_TYPE is the type of the task that lists and tests the CAN
+/// interfaces of the host.
 const std::string SCAN_TASK_TYPE = INTEGRATION_NAME + "_scan";
 
 /// @brief SCAN_TASK_NAME is the name of the scan task that the Driver adds to its rack.

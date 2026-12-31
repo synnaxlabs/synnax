@@ -138,6 +138,28 @@ TYPED_TEST_P(Contract, OpenRefusesAdapterOfAnotherBackend) {
     ) << err.data();
 }
 
+/// @brief it should verify a bus on an interface of the host, also while a port has it
+/// open, and leave the port open.
+TYPED_TEST_P(Contract, VerifiesBus) {
+    const auto bus = this->rig.bus();
+    ASSERT_NIL(this->rig.backend().verify(bus));
+    const auto reader = this->open({filter_of(0x123)});
+    ASSERT_NIL(this->rig.backend().verify(bus));
+    const auto writer = this->open_peer();
+    ASSERT_NIL(writer->write(testutil::data_frame(0x123, {1}), TIMEOUT));
+    EXPECT_EQ(read(*reader).size(), 1U);
+}
+
+/// @brief it should refuse to verify a bus that it cannot open, with the error of the
+/// open.
+TYPED_TEST_P(Contract, VerifyGivesErrorOfOpen) {
+    ASSERT_OCCURRED_AS(this->rig.backend().verify(this->rig.missing()), MISSING_ERROR);
+    const auto bus = this->rig.foreign();
+    const auto err = this->rig.backend().verify(bus);
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    EXPECT_EQ(err.data(), this->rig.backend().open(bus, {}).second.data());
+}
+
 /// @brief it should read the frames that another node sends, in order, each with the
 /// host time at which it arrived.
 TYPED_TEST_P(Contract, ReadsFramesOfAnotherNode) {
@@ -303,6 +325,8 @@ REGISTER_TYPED_TEST_SUITE_P(
     ListsInterface,
     OpenReportsMissingAdapter,
     OpenRefusesAdapterOfAnotherBackend,
+    VerifiesBus,
+    VerifyGivesErrorOfOpen,
     ReadsFramesOfAnotherNode,
     ReadsFrameThatItSendsOnce,
     ReadsOnlyFramesOfItsFilters,

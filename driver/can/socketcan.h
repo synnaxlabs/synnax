@@ -114,6 +114,11 @@ public:
     /// on /sys.
     Listing list() override;
 
+    /// @brief passes an interface that Setups allows, whatever its settings, since
+    /// open sets it up.
+    /// @returns the errors of check.
+    x::errors::Error verify(const synnax::can::bus::Bus &bus) override;
+
     /// @brief opens a socket on the interface of bus, after check passes on the
     /// interface. First gives an interface that Setups allows the settings of bus and
     /// brings it up, unless it has them. An interface stays up after its port closes.

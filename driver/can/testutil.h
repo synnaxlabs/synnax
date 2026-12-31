@@ -181,6 +181,8 @@ private:
         std::function<void()> on_list;
         /// @brief err fails each open while it is set.
         x::errors::Error err;
+        /// @brief verify_err is what each verify gives.
+        x::errors::Error verify_err;
         /// @brief restart_err fails each restart while it is set.
         x::errors::Error restart_err;
         /// @brief listing is what each list gives.
@@ -273,6 +275,12 @@ public:
         this->state->err = err;
     }
 
+    /// @brief makes each later verify give err.
+    void fail_verify(const x::errors::Error &err) const {
+        const std::lock_guard lock(this->state->mu);
+        this->state->verify_err = err;
+    }
+
     /// @brief makes each later restart fail with err, or put the controller back on
     /// the bus when err is NIL, as at first.
     void fail_restarts(const x::errors::Error &err) const {
@@ -358,6 +366,11 @@ public:
         if (on_list) on_list();
         const std::lock_guard lock(this->state->mu);
         return this->state->listing;
+    }
+
+    x::errors::Error verify(const synnax::can::bus::Bus &) override {
+        const std::lock_guard lock(this->state->mu);
+        return this->state->verify_err;
     }
 
     std::pair<std::unique_ptr<Port>, x::errors::Error> open(

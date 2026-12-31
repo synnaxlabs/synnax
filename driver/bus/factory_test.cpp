@@ -17,7 +17,6 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/bus/types.gen.h"
-#include "client/cpp/rack/rack.h"
 #include "client/cpp/task/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "client/cpp/udp/json.gen.h"
@@ -73,6 +72,7 @@ protected:
                     return std::pair{Device<Props>{}, MISSING};
                 },
             .connectionless = true,
+            .scan = {.type = "udp_scan", .name = "UDP Scanner"},
         });
     }
 
@@ -130,7 +130,13 @@ TEST_F(BusFactory, WriteTaskRetrievesThroughConfig) {
 /// @brief it should refuse a config with no retrieve.
 TEST(BusFactoryConfig, RequiresRetrieve) {
     EXPECT_THROW(
-        UDPFactory(FactoryConfig<Props>{.name = "udp", .connectionless = true}),
+        UDPFactory(
+            FactoryConfig<Props>{
+                .name = "udp",
+                .connectionless = true,
+                .scan = {.type = "udp_scan"},
+            }
+        ),
         std::invalid_argument
     );
 }
@@ -142,60 +148,32 @@ TEST(BusFactoryConfig, RequiresReportStatusWithConnections) {
         return std::pair{Device<Props>{}, MISSING};
     };
     EXPECT_THROW(
-        UDPFactory(FactoryConfig<Props>{.name = "udp", .retrieve = retrieve}),
+        UDPFactory(
+            FactoryConfig<Props>{
+                .name = "udp",
+                .retrieve = retrieve,
+                .scan = {.type = "udp_scan"},
+            }
+        ),
         std::invalid_argument
     );
     EXPECT_NO_THROW(UDPFactory(
         FactoryConfig<Props>{
             .name = "udp",
             .retrieve = retrieve,
-            .connectionless = true
+            .connectionless = true,
+            .scan = {.type = "udp_scan"},
         }
     ));
 }
 
-/// @brief IdleTask stands in for the scan task of an integration.
-struct IdleTask final : task::Task {
-    std::string task_name;
-    explicit IdleTask(std::string task_name): task_name(std::move(task_name)) {}
-    [[nodiscard]] std::string name() const override { return this->task_name; }
-    void stop(bool) override {}
-};
-
-/// @returns a factory whose integration has the scan task "udp_scan".
-UDPFactory create_scanning_factory() {
-    return UDPFactory(
-        FactoryConfig<Props>{
-            .name = "udp",
-            .read_type = "udp_read",
-            .write_type = "udp_write",
-            .retrieve =
-                [](const synnax::Synnax &, const std::string &) {
-                    return std::pair{Device<Props>{}, MISSING};
-                },
-            .connectionless = true,
-            .scan = Scan{
-                .type = "udp_scan",
-                .name = "UDP Scanner",
-                .create = [](const std::shared_ptr<task::Context> &,
-                             const synnax::task::Task &task) {
-                    return std::make_unique<IdleTask>(task.name);
-                },
-            },
-        }
-    );
-}
-
-/// @brief it should configure the scan task of the integration through its create.
-TEST(BusFactoryScan, ConfiguresScanTask) {
-    auto factory = create_scanning_factory();
-    x::breaker::Breaker cancel;
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    const auto [tsk, handled] = factory.configure_task(
-        ctx,
+/// @brief it should configure the scan task of the integration, which keeps its name.
+TEST_F(BusFactory, ConfiguresScanTask) {
+    const auto [tsk, handled] = this->create()->configure_task(
+        this->ctx,
         synnax::task::Task{.name = "Scanner on rack 1", .type = "udp_scan"},
         "",
-        cancel
+        this->cancel
     );
     ASSERT_TRUE(handled);
     ASSERT_NE(tsk, nullptr);
@@ -203,31 +181,19 @@ TEST(BusFactoryScan, ConfiguresScanTask) {
 }
 
 /// @brief it should leave a task of another integration to the other factories.
-TEST(BusFactoryScan, LeavesOtherTypes) {
-    auto factory = create_scanning_factory();
-    x::breaker::Breaker cancel;
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    const auto [tsk, handled] = factory.configure_task(
-        ctx,
+TEST_F(BusFactory, LeavesOtherTypes) {
+    const auto [tsk, handled] = this->create()->configure_task(
+        this->ctx,
         synnax::task::Task{.type = "tcp_scan"},
         "",
-        cancel
+        this->cancel
     );
     EXPECT_FALSE(handled);
     EXPECT_EQ(tsk, nullptr);
 }
 
-/// @brief it should add no task to the rack of an integration with no scan task.
-TEST_F(BusFactory, AddsNoTaskWithoutScan) {
-    // The rack has no connection, so any use of it fails.
-    const synnax::rack::Rack rack;
-    EXPECT_TRUE(
-        this->create()->configure_initial_tasks(this->ctx, rack, this->cancel).empty()
-    );
-}
-
-/// @brief it should refuse a scan task with no create.
-TEST(BusFactoryConfig, RequiresScanCreate) {
+/// @brief it should refuse a config whose scan task has no type.
+TEST(BusFactoryConfig, RequiresScanType) {
     EXPECT_THROW(
         UDPFactory(
             FactoryConfig<Props>{
@@ -237,7 +203,6 @@ TEST(BusFactoryConfig, RequiresScanCreate) {
                         return std::pair{Device<Props>{}, MISSING};
                     },
                 .connectionless = true,
-                .scan = Scan{.type = "udp_scan", .name = "UDP Scanner"},
             }
         ),
         std::invalid_argument

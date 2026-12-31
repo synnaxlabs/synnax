@@ -51,6 +51,30 @@ public:
         return this->port->write(data, kind, timeout);
     }
 };
+
+/// @brief claims the port of dev in devices, and opens it.
+std::pair<std::unique_ptr<transport::Transport>, x::errors::Error>
+open(const std::shared_ptr<common::Holders> &devices, const Device &dev) {
+    auto [key, key_err] = native::identity(dev.props.path);
+    if (key_err) return {nullptr, key_err};
+    auto [claim, holder] = common::Holders::take(devices, key, dev.key, dev.name);
+    if (holder.has_value())
+        return {
+            nullptr,
+            x::errors::Error(
+                transport::CONFIG_ERROR,
+                "The device '" + *holder + "' has serial port " + dev.props.path +
+                    " open. Two devices cannot share one port. Change the port of one "
+                    "of them."
+            ),
+        };
+    auto [port, open_err] = Port::open(dev.props);
+    if (open_err) return {nullptr, open_err};
+    return {
+        std::make_unique<Held>(std::move(claim), std::move(port)),
+        x::errors::NIL,
+    };
+}
 }
 
 std::pair<std::shared_ptr<transport::Connection>, x::errors::Error>
@@ -58,35 +82,17 @@ Ports::acquire(const Device &dev, const transport::Report &report) {
     return this->connections.acquire(
         dev.key,
         dev.props.to_json(),
-        {.open = [devices = this->devices, dev]()
-             -> std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> {
-             auto [key, key_err] = native::identity(dev.props.path);
-             if (key_err) return {nullptr, key_err};
-             auto [claim, holder] = common::Holders::take(
-                 devices,
-                 key,
-                 dev.key,
-                 dev.name
-             );
-             if (holder.has_value())
-                 return {
-                     nullptr,
-                     x::errors::Error(
-                         transport::CONFIG_ERROR,
-                         "The device '" + *holder + "' has serial port " +
-                             dev.props.path +
-                             " open. Two devices cannot share one port. Change the "
-                             "port of one of them."
-                     ),
-                 };
-             auto [port, open_err] = Port::open(dev.props);
-             if (open_err) return {nullptr, open_err};
-             return {
-                 std::make_unique<Held>(std::move(claim), std::move(port)),
-                 x::errors::NIL,
-             };
-         },
+        {.open = [devices = this->devices, dev] { return open(devices, dev); },
          .report = report}
     );
+}
+
+x::errors::Error Ports::test(const Device &dev) {
+    if (const auto held = this->connections.open_settings(dev.key); held.has_value()) {
+        const auto path = held->at("path").get<std::string>();
+        const auto [key, err] = native::identity(dev.props.path);
+        if (!err && native::identity(path).first == key) return x::errors::NIL;
+    }
+    return open(this->devices, dev).second;
 }
 }
