@@ -40,7 +40,7 @@ describe("NotFound", () => {
   });
 
   it("should not style its label as code", async () => {
-    const find = await render("/reference/channles");
+    const find = await render("/reference/channel");
     expect(text(find("not-found__code")[0])).toBe("Error 404");
     expect(find("lyra-text--code")).toEqual([]);
   });
