@@ -170,6 +170,33 @@ describe("deepMerge", () => {
     ).toEqual({ a: { x: 1, y: 2 } });
   });
 
+  it.each([
+    {
+      name: "a transform output",
+      schema: z.object({
+        a: z.object({ b: z.number() }).transform(({ b }) => `${b}`),
+      }),
+      base: { a: "1" },
+      override: { a: { b: "bad" } },
+    },
+    {
+      name: "a number",
+      schema: z.object({ a: z.number() }),
+      base: { a: 5 },
+      override: { a: {} },
+    },
+    {
+      name: "a null",
+      schema: z.object({ a: z.object({ b: z.number() }).nullable() }),
+      base: { a: null },
+      override: { a: { b: "bad" } },
+    },
+  ])("should keep $name under an invalid nested object", (c) => {
+    expect(deep.overrideValidItems<unknown>(c.base, c.override, c.schema)).toEqual(
+      c.base,
+    );
+  });
+
   it("should build a nested object over a null from its valid fields", () => {
     const schema = z.object({
       a: z.object({ b: z.number(), c: z.number() }).nullable(),

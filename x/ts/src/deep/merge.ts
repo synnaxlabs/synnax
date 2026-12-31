@@ -101,7 +101,10 @@ const mergeValidFields = <T>(base: T, override: unknown, wrapped: $ZodType): T =
     if (!narrow.isPlainObject(value)) continue;
     const current = result.success ? result.data : base[key];
     if (narrow.isObject(current)) fields[key] = mergeValidFields(current, value, field);
-    else if (!result.success) fields[key] = mergeValidFields({}, value, field);
+    else if (current == null && !result.success) {
+      const built = mergeValidFields({}, value, field);
+      if (Object.keys(built).length > 0) fields[key] = built;
+    }
   }
   return { ...base, ...fields };
 };
