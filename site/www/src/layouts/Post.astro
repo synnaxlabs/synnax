@@ -182,6 +182,7 @@ const posting = {
     import { onThisPage } from "@synnaxlabs/site-common/outline/onThisPage";
     import { bindHeadingAnchors } from "@synnaxlabs/site-common/util/headingAnchor";
     import { startPinningHashTarget } from "@synnaxlabs/site-common/util/hash";
+    import { startFocusingScrollAreas } from "@synnaxlabs/site-common/util/scrollArea";
 
     playback.start();
     lightbox.start();
@@ -189,6 +190,7 @@ const posting = {
     addCodeButtonListeners();
     bindHeadingAnchors();
     startPinningHashTarget();
+    startFocusingScrollAreas();
 </script>
 
 <style is:global>

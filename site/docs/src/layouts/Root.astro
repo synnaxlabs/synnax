@@ -121,6 +121,7 @@ const FOOTER_COLUMNS = [
         import { choice as platformChoice } from "@/components/platform/choice";
         import { sync } from "@/components/tabs/sync";
         import { startPinningHashTarget } from "@synnaxlabs/site-common/util/hash";
+        import { startFocusingScrollAreas } from "@synnaxlabs/site-common/util/scrollArea";
         import { startUpdatingIframeHref } from "@/util/iframe";
 
         sidebar.start();
@@ -138,6 +139,7 @@ const FOOTER_COLUMNS = [
         startUpdatingIframeHref();
         bindHeadingAnchors();
         startPinningHashTarget();
+        startFocusingScrollAreas();
         document.addEventListener("astro:after-swap", () => {
             addCodeButtonListeners();
             startUpdatingIframeHref();
