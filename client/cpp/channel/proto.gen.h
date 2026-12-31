@@ -34,6 +34,7 @@ order_field_to_pb(const std::string &cpp) {
     static const std::unordered_map<std::string, ::api::channel::pb::OrderField> kMap =
         {
             {ORDER_FIELD_HANDLE, ::api::channel::pb::ORDER_FIELD_HANDLE},
+            {ORDER_FIELD_NAME, ::api::channel::pb::ORDER_FIELD_NAME},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -46,6 +47,8 @@ order_field_from_pb(::api::channel::pb::OrderField pb) {
     switch (pb) {
         case ::api::channel::pb::ORDER_FIELD_HANDLE:
             return {ORDER_FIELD_HANDLE, x::errors::NIL};
+        case ::api::channel::pb::ORDER_FIELD_NAME:
+            return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
             return {
                 {},
@@ -348,6 +351,7 @@ Cursor::to_proto() const {
     ::api::channel::pb::Cursor pb;
     pb.set_key(this->key);
     if (this->handle.has_value()) pb.set_handle(*this->handle);
+    if (this->name.has_value()) pb.set_name(*this->name);
     return {pb, x::errors::NIL};
 }
 
@@ -356,6 +360,7 @@ Cursor::from_proto(const ::api::channel::pb::Cursor &pb) {
     Cursor cpp;
     cpp.key = pb.key();
     if (pb.has_handle()) cpp.handle = pb.handle();
+    if (pb.has_name()) cpp.name = pb.name();
     return {cpp, x::errors::NIL};
 }
 

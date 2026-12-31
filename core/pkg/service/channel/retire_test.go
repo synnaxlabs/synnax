@@ -681,7 +681,7 @@ var _ = Describe("RetireIndexes", func() {
 				stored := retrieveChannel(ctx, svc, node.DB, extra.Key())
 				Expect(stored).To(Equal(extra))
 				Expect(stored).To(SatisfyAll(
-					HaveField("Name", "clock_extra"),
+					HaveField("Handle", "clock_extra"),
 					HaveField("Group", HaveValue(Equal(folder))),
 					HaveField("DataType", telem.TimestampT),
 					HaveField("Virtual", BeFalse()),

@@ -38,7 +38,7 @@ export interface DirectionZ extends DirectionZSchema {}
 export const directionZ: DirectionZ = directionZSchema;
 export type Direction = z.infer<typeof directionZ>;
 
-export const ORDER_FIELDS = ["handle"] as const;
+export const ORDER_FIELDS = ["handle", "name"] as const;
 const orderFieldZSchema = z.enum(ORDER_FIELDS);
 type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
@@ -189,6 +189,11 @@ const cursorZSchema = z.object({
    * handle is the handle of the channel at the position, when the order sorts by it.
    */
   handle: handleZ.optional(),
+  /**
+   * name is the name of the channel at the position, or its handle where that is empty,
+   * when the order sorts by it.
+   */
+  name: z.string().optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}

@@ -114,7 +114,7 @@ export const ChannelSelect = ({
                 calculated: false,
               },
               includeUses: true,
-              order: PlatformChannel.BY_HANDLE,
+              order: PlatformChannel.BY_NAME,
             }
       }
       filter={isOpen}

@@ -11,14 +11,14 @@ import { channel, type Synnax } from "@synnaxlabs/client";
 
 import { Tree } from "@/platform/tree";
 
-/** Lists channels by handle, since a channel can have no name. */
-export const BY_HANDLE: channel.Order = { field: "handle", descending: false };
+/** Lists channels by the text that people read: the name, or the handle without one. */
+export const BY_NAME: channel.Order = { field: "name", descending: false };
 
 /** Returns a channel as a tree resource, with the name that people read. */
 export const toTreeResource = (ch: channel.Channel): Tree.Resource =>
   Tree.toResource("channel")({ key: ch.key, name: channel.displayName(ch) });
 
-/** Builds a source that lists the channels that match the query, by handle. */
+/** Builds a source that lists the channels that match the query, by name. */
 export const createTreeSource = <Q extends channel.RetrieveMultipleParams>(
   { channels }: Synnax,
   query: Q,
@@ -28,7 +28,7 @@ export const createTreeSource = <Q extends channel.RetrieveMultipleParams>(
   Tree.createSource<Q, channel.Channel>(
     {
       retrieve: async (q) => await channels.retrieve(q),
-      watch: (q) => channels.watch({ ...q, order: BY_HANDLE }),
+      watch: (q) => channels.watch({ ...q, order: BY_NAME }),
     },
     query,
     toResource,

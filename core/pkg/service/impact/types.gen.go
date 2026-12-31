@@ -57,9 +57,6 @@ const (
 	// folder that the change deletes or renames, which can bind another channel at the
 	// next compile.
 	NoteBareRebind Note = "bare_rebind"
-	// NoteFormatSplit is a site in a raw format string that cannot hold the new text,
-	// so the plan does not edit it.
-	NoteFormatSplit Note = "format_split"
 	// NoteUnparsed is text that does not parse, which the plan edits by lexer tokens.
 	NoteUnparsed Note = "unparsed"
 )
@@ -68,7 +65,7 @@ const (
 // values.
 func (n Note) IsValid() bool {
 	switch n {
-	case NoteBareRebind, NoteFormatSplit, NoteUnparsed:
+	case NoteBareRebind, NoteUnparsed:
 		return true
 	default:
 		return false

@@ -50,6 +50,7 @@ struct RetrieveResponse;
 struct RetrieveRequest;
 
 constexpr const char *ORDER_FIELD_HANDLE = "handle";
+constexpr const char *ORDER_FIELD_NAME = "name";
 
 /// @brief Key is a unique identifier for a channel in the Synnax database. Only a free
 /// key, or a key of v0.62, holds a node in its first 12 bits.
@@ -176,6 +177,9 @@ struct Cursor {
     /// @brief handle is the handle of the channel at the position, when the order sorts
     /// by it.
     std::optional<Handle> handle;
+    /// @brief name is the name of the channel at the position, or its handle where that
+    /// is empty, when the order sorts by it.
+    std::optional<std::string> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

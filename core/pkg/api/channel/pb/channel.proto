@@ -22,6 +22,7 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/api/channel/pb";
 enum OrderField {
   ORDER_FIELD_UNSPECIFIED = 0;
   ORDER_FIELD_HANDLE = 1;
+  ORDER_FIELD_NAME = 2;
 }
 
 // Channel is a logical collection of samples emitted by or representing values from a
@@ -83,6 +84,9 @@ message Cursor {
   uint32 key = 1;
   // handle is the handle of the channel at the position, when the order sorts by it.
   optional string handle = 2;
+  // name is the name of the channel at the position, or its handle where that is empty,
+  // when the order sorts by it.
+  optional string name = 3;
 }
 
 // Order is a sort of channels.

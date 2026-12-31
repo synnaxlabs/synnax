@@ -33,8 +33,10 @@ Direction = Literal["read", "write"]
 
 ORDER_FIELD_HANDLE: Literal["handle"] = "handle"
 
+ORDER_FIELD_NAME: Literal["name"] = "name"
 
-OrderField = Literal["handle"]
+
+OrderField = Literal["handle", "name"]
 
 Handle: TypeAlias = str
 
@@ -196,12 +198,15 @@ class Cursor(BaseModel):
         key: Is the key of the channel at the position.
         handle: Is the handle of the channel at the position, when the order sorts by
             it.
+        name: Is the name of the channel at the position, or its handle where that is
+            empty, when the order sorts by it.
     """
 
     key: Key = Field(ge=0, le=4294967295)
     handle: Handle | None = Field(
         default=None, max_length=128, pattern="^[A-Za-z_][A-Za-z0-9_-]*$"
     )
+    name: str | None = None
 
 
 class Use(BaseModel):

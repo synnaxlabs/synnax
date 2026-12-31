@@ -171,6 +171,9 @@ func CursorToPB(r channel.Cursor) (*Cursor, error) {
 	if r.Handle != nil {
 		pb.Handle = r.Handle
 	}
+	if r.Name != nil {
+		pb.Name = r.Name
+	}
 	return pb, nil
 }
 
@@ -183,6 +186,9 @@ func CursorFromPB(pb *Cursor) (channel.Cursor, error) {
 	r.Key = servicechannel.Key(pb.Key)
 	if pb.Handle != nil {
 		r.Handle = pb.Handle
+	}
+	if pb.Name != nil {
+		r.Name = pb.Name
 	}
 	return r, nil
 }
@@ -448,6 +454,8 @@ func OrderFieldToPB(v channel.OrderField) (OrderField, error) {
 	switch v {
 	case channel.OrderFieldHandle:
 		return OrderField_ORDER_FIELD_HANDLE, nil
+	case channel.OrderFieldName:
+		return OrderField_ORDER_FIELD_NAME, nil
 	default:
 		return 0, errors.Newf("unrecognized channel.OrderField value: %v", v)
 	}
@@ -458,6 +466,8 @@ func OrderFieldFromPB(v OrderField) (channel.OrderField, error) {
 	switch v {
 	case OrderField_ORDER_FIELD_HANDLE:
 		return channel.OrderFieldHandle, nil
+	case OrderField_ORDER_FIELD_NAME:
+		return channel.OrderFieldName, nil
 	default:
 		return channel.OrderField(""), errors.Newf("unrecognized OrderField value: %v", v)
 	}

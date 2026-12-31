@@ -158,6 +158,9 @@ type Cursor struct {
 	Key servicechannel.Key `json:"key" msgpack:"key"`
 	// Handle is the handle of the channel at the position, when the order sorts by it.
 	Handle *servicechannel.Handle `json:"handle,omitzero" msgpack:"handle,omitempty"`
+	// Name is the name of the channel at the position, or its handle where that is
+	// empty, when the order sorts by it.
+	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -176,14 +179,18 @@ func (c Cursor) Validate() error {
 // OrderField is a field that channels can be sorted by.
 type OrderField string
 
-// OrderFieldHandle sorts the channels by handle.
-const OrderFieldHandle OrderField = "handle"
+const (
+	// OrderFieldHandle sorts the channels by handle.
+	OrderFieldHandle OrderField = "handle"
+	// OrderFieldName sorts the channels by name, or by handle where that is empty.
+	OrderFieldName OrderField = "name"
+)
 
 // IsValid reports whether o is one of the defined OrderField
 // values.
 func (o OrderField) IsValid() bool {
 	switch o {
-	case OrderFieldHandle:
+	case OrderFieldHandle, OrderFieldName:
 		return true
 	default:
 		return false

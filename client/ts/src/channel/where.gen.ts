@@ -198,6 +198,14 @@ const orderer = /* @__PURE__ */ filter.createOrderer(
       (cursor: Cursor) => cursor.handle,
       compare.text,
     ),
+    name: /* @__PURE__ */ filter.orderBy(
+      (record: Payload): Cursor => ({
+        key: record.key,
+        name: record.name || record.handle,
+      }),
+      (cursor: Cursor) => cursor.name,
+      compare.text,
+    ),
   },
 );
 

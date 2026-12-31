@@ -422,8 +422,8 @@ var _ = Describe("Writer", func() {
 						Entries(&res).
 						Exec(ctx, db)).To(Succeed())
 					Expect(res).To(ConsistOf(
-						HaveField("Name", first),
-						HaveField("Name", second),
+						HaveField("Handle", first),
+						HaveField("Handle", second),
 					))
 				},
 			)

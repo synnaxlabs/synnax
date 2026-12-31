@@ -120,6 +120,7 @@ inline Cursor Cursor::parse(x::json::Parser parser) {
     Cursor result{
         .key = parser.field<Key>("key"),
         .handle = parser.field<std::optional<Handle>>("handle"),
+        .name = parser.field<std::optional<std::string>>("name"),
     };
     static const std::regex handle_pattern(R"re(^[A-Za-z_][A-Za-z0-9_-]*$)re");
     if (result.handle.has_value() && !parser.field_has_err("handle") &&
@@ -135,6 +136,7 @@ inline x::json::json Cursor::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key;
     if (this->handle.has_value()) j["handle"] = *this->handle;
+    if (this->name.has_value()) j["name"] = *this->name;
     return j;
 }
 

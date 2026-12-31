@@ -12,6 +12,7 @@
 package channel
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/synnaxlabs/gorp"
@@ -33,6 +34,7 @@ const tableName = "channel"
 // instead of relying on package-level state.
 type indexes struct {
 	handle  *gorp.SortedIndex[Key, *Channel, string]
+	name    *gorp.SortedIndex[Key, *Channel, string]
 	group   *gorp.KeyReference[Key, *Channel, group.Key]
 	project *gorp.KeyReference[Key, *Channel, project.Key]
 	search  *gorp.SearchIndex[Key, *Channel]
@@ -47,6 +49,14 @@ func newIndexes() indexes {
 		handle: gorp.NewSortedIndex[Key, *Channel, string](
 			"handle",
 			func(e *Channel) string { return compare.TextKey(string(e.Handle)) },
+		),
+		name: gorp.NewSortedIndex[Key, *Channel, string](
+			"name",
+			func(e *Channel) string {
+				return compare.TextKey(
+					cmp.Or(string(e.Name), string(e.Handle)),
+				)
+			},
 		),
 		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Channel, group.Key]{
 			Name:     "group",
@@ -134,6 +144,7 @@ func newIndexes() indexes {
 func (i indexes) all() []gorp.Index[Key, *Channel] {
 	return []gorp.Index[Key, *Channel]{
 		i.handle,
+		i.name,
 		i.search,
 		i.sibling,
 	}
@@ -181,6 +192,29 @@ func OrderByHandleAfter(
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Channel] {
 		return r.indexes.handle.Ordered(dir).After(
+			compare.TextKey(string(value)),
+			key,
+		)
+	}
+}
+
+// OrderByName returns an Order by name in lower case, or by handle where that is empty,
+// then in storage order.
+func OrderByName(dir gorp.Direction) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Channel] {
+		return r.indexes.name.Ordered(dir)
+	}
+}
+
+// OrderByNameAfter returns an Order like OrderByName that starts strictly past the
+// position of value and key.
+func OrderByNameAfter(
+	dir gorp.Direction,
+	value string,
+	key Key,
+) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, *Channel] {
+		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
 		)

@@ -102,6 +102,25 @@ func retrieveOrder(r RetrieveRequest) (servicechannel.Order, error) {
 			*r.After.Handle,
 			r.After.Key,
 		), nil
+	case OrderFieldName:
+		if r.After == nil {
+			return servicechannel.OrderByName(dir), nil
+		}
+		if r.After.Name == nil {
+			return nil, validate.PathedError(
+				errors.Wrap(
+					validate.ErrValidation,
+					"is required to resume an order by name",
+				),
+				"after",
+				"name",
+			)
+		}
+		return servicechannel.OrderByNameAfter(
+			dir,
+			*r.After.Name,
+			r.After.Key,
+		), nil
 	}
 	return nil, validate.PathedError(
 		errors.Wrapf(

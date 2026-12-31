@@ -40,6 +40,7 @@ type OrderField int32
 const (
 	OrderField_ORDER_FIELD_UNSPECIFIED OrderField = 0
 	OrderField_ORDER_FIELD_HANDLE      OrderField = 1
+	OrderField_ORDER_FIELD_NAME        OrderField = 2
 )
 
 // Enum value maps for OrderField.
@@ -47,10 +48,12 @@ var (
 	OrderField_name = map[int32]string{
 		0: "ORDER_FIELD_UNSPECIFIED",
 		1: "ORDER_FIELD_HANDLE",
+		2: "ORDER_FIELD_NAME",
 	}
 	OrderField_value = map[string]int32{
 		"ORDER_FIELD_UNSPECIFIED": 0,
 		"ORDER_FIELD_HANDLE":      1,
+		"ORDER_FIELD_NAME":        2,
 	}
 )
 
@@ -284,7 +287,10 @@ type Cursor struct {
 	// key is the key of the channel at the position.
 	Key uint32 `protobuf:"varint,1,opt,name=key,proto3" json:"key,omitempty"`
 	// handle is the handle of the channel at the position, when the order sorts by it.
-	Handle        *string `protobuf:"bytes,2,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
+	Handle *string `protobuf:"bytes,2,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
+	// name is the name of the channel at the position, or its handle where that is empty,
+	// when the order sorts by it.
+	Name          *string `protobuf:"bytes,3,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -329,6 +335,13 @@ func (x *Cursor) GetKey() uint32 {
 func (x *Cursor) GetHandle() string {
 	if x != nil && x.Handle != nil {
 		return *x.Handle
+	}
+	return ""
+}
+
+func (x *Cursor) GetName() string {
+	if x != nil && x.Name != nil {
+		return *x.Name
 	}
 	return ""
 }
@@ -592,11 +605,13 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\x05_pathB\x0e\n" +
 	"\f_calculationB\n" +
 	"\n" +
-	"\b_projectJ\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\v\x10\f\"B\n" +
+	"\b_projectJ\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\v\x10\f\"d\n" +
 	"\x06Cursor\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x1b\n" +
-	"\x06handle\x18\x02 \x01(\tH\x00R\x06handle\x88\x01\x01B\t\n" +
-	"\a_handle\"Y\n" +
+	"\x06handle\x18\x02 \x01(\tH\x00R\x06handle\x88\x01\x01\x12\x17\n" +
+	"\x04name\x18\x03 \x01(\tH\x01R\x04name\x88\x01\x01B\t\n" +
+	"\a_handleB\a\n" +
+	"\x05_name\"Y\n" +
 	"\x05Order\x120\n" +
 	"\x05field\x18\x01 \x01(\x0e2\x1a.api.channel.pb.OrderFieldR\x05field\x12\x1e\n" +
 	"\n" +
@@ -620,11 +635,12 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\b_projectJ\x04\b\x06\x10\a\"Y\n" +
 	"\x10RetrieveResponse\x123\n" +
 	"\bchannels\x18\x01 \x03(\v2\x17.api.channel.pb.ChannelR\bchannels\x12\x10\n" +
-	"\x03seq\x18\x02 \x01(\x04R\x03seq*A\n" +
+	"\x03seq\x18\x02 \x01(\x04R\x03seq*W\n" +
 	"\n" +
 	"OrderField\x12\x1b\n" +
 	"\x17ORDER_FIELD_UNSPECIFIED\x10\x00\x12\x16\n" +
-	"\x12ORDER_FIELD_HANDLE\x10\x01B\xad\x01\n" +
+	"\x12ORDER_FIELD_HANDLE\x10\x01\x12\x14\n" +
+	"\x10ORDER_FIELD_NAME\x10\x02B\xad\x01\n" +
 	"\x12com.api.channel.pbB\fChannelProtoP\x01Z/github.com/synnaxlabs/synnax/pkg/api/channel/pb\xa2\x02\x03ACP\xaa\x02\x0eApi.Channel.Pb\xca\x02\x0eApi\\Channel\\Pb\xe2\x02\x1aApi\\Channel\\Pb\\GPBMetadata\xea\x02\x10Api::Channel::Pbb\x06proto3"
 
 var (

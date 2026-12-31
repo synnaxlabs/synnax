@@ -344,7 +344,7 @@ const Internal = (): ReactElement => {
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const result = PChannel.useResultList({
     where,
-    order: Channel.BY_HANDLE,
+    order: Channel.BY_NAME,
     includeUses: true,
     includePath: true,
   });

@@ -112,8 +112,8 @@ var _ = Describe("MatchCalculated", func() {
 			Entries(&res).
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(res).To(ConsistOf(
-			SatisfyAll(HaveField("Name", "a"), HaveField("DataType", telem.Float32T)),
-			SatisfyAll(HaveField("Name", "b"), HaveField("DataType", telem.Float64T)),
+			SatisfyAll(HaveField("Handle", "a"), HaveField("DataType", telem.Float32T)),
+			SatisfyAll(HaveField("Handle", "b"), HaveField("DataType", telem.Float64T)),
 		))
 	})
 
