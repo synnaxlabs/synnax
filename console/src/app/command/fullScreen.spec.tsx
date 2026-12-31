@@ -81,7 +81,15 @@ const installFullScreen = ({ enabled = true, byBrowser = false } = {}) => {
     configurable: true,
     value: () => query,
   });
-  return { request, isOn: () => element != null, leave: () => set(null) };
+  return {
+    request,
+    isOn: () => element != null,
+    leave: () => set(null),
+    // The element goes before the event, so a press can come between the two.
+    leaveBeforeEvent: () => {
+      element = null;
+    },
+  };
 };
 
 describe("app/command full screen", () => {
@@ -129,6 +137,15 @@ describe("app/command full screen", () => {
       await press();
       expect(page.isOn()).toBe(true);
       expect(page.request).toHaveBeenCalledTimes(2);
+    });
+
+    it("should enter again when the page has not yet heard that it left", async () => {
+      const page = installFullScreen();
+      await renderHandlers();
+      await press();
+      page.leaveBeforeEvent();
+      await press();
+      expect(page.isOn()).toBe(true);
     });
 
     it("should name what the command does now", async () => {

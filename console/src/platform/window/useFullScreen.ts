@@ -60,21 +60,26 @@ export const useFullScreen = (): UseFullScreenReturn => {
       fullScreen: nativeFullScreen,
       available: true,
       toggle: () => {
-        dispatch(Drift.setWindowFullscreen({ value: !nativeFullScreen }));
+        dispatch(Drift.setWindowFullscreen({}));
       },
     };
-  const fullScreen = page === "on";
   return {
-    fullScreen: fullScreen || page === "browser",
-    available: fullScreen || page === "off",
-    toggle: () =>
-      handleError(
-        async () => {
-          if (fullScreen) await document.exitFullscreen();
-          // The root element holds the dialogs and menus too.
-          else await document.documentElement.requestFullscreen();
-        },
-        fullScreen ? "Failed to exit full screen" : "Failed to enter full screen",
-      ),
+    fullScreen: page === "on" || page === "browser",
+    available: page === "on" || page === "off",
+    toggle: () => {
+      // A person can leave with Esc just before this runs, so the last render can be
+      // out of date.
+      if (document.fullscreenElement != null)
+        handleError(
+          async () => await document.exitFullscreen(),
+          "Failed to exit full screen",
+        );
+      // The root element holds the dialogs and menus too.
+      else
+        handleError(
+          async () => await document.documentElement.requestFullscreen(),
+          "Failed to enter full screen",
+        );
+    },
   };
 };
