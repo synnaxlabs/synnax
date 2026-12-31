@@ -22,12 +22,19 @@ export const Facts = ({ children }: PropsWithChildren): ReactElement => (
 export interface FactProps {
   label: string;
   value: string;
+  /** long gives the value two columns, for a key or an email. */
+  long?: boolean;
   /** copyLabel names a button that copies the value. No button shows without it. */
   copyLabel?: string;
 }
 
 /** Fact is one labeled value in {@link Facts}. */
-export const Fact = ({ label, value, copyLabel }: FactProps): ReactElement => {
+export const Fact = ({
+  label,
+  value,
+  long = false,
+  copyLabel,
+}: FactProps): ReactElement => {
   const text = (
     <Text.Text
       level="h5"
@@ -41,14 +48,18 @@ export const Fact = ({ label, value, copyLabel }: FactProps): ReactElement => {
     </Text.Text>
   );
   return (
-    <Flex.Box y gap="tiny" className="portal-fact">
+    <Flex.Box
+      y
+      gap="tiny"
+      className={long ? "portal-fact portal-fact--long" : "portal-fact"}
+    >
       <Text.Text level="small" color={9}>
         {label}
       </Text.Text>
       {copyLabel == null ? (
         text
       ) : (
-        <Flex.Box x align="center" gap="small" className="portal-fact__copyable">
+        <Flex.Box x align="center" gap="small">
           {text}
           <Button.Copy
             variant="text"

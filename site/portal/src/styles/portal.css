@@ -422,9 +422,15 @@ section.portal {
         overflow-wrap: anywhere;
         white-space: normal;
     }
+}
 
-    /* A key fits on one line at the full width of the panel. */
-    .portal-fact:has(> .portal-fact__copyable) {
+.portal-fact--long {
+    grid-column: span 2;
+}
+
+/* The narrowest phones have one column, where a span would add a second. */
+@media (width <= 480px) {
+    .portal-fact--long {
         grid-column: 1 / -1;
     }
 }

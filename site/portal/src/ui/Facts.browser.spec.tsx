@@ -19,7 +19,8 @@ import { Fact, Facts } from "@/ui/Facts";
 import { Root } from "@/ui/Root";
 
 const KEY = "0f2c6a7e-6b1a-4c1d-9c3e-1f1f0b7a2d11";
-const EMAIL = "a.very.long.address.that.does.not.fit@mail.example.com";
+const EMAIL = "ada.montgomery@mail.example.com";
+const NAME = "Alexandria Montgomery-Fitzgerald of the north building";
 
 const renderFacts = async (width: number): Promise<void> => {
   await page.viewport(width, 844);
@@ -27,10 +28,11 @@ const renderFacts = async (width: number): Promise<void> => {
     <Root>
       <Facts>
         <Fact label="Edition" value="Enterprise" />
-        <Fact label="Email" value={EMAIL} />
+        <Fact label="Name" value={NAME} />
+        <Fact label="Email" value={EMAIL} long />
         <Fact label="Channels" value="Unlimited" />
+        <Fact label="Key" value={KEY} long copyLabel="Copy license key" />
         <Fact label="Machines" value="2 of 4" />
-        <Fact label="Key" value={KEY} copyLabel="Copy license key" />
       </Facts>
     </Root>,
   );
@@ -50,18 +52,18 @@ describe("Facts", () => {
   afterEach(cleanup);
 
   describe("on a computer", () => {
-    it("should show a cut key in full on hover", async () => {
+    it("should show a cut value in full on hover", async () => {
       await renderFacts(1000);
-      expect(isCut(KEY)).toBe(true);
-      await userEvent.hover(screen.getByText(KEY));
-      expect((await screen.findByRole("tooltip")).textContent).toBe(KEY);
+      expect(isCut(NAME)).toBe(true);
+      await userEvent.hover(screen.getByText(NAME));
+      expect((await screen.findByRole("tooltip")).textContent).toBe(NAME);
     });
 
     it("should keep a value with a copy button in line with the others", async () => {
       await renderFacts(1000);
-      const plain = box("2 of 4");
       const key = box(KEY);
-      expect(key.top).toBeCloseTo(plain.top, 0);
+      const plain = box("2 of 4");
+      expect(key.top - box("Key").top).toBeCloseTo(plain.top - box("Machines").top, 0);
       expect(key.height).toBe(plain.height);
       expect(key.left).toBe(box("Key").left);
     });
@@ -70,16 +72,21 @@ describe("Facts", () => {
   describe("on a phone", () => {
     it.each([320, 390])("should cut no value at %i px", async (width) => {
       await renderFacts(width);
-      expect(isCut(EMAIL)).toBe(false);
-      expect(isCut(KEY)).toBe(false);
-    });
-
-    it("should show a key on one line, clear of its copy button", async () => {
-      await renderFacts(390);
-      expect(box(KEY).height).toBe(box("2 of 4").height);
-      expect(box(KEY).right).toBeLessThan(copyButton().getBoundingClientRect().left);
+      for (const value of [NAME, EMAIL, KEY]) expect(isCut(value)).toBe(false);
     });
   });
+
+  it.each([390, 768, 1000, 1440])(
+    "should show a long value in full on one line at %i px",
+    async (width) => {
+      await renderFacts(width);
+      for (const value of [EMAIL, KEY]) {
+        expect(isCut(value)).toBe(false);
+        expect(box(value).height).toBe(box("2 of 4").height);
+      }
+      expect(box(KEY).right).toBeLessThan(copyButton().getBoundingClientRect().left);
+    },
+  );
 
   describe("copy", () => {
     it.each([390, 1000])(
