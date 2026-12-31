@@ -106,12 +106,15 @@ export const Select = ({
   );
 };
 
-export interface FieldProps extends Omit<Form.FieldProps<secret.Key>, "children"> {
+export interface FieldProps extends Omit<
+  Form.FieldProps<secret.Key | undefined>,
+  "children"
+> {
   /** The name a created secret starts with, such as "Line 2 alerts routing key". */
   defaultName: string;
   /** The rack of the device. The field lists only the file items of this rack. */
   rack: rack.Key;
-  /** Whether the user may clear the field, which then holds no secret. */
+  /** Whether the user may clear the field, which removes its value from the form. */
   allowNone?: boolean;
 }
 
@@ -120,21 +123,25 @@ export interface FieldProps extends Omit<Form.FieldProps<secret.Key>, "children"
  * starts with the default name and selects it.
  */
 export const Field = ({
+  path,
   defaultName,
   rack,
   allowNone = false,
   ...rest
-}: FieldProps): ReactElement => (
-  <Form.Field<secret.Key> {...rest}>
-    {({ value, onChange, preview }) => (
-      <Select
-        value={value}
-        onChange={onChange}
-        defaultName={defaultName}
-        rack={rack}
-        preview={preview}
-        allowNone={allowNone}
-      />
-    )}
-  </Form.Field>
-);
+}: FieldProps): ReactElement => {
+  const { remove } = Form.useContext();
+  return (
+    <Form.Field<secret.Key | undefined> path={path} {...rest}>
+      {({ value, onChange, preview }) => (
+        <Select
+          value={value ?? ""}
+          onChange={(key) => (primitive.isZero(key) ? remove(path) : onChange(key))}
+          defaultName={defaultName}
+          rack={rack}
+          preview={preview}
+          allowNone={allowNone}
+        />
+      )}
+    </Form.Field>
+  );
+};

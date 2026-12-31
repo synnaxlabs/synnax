@@ -56,7 +56,7 @@ afterEach(async () => {
   for (const key of created.splice(0)) await client.secrets.delete(key);
 });
 
-const schema = z.object({ secret: z.string() });
+const schema = z.object({ secret: z.string().optional() });
 
 const path = deep.path<z.infer<typeof schema>>();
 
@@ -64,7 +64,7 @@ interface FixtureProps {
   value: string;
   defaultName: string;
   rack: rack.Key;
-  onChange: (key: string) => void;
+  onChange: (key?: string) => void;
   mode?: Form.Mode;
   allowNone?: boolean;
 }
@@ -98,7 +98,7 @@ Fixture.displayName = "Fixture";
 
 interface RenderedField {
   defaultName: string;
-  onChange: Mock<(key: string) => void>;
+  onChange: Mock<(key?: string) => void>;
   /** Renders the field again with another rack, as when the device's rack changes. */
   setRack: (rack: rack.Key) => void;
 }
@@ -115,7 +115,7 @@ const renderField = async (
   { as = client, mode, rack = 0, allowNone }: RenderOptions = {},
 ): Promise<RenderedField> => {
   const defaultName = uniqueName("default");
-  const onChange = vi.fn<(key: string) => void>();
+  const onChange = vi.fn<(key?: string) => void>();
   const { wrapper } = await createConsoleWrapper({ client: as });
   const content = (fieldRack: rack.Key): ReactElement => (
     <>
@@ -267,7 +267,7 @@ describe("Secret.Field", () => {
     fireEvent.click(await findOption("secret", s.name));
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(s.key));
     fireEvent.click(await screen.findByLabelText(`Clear ${s.name}`));
-    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(""));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(undefined));
     expect(await findDialogTriggerByText("No secret")).toBeTruthy();
   });
 
@@ -277,7 +277,7 @@ describe("Secret.Field", () => {
     await open(s.name);
     await findOption("secret", s.name);
     fireEvent.click(screen.getByRole("option", { name: "No secret" }));
-    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(""));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(undefined));
     expect(await findDialogTriggerByText("No secret")).toBeTruthy();
   });
 
@@ -303,7 +303,7 @@ describe("Secret.Field", () => {
     const s = await createSecret(client, created);
     const { onChange } = await renderField(s.key, { allowNone: true });
     fireEvent.keyDown(await findDialogTriggerByText(s.name), { key: "Delete" });
-    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(""));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(undefined));
   });
 
   it("offers no clear when it does not allow none", async () => {

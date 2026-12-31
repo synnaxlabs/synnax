@@ -82,11 +82,12 @@ export const AuthenticationField = ({
         </Select.Buttons>
       </Input.Item>
       {kind === "basic" && (
-        <Secret.OptionalPasswordLoginField
+        <Secret.LoginField
           username={basic.username}
           password={basic.password}
           name={name}
           rack={rack}
+          allowNone
         />
       )}
       {kind === "bearer" && (
