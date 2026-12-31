@@ -14,18 +14,42 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unit"
 )
 
-// UnitOf returns the text of the unit that a program reads and writes c in: the unit
-// that uses name for it, or else the unit of c, as UnitTexts gives it. It is empty for
-// a channel with no unit, and for one whose unit the program ignores.
-func UnitOf(c Channel, uses []UnitUse) string {
+// UnitOf returns the key and the text of the unit that a program reads and writes c in:
+// the unit that uses names for it, or else the unit of c, as UnitTexts gives it. A
+// program from before c had a unit ignores the unit, so it gets no text. It reads c in
+// its first unit, since that one says what the numbers already were. A channel with no
+// unit gives UnlabeledUnit and no text.
+func UnitOf(c Channel, uses []UnitUse) (UnitKey, string) {
 	for _, u := range uses {
-		if u.Channel == c.Key() {
-			return c.Units[u.Unit]
+		if u.Channel != c.Key() {
+			continue
 		}
+		if text := c.Units[u.Unit]; text != "" {
+			return u.Unit, text
+		}
+		return firstUnit(c), ""
 	}
-	return unitText(c)
+	key := unitEntry(c)
+	return key, c.Units[key]
+}
+
+// IsFirstUnit reports whether key is the first unit of c, or c has none. A program that
+// reads c in its first unit gets the numbers that it got when c had no unit.
+func IsFirstUnit(c Channel, key UnitKey) bool { return key == firstUnit(c) }
+
+// DataTypeIn returns the data type that a program reads and writes c in when it takes c
+// in the unit with key. A whole number does not hold a converted one, so a channel of
+// whole numbers whose new samples are in another unit gives float64.
+func DataTypeIn(c Channel, key UnitKey) telem.DataType {
+	now, asked := c.UnitText(), c.Units[key]
+	if now == asked || now == "" || asked == "" ||
+		c.DataType == telem.Float32T || !unit.Measures(c.DataType) {
+		return c.DataType
+	}
+	return telem.Float64T
 }
 
 // FirstUnits returns the entries of labels that give a channel its first unit.

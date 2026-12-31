@@ -76,8 +76,9 @@ func (s *Service) AdoptUnits(
 	return nil
 }
 
-// settle sets b.settled when the Arc of b ignores the unit of a channel and does the
-// same with the unit. It reads through snap and records each lookup in b.
+// settle sets b.settled when the Arc of b ignores the unit of a channel and gets the
+// same numbers and does the same with the unit. It reads through snap and records each
+// lookup in b.
 func (s *Service) settle(ctx context.Context, snap gorp.Snapshot, b *Build) error {
 	base := b.entry.Base()
 	units := channel.FollowUnits(base.Units)
@@ -86,6 +87,16 @@ func (s *Service) settle(ctx context.Context, snap gorp.Snapshot, b *Build) erro
 	}
 	followed := base
 	followed.Units = units
+	text := b.text("")
+	taken, err := s.checkedUnits(ctx, snap, b.lookups, b.named, []programText{text})
+	if err != nil {
+		return err
+	}
+	text.units = units
+	after, err := s.readUnits(ctx, snap, b.named, []programText{text})
+	if err != nil || !slices.Equal(taken.all, after.all) {
+		return err
+	}
 	switch v := b.entry.Variant.(type) {
 	case AutomationArc:
 		program, compiled, err := s.compileUnits(
@@ -130,11 +141,11 @@ func (s *Service) compileUnits(
 	base Base,
 	view unitView,
 ) (program arc.Program, compiled bool, err error) {
-	root, _, err := s.checkedRoot(ctx, snap, lookups, base, view)
+	scope, err := s.checkedRoot(ctx, snap, lookups, base, view)
 	if err != nil {
 		return arc.Program{}, false, err
 	}
-	program, compileErr := s.compileWith(ctx, root, a)
+	program, compileErr := s.compileWith(ctx, scope.root, a)
 	return program, compileErr == nil, nil
 }
 
@@ -160,7 +171,7 @@ func (s *Service) analyzeUnits(
 	view unitView,
 ) (diagnostics.Diagnostics, error) {
 	view.reported = true
-	root, _, err := s.checkedRoot(ctx, snap, lookups, base, view)
+	scope, err := s.checkedRoot(ctx, snap, lookups, base, view)
 	if err != nil {
 		return nil, err
 	}
@@ -172,12 +183,12 @@ func (s *Service) analyzeUnits(
 			return *diag, nil
 		}
 		if a.Type() == TypeModule {
-			_, found = arctext.AnalyzeModule(ctx, parsed, root)
+			_, found = arctext.AnalyzeModule(ctx, parsed, scope.root)
 		} else {
-			_, found = arctext.Analyze(ctx, parsed, root)
+			_, found = arctext.Analyze(ctx, parsed, scope.root)
 		}
 	case GraphSource:
-		_, found = graph.Analyze(ctx, src.Graph, root)
+		_, found = graph.Analyze(ctx, src.Graph, scope.root)
 	}
 	if found == nil {
 		return nil, nil

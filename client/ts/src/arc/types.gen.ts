@@ -75,6 +75,11 @@ const calculationZSchema = z.object({
   /** program is the compiled module that computes the channel. */
   program: program.programZ,
   /**
+   * programUnits is the unit that program reads and writes each of its channels in, as
+   * program_units of an automation.
+   */
+  programUnits: channel.unitUseZ.array().default(() => []),
+  /**
    * cumulative is true when a value of the channel depends on every sample since the
    * calculation started, so a read of stored samples cannot give a live value.
    */
@@ -229,6 +234,12 @@ const automationArcZSchema = baseZ.extend({
   type: z.literal("automation"),
   /** program is the compiled module output including IR and WebAssembly bytecode. */
   program: program.programZ.optional(),
+  /**
+   * programUnits is the unit that program reads and writes each of its channels in, and
+   * is empty without program. A stream or a writer of the program names these units, so
+   * a later unit of a channel does not change the numbers of a running program.
+   */
+  programUnits: channel.unitUseZ.array().default(() => []),
   /** changes is what changed in the automation since its task was deployed. */
   changes: changeZ.array().default(() => []),
 });

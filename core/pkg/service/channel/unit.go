@@ -131,8 +131,8 @@ func (w Writer) AddUnits(ctx context.Context, units map[Key]string) error {
 // labelChange returns the label that the unit of prev got in next, and false when it
 // got none. A channel whose units all lost their text gets its first unit again.
 func labelChange(prev, next Channel) (UnitLabel, bool) {
-	key, ok := unitEntry(prev)
-	if !ok {
+	key := unitEntry(prev)
+	if prev.Units[key] == "" {
 		text := unitText(next)
 		return UnitLabel{New: text}, text != ""
 	}
@@ -196,23 +196,25 @@ func (s *Service) unitTexts(
 }
 
 // unitText returns the text of the unitEntry of c, or empty text for none.
-func unitText(c Channel) string {
-	key, _ := unitEntry(c)
-	return c.Units[key]
+func unitText(c Channel) string { return c.Units[unitEntry(c)] }
+
+// unitEntry returns the entry of c.Units for the new samples of c, or else its
+// firstUnit.
+func unitEntry(c Channel) UnitKey {
+	if c.UnitText() != "" {
+		return c.Unit
+	}
+	return firstUnit(c)
 }
 
-// unitEntry returns the entry of c.Units for the new samples of c, or else the first
-// one with text, and false when no entry has text.
-func unitEntry(c Channel) (UnitKey, bool) {
-	if c.UnitText() != "" {
-		return c.Unit, true
-	}
+// firstUnit returns the first entry of c.Units with text, or UnlabeledUnit for none.
+func firstUnit(c Channel) UnitKey {
 	for _, key := range slices.Sorted(maps.Keys(c.Units)) {
 		if c.Units[key] != "" {
-			return key, true
+			return key
 		}
 	}
-	return 0, false
+	return UnlabeledUnit
 }
 
 // LabelUnit returns c with text as the unit of the entry of c.Units with key. It never

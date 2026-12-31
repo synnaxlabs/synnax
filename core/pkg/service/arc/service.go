@@ -255,19 +255,29 @@ type Service struct {
 	directoryState *actions.State[directory.Key, directory.Action]
 }
 
+// checkedScope is what the compile of one Arc reads.
+type checkedScope struct {
+	root *symbol.Symbol
+	// guard checks the bare names of the text for the kept channels, the lists of the
+	// Arc (resolver.BareGuard).
+	guard *resolver.BareGuard
+	// named gets each channel that the text of the Arc names, and none that only a
+	// module names.
+	named set.Set[channel.Key]
+}
+
 // checkedRoot builds the production analysis root: the STL, status, and ranges modules,
 // and the channels and the user modules below Arcs that the Arc with base, which the
 // root compiles, sees. The root looks up channels and modules in snap and records each
 // lookup in lookups. A root resolves each channel name and module the same way for its
-// lifetime, so build one per compile. The returned guard checks the bare names of the
-// text for the kept channels, the lists of the Arc (resolver.BareGuard).
+// lifetime, so build one per compile.
 func (s *Service) checkedRoot(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	lookups *resolver.Lookups,
 	base Base,
 	view unitView,
-) (*symbol.Symbol, *resolver.BareGuard, error) {
+) (checkedScope, error) {
 	channels := func(units []channel.UnitUse) symbol.Resolver {
 		r := resolver.NewChecked(
 			s.cfg.Channel, snap, base.Project, lookups, units...,
@@ -295,17 +305,18 @@ func (s *Service) checkedRoot(
 		nil,
 	)
 	if err != nil {
-		return nil, nil, err
+		return checkedScope{}, err
 	}
+	named := &namedChannels{Resolver: guard, keys: make(set.Set[channel.Key])}
 	root := s.newRoot(
-		guard,
+		named,
 		s.checkedModuleSource(snap, lookups, base.Project, channels),
 		nil,
 		true,
 		opts...,
 	)
 	guard.Bind(root)
-	return root, guard, nil
+	return checkedScope{root: root, guard: guard, named: named.keys}, nil
 }
 
 // newRoot builds a root that resolves its channel names with channels and reads the
@@ -834,6 +845,7 @@ func (s *Service) takeProgram(
 		return AutomationArc{}, b.err
 	}
 	automation.Program = &b.program
+	automation.ProgramUnits = b.units.all
 	if driver == nil {
 		return automation, nil
 	}
@@ -914,6 +926,10 @@ type Build struct {
 	err error
 	// reads and writes hold the channels that a compile that passed found, sorted.
 	reads, writes []channel.Key
+	// named holds the channels of the program that the text of the entry itself uses.
+	named []channel.Key
+	// units holds the unit that program takes each of its channels in.
+	units programUnits
 	// settled is true when the Arc must stop ignoring units: a resync found that they
 	// change nothing, or the build is from BuildWithUnits.
 	settled bool
@@ -1017,10 +1033,11 @@ func (s *Service) buildArc(
 		a.SetBase(base)
 	}
 	b.entry = a
-	root, guard, err := s.checkedRoot(ctx, snap, lookups, base, unitView{})
+	scope, err := s.checkedRoot(ctx, snap, lookups, base, unitView{})
 	if err != nil {
 		return Build{}, err
 	}
+	root, guard := scope.root, scope.guard
 	switch v := a.Variant.(type) {
 	case AutomationArc:
 		var program arc.Program
@@ -1035,13 +1052,16 @@ func (s *Service) buildArc(
 			b.err = guard.Check(ctx, nil)
 		}
 		if b.err == nil {
+			b.reads, b.writes = channelKeys(held)
+			b.named = named(scope.named, held)
 			if err = s.buildModules(ctx, snap, &b); err != nil {
 				return Build{}, err
 			}
 		}
 		if b.err == nil {
 			b.program = program
-			b.reads, b.writes = channelKeys(held)
+		} else {
+			b.reads, b.writes, b.named = nil, nil, nil
 		}
 	case ModuleArc:
 		var analysis ir.IR
@@ -1049,7 +1069,10 @@ func (s *Service) buildArc(
 		b.failed = arctext.FailedPaths(root)
 		if b.err == nil {
 			if b.err = guard.Check(ctx, nil); b.err == nil {
-				b.reads, b.writes = channelKeys(programChannels(analysis, false))
+				held := programChannels(analysis, false)
+				b.reads, b.writes = channelKeys(held)
+				// Only the programs that import the module use the names that it gives.
+				b.named = named(scope.named, held[1:])
 			}
 		}
 	}
@@ -1084,14 +1107,15 @@ func (s *Service) recordArc(
 // the compile reads a module through the loader with no guard of the lists of the
 // module, and with the modules that b sees: a Core-wide module that imports a module of
 // a project fails here. b.err becomes the failure of the first module that does not
-// build, named by its path. buildModules reads through snap and records each lookup in
-// b.
+// build, named by its path, or that takes a channel in another unit than b does.
+// buildModules reads through snap and records each lookup in b.
 func (s *Service) buildModules(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	b *Build,
 ) error {
 	moduleKey := s.checkedModuleKey(snap, b.lookups, b.entry.Base().Project)
+	texts := append(make([]programText, 0, len(b.loaded)+1), b.text(""))
 	for _, path := range b.loaded {
 		key, err := moduleKey(ctx, path)
 		if err != nil {
@@ -1103,10 +1127,28 @@ func (s *Service) buildModules(
 		}
 		if m.err != nil {
 			b.err = errors.Wrapf(m.err, "module %q", path)
-			break
+			return nil
 		}
+		texts = append(texts, m.text(path))
 	}
+	var err error
+	if b.units, err = s.checkedUnits(
+		ctx, snap, b.lookups, slices.Concat(b.reads, b.writes), texts,
+	); err != nil {
+		return err
+	}
+	b.err = b.units.conflict
 	return nil
+}
+
+// text returns the text of b in a program that imports it at the path module, or that b
+// is itself when module is empty.
+func (b Build) text(module string) programText {
+	return programText{
+		module:   module,
+		units:    b.entry.Base().Units,
+		channels: b.named,
+	}
 }
 
 // buildFailed builds alone each module that the compile of b failed to load, as buildIn

@@ -397,11 +397,16 @@ func CalculationToPB(r arc.Calculation) (*Calculation, error) {
 	if err != nil {
 		return nil, err
 	}
+	programUnitsVal, err := channelpb.UnitUsesToPB(r.ProgramUnits)
+	if err != nil {
+		return nil, err
+	}
 	pb := &Calculation{
-		Channel:    uint32(r.Channel),
-		Primary:    uint32(r.Primary),
-		Cumulative: r.Cumulative,
-		Program:    programVal,
+		Channel:      uint32(r.Channel),
+		Primary:      uint32(r.Primary),
+		Cumulative:   r.Cumulative,
+		Program:      programVal,
+		ProgramUnits: programUnitsVal,
 	}
 	return pb, nil
 }
@@ -422,6 +427,10 @@ func CalculationFromPB(pb *Calculation) (arc.Calculation, error) {
 		if err != nil {
 			return arc.Calculation{}, err
 		}
+	}
+	r.ProgramUnits, err = channelpb.UnitUsesFromPB(pb.ProgramUnits)
+	if err != nil {
+		return arc.Calculation{}, err
 	}
 	r.Channel = channel.Key(pb.Channel)
 	r.Primary = channel.Key(pb.Primary)
@@ -576,12 +585,17 @@ func GraphSourcesFromPB(pbs []*SourceGraphPayload) ([]arc.GraphSource, error) {
 
 // AutomationArcToPB converts AutomationArc to ArcAutomationPayload.
 func AutomationArcToPB(r arc.AutomationArc) (*ArcAutomationPayload, error) {
+	programUnitsVal, err := channelpb.UnitUsesToPB(r.ProgramUnits)
+	if err != nil {
+		return nil, err
+	}
 	changesVal, err := ChangesToPB(r.Changes)
 	if err != nil {
 		return nil, err
 	}
 	pb := &ArcAutomationPayload{
-		Changes: changesVal,
+		ProgramUnits: programUnitsVal,
+		Changes:      changesVal,
 	}
 	if r.Program != nil {
 		var err error
@@ -600,6 +614,10 @@ func AutomationArcFromPB(pb *ArcAutomationPayload) (arc.AutomationArc, error) {
 		return r, nil
 	}
 	var err error
+	r.ProgramUnits, err = channelpb.UnitUsesFromPB(pb.ProgramUnits)
+	if err != nil {
+		return arc.AutomationArc{}, err
+	}
 	r.Changes, err = ChangesFromPB(pb.Changes)
 	if err != nil {
 		return arc.AutomationArc{}, err
