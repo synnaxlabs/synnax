@@ -122,17 +122,35 @@ span.lyra-text {
     }
 }
 
-/* An inline block moves to the next line whole, and only a token longer than the line
-   breaks inside it. The box keeps the font of the text around it, so its lines have the
-   height and the baseline of that text. */
+/* A token moves to the next line whole, and only a token longer than the line breaks. The
+   text after it follows directly. CSS has no rule for this, so an empty box before the
+   token takes the room that the token needs, at most a full line, and moves to the next
+   line when that room is not there. A negative margin then gives the room back to the
+   token. The extra character keeps room for the punctuation after the token. */
 .lyra-text__code {
-    display: inline-block;
-    max-width: 100%;
+    --pluto-code-room: min((var(--pluto-code-length) + 1) * 1ch, 100%);
+
     font-family: inherit;
     font-size: inherit;
     font-weight: inherit;
     line-height: inherit;
     overflow-wrap: anywhere;
+}
+
+/* The ch unit must measure the code font. */
+.lyra-text__code::before,
+.lyra-text__code-text::before {
+    content: "";
+    display: inline-block;
+    font-family: var(--pluto-code-font-family);
+}
+
+.lyra-text__code::before {
+    width: var(--pluto-code-room);
+}
+
+.lyra-text__code-text::before {
+    margin-left: calc(-1 * var(--pluto-code-room));
 }
 
 /* The metrics of the code font differ from the text, so it must not size a line. */

@@ -150,8 +150,8 @@ When unsure, use `prose`.
 
 - Code inside a sentence, such as a flag, a command, a path, or a variable, is a
   `Text.Code` in a `Text` with `flow`. The sentence wraps as one paragraph, and the code
-  takes its size and baseline and moves to the next line whole. Only a token longer than
-  the line breaks.
+  takes its size and baseline and moves to the next line whole. A token longer than the
+  line wraps like the text around it, and the text after it follows directly.
 
 - Canvas data (axis ticks, values, tooltip and measure values) draws in Inter with
   tabular digits, through `variant: "numeric"` in `theme.fontString`.
