@@ -82,7 +82,8 @@ SYNNAX_EXPORT int32_t synnax_writer_options_set_subject_name(
     SynnaxError *err
 );
 
-/// @brief sets the control group of the writer, 0 by default.
+/// @brief sets the group of the writer. A streamer that excludes the group does not get
+/// the frames of the writer. 0, the default, is no group.
 SYNNAX_EXPORT int32_t synnax_writer_options_set_subject_group(
     SynnaxWriterOptions *options,
     uint32_t subject_group,
