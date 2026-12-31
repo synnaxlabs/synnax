@@ -240,6 +240,12 @@ func compileCompoundValue(
 		elem     = target.Unwrap()
 		exprType types.Type
 	)
+	if op == "%" {
+		right, ok, err := expression.CompileRemainder(ctx, target, expr)
+		if err != nil || ok {
+			return right, err
+		}
+	}
 	if op == "*" || op == "/" {
 		right, err := expression.CompileOperand(
 			ctx, op, target, expr, expression.Compile,
@@ -253,9 +259,6 @@ func compileCompoundValue(
 		exprType, elem.Unit = right.Type, right.Type.Unwrap().Unit
 	} else {
 		right, ok, err := expression.CompileSum(ctx, op, target, expr)
-		if op == "%" {
-			right, ok, err = expression.CompileRemainder(ctx, target, expr)
-		}
 		if err != nil || ok {
 			return right, err
 		}

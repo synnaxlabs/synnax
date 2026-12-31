@@ -10,7 +10,9 @@
 package cesium_test
 
 import (
+	"slices"
 	"strings"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -121,6 +123,24 @@ var _ = Describe("Users of the stored keys", func() {
 			Expect(of(clock1)).To(Equal(users))
 			Expect(of(clock2)).To(Equal(users2))
 			Expect(faults).ToNot(Receive())
+		})
+
+	It("Should find the clocks of a delete of many keys with few reads of a part",
+		func(ctx SpecContext) {
+			closeDB()
+			// The DB keeps the parts that it wrote in memory, and a new one reads them.
+			open(ctx)
+			db.SetRecordedClocks(nil)
+			var reads atomic.Int64
+			disk.SetOptions(WithFailWhere(FaultOpReadAt, func(name string) bool {
+				if strings.HasSuffix(name, ".part") {
+					reads.Add(1)
+				}
+				return false
+			}))
+			Expect(db.Clocks(ctx, slices.Concat(users, users2), telem.TimeRangeMax)).
+				To(Equal([]cesium.ChannelKey{clock1, clock2}))
+			Expect(reads.Load()).To(BeNumerically("<", timed/4))
 		})
 
 	It("Should leave out a key whose samples a delete removed", func(ctx SpecContext) {
