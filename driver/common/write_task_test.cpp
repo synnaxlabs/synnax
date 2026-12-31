@@ -1703,18 +1703,22 @@ struct WarningWrite {
         }
     };
 
-    /// @brief creates a task that takes the commands 0 to count - 1.
+    /// @brief creates a task that takes the commands 0 to count - 1 in each of its
+    /// first two runs.
     WarningWrite(const std::size_t count, std::function<Warning(double)> warn_of) {
-        const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-        for (std::size_t i = 0; i < count; i++)
-            reads->emplace_back(1, x::telem::Series(static_cast<double>(i)));
+        std::vector<pipeline::testutil::StreamerConfig> runs(2);
+        for (auto &run: runs) {
+            run.reads = std::make_shared<std::vector<x::telem::Frame>>();
+            for (std::size_t i = 0; i < count; i++)
+                run.reads->emplace_back(1, x::telem::Series(static_cast<double>(i)));
+        }
         this->task = std::make_unique<WriteTask>(
             synnax::task::Task{.key = x::uuid::create()},
             create_context(),
             x::breaker::Config{.name = "test"},
             std::make_unique<CallbackSink>(std::move(warn_of), this->taken),
             std::make_shared<pipeline::testutil::WriterFactory>(),
-            pipeline::testutil::simple_streamer_factory({1}, reads),
+            std::make_shared<pipeline::testutil::StreamerFactory>(std::move(runs)),
             MAX_COMMAND_AGE,
             [seconds = this->seconds] {
                 return std::chrono::steady_clock::time_point(
@@ -1765,6 +1769,56 @@ TEST(TestCommonWriteTask, LimitsLinesOfAWarningThatComesBack) {
     ASSERT_EVENTUALLY_EQ(w.taken->load(), 1000);
     ASSERT_TRUE(w.task->stop("stop", true));
     EXPECT_EQ(log.count("Skipped invalid command"), 10);
+}
+
+/// @brief it should not count the repeats of a skipped warning, which are no lines, and
+/// log that warning once the limit allows it.
+TEST(TestCommonWriteTask, CountsNoRepeatsOfASkippedWarning) {
+    x::breaker::Breaker cancel;
+    WarningSink log;
+    WarningWrite w(1001, [&](const double value) {
+        if (value == 1000) ++*w.seconds;
+        return invalid(std::min(value, 19.0));
+    });
+    ASSERT_TRUE(w.task->start("start", cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
+    ASSERT_EVENTUALLY_EQ(w.taken->load(), 1001);
+    ASSERT_TRUE(w.task->stop("stop", true));
+    EXPECT_EQ(log.count("value 19 is out of range. (9 lines skipped)"), 1);
+    EXPECT_EQ(log.count("Skipped invalid command"), 11);
+}
+
+/// @brief it should log the first warning after a restart, although the run before used
+/// up the limit in the same second.
+TEST(TestCommonWriteTask, RestartLogsItsFirstWarning) {
+    x::breaker::Breaker cancel;
+    WarningSink log;
+    WarningWrite w(100, invalid);
+    x::defer::defer stop([&] { w.task->stop("", false); });
+    ASSERT_TRUE(w.task->start("start", cancel));
+    ASSERT_EVENTUALLY_EQ(w.taken->load(), 100);
+    ASSERT_TRUE(w.task->stop("stop", true));
+    ASSERT_TRUE(w.task->start("restart", cancel));
+    ASSERT_EVENTUALLY_EQ(w.taken->load(), 200);
+    ASSERT_TRUE(w.task->stop("stop", true));
+    EXPECT_EQ(log.count("value 0 is out of range."), 2);
+}
+
+/// @brief it should not count the lines that the run before a restart skipped.
+TEST(TestCommonWriteTask, RestartForgetsTheSkippedLines) {
+    x::breaker::Breaker cancel;
+    WarningSink log;
+    WarningWrite w(100, invalid);
+    x::defer::defer stop([&] { w.task->stop("", false); });
+    ASSERT_TRUE(w.task->start("start", cancel));
+    ASSERT_EVENTUALLY_EQ(w.taken->load(), 100);
+    ASSERT_TRUE(w.task->stop("stop", true));
+    ++*w.seconds;
+    ASSERT_TRUE(w.task->start("restart", cancel));
+    ASSERT_EVENTUALLY_EQ(w.taken->load(), 200);
+    ASSERT_TRUE(w.task->stop("stop", true));
+    EXPECT_EQ(log.count("value 0 is out of range."), 2);
+    EXPECT_EQ(log.count("lines skipped"), 0);
 }
 
 /// @brief it should log a warning with a new message while it skips the lines of

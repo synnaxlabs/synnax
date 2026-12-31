@@ -65,6 +65,12 @@ public:
         return std::exchange(this->skipped, 0);
     }
 
+    /// @brief takes back the count of the last skipped line, before the caller takes
+    /// the same line again.
+    void retry() {
+        if (this->skipped > 0) this->skipped--;
+    }
+
     /// @brief counts lines that the caller took but did not log.
     void add_skipped(const std::size_t lines) { this->skipped += lines; }
 

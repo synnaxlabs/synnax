@@ -423,11 +423,13 @@ class WriteTask final : public driver::task::Task {
         std::unique_ptr<common::Sink> internal;
 
     private:
-        /// @brief guards logged_warning, warning_limits, write_warned, and each status
-        /// change of the sink.
+        /// @brief guards last_warning, last_logged, warning_limits, write_warned, and
+        /// each status change of the sink.
         std::mutex logged_mu;
-        /// @brief the warning last written to the log. Empty if there is none.
-        Warning logged_warning;
+        /// @brief the last warning, logged or skipped. Empty if there is none.
+        Warning last_warning;
+        /// @brief true when last_warning was written to the log.
+        bool last_logged = false;
         /// @brief the limit of the lines of each warning message, so that a warning
         /// that changes with each command hides no other one.
         std::unordered_map<std::string, LineLimit> warning_limits;
@@ -528,21 +530,24 @@ class WriteTask final : public driver::task::Task {
         void show_locked(const Warning &warning) {
             if (warning.empty()) {
                 if (this->missed_shown) return;
-                this->logged_warning = {};
+                this->last_warning = {};
                 this->p.state.clear_warning();
                 return;
             }
-            if (warning != this->logged_warning) {
+            const bool repeat = warning == this->last_warning;
+            if (!repeat || !this->last_logged) {
                 const x::telem::Timestamp t(
                     x::telem::TimeSpan(this->now().time_since_epoch())
                 );
-                if (const auto skipped = this->warning_limits[warning.message].take(
-                        t
-                    )) {
+                auto &limit = this->warning_limits[warning.message];
+                // A repeat of a skipped warning is not one more line.
+                if (repeat) limit.retry();
+                const auto skipped = limit.take(t);
+                if (skipped)
                     LOG(WARNING) << this->p.name() << ": " << warning.message << ": "
                                  << warning.description << LineLimit::note(*skipped);
-                    this->logged_warning = warning;
-                }
+                this->last_logged = skipped.has_value();
+                this->last_warning = warning;
             }
             this->missed_shown = warning == MISSED_COMMANDS;
             this->p.state.send_warning(warning.message, warning.description);
@@ -556,10 +561,12 @@ class WriteTask final : public driver::task::Task {
         ):
             p(p), internal(std::move(sink)), now(std::move(now)) {}
 
-        /// @brief forgets the logged warning, so that the next one is logged again.
+        /// @brief forgets the last warning and the skipped lines, so that the next
+        /// warning is logged again.
         void forget_warning() {
             std::lock_guard lock(this->logged_mu);
-            this->logged_warning = {};
+            this->last_warning = {};
+            this->warning_limits.clear();
             this->write_warned = false;
             this->missed_shown = false;
             this->dropped_names.clear();
@@ -680,7 +687,7 @@ class WriteTask final : public driver::task::Task {
             this->refused = this->internal->take_refused();
             this->last_err = err;
             if (err) {
-                this->logged_warning = {};
+                this->last_warning = {};
                 this->missed_shown = false;
                 this->write_warned = err.matches(errors::TEMPORARY_HARDWARE_ERROR);
                 if (this->write_warned)
