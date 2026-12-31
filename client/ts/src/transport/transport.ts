@@ -50,6 +50,11 @@ export interface TransportConfig {
    */
   connector?: Connector;
   /**
+   * The longest a request waits for its response, body included. File transfers have no
+   * limit. Defaults to 60 seconds. Zero or infinity sets no limit.
+   */
+  requestTimeout?: CrudeTimeSpan;
+  /**
    * The longest a stream waits to open. Defaults to 10 seconds. Zero or infinity sets
    * no limit.
    */
@@ -77,6 +82,7 @@ export class Transport {
     replayable,
     sizeLimit,
     connector = defaultConnector(),
+    requestTimeout,
     streamOpenTimeout,
     streamKeepAlive,
   }: TransportConfig) {
@@ -94,6 +100,7 @@ export class Transport {
       secure,
       connector,
       sizeLimit,
+      timeout: requestTimeout,
     });
     this.unary = unaryWithBreaker(http, retry, onRetry, replayable);
     this.unaryNoRetry = http;

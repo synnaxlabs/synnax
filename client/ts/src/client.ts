@@ -148,6 +148,11 @@ export const synnaxParamsZ = z.object({
   name: z.string().optional(),
   retry: breaker.configZ.optional(),
   /**
+   * The longest a request waits for its response, body included. File transfers have no
+   * limit. Defaults to 60 seconds. Zero sets no limit.
+   */
+  requestTimeout: TimeSpan.z.optional(),
+  /**
    * The longest a stream waits to open, from the dial to the Core's open ack. A
    * hardened streamer retries an open that times out. Defaults to 10 seconds. Zero
    * sets no limit.
@@ -582,11 +587,17 @@ export default class Synnax extends framer.Client {
       replayable: (target, error, params) => this.conn.retries(target, error, params),
       sizeLimit: (target) => this.conn.sizeLimit(target),
       connector,
+      requestTimeout: parsedParams.requestTimeout,
       streamOpenTimeout: parsedParams.streamOpenTimeout,
       streamKeepAlive: parsedParams.streamKeepAlive,
     });
     transport.use(createErrorsMiddleware(address));
-    const tokenless = new Transport({ url: address, insecure, connector });
+    const tokenless = new Transport({
+      url: address,
+      insecure,
+      connector,
+      requestTimeout: parsedParams.requestTimeout,
+    });
     tokenless.use(createErrorsMiddleware(address));
     // The arrow reads this.channels only when called, after construction completes.
     const retrieveChannels: framer.ChannelRetriever = async (lookups, options) =>

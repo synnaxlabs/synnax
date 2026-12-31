@@ -844,6 +844,27 @@ describe("connect", () => {
   });
 });
 
+describe("requestTimeout", () => {
+  it("should fail a request that gets no response in time", async () => {
+    // Takes each request and never answers it.
+    const silent = createHTTPServer(() => {});
+    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    onTestFinished(async () => {
+      silent.closeAllConnections();
+      await new Promise((resolve) => silent.close(resolve));
+    });
+    const client = createTestClient({
+      host: "127.0.0.1",
+      port: (silent.address() as AddressInfo).port,
+      requestTimeout: TimeSpan.milliseconds(50),
+      retry: FAST_RETRY,
+      cache: false,
+      onInternalError: () => {},
+    });
+    await expect(client.channels.retrieve(["ch"])).rejects.toThrow("within 50ms");
+  });
+});
+
 describe("middleware", () => {
   it("should run the middleware on each request", async () => {
     const middleware = vi.fn<Middleware>(async (ctx, next) => await next(ctx));
