@@ -867,6 +867,44 @@ var _ = Describe("Read back", func() {
 			))
 		})
 
+		It("Should end on a stop while the Core waits for the link", func(
+			ctx SpecContext,
+		) {
+			_, cfg := copied(ctx)
+			here.cut(cfg.Link)
+			here.readBack(ctx, cfg.Link, all)
+			says(ctx, cfg.Link, waits)
+			before := MustSucceed(here.statusOf(ctx, cfg.Link)).Time
+			here.isSlow = true
+			here.reopen(ctx)
+			says(ctx, cfg.Link, SatisfyAll(
+				waits, HaveField("Time", BeNumerically(">", before)),
+			))
+			here.runtime.StopReadBack(ctx, cfg.Link)
+			says(ctx, cfg.Link, SatisfyAll(
+				HaveField("Message", "The link is not connected"),
+				HaveField("Details.ReadsBack", BeFalse()),
+			))
+		})
+
+		It("Should start at once after a failure that a person ended", func(
+			ctx SpecContext,
+		) {
+			here.isSlow = true
+			here.reopen(ctx)
+			keys, cfg := copied(ctx)
+			next := here.linkTo(ctx, other, "Lab again")
+			here.apply(ctx, wholeCore(next))
+			says(ctx, next, HaveField(
+				"Message", "Another link already copies to the same Core",
+			))
+			here.lose(ctx, keys)
+			here.deleteLink(ctx, cfg.Link)
+			here.readBack(ctx, next, all)
+			here.regain(ctx, keys, 1, 2, 3)
+			says(ctx, next, isBack)
+		})
+
 		It("Should go on after a person copies everything again", func(
 			ctx SpecContext,
 		) {
