@@ -249,15 +249,16 @@ TLS is Chromium's BoringSSL, which does not run in FIPS mode.
   `openssl fipsinstall`, as the hidden command `synnax-console openssl fipsinstall`. The
   Console runs that command as a second process into its app data folder when the
   checksum does not match. A module in the bundle would not work on macOS, because the
-  bundler signs each library again, which changes the frozen file. The proxy starts
-  before the single-instance check (`open_tls_proxy` in
-  `console/src-tauri/src/main.rs`), so two Console processes can run the setup at once:
-  as in the Driver, a folder name holds a hash of the module, and each file is written
-  under a temporary name and renamed. Like the Driver, the Console links its own OpenSSL
-  3.5 statically, loads the provider from its app data folder, and ignores system
-  OpenSSL settings, so a system OpenSSL 3.0 or Red Hat's module never takes its place.
-  `openssl-sys` now builds OpenSSL 4, so the crate `console/src-tauri/openssl-src`
-  builds 3.5 in its place.
+  bundler signs each library again, which changes the frozen file. The proxy binds its
+  port before the window opens (`open_tls_proxy` in `console/src-tauri/src/main.rs`),
+  and the module loads in the background, after the single-instance check. Requests of
+  the proxy, certificate checks, and update checks wait for it. As in the Driver, a
+  folder name holds a hash of the module, and each file is written under a temporary
+  name and renamed, so two processes can run the setup at once. Like the Driver, the
+  Console links its own OpenSSL 3.5 statically, loads the provider from its app data
+  folder, and ignores system OpenSSL settings, so a system OpenSSL 3.0 or Red Hat's
+  module never takes its place. `openssl-sys` now builds OpenSSL 4, so the crate
+  `console/src-tauri/openssl-src` builds 3.5 in its place.
 - **Webview crypto**: The login challenge and its random values
   (`console/src/platform/core/oidc.ts`) move to a Rust command in both modes. The
   desktop Console keeps tokens in the system keychain, so it has no other WebCrypto use.
@@ -273,8 +274,8 @@ TLS is Chromium's BoringSSL, which does not run in FIPS mode.
   connection holds one upstream and replaces it when the target changes (`handle` in
   `tls_proxy.rs`). The proxy instead keeps a pool of upstreams for each target, so Core
   and analytics requests on one webview connection do not reopen TLS.
-- **Proxy failure**: When the proxy does not start, `proxyStatusOf` blocks every TLS
-  Core in both modes and shows the proxy's reason
+- **Proxy failure**: When the proxy or the module does not start, `proxyStatusOf` blocks
+  every TLS Core in both modes and shows the proxy's reason
   (`console/src/session/core/params.ts`). No Core traffic falls back to the webview's
   TLS, so the Console needs no per-Core FIPS flag.
 - **Analytics**: Events go through the proxy too, in both modes, so they never use the

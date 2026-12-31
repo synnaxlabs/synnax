@@ -203,7 +203,7 @@ describe("Version.Guard", () => {
     const ipc = mockUpdater({ version: "0.61.0", served: null, latest: "0.61.3" });
     await renderGuard(INCOMPATIBLE_STATUS, true, granted);
     await waitFor(() =>
-      expect(callsOf(ipc, "plugin:updater|check").length).toBeGreaterThan(0),
+      expect(callsOf(ipc, "updater_check_latest").length).toBeGreaterThan(0),
     );
     await act(async () => {});
     expect(screen.queryByRole("button", { name: "Update Console" })).toBeNull();
