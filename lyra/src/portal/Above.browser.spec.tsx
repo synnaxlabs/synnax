@@ -83,6 +83,14 @@ describe("Portal.Above", () => {
     expect(host.contains(page.getByText("count:1").element())).toBe(true);
   });
 
+  it("should stay last in its element while a modal holds its content", async () => {
+    const host = await renderAbove(<Modal />);
+    const added = host.appendChild(document.createElement("p"));
+    await userEvent.click(page.getByRole("button", { name: "Open" }));
+    expect(host.contains(counter())).toBe(false);
+    expect(host.lastElementChild).not.toBe(added);
+  });
+
   it("should go back to its element while the modal suspends", async () => {
     const host = await renderAbove(
       <Modal>
