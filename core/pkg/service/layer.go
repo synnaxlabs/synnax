@@ -855,6 +855,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				)
 			})
 		},
+		CheckUnit: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			c channel.Channel,
+			moved bool,
+		) error {
+			return unitCheck{
+				channels: l.Channel, holders: l.TaskHolders, tasks: l.TaskStopper,
+			}.check(ctx, tx, c, moved)
+		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
 			return l.Calculation.Written(ctx, snap)
 		},

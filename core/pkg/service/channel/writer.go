@@ -183,6 +183,7 @@ func (w Writer) unitsEdited(
 	acts = lo.Filter(acts, func(a Action, _ int) bool {
 		return a.Type == ActionTypeSetUnit || a.Type == ActionTypeLabelUnit
 	})
+	first, moved := prev, false
 	for _, act := range acts {
 		edited, err := Reduce(prev, act)
 		if err != nil {
@@ -198,7 +199,12 @@ func (w Writer) unitsEdited(
 		if err = w.unitsChanged(ctx, prev, step); err != nil {
 			return err
 		}
+		_, left := unitMove(prev, step)
+		moved = moved || left
 		prev = step
+	}
+	if f := w.svc.cfg.CheckUnit; f != nil && next.Unit != first.Unit {
+		return validate.PathedError(f(ctx, w.tx, next, moved), "unit")
 	}
 	return nil
 }

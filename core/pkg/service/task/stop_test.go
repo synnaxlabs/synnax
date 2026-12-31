@@ -191,6 +191,25 @@ var _ = Describe("Stopper", func() {
 				To(Equal([]task.Key{on.Key}))
 			Expect(s.Running(ctx, []task.Key{off.Key})).To(BeEmpty())
 		})
+		It("Should name the running tasks in an open transaction", func(
+			ctx SpecContext,
+		) {
+			on, off := createTask(ctx, true), createTask(ctx, false)
+			s := withClock(&timetestutil.Clock{})
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				keys := []task.Key{on.Key, off.Key}
+				Expect(s.RunningIn(ctx, tx, keys)).To(Equal([]task.Key{on.Key}))
+				stat := task.Status{
+					Owner:   new(off.ResourceID()),
+					Variant: status.VariantSuccess,
+					Time:    telem.Now(),
+					Details: task.StatusDetails{Running: true},
+				}
+				Expect(svc.Status.NewWriter(tx).Set(ctx, &stat)).To(Succeed())
+				Expect(s.RunningIn(ctx, tx, keys)).To(ConsistOf(on.Key, off.Key))
+				return nil
+			})).To(Succeed())
+		})
 		It("Should return when a running task reports that it stopped", func(
 			ctx SpecContext,
 		) {

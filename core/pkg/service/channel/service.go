@@ -120,6 +120,12 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to doing nothing.
 	UnitMoved func(ctx context.Context, tx gorp.Tx, key Key, move UnitMove) error
+	// CheckUnit runs in tx after Apply gives the new samples of c another unit. An
+	// error refuses the change. moved is false when no unit was left, as for the first
+	// unit of c.
+	//
+	// [OPTIONAL] - Defaults to refusing nothing.
+	CheckUnit func(ctx context.Context, tx gorp.Tx, c Channel, moved bool) error
 	// Outputs returns the keys of the channels that calculations write, as snap holds
 	// them, whether or not a subject can retrieve the calculations. MatchCalculated
 	// matches these channels.
@@ -166,6 +172,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DataTypeChanged = override.Nil(c.DataTypeChanged, other.DataTypeChanged)
 	c.UnitsLabeled = override.Nil(c.UnitsLabeled, other.UnitsLabeled)
 	c.UnitMoved = override.Nil(c.UnitMoved, other.UnitMoved)
+	c.CheckUnit = override.Nil(c.CheckUnit, other.CheckUnit)
 	c.Outputs = override.Nil(c.Outputs, other.Outputs)
 	c.DeviceChannels = override.Nil(c.DeviceChannels, other.DeviceChannels)
 	return c

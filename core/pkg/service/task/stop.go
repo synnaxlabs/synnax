@@ -163,17 +163,30 @@ func (s *Stopper) Running(
 	ctx context.Context,
 	keys []Key,
 ) ([]Key, error) {
+	var running []Key
+	err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		running, err = s.RunningIn(ctx, snap, keys)
+		return err
+	})
+	return running, err
+}
+
+// RunningIn returns the keys that Running does, by the statuses that snap holds. A
+// caller with an open transaction passes it, since Running waits for its end.
+func (s *Stopper) RunningIn(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []Key,
+) ([]Key, error) {
 	// Status details are caller-provided, so a stop target must come from owners.
 	byOwner := lo.SliceToMap(keys, func(k Key) (resource.ID, Key) {
 		return ResourceID(k), k
 	})
 	var statuses []Status
-	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return s.cfg.Status.NewRetrieve[StatusDetails]().
-			Where(status.MatchOwners[StatusDetails](lo.Keys(byOwner)...)).
-			Entries(&statuses).
-			Exec(ctx, snap)
-	}); errors.Skip(err, query.ErrNotFound) != nil {
+	if err := s.cfg.Status.NewRetrieve[StatusDetails]().
+		Where(status.MatchOwners[StatusDetails](lo.Keys(byOwner)...)).
+		Entries(&statuses).
+		Exec(ctx, snap); errors.Skip(err, query.ErrNotFound) != nil {
 		return nil, err
 	}
 	running := make([]Key, 0, len(statuses))
