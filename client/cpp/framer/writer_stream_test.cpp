@@ -449,7 +449,7 @@ TEST(WriterStream, WaitHandsAStartedCommitItsOwnAnswer) {
     ASSERT_EVENTUALLY_EQ(answering->sent_count(), 2);
     answering->release();
     // The Core refuses the second commit only.
-    ASSERT_OCCURRED_AS(second.get().second, x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS_P(second.get(), x::errors::VALIDATION);
     waiter.join();
     ASSERT_EQ(answers.load(), 1);
     ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
