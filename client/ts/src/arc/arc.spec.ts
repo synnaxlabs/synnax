@@ -404,6 +404,88 @@ describe("arc", () => {
       expect((await client.channels.retrieve(input.key)).unit).toBe("psi");
     });
 
+    describe("of another data type", () => {
+      // A task on an int16 channel that an automation copies to another int16 channel.
+      const createCopier = async (): Promise<[channel.Channel, arc.Arc, task.Task]> => {
+        const [input, output] = await client.channels.create(
+          ["level", "copy"].map((name) => ({
+            name: `${name}_${id.create()}`,
+            dataType: "int16",
+            virtual: true,
+          })),
+        );
+        const copier = await client.arcs.create({
+          name: `copier-${id.create()}`,
+          type: "automation",
+          source: { mode: "text", text: { raw: `${input.name} -> ${output.name}` } },
+        });
+        const { key: rack } = await client.racks.create({
+          name: `rack-${id.create()}`,
+        });
+        const { key: device } = await client.labjack.devices.create({
+          rack,
+          name: `t7-${id.create()}`,
+          serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+          connection: "LJM_ctUSB",
+          model: "t7",
+        });
+        const read = await client.tasks.create({
+          name: `read-${id.create()}`,
+          type: "labjack_read",
+          config: {
+            device,
+            channels: [
+              { key: "a", type: "analog", port: "AIN0", range: 10, channel: input.key },
+            ],
+          },
+        });
+        return [input, copier, read];
+      };
+
+      // The list that names only the copier.
+      const refuses = ([input, copier]: [channel.Channel, arc.Arc, ...unknown[]]) => ({
+        programs: [
+          {
+            record: arc.resourceID(copier.key),
+            name: copier.name,
+            changes: [
+              {
+                line: 1,
+                message: expect.stringContaining(`type mismatch: ${input.name}`),
+                refused: true,
+              },
+            ],
+          },
+        ],
+        hidden: 0,
+      });
+
+      it("should name what an edit of the type stops", async () => {
+        const made = await createCopier();
+        await expect
+          .poll(
+            async () =>
+              await client.arcs.retrieveAffectedPrograms({
+                channel: made[0].key,
+                actions: [channel.set({ path: ["data_type"], value: "float64" })],
+              }),
+          )
+          .toEqual(refuses(made));
+      });
+
+      it("should name what a deploy of a task stops, and change nothing", async () => {
+        const made = await createCopier();
+        await expect
+          .poll(
+            async () =>
+              await client.arcs.retrieveAffectedPrograms({ tasks: [made[2].key] }),
+          )
+          .toEqual(refuses(made));
+        const { dataType } = await client.channels.retrieve(made[0].key);
+        expect(dataType.toString()).toBe("int16");
+      });
+    });
+
     it("should name nothing for an Arc that reads its channels in their units", async () => {
       const [, reader] = await createReader();
       expect(await client.arcs.retrieveAffectedPrograms({ arc: reader.key })).toEqual({

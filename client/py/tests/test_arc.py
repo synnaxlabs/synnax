@@ -629,6 +629,59 @@ class TestArcTask:
         ]
         assert client.channels.retrieve(pressure.key).unit == "psi"
 
+    def test_retrieve_affected_programs_of_data_type(self, client: sy.Synnax) -> None:
+        """Should name the automation that an edit or a deploy stops from starting."""
+        level, copy = (
+            client.channels.create(
+                name=f"{name}_{uuid4().hex}", data_type=sy.DataType.INT16, virtual=True
+            )
+            for name in ("level", "copy")
+        )
+        arc = client.arcs.create(
+            name=f"test-arc-copy-{uuid4()}",
+            mode="text",
+            text=sy.Text(raw=f"{level.name} -> {copy.name}"),
+        )
+        while not client.arcs.retrieve(key=arc.key).reads:
+            sy.sleep(0.05)
+        rack = client.racks.create(name=f"test-arc-copy-{uuid4()}")
+        device = client.labjack.devices.create(
+            sy.labjack.device.Device(
+                rack=rack.key,
+                name=f"T7 {uuid4()}",
+                serial=uuid4().int % (2**32 - 1) + 1,
+                connection=sy.labjack.device.CONNECTION_USB,
+                model=sy.labjack.device.MODEL_T7,
+            )
+        )
+        task = client.tasks.create(
+            name=f"test-arc-copy-{uuid4()}",
+            type="labjack_read",
+            rack=rack.key,
+            config={
+                "device": str(device.key),
+                "channels": [
+                    {
+                        "key": "a",
+                        "type": "analog",
+                        "port": "AIN0",
+                        "range": 10,
+                        "channel": level.key,
+                    }
+                ],
+            },
+        )
+        edit = sy.channel.set(
+            sy.channel.SetPayload(path=["data_type"], value=sy.DataType.FLOAT64)
+        )
+        for programs in (
+            client.arcs.retrieve_affected_programs(channel=level.key, actions=[edit]),
+            client.arcs.retrieve_affected_programs(tasks=[task.key]),
+        ):
+            assert [p.record.key for p in programs.programs] == [str(arc.key)]
+            assert [c.refused for c in programs.programs[0].changes] == [True]
+        assert client.channels.retrieve(level.key).data_type == sy.DataType.INT16
+
     def test_retrieve_affected_programs_of_missing_arc(self, client: sy.Synnax) -> None:
         """Should raise when the Arc does not exist."""
         with pytest.raises(sy.NotFoundError):
