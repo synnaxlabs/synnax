@@ -647,6 +647,12 @@ var _ = Describe("Service", func() {
 		),
 		Entry("zero stream rate", 10.0, 0.0, "stream_rate: must be greater than 0"),
 		Entry(
+			"stream rate above the sample rate",
+			2.0,
+			5.0,
+			"stream_rate: must be less than or equal to the sample rate",
+		),
+		Entry(
 			"negative stream rate",
 			10.0,
 			-1.0,

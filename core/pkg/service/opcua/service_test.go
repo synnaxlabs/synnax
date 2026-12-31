@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -107,6 +108,134 @@ var _ = Describe("Service", func() {
 			Entry("channel", "channel"),
 			Entry("scale", "scale"),
 		)
+	})
+
+	DescribeTable(
+		"Should fit the default of an absent rate to the rate that is set",
+		func(ctx SpecContext, in msgpack.EncodedJSON, sample, stream telem.Rate) {
+			By("Decoding JSON")
+			var fromJSON opcua.ReadConfig
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(in)), &fromJSON)).
+				To(Succeed())
+			Expect(fromJSON.SampleRate).To(Equal(sample))
+			Expect(fromJSON.StreamRate).To(Equal(stream))
+			By("Decoding msgpack")
+			var fromMsgpack opcua.ReadConfig
+			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(in)), &fromMsgpack)).
+				To(Succeed())
+			Expect(fromMsgpack.SampleRate).To(Equal(sample))
+			Expect(fromMsgpack.StreamRate).To(Equal(stream))
+			By("Storing both rates on a save")
+			key := MustSucceed(tasks.Create(ctx, svc.Read, in))
+			data := MustSucceed(svc.Read.Read(ctx, db, key))
+			Expect(data["sample_rate"]).To(BeNumerically("==", float64(sample)))
+			Expect(data["stream_rate"]).To(BeNumerically("==", float64(stream)))
+		},
+		Entry("neither rate", msgpack.EncodedJSON{}, telem.Rate(50), telem.Rate(25)),
+		Entry(
+			"sample rate below the default stream rate",
+			msgpack.EncodedJSON{"sample_rate": 2},
+			telem.Rate(2),
+			telem.Rate(2),
+		),
+		Entry(
+			"sample rate above the default stream rate",
+			msgpack.EncodedJSON{"sample_rate": 100},
+			telem.Rate(100),
+			telem.Rate(25),
+		),
+		Entry(
+			"stream rate above the default sample rate",
+			msgpack.EncodedJSON{"stream_rate": 80},
+			telem.Rate(80),
+			telem.Rate(80),
+		),
+		Entry(
+			"equal rates",
+			msgpack.EncodedJSON{"sample_rate": 2, "stream_rate": 2},
+			telem.Rate(2),
+			telem.Rate(2),
+		),
+	)
+
+	Describe("A stream rate above the sample rate", func() {
+		const message = "stream_rate: must be less than or equal to the sample rate"
+		pair := msgpack.EncodedJSON{"sample_rate": 2, "stream_rate": 25}
+		set := func(field string, value any) []patch.Cursor {
+			GinkgoHelper()
+			return []patch.Cursor{MustSucceed(patch.Begin(patch.Set{
+				Path: []string{"config", field}, Value: value,
+			})).Next()}
+		}
+
+		It("Should not pass a create", func(ctx SpecContext) {
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", pair)).Error().
+				To(And(MatchError(validate.ErrValidation), MatchError(message)))
+		})
+
+		It("Should not pass an edit of one rate", func(ctx SpecContext) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{}))
+			Expect(svc.Read.Edit(ctx, db, key, "", set("sample_rate", 2.0))).Error().
+				To(MatchError(message))
+		})
+
+		It("Should not pass an import", func(ctx SpecContext) {
+			decoded := MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(), pair))
+			data := MustSucceed(decoded.Import(ctx, db, "", imex.ImportOptions{}))
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", data)).Error().
+				To(MatchError(message))
+		})
+
+		It("Should name only a rate that is out of its own bounds", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+				"stream_rate": 2e9,
+			})).Error().To(MatchError(
+				"stream_rate: must be less than or equal to 1e+09",
+			))
+		})
+
+		It("Should pass under array sampling, which has no stream rate", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"sample_rate": 2,
+				"stream_rate": 25,
+				"sampling":    msgpack.EncodedJSON{"type": "array", "size": 2},
+			}))
+			data := MustSucceed(svc.Read.Read(ctx, db, key))
+			Expect(data["stream_rate"]).To(BeNumerically("==", 25))
+		})
+
+		It("Should convert, open, and accept a fix from an older Core", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{}))
+			rec := MustSucceed(svc.Read.Convert(ctx, db, key, "", pair))
+			Expect(rec.Write(ctx, db)).To(Succeed())
+			data := MustSucceed(svc.Read.Read(ctx, db, key))
+			Expect(data["sample_rate"]).To(BeNumerically("==", 2))
+			Expect(data["stream_rate"]).To(BeNumerically("==", 25))
+			fixed, _ := MustSucceed2(
+				svc.Read.Edit(ctx, db, key, "", set("stream_rate", 1.0)),
+			)
+			Expect(MustSucceed(fixed.Data())["stream_rate"]).
+				To(BeNumerically("==", 1))
+		})
+
+		It("Should fit the default that a removal of a rate leaves", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"sample_rate": 2, "stream_rate": 1,
+			}))
+			edited, _ := MustSucceed2(
+				svc.Read.Edit(ctx, db, key, "", set("stream_rate", nil)),
+			)
+			Expect(MustSucceed(edited.Data())["stream_rate"]).
+				To(BeNumerically("==", 2))
+		})
 	})
 
 	It("Should change the config hash with the scale of an enabled channel", func(

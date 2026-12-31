@@ -865,6 +865,22 @@ public:
     }
 
 private:
+    /// @brief calls f with each sample of a string, JSON, or bytes series that holds
+    /// size bytes from ptr, and stops before a sample whose length passes the end.
+    /// @returns the size of the samples and their length prefixes.
+    template<typename F>
+    static size_t each_sample(const std::byte *ptr, const size_t size, const F &f) {
+        size_t pos = 0;
+        while (size - pos >= VARIABLE_LENGTH_PREFIX_SIZE) {
+            const size_t start = pos + VARIABLE_LENGTH_PREFIX_SIZE;
+            const size_t len = read_u32_le(ptr + pos);
+            if (len > size - start) break;
+            f(std::string_view(reinterpret_cast<const char *>(ptr + start), len));
+            pos = start + len;
+        }
+        return pos;
+    }
+
     /// @brief private constructor for protobuf deserialization
     explicit Series(const pb::Series &pb, const TimeRange &tr):
         type(pb.data_type()),
@@ -879,15 +895,12 @@ private:
         // Calculate size based on data type
         if (!this->type.is_variable()) {
             this->sample_count = pb.data().size() / this->type.density();
-        } else {
-            const auto *ptr = reinterpret_cast<const std::byte *>(pb.data().data());
-            const auto *end = ptr + pb.data().size();
-            while (ptr + VARIABLE_LENGTH_PREFIX_SIZE <= end) {
-                const uint32_t len = read_u32_le(ptr);
-                ptr += 4 + len;
-                ++this->sample_count;
-            }
-        }
+        } else
+            this->cached_byte_size = each_sample(
+                reinterpret_cast<const std::byte *>(pb.data().data()),
+                pb.data().size(),
+                [this](std::string_view) { ++this->sample_count; }
+            );
         this->capacity = this->sample_count;
 
         // Copy data
@@ -1167,14 +1180,9 @@ public:
             );
         views.clear();
         views.reserve(this->size());
-        const auto *ptr = this->buffer.get();
-        const auto *end = ptr + this->byte_size();
-        while (ptr + VARIABLE_LENGTH_PREFIX_SIZE <= end) {
-            const uint32_t len = read_u32_le(ptr);
-            ptr += VARIABLE_LENGTH_PREFIX_SIZE;
-            views.emplace_back(reinterpret_cast<const char *>(ptr), len);
-            ptr += len;
-        }
+        each_sample(this->buffer.get(), this->byte_size(), [&views](const auto sample) {
+            views.push_back(sample);
+        });
     }
 
     /// @brief returns the data as a vector of UUIDs. This method can only be used
@@ -1480,7 +1488,9 @@ public:
     /// @brief returns a series of data_type built from bytes, which holds
     /// byte_count(data_type, len) bytes: len samples of a fixed type, len bytes of
     /// length-prefixed samples of a variable type, or len booleans packed one to a
-    /// bit, lowest bit first.
+    /// bit, lowest bit first. When the length of a sample of a variable type passes the
+    /// end of bytes, the series holds the samples before it, so its byte_size() is less
+    /// than len.
     static Series from_bytes(
         const DataType &data_type,
         const size_t len,
@@ -2085,8 +2095,9 @@ public:
     }
 
     /// @brief fills the series with data from the given binary reader. Reads until
-    /// the series is full or the reader is exhausted, whichever comes first. Returns
-    /// the total number of samples read.
+    /// the series is full or the reader is exhausted, whichever comes first. A string,
+    /// JSON, or bytes series keeps only the samples that are whole.
+    /// @returns the number of bytes read.
     size_t fill_from(binary::Reader &reader) {
         this->ensure_exclusive();
         const auto room = this->byte_cap() - this->byte_size();
@@ -2094,13 +2105,11 @@ public:
         this->cached_byte_size += n_read;
         if (this->data_type().is_variable()) {
             this->sample_count = 0;
-            const auto *ptr = this->buffer.get();
-            const auto *end = ptr + this->byte_size();
-            while (ptr + VARIABLE_LENGTH_PREFIX_SIZE <= end) {
-                const uint32_t len = read_u32_le(ptr);
-                ptr += 4 + len;
-                ++this->sample_count;
-            }
+            this->cached_byte_size = each_sample(
+                this->buffer.get(),
+                this->byte_size(),
+                [this](std::string_view) { ++this->sample_count; }
+            );
         } else
             this->sample_count += n_read / this->data_type().density();
         return n_read;

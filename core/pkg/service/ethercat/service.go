@@ -252,6 +252,7 @@ func (s *Service) readServiceConfig(
 			return s.liftScales(ctx, snap, cfg.Instrumentation, name, c)
 		},
 		UpgradeEntry: fitRead,
+		ValidateSave: (*ReadConfig).ValidateSave,
 		ValidateEntry: func(c *ReadConfig) error {
 			v := validate.New()
 			v.Exec(c.Validate)

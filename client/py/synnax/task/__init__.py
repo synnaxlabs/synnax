@@ -29,6 +29,7 @@ from synnax.task.client import (
     TareMixin,
     Task,
     assign_keys,
+    given_rates,
 )
 from synnax.task.source import (
     Place,
@@ -100,6 +101,7 @@ __all__ = [
     "WhereInput",
     "assign_keys",
     "create",
+    "given_rates",
     "insert",
     "move",
     "remove",
