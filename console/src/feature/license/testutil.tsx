@@ -48,11 +48,15 @@ export const findPortalLink = async (label: string): Promise<string> => {
  * Answers each read of the license with info, in place of the license of the test Core.
  * Other requests go to the Core.
  */
-export const stubLicense = (client: Synnax, info: license.Info): void => {
-  const { unary } = client["transport"];
+export const stubLicense = (
+  client: Synnax,
+  info: license.Info,
+  field: "transport" = "transport",
+): void => {
+  const { unary } = client[field];
   const send = unary.send.bind(unary);
   spyOnSend(client).mockImplementation(async (...args) => {
-    if (args[0] === license.RETRIEVE_ENDPOINT) return info as never;
+    if (args[0] === license.RETRIEVE_ENDPOINT) return info;
     return await send(...args);
   });
 };
