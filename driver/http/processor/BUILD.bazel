@@ -43,23 +43,6 @@ cc_binary(
 )
 
 cc_test(
-    name = "digest_test",
-    srcs = ["digest_test.cpp"],
-    deps = [
-        ":processor",
-        "//driver/curl",
-        "//driver/http/errors",
-        "//driver/http/testutil",
-        "//x/cpp/defer",
-        "//x/cpp/errors",
-        "//x/cpp/telem",
-        "//x/cpp/testutil",
-        "@googletest//:gtest_main",
-        "@openssl//:crypto",
-    ],
-)
-
-cc_test(
     name = "processor_test",
     srcs = ["processor_test.cpp"],
     data = [
@@ -71,11 +54,15 @@ cc_test(
     visibility = ["//visibility:public"],
     deps = [
         ":processor",
+        "//driver/curl",
         "//driver/http/errors",
         "//driver/http/testutil",
+        "//driver/http/types",
         "//x/cpp/defer",
+        "//x/cpp/errors",
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
+        "@openssl//:crypto",
     ],
 )

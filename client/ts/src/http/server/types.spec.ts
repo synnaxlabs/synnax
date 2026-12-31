@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan } from "@synnaxlabs/x";
+import { TimeSpan, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { http } from "@/http";
@@ -49,6 +49,16 @@ describe("serverZ", () => {
     });
   });
 
+  it.each([
+    ["with a password", { type: "digest", username: "admin", password: SECRET }],
+    ["with no password", { type: "digest", username: "admin" }],
+  ])("should round trip a Digest login %s", (_, auth) => {
+    const server = http.server.serverZ.parse({ ...SERVER, auth });
+    expect(server.auth).toEqual(auth);
+    const encoded: unknown = JSON.parse(JSON.stringify(server.auth));
+    expect(http.auth.authZ.parse(encoded)).toEqual(auth);
+  });
+
   const INVALID: [string, Record<string, unknown>][] = [
     ["an empty name", { name: "" }],
     ["an empty host", { address: { host: "" } }],
@@ -58,6 +68,11 @@ describe("serverZ", () => {
     ["more than 64 concurrent requests", { maxConcurrentRequests: 65 }],
     ["a plaintext token", { auth: { type: "bearer", token: "hunter2" } }],
     ["an API key with no header", { auth: { type: "api_key_header", key: SECRET } }],
+    ["a Digest login with no user name", { auth: { type: "digest" } }],
+    [
+      "a Digest login with a nil password key",
+      { auth: { type: "digest", username: "admin", password: uuid.ZERO } },
+    ],
     [
       "an API key with no parameter",
       { auth: { type: "api_key_query_param", key: SECRET } },
