@@ -63,6 +63,11 @@ describe("unit", () => {
   });
 
   describe("measures", () => {
+    it("should take the name of a data type", () => {
+      expect(unit.measures("float32")).toBe(true);
+      expect(unit.measures("timestamp")).toBe(false);
+    });
+
     it.each([
       DataType.FLOAT32,
       DataType.FLOAT64,
