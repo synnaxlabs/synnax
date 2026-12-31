@@ -43,7 +43,7 @@ export interface Command extends FC<CommandProps> {
   icon: Icon.ReactElement;
   /** The keys that run the command, such as "Mod+Shift+P". */
   keys: string[];
-  /** Other words that find the command in the palette. */
+  /** Other words that a search finds the command by. */
   aliases: string[];
   /** The group of the shortcut sheet that lists the command. */
   job: Job;

@@ -151,7 +151,9 @@ const Conflict = ({
     className={CSS.BE("keyboard", "conflict")}
   >
     <Flex.Box x align="center" gap="small" wrap>
-      <Icon.Warning />
+      <Text.Text level="small">
+        <Icon.Warning />
+      </Text.Text>
       <Shortcut.Text binding={Shortcut.parse(binding)} level="small" el="span" />
       <Text.Text level="small" color={10}>
         runs {others.map(({ command }) => command.commandName).join(" and ")}.

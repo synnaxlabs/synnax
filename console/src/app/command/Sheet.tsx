@@ -237,8 +237,9 @@ export const Sheet = (): ReactElement => {
     if (visible) close();
     else setOpening(true);
   });
-  // The command palette still holds the focus when it runs the command. It has given
-  // the focus back by the time of this effect, and the sheet has not taken it yet.
+  // The command palette still holds the focus when it runs the command. By this effect,
+  // it has given the focus back, and the sheet has not taken it yet. A layout effect is
+  // too early: the keys of the palette still count there.
   useEffect(() => {
     if (!opening) return;
     setOpening(false);

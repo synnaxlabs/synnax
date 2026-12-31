@@ -74,4 +74,4 @@ export const collectUnavailable = (ctx: Shortcut.ContextValue): Section[] => {
 
 /** @returns whether each word of the term starts a word of one of the texts. */
 export const matches = (texts: string[], term: string): boolean =>
-  texts.some((text) => search.matches(text, term, { typos: false }));
+  search.matches(texts.join(" "), term, { typos: false });
