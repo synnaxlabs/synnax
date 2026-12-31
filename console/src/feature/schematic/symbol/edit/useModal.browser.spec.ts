@@ -11,7 +11,7 @@ import { DataType, enumeration, type group, schematic } from "@synnaxlabs/client
 import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { dropHighlight } from "@synnaxlabs/lyra/styletest";
+import { dropHighlight, scrollGaps } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { theming } from "@synnaxlabs/pluto/ether";
 import { color } from "@synnaxlabs/x";
@@ -765,6 +765,49 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await expectPart("Part 1");
       return { symbol, handle };
     };
+
+    // getInspectorBody returns the part of the inspector that scrolls.
+    const getInspectorBody = () => {
+      const box = getInspectorSection("Look").closest<HTMLElement>(
+        ".console-symbol-inspector__body",
+      );
+      assertDefined(box, "the section is in no inspector body");
+      return box;
+    };
+
+    // scrollToEnd scrolls box down, and fails when its content fits.
+    const scrollToEnd = (box: HTMLElement) => {
+      box.scrollTop = box.scrollHeight;
+      expect(box.scrollTop).toBeGreaterThan(0);
+    };
+
+    it("should scroll the fields of the inspector under a header that holds still", async () => {
+      await openEditModal();
+      const line = getInspectorSection("Look");
+      const box = getInspectorBody();
+      const name = within(getInspector()).getByDisplayValue("Part 1");
+      const { top } = name.getBoundingClientRect();
+      const { fits, scrolls } = scrollGaps(line, box);
+      expect(scrolls).toEqual(fits);
+      expect(fits.right).toBe(fits.left);
+      scrollToEnd(box);
+      expect(name.getBoundingClientRect().top).toBe(top);
+    });
+
+    it("should show the fields from the top when another part is selected", async () => {
+      await openEditModal();
+      addItem("part");
+      await keepNewName();
+      await expectPart("Part 2");
+      // Too short for the fields of either part.
+      getInspector().style.height = "200px";
+      scrollToEnd(getInspectorBody());
+      await selectTreeItem("Part 1");
+      await expectPart("Part 1");
+      expect(getInspectorBody().scrollTop).toBe(0);
+      // The fields of this part scroll too, so 0 is not for lack of room.
+      scrollToEnd(getInspectorBody());
+    });
 
     const retrieveStoredCommands = async (key: schematic.Key) =>
       (await createTestClient().schematics.retrieve(key)).nodes.map(({ config }) =>
@@ -2919,6 +2962,18 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await clickShape("#b");
       expect(await expectHeading("B")).toBeDefined();
       expect(within(getInspector()).getByText("In no part")).toBeDefined();
+    });
+
+    it("should keep the place of the actions on a shape when they start to scroll", async () => {
+      await openDrawing(TWO_RECTS);
+      await clickShape("#b");
+      await expectHeading("B");
+      const [item] = within(getInspector()).getAllByRole("menuitem");
+      const box = item.closest<HTMLElement>(".console-symbol-inspector__actions");
+      assertDefined(box, "the item is in no list of actions");
+      const { fits, scrolls } = scrollGaps(item, box);
+      expect(scrolls).toEqual(fits);
+      expect(fits.right).toBe(fits.left);
     });
 
     it("selects the part of a shape clicked with the whole drawing selected", async () => {
