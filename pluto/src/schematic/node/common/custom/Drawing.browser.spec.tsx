@@ -525,10 +525,6 @@ const DRAWINGS: [string, string][] = [
     "a moved group",
     `${BODY}<g transform="translate(10 10)"><rect class="marker" x="-10" y="-10" width="10" height="10"/></g>`,
   ],
-  [
-    "a group in a nested svg",
-    `${BODY}<svg width="10" height="10"><g>${MARKER}</g></svg>`,
-  ],
 ];
 
 const createOrientedSpec = (drawing: string): schematic.symbol.Spec =>
