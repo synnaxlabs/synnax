@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterator
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from typing import Any, override
+from typing import override
 
 import pytest
 import trustme
@@ -35,6 +35,7 @@ from freighter import (
     URL,
     Context,
     Empty,
+    HTTPClient,
     Interrupted,
     Next,
     Timeout,
@@ -203,37 +204,21 @@ class TestTransport:
         [(None, 5, 10), (2, 2, 2), (TimeSpan.SECOND, 1, 1)],
     )
     def test_open_timeout(
-        self,
-        given: CrudeTimeSpan | None,
-        connect: float,
-        stream: float,
-        monkeypatch: pytest.MonkeyPatch,
+        self, given: CrudeTimeSpan | None, connect: float, stream: float
     ) -> None:
         """Should limit a connection and a stream by their own defaults, and both by a
         given value."""
-        timeouts: dict[str, Any] = {}
-
-        def record(name: str, option: str) -> None:
-            real = getattr(transport, name)
-
-            def build(**kwargs: Any) -> object:
-                timeouts[name] = kwargs[option]
-                return real(**kwargs)
-
-            monkeypatch.setattr(transport, name, build)
-
-        record("HTTPClient", "timeout")
-        record("WebsocketClient", "open_timeout")
-        record("AsyncWebsocketClient", "open_timeout")
-        Transport(
+        t = Transport(
             url=URL(host=_HOST, port=1),
             instrumentation=NOOP,
             registry=create_registry(),
             open_timeout=given,
         )
-        assert timeouts["HTTPClient"].connect_timeout == connect
-        assert timeouts["WebsocketClient"] == stream
-        assert timeouts["AsyncWebsocketClient"] == stream
+        assert t.stream._open_timeout == stream
+        assert t.stream_async._open_timeout == stream
+        assert isinstance(t.file_transport, HTTPClient)
+        http_timeout = t.file_transport._pool.connection_pool_kw["timeout"]
+        assert http_timeout.connect_timeout == connect
 
     def test_ca_cert_insecure(self) -> None:
         """Should reject a CA certificate for an insecure connection."""
