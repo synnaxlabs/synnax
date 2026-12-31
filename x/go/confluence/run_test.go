@@ -104,6 +104,30 @@ var _ = Describe("Run", func() {
 				Expect(second.Outlet()).To(Receive(Equal(2)))
 				Expect(second.Outlet()).To(BeClosed())
 			})
+		It("Should return the error of Switch, and close its outputs",
+			func(ctx SpecContext) {
+				failed := errors.New("failed")
+				sw.Switch = func(
+					context.Context,
+					[]int,
+					map[address.Address]int,
+				) error {
+					return failed
+				}
+				in.Inlet() <- []int{1}
+				Expect(sw.Run(ctx)).To(MatchError(failed))
+				Expect(first.Outlet()).To(BeClosed())
+				Expect(second.Outlet()).To(BeClosed())
+			})
+		It("Should return the cause of its context, and close its outputs",
+			func(ctx SpecContext) {
+				ended := errors.New("ended")
+				canceled, cancel := context.WithCancelCause(ctx)
+				cancel(ended)
+				Expect(sw.Run(canceled)).To(MatchError(ended))
+				Expect(first.Outlet()).To(BeClosed())
+				Expect(second.Outlet()).To(BeClosed())
+			})
 		It("Should fail on an address with no output, and close its outputs",
 			func(ctx SpecContext) {
 				in.Inlet() <- []int{1, 2, 3}
