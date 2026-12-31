@@ -185,16 +185,23 @@ describe("Runtime files", () => {
     });
 
     it("should collect files recursively with relative paths", async () => {
-      openMock.mockResolvedValue("/tmp/project");
-      readDirMock.mockImplementation(async (path) =>
-        path === "/tmp/project"
+      // The dialog plugin opens subfolders to the file plugin only when it is asked to.
+      let recursive = false;
+      openMock.mockImplementation(async (options) => {
+        recursive = options?.recursive ?? false;
+        return "/tmp/project";
+      });
+      readDirMock.mockImplementation(async (path) => {
+        if (path !== "/tmp/project" && !recursive)
+          throw new Error(`forbidden path: ${path.toString()}`);
+        return path === "/tmp/project"
           ? [
               { name: "a.json", isFile: true, isDirectory: false, isSymlink: false },
               { name: "nested", isFile: false, isDirectory: true, isSymlink: false },
               { name: "link", isFile: false, isDirectory: false, isSymlink: true },
             ]
-          : [{ name: "b.json", isFile: true, isDirectory: false, isSymlink: false }],
-      );
+          : [{ name: "b.json", isFile: true, isDirectory: false, isSymlink: false }];
+      });
       readFileMock.mockResolvedValue(new Uint8Array([1]));
       const result = await Runtime.pickDirectory({ title: "Pick" });
       assertDefined(result);
