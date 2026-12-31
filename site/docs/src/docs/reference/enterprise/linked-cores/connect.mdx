@@ -139,18 +139,23 @@ import { Synnax } from "@synnaxlabs/client";
 const client = new Synnax();
 
 const cell = await client.links.open("Test cell 2");
-const test = await cell.ranges.retrieve("Pressure test 12");
-await cell.close();
+try {
+  const test = await cell.ranges.retrieve("Pressure test 12");
+} finally {
+  await cell.close();
+}
 ```
 
 </Fragment>
 
 </Client.Tabs>
 
-When the link is down, a call raises `LinkDown` in Python and `LinkDownError` in
-TypeScript. The other Core did not get that call, so you can send it again. When the
-link ends during a call, the error says that the other Core may have acted on it. Check
-there before you send that call again.
+When a call cannot go through the link, it raises a `LinkError`, and the other Core did
+not get it. The error is a `LinkDown` (`LinkDownError` in TypeScript) when the link is
+down. You can send that call again later. It is a `LinkReleaseMismatch`
+(`LinkReleaseError`) when the two Cores have different minor releases, and you must
+update one of them first. When the link ends during a call, the error says that the
+other Core may have acted on it. Check there before you send that call again.
 
 <Divider.Divider x />
 
@@ -225,8 +230,9 @@ The key expired, or someone deleted the key or its user on the other Core.
 </Problem.Cause>
 <Problem.Fix>
 
-Create a key for the same user on the other Core. Then right-click the Core here and
-select **Replace API key**.
+Create a key for the same user on the other Core. If that user was deleted, create a new
+user for this Core and a key for it. Then right-click the Core here and select **Replace
+API key**.
 
 </Problem.Fix>
 </Problem.Item>
@@ -252,7 +258,7 @@ One of the two Cores was updated to a new minor release.
 </Problem.Cause>
 <Problem.Fix>
 
-[Upgrade](/reference/enterprise/upgrade) the Core that has the older release.
+[Update](/reference/enterprise/upgrade) the Core that has the older release.
 
 </Problem.Fix>
 </Problem.Item>
