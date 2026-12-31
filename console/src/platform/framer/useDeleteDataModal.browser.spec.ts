@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DataType, type framer, type ranger } from "@synnaxlabs/client";
+import {
+  AccessDeniedError,
+  channel,
+  DataType,
+  type framer,
+  type ranger,
+} from "@synnaxlabs/client";
 import {
   createRequestHold,
   createTestClient,
@@ -224,6 +230,28 @@ describe("useDeleteDataModal", () => {
           variant: "success",
           name: ch.name,
           message: "Deleted 160 B of saved data",
+        }),
+      ),
+    );
+  });
+
+  it("should not say that data may be gone when the Core denies the delete", async () => {
+    const { ch } = await createWritten();
+    let statuses: Status.NotificationSpec[] = [];
+    const extra = createElement(CaptureStatuses, {
+      onStatuses: (next) => (statuses = next),
+    });
+    failRequests(client, "/frame/delete", new AccessDeniedError("not allowed"));
+    await open({ channels: [ch.key] }, { extra });
+    await chooseTime("All time");
+    await pressDelete();
+    await waitFor(() =>
+      expect(statuses).toContainEqual(
+        expect.objectContaining({
+          variant: "error",
+          name: ch.name,
+          message: "Failed to delete saved data",
+          description: "Not allowed",
         }),
       ),
     );
