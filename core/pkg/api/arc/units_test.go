@@ -106,7 +106,8 @@ var _ = Describe("UnitChanges", func() {
 			Expression: "return " + pressure.Name + " + 50psi",
 		}))
 		grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
-			pressure.ResourceID(), a.ResourceID(), out.ResourceID())
+			pressure.ResourceID(), a.ResourceID(), out.ResourceID(),
+			resource.ID{Type: resource.TypeCalculation})
 		Expect(apiSvc.UnitChanges(AuthedCtx(ctx, reader), label("bar"))).
 			To(Equal(apiarc.UnitChangesResponse{Effects: []channel.UnitEffect{
 				{
@@ -136,6 +137,25 @@ var _ = Describe("UnitChanges", func() {
 				Effects: []channel.UnitEffect{}, Hidden: 1,
 			}))
 	})
+
+	DescribeTable("Should only count a calculation that the subject cannot retrieve",
+		func(ctx SpecContext, granted func(out channel.Channel) resource.ID) {
+			out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       newName(),
+				Expression: "return " + pressure.Name + " + 50psi",
+			}))
+			grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
+				pressure.ResourceID(), granted(out))
+			Expect(apiSvc.UnitChanges(AuthedCtx(ctx, reader), label("bar"))).
+				To(Equal(apiarc.UnitChangesResponse{
+					Effects: []channel.UnitEffect{}, Hidden: 1,
+				}))
+		},
+		Entry("with its output", channel.Channel.ResourceID),
+		Entry("without its output", func(channel.Channel) resource.ID {
+			return resource.ID{Type: resource.TypeCalculation}
+		}),
+	)
 
 	It("Should return nothing for an Arc that ignores no unit", func(ctx SpecContext) {
 		a := program(ctx, "unit_changes_follows")

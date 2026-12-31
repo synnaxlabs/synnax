@@ -94,15 +94,21 @@ func (s *Service) UnitChanges(
 	}); err != nil {
 		return UnitChangesResponse{}, err
 	}
-	effects, err := resolver.RetryChanged(ctx, func() ([]channel.UnitEffect, error) {
+	return resolver.RetryChanged(ctx, func() (UnitChangesResponse, error) {
 		if req.Channel != 0 {
-			return s.labelEffects(ctx, labeled)
+			return s.labelChanges(ctx, labeled, allowed)
 		}
-		return s.internal.UnitChanges(ctx, req.Arc)
+		effects, err := s.internal.UnitChanges(ctx, req.Arc)
+		return visible(effects, allowed), err
 	})
-	if err != nil {
-		return UnitChangesResponse{}, err
-	}
+}
+
+// visible returns the effects on Arcs that allowed admits, and the number of the
+// others.
+func visible(
+	effects []channel.UnitEffect,
+	allowed func(resource.ID) bool,
+) UnitChangesResponse {
 	res := UnitChangesResponse{Effects: []channel.UnitEffect{}}
 	for _, e := range effects {
 		if allowed(e.Record) {
@@ -111,7 +117,7 @@ func (s *Service) UnitChanges(
 			res.Hidden++
 		}
 	}
-	return res, nil
+	return res
 }
 
 // labeledChannel returns the channel of req with its labels.
@@ -136,18 +142,22 @@ func (s *Service) labeledChannel(
 	return ch, nil
 }
 
-// labelEffects returns the Arcs and the calculations that change with the labels of ch.
-func (s *Service) labelEffects(
+// labelChanges returns the Arcs and the calculations that change with the labels of ch.
+func (s *Service) labelChanges(
 	ctx context.Context,
 	ch channel.Channel,
-) ([]channel.UnitEffect, error) {
+	allowed func(resource.ID) bool,
+) (UnitChangesResponse, error) {
 	arcs, err := s.internal.LabelChanges(ctx, ch)
 	if err != nil {
-		return nil, err
+		return UnitChangesResponse{}, err
 	}
-	calculations, err := s.calculation.LabelChanges(ctx, s.db, ch)
+	calculations, hidden, err := s.calculation.LabelChanges(ctx, s.db, ch, allowed)
 	if err != nil {
-		return nil, err
+		return UnitChangesResponse{}, err
 	}
-	return append(arcs, calculations...), nil
+	res := visible(arcs, allowed)
+	res.Effects = append(res.Effects, calculations...)
+	res.Hidden += hidden
+	return res, nil
 }

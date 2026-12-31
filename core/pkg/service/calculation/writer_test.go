@@ -785,11 +785,14 @@ var _ = Describe("Writer", func() {
 					Where(channel.MatchKeys(ch)).
 					Entry(&stored).
 					Exec(ctx, node.DB)).To(Succeed())
-				return MustSucceed(svc.LabelChanges(
+				effects, hidden := MustSucceed2(svc.LabelChanges(
 					ctx,
 					node.DB,
 					MustSucceed(channel.LabelUnit(stored, stored.Unit, text)),
+					func(resource.ID) bool { return true },
 				))
+				Expect(hidden).To(BeZero())
+				return effects
 			}
 			effect := func(name string, matcher types.GomegaMatcher) types.GomegaMatcher {
 				return ConsistOf(SatisfyAll(
