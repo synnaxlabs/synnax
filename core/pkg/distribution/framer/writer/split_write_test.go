@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package graph tracks every calculated channel, its dependencies, and its inferred
 package writer_test
 
 import (
@@ -19,6 +18,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -36,32 +36,37 @@ var _ = Describe("A write that a late sample splits", func() {
 			cfg := controlConfig("low", 100, key)
 			cfg.EnableAutoCommit, cfg.SkipsLate = new(true), new(true)
 			low := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+			high := MustSucceed(
+				db.svc.Open(context.WithoutCancel(ctx), controlConfig("high", 50, key)),
+			)
 			Expect(low.Write(samplesAt(low, 10, key))).To(BeTrue())
 
 			// The sample at 10 s is late, so the write runs in halves. The first write
-			// to the file is that of the sample at 11 s, in the older half.
+			// to the file is that of the sample at 11 s, in the older half. It holds
+			// the lock of the channel to read.
 			gate := disk.Hold(dataCalls(key, OpWrite, OpWriteAt))
 			wrote := writeBeside(
 				low,
 				clockedFrame(low, channel.Keys{key}, 10, 11, 12, 13),
 			)
 			Eventually(ctx, gate.Held).Should(BeClosed())
-			opened := make(chan *writer.Writer, 1)
+			raised := make(chan struct{})
 			go func() {
 				defer GinkgoRecover()
-				cfg := controlConfig("high", 200, key)
-				cfg.Start = 20 * telem.SecondTS
-				opened <- MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+				defer close(raised)
+				Expect(high.SetAuthority(writer.Config{
+					Keys:        channel.Keys{key},
+					Authorities: []control.Authority{200},
+				})).To(Succeed())
 			}()
-			// The open waits for the lock of the channel, and gets it before the newer
-			// half does.
-			Eventually(waitsToLock(".(*Service).Open("), limit).Should(BeTrue())
+			// The raise is in the queue for the lock before the newer half reads
+			// control under it, and it takes the lock only once.
+			Eventually(waitsToLock(".(*session).exec("), limit).Should(BeTrue())
 			Expect(wrote).ToNot(Receive(), "the hold did not catch the write")
 			gate.Release()
 
 			Eventually(ctx, wrote).Should(Receive(BeFalse()))
-			var high *writer.Writer
-			Eventually(ctx, opened).Should(Receive(&high))
+			Eventually(ctx, raised).Should(BeClosed())
 			Expect(high.Close()).To(Succeed())
 			Expect(low.Close()).To(Succeed())
 			Expect(db.values(ctx, telem.TimeRangeMax, cesium.ChannelKey(key))).
