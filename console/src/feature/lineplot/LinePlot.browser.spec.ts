@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, lineplot } from "@synnaxlabs/client";
+import { color as namedColor, DataType, lineplot } from "@synnaxlabs/client";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
 import { bounds, box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
@@ -23,6 +23,7 @@ import {
   createStubRegistry,
   openPlotMenu,
   openRangeStripMenu,
+  pickNamedColor,
   renderLinePlot,
   STUB_REGISTRY,
   type WorkerAnswers,
@@ -69,6 +70,8 @@ describe("LinePlot legend", () => {
     await screen.findByText(range.name);
     await screen.findByText(data.name);
     fireEvent.click(getBySelector(document, ".pluto-legend .lyra-color-swatch"));
+    // A new line takes a series color, so its picker opens on the library.
+    fireEvent.click(await screen.findByText("Custom"));
     fireEvent.change(await screen.findByLabelText("Hex"), {
       target: { value: "00ff00" },
     });
@@ -79,6 +82,69 @@ describe("LinePlot legend", () => {
       ]);
       expect(ranges).toEqual(before.ranges);
     });
+    fireEvent.click(screen.getByRole("button", { name: "Auto" }));
+    await waitFor(async () => {
+      const { lines } = await client.linePlots.retrieve({ key });
+      expect(lines[0].color?.type).toBe("named");
+    });
+  });
+
+  it.each([
+    {
+      name: "a line with one range",
+      count: 1,
+      stored: ({ lines }: lineplot.LinePlot) => lines[0].color,
+    },
+    {
+      name: "a range with two ranges",
+      count: 2,
+      stored: ({ ranges }: lineplot.LinePlot) => ranges[0].color,
+    },
+  ])("should link $name to a library color", async ({ count, stored }) => {
+    const data = await createDataChannel();
+    const ranges = await client.ranges.create(
+      Array.from({ length: count }, () => ({
+        name: uniqueName("lp_legend_range"),
+        timeRange: TIME_RANGE,
+      })),
+    );
+    const named = await client.colors.create({
+      name: uniqueName("lp_legend_color"),
+      light: "#ff0000",
+      dark: "#ff0000",
+    });
+    const { key } = await renderLinePlot(ContentInPointer, {
+      linePlot: {
+        channels: { y1: [data.key] },
+        ranges: ranges.map(({ key }) => ({ variant: "key", key })),
+        axes: { x1: { key: "x1", kind: { type: "time", mode: "relative" } } },
+      },
+      additionalRegistry: STUB_REGISTRY,
+      preloadedState: (key) => createPreloadedState(key),
+    });
+    await screen.findByText(ranges[0].name);
+    await screen.findAllByText(data.name);
+    const legend = getBySelector<HTMLElement>(document, ".pluto-legend");
+    await pickNamedColor(legend, named.name);
+    await waitFor(async () =>
+      expect(stored(await client.linePlots.retrieve({ key }))).toEqual({
+        type: "named",
+        key: named.key,
+      }),
+    );
+    // The swatch follows a later edit of the library color.
+    const green = color.construct("#00ff00");
+    await client.colors.dispatch(named.key, [
+      namedColor.set({ path: ["light"], value: green }),
+      namedColor.set({ path: ["dark"], value: green }),
+    ]);
+    await waitFor(() =>
+      expect(
+        getBySelector<HTMLElement>(legend, ".lyra-color-swatch").style.getPropertyValue(
+          "--pluto-swatch-color",
+        ),
+      ).toBe(color.hex(green)),
+    );
   });
 });
 

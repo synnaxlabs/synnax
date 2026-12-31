@@ -1116,7 +1116,7 @@ var _ = Describe("Scan task", func() {
 			})
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Description).To(Equal(
-				"broker: broker " + missing.String() + " does not exist: validation error",
+				"broker: broker " + missing.String() + " does not exist",
 			))
 		})
 
@@ -1129,7 +1129,7 @@ var _ = Describe("Scan task", func() {
 			})
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Description).To(Equal(
-				"broker: broker " + other.Name + " is on another rack: validation error",
+				"broker: broker " + other.Name + " is on another rack",
 			))
 		})
 	})
@@ -1232,7 +1232,7 @@ var _ = Describe("Scan task", func() {
 					}}
 				},
 				"Authentication failed",
-				Equal("the broker rejected the username or password: not Authorized. "+
+				Equal("The broker rejected the username or password: not Authorized. "+
 					"Check the username and the password."),
 			),
 			Entry("a client ID that it rejects",
@@ -1242,7 +1242,7 @@ var _ = Describe("Scan task", func() {
 				noEdit,
 				"Client ID rejected",
 				SatisfyAll(
-					HavePrefix("the broker rejected the client ID: "),
+					HavePrefix("The broker rejected the client ID: "),
 					HaveSuffix(". Set a client ID that the broker accepts."),
 				),
 			),
@@ -1253,7 +1253,7 @@ var _ = Describe("Scan task", func() {
 				noEdit,
 				"Broker not available",
 				SatisfyAll(
-					HavePrefix("the broker is not available: "),
+					HavePrefix("The broker is not available: "),
 					HaveSuffix(". Try again later."),
 				),
 			),
@@ -1494,7 +1494,7 @@ var _ = Describe("Scan task", func() {
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(
 				stat.Description,
-			).To(Equal("topics: must be non-empty: validation error"))
+			).To(Equal("topics: must be non-empty"))
 		})
 
 		It("Should reject a sample that repeats a topic", func(ctx SpecContext) {
@@ -1509,7 +1509,7 @@ var _ = Describe("Scan task", func() {
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(
 				stat.Description,
-			).To(Equal(`topics: must not repeat "plant/temp": validation error`))
+			).To(Equal(`topics: must not repeat "plant/temp"`))
 		})
 	})
 

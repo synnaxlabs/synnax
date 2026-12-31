@@ -20,6 +20,7 @@ import {
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { clickInPage, fillInPage } from "@synnaxlabs/lyra/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
@@ -125,6 +126,108 @@ describe("Channel select", () => {
       await expect.element(c.getByText(kept.name, { exact: true })).toBeVisible();
       await expect.element(c.getByText("Deleted channel")).toBeVisible();
       await expect.element(c.getByText(gone.key.toString())).not.toBeInTheDocument();
+    });
+  });
+
+  describe("menu", () => {
+    const client = createTestClient();
+    const Wrapper = createSynnaxWrapper({ client });
+
+    const renderMenu: Channel.RenderMenu = ({ keys }) => (
+      <Menu.Menu>
+        <Menu.Item itemKey="open">{`menu for ${keys.join(",")}`}</Menu.Item>
+      </Menu.Menu>
+    );
+
+    const rightClick = async (target: Locator): Promise<void> => {
+      await expect.element(target).toBeVisible();
+      await userEvent.click(target, { button: "right" });
+    };
+
+    const expectMenu = async (key: channel.Key): Promise<void> =>
+      await expect
+        .element(page.getByRole("menuitem", { name: `menu for ${key}` }))
+        .toBeVisible();
+
+    interface OptionProps extends Pick<Channel.SelectSingleProps, "query"> {
+      onChange: () => void;
+    }
+
+    it.each<[string, (props: OptionProps) => ReactElement]>([
+      ["single", (props) => <Channel.SelectSingle value={0} {...props} />],
+      ["multiple", (props) => <Channel.SelectMultiple value={[]} {...props} />],
+    ])(
+      "should open the menu of a channel on its option in a %s select, and close the list when an item acts",
+      async (_, renderSelect) => {
+        const ch = await newVirtualChannel(client);
+        const query = { where: { key: { in: [ch.key] } } };
+        const onChange = vi.fn();
+        const c = await render(
+          <Channel.MenuProvider value={renderMenu}>
+            {renderSelect({ query, onChange })}
+          </Channel.MenuProvider>,
+          { wrapper: Wrapper },
+        );
+        await clickInPage(c.getByRole("button"));
+        const option = page.getByRole("option", { name: ch.name });
+        await rightClick(option);
+        await expectMenu(ch.key);
+        await userEvent.click(page.getByRole("menuitem"));
+        await expect.element(option).not.toBeInTheDocument();
+        expect(onChange).not.toHaveBeenCalled();
+      },
+    );
+
+    it("should open the menu of the chosen channel on the trigger", async () => {
+      const ch = await newVirtualChannel(client);
+      const c = await render(
+        <Channel.MenuProvider value={renderMenu}>
+          <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />
+        </Channel.MenuProvider>,
+        { wrapper: Wrapper },
+      );
+      await rightClick(c.getByText(ch.name, { exact: true }));
+      await expectMenu(ch.key);
+    });
+
+    it("should open the menu of one of several chosen channels on its tag", async () => {
+      const [a, b] = await Promise.all([
+        newVirtualChannel(client),
+        newVirtualChannel(client),
+      ]);
+      const c = await render(
+        <Channel.MenuProvider value={renderMenu}>
+          <div style={{ width: 800 }}>
+            <Channel.SelectMultiple value={[a.key, b.key]} onChange={vi.fn()} />
+          </div>
+        </Channel.MenuProvider>,
+        { wrapper: Wrapper },
+      );
+      await rightClick(c.getByText(b.name, { exact: true }));
+      await expectMenu(b.key);
+    });
+
+    it("should open no menu on a deleted channel", async () => {
+      const ch = await newVirtualChannel(client);
+      await client.channels.delete(ch.key);
+      const c = await render(
+        <Channel.MenuProvider value={renderMenu}>
+          <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />
+        </Channel.MenuProvider>,
+        { wrapper: Wrapper },
+      );
+      await rightClick(c.getByText("Deleted channel"));
+      await expect.element(page.getByRole("menuitem")).not.toBeInTheDocument();
+    });
+
+    it("should open no menu with no provider", async () => {
+      const ch = await newVirtualChannel(client);
+      const c = await render(
+        <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />,
+        { wrapper: Wrapper },
+      );
+      await rightClick(c.getByText(ch.name, { exact: true }));
+      await expect.element(page.getByRole("menuitem")).not.toBeInTheDocument();
     });
   });
 

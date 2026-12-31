@@ -29,6 +29,7 @@ import {
   awaitTextEditingElement,
   commitTextEdit,
   findDialogTriggerByText,
+  getInputItem,
   getLabeledInput,
   pickOption,
 } from "@/testutil";
@@ -123,6 +124,9 @@ describe("MQTT Edge form", () => {
     await screen.findByLabelText(/^Group/);
     expect(screen.getByLabelText(/^Edge node/)).toBeTruthy();
     expect(getLabeledInput("Authority").value).toBe("0");
+    within(getInputItem("Authority")).getByText(
+      "The control authority of the writes that commands make",
+    );
     expect(screen.getByRole("button", { name: "Auto start" })).toBeTruthy();
   });
 
@@ -218,13 +222,8 @@ describe("MQTT Edge form", () => {
         command: { type: "create", name: "setpoint_cmd" },
       }),
     ]);
-    const pick = async (option: string): Promise<void> => {
-      fireEvent.click(await screen.findByRole("button", { name: "Command channel" }));
-      const search = await screen.findByPlaceholderText("Search channels...");
-      fireEvent.change(search, { target: { value: option } });
-      fireEvent.click(await screen.findByRole("option", { name: new RegExp(option) }));
-    };
-    await pick(cmd.name);
+    fireEvent.click(await screen.findByRole("button", { name: "Command channel" }));
+    await pickOption(cmd.name, "Search channels...");
     await waitFor(async () =>
       expect(await retrieveTags(draft.key)).toMatchObject([
         { channel: ch.key, command: { type: "channel", channel: cmd.key } },

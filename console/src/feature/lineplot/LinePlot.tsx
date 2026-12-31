@@ -9,7 +9,7 @@
 
 import "@/feature/lineplot/LinePlot.css";
 
-import { lineplot, ranger } from "@synnaxlabs/client";
+import { type color, lineplot, ranger } from "@synnaxlabs/client";
 import { useDebouncedCallback } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -24,14 +24,7 @@ import {
   Viewport,
 } from "@synnaxlabs/pluto";
 import type { lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
-import {
-  box,
-  type color,
-  TimeRange,
-  TimeSpan,
-  TimeStamp,
-  type xy,
-} from "@synnaxlabs/x";
+import { box, TimeRange, TimeSpan, TimeStamp, type xy } from "@synnaxlabs/x";
 import { type ReactElement, type RefObject, useRef, useState } from "react";
 
 import { Controls } from "@/feature/lineplot/Controls";
@@ -441,14 +434,12 @@ const Internal = (): ReactElement => {
   };
   const handleRangeVisibleChange = (range: string, v: boolean, isolated: boolean) =>
     handleLegendChange({ variant: "range", range }, v, isolated);
-  const handleRangeColorChange = (rangeKey: string, c: color.Color) => {
+  const handleRangeColorChange = (rangeKey: string, color: color.Ref) => {
     const ref = refs.find((r) => Session.Range.keyOf(r) === rangeKey);
     if (ref == null) return;
     dispatchPlot({
       key,
-      actions: [
-        lineplot.setRangeColor({ range: ref, color: { type: "fixed", value: c } }),
-      ],
+      actions: [lineplot.setRangeColor({ range: ref, color })],
     });
   };
   const handleHoveredChange = (h: Base.Hovered | null) => {

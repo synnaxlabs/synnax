@@ -44,9 +44,18 @@ type takenFill struct {
 	id uint64
 }
 
-// Fills holds the fills that a stream owes Sift. It outlives an Engine, so that a
-// stream also sends the data that arrived late while it was stopped. Fills is safe for
-// concurrent use, and holds its lock only for work in memory.
+// moveBack is a time that the position of a channel must go back to.
+type moveBack struct {
+	to telem.TimeStamp
+	id uint64
+	// taken is set once a reader moved its position back.
+	taken bool
+}
+
+// Fills holds the fills that a stream owes Sift, and the positions that must go back.
+// It outlives an Engine, so that a stream also sends the data that arrived late while
+// it was stopped. Fills is safe for concurrent use, and holds its lock only for work in
+// memory.
 type Fills struct {
 	mu sync.Mutex
 	// started is false until Start. Data stored before then is no part of the stream.
@@ -58,21 +67,29 @@ type Fills struct {
 	// pending holds the fills that no reader took.
 	pending []Fill
 	// taken holds the fills that a reader took and Sift has not confirmed, by id.
-	taken  map[uint64]Fill
+	taken map[uint64]Fill
+	// back holds each move back that Sift has not confirmed.
+	back   map[channel.Key]moveBack
 	nextID uint64
 }
 
 // NewFills returns the Fills of a stream that has not started.
-func NewFills() *Fills { return &Fills{taken: make(map[uint64]Fill)} }
+func NewFills() *Fills {
+	return &Fills{
+		taken: make(map[uint64]Fill),
+		back:  make(map[channel.Key]moveBack),
+	}
+}
 
 // Start sets the time before which the stream sends nothing, and replaces every fill
-// with owed.
+// with owed. It drops each move back.
 func (f *Fills) Start(start telem.TimeStamp, owed ...Fill) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.started, f.start = true, start
 	f.pending = nil
 	clear(f.taken)
+	clear(f.back)
 	for _, o := range owed {
 		f.pending, _ = f.insert(f.pending, o)
 	}
@@ -85,8 +102,8 @@ func (f *Fills) Started() bool {
 	return f.started
 }
 
-// Track sets the data channels of the stream. It drops the fills of every other
-// channel.
+// Track sets the data channels of the stream. It drops the fills and the move back of
+// every other channel.
 func (f *Fills) Track(keys channel.Keys) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -97,6 +114,70 @@ func (f *Fills) Track(keys channel.Keys) {
 	maps.DeleteFunc(f.taken, func(_ uint64, t Fill) bool {
 		return !f.keys.Contains(t.Channel)
 	})
+	maps.DeleteFunc(f.back, func(key channel.Key, _ moveBack) bool {
+		return !f.keys.Contains(key)
+	})
+}
+
+// MoveBack makes the stream send again the samples of the channel with key from end on,
+// and none from before its start. Call it when a delete or a loss leaves end as the end
+// of what storage holds: storage does not report a sample from there on as late. It
+// returns false, and does nothing, for a channel that is not tracked and before Start.
+func (f *Fills) MoveBack(key channel.Key, end telem.TimeStamp) (noted bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.started || !f.keys.Contains(key) {
+		return false
+	}
+	to := max(end, f.start)
+	if b, ok := f.back[key]; ok {
+		to = min(to, b.to)
+	}
+	f.nextID++
+	f.back[key] = moveBack{to: to, id: f.nextID}
+	return true
+}
+
+// Lower returns positions with each channel moved back that Sift has not confirmed
+// since. Progress saved without it would skip samples after a restart.
+func (f *Fills) Lower(positions Positions) Positions {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	back := make(Positions, len(f.back))
+	for key, b := range f.back {
+		back[key] = b.to
+	}
+	lowered := maps.Clone(positions)
+	back.lower(lowered)
+	return lowered
+}
+
+// takeBack returns the positions that must go back, which a later takeBack does not
+// return again, and the id of each one.
+func (f *Fills) takeBack() (to Positions, ids map[channel.Key]uint64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	to, ids = make(Positions), make(map[channel.Key]uint64)
+	for key, b := range f.back {
+		if b.taken {
+			continue
+		}
+		to[key], ids[key] = b.to, b.id
+		b.taken = true
+		f.back[key] = b
+	}
+	return to, ids
+}
+
+// confirmBack drops each move back in ids that no later one replaced.
+func (f *Fills) confirmBack(ids map[channel.Key]uint64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for key, id := range ids {
+		if f.back[key].id == id {
+			delete(f.back, key)
+		}
+	}
 }
 
 // Add adds the part of fill from the start of the stream on, and reports whether that
@@ -195,13 +276,17 @@ func joinNearest(fills []Fill, key channel.Key) (Fill, bool) {
 	return Fill{Channel: key, TimeRange: spans[first].Union(spans[first+1])}, true
 }
 
-// restart makes every fill that Sift has not confirmed pending again. A confirm of a
-// fill taken before restart does nothing.
+// restart makes every fill and move back that Sift has not confirmed pending again. A
+// confirm of a fill taken before restart does nothing.
 func (f *Fills) restart() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.pending = f.all()
 	clear(f.taken)
+	for key, b := range f.back {
+		b.taken = false
+		f.back[key] = b
+	}
 }
 
 // take returns the pending fills, which a later take does not return again. It cuts
@@ -260,6 +345,26 @@ type queuedFill struct {
 	channel channel.Channel
 	// next is the time before which the reader sent the fill.
 	next telem.TimeStamp
+}
+
+// moveBack moves back the positions that a delete or a loss made wrong, and those of
+// the sender.
+func (r *reader) moveBack(ctx context.Context) error {
+	back, ids := r.engine.cfg.Fills.takeBack()
+	if len(back) == 0 {
+		return nil
+	}
+	back.lower(r.sent)
+	for key := range back {
+		// A sample can be stored before the next live one, which then must not
+		// continue the last one. An unsent end already stops that, and fillGap still
+		// needs it.
+		if !r.ends[key].unsent {
+			delete(r.ends, key)
+		}
+	}
+	maps.Copy(r.back, ids)
+	return r.emit(ctx, batch{back: back})
 }
 
 // takeFills queues the part of each pending fill behind the position of the reader, and

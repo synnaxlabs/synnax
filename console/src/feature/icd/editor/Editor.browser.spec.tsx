@@ -56,6 +56,7 @@ import {
   fakePickedFile,
   getBySelector,
   interceptFilePicker,
+  pickOption,
   renderSuspended,
   resolveFocusedTab,
 } from "@/testutil";
@@ -1737,12 +1738,7 @@ describe("ICD editor", () => {
 
     const pickEnumeration = async (name: string): Promise<void> => {
       await openPicker();
-      fireEvent.change(await screen.findByPlaceholderText("Search enumerations..."), {
-        target: { value: name },
-      });
-      fireEvent.click(
-        await screen.findByRole("option", { name: new RegExp(`^${name}`) }),
-      );
+      await pickOption(name, "Search enumerations...");
     };
 
     it("should link a field to an enumeration and list its entries", async () => {
@@ -2122,7 +2118,8 @@ describe("ICD editor", () => {
     const ic = await createICD([createJSONMessage([createJSONField("Temp", "/temp")])]);
     await renderEditor(ic);
     await openOptions(1);
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Optional" }));
+    const dialog = await screen.findByRole("dialog", { name: "Field options" });
+    fireEvent.click(await within(dialog).findByRole("checkbox", { name: "Optional" }));
     await waitFor(async () =>
       expect(await retrieveJSONField(ic.key)).toMatchObject({ default: 0 }),
     );

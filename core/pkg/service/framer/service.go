@@ -57,6 +57,9 @@ type (
 	StreamerResponse        = streamer.Response
 	Streamer                = streamer.Streamer
 	HistoryChange           = framer.HistoryChange
+	MixedUnitsError         = framer.MixedUnitsError
+	UnitReader              = framer.UnitReader
+	UnitSelection           = framer.UnitSelection
 	Usage                   = framer.Usage
 	// ControlState is the control state of a channel: the subject that controls it, and
 	// the authority of the subject.
@@ -80,6 +83,9 @@ const (
 	IteratorCommandError           = iterator.CommandError
 	IteratorCommandSetBounds       = iterator.CommandSetBounds
 	IteratorAutoSpan               = iterator.AutoSpan
+	HistoryAdded                   = framer.HistoryAdded
+	HistoryDeleted                 = framer.HistoryDeleted
+	HistoryLost                    = framer.HistoryLost
 	WriterCommandOpen              = writer.CommandOpen
 	WriterCommandWrite             = writer.CommandWrite
 	WriterCommandCommit            = writer.CommandCommit
@@ -279,6 +285,62 @@ func (s *Service) LatestClockGroups(
 	keys channel.Keys,
 ) ([]channel.Keys, error) {
 	return s.cfg.Framer.LatestClockGroups(ctx, keys)
+}
+
+// NewUnitReader returns a reader that converts the samples of keys, each into the unit
+// that selection names, or the unit that the channel has now. It fails as
+// framer.Service.NewUnitReader does.
+func (s *Service) NewUnitReader(
+	ctx context.Context,
+	selection UnitSelection,
+	keys channel.Keys,
+) (*UnitReader, error) {
+	return s.cfg.Framer.NewUnitReader(ctx, selection, keys)
+}
+
+// FixUnits returns a selection that names the unit of each of keys: the one that
+// selection names, or the one that the channel has now. Readers that open with it at
+// different times give the same numbers. It returns an error wrapping
+// validate.ErrValidation when selection is not valid, or names a unit that a channel
+// does not have.
+func (s *Service) FixUnits(
+	ctx context.Context,
+	selection UnitSelection,
+	keys channel.Keys,
+) (UnitSelection, error) {
+	r, err := s.cfg.Framer.NewUnitReader(ctx, selection, keys)
+	if err != nil {
+		return UnitSelection{}, err
+	}
+	return r.Selection(), nil
+}
+
+// MixedUnits returns two units, as text, when the samples of ch in ranges do not come
+// as numbers in one unit under selection, and none otherwise. It returns the errors of
+// FixUnits.
+func (s *Service) MixedUnits(
+	ctx context.Context,
+	selection UnitSelection,
+	ch channel.Channel,
+	ranges []telem.TimeRange,
+) ([]string, error) {
+	if len(ch.Units) == 0 {
+		return nil, nil
+	}
+	var keys []uint16
+	if ch.Virtual {
+		keys = append(keys, uint16(ch.Unit))
+	}
+	for _, tr := range ranges {
+		stored, err := s.cfg.Channel.StoredUnits(ctx, ch.Key(), tr)
+		if err != nil {
+			return nil, err
+		}
+		for _, key := range stored {
+			keys = append(keys, uint16(key))
+		}
+	}
+	return selection.Mixed(ch.Distribution(), keys)
 }
 
 // NewStreamer opens a Streamer that delivers live writes to the channels in cfg as they
