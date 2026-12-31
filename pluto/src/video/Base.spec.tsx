@@ -14,9 +14,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { FC, PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { aetherTest } from "@/aether/testutil";
 import { telemTest } from "@/telem/aether/testutil";
-import { createSynnaxWrapper, stubResizeObserver } from "@/testutil";
+import { aetherTest, createSynnaxWrapper, stubResizeObserver } from "@/testutil";
 import { Video } from "@/video";
 import { video, VideoFactory } from "@/video/aether";
 import { videoTest } from "@/video/aether/testutil";

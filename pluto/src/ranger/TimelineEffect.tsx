@@ -13,8 +13,9 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
 import {
   type CrudeTimeRange,
+  type CrudeTimeSpan,
   TimeRange,
-  type TimeSpan,
+  TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
@@ -64,7 +65,7 @@ export const describeChanges = (
 export interface TimelineEffectProps {
   changes: Change[];
   /** The finest unit the effect shows. */
-  resolution?: TimeSpan;
+  resolution?: CrudeTimeSpan;
 }
 
 const VERBS = { set: "Sets", moved: "Moves" } as const;
@@ -75,8 +76,10 @@ const VERBS = { set: "Sets", moved: "Moves" } as const;
  */
 export const TimelineEffect = ({
   changes,
-  resolution,
+  resolution: crudeResolution,
 }: TimelineEffectProps): ReactElement => {
+  const resolution =
+    crudeResolution == null ? undefined : new TimeSpan(crudeResolution);
   const [now] = useState(() => TimeStamp.now());
   return (
     <>
