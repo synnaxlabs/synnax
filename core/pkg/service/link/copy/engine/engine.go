@@ -71,6 +71,12 @@ type Copy struct {
 	Waits bool
 }
 
+// HoldsSamples returns true when the copy gets samples as they are, so an Engine sends
+// them live.
+func (c Copy) HoldsSamples() bool {
+	return c.Every == 1 || c.Aggregation == telem.AggregationDecimate
+}
+
 // Config is the configuration of an Engine.
 type Config struct {
 	alamos.Instrumentation
@@ -78,6 +84,10 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Remote Remote
+	// Dialed holds an open stream for the first writer of live samples.
+	//
+	// [OPTIONAL]
+	Dialed *writer.Dialed
 	// Framer reads the samples of this Core.
 	//
 	// [REQUIRED]
@@ -173,6 +183,7 @@ var (
 func (c Config) Override(other Config) Config {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.Remote = override.Nil(c.Remote, other.Remote)
+	c.Dialed = override.Nil(c.Dialed, other.Dialed)
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Fills = override.Nil(c.Fills, other.Fills)
@@ -406,7 +417,7 @@ func bySetting(copies map[channel.Key]Copy) (
 	samples = make(map[channel.Key]writer.Copy, len(copies))
 	groups = make(map[setting]map[channel.Key]writer.Copy)
 	for key, c := range copies {
-		if c.Every == 1 || c.Aggregation == telem.AggregationDecimate {
+		if c.HoldsSamples() {
 			samples[key] = c.Copy
 			continue
 		}

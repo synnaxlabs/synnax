@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -57,15 +56,10 @@ type Copy struct {
 
 // Config is the configuration of a Writer.
 type Config struct {
-	// Stream opens the stream route at path on the other Core, with messages that codec
-	// encodes.
+	// Stream opens the stream of the Writer.
 	//
 	// [REQUIRED]
-	Stream func(
-		ctx context.Context,
-		path string,
-		codec http.Codec,
-	) (freighter.ClientStream[Request, Response], error)
+	Stream Stream
 	// Copies holds the copy of each channel here.
 	//
 	// [REQUIRED]

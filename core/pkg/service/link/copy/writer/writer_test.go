@@ -615,6 +615,72 @@ var _ = Describe("Writer", func() {
 		Expect(again.Unanswered()).To(ContainElement(span(1, 11, 12)))
 	})
 
+	Describe("Dialed", func() {
+		var (
+			dialed *writer.Dialed
+			opened int
+		)
+		BeforeEach(func() {
+			stream := cfg.Stream
+			opened = 0
+			dialed = writer.NewDialed(func(
+				ctx context.Context,
+				path string,
+				codec xhttp.Codec,
+			) (freighter.ClientStream[writer.Request, writer.Response], error) {
+				opened++
+				return stream(ctx, path, codec)
+			})
+			DeferCleanup(dialed.Close)
+			cfg.Stream = dialed.Stream
+		})
+		write := func(ctx context.Context, w *writer.Writer, second telem.TimeStamp) {
+			GinkgoHelper()
+			Expect(w.Write(ctx, frame(clock, 1, 0, here, second))).To(Succeed())
+			Expect(w.Close()).To(Succeed())
+		}
+
+		It("Should give a Writer the stream that it dialed, then open others", func(
+			ctx SpecContext,
+		) {
+			dCtx, cancel := context.WithCancel(ctx)
+			Expect(dialed.Dial(dCtx)).To(Succeed())
+			cancel()
+			w := open(ctx, 5)
+			Expect(opened).To(Equal(1))
+			write(ctx, w, 5)
+			w = open(ctx, 10)
+			Expect(opened).To(Equal(2))
+			write(ctx, w, 10)
+			Expect(other.Stored(ctx, copies[0])).To(Equal([]int64{5, 10}))
+		})
+
+		It("Should end a dialed stream with the context of its Writer", func(
+			ctx SpecContext,
+		) {
+			Expect(dialed.Dial(ctx)).To(Succeed())
+			wCtx, cancel := context.WithCancel(ctx)
+			w := open(wCtx, 5)
+			cancel()
+			Eventually(w.Answers()).Should(BeClosed())
+			Expect(w.Err()).To(MatchError(context.Canceled))
+		})
+
+		It("Should return the error of a Dial that fails", func(ctx SpecContext) {
+			dCtx, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(dialed.Dial(dCtx)).To(MatchError(context.Canceled))
+		})
+
+		It("Should end the streams that no Writer took", func(ctx SpecContext) {
+			Expect(dialed.Dial(ctx)).To(Succeed())
+			dialed.Close()
+			Expect(opened).To(Equal(1))
+			write(ctx, open(ctx, 5), 5)
+			Expect(opened).To(Equal(2))
+		})
+	})
+
 	Describe("Over a real link", func() {
 		// linkTo makes cfg write late samples to new channels of to, over a link.
 		linkTo := func(ctx context.Context, to testutil.Core) {

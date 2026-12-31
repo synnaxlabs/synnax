@@ -167,10 +167,14 @@ func (t *copyTask) run(ctx context.Context) error {
 	}
 	defer there.Close()
 	defer t.factoryCfg.DB.Observe().OnChange(t.onCommit)()
+	var from *next
 	for {
-		if err := t.copyTo(ctx, there, l.Name); !errors.Is(err, errChanged) {
+		after, err := t.copyTo(ctx, there, l.Name, from)
+		if !errors.Is(err, errChanged) {
+			after.close()
 			return err
 		}
+		from = after
 	}
 }
 
@@ -198,13 +202,23 @@ type target struct {
 	progress *progress
 	// placement is what the start did on the other Core. Its layout is not kept.
 	*placement
+	// failure is why the start after a change waits.
+	failure error
 }
 
-// copyTo copies to the Core with name until ctx ends, or returns errChanged.
-func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error {
-	to, err := t.reach(ctx, there, name)
+// copyTo copies to the Core with name until ctx ends, or returns errChanged. It starts
+// from what the copy before it left in from, or else on its own. What it returns is for
+// the copy after it, and nil when that one must start on its own.
+func (t *copyTask) copyTo(
+	ctx context.Context,
+	there *there,
+	name string,
+	from *next,
+) (after *next, err error) {
+	defer from.close()
+	to, err := t.reach(ctx, there, name, from)
 	if err != nil || ctx.Err() != nil {
-		return err
+		return nil, err
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -222,6 +236,7 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	e, err := engine.New(engine.Config{
 		Instrumentation: t.factoryCfg.Instrumentation,
 		Remote:          there,
+		Dialed:          from.dialed(),
 		Framer:          t.factoryCfg.Framer,
 		Channel:         t.factoryCfg.Channel,
 		Fills:           to.progress.fills,
@@ -232,6 +247,12 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 		Name:            t.task.Name,
 		Retry:           t.factoryCfg.Retry,
 		Copies: func(ctx context.Context) (map[channel.Key]engine.Copy, error) {
+			if n := from.take(); n != nil {
+				to.progress.findDeleted(n.held.copies)
+				to.progress.refuseUnits(n.refusedUnits)
+				given.add(n.mirrored)
+				return n.copies, nil
+			}
 			copies, err := t.copiesOf(ctx, there, to, given)
 			return copies, restart(err)
 		},
@@ -240,7 +261,7 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 		},
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	stop := to.progress.follow(e)
 	// The ctx has ended by then, and the progress must still be saved.
@@ -251,7 +272,8 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 		ctx, signal.WithInstrumentation(t.factoryCfg.Instrumentation),
 	)
 	reports.Go(func(ctx context.Context) error {
-		if t.report(ctx, there, to, e) {
+		var changed bool
+		if after, changed = t.report(ctx, there, to, e); changed {
 			cancel(errChanged)
 		}
 		return nil
@@ -260,12 +282,12 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	end()
 	err = errors.Combine(err, reports.Wait())
 	if errors.Is(err, engine.ErrRefused) {
-		return refusedBy(to.name)
+		return after, refusedBy(to.name)
 	}
 	if errors.Is(context.Cause(ctx), errChanged) {
-		return errChanged
+		return after, errChanged
 	}
-	return err
+	return after, err
 }
 
 // refusedBy returns the failure of a copy whose samples the Core with name refused with
@@ -293,12 +315,13 @@ func (t *copyTask) copyRanges(
 	})
 }
 
-// reach makes the copies on the other Core, and tries again until ctx ends or the other
-// Core cannot be the target.
+// reach makes the copies on the other Core, unless from holds them, and tries again
+// until ctx ends or the other Core cannot be the target.
 func (t *copyTask) reach(
 	ctx context.Context,
 	there *there,
 	name string,
+	from *next,
 ) (target, error) {
 	brk, err := breaker.NewBreaker(
 		engine.DefaultConfig.Retry.Override(t.factoryCfg.Retry),
@@ -306,8 +329,13 @@ func (t *copyTask) reach(
 	if err != nil {
 		return target{}, err
 	}
-	for {
-		to, err := t.prepare(ctx, there, name)
+	for first := true; ; first = false {
+		var to target
+		if first && from != nil {
+			to, err = t.adopt(ctx, from)
+		} else {
+			to, err = t.prepare(ctx, there, name)
+		}
 		if err == nil || errors.As(err, new(driver.Failure)) {
 			return to, err
 		}
@@ -350,13 +378,7 @@ func (t *copyTask) prepare(
 	}
 	unknown := to.progress.know(p.here, p.stored, held)
 	p.paired = to.progress.pairs()
-	if err = there.plan(ctx, p, held, unknown); err != nil {
-		return target{}, err
-	}
-	if err = there.update(ctx, p, held.copies); err != nil {
-		return target{}, err
-	}
-	if err = there.create(ctx, p); err != nil {
+	if err = there.makeCopies(ctx, p, held, unknown); err != nil {
 		return target{}, err
 	}
 	made := set.New(lo.Map(p.channels, func(ch thereChannel, _ int) channel.Key {
@@ -413,16 +435,37 @@ func (t *copyTask) copiesOf(
 		return nil, err
 	}
 	to.progress.findDeleted(held)
-	channels, refused, err := t.mirrorStored(ctx, there, held, lo.Map(
-		to.here, func(c copied, _ int) channel.Key { return c.Key() },
-	))
+	copies, channels, refused, err := t.mirrorCopies(ctx, there, to.here, held)
 	if err != nil {
 		return nil, err
 	}
-	to.progress.refuseUnits(refused)
 	given.add(channels)
-	copies := make(map[channel.Key]engine.Copy, len(to.here))
-	for _, c := range to.here {
+	to.progress.refuseUnits(refused)
+	return copies, nil
+}
+
+// mirrorCopies returns the copies of here in held, those on the other Core, and gives
+// them the units of channels, which this Core stores for here now. A copy that did not
+// get them waits, and refused says why.
+func (t *copyTask) mirrorCopies(
+	ctx context.Context,
+	there *there,
+	here []copied,
+	held map[channel.Key]thereChannel,
+) (
+	copies map[channel.Key]engine.Copy,
+	channels map[channel.Key]channel.Channel,
+	refused map[channel.Key]string,
+	err error,
+) {
+	channels, refused, err = t.mirrorStored(ctx, there, held, lo.Map(
+		here, func(c copied, _ int) channel.Key { return c.Key() },
+	))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	copies = make(map[channel.Key]engine.Copy, len(here))
+	for _, c := range here {
 		copied, ok := held[c.Key()]
 		if !ok {
 			continue
@@ -438,7 +481,7 @@ func (t *copyTask) copiesOf(
 			Waits: lo.HasKey(refused, c.Key()),
 		}
 	}
-	return copies, nil
+	return copies, channels, refused, nil
 }
 
 // mirrorStored gives the copies of the channels with keys the units that this Core
@@ -607,13 +650,13 @@ func (t *copyTask) retryUnits(ctx context.Context, there *there, to target) bool
 // report saves the progress at each SaveInterval, and when e has counted what the other
 // Core lacks or an attempt of it ended. It shows the problems of e until ctx ends. It
 // returns true when the copy must start again, since the sources do not name what to
-// holds any more.
+// holds any more, with what the next start needs when it could find that.
 func (t *copyTask) report(
 	ctx context.Context,
 	there *there,
 	to target,
 	e *engine.Engine,
-) (changed bool) {
+) (after *next, changed bool) {
 	saves := time.NewTicker(t.factoryCfg.SaveInterval.Duration())
 	defer saves.Stop()
 	looks := time.NewTicker(reportInterval)
@@ -626,19 +669,28 @@ func (t *copyTask) report(
 	for {
 		select {
 		case <-ctx.Done():
-			return false
+			return nil, false
 		case <-follows.C:
 			if !t.changed.Swap(false) {
 				continue
 			}
-			// The next start shows the error of a call. A copy that ends by itself also
-			// ends the calls, and it says why.
-			if t.follow(ctx, there, &to) && ctx.Err() == nil {
-				return true
+			if to.failure = nil; !t.follow(ctx, there, &to) {
+				continue
 			}
+			// This copy goes on until the next one can start at once.
+			after, err := t.ahead(ctx, there, to)
+			if ctx.Err() != nil {
+				after.close()
+				return nil, false
+			}
+			if err == nil || errors.Is(err, errChanged) {
+				return after, true
+			}
+			to.failure = err
+			t.changed.Store(true)
 		case <-retries.C:
 			if t.retryUnits(ctx, there, to) && ctx.Err() == nil {
-				return true
+				return nil, true
 			}
 		case <-saves.C:
 			to.progress.save(ctx)
@@ -667,6 +719,8 @@ func (t *copyTask) show(ctx context.Context, to target, s engine.State) {
 	switch deleted := to.progress.deletedThere(); {
 	case s.Err != nil:
 		t.reportFailure(ctx, to.name, s.Err)
+	case to.failure != nil:
+		t.reportFailure(ctx, to.name, to.failure)
 	case recent(s.Unsaved):
 		warn("The disk of "+to.name+" is full",
 			"It stores no more samples. Free space there. The samples wait on this "+

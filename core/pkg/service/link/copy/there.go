@@ -302,6 +302,24 @@ func (t *there) plan(
 	return nil
 }
 
+// makeCopies makes what the other Core, which holds held, lacks of p, and gives the
+// copies there the name, data type, and description of their channel. unknown holds the
+// channels whose copy it must make.
+func (t *there) makeCopies(
+	ctx context.Context,
+	p *placement,
+	held holdings,
+	unknown []copied,
+) error {
+	if err := t.plan(ctx, p, held, unknown); err != nil {
+		return err
+	}
+	if err := t.update(ctx, p, held.copies); err != nil {
+		return err
+	}
+	return t.create(ctx, p)
+}
+
 // create makes what p plans. What the other Core refuses goes to the taken paths of p,
 // with the channels in it, and create goes on with the rest.
 func (t *there) create(ctx context.Context, p *placement) error {

@@ -157,6 +157,9 @@ func (s *liveSender) open(
 		return err
 	}
 	cfg := s.writerConfig(framer.WriterModePersistStream, s.copies, groups)
+	if s.cfg.Dialed != nil {
+		cfg.Stream = s.cfg.Dialed.Stream
+	}
 	cfg.OnSkip = s.onSkip
 	cfg.OnStore = s.onStore
 	cfg.OnHold = s.hold

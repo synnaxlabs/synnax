@@ -36,12 +36,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
+	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -723,6 +726,38 @@ var _ = Describe("Copy", func() {
 			here.arrive(ctx, other, keys, 1, 5)
 		})
 
+		It("Should send live samples while the other Core makes a new copy", func(
+			ctx SpecContext,
+		) {
+			held := MustSucceed(here.copyOf(ctx, other, keys[0]))
+			hear := other.Listen(ctx, held.Key(), 5*time.Second)
+			w := MustOpen(here.openWriter(ctx, keys))
+			making, made := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			disconnect := other.Channel.Observe().OnChange(
+				func(_ context.Context, r gorp.TxReader[channel.Key, *channel.Channel]) {
+					for c := range r {
+						if c.Value != nil && c.Value.Name == "p_03" {
+							once.Do(func() { close(making); <-made })
+						}
+					}
+				},
+			)
+			DeferCleanup(func() { disconnect() })
+			finish := sync.OnceFunc(func() { close(made) })
+			DeferCleanup(finish)
+			added := here.channels(ctx, nil, "p_03")
+			Eventually(making).WithTimeout(10 * time.Second).Should(BeClosed())
+			for second := range int64(3) {
+				MustSucceed(w.Write(secondsFrame(w, keys, 5+second)))
+				hear(5 + second)
+			}
+			finish()
+			here.store(ctx, added, 2)
+			here.arrive(ctx, other, added, 2)
+			here.arrive(ctx, other, keys, 1, 5, 6, 7)
+		})
+
 		It("Should leave out a channel in an excluded folder until it is moved out",
 			func(ctx SpecContext) {
 				move(ctx, &tanks.Key, keys[0])
@@ -1350,6 +1385,80 @@ var _ = Describe("Copy", func() {
 				To(HaveEach(HaveField("TimeRange.Start", BeNumerically(">", last))))
 		}, SpecTimeout(2*time.Minute))
 	})
+
+	It("Should pause live samples for at most five round trips for a new channel", func(
+		ctx SpecContext,
+	) {
+		const roundTrip = 300 * time.Millisecond
+		through, proxy := here.LinkThrough(ctx, other, "Lab")
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1)
+		DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", wholeCore(through))))
+		here.arrive(ctx, other, keys, 1)
+		held := MustSucceed(here.copyOf(ctx, other, keys[0]))
+		var (
+			mu     sync.Mutex
+			last   time.Time
+			pause  time.Duration
+			values = []int64{1}
+		)
+		s := MustSucceed(other.Framer.NewStreamer(ctx, framer.StreamerConfig{
+			Keys: channel.Keys{held.Key()}, SendOpenAck: true,
+		}))
+		sCtx, cancel := signal.WithCancel(context.WithoutCancel(ctx))
+		in, out := confluencetestutil.Attach(s, 100)
+		s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+		Eventually(out.Outlet()).Should(Receive())
+		sCtx.Go(func(context.Context) error {
+			for res := range out.Outlet() {
+				if res.Frame.Empty() {
+					continue
+				}
+				mu.Lock()
+				if now := time.Now(); last.IsZero() {
+					last = now
+				} else {
+					pause, last = max(pause, now.Sub(last)), now
+				}
+				mu.Unlock()
+			}
+			return nil
+		})
+		DeferCleanup(func() {
+			in.Close()
+			Expect(sCtx.Wait()).To(Succeed())
+			cancel()
+		})
+		proxy.SetRoundTrip(roundTrip)
+		w := MustOpen(here.openWriter(ctx, keys))
+		write := func() {
+			GinkgoHelper()
+			next := values[len(values)-1] + 1
+			MustSucceed(w.Write(secondsFrame(w, keys, next)))
+			values = append(values, next)
+		}
+		Eventually(func() time.Time {
+			write()
+			mu.Lock()
+			defer mu.Unlock()
+			return last
+		}).WithTimeout(10 * time.Second).ShouldNot(BeZero())
+		added := here.channels(ctx, nil, "p_02")
+		here.store(ctx, added, 1)
+		Eventually(func() []int64 {
+			write()
+			copied, err := here.copyOf(ctx, other, added[0])
+			if err != nil {
+				return nil
+			}
+			return other.Stored(ctx, copied.Key())
+		}).WithTimeout(30 * time.Second).WithPolling(20 * time.Millisecond).
+			Should(Equal([]int64{1}))
+		here.arrive(ctx, other, keys, values...)
+		mu.Lock()
+		defer mu.Unlock()
+		Expect(pause).To(BeNumerically("<", 5*roundTrip))
+	}, SpecTimeout(2*time.Minute))
 
 	It("Should refuse a second task that copies to one Core", func(ctx SpecContext) {
 		keys := here.channels(ctx, nil, "p_01")
