@@ -83,15 +83,15 @@ server sent, and click **Trust and connect**.
 
 #### TLS + username/password
 
-| Field     | Value                              |
-| --------- | ---------------------------------- |
-| Name      | OPC UA TLS Auth Server             |
-| Endpoint  | `opc.tcp://127.0.0.1:4843/`        |
-| Login     | User name                          |
-| User name | `testuser`                         |
-| Password  | A new secret that holds `testpass` |
-| Mode      | Sign and encrypt                   |
-| Policy    | Basic 256-bit with SHA-256         |
+| Field    | Value                              |
+| -------- | ---------------------------------- |
+| Name     | OPC UA TLS Auth Server             |
+| Endpoint | `opc.tcp://127.0.0.1:4843/`        |
+| Login    | Username                           |
+| Username | `testuser`                         |
+| Password | A new secret that holds `testpass` |
+| Mode     | Sign and encrypt                   |
+| Policy   | Basic 256-bit with SHA-256         |
 
 Connect it the same way as the TLS server above.
 

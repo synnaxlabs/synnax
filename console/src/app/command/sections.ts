@@ -10,6 +10,7 @@
 import type { Shortcut } from "@synnaxlabs/lyra/shortcut";
 
 import { COMMANDS } from "@/app/command/commands";
+import { Command } from "@/feature/command";
 
 /** A command or gesture of the sheet, with the bindings that run it now. */
 export interface Entry {
@@ -18,35 +19,32 @@ export interface Entry {
   bindings: Shortcut.Binding[];
 }
 
-/** The entries of one area, such as the focused schematic. */
+/** The entries of one job, such as "Arrange", or the mouse gestures. */
 export interface Section {
   name: string;
   entries: Entry[];
 }
 
-/** The section of the commands that no named area holds. */
-const EVERYWHERE = "Everywhere";
-
 /**
- * @returns the commands a key runs now, one section per named area that holds them,
- * the areas first and the commands of the window last.
+ * @returns the commands that a key runs now, one section for each job that has one. The
+ * gestures follow the jobs of a view, before the jobs that every view has.
  */
-export const collect = (ctx: Shortcut.ContextValue): Section[] => {
-  const byArea = new Map<string, Entry[]>();
-  for (const { key, commandName } of COMMANDS) {
-    const bindings = ctx.bindings(key).filter((b) => ctx.commandOf(b) === key);
-    if (bindings.length === 0) continue;
-    const area = ctx.areaOf(key) ?? EVERYWHERE;
-    byArea.set(area, [
-      ...(byArea.get(area) ?? []),
-      { key, name: commandName, bindings },
-    ]);
-  }
-  const sections = [...byArea].map(([name, entries]) => ({ name, entries }));
-  return [
-    ...sections.filter(({ name }) => name !== EVERYWHERE),
-    ...sections.filter(({ name }) => name === EVERYWHERE),
-  ];
+export const collect = (ctx: Shortcut.ContextValue, gestures: Entry[]): Section[] => {
+  const live = COMMANDS.map(({ key, commandName, job }) => ({
+    key,
+    name: commandName,
+    job,
+    bindings: ctx.bindings(key).filter((b) => ctx.commandOf(b) === key),
+  })).filter(({ bindings }) => bindings.length > 0);
+  const sections: Section[] = Command.JOBS.map((name) => ({
+    name,
+    entries: live.filter(({ job }) => job === name),
+  }));
+  sections.splice(Command.JOBS.indexOf("Tabs"), 0, {
+    name: "Mouse",
+    entries: gestures,
+  });
+  return sections.filter(({ entries }) => entries.length > 0);
 };
 
 /** @returns whether the name holds every word of the term, in any case. */
