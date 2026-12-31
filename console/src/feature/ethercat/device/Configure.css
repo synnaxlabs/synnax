@@ -9,15 +9,12 @@
  * included in the file licenses/APL.txt.
  */
 
-.console-ethercat-configure__frame {
+.console-ethercat-configure__frame:not(.console-device-connect-frame) {
+    width: 110rem;
     max-width: 94vw;
 
-    &:not(.console-device-connect-frame) {
-        width: 110rem;
-
-        &.console--wide {
-            width: 200rem;
-        }
+    &.console--wide {
+        width: 200rem;
     }
 }
 

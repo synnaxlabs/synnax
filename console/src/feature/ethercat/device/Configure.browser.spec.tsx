@@ -1502,18 +1502,21 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       expect((await retrieve(slave.key)).identifier).not.toEqual("");
     });
 
-    it("should fit in the width of the other steps of the connect flow", async () => {
-      await setViewport(1280, 800);
-      const get = (selector: string): HTMLElement =>
-        getBySelector(screen.getByRole("dialog"), selector);
-      const { unmount } = await renderModalOpener(useConnectStepModal, []);
-      const { offsetWidth } = get(".lyra-dialog__dialog");
-      unmount();
-      await setup({ useOpen: useConfigureWithActionsModal });
-      expect(get(".lyra-dialog__dialog").offsetWidth).toBe(offsetWidth);
-      const { scrollWidth, clientWidth } = get(".lyra-modal__body");
-      expect(scrollWidth).toBe(clientWidth);
-    });
+    it.each([1280, 700])(
+      "should fit in the width of the other steps of the connect flow at %i px",
+      async (width) => {
+        await setViewport(width, 800);
+        const get = (selector: string): HTMLElement =>
+          getBySelector(screen.getByRole("dialog"), selector);
+        const { unmount } = await renderModalOpener(useConnectStepModal, []);
+        const { offsetWidth } = get(".lyra-dialog__dialog");
+        unmount();
+        await setup({ useOpen: useConfigureWithActionsModal });
+        expect(get(".lyra-dialog__dialog").offsetWidth).toBe(offsetWidth);
+        const { scrollWidth, clientWidth } = get(".lyra-modal__body");
+        expect(scrollWidth).toBe(clientWidth);
+      },
+    );
 
     it("should not offer a read task for a configured slave", async () => {
       await setup({ useOpen: useConfigureWithActionsModal });
