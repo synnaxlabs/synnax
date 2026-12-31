@@ -10,6 +10,8 @@
 package service_test
 
 import (
+	"fmt"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -167,6 +169,26 @@ var _ = Describe("Time channels that the upgrade keeps", func() {
 			Expect(timesOf(ctx, l, data[0])).To(Equal(old[:1]))
 		}),
 	)
+
+	It("Should lose their samples in a delete of many channels with those that they "+
+		"timed", func(ctx SpecContext) {
+		others := make([]channel.Channel, framer.DeleteSize)
+		for i := range others {
+			others[i] = channel.Channel{
+				Name: fmt.Sprintf("other_%d", i), DataType: telem.Float32T,
+			}
+		}
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Channel.NewWriter(tx).CreateMany(ctx, &others)
+		})).To(Succeed())
+		keys := slices.Concat(
+			channel.Keys{kept}, channel.KeysFromChannels(others), data,
+		)
+		Expect(l.Framer.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).To(Succeed())
+		for _, key := range slices.Concat(channel.Keys{kept}, data) {
+			Expect(timesOf(ctx, l, key)).To(BeEmpty())
+		}
+	})
 
 	It("Should take the samples that a task writes to them", func(ctx SpecContext) {
 		reopen(ctx)

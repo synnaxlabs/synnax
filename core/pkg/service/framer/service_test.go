@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -732,6 +733,99 @@ var _ = Describe("Service", func() {
 				To(Equal([]float32{1, 2, 3, 4, 5, 6, 1, 2, 3, 1, 2, 3}))
 		})
 
+		Describe("Of more than DeleteSize channels", func() {
+			// createMany creates count channels that hold no samples.
+			createMany := func(
+				ctx SpecContext,
+				db *gorp.DB,
+				svc *channel.Service,
+				count int,
+			) []channel.Channel {
+				GinkgoHelper()
+				chs := make([]channel.Channel, count)
+				for i := range chs {
+					chs[i] = channel.Channel{
+						Name: UniqueChannelName(), DataType: telem.Float32T,
+					}
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).CreateMany(ctx, &chs)
+				})).To(Succeed())
+				return chs
+			}
+
+			// record writes a sample to key at each of three seconds from first on
+			// through w, and commits.
+			record := func(w *framer.Writer, first telem.TimeStamp, keys ...channel.Key) {
+				GinkgoHelper()
+				fr := frame.NewMulti(
+					channel.Keys{w.Clocks()[keys[0]]},
+					[]telem.Series{telem.NewSeriesSecondsTSV(first, first+1, first+2)},
+				)
+				for _, key := range keys {
+					fr = fr.Append(key, telem.NewSeriesV[float32](4, 5, 6))
+				}
+				Expect(w.Write(fr)).To(BeTrue())
+				MustCommit(w)
+			}
+
+			It("Should delete from DeleteSize channels at a time", func(
+				ctx SpecContext,
+			) {
+				n := testutil.NewNode(ctx)
+				cfg := newFramerConfig(ctx, n)
+				svc := MustOpen(framer.OpenService(ctx, cfg))
+				keys := channel.KeysFromChannels(
+					createMany(ctx, n.DB, cfg.Channel, framer.DeleteSize+1),
+				)
+				ends := channel.Keys{keys[0], keys[framer.DeleteSize]}
+				w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
+					Start: telem.SecondTS, Keys: ends, ControlSubject: testSubject,
+				}))
+				record(w, 1, ends...)
+				clock := uint32(w.Clocks()[ends[0]])
+				Expect(w.Close()).To(Succeed())
+				asked := &clocksAsked{}
+				n.Framer.SetClocks(asked)
+				Expect(svc.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).To(Succeed())
+				Expect(asked.deletes).To(Equal([][]cesium.ChannelKey{{clock}, {clock}}))
+				usage := MustSucceed(svc.DiskUsage(ctx, ends))
+				Expect(usage.Channels[uint32(ends[0])].Size).To(BeZero())
+				Expect(usage.Channels[uint32(ends[1])].Size).To(BeZero())
+			})
+
+			It(
+				"Should stop at a channel that refuses, and delete the rest in the same "+
+					"call again",
+				func(ctx SpecContext) {
+					chs := createMany(ctx, node.DB, channelSvc, 2*framer.DeleteSize+1)
+					keys := channel.KeysFromChannels(chs)
+					first, held := chs[0], chs[framer.DeleteSize]
+					last := chs[2*framer.DeleteSize]
+					for _, ch := range []channel.Channel{first, held, last} {
+						write(ctx, ch, 20)
+					}
+					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Start:          10 * telem.SecondTS,
+						Keys:           channel.Keys{held.Key()},
+						ControlSubject: testSubject,
+					}))
+					record(w, 10, held.Key())
+					err := framerSvc.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)
+					Expect(err).To(MatchError(validate.ErrValidation))
+					Expect(MustBeOK(channel.ErrorKey(err))).To(Equal(held.Key()))
+					Expect(stored(ctx, first)).To(BeEmpty())
+					Expect(stored(ctx, held)).To(Equal([]float32{4, 5, 6, 1, 2, 3}))
+					Expect(stored(ctx, last)).To(Equal([]float32{1, 2, 3}))
+					Expect(w.Close()).To(Succeed())
+					Expect(framerSvc.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).
+						To(Succeed())
+					Expect(stored(ctx, held)).To(BeEmpty())
+					Expect(stored(ctx, last)).To(BeEmpty())
+				},
+			)
+		})
+
 		It("Should refuse a time range that ends before it starts", func(
 			ctx SpecContext,
 		) {
@@ -797,3 +891,14 @@ var _ = Describe("Service", func() {
 		})
 	})
 })
+
+// clocksAsked holds the clocks of each delete in storage, and lets none be cut.
+type clocksAsked struct{ deletes [][]cesium.ChannelKey }
+
+func (c *clocksAsked) Unheld(
+	_ context.Context,
+	clocks []cesium.ChannelKey,
+) ([]cesium.ChannelKey, error) {
+	c.deletes = append(c.deletes, clocks)
+	return nil, nil
+}

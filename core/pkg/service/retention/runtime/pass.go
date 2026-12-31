@@ -18,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -26,13 +27,8 @@ import (
 	"go.uber.org/zap"
 )
 
-const (
-	// interval is the time between two passes.
-	interval = telem.Hour
-	// deleteSize is the most channels that one delete takes, so that a delete never
-	// holds up a writer for long.
-	deleteSize = 500
-)
+// interval is the time between two passes.
+const interval = telem.Hour
 
 // Run makes a pass at once and then each hour until ctx ends, then returns nil. A pass
 // that fails logs its error, and the next one tries again.
@@ -378,7 +374,7 @@ func (s *Service) deleteAll(
 			return err
 		}
 		res.waitsFor = lo.Uniq(append(res.waitsFor, waitsFor...))
-		for _, chunk := range lo.Chunk(b.channels, deleteSize) {
+		for _, chunk := range lo.Chunk(b.channels, framer.DeleteSize) {
 			chunk, deletes, err := s.left(ctx, res.plan, chunk, b.deletes, now)
 			if err != nil {
 				return err
