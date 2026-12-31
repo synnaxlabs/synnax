@@ -142,6 +142,20 @@ describe("block", () => {
       ]);
     });
 
+    it("should keep the unit of a cut series", () => {
+      const ts = createIndex(500n, 1, Number(span.milliseconds) + 1);
+      const unit = { unitKey: 2, unit: "V", targetUnit: "psi" };
+      const values = new Series({
+        data: new Float32Array([1, 2]),
+        alignment: 500n,
+        timeRange: ts.timeRange,
+        ...unit,
+      });
+      const parts = [...cacheBlock.split([values], [ts]).values()];
+      expect(parts).toHaveLength(2);
+      parts.forEach((p) => expect(p.series[0]).toMatchObject(unit));
+    });
+
     it("should give each block of a cut series its own buffer", () => {
       const edge = Number(span.milliseconds);
       const ts = createIndex(500n, 1, edge + 1);
