@@ -81,8 +81,9 @@ var _ = Describe("Cast upgrade", func() {
     g := series i64 ms([1s, 2s])
     h := series f32([])
     j := series i64(raw)
+    k := series u64 ms(raw)
     return i64(a[1]) + i64(b[0]) + c[0] + i64(d[0]) + i64(e[0]) + i64(g[0]) +
-        len(h) + j[0]
+        len(h) + j[0] + i64(k[1])
 }`}, nil)
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceOf(ctx, n, arcs[0])).ToNot(ContainSubstring(":= series"))

@@ -11,7 +11,9 @@ topic: Arc
   dropped a unit, the Core also adds a warning status with the Arc and the line. To run
   a flow at a rate, use `time.interval(10hz)`. Change Arc text that you keep outside
   Synnax.
-- A cast between a series of one number type and another, such as `series f64(xs)` of
-  `i64` elements, did not convert the elements, so most values were wrong. The Core
-  keeps the cast and adds a warning status, and the Arc does not compile until you
-  remove it.
+- A cast from a series of one number type to another did not convert the elements: it
+  read their bytes as the other type. From signed to unsigned integers of one size, and
+  back, the values were right for the numbers that both types hold, and the Core writes
+  a loop with the same values. For other types, such as `series f64(xs)` of `i64`
+  elements, most values were wrong. The Core keeps such a cast and adds a warning
+  status, and the Arc does not compile until you remove it.

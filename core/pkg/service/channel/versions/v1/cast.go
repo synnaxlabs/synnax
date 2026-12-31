@@ -46,9 +46,9 @@ func (c Cast) report(where, at string) (message, description string) {
 	if c.NewText == "" {
 		return "Kept a cast that Arc no longer has", fmt.Sprintf(
 			"%s holds %s at %s. The cast did not convert the elements: it read their "+
-				"bytes as the other type. Arc no longer does this, no text gives the "+
-				"same value, and the Arc does not compile with the cast. Write the "+
-				"value that you need there.",
+				"bytes as the other type. Arc no longer does this, and the "+
+				"upgrade has no text with the same value. The Arc does not compile "+
+				"with the cast. Write the value that you need there.",
 			where, c.Text, at,
 		)
 	}
@@ -72,7 +72,8 @@ func (c Cast) report(where, at string) (message, description string) {
 // refuses, to a text with the value that it had: a cast from a rate to a time span, and
 // a cast to a series. `i64 ms(rate)` becomes `i64 ms(i64(rate))`, which keeps the
 // number of the rate. Each Result has the casts to warn about in Casts: the ones that
-// dropped a unit, and the ones that no text replaces, which it keeps. It runs after the
+// dropped a unit, and the ones that it cannot replace, which it keeps. It runs after
+// the
 // dash pass.
 type Casts struct {
 	// Renames binds each name of the text to one channel.
@@ -98,14 +99,24 @@ func (c Casts) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) 
 			continue
 		}
 		w := newCastWriter(src.Text, a.Shift)
+		loops := newCastLoops(src, a, c.Renames)
 		var (
-			edits  []text.Edit
-			warned []Cast
+			// before holds the loops, which stand before the statement of their cast.
+			before, edits []text.Edit
+			warned        []Cast
 			// first holds the position in edits of the first edit of each of warned.
 			first []int
 		)
 		for _, cast := range a.Casts {
-			own, warning := w.rewrite(cast)
+			var own []text.Edit
+			loop, name, element, looped := loops.write(w, cast)
+			warning := (*Cast)(nil)
+			if looped {
+				before = append(before, loop)
+				own, warning = w.replace(cast, name, element)
+			} else {
+				own, warning = w.rewrite(cast)
+			}
 			if warning != nil {
 				warned = append(warned, *warning)
 				first = append(first, len(edits))
@@ -114,11 +125,11 @@ func (c Casts) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) 
 		}
 		// The rewrite of a cast holds the rewrite of each cast in its operand.
 		for j := range warned {
-			if warned[j].NewText != "" {
+			if warned[j].NewText == warned[j].Text {
 				warned[j].NewText = w.within(warned[j], edits[first[j]:])
 			}
 		}
-		results[i].Text = text.Rewrite(src.Text, joined(edits))
+		results[i].Text = text.Rewrite(src.Text, joined(append(before, edits...)))
 		results[i].Casts = warned
 	}
 	return results, nil
@@ -193,11 +204,31 @@ func (w castWriter) rewrite(cast expression.Cast) ([]text.Edit, *Cast) {
 		start, end := w.span(cast.AST)
 		return nil, w.at(start, Cast{Text: string(w.runes[start:end])})
 	}
+	if untyped && from.Unit != nil && to.Unit != nil &&
+		types.UnitsConvertible(from.Unit, to.Unit) {
+		return w.literals(to, cast.AST), nil
+	}
 	edits := w.scale(cast, untyped)
 	if !drops(from.Unit, to.Unit) {
 		return edits, nil
 	}
 	return edits, w.warning(cast)
+}
+
+// replace returns the edit that writes name, the series that a loop fills with element,
+// in the place of cast, and the warning about cast, or nil for none.
+func (w castWriter) replace(
+	cast expression.Cast,
+	name, element string,
+) ([]text.Edit, *Cast) {
+	start, end := w.span(cast.AST)
+	edits := []text.Edit{{Start: start, End: end, Text: name}}
+	if !drops(cast.Source.Unwrap().Unit, cast.Target.Unwrap().Unit) {
+		return edits, nil
+	}
+	warning := w.warning(cast)
+	warning.NewText = element + " for each element"
+	return edits, warning
 }
 
 // drops reports whether a value in from loses its unit on the way to to.
@@ -244,6 +275,56 @@ func (w castWriter) elements(
 		edits = append(edits, w.wrap(elem, casts...)...)
 	}
 	return append(edits, text.Edit{Start: stop, End: end})
+}
+
+// literals returns the edits that take away the cast of a series of literals, and give
+// its number type and its unit to the literals. A v0.62 Core converted each one.
+func (w castWriter) literals(
+	to types.Type,
+	cast parser.ITypeCastContext,
+) []text.Edit {
+	start, end := w.span(cast)
+	operand, stop := w.span(cast.Expression())
+	var open, shut string
+	if parser.GetPrimaryExpression(cast.Expression()) == nil {
+		open, shut = "(", ")"
+	}
+	edits := []text.Edit{{Start: start, End: operand, Text: open}}
+	var walk func(antlr.Tree)
+	walk = func(node antlr.Tree) {
+		switch n := node.(type) {
+		case parser.ISeriesLiteralContext:
+			if n.ExpressionList() == nil {
+				return
+			}
+			for _, elem := range n.ExpressionList().AllExpression() {
+				target := unitless(to)
+				if hasUnit(elem) {
+					target = to.String()
+				}
+				edits = append(edits, w.wrap(elem, target)...)
+			}
+			return
+		case parser.INumericLiteralContext:
+			if hasUnit(n) {
+				edits = append(edits, w.wrap(n, to.String())...)
+			}
+			return
+		}
+		for _, child := range node.GetChildren() {
+			walk(child)
+		}
+	}
+	walk(cast.Expression())
+	return append(edits, text.Edit{Start: stop, End: end, Text: shut})
+}
+
+// hasUnit reports whether a number under node has a unit.
+func hasUnit(node antlr.Tree) bool {
+	if n, ok := node.(parser.INumericLiteralContext); ok {
+		return n.IDENTIFIER() != nil
+	}
+	return slices.ContainsFunc(node.GetChildren(), hasUnit)
 }
 
 // scale returns the edits that write the cast of a series as an operation with a 1 in

@@ -108,9 +108,156 @@ var _ = Describe("Casts", func() {
 			"(raw * 2)[1]"),
 		Entry("an expression of literals", "series f64([1, 2] * 2)",
 			"(([1, 2] * 2) * f64(1))"),
-		Entry("an expression of literals with a unit", "series f64 ms([1s, 2s] / 2)",
-			"(([1s, 2s] / 2) / f64 s(1) * f64 ms(1))", "s>ms"),
+		Entry("an expression of literals in the same dimension",
+			"series f64 ms([1s, 2s] / 2)", "([f64 ms(1s), f64 ms(2s)] / 2)"),
+		Entry("an expression of literals with a unit outside the series",
+			"series i64 ms([1, 2] * 2s + 1ms)",
+			"([i64(1), i64(2)] * i64 ms(2s) + i64 ms(1ms))"),
+		Entry("an expression of literals in another dimension",
+			"series f64 ms([1hz, 2hz] / 2)",
+			"(([1hz, 2hz] / 2) / f64 hz(1) * f64 ms(1))", "hz>ms"),
 	)
+
+	DescribeTable("Should write a loop for a cast to the other sign",
+		func(ctx SpecContext, before, expr, loops, expected string, dropped ...string) {
+			program := func(lines, last string) string {
+				return "func f() f64 {\n" + before + lines + "    " + last + "\n}"
+			}
+			res := rewrite(
+				ctx, v1.Source{Text: program("", expr), Form: v1.FormProgram},
+			)
+			Expect(res.Text).To(Equal(program(loops, expected)))
+			Expect(units(res.Casts)).To(Equal(append([]string{}, dropped...)))
+			again := rewrite(ctx, v1.Source{Text: res.Text, Form: v1.FormProgram})
+			Expect(again).To(Equal(v1.Result{Text: res.Text, Parsed: true}))
+		},
+		Entry("a series", "    a series i64 := [3, -4]\n", "t := series u64(a)",
+			"    cast_in := a\n"+
+				"    cast_out := [u64(0), 0][0:len(cast_in)]\n"+
+				"    for cast_i, cast_v := cast_in {\n"+
+				"        cast_out[cast_i] = u64(cast_v)\n"+
+				"    }\n",
+			"t := cast_out"),
+		Entry("a series with a unit that the cast drops",
+			"    a series u8 s := [3s, 201s]\n", "return f64(series i8 ms(a * 1)[1])",
+			"    cast_in := a * 1\n"+
+				"    cast_out := [i8 ms(0), 0][0:len(cast_in)]\n"+
+				"    for cast_i, cast_v := cast_in {\n"+
+				"        cast_out[cast_i] = i8 ms(i8(cast_v))\n"+
+				"    }\n",
+			"return f64(cast_out[1])", "s>ms"),
+		Entry("two casts beside names that the text has",
+			"    cast_in series i16 := [3]\n",
+			"return f64(series u16(cast_in)[0]) + f64(series u16(cast_in)[0])",
+			"    cast_in_2 := cast_in\n"+
+				"    cast_out := [u16(0)][0:len(cast_in_2)]\n"+
+				"    for cast_i, cast_v := cast_in_2 {\n"+
+				"        cast_out[cast_i] = u16(cast_v)\n"+
+				"    }\n"+
+				"    cast_in_3 := cast_in\n"+
+				"    cast_out_2 := [u16(0)][0:len(cast_in_3)]\n"+
+				"    for cast_i_2, cast_v_2 := cast_in_3 {\n"+
+				"        cast_out_2[cast_i_2] = u16(cast_v_2)\n"+
+				"    }\n",
+			"return f64(cast_out[0]) + f64(cast_out_2[0])"),
+		Entry("a condition that can skip a name", "    a series i32 := [3]\n",
+			"if len(a) > 0 and series u32(a)[0] > 2 { return 1.0 }",
+			"    cast_in := a\n"+
+				"    cast_out := [u32(0)][0:len(cast_in)]\n"+
+				"    for cast_i, cast_v := cast_in {\n"+
+				"        cast_out[cast_i] = u32(cast_v)\n"+
+				"    }\n",
+			"if len(a) > 0 and cast_out[0] > 2 { return 1.0 }"),
+	)
+
+	It("Should write a loop in a calculation", func(ctx SpecContext) {
+		res := rewrite(ctx, v1.Source{
+			Text: "a series u8 := [201]\nreturn f64(series i8(a)[0])",
+			Form: v1.FormCalculation,
+		})
+		Expect(res).To(Equal(v1.Result{
+			Text: "a series u8 := [201]\ncast_in := a\n" +
+				"cast_out := [i8(0)][0:len(cast_in)]\n" +
+				"for cast_i, cast_v := cast_in {\n    cast_out[cast_i] = i8(cast_v)\n" +
+				"}\nreturn f64(cast_out[0])",
+			Parsed: true,
+		}))
+	})
+
+	DescribeTable("Should keep a cast to the other sign that a loop could change",
+		func(ctx SpecContext, src v1.Source, kept string) {
+			res := rewrite(ctx, src)
+			Expect(res.Text).To(Equal(src.Text))
+			Expect(res.Casts).To(HaveLen(1))
+			Expect(res.Casts[0].Text).To(Equal(kept))
+			Expect(res.Casts[0].NewText).To(BeEmpty())
+		},
+		Entry("in the condition of a loop", v1.Source{
+			Form: v1.FormProgram,
+			Text: "func f() {\n    a series i64 := [3]\n" +
+				"    for series u64(a)[0] > 0 { a[0] = 0 }\n}",
+		}, "series u64(a)"),
+		Entry("an operand that a condition can skip", v1.Source{
+			Form: v1.FormProgram,
+			Text: "func f() {\n    a series i64 := [3]\n    n := 0\n" +
+				"    if n > 0 or series u64(a / n)[0] > 0 { n = 1 }\n}",
+		}, "series u64(a / n)"),
+		Entry("in an else if", v1.Source{
+			Form: v1.FormProgram,
+			Text: "func f() {\n    a series i64 := [3]\n    n := 0\n" +
+				"    if n > 0 { n = 1 } else if series u64(a / n)[0] > 0 { n = 2 }\n}",
+		}, "series u64(a / n)"),
+		Entry("after a call that can change the operand", v1.Source{
+			Form: v1.FormProgram,
+			Text: "func g(s series i64) u64 {\n    s[0] = 1\n    return 2\n}\n" +
+				"func f() {\n    a series i64 := [3]\n" +
+				"    n := g(a) + series u64(a)[0]\n}",
+		}, "series u64(a)"),
+		Entry("a call that can change what stands before it", v1.Source{
+			Form: v1.FormProgram,
+			Text: "func g(s series i64) series i64 {\n    s[0] = 1\n    return s\n}\n" +
+				"func f() {\n    a series i64 := [3]\n" +
+				"    n := u64(a[0]) + series u64(g(a))[0]\n}",
+		}, "series u64(g(a))"),
+		Entry("in a module, whose functions can get a longer series", v1.Source{
+			Form: v1.FormModule,
+			Text: "func f(a series i64) u64 {\n    return series u64(a)[0]\n}",
+		}, "series u64(a)"),
+		Entry("in a graph function with a series input", v1.Source{
+			Form:     v1.FormBody,
+			Function: "f",
+			Text:     "{\n    return series u64(a)[0]\n}",
+			Inputs:   types.Params{{Name: "a", Type: types.Series(types.I64())}},
+			Outputs:  types.Params{{Name: "output", Type: types.U64()}},
+		}, "series u64(a)"),
+		Entry("in a program with a module of another text", v1.Source{
+			Form: v1.FormProgram,
+			Text: "import other\nfunc f() u64 {\n    a series i64 := other.make()\n" +
+				"    return series u64(a)[0]\n}",
+		}, "series u64(a)"),
+	)
+
+	It("Should warn about a loop that dropped a unit", func(ctx SpecContext) {
+		res := rewrite(ctx, v1.Source{
+			Form: v1.FormProgram,
+			Text: "func f() {\n    a series i64 hz := [10hz]\n    b := series u64 ms(a)\n}",
+		})
+		Expect(res.Casts).To(Equal([]v1.Cast{{
+			Text: "series u64 ms(a)", NewText: "u64 ms(u64(cast_v)) for each element",
+			From: "hz", To: "ms", Rate: true, Line: 3, Column: 9,
+		}}))
+	})
+
+	It("Should keep a cast of a cast that it must keep in its place", func(
+		ctx SpecContext,
+	) {
+		res := rewrite(ctx, v1.Source{
+			Form: v1.FormProgram,
+			Text: "func f() {\n    a series i8 := [3]\n    b := series i8(series u8(a))\n}",
+		})
+		Expect(res.Casts).To(HaveLen(1))
+		Expect(res.Casts[0].Text).To(Equal("series i8(series u8(a))"))
+	})
 
 	DescribeTable("Should keep and warn about a cast that no text replaces",
 		func(ctx SpecContext, expr string) {
@@ -122,7 +269,7 @@ var _ = Describe("Casts", func() {
 		},
 		Entry("a series of integers to floats", "series f64(raw)"),
 		Entry("a series of floats to integers", "series i64 ms(slows)"),
-		Entry("a series to the unsigned type", "series u64(raw)"),
+		Entry("a series to a wider type", "series i32(raw)"),
 		Entry("a series to a number", "f64(raw)"),
 		Entry("a number to a series", "series i64(rate)"),
 	)
@@ -216,8 +363,9 @@ var _ = Describe("Casts", func() {
 			v1.Cast{Text: "series f64(xs)"},
 			"Kept a cast that Arc no longer has",
 			"did not convert the elements: it read their bytes as the other type. "+
-				"Arc no longer does this, no text gives the same value, and the Arc "+
-				"does not compile with the cast. Write the value that you need there."),
+				"Arc no longer does this, and the upgrade has no text with the same "+
+				"value. The Arc does not compile with the cast. Write the value that "+
+				"you need there."),
 	)
 
 	It("Should rewrite a calculation, whose first line moves", func(ctx SpecContext) {
