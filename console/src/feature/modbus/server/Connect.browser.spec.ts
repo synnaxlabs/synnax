@@ -20,6 +20,7 @@ import { describe, expect, it } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
 import { expectNarrowPort } from "@/platform/address/testutil";
+import { Device } from "@/platform/device";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { answerNextCommand, commitFieldInput } from "@/platform/task/testutil";
 import { openSection } from "@/testutil";
@@ -140,8 +141,8 @@ describe("Modbus.Server.useConnectModal", () => {
     });
   });
 
-  it("should write only the changed fields of an existing server", async () => {
-    const { server, scan } = await createServer();
+  it("should rename an existing server with no test, and write nothing else", async () => {
+    const { server } = await createServer();
     const { result } = await renderModalOpener(
       Modbus.Server.useConnectModal,
       [{ deviceKey: server.key }],
@@ -151,7 +152,7 @@ describe("Modbus.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByDisplayValue(server.name), {
       target: { value: name },
     });
-    await testAndSubmit(scan);
+    pressSubmit();
     expect(await result()).toBe(server.key);
     const stored = await client.modbus.servers.retrieve({ key: server.key });
     expect(stored.name).toBe(name);

@@ -210,7 +210,7 @@ describe("Notifications.useForward", () => {
   ])("should not notify a reply of the %s scanner", async (_, scanType, connect) => {
     const r = await client.racks.create({
       name: uniqueName("rack"),
-      integrations: ["kafka"],
+      integrations: ["kafka", "logix"],
     });
     await connect(r.key);
     const create = async (type: string, internal: boolean): Promise<task.Task> =>

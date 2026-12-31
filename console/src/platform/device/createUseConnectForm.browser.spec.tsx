@@ -12,6 +12,7 @@ import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Flux } from "@synnaxlabs/pluto";
+import { deep } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import * as z from "zod";
@@ -29,6 +30,8 @@ const schema = z.object({
 });
 
 type Values = z.infer<typeof schema>;
+
+const PATH = deep.path<Values>();
 
 const NEW: Values = { key: "new", name: "", rack: 0, host: "" };
 
@@ -68,7 +71,7 @@ const open = async (test: Test, { stored = false }: { stored?: boolean } = {}) =
         namePlaceholder="Device name"
         onCancel={() => props.close()}
       >
-        <Form.TextField path="host" label="Host" />
+        <Form.TextField path={PATH.host} label="Host" />
       </Device.ConnectForm>
     );
   };
@@ -179,8 +182,10 @@ describe("createUseConnectForm", () => {
 
   it("should save nothing when the connection changes during the test", async () => {
     const { promise, resolve } = Promise.withResolvers<void>();
-    const { save } = await open(vi.fn<Test>(async () => await promise));
+    const test = vi.fn<Test>(async () => await promise);
+    const { save } = await open(test);
     connect();
+    await waitFor(() => expect(test).toHaveBeenCalledOnce());
     type("Host", "10.0.0.2");
     resolve();
     expect(await screen.findByText(/^The connection changed/)).toBeTruthy();

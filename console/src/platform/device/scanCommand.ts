@@ -15,7 +15,7 @@ import {
   type task,
   type TimeSpan,
 } from "@synnaxlabs/client";
-import type { record } from "@synnaxlabs/x";
+import { errors, type record } from "@synnaxlabs/x";
 
 import { Secret } from "@/platform/secret";
 
@@ -45,7 +45,7 @@ const retrieveScanTask = async (
   try {
     return await client.tasks.retrieve({ type, rack, one: true });
   } catch (error) {
-    if (!NotFoundError.matches(error)) throw error;
+    if (!NotFoundError.matches(error)) throw errors.fromUnknown(error);
     throw new Error(
       "The Driver cannot do this yet. Restart it, or update it to the version of the Core.",
       { cause: error },

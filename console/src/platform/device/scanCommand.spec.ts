@@ -95,6 +95,9 @@ describe("testConnection", () => {
     });
     await expect(
       Device.testConnection(client, scanner, { args, timeout: TIMEOUT }),
-    ).rejects.toThrow("The server refused the connection.");
+    ).rejects.toMatchObject({
+      message: "Failed to connect to server",
+      description: "The server refused the connection.",
+    });
   });
 });
