@@ -1762,7 +1762,9 @@ TEST(CalculatorJoinTest, LeavesOutLiveSamplesInAUnitThatDoesNotConvert) {
     const auto frame = compute(7, 1, 1);
     EXPECT_EQ(joined_of(frame), std::vector<double>{7});
     for (size_t i = 0; i < frame.size(); i++)
-        if (frame.channels->at(i) == JOINED) EXPECT_EQ(frame.series->at(i).unit_key, 1);
+        if (frame.channels->at(i) == JOINED) {
+            EXPECT_EQ(frame.series->at(i).unit_key, 1);
+        }
     EXPECT_EQ(joined_of(compute(300, 2, 0)), std::vector<double>{7});
     // The first compute sends that nothing is wrong.
     ASSERT_EQ(heard->missing.size(), 2U);
