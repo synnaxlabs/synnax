@@ -127,7 +127,11 @@ const Scroller = ({ onResize }: { onResize: UseResizeHandler }): ReactElement =>
   );
 };
 
-const byTestId = (id: string): Element => page.getByTestId(id).element();
+const byTestId = (id: string): HTMLElement => {
+  const el = page.getByTestId(id).element();
+  if (!(el instanceof HTMLElement)) throw new Error(`${id} is not an HTML element`);
+  return el;
+};
 
 /**
  * Resolves after the next rendering update delivers resize observations to the
