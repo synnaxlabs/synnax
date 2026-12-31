@@ -22,11 +22,15 @@ FAKE_CACHE = """#!/usr/bin/env bash
 cat "$FAKE_DIR/cache" >> "$GITHUB_OUTPUT"
 """
 
-# Prints the rows of artifact page N from the file "page_N", and fails when the file
-# "api_fails" exists.
+# Prints the rows of artifact page N from the file "page_N", or the head of a run from
+# the file "built". It fails when the file "api_fails" exists.
 FAKE_GH_API = """#!/usr/bin/env bash
 echo "gh_api $*" >> "$FAKE_DIR/calls"
 [[ ! -f "$FAKE_DIR/api_fails" ]] || exit 1
+if [[ $1 == */runs/* ]]; then
+    cat "$FAKE_DIR/built"
+    exit
+fi
 page=${1##*page=}
 cat "$FAKE_DIR/page_$page" 2> /dev/null || true
 """
@@ -36,7 +40,7 @@ NO_RUN = 'SKIP_BUILD=false\nDRIVER_REF_RUN_ID={"linux":""}\n'
 FAKE_GH = """#!/usr/bin/env bash
 echo "gh $*" >> "$FAKE_DIR/calls"
 dir=${*: -1}
-echo binary > "$dir/synnax-driver-v1-linux"
+echo "binary $3" > "$dir/synnax-driver-v1-linux"
 """
 
 FAKE_STRIP = """#!/usr/bin/env bash
@@ -59,6 +63,7 @@ class Checkout:
         (path / "calls").touch()
         (path / "cache").touch()
         init_repo(path)
+        self.built(self.commit("name"))
         self.output = path / "output"
         self.output.touch()
         self.env = stub_env(
@@ -75,6 +80,10 @@ class Checkout:
         git(self.path, "add", "task.proto")
         git(self.path, "commit", "--quiet", "--allow-empty", "--message", field)
         return git(self.path, "rev-parse", "HEAD")
+
+    def built(self, sha: str) -> None:
+        """Sets the commit that the run of the cache check built."""
+        (self.path / "built").write_text(sha)
 
     def run(self) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -112,10 +121,26 @@ class TestPreviewDriver:
         assert download.startswith(
             "gh run download 41 --repo synnaxlabs/synnax --name synnax-driver-linux"
         )
-        assert checkout.driver().read_text() == "binary\n"
+        assert checkout.driver().read_text() == "binary 41\n"
         assert os.access(checkout.driver(), os.X_OK)
         assert "strip core/pkg/driver/assets/driver" in checkout.calls()
         assert "integration run 41" in checkout.output.read_text()
+
+    def test_should_refuse_the_same_driver_sources_with_another_protocol(
+        self, checkout: Checkout
+    ) -> None:
+        (checkout.path / "cache").write_text(
+            'SKIP_BUILD=false\nDRIVER_REF_RUN_ID={"linux":"41"}\n'
+        )
+        checkout.built(checkout.commit("name"))
+        sha = checkout.commit("handle")
+        (checkout.path / "page_1").write_text(
+            f"false gh-readonly-queue/main/pr-2 43 {sha}\n"
+        )
+        result = checkout.run()
+        assert result.returncode == 0, result.stderr
+        assert checkout.driver().read_text() == "binary 43\n"
+        assert "merge queue run 43" in checkout.output.read_text()
 
     def test_should_take_the_run_of_a_full_reuse(self, checkout: Checkout) -> None:
         (checkout.path / "cache").write_text("SKIP_BUILD=true\nREF_RUN_ID=42\n")

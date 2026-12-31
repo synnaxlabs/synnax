@@ -11,11 +11,12 @@
 
 # Puts a Linux Driver at core/pkg/driver/assets/driver for the preview Core to embed,
 # from an integration run, so the preview never builds one. It takes the run whose
-# Driver sources match GITHUB_HEAD_SHA, else the newest merge queue run whose .proto
-# files match the checkout. The Core refuses a message with a field it does not know,
-# which stops the Driver and then the Core. It writes to GITHUB_OUTPUT found=true or
-# found=false, and a note that says which run it took. When no run fits, it puts no
-# Driver and exits 0, so the preview deploys without devices.
+# Driver sources match GITHUB_HEAD_SHA, else the newest merge queue run. It takes only a
+# Driver whose .proto files match the checkout, which the Core is built from: the Core
+# refuses a message with a field it does not know, which stops the Driver and then the
+# Core. It writes to GITHUB_OUTPUT found=true or found=false, and a note that says which
+# run it took. When no run fits, it puts no Driver and exits 0, so the preview deploys
+# without devices.
 
 set -euo pipefail
 
@@ -53,6 +54,17 @@ if grep -qx "SKIP_BUILD=true" "$out"; then
     run=$(sed -n 's/^REF_RUN_ID=//p' "$out")
 else
     run=$(sed -n 's/^DRIVER_REF_RUN_ID=//p' "$out" | jq -r '.linux // empty')
+fi
+
+# CI builds a Driver only for a merge group or a dispatch, never for a pull_request
+# event, so the head of a run is the commit it built.
+if [[ -n $run ]]; then
+    sha=$("$(dirname "$0")/gh_api.sh" "repos/$GITHUB_REPOSITORY/actions/runs/$run" \
+        --jq .head_sha || true)
+    if [[ -z $sha ]] || ! same_protocol "$sha"; then
+        echo "the Driver of run $run does not fit this Core" >&2
+        run=
+    fi
 fi
 
 if [[ -n $run ]]; then
