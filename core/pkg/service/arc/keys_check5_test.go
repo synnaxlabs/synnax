@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/set"
@@ -152,9 +153,7 @@ var _ = Describe("Compile keys check 5", Ordered, ContinueOnFailure, func() {
 			Virtual:  true,
 			DataType: telem.Float64T,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &gone)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &gone)
 		key := createGraph(ctx, "kc5_gone", float64(gone.Key()), float64(gone.Key()))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Delete(ctx, gone.Key(), false)
@@ -180,9 +179,7 @@ var _ = Describe("Compile keys check 5", Ordered, ContinueOnFailure, func() {
 		ctx SpecContext,
 	) {
 		w := channel.Channel{Name: "kc5_w", Virtual: true, DataType: telem.Float64T}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &w)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &w)
 		key := createText(
 			ctx,
 			"kc5_w",

@@ -102,40 +102,32 @@ func legacyClientID(key string) string {
 const legacyMake = "mqtt"
 
 // DeviceMigration returns the migration that moves each MQTT device of legacy into the
-// broker table, under device.TypedKey of its key. Its password becomes a secret, its
-// CA file a file certificate, its client certificate and key a stored certificate, and
-// it keeps its status. A client certificate that cannot be read stays out of its
-// broker, with a report. A device whose properties do not decode or whose broker is
-// invalid is dropped. The bound fields of the read, write, and edge tasks of a device
-// become the reads, writes, and edge commands of its broker. Each device then leaves
+// broker table, under device.TypedKey of its key. Its password becomes a secret, its CA
+// file a file certificate, its client certificate and key a stored certificate, and it
+// keeps its status. A client certificate that cannot be read stays out of its broker,
+// with a report. A device whose properties do not decode or whose broker is invalid is
+// dropped. The channels that the properties of a device store fill the entries of its
+// tasks that hold none, also when the device is dropped. Each device then leaves
 // legacy, and a task config whose device did not move loses its broker. A device that
 // already has a broker is skipped.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_mqtt_typed_brokers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var rows []device.Device
-			if err := gorp.BindValues(
-				legacy.NewRetrieve().
-					Where(gorp.Match[device.Key, *device.Device](func(
-						_ gorp.Context,
-						d *device.Device,
-					) (bool, error) {
-						return strings.EqualFold(d.Make, legacyMake), nil
-					})),
-				&rows,
-			).Exec(ctx, tx); err != nil {
+			rows, err := legacyBrokers(ctx, tx, legacy)
+			if err != nil {
 				return err
 			}
-			bs, err := s.taskBindings(ctx, tx)
+			f, err := s.newChannelFiller(ctx, tx, ins, rows)
 			if err != nil {
+				return err
+			}
+			if err = s.fillTasks(ctx, tx, f); err != nil {
 				return err
 			}
 			var renames device.Renames
 			for _, d := range rows {
-				m := move{
-					svc: s, tx: tx, ins: ins, d: d, bindings: bs, renames: &renames,
-				}
+				m := move{svc: s, tx: tx, ins: ins, d: d, renames: &renames}
 				if err := m.run(ctx); err != nil {
 					return err
 				}
@@ -149,6 +141,36 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 			return s.clearMissingBrokers(ctx, tx, ins)
 		},
 	)
+}
+
+// legacyBrokers returns the devices of legacy that are MQTT brokers.
+func legacyBrokers(
+	ctx context.Context,
+	tx gorp.Tx,
+	legacy *device.Service,
+) ([]device.Device, error) {
+	var rows []device.Device
+	err := gorp.BindValues(
+		legacy.NewRetrieve().
+			Where(gorp.Match[device.Key, *device.Device](func(
+				_ gorp.Context,
+				d *device.Device,
+			) (bool, error) {
+				return strings.EqualFold(d.Make, legacyMake), nil
+			})),
+		&rows,
+	).Exec(ctx, tx)
+	return rows, err
+}
+
+// retrieveAll returns the stored entries of type E.
+func retrieveAll[E gorp.Entry[uuid.UUID]](
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]E, error) {
+	var out []E
+	err := gorp.NewRetrieve[uuid.UUID, E]().Entries(&out).Exec(ctx, tx)
+	return out, err
 }
 
 // clearMissingBrokers clears the broker of each stored read, write, and edge config
@@ -224,14 +246,13 @@ func clearMissing[E gorp.Entry[uuid.UUID]](
 }
 
 type move struct {
-	svc      *Service
-	tx       gorp.Tx
-	ins      alamos.Instrumentation
-	d        device.Device
-	bindings map[broker.Key]*bindings
-	renames  *device.Renames
-	secrets  []secret.Key
-	certs    []certificate.Key
+	svc     *Service
+	tx      gorp.Tx
+	ins     alamos.Instrumentation
+	d       device.Device
+	renames *device.Renames
+	secrets []secret.Key
+	certs   []certificate.Key
 }
 
 func (m *move) run(ctx context.Context) error {
@@ -250,11 +271,6 @@ func (m *move) run(ctx context.Context) error {
 		return m.dropDevice(ctx, err)
 	}
 	next := m.newBroker(key, p)
-	b, err := m.bindingsOf(ctx, key)
-	if err != nil {
-		return err
-	}
-	next.Reads, next.Writes, next.EdgeCommands = b.reads, b.writes, b.edge
 	if next.Group, err = device.KeepGroup(
 		ctx, m.tx, m.ins, m.d, resource.TypeMqttBroker, next.Rack.ResourceID(),
 	); err != nil {
@@ -325,7 +341,7 @@ func (m *move) discard(ctx context.Context, err error) error {
 }
 
 func (m *move) dropDevice(ctx context.Context, reason error) error {
-	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason.Error())
+	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason)
 }
 
 // reportClientCertificate reports that b has no client certificate when p names one.

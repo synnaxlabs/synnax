@@ -394,6 +394,73 @@ describe("a drop of channels on a table", () => {
       });
     });
 
+    describe("a merged cell", () => {
+      const merged = (rows: Content[][], ...keys: string[]): table.Table => {
+        const t = tableOf(rows);
+        for (const cell of t.rows.flatMap(({ cells }) => cells))
+          if (keys.includes(cell.key)) cell.merge = "m";
+        return t;
+      };
+      const EMPTY = [TEXT, TEXT, TEXT];
+
+      it("should take one channel, also with the pointer on its far end", () => {
+        const t = merged([EMPTY, EMPTY], "b1", "c1");
+        expect(shown(drop(t, [PRESSURE, FLOW], "c1"))).toEqual([
+          ["pressure", "readout 1", ""],
+          ["flow", "readout 3", ""],
+        ]);
+      });
+
+      it("should be passed by the next channel when it is tall", () => {
+        const t = merged([EMPTY, EMPTY, EMPTY], "b1", "b2");
+        expect(shown(drop(t, [PRESSURE, FLOW], "b2"))).toEqual([
+          ["pressure", "readout 1", ""],
+          ["", "", ""],
+          ["flow", "readout 3", ""],
+        ]);
+      });
+
+      it("should not take a name in a cell that it covers", () => {
+        const t = merged([EMPTY, EMPTY], "a1", "a2");
+        expect(shown(drop(t, [PRESSURE, FLOW], "b1"))).toEqual([
+          ["pressure", "readout 1", ""],
+          ["", "readout 3", ""],
+        ]);
+      });
+
+      it("should take the channel when it fills the first two columns", () => {
+        const t = merged([EMPTY, [NOTE, NOTE, TEXT]], "a1", "b1");
+        expect(shown(drop(t, [PRESSURE], "a1"))).toEqual([
+          ["readout 1", "", ""],
+          ["Note", "Note", ""],
+        ]);
+      });
+
+      it("should leave the channel in the first column when it is beside it", () => {
+        const t = merged([[NOTE, NOTE, TEXT], EMPTY, EMPTY], "b1", "b2");
+        expect(shown(drop(t, [PRESSURE], "a2"))).toEqual([
+          ["Note", "Note", ""],
+          ["readout 1", "", ""],
+          ["", "", ""],
+        ]);
+      });
+
+      it("should take the name of a channel beside it", () => {
+        const t = merged([EMPTY], "a1", "b1");
+        expect(shown(drop(t, [PRESSURE], "c1"))).toEqual([
+          ["pressure", "", "readout 1"],
+        ]);
+      });
+
+      it("should widen only by what all of it lacks", () => {
+        const t = merged([[NOTE, TEXT, TEXT]], "b1", "c1");
+        for (const column of t.columns) column.size = 40;
+        const { columns } = drop(t, [VALVE_CMD, VALVE_STATE], "b1").next;
+        const { minWidth = 0 } = Table.Cell.REGISTRY.switch;
+        expect(columns.map(({ size }) => size)).toEqual([40, 40, minWidth - 40]);
+      });
+    });
+
     it("should widen a column that is too narrow for a control", () => {
       const t = tableOf([[NOTE, TEXT]]);
       const narrow = { ...t, columns: t.columns.map((c) => ({ ...c, size: 40 })) };

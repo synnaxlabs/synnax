@@ -24,7 +24,7 @@ func (s *State) moveClock(
 	clock uint32,
 	first telem.TimeStamp,
 ) (<-chan struct{}, error) {
-	if _, written := w.types[w.cfg.Clock]; written {
+	if _, written := w.keys[w.cfg.Clock]; written {
 		return nil, errors.Newf(
 			"state: writer of clock %d cannot move to another clock",
 			w.cfg.Clock,

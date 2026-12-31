@@ -23,6 +23,7 @@
 #include "x/cpp/thread/rt/rt.h"
 
 #include "driver/common/common.h"
+#include "driver/common/holders.h"
 #include "driver/common/sample_clock.h"
 #include "driver/common/write_task.h"
 #include "driver/ni/daqmx/sugared.h"
@@ -159,6 +160,8 @@ class Factory final : public task::Factory {
     std::shared_ptr<x::lib::Lazy<syscfg::SugaredAPI>> syscfg;
     std::shared_ptr<x::thread::rt::Manager> rt_manager;
     common::TimingConfig timing_cfg;
+    /// @brief the claims of the write tasks on their outputs.
+    common::OutputClaims outputs;
 
 public:
     /// @param rt_manager gives the loop thread of each clocked write task a real-time

@@ -223,7 +223,11 @@ func (s *Service) Unlink(
 	if err := s.oidc.NewWriter(tx).Delete(ctx, stored...); err != nil {
 		return struct{}{}, err
 	}
-	return struct{}{}, s.auth.NewWriter(tx).RevokeCredential(ctx, stored...)
+	return struct{}{}, s.auth.NewWriter(tx).RevokeCredential(
+		ctx,
+		auth.EndReasonRevoked,
+		stored...,
+	)
 }
 
 // LogOut ends every session that logins through the account of a provider's logout
@@ -232,7 +236,7 @@ func (s *Service) Unlink(
 // token that was used before.
 func (s *Service) LogOut(ctx context.Context, token string) error {
 	return s.oidc.LogOut(ctx, token, func(tx gorp.Tx, link oidc.LinkKey) error {
-		return s.auth.NewWriter(tx).RevokeCredential(ctx, link)
+		return s.auth.NewWriter(tx).RevokeCredential(ctx, auth.EndReasonRevoked, link)
 	})
 }
 

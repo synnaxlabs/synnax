@@ -66,6 +66,13 @@ func openExport(b *testing.B, samples int) (apiframer.ReadResponse, func()) {
 		) ([]telem.DataType, error) {
 			return layer.Channel.DataTypes(ctx, key, telem.TimeRangeMax)
 		},
+		MixedUnits: func(
+			ctx context.Context,
+			ch svcchannel.Channel,
+			ranges []telem.TimeRange,
+		) ([]string, error) {
+			return layer.Framer.MixedUnits(ctx, svcframer.UnitSelection{}, ch, ranges)
+		},
 		Name: func(_ context.Context, err error) error { return err },
 	}
 	return res, func() {

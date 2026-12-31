@@ -377,13 +377,8 @@ export const viewOf = (): string =>
 // React Flow zooms ten times as far for the same pinch step on macOS.
 const PINCH = navigator.userAgent.includes("Mac") ? 1 : 10;
 
-/**
- * zoomOut zooms the view out around a point, as a pinch does. The view opens fitted, so
- * a fit after it moves the view.
- * @returns the transform of the view after the zoom.
- */
-export const zoomOut = async (at: xy.XY, deltaY = 100): Promise<string> => {
-  const before = viewOf();
+/** pinchOut sends one step of a pinch that zooms the view out around a point. */
+export const pinchOut = async (at: xy.XY, deltaY = 100): Promise<void> =>
   await act(async () => {
     (document.elementFromPoint(at.x, at.y) ?? document.body).dispatchEvent(
       new WheelEvent("wheel", {
@@ -396,6 +391,15 @@ export const zoomOut = async (at: xy.XY, deltaY = 100): Promise<string> => {
       }),
     );
   });
+
+/**
+ * zoomOut zooms the view out around a point, as a pinch does. The view opens fitted, so
+ * a fit after it moves the view.
+ * @returns the transform of the view after the zoom.
+ */
+export const zoomOut = async (at: xy.XY, deltaY = 100): Promise<string> => {
+  const before = viewOf();
+  await pinchOut(at, deltaY);
   await waitFor(() => expect(viewOf()).not.toEqual(before));
   return viewOf();
 };

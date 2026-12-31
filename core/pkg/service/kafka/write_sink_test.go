@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -75,9 +76,7 @@ var _ = Describe("Write task with targets", func() {
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &ch)
 		return ch
 	}
 
@@ -142,9 +141,7 @@ var _ = Describe("Write task with targets", func() {
 			Virtual:  true,
 			RawKey:   channel.FreeKey,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &ch)
 		return ch
 	}
 
@@ -203,9 +200,7 @@ var _ = Describe("Write task with targets", func() {
 				DataType: telem.TimestampT,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &ch)
 			at := jsonMessage("At", nil, jsonField("at", "/at",
 				icd.TimestampJSONField{TimeFormat: payload.TimeFormatUnixNs},
 			))
@@ -424,9 +419,7 @@ var _ = Describe("Write task with targets", func() {
 				DataType: telem.Int32T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &ch)
 			dev := createCluster(ctx, clusterProperties())
 			topic := uniqueTopic()
 			t := start(ctx, kafka.WriteConfig{

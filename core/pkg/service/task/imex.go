@@ -64,15 +64,12 @@ func (s *Service) Export(
 			"no config store registered for task type %q", t.Type,
 		)
 	}
-	body, err := store.Export(ctx, snap, t.Key)
+	env := imex.Envelope{Version: store.Version(), Type: t.Type, Name: t.Name}
+	err = store.Export(ctx, snap, t.Key, &env)
 	if errors.Is(err, query.ErrNotFound) {
-		body, err = map[string]any{}, nil
+		err = env.Encode(map[string]any{})
 	}
 	if err != nil {
-		return imex.Envelope{}, err
-	}
-	env := imex.Envelope{Version: store.Version(), Type: t.Type, Name: t.Name}
-	if err := env.Encode(body); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil

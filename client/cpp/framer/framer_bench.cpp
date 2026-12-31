@@ -113,9 +113,11 @@ struct Rig {
     }
 };
 
-/// @brief the time from a write to the moment the streamer of the same client
-/// receives it, through the Core. One frame is in flight at a time.
-void BM_WriteToStream(benchmark::State &state) {
+/// @brief opens a rig on the channel count of state, then makes FRAMES writes in each
+/// repetition. It records the latency of step on each frame, and calls finish at the
+/// end of each repetition.
+template<typename Step, typename Finish>
+void measure(benchmark::State &state, const Step &step, const Finish &finish) {
     Rig rig;
     if (auto err = rig.open(static_cast<std::size_t>(state.range(0)))) {
         state.SkipWithError(err.message());
@@ -127,46 +129,13 @@ void BM_WriteToStream(benchmark::State &state) {
         for (int64_t i = 0; i < FRAMES; i++) {
             auto fr = rig.next();
             const auto start = std::chrono::steady_clock::now();
-            if (auto err = rig.writer.write(fr)) {
-                state.SkipWithError(err.message());
-                return;
-            }
-            if (auto err = rig.read_until(rig.last)) {
+            if (auto err = step(rig, fr)) {
                 state.SkipWithError(err.message());
                 return;
             }
             latency.record(std::chrono::steady_clock::now() - start);
         }
-        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() -
-                                                      begin;
-        state.SetIterationTime(elapsed.count());
-        latency.report(state);
-    }
-}
-
-/// @brief the time a write call takes while the writer streams frames back to back,
-/// as an acquisition loop calls it. The repetition ends at a commit, which waits for
-/// the Core to take the writes, since the Core can drop frames that the streamer does
-/// not read.
-void BM_Write(benchmark::State &state) {
-    Rig rig;
-    if (auto err = rig.open(static_cast<std::size_t>(state.range(0)))) {
-        state.SkipWithError(err.message());
-        return;
-    }
-    for (auto _: state) {
-        x::bench::Latency latency;
-        const auto begin = std::chrono::steady_clock::now();
-        for (int64_t i = 0; i < FRAMES; i++) {
-            auto fr = rig.next();
-            const auto start = std::chrono::steady_clock::now();
-            if (auto err = rig.writer.write(fr)) {
-                state.SkipWithError(err.message());
-                return;
-            }
-            latency.record(std::chrono::steady_clock::now() - start);
-        }
-        if (auto err = rig.writer.commit().second) {
+        if (auto err = finish(rig)) {
             state.SkipWithError(err.message());
             return;
         }
@@ -175,6 +144,31 @@ void BM_Write(benchmark::State &state) {
         state.SetIterationTime(elapsed.count());
         latency.report(state);
     }
+}
+
+/// @brief the time from a write to the moment the streamer of the same client
+/// receives it, through the Core. One frame is in flight at a time.
+void BM_WriteToStream(benchmark::State &state) {
+    measure(
+        state,
+        [](Rig &rig, x::telem::Frame &fr) {
+            if (auto err = rig.writer.write(fr)) return err;
+            return rig.read_until(rig.last);
+        },
+        [](Rig &) { return x::errors::NIL; }
+    );
+}
+
+/// @brief the time a write call takes while the writer streams frames back to back,
+/// as an acquisition loop calls it. The repetition ends at a commit, which waits for
+/// the Core to take the writes, since the Core can drop frames that the streamer does
+/// not read.
+void BM_Write(benchmark::State &state) {
+    measure(
+        state,
+        [](Rig &rig, x::telem::Frame &fr) { return rig.writer.write(fr); },
+        [](Rig &rig) { return rig.writer.commit().second; }
+    );
 }
 
 BENCHMARK(BM_WriteToStream)

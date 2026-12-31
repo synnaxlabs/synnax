@@ -13,9 +13,17 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Modal } from "@synnaxlabs/lyra/modal";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Fragment, type ReactElement, useState } from "react";
+import {
+  type CSSProperties,
+  Fragment,
+  type ReactElement,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { pressMatches, Search, useSearch } from "@/app/command/Search";
 import { collect, type Entry, matches, type Section } from "@/app/command/sections";
@@ -25,12 +33,27 @@ import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import { Panel } from "@/platform/panel";
 
+const TITLE = "Keyboard shortcuts";
+
+const ICON = <Icon.Keyboard.Command />;
+
+const MAX_COLUMNS = 3;
+
+// The lines of one column, so that three columns fit the window of a laptop.
+const COLUMN_LINES = 18;
+
+// A section takes two lines more than its entries: its heading and the space below it.
+const countColumns = (sections: Section[]): number => {
+  const lines = sections.reduce((sum, { entries }) => sum + entries.length + 2, 0);
+  return Math.min(Math.ceil(lines / COLUMN_LINES), MAX_COLUMNS);
+};
+
 const Bindings = ({ bindings }: Pick<Entry, "bindings">): ReactElement => (
   <Flex.Box x align="center" gap="small" className={CSS.BE("shortcut-sheet", "keys")}>
     {bindings.map((binding, i) => (
       <Fragment key={i}>
         {i > 0 && (
-          <Text.Text level="small" color={8} el="span">
+          <Text.Text level="small" color={8}>
             or
           </Text.Text>
         )}
@@ -40,13 +63,22 @@ const Bindings = ({ bindings }: Pick<Entry, "bindings">): ReactElement => (
   </Flex.Box>
 );
 
-const EntryRow = ({ entry }: { entry: Entry }): ReactElement => (
+interface EntryRowProps {
+  entry: Entry;
+  faded: boolean;
+}
+
+const EntryRow = ({ entry, faded }: EntryRowProps): ReactElement => (
   <Flex.Box
     x
     align="center"
     justify="between"
     gap="medium"
-    className={CSS.BE("shortcut-sheet", "entry")}
+    className={CSS.cls(
+      CSS.BE("shortcut-sheet", "entry"),
+      faded && CSS.BEM("shortcut-sheet", "entry", "faded"),
+    )}
+    aria-hidden={faded}
     data-command={entry.key}
   >
     <Text.Text level="small" color={10} className={CSS.BE("shortcut-sheet", "name")}>
@@ -56,78 +88,102 @@ const EntryRow = ({ entry }: { entry: Entry }): ReactElement => (
   </Flex.Box>
 );
 
-const SectionView = ({ section }: { section: Section }): ReactElement => (
-  <Flex.Box y gap="tiny" className={CSS.BE("shortcut-sheet", "section")}>
-    <Text.Text
-      level="small"
-      weight={500}
-      color={8}
-      className={CSS.BE("shortcut-sheet", "heading")}
-    >
-      {section.name}
-    </Text.Text>
-    {section.entries.map((entry) => (
-      <EntryRow key={entry.key} entry={entry} />
-    ))}
-  </Flex.Box>
-);
+interface SectionViewProps {
+  section: Section;
+  isMatch: (entry: Entry) => boolean;
+}
+
+const SectionView = ({ section, isMatch }: SectionViewProps): ReactElement => {
+  const faded = !section.entries.some(isMatch);
+  return (
+    <Flex.Box y empty className={CSS.BE("shortcut-sheet", "section")}>
+      <Text.Text
+        level="small"
+        weight={500}
+        color={8}
+        className={CSS.cls(
+          CSS.BE("shortcut-sheet", "heading"),
+          faded && CSS.BEM("shortcut-sheet", "heading", "faded"),
+        )}
+        aria-hidden={faded}
+      >
+        {section.name}
+      </Text.Text>
+      {section.entries.map((entry) => (
+        <EntryRow key={entry.key} entry={entry} faded={!isMatch(entry)} />
+      ))}
+    </Flex.Box>
+  );
+};
 
 const textsOf = ({ bindings }: Entry): string[] =>
   bindings.map((binding) => Shortcut.format(binding));
 
-const filter = (sections: Section[], term: string, keys: string[] | null): Section[] =>
-  sections
-    .map((section) => ({
-      ...section,
-      entries: section.entries.filter((entry) =>
-        keys != null ? pressMatches(textsOf(entry), keys) : matches(entry.name, term),
-      ),
-    }))
-    .filter(({ entries }) => entries.length > 0);
+const MATCH_SELECTOR = `.${CSS.BE("shortcut-sheet", "entry")}:not([aria-hidden=true])`;
 
-interface FooterProps {
-  /** Leaves out the button that changes the keys when absent. */
-  onChangeKeys?: () => void;
+interface ListProps {
+  sections: Section[];
+  term: string;
+  /** The text of each chord of the pressed keys, which replace the term. */
+  keys: string[] | null;
 }
 
-const Footer = ({ onChangeKeys }: FooterProps): ReactElement => (
-  <Flex.Box
-    x
-    align="center"
-    justify="between"
-    className={CSS.BE("shortcut-sheet", "footer")}
-  >
-    <Text.Text level="small" color={8}>
-      <Shortcut.Text command={Command.SHEET_COMMAND} level="small" el="span">
-        Show or hide
-      </Shortcut.Text>
-    </Text.Text>
-    {onChangeKeys != null && (
-      <Button.Button size="small" variant="text" onClick={onChangeKeys}>
-        <Icon.Settings />
-        Change keys
-      </Button.Button>
-    )}
-  </Flex.Box>
-);
+/**
+ * The sections in columns. A search fades each entry that does not match in its place,
+ * so nothing moves while a person types.
+ */
+const List = ({ sections, term, keys }: ListProps): ReactElement => {
+  const ref = useRef<HTMLDivElement>(null);
+  const isMatch = (entry: Entry): boolean =>
+    keys != null ? pressMatches(textsOf(entry), keys) : matches(entry.name, term);
+  const searching = keys != null || term.trim().length > 0;
+  const none = !sections.some(({ entries }) => entries.some(isMatch));
+  // In a window too short for the whole list, the first match can be out of view.
+  useEffect(() => {
+    if (!searching) return;
+    ref.current?.querySelector(MATCH_SELECTOR)?.scrollIntoView({ block: "nearest" });
+  }, [searching, term, keys]);
+  return (
+    <Flex.Box y empty className={CSS.BE("shortcut-sheet", "list")}>
+      <div ref={ref} className={CSS.BE("shortcut-sheet", "body")}>
+        <div
+          className={CSS.cls(
+            CSS.BE("shortcut-sheet", "columns"),
+            none && CSS.BEM("shortcut-sheet", "columns", "hidden"),
+          )}
+        >
+          {sections.map((section) => (
+            <SectionView key={section.name} section={section} isMatch={isMatch} />
+          ))}
+        </div>
+      </div>
+      {none && (
+        <Empty.Action
+          level="small"
+          message="No shortcuts match"
+          className={CSS.BE("shortcut-sheet", "empty")}
+        />
+      )}
+    </Flex.Box>
+  );
+};
 
 /**
- * Shows the keys that run a command now: the keys of the focused area first, then the
- * keys of the window, then the mouse gestures of the focused tab in its current mode.
- * Mod+/ shows and hides it.
+ * Shows the keys that run a command now, grouped by what the commands are for, and the
+ * mouse gestures of the focused tab in its current mode. Mod+/ shows and hides it.
  */
 export const Sheet = (): ReactElement => {
   const ctx = Shortcut.useContext();
   const [visible, setVisible] = useState(false);
   const [sections, setSections] = useState<Section[]>([]);
-  const [changeKeys, setChangeKeys] = useState(false);
+  const [editable, setEditable] = useState(false);
   const search = useSearch();
   const getGestures = Panel.useGetFocusedGestures();
   const close = () => {
     search.clear();
     setVisible(false);
   };
-  const handleChangeKeys = () => {
+  const handleEdit = () => {
     close();
     ctx.run(Settings.OPEN_KEYBOARD_COMMAND);
   };
@@ -137,16 +193,11 @@ export const Sheet = (): ReactElement => {
       close();
       return;
     }
-    const gestures = getGestures();
-    const keys = collect(ctx);
-    // The window provides it only while it shows the workspace, where a tab can open.
-    setChangeKeys(ctx.available(Settings.OPEN_KEYBOARD_COMMAND));
-    setSections(
-      gestures.length === 0 ? keys : [...keys, { name: "Mouse", entries: gestures }],
-    );
+    setEditable(ctx.available(Settings.OPEN_KEYBOARD_COMMAND));
+    setSections(collect(ctx, getGestures()));
     setVisible(true);
   });
-  const shown = filter(sections, search.props.term, search.props.keys);
+  const { term, keys } = search.props;
   return (
     <Dialog.Frame
       visible={visible}
@@ -156,34 +207,34 @@ export const Sheet = (): ReactElement => {
       variant="modal"
       bordered={false}
     >
-      <Dialog.Dialog
+      <Modal.Frame
         className={CSS.BE("shortcut-sheet", "dialog")}
-        pack
-        rounded="small"
+        style={
+          { "--pluto-shortcut-sheet-columns": countColumns(sections) } as CSSProperties
+        }
       >
-        <Flex.Box y gap={0} full>
-          <Flex.Box x align="center" className={CSS.BE("shortcut-sheet", "header")}>
-            <Search
-              {...search.props}
-              bindings={sections.flatMap(({ entries }) => entries.flatMap(textsOf))}
-              autoFocus
-              size="huge"
-            />
-          </Flex.Box>
-          <div className={CSS.BE("shortcut-sheet", "body")}>
-            {shown.length === 0 ? (
-              <Empty.Action level="small" message="No shortcuts match" />
-            ) : (
-              <div className={CSS.BE("shortcut-sheet", "columns")}>
-                {shown.map((section) => (
-                  <SectionView key={section.name} section={section} />
-                ))}
-              </div>
-            )}
-          </div>
-          <Footer onChangeKeys={changeKeys ? handleChangeKeys : undefined} />
+        <Modal.Header icon={ICON}>{TITLE}</Modal.Header>
+        <Flex.Box
+          x
+          align="center"
+          justify="between"
+          gap="medium"
+          className={CSS.BE("shortcut-sheet", "bar")}
+        >
+          <Search
+            {...search.props}
+            className={CSS.BE("shortcut-sheet", "search")}
+            bindings={sections.flatMap(({ entries }) => entries.flatMap(textsOf))}
+            autoFocus
+          />
+          {editable && (
+            <Button.Button variant="outlined" onClick={handleEdit}>
+              Edit shortcuts
+            </Button.Button>
+          )}
         </Flex.Box>
-      </Dialog.Dialog>
+        <List sections={sections} term={term} keys={keys} />
+      </Modal.Frame>
     </Dialog.Frame>
   );
 };

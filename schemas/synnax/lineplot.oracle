@@ -12,11 +12,11 @@ import "schemas/synnax/color"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/ranger"
+import "schemas/synnax/text"
 import "schemas/x/filter"
 import "schemas/x/patch"
 import "schemas/x/spatial"
 import "schemas/x/telem"
-import "schemas/x/text"
 
 @go output "core/pkg/service/lineplot"
 @py output "client/py/synnax/lineplot"
@@ -56,10 +56,19 @@ AxisKey enum extends XAxisKey, YAxisKey {
 }
 
 Title struct {
-    level   text.Level = text.LevelH4 {
-        @doc value "is the typography level of the title text."
+    text_style text.Ref = {
+        type = "named",
+        key = "d0db7361-03b0-458d-9949-a09db6eee12a"
+    } {
+        @doc value "is the size and weight of the title text."
     }
-    visible bool = false {
+    text_color color.Ref? {
+        @doc value """
+            is the color of the title text, a named color or a fixed color. Absent uses
+            the color of the text style, or else the text color of the theme.
+        """
+    }
+    visible    bool = false {
         @doc value "is whether the title is shown above the plot."
     }
 
@@ -256,6 +265,7 @@ LinePlot struct {
         @doc value """
             are the ranges the plot shows: ranges saved in the Core, or inline windows.
         """
+        @go imex   omit
     }
     axes     Axes = {} {
         @doc value "bundles per-axis configuration."
@@ -297,10 +307,19 @@ LinePlot struct {
         @doc value "sets whether the plot title is shown above the plot."
     }
 
-    action SetTitleLevel {
-        level text.Level
+    action SetTitleStyle {
+        text_style text.Ref
 
-        @doc value "sets the typography level of the plot title."
+        @doc value "sets the size and weight of the plot title."
+    }
+
+    action SetTitleColor {
+        text_color color.Ref?
+
+        @doc value """
+            sets the color of the plot title to a named or a fixed color. Null gives the
+            title the color of its text style, or else the text color of the theme.
+        """
     }
 
     action SetLegendHidden {
@@ -424,11 +443,21 @@ LinePlot struct {
         @doc value "sets the orientation in which the axis label is laid out."
     }
 
-    action SetAxisLabelLevel {
+    action SetAxisLabelStyle {
         key         AxisKey
-        label_level text.Level
+        label_style text.Ref
 
-        @doc value "sets the typography level of the axis label."
+        @doc value "sets the size and weight of the axis label."
+    }
+
+    action SetAxisLabelColor {
+        key         AxisKey
+        label_color color.Ref?
+
+        @doc value """
+            sets the color of the axis label to a named or a fixed color. Null gives the
+            label the color of its text style, or else the text color of the theme.
+        """
     }
 
     action SetAxisBounds {
@@ -695,8 +724,17 @@ XAxis struct {
     label_direction spatial.Direction = spatial.DirectionX {
         @doc value "is the orientation in which the label text is laid out."
     }
-    label_level     text.Level = text.LevelSmall {
-        @doc value "is the typography level of the label."
+    label_style     text.Ref = {
+        type = "named",
+        key = "6e63e43e-025b-432c-97ff-b6c4ec14578a"
+    } {
+        @doc value "is the size and weight of the label."
+    }
+    label_color     color.Ref?            {
+        @doc value """
+            is the color of the label, a named color or a fixed color. Absent uses the
+            color of the text style, or else the text color of the theme.
+        """
     }
     bounds          spatial.ClosedBounds? {
         @doc value """
@@ -729,8 +767,17 @@ YAxis struct {
     label_direction spatial.Direction = spatial.DirectionY {
         @doc value "is the orientation in which the label text is laid out."
     }
-    label_level     text.Level = text.LevelSmall {
-        @doc value "is the typography level of the label."
+    label_style     text.Ref = {
+        type = "named",
+        key = "6e63e43e-025b-432c-97ff-b6c4ec14578a"
+    } {
+        @doc value "is the size and weight of the label."
+    }
+    label_color     color.Ref?            {
+        @doc value """
+            is the color of the label, a named color or a fixed color. Absent uses the
+            color of the text style, or else the text color of the theme.
+        """
     }
     bounds          spatial.ClosedBounds? {
         @doc value """

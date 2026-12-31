@@ -34,8 +34,11 @@ vi.mock("@tauri-apps/api/app", () => ({
   getVersion: vi.fn(async () => mocks.version),
 }));
 
-vi.mock("@tauri-apps/plugin-updater", () => ({
-  check: vi.fn(async () => mocks.update),
+vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  invoke: vi.fn(async (command: string) =>
+    command === "updater_check_latest" ? mocks.update : null,
+  ),
 }));
 
 vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: mocks.relaunch }));

@@ -55,22 +55,6 @@ var _ = Describe("Translator", func() {
 				SecureChannelLifetime: 10 * telem.Minute,
 				SessionTimeout:        20 * telem.Minute,
 			},
-			Reads: []server.Read{
-				{Node: "nsu=urn:plc;s=Temp", Field: "a.b", Channel: 2},
-			},
-			Writes: []server.Write{{Node: "i=2258", Channel: 3}},
-			Unresolved: []server.Unresolved{
-				{Variant: server.ReadUnresolved{
-					Read: server.Read{
-						Key:     "4",
-						Node:    "ns=2;s=Flow",
-						Channel: 4,
-					},
-				}},
-				{Variant: server.WriteUnresolved{
-					Write: server.Write{Node: "ns=2;s=Valve", Channel: 5},
-				}},
-			},
 			Status: &server.Status{
 				Key:     "status",
 				Owner:   new(server.ResourceID(key)),
