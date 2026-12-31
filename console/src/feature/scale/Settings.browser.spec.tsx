@@ -170,6 +170,17 @@ describe("Scale.Settings", () => {
     await search(s.name);
     expect(line(s.name).textContent).toContain("V → psi");
     expect(line(s.name).textContent).toContain(s.serialNumber);
+    expect(within(line(s.name)).queryByTitle(/^No (units|serial number)$/)).toBeNull();
+  });
+
+  it("should show a hyphen for each detail that a scale does not have", async () => {
+    const bare = await createScale({ rawUnit: "", scaledUnit: "" });
+    await renderScales();
+    await search(bare.name);
+    const cells = within(line(bare.name));
+    ["No units", "No serial number", "No due date"].forEach((title) =>
+      expect(cells.getByTitle(title).textContent).toBe("-"),
+    );
   });
 
   it("should find a scale by its serial number", async () => {

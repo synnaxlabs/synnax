@@ -38,6 +38,17 @@ const COLUMNS: List.Column[] = [
 /** Every scale with its uses, read in one request. */
 const QUERY: Scale.ListQuery = { includeUses: true };
 
+interface MissingProps {
+  /** What the scale does not have, such as "serial number". */
+  name: string;
+}
+
+const Missing = ({ name }: MissingProps): ReactElement => (
+  <Text.Text level="small" color={9} title={`No ${name}`}>
+    -
+  </Text.Text>
+);
+
 interface ItemProps extends List.ItemProps<scale.Key> {
   scale: scale.Scale;
   open: boolean;
@@ -62,15 +73,25 @@ const Item = ({ scale: s, ...props }: ItemProps): ReactElement => {
       detailsProps={{ "aria-label": `${s.name} fields` }}
     >
       <List.Cell>
-        <Scale.Units scale={s} />
+        {s.rawUnit === "" && s.scaledUnit === "" ? (
+          <Missing name="units" />
+        ) : (
+          <Scale.Units scale={s} />
+        )}
       </List.Cell>
       <List.Cell>
-        <Text.Text level="small" color={9} overflow="fade">
-          {s.serialNumber}
-        </Text.Text>
+        {s.serialNumber == null || s.serialNumber === "" ? (
+          <Missing name="serial number" />
+        ) : (
+          <Text.Text level="small" color={9} overflow="fade">
+            {s.serialNumber}
+          </Text.Text>
+        )}
       </List.Cell>
       <List.Cell>
-        {due != null && (
+        {due == null ? (
+          <Missing name="due date" />
+        ) : (
           <Text.Text
             level="small"
             color={9}

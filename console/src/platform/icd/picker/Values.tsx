@@ -256,7 +256,7 @@ const Cells = ({ value }: { value: Value }) => {
         )}
       </Flex.Box>
       <Text.Text level="small" color={9} overflow="fade" variant="numeric">
-        {sample ?? "–"}
+        {sample ?? "-"}
       </Text.Text>
       <Text.Text level="small" color={9} overflow="fade">
         {lock?.label ?? dataType}

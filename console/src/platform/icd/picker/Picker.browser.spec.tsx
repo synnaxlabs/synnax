@@ -61,6 +61,19 @@ describe("ICD.Picker.Values", () => {
     expect(treatment(screen.getByText("21.5"))).toBe("numeric");
   });
 
+  it("should show a hyphen for a value with no sample", async () => {
+    const values = [{ key: "t", name: "temperature", sample: null, dataType: "f64" }];
+    await renderWithConsole(
+      <ICD.Picker.Values
+        noun="Field"
+        groups={[{ key: "oven", values }]}
+        value={[]}
+        onChange={() => {}}
+      />,
+    );
+    expect(screen.getByText("-")).toBeTruthy();
+  });
+
   it("should inset its values by the same room on both sides", async () => {
     await renderWithConsole(
       <Dialog.Frame variant="modal" visible onVisibleChange={() => {}}>
