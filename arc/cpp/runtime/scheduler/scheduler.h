@@ -116,9 +116,7 @@ class Scheduler {
     struct Node {
         /// @brief owned runtime node implementation.
         std::unique_ptr<node::Node> node;
-        /// @brief IR node key, retained for error reporting.
-        std::string key;
-        /// @brief position in changed_flags / self_changed_flags.
+        /// @brief position in changed_flags and visited_flags.
         size_t idx = 0;
         /// @brief marks a node with no incoming edges and no channel reads.
         /// Entry nodes fire once per activation.
@@ -129,6 +127,12 @@ class Scheduler {
         /// @brief marked_flags index of the node's ir::done_param pseudo-output,
         /// NO_INDEX when no transition waits on it.
         size_t done = NO_INDEX;
+        /// @brief set when the node runs and cleared on (re)activation, except for a
+        /// once node. A fired entry node skips the unconditional stratum-0 dispatch.
+        bool fired = false;
+        /// @brief set through mark_self_changed to request a replay on the next cycle.
+        /// Cleared when the replay runs or when the owning member is deactivated.
+        bool self_changed = false;
         /// @brief propagation table indexed by output ordinal.
         std::vector<OutputResolved> outputs;
         /// @brief the errors the node logged in the last ERROR_LOG_INTERVAL.
@@ -153,11 +157,31 @@ class Scheduler {
         [[nodiscard]] bool is_node() const { return scope == NO_INDEX; }
     };
 
+    /// @brief an ir::Transition with its `on` handle and its target resolved.
+    struct Transition {
+        /// @brief index into Scheduler::nodes of the source node of the handle.
+        size_t on;
+        /// @brief ordinal of the handle's output on the node.
+        size_t output;
+        /// @brief marked_flags index of the handle.
+        size_t mark;
+        /// @brief every fresh mark fires the transition, not only a truthy one.
+        bool continuous;
+        /// @brief the transition leaves the scope and does not go to a step.
+        bool exits;
+        /// @brief index of the target member, or NO_INDEX when the scope has no such
+        /// member.
+        size_t step = NO_INDEX;
+        /// @brief index into Scheduler::scopes of the top-level scope to activate
+        /// after an exit, or NO_INDEX.
+        size_t target = NO_INDEX;
+    };
+
     /// @brief runtime mirror of an ir::Scope, holding activation bookkeeping
     /// for one scope.
     struct ScopeState {
-        /// @brief static IR scope this state mirrors.
-        ir::Scope ir;
+        /// @brief static IR scope this state mirrors, owned by Scheduler::prog.
+        const ir::Scope *ir;
         /// @brief gates whether walk descends into this scope.
         bool active = false;
         /// @brief true while a parallel scope runs only the member that a start named.
@@ -171,42 +195,15 @@ class Scheduler {
         /// parallel scopes; steps then trailing strata variable nodes for
         /// sequential.
         std::vector<MemberState> members;
-        /// @brief resolves `=> name` transition targets to member indices.
-        std::unordered_map<std::string, size_t> member_by_key;
         /// @brief index of each member down to the one that the scope starts at.
         std::vector<size_t> start;
-        /// @brief transition_owner[i] is the step index that owns
-        /// transition i's `on`-handle source, or NO_INDEX if the source is
-        /// outside this scope. Transitions owned by inactive steps are
-        /// skipped each cycle.
-        std::vector<size_t> transition_owner;
-        /// @brief transitions_for_step[s] holds transition indices to
-        /// evaluate when step s is active, in source order. Each entry
-        /// is the union of:
-        ///   - transitions whose owner is s (sourced inside that step)
-        ///   - transitions whose owner is NO_INDEX (sourced outside the
-        ///     scope, always evaluated)
-        /// Pre-computed once at construction so evaluate_transitions
-        /// iterates a short per-step list instead of the full
-        /// transitions slice. Reduces sequential-cascade work from O(N²)
-        /// to O(N·K) where K is the typical per-step transition count
-        /// (almost always 1).
-        std::vector<std::vector<size_t>> transitions_for_step;
-        /// @brief transition_on_idx[i] is the marked_flags index for
-        /// transition i's `on`-handle, or NO_INDEX if unresolved.
-        std::vector<size_t> transition_on_idx;
-        /// @brief transition_on_node[i] is the Scheduler::nodes index of
-        /// transition i's `on`-handle source; NO_INDEX if unresolved.
-        std::vector<size_t> transition_on_node;
-        /// @brief transition_on_output_idx[i] is the output ordinal on
-        /// transition_on_node[i] for transition i's `on`-handle, or
-        /// NO_INDEX if unresolved. Paired with transition_on_node[i] so
-        /// the truthy check is a direct virtual call.
-        std::vector<size_t> transition_on_output_idx;
-        /// @brief transition_targets[i] is the Scheduler::scopes index of the
-        /// top-level scope that transition i activates after it exits this scope, or
-        /// NO_INDEX.
-        std::vector<size_t> transition_targets;
+        /// @brief transitions in source order. One whose `on` handle names an unknown
+        /// node is left out, since it can never fire.
+        std::vector<Transition> transitions;
+        /// @brief step_transitions[s] holds the indices of the transitions to evaluate
+        /// while step s is active, in source order: those sourced inside step s and
+        /// those sourced outside the scope.
+        std::vector<std::vector<size_t>> step_transitions;
     };
 
     /// @brief owns every runtime Node wrapper. Dense: a size_t index
@@ -220,14 +217,6 @@ class Scheduler {
     /// @brief changed_flags[i] is set when node i has a pending upstream
     /// change for the current cycle. Consumed on run or at end of cycle.
     std::vector<uint8_t> changed_flags;
-    /// @brief self_changed_flags[i] is set by node i via mark_self_changed
-    /// to request replay on the next cycle. Cleared when the replay runs
-    /// or when the owning member is deactivated.
-    std::vector<uint8_t> self_changed_flags;
-    /// @brief fired_flags[i] is set when node i runs and cleared on
-    /// (re)activation, except for a once node. An entry node with the flag set
-    /// skips the unconditional stratum-0 dispatch.
-    std::vector<uint8_t> fired_flags;
     /// @brief marked_flags[i] is set when the (node, output) pair behind transition
     /// handle i fired this cycle. Cleared at end of cycle so transitions fire on fresh
     /// marks, not stale outputs.
@@ -248,8 +237,6 @@ class Scheduler {
     /// @brief earliest deadline reported by any node during the current
     /// cycle. Reset at the start of every next(); exposed via next_deadline().
     node::Deadline min_deadline;
-    /// @brief the stamp the current cycle began at.
-    x::telem::Timestamp cycle_now = x::telem::Timestamp(0);
     /// @brief the first stamp reserve_stamps has not handed out this cycle.
     x::telem::Timestamp next_stamp = x::telem::Timestamp(0);
     /// @brief index into nodes of the node whose next is currently
@@ -259,18 +246,15 @@ class Scheduler {
     /// @brief owns the IR by value so the ir::Scope * pointers held by
     /// every ScopeState remain valid for the Scheduler's lifetime.
     ir::IR prog;
-    /// @brief receives the active paths after a cycle that changed them; null drops
-    /// them.
+    /// @brief receives the active paths after a cycle that changed them. Null when
+    /// nothing listens or the program has no top-level scope.
     ScopeHandler scope_handler;
-    /// @brief set when a scope starts, changes step, or stops, and cleared at the end
-    /// of the cycle.
+    /// @brief set when a scope starts, changes step, or stops, and cleared once the
+    /// paths are compared.
     bool scopes_changed = false;
-    /// @brief the active paths that scope_handler last received.
-    std::vector<Path> paths;
-    /// @brief true once scope_handler has received paths since construction or reset.
-    bool paths_reported = false;
-    /// @brief true when the program has a top-level scope.
-    bool scoped = false;
+    /// @brief the active paths that scope_handler last received since construction or
+    /// reset.
+    std::optional<std::vector<Path>> paths;
 
 public:
     /// @param scope_handler receives the active paths at the end of the first cycle,
@@ -295,17 +279,18 @@ public:
     void reset() {
         this->ctx.cycle = node::Cycle{};
         std::ranges::fill(this->changed_flags, 0);
-        std::ranges::fill(this->self_changed_flags, 0);
-        std::ranges::fill(this->fired_flags, 0);
         std::ranges::fill(this->marked_flags, 0);
         this->curr_node = NO_INDEX;
-        this->paths_reported = false;
+        this->paths.reset();
         for (auto &sc: this->scopes) {
             sc.active = false;
+            sc.partial = false;
             sc.active_step = NO_INDEX;
         }
         for (auto &n: this->nodes) {
             n.node->reset(this->ctx);
+            n.fired = false;
+            n.self_changed = false;
             n.logged.clear();
             n.not_logged = 0;
         }
@@ -320,7 +305,6 @@ public:
     /// reserved none. The caller's clock must resume above it.
     x::telem::Timestamp next(const node::Cycle &cycle) {
         this->min_deadline = node::Deadline{};
-        this->cycle_now = cycle.now;
         this->next_stamp = cycle.now;
         this->ctx.cycle = cycle;
 
@@ -337,7 +321,7 @@ public:
         std::ranges::fill(this->changed_flags, 0);
         std::ranges::fill(this->marked_flags, 0);
         this->report_scopes();
-        if (this->next_stamp == this->cycle_now) return x::telem::Timestamp(0);
+        if (this->next_stamp == cycle.now) return x::telem::Timestamp(0);
         return this->next_stamp - int64_t{1};
     }
 
@@ -360,10 +344,10 @@ private:
     /// longer than prefix, and returns true when it appends one.
     bool paths_below(const size_t index, Path &prefix, std::vector<Path> &out) const {
         const ScopeState &sc = this->scopes[index];
-        const bool labeled = !sc.ir.label.empty();
-        if (labeled) prefix.push_back(sc.ir.label);
+        const bool labeled = !sc.ir->label.empty();
+        if (labeled) prefix.push_back(sc.ir->label);
         bool deeper = false;
-        if (sc.ir.mode != ir::ScopeMode::Sequential) {
+        if (sc.ir->mode != ir::ScopeMode::Sequential) {
             for (const auto &m: sc.members)
                 if (m.scope != NO_INDEX && this->scopes[m.scope].active)
                     deeper = this->paths_below(m.scope, prefix, out) || deeper;
@@ -379,21 +363,19 @@ private:
     /// @brief passes the active paths to scope_handler when a scope changed this cycle
     /// and the paths differ from the last ones it received.
     void report_scopes() {
-        if (!this->scopes_changed || this->scope_handler == nullptr || !this->scoped)
-            return;
+        if (!this->scopes_changed || this->scope_handler == nullptr) return;
         this->scopes_changed = false;
         auto next = this->active_paths();
-        if (this->paths_reported && next == this->paths) return;
+        if (this->paths == next) return;
         this->paths = std::move(next);
-        this->paths_reported = true;
-        this->scope_handler(this->paths);
+        this->scope_handler(*this->paths);
     }
 
     /// @brief executes one pass over a scope; no-op if inactive.
     void walk(ScopeState &state) {
         state.walked = this->pass;
         if (!state.active) return;
-        if (state.ir.mode == ir::ScopeMode::Sequential) {
+        if (state.ir->mode == ir::ScopeMode::Sequential) {
             this->walk_sequential(state);
             return;
         }
@@ -402,10 +384,10 @@ private:
     }
 
     /// @brief runs every member of a parallel scope in stratum order.
-    /// Members are stored stratum-flattened in state.members; state.ir.strata
+    /// Members are stored stratum-flattened in state.members; state.ir->strata
     /// is read only for the stratum-index argument passed to execute_member.
     void walk_parallel(ScopeState &state) {
-        const auto &strata = state.ir.strata;
+        const auto &strata = state.ir->strata;
         size_t flat = 0;
         for (size_t stratum_idx = 0; stratum_idx < strata.size(); ++stratum_idx)
             for (size_t i = 0; i < strata[stratum_idx].size(); ++i)
@@ -418,7 +400,7 @@ private:
     /// unconditionally, matching stratum-0 parallel semantics.
     void walk_sequential(ScopeState &state) {
         // Strata variable nodes trail the steps and run every pass.
-        for (size_t i = state.ir.steps.size(); i < state.members.size(); ++i)
+        for (size_t i = state.ir->steps.size(); i < state.members.size(); ++i)
             this->execute_member(0, state.members[i]);
         const size_t budget = state.members.size() + 1;
         for (size_t i = 0; i < budget; ++i) {
@@ -439,55 +421,45 @@ private:
             return;
         }
         if (m.node == NO_INDEX) return;
-        const size_t idx = m.node;
-        this->visited_flags[idx] = 1;
-        const bool was_self_changed = this->self_changed_flags[idx] != 0;
-        if (was_self_changed) this->self_changed_flags[idx] = 0;
-        const bool forced = stratum_idx == 0 &&
-                            (!this->nodes[idx].entry || this->fired_flags[idx] == 0);
-        if (forced || this->changed_flags[idx] || was_self_changed) {
-            this->changed_flags[idx] = 0;
-            this->fired_flags[idx] = 1;
-            this->curr_node = m.node;
-            this->nodes[this->curr_node].node->next(this->ctx);
-        }
+        auto &n = this->nodes[m.node];
+        this->visited_flags[n.idx] = 1;
+        const bool forced = stratum_idx == 0 && (!n.entry || !n.fired);
+        if (!forced && !this->changed_flags[n.idx] && !n.self_changed) return;
+        this->changed_flags[n.idx] = 0;
+        n.self_changed = false;
+        n.fired = true;
+        this->curr_node = n.idx;
+        n.node->next(this->ctx);
     }
 
     /// @brief clears self-changed and fired and calls reset on m's node. A once
     /// node keeps its fired flag. No-op if m is a scope member or an unresolved
     /// node-key.
     void reset_leaf_node(MemberState &m) {
-        if (m.is_node() && m.node != NO_INDEX) {
-            this->self_changed_flags[m.node] = 0;
-            if (!this->nodes[m.node].once) this->fired_flags[m.node] = 0;
-            this->nodes[m.node].node->reset(this->ctx);
-        }
+        if (!m.is_node() || m.node == NO_INDEX) return;
+        auto &n = this->nodes[m.node];
+        n.self_changed = false;
+        if (!n.once) n.fired = false;
+        n.node->reset(this->ctx);
     }
 
-    /// @brief fires the first transition whose `on` handle was freshly marked by the
-    /// active step this cycle, and is truthy unless the transition is continuous.
-    /// Inactive-owner transitions and stale outputs without a fresh mark are both
-    /// ignored — the latter prevents latched comparisons from driving repeat
-    /// transitions. Iterates the pre-filtered transitions_for_step list for the active
-    /// step, which interleaves external transitions and the active step's own
-    /// transitions in source order. Returns true if a transition fired.
+    /// @brief fires the first transition of the active step whose `on` handle was
+    /// freshly marked this cycle, and is truthy unless the transition is continuous. A
+    /// stale output without a fresh mark is ignored, so a latched comparison does not
+    /// drive repeat transitions. Returns true if a transition fired.
     bool evaluate_transitions(ScopeState &state) {
-        if (state.active_step == NO_INDEX ||
-            state.active_step >= state.transitions_for_step.size())
-            return false;
-        const auto &transitions = state.ir.transitions;
-        for (const size_t i: state.transitions_for_step[state.active_step]) {
-            if (!this->fires(state, i)) continue;
+        if (state.active_step == NO_INDEX) return false;
+        for (const size_t i: state.step_transitions[state.active_step]) {
+            const auto &t = state.transitions[i];
+            if (!this->fires(t)) continue;
             this->deactivate_member(state.members[state.active_step]);
             this->clear_transition_marks(state);
-            const auto *step = std::get_if<ir::StepTarget>(&transitions[i].target);
-            if (step == nullptr) {
-                this->exit(state, i);
+            if (t.exits) {
+                this->exit(state, t);
                 return true;
             }
-            const auto mit = state.member_by_key.find(step->key);
-            if (mit == state.member_by_key.end()) return false;
-            this->activate_sequential_step(state, mit->second);
+            if (t.step == NO_INDEX) return false;
+            this->activate_sequential_step(state, t.step);
             return true;
         }
         return false;
@@ -497,37 +469,30 @@ private:
     /// handle was freshly marked this cycle and is truthy unless the exit is
     /// continuous.
     void evaluate_exits(ScopeState &state) {
-        for (size_t i = 0; i < state.ir.transitions.size(); ++i)
-            if (this->fires(state, i)) {
-                this->exit(state, i);
+        for (const auto &t: state.transitions)
+            if (this->fires(t)) {
+                this->exit(state, t);
                 return;
             }
     }
 
-    /// @brief returns true when transition i of state has a fresh mark and, unless
-    /// the transition is continuous, a truthy output. A firing transition consumes
-    /// its mark.
-    bool fires(const ScopeState &state, const size_t i) {
-        const size_t handle_idx = state.transition_on_idx[i];
-        if (handle_idx == NO_INDEX || !this->marked_flags[handle_idx]) return false;
-        if (state.ir.transitions[i].kind != ir::EdgeKind::Continuous &&
-            !this->nodes[state.transition_on_node[i]].node->is_output_truthy(
-                state.transition_on_output_idx[i]
-            ))
+    /// @brief returns true when t has a fresh mark and, unless it is continuous, a
+    /// truthy output. A firing transition consumes its mark.
+    bool fires(const Transition &t) {
+        if (!this->marked_flags[t.mark]) return false;
+        if (!t.continuous && !this->nodes[t.on].node->is_output_truthy(t.output))
             return false;
-        this->marked_flags[handle_idx] = 0;
+        this->marked_flags[t.mark] = 0;
         return true;
     }
 
-    /// @brief deactivates state through transition i, then activates the
-    /// transition's target unless it is already active. Activating a target costs a
-    /// settle pass, so the target runs this cycle wherever the walk visits it. A
-    /// target equal to state restarts it.
-    void exit(ScopeState &state, const size_t i) {
+    /// @brief deactivates state through t, then activates the target of t unless it is
+    /// already active. Activating a target costs a settle pass, so the target runs this
+    /// cycle wherever the walk visits it. A target equal to state restarts it.
+    void exit(ScopeState &state, const Transition &t) {
         this->deactivate_scope(state);
-        const size_t target_idx = state.transition_targets[i];
-        if (target_idx == NO_INDEX) return;
-        auto &target = this->scopes[target_idx];
+        if (t.target == NO_INDEX) return;
+        auto &target = this->scopes[t.target];
         if (target.active) return;
         this->activate_scope(target);
         this->settled = false;
@@ -547,10 +512,10 @@ private:
         }
         state.active = true;
         this->scopes_changed = true;
-        if (state.ir.mode == ir::ScopeMode::Sequential) {
-            for (size_t i = state.ir.steps.size(); i < state.members.size(); ++i)
+        if (state.ir->mode == ir::ScopeMode::Sequential) {
+            for (size_t i = state.ir->steps.size(); i < state.members.size(); ++i)
                 this->reset_leaf_node(state.members[i]);
-            if (!state.ir.steps.empty()) this->activate_sequential_step(state, 0);
+            if (!state.ir->steps.empty()) this->activate_sequential_step(state, 0);
             return;
         }
         for (auto &m: state.members) {
@@ -560,7 +525,7 @@ private:
             }
             if (m.scope == NO_INDEX) continue;
             auto &child = this->scopes[m.scope];
-            if (child.ir.liveness == ir::Liveness::Always) this->activate_scope(child);
+            if (child.ir->liveness == ir::Liveness::Always) this->activate_scope(child);
         }
     }
 
@@ -584,7 +549,7 @@ private:
             this->deactivate_scope(this->scopes[m.scope]);
             return;
         }
-        if (m.node != NO_INDEX) this->self_changed_flags[m.node] = 0;
+        if (m.node != NO_INDEX) this->nodes[m.node].self_changed = false;
     }
 
     /// @brief drops the pending marks of state's own transitions, so a losing
@@ -592,14 +557,14 @@ private:
     /// that an enclosing scope's transitions hold stay, because that scope has not
     /// evaluated them.
     void clear_transition_marks(const ScopeState &state) {
-        for (const size_t h: state.transition_on_idx)
-            if (h != NO_INDEX) this->marked_flags[h] = 0;
+        for (const auto &t: state.transitions)
+            this->marked_flags[t.mark] = 0;
     }
 
     /// @brief marks a scope and every scope nested in it inactive, deactivates their
     /// leaf-node members, and drops the pending marks of each scope's transitions.
     void deactivate_scope(ScopeState &state) {
-        if (state.ir.mode == ir::ScopeMode::Sequential) state.active_step = NO_INDEX;
+        if (state.ir->mode == ir::ScopeMode::Sequential) state.active_step = NO_INDEX;
         this->clear_transition_marks(state);
         for (auto &m: state.members)
             this->deactivate_member(m);
@@ -613,7 +578,7 @@ private:
         auto &state = this->scopes[a.scope];
         if (!a.path.empty()) {
             const bool partial = !state.active &&
-                                 state.ir.mode != ir::ScopeMode::Sequential;
+                                 state.ir->mode != ir::ScopeMode::Sequential;
             const bool started = this->start_at(a.scope, a.path);
             state.partial = state.partial || partial;
             return started;
@@ -631,11 +596,11 @@ private:
             auto &state = this->scopes[idx];
             const size_t member = path[i];
             const bool last = i == path.size() - 1;
-            const bool sequential = state.ir.mode == ir::ScopeMode::Sequential;
+            const bool sequential = state.ir->mode == ir::ScopeMode::Sequential;
             if (!state.active) {
                 state.active = true;
                 this->scopes_changed = true;
-                const size_t first = sequential ? state.ir.steps.size() : 0;
+                const size_t first = sequential ? state.ir->steps.size() : 0;
                 for (size_t j = first; j < state.members.size(); ++j)
                     this->reset_leaf_node(state.members[j]);
             }
@@ -737,7 +702,7 @@ private:
 
     void mark_self_changed() {
         DCHECK(this->curr_node != NO_INDEX);
-        this->self_changed_flags[this->curr_node] = 1;
+        this->nodes[this->curr_node].self_changed = true;
     }
 
     /// @brief records a fresh mark on the current node's ir::done_param pseudo-output.
@@ -833,16 +798,15 @@ public:
         this->s = &s;
         this->populate_nodes(node_impls);
         this->wire_edges();
-        s.scopes.reserve(count_scopes(s.prog.root));
         const size_t root_idx = this->build_scope_state(s.prog.root);
         this->register_scope(root_idx);
         s.marked_flags.assign(this->next_handle_idx, 0);
         std::unordered_map<std::string, size_t> top_level;
         for (const auto &m: s.scopes[root_idx].members)
-            if (m.scope != NO_INDEX) top_level[s.scopes[m.scope].ir.key] = m.scope;
+            if (m.scope != NO_INDEX) top_level[s.scopes[m.scope].ir->key] = m.scope;
         for (const auto &j: this->jumps)
             if (const auto it = top_level.find(j.key); it != top_level.end())
-                s.scopes[j.scope].transition_targets[j.idx] = it->second;
+                s.scopes[j.scope].transitions[j.transition].target = it->second;
         s.activate_scope(s.scopes[root_idx]);
     }
 
@@ -861,10 +825,10 @@ private:
     /// handle. After build, this is the final length of marked_flags.
     size_t next_handle_idx = 0;
 
-    /// @brief transition idx of a scope, which activates the top-level scope key.
+    /// @brief a transition of a scope, which activates the top-level scope key.
     struct Jump {
         size_t scope;
-        size_t idx;
+        size_t transition;
         std::string key;
     };
 
@@ -882,8 +846,6 @@ private:
         const size_t n = this->s->prog.nodes.size();
         this->s->nodes.resize(n);
         this->s->changed_flags.assign(n, 0);
-        this->s->self_changed_flags.assign(n, 0);
-        this->s->fired_flags.assign(n, 0);
         this->s->visited_flags.assign(n, 0);
         this->nodes_by_key.reserve(n);
         this->output_by_param.resize(n);
@@ -891,7 +853,6 @@ private:
         for (size_t idx = 0; idx < n; ++idx) {
             const auto &ir_node = this->s->prog.nodes[idx];
             auto &wrapper = this->s->nodes[idx];
-            wrapper.key = ir_node.key;
             wrapper.idx = idx;
             wrapper.entry = ir::is_entry_node(this->s->prog, ir_node);
             wrapper.once = ir::is_once_node(this->s->prog, ir_node);
@@ -932,36 +893,13 @@ private:
         }
     }
 
-    /// @brief counts every scope reachable from sc (including sc itself).
-    /// Used to size Scheduler::scopes exactly once so the recursive build
-    /// doesn't need to reallocate.
-    static size_t count_scopes(const ir::Scope &sc) {
-        size_t n = 1;
-        const auto count_member = [&](const ir::Member &m) {
-            if (m.scope) n += count_scopes(*m.scope);
-        };
-        if (sc.mode == ir::ScopeMode::Parallel) {
-            for (const auto &stratum: sc.strata)
-                for (const auto &m: stratum)
-                    count_member(m);
-        } else if (sc.mode == ir::ScopeMode::Sequential) {
-            for (const auto &m: sc.steps)
-                count_member(m);
-            for (const auto &stratum: sc.strata)
-                for (const auto &m: stratum)
-                    count_member(m);
-        }
-        return n;
-    }
-
     /// @brief recursively constructs a ScopeState mirror of the IR scope
     /// tree into Scheduler::scopes and returns its index. The returned
     /// state is inert — activation runs only after build completes, via
     /// Scheduler::activate_scope on the root.
     size_t build_scope_state(const ir::Scope &sc) {
         const size_t this_idx{this->s->scopes.size()};
-        this->s->scopes.emplace_back();
-        this->s->scopes[this_idx].ir = sc;
+        this->s->scopes.push_back({.ir = &sc});
 
         const auto append_member = [&](const ir::Member &m) {
             Scheduler::MemberState ms;
@@ -989,10 +927,6 @@ private:
                     append_member(m);
         }
 
-        auto &state = this->s->scopes[this_idx];
-        state.member_by_key.reserve(state.members.size());
-        for (size_t i = 0; i < state.members.size(); ++i)
-            state.member_by_key[state.members[i].key] = i;
         return this_idx;
     }
 
@@ -1001,8 +935,8 @@ private:
     /// scheduler-wide hash lookups, and resolves each scope's transition tables.
     void register_scope(const size_t idx) {
         auto &state = this->s->scopes[idx];
-        if (state.ir.liveness == ir::Liveness::Gated)
-            for (const auto &a: state.ir.activations) {
+        if (state.ir->liveness == ir::Liveness::Gated)
+            for (const auto &a: state.ir->activations) {
                 const size_t src = this->lookup_node(a.on.node);
                 if (src == NO_INDEX) continue;
                 auto path = this->member_path(idx, a.path);
@@ -1017,7 +951,7 @@ private:
                     }
                 );
             }
-        if (auto start = this->member_path(idx, state.ir.start); start.has_value())
+        if (auto start = this->member_path(idx, state.ir->start); start.has_value())
             state.start = std::move(*start);
         this->resolve_transitions(idx);
         for (auto &m: state.members)
@@ -1044,64 +978,53 @@ private:
         return path;
     }
 
-    /// @brief populates the parallel transition slices on state from the
-    /// IR's transition list. Each transition's on-handle is resolved to a
-    /// (node-index, output ordinal) pair so the hot-path truthy check is a
-    /// direct virtual call. The handle is also assigned a dense
-    /// marked_flags index for the fresh-mark check, and the source node
-    /// is mapped back to its owning member so transitions originating in
-    /// inactive siblings can be skipped. Transitions whose on-node is
-    /// unknown get NO_INDEX/NO_INDEX throughout and are silently skipped
-    /// at evaluation time.
+    /// @brief resolves the `on` handle of each transition to a node, an output ordinal,
+    /// and a dense marked_flags index, so the hot path needs no lookup. A sequential
+    /// scope also gets the transitions of each step, so transitions sourced in inactive
+    /// steps are skipped.
     void resolve_transitions(const size_t scope_idx) {
         auto &state = this->s->scopes[scope_idx];
-        // Key: node index (dense [0, N)); value: owning member index.
-        std::unordered_map<size_t, size_t> node_to_member;
-        // Only steps own transitions; trailing strata variable nodes stay
-        // external.
-        for (size_t i = 0; i < state.ir.steps.size(); ++i)
-            collect_member_nodes(state.members[i], i, node_to_member);
-
-        const auto &transitions = state.ir.transitions;
-        state.transition_owner.assign(transitions.size(), NO_INDEX);
-        state.transition_on_idx.assign(transitions.size(), NO_INDEX);
-        state.transition_on_node.assign(transitions.size(), NO_INDEX);
-        state.transition_on_output_idx.assign(transitions.size(), NO_INDEX);
-        state.transition_targets.assign(transitions.size(), NO_INDEX);
-        for (size_t i = 0; i < transitions.size(); ++i) {
-            if (const auto *jump = std::get_if<ir::ScopeTarget>(&transitions[i].target))
-                this->jumps.push_back({scope_idx, i, jump->key});
-            const size_t on = this->lookup_node(transitions[i].on.node);
+        // Only steps own transitions; trailing strata variable nodes stay external.
+        std::unordered_map<size_t, size_t> step_of;
+        for (size_t i = 0; i < state.ir->steps.size(); ++i)
+            collect_member_nodes(state.members[i], i, step_of);
+        if (state.ir->mode == ir::ScopeMode::Sequential)
+            state.step_transitions.resize(state.members.size());
+        for (const auto &t: state.ir->transitions) {
+            const size_t on = this->lookup_node(t.on.node);
             if (on == NO_INDEX) continue;
             auto &on_node = this->s->nodes[on];
-            const size_t out_idx = this->get_or_create_output(
-                on_node,
-                transitions[i].on.param
-            );
+            const size_t out_idx = this->get_or_create_output(on_node, t.on.param);
             auto &out = on_node.outputs[out_idx];
             if (out.mark_handle_idx == NO_INDEX)
                 out.mark_handle_idx = this->next_handle_idx++;
-            if (transitions[i].on.param == ir::done_param)
-                on_node.done = out.mark_handle_idx;
-            state.transition_on_node[i] = on;
-            state.transition_on_output_idx[i] = out_idx;
-            state.transition_on_idx[i] = out.mark_handle_idx;
-            if (const auto it = node_to_member.find(on); it != node_to_member.end())
-                state.transition_owner[i] = it->second;
-        }
-        // Pre-filter transitions per step so evaluate_transitions can
-        // iterate a short list instead of scanning all N transitions per
-        // cascade step. Each step's list contains transitions owned by
-        // that step plus every external transition (owner == NO_INDEX),
-        // in source order. A parallel scope evaluates its exits directly.
-        if (state.ir.mode != ir::ScopeMode::Sequential) return;
-        state.transitions_for_step.assign(state.members.size(), {});
-        for (size_t m = 0; m < state.members.size(); ++m) {
-            auto &list = state.transitions_for_step[m];
-            for (size_t i = 0; i < transitions.size(); ++i) {
-                const size_t owner = state.transition_owner[i];
-                if (owner == NO_INDEX || owner == m) list.push_back(i);
+            if (t.on.param == ir::done_param) on_node.done = out.mark_handle_idx;
+            const size_t idx = state.transitions.size();
+            const auto *step = std::get_if<ir::StepTarget>(&t.target);
+            auto &resolved = state.transitions.emplace_back(
+                Scheduler::Transition{
+                    .on = on,
+                    .output = out_idx,
+                    .mark = out.mark_handle_idx,
+                    .continuous = t.kind == ir::EdgeKind::Continuous,
+                    .exits = step == nullptr,
+                }
+            );
+            if (step != nullptr) {
+                const auto it = std::ranges::find(
+                    state.members,
+                    step->key,
+                    &Scheduler::MemberState::key
+                );
+                if (it != state.members.end())
+                    resolved.step = static_cast<size_t>(it - state.members.begin());
             }
+            if (const auto *jump = std::get_if<ir::ScopeTarget>(&t.target))
+                this->jumps.push_back({scope_idx, idx, jump->key});
+            const auto owner = step_of.find(on);
+            for (size_t s = 0; s < state.step_transitions.size(); ++s)
+                if (owner == step_of.end() || owner->second == s)
+                    state.step_transitions[s].push_back(idx);
         }
     }
 
@@ -1179,12 +1102,7 @@ inline Scheduler::Scheduler(
 ):
     error_handler(std::move(error_handler)),
     prog(std::move(prog)),
-    scope_handler(std::move(scope_handler)),
-    scoped(std::ranges::any_of(this->prog.root.strata, [](const ir::Members &stratum) {
-        return std::ranges::any_of(stratum, [](const ir::Member &m) {
-            return static_cast<bool>(m.scope);
-        });
-    })) {
+    scope_handler(std::move(scope_handler)) {
     this->ctx.mark_changed = std::bind_front(&Scheduler::mark_changed, this);
     this->ctx.mark_self_changed = std::bind_front(&Scheduler::mark_self_changed, this);
     this->ctx.mark_done = std::bind_front(&Scheduler::mark_done, this);
@@ -1200,6 +1118,8 @@ inline Scheduler::Scheduler(
         return this->reserve_stamps(n);
     };
     detail::Builder().build(*this, node_impls);
+    if (std::ranges::all_of(this->scopes[0].members, &MemberState::is_node))
+        this->scope_handler = nullptr;
 }
 
 }

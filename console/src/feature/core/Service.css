@@ -13,6 +13,10 @@
     height: 60rem;
 }
 
+.console-core-service__progress {
+    width: 30rem;
+}
+
 .console-core-service__activities {
     max-height: 40rem;
     margin: 0;

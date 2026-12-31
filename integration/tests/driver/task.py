@@ -17,7 +17,7 @@ WriteTaskCase: Write-specific lifecycle (command sending).
 
 import sys
 from abc import abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass
 from typing import Protocol, TypeAlias, override
@@ -27,7 +27,6 @@ from pydantic import ValidationError
 import synnax as sy
 from framework.test_case import TestCase
 from framework.utils import create_channel, hold
-from freighter import UnaryClient
 from freighter.websocket import ConnectionClosedError
 from x.telem import to_float, to_int
 
@@ -65,8 +64,6 @@ class DriverTask[ConfigT: sy.task.StartConfig](Protocol):
 
     def set_internal(self, task: sy.Task) -> None: ...
 
-    def write_bindings(self, client: UnaryClient) -> None: ...
-
 
 Task: TypeAlias = DriverTask[sy.task.StartConfig]
 """The bound of the task that a TaskCase tests."""
@@ -84,6 +81,7 @@ def create_states(client: sy.Synnax, name: str, words: list[str]) -> sy.icd.Stat
         entries=[
             sy.enumeration.Entry(key=w, value=i, name=w) for i, w in enumerate(words)
         ],
+        rename_if_taken=True,
     )
     return sy.icd.States(
         enumeration=created.key,
@@ -109,7 +107,7 @@ def create_json_read(
     timed = [] if time is None else [time]
     fields = list({f.key: f for f in [*timed, *(f for f, _ in bindings)]}.values())
     message = sy.icd.Message(name=name, payload=sy.icd.JSONPayload(fields=fields))
-    ic = client.icds.create(name=name, messages=[message])
+    ic = client.icds.create(name=name, messages=[message], rename_if_taken=True)
     return ic.key, sy.icd.ReadMessage(
         message=message.key,
         time=None if time is None else time.key,
@@ -133,7 +131,7 @@ def create_json_write(
         name=name,
         payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings] + (fields or [])),
     )
-    ic = client.icds.create(name=name, messages=[message])
+    ic = client.icds.create(name=name, messages=[message], rename_if_taken=True)
     return ic.key, sy.icd.WriteMessage(
         message=message.key,
         bindings=[
@@ -466,22 +464,6 @@ def assert_create_refused(client: sy.Synnax, task: sy.task.Protocol, label: str)
         return str(e)
     cleanup_task(client, task)
     raise AssertionError(f"Core did not refuse {label}")
-
-
-def assert_configure_not_found(
-    case: TestCase, task: sy.task.Protocol, label: str
-) -> str:
-    """Save a task and fail the case unless the Core refuses it because a record that
-    it names does not exist. Returns the refusal message."""
-    try:
-        case.client.tasks.configure(task)
-    except sy.NotFoundError as e:
-        message = str(e)
-    else:
-        cleanup_task(case.client, task)
-        case.fail(f"Configure did not refuse {label}")
-    case.log(f"  Correctly refused ({label}): {message}")
-    return message
 
 
 def assert_deploy_fails(
@@ -827,6 +809,12 @@ def delete_channels(client: sy.Synnax, keys: list[int]) -> None:
             pass
     if found:
         client.channels.delete(found)
+
+
+def delete_scales(client: sy.Synnax, channels: Iterable[object]) -> None:
+    """Delete the scales that the channels of a deleted task used."""
+    scales = [getattr(ch, "scale", None) for ch in channels]
+    client.scales.delete([key for key in scales if key is not None])
 
 
 class TaskCase[TaskT: Task](TestCase):

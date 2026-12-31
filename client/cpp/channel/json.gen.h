@@ -17,25 +17,12 @@
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/node/types.gen.h"
+#include "client/cpp/project/types.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
 
 namespace synnax::channel {
-
-inline CommandStatePair CommandStatePair::parse(x::json::Parser parser) {
-    return CommandStatePair{
-        .command = parser.required_field<Key>("command"),
-        .state = parser.field<std::optional<Key>>("state"),
-    };
-}
-
-inline x::json::json CommandStatePair::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["command"] = this->command;
-    if (this->state.has_value()) j["state"] = *this->state;
-    return j;
-}
 
 inline Channel Channel::parse(x::json::Parser parser) {
     Channel result{
@@ -54,6 +41,8 @@ inline Channel Channel::parse(x::json::Parser parser) {
         ),
         .path = parser.field<std::optional<std::string>>("path"),
         .description = parser.field<std::string>("description", ""),
+        .unit = parser.field<std::string>("unit", ""),
+        .unit_key = parser.field<UnitKey>("unit_key", UnitKey(0)),
     };
     if (!parser.field_has_err("description") &&
         x::json::code_points(result.description) > 1024)
@@ -72,6 +61,8 @@ inline x::json::json Channel::to_json() const {
     j["concurrency"] = this->concurrency;
     if (this->path.has_value()) j["path"] = *this->path;
     j["description"] = this->description;
+    j["unit"] = this->unit;
+    j["unit_key"] = this->unit_key;
     return j;
 }
 
@@ -147,6 +138,7 @@ inline RetrieveRequest RetrieveRequest::parse(x::json::Parser parser) {
         .after = parser.field<std::optional<Cursor>>("after"),
         .limit = parser.field<std::optional<std::uint32_t>>("limit"),
         .include_path = parser.field<bool>("include_path", false),
+        .project = parser.field<std::optional<::synnax::project::Key>>("project"),
         .strict = parser.field<bool>("strict", false),
     };
 }
@@ -159,6 +151,7 @@ inline x::json::json RetrieveRequest::to_json() const {
     if (this->after.has_value()) j["after"] = this->after->to_json();
     if (this->limit.has_value()) j["limit"] = *this->limit;
     j["include_path"] = this->include_path;
+    if (this->project.has_value()) j["project"] = this->project->to_json();
     j["strict"] = this->strict;
     return j;
 }

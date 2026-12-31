@@ -171,16 +171,28 @@ jobs:
           - shard: ${{ inputs.shards < 4 && 4 }}
           - shard: ${{ inputs.shards < 5 && 5 }}
           - shard: ${{ inputs.shards < 6 && 6 }}
+    env:
+      # These modules have old code over the complexity limits.
+      NEW_COMPLEXITY_ONLY: >-
+        ${{ contains(fromJSON('["arc/go", "cesium", "core", "oracle"]'),
+        inputs.directory) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      # Lint reports only issues since the merge base with origin/main, so it needs
-      # the history back to that commit.
+      # golangci-lint reads the diff of a module whose complexity counts on new lines
+      # only. When Git cannot fetch an old file of it, every line counts as new.
       - name: Fetch the history
-        run: .github/scripts/fetch_history.sh
+        env:
+          MODULE: ${{ inputs.directory }}
+        run: |
+          if [ "$NEW_COMPLEXITY_ONLY" = true ]; then
+            .github/scripts/fetch_history.sh origin/main "$MODULE"
+          else
+            .github/scripts/fetch_history.sh
+          fi
 
       # A module with code that only some operating systems build skips the type-check
       # for Windows and macOS, which a full run lints instead.
@@ -322,7 +334,7 @@ jobs:
           GOOS=darwin go test -exec=true -run='^$' ./...
 
       - name: Build the custom golangci-lint binary
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version: v2.16.0
           working-directory: ${{ inputs.directory }}
@@ -349,7 +361,6 @@ jobs:
           GOFLAGS: -p=2 '-gcflags=all=-dwarf=false -linkobj=/dev/null'
           GOOS: ${{ matrix.goos }}
           COMPLEXITY: funlen,gocognit,maintidx,nestif
-          MODULE: ${{ inputs.directory }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
         # Each shard lints every nth package in path order. Linters that build SSA, such
@@ -373,13 +384,12 @@ jobs:
           packages=$(go list -f '.{{slice .ImportPath (len .Module.Path)}}' ./... |
             awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
           read -ra packages <<< "${packages//$'\n'/ }"
-          case "$MODULE" in
-            arc/go | cesium | core | oracle)
-              lint --new-from-merge-base= --disable "$COMPLEXITY" "${packages[@]}"
-              lint --enable-only "$COMPLEXITY" "${packages[@]}"
-              ;;
-            *) lint --new-from-merge-base= "${packages[@]}" ;;
-          esac
+          if [ "$NEW_COMPLEXITY_ONLY" = true ]; then
+            lint --new-from-merge-base= --disable "$COMPLEXITY" "${packages[@]}"
+            lint --enable-only "$COMPLEXITY" "${packages[@]}"
+          else
+            lint --new-from-merge-base= "${packages[@]}"
+          fi
 
       # Each save holds every entry it restored, so stale builds pile up until their
       # extraction fills the disk. An entry with an mtime from before the build did not
@@ -865,6 +875,9 @@ jobs:
             ${{ runner.os == 'macOS' && '--procs=2' || '-p --cover' }} ${{
             inputs.ginkgo_flags }}
           COVER: ${{ runner.os != 'macOS' }}
+          # The race detector sleeps 1 s when each suite exits, to catch a race in a
+          # goroutine that still runs. The queue skips the sleep; the other runs keep it.
+          GORACE: ${{ github.event_name == 'merge_group' && 'atexit_sleep_ms=0' || '' }}
           BUILT: ${{ steps.build.outcome == 'success' }}
           COUNT: ${{ runner.temp }}/specs/${{ runner.os }}-${{ matrix.shard }}
           RUNS: ${{ steps.build.outputs.runs }}
@@ -1047,7 +1060,7 @@ jobs:
 
       - name: Upload coverage
         if: runner.os != 'macOS' && !inputs.warm
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         timeout-minutes: 10
         continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:

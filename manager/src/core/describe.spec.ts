@@ -12,7 +12,7 @@ import { TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Core } from "@/core";
-import { pretendSnapshot, pretendUpdate } from "@/native/testutil";
+import { pretendMove, pretendSnapshot, pretendUpdate } from "@/native/testutil";
 
 const describeCause = (
   cause: installation.Cause | undefined,
@@ -36,8 +36,24 @@ describe("Core.formatAddress", () => {
     expect(Core.formatAddress(address(host, false))).toBe(want);
   });
 
+  it("should name the computer in place of a host that only its programs can use", () => {
+    const shared = { ...address("localhost", false), networkHost: "test-cell-2" };
+    expect(Core.formatAddress(shared)).toBe("test-cell-2:9090");
+  });
+
   it("should not name the computer when only its own programs can connect", () => {
     expect(Core.formatAddress(address("test-cell-2", true))).toBe("localhost:9090");
+  });
+});
+
+describe("Core.formatName", () => {
+  it("should name the version of the Core", () => {
+    const { state } = pretendSnapshot("running", { state: { version: "0.63.2" } });
+    expect(Core.formatName(state)).toBe("Synnax Core 0.63.2");
+  });
+
+  it("should leave the version out before the Core wrote one", () => {
+    expect(Core.formatName(undefined)).toBe("Synnax Core");
   });
 });
 
@@ -47,6 +63,7 @@ describe("Core.describe", () => {
     ["starting", "loading", "Starting"],
     ["stopping", "loading", "Stopping"],
     ["updating", "loading", "Updating to 0.64.0"],
+    ["moving", "loading", "Moving data"],
     ["held", "warning", "Stopped"],
     ["stopped", "warning", "Stopped"],
     ["crashed", "error", "Stopped by itself"],
@@ -90,6 +107,19 @@ describe("Core.describe", () => {
     });
   });
 
+  it("should say that a stopped Core starts at the end of a move of its data", () => {
+    const describeStopped = (phase: installation.MovePhase): string =>
+      Core.describe(
+        pretendSnapshot("stopped", { snapshot: { move: pretendMove({ phase }) } }),
+      ).detail;
+    expect(describeStopped("copying")).toBe(
+      "Nothing records until someone starts the Core or its data has moved.",
+    );
+    expect(describeStopped("failed")).toBe(
+      "Nothing records until someone starts the Core.",
+    );
+  });
+
   it("should never call a Core that does not answer stopped", () => {
     const { title, reason, detail } = Core.describe(pretendSnapshot("unknown"));
     expect(`${title} ${reason} ${detail}`).not.toMatch(/stopped/i);
@@ -102,6 +132,7 @@ describe("Core.describe", () => {
     ["services", "Loading channels and users"],
     ["port", "Opening its port"],
     ["driver", "Starting the Driver"],
+    ["serve", "Serving clients"],
   ])("should name the step %s of a start", (step, reason) => {
     const snapshot = pretendSnapshot("starting", { state: { step } });
     expect(Core.describe(snapshot).reason).toBe(reason);
@@ -197,6 +228,7 @@ describe("Core.describe", () => {
     it.each<[Exclude<installation.CauseType, "port_in_use" | "other">, string]>([
       ["disk_full", "The disk is full"],
       ["data_locked", "Another program is using its data"],
+      ["data_missing", "Its data folder is not there"],
       ["data_refused", "This version can't open its data"],
       ["config_invalid", "A setting is wrong"],
       ["certificate_invalid", "Its certificate can't be used"],

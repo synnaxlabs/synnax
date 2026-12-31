@@ -10,6 +10,7 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"io"
 	nethttp "net/http"
@@ -249,7 +250,7 @@ func (s *streamServer[RQ, RS]) handleSocket(
 			// sends them, so the client can start its deadline. Only a client that
 			// asks for keep-alives can join parts.
 			if interval > 0 {
-				stream.parts = partWriter{size: s.partSize, send: stream.sendPart}
+				stream.partSize = s.partSize
 				if err = stream.sendKeepAlive(); err != nil {
 					return oCtx, err
 				}
@@ -321,37 +322,12 @@ func parseKeepAlive(params freighter.Params) (time.Duration, error) {
 // says that the next binary frame is a part, and that more parts follow it.
 var partMarker = []byte(`{"type":"part"}`)
 
-// partWriter buffers what it is written into parts of at most size bytes, and passes
-// each full part to send when more bytes follow it.
-type partWriter struct {
-	send func(part []byte) error
-	buf  []byte
-	size int
-}
-
-func (w *partWriter) Write(p []byte) (int, error) {
-	n := len(p)
-	for len(p) > 0 {
-		if len(w.buf) == w.size {
-			if err := w.send(w.buf); err != nil {
-				return n - len(p), err
-			}
-			w.buf = w.buf[:0]
-		}
-		k := min(len(p), w.size-len(w.buf))
-		w.buf = append(w.buf, p[:k]...)
-		p = p[k:]
-	}
-	return n, nil
-}
-
 type serverStream[RQ, RS freighter.Payload] struct {
 	// start is when the first keep-alive went out.
 	start time.Time
 	streamCore[RQ, RS]
-	// parts holds the part of a message that has not gone out yet. It is guarded by
-	// sendMu.
-	parts partWriter
+	// partSize is the largest frame of a message, or zero to send each message whole.
+	partSize int
 	// sendMu keeps a message whole: the handler sends one message at a time.
 	sendMu sync.Mutex
 	// mu serializes writes from the handler and the keep-alive ticker. A keep-alive can
@@ -359,23 +335,31 @@ type serverStream[RQ, RS freighter.Payload] struct {
 	mu sync.Mutex
 }
 
+// send encodes msg whole before it writes a frame. A codec can write part of a message
+// before it fails, and the peer would read that part as a message, or join it to the
+// next one.
 func (s *serverStream[RQ, RS]) send(msg WSMessage[RS]) error {
 	s.sendMu.Lock()
 	defer s.sendMu.Unlock()
-	if s.parts.size == 0 {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		return s.streamCore.send(msg)
+	buf, ok := bufferPool.Get().(*bytes.Buffer)
+	if !ok {
+		panic("buffer pool holds a value that is not a *bytes.Buffer")
 	}
-	s.parts.buf = s.parts.buf[:0]
-	if err := s.codec.EncodeStream(&s.parts, msg); err != nil {
+	defer func() {
+		buf.Reset()
+		bufferPool.Put(buf)
+	}()
+	if err := s.codec.EncodeStream(buf, msg); err != nil {
 		return err
 	}
-	return s.writeFrame(s.parts.buf, false)
-}
-
-func (s *serverStream[RQ, RS]) sendPart(part []byte) error {
-	return s.writeFrame(part, true)
+	data := buf.Bytes()
+	for s.partSize > 0 && len(data) > s.partSize {
+		if err := s.writeFrame(data[:s.partSize], true); err != nil {
+			return err
+		}
+		data = data[s.partSize:]
+	}
+	return s.writeFrame(data, false)
 }
 
 func (s *serverStream[RQ, RS]) writeFrame(data []byte, marked bool) error {

@@ -91,12 +91,16 @@ Client::retrieve(const Where &where, const RetrieveOptions &options) const {
     return {std::move(decoded.certificates), x::errors::NIL};
 }
 
-x::errors::Error
-Client::create(Certificate &certificate, const std::string &private_key_pem) const {
+x::errors::Error Client::create(
+    Certificate &certificate,
+    const std::string &private_key_pem,
+    const CreateOptions &options
+) const {
     auto [in, in_err] = to_input(certificate, private_key_pem);
     if (in_err) return in_err;
     grpc::certificate::CreateRequest req;
     *req.add_certificates() = std::move(in);
+    req.set_rename_if_taken(options.rename_if_taken);
     auto [res, err] = this->create_client->send("/certificate/create", req);
     if (err) return err;
     if (res.certificates_size() == 0)

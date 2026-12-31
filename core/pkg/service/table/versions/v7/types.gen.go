@@ -16,37 +16,25 @@ import (
 	"encoding/json/v2"
 	"reflect"
 	"strconv"
+	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
+	servicetext "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
-	text "github.com/synnaxlabs/x/text/versions/v0"
+	xtext "github.com/synnaxlabs/x/text/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
 // Key is a unique identifier for a table, represented as a UUID.
 type Key = v6.Key
-
-// FlexAlignment is a flex alignment for laid-out content.
-type FlexAlignment = v6.FlexAlignment
-
-const (
-	// FlexAlignmentStart aligns content to the start.
-	FlexAlignmentStart FlexAlignment = v6.FlexAlignmentStart
-	// FlexAlignmentCenter aligns content to the center.
-	FlexAlignmentCenter FlexAlignment = v6.FlexAlignmentCenter
-	// FlexAlignmentEnd aligns content to the end.
-	FlexAlignmentEnd FlexAlignment = v6.FlexAlignmentEnd
-	// FlexAlignmentStretch stretches content to fill the available space.
-	FlexAlignmentStretch FlexAlignment = v6.FlexAlignmentStretch
-)
 
 // SparklineStyle is how a sparkline draws its samples.
 type SparklineStyle string
@@ -73,9 +61,6 @@ func (s SparklineStyle) IsValid() bool {
 type Sparkline struct {
 	// Visible is true when the cell draws the sparkline.
 	Visible bool `json:"visible" msgpack:"visible"`
-	// ValueLocation is where the cell places its value while the sparkline is visible.
-	// A hidden sparkline leaves the value in the center.
-	ValueLocation spatial.LocationXY `json:"value_location" msgpack:"value_location"`
 	// Overlaid is true when the sparkline fills the cell behind the value. When false,
 	// it takes the free space beside, above, or below the value, and draws behind it
 	// when there is none.
@@ -93,8 +78,6 @@ type Sparkline struct {
 
 // SetDefaults sets every field that has a schema default to that default.
 func (s *Sparkline) SetDefaults() {
-	s.ValueLocation.X = spatial.XCenterLocationLeft
-	s.ValueLocation.Y = spatial.YCenterLocationCenter
 	s.Style = SparklineStyleLine
 	s.TimeSpan = 120000000000
 }
@@ -125,8 +108,135 @@ func (s Sparkline) Validate() error {
 	v.Ternaryf("style", !s.Style.IsValid(), "invalid style: %v", s.Style)
 	v.GreaterThanEq("time_span", s.TimeSpan, 1000000000)
 	v.LessThanEq("time_span", s.TimeSpan, 3600000000000)
-	v.Exec(func() error { return validate.PathedError(s.ValueLocation.Validate(), "value_location") })
 	return v.Error()
+}
+
+// LineStyle is how a line is drawn.
+type LineStyle string
+
+const (
+	// LineStyleSolid draws an unbroken line.
+	LineStyleSolid LineStyle = "solid"
+	// LineStyleDashed draws a dashed line.
+	LineStyleDashed LineStyle = "dashed"
+	// LineStyleDotted draws a dotted line.
+	LineStyleDotted LineStyle = "dotted"
+	// LineStyleNone draws no line, and hides the gridline.
+	LineStyleNone LineStyle = "none"
+)
+
+// IsValid reports whether l is one of the defined LineStyle
+// values.
+func (l LineStyle) IsValid() bool {
+	switch l {
+	case LineStyleSolid, LineStyleDashed, LineStyleDotted, LineStyleNone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Line is a line on one edge of a cell.
+type Line struct {
+	// Style is how the line is drawn.
+	Style LineStyle `json:"style" msgpack:"style"`
+	// Width is the width of the line in pixels.
+	Width uint8 `json:"width" msgpack:"width"`
+	// Color is the color of the line, a named color or a fixed color. Absent takes the
+	// color from the theme.
+	Color *color.Ref `json:"color,omitzero" msgpack:"color,omitempty"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (l *Line) SetDefaults() {
+	l.Style = LineStyleSolid
+	l.Width = 1
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (l *Line) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain Line
+	if reflect.ValueOf(*l).IsZero() {
+		l.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(l))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (l *Line) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain Line
+	if reflect.ValueOf(*l).IsZero() {
+		l.SetDefaults()
+	}
+	return dec.Decode((*plain)(l))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (l Line) Validate() error {
+	v := validate.New()
+	v.Ternaryf("style", !l.Style.IsValid(), "invalid style: %v", l.Style)
+	v.GreaterThanEq("width", l.Width, 1)
+	v.LessThanEq("width", l.Width, 8)
+	if l.Color != nil {
+		v.Exec(func() error { return validate.PathedError(l.Color.Validate(), "color") })
+	}
+	return v.Error()
+}
+
+// Borders are the lines on the edges of a cell.
+type Borders struct {
+	// Top is the line on the top edge. Absent shows the gridline.
+	Top *Line `json:"top,omitzero" msgpack:"top,omitempty"`
+	// Right is the line on the right edge. Absent shows the gridline.
+	Right *Line `json:"right,omitzero" msgpack:"right,omitempty"`
+	// Bottom is the line on the bottom edge. Absent shows the gridline.
+	Bottom *Line `json:"bottom,omitzero" msgpack:"bottom,omitempty"`
+	// Left is the line on the left edge. Absent shows the gridline.
+	Left *Line `json:"left,omitzero" msgpack:"left,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (b Borders) Validate() error {
+	v := validate.New()
+	if b.Top != nil {
+		v.Exec(func() error { return validate.PathedError(b.Top.Validate(), "top") })
+	}
+	if b.Right != nil {
+		v.Exec(func() error { return validate.PathedError(b.Right.Validate(), "right") })
+	}
+	if b.Bottom != nil {
+		v.Exec(func() error { return validate.PathedError(b.Bottom.Validate(), "bottom") })
+	}
+	if b.Left != nil {
+		v.Exec(func() error { return validate.PathedError(b.Left.Validate(), "left") })
+	}
+	return v.Error()
+}
+
+// Gridlines is when a table shows the thin lines between its cells.
+type Gridlines string
+
+const (
+	// GridlinesAlways shows the gridlines at all times.
+	GridlinesAlways Gridlines = "always"
+	// GridlinesEditing shows the gridlines only while a person edits the table.
+	GridlinesEditing Gridlines = "editing"
+	// GridlinesNever never shows the gridlines.
+	GridlinesNever Gridlines = "never"
+)
+
+// IsValid reports whether g is one of the defined Gridlines
+// values.
+func (g Gridlines) IsValid() bool {
+	switch g {
+	case GridlinesAlways, GridlinesEditing, GridlinesNever:
+		return true
+	default:
+		return false
+	}
 }
 
 // CellConfigType is the "variant" value that selects a variant of CellConfig.
@@ -160,54 +270,40 @@ type CellConfigVariant interface {
 type TextCellConfig struct {
 	// Value is the text content of the cell.
 	Value string `json:"value" msgpack:"value"`
-	// Level is the typography level of the cell text.
-	Level text.Level `json:"level" msgpack:"level"`
-	// Weight is the font weight of the cell text.
-	Weight float64 `json:"weight" msgpack:"weight"`
-	// Align is the alignment of the cell text along the row axis.
-	Align FlexAlignment `json:"align" msgpack:"align"`
-	// FillColor is the background color of the cell, a named color or a fixed color.
-	// When absent the theme picks the fill; a fully transparent value paints nothing.
-	FillColor *color.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
-	// TextColor is the color of the cell text, a named color or a fixed color. When
-	// absent the theme picks the color.
+	// TextColor is the color of the cell text, a named color or a fixed color. Absent
+	// uses the color of the text style, or else the text color of the theme.
 	TextColor *color.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
+	// TextStyle is the size and weight of the cell text.
+	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
 }
 
 func (TextCellConfig) isCellConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (t *TextCellConfig) SetDefaults() {
-	t.Level = text.LevelH5
-	t.Weight = 400
-	t.Align = FlexAlignmentCenter
+	{
+		v0 := servicetext.NamedRef{}
+		v0.Key = servicetext.Key(uuid.MustParse("53b88f4a-efdf-4134-8473-fe70bbf77182"))
+		t.TextStyle.Variant = v0
+	}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TextCellConfig) Validate() error {
 	v := validate.New()
-	v.Ternaryf("level", !t.Level.IsValid(), "invalid level: %v", t.Level)
-	v.Ternaryf("align", !t.Align.IsValid(), "invalid align: %v", t.Align)
-	v.GreaterThanEq("weight", t.Weight, 1)
-	v.LessThanEq("weight", t.Weight, 1000)
-	if t.FillColor != nil {
-		v.Exec(func() error { return validate.PathedError(t.FillColor.Validate(), "fill_color") })
-	}
 	if t.TextColor != nil {
 		v.Exec(func() error { return validate.PathedError(t.TextColor.Validate(), "text_color") })
 	}
+	v.Exec(func() error { return validate.PathedError(t.TextStyle.Validate(), "text_style") })
 	return v.Error()
 }
 
 // ReadoutCellConfig is the configuration for a cell that shows the value of a channel.
 type ReadoutCellConfig struct {
 	vis.ReadoutConfig
-	// Level is the typography level of the displayed content.
-	Level text.Level `json:"level" msgpack:"level"`
-	// StalenessColor is the color applied when the value is stale, a named color or a
-	// fixed color. When absent the value renders with the theme warning color.
-	StalenessColor *color.Ref `json:"staleness_color,omitzero" msgpack:"staleness_color,omitempty"`
+	// TextStyle is the size and weight of the displayed content.
+	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
 	// Sparkline is the plot of recent samples that the cell draws.
 	Sparkline Sparkline `json:"sparkline" msgpack:"sparkline"`
 }
@@ -218,18 +314,19 @@ func (ReadoutCellConfig) isCellConfigVariant() {}
 func (r *ReadoutCellConfig) SetDefaults() {
 	r.ReadoutConfig.SetDefaults()
 	r.Sparkline.SetDefaults()
-	r.Level = text.LevelH5
+	{
+		v0 := servicetext.NamedRef{}
+		v0.Key = servicetext.Key(uuid.MustParse("6872c917-96da-4ec1-9353-f997de10c101"))
+		r.TextStyle.Variant = v0
+	}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadoutCellConfig) Validate() error {
 	v := validate.New()
-	v.Ternaryf("level", !r.Level.IsValid(), "invalid level: %v", r.Level)
 	v.Exec(r.ReadoutConfig.Validate)
-	if r.StalenessColor != nil {
-		v.Exec(func() error { return validate.PathedError(r.StalenessColor.Validate(), "staleness_color") })
-	}
+	v.Exec(func() error { return validate.PathedError(r.TextStyle.Validate(), "text_style") })
 	v.Exec(func() error { return validate.PathedError(r.Sparkline.Validate(), "sparkline") })
 	return v.Error()
 }
@@ -280,7 +377,7 @@ func (s SwitchCellConfig) Validate() error {
 type SetpointCellConfig struct {
 	vis.SetpointConfig
 	// Level is the typography level of the value.
-	Level text.Level `json:"level" msgpack:"level"`
+	Level xtext.Level `json:"level" msgpack:"level"`
 }
 
 func (SetpointCellConfig) isCellConfigVariant() {}
@@ -288,7 +385,7 @@ func (SetpointCellConfig) isCellConfigVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (s *SetpointCellConfig) SetDefaults() {
 	s.SetpointConfig.SetDefaults()
-	s.Level = text.LevelH5
+	s.Level = xtext.LevelH5
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -484,13 +581,36 @@ type Cell struct {
 	Key string `json:"key" msgpack:"key"`
 	// Config is the content the cell draws and its settings.
 	Config CellConfig `json:"config" msgpack:"config"`
+	// FillColor is the fill behind the cell, a named color or a fixed color. Absent
+	// paints no fill.
+	FillColor *color.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	// Borders are the lines on the edges of the cell.
+	Borders Borders `json:"borders" msgpack:"borders"`
+	// Align is where the cell places its content. Absent places a number beside a
+	// visible sparkline at the left center, and centers any other content. A control
+	// fills its cell, so it has no place.
+	Align *spatial.LocationXY `json:"align,omitzero" msgpack:"align,omitempty"`
+	// Merge is the same for each cell of a merged cell. The cells that share it show as
+	// one cell when they fill a rectangle and only the first one has content. Else each
+	// one shows on its own. A cell added among them needs the same value to join them.
+	Merge *string `json:"merge,omitzero" msgpack:"merge,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Cell) Validate() error {
 	v := validate.New()
+	if c.Merge != nil {
+		v.NotEmptyString("merge", *c.Merge)
+	}
 	v.Exec(func() error { return validate.PathedError(c.Config.Validate(), "config") })
+	if c.FillColor != nil {
+		v.Exec(func() error { return validate.PathedError(c.FillColor.Validate(), "fill_color") })
+	}
+	v.Exec(func() error { return validate.PathedError(c.Borders.Validate(), "borders") })
+	if c.Align != nil {
+		v.Exec(func() error { return validate.PathedError(c.Align.Validate(), "align") })
+	}
 	return v.Error()
 }
 
@@ -559,13 +679,53 @@ type Table struct {
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the table.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Gridlines is when the table shows the thin lines between its cells.
+	Gridlines Gridlines `json:"gridlines" msgpack:"gridlines"`
+	// FrozenRow is the key of the last row that stays in view while the other rows
+	// scroll. The rows above it stay too. Absent, or the key of no row, keeps none.
+	FrozenRow *string `json:"frozen_row,omitzero" msgpack:"frozen_row,omitempty"`
+	// FrozenColumn is the key of the last column that stays in view while the other
+	// columns scroll. The columns to the left of it stay too. Absent, or the key of no
+	// column, keeps none.
+	FrozenColumn *string `json:"frozen_column,omitzero" msgpack:"frozen_column,omitempty"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (t *Table) SetDefaults() {
+	t.Gridlines = GridlinesAlways
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (t *Table) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain Table
+	if reflect.ValueOf(*t).IsZero() {
+		t.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(t))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (t *Table) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain Table
+	if reflect.ValueOf(*t).IsZero() {
+		t.SetDefaults()
+	}
+	return dec.Decode((*plain)(t))
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t Table) Validate() error {
 	v := validate.New()
+	v.Ternaryf("gridlines", !t.Gridlines.IsValid(), "invalid gridlines: %v", t.Gridlines)
 	v.NotEmptyString("name", t.Name)
+	if t.FrozenRow != nil {
+		v.NotEmptyString("frozen_row", *t.FrozenRow)
+	}
+	if t.FrozenColumn != nil {
+		v.NotEmptyString("frozen_column", *t.FrozenColumn)
+	}
 	for i := range t.Rows {
 		v.Exec(func() error { return validate.PathedError(t.Rows[i].Validate(), "rows", strconv.Itoa(i)) })
 	}

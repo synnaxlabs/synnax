@@ -13,6 +13,7 @@ import type { Element } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it, vi } from "vitest";
 
+import Layout from "@/layouts/Root.astro";
 import { createContainer } from "@/testutil/container";
 import { elements, text } from "@/testutil/hast";
 import { resolve, ROOT, type Version } from "@/util/version";
@@ -20,11 +21,17 @@ import { resolve, ROOT, type Version } from "@/util/version";
 const TRAINS = ["0.61", "0.60"];
 const PATH = "/reference/control/";
 
-// The layout reads its version from the build, so each render loads it anew.
+const build = vi.hoisted((): { version: Version | null } => ({ version: null }));
+
+// The layout reads its version from the build on each render.
+vi.mock("@/version", () => ({
+  get VERSION() {
+    return build.version;
+  },
+}));
+
 const render = async (version: Version | null): Promise<Element[]> => {
-  vi.resetModules();
-  vi.doMock("@/version", () => ({ VERSION: version }));
-  const { default: Layout } = await import("@/layouts/Root.astro");
+  build.version = version;
   const container = await createContainer(ROOT);
   const html = await container.renderToString(Layout, {
     props: { frontmatter: { title: "Control" } },

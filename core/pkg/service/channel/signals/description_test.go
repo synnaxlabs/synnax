@@ -12,7 +12,6 @@ package signals_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -29,17 +28,8 @@ var _ = Describe("Description", func() {
 			Virtual:     true,
 			Description: "Pressure at the inlet",
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		var payloads []map[string]any
-		receiveSeries(responses, func(g Gomega, s telem.Series) {
-			g.Expect(s.DecodeJSON[map[string]any]()).To(ContainElement(
-				HaveKeyWithValue("name", ch.Name),
-				&payloads,
-			))
-		})
-		Expect(payloads).To(ConsistOf(
+		createChannel(ctx, &ch)
+		Expect(receivePayloads(responses, ch.Name)).To(ConsistOf(
 			HaveKeyWithValue("description", "Pressure at the inlet"),
 		))
 	})

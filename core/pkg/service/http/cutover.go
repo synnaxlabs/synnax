@@ -22,9 +22,9 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -69,15 +69,14 @@ type legacyHealthCheck struct {
 // legacyProperties is a frozen copy of the properties of an HTTP device in the legacy
 // device table, in both the v0 and the v1 shapes that the Console writes.
 type legacyProperties struct {
-	Secure                *bool                  `json:"secure"`
-	VerifySSL             *bool                  `json:"verify_ssl"`
-	TimeoutMs             *float64               `json:"timeout_ms"`
-	Auth                  legacyAuth             `json:"auth"`
-	MaxConcurrentRequests *float64               `json:"max_concurrent_requests"`
-	HealthCheck           *legacyHealthCheck     `json:"health_check"`
-	QueryParams           map[string]string      `json:"query_params"`
-	Write                 map[string]channel.Key `json:"write"`
-	Version               int                    `json:"version"`
+	Secure                *bool              `json:"secure"`
+	VerifySSL             *bool              `json:"verify_ssl"`
+	TimeoutMs             *float64           `json:"timeout_ms"`
+	Auth                  legacyAuth         `json:"auth"`
+	MaxConcurrentRequests *float64           `json:"max_concurrent_requests"`
+	HealthCheck           *legacyHealthCheck `json:"health_check"`
+	QueryParams           map[string]string  `json:"query_params"`
+	Version               int                `json:"version"`
 }
 
 const (
@@ -89,43 +88,34 @@ const (
 )
 
 // DeviceMigration returns the migration that moves each HTTP device of legacy into the
-// server table, under device.TypedKey of its key. Its credentials become secrets, the
-// read fields and write endpoints of its tasks become bindings, and it keeps its
-// status. The query of its location becomes its API key, or goes to its health check
-// and to each request of its tasks. It must run after the ICD migrations, as it reads
-// read fields from ICDs and writes requests to them. A device whose properties do not
-// decode, whose location does not parse, or whose server is invalid is dropped. A
-// device that already has a server is skipped. Every HTTP device leaves legacy, and a
-// task config whose server did not move loses its server.
+// server table, under device.TypedKey of its key. Its credentials become secrets, and
+// it keeps its status. The query of its location becomes its API key, or goes to its
+// health check and to each request of its tasks. It must run after the ICD migrations,
+// which read the channels that the device stores, and since it writes requests to ICDs.
+// A device whose properties do not decode, whose location does not parse, or whose
+// server is invalid is dropped. A device that already has a server is skipped. Every
+// HTTP device leaves legacy, and a task config whose server did not move loses its
+// server.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_http_typed_servers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var rows []device.Device
-			if err := gorp.BindValues(
-				legacy.NewRetrieve().
-					Where(gorp.Match[device.Key, *device.Device](func(
-						_ gorp.Context,
-						d *device.Device,
-					) (bool, error) {
-						return strings.EqualFold(d.Make, "http"), nil
-					})),
-				&rows,
-			).Exec(ctx, tx); err != nil {
-				return err
-			}
-			bindings, err := s.taskBindings(ctx, tx)
+			devices, err := legacyServers(ctx, tx, legacy)
 			if err != nil {
 				return err
 			}
-			for _, d := range rows {
-				m := move{svc: s, tx: tx, ins: ins, d: d, bindings: bindings}
+			var renames device.Renames
+			for _, d := range devices {
+				m := move{svc: s, tx: tx, ins: ins, d: d, renames: &renames}
 				if err = m.run(ctx); err != nil {
 					return err
 				}
 				if err = legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
+			}
+			if err = renames.Report(ctx, tx, ins, s.cfg.Status); err != nil {
+				return err
 			}
 			if err = clearMissingServers(
 				ctx, tx, s.Servers, ins, func(c *ReadConfig) **server.Key {
@@ -144,12 +134,12 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 }
 
 type move struct {
-	svc      *Service
-	tx       gorp.Tx
-	ins      alamos.Instrumentation
-	d        device.Device
-	bindings map[server.Key][]binding
-	secrets  []secret.Key
+	svc     *Service
+	tx      gorp.Tx
+	ins     alamos.Instrumentation
+	d       device.Device
+	secrets []secret.Key
+	renames *device.Renames
 }
 
 func (m *move) run(ctx context.Context) error {
@@ -193,36 +183,29 @@ func (m *move) run(ctx context.Context) error {
 	var dropped []string
 	loc.query, dropped = keepText(loc.query, "host")
 	notes = append(notes, dropped...)
-	own := lo.Map(next.HealthCheck.QueryParams, parameterAt)
-	for _, q := range lo.UniqBy(loc.query, parameterOf) {
-		if slices.Contains(own, q.Parameter) {
-			notes = append(
-				notes,
-				fmt.Sprintf("The health check keeps its own `%s`.", q.Parameter),
-			)
-			continue
-		}
-		next.HealthCheck.QueryParams = append(next.HealthCheck.QueryParams, q)
-	}
+	notes = append(notes, addCheckQuery(&next, loc.query)...)
 	if next.Group, err = device.KeepGroup(
 		ctx, m.tx, m.ins, m.d, resource.TypeHTTPServer, next.Rack.ResourceID(),
 	); err != nil {
 		return err
 	}
-	if next.Auth, err = m.auth(ctx, p.Auth); err == nil {
-		err = m.svc.Servers.NewWriter(m.tx).Create(ctx, &next)
+	created, err := m.create(ctx, &next, p.Auth)
+	if err != nil || !created {
+		return err
 	}
-	if err != nil {
-		if !errors.Is(err, validate.ErrValidation) {
-			return err
-		}
-		if err := m.svc.cfg.Secret.NewWriter(m.tx).
-			Delete(ctx, m.secrets...); err != nil {
-			return err
-		}
-		return m.dropDevice(ctx, err)
-	}
-	moved, err := m.moveQuery(ctx, icds, loc.query)
+	return m.moveUses(ctx, next, icds, loc.query, notes)
+}
+
+// moveUses moves the query, the status, and the tasks of the device to next, the server
+// that replaces it, and reports notes and those of the query.
+func (m *move) moveUses(
+	ctx context.Context,
+	next server.Server,
+	icds map[icd.Key]icd.ICD,
+	query []xhttp.QueryParam,
+	notes []string,
+) error {
+	moved, err := m.moveQuery(ctx, icds, query)
 	if err != nil {
 		return err
 	}
@@ -234,20 +217,53 @@ func (m *move) run(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := device.CarryStatus[server.StatusDetails](
+	return device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
-	); err != nil {
-		return err
+	)
+}
+
+// create creates next with auth, and gives the device the name that next gets. When
+// next is not valid, it drops the device and the secrets of the move, and returns
+// false.
+func (m *move) create(
+	ctx context.Context,
+	next *server.Server,
+	auth legacyAuth,
+) (bool, error) {
+	var err error
+	if next.Auth, err = m.auth(ctx, auth); err == nil {
+		err = m.svc.Servers.NewWriter(m.tx).WithRenameIfTaken(true).Create(ctx, next)
 	}
-	m.bindings[next.Key] = append(
-		m.bindings[next.Key],
-		m.legacyWrites(p, m.bindings[next.Key], loc.query)...,
-	)
-	m.bindings[next.Key] = append(
-		m.bindings[next.Key],
-		m.storedReads(icds, m.bindings[next.Key])...,
-	)
-	return m.bind(ctx, next.Key)
+	if err == nil {
+		m.renames.Add(next.ResourceID(), m.d.Name, next.Name)
+		m.d.Name = next.Name
+		return true, nil
+	}
+	if !errors.Is(err, validate.ErrValidation) {
+		return false, err
+	}
+	if err := m.svc.cfg.Secret.NewWriter(m.tx).Delete(ctx, m.secrets...); err != nil {
+		return false, err
+	}
+	return false, m.dropDevice(ctx, err)
+}
+
+// addCheckQuery adds the parameters of query to the health check of next. It keeps each
+// one that the check already has, with a note.
+func addCheckQuery(next *server.Server, query []xhttp.QueryParam) []string {
+	var notes []string
+	own := lo.Map(next.HealthCheck.QueryParams, parameterAt)
+	for _, q := range lo.UniqBy(query, parameterOf) {
+		if slices.Contains(own, q.Parameter) {
+			notes = append(
+				notes,
+				fmt.Sprintf("The health check keeps its own `%s`.", q.Parameter),
+			)
+			continue
+		}
+		next.HealthCheck.QueryParams = append(next.HealthCheck.QueryParams, q)
+	}
+	return notes
 }
 
 // setLimits gives next the timeout and the request limit of p, or the nearest value
@@ -256,9 +272,12 @@ func setLimits(next *server.Server, p legacyProperties) []string {
 	var notes []string
 	next.Timeout = defaultLegacyTimeout
 	if p.TimeoutMs != nil {
-		ms := telem.TimeSpan(*p.TimeoutMs * float64(telem.Millisecond))
-		next.Timeout = min(max(ms, minTimeout), maxTimeout)
-		if next.Timeout != ms {
+		ms := min(
+			max(*p.TimeoutMs, float64(minTimeout/telem.Millisecond)),
+			float64(maxTimeout/telem.Millisecond),
+		)
+		next.Timeout = telem.TimeSpan(ms * float64(telem.Millisecond))
+		if ms != *p.TimeoutMs {
 			notes = append(notes, fmt.Sprintf(
 				"`timeout_ms` %s was out of range and is now %d.",
 				strconv.FormatFloat(*p.TimeoutMs, 'f', -1, 64),
@@ -282,7 +301,7 @@ func setLimits(next *server.Server, p legacyProperties) []string {
 }
 
 func (m *move) dropDevice(ctx context.Context, reason error) error {
-	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason.Error())
+	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason)
 }
 
 func (m *move) warn(msg string) {
@@ -359,7 +378,9 @@ func (m *move) store(ctx context.Context, name, value string) (secret.Key, error
 	s := secret.Secret{Variant: secret.StoredSecret{
 		Base: secret.Base{Name: m.d.Name + " " + name},
 	}}
-	err := m.svc.cfg.Secret.NewWriter(m.tx).Create(ctx, &s, []byte(value))
+	err := m.svc.cfg.Secret.NewWriter(m.tx).
+		WithRenameIfTaken(true).
+		Create(ctx, &s, []byte(value))
 	if err != nil {
 		var zero secret.Key
 		return zero, errors.Wrapf(err, "%s of device %s", name, m.d.Key)

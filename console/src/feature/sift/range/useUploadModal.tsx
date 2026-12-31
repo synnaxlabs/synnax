@@ -9,32 +9,25 @@
 
 import "@/feature/sift/range/UploadModal.css";
 
-import {
-  channel,
-  DisconnectedError,
-  type ranger,
-  type sift,
-  type status,
-  UploadRejectedError,
-} from "@synnaxlabs/client";
+import { channel, type ranger, type sift } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
-import type { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel, Synnax } from "@synnaxlabs/pluto";
-import { type CrudeTimeRange, DataType, deep, errors } from "@synnaxlabs/x";
+import { type CrudeTimeRange, deep } from "@synnaxlabs/x";
 import { useState } from "react";
 import * as z from "zod";
 
 import { Asset } from "@/feature/sift/asset";
+import { Channels } from "@/feature/sift/channels";
 import { Environment } from "@/feature/sift/environment";
+import { type Rejection, useQueueUpload } from "@/feature/sift/range/useQueueUpload";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Task } from "@/platform/task";
@@ -58,60 +51,19 @@ export interface UploadModalParams {
   source: ranger.Key | CrudeTimeRange;
 }
 
-// Sift stores only persisted channels, and no video.
-const CHANNEL_QUERY: Channel.ListQuery = {
-  where: {
-    not: { dataType: { eq: DataType.VIDEO } },
-    virtual: false,
-    builtin: { eq: false },
-  },
-};
-
-const CHANNEL_TRIGGER_PROPS: Select.MultipleTriggerProps<channel.Key> = {
-  placeholder: "Select channels to upload",
-};
-
-type Rejection = Pick<status.Status, "message" | "description">;
-
 interface UploadButtonProps extends UploadModalParams {
   onUploaded: () => void;
   onRejection: (rejection: Rejection | null) => void;
 }
 
 const UploadButton = ({ name, source, onUploaded, onRejection }: UploadButtonProps) => {
-  const client = Synnax.use();
-  const handleError = Status.useAsyncErrorHandler();
-  const addStatus = Status.useAdder();
+  const { queue, pending } = useQueueUpload();
   const { get, validate } = Form.useContext();
-  const [pending, setPending] = useState(false);
   const handleClick = async (): Promise<void> => {
     if (!validate()) return;
     onRejection(null);
-    setPending(true);
-    await handleError(
-      async () => {
-        if (client == null) throw new DisconnectedError();
-        const { device, asset, channels } = get(path.config).value;
-        const from =
-          typeof source === "string" ? { rangeKey: source } : { timeRange: source };
-        const env = await client.sift.environments.retrieve({ key: device });
-        try {
-          await client.sift.upload(env, { asset, channels, ...from });
-        } catch (e) {
-          // The reply of the scan task notifies a rejection on its own.
-          if (e instanceof UploadRejectedError) return onRejection(e.toStatus());
-          throw errors.fromUnknown(e);
-        }
-        addStatus({
-          variant: "success",
-          name,
-          message: "Queued upload to Sift",
-        });
-        onUploaded();
-      },
-      { message: "Failed to upload to Sift", name },
-    );
-    setPending(false);
+    const config = get(path.config).value;
+    await queue({ ...config, name, source, onQueued: onUploaded, onRejection });
   };
   return (
     <Button.Button
@@ -142,34 +94,25 @@ const UploadForm = ({ name, source, close, device }: UploadFormProps) => {
         <Modal.Header icon={<Icon.Logo.Sift />}>
           {typeof source === "string" ? RANGE_HEADER : SPAN_HEADER}
         </Modal.Header>
-        <Modal.Body gap="large">
-          <Flex.Box y gap="tiny">
-            <Text.Text level="h3" weight={450}>
-              Upload {name} to Sift
-            </Text.Text>
-            {typeof source !== "string" && (
-              <Telem.Text.TimeRange>{source}</Telem.Text.TimeRange>
-            )}
-          </Flex.Box>
-          <Flex.Box x gap="large">
-            <Asset.Destination
-              path={path.config.asset}
-              environmentPath={path.config.device}
-              grow
-            />
-          </Flex.Box>
-          <Form.Field path={path.config.channels} label="Channels" required>
-            {({ value, onChange }) => (
-              <Channel.SelectMultiple
-                value={value}
-                onChange={onChange}
-                query={CHANNEL_QUERY}
-                triggerProps={CHANNEL_TRIGGER_PROPS}
-                full="x"
+        <Modals.Cards>
+          <Channels.Field path={path.config.channels} />
+          <Flex.Box y gap="huge" className={CSS.BE("sift-upload", "destination")}>
+            <Flex.Box y gap="tiny">
+              <Text.Text level="h3" weight={450}>
+                Upload {name} to Sift
+              </Text.Text>
+              {typeof source !== "string" && (
+                <Telem.Text.TimeRange>{source}</Telem.Text.TimeRange>
+              )}
+            </Flex.Box>
+            <Flex.Box y gap="large">
+              <Asset.Destination
+                path={path.config.asset}
+                environmentPath={path.config.device}
               />
-            )}
-          </Form.Field>
-        </Modal.Body>
+            </Flex.Box>
+          </Flex.Box>
+        </Modals.Cards>
         <Modal.Footer>
           {rejection != null && (
             <Nav.Bar.Start>

@@ -17,7 +17,12 @@
       "project": ["src/**/*.ts!"]
     },
     "client/ts": {
-      "entry": ["src/index.ts!", "src/testutil/index.ts", "smoke/browser.mjs"],
+      "entry": [
+        "src/index.ts!",
+        "src/installation/internal/index.ts!",
+        "src/testutil/index.ts",
+        "smoke/browser.mjs"
+      ],
       "project": ["src/**/*.ts!"],
       "ignoreIssues": { "src/**/where.gen.ts": ["exports"] },
       "ignoreBinaries": ["openssl"]
@@ -56,7 +61,7 @@
       "project": ["src/**/*.ts!"]
     },
     "console": {
-      "project": ["src/**/*.{ts,tsx}!"],
+      "project": ["src/**/*.{ts,tsx}!", "bench/**/*.ts"],
       "ignoreIssues": {
         "src/app/nav/{bar,drawer}/{Bottom,Left,Top}.tsx": ["exports"],
         "src/feature/*/{explorer,overview}/external.tsx": ["exports"],
@@ -98,10 +103,6 @@
         "src/releases/*.mdx!"
       ],
       "project": ["src/**/*.{ts,tsx,astro,mdx}!"]
-    },
-    "site/foundation": {
-      "entry": ["src/pages/**/*.astro!"],
-      "project": ["src/**/*.{ts,tsx,astro}!"]
     },
     "site/portal": {
       "entry": ["src/**/*.astro!", "src/**/*.tsx!", "src/**/*.ts!", "scripts/*.ts!"],

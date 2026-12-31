@@ -258,6 +258,22 @@ describe("connection", () => {
       expect(status.details.clientServerCompatible).toBe(false);
     });
 
+    it.each([
+      ["a check that succeeds", undefined],
+      ["a check that fails", new Error("cannot parse")],
+    ])("should take a Core version that is not valid as too old in %s", (_, error) => {
+      const config = createConfig({ clientVersion: "0.63.0" });
+      const info = createInfo({ nodeVersion: "latest" });
+      const status = apply(
+        config,
+        error == null
+          ? { type: "check.success", info }
+          : { type: "check.failure", error, attempt: 1, info },
+      );
+      expect(status.details.clientServerCompatible).toBe(false);
+      expect(reasonOf(status)).toBe(error == null ? undefined : "incompatible");
+    });
+
     it("should send one warning about an incompatible Core to onWarning", async () => {
       const onWarning = vi.fn();
       const unary: UnaryClient = {
@@ -2170,7 +2186,9 @@ describe("connection", () => {
         { escalateAfter: Infinity },
         { ...FAST_RETRY, maxRetries: Infinity },
       );
-      await expect(client.connect(TimeSpan.milliseconds(50))).rejects.toThrow();
+      await expect(client.connect(TimeSpan.milliseconds(50))).rejects.toThrow(
+        "timed out after 50ms",
+      );
       await client.close();
     });
   });

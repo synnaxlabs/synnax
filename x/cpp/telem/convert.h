@@ -19,6 +19,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/sample_value.h"
 #include "x/cpp/telem/series.h"
 
 namespace x::telem {
@@ -152,9 +153,9 @@ bool with_number(const DataType &dt, const F &f) {
 }
 
 /// @brief returns s with its samples converted to dt and its alignment, time range,
-/// and clock kept. Numbers and timestamps convert as a static_cast does, with a float
-/// truncated toward zero for an integer type. A boolean is 1 or 0 as a number, and a
-/// number is true as a boolean unless it is 0. A uuid converts to a string as the
+/// clock, and unit kept. Numbers and timestamps convert as a static_cast does, with a
+/// float truncated toward zero for an integer type. A boolean is 1 or 0 as a number,
+/// and a number is true as a boolean unless it is 0. A uuid converts to a string as the
 /// canonical text of each value, and a string converts to a uuid by parsing that text.
 /// A string and JSON convert to each other as they are. It returns a shallow copy of s
 /// when dt is its data type.
@@ -163,6 +164,21 @@ bool with_number(const DataType &dt, const F &f) {
 /// uuid or for a pair of types that do not convert.
 [[nodiscard]] std::pair<Series, errors::Error>
 convert(const Series &s, const DataType &dt);
+
+/// @brief returns the number v converted to dt, a number type or boolean, as convert
+/// converts a sample of a series.
+/// @returns OUT_OF_RANGE when dt does not hold v, and CONVERSION_ERROR when v is not a
+/// number or dt is another type.
+[[nodiscard]] std::pair<SampleValue, errors::Error>
+convert(const SampleValue &v, const DataType &dt);
+
+/// @brief returns s, a float64 series, converted to the number type dt as convert does,
+/// but with the closest value that dt holds for each sample out of its range. A NaN is
+/// 0 as an integer.
+/// @returns the converted series, and whether dt did not hold a sample.
+/// @throws std::runtime_error when s is not a float64 series or dt is not a number
+/// type.
+[[nodiscard]] std::pair<Series, bool> saturate(const Series &s, const DataType &dt);
 
 /// @brief reports whether convert drops the fraction of a sample of from in to: from is
 /// a float type and to is an integer type or a timestamp.

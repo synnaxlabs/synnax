@@ -44,7 +44,6 @@ var _ = Describe("Creator", Ordered, func() {
 				calculation.ServiceConfig{
 					DB:      dist.DB,
 					Channel: svc,
-					Framer:  dist.Framer,
 				},
 			)),
 		}

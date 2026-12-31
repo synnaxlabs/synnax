@@ -8,10 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { Access, Control, Table, User } from "@synnaxlabs/pluto";
+import { Control, Problem, Table } from "@synnaxlabs/pluto";
 import type { PropsWithChildren, ReactElement } from "react";
 
-import { Framer } from "@/platform/framer";
+import { useView } from "@/feature/table/view";
+import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
 /** The authority that a table takes control with, the lowest that holds a channel. */
@@ -22,23 +23,25 @@ export interface ControllerProps extends PropsWithChildren {}
 export const Controller = ({ children }: ControllerProps): ReactElement => {
   const key = Table.useKey();
   const name = Table.useName();
-  const editable = Session.Table.useSelectEditable();
-  const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
-  const canCommand = Framer.useCanCommand();
+  const { editing } = useView();
+  const visible = Session.Panel.useSelectIsTabVisible();
   const dispatch = Session.useDispatch();
-  const { data: userName } = User.useResultName({});
   const handleStatusChange = (status: Control.Status) =>
     dispatch(Session.Table.setControlStatus({ key, status }));
   return (
-    <Control.Controller
-      name={userName != null ? `${name} (${userName})` : name}
+    <Vis.Controller
+      name={name}
       source={table.resourceID(key)}
       authority={AUTHORITY}
+      editable={editing}
       onStatusChange={handleStatusChange}
-      disabled={(hasUpdatePermission && editable) || !canCommand}
     >
-      <Control.Parts.Provider>{children}</Control.Parts.Provider>
-    </Control.Controller>
+      <Control.Parts.Provider>
+        <Problem.Provider visible={visible} editable={editing}>
+          {children}
+        </Problem.Provider>
+      </Control.Parts.Provider>
+    </Vis.Controller>
   );
 };
 Controller.displayName = "Table.Controller";

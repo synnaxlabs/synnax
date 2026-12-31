@@ -42,10 +42,12 @@ export type Crude = z.infer<typeof crudeZ>;
 /**
  * @constructs XY
  * @param x - A crude representation of the XY coordinate as a number, number couple,
- * dimensions, signed dimensions, or mouse event. If it's a mouse event, the clientX and
- * clientY coordinates are preferred over the x and y coordinates.
+ * dimensions, signed dimensions, or mouse event, or a direction. If it's a mouse event,
+ * the clientX and clientY coordinates are preferred over the x and y coordinates.
  * @param y - If x is a number, the y coordinate. If x is a number and this argument is
- * not given, the y coordinate is assumed to be the same as the x coordinate.
+ * not given, the y coordinate is assumed to be the same as the x coordinate. If x is a
+ * direction, the coordinate along that direction, with the other coordinate at 0.
+ * @throws {Error} if x is a direction and y is not given.
  */
 export const construct = (x: Crude | Direction, y?: number): XY => {
   if (typeof x === "string") {
@@ -235,40 +237,6 @@ export const normalize = (a: Crude): XY => {
 export const average = (...coordinates: Crude[]): XY => {
   const sum = coordinates.reduce((p, c) => translate(p, c), ZERO);
   return scale(sum, 1 / coordinates.length);
-};
-
-/**
- * Calculates the miter vectors that offset the given path to a parallel path.
- * @param path - The path to calculate the miters for.
- * @param offset - The distance from the path to the parallel path. A miter at a turn
- * is longer than offset.
- * @returns The miter vectors for the given path.
- * @throws if the path has exactly one point.
- */
-export const calculateMiters = (path: XY[], offset: number): XY[] => {
-  const miters: XY[] = [];
-  for (const [i, currPoint] of path.entries()) {
-    const prevPoint = path[i - 1];
-    const nextPoint = path[i + 1];
-    let miterNormal: XY;
-    let miterLength: number;
-    if (prevPoint == null || nextPoint == null) {
-      let dir: XY;
-      if (nextPoint != null) dir = sub(nextPoint, currPoint);
-      else if (prevPoint != null) dir = sub(currPoint, prevPoint);
-      else throw new Error("a path needs at least two points to calculate miters");
-      miterNormal = normal(dir);
-      miterLength = offset;
-    } else {
-      const normalPrev = normal(sub(currPoint, prevPoint));
-      const normalNext = normal(sub(nextPoint, currPoint));
-      miterNormal = normalize(average(normalPrev, normalNext));
-      const cosHalfAngle = dot(miterNormal, normalPrev);
-      miterLength = cosHalfAngle === 0 ? offset : offset / cosHalfAngle;
-    }
-    miters.push(scale(miterNormal, miterLength));
-  }
-  return miters;
 };
 
 /**

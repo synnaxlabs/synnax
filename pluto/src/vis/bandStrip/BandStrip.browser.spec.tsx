@@ -64,6 +64,15 @@ describe("BandStrip", () => {
     expect(zones[1].image).toContain("255, 0, 0");
   });
 
+  it("should start a band under a normal one at the low end", async () => {
+    const bands = BANDS.map((band) => ({ ...band, normal: band.key === "high" }));
+    const { zones } = await renderStrip({ bands, smooth: false });
+    expect(zones).toMatchObject([
+      { left: 0, width: 100 },
+      { left: 100, width: 100 },
+    ]);
+  });
+
   it("should blend each zone into the next on a smooth scale", async () => {
     const { zones } = await renderStrip({ bands: BANDS, smooth: true });
     expect(zones[0].image).toContain("255, 255, 0");

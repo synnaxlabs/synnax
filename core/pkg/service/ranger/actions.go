@@ -20,6 +20,12 @@ func (CreatePayload) Handle(Range) (Range, error) {
 	return Range{}, actions.CoreOnlyError("a range create")
 }
 
+// Handle returns an error wrapping validate.ErrValidation, as only the Core attaches a
+// configuration.
+func (ConfigurationAttachedPayload) Handle(Range) (Range, error) {
+	return Range{}, actions.CoreOnlyError("an attached configuration")
+}
+
 // Handle applies the set to the range.
 func (p SetPayload) Handle(r Range) (Range, error) {
 	return patch.Apply(r, patch.Set(p))

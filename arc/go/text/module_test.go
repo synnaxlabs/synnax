@@ -340,10 +340,10 @@ export waiter := starter(` + argument + `)
 			)
 			_, diag := text.Analyze(
 				ctx,
-				parse("import pumps\nfunc g() u8 { return pumps.trog }"),
+				parse("import pumps\nfunc g() u8 { return pumps.trip }"),
 				root,
 			)
-			Expect(diag.String()).To(SatisfyAll(ContainSubstring("trog"), hint))
+			Expect(diag.String()).To(SatisfyAll(ContainSubstring("trip"), hint))
 		},
 		Entry("with the similar channel on a root that shows channel names",
 			false,
@@ -1090,6 +1090,10 @@ trig > 0 => m.s()
 		It("Should reject a write to an imported variable", func(ctx SpecContext) {
 			sources["m"] = "export b := trig\nexport k := 1"
 			diag := analyze(ctx, "import m\n\ntrig -> m.b")
+			Expect(diag.String()).To(ContainSubstring(
+				"cannot write to 'm.b': it belongs to an imported module",
+			))
+			diag = analyze(ctx, "import m\n\ntrig > 1 -> select() -> {true: m.b}")
 			Expect(diag.String()).To(ContainSubstring(
 				"cannot write to 'm.b': it belongs to an imported module",
 			))

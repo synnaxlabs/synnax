@@ -989,6 +989,33 @@ TEST(Reader, DropsGroupOfNonFloatFieldWithFill) {
     ASSERT_EQ(r.failures()[0].error.data(), "field w: no value at /w");
 }
 
+/// @brief it should read a field with a scale as float64, whatever number type its
+/// channel holds.
+TEST(Reader, ReadsScaledFieldAsFloat64) {
+    auto e = reading("reading", channel(2, x::telem::INT16_T));
+    e.reads[0].bindings[0].scale = x::uuid::create();
+    auto r = ASSERT_NIL_P(e.create());
+    x::telem::Frame fr(1);
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 2.5})"), RECEIVED, fr));
+    ASSERT_EQ(fr.at<double>(2, 0), 2.5);
+}
+
+/// @brief it should write NaN for a field with a scale that does not decode only when
+/// its channel holds floats, because an integer channel has no NaN.
+TEST(Reader, FillsScaledFieldOfFloatChannelOnly) {
+    for (const auto &dt: {x::telem::FLOAT32_T, x::telem::INT16_T}) {
+        auto e = reading("reading", channel(2, dt));
+        e.reads[0].bindings[0].scale = x::uuid::create();
+        auto r = ASSERT_NIL_P(e.create());
+        x::telem::Frame fr(1);
+        ASSERT_NIL_P(r.read(bytes(R"({"v": {}})"), RECEIVED, fr, 1, true));
+        if (dt == x::telem::INT16_T)
+            EXPECT_TRUE(fr.empty());
+        else
+            EXPECT_TRUE(std::isnan(fr.at<double>(2, 0)));
+    }
+}
+
 /// @brief it should read a response as the message whose match rule it meets, or else
 /// as the message with no rule.
 TEST(Reader, ReadsMatchedMessage) {

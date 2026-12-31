@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { connection, Synnax as Client } from "@synnaxlabs/client";
+import { type connection, installation, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { act, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import {
@@ -40,7 +40,6 @@ import {
   mockLatestCore,
   mockUpdater,
   renderProvider,
-  RESOURCE_ID,
 } from "@/platform/version/testutil";
 import { createTestClientWithGrants } from "@/testutil";
 
@@ -80,7 +79,7 @@ type SetStatus = (status: connection.Status) => void;
  * Renders a Provider and its badge for a Core at 1.5.0, then opens the modal from the
  * badge.
  */
-const renderBadge = async (client: Client | null = null): Promise<SetStatus> => {
+const renderBadge = async (client: Synnax | null = null): Promise<SetStatus> => {
   const setStatus = await renderProvider(
     <>
       <Version.Badge />
@@ -338,7 +337,7 @@ describe("version useInfoModal", () => {
   describe("newest release past the Core", () => {
     const openBreaking = async (): Promise<IPC> => {
       const granted = await createTestClientWithGrants(client, {
-        update: [RESOURCE_ID],
+        update: [installation.RESOURCE_ID],
       });
       const ipc = mockUpdater({ served: "1.5.0", latest: "1.6.0" });
       await openModal({ client: granted });
@@ -370,14 +369,14 @@ describe("version useInfoModal", () => {
 
     it("should not download it when the Core changes before the user confirms", async () => {
       const granted = await createTestClientWithGrants(client, {
-        update: [RESOURCE_ID],
+        update: [installation.RESOURCE_ID],
       });
       const ipc = mockUpdater({ served: "1.5.0", latest: "1.6.0" });
       const setStatus = await renderBadge(granted);
       await clickUpdate("1.6.0");
       await screen.findByText("Console v1.6.0 cannot work with Core v1.5.0");
       setStatus(createStatus("1.5.1"));
-      await waitFor(() => expect(callsOf(ipc, "plugin:updater|check")).toHaveLength(2));
+      await waitFor(() => expect(callsOf(ipc, "updater_check_latest")).toHaveLength(2));
       await act(async () => {
         fireEvent.click(screen.getByRole("button", { name: "Update" }));
       });

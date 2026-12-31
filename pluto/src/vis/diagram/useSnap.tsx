@@ -11,8 +11,8 @@ import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { direction, location, map, xy } from "@synnaxlabs/x";
 import {
-  type Node as RFNode,
-  type NodeChange as RFNodeChange,
+  type Node,
+  type NodeChange,
   useReactFlow,
   useReactFlowStoreApi,
   ViewportPortal,
@@ -26,15 +26,13 @@ import { LIVE_ZOOM_CLASS } from "@/vis/diagram/useWriteZoom";
 import { resolveEndpoint, snapHandlesOf } from "@/vis/diagram/util";
 
 const NO_GUIDES: snap.Guide[] = [];
-// The keys that React Flow moves the selection on.
-const ARROW_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
-type Move = Extract<RFNodeChange, { type: "position" }> & { position: xy.XY };
+type Move = Extract<NodeChange, { type: "position" }> & { position: xy.XY };
 
-const isMove = (c: RFNodeChange): c is Move =>
+const isMove = (c: NodeChange): c is Move =>
   c.type === "position" && c.position != null;
 
-const shift = (changes: RFNodeChange[], delta: xy.XY): RFNodeChange[] =>
+const shift = (changes: NodeChange[], delta: xy.XY): NodeChange[] =>
   changes.map((c) =>
     isMove(c) ? { ...c, position: xy.translate(c.position, delta) } : c,
   );
@@ -46,18 +44,17 @@ interface Grab {
 }
 
 export interface UseSnapProps {
-  /** How drags snap. Undefined leaves every change as it is. */
-  state?: snap.State;
+  state: snap.State;
   nodes: diagram.Node[];
   edges: diagram.Edge[];
-  isJunction?: (key: string) => boolean;
+  isJunction: (key: string) => boolean;
 }
 
 export interface UseSnapReturn {
   /** Snaps the position changes of a drag or of an arrow key press. */
-  apply: (changes: Iterable<RFNodeChange>) => RFNodeChange[];
+  apply: (changes: Iterable<NodeChange>) => NodeChange[];
   /** Records the node and the point that a drag grabs. */
-  onDragStart: (e: MouseEvent | TouchEvent, node: RFNode) => void;
+  onDragStart: (e: MouseEvent | TouchEvent, node: Node) => void;
   /**
    * Marks the key press that React Flow moves the selection on. Call it in the capture
    * phase of a key down around React Flow, and {@link onKeyDown} in its bubble phase.
@@ -71,9 +68,8 @@ export interface UseSnapReturn {
 
 /**
  * Snaps the nodes that a drag or an arrow key moves. Holding Control (Command on macOS)
- * inverts snapping for a drag. With snapping on, an arrow key moves to the next grid
- * line and Shift with an arrow key moves 1 px. With snapping off, an arrow key moves
- * 1 px and Shift with an arrow key moves one grid step. Use it inside React Flow.
+ * inverts snapping for a drag. {@link snap.step} sets how far an arrow key moves. Use
+ * it inside React Flow.
  */
 export const useSnap = ({
   state,
@@ -86,9 +82,8 @@ export const useSnap = ({
   const { screenToFlowPosition } = useReactFlow();
   const [guides, setGuides] = useState(NO_GUIDES);
   const draggingRef = useRef(false);
-  // The arrow key press that React Flow moves the selection on, and whether Shift made
-  // it fine.
-  const arrowRef = useRef<{ fine: boolean } | null>(null);
+  // The arrow key press that React Flow moves the selection on.
+  const arrowRef = useRef<Pick<KeyboardEvent, "shiftKey"> | null>(null);
   const grabRef = useRef<Grab | null>(null);
   const nodesRef = useSyncedRef(nodes);
   const edgesRef = useSyncedRef(edges);
@@ -122,7 +117,7 @@ export const useSnap = ({
       const first = endpoint(to);
       if (
         first == null ||
-        !isJunction?.(to.node) ||
+        !isJunction(to.node) ||
         first.orientation !== location.swap(side)
       )
         return first;
@@ -204,10 +199,10 @@ export const useSnap = ({
   // React Flow moves the selection a fixed step per arrow key press. Only the sign of
   // that step counts: each node moves from its stored position.
   const nudge = (
-    { disabled, mode }: snap.State,
-    changes: RFNodeChange[],
+    changes: NodeChange[],
     moves: Move[],
-  ): RFNodeChange[] => {
+    shiftKey: boolean,
+  ): NodeChange[] => {
     const stored = new Map(
       nodesRef.current.map(({ key, position }) => [key, position]),
     );
@@ -215,18 +210,14 @@ export const useSnap = ({
     const from = stored.get(first.id);
     if (from == null) return changes;
     const raw = xy.sub(first.position, from);
-    const dir = { x: Math.sign(raw.x), y: Math.sign(raw.y) };
-    const fine = arrowRef.current?.fine === true;
-    const delta =
-      !disabled && !fine
-        ? snap.nudge({
-            mode,
-            position: from,
-            handles: handlesOf(first.id),
-            anchor: anchorOf(first.id, xy.ZERO),
-            direction: dir,
-          })
-        : xy.scale(dir, fine === disabled ? snap.GRID : 1);
+    const delta = snap.nudge({
+      ...state,
+      position: from,
+      handles: handlesOf(first.id),
+      anchor: anchorOf(first.id, xy.ZERO),
+      direction: { x: Math.sign(raw.x), y: Math.sign(raw.y) },
+      shift: shiftKey,
+    });
     return changes.map((c) =>
       isMove(c)
         ? { ...c, position: xy.translate(stored.get(c.id) ?? c.position, delta) }
@@ -234,9 +225,8 @@ export const useSnap = ({
     );
   };
 
-  const apply = (changeset: Iterable<RFNodeChange>): RFNodeChange[] => {
+  const apply = (changeset: Iterable<NodeChange>): NodeChange[] => {
     const changes = [...changeset];
-    if (state == null) return changes;
     const moves = changes.filter(isMove);
     if (moves.length === 0) return changes;
     const dragging = moves.some((c) => c.dragging === true);
@@ -249,24 +239,26 @@ export const useSnap = ({
       return shift(changes, delta);
     }
     // A resize from the top or left and a moved line end also move a node.
-    return arrowRef.current != null ? nudge(state, changes, moves) : changes;
+    return arrowRef.current != null
+      ? nudge(changes, moves, arrowRef.current.shiftKey)
+      : changes;
   };
 
   const onKeyDownCapture = (e: KeyboardEvent): void => {
-    arrowRef.current = ARROW_KEYS.has(e.key) ? { fine: e.shiftKey } : null;
+    arrowRef.current = snap.arrowOf(e.key) != null ? { shiftKey: e.shiftKey } : null;
   };
 
   const onKeyDown = (): void => {
     arrowRef.current = null;
   };
 
-  const onDragStart = (e: MouseEvent | TouchEvent, node: RFNode): void => {
+  const onDragStart = (e: MouseEvent | TouchEvent, node: Node): void => {
     const client = "touches" in e ? e.touches[0] : e;
     if (client == null) {
       grabRef.current = null;
       return;
     }
-    const pointer = screenToFlowPosition(xy.construct(client), { snapToGrid: false });
+    const pointer = screenToFlowPosition(xy.construct(client));
     grabRef.current = { node: node.id, point: xy.sub(pointer, node.position) };
   };
 

@@ -83,6 +83,9 @@ type CreateRequest struct {
 	ICDs []ICD `json:"icds"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
 	DispatchKey string `json:"dispatch_key"`
+	// RenameIfTaken gives an ICD whose name is taken the first free number, such as
+	// "Overview (1)". Without it, a taken name fails the create.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 type CreateResponse struct {
@@ -130,6 +133,7 @@ func (s *Service) Create(
 ) (CreateResponse, error) {
 	if err := s.internal.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken).
 		CreateMany(ctx, &req.ICDs); err != nil {
 		return CreateResponse{}, err
 	}
@@ -271,6 +275,9 @@ type ImportRequest struct {
 	Data   []byte           `json:"data"`
 	// DispatchKey is stamped onto the create broadcast so the sender skips its echo.
 	DispatchKey string `json:"dispatch_key"`
+	// RenameIfTaken gives a new ICD whose name is taken the first free number, such as
+	// "Overview (1)". Without it, a taken name fails the import.
+	RenameIfTaken bool `json:"rename_if_taken"`
 }
 
 type ImportResponse struct {
@@ -285,7 +292,9 @@ func (s *Service) Import(
 	req ImportRequest,
 ) (ImportResponse, error) {
 	var (
-		w   = s.internal.NewWriter(tx).WithDispatchKey(req.DispatchKey)
+		w = s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			WithRenameIfTaken(req.RenameIfTaken)
 		ic  ICD
 		err error
 	)

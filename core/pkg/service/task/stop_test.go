@@ -12,11 +12,11 @@ package task_test
 import (
 	"context"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -170,7 +170,10 @@ var _ = Describe("Stopper", func() {
 		createTask := func(ctx SpecContext, running bool) task.Task {
 			GinkgoHelper()
 			r := rack.Rack{Name: "Driver"}
-			t := task.Task{Type: pagerduty.AlertTaskType, Name: "Stopper"}
+			t := task.Task{
+				Type: pagerduty.AlertTaskType,
+				Name: "Stopper " + uuid.New().String(),
+			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := svc.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
 					return err
@@ -181,6 +184,13 @@ var _ = Describe("Stopper", func() {
 			setRunning(ctx, t, running)
 			return t
 		}
+		It("Should name only the tasks that report running", func(ctx SpecContext) {
+			on, off := createTask(ctx, true), createTask(ctx, false)
+			s := withClock(&timetestutil.Clock{})
+			Expect(s.Running(ctx, []task.Key{on.Key, off.Key, uuid.New()})).
+				To(Equal([]task.Key{on.Key}))
+			Expect(s.Running(ctx, []task.Key{off.Key})).To(BeEmpty())
+		})
 		It("Should return when a running task reports that it stopped", func(
 			ctx SpecContext,
 		) {
@@ -195,8 +205,8 @@ var _ = Describe("Stopper", func() {
 			ctx SpecContext,
 		) {
 			holders := make(chan string, 10)
-			disconnect := node.Control.OnChange(
-				func(_ context.Context, u control.Update) {
+			disconnect := node.Framer.OnControlUpdate(
+				func(_ context.Context, u framer.ControlUpdate) {
 					for _, t := range u.Transfers {
 						if t.To == nil {
 							continue

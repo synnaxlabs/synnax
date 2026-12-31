@@ -19,7 +19,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { type Facts, type Key, Store } from "@/schematic/lens/store";
+import { type Facts, type Focus, type Key, Store } from "@/schematic/lens/store";
 
 const Context = createContext<Store | null>(null);
 Context.displayName = "Schematic.LensContext";
@@ -100,10 +100,15 @@ export const useKey = (): Key => {
 };
 
 /** Keeps only the given parts bright, over the lens. Null leaves it to the lens. */
-export const useFocus = (parts: ReadonlySet<string> | null): void => {
+export const useFocus = (
+  parts: ReadonlySet<string> | null,
+  { fadesLost = false }: Pick<Focus, "fadesLost"> = {},
+): void => {
   const store = use(Context);
-  useLayoutEffect(() => {
-    store?.setFocus(parts);
-    return () => store?.setFocus(null);
-  }, [store, parts]);
+  useLayoutEffect(
+    () => store?.setFocus(parts == null ? null : { parts, fadesLost }),
+    [store, parts, fadesLost],
+  );
+  // Apart, so a move from one line to the next never brings every part back between.
+  useLayoutEffect(() => () => store?.setFocus(null), [store]);
 };

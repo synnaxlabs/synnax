@@ -96,12 +96,7 @@ struct TestSetup {
 
     TestSetup(const std::string &type, const std::string &param_name, const int64_t ns):
         ir(build_ir(type, param_name, ns)),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        state(ASSERT_NIL_P(runtime::state::State::open(ir))) {}
 
     [[nodiscard]] runtime::state::Node make_node() const {
         return ASSERT_NIL_P(state->node("timer"));
@@ -288,10 +283,7 @@ TEST(TimeModuleTest, RejectsNonPositiveLiteralSpan) {
         runtime::node::Config(wait.ir, wait.ir.nodes[0], wait.make_node())
     );
     EXPECT_TRUE(result.second.matches(x::errors::VALIDATION));
-    EXPECT_EQ(
-        result.second.data(),
-        "The duration parameter must be positive, not 0ns."
-    );
+    EXPECT_EQ(result.second.data(), "The duration parameter must be positive, not 0s.");
     EXPECT_EQ(factory->shortest_span(), x::telem::TimeSpan::max());
 }
 
@@ -473,7 +465,7 @@ TEST(IntervalTest, ParksAndReportsOnceOnNonPositivePeriod) {
     EXPECT_EQ(deadline_calls, 0);
     ASSERT_EQ(reported.size(), 1);
     EXPECT_TRUE(reported[0].matches(runtime::errors::WARNING));
-    EXPECT_EQ(reported[0].data(), "The interval period must be positive, not 0ns.");
+    EXPECT_EQ(reported[0].data(), "The interval period must be positive, not 0s.");
 }
 
 /// @brief Test that reset re-arms the non-positive period warning.
@@ -836,7 +828,7 @@ TEST(WaitTest, ParksAndReportsOnceOnNonPositiveDuration) {
     EXPECT_EQ(deadline_calls, 0);
     ASSERT_EQ(reported.size(), 1);
     EXPECT_TRUE(reported[0].matches(runtime::errors::WARNING));
-    EXPECT_EQ(reported[0].data(), "The wait duration must be positive, not 0ns.");
+    EXPECT_EQ(reported[0].data(), "The wait duration must be positive, not 0s.");
 }
 
 /// @brief An interval should fire on its deadline and not one nanosecond before it.
@@ -987,13 +979,7 @@ struct NowTestSetup {
     std::shared_ptr<runtime::state::State> state;
 
     NowTestSetup():
-        ir(build_ir()),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        ir(build_ir()), state(ASSERT_NIL_P(runtime::state::State::open(ir))) {}
 
     [[nodiscard]] runtime::state::Node make_node() const {
         return ASSERT_NIL_P(state->node("now_node"));
@@ -1134,12 +1120,7 @@ public:
         const x::telem::TimeSpan initial
     ):
         prog(build_ir(node_type, param, initial)),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = prog, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {
+        state(ASSERT_NIL_P(runtime::state::State::open(prog))) {
         this->node = ASSERT_NIL_P(this->factory->create(
             runtime::node::Config(
                 this->prog,
@@ -1357,15 +1338,7 @@ compile_shortest(const synnax::Synnax &client, const std::string &source) {
         )
     );
     const auto factory = new_module();
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{
-                .ir = static_cast<const ir::IR &>(prog),
-                .channels = {}
-            },
-            runtime::errors::noop_handler
-        )
-    );
+    const auto s = ASSERT_NIL_P(runtime::state::State::open(prog));
     runtime::node::MultiFactory multi({factory});
     for (const auto &n: prog.nodes) {
         auto [node, err] = multi.create(
@@ -1921,10 +1894,10 @@ TEST(FormatTest, WarnsOnAnUnknownTimeZoneHandle) {
 /// @brief it should warn and return the empty string on an invalid zone.
 TEST(FormatTest, WarnsOnAnInvalidZone) {
     FormatFixture f;
-    EXPECT_EQ(f.format(0, "", "America/Denvr"), "");
+    EXPECT_EQ(f.format(0, "", "America/Nowhere"), "");
     ASSERT_EQ(f.reports.size(), 1);
     EXPECT_EQ(f.reports[0].first, "Failed to format timestamp");
-    EXPECT_EQ(f.reports[0].second, "The time zone \"America/Denvr\" is invalid.");
+    EXPECT_EQ(f.reports[0].second, "The time zone \"America/Nowhere\" is invalid.");
 }
 
 /// @brief it should format valid format and zone handles without a warning.
@@ -2329,12 +2302,7 @@ public:
         ir(build_ir(sources)),
         state(ASSERT_NIL_P(
             runtime::state::State::open(
-                runtime::state::Config{
-                    .ir = ir,
-                    .channels = digests,
-                    .groups = testutil::groups_of(digests),
-                },
-                channel_state,
+                ir,
                 str_state,
                 std::make_shared<series::State>(),
                 std::make_shared<stateful::Variables>()
@@ -2355,6 +2323,7 @@ public:
                                    : ASSERT_NIL_P(
                                          channels::create_source(
                                              std::move(cfg),
+                                             this->channel_state,
                                              channels::Emits::Data
                                          )
                                      );
@@ -2453,7 +2422,7 @@ TEST(OfTest, BodyGivesTheValueAndItsStamp) {
     x::telem::Frame frame(2);
     frame.emplace(1, on_clock(x::telem::Series(std::vector<double>{1.5, 2.5}), 2, 0));
     frame.emplace_time(x::telem::NO_GROUP, stamps_on({100, 200}, 2, 0));
-    f.state->ingest(frame);
+    f.channel_state->ingest(frame);
     const auto [value, stamp] = f.read_and_of(1);
     EXPECT_DOUBLE_EQ(value, 2.5);
     EXPECT_EQ(stamp, 200);
@@ -2471,7 +2440,7 @@ TEST(OfTest, BodyKeepsTwoClocksApart) {
     frame.emplace_time(x::telem::NO_GROUP, stamps_on({100}, 11, 0));
     frame.emplace(2, on_clock(x::telem::Series(2.0), 21, 0));
     frame.emplace_time(x::telem::NO_GROUP, stamps_on({900}, 21, 0));
-    f.state->ingest(frame);
+    f.channel_state->ingest(frame);
     EXPECT_EQ(f.read_and_of(1).second, 100);
     EXPECT_EQ(f.read_and_of(2).second, 900);
 }
@@ -2482,11 +2451,11 @@ TEST(OfTest, BodyFollowsAHandoffToANewClock) {
     x::telem::Frame first(2);
     first.emplace(1, on_clock(x::telem::Series(1.0), 11, 0));
     first.emplace_time(x::telem::NO_GROUP, stamps_on({100}, 11, 0));
-    f.state->ingest(first);
+    f.channel_state->ingest(first);
     x::telem::Frame second(2);
     second.emplace(1, on_clock(x::telem::Series(2.0), 21, 0));
     second.emplace_time(x::telem::NO_GROUP, stamps_on({500}, 21, 0));
-    f.state->ingest(second);
+    f.channel_state->ingest(second);
     const auto [value, stamp] = f.read_and_of(1);
     EXPECT_DOUBLE_EQ(value, 2.0);
     EXPECT_EQ(stamp, 500);
@@ -2503,7 +2472,7 @@ TEST(OfTest, BodyGivesZeroWithNoSample) {
 /// @brief it should give zero for a sample whose time is not buffered.
 TEST(OfTest, BodyGivesZeroWithNoTime) {
     OfFixture f({{.key = 1, .data_type = x::telem::FLOAT64_T}});
-    f.state->ingest(x::telem::Frame(1, on_clock(x::telem::Series(3.0), 2, 0)));
+    f.channel_state->ingest(x::telem::Frame(1, on_clock(x::telem::Series(3.0), 2, 0)));
     const auto [value, stamp] = f.read_and_of(1);
     EXPECT_DOUBLE_EQ(value, 3.0);
     EXPECT_EQ(stamp, 0);
@@ -2516,13 +2485,13 @@ TEST(OfTest, GivesTheStampsOfALaterFrame) {
         {{.key = 1, .data_type = x::telem::FLOAT64_T}},
         {{.key = "of", .type = "of", .channel = 1}}
     );
-    f.state->ingest(x::telem::Frame(1, on_clock(x::telem::Series(3.0), 2, 1)));
+    f.channel_state->ingest(x::telem::Frame(1, on_clock(x::telem::Series(3.0), 2, 1)));
     EXPECT_FALSE(f.next("of").has_value());
     x::telem::Frame out;
-    f.state->flush_into(out, x::telem::Timestamp(1));
+    f.channel_state->flush_into(out, x::telem::Timestamp(1));
     x::telem::Frame times;
     times.emplace_time(x::telem::NO_GROUP, stamps_on({100, 200}, 2, 0));
-    f.state->ingest(times);
+    f.channel_state->ingest(times);
     EXPECT_EQ(f.read_and_of(1).second, 200);
     const auto fired = f.next("of");
     ASSERT_TRUE(fired.has_value());
@@ -2537,7 +2506,7 @@ TEST(OfTest, VirtualSeriesGivesTheBodyTheStampsOfOn) {
         {{.key = 1, .data_type = x::telem::FLOAT64_T, .is_virtual = true}},
         {{.key = "on", .type = "on", .channel = 1}}
     );
-    f.state->ingest(
+    f.channel_state->ingest(
         x::telem::Frame(
             1,
             on_clock(x::telem::Series(std::vector<double>{1, 2, 3}), 0, 0)
@@ -2568,19 +2537,19 @@ TEST(OfTest, VirtualSeriesHeldGivesTheBodyItsArrival) {
         on_clock(x::telem::Series(std::vector<double>{1, 2}), 0, 0)
     );
     frame.emplace(1, on_clock(x::telem::Series(std::vector<double>{3, 4}), 0, 2));
-    f.state->ingest(frame);
+    f.channel_state->ingest(frame);
     const auto stamps_from = [](const std::int64_t first) {
         return runtime::testutil::reserve_stamps(x::telem::Timestamp(first));
     };
     ASSERT_TRUE(f.next("on", stamps_from(100)).has_value());
     x::telem::Frame out;
-    f.state->flush_into(out, x::telem::Timestamp(100));
+    f.channel_state->flush_into(out, x::telem::Timestamp(100));
     const auto fired = f.next("on", stamps_from(500));
     ASSERT_TRUE(fired.has_value());
     EXPECT_EQ(fired.value().data, (std::vector<int64_t>{3, 4}));
     EXPECT_EQ(fired.value().time, (std::vector<int64_t>{500, 501}));
     EXPECT_EQ(f.read_and_of(1, stamps_from(900)).second, 100);
-    f.state->flush_into(out, x::telem::Timestamp(600));
+    f.channel_state->flush_into(out, x::telem::Timestamp(600));
     EXPECT_EQ(f.read_and_of(1, stamps_from(900)).second, 100);
 }
 
@@ -2590,7 +2559,7 @@ TEST(OfTest, VirtualSeriesGivesOnTheStampsOfTheBody) {
         {{.key = 1, .data_type = x::telem::FLOAT64_T, .is_virtual = true}},
         {{.key = "on", .type = "on", .channel = 1}}
     );
-    f.state->ingest(
+    f.channel_state->ingest(
         x::telem::Frame(
             1,
             on_clock(x::telem::Series(std::vector<double>{1, 2, 3}), 0, 0)
@@ -2618,7 +2587,7 @@ TEST(OfTest, FlowEmitsTheTimeOfEachNewSeries) {
     x::telem::Frame first(2);
     first.emplace(1, on_clock(x::telem::Series(std::vector<double>{1, 2}), 2, 0));
     first.emplace_time(x::telem::NO_GROUP, stamps_on({100, 200}, 2, 0));
-    f.state->ingest(first);
+    f.channel_state->ingest(first);
     const auto a = f.next("of");
     ASSERT_TRUE(a.has_value());
     EXPECT_EQ(a.value().data, (std::vector<int64_t>{100, 200}));
@@ -2627,7 +2596,7 @@ TEST(OfTest, FlowEmitsTheTimeOfEachNewSeries) {
     x::telem::Frame second(2);
     second.emplace(1, on_clock(x::telem::Series(3.0), 2, 2));
     second.emplace_time(x::telem::NO_GROUP, stamps_on({300}, 2, 2));
-    f.state->ingest(second);
+    f.channel_state->ingest(second);
     const auto b = f.next("of");
     ASSERT_TRUE(b.has_value());
     EXPECT_EQ(b.value().data, (std::vector<int64_t>{300}));
@@ -2645,11 +2614,11 @@ TEST(OfTest, FlowSkipsASeriesThatOnCannotRead) {
     x::telem::Frame text(2);
     text.emplace(1, on_clock(x::telem::Series(std::vector<std::string>{"x"}), 2, 0));
     text.emplace_time(x::telem::NO_GROUP, stamps_on({100}, 2, 0));
-    f.state->ingest(text);
+    f.channel_state->ingest(text);
     x::telem::Frame number(2);
     number.emplace(1, on_clock(x::telem::Series(3.0), 2, 1));
     number.emplace_time(x::telem::NO_GROUP, stamps_on({200}, 2, 1));
-    f.state->ingest(number);
+    f.channel_state->ingest(number);
     const auto on = f.next("on");
     ASSERT_EQ(f.errors.size(), 1U);
     const auto of = f.next("of");
@@ -2678,7 +2647,7 @@ TEST(OfTest, FlowKeepsTwoClocksInOneFrameApart) {
     frame.emplace_time(x::telem::NO_GROUP, stamps_on({100}, 11, 0));
     frame.emplace(2, on_clock(x::telem::Series(2.0), 21, 0));
     frame.emplace_time(x::telem::NO_GROUP, stamps_on({900}, 21, 0));
-    f.state->ingest(frame);
+    f.channel_state->ingest(frame);
     const auto one = f.next("of_1");
     const auto two = f.next("of_2");
     ASSERT_TRUE(one.has_value());
@@ -2694,7 +2663,7 @@ TEST(OfTest, StoredChannelOnTheBusTakesTheTimeOfItsGroup) {
         {{.key = 10, .data_type = x::telem::FLOAT64_T}},
         {{.key = "of", .type = "of", .channel = 10}}
     );
-    f.state->ingest(bus_frame(
+    f.channel_state->ingest(bus_frame(
         7,
         10,
         on_clock(x::telem::Series(std::vector<double>{1, 2}), 0, 0),

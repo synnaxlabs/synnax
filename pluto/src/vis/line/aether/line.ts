@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Instrumentation } from "@synnaxlabs/alamos";
-import { UnexpectedError } from "@synnaxlabs/client";
+import { lineplot, UnexpectedError } from "@synnaxlabs/client";
 import {
   type Aggregation,
   bounds,
@@ -45,11 +45,35 @@ import { pair } from "@/vis/line/aether/pair";
 import { reduce } from "@/vis/line/aether/reduce";
 import F32_VERT_SHADER from "@/vis/line/aether/vert_f32.glsl?raw";
 import HYBRID_VERT_SHADER from "@/vis/line/aether/vert_hybrid.glsl?raw";
+import { lossZ, useWatch, type Watch } from "@/vis/line/aether/watch";
 import { render } from "@/vis/render";
+
+const lostZ = z.object({
+  x: lossZ.nullable().default(null),
+  y: lossZ.nullable().default(null),
+});
+
+/** How the channel of each axis of a line lost its data. Null for one that did not. */
+export type Lost = z.infer<typeof lostZ>;
+
+/** The answer for a line that lost no data. */
+export const NOT_LOST: Lost = { x: null, y: null };
 
 export const stateZ = z.object({
   x: telem.seriesSourceSpecZ,
   y: telem.seriesSourceSpecZ,
+  /**
+   * Tells how often the channel of each axis sends, so the line knows when the channel
+   * stopped. The line never reports an axis with none as lost.
+   */
+  spacing: z
+    .object({
+      x: telem.numberSourceSpecZ.optional(),
+      y: telem.numberSourceSpecZ.optional(),
+    })
+    .default({}),
+  /** What the line lost, which the worker sets. */
+  lost: lostZ.default(NOT_LOST),
   label: z.string().optional(),
   /**
    * Lines with one tooltip group list under one heading in a tooltip, such as the lines
@@ -65,7 +89,7 @@ export const stateZ = z.object({
    */
   group: z.string().optional(),
   color: color.colorZ,
-  strokeWidth: z.number().default(1),
+  strokeWidth: lineplot.lineZ.shape.strokeWidth,
   visible: z.boolean().default(true),
   /** The number of aggregation groups the line draws per pixel column. */
   groupsPerColumn: z
@@ -340,19 +364,22 @@ export class Context {
     "pluto-line-gl-program",
   );
   readonly renderCtx: render.GLContext;
-  private programs: Programs;
+  /** Not set when the context was lost at the mount, until its restore. */
+  private programs?: Programs;
 
   private constructor(renderCtx: render.GLContext) {
     this.renderCtx = renderCtx;
-    this.programs = compile(renderCtx);
+    this.programs = render.createPrograms(renderCtx.gl, () => compile(renderCtx));
     renderCtx.onRestore(() => {
       this.programs = compile(renderCtx);
     });
   }
 
   getProgram(dataType: DataType): GLProgram {
-    if (dataType.equals(DataType.UINT8)) return this.programs.uint8Hybrid;
-    return this.programs.float32;
+    const { programs } = this;
+    if (programs == null)
+      throw new UnexpectedError("no line programs: the WebGL context is lost");
+    return dataType.equals(DataType.UINT8) ? programs.uint8Hybrid : programs.float32;
   }
 
   static create(ctx: aether.Context, renderCtx: render.GLContext): Context {
@@ -375,6 +402,8 @@ interface InternalState {
   stopListeningXTelem?: destructor.Destructor;
   yTelem: telem.SeriesSource;
   stopListeningYTelem?: destructor.Destructor;
+  xWatch?: Watch;
+  yWatch?: Watch;
   requestRender: render.Requestor;
   reducer: reduce.Reducer;
   // xBounds, layout, yBounds, and findByXValue share the hold. A source serves one
@@ -430,6 +459,11 @@ export class Line
     i.stopListeningYTelem?.();
     i.stopListeningXTelem = i.xTelem.onChange(() => i.requestRender("data"));
     i.stopListeningYTelem = i.yTelem.onChange(() => i.requestRender("data"));
+    const { xWatch, yWatch } = i;
+    i.xWatch = useWatch(ctx, this.state.spacing.x, xWatch);
+    i.yWatch = useWatch(ctx, this.state.spacing.y, yWatch);
+    if (i.xWatch !== xWatch || i.yWatch !== yWatch)
+      this.reportLost({ x: i.xWatch?.loss ?? null, y: i.yWatch?.loss ?? null });
     i.requestRender("layout");
   }
 
@@ -438,6 +472,8 @@ export class Line
     clearTimeout(i.settleTimer);
     i.xTelem.cleanup?.();
     i.yTelem.cleanup?.();
+    i.xWatch?.close();
+    i.yWatch?.close();
     i.reducer.release();
     i.hold.release();
     i.requestRender("layout");
@@ -451,6 +487,31 @@ export class Line
   /** True while a source loads after its first load, or while the line drew data. */
   get fetching(): boolean {
     return this.internal.drawn.loadingState === "fetching";
+  }
+
+  /**
+   * @returns what the line lost at now, or null when no new sample can arrive on it: it
+   * is hidden, or its window is over. It reads what the line drew last, and draws
+   * nothing.
+   */
+  findLost(now: TimeStamp): Lost | null {
+    const { xTelem, yTelem, xWatch, yWatch } = this.internal;
+    const y = this.state.visible ? yTelem.value() : null;
+    if (y?.streaming !== true) {
+      xWatch?.close();
+      yWatch?.close();
+      return null;
+    }
+    return {
+      x: xWatch?.check(xTelem.value(), now) ?? null,
+      y: yWatch?.check(y, now) ?? null,
+    };
+  }
+
+  /** Tells the page what the line lost. */
+  reportLost(lost: Lost): void {
+    const { x, y } = this.state.lost;
+    if (lost.x !== x || lost.y !== y) this.setState((p) => ({ ...p, lost }));
   }
 
   /** The pass that the line draws in: raised lines draw over the others. */

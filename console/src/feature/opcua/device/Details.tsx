@@ -309,7 +309,12 @@ export const Details = ({
     if (!draggable || details == null) return;
     startDrag({
       event,
-      items: [createHaulItem({ ...details.node, key: nodeIdentity(details.node) })],
+      items: [
+        createHaulItem(
+          { ...details.node, key: nodeIdentity(details.node) },
+          target.key,
+        ),
+      ],
       preview: <HaulPreview node={details.node} />,
     });
   };
@@ -322,11 +327,7 @@ export const Details = ({
           draggable={draggable}
           onDragStart={handleDragStart}
         >
-          <Caret.Animated
-            enabled={!collapsed}
-            enabledLoc="bottom"
-            disabledLoc="right"
-          />
+          <Caret.Disclosure open={!collapsed} />
           {name ?? (fresh ? details?.node.name : undefined) ?? nodeId}
         </Header.ButtonTitle>
         {!collapsed && (

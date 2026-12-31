@@ -137,7 +137,11 @@ func planFile(
 	if err != nil {
 		return filePlan{}, err
 	}
-	imp := NewImport(ctx, registry, channels, snap, f.Options.Retrievable)
+	proj, err := ProjectOf(registry, env, f.Options)
+	if err != nil {
+		return filePlan{}, err
+	}
+	imp := NewImport(ctx, registry, channels, snap, proj, f.Options.Retrievable)
 	write, err := imp.Decode(env, f.Options.Filename)
 	if err != nil {
 		return filePlan{}, err

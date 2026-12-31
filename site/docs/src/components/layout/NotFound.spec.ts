@@ -10,7 +10,7 @@
 // @vitest-environment node
 
 import reactRenderer from "@astrojs/react/server.js";
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import { experimental_AstroContainer } from "astro/container";
 import type { Element } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it } from "vitest";
@@ -19,7 +19,7 @@ import NotFound from "@/components/layout/NotFound.astro";
 import { elements, text } from "@/testutil/hast";
 
 const render = async (path: string): Promise<(name: string) => Element[]> => {
-  const container = await AstroContainer.create();
+  const container = await experimental_AstroContainer.create();
   container.addServerRenderer({ name: "@astrojs/react", renderer: reactRenderer });
   const html = await container.renderToString(NotFound, {
     request: new Request(new URL(path, "https://docs.synnaxlabs.com")),

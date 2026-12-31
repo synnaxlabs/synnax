@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
@@ -238,6 +239,73 @@ var _ = Describe("Unused stamps", func() {
 			To(Equal(map[cesium.ChannelKey]int64{idx: 0, later: 2}))
 	})
 
+	It("Should copy none while the part of a user cannot be read", func(
+		ctx SpecContext,
+	) {
+		stamp(ctx, []telem.TimeStamp{10, 11, 12})
+		switchTwice(clock, taken)
+		stamps := partNames(disk)
+		// The records of the user go to a part that holds none of the clock.
+		Expect(write(ctx, db, 11*telem.SecondTS, telem.UnaryFrame(
+			d1, telem.NewSeriesV[int64](1),
+		), chs...)).To(Succeed())
+		switchTwice(clock, taken)
+		users := lo.Without(partNames(disk), stamps...)
+		Expect(users).ToNot(BeEmpty())
+		reopen(ctx)
+		disk.SetOptions(WithFailReadAt(users...))
+		Expect(unused(ctx)).To(BeEmpty())
+		Expect(db.CopyUnusedStamps(ctx, idx, dst)).Error().
+			To(MatchError(cesium.ErrPartReadFailed))
+		disk.SetOptions()
+		Expect(unused(ctx)).To(Equal(map[cesium.ChannelKey]int64{idx: 2}))
+		Expect(db.CopyUnusedStamps(ctx, idx, dst)).To(Equal(int64(2)))
+	})
+
+	It("Should copy no stamp of a block that a crash left unwritten", func(
+		ctx SpecContext,
+	) {
+		const block = 4096 / 8
+		// The second block of the index file reads as zeros.
+		root := fallenRoot{
+			index:  1,
+			data:   2,
+			first:  100,
+			stamps: make([]int64, 4*block),
+		}
+		root.from = len(root.stamps)
+		var want []telem.TimeStamp
+		for i := range root.stamps {
+			if i >= block && i < 2*block {
+				continue
+			}
+			root.stamps[i] = int64(1000 + i)
+			if i >= root.first {
+				want = append(want, telem.TimeStamp(root.stamps[i]))
+			}
+		}
+		disk = WrapFaultyFS(xfs.NewMem())
+		root.write(disk)
+		idx = root.index
+		start(ctx)
+		// The check pass cuts the block. It waits on the clock, so the first copy reads
+		// the zeros, and the second one reads series that end before them.
+		expectCopy := func() {
+			GinkgoHelper()
+			Expect(db.CopyUnusedStamps(ctx, idx, dst)).To(Equal(int64(len(want))))
+			Expect(read(ctx, telem.TimeRangeMax)).To(Equal(seconds(want...)))
+		}
+		expectCopy()
+		Expect(counted(taken.logs, riseCut)()).To(BeZero())
+		Eventually(func() int {
+			clock.Advance(time.Second)
+			return counted(taken.logs, roundDone)()
+		}).Should(BeNumerically(">", 0))
+		Expect(counted(taken.logs, riseCut)()).To(Equal(1))
+		dst = GenerateChannelKey()
+		expectCopy()
+	})
+
 	It("Should copy stamps of an old store that fall back in rising order", func(
 		ctx SpecContext,
 	) {
@@ -247,8 +315,8 @@ var _ = Describe("Unused stamps", func() {
 		}
 		disk = WrapFaultyFS(xfs.NewMem())
 		root.write(disk)
-		start(ctx)
 		idx = root.index
+		start(ctx)
 		written := MustSucceed(db.CopyUnusedStamps(ctx, idx, dst))
 		// The check pass cuts the stamp that falls back, before or after the copy.
 		Expect(read(ctx, telem.TimeRangeMax)).

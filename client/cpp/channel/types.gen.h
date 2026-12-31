@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "client/cpp/node/types.gen.h"
+#include "client/cpp/project/types.gen.h"
 #include "client/cpp/resource/id.h"
 #include "x/cpp/control/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -36,13 +37,11 @@ class RetrieveResponse;
 }
 
 namespace service::channel::pb {
-class CommandStatePair;
 class Where;
 }
 
 namespace synnax::channel {
 
-struct CommandStatePair;
 struct Where;
 struct Channel;
 struct Cursor;
@@ -56,24 +55,10 @@ constexpr const char *ORDER_FIELD_NAME = "name";
 /// key, or a key of v0.62, holds a node in its first 12 bits.
 using Key = std::uint32_t;
 
+/// @brief UnitKey is the number of a unit in the units of its channel.
+using UnitKey = std::uint16_t;
+
 using Name = std::string;
-
-/// @brief CommandStatePair is the pair of channels that writes to one port.
-struct CommandStatePair {
-    /// @brief command is the channel that commands the port.
-    Key command = 0;
-    /// @brief state is the channel that holds the state of the port.
-    std::optional<Key> state;
-
-    static CommandStatePair parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::channel::pb::CommandStatePair;
-    [[nodiscard]] std::pair<::service::channel::pb::CommandStatePair, x::errors::Error>
-    to_proto() const;
-    static std::pair<CommandStatePair, x::errors::Error>
-    from_proto(const ::service::channel::pb::CommandStatePair &pb);
-};
 
 /// @brief Where is a filter that selects channels.
 struct Where {
@@ -164,6 +149,12 @@ struct Channel {
     std::optional<std::string> path;
     /// @brief description is free text that says what the channel holds.
     std::string description = "";
+    /// @brief unit is the unit of new samples and of reads, such as psi. Empty means no
+    /// unit.
+    std::string unit = "";
+    /// @brief unit_key is the entry of units that new samples are in. Its text is unit.
+    /// Two entries can have one text, so the text alone does not name the entry.
+    UnitKey unit_key = UnitKey(0);
 
     static Channel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -242,11 +233,17 @@ struct RetrieveOptions {
     std::optional<std::uint32_t> limit;
     /// @brief include_path includes the path of each record.
     bool include_path = false;
+    /// @brief project is the project to read each path of the where in, and each name
+    /// of a strict where: from the top of the project and of the Global tier. An absent
+    /// project reads them in every project. A project that does not exist fails as not
+    /// found.
+    std::optional<::synnax::project::Key> project;
     /// @brief strict looks up each key, name, and path of the where as the Core does: a
     /// name is the channel of that name at the top level, and a missing one fails as
     /// not found. A strict where holds only key, name, and path matches, at the top
     /// level or as the branches of one or. A strict retrieve takes no search term,
-    /// order, cursor, or limit.
+    /// order, cursor, or limit. A name or path at which several projects hold a channel
+    /// fails.
     bool strict = false;
 };
 
@@ -265,11 +262,17 @@ struct RetrieveRequest {
     std::optional<std::uint32_t> limit;
     /// @brief include_path includes the path of each record.
     bool include_path = false;
+    /// @brief project is the project to read each path of the where in, and each name
+    /// of a strict where: from the top of the project and of the Global tier. An absent
+    /// project reads them in every project. A project that does not exist fails as not
+    /// found.
+    std::optional<::synnax::project::Key> project;
     /// @brief strict looks up each key, name, and path of the where as the Core does: a
     /// name is the channel of that name at the top level, and a missing one fails as
     /// not found. A strict where holds only key, name, and path matches, at the top
     /// level or as the branches of one or. A strict retrieve takes no search term,
-    /// order, cursor, or limit.
+    /// order, cursor, or limit. A name or path at which several projects hold a channel
+    /// fails.
     bool strict = false;
 
     /// @brief returns a request for the records that where selects.
@@ -281,6 +284,7 @@ struct RetrieveRequest {
             .after = options.after,
             .limit = options.limit,
             .include_path = options.include_path,
+            .project = options.project,
             .strict = options.strict,
         };
     }

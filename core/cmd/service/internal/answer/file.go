@@ -78,10 +78,7 @@ func (f *file) readSize() error {
 	f.left, f.sized = binary.BigEndian.Uint64(size), true
 	if f.left > maxFileSize {
 		f.left = 0
-		return errors.Mark(
-			errors.New("the file is larger than 1 GiB, so it is not a Core"),
-			validate.ErrValidation,
-		)
+		return validate.Errorf("the file is larger than 1 GiB, so it is not a Core")
 	}
 	return nil
 }

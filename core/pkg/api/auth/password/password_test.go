@@ -11,21 +11,29 @@ package password_test
 
 import (
 	"context"
+	"crypto/cipher"
 	"strings"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
+	authtestutil "github.com/synnaxlabs/synnax/pkg/api/auth/testutil"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/throttle"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -40,6 +48,7 @@ var _ = Describe("ServiceConfig", func() {
 			Password: &password.Service{},
 			User:     &user.Service{},
 			RBAC:     &rbac.Service{},
+			Throttle: &throttle.Throttle{},
 		}
 	}
 
@@ -76,6 +85,11 @@ var _ = Describe("ServiceConfig", func() {
 				"user: must be non-nil",
 			),
 			Entry(
+				"throttle",
+				func(c *apipassword.ServiceConfig) { c.Throttle = nil },
+				"throttle: must be non-nil",
+			),
+			Entry(
 				"rbac",
 				func(c *apipassword.ServiceConfig) { c.RBAC = nil },
 				"rbac: must be non-nil",
@@ -91,6 +105,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Auth).To(BeIdenticalTo(cfg.Auth))
 			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
 			Expect(merged.User).To(BeIdenticalTo(cfg.User))
+			Expect(merged.Throttle).To(BeIdenticalTo(cfg.Throttle))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(apipassword.ServiceConfig{}.Override(apipassword.ServiceConfig{
 				RootUsername: "root",
@@ -104,6 +119,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Auth).To(BeIdenticalTo(cfg.Auth))
 			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
 			Expect(merged.User).To(BeIdenticalTo(cfg.User))
+			Expect(merged.Throttle).To(BeIdenticalTo(cfg.Throttle))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 		})
 	})
@@ -122,7 +138,10 @@ var _ = Describe("Disabled password method", func() {
 		disabled *apipassword.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		own = auth.Credentials{Username: uuid.New().String(), Password: "old"}
+		own = auth.Credentials{
+			Username: uuid.New().String(),
+			Password: "the-old-password",
+		}
 		createUser(ctx, own.Username, own.Password)
 		other := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(other.Run)
@@ -131,14 +150,22 @@ var _ = Describe("Disabled password method", func() {
 			Authenticators: auth.Authenticators{
 				APIKey: apiKeySvc,
 			},
-		})))
+		})), newClock())
 	})
 	It("Should refuse to set a password and keep the old one", func(ctx SpecContext) {
 		Expect(disabled.PrepareSet(
 			requestCtx(ctx),
-			apipassword.SetRequest{Password: "new", CurrentPassword: "old"},
+			apipassword.SetRequest{
+				Password:        "the-new-password",
+				CurrentPassword: "the-old-password",
+			},
 		)).Error().To(MatchError(validate.ErrValidation))
-		MustSucceed(passwordSvc.Authenticate(ctx, passwordProof(own.Username, "old")))
+		MustSucceed(
+			passwordSvc.Authenticate(
+				ctx,
+				passwordProof(own.Username, "the-old-password"),
+			),
+		)
 	})
 	It("Should refuse to dispatch to a password", func(ctx SpecContext) {
 		Expect(disabled.Dispatch(
@@ -155,7 +182,7 @@ var _ = Describe("Disabled password method", func() {
 			requestCtx(ctx),
 			apipassword.CreateRequest{
 				Subject:  u.ResourceID(),
-				Username: u.Name, Password: "p",
+				Username: u.Name, Password: "synnax-password",
 			},
 		)).Error().To(MatchError(validate.ErrValidation))
 	})
@@ -175,34 +202,37 @@ var _ = Describe("Set", func() {
 		return setPassword(authed(ctx, token), req)
 	}
 	BeforeEach(func(ctx SpecContext) {
-		bob = createUser(ctx, "bob-"+uuid.New().String(), "old")
-		bobToken = logIn(ctx, passwordProof(bob.Name, "old"))
+		bob = createUser(ctx, "bob-"+uuid.New().String(), "the-old-password")
+		bobToken = logIn(ctx, passwordProof(bob.Name, "the-old-password"))
 		rootToken = logIn(ctx, passwordProof(creds.Username, creds.Password))
 	})
 	It("Should replace the caller's session when it sets its own password", func(
 		ctx SpecContext,
 	) {
-		other := logIn(ctx, passwordProof(bob.Name, "old"))
+		other := logIn(ctx, passwordProof(bob.Name, "the-old-password"))
 		res := MustSucceed(set(ctx, bobToken, apipassword.SetRequest{
-			Password:        "new",
-			CurrentPassword: "old",
+			Password:        "the-new-password",
+			CurrentPassword: "the-old-password",
 		}))
 		Expect(res.Session).ToNot(BeNil())
 		Expect(res.Session.Subject).To(Equal(bob.ResourceID()))
 		Expect(authSvc.Authenticate(ctx, res.Token)).To(Equal(*res.Session))
-		for _, token := range []string{bobToken, other} {
-			Expect(authSvc.Authenticate(ctx, token)).Error().
-				To(MatchError(auth.ErrInvalidToken))
-		}
-		logIn(ctx, passwordProof(bob.Name, "new"))
+		Expect(authSvc.Authenticate(ctx, other)).Error().
+			To(HaveWireType("sy.auth.invalid_token.password_changed"))
+		By("Letting the caller's requests in flight log in again")
+		Expect(authSvc.Authenticate(ctx, bobToken)).Error().To(SatisfyAll(
+			MatchError(auth.ErrInvalidToken),
+			Not(HaveWireType("sy.auth.invalid_token.password_changed")),
+		))
+		logIn(ctx, passwordProof(bob.Name, "the-new-password"))
 	})
 	It("Should put the caller's new token in a cookie when asked", func(
 		ctx SpecContext,
 	) {
 		fctx := authed(ctx, bobToken)
 		res := MustSucceed(setPassword(fctx, apipassword.SetRequest{
-			Password:        "new",
-			CurrentPassword: "old",
+			Password:        "the-new-password",
+			CurrentPassword: "the-old-password",
 			Cookie:          true,
 		}))
 		Expect(res.Token).To(BeEmpty())
@@ -216,8 +246,8 @@ var _ = Describe("Set", func() {
 	) {
 		keyToken := logIn(ctx, keyProof(createKey(ctx, bob.ResourceID())))
 		res := MustSucceed(set(ctx, keyToken, apipassword.SetRequest{
-			Password:        "new",
-			CurrentPassword: "old",
+			Password:        "the-new-password",
+			CurrentPassword: "the-old-password",
 		}))
 		Expect(res).To(Equal(apipassword.SetResponse{}))
 		MustSucceed(authSvc.Authenticate(ctx, keyToken))
@@ -228,17 +258,73 @@ var _ = Describe("Set", func() {
 		ctx SpecContext,
 	) {
 		Expect(set(ctx, bobToken, apipassword.SetRequest{
-			Password:        "new",
+			Password:        "the-new-password",
 			CurrentPassword: "wrong",
 		})).Error().To(MatchError(auth.ErrInvalidCredentials))
-		logIn(ctx, passwordProof(bob.Name, "old"))
+		logIn(ctx, passwordProof(bob.Name, "the-old-password"))
 	})
+	It("Should hold the answer to the fourth wrong current password", func(
+		ctx SpecContext,
+	) {
+		clock := newClock()
+		svc := newService(authSvc, clock)
+		attempt := func() error {
+			GinkgoHelper()
+			hash, err := svc.PrepareSet(authed(ctx, bobToken), apipassword.SetRequest{
+				Password:        "the-new-password",
+				CurrentPassword: "wrong",
+			})
+			Expect(hash).To(BeZero())
+			return err
+		}
+		for range 3 {
+			Expect(attempt()).To(MatchError(auth.ErrInvalidCredentials))
+		}
+		result := make(chan error, 1)
+		go func() {
+			defer GinkgoRecover()
+			result <- attempt()
+		}()
+		Eventually(clock.Pending).Should(Equal(1))
+		clock.Advance(time.Second)
+		Eventually(result).Should(Receive(MatchError(auth.ErrInvalidCredentials)))
+	})
+	It("Should refuse a short new password of the caller", func(ctx SpecContext) {
+		Expect(set(ctx, bobToken, apipassword.SetRequest{
+			Password:        "short",
+			CurrentPassword: "the-old-password",
+		})).Error().
+			To(MatchError(ContainSubstring("password: must be at least 15 characters")))
+		logIn(ctx, passwordProof(bob.Name, "the-old-password"))
+	})
+	It("Should refuse a common new password", func(ctx SpecContext) {
+		Expect(set(ctx, rootToken, apipassword.SetRequest{
+			Subject:  bob.ResourceID(),
+			Password: "ManchesterUnited",
+		})).Error().To(MatchError(ContainSubstring("password: is too common")))
+		logIn(ctx, passwordProof(bob.Name, "the-old-password"))
+	})
+	DescribeTable("Should refuse another user's new password outside the limits",
+		func(ctx SpecContext, password, limit string) {
+			Expect(set(ctx, rootToken, apipassword.SetRequest{
+				Subject:  bob.ResourceID(),
+				Password: password,
+			})).Error().To(MatchError(ContainSubstring("password: must be " + limit)))
+			logIn(ctx, passwordProof(bob.Name, "the-old-password"))
+		},
+		Entry("empty", "", "at least 15 characters"),
+		Entry("short", "short", "at least 15 characters"),
+		Entry("long", strings.Repeat("a", 257), "at most 256 characters"),
+	)
 	It("Should refuse the caller's own password without the current one", func(
 		ctx SpecContext,
 	) {
-		Expect(set(ctx, bobToken, apipassword.SetRequest{Password: "new"})).
-			Error().To(MatchError(ContainSubstring("password: required")))
-		logIn(ctx, passwordProof(bob.Name, "old"))
+		Expect(
+			set(ctx, bobToken, apipassword.SetRequest{Password: "the-new-password"}),
+		).
+			Error().
+			To(MatchError(ContainSubstring("password: required")))
+		logIn(ctx, passwordProof(bob.Name, "the-old-password"))
 	})
 	It("Should need the current password of a caller that names itself in another case",
 		func(ctx SpecContext) {
@@ -247,7 +333,7 @@ var _ = Describe("Set", func() {
 					Type: resource.TypeUser,
 					Key:  strings.ToUpper(root.Key.String()),
 				},
-				Password: "new",
+				Password: "the-new-password",
 			})).Error().To(MatchError(ContainSubstring("password: required")))
 		},
 	)
@@ -259,41 +345,41 @@ var _ = Describe("Set", func() {
 				Type: resource.TypeUser,
 				Key:  strings.ToUpper(bob.Key.String()),
 			},
-			Password: "new",
+			Password: "the-new-password",
 		})).To(Equal(apipassword.SetResponse{}))
-		logIn(ctx, passwordProof(bob.Name, "new"))
+		logIn(ctx, passwordProof(bob.Name, "the-new-password"))
 	})
 	It("Should let the owner set another user's password", func(ctx SpecContext) {
 		Expect(set(ctx, rootToken, apipassword.SetRequest{
 			Subject:  bob.ResourceID(),
-			Password: "new",
+			Password: "the-new-password",
 		})).To(Equal(apipassword.SetResponse{}))
 		MustSucceed(authSvc.Authenticate(ctx, rootToken))
-		logIn(ctx, passwordProof(bob.Name, "new"))
+		logIn(ctx, passwordProof(bob.Name, "the-new-password"))
 		Expect(authSvc.Authenticate(ctx, bobToken)).Error().
-			To(MatchError(auth.ErrInvalidToken))
+			To(HaveWireType("sy.auth.invalid_token.password_changed"))
 	})
 	It(
 		"Should let a caller that may update a signed-out user set its password",
 		func(ctx SpecContext) {
-			eng := createUser(ctx, "eng-"+uuid.New().String(), "p")
+			eng := createUser(ctx, "eng-"+uuid.New().String(), "synnax-password")
 			grant(ctx, bob.Key, access.ActionUpdate, eng.ResourceID())
 			Expect(set(ctx, bobToken, apipassword.SetRequest{
 				Subject:  eng.ResourceID(),
-				Password: "new",
+				Password: "the-new-password",
 			})).To(Equal(apipassword.SetResponse{}))
-			logIn(ctx, passwordProof(eng.Name, "new"))
+			logIn(ctx, passwordProof(eng.Name, "the-new-password"))
 		},
 	)
 	It(
 		"Should require delete on a signed-in user to set its password",
 		func(ctx SpecContext) {
-			eng := createUser(ctx, "eng-"+uuid.New().String(), "p")
-			engToken := logIn(ctx, passwordProof(eng.Name, "p"))
+			eng := createUser(ctx, "eng-"+uuid.New().String(), "synnax-password")
+			engToken := logIn(ctx, passwordProof(eng.Name, "synnax-password"))
 			grant(ctx, bob.Key, access.ActionUpdate, eng.ResourceID())
 			req := apipassword.SetRequest{
 				Subject:  eng.ResourceID(),
-				Password: "new",
+				Password: "the-new-password",
 			}
 			Expect(set(ctx, bobToken, req)).Error().To(SatisfyAll(
 				MatchError(access.ErrDenied),
@@ -309,13 +395,13 @@ var _ = Describe("Set", func() {
 	It("Should deny a user setting another user's password", func(ctx SpecContext) {
 		Expect(set(ctx, bobToken, apipassword.SetRequest{
 			Subject:  root.ResourceID(),
-			Password: "new",
+			Password: "the-new-password",
 		})).Error().To(MatchError(access.ErrDenied))
 	})
 	It("Should reject a subject that is not a user", func(ctx SpecContext) {
 		Expect(set(ctx, rootToken, apipassword.SetRequest{
 			Subject:  resource.ID{Type: resource.TypeRack, Key: "1"},
-			Password: "new",
+			Password: "the-new-password",
 		})).Error().To(MatchError(validate.ErrValidation))
 	})
 	It("Should report a user with no password as not found", func(ctx SpecContext) {
@@ -324,13 +410,8 @@ var _ = Describe("Set", func() {
 		}))
 		Expect(set(ctx, rootToken, apipassword.SetRequest{
 			Subject:  u.ResourceID(),
-			Password: "new",
+			Password: "the-new-password",
 		})).Error().To(MatchError(query.ErrNotFound))
-	})
-	It("Should reject an empty password", func(ctx SpecContext) {
-		Expect(set(ctx, rootToken, apipassword.SetRequest{
-			Subject: bob.ResourceID(),
-		})).Error().To(MatchError(ContainSubstring("password: required")))
 	})
 })
 
@@ -349,8 +430,8 @@ var _ = Describe("Create", func() {
 		return createPassword(authed(ctx, token), req)
 	}
 	BeforeEach(func(ctx SpecContext) {
-		bob = createUser(ctx, "bob-"+uuid.New().String(), "old")
-		bobToken = logIn(ctx, passwordProof(bob.Name, "old"))
+		bob = createUser(ctx, "bob-"+uuid.New().String(), "the-old-password")
+		bobToken = logIn(ctx, passwordProof(bob.Name, "the-old-password"))
 		rootToken = logIn(ctx, passwordProof(creds.Username, creds.Password))
 		nopass = MustSucceed(rbactestutil.CreateUser(
 			ctx,
@@ -363,21 +444,21 @@ var _ = Describe("Create", func() {
 	It("Should let the owner give a user its first password", func(ctx SpecContext) {
 		Expect(create(ctx, rootToken, apipassword.CreateRequest{
 			Subject:  nopass.ResourceID(),
-			Username: nopass.Name, Password: "p",
+			Username: nopass.Name, Password: "synnax-password",
 		})).Error().ToNot(HaveOccurred())
-		logIn(ctx, passwordProof(nopass.Name, "p"))
+		logIn(ctx, passwordProof(nopass.Name, "synnax-password"))
 	})
 	It("Should let a user give itself its first password", func(ctx SpecContext) {
 		token := logIn(ctx, keyProof(createKey(ctx, nopass.ResourceID())))
 		Expect(create(ctx, token, apipassword.CreateRequest{
-			Username: nopass.Name, Password: "p",
+			Username: nopass.Name, Password: "synnax-password",
 		})).Error().ToNot(HaveOccurred())
-		logIn(ctx, passwordProof(nopass.Name, "p"))
+		logIn(ctx, passwordProof(nopass.Name, "synnax-password"))
 	})
 	It("Should deny a user giving another user a password", func(ctx SpecContext) {
 		Expect(create(ctx, bobToken, apipassword.CreateRequest{
 			Subject:  nopass.ResourceID(),
-			Username: nopass.Name, Password: "p",
+			Username: nopass.Name, Password: "synnax-password",
 		})).Error().To(MatchError(access.ErrDenied))
 	})
 	It("Should deny a caller that may only create users", func(ctx SpecContext) {
@@ -392,7 +473,7 @@ var _ = Describe("Create", func() {
 		))
 		Expect(create(ctx, bobToken, apipassword.CreateRequest{
 			Subject:  nopass.ResourceID(),
-			Username: nopass.Name, Password: "p",
+			Username: nopass.Name, Password: "synnax-password",
 		})).Error().To(MatchError(access.ErrDenied))
 	})
 	It("Should deny a caller that may only update users", func(ctx SpecContext) {
@@ -407,7 +488,7 @@ var _ = Describe("Create", func() {
 		))
 		Expect(create(ctx, bobToken, apipassword.CreateRequest{
 			Subject:  nopass.ResourceID(),
-			Username: nopass.Name, Password: "p",
+			Username: nopass.Name, Password: "synnax-password",
 		})).Error().To(MatchError(access.ErrDenied))
 	})
 	It("Should refuse a user named by a key in another case", func(ctx SpecContext) {
@@ -416,18 +497,29 @@ var _ = Describe("Create", func() {
 				Type: resource.TypeUser,
 				Key:  strings.ToUpper(bob.Key.String()),
 			},
-			Username: "other", Password: "p",
+			Username: "other", Password: "synnax-password",
 		})).Error().To(MatchError(auth.ErrPasswordExists))
 	})
 	It("Should refuse a user that already has a password", func(ctx SpecContext) {
 		Expect(create(ctx, bobToken, apipassword.CreateRequest{
-			Username: "other", Password: "new",
+			Username: "other", Password: "the-new-password",
 		})).Error().To(MatchError(auth.ErrPasswordExists))
+	})
+	It("Should refuse a user that already has a password before the hash", func(
+		ctx SpecContext,
+	) {
+		Expect(apiSvc.PrepareCreate(
+			authed(ctx, rootToken),
+			apipassword.CreateRequest{
+				Subject:  bob.ResourceID(),
+				Username: "other", Password: "the-new-password",
+			},
+		)).Error().To(MatchError(auth.ErrPasswordExists))
 	})
 	It("Should refuse a username another user holds", func(ctx SpecContext) {
 		Expect(create(ctx, rootToken, apipassword.CreateRequest{
 			Subject:  nopass.ResourceID(),
-			Username: creds.Username, Password: "p",
+			Username: creds.Username, Password: "synnax-password",
 		})).Error().To(MatchError(auth.ErrRepeatedUsername))
 	})
 	It("Should refuse the root username to a user's own first password", func(
@@ -435,13 +527,13 @@ var _ = Describe("Create", func() {
 	) {
 		token := logIn(ctx, keyProof(createKey(ctx, nopass.ResourceID())))
 		Expect(create(ctx, token, apipassword.CreateRequest{
-			Username: configuredRoot, Password: "p",
+			Username: configuredRoot, Password: "synnax-password",
 		})).Error().To(MatchError(auth.ErrRepeatedUsername))
 		Expect(create(ctx, token, apipassword.CreateRequest{
-			Username: strings.ToUpper(configuredRoot), Password: "p",
+			Username: strings.ToUpper(configuredRoot), Password: "synnax-password",
 		})).Error().To(MatchError(auth.ErrRepeatedUsername))
 		Expect(create(ctx, token, apipassword.CreateRequest{
-			Username: nopass.Name, Password: "p",
+			Username: nopass.Name, Password: "synnax-password",
 		})).Error().ToNot(HaveOccurred())
 	})
 	It("Should deny a caller without access that names the root username", func(
@@ -449,20 +541,20 @@ var _ = Describe("Create", func() {
 	) {
 		Expect(create(ctx, bobToken, apipassword.CreateRequest{
 			Subject:  nopass.ResourceID(),
-			Username: configuredRoot, Password: "p",
+			Username: configuredRoot, Password: "synnax-password",
 		})).Error().To(MatchError(access.ErrDenied))
 	})
 	It("Should report an existing password before the root username", func(
 		ctx SpecContext,
 	) {
 		Expect(create(ctx, bobToken, apipassword.CreateRequest{
-			Username: configuredRoot, Password: "p",
+			Username: configuredRoot, Password: "synnax-password",
 		})).Error().To(MatchError(auth.ErrPasswordExists))
 	})
 	It("Should reject a subject that is not a user", func(ctx SpecContext) {
 		Expect(create(ctx, rootToken, apipassword.CreateRequest{
 			Subject:  resource.ID{Type: resource.TypeRack, Key: "1"},
-			Username: "rack", Password: "p",
+			Username: "rack", Password: "synnax-password",
 		})).Error().To(MatchError(validate.ErrValidation))
 	})
 	It("Should report a user that does not exist as not found", func(
@@ -470,20 +562,125 @@ var _ = Describe("Create", func() {
 	) {
 		Expect(create(ctx, rootToken, apipassword.CreateRequest{
 			Subject:  user.ResourceID(uuid.New()),
-			Username: "ghost", Password: "p",
+			Username: "ghost", Password: "synnax-password",
 		})).Error().To(MatchError(query.ErrNotFound))
 	})
-	It("Should reject an empty password", func(ctx SpecContext) {
+	DescribeTable("Should refuse a password outside the limits",
+		func(ctx SpecContext, password, limit string) {
+			Expect(create(ctx, rootToken, apipassword.CreateRequest{
+				Subject:  nopass.ResourceID(),
+				Username: nopass.Name,
+				Password: password,
+			})).Error().To(MatchError(ContainSubstring("password: must be " + limit)))
+		},
+		Entry("empty", "", "at least 15 characters"),
+		Entry("short", "short", "at least 15 characters"),
+		Entry("long", strings.Repeat("a", 257), "at most 256 characters"),
+	)
+	It("Should refuse a common password", func(ctx SpecContext) {
 		Expect(create(ctx, rootToken, apipassword.CreateRequest{
 			Subject:  nopass.ResourceID(),
 			Username: nopass.Name,
-		})).Error().To(MatchError(ContainSubstring("password: required")))
+			Password: "ManchesterUnited",
+		})).Error().To(MatchError(ContainSubstring("password: is too common")))
 	})
 	It("Should reject an empty username", func(ctx SpecContext) {
 		Expect(create(ctx, rootToken, apipassword.CreateRequest{
 			Subject:  nopass.ResourceID(),
-			Password: "p",
+			Password: "synnax-password",
 		})).Error().To(MatchError(ContainSubstring("username: required")))
+	})
+})
+
+// heldAEAD reports an Open to entered, then holds it until release closes.
+type heldAEAD struct {
+	cipher.AEAD
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (a heldAEAD) Open([]byte, []byte, []byte, []byte) ([]byte, error) {
+	close(a.entered)
+	<-a.release
+	return nil, errors.New("held")
+}
+
+var _ = Describe("A Core with no free hash slot", func() {
+	It("Should refuse the own password of a user, and hash those of an owner", func(
+		ctx SpecContext,
+	) {
+		held := heldAEAD{
+			AEAD:    secrettestutil.NewCipher(),
+			entered: make(chan struct{}),
+			release: make(chan struct{}),
+		}
+		core := authtestutil.Open(ctx, creds, password.ServiceConfig{
+			Cipher:              held,
+			MaxConcurrentHashes: 1,
+			HashWait:            time.Millisecond,
+		})
+		logins := core.OpenAuth(ctx, nil)
+		svc := MustSucceed(apipassword.NewService(apipassword.ServiceConfig{
+			DB:       core.DB,
+			Auth:     logins,
+			Password: core.Password,
+			User:     core.User,
+			RBAC:     core.RBAC,
+			Throttle: MustSucceed(throttle.New()),
+		}))
+		bob := core.CreateUser(ctx, "bob", "the-old-password")
+		alice := MustSucceed(rbactestutil.CreateUser(
+			ctx,
+			core.DB,
+			core.RBAC,
+			core.User,
+			user.User{Name: "alice"},
+		))
+		as := func(u user.User) freighter.Context {
+			GinkgoHelper()
+			_, token := MustSucceed2(
+				logins.LogIn(ctx, keyProof(core.CreateKey(ctx, u.ResourceID()))),
+			)
+			return authtestutil.Authed(ctx, logins, token)
+		}
+		owner, asBob, asAlice := as(core.Root), as(bob), as(alice)
+		By("holding the slot with a login")
+		login, hashes := make(chan error, 1), make(chan error, 2)
+		go func() {
+			defer GinkgoRecover()
+			_, err := core.Password.Authenticate(
+				ctx,
+				passwordProof("bob", "the-old-password"),
+			)
+			login <- err
+		}()
+		Eventually(held.entered).Should(BeClosed())
+		go func() {
+			defer GinkgoRecover()
+			_, err := svc.PrepareCreate(owner, apipassword.CreateRequest{
+				Subject:  alice.ResourceID(),
+				Username: "alice", Password: "the-new-password",
+			})
+			hashes <- err
+		}()
+		go func() {
+			defer GinkgoRecover()
+			_, err := svc.PrepareSet(owner, apipassword.SetRequest{
+				Subject: bob.ResourceID(), Password: "the-new-password",
+			})
+			hashes <- err
+		}()
+		Expect(svc.PrepareCreate(asAlice, apipassword.CreateRequest{
+			Username: "alice", Password: "the-new-password",
+		})).Error().To(MatchError(auth.ErrBusy))
+		Expect(svc.PrepareSet(asBob, apipassword.SetRequest{
+			CurrentPassword: "the-old-password", Password: "the-new-password",
+		})).Error().To(MatchError(auth.ErrBusy))
+		close(held.release)
+		Eventually(login).Should(Receive(MatchError(ContainSubstring("held"))))
+		for range cap(hashes) {
+			Eventually(hashes).Should(Receive(BeNil()))
+		}
 	})
 })
 
@@ -503,8 +700,8 @@ var _ = Describe("Passwords", func() {
 		return p.Key
 	}
 	BeforeEach(func(ctx SpecContext) {
-		bob = createUser(ctx, "bob-"+uuid.New().String(), "p")
-		bobToken = logIn(ctx, passwordProof(bob.Name, "p"))
+		bob = createUser(ctx, "bob-"+uuid.New().String(), "synnax-password")
+		bobToken = logIn(ctx, passwordProof(bob.Name, "synnax-password"))
 		rootToken = logIn(ctx, passwordProof(creds.Username, creds.Password))
 	})
 	Describe("Retrieve", func() {
@@ -593,9 +790,11 @@ var _ = Describe("Passwords", func() {
 			username := "renamed-" + uuid.New().String()
 			Expect(rename(ctx, rootToken, keyOf(ctx, bob.ResourceID()), username)).
 				To(Succeed())
-			logIn(ctx, passwordProof(username, "p"))
+			logIn(ctx, passwordProof(username, "synnax-password"))
 			MustSucceed(authSvc.Authenticate(ctx, bobToken))
-			Expect(authSvc.LogIn(ctx, passwordProof(bob.Name, "p"))).Error().
+			Expect(
+				authSvc.LogIn(ctx, passwordProof(bob.Name, "synnax-password")),
+			).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should let a user that may update itself rename its own password", func(
@@ -613,7 +812,7 @@ var _ = Describe("Passwords", func() {
 			username := "self-" + uuid.New().String()
 			Expect(rename(ctx, bobToken, keyOf(ctx, bob.ResourceID()), username)).
 				To(Succeed())
-			logIn(ctx, passwordProof(username, "p"))
+			logIn(ctx, passwordProof(username, "synnax-password"))
 		})
 		It("Should deny a self-rename without update on the user", func(
 			ctx SpecContext,
@@ -624,12 +823,12 @@ var _ = Describe("Passwords", func() {
 				keyOf(ctx, bob.ResourceID()),
 				"self-"+uuid.New().String(),
 			)).To(MatchError(access.ErrDenied))
-			logIn(ctx, passwordProof(bob.Name, "p"))
+			logIn(ctx, passwordProof(bob.Name, "synnax-password"))
 		})
 		It("Should keep the username when it does not change", func(ctx SpecContext) {
 			Expect(rename(ctx, rootToken, keyOf(ctx, bob.ResourceID()), bob.Name)).
 				To(Succeed())
-			logIn(ctx, passwordProof(bob.Name, "p"))
+			logIn(ctx, passwordProof(bob.Name, "synnax-password"))
 		})
 		It("Should refuse a username another user holds", func(ctx SpecContext) {
 			Expect(rename(

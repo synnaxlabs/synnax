@@ -15,6 +15,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 #include "absl/log/log.h"
 #include "wasmtime.hh"
@@ -35,6 +36,16 @@
 namespace arc::stl::channels {
 
 inline constexpr const char *MODULE_NAME = "channels";
+
+/// @brief returns the channels of each group that the compiler merged in prog.
+inline std::vector<std::vector<types::ChannelKey>> merged_groups(const ir::IR &prog) {
+    std::vector<std::vector<types::ChannelKey>> merged;
+    if (!prog.time_groups.has_value()) return merged;
+    merged.reserve(prog.time_groups->size());
+    for (const auto &g: *prog.time_groups)
+        merged.push_back(g.channels);
+    return merged;
+}
 
 /// @brief marks a node whose channel input is not alias-bound.
 inline constexpr size_t NO_CHANNEL = ~size_t{0};
@@ -79,6 +90,7 @@ enum class Emits : std::uint8_t {
 /// once, in the order the program ingested them.
 class On : public runtime::node::Node {
     runtime::state::Node state;
+    std::shared_ptr<State> channels;
     types::ChannelKey key;
     types::ChannelKey curr_key;
     ::x::telem::DataType data_type;
@@ -130,7 +142,7 @@ class On : public runtime::node::Node {
     /// @brief moves the cursor and the mark past every buffered series of the bound
     /// channel.
     void skip_buffered() {
-        const auto read = this->state.read_series(this->curr_key);
+        const auto read = this->channels->read_series(this->curr_key);
         this->cursor = read.first + read.data.series.size();
         if (read.data.series.empty()) return;
         this->raise(read.data.series.back(), read.writers.back());
@@ -187,7 +199,7 @@ class On : public runtime::node::Node {
         if (this->emits == Emits::Time)
             return {
                 time.deep_copy(),
-                this->state.conversion_error(this->curr_key, ser)
+                this->channels->conversion_error(this->curr_key, ser)
             };
         return ::x::telem::convert(ser, this->data_type);
     }
@@ -205,11 +217,13 @@ class On : public runtime::node::Node {
 
 public:
     On(runtime::state::Node &&state,
+       std::shared_ptr<State> channels,
        const types::ChannelKey key,
        ::x::telem::DataType data_type,
        const size_t channel_idx,
        const Emits emits = Emits::Data):
         state(std::move(state)),
+        channels(std::move(channels)),
         key(key),
         curr_key(key),
         data_type(std::move(data_type)),
@@ -222,7 +236,7 @@ public:
             this->rebind_to(k);
             return x::errors::NIL;
         }
-        auto read = this->state.read_series(this->curr_key);
+        auto read = this->channels->read_series(this->curr_key);
         if (!read.ok) return x::errors::NIL;
 
         Series given, given_time;
@@ -231,7 +245,7 @@ public:
             const auto number = read.first + i;
             const auto writer = read.writers[i];
             if (number < this->cursor) continue;
-            if (given != nullptr && (!this->state.joins_series() || ser.clock == 0))
+            if (given != nullptr && (!this->channels->joins_series() || ser.clock == 0))
                 break;
             // The samples of ser that fired before.
             std::uint64_t fired = 0;
@@ -253,7 +267,7 @@ public:
             }
             const auto lower = ser.alignment;
 
-            auto time = this->state.time_of(this->curr_key, i, ctx.reserve_stamps);
+            auto time = this->channels->time_of(this->curr_key, i, ctx.reserve_stamps);
             if (!time.has_value()) {
                 // A series on a clock can wait for its time, and the state reports it
                 // when the time cannot come.
@@ -277,7 +291,7 @@ public:
             auto [out_data, convert_err] = this->data_of(ser, out_time, from);
             if (convert_err) {
                 ctx.report_error(
-                    convert_err.wrap(this->state.channel_text(this->curr_key))
+                    convert_err.wrap(this->channels->channel_text(this->curr_key))
                 );
                 this->take(number, ser, writer);
                 continue;
@@ -328,6 +342,7 @@ public:
 /// @brief Sink node that writes input data to a channel.
 class Write : public runtime::node::Node {
     runtime::state::Node state;
+    std::shared_ptr<State> channels;
     types::ChannelKey key;
     size_t input_idx;
     /// @brief channel_idx is the channel ref input's index; NO_CHANNEL when not
@@ -337,11 +352,13 @@ class Write : public runtime::node::Node {
 public:
     Write(
         runtime::state::Node &&state,
+        std::shared_ptr<State> channels,
         const types::ChannelKey key,
         size_t input_idx,
         const size_t channel_idx
     ):
         state(std::move(state)),
+        channels(std::move(channels)),
         key(key),
         input_idx(input_idx),
         channel_idx(channel_idx) {}
@@ -366,7 +383,7 @@ public:
             );
             return x::errors::NIL;
         }
-        if (const auto err = this->state.write_series(k, data, time)) {
+        if (const auto err = this->channels->write_value(k, data, time)) {
             ctx.report_error(err);
             return x::errors::NIL;
         }
@@ -426,9 +443,13 @@ resolve_target(const runtime::node::Config &cfg) {
     return {target, x::errors::NIL};
 }
 
-/// @brief creates a source node of the channel of cfg that emits as emits says.
-inline std::pair<std::unique_ptr<runtime::node::Node>, x::errors::Error>
-create_source(runtime::node::Config &&cfg, const Emits emits) {
+/// @brief creates a source node of the channel of cfg that reads from channels and
+/// emits as emits says.
+inline std::pair<std::unique_ptr<runtime::node::Node>, x::errors::Error> create_source(
+    runtime::node::Config &&cfg,
+    std::shared_ptr<State> channels,
+    const Emits emits
+) {
     auto [target, err] = resolve_target(cfg);
     if (err) return {nullptr, err};
     const auto data_type = cfg.node.outputs[0].type.telem();
@@ -442,8 +463,14 @@ create_source(runtime::node::Config &&cfg, const Emits emits) {
             )
         };
     return {
-        std::make_unique<
-            On>(std::move(cfg.state), target.key, *data_type, target.idx, emits),
+        std::make_unique<On>(
+            std::move(cfg.state),
+            std::move(channels),
+            target.key,
+            *data_type,
+            target.idx,
+            emits
+        ),
         x::errors::NIL
     };
 }
@@ -463,7 +490,8 @@ public:
     std::pair<std::unique_ptr<runtime::node::Node>, x::errors::Error>
     create(runtime::node::Config &&cfg) override {
         if (!this->handles(cfg.node.type)) return {nullptr, x::errors::NOT_FOUND};
-        if (cfg.node.type == "on") return create_source(std::move(cfg), Emits::Data);
+        if (cfg.node.type == "on")
+            return create_source(std::move(cfg), this->channel, Emits::Data);
         auto [target, err] = resolve_target(cfg);
         if (err) return {nullptr, err};
         auto [input_idx, in_err] = cfg.node.resolve_input(ir::default_input_param);
@@ -471,6 +499,7 @@ public:
         return {
             std::make_unique<Write>(
                 std::move(cfg.state),
+                this->channel,
                 target.key,
                 input_idx,
                 target.idx

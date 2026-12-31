@@ -90,6 +90,10 @@ var _ = Describe("Service", func() {
 				Phase: installation.UpdatePhaseWaiting,
 				Step:  installation.UpdateStepDownload,
 			})).To(Succeed())
+			Expect(installation.WriteMove(
+				stateDir,
+				installation.Move{Phase: installation.MovePhaseDone},
+			)).To(Succeed())
 			Expect(os.WriteFile(inst.Waiting(), nil, 0o600)).To(Succeed())
 		})
 		uninstall := func(ctx context.Context, out io.Writer) error {
@@ -124,11 +128,15 @@ var _ = Describe("Service", func() {
 				Expect(tool.Dir).ToNot(BeADirectory())
 				Expect(inst.Waiting()).ToNot(BeAnExistingFile())
 				Expect(installation.ReadUpdate(stateDir)).To(BeNil())
+				Expect(installation.ReadMove(stateDir)).To(BeNil())
 				Expect(uninstall(ctx, GinkgoWriter)).
 					To(MatchError(scm.ErrNotInstalled))
 			},
 			Entry("to remove the last update", "update.json", held(
 				func() string { return filepath.Join(stateDir, "update.json") },
+			)),
+			Entry("to remove the last move", "move.json", held(
+				func() string { return filepath.Join(stateDir, "move.json") },
 			)),
 			Entry("to remove the binary of an update that waits", "synnax.exe.waiting",
 				held(func() string { return inst.Waiting() }),
@@ -205,6 +213,7 @@ var _ = Describe("Service", func() {
 			) {
 				calls := 0
 				cleanUp = func(context.Context) error {
+					GinkgoHelper()
 					calls++
 					Expect(service.Binary()).Error().
 						To(MatchError(scm.ErrNotInstalled))
@@ -376,6 +385,22 @@ var _ = Describe("Service", func() {
 			Expect(service.Stop()).To(Succeed())
 		}, SpecTimeout(startTimeout))
 
+		It("Should ask the Core for a restart", func(ctx SpecContext) {
+			writeConfig(validConfig)
+			Expect(start(ctx)).To(Succeed())
+			asked := filepath.Join(filepath.Dir(config), restartFile)
+			Expect(service.RequestRestart()).To(Succeed())
+			Eventually(asked).WithContext(ctx).Should(BeAnExistingFile())
+			Expect(service.Status()).To(HaveField("State", "Running"))
+		}, SpecTimeout(startTimeout))
+
+		It("Should start a stopped Core for a restart", func(ctx SpecContext) {
+			writeConfig(validConfig)
+			Expect(service.RequestRestart()).To(Succeed())
+			Eventually(service.Status).WithContext(ctx).
+				Should(HaveField("State", "Running"))
+		}, SpecTimeout(startTimeout))
+
 		It("Should stop while it starts", func() {
 			writeConfig(validConfig)
 			Expect(service.Start()).To(Succeed())
@@ -485,7 +510,7 @@ var _ = Describe("Service", func() {
 			Expect(ok).To(BeTrue())
 			writeConfig(fmt.Sprintf(
 				"listen: 127.0.0.1:%d\ninsecure: true\nno-driver: true\nmem: true\n"+
-					"password: test-password\n",
+					"password: synnax-test-password\n",
 				addr.Port,
 			))
 			err := start(ctx)
@@ -533,7 +558,7 @@ var _ = Describe("Service", func() {
 				Expect(service.TurnOn(t)).To(Succeed())
 				Expect(service.StartType()).To(Equal(t))
 				Expect(service.Off()).To(BeFalse())
-				Expect(launch.Hold(stateDir, service)).To(Succeed())
+				Expect(launch.Hold(stateDir, "ana", service)).To(Succeed())
 				Expect(service.Off()).To(BeTrue())
 				Expect(service.Start()).To(MatchError(windows.ERROR_SERVICE_DISABLED))
 				Expect(service.StartType()).To(Equal(installation.StartTypeManual))
@@ -554,7 +579,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			writeConfig(validConfig)
-			Expect(launch.Hold(stateDir, service)).To(Succeed())
+			Expect(launch.Hold(stateDir, "ana", service)).To(Succeed())
 			record := MustSucceed(windows.CreateFile(
 				MustSucceed(windows.UTF16PtrFromString(
 					filepath.Join(stateDir, "hold.json"),

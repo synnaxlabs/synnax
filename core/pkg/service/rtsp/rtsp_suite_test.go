@@ -174,7 +174,10 @@ func createCamera(
 	edits ...func(*camera.Camera),
 ) camera.Camera {
 	GinkgoHelper()
-	c := camera.Camera{Rack: rackKey, Name: "Flame Trench Camera"}
+	c := camera.Camera{
+		Rack: rackKey,
+		Name: "Flame Trench Camera " + uuid.New().String(),
+	}
 	c.SetDefaults()
 	c.Address.Host, c.Address.Port = "127.0.0.1", new(port)
 	for _, edit := range edits {
@@ -184,15 +187,6 @@ func createCamera(
 		return svc.RTSP.Cameras.NewWriter(tx).Create(ctx, &c)
 	})).To(Succeed())
 	return c
-}
-
-// withRead binds the stream at path to ch.
-func withRead(path string, ch channel.Channel) func(*camera.Camera) {
-	return func(c *camera.Camera) {
-		c.Reads = append(c.Reads, camera.Read{
-			Key: path, Path: path, Channel: ch.Key(),
-		})
-	}
 }
 
 // withUncheckedTLS makes the Core connect to the camera over TLS and accept any
@@ -207,7 +201,7 @@ func withUncheckedTLS(c *camera.Camera) {
 func withLogin(ctx context.Context, password string) func(*camera.Camera) {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.StoredSecret{
-		Base: secret.Base{Name: "Camera password"},
+		Base: secret.Base{Name: uuid.New().String()},
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte(password))

@@ -48,6 +48,13 @@ func chainGenerate(
 	mainRel, ns string,
 ) *plugin.Response {
 	GinkgoHelper()
+	return MustSucceed(goPlugin.Generate(chainRequest(files, mainRel, ns)))
+}
+
+// chainRequest writes files into a temp repo, analyzes the schema at mainRel seeded
+// with its resource namespace, and returns a chain-backed request.
+func chainRequest(files map[string]string, mainRel, ns string) *plugin.Request {
+	GinkgoHelper()
 	root := GinkgoT().TempDir()
 	for rel, content := range files {
 		full := filepath.Join(root, rel)
@@ -60,13 +67,12 @@ func chainGenerate(
 		files[mainRel], mainRel, ns, diskLoader, table,
 	)
 	Expect(diag).To(HaveNoDiagnostics())
-	req := &plugin.Request{
+	return &plugin.Request{
 		Resolutions: table,
 		Versions: versions.NewResolver(
 			MustSucceed(versions.Discover(root)), diskLoader,
 		),
 	}
-	return MustSucceed(goPlugin.Generate(req))
 }
 
 var _ = Describe("Go Types Plugin", func() {

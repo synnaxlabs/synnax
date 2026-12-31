@@ -36,6 +36,7 @@ var _ = Describe("Migration", func() {
 	})
 
 	migrate := func(ctx SpecContext, old v4.Task) v5.Task {
+		GinkgoHelper()
 		Expect(gorp.NewCreate[v4.Key, *v4.Task]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{

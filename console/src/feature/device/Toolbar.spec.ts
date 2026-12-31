@@ -136,10 +136,11 @@ describe("device toolbar permissions", () => {
     );
   });
 
-  it("should offer Create rack to a subject who may create racks", async () => {
+  it("should offer Create rack to a subject who may create and update racks", async () => {
     await renderRackActions({
       retrieve: READS,
       create: [rackClient.TYPE_RESOURCE_ID],
+      update: [rackClient.TYPE_RESOURCE_ID],
     });
     expect(await findIconButton(document.body, "rack-create")).toBeTruthy();
   });

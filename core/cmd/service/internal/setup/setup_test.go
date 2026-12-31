@@ -10,6 +10,7 @@
 package setup_test
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"encoding/pem"
@@ -286,9 +287,7 @@ var _ = Describe("Finish", func() {
 		return func() (string, error) { return password, nil }
 	}
 	never := func() (string, error) {
-		defer GinkgoRecover()
-		Fail("Finish asked for a password")
-		return "", nil
+		return "", errors.New("Finish asked for a password")
 	}
 	logIn := func(ctx SpecContext, password string) error {
 		GinkgoHelper()
@@ -353,13 +352,13 @@ var _ = Describe("Finish", func() {
 		ctx SpecContext,
 	) {
 		serve(ctx, httptest.NewServer(router), "")
-		Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
+		Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(Succeed())
 		Expect(file).ToNot(BeAnExistingFile())
 		var sessions []auth.Session
 		Expect(core.Auth.NewRetrieve().Entries(&sessions).
 			Exec(ctx, db)).To(Succeed())
 		Expect(sessions).To(BeEmpty())
-		Expect(logIn(ctx, "mine")).To(Succeed())
+		Expect(logIn(ctx, "my-long-password")).To(Succeed())
 		Expect(logIn(ctx, made)).To(MatchError(auth.ErrInvalidCredentials))
 	}, SpecTimeout(time.Minute))
 
@@ -418,24 +417,40 @@ var _ = Describe("Finish", func() {
 			server.Start()
 			return server
 		}
+		// listenBoth listens on one port at ip and on the loopback interface. Another
+		// program can hold a port on only one of them, so it tries until one port is
+		// free on both.
+		listenBoth := func(ip string) (net.Listener, net.Listener) {
+			GinkgoHelper()
+			for range 100 {
+				lis, err := net.Listen("tcp", net.JoinHostPort(ip, "0"))
+				if err != nil {
+					Skip("this computer has no address " + ip)
+				}
+				addr, ok := lis.Addr().(*net.TCPAddr)
+				Expect(ok).To(BeTrue())
+				loopback, err := net.Listen(
+					"tcp",
+					net.JoinHostPort("127.0.0.1", strconv.Itoa(addr.Port)),
+				)
+				if err == nil {
+					return lis, loopback
+				}
+				Expect(lis.Close()).To(Succeed())
+			}
+			Fail("found no port that is free at " + ip + " and at 127.0.0.1")
+			return nil, nil
+		}
 		// listen starts the API of the Core at ip only, and a program that holds the
 		// same port on the loopback interface. It returns whether that program got a
 		// request.
 		listen := func(ctx context.Context, ip string) *atomic.Bool {
 			GinkgoHelper()
-			lis, err := net.Listen("tcp", net.JoinHostPort(ip, "0"))
-			if err != nil {
-				Skip("this computer has no address " + ip)
-			}
-			addr, ok := lis.Addr().(*net.TCPAddr)
-			Expect(ok).To(BeTrue())
+			lis, loopback := listenBoth(ip)
 			serve(ctx, at(lis, router), ip)
 			var asked atomic.Bool
 			other := at(
-				MustSucceed(net.Listen(
-					"tcp",
-					net.JoinHostPort("127.0.0.1", strconv.Itoa(addr.Port)),
-				)),
+				loopback,
 				http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 					asked.Store(true)
 				}),
@@ -461,8 +476,8 @@ var _ = Describe("Finish", func() {
 				"another program with its port",
 			func(ctx SpecContext, ip func() string) {
 				asked := listen(ctx, ip())
-				Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
-				Expect(logIn(ctx, "mine")).To(Succeed())
+				Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(Succeed())
+				Expect(logIn(ctx, "my-long-password")).To(Succeed())
 				Expect(asked.Load()).To(BeFalse())
 			},
 			Entry("on a network", network, SpecTimeout(time.Minute)),
@@ -473,8 +488,8 @@ var _ = Describe("Finish", func() {
 		DescribeTable("Should set the password on the loopback interface",
 			func(ctx SpecContext, host string) {
 				serve(ctx, httptest.NewServer(router), host)
-				Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
-				Expect(logIn(ctx, "mine")).To(Succeed())
+				Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(Succeed())
+				Expect(logIn(ctx, "my-long-password")).To(Succeed())
 			},
 			Entry("for the name localhost", "localhost", SpecTimeout(time.Minute)),
 			Entry("for its address", "127.0.0.1", SpecTimeout(time.Minute)),
@@ -517,8 +532,8 @@ var _ = Describe("Finish", func() {
 				}), nil
 			}
 			serve(ctx, server, "127.0.0.1")
-			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
-			Expect(logIn(ctx, "mine")).To(Succeed())
+			Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(Succeed())
+			Expect(logIn(ctx, "my-long-password")).To(Succeed())
 		}, SpecTimeout(time.Minute))
 
 		It("Should send nothing to a server with a certificate from another CA", func(
@@ -531,7 +546,7 @@ var _ = Describe("Finish", func() {
 			)
 			cfg.TrustAnchorsPEM = func() ([]byte, error) { return otherCA(), nil }
 			serve(ctx, server, "127.0.0.1")
-			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(And(
+			Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(MatchError(And(
 				ContainSubstring("so it got no password"),
 				ContainSubstring(start.RootPasswordFilename),
 			)))
@@ -561,11 +576,12 @@ var _ = Describe("Finish", func() {
 				cfg.TrustAnchorsPEM = MustSucceed(cert.NewLoader(fc.LoaderConfig)).
 					TrustAnchorsPEM
 				serve(ctx, server, "127.0.0.1")
-				Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(And(
-					ContainSubstring("so it got no password"),
-					ContainSubstring("Check the date and time of this computer"),
-					ContainSubstring("tls#replace-the-ca"),
-				)))
+				Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).
+					To(MatchError(And(
+						ContainSubstring("so it got no password"),
+						ContainSubstring("Check the date and time of this computer"),
+						ContainSubstring("tls#replace-the-ca"),
+					)))
 				Expect(file).To(BeAnExistingFile())
 			},
 			Entry(
@@ -585,7 +601,7 @@ var _ = Describe("Finish", func() {
 		) {
 			cfg.TrustAnchorsPEM = func() ([]byte, error) { return nil, nil }
 			serve(ctx, server, "127.0.0.1")
-			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(
+			Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(MatchError(
 				ContainSubstring(
 					"the certificate folder of the Core holds no certificate",
 				),
@@ -600,10 +616,15 @@ var _ = Describe("Finish", func() {
 			addr, ok := silent.Addr().(*net.TCPAddr)
 			Expect(ok).To(BeTrue())
 			got := make(chan []byte, 1)
+			finishing, stop := context.WithCancel(ctx)
+			defer stop()
 			go func() {
 				defer GinkgoRecover()
 				conn := MustSucceed(silent.Accept())
-				got <- MustSucceed(io.ReadAll(conn))
+				hello := bufio.NewReader(conn)
+				MustSucceed(hello.Peek(1))
+				stop()
+				got <- MustSucceed(io.ReadAll(hello))
 				Expect(conn.Close()).To(Succeed())
 			}()
 			cfg.TrustAnchorsPEM = func() ([]byte, error) { return otherCA(), nil }
@@ -617,18 +638,15 @@ var _ = Describe("Finish", func() {
 			Eventually(installation.ReadState).WithContext(ctx).
 				WithArguments(cfg.StateDir).
 				Should(HaveField("Phase", installation.PhaseRunning))
-			short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
-			defer cancel()
-			Expect(setup.Finish(short, cfg, ask("mine"))).
-				To(MatchError(context.DeadlineExceeded))
+			Expect(setup.Finish(finishing, cfg, ask("my-long-password"))).
+				To(MatchError(context.Canceled))
 			var hello []byte
-			Eventually(got).Should(Receive(&hello))
+			Eventually(ctx, got).Should(Receive(&hello))
 			// 22 is the type of a TLS handshake record.
-			Expect(hello).ToNot(BeEmpty())
 			Expect(hello[0]).To(Equal(byte(22)))
 			Expect(string(hello)).ToNot(Or(
 				ContainSubstring(made),
-				ContainSubstring("mine"),
+				ContainSubstring("my-long-password"),
 				ContainSubstring(username),
 				ContainSubstring("HTTP"),
 			))
@@ -645,7 +663,7 @@ var _ = Describe("Finish", func() {
 			other.URL,
 			http.StatusTemporaryRedirect,
 		)), "")
-		Expect(setup.Finish(ctx, cfg, ask("mine"))).
+		Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).
 			To(MatchError(ContainSubstring("the Core answered with status 307")))
 		Expect(reached.Load()).To(BeFalse())
 	}, SpecTimeout(time.Minute))
@@ -663,20 +681,22 @@ var _ = Describe("Finish", func() {
 			ctx SpecContext,
 		) {
 			serve(ctx, httptest.NewServer(router), "")
-			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
+			Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(Succeed())
 			Expect(os.WriteFile(file, []byte(made), 0o600)).To(Succeed())
-			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
+			Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(Succeed())
 			Expect(file).ToNot(BeAnExistingFile())
-			Expect(logIn(ctx, "mine")).To(Succeed())
+			Expect(logIn(ctx, "my-long-password")).To(Succeed())
 		}, SpecTimeout(time.Minute))
 
 		It("Should keep the password that someone else set", func(ctx SpecContext) {
 			serve(ctx, httptest.NewServer(router), "")
-			Expect(setup.Finish(ctx, cfg, ask("theirs"))).To(Succeed())
+			Expect(setup.Finish(ctx, cfg, ask("their-long-password"))).To(Succeed())
 			Expect(os.WriteFile(file, []byte(made), 0o600)).To(Succeed())
-			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(done))
-			Expect(logIn(ctx, "theirs")).To(Succeed())
-			Expect(logIn(ctx, "mine")).To(MatchError(auth.ErrInvalidCredentials))
+			Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(MatchError(done))
+			Expect(logIn(ctx, "their-long-password")).To(Succeed())
+			Expect(
+				logIn(ctx, "my-long-password"),
+			).To(MatchError(auth.ErrInvalidCredentials))
 		}, SpecTimeout(time.Minute))
 
 		It("Should say so when someone else finishes after it logged in", func(
@@ -690,13 +710,17 @@ var _ = Describe("Finish", func() {
 				defer GinkgoRecover()
 				if r.URL.Path == "/api/v1/auth/password/set" &&
 					theirs.CompareAndSwap(false, true) {
-					Expect(setup.Finish(ctx, cfg, ask("theirs"))).To(Succeed())
+					Expect(
+						setup.Finish(ctx, cfg, ask("their-long-password")),
+					).To(Succeed())
 				}
 				router.ServeHTTP(w, r)
 			})), "")
-			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(done))
-			Expect(logIn(ctx, "theirs")).To(Succeed())
-			Expect(logIn(ctx, "mine")).To(MatchError(auth.ErrInvalidCredentials))
+			Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).To(MatchError(done))
+			Expect(logIn(ctx, "their-long-password")).To(Succeed())
+			Expect(
+				logIn(ctx, "my-long-password"),
+			).To(MatchError(auth.ErrInvalidCredentials))
 			Expect(file).ToNot(BeAnExistingFile())
 		}, SpecTimeout(time.Minute))
 
@@ -709,7 +733,10 @@ var _ = Describe("Finish", func() {
 				waiting sync.WaitGroup
 			)
 			waiting.Add(2)
-			for _, password := range []string{"first", "second"} {
+			for _, password := range []string{
+				"first-long-password",
+				"second-long-password",
+			} {
 				go func() {
 					defer GinkgoRecover()
 					errs <- setup.Finish(ctx, cfg, func() (string, error) {
@@ -723,7 +750,8 @@ var _ = Describe("Finish", func() {
 			Eventually(errs).Should(Receive(&a))
 			Eventually(errs).Should(Receive(&b))
 			Expect([]error{a, b}).To(ConsistOf(BeNil(), MatchError(done)))
-			first, second := logIn(ctx, "first"), logIn(ctx, "second")
+			first := logIn(ctx, "first-long-password")
+			second := logIn(ctx, "second-long-password")
 			Expect([]error{first, second}).To(ConsistOf(
 				BeNil(),
 				MatchError(auth.ErrInvalidCredentials),
@@ -744,8 +772,14 @@ var _ = Describe("Finish", func() {
 			Expect(logIn(ctx, made)).To(Succeed())
 		},
 		Entry("an empty password, by the Core",
-			func() string { return "" }, "password: required",
+			func() string { return "" }, "password: must be at least 15 characters",
 			SpecTimeout(time.Minute)),
+		Entry(
+			"a short password, by the Core",
+			func() string { return "short" },
+			"password: must be at least 15 characters",
+			SpecTimeout(time.Minute),
+		),
 		Entry("the password that the Core made",
 			func() string { return made }, "Choose a password that is not the one",
 			SpecTimeout(time.Minute)),
@@ -783,7 +817,7 @@ var _ = Describe("Finish", func() {
 			server := httptest.NewServer(router)
 			serve(ctx, server, "")
 			server.Close()
-			Expect(setup.Finish(ctx, cfg, ask("mine"))).
+			Expect(setup.Finish(ctx, cfg, ask("my-long-password"))).
 				To(MatchError(ContainSubstring("failed to reach the Core")))
 		}, SpecTimeout(time.Minute))
 	})

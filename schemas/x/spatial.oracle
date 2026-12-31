@@ -331,6 +331,7 @@ Endpoints struct {
         greater, so a lower above upper draws the scale inverted.
     """
     @go marshal
+    @pb
 }
 
 ClosedBounds struct<T extends numeric = float64> {

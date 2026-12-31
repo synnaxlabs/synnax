@@ -58,7 +58,7 @@ func readContract() contract {
 }
 
 // bundle is the folder of the management tool.
-const bundle = "Synnax Core.app"
+const bundle = "Synnax Core Manager.app"
 
 // newTool returns the management tool of a computer whose files are in root. The tool
 // refuses each call while root holds the file "refuse".

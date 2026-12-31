@@ -14,7 +14,6 @@ import {
   createElementError,
   installDragEvent,
   installInnerText,
-  preloadTimeLanguage,
 } from "@synnaxlabs/lyra/testutil";
 import { failOnConsoleOutput } from "@synnaxlabs/x/testutil";
 import { configure } from "@testing-library/react";
@@ -38,8 +37,6 @@ class MockIntersectionObserver {
 // collection time, before any beforeAll runs.
 installTestWebSocket();
 
-preloadTimeLanguage();
-
 installDragEvent();
 
 // install puts a global that jsdom lacks on the window, as a property and not a stub,
@@ -61,6 +58,7 @@ beforeAll(() => {
   Element.prototype.releasePointerCapture = () => {};
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.scrollIntoView = () => {};
+  Element.prototype.scrollBy = () => {};
   installInnerText();
   // jsdom has no font set. Fonts never load, so no load event fires.
   Object.defineProperty(document, "fonts", {

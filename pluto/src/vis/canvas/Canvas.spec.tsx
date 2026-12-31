@@ -26,7 +26,12 @@ import { Alamos } from "@/alamos";
 import { alamos } from "@/alamos/aether";
 import { Status } from "@/status";
 import { status } from "@/status/aether";
-import { createAetherProvider, render, stubResizeObserver } from "@/testutil";
+import {
+  aetherTest,
+  createAetherProvider,
+  render,
+  stubResizeObserver,
+} from "@/testutil";
 import { Theming } from "@/theming";
 import { theming } from "@/theming/aether";
 import { Canvas } from "@/vis/canvas";
@@ -46,16 +51,6 @@ const installOffscreen = (contexts: unknown[]) =>
     configurable: true,
     value: () => offscreen(contexts.shift()),
   });
-
-const findCanvas = (node: aether.Component): canvas.Canvas | null => {
-  if (node instanceof canvas.Canvas) return node;
-  if (!(node instanceof aether.Composite)) return null;
-  for (const child of node.children) {
-    const found = findCanvas(child);
-    if (found != null) return found;
-  }
-  return null;
-};
 
 const probeStateZ = z.object({});
 const probeUpdated = vi.fn();
@@ -278,7 +273,7 @@ describe("Canvas", () => {
       ]);
       const { root } = renderCanvas("bitmap");
       await waitFor(() =>
-        expect(findCanvas(root)?.state).toMatchObject({
+        expect(aetherTest.find(root, canvas.Canvas)?.state).toMatchObject({
           bootstrap: false,
           bootstrapped: true,
           framePort: undefined,
@@ -303,7 +298,7 @@ describe("Canvas", () => {
       expect(await screen.findByText("present")).toBeDefined();
       expect(container.querySelectorAll("canvas")).toHaveLength(2);
       expect(contexts).toHaveLength(0);
-      const { renderCtx } = findCanvas(root) ?? {};
+      const { renderCtx } = aetherTest.find(root, canvas.Canvas) ?? {};
       expect(renderCtx).toBeInstanceOf(visRender.Context);
       expect(renderCtx).not.toBeInstanceOf(visRender.GLContext);
     });
@@ -420,7 +415,7 @@ describe("Canvas", () => {
       ]);
       const { root } = renderCanvas();
       await waitFor(() =>
-        expect(findCanvas(root)?.state).toMatchObject({
+        expect(aetherTest.find(root, canvas.Canvas)?.state).toMatchObject({
           bootstrap: false,
           bootstrapped: true,
           glCanvas: undefined,

@@ -24,14 +24,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/arc/symbol"
-	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/security"
@@ -54,10 +52,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/can"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channelsignals "github.com/synnaxlabs/synnax/pkg/service/channel/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/control"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
@@ -65,6 +63,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/file"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/history"
+	"github.com/synnaxlabs/synnax/pkg/service/git"
+	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
+	"github.com/synnaxlabs/synnax/pkg/service/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -78,6 +79,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
+	"github.com/synnaxlabs/synnax/pkg/service/logix"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
@@ -92,9 +94,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktask "github.com/synnaxlabs/synnax/pkg/service/rack/task"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
-	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger/configuration"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
+	retentionruntime "github.com/synnaxlabs/synnax/pkg/service/retention/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
@@ -106,7 +112,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/synnax/pkg/service/udp"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/service/video"
@@ -167,10 +175,11 @@ type LayerConfig struct {
 	// [OPTIONAL]
 	RootCredentials auth.Credentials
 	// RootPasswordFile is the file that gets the root password that the layer
-	// generates. Only the OS user of the Core can read it.
+	// generates. Only the OS user of the Core can read it. RootPasswordFile or
+	// ReportRootPassword is required when RootCredentials has a username and no
+	// password.
 	//
-	// [OPTIONAL] - RootPasswordFile or ReportRootPassword is required when
-	// RootCredentials has a username and no password.
+	// [OPTIONAL]
 	RootPasswordFile string
 	// ReportRootPassword gets the root password that the layer generates. The layer
 	// calls it only when RootPasswordFile is empty, and fails to open when it returns
@@ -220,6 +229,13 @@ type LayerConfig struct {
 	//
 	// [REQUIRED]
 	SecretsKey secret.EncryptionKey
+	// SecretsKeyResetAllowed lets the layer start with a SecretsKey that cannot decrypt
+	// the data that an earlier start encrypted. The layer then clears the value of each
+	// stored secret and the hash of each password, and keeps their records. When
+	// SecretsKey decrypts that data, the layer logs a warning and resets nothing.
+	//
+	// [OPTIONAL] - Defaults to false.
+	SecretsKeyResetAllowed bool
 	// SecretsDir is the folder that holds the file secrets of the Core's rack. Empty
 	// when the Core has none.
 	//
@@ -274,6 +290,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 		other.SecretsKey != secret.EncryptionKey{},
 	)
 	c.SecretsDir = override.String(c.SecretsDir, other.SecretsDir)
+	c.SecretsKeyResetAllowed = c.SecretsKeyResetAllowed || other.SecretsKeyResetAllowed
 	return c
 }
 
@@ -298,6 +315,10 @@ func (c LayerConfig) Validate() error {
 	}
 	return v.Error()
 }
+
+// passwordDataKeyKey is where the DB stores the data key that encrypts each password
+// hash.
+const passwordDataKeyKey = "sy_password_data_key"
 
 // Layer contains all relevant services within the Synnax service layer.
 // The service layer wraps the distribution layer to provide the core services of
@@ -332,10 +353,25 @@ type Layer struct {
 	Auth *auth.Service
 	// Ranger is for working with ranges.
 	Ranger *ranger.Service
-	// KV is for working with key-value pairs on ranges.
-	KV *kv.Service
+	// RangeMetadata stores the metadata pairs of ranges.
+	RangeMetadata *metadata.Service
 	// Project is for working with Projects.
 	Project *project.Service
+	// Commit is for working with the commit that each unit last applied.
+	Commit *commit.Service
+	// RangeConfiguration attaches the configuration of the Core to ranges.
+	RangeConfiguration *configuration.Service
+	// Git is for working with the Git repository of the Core.
+	Git *git.Service
+	// GitRemote keeps which Git repository the Core follows, and fetches it.
+	GitRemote *remote.Service
+	// Retention is for working with the rules that say how long to keep telemetry.
+	Retention *retention.Service
+	// RetentionRuntime works out what the retention rules delete, and deletes it each
+	// hour.
+	RetentionRuntime *retentionruntime.Service
+	// GitUnit says how far each project, and the Global tier, is behind Git.
+	GitUnit *unit.Service
 	// Bundle exports and imports projects as bundles.
 	Bundle *bundle.Service
 	// Schematic is for working with schematic visualizations.
@@ -359,9 +395,13 @@ type Layer struct {
 	Color *color.Service
 	// Enumeration stores enumerations.
 	Enumeration *enumeration.Service
-	Rack        *rack.Service
-	Task        *task.Service
-	Device      *device.Service
+	// Scale stores the scales of sensors.
+	Scale *scale.Service
+	// Text stores text styles.
+	Text   *text.Service
+	Rack   *rack.Service
+	Task   *task.Service
+	Device *device.Service
 	// NI owns the NI chassis, devices, and stored configuration records of the NI task
 	// types.
 	NI *ni.Service
@@ -371,6 +411,9 @@ type Layer struct {
 	// LabJack owns the LabJack devices and the stored configuration records of the
 	// LabJack task types.
 	LabJack *labjack.Service
+	// Logix owns the Allen-Bradley Logix controllers and the stored configuration
+	// records of the Logix task types.
+	Logix *logix.Service
 	// Modbus owns the Modbus servers and the stored configuration records of the
 	// Modbus task types.
 	Modbus *modbus.Service
@@ -394,8 +437,10 @@ type Layer struct {
 	// WebSocket owns the WebSocket servers and the stored configuration records of the
 	// WebSocket task types.
 	WebSocket *websocket.Service
-	// TaskStopper stops running tasks ahead of a delete.
+	// TaskStopper stops running tasks ahead of a delete or a replace.
 	TaskStopper *task.Stopper
+	// TaskProvision makes the channels that the configs of tasks leave out.
+	TaskProvision *provision.Service
 	// Activity finds what a stop of the Core interrupts.
 	Activity *activity.Service
 	// Setup finds whether the first setup is left.
@@ -438,6 +483,8 @@ type Layer struct {
 	Arc *arc.Service
 	// TaskHolders names the tables whose records stand for a task.
 	TaskHolders *taskconfig.Holders
+	// TaskPoints finds where a task uses each of its channels.
+	TaskPoints taskconfig.PointsFunc
 	// Metrics is used for collecting host machine metrics and publishing them over
 	// channels
 	Metrics *metrics.Service
@@ -485,6 +532,12 @@ func (l *Layer) Start(ctx context.Context, s *lifetime.Stack) context.Context {
 	return serviceLife
 }
 
+// AwaitReady waits until the services that Start runs on s can take clients. It returns
+// false when ctx ends or a lifetime of s fails first.
+func (l *Layer) AwaitReady(ctx context.Context, s *lifetime.Stack) bool {
+	return s.Await(ctx, l.Driver.Ready(), l.Signals.Ready())
+}
+
 // Run runs the goroutines of the services in the Layer until ctx ends or one of them
 // fails, then waits for all of them to stop and returns the first error. A second Run,
 // or a Run after Close, returns an error.
@@ -509,6 +562,9 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.Framer.Run(ctx) })
 	g.Go(func() error { return l.Arc.Run(ctx) })
 	g.Go(func() error { return l.siftFactory.Run(ctx) })
+	g.Go(func() error { return l.RetentionRuntime.Run(ctx) })
+	g.Go(func() error { return l.GitRemote.Run(ctx) })
+	g.Go(func() error { return l.GitUnit.Run(ctx) })
 	return g.Wait()
 }
 
@@ -537,7 +593,11 @@ func revokePasswordSessions(
 			Exec(ctx, tx); err != nil {
 			return errors.Wrap(err, "load the root password")
 		}
-		return sessions.NewWriter(tx).RevokeCredential(ctx, p.Key)
+		return sessions.NewWriter(tx).RevokeCredential(
+			ctx,
+			auth.EndReasonPasswordChanged,
+			p.Key,
+		)
 	})
 }
 
@@ -555,6 +615,27 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		if secretsFolder, err = openSecretsFolder(cfg.SecretsDir); err != nil {
 			return nil, err
 		}
+	}
+	if cfg.SecretsKeyResetAllowed {
+		if err = secret.ResetEncryptionKey(
+			ctx,
+			cfg.Distribution.DB,
+			cfg.SecretsKey,
+			passwordDataKeyKey,
+		); err != nil {
+			return nil, err
+		}
+	}
+	resetPending, err := secret.ResetPending(cfg.Distribution.DB)
+	if err != nil {
+		return nil, err
+	}
+	if resetPending {
+		cfg.L.Warn("the secrets key was reset, so the Core clears the value of each " +
+			"stored secret and the password of each user")
+	} else if cfg.SecretsKeyResetAllowed {
+		cfg.L.Warn("the secrets key opens the stored secrets and passwords, so the " +
+			"Core resets nothing. Remove --reset-secrets-key")
 	}
 	// A wrong secrets key must fail before any service stores data under it, such as
 	// the data key of the password hashes.
@@ -599,8 +680,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); err != nil {
 		return nil, err
 	}
-	cleanup, ok := service.NewOpener(ctx, &l.closer)
-	defer func() { err = cleanup(err) }()
+	unwind, ok := service.NewOpener(ctx, &l.closer)
+	defer func() { err = unwind(err) }()
 	// The migrations of the tables below read the ontology of an upgraded store, and
 	// ontologyDropMigration deletes it once they have run.
 	if err = ontology.Migrate(
@@ -613,7 +694,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Group, err = group.OpenService(ctx, group.ServiceConfig{
 		Instrumentation: cfg.Child("group"),
 		DB:              cfg.Distribution.DB,
-		// The visualization services open after the group service, so the hook reads
+		// The services of the members open after the group service, so the hook reads
 		// them when it runs.
 		MoveMembers: func(
 			ctx context.Context,
@@ -627,6 +708,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Log.MoveGroups,
 				l.Video.MoveGroups,
 				l.Table.MoveGroups,
+				l.Color.MoveGroups,
+				l.Channel.MoveGroups,
+				l.Schematic.Symbol.MoveGroups,
 			} {
 				if err := move(ctx, tx, groups, top); err != nil {
 					return err
@@ -637,17 +721,22 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		NameRules: map[resource.Type]group.NameRule{
 			resource.TypeChannel: channel.CheckFolderName,
 		},
-		// The channel service opens after the group service, so the hook reads it when
-		// it runs.
+		// The channel and retention services open after the group service, so the hook
+		// reads them when it runs.
 		DeleteMembers: map[resource.Type]group.DeleteMembers{
 			resource.TypeChannel: func(
 				ctx context.Context,
 				tx gorp.Tx,
 				groups []group.Key,
 			) error {
+				if err := l.Retention.NewWriter(tx).
+					DeleteGroups(ctx, groups...); err != nil {
+					return err
+				}
 				return l.Channel.NewWriter(tx).DeleteTombstones(ctx, groups...)
 			},
 		},
+		Builtins: []group.Key{color.SeriesPalette},
 	}); !ok(err, l.Group) {
 		return nil, err
 	}
@@ -676,6 +765,18 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Enumeration) {
 		return nil, err
 	}
+	if l.Scale, err = scale.OpenService(ctx, scale.ServiceConfig{
+		Instrumentation: cfg.Child("scale"),
+		DB:              cfg.Distribution.DB,
+	}); !ok(err, l.Scale) {
+		return nil, err
+	}
+	if l.Text, err = text.OpenService(ctx, text.ServiceConfig{
+		Instrumentation: cfg.Child("text"),
+		DB:              cfg.Distribution.DB,
+	}); !ok(err, l.Text) {
+		return nil, err
+	}
 	if l.Status, err = status.OpenService(
 		ctx,
 		status.ServiceConfig{
@@ -696,6 +797,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// The calculation graph changes data types on a goroutine of its own from the time
 	// it opens, which is before the line plot service opens.
 	var linePlots linePlotHandoff
+	var taskConfigs taskconfig.Registry
 	if l.Channel, err = channel.OpenService(ctx, channel.ServiceConfig{
 		Instrumentation: cfg.Child("channel"),
 		Channel:         cfg.Distribution.Channel,
@@ -728,6 +830,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
 			return l.Calculation.Written(ctx, snap)
 		},
+		DeviceChannels: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			devices []resource.ID,
+		) (channel.Keys, error) {
+			return taskConfigs.DeviceChannels(ctx, cfg.Distribution.DB, snap, devices)
+		},
 	}); !ok(err, l.Channel) {
 		return nil, err
 	}
@@ -735,8 +844,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("calculation"),
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
-		Framer:          cfg.Distribution.Framer,
-		ErrorHandler:    cfg.ErrorHandler,
 	}); !ok(err, l.Calculation) {
 		return nil, err
 	}
@@ -751,6 +858,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Status,
 				cfg.Distribution.Channel.IssuedAtFirstOpen,
 			),
+			metadata.ChannelMigration(l.Channel),
 		},
 	}); !ok(err, nil) {
 		return nil, err
@@ -810,6 +918,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Framer:          cfg.Distribution.Framer,
 		Calculation:     l.Calculation,
+		Channel:         l.Channel,
 		Signals:         l.Signals,
 	}); !ok(err, l.History) {
 		return nil, err
@@ -933,6 +1042,48 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if err = l.Signals.PublishTable(
 		ctx,
+		signals.TableConfig[scale.Key, *scale.Scale]{
+			SetName:    "sy_scale_set",
+			DeleteName: "sy_scale_delete",
+			Changes:    l.Scale.Changes,
+			Resource:   scale.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[scale.Key, scale.Action]{
+			Name:     "sy_scale_action_set",
+			Actions:  l.Scale.Actions(),
+			Resource: scale.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(
+		ctx,
+		signals.TableConfig[text.Key, *text.Style]{
+			SetName:    "sy_text_style_set",
+			DeleteName: "sy_text_style_delete",
+			Changes:    l.Text.Changes,
+			Resource:   text.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[text.Key, text.Action]{
+			Name:     "sy_text_style_action_set",
+			Actions:  l.Text.Actions(),
+			Resource: text.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(
+		ctx,
 		signals.TableConfig[status.Key, *status.Status[any]]{
 			Changes:  l.Status.Changes,
 			Resource: status.ResourceID,
@@ -953,7 +1104,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if l.Control, err = control.OpenService(ctx, control.ServiceConfig{
 		Instrumentation: cfg.Child("control"),
-		Control:         cfg.Distribution.Control,
+		Framer:          l.Framer,
 		Signals:         l.Signals,
 	}); !ok(err, l.Control) {
 		return nil, err
@@ -999,7 +1150,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		ctx,
 		cfg.Distribution.DB,
 		cfg.SecretsKey,
-		"sy_password_data_key",
+		passwordDataKeyKey,
 	)
 	if !ok(err, nil) {
 		return nil, err
@@ -1019,6 +1170,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 	}); !ok(err, l.User) {
 		return nil, err
+	}
+	// A write to a password checks its reference to the user table, so the clear runs
+	// after the user table opens. The root user is provisioned after the clear, so it
+	// logs in with its password from the start settings or a generated one.
+	if resetPending {
+		if err = cfg.Distribution.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Password.NewWriter(tx).ClearHashes(ctx)
+		}); !ok(err, nil) {
+			return nil, err
+		}
 	}
 	if err = l.Signals.PublishActions(
 		ctx,
@@ -1122,7 +1283,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		); !ok(err, nil) {
 			return nil, err
 		}
-		if rootPasswordChanged {
+		if rootPasswordChanged && cfg.RootCredentials.Password != "" {
 			cfg.L.Info(
 				"rotated root user password to match the start settings",
 				zap.String("username", cfg.RootCredentials.Username),
@@ -1208,11 +1369,21 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Ranger) {
 		return nil, err
 	}
-	if l.KV, err = kv.OpenService(ctx, kv.ServiceConfig{
-		Instrumentation: cfg.Child("kv"),
+	if l.RangeMetadata, err = metadata.OpenService(ctx, metadata.ServiceConfig{
+		Instrumentation: cfg.Child("range_metadata"),
 		DB:              cfg.Distribution.DB,
 		Signals:         l.Signals,
-	}); !ok(err, l.KV) {
+	}); !ok(err, l.RangeMetadata) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[string, metadata.Action]{
+			Name:     metadata.ActionChannelName,
+			Actions:  l.RangeMetadata.Actions(),
+			Resource: metadata.RangeOf,
+		},
+	); !ok(err, nil) {
 		return nil, err
 	}
 	// The visualization migrations read the projects converted from workspaces, so the
@@ -1220,8 +1391,63 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Project, err = project.OpenService(ctx, project.ServiceConfig{
 		Instrumentation: cfg.Child("project"),
 		DB:              cfg.Distribution.DB,
-		Signals:         l.Signals,
 	}); !ok(err, l.Project) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(
+		ctx,
+		signals.TableConfig[project.Key, *project.Project]{
+			Changes:  l.Project.Changes,
+			Resource: project.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[project.Key, project.Action]{
+			Name:     "sy_project_action_set",
+			Actions:  l.Project.Actions(),
+			Resource: project.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if l.Commit, err = commit.OpenService(ctx, commit.ServiceConfig{
+		Instrumentation: cfg.Child("commit"),
+		DB:              cfg.Distribution.DB,
+	}); !ok(err, l.Commit) {
+		return nil, err
+	}
+	if l.Git, err = git.OpenService(ctx, git.ServiceConfig{
+		Instrumentation: cfg.Child("git"),
+		DB:              cfg.Distribution.DB,
+	}); !ok(err, l.Git) {
+		return nil, err
+	}
+	if l.Retention, err = retention.OpenService(ctx, retention.ServiceConfig{
+		Instrumentation: cfg.Child("retention"),
+		DB:              cfg.Distribution.DB,
+	}); !ok(err, l.Retention) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(
+		ctx,
+		signals.TableConfig[retention.Key, *retention.Rule]{
+			Changes:  l.Retention.Changes,
+			Resource: retention.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[retention.Key, retention.Action]{
+			Name:     "sy_retention_rule_action_set",
+			Actions:  l.Retention.Actions(),
+			Resource: retention.ResourceID,
+		},
+	); !ok(err, nil) {
 		return nil, err
 	}
 	imports := indexImport{
@@ -1281,6 +1507,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
 		Enumeration:     l.Enumeration,
+		Scale:           l.Scale,
 	}); !ok(err, l.ICD) {
 		return nil, err
 	}
@@ -1352,6 +1579,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Secret) {
 		return nil, err
 	}
+	if resetPending {
+		if err = cfg.Distribution.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := l.Secret.NewWriter(tx).ClearValues(ctx); err != nil {
+				return err
+			}
+			return secret.FinishReset(ctx, tx)
+		}); !ok(err, nil) {
+			return nil, err
+		}
+	}
 	if l.Certificate, err = certificate.OpenService(ctx, certificate.ServiceConfig{
 		Instrumentation: cfg.Child("certificate"),
 		DB:              cfg.Distribution.DB,
@@ -1363,6 +1600,48 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		CA:              cfg.CA,
 		Listeners:       cfg.Listeners,
 	}); !ok(err, l.Certificate) {
+		return nil, err
+	}
+	if l.GitRemote, err = remote.OpenService(ctx, remote.ServiceConfig{
+		Instrumentation: cfg.Child("git.remote"),
+		DB:              cfg.Distribution.DB,
+		Git:             l.Git,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
+		Rack:            coreRack.Key,
+		Signals:         l.Signals,
+	}); !ok(err, l.GitRemote) {
+		return nil, err
+	}
+	if l.RangeConfiguration, err = configuration.NewService(configuration.ServiceConfig{
+		DB:      cfg.Distribution.DB,
+		Ranger:  l.Ranger,
+		Project: l.Project,
+		Commit:  l.Commit,
+		Git:     l.Git,
+		Remote:  l.GitRemote,
+	}); !ok(err, nil) {
+		return nil, err
+	}
+	if l.GitUnit, err = unit.OpenService(unit.ServiceConfig{
+		Instrumentation: cfg.Child("git.unit"),
+		DB:              cfg.Distribution.DB,
+		Git:             l.Git,
+		Remote:          l.GitRemote,
+		Commit:          l.Commit,
+		Project:         l.Project,
+		User:            l.User,
+	}); !ok(err, l.GitUnit) {
+		return nil, err
+	}
+	if closer, err := l.Signals.PublishJSON(
+		ctx,
+		signals.JSONPublisherConfig[string]{
+			Observable: l.GitUnit.Observe(),
+			SetName:    unit.SetChannelName,
+		},
+	); !ok(err, closer) {
 		return nil, err
 	}
 	if l.Device, err = device.OpenService(ctx, device.ServiceConfig{
@@ -1378,6 +1657,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Status:          l.Status,
 		Signals:         l.Signals,
 		Legacy:          l.Device,
+		Channel:         l.Channel,
+		Scale:           l.Scale,
 	}); !ok(err, l.NI) {
 		return nil, err
 	}
@@ -1390,6 +1671,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		Legacy:          l.Device,
 		Channel:         l.Channel,
+		Scale:           l.Scale,
 	}); !ok(err, l.OPCUA) {
 		return nil, err
 	}
@@ -1400,7 +1682,19 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		Legacy:          l.Device,
 		Channel:         l.Channel,
+		Scale:           l.Scale,
 	}); !ok(err, l.LabJack) {
+		return nil, err
+	}
+	if l.Logix, err = logix.OpenService(ctx, logix.ServiceConfig{
+		Instrumentation: cfg.Child("logix"),
+		DB:              cfg.Distribution.DB,
+		Status:          l.Status,
+		Rack:            l.Rack,
+		Signals:         l.Signals,
+		Channel:         l.Channel,
+		Scale:           l.Scale,
+	}); !ok(err, l.Logix) {
 		return nil, err
 	}
 	if l.Modbus, err = modbus.OpenService(ctx, modbus.ServiceConfig{
@@ -1410,6 +1704,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		Legacy:          l.Device,
 		Channel:         l.Channel,
+		Scale:           l.Scale,
 	}); !ok(err, l.Modbus) {
 		return nil, err
 	}
@@ -1419,6 +1714,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Status:          l.Status,
 		Signals:         l.Signals,
 		Legacy:          l.Device,
+		Channel:         l.Channel,
+		Scale:           l.Scale,
 	}); !ok(err, l.EtherCAT) {
 		return nil, err
 	}
@@ -1579,12 +1876,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		l.EtherCAT.Stores(), l.HTTP.Stores(), l.Kafka.Stores(), l.ArcTask.Stores(),
 		l.RackTask.Stores(), l.PagerDuty.Stores(), l.MQTT.Stores(), l.Sift.Stores(),
 		l.File.Stores(), l.Serial.Stores(), l.TCP.Stores(), l.UDP.Stores(),
-		l.CAN.Stores(), l.WebSocket.Stores(), l.RTSP.Stores(),
+		l.CAN.Stores(), l.WebSocket.Stores(), l.RTSP.Stores(), l.Logix.Stores(),
 	)
-	taskConfigs, err := taskconfig.NewRegistry(configStores...)
-	if !ok(err, nil) {
+	if taskConfigs, err = taskconfig.NewRegistry(configStores...); !ok(err, nil) {
 		return nil, err
 	}
+	l.TaskPoints = taskConfigs.Points
 	if l.Task, err = task.OpenService(ctx, task.ServiceConfig{
 		Instrumentation: cfg.Child("task"),
 		DB:              cfg.Distribution.DB,
@@ -1609,6 +1906,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Task:   l.Task,
 		Status: l.Status,
 		Framer: l.Framer,
+	}); !ok(err, nil) {
+		return nil, err
+	}
+	if l.TaskProvision, err = provision.NewService(provision.ServiceConfig{
+		Task:    l.Task,
+		Channel: l.Channel,
+		Configs: taskConfigs,
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -1666,10 +1970,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeCANBus:          l.CAN.Buses.Resources(),
 			resource.TypeCertificate:     l.Certificate.Resources(),
 			resource.TypeChannel:         l.Channel.Resources(),
+			resource.TypeRetentionRule:   l.Retention.Resources(),
 			resource.TypeColor:           l.Color.Resources(),
+			resource.TypeCommit:          l.Commit.Resources(),
 			resource.TypeEnumeration:     l.Enumeration.Resources(),
 			resource.TypeEtherCATMaster:  l.EtherCAT.Masters.Resources(),
 			resource.TypeEtherCATSlave:   l.EtherCAT.Slaves.Resources(),
+			resource.TypeGitRemote:       l.GitRemote.Resources(),
 			resource.TypeGroup:           l.Group.Resources(),
 			resource.TypeHTTPServer:      l.HTTP.Servers.Resources(),
 			resource.TypeICD:             l.ICD.Resources(),
@@ -1678,6 +1985,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeLabjackDevice:   l.LabJack.Devices.Resources(),
 			resource.TypeLineplot:        l.LinePlot.Resources(),
 			resource.TypeLog:             l.Log.Resources(),
+			resource.TypeLogixController: l.Logix.Controllers.Resources(),
 			resource.TypeMqttBroker:      l.MQTT.Brokers.Resources(),
 			resource.TypeRTSPCamera:      l.RTSP.Cameras.Resources(),
 			resource.TypeModbusServer:    l.Modbus.Servers.Resources(),
@@ -1691,6 +1999,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeRack:            l.Rack.Resources(),
 			resource.TypeRange:           l.Ranger.Resources(),
 			resource.TypeRole:            l.RBAC.Role.Resources(),
+			resource.TypeScale:           l.Scale.Resources(),
 			resource.TypeSchematic:       l.Schematic.Resources(),
 			resource.TypeSchematicSymbol: l.Schematic.Symbol.Resources(),
 			resource.TypeSecret:          l.Secret.Resources(),
@@ -1699,6 +2008,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeStatus:          l.Status.Resources(),
 			resource.TypeTable:           l.Table.Resources(),
 			resource.TypeTCPServer:       l.TCP.Servers.Resources(),
+			resource.TypeTextStyle:       l.Text.Resources(),
 			resource.TypeTask:            l.Task.Resources(),
 			resource.TypeUDPSocket:       l.UDP.Sockets.Resources(),
 			resource.TypeUser:            l.User.Resources(),
@@ -1744,14 +2054,21 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.PagerDuty.SecretMigration(taskNames(l.Task)),
 			l.Sift.DeviceMigration(l.Device),
 			l.Sift.PositionMigration(),
+			l.NI.AnalogScaleMigration(taskNames(l.Task)),
+			l.NI.CounterScaleMigration(taskNames(l.Task)),
+			l.NI.OutputScaleMigration(taskNames(l.Task)),
+			l.LabJack.ScaleMigration(taskNames(l.Task)),
+			l.EtherCAT.ScaleMigration(taskNames(l.Task)),
 			l.Kafka.ICDMigration(taskNames(l.Task)),
 			l.Kafka.WriteICDMigration(taskNames(l.Task)),
 			l.Kafka.DeviceMigration(l.Device),
 			l.OPCUA.TimeMigration(splitTask(l.Task, l.Status)),
-			l.HTTP.ICDMigration(taskNames(l.Task), splitTask(l.Task, l.Status)),
-			l.HTTP.WriteICDMigration(taskNames(l.Task)),
+			l.HTTP.ICDMigration(
+				taskNames(l.Task), splitTask(l.Task, l.Status), l.Device,
+			),
+			l.HTTP.WriteICDMigration(taskNames(l.Task), l.Device),
 			l.HTTP.DeviceMigration(l.Device),
-			l.MQTT.ICDMigration(taskNames(l.Task)),
+			l.MQTT.ICDMigration(taskNames(l.Task), l.Device),
 			l.MQTT.DeviceMigration(l.Device),
 			l.Channel.UntypedDeleteMigration(),
 			clearUnissuedChannelLinks(
@@ -1769,13 +2086,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newTimeNameMigration(l.Arc, timeUses),
 			newPathMigration(l.Status),
 			l.Calculation.ClockMigration(calculation.ClockMigrationConfig{
-				Status:   l.Status,
-				Name:     holderName(l.Resource, l.TaskHolders),
-				RecordOf: l.TaskHolders.RecordOf,
-				Uses:     timeUses,
-				Views:    channelViews,
-				Stream:   streamedChannels,
-				Unlist:   unlistStreamed(l.Sift.Stream),
+				Status:       l.Status,
+				Framer:       cfg.Distribution.Framer,
+				ErrorHandler: cfg.ErrorHandler,
+				Name:         holderName(l.Resource, l.TaskHolders),
+				RecordOf:     l.TaskHolders.RecordOf,
+				Uses:         timeUses,
+				Views:        channelViews,
+				Stream:       streamedChannels,
+				Unlist:       unlistStreamed(l.Sift.Stream),
 			}),
 			indexRetirement{
 				storage:      cfg.Storage.TS,
@@ -1791,6 +2110,38 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				unlist:       unlistStreamed(l.Sift.Stream),
 			}.migration(),
 			newGraphMigration(l.Arc, l.Status),
+			newDuplicateNameMigration(
+				l.Status,
+				l.Project,
+				l.Group,
+				l.Schematic,
+				l.Schematic.Symbol,
+				l.LinePlot,
+				l.Log,
+				l.Table,
+				l.Video,
+				l.Panel,
+				l.Enumeration,
+				l.ICD,
+				l.Color,
+				l.Task,
+				l.Label,
+				l.RBAC.Role,
+				l.RBAC.Policy,
+				l.Secret,
+				l.Certificate,
+				// A chassis keeps a name that a module of it has too.
+				l.NI.Devices,
+				l.NI.Chassis,
+			),
+			newHandleMigration(
+				l.Project,
+				l.Label,
+				l.RBAC.Role,
+				l.RBAC.Policy,
+				l.Secret,
+				l.Certificate,
+			),
 		),
 	}); !ok(err, nil) {
 		return nil, err
@@ -1812,6 +2163,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if err = deleteRetiredChannels(
 		ctx,
+		cfg.Instrumentation,
 		cfg.Distribution.DB,
 		l.Channel,
 	); !ok(err, nil) {
@@ -1828,7 +2180,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		Framer:          l.Framer,
-		Control:         cfg.Distribution.Control,
 		Status:          l.Status,
 		GetProgram:      l.Arc.DeployProgram,
 		Ranger:          l.Ranger,
@@ -1909,6 +2260,33 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.siftFactory) {
 		return nil, err
 	}
+	if l.RetentionRuntime, err = retentionruntime.NewService(
+		retentionruntime.ServiceConfig{
+			Instrumentation: cfg.Child("retention_runtime"),
+			DB:              cfg.Distribution.DB,
+			Retention:       l.Retention,
+			Channel:         l.Channel,
+			Ranger:          l.Ranger,
+			Framer:          l.Framer,
+			Status:          l.Status,
+			DiskFull:        cfg.Storage.DiskFull,
+			Needs: func(ctx context.Context) ([]retentionruntime.Need, error) {
+				unsent, err := l.siftFactory.Unsent(ctx)
+				return lo.Map(unsent, func(u sift.Unsent, _ int) retentionruntime.Need {
+					return retentionruntime.Need{
+						By:        u.Task,
+						Channel:   u.Channel,
+						TimeRange: u.TimeRange,
+					}
+				}), err
+			},
+		},
+	); !ok(
+		err,
+		nil,
+	) {
+		return nil, err
+	}
 	fileFactory, err := file.NewFactory(file.FactoryConfig{
 		Instrumentation: cfg.Child("file"),
 		DB:              cfg.Distribution.DB,
@@ -1942,10 +2320,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	// Composition migrations rewrite text with no stamp, so the tree opens after them.
 	if l.Tree, err = tree.OpenService(ctx, tree.ServiceConfig{
-		Channel:  l.Channel,
-		Group:    l.Group,
-		RecordOf: l.TaskHolders.RecordOf,
-		DB:       cfg.Distribution.DB,
+		Channel:   l.Channel,
+		Group:     l.Group,
+		Retention: l.Retention,
+		RecordOf:  l.TaskHolders.RecordOf,
+		DB:        cfg.Distribution.DB,
 		TextHolders: map[resource.Type]tree.TextHolder{
 			resource.TypeArc:         arcText(l.Arc),
 			resource.TypeCalculation: calculationText(l.Calculation),
@@ -1960,6 +2339,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Deleters: map[resource.Type]impact.Deleter{
 			resource.TypeChannel: channelDeleter(l.Channel, l.Tree),
 			resource.TypeTask:    taskDeleter(l.Task, l.TaskStopper),
+			resource.TypeArc:     arcDeleter(l.Arc),
+			resource.TypeProject: projectDeleter(l.Project, l.Tree),
 		},
 	}); err != nil {
 		return nil, err
@@ -2021,6 +2402,7 @@ var rackedDevices = []resource.Type{
 	resource.TypeSerialPort,
 	resource.TypeCANBus,
 	resource.TypeWebsocketServer,
+	resource.TypeLogixController,
 	resource.TypeRTSPCamera,
 }
 
@@ -2047,34 +2429,15 @@ var movedDevices = []resource.Type{
 	resource.TypeUDPSocket,
 }
 
-// typedDevices are the resource types of the devices whose tables hold their own
-// channel links. A heal keeps each of them on the deleted key.
-var typedDevices = []resource.Type{
-	resource.TypeNIDevice,
-	resource.TypeOPCUAServer,
-	resource.TypeModbusServer,
-	resource.TypeLabjackDevice,
-	resource.TypeHTTPServer,
-	resource.TypeEtherCATSlave,
-	resource.TypeMqttBroker,
-	resource.TypeTCPServer,
-	resource.TypeSerialPort,
-	resource.TypeUDPSocket,
-	resource.TypeCANBus,
-	resource.TypeWebsocketServer,
-	resource.TypeRTSPCamera,
-}
-
 // channelPolicies returns what a heal does with each reference to the channel table:
 // the channels of line plots, logs, and video views, the display fields of schematics
 // and tables, the lists and read inputs of Arcs, and the reads, primary, and reset of
 // calculations move onto the channel that takes the path, while the command fields of
 // schematics and tables, the Arc inputs that can write, the records that holders names,
-// typed devices, Kafka clusters, the index, statuses, and calculation outputs keep the
-// deleted key. A command field and an Arc input that can write keep it because a heal
-// with no dialog, such as a create, must never send commands or Arc output to a channel
-// that no person picked. The lists of an Arc only cache the channels that its text or
-// functions name at each compile.
+// statuses, tares, and calculation outputs keep the deleted key. A command field and an
+// Arc input that can write keep it because a heal with no dialog, such as a create,
+// must never send commands or Arc output to a channel that no person picked. The lists
+// of an Arc only cache the channels that its text or functions name at each compile.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
@@ -2094,21 +2457,20 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "lineplot", Name: "channels"}:                            retarget,
 			{Table: "log", Name: "channels.channel"}:                         retarget,
 			{Table: "video", Name: "channel"}:                                retarget,
-			{Table: "kafka_cluster", Name: "reads.channel"}:                  keep,
 			{Table: "arc", Name: "reads"}:                                    retarget,
 			{Table: "arc", Name: "writes"}:                                   retarget,
 			{Table: "arc", Name: "write_inputs"}:                             keep,
 			{Table: "status", Name: "owner"}:                                 keep,
+			{Table: "task", Name: "tares.channel"}:                           keep,
+			{Table: "retention_rule", Name: "target"}:                        keep,
 			{Table: "calculation", Name: "output"}:                           keep,
 			{Table: "calculation", Name: "reads"}:                            retarget,
 			{Table: "calculation", Name: "primary"}:                          retarget,
 			{Table: "calculation", Name: "operations.reset"}:                 retarget,
 		},
 		Kept: func(table string) bool {
-			if _, ok := holders.TaskOf(gorp.Target{Table: table}); ok {
-				return true
-			}
-			return slices.Contains(typedDevices, resource.Type(table))
+			_, ok := holders.TaskOf(gorp.Target{Table: table})
+			return ok
 		},
 	}
 }
@@ -2125,7 +2487,7 @@ func holderName(
 		holder gorp.Target,
 	) (string, error) {
 		id := holders.RecordOf(holder)
-		noun := strings.ReplaceAll(string(id.Type), "_", " ")
+		noun := resource.Noun(id.Type)
 		if !res.Provides(id.Type) {
 			return noun, nil
 		}
@@ -2225,147 +2587,6 @@ func channelDeleter(svc *channel.Service, t *tree.Service) impact.Deleter {
 	}
 }
 
-// arcText returns the tree.TextHolder of text-mode Arcs, as the text functions of svc
-// read and edit them.
-func arcText(svc *arc.Service) tree.TextHolder {
-	keyOf := func(id resource.ID) (arc.Key, error) {
-		keys, err := arc.KeysFromResourceIDs([]resource.ID{id})
-		if err != nil {
-			return arc.Key{}, err
-		}
-		return keys[0], nil
-	}
-	return tree.TextHolder{
-		Written: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			since uint64,
-		) ([]resource.ID, uint64, error) {
-			keys, now, err := svc.TextWritten(ctx, snap, since)
-			if err != nil {
-				return nil, 0, err
-			}
-			return arc.ResourceIDs(keys), now, nil
-		},
-		Read: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			id resource.ID,
-		) (string, bool, error) {
-			key, err := keyOf(id)
-			if err != nil {
-				return "", false, err
-			}
-			return svc.ReadText(ctx, snap, key)
-		},
-		Analyze: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			lookups *resolver.Lookups,
-			id resource.ID,
-			src string,
-		) (func(line, column int) *symbol.Symbol, bool, error) {
-			key, err := keyOf(id)
-			if err != nil {
-				return nil, false, err
-			}
-			return svc.AnalyzeText(ctx, snap, lookups, key, src)
-		},
-		Kept: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			id resource.ID,
-		) ([]channel.Key, error) {
-			key, err := keyOf(id)
-			if err != nil {
-				return nil, err
-			}
-			return svc.KeptChannels(ctx, snap, key)
-		},
-		Edit: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			id resource.ID,
-			edits []text.Edit,
-		) error {
-			key, err := keyOf(id)
-			if err != nil {
-				return err
-			}
-			return svc.NewWriter(tx).EditText(ctx, key, edits)
-		},
-	}
-}
-
-// calculationText returns the tree.TextHolder of calculations, as the text functions of
-// svc read, analyze, and edit them.
-func calculationText(svc *calculation.Service) tree.TextHolder {
-	return tree.TextHolder{
-		Written: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			since uint64,
-		) ([]resource.ID, uint64, error) {
-			keys, now, err := svc.TextWritten(ctx, snap, since)
-			if err != nil {
-				return nil, 0, err
-			}
-			ids := make([]resource.ID, len(keys))
-			for i, k := range keys {
-				ids[i] = calculation.ResourceID(k)
-			}
-			return ids, now, nil
-		},
-		Read: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			id resource.ID,
-		) (string, bool, error) {
-			key, err := resource.ParseUUIDKey(id)
-			if err != nil {
-				return "", false, err
-			}
-			return svc.ReadText(ctx, snap, key)
-		},
-		Analyze: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			lookups *resolver.Lookups,
-			id resource.ID,
-			src string,
-		) (func(line, column int) *symbol.Symbol, bool, error) {
-			key, err := resource.ParseUUIDKey(id)
-			if err != nil {
-				return nil, false, err
-			}
-			return svc.AnalyzeText(ctx, snap, lookups, key, src)
-		},
-		Kept: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			id resource.ID,
-		) ([]channel.Key, error) {
-			key, err := resource.ParseUUIDKey(id)
-			if err != nil {
-				return nil, err
-			}
-			return svc.KeptChannels(ctx, snap, key)
-		},
-		Edit: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			id resource.ID,
-			edits []text.Edit,
-		) error {
-			key, err := resource.ParseUUIDKey(id)
-			if err != nil {
-				return err
-			}
-			return svc.NewWriter(tx).EditText(ctx, key, edits)
-		},
-	}
-}
-
 // taskDeleter returns the impact.Deleter of tasks. A delete of tasks plans no effect on
 // the records that hold them. A key that is not a UUID fails the plan as invalid. Its
 // Stop stops the running tasks through stopper, as the task delete route does.
@@ -2411,6 +2632,114 @@ func taskDeleter(svc *task.Service, stopper *task.Stopper) impact.Deleter {
 	}
 }
 
+// arcDeleter returns the impact.Deleter of Arcs. The plan refuses the delete of an Arc
+// that a task runs until the caller picks to delete the task.
+func arcDeleter(svc *arc.Service) impact.Deleter {
+	return impact.Deleter{
+		Plan: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			ids []resource.ID,
+		) ([]resource.ID, gorp.DeleteEffects, error) {
+			keys, err := arc.KeysFromResourceIDs(ids)
+			if err != nil {
+				return nil, gorp.DeleteEffects{}, err
+			}
+			effects, err := svc.PlanDelete(ctx, snap, keys)
+			return ids, effects, err
+		},
+		Delete: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			removed []resource.ID,
+			_ gorp.DeleteEffects,
+		) error {
+			keys, err := arc.KeysFromResourceIDs(removed)
+			if err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).Delete(ctx, keys...)
+		},
+	}
+}
+
+// planProjectDelete returns the effects of the delete of the projects keys, less those
+// on tombstones, and the keys of those tombstones.
+func planProjectDelete(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	svc *project.Service,
+	keys []project.Key,
+) (gorp.DeleteEffects, []channel.Key, error) {
+	effects, err := svc.PlanDelete(ctx, snap, keys)
+	if err != nil {
+		return gorp.DeleteEffects{}, nil, err
+	}
+	var dead []channel.Key
+	effects.Cascades, dead, err = channel.WithoutTombstones(effects.Cascades)
+	return effects, dead, err
+}
+
+// projectDeleter returns the impact.Deleter of projects. The delete of a project takes
+// every record that the project holds, and the tombstones of its deleted channels,
+// which t lists. impact.Service first deletes the channels, tasks, and Arcs of the
+// project through their own deleters, so the data of the channels goes too. Delete
+// cascades only the records that are left.
+func projectDeleter(svc *project.Service, t *tree.Service) impact.Deleter {
+	keysOf := func(ids []resource.ID) ([]project.Key, error) {
+		keys := make([]project.Key, len(ids))
+		for i, id := range ids {
+			var err error
+			if keys[i], err = project.KeyFromResourceID(id); err != nil {
+				return nil, err
+			}
+		}
+		return keys, nil
+	}
+	return impact.Deleter{
+		Plan: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			ids []resource.ID,
+		) ([]resource.ID, gorp.DeleteEffects, error) {
+			keys, err := keysOf(ids)
+			if err != nil {
+				return nil, gorp.DeleteEffects{}, err
+			}
+			effects, _, err := planProjectDelete(ctx, snap, svc, keys)
+			return ids, effects, err
+		},
+		Delete: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			removed []resource.ID,
+			_ gorp.DeleteEffects,
+		) error {
+			keys, err := keysOf(removed)
+			if err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).Delete(ctx, keys...)
+		},
+		Entries: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			removed []resource.ID,
+			_ gorp.DeleteEffects,
+		) ([]impact.Entry, error) {
+			keys, err := keysOf(removed)
+			if err != nil {
+				return nil, err
+			}
+			_, dead, err := planProjectDelete(ctx, snap, svc, keys)
+			if err != nil {
+				return nil, err
+			}
+			return t.TombstoneEntries(ctx, snap, dead...)
+		},
+	}
+}
+
 // openSecretsFolder returns the folder at dir. It returns an error when dir is not a
 // folder.
 func openSecretsFolder(dir string) (fs.FS, error) {
@@ -2424,17 +2753,21 @@ func openSecretsFolder(dir string) (fs.FS, error) {
 	return os.DirFS(dir), nil
 }
 
-// generateRootPassword returns a random password when no password holds username in
-// any letter case, and an empty password when one does.
+// generateRootPassword returns a random password when no password holds username in any
+// letter case, or when a reset of the secrets key cleared the hash of the one that
+// does. Otherwise it returns an empty password.
 func generateRootPassword(
 	ctx context.Context,
 	db *gorp.DB,
 	passwords *password.Service,
 	username string,
 ) (string, error) {
-	_, err := passwords.Find(ctx, db, username)
-	if !errors.Is(err, query.ErrNotFound) {
+	p, err := passwords.Find(ctx, db, username)
+	if err != nil && !errors.Is(err, query.ErrNotFound) {
 		return "", err
+	}
+	if len(p.Hash) > 0 {
+		return "", nil
 	}
 	// 26 base32 characters (A-Z, 2-7) hold 130 random bits.
 	return rand.Text(), nil

@@ -20,19 +20,27 @@
 #include "x/cpp/json/json.h"
 
 namespace x::json {
-/// @brief Converts a google::protobuf::Value to json.
-/// @param pb The protobuf Value to convert.
+/// @brief Converts a protobuf message, such as a Value or a Struct, to json.
+/// @param pb The protobuf message to convert.
 /// @returns A pair containing the JSON and an error if one occurred.
-inline std::pair<json, errors::Error> from_value(const google::protobuf::Value &pb) {
+inline std::pair<json, errors::Error>
+from_message(const google::protobuf::Message &pb) {
     std::string json_str;
     const auto status = google::protobuf::util::MessageToJsonString(pb, &json_str);
     if (!status.ok())
         return {{}, errors::Error(errors::VALIDATION, std::string(status.message()))};
     try {
         return {nlohmann::json::parse(json_str), errors::NIL};
-    } catch (const nlohmann::json::parse_error &e) {
-        return {{}, errors::Error(errors::VALIDATION, e.what())};
+    } catch (const nlohmann::json::exception &e) {
+        return {{}, errors::Error(errors::VALIDATION, describe_parse_error(e))};
     }
+}
+
+/// @brief Converts a google::protobuf::Value to json.
+/// @param pb The protobuf Value to convert.
+/// @returns A pair containing the JSON and an error if one occurred.
+inline std::pair<json, errors::Error> from_value(const google::protobuf::Value &pb) {
+    return from_message(pb);
 }
 
 /// @brief Converts json to a google::protobuf::Value, setting it on

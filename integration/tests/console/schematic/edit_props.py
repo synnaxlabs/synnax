@@ -14,23 +14,9 @@ from framework.utils import create_channel
 
 CHANNEL_NAME = "button_cmd"
 
-# Display names of every schematic edge variant, mirroring the items of SelectVariant in
-# Pluto's edge/common/segmented/Form.tsx. A name whose key does not resolve in the edge
-# registry crashes the schematic graph view, so this list guards every option the user
-# can pick.
-EDGE_VARIANTS = [
-    "Pipe",
-    "Hose",
-    "Jacketed",
-    "Connection",
-    "Capillary",
-    "Vacuum",
-    "Power",
-    "Electric signal",
-    "Pneumatic signal",
-    "Hydraulic signal",
-    "Data",
-]
+# Two of the names that the Type dropdown of a line lists. The type check of Pluto's
+# line registry covers the rest.
+EDGE_VARIANTS = ["Hose", "Electric signal"]
 
 
 def assert_properties(
@@ -135,7 +121,7 @@ class EditProps(ConsoleCase):
             "notation": "standard",
             "precision": 2,
             "averaging_window": 1,
-            "stale_timeout": 5,
+            "stale_timeout": 30,
         }
         assert_symbol_properties(value, default_props)
 

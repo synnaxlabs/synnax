@@ -8,11 +8,21 @@
 // included in the file licenses/APL.txt.
 
 import { type CrudeTimeSpan, TimeSpan } from "@synnaxlabs/x";
-import { act, fireEvent, render } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render as baseRender,
+  type RenderResult,
+} from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Toggle } from "@/schematic/node/common/toggle";
+import { Mode } from "@/vis/diagram/testutil";
+
+const render = (button: ReactElement): RenderResult =>
+  baseRender(button, { wrapper: Mode });
 
 const getButton = (container: HTMLElement): HTMLButtonElement =>
   container.querySelector("button") as HTMLButtonElement;

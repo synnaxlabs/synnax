@@ -177,8 +177,20 @@ func (r racingFS) Rename(oldPath, newPath string) error {
 var _ = Describe("Integrations", func() {
 	It("Should hold each integration that the Driver runs on some platform", func() {
 		Expect(driver.Integrations()).To(Equal([]string{
-			"arc", "can", "ethercat", "file", "http", "labjack", "modbus", "ni", "opc",
-			"serial", "tcp", "udp", "websocket",
+			"arc",
+			"can",
+			"ethercat",
+			"file",
+			"http",
+			"labjack",
+			"logix",
+			"modbus",
+			"ni",
+			"opc",
+			"serial",
+			"tcp",
+			"udp",
+			"websocket",
 		}))
 	})
 })
@@ -829,15 +841,12 @@ var _ = Describe("Open", func() {
 		It(
 			"Should delete the new API key when it cannot save it",
 			func(ctx SpecContext) {
-				if runtime.GOOS == "windows" {
-					Skip("Windows reports another error for a write to a directory")
-				}
 				logger, _ := newTestLogger()
 				keyDir := GinkgoT().TempDir()
-				Expect(os.MkdirAll(keptState(keyDir)+".tmp", 0o700)).To(Succeed())
+				blockState(keyDir)
 				Expect(driver.Open(ctx, mockConfig(logger), driver.Config{
 					KeyDirname: keyDir,
-				})).Error().To(MatchError(ContainSubstring("is a directory")))
+				})).Error().To(MatchError(os.ErrExist))
 				Expect(embeddedKeys(ctx)).To(BeEmpty())
 			},
 		)
@@ -850,6 +859,8 @@ var _ = Describe("Open", func() {
 			keyDir := GinkgoT().TempDir()
 			cfg := driver.Config{KeyDirname: keyDir}
 			Expect(openMockDriver(ctx, logger, cfg).Close()).To(Succeed())
+			Expect(MustSucceed(os.Stat(keptState(keyDir))).Mode().Perm()).
+				To(Equal(os.FileMode(0o600)))
 			Expect(os.Chmod(keptState(keyDir), 0o640)).To(Succeed())
 			Expect(os.Chmod(filepath.Dir(keptState(keyDir)), 0o750)).To(Succeed())
 			Expect(openMockDriver(ctx, logger, cfg).Close()).To(Succeed())
@@ -891,7 +902,7 @@ var _ = Describe("Open", func() {
 		It("Should delete the API key it could not save", func(ctx SpecContext) {
 			logger, _ := newTestLogger()
 			keyDir := GinkgoT().TempDir()
-			Expect(os.MkdirAll(keptState(keyDir)+".tmp", 0o700)).To(Succeed())
+			blockState(keyDir)
 			before := embeddedKeys(ctx)
 			Expect(driver.Open(ctx, driver.Config{
 				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
@@ -905,7 +916,7 @@ var _ = Describe("Open", func() {
 				DB:              db,
 				License:         licenses,
 				RackKey:         rackKey,
-			})).Error().To(MatchError(syscall.EISDIR))
+			})).Error().To(MatchError(os.ErrExist))
 			for _, k := range embeddedKeys(ctx) {
 				Expect(before).To(ContainElement(k))
 			}
@@ -954,21 +965,33 @@ var _ = Describe("Open", func() {
 			Expect(os.ReadFile(extractedBinary(binDir))).To(Equal(changed))
 		})
 
-		It("Should remove old binaries and keep temp files", func(ctx SpecContext) {
-			logger, _ := newTestLogger()
-			// A '[' is pattern syntax to filepath.Glob.
-			binDir := filepath.Join(binaryDir(), "cache[")
-			Expect(os.Mkdir(binDir, 0o700)).To(Succeed())
-			stale := filepath.Join(binDir, oldBinaryName())
-			Expect(os.WriteFile(stale, []byte("old"), 0o700)).To(Succeed())
-			temp := filepath.Join(binDir, oldBinaryName()+".123.tmp")
-			Expect(os.WriteFile(temp, []byte("partial"), 0o600)).To(Succeed())
-			Expect(openMockDriver(ctx, logger, driver.Config{BinaryDirname: binDir}).
-				Close()).To(Succeed())
-			Expect(stale).ToNot(BeAnExistingFile())
-			Expect(temp).To(BeAnExistingFile())
-			Expect(extractedBinary(binDir)).To(BeAnExistingFile())
-		})
+		DescribeTable(
+			"Should remove old binaries and keep other files",
+			func(ctx SpecContext, prefix string) {
+				logger, _ := newTestLogger()
+				// A '[' is pattern syntax to filepath.Glob.
+				binDir := filepath.Join(binaryDir(), "cache[")
+				Expect(os.Mkdir(binDir, 0o700)).To(Succeed())
+				name := prefix + "0000000000000000" + filepath.Ext(driverName())
+				stale := filepath.Join(binDir, name)
+				Expect(os.WriteFile(stale, []byte("old"), 0o700)).To(Succeed())
+				temp := filepath.Join(binDir, name+".123.tmp")
+				Expect(os.WriteFile(temp, []byte("partial"), 0o600)).To(Succeed())
+				other := filepath.Join(binDir, prefix+"notes"+filepath.Ext(name))
+				Expect(os.WriteFile(other, []byte("other"), 0o600)).To(Succeed())
+				Expect(
+					openMockDriver(ctx, logger, driver.Config{BinaryDirname: binDir}).
+						Close(),
+				).To(Succeed())
+				Expect(stale).ToNot(BeAnExistingFile())
+				Expect(temp).To(BeAnExistingFile())
+				Expect(other).To(BeAnExistingFile())
+				Expect(os.Remove(other)).To(Succeed())
+				Expect(extractedBinary(binDir)).To(BeAnExistingFile())
+			},
+			Entry("with the current name", "synnax-driver-"),
+			Entry("with the name from a Core up to 0.62", "driver-"),
+		)
 
 		DescribeTable(
 			"Should start when old binaries cannot be cleaned up",
@@ -1038,7 +1061,7 @@ func driverName() string {
 
 // oldBinaryName returns the name of a binary that another Driver version extracted.
 func oldBinaryName() string {
-	return "driver-0000000000000000" + filepath.Ext(driverName())
+	return "synnax-driver-0000000000000000" + filepath.Ext(driverName())
 }
 
 // extractedBinary returns the path of the only Driver binary in binDir.
@@ -1046,7 +1069,7 @@ func extractedBinary(binDir string) string {
 	GinkgoHelper()
 	var binaries []string
 	for _, e := range MustSucceed(os.ReadDir(binDir)) {
-		if strings.HasPrefix(e.Name(), "driver-") &&
+		if strings.HasPrefix(e.Name(), "synnax-driver-") &&
 			!strings.HasSuffix(e.Name(), ".tmp") {
 			binaries = append(binaries, filepath.Join(binDir, e.Name()))
 		}
@@ -1083,6 +1106,14 @@ func writeStateKey(path, key string) {
 	conn := MustSucceed(json.Marshal(map[string]any{"api_key": key, "port": 9090}))
 	state := MustSucceed(json.Marshal(map[string]string{"conn_params": string(conn)}))
 	Expect(os.WriteFile(path, state, 0o600)).To(Succeed())
+}
+
+// blockState makes each write of the state file that the Driver keeps in keyDir fail,
+// with a folder that is not empty in the place of the new file.
+func blockState(keyDir string) {
+	GinkgoHelper()
+	Expect(os.MkdirAll(filepath.Join(keptState(keyDir)+".tmp", "full"), 0o700)).
+		To(Succeed())
 }
 
 // keptState returns the state file that the Driver keeps in keyDir.

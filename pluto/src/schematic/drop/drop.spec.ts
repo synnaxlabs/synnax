@@ -104,12 +104,13 @@ describe("Drop.symbolsOf", () => {
     expect(symbols.map((s) => s.config.variant)).toEqual(["readout", "readout"]);
   });
 
-  it("should pair only a _cmd channel with a _state channel", () => {
-    const symbols = Drop.symbolsOf([
-      createChannel("a_cmd", DataType.UINT8),
-      createChannel("a", DataType.UINT8),
+  it("should make one valve for a command and the bare name with no state", () => {
+    const bare = createChannel("vlv", DataType.UINT8);
+    const cmd = createChannel("vlv_cmd", DataType.UINT8);
+    const symbols = Drop.symbolsOf([bare, cmd]);
+    expect(symbols).toMatchObject([
+      { name: "vlv", config: { states: [binding(bare.key, cmd.key)] } },
     ]);
-    expect(symbols.map((s) => s.config.variant)).toEqual(["readout", "readout"]);
   });
 
   it("should not pair string channels", () => {

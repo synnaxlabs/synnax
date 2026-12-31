@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { id } from "@synnaxlabs/x";
 import { expect } from "vitest";
 
 import type Synnax from "@/client";
@@ -60,7 +61,7 @@ export const expectClientCertificateSet = async ({
   remote,
 }: ExpectClientCertificateSetArgs): Promise<void> => {
   const certificate = await client.certificates.create({
-    name: "Client",
+    name: `Client ${id.create()}`,
     source: "stored",
     ...CERTIFICATE,
   });

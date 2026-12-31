@@ -109,10 +109,11 @@ func importOf(req importRequest, rights rbac.Rights) (session.File, error) {
 		return session.File{}, validate.PathedError(validate.ErrRequired, "filename")
 	}
 	opts := imex.ImportOptions{
-		Filename:    req.params.Filename,
-		Group:       req.params.Group,
-		Retrievable: rights.Allowed(access.ActionRetrieve),
-		Allows:      rights.Allows,
+		Filename:      req.params.Filename,
+		Group:         req.params.Group,
+		RenameIfTaken: req.params.RenameIfTaken,
+		Retrievable:   rights.Allowed(access.ActionRetrieve),
+		Allows:        rights.Allows,
 	}
 	if p := req.params.Parent; p != nil {
 		if p.Key == "" {

@@ -36,6 +36,7 @@ import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
+import { Serial } from "@/platform/serial";
 
 const connectionPath = formPath.connection;
 const tcp = deep.variant(connectionPath, "transport", "tcp");
@@ -165,12 +166,7 @@ const Connect = ({
               ) : (
                 <>
                   <Flex.Box x>
-                    <Form.TextField
-                      path={serial.serialPort}
-                      label="Serial port"
-                      padHelpText={false}
-                      inputProps={SERIAL_PORT_INPUT_PROPS}
-                    />
+                    <Serial.PortField path={serial.serialPort} label="Serial port" />
                     <Device.BaudRateField path={serial.baudRate} />
                   </Flex.Box>
                   <Flex.Box x>
@@ -287,6 +283,7 @@ const SECTIONS_CLASS = CSS.BE("modbus-connect", "sections");
 const NAME_INPUT_PROPS = {
   level: "h2",
   variant: "text",
+  autoFocus: true,
   placeholder: "Server name",
   "aria-label": "Name",
 } as const;
@@ -294,12 +291,7 @@ const NAME_INPUT_PROPS = {
 // Matches DEFAULT_TCP_PORT in the Driver, which an absent port takes.
 const DEFAULT_TCP_PORT = 502;
 
-const HOST_INPUT_PROPS = { autoFocus: true, placeholder: "localhost" } as const;
-
-const SERIAL_PORT_INPUT_PROPS = {
-  autoFocus: true,
-  placeholder: "/dev/ttyUSB0",
-} as const;
+const HOST_INPUT_PROPS = { placeholder: "localhost" } as const;
 
 const UNIT_ID_INPUT_PROPS = {
   tcp: { bounds: { lower: 0, upper: 255 }, integer: true },

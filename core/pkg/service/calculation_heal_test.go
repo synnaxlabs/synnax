@@ -54,9 +54,7 @@ var _ = Describe("Calculation heal", Ordered, func() {
 				Virtual:  true,
 				Group:    &g.Key,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			Create(ctx, db, layer.Channel, &ch)
 			return ch
 		}
 		a := create(UniqueChannelName())

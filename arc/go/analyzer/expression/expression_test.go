@@ -1090,7 +1090,7 @@ var _ = Describe("Expressions", func() {
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				fn := MustSucceed(ctx.Scope.Resolve(ctx, "f"))
-				Expect(fn.Channels.Read).ToNot(BeEmpty())
+				Expect(fn.Channels.Read).To(ConsistOf("ch"))
 			},
 		)
 

@@ -138,6 +138,19 @@ export const resolveFocusedTab = async (
   });
 
 /**
+ * Polls until a resource of another project waits for that project to open, and returns
+ * it. A spec that mounts no Panel.useOpenPending leaves it waiting.
+ */
+export const resolvePendingOpen = async (
+  store: TestStore,
+): Promise<Session.Link.Pending> =>
+  await waitFor(() => {
+    const { pending } = store.getState()[Session.Link.SLICE_NAME];
+    assertDefined(pending, "no resource waits on a project");
+    return pending;
+  });
+
+/**
  * Creates a project on the Core and marks it active in the session. Panel placement
  * (Panel.useOpenTab) auto-creates panels under the active project, so any spec that
  * exercises opening a tab must establish one first.
@@ -386,7 +399,12 @@ const createRemoteFactory = (client: Client): telem.Factory => {
   const feed = client.openFeed();
   onTestFinished(async () => await feed.close());
   const { channels } = client;
-  return new telem.RemoteFactory({ feed, channels, now: () => TimeStamp.now() });
+  return new telem.RemoteFactory({
+    feed,
+    channels,
+    timesWithData: async (tr, key) => await client.timesWithData(tr, key),
+    now: () => TimeStamp.now(),
+  });
 };
 
 export interface CreateConsoleWrapperParams {

@@ -26,7 +26,6 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/node/factory.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/stl/testutil/testutil.h"
@@ -105,12 +104,7 @@ using testutil::unique_name;
 
 /// @brief opens the runtime state of ir.
 std::shared_ptr<::arc::runtime::state::State> open_state(const ::arc::ir::IR &ir) {
-    return ASSERT_NIL_P(
-        ::arc::runtime::state::State::open(
-            ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-            ::arc::runtime::errors::noop_handler
-        )
-    );
+    return ASSERT_NIL_P(::arc::runtime::state::State::open(ir));
 }
 
 /// @brief creates the one node of ir with factory, on its node state in s.

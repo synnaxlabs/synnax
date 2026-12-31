@@ -262,12 +262,15 @@ var _ = Describe("Update", func() {
 			defer stop()
 			l := startUpdate(startCtx, dir, "0.60.0")
 			stop()
-			Eventually(marker).Should(HaveSuffix("\nstopped"))
+			// On Windows, a read can fail while the update replaces the file.
+			Eventually(fs.ReadFile).WithContext(ctx).
+				WithArguments(os.DirFS(dir), updateMarkerFile).
+				Should(HaveSuffix("\nstopped"))
 			Expect(l.Update.Commit()).To(Succeed())
 			Expect(l.Close(ctx)).To(Succeed())
 			Expect(filepath.Join(dir, updateMarkerFile)).ToNot(BeAnExistingFile())
 			Expect(updateState(dir, "0.60.0")).To(Equal(storage.UpdateCommitted))
-		})
+		}, SpecTimeout(time.Minute))
 
 		It("Should record no stop once the Layer closed", func(ctx SpecContext) {
 			startCtx, stop := context.WithCancel(ctx)
@@ -313,8 +316,10 @@ var _ = Describe("Update", func() {
 		Expect(l.Close(ctx)).To(Succeed())
 		Expect(l.Update.Undo(ctx, errors.New("crashed"))).
 			To(MatchError(HavePrefix("Update to Core 0.60.0 failed: crashed.")))
+		Expect(newBackups(dir).FailedVersion()).To(Equal("0.60.0"))
 		Expect(newBackups(dir).Retry()).To(Equal("0.60.0"))
 		Expect(filepath.Join(dir, failedUpdateFile)).ToNot(BeAnExistingFile())
+		Expect(newBackups(dir).FailedVersion()).To(BeEmpty())
 		l = startUpdate(ctx, dir, "0.60.0")
 		Expect(l.Close(ctx)).To(Succeed())
 	})

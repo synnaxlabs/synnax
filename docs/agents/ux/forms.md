@@ -12,10 +12,11 @@
   (4 rem) above the other fields.
 - Footer: no divider. Cancel, then the primary button, at the trailing edge. The leading
   edge holds only Back, a mode switch ("Create more"), a status summary, or, in a dialog
-  that creates an item, a text button that imports the item instead (Import group in New
-  group, Import symbol in the editor of a new symbol). Under a body, the footer lines up
-  with the content edge of the body: a leading summary starts on it, with its
-  description under its message, not centered, and the last button ends on it.
+  that creates an item, a text button that imports the item instead (Import folder in
+  Create folder, Import symbol in the editor of a new symbol). A dialog that deletes for
+  good says "This cannot be undone." there. Under a body, the footer lines up with the
+  content edge of the body: a leading summary starts on it, with its description under
+  its message, not centered, and the last button ends on it.
 - A two-pane modal with a bar under its header, such as Add data (`ICD.Picker`), is the
   exception: a gray step 6 divider sits above the bar and above the footer, so the side
   list ends on a line. Its hint sits under each pane title, above the values it
@@ -26,6 +27,47 @@
   (`PlatformDevice.ConnectFrame`), so the modal keeps its size between steps.
 - A confirmation is narrow. Its title names the action and the object ("Delete
   channel"), its body states the result once, and its button is the verb ("Delete").
+
+## Dialogs of cards
+
+A large dialog whose parts work on each other, such as Delete data, Retention rule,
+Download data, and Upload to Sift, puts each part in a card. `Modals.Cards` is its body.
+
+- One card for each question or answer: the channels, the time, what the delete takes.
+  The control of a value and the picture of it share a card, such as the time fields and
+  the timeline. No divider crosses the dialog; a card can hold one under its controls.
+- A card has a 1 px gray step 5 border, the large radius, and the l1 fill. The gaps
+  between the cards are equal, 12 px (2 rem), and the outer cards line up with the
+  header and the footer.
+- The channels, or the form, stand at the side, over the full height. The rest stacks
+  beside them, and the result comes last, above the button.
+- Below 900 px, the cards stack, and the body scrolls. The footer stays.
+- Delete data and Download data set the time in the same way: fields above a timeline of
+  the saved data. Red shows what a delete takes, and blue shows what a file holds.
+- Download data opens on the last hour that has saved data, with its real dates. From a
+  range or a plot, it opens on that time.
+- Several ranges show by name, each with a button that leaves it out. The other ranges
+  on the timeline fade, and a Shift click adds one.
+
+## Choosing many channels
+
+`Channel.Chooser` is the list for a dialog or a task that acts on many channels at once,
+such as Delete data, Download data, and a Sift stream task. In a form it is
+`Channel.ChooserField`. A plot, a table cell, or a task field that takes a few channels
+keeps the select.
+
+- The channels sit in their folders, with a checkbox on each line. The first line takes
+  everything shown: "All channels", "12 matches", or "Selected".
+- A folder with some channels chosen shows the minus mark and "2 of 16". Its checkbox
+  takes the rest, and a second click clears them. A click on its line opens it.
+- Enter in the search adds every match to the choice. A pasted list searches for each
+  name and gives the ones with no channel under "Not found". `*` stands for any text.
+- A Shift click takes every line from the last one clicked.
+- The foot shows the count, a button that clears the choice, and "Show selected". A line
+  keeps its place when its check goes, so a wrong click is easy to undo.
+- Chosen channels that are not in the list show as a count at the top, with "Remove".
+- A user who cannot edit sees only the chosen channels, with no checkboxes.
+- A dialog about disk space shows the size of each line and sorts by name or by size.
 
 ## Forms
 
@@ -46,13 +88,16 @@
 - A label is a noun phrase in sentence case. It is never a question, and it never
   changes with state: "Virtual channel", not "Is virtual".
 - An error message is a sentence about its field ("Name is required"), never a raw
-  schema message.
+  schema message. One sentence has no period at its end. In a message of two or more
+  sentences, each one ends with a period, the last too.
 - A placeholder shows what an empty field gets: the default of an optional field
   ("9092", "Auto"), or "None" when it has no default. A required field has none, and its
   label has the mark. A placeholder never holds an example value or an instruction. A
   validation message teaches a strict format ("Must be host:port, for example
   localhost:9092"). A modal's title field, a search, a filter, and a select prompt keep
   their placeholders.
+- The description of a status, such as a notification, keeps its period, also after one
+  sentence. See `../status.md`.
 - Fields that belong together share a row: host and port, username and password, the
   timing settings. A row is a `Flex.Box x` of two or three fields in a stacked
   `Form.Sections`. Its first label stays in the label column, and its later fields line
@@ -84,10 +129,15 @@
 - A value in a dialog field, such as a thumbprint, sits on one line with its actions as
   icon buttons at the end. Each icon button has a tooltip that names it.
 - A field in a row, or beside another field, has no help text. Its control shows the
-  error, and the message shows on hover. A control with a border gets a red border. A
-  control with no border, such as a text select or a button group, gets red text.
+  error, and the message shows on hover. A control with a border gets a red border, and
+  the value typed in an input with a border keeps its normal color. A control with no
+  border, such as a text select or a button group, gets red text. Grid cells and field
+  rows in dialogs keep the hover. Two rows show the whole message under the field
+  instead, and grow by its lines: a row that creates a record, such as a secret, and the
+  header row of a task form, with its rates and other numbers. A message under one of
+  these numbers leaves out the name that the label shows: "Must be at least 0".
 - A line under a pair of fields can explain the pair as a whole, such as "The task sends
-  (value − offset) ÷ scale." under the Scale and Offset of a commanded write field. It
+  (value − offset) ÷ scale" under the Scale and Offset of a commanded write field. It
   starts at the first control.
 - An error about the whole form, such as a refused login, shows in an error note under
   the submit button. The note keeps its space while empty, so nothing moves when it
@@ -145,13 +195,15 @@ bound, a log precision, or the line plot X channel.
 - Enter moves down, Shift+Enter moves up, and Tab moves right.
 - Esc puts back the value the cell held when it took focus. A second Esc leaves the
   cell. Esc never commits typed text.
-- A cell with an error has a red frame, and its message shows on hover.
+- A cell with an error has a red frame, and its message shows on hover. Its typed value
+  keeps its normal color.
 - In a column whose values must differ, a value that another item has stays in its cell,
   marked and not sent. It saves when the user's own edit frees it. When another user
   frees it, the cell shows the stored value again. A pasted item with such a value saves
   with a free value, and its cell shows the value it repeats, marked.
 - Paste keeps the values that parse. A cell whose text does not parse keeps its value
-  and shows the error until an edit. A first row in which no number or boolean parses is
-  a heading, and paste drops it. A single value pasted into a text cell goes to that
-  cell. Into a checkbox, a custom cell, or a cell whose column has its own reader, it
-  parses like a block. Elsewhere, such as on a select, paste ignores it.
+  and shows the error until an edit. A blank number or boolean cell does not parse. A
+  first row with words in its number or boolean cells, and none that parse, is a
+  heading, and paste drops it. A single value pasted into a text cell goes to that cell.
+  Into a checkbox, a custom cell, or a cell whose column has its own reader, it parses
+  like a block. Elsewhere, such as on a select, paste ignores it.

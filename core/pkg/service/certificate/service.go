@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -83,6 +84,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to telem.Now.
 	Now func() telem.TimeStamp
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// ExpiryCheckInterval is how often the Service updates the expiry status of every
 	// certificate.
@@ -145,6 +149,8 @@ type Service struct {
 	indexes indexes
 	closer  xio.MultiCloser
 	cfg     ServiceConfig
+	// failures keeps a certificate that stays unreadable from filling the log.
+	failures readFailures
 	// guard orders Run against Close.
 	guard lifetime.Guard
 }
@@ -153,7 +159,10 @@ type Service struct {
 // updates the expiry status of every certificate, and of each certificate that the node
 // presents. If the error is nil, the Service must be closed with Close after use.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
-	s = &Service{indexes: newIndexes()}
+	s = &Service{
+		indexes:  newIndexes(),
+		failures: readFailures{last: make(map[Key]readFailure)},
+	}
 	if s.cfg, err = config.New(DefaultServiceConfig, cfgs...); err != nil {
 		return nil, err
 	}
@@ -170,6 +179,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.table) {
 		return nil, err
 	}
+	ok(nil, xio.NoFailCloserFunc(s.cfg.DB.Observe().OnChange(s.followCommit)))
 	if s.cfg.Signals != nil {
 		if err = s.cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Certificate]{
 			Changes:  s.table.Changes,
@@ -243,11 +253,27 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
 		tx:         tx,
 		table:      s.table,
-		secrets:    s.cfg.Secret.NewWriter(tx),
+		named:      s.indexes.named(s.table),
+		handled:    s.indexes.handled(s.table),
+		secrets:    s.cfg.Secret.NewWriter(tx).WithRenameIfTaken(true),
 		statuses:   s.cfg.Status.NewWriter(tx),
 		now:        s.cfg.Now,
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// NumberDuplicateNames gives a free name to each stored certificate whose name another
+// one holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+}
+
+// FillHandles gives each stored certificate with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.indexes.handled(s.table).Fill(ctx, tx, nil)
 }
 
 // Idempotency returns the idempotency index of certificates.

@@ -17,7 +17,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
-from synnax import rack as rack_, task as task_
+from synnax import project as project_, rack as rack_, task as task_
 from synnax.arc import actions_gen, directory
 from synnax.arc.graph import Graph
 from synnax.arc.task import Performance
@@ -136,6 +136,7 @@ class Client:
         text: Text | None = None,
         mode: Mode = "text",
         type: Type = "automation",
+        project: project_.Key | None = None,
     ) -> Arc: ...
 
     @overload
@@ -153,6 +154,7 @@ class Client:
         text: Text | None = None,
         mode: Mode = "text",
         type: Type = "automation",
+        project: project_.Key | None = None,
     ) -> Arc | list[Arc]:
         is_single = not isinstance(arc, Sequence)
         to_create: list[Payload]
@@ -161,7 +163,11 @@ class Client:
         elif arc is not None:
             to_create = [arc]
         else:
-            to_create = [_PAYLOADS[type](name=name, source=_source(mode, text, graph))]
+            to_create = [
+                _PAYLOADS[type](
+                    name=name, project=project, source=_source(mode, text, graph)
+                )
+            ]
         # The Core sets reads and writes at each compile and refuses them at a create,
         # so a retrieved Arc can be created again.
         to_create = [
@@ -181,6 +187,7 @@ class Client:
         key: Key,
         name: filter.StringInput = ...,
         directories: UUID | list[UUID] = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -199,6 +206,7 @@ class Client:
         key: filter.SetInput[Key] = ...,
         name: str,
         directories: UUID | list[UUID] = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -217,6 +225,7 @@ class Client:
         key: filter.SetInput[Key] = ...,
         name: filter.StringInput = ...,
         directories: UUID | list[UUID] = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -237,6 +246,7 @@ class Client:
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         directories: UUID | list[UUID] = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -277,6 +287,7 @@ class Client:
         :param key: Keeps Arcs with this key.
         :param name: Keeps Arcs with this name.
         :param directories: Keeps Arcs in any of these directories.
+        :param projects: Keeps Arcs in any of these projects.
         :param and_: Keeps Arcs that match every filter in the list.
         :param or_: Keeps Arcs that match any filter in the list.
         :param not_: Keeps Arcs that do not match the filter.

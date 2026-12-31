@@ -67,7 +67,7 @@ class TestPanel:
 @pytest.fixture
 def project(client: sy.Synnax) -> sy.project.Key:
     """Creates a project to own the panels of a test."""
-    return client.projects.create(name="Panel Project").key
+    return client.projects.create(name=f"Panel Project {uuid4()}").key
 
 
 @pytest.mark.panel
@@ -142,7 +142,7 @@ class TestClient:
         """Should retrieve only the panels the project owns."""
         p1 = client.panels.create(name="Child 1", project=project)
         p2 = client.panels.create(name="Child 2", project=project)
-        other = client.projects.create(name="Other Project")
+        other = client.projects.create(name=f"Other Project {uuid4()}")
         client.panels.create(name="Other", project=other.key)
         panels = client.panels.retrieve(projects=[project])
         assert {p.key for p in panels} == {p1.key, p2.key}
@@ -150,7 +150,7 @@ class TestClient:
 
     def test_retrieve_drafts(self, client: sy.Synnax, project: sy.project.Key) -> None:
         """Should keep a draft's owner and filter by owners and owned."""
-        role = client.access.roles.create(sy.Role(name="panel drafts"))
+        role = client.access.roles.create(sy.Role(name=f"panel drafts {uuid4()}"))
         user = client.users.create(name=str(uuid4()), role=role.key)
         shared = client.panels.create(name="Shared", project=project)
         draft = client.panels.create(

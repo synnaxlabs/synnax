@@ -17,47 +17,124 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// progressionVersion is the format version of a sealed clock segment that holds its
-// stamps as progressions. Its pointers keep the offsets of raw stamps, so they end past
-// its length, and no rewrite takes it.
-const progressionVersion uint16 = 2
-
-// candidacy is what a rewrite of a segment does. The zero value is no candidate.
-type candidacy struct {
-	// encodable is true for a raw clock segment without a Kept mark that has 2 blocks
-	// or more live, which the rewrite tries to encode as progressions.
-	encodable bool
-	// reclaimable is true when a rewrite of the live bytes, padded to whole blocks,
-	// frees more than the threshold of the length of the segment.
-	reclaimable bool
-}
+const (
+	// progressionVersion is the format version of a sealed clock segment that holds its
+	// stamps as progressions. Its pointers keep the offsets of raw stamps, so they end
+	// past its length, and no rewrite takes it.
+	progressionVersion uint16 = 2
+	// packedVersion is the format version of a sealed segment that holds its samples in
+	// packed blocks. Its pointers keep the offsets of the raw samples, as those of
+	// version 2 do.
+	packedVersion uint16 = 5
+)
 
 // testCandidate adds s to the candidates of a rewrite when its durable view is sealed,
-// no part holds its record, it has the version of new segments of its data type, the
-// entry of its Replace fits in the entry limit, and it has a candidacy. It takes s out
-// of them when not. It reads only durable records and the parts of the last head, so
-// replay and the owner name the same candidates.
+// no part holds its record, it has the version of new segments of its data type or
+// packed blocks, the entry of its Replace fits in the entry limit, and it has a
+// candidacy. It takes s out of them when not. It reads only durable records and the
+// parts of the last head, so replay and the owner name the same candidates.
 func (c *core) testCandidate(s *segEntry) {
-	delete(c.candidates, s.vis.ID)
-	if !s.dur.sealed {
-		return
+	cand := candidacy{}
+	if s.dur.sealed {
+		cand = c.candidacyOf(s, s.dur.pointers, s.dur.length)
 	}
-	if cand := c.candidacyOf(s, s.dur.pointers, s.dur.length); cand != (candidacy{}) {
-		c.candidates[s.vis.ID] = cand
-	}
+	c.candidates.put(s.vis.ID, cand)
 }
 
 // candidacyOf returns the candidacy of s once it is sealed at length with pointers.
 func (c *core) candidacyOf(s *segEntry, pointers Pointers, length uint32) candidacy {
-	if c.threshold <= 0 || s.vis.Part != 0 || pointers.Len() > c.pointers ||
-		s.vis.Version != c.version(s.vis.DataType) {
+	if s.vis.Part != 0 || !c.rewrites(&s.vis, pointers.Len()) {
 		return candidacy{}
 	}
-	n, total := int64(pointers.Size()), int64(length)
+	cand := candidacy{
+		live:     int64(pointers.Size()),
+		pointers: pointers.Len(),
+	}
+	cand.encodable = !s.vis.Kept && c.encodable(s.key, &s.vis, cand.live)
+	cand.reclaimable = c.reclaims(&s.vis, cand.live, pointers.End(), int64(length))
+	if !cand.encodable && !cand.reclaimable {
+		return candidacy{}
+	}
+	return cand
+}
+
+// encodable reports whether a rewrite can encode seg, a segment of key with live bytes
+// of raw samples: a clock, or a segment of a type that packed blocks take.
+func (c *core) encodable(key uint32, seg *Segment, live int64) bool {
+	return c.block > 0 && !encoded(seg.Version) && live >= 2*c.block &&
+		(key == seg.Clock || c.packable != nil && c.packable(seg.DataType))
+}
+
+// oldCandidacy returns the candidacy of seg, a segment of key, as a version 0 segment
+// that has its checks, and none for any other segment. Its copy always goes in, since
+// the old file holds the rest of its space until each segment in it is copied. It is in
+// no list of candidates, which a head holds in memory.
+func (c *core) oldCandidacy(key uint32, seg *Segment) candidacy {
+	if !c.takesOld || c.threshold == 0 || seg.Version != 0 || !seg.Checked ||
+		seg.Pointers.Len() > c.pointers {
+		return candidacy{}
+	}
 	return candidacy{
-		encodable: c.block > 0 && s.key == s.vis.Clock && !s.vis.Kept &&
-			n >= 2*c.block,
-		reclaimable: float64(total-c.padded(n)) > float64(c.threshold)*float64(total),
+		encodable:   c.encodable(key, seg, int64(seg.Pointers.Size())),
+		reclaimable: true,
+	}
+}
+
+// OldCandidate returns seg, the durable record of a segment of key, as a candidate of a
+// rewrite, and false when it is no version 0 segment that a Replace takes.
+func (s *State) OldCandidate(key uint32, seg Segment) (Candidate, bool) {
+	cand := s.core.oldCandidacy(key, &seg)
+	return Candidate{
+		Key:         key,
+		Segment:     seg,
+		Encodable:   cand.encodable,
+		Reclaimable: cand.reclaimable,
+	}, cand != (candidacy{})
+}
+
+// rewrites reports whether a rewrite takes seg once it holds pointers pointers.
+func (c *core) rewrites(seg *Segment, pointers int) bool {
+	return c.threshold > 0 && pointers <= c.pointers &&
+		(seg.Version == c.version(seg.DataType) || seg.Version == packedVersion)
+}
+
+// reclaims reports whether a rewrite of the live bytes of seg, whose last one ends at
+// offset end, frees enough of its length. The space that each sample of a packed
+// segment takes is not known. So its rewrite frees enough when the dead share of the
+// bytes before end is over the threshold, or when the live bytes would free enough even
+// where packing saves nothing.
+func (c *core) reclaims(seg *Segment, live, end, length int64) bool {
+	enough := func(freed, of int64) bool {
+		return float64(freed) > float64(c.threshold)*float64(of)
+	}
+	if seg.Version == packedVersion {
+		return enough(end-live, end) || enough(length-c.maxPacked(live), length)
+	}
+	return enough(length-c.padded(live), length)
+}
+
+// RewrittenLength returns the stream length of the file of seg once live bytes of its
+// samples are left, the last of which ends at offset end: the length of its copy when a
+// rewrite then takes it, and its own length otherwise. It reads seg as sealed, with its
+// record in no part. For a packed segment, the length of the copy is an estimate: the
+// same share of the length as the live bytes are of those up to the last sample that
+// seg has now, and at most what live takes where packing saves nothing.
+func (s *State) RewrittenLength(seg *Segment, live, end int64) int64 {
+	length := int64(seg.Length)
+	switch {
+	case !s.core.rewrites(seg, seg.Pointers.Len()) ||
+		!s.core.reclaims(seg, live, end, length):
+		return length
+	case seg.Version == packedVersion:
+		return min(
+			length,
+			s.core.maxPacked(live),
+			s.core.padded(int64(
+				float64(length)*float64(live)/float64(seg.Pointers.End()),
+			)),
+		)
+	default:
+		return s.core.padded(live)
 	}
 }
 
@@ -83,9 +160,9 @@ func (c *core) keep(r *log.Kept) error {
 	switch {
 	case s == nil || !s.dur.sealed:
 		return refuse("kept of segment %d, which is not sealed", r.Segment)
-	case s.key != s.vis.Clock || s.vis.Version == progressionVersion || s.vis.Kept:
+	case encoded(s.vis.Version) || s.vis.Kept:
 		return refuse(
-			"kept of segment %d, which is no raw clock segment without a Kept mark",
+			"kept of segment %d, which is no raw segment without a Kept mark",
 			r.Segment,
 		)
 	case s.vis.Part != 0:
@@ -99,11 +176,16 @@ func (c *core) keep(r *log.Kept) error {
 	return nil
 }
 
+// encoded reports whether a segment of version holds its samples encoded. Its pointers
+// keep the offsets of the raw samples.
+func encoded(version uint16) bool {
+	return version == progressionVersion || version == packedVersion
+}
+
 // offsetLimit returns the offset at or before which each pointer of a segment of
-// version ends. Only the offset type bounds the pointers of version 2, which keep the
-// offsets of raw stamps.
+// version ends. Only the offset type bounds the pointers of an encoded segment.
 func offsetLimit(version uint16, length uint32) uint32 {
-	if version == progressionVersion {
+	if encoded(version) {
 		return math.MaxUint32
 	}
 	return length
@@ -130,6 +212,7 @@ func (c *core) replace(r *log.Replace) error {
 	old.dur.pointers, old.dur.span = Pointers{}, noSpan()
 	ch := c.channels[s.key]
 	// A part may hold the record of the old segment.
+	ch.tag(old, 0)
 	ch.kill(Kill{Key: s.key, Segment: r.Old, Generation: c.generation})
 	// Published Channels share the views of the key, so the swap goes in new arrays.
 	ch.split()
@@ -142,7 +225,8 @@ func (c *core) replace(r *log.Replace) error {
 // the copy the pointers of the Replace under the rules of the pointers of a Commit
 // alone: they rise in stream order inside its length, and none shares a stamp with
 // another pointer of the copy, or with a pointer of another segment of the key other
-// than a segment that Gone marked.
+// than a segment that Gone marked. When the state does not hold segment, a part that
+// does not read can, so the Replace ends its record there.
 func (s *State) Gone(segment uint64) { s.core.gone.Add(segment) }
 
 // replaceGone applies r, whose old segment has no file. No rule ties the copy to a
@@ -195,6 +279,8 @@ func (c *core) replaceGone(r *log.Replace) error {
 		c.takeOut(ch, old)
 		ch.remove(old)
 		c.removeSegment(old)
+	} else {
+		ch.kill(Kill{Key: s.key, Segment: r.Old, Generation: c.generation})
 	}
 	ch.respan()
 	ch.split()
@@ -245,9 +331,11 @@ func (c *core) sealCopy(s *segEntry, r *log.Replace, sealed Pointers) {
 }
 
 // checkReplace returns an error that wraps ErrRefused when r breaks a rule: its old
-// segment is sealed, its new segment is a new one of the same key, clock, type, and
-// version, and its pointers copy those of the old segment. A new segment of version 2
-// may replace a raw clock segment with no Kept mark.
+// segment is sealed, its new segment is a new one of the same key, clock, type, unit,
+// and version, and its pointers copy those of the old segment. A new segment of version
+// 2 may replace a raw clock segment with no Kept mark, one of version 5 a raw or packed
+// segment of a fixed-density type with no Kept mark, and one of any version a version 0
+// segment.
 func (c *core) checkReplace(r *log.Replace) error {
 	old, s := c.segments[r.Old], c.segments[r.New]
 	switch {
@@ -260,20 +348,28 @@ func (c *core) checkReplace(r *log.Replace) error {
 			r.New,
 		)
 	case s.key != old.key || s.vis.Clock != old.vis.Clock ||
-		s.vis.DataType != old.vis.DataType ||
-		(s.vis.Version != old.vis.Version && s.vis.Version != progressionVersion):
+		s.vis.DataType != old.vis.DataType || s.vis.Unit != old.vis.Unit ||
+		(s.vis.Version != old.vis.Version && !encoded(s.vis.Version) &&
+			old.vis.Version != 0):
 		return refuse(
-			"replace of segment %d by %d, which differs in key, clock, type, or "+
-				"version",
+			"replace of segment %d by %d, which differs in key, clock, type, unit, "+
+				"or version",
 			r.Old,
 			r.New,
 		)
 	case s.vis.Version == progressionVersion &&
-		(old.key != old.vis.Clock || old.vis.Version == progressionVersion ||
-			old.vis.Kept):
+		(old.key != old.vis.Clock || encoded(old.vis.Version) || old.vis.Kept):
 		return refuse(
 			"replace of segment %d by the progressions of %d, which need a raw "+
 				"clock segment without a Kept mark",
+			r.Old,
+			r.New,
+		)
+	case s.vis.Version == packedVersion &&
+		(old.vis.Version == progressionVersion || old.vis.Kept || old.vis.variable()):
+		return refuse(
+			"replace of segment %d by the packed blocks of %d, which need a raw or "+
+				"packed segment of a fixed-density type without a Kept mark",
 			r.Old,
 			r.New,
 		)
@@ -284,6 +380,25 @@ func (c *core) checkReplace(r *log.Replace) error {
 		)
 	}
 	return nil
+}
+
+// createdKey returns the key of segment, which a Create of records makes, and false
+// when none does. The entry of a Replace holds the Create of its new segment.
+func createdKey(records []log.Record, segment uint64) (uint32, bool) {
+	for _, r := range records {
+		if made, ok := r.(*log.Create); ok && made.Segment == segment {
+			return made.Key, true
+		}
+	}
+	return 0, false
+}
+
+// putBackReplaced puts back from p the record of the old segment of r, a Replace of
+// key, as putBackSegment does.
+func (c *core) putBackReplaced(key uint32, r *log.Replace, p *preloads) {
+	if len(r.Pointers) > 0 {
+		c.putBackSegment(key, r.Old, telem.TimeStamp(r.Pointers[0].First), p)
+	}
 }
 
 // copied reports whether ptrs, the durable pointers of a segment, and dst, the pointers

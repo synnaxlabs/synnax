@@ -25,8 +25,10 @@ import (
 	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
@@ -61,6 +63,7 @@ var _ = Describe("Task migration", func() {
 			DB:          db,
 			ImEx:        imex.NewService(),
 			Enumeration: enumerations,
+			Scale:       MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		svc := MustOpen(http.OpenService(ctx, http.ServiceConfig{
 			DB:          db,
@@ -236,7 +239,8 @@ func retrieveICD(ctx context.Context, key icd.Key) icd.ICD {
 
 var _ = Describe("ICDMigration", func() {
 	var (
-		svc *http.Service
+		svc     *http.Service
+		devices *device.Service
 		// names holds the task names that the lookup returns.
 		names map[uuid.UUID]string
 		// asked holds the keys of each lookup call.
@@ -251,14 +255,9 @@ var _ = Describe("ICDMigration", func() {
 		logs *observer.ObservedLogs
 	)
 	BeforeEach(func(ctx SpecContext) {
-		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
-			DB:          db,
-			Channel:     channelSvc,
-			ICD:         icdSvc,
-			Enumeration: enumerationSvc,
-			Status:      statusSvc,
-			Secret:      secretSvc,
-			Certificate: certSvc,
+		svc = openService(ctx)
+		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
+			DB: db, Status: statusSvc,
 		}))
 		names, asked = map[uuid.UUID]string{}, nil
 		var core zapcore.Core
@@ -330,7 +329,7 @@ var _ = Describe("ICDMigration", func() {
 	}
 	run := func(ctx SpecContext) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.ICDMigration(lookup, split).Run(ctx, tx, ins)
+			return svc.ICDMigration(lookup, split, devices).Run(ctx, tx, ins)
 		})
 	}
 	read := func(ctx SpecContext, key uuid.UUID) http.ReadConfig {
@@ -344,7 +343,8 @@ var _ = Describe("ICDMigration", func() {
 
 	It("Should move the staged fields of each config into an ICD named after its task",
 		func(ctx SpecContext) {
-			key := stage(ctx, "Tank farm")
+			name := uuid.New().String()
+			key := stage(ctx, name)
 			Expect(run(ctx)).To(Succeed())
 			Expect(asked).To(Equal([][]uuid.UUID{{key}}))
 			Expect(db.Get(v5.StagedFieldsKVKey(key))).Error().
@@ -359,7 +359,7 @@ var _ = Describe("ICDMigration", func() {
 				Where(icd.MatchKeys(*ep.ICD)).
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
-			Expect(ic.Name).To(Equal("Tank farm"))
+			Expect(ic.Name).To(Equal(name))
 			Expect(ic.Messages).To(HaveLen(2))
 			Expect(ic.Messages[0].Name).To(Equal("GET /level"))
 			Expect(ic.Messages[1].Name).To(Equal("GET /level response"))
@@ -556,7 +556,8 @@ var _ = Describe("ICDMigration", func() {
 
 var _ = Describe("WriteICDMigration", func() {
 	var (
-		svc *http.Service
+		svc     *http.Service
+		devices *device.Service
 		// names holds the task names that the lookup returns.
 		names map[uuid.UUID]string
 		// asked holds the keys of each lookup call.
@@ -567,14 +568,9 @@ var _ = Describe("WriteICDMigration", func() {
 		logs *observer.ObservedLogs
 	)
 	BeforeEach(func(ctx SpecContext) {
-		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
-			DB:          db,
-			Channel:     channelSvc,
-			ICD:         icdSvc,
-			Enumeration: enumerationSvc,
-			Status:      statusSvc,
-			Secret:      secretSvc,
-			Certificate: certSvc,
+		svc = openService(ctx)
+		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
+			DB: db, Status: statusSvc,
 		}))
 		names, asked = map[uuid.UUID]string{}, nil
 		var core zapcore.Core
@@ -623,7 +619,7 @@ var _ = Describe("WriteICDMigration", func() {
 	}
 	run := func(ctx SpecContext) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.WriteICDMigration(lookup).Run(ctx, tx, ins)
+			return svc.WriteICDMigration(lookup, devices).Run(ctx, tx, ins)
 		})
 	}
 	read := func(ctx SpecContext, key uuid.UUID) http.WriteConfig {
@@ -637,7 +633,8 @@ var _ = Describe("WriteICDMigration", func() {
 
 	It("Should move the staged channel and fields of each config into an ICD",
 		func(ctx SpecContext) {
-			key := stage(ctx, "Valves")
+			name := uuid.New().String()
+			key := stage(ctx, name)
 			Expect(run(ctx)).To(Succeed())
 			Expect(asked).To(Equal([][]uuid.UUID{{key}}))
 			Expect(db.Get(v5.StagedWriteFieldsKVKey(key))).Error().
@@ -650,7 +647,7 @@ var _ = Describe("WriteICDMigration", func() {
 				Where(icd.MatchKeys(*ep.ICD)).
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
-			Expect(ic.Name).To(Equal("Valves"))
+			Expect(ic.Name).To(Equal(name))
 			Expect(ic.Messages).To(HaveLen(1))
 			Expect(ic.Messages[0].Name).To(Equal("PUT /setpoint"))
 			Expect(ic.Messages[0].HTTP.Method).To(Equal(xhttp.MethodPut))
@@ -673,11 +670,12 @@ var _ = Describe("WriteICDMigration", func() {
 
 	It("Should store a write with a header name that is not a token, which a later "+
 		"edit keeps and a new config refuses", func(ctx SpecContext) {
-		key := stage(ctx, "Valves")
+		name := uuid.New().String()
+		key := stage(ctx, name)
 		Expect(run(ctx)).To(Succeed())
 		data := MustSucceed(svc.Write.Read(ctx, db, key))
-		MustSucceed2(svc.Write.Edit(ctx, db, key, "Valves", resetEndpoints(data)))
-		Expect(svc.Write.Prepare(ctx, db, uuid.New(), "Valves", data)).Error().
+		MustSucceed2(svc.Write.Edit(ctx, db, key, name, resetEndpoints(data)))
+		Expect(svc.Write.Prepare(ctx, db, uuid.New(), name, data)).Error().
 			To(MatchError(ContainSubstring(`header name "X Key" must be a token`)))
 	})
 

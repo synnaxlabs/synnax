@@ -76,7 +76,7 @@ var _ = Describe("A channel dispatch that renames and moves a channel", func() {
 			}
 			src, ok := MustSucceed2(svc.Arc.ReadText(ctx, db, a.Base().Key))
 			Expect(ok).To(BeTrue())
-			Expect(src).To(Equal(fn(to.Name + "." + name)))
+			Expect(src.Source).To(Equal(fn(to.Name + "." + name)))
 		},
 		Entry("on its own route", false),
 		Entry("in a batch", true),

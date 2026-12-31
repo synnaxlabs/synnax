@@ -9,7 +9,7 @@
 // included in the file licenses/APL.txt.
 
 import Code from "astro/components/Code.astro";
-import { grammar as arcGrammar } from "@synnaxlabs/arc";
+import { grammar } from "@synnaxlabs/arc";
 import { theme } from "@synnaxlabs/site-common/shiki";
 
 import { BANDS, kinds } from "@/components/arc/diagnostic";
@@ -43,7 +43,7 @@ import { InlineCode } from "@/components/text/InlineCode";
                             {example === "" ? (
                                 <p class="arc-kind__none">No example</p>
                             ) : (
-                                <Code code={example} lang={arcGrammar} theme={theme} />
+                                <Code code={example} lang={grammar} theme={theme} />
                             )}
                         </div>
                     </details>
@@ -68,7 +68,7 @@ import { InlineCode } from "@/components/text/InlineCode";
         padding-top: 4rem;
         font-size: var(--pluto-p-size);
         font-weight: 600;
-        color: var(--pluto-gray-l8);
+        color: var(--site-muted-color);
     }
 
     .arc-kinds > .arc-kinds__band:first-child {
@@ -94,7 +94,7 @@ import { InlineCode } from "@/components/text/InlineCode";
 
     .arc-kind__none {
         font-size: var(--pluto-small-size);
-        color: var(--pluto-gray-l8);
+        color: var(--site-muted-color);
     }
 
     .arc-kind__body {

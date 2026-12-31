@@ -10,6 +10,7 @@
 package service_test
 
 import (
+	"bytes"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -76,20 +77,26 @@ var _ = Describe("WriteConfig", func() {
 		Expect(install("--fips")).To(HaveKeyWithValue(cmdstart.FlagFIPS, true))
 	})
 
-	It("Should leave out the disk reserve when the operator does not give the flag",
-		func() {
-			Expect(install()).ToNot(HaveKey(cmdstart.FlagDiskReserve))
-		})
+	DescribeTable(
+		"Should write a number that the Core can pick only when the operator "+
+			"gives the flag",
+		func(flag string) {
+			Expect(install()).ToNot(HaveKey(flag))
+			Expect(os.Remove(path)).To(Succeed())
+			Expect(install("--" + flag + "=20")).To(HaveKeyWithValue(flag, 20))
+		},
+		Entry("the disk reserve", cmdstart.FlagDiskReserve),
+		Entry("the background disk rate", cmdstart.FlagBackgroundDiskRate),
+	)
 
-	It("Should write a disk reserve that the operator gives", func() {
-		Expect(install("--disk-reserve=1000")).
-			To(HaveKeyWithValue(cmdstart.FlagDiskReserve, 1000))
-	})
-
-	It("Should leave out the service-only settings", func() {
-		viper.Set("auto-start", true)
-		Expect(install()).ToNot(HaveKey("auto-start"))
-	})
+	DescribeTable("Should leave out the settings of the install", func(key string) {
+		viper.Set(key, "value")
+		Expect(install()).ToNot(HaveKey(key))
+	},
+		Entry("the start with the computer", "auto-start"),
+		Entry("the config file that the install read", "config"),
+		Entry("the copy of the data", "copy-data"),
+	)
 
 	It("Should keep a config file that exists", func() {
 		Expect(os.MkdirAll(filepath.Dir(path), 0o755)).To(Succeed())
@@ -224,4 +231,44 @@ var _ = Describe("WriteConfig", func() {
 			).To(MatchError(fs.ErrNotExist))
 		})
 	})
+})
+
+var _ = Describe("The settings in the status", func() {
+	format := func(info service.StatusInfo) string {
+		cmd, out := &cobra.Command{}, new(bytes.Buffer)
+		cmd.SetOut(out)
+		service.FormatStatus(cmd, info)
+		return out.String()
+	}
+
+	It("Should show the settings", func() {
+		Expect(format(service.StatusInfo{
+			ConfigPath: "config.yaml",
+			DataDir:    "data",
+			LogFile:    "synnax.log",
+			CertsDir:   "certs",
+			Listen:     "localhost:9090",
+			Insecure:   true,
+		})).To(And(
+			ContainSubstring("Config file:  config.yaml\n"),
+			ContainSubstring("Data dir:     data\n"),
+			ContainSubstring("Log file:     synnax.log\n"),
+			ContainSubstring("Certs dir:    certs\n"),
+			ContainSubstring("Listen:       localhost:9090\n"),
+			ContainSubstring("Insecure:     true\n"),
+		))
+	})
+
+	DescribeTable("Files with no settings", func(err error, want string) {
+		Expect(format(service.StatusInfo{ConfigError: err})).
+			To(ContainSubstring(want))
+	},
+		Entry("closed to the user", &fs.PathError{Err: fs.ErrPermission},
+			"(Only an administrator can read it)"),
+		Entry("missing", &fs.PathError{Err: fs.ErrNotExist},
+			"(No config file found)"),
+		Entry("not valid", errors.New("line 3"),
+			"(Error reading config: line 3)"),
+		Entry("empty", nil, "(No settings found)"),
+	)
 })

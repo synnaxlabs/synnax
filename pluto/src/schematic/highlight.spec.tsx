@@ -12,11 +12,7 @@ import { act, render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
-import {
-  createHighlightStore,
-  HighlightContext,
-  useHighlighted,
-} from "@/schematic/highlight";
+import { HighlightProvider, useHighlight, useHighlighted } from "@/schematic/highlight";
 
 const Outline = ({ id }: { id: string }): ReactElement => (
   <span>{String(useHighlighted(id))}</span>
@@ -24,24 +20,30 @@ const Outline = ({ id }: { id: string }): ReactElement => (
 
 describe("highlight", () => {
   it("should render only the outlines that change", () => {
-    const store = createHighlightStore();
     const { Counted, counts, reset } = createRenderCounter();
+    let highlight: (keys: readonly string[]) => void = () => {};
+    const Highlighter = (): null => {
+      highlight = useHighlight();
+      return null;
+    };
     render(
-      <HighlightContext value={store}>
+      <HighlightProvider>
+        <Highlighter />
         {["a", "b", "c"].map((k) => (
           <Counted key={k} id={k}>
             <Outline id={k} />
           </Counted>
         ))}
-      </HighlightContext>,
+      </HighlightProvider>,
     );
-    act(() => store.set(["a"]));
+    reset();
+    act(() => highlight(["a"]));
     expect(Object.fromEntries(counts)).toEqual({ a: 1 });
     reset();
-    act(() => store.set(["b"]));
+    act(() => highlight(["b"]));
     expect(Object.fromEntries(counts)).toEqual({ a: 1, b: 1 });
     reset();
-    act(() => store.set(["b"]));
+    act(() => highlight(["b"]));
     expect(counts.size).toBe(0);
   });
 });

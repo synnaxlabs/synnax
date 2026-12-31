@@ -38,27 +38,11 @@ var _ = Describe(
 				Name:   "sk_arc",
 				Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
 			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &a)
-			})).To(Succeed())
-			key := a.Base().Key
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Delete(ctx, key)
-				})).To(Succeed())
-			})
-			return key
-		}
-		stored := func(ctx SpecContext, key arc.Key) arc.Arc {
-			GinkgoHelper()
-			var a arc.Arc
-			Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
-				To(Succeed())
-			return a
+			return createScoped(ctx, &a)
 		}
 		lists := func(ctx SpecContext, key arc.Key) func() [2][]channel.Key {
 			return func() [2][]channel.Key {
-				b := stored(ctx, key).Base()
+				b := retrieveArc(ctx, key).Base()
 				return [2][]channel.Key{b.Reads, b.Writes}
 			}
 		}
@@ -306,7 +290,7 @@ sk_low -> pass(src=sk_src) -> sk_sink`,
 				key := create(ctx, arc.TypeAutomation, counter("sk_low", "sk_sink", 0))
 				want := [2][]channel.Key{listed(&low), listed(&sink)}
 				Eventually(lists(ctx, key)).Should(Equal(want))
-				a := stored(ctx, key)
+				a := retrieveArc(ctx, key)
 				b := a.Base()
 				b.Reads, b.Writes = nil, nil
 				a.SetBase(b)
@@ -338,7 +322,7 @@ sk_low -> pass(src=sk_src) -> sk_sink`,
 			key := create(ctx, arc.TypeAutomation, counter("sk_low", "sk_sink", 0))
 			want := [2][]channel.Key{listed(&low), listed(&sink)}
 			Eventually(lists(ctx, key)).Should(Equal(want))
-			a := stored(ctx, key)
+			a := retrieveArc(ctx, key)
 			b := a.Base()
 			b.Writes = []channel.Key{0}
 			a.SetBase(b)

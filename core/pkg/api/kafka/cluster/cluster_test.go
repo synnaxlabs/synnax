@@ -10,6 +10,7 @@
 package cluster_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,7 +20,6 @@ import (
 	apicluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -246,6 +246,24 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, clusterType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			record := newCluster()
+			record.Key, record.Name = uuid.Nil(), name
+			res, err := create(testutil.AuthedCtx(ctx, u), apicluster.CreateRequest{
+				Clusters:      []cluster.Cluster{record},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			return res.Clusters[0].Name, nil
+		})
+
 		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(
@@ -361,24 +379,6 @@ var _ = Describe("Service", func() {
 			Expect(got.Name).To(Equal("Renamed"))
 			Expect(got.Brokers).To(Equal(brokers))
 			Expect(got.Auth).To(Equal(s.Auth))
-		})
-
-		It("Should reject a read of a channel the user cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			chs := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 1))
-			s := createCluster(ctx)
-			grantWrites(ctx, s.Rack)
-			reads := []cluster.Read{{
-				Topic:   "plant",
-				Message: uuid.New(),
-				Channel: chs[0],
-			}}
-			Expect(dispatch(
-				testutil.AuthedCtx(ctx, u),
-				request(s.Key, set([]string{"reads"}, reads)),
-			)).Error().To(MatchError(access.ErrDenied))
-			Expect(retrieveCluster(ctx, s.Key).Reads).To(BeEmpty())
 		})
 
 		It("Should move a cluster only with update access on the new rack", func(

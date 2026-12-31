@@ -21,6 +21,9 @@ type Key = v3.Key
 // it is the number of the channel on the node in the first 12 bits.
 type LocalKey = v3.LocalKey
 
+// UnitKey is the number of a unit in the units of its channel.
+type UnitKey = v3.UnitKey
+
 // Name is a human-readable name for a channel. It can hold any visible text, but no '.'
 // and no invisible character. A name is unique in its group.
 type Name = v3.Name
@@ -32,9 +35,6 @@ type Tombstone = v3.Tombstone
 // Channel is a channel as the Core stores it. This type is used internally by the
 // server; clients should use APIChannel instead.
 type Channel = v3.Channel
-
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = v3.CommandStatePair
 
 // Where is a filter that selects channels.
 type Where = v3.Where

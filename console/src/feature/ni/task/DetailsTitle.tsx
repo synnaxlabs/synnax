@@ -22,9 +22,8 @@ export interface DetailsTitleProps {
   /** The Synnax channel the title names. Absent when the channel type has none. */
   name?: {
     channel: channel.Key;
-    path: deep.Target<string | undefined>;
-    /** The name deploying the task gives a channel with no name. */
-    defaultName?: string;
+    path: deep.Target<channel.Key>;
+    namePath: deep.Target<string | undefined>;
   };
   /** Deploying the task does not create the channel. */
   skipped?: boolean;
@@ -55,8 +54,8 @@ export const DetailsTitle = ({
     {name != null && (
       <Task.ChannelName
         channel={name.channel}
-        namePath={name.path}
-        defaultName={name.defaultName}
+        path={name.path}
+        namePath={name.namePath}
         skipped={skipped}
         level="p"
         weight={500}

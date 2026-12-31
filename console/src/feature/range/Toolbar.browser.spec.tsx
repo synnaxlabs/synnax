@@ -7,27 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  color,
-  label,
-  panel,
-  project,
-  ranger,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { color, label, panel, project, ranger, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
+  failRequests,
   holdRequests,
   holdResponses,
 } from "@synnaxlabs/client/testutil";
+import { Unreachable } from "@synnaxlabs/freighter";
 import { List } from "@synnaxlabs/lyra/list";
 import { color as xcolor, sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { renderLinePlot } from "@/feature/lineplot/testutil";
-import { Toolbar as LinePlotToolbar } from "@/feature/lineplot/toolbar";
+import { Toolbar } from "@/feature/lineplot/toolbar";
 import { Range } from "@/feature/range";
 import type { Analytics } from "@/platform/analytics";
 import { createTestSink, wrapWithSink } from "@/platform/analytics/testutil";
@@ -35,14 +31,19 @@ import { Modals } from "@/platform/modals";
 import { createTestRange, createTestRangeName } from "@/platform/range/testutil";
 import { Session } from "@/session";
 import {
+  centerOf,
   createConsoleWrapper,
   createTestClientWithGrants,
+  getCaret,
   type Grants,
+  guideLineOf,
+  guideLinesShown,
   HaulProvider,
   openContextMenu,
   resolveFocusedTab,
   selectTestProject,
   type TestStore,
+  textLeftOf,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -53,7 +54,7 @@ const renderToolbar = async ({
   favorites = [],
   as = client,
   analytics,
-}: { favorites?: ranger.Range[]; as?: Client; analytics?: Analytics.Sink } = {}) => {
+}: { favorites?: ranger.Range[]; as?: Synnax; analytics?: Analytics.Sink } = {}) => {
   const { wrapper: base, store } = await createConsoleWrapper({ client: as });
   const wrapper = analytics == null ? base : wrapWithSink(base, analytics);
   await selectTestProject(store, client);
@@ -302,6 +303,29 @@ describe("range/Toolbar", () => {
       expect(screen.queryByText("Star a range to add it here")).toBeNull();
     });
 
+    it("should say why the lists are empty while the Core is down, and list the ranges once it is back", async () => {
+      const rng = await createRange(
+        uniqueName("known"),
+        TimeStamp.now().spanRange(TimeSpan.seconds(10)),
+      );
+      const viewer = createTestClient();
+      const core = { down: true };
+      failRequests(
+        viewer,
+        (target) => core.down && target === "/range/retrieve",
+        new Unreachable({ message: "Cannot reach Core" }),
+      );
+      const { remount } = await renderToolbar({ as: viewer, favorites: [rng] });
+      const recent = within(groupOf("Recent"));
+      expect(await recent.findByText("Failed to retrieve ranges")).toBeTruthy();
+      expect(recent.getByText("Cannot reach Core")).toBeTruthy();
+      expect(screen.queryByText("Star a range to add it here")).toBeNull();
+      core.down = false;
+      remount();
+      await waitForLine("Favorites", rng.name);
+      expect(screen.queryByText("Failed to retrieve ranges")).toBeNull();
+    });
+
     it("should show no start for a favorite with no start", async () => {
       const rng = await createRange(
         uniqueName("unscheduled"),
@@ -341,6 +365,27 @@ describe("range/Toolbar", () => {
       await waitFor(() => expect(queryLine("Recent", phase.name)).toBeNull());
       fireEvent.click(within(ended).getByRole("button", { name: "Expand" }));
       expect(await findLine("Recent", phase.name)).toBeTruthy();
+    });
+
+    it("should line up a heading with its lines, and a guide line with its caret", async () => {
+      const now = TimeStamp.now();
+      const ended = new TimeRange(now.sub(TimeSpan.seconds(5)), now);
+      const parent = await createRange(uniqueName("parent"), ended);
+      const child = await createRange(uniqueName("child"), ended, parent.key);
+      await renderToolbar();
+      const line = await findLine("Recent", parent.name);
+      const title = within(groupOf("Recent")).getByText("Recent");
+      const caret = centerOf(getCaret(line));
+      const near = (a: number, b: number): void =>
+        expect(Math.abs(a - b)).toBeLessThan(1);
+      near(centerOf(getCaret(title)), caret);
+      near(textLeftOf(title), textLeftOf(within(line).getByText(parent.name)));
+      fireEvent.click(within(line).getByRole("button", { name: "Expand" }));
+      const childLine = await findLine("Recent", child.name);
+      near(guideLineOf(childLine), caret);
+      expect(guideLinesShown(childLine)).toBe(false);
+      await userEvent.hover(childLine);
+      expect(guideLinesShown(childLine)).toBe(true);
     });
 
     it("should keep a collapsed group collapsed after a remount", async () => {
@@ -422,7 +467,7 @@ describe("range/Toolbar", () => {
       expect(child.parent).toBe(parent.key);
     });
 
-    it("should open the create form for a child of a range that is not running", async () => {
+    it("should create the child of an ended range with the time of its parent", async () => {
       const rng = await createRange(
         uniqueName("ended"),
         new TimeRange(TimeStamp.now().sub(TimeSpan.minutes(2)), TimeStamp.now()),
@@ -433,7 +478,14 @@ describe("range/Toolbar", () => {
       fireEvent.click(
         await screen.findByRole("menuitem", { name: "Start child range" }),
       );
-      expect(await screen.findByRole("button", { name: "Create" })).toBeTruthy();
+      const name = createTestRangeName(client, "child");
+      fireEvent.change(await screen.findByLabelText("Range name"), {
+        target: { value: name },
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Create" }));
+      const child = await waitFor(async () => await readRange(name));
+      expect(child.parent).toBe(rng.key);
+      expect(child.timeRange).toEqual(rng.timeRange);
     });
 
     it("should open a collapsed Running group to show the draft", async () => {
@@ -777,7 +829,7 @@ describe("range/Toolbar", () => {
       const { key } = await renderLinePlot(
         () => (
           <HaulProvider>
-            <LinePlotToolbar />
+            <Toolbar />
             {Range.TOOLBAR.content}
           </HaulProvider>
         ),
@@ -797,7 +849,7 @@ describe("range/Toolbar", () => {
         dataTransfer: new DataTransfer(),
       });
       await waitFor(async () =>
-        expect((await reader.lineplots.retrieve(key)).ranges).toContainEqual(
+        expect((await reader.linePlots.retrieve(key)).ranges).toContainEqual(
           expect.objectContaining({ variant: "key", key: rng.key }),
         ),
       );
@@ -805,7 +857,7 @@ describe("range/Toolbar", () => {
   });
 
   describe("permissions", () => {
-    const createSubject = async (grants: Grants): Promise<Client> =>
+    const createSubject = async (grants: Grants): Promise<Synnax> =>
       await createTestClientWithGrants(client, {
         ...grants,
         retrieve: [

@@ -18,7 +18,7 @@ import (
 	"regexp"
 	"uuid"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
@@ -278,19 +278,6 @@ func (f FD) Validate() error {
 	return v.Error()
 }
 
-// ReadChannels holds the channels that a deploy made for one message.
-type ReadChannels struct {
-	// Channels maps the pointer of each JSON field, and the key of each other field, to
-	// the channel that holds it.
-	Channels map[string]channel.Key `json:"channels" msgpack:"channels"`
-}
-
-// WriteChannel holds the command channel that a deploy made for one bound field.
-type WriteChannel struct {
-	// Channel is the command channel of the bound field.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
 // State is the state of a bus, as the Driver that opens it sees it.
 type State string
 
@@ -408,16 +395,10 @@ type Bus struct {
 	// ListenOnly is true when the Driver never sends or acknowledges a frame on the
 	// bus. Only read tasks that send no requests can use the bus.
 	ListenOnly bool `json:"listen_only" msgpack:"listen_only"`
-	// Reads holds the channels that deploying read tasks made for each message, keyed
-	// by the key of the read entry and the key of the message joined as
-	// <entry>#<message>. The next deploy reuses them.
-	Reads map[string]ReadChannels `json:"reads" msgpack:"reads"`
-	// Writes holds the command channel that deploying write tasks made for each bound
-	// field, keyed by the key of the write target and the key of the field joined as
-	// <target>#<field>. The next deploy reuses them.
-	Writes map[string]WriteChannel `json:"writes" msgpack:"writes"`
 	// Status is the current status of the bus.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Project is the project that holds the bus. Absent when the bus is global.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

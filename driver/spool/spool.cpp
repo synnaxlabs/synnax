@@ -29,6 +29,7 @@
 #include <sys/statvfs.h>
 #endif
 
+#include "x/cpp/pb/pb.h"
 #include "x/cpp/telem/series.h"
 
 #include "driver/spool/spool.h"
@@ -123,6 +124,9 @@ std::string check(const Header &header) {
     for (const auto &dt: header.data_types)
         if (!dt.is_variable() && dt.density() == 0)
             return "header has unknown data type " + dt.name();
+    if (!header.unit_keys.empty() && header.unit_keys.size() != header.channels.size())
+        return "header has " + std::to_string(header.unit_keys.size()) + " units for " +
+               std::to_string(header.channels.size()) + " channels";
     const std::set<std::uint32_t> channels(
         header.channels.begin(),
         header.channels.end()
@@ -150,6 +154,7 @@ std::pair<std::string, x::errors::Error> encode_header(const Header &header) {
         pb.add_channels(header.channels[i]);
         pb.add_data_types(header.data_types[i].name());
     }
+    pb.mutable_unit_keys()->Add(header.unit_keys.begin(), header.unit_keys.end());
     auto *subject = pb.mutable_subject();
     subject->set_name(header.subject.name);
     subject->set_group(header.subject.group);
@@ -175,6 +180,11 @@ std::pair<Header, x::errors::Error> decode_header(const std::string &payload) {
     };
     for (const auto &dt: pb.data_types())
         header.data_types.emplace_back(dt);
+    for (const auto key: pb.unit_keys()) {
+        const auto [unit, unit_err] = x::pb::narrow<std::uint16_t>(key);
+        if (unit_err) return {{}, x::errors::Error(CORRUPT, unit_err.data())};
+        header.unit_keys.push_back(unit);
+    }
     for (const auto &group: pb.time_groups())
         header.time_groups.emplace_back(group.keys().begin(), group.keys().end());
     auto [cluster, err] = parse_uuid(pb.cluster(), "cluster");
@@ -818,12 +828,14 @@ Header subset(const Header &header, const std::function<bool(std::uint32_t)> &go
     Header out = header;
     out.channels.clear();
     out.data_types.clear();
+    out.unit_keys.clear();
     out.time_groups.clear();
     std::set<std::uint32_t> kept;
     for (std::size_t i = 0; i < header.channels.size(); i++) {
         if (gone(header.channels[i])) continue;
         out.channels.push_back(header.channels[i]);
         out.data_types.push_back(header.data_types[i]);
+        if (!header.unit_keys.empty()) out.unit_keys.push_back(header.unit_keys[i]);
         kept.insert(header.channels[i]);
     }
     for (const auto &group: header.time_groups) {
@@ -1006,12 +1018,10 @@ bool MissingRun::writes(const std::uint32_t channel) const {
 
 std::pair<HeldTimes, x::errors::Error> HeldTimes::read(
     const std::vector<std::vector<ChannelTime>> &frames,
-    const std::function<std::pair<std::vector<x::telem::Timestamp>, x::errors::Error>(
-        std::uint32_t channel,
-        x::telem::TimeRange bounds
-    )> &read
+    const std::function<
+        std::pair<StoredTimes, x::errors::Error>(const ChannelBounds &bounds)> &read
 ) {
-    std::map<std::uint32_t, x::telem::TimeRange> bounds;
+    ChannelBounds bounds;
     for (const auto &times: frames)
         for (const auto &t: times) {
             const x::telem::TimeRange span{t.first, t.last + x::telem::TimeSpan(1)};
@@ -1021,9 +1031,11 @@ std::pair<HeldTimes, x::errors::Error> HeldTimes::read(
             it->second.end = std::max(it->second.end, span.end);
         }
     HeldTimes out;
-    for (const auto &[channel, range]: bounds) {
-        auto [found, err] = read(channel, range);
-        if (err) return {HeldTimes(), err};
+    if (bounds.empty()) return {std::move(out), x::errors::NIL};
+    auto [stored, err] = read(bounds);
+    if (err) return {HeldTimes(), err};
+    for (const auto &[channel, _]: bounds) {
+        auto &found = stored[channel];
         const auto same = std::ranges::find(out.lists, found);
         out.list_of[channel] = static_cast<std::size_t>(same - out.lists.begin());
         if (same == out.lists.end()) out.lists.push_back(std::move(found));
@@ -1385,10 +1397,10 @@ x::errors::Error Writer::fail(
     const std::uint64_t marker
 ) {
     this->failed = err;
+    const auto end = this->size + reserved;
     if (this->file != nullptr) this->drop_unflushed();
     // The journal appends a record before it syncs, so after a failed sync the frame is
     // in the segment.
-    const auto end = this->size + reserved;
     if (this->file != nullptr && this->file->pos() == end) {
         this->size = end;
         this->kept = true;
@@ -1418,8 +1430,7 @@ Reader::Reader(Spool &spool, const std::uint64_t key): spool(spool), key(key) {}
 Reader::~Reader() {
     if (!this->counted) return;
     std::lock_guard lock(this->spool.mu);
-    const auto it = this->spool.readers.find(this->key);
-    if (--it->second == 0) this->spool.readers.erase(it);
+    if (auto *segment = this->spool.find(this->key)) segment->readers--;
 }
 
 std::pair<std::optional<x::telem::Frame>, x::errors::Error> Reader::read() {
@@ -1473,19 +1484,19 @@ std::uint64_t Reader::offset() const {
 
 void Reader::mark_sent() {
     std::lock_guard lock(this->spool.mu);
-    auto &mark = this->spool.sent[this->key];
-    mark = std::max(mark, this->pos);
+    if (auto *segment = this->spool.find(this->key))
+        segment->sent = std::max(segment->sent.value_or(0), this->pos);
 }
 
 bool Reader::sent(const std::uint64_t end) const {
     std::lock_guard lock(this->spool.mu);
-    const auto it = this->spool.sent.find(this->key);
-    return it != this->spool.sent.end() && end <= it->second;
+    const auto *segment = this->spool.find(this->key);
+    return segment != nullptr && segment->sent && end <= *segment->sent;
 }
 
 void Reader::clear_sent() {
     std::lock_guard lock(this->spool.mu);
-    this->spool.sent.erase(this->key);
+    if (auto *segment = this->spool.find(this->key)) segment->sent.reset();
 }
 
 x::errors::Error Reader::commit(const std::uint64_t offset) {
@@ -1514,6 +1525,12 @@ std::pair<std::unique_ptr<Spool>, x::errors::Error> Spool::open(Config cfg) {
     if (const auto err = spool->remove_temp_files()) return {nullptr, err};
     auto [paths, ls_err] = list(spool->cfg.dir);
     if (ls_err) return {nullptr, ls_err};
+    const auto set_aside = [&](const std::filesystem::path &path,
+                               const x::errors::Error &cause) {
+        auto [bad, err] = spool->set_aside_files(path, cause);
+        if (bad) spool->bad.push_back(std::move(*bad));
+        return err;
+    };
     std::vector<std::uint64_t> keys;
     for (const auto &path: paths) {
         // Keys of set-aside segments stay taken, so a new segment never collides.
@@ -1530,7 +1547,7 @@ std::pair<std::unique_ptr<Spool>, x::errors::Error> Spool::open(Config cfg) {
             continue;
         }
         const auto cause = x::errors::Error(CORRUPT, "invalid segment name " + stem);
-        if (const auto err = spool->set_aside_files(path, cause)) return {nullptr, err};
+        if (const auto err = set_aside(path, cause)) return {nullptr, err};
     }
     for (const auto key: keys) {
         const auto path = spool->segment_path(key);
@@ -1544,8 +1561,7 @@ std::pair<std::unique_ptr<Spool>, x::errors::Error> Spool::open(Config cfg) {
         if (!err) std::tie(header, err) = read_header(*file);
         if (is_bad(err)) {
             file.reset();
-            if (const auto s_err = spool->set_aside_files(path, err))
-                return {nullptr, s_err};
+            if (const auto s_err = set_aside(path, err)) return {nullptr, s_err};
             continue;
         }
         if (err) return {nullptr, err};
@@ -1559,15 +1575,14 @@ std::pair<std::unique_ptr<Spool>, x::errors::Error> Spool::open(Config cfg) {
         if (!end) {
             if (const auto r_err = spool->recover(path)) {
                 if (!is_bad(r_err)) return {nullptr, r_err};
-                if (const auto s_err = spool->set_aside_files(path, r_err))
-                    return {nullptr, s_err};
+                if (const auto s_err = set_aside(path, r_err)) return {nullptr, s_err};
                 continue;
             }
             size = std::filesystem::file_size(path, ec);
             if (ec) return {nullptr, fs_error("failed to stat segment", ec)};
         }
         spool->used += size;
-        spool->closed[key] = size;
+        spool->closed[key] = {.size = size};
     }
     for (const auto key: keys)
         spool->next_key = std::max(spool->next_key, key + 1);
@@ -1662,14 +1677,13 @@ void Spool::release(const std::uint64_t bytes) {
 
 void Spool::close(const std::uint64_t key, const std::uint64_t size, const bool held) {
     std::lock_guard lock(this->mu);
-    this->closed[key] = size;
-    if (held) this->held.insert(key);
+    this->closed[key] = {.size = size, .held = held};
 }
 
 void Spool::share(const std::uint64_t key) {
     {
         std::lock_guard lock(this->mu);
-        this->held.erase(key);
+        if (auto *segment = this->find(key)) segment->held = false;
     }
     this->segment_order.give(key, Order::DRAINER);
 }
@@ -1684,10 +1698,9 @@ std::vector<std::uint64_t> Spool::claim(
         // The drainer handles a segment that cannot open.
         if (err || !header || !match(*header)) continue;
         std::lock_guard lock(this->mu);
-        if (!this->closed.contains(key) || this->held.contains(key) ||
-            this->readers.contains(key))
-            continue;
-        this->held.insert(key);
+        auto *segment = this->find(key);
+        if (segment == nullptr || segment->held || segment->readers > 0) continue;
+        segment->held = true;
         claimed.push_back(key);
     }
     for (const auto key: claimed)
@@ -1700,13 +1713,12 @@ x::errors::Error Spool::remove_files(const std::uint64_t key) {
     return this->cfg.disk.remove(this->offset_path(key));
 }
 
-x::errors::Error Spool::set_aside_files(
+std::pair<std::optional<BadSegment>, x::errors::Error> Spool::set_aside_files(
     const std::filesystem::path &segment,
-    const x::errors::Error &cause,
-    const std::optional<std::uint64_t> key
-) {
+    const x::errors::Error &cause
+) const {
     auto [bad_path, err] = rename_aside(segment);
-    if (err) return err;
+    if (err) return {std::nullopt, err};
     auto offset = segment;
     offset.replace_extension(OFFSET_EXT);
     std::error_code ec;
@@ -1716,11 +1728,7 @@ x::errors::Error Spool::set_aside_files(
     else if (found)
         err = rename_aside(offset).second;
     if (!err) err = this->cfg.disk.sync_dir(this->cfg.dir);
-    if (key) this->segment_order.remove_segment(*key);
-    std::lock_guard lock(this->mu);
-    if (key) this->forget_locked(*key);
-    this->bad.push_back({.path = std::move(bad_path), .cause = cause});
-    return err;
+    return {BadSegment{.path = std::move(bad_path), .cause = cause}, err};
 }
 
 x::errors::Error Spool::remove_temp_files() const {
@@ -1789,8 +1797,8 @@ std::vector<std::uint64_t> Spool::segments() const {
     std::lock_guard lock(this->mu);
     std::vector<std::uint64_t> keys;
     keys.reserve(this->closed.size());
-    for (const auto &[key, _]: this->closed)
-        if (!this->held.contains(key)) keys.push_back(key);
+    for (const auto &[key, segment]: this->closed)
+        if (!segment.held) keys.push_back(key);
     return keys;
 }
 
@@ -1836,12 +1844,13 @@ Spool::open_reader(const std::uint64_t key, const bool shared, const bool counte
     if (!header) return {nullptr, x::errors::Error(CORRUPT, "segment has no header")};
     {
         std::lock_guard lock(this->mu);
-        if (shared && this->held.contains(key))
+        auto &segment = this->closed.at(key);
+        if (shared && segment.held)
             return {
                 nullptr,
                 x::errors::Error(HELD, "segment " + std::to_string(key) + " is held")
             };
-        if (counted) this->readers[key]++;
+        if (counted) segment.readers++;
     }
     auto reader = std::unique_ptr<Reader>(new Reader(*this, key));
     reader->counted = counted;
@@ -1901,6 +1910,7 @@ x::errors::Error Spool::remove(const std::uint64_t key) {
     this->offsets.erase(key);
     const auto err = this->remove_files(key);
     if (err && this->has_file(key)) return err;
+    std::lock_guard mu_lock(this->mu);
     this->forget(key);
     return err;
 }
@@ -1910,20 +1920,13 @@ bool Spool::has_file(const std::uint64_t key) const {
     return std::filesystem::exists(this->segment_path(key), ec) || ec;
 }
 
-void Spool::forget(const std::uint64_t key) {
-    this->segment_order.remove_segment(key);
-    std::lock_guard lock(this->mu);
-    this->forget_locked(key);
+Spool::Segment *Spool::find(const std::uint64_t key) {
+    const auto it = this->closed.find(key);
+    return it == this->closed.end() ? nullptr : &it->second;
 }
 
-void Spool::forget_locked(const std::uint64_t key) {
-    const auto it = this->closed.find(key);
-    if (it == this->closed.end()) return;
-    this->used -= it->second;
-    this->closed.erase(it);
-    this->held.erase(key);
-    this->cut_segments.erase(key);
-    this->sent.erase(key);
+void Spool::forget(const std::uint64_t key) {
+    this->used -= this->closed.extract(key).mapped().size;
 }
 
 x::errors::Error
@@ -1935,9 +1938,13 @@ Spool::set_aside(const std::uint64_t key, const x::errors::Error &cause) {
             "segment " + std::to_string(key) + " is not closed"
         );
     this->offsets.erase(key);
-    const auto err = this->set_aside_files(this->segment_path(key), cause, key);
-    if (err && this->has_file(key)) return err;
+    auto [renamed, err] = this->set_aside_files(this->segment_path(key), cause);
+    if (!renamed && this->has_file(key)) return err;
+    this->segment_order.remove_segment(key);
+    // One lock for both, so no caller sees the segment in both lists.
+    std::lock_guard mu_lock(this->mu);
     this->forget(key);
+    if (renamed) this->bad.push_back(std::move(*renamed));
     return err;
 }
 
@@ -1948,7 +1955,9 @@ std::vector<BadSegment> Spool::bad_segments() const {
 
 void Spool::count_cut(const std::uint64_t key, const std::uint64_t bytes) {
     std::lock_guard lock(this->mu);
-    if (this->cut_segments.insert(key).second) this->cut_count += bytes;
+    auto *segment = this->find(key);
+    if (segment != nullptr && std::exchange(segment->cut, true)) return;
+    this->cut_count += bytes;
 }
 
 std::uint64_t Spool::refused() const {

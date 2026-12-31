@@ -31,11 +31,14 @@ export {
   cornerRadius,
   type End,
   jacketWidth,
+  type Layout,
   layout,
   type LayoutParams,
   type Line,
   type Pipe,
+  solid,
   tubeWidth,
+  widthOf,
 } from "@/schematic/edge/common/lines/layout";
 export {
   createStore,

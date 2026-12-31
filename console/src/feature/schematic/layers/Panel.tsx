@@ -89,7 +89,7 @@ export const Panel = (): ReactElement => {
       tooltipLocation={location.BOTTOM_RIGHT}
       onClick={handleToggle}
     >
-      <Icon.Layers />
+      <Icon.Sidebar />
     </Button.Button>
   );
   let header: ReactElement | null = null;
@@ -135,7 +135,7 @@ export const Panel = (): ReactElement => {
   };
   const content = (
     <Toolbar.Content {...(open ? null : island)} full={open}>
-      <Toolbar.Header>
+      <Toolbar.Header className={CSS.BE("schematic-layers", "header")}>
         <Flex.Box
           x
           align="center"

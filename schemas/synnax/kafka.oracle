@@ -24,8 +24,8 @@ Credentials struct {
         @doc value "is the SASL username."
     }
     password string = "" {
-        @doc value    "is the SASL password."
-        @ts sensitive
+        @doc value "is the SASL password."
+        @sensitive
     }
 
     @doc value "carries the username and password of a SASL mechanism."

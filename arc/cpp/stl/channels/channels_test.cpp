@@ -57,13 +57,6 @@ time_in(const x::telem::Frame &frame, const std::uint32_t group = 0) {
     return *time;
 }
 
-/// @brief returns the config of a state over ir and channels, with each channel an
-/// output.
-runtime::state::Config config_of(ir::IR ir, std::vector<Digest> channels) {
-    auto groups = testutil::groups_of(channels);
-    return {.ir = std::move(ir), .channels = std::move(channels), .groups = groups};
-}
-
 /// @brief stands in for the cycle stamp a runtime loop passes to flush_into.
 constexpr auto FLUSH_NOW = x::telem::Timestamp(1000LL * 1000 * 1000 * 1000);
 
@@ -83,12 +76,13 @@ runtime::node::Context make_context(bool *changed = nullptr) {
 class OnUnderTest {
 public:
     ir::IR ir;
+    std::shared_ptr<State> channels;
     std::shared_ptr<runtime::state::State> s;
     std::unique_ptr<runtime::node::Node> node;
 
     OnUnderTest(
         const uint32_t ch,
-        const std::vector<runtime::state::ChannelDigest> &channels,
+        const std::vector<Digest> &channels,
         const types::Kind kind = types::Kind::F32
     ) {
         types::Param output_param;
@@ -104,11 +98,9 @@ public:
         ir_node.outputs.push_back(output_param);
         ir_node.inputs.push_back(channel_config);
         this->ir.nodes.push_back(ir_node);
-        const auto cfg = config_of(this->ir, channels);
-        this->s = ASSERT_NIL_P(
-            runtime::state::State::open(cfg, runtime::errors::noop_handler)
-        );
-        channels::Module module(nullptr, nullptr);
+        this->channels = std::make_shared<State>(state_of(channels));
+        this->s = testutil::open_state(this->ir);
+        channels::Module module(this->channels, nullptr);
         this->node = ASSERT_NIL_P(module.create(
             runtime::node::Config(
                 this->ir,
@@ -128,6 +120,24 @@ public:
         return {checker.output(0)->size(), checker.output_time(0)->size()};
     }
 };
+
+/// @brief it should return no merged groups for a program with no time groups.
+TEST(MergedGroups, ReturnsNoGroupsForAProgramWithNone) {
+    EXPECT_TRUE(merged_groups(ir::IR{}).empty());
+}
+
+/// @brief it should return the channels of each time group of a program, in order.
+TEST(MergedGroups, ReturnsTheChannelsOfEachTimeGroup) {
+    ir::IR prog;
+    prog.time_groups = std::vector<ir::TimeGroup>{
+        {.channels = {1, 3}},
+        {.channels = {2, 4, 5}},
+    };
+    const auto merged = merged_groups(prog);
+    ASSERT_EQ(merged.size(), 2);
+    EXPECT_EQ(merged[0], std::vector<types::ChannelKey>({1, 3}));
+    EXPECT_EQ(merged[1], std::vector<types::ChannelKey>({2, 4, 5}));
+}
 
 TEST(ChannelModuleTest, CreateSourceNode) {
     OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T}});
@@ -243,14 +253,11 @@ TEST(OnTest, PairsEachChannelWithTheTimeOfItsClock) {
         ir_node.inputs.push_back(channel_config);
         ir.nodes.push_back(ir_node);
     }
-    const auto cfg = config_of(
-        ir,
-        {{10, ::x::telem::FLOAT32_T}, {20, ::x::telem::FLOAT32_T}}
+    const auto channels = std::make_shared<State>(
+        state_of({{10, ::x::telem::FLOAT32_T}, {20, ::x::telem::FLOAT32_T}})
     );
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-    channels::Module module(nullptr, nullptr);
+    const auto s = testutil::open_state(ir);
+    channels::Module module(channels, nullptr);
     ::x::telem::Frame frame(4);
     frame.emplace(10, clocked(::x::telem::Series(1.0f), 11));
     frame.emplace_time(
@@ -262,7 +269,7 @@ TEST(OnTest, PairsEachChannelWithTheTimeOfItsClock) {
         ::x::telem::NO_GROUP,
         clocked(::x::telem::Series(static_cast<int64_t>(500)), 21)
     );
-    s->ingest(frame);
+    channels->ingest(frame);
     bool changed = false;
     auto ctx = make_context(&changed);
     for (const auto &[key, time]: std::vector<std::pair<std::string, int64_t>>{
@@ -292,7 +299,7 @@ TEST(OnTest, NextReadsChannelData) {
     auto time = ::x::telem::Series(std::vector<int64_t>{100, 101, 102});
     frame.emplace(10, clocked(std::move(data), 11));
     frame.emplace_time(::x::telem::NO_GROUP, clocked(std::move(time), 11));
-    s->ingest(frame);
+    source.channels->ingest(frame);
 
     bool changed = false;
     auto ctx = make_context(&changed);
@@ -330,7 +337,7 @@ TEST(OnTest, TrimmedBatchKeepsItsTimeRange) {
     time.time_range = range;
     frame.emplace(10, clocked(std::move(data), 11));
     frame.emplace_time(::x::telem::NO_GROUP, clocked(std::move(time), 11));
-    s->ingest(frame);
+    source.channels->ingest(frame);
 
     ASSERT_NIL(node->next(ctx));
     auto checker = ASSERT_NIL_P(s->node("source"));
@@ -358,7 +365,7 @@ TEST(OnTest, SkipsABatchTakenEntirelyBeforeEntry) {
     t1.alignment = ::x::telem::Alignment(0);
     frame1.emplace(10, clocked(std::move(d1), 11));
     frame1.emplace_time(::x::telem::NO_GROUP, clocked(std::move(t1), 11));
-    s->ingest(frame1);
+    source.channels->ingest(frame1);
 
     ::x::telem::Frame frame2(2);
     auto d2 = ::x::telem::Series(3.5f);
@@ -367,7 +374,7 @@ TEST(OnTest, SkipsABatchTakenEntirelyBeforeEntry) {
     t2.alignment = ::x::telem::Alignment(2);
     frame2.emplace(10, clocked(std::move(d2), 11));
     frame2.emplace_time(::x::telem::NO_GROUP, clocked(std::move(t2), 11));
-    s->ingest(frame2);
+    source.channels->ingest(frame2);
 
     ASSERT_NIL(node->next(ctx));
     EXPECT_TRUE(changed);
@@ -396,7 +403,7 @@ TEST(OnTest, TrimsAStringBatchAtEntry) {
         ::x::telem::NO_GROUP,
         clocked(::x::telem::Series(std::vector<int64_t>{100, 101, 102}), 13)
     );
-    s->ingest(frame);
+    source.channels->ingest(frame);
 
     ASSERT_NIL(node->next(ctx));
     auto checker = ASSERT_NIL_P(s->node("source"));
@@ -415,7 +422,7 @@ TEST(OnTest, NextHandlesChannelWithoutIndex) {
     ::x::telem::Frame frame(1);
     auto data = ::x::telem::Series(std::vector<int32_t>{100, 200});
     frame.emplace(20, std::move(data));
-    s->ingest(frame);
+    source.channels->ingest(frame);
 
     bool changed = false;
     auto ctx = make_context(&changed);
@@ -456,7 +463,7 @@ TEST(OnTest, NextHandlesMultipleSeries) {
     t1.alignment = ::x::telem::Alignment(0);
     frame1.emplace(10, clocked(std::move(d1), 11));
     frame1.emplace_time(::x::telem::NO_GROUP, clocked(std::move(t1), 11));
-    s->ingest(frame1);
+    source.channels->ingest(frame1);
 
     ::x::telem::Frame frame2(2);
     auto d2 = ::x::telem::Series(2.0f);
@@ -465,7 +472,7 @@ TEST(OnTest, NextHandlesMultipleSeries) {
     t2.alignment = ::x::telem::Alignment(1);
     frame2.emplace(10, clocked(std::move(d2), 11));
     frame2.emplace_time(::x::telem::NO_GROUP, clocked(std::move(t2), 11));
-    s->ingest(frame2);
+    source.channels->ingest(frame2);
 
     int call_count = 0;
     auto ctx = runtime::node::Context{
@@ -497,7 +504,7 @@ TEST(OnTest, NextKeepsTheNewStampsOfARepeat) {
         for (const auto stamp: stamps)
             time.write(::x::telem::Timestamp(stamp));
         time.alignment = ::x::telem::Alignment(3, from);
-        s->ingest(::x::telem::Frame(11, clocked(std::move(time), 11)));
+        source.channels->ingest(::x::telem::Frame(11, clocked(std::move(time), 11)));
     };
     const auto next = [&] {
         bool changed = false;
@@ -529,7 +536,6 @@ TEST(OnTest, NextKeepsTheNewStampsOfARepeat) {
 
 TEST(OnTest, NextSkipsOnIndexCountMismatch) {
     OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T}});
-    const auto &s = source.s;
     const auto &node = source.node;
 
     ::x::telem::Frame frame1(2);
@@ -537,12 +543,12 @@ TEST(OnTest, NextSkipsOnIndexCountMismatch) {
     auto t1 = ::x::telem::Series(static_cast<int64_t>(10));
     frame1.emplace(10, clocked(std::move(d1), 11));
     frame1.emplace_time(::x::telem::NO_GROUP, clocked(std::move(t1), 11));
-    s->ingest(frame1);
+    source.channels->ingest(frame1);
 
     ::x::telem::Frame frame2(1);
     auto d2 = ::x::telem::Series(2.0f);
     frame2.emplace(10, clocked(std::move(d2), 11));
-    s->ingest(frame2);
+    source.channels->ingest(frame2);
 
     int call_count = 0;
     auto ctx = runtime::node::Context{
@@ -558,7 +564,6 @@ TEST(OnTest, NextSkipsOnIndexCountMismatch) {
 
 TEST(OnTest, NextSkipsOnAlignmentMismatch) {
     OnUnderTest source(30, {{30, ::x::telem::FLOAT64_T}}, types::Kind::F64);
-    const auto &s = source.s;
     const auto &node = source.node;
 
     ::x::telem::Frame frame(2);
@@ -568,7 +573,7 @@ TEST(OnTest, NextSkipsOnAlignmentMismatch) {
     time.alignment = ::x::telem::Alignment(200);
     frame.emplace(30, clocked(std::move(data), 31));
     frame.emplace_time(::x::telem::NO_GROUP, clocked(std::move(time), 31));
-    s->ingest(frame);
+    source.channels->ingest(frame);
 
     int call_count = 0;
     auto ctx = runtime::node::Context{
@@ -584,7 +589,6 @@ TEST(OnTest, NextSkipsOnAlignmentMismatch) {
 
 TEST(OnTest, NextCallsMarkChanged) {
     OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T}});
-    const auto &s = source.s;
     const auto &node = source.node;
 
     ::x::telem::Frame frame(2);
@@ -592,7 +596,7 @@ TEST(OnTest, NextCallsMarkChanged) {
     auto time = ::x::telem::Series(static_cast<int64_t>(10));
     frame.emplace(10, clocked(std::move(data), 11));
     frame.emplace_time(::x::telem::NO_GROUP, clocked(std::move(time), 11));
-    s->ingest(frame);
+    source.channels->ingest(frame);
 
     std::vector<size_t> marked;
     auto ctx = runtime::node::Context{
@@ -612,6 +616,7 @@ TEST(OnTest, NextCallsMarkChanged) {
 class WriteUnderTest {
 public:
     ir::IR ir;
+    std::shared_ptr<State> channels;
     std::shared_ptr<runtime::state::State> s;
     std::unique_ptr<runtime::node::Node> sink;
 
@@ -652,11 +657,9 @@ public:
         this->ir.nodes.push_back(sink_node);
         this->ir.edges.push_back(edge);
 
-        const auto cfg = config_of(this->ir, {{100, channel_type}});
-        this->s = ASSERT_NIL_P(
-            runtime::state::State::open(cfg, runtime::errors::noop_handler)
-        );
-        channels::Module module(nullptr, nullptr);
+        this->channels = std::make_shared<State>(state_of({{100, channel_type}}));
+        this->s = testutil::open_state(this->ir);
+        channels::Module module(this->channels, nullptr);
         this->sink = ASSERT_NIL_P(module.create(
             runtime::node::Config(
                 this->ir,
@@ -703,7 +706,7 @@ TEST(WriteTest, NextWritesDataWhenInputAvailable) {
     EXPECT_EQ(out_time->alignment, ::x::telem::Alignment(42));
 
     x::telem::Frame out;
-    w.s->flush_into(out, FLUSH_NOW);
+    w.channels->flush_into(out, FLUSH_NOW);
     EXPECT_FALSE(out.empty());
     ASSERT_TRUE(out.contains(100));
     EXPECT_FLOAT_EQ(out.at<float>(100, 0), 7.7f);
@@ -743,7 +746,7 @@ TEST(WriteTest, NextReportsErrorOnTimeLengthMismatch) {
     EXPECT_FALSE(changed);
 
     x::telem::Frame out;
-    w.s->flush_into(out, FLUSH_NOW);
+    w.channels->flush_into(out, FLUSH_NOW);
     EXPECT_TRUE(out.empty());
 }
 
@@ -798,7 +801,7 @@ TEST(WriteTest, NextRespectsRefreshInputsGuard) {
     ASSERT_NIL(w.sink->next(ctx));
 
     x::telem::Frame out;
-    w.s->flush_into(out, FLUSH_NOW);
+    w.channels->flush_into(out, FLUSH_NOW);
     EXPECT_TRUE(out.empty());
 }
 
@@ -821,7 +824,7 @@ TEST(WriteTest, NextSkipsEmptyInput) {
     ASSERT_NIL(w.sink->next(ctx));
 
     x::telem::Frame out;
-    w.s->flush_into(out, FLUSH_NOW);
+    w.channels->flush_into(out, FLUSH_NOW);
     EXPECT_TRUE(out.empty());
 }
 
@@ -844,7 +847,7 @@ TEST(WriteTest, NextHandlesSequentialWrites) {
     ASSERT_NIL(w.sink->next(ctx));
 
     x::telem::Frame out1;
-    w.s->flush_into(out1, FLUSH_NOW);
+    w.channels->flush_into(out1, FLUSH_NOW);
     EXPECT_FALSE(out1.empty());
     ASSERT_TRUE(out1.contains(100));
     EXPECT_FLOAT_EQ(out1.at<float>(100, 0), 1.0f);
@@ -863,7 +866,7 @@ TEST(WriteTest, NextHandlesSequentialWrites) {
     ASSERT_NIL(w.sink->next(ctx));
 
     x::telem::Frame out2;
-    w.s->flush_into(out2, FLUSH_NOW);
+    w.channels->flush_into(out2, FLUSH_NOW);
     EXPECT_FALSE(out2.empty());
     ASSERT_TRUE(out2.contains(100));
     EXPECT_FLOAT_EQ(out2.at<float>(100, 0), 2.0f);
@@ -914,15 +917,12 @@ TEST(IntegrationTest, SourceToSinkFlow) {
     ir.nodes.push_back(write_node);
     ir.edges.push_back(edge);
 
-    const auto cfg = config_of(
-        ir,
-        {{1, ::x::telem::INT32_T}, {3, ::x::telem::INT32_T}}
+    const auto channels = std::make_shared<State>(
+        state_of({{1, ::x::telem::INT32_T}, {3, ::x::telem::INT32_T}})
     );
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
+    const auto s = testutil::open_state(ir);
 
-    channels::Module module(nullptr, nullptr);
+    channels::Module module(channels, nullptr);
 
     auto read_state = ASSERT_NIL_P(s->node("read"));
     auto source = ASSERT_NIL_P(
@@ -939,7 +939,7 @@ TEST(IntegrationTest, SourceToSinkFlow) {
     auto time = ::x::telem::Series(std::vector<int64_t>{10, 20});
     ingest_frame.emplace(1, clocked(std::move(data), 2));
     ingest_frame.emplace_time(::x::telem::NO_GROUP, clocked(std::move(time), 2));
-    s->ingest(ingest_frame);
+    channels->ingest(ingest_frame);
 
     auto ctx = make_context();
     ASSERT_NIL(source->next(ctx));
@@ -950,11 +950,191 @@ TEST(IntegrationTest, SourceToSinkFlow) {
     ASSERT_NIL(sink->next(ctx));
 
     x::telem::Frame out;
-    s->flush_into(out, FLUSH_NOW);
+    channels->flush_into(out, FLUSH_NOW);
     EXPECT_FALSE(out.empty());
     ASSERT_TRUE(out.contains(3));
     EXPECT_EQ(out.at<int32_t>(3, 0), 42);
     EXPECT_EQ(out.at<int32_t>(3, 1), 99);
+}
+
+TEST(ChannelStateTest, FlushPreservesLatestSeries) {
+    State s;
+
+    auto series1 = x::telem::Series(x::telem::FLOAT32_T, 3);
+    series1.write(1.0f);
+    series1.write(2.0f);
+    series1.write(3.0f);
+    s.ingest(x::telem::Frame(10, std::move(series1)));
+
+    auto series2 = x::telem::Series(x::telem::FLOAT32_T, 2);
+    series2.write(4.0f);
+    series2.write(5.0f);
+    s.ingest(x::telem::Frame(10, std::move(series2)));
+
+    auto [data_before, ok_before] = s.read_value(10);
+    ASSERT_TRUE(ok_before);
+    ASSERT_EQ(data_before.series.size(), 2);
+
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+
+    auto [data_after, ok_after] = s.read_value(10);
+    ASSERT_TRUE(ok_after);
+    ASSERT_EQ(data_after.series.size(), 1);
+    EXPECT_EQ(data_after.series[0].size(), 2);
+    EXPECT_EQ(data_after.series[0].at<float>(0), 4.0f);
+    EXPECT_EQ(data_after.series[0].at<float>(1), 5.0f);
+}
+
+TEST(ChannelStateTest, FlushPreservesMultipleChannels) {
+    State s;
+
+    auto series1 = x::telem::Series(x::telem::FLOAT32_T, 2);
+    series1.write(1.0f);
+    series1.write(2.0f);
+    s.ingest(x::telem::Frame(10, std::move(series1)));
+
+    auto series2 = x::telem::Series(x::telem::FLOAT64_T, 3);
+    series2.write(10.0);
+    series2.write(20.0);
+    series2.write(30.0);
+    s.ingest(x::telem::Frame(20, std::move(series2)));
+
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+
+    auto [data10, ok10] = s.read_value(10);
+    ASSERT_TRUE(ok10);
+    ASSERT_EQ(data10.series.size(), 1);
+    EXPECT_EQ(data10.series[0].at<float>(-1), 2.0f);
+
+    auto [data20, ok20] = s.read_value(20);
+    ASSERT_TRUE(ok20);
+    ASSERT_EQ(data20.series.size(), 1);
+    EXPECT_EQ(data20.series[0].at<double>(-1), 30.0);
+}
+
+TEST(ChannelStateTest, PreservedDataAvailableNextCycle) {
+    State s;
+
+    auto series1 = x::telem::Series(x::telem::FLOAT32_T, 2);
+    series1.write(1.0f);
+    series1.write(2.0f);
+    s.ingest(x::telem::Frame(10, std::move(series1)));
+    x::telem::Frame out1;
+    s.flush_into(out1, FLUSH_NOW);
+
+    auto series2 = x::telem::Series(x::telem::FLOAT32_T, 2);
+    series2.write(3.0f);
+    series2.write(4.0f);
+    s.ingest(x::telem::Frame(20, std::move(series2)));
+
+    auto [data10, ok10] = s.read_value(10);
+    ASSERT_TRUE(ok10);
+    EXPECT_EQ(data10.series[0].at<float>(-1), 2.0f);
+
+    auto [data20, ok20] = s.read_value(20);
+    ASSERT_TRUE(ok20);
+    EXPECT_EQ(data20.series[0].at<float>(-1), 4.0f);
+
+    x::telem::Frame out2;
+    s.flush_into(out2, FLUSH_NOW);
+
+    auto [data10_2, ok10_2] = s.read_value(10);
+    ASSERT_TRUE(ok10_2);
+    EXPECT_EQ(data10_2.series[0].at<float>(-1), 2.0f);
+
+    auto [data20_2, ok20_2] = s.read_value(20);
+    ASSERT_TRUE(ok20_2);
+    EXPECT_EQ(data20_2.series[0].at<float>(-1), 4.0f);
+}
+
+TEST(ChannelStateTest, NewDataOverwritesPreserved) {
+    State s;
+
+    auto series1 = x::telem::Series(x::telem::FLOAT32_T, 1);
+    series1.write(100.0f);
+    s.ingest(x::telem::Frame(10, std::move(series1)));
+    x::telem::Frame out1;
+    s.flush_into(out1, FLUSH_NOW);
+
+    auto [data1, ok1] = s.read_value(10);
+    ASSERT_TRUE(ok1);
+    EXPECT_EQ(data1.series[0].at<float>(-1), 100.0f);
+
+    auto series2 = x::telem::Series(x::telem::FLOAT32_T, 1);
+    series2.write(200.0f);
+    s.ingest(x::telem::Frame(10, std::move(series2)));
+    x::telem::Frame out2;
+    s.flush_into(out2, FLUSH_NOW);
+
+    auto [data2, ok2] = s.read_value(10);
+    ASSERT_TRUE(ok2);
+    ASSERT_EQ(data2.series.size(), 1);
+    EXPECT_EQ(data2.series[0].at<float>(-1), 200.0f);
+}
+
+TEST(ChannelStateTest, SingleSeriesNoOp) {
+    State s;
+
+    auto series = x::telem::Series(x::telem::INT32_T, 3);
+    series.write(1);
+    series.write(2);
+    series.write(3);
+    s.ingest(x::telem::Frame(10, std::move(series)));
+
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+
+    auto [data, ok] = s.read_value(10);
+    ASSERT_TRUE(ok);
+    ASSERT_EQ(data.series.size(), 1);
+    EXPECT_EQ(data.series[0].size(), 3);
+    EXPECT_EQ(data.series[0].at<int32_t>(0), 1);
+    EXPECT_EQ(data.series[0].at<int32_t>(1), 2);
+    EXPECT_EQ(data.series[0].at<int32_t>(2), 3);
+}
+
+TEST(ChannelStateTest, EmptyState) {
+    State s;
+
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+
+    auto [data, ok] = s.read_value(10);
+    ASSERT_FALSE(ok);
+    EXPECT_TRUE(data.series.empty());
+}
+
+TEST(ChannelStateTest, UnknownChannel) {
+    State s;
+
+    auto series = x::telem::Series(x::telem::FLOAT32_T, 1);
+    series.write(1.0f);
+    s.ingest(x::telem::Frame(10, std::move(series)));
+
+    auto [data, ok] = s.read_value(99);
+    ASSERT_FALSE(ok);
+    EXPECT_TRUE(data.series.empty());
+}
+
+TEST(ChannelStateTest, ResetClearsReadsAndWrites) {
+    State s;
+
+    auto series = x::telem::Series(x::telem::FLOAT32_T, 2);
+    series.write(1.0f);
+    series.write(2.0f);
+    s.ingest(x::telem::Frame(10, std::move(series)));
+
+    auto [data_before, ok_before] = s.read_value(10);
+    ASSERT_TRUE(ok_before);
+    ASSERT_EQ(data_before.series.size(), 1);
+
+    s.reset();
+
+    auto [data_after, ok_after] = s.read_value(10);
+    ASSERT_FALSE(ok_after);
+    EXPECT_TRUE(data_after.series.empty());
 }
 
 TEST(ChannelStateTest, WriteValue_AccumulatesSameChannelIntoSingleSeries) {
@@ -989,8 +1169,8 @@ TEST(ChannelStateTest, WriteChannelTyped_WritesTimestamp) {
         std::vector<Digest>{{.key = 5, .data_type = ::x::telem::INT32_T}}
     );
 
-    channel_state.write_channel_i32(5, 10);
-    channel_state.write_channel_i32(5, 20);
+    channel_state.write_channel_typed(5, ::x::telem::INT32_T, 10);
+    channel_state.write_channel_typed(5, ::x::telem::INT32_T, 20);
 
     x::telem::Frame out;
     channel_state.flush_into(out, FLUSH_NOW);
@@ -1007,8 +1187,8 @@ TEST(ChannelStateTest, WriteChannelTyped_WritesOnlyData) {
         std::vector<Digest>{{.key = 7, .data_type = ::x::telem::FLOAT64_T}}
     );
 
-    channel_state.write_channel_f64(7, 1.5);
-    channel_state.write_channel_f64(7, 2.5);
+    channel_state.write_channel_typed(7, ::x::telem::FLOAT64_T, 1.5);
+    channel_state.write_channel_typed(7, ::x::telem::FLOAT64_T, 2.5);
 
     x::telem::Frame out;
     channel_state.flush_into(out, FLUSH_NOW);
@@ -1393,9 +1573,11 @@ WaitPart stamps_at(const std::uint64_t at, std::vector<std::int64_t> stamps) {
 /// as the state counts, as a calculation does.
 std::vector<std::int64_t>
 given_of(const OnUnderTest &source, const ::x::telem::Frame &frame, const bool join) {
-    source.s->ingest(frame);
-    if (join) source.s->join_series();
-    const auto cycles = join ? 1 : std::max<std::uint64_t>(source.s->most_added(), 1);
+    source.channels->ingest(frame);
+    if (join) source.channels->join_series();
+    const auto cycles = join
+                          ? 1
+                          : std::max<std::uint64_t>(source.channels->most_added(), 1);
     auto view = ASSERT_NIL_P(source.s->node("source"));
     std::vector<std::int64_t> given;
     for (std::uint64_t cycle = 0; cycle < cycles; cycle++) {
@@ -1408,7 +1590,7 @@ given_of(const OnUnderTest &source, const ::x::telem::Frame &frame, const bool j
         given.insert(given.end(), stamps.begin(), stamps.end());
     }
     ::x::telem::Frame out;
-    source.s->flush_into(out, FLUSH_NOW);
+    source.channels->flush_into(out, FLUSH_NOW);
     return given;
 }
 }
@@ -1569,7 +1751,7 @@ TEST(WaitTest, ReportsAChannelOnceWhenItsClockPassesTheTimesOfItsSamples) {
         };
         EXPECT_TRUE(given({samples_at(0, {1, 2})}).empty());
         EXPECT_TRUE(given({stamps_at(0, {1})}).empty());
-        EXPECT_TRUE(source.s->take_skips().empty());
+        EXPECT_TRUE(source.channels->take_skips().empty());
         if (newest)
             EXPECT_TRUE(given({stamps_at(4, {5})}).empty());
         else
@@ -1577,17 +1759,17 @@ TEST(WaitTest, ReportsAChannelOnceWhenItsClockPassesTheTimesOfItsSamples) {
                 given({samples_at(4, {5}), stamps_at(4, {5})}),
                 std::vector<std::int64_t>{5}
             );
-        const auto skips = source.s->take_skips();
+        const auto skips = source.channels->take_skips();
         ASSERT_EQ(skips.size(), 1);
         EXPECT_EQ(skips[0].key, WAITS);
         EXPECT_EQ(skips[0].name, "valve");
         EXPECT_TRUE(given({samples_at(6, {7})}).empty());
         EXPECT_TRUE(given({stamps_at(9, {10})}).empty());
-        EXPECT_TRUE(source.s->take_skips().empty());
-        source.s->reset();
+        EXPECT_TRUE(source.channels->take_skips().empty());
+        (*source.channels).reset();
         EXPECT_TRUE(given({samples_at(12, {13})}).empty());
         EXPECT_TRUE(given({stamps_at(15, {16})}).empty());
-        EXPECT_EQ(source.s->take_skips().size(), 1);
+        EXPECT_EQ(source.channels->take_skips().size(), 1);
     }
 }
 
@@ -1639,7 +1821,7 @@ TEST(WaitTest, HoldsTheLastStampsOfAClockWhenOthersComeAgain) {
         for (const auto &frame: frames)
             EXPECT_TRUE(given(frame).empty());
         EXPECT_EQ(given({samples}), want);
-        EXPECT_EQ(source.s->take_skips().size(), want.empty() ? 1 : 0);
+        EXPECT_EQ(source.channels->take_skips().size(), want.empty() ? 1 : 0);
     }
 }
 
@@ -1682,9 +1864,9 @@ TEST(WaitTest, DropsEachSeriesThatWaitsAtAReset) {
     };
     EXPECT_TRUE(given({samples_at(0, {1})}).empty());
     EXPECT_TRUE(given({samples_at(1, {2})}).empty());
-    source.s->reset();
+    (*source.channels).reset();
     EXPECT_TRUE(given({stamps_at(0, {1, 2})}).empty());
-    EXPECT_TRUE(source.s->take_skips().empty());
+    EXPECT_TRUE(source.channels->take_skips().empty());
 }
 
 /// @brief it should keep the newest series of a channel and MAX_WAITS before it, and
@@ -1699,9 +1881,9 @@ TEST(WaitTest, DropsTheOldestSeriesOfAChannelPastItsLimit) {
     };
     for (size_t i = 0; i < stl::channels::MAX_WAITS + 1; i++)
         EXPECT_TRUE(wait().empty());
-    EXPECT_TRUE(source.s->take_skips().empty());
+    EXPECT_TRUE(source.channels->take_skips().empty());
     EXPECT_TRUE(wait().empty());
-    EXPECT_EQ(source.s->take_skips().size(), 1);
+    EXPECT_EQ(source.channels->take_skips().size(), 1);
     const auto times = frame_of({stamps_at(0, stamps)});
     stamps.erase(stamps.begin());
     EXPECT_EQ(given_of(source, times, true), stamps);
@@ -1875,7 +2057,7 @@ TEST(ChannelStateTest, WriteSeries_RoundTripsViaReadSeries) {
     auto time = ::x::mem::make_local_shared<::x::telem::Series>(
         std::vector<int64_t>{300, 400}
     );
-    ASSERT_NIL(channel_state.write_series(1, data, time));
+    ASSERT_NIL(channel_state.write_value(1, data, time));
 
     x::telem::Frame out;
     channel_state.flush_into(out, FLUSH_NOW);
@@ -1891,9 +2073,9 @@ TEST(ChannelStateTest, StampWrites_OneSamplePerDataSample) {
     auto channel_state = state_of(
         std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T}}
     );
-    channel_state.write_channel_f32(1, 1.0f);
-    channel_state.write_channel_f32(1, 2.0f);
-    channel_state.write_channel_f32(1, 3.0f);
+    channel_state.write_channel_typed(1, ::x::telem::FLOAT32_T, 1.0f);
+    channel_state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
+    channel_state.write_channel_typed(1, ::x::telem::FLOAT32_T, 3.0f);
 
     x::telem::Frame out;
     const auto highest = channel_state.flush_into(out, FLUSH_NOW);
@@ -1910,7 +2092,7 @@ TEST(ChannelStateTest, StampWrites_FirstBodyWriteAtANowBelowZero) {
     auto state = state_of(
         std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T}}
     );
-    state.write_channel_f32(1, 1.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 1.0f);
     x::telem::Frame out;
     state.flush_into(out, x::telem::Timestamp(-100));
     EXPECT_EQ(time_in(out).at<int64_t>(0), -100);
@@ -1924,10 +2106,10 @@ TEST(ChannelStateTest, StampWrites_GroupMembersStartTogether) {
         },
         {{1, 3}}
     );
-    channel_state.write_channel_f32(1, 1.0f);
-    channel_state.write_channel_f32(1, 2.0f);
-    channel_state.write_channel_f32(3, 3.0f);
-    channel_state.write_channel_f32(3, 4.0f);
+    channel_state.write_channel_typed(1, ::x::telem::FLOAT32_T, 1.0f);
+    channel_state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
+    channel_state.write_channel_typed(3, ::x::telem::FLOAT32_T, 3.0f);
+    channel_state.write_channel_typed(3, ::x::telem::FLOAT32_T, 4.0f);
 
     x::telem::Frame out;
     channel_state.flush_into(out, FLUSH_NOW);
@@ -1949,7 +2131,7 @@ TEST(ChannelStateTest, StampWrites_KeepsSuppliedTimestamps) {
     const auto time = ::x::mem::make_local_shared<::x::telem::Series>(
         std::vector<int64_t>{300, 400}
     );
-    ASSERT_NIL(channel_state.write_series(1, data, time));
+    ASSERT_NIL(channel_state.write_value(1, data, time));
 
     x::telem::Frame out;
     const auto highest = channel_state.flush_into(out, FLUSH_NOW);
@@ -1966,7 +2148,7 @@ TEST(ChannelStateTest, StampWrites_SkipsVirtualChannelWithNoIndex) {
             {.key = 7, .data_type = ::x::telem::FLOAT64_T, .is_virtual = true}
         }
     );
-    channel_state.write_channel_f64(7, 1.5);
+    channel_state.write_channel_typed(7, ::x::telem::FLOAT64_T, 1.5);
 
     x::telem::Frame out;
     const auto highest = channel_state.flush_into(out, FLUSH_NOW);
@@ -2010,7 +2192,7 @@ const int64_t LATER = FLUSH_NOW.nanoseconds() + 5 * x::telem::SECOND.nanoseconds
 TEST(ChannelStateTest, MixedWrites_FlowWriteFirst) {
     auto state = alone();
     write_stamped(state, 1, 1.0f, SUPPLIED);
-    state.write_channel_f32(1, 2.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
     x::telem::Frame out;
     const auto highest = state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(out.at<float>(1, 0), 1.0f);
@@ -2022,7 +2204,7 @@ TEST(ChannelStateTest, MixedWrites_FlowWriteFirst) {
 
 TEST(ChannelStateTest, MixedWrites_BodyWriteFirst) {
     auto state = alone();
-    state.write_channel_f32(1, 2.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
     write_stamped(state, 1, 1.0f, SUPPLIED);
     x::telem::Frame out;
     const auto highest = state.flush_into(out, FLUSH_NOW);
@@ -2036,7 +2218,7 @@ TEST(ChannelStateTest, MixedWrites_BodyWriteFirst) {
 TEST(ChannelStateTest, MixedWrites_BodyBeforeSuppliedStampLaterThanNow) {
     auto state = alone();
     write_stamped(state, 1, 1.0f, LATER);
-    state.write_channel_f32(1, 2.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
     x::telem::Frame out;
     const auto highest = state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(out.at<float>(1, 0), 2.0f);
@@ -2048,7 +2230,7 @@ TEST(ChannelStateTest, MixedWrites_BodyBeforeSuppliedStampLaterThanNow) {
 
 TEST(ChannelStateTest, MixedWrites_KeepsWriteOrderAtNow_BodyWriteFirst) {
     auto state = alone();
-    state.write_channel_f32(1, 0.7f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 0.7f);
     write_stamped(state, 1, 0.0f, FLUSH_NOW.nanoseconds());
     x::telem::Frame out;
     const auto highest = state.flush_into(out, FLUSH_NOW);
@@ -2062,7 +2244,7 @@ TEST(ChannelStateTest, MixedWrites_KeepsWriteOrderAtNow_BodyWriteFirst) {
 TEST(ChannelStateTest, MixedWrites_KeepsWriteOrderAtNow_SuppliedWriteFirst) {
     auto state = alone();
     write_stamped(state, 1, 0.0f, FLUSH_NOW.nanoseconds());
-    state.write_channel_f32(1, 0.7f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 0.7f);
     x::telem::Frame out;
     const auto highest = state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(out.at<float>(1, 0), 0.0f);
@@ -2102,7 +2284,7 @@ TEST(ChannelStateTest, MixedWrites_BodyAfterPreviousFramesLastStamp) {
     write_stamped(state, 1, 1.0f, LATER);
     x::telem::Frame first;
     state.flush_into(first, FLUSH_NOW);
-    state.write_channel_f32(1, 2.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
     x::telem::Frame out;
     state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(time_in(out).at<int64_t>(0), LATER + 1);
@@ -2120,10 +2302,10 @@ TEST(ChannelStateTest, MixedWrites_GroupStartsAfterItsLastStamp) {
     write_stamped(state, 1, 1.0f, LATER);
     x::telem::Frame first;
     state.flush_into(first, FLUSH_NOW);
-    state.write_channel_f32(1, 2.0f);
-    state.write_channel_f32(1, 3.0f);
-    state.write_channel_f32(3, 4.0f);
-    state.write_channel_f32(3, 5.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 3.0f);
+    state.write_channel_typed(3, ::x::telem::FLOAT32_T, 4.0f);
+    state.write_channel_typed(3, ::x::telem::FLOAT32_T, 5.0f);
     x::telem::Frame out;
     const auto highest = state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(time_in(out).at<int64_t>(0), LATER + 1);
@@ -2144,8 +2326,8 @@ TEST(ChannelStateTest, MixedWrites_GroupStartsAfterSuppliedGroupStamps) {
     write_stamped(state, 3, 2.0f, LATER);
     x::telem::Frame first;
     state.flush_into(first, FLUSH_NOW);
-    state.write_channel_f32(1, 3.0f);
-    state.write_channel_f32(3, 4.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 3.0f);
+    state.write_channel_typed(3, ::x::telem::FLOAT32_T, 4.0f);
     x::telem::Frame out;
     state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(time_in(out).at<int64_t>(0), LATER + 1);
@@ -2164,7 +2346,7 @@ TEST(ChannelStateTest, MixedWrites_AloneStartsAfterSuppliedGroupStamps) {
     write_stamped(state, 3, 2.0f, LATER);
     x::telem::Frame first;
     state.flush_into(first, FLUSH_NOW);
-    state.write_channel_f32(1, 3.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 3.0f);
     x::telem::Frame out;
     state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(time_in(out).at<int64_t>(0), LATER + 1);
@@ -2287,7 +2469,7 @@ TEST(ChannelStateTest, RepeatedStamps_BodyWriteGoesAfterAMovedStamp) {
         x::telem::Frame frame;
         state.flush_into(frame, FLUSH_NOW);
     }
-    state.write_channel_f32(1, 2.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
     x::telem::Frame out;
     const auto highest = state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(time_in(out).at<int64_t>(0), FLUSH_NOW.nanoseconds() + 2);
@@ -2305,7 +2487,7 @@ TEST(ChannelStateTest, RepeatedStamps_MovesAStampBelowAnEarlierBodyWrite) {
         return time_in(out).at<int64_t>(0);
     };
     cycle(SUPPLIED);
-    state.write_channel_f32(1, 2.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
     x::telem::Frame frame;
     state.flush_into(frame, FLUSH_NOW);
     EXPECT_EQ(cycle(SUPPLIED), now + 1);
@@ -2319,7 +2501,7 @@ TEST(ChannelStateTest, RepeatedStamps_KeepsAFallAcrossABodyWrite) {
     write_stamped(state, 1, 1.0f, SUPPLIED);
     x::telem::Frame first;
     state.flush_into(first, FLUSH_NOW);
-    state.write_channel_f32(1, 2.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
     x::telem::Frame second;
     state.flush_into(second, FLUSH_NOW);
     write_stamped(state, 1, 3.0f, SUPPLIED - 1);
@@ -2333,8 +2515,8 @@ TEST(ChannelStateTest, RepeatedStamps_KeepsAFallAcrossABodyWrite) {
 TEST(ChannelStateTest, RepeatedStamps_MovesAStampBelowAMixedCycle) {
     const auto now = FLUSH_NOW.nanoseconds();
     auto state = alone();
-    state.write_channel_f32(1, 1.0f);
-    state.write_channel_f32(1, 2.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 1.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
     write_stamped(state, 1, 3.0f, SUPPLIED);
     x::telem::Frame mixed;
     const auto highest = state.flush_into(mixed, FLUSH_NOW);
@@ -2364,7 +2546,7 @@ TEST(ChannelStateTest, RepeatedStamps_KeepsAFirstStampOfZero) {
 TEST(ChannelStateTest, RepeatedStamps_KeepsAFirstStampOfZeroBesideABodyWrite) {
     auto state = alone();
     write_stamped(state, 1, 1.0f, 0);
-    state.write_channel_f32(1, 2.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 2.0f);
     x::telem::Frame out;
     state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(time_in(out).at<int64_t>(0), 0);
@@ -2391,7 +2573,7 @@ TEST(ChannelStateTest, RepeatedStamps_KeepsAFallBelowASuppliedZero) {
 TEST(ChannelStateTest, RepeatedStamps_MovesAFirstSuppliedStampBelowABodyWrite) {
     const auto now = FLUSH_NOW.nanoseconds();
     auto state = alone();
-    state.write_channel_f32(1, 1.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 1.0f);
     x::telem::Frame first;
     state.flush_into(first, FLUSH_NOW);
     EXPECT_EQ(time_in(first).at<int64_t>(0), now);
@@ -2406,7 +2588,7 @@ TEST(ChannelStateTest, RepeatedStamps_MovesAFirstSuppliedStampBelowABodyWrite) {
 TEST(ChannelStateTest, RepeatedStamps_DoesNotCountAStampMadeAtZeroAsSupplied) {
     const auto zero = x::telem::Timestamp(0);
     auto state = alone();
-    state.write_channel_f32(1, 1.0f);
+    state.write_channel_typed(1, ::x::telem::FLOAT32_T, 1.0f);
     x::telem::Frame first;
     state.flush_into(first, zero);
     EXPECT_EQ(time_in(first).at<int64_t>(0), 0);
@@ -2430,7 +2612,7 @@ TEST(ChannelStateTest, RepeatedStamps_DoesNotReturnARepeatAheadOfNow) {
     for (int64_t i = 0; i < 2; i++) {
         const auto now = FLUSH_NOW + i * x::telem::SECOND;
         write_stamped(state, 1, 1.0f, ahead);
-        state.write_channel_f32(3, 2.0f);
+        state.write_channel_typed(3, ::x::telem::FLOAT32_T, 2.0f);
         x::telem::Frame out;
         const auto highest = state.flush_into(out, now);
         EXPECT_EQ(time_in(out).at<int64_t>(0), ahead + i);
@@ -2524,7 +2706,7 @@ TEST(ChannelStateTest, RepeatedStamps_KeepsAFallBelowASuppliedZeroInAGroup) {
     x::telem::Frame first;
     state.flush_into(first, FLUSH_NOW);
     write_stamped(state, 1, 2.0f, 0);
-    state.write_channel_f32(3, 9.0f);
+    state.write_channel_typed(3, ::x::telem::FLOAT32_T, 9.0f);
     x::telem::Frame second;
     state.flush_into(second, FLUSH_NOW);
     EXPECT_EQ(time_in(second).at<int64_t>(0), 0);
@@ -2565,8 +2747,8 @@ TEST(ChannelStateTest, RepeatedStamps_MovesAStampBelowABodyWriteInAGroup) {
         {{1, 3}}
     );
     for (const types::ChannelKey key: {1, 3}) {
-        state.write_channel_f32(key, 1.0f);
-        state.write_channel_f32(key, 2.0f);
+        state.write_channel_typed(key, ::x::telem::FLOAT32_T, 1.0f);
+        state.write_channel_typed(key, ::x::telem::FLOAT32_T, 2.0f);
     }
     x::telem::Frame first;
     const auto highest = state.flush_into(first, FLUSH_NOW);
@@ -2589,8 +2771,8 @@ TEST(ChannelStateTest, RepeatedStamps_MovesRepeatsInAGroupInOneCycle) {
         {{1, 3}}
     );
     for (int64_t i = 0; i < 2; i++) {
-        state.write_channel_f32(3, 3.0f);
-        state.write_channel_f32(3, 4.0f);
+        state.write_channel_typed(3, ::x::telem::FLOAT32_T, 3.0f);
+        state.write_channel_typed(3, ::x::telem::FLOAT32_T, 4.0f);
         write_stamped(state, 1, 1.0f, SUPPLIED);
         write_stamped(state, 1, 2.0f, SUPPLIED);
         x::telem::Frame out;
@@ -2630,7 +2812,7 @@ TEST(ChannelStateTest, StampInvariants_TimeThenWriteOrder) {
             if (order[i] == 'l') stamp = behind++;
             if (order[i] == 'a') stamp = ahead++;
             if (order[i] == 'b')
-                state.write_channel_f32(1, value);
+                state.write_channel_typed(1, ::x::telem::FLOAT32_T, value);
             else
                 write_stamped(state, 1, value, stamp);
             written.emplace_back(stamp, value);
@@ -2669,7 +2851,7 @@ TEST(ChannelStateTest, StampInvariants_TimeThenWriteOrder) {
             );
         ASSERT_EQ(actual_highest.nanoseconds(), highest);
         const auto last = expected.back().first;
-        state.write_channel_f32(1, 0);
+        state.write_channel_typed(1, ::x::telem::FLOAT32_T, 0);
         x::telem::Frame next;
         state.flush_into(next, x::telem::Timestamp(now + 1));
         ASSERT_EQ(time_in(next).at<int64_t>(0), std::max(now + 1, last + 1));
@@ -2702,24 +2884,16 @@ TEST(ChannelModuleTest, ErrorsWhenSinkHasNeitherChannelKeyNorBindingEdge) {
 /// for the test's duration.
 class SourceRebind {
     ir::IR prog;
+    std::shared_ptr<State> channels = std::make_shared<State>(
+        state_of({{10, ::x::telem::FLOAT32_T}, {20, ::x::telem::FLOAT32_T}})
+    );
     std::shared_ptr<runtime::state::State> state;
 
 public:
     std::unique_ptr<runtime::node::Node> source;
 
-    SourceRebind():
-        prog(build_ir()),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{
-                    .ir = prog,
-                    .channels =
-                        {{10, ::x::telem::FLOAT32_T}, {20, ::x::telem::FLOAT32_T}}
-                },
-                runtime::errors::noop_handler
-            )
-        )) {
-        channels::Module module(nullptr, nullptr);
+    SourceRebind(): prog(build_ir()), state(testutil::open_state(prog)) {
+        channels::Module module(this->channels, nullptr);
         auto state_node = ASSERT_NIL_P(this->state->node("source"));
         this->source = ASSERT_NIL_P(module.create(
             runtime::node::Config(
@@ -2742,13 +2916,13 @@ public:
         d.alignment = ::x::telem::Alignment(1, offset);
         ::x::telem::Frame frame(1);
         frame.emplace(key, std::move(d));
-        this->state->ingest(frame);
+        this->channels->ingest(frame);
     }
 
     /// @brief drops every read series but the latest on each channel.
     void clear_reads() {
         ::x::telem::Frame out;
-        this->state->flush_into(out, FLUSH_NOW);
+        this->channels->flush_into(out, FLUSH_NOW);
     }
 
 private:
@@ -3095,7 +3269,7 @@ TEST(OnTest, ConvertsEachBatchToTheOutputType) {
         ::x::telem::NO_GROUP,
         clocked(::x::telem::Series(std::vector<int64_t>{100}), 11)
     );
-    on.s->ingest(first);
+    on.channels->ingest(first);
     bool changed = false;
     EXPECT_EQ(on.next(changed).first, 1);
     auto data = clocked(::x::telem::Series(std::vector<int64_t>{4, 5}), 11);
@@ -3105,7 +3279,7 @@ TEST(OnTest, ConvertsEachBatchToTheOutputType) {
     ::x::telem::Frame second(2);
     second.emplace(10, std::move(data));
     second.emplace_time(::x::telem::NO_GROUP, std::move(time));
-    on.s->ingest(second);
+    on.channels->ingest(second);
     EXPECT_EQ(on.next(changed).first, 2);
     const auto checker = ASSERT_NIL_P(on.s->node("source"));
     const auto &output = checker.output(0);
@@ -3124,7 +3298,7 @@ TEST(OnTest, ReportsOutOfRangeBatchAndReadsTheNext) {
         ::x::telem::NO_GROUP,
         clocked(::x::telem::Series(std::vector<int64_t>{100, 101}), 11)
     );
-    on.s->ingest(first);
+    on.channels->ingest(first);
     std::vector<x::errors::Error> errors;
     bool changed = false;
     auto ctx = make_context(&changed);
@@ -3144,7 +3318,7 @@ TEST(OnTest, ReportsOutOfRangeBatchAndReadsTheNext) {
     ::x::telem::Frame second(2);
     second.emplace(10, std::move(data));
     second.emplace_time(::x::telem::NO_GROUP, std::move(time));
-    on.s->ingest(second);
+    on.channels->ingest(second);
     ASSERT_NIL(on.node->next(ctx));
     EXPECT_TRUE(changed);
     EXPECT_EQ(errors.size(), 1);
@@ -3163,7 +3337,7 @@ TEST(OnTest, ReportsTextBatchAndReadsTheNext) {
         ::x::telem::NO_GROUP,
         clocked(::x::telem::Series(std::vector<int64_t>{100}), 11)
     );
-    on.s->ingest(first);
+    on.channels->ingest(first);
     std::vector<x::errors::Error> errors;
     bool changed = false;
     auto ctx = make_context(&changed);
@@ -3183,7 +3357,7 @@ TEST(OnTest, ReportsTextBatchAndReadsTheNext) {
     ::x::telem::Frame second(2);
     second.emplace(10, std::move(data));
     second.emplace_time(::x::telem::NO_GROUP, std::move(time));
-    on.s->ingest(second);
+    on.channels->ingest(second);
     ASSERT_NIL(on.node->next(ctx));
     EXPECT_TRUE(changed);
     EXPECT_EQ(errors.size(), 1);
@@ -3215,7 +3389,7 @@ TEST(WriteTest, ReportsBatchThatDoesNotConvert) {
     ASSERT_EQ(errors.size(), 1);
     ASSERT_OCCURRED_AS(errors[0], ::x::telem::OUT_OF_RANGE);
     x::telem::Frame out;
-    w.s->flush_into(out, FLUSH_NOW);
+    w.channels->flush_into(out, FLUSH_NOW);
     EXPECT_FALSE(out.contains(100));
 }
 
@@ -3242,7 +3416,7 @@ TEST(WriteTest, WritesTextToUUIDChannel) {
     ASSERT_NIL(w.sink->next(ctx));
     EXPECT_TRUE(errors.empty());
     x::telem::Frame out;
-    w.s->flush_into(out, FLUSH_NOW);
+    w.channels->flush_into(out, FLUSH_NOW);
     ASSERT_TRUE(out.contains(100));
     EXPECT_EQ(out.at<::x::uuid::UUID>(100, 0), id);
 }
@@ -3291,7 +3465,7 @@ TEST(OnTest, PairsEachSeriesWithTheTimeOfItsOwnClock) {
         ::x::telem::NO_GROUP,
         clocked(aligned_at(::x::telem::Series(static_cast<int64_t>(500)), 5), 11)
     );
-    on.s->ingest(frame);
+    on.channels->ingest(frame);
     bool changed = false;
     auto ctx = make_context(&changed);
     for (const int64_t time: {100, 500}) {
@@ -3313,7 +3487,7 @@ TEST(OnTest, KeepsTheClockOfTheStampsThatItCuts) {
             11
         )
     );
-    on.s->ingest(frame);
+    on.channels->ingest(frame);
     bool changed = false;
     auto ctx = make_context(&changed);
     ASSERT_NIL(on.node->next(ctx));
@@ -3337,7 +3511,7 @@ TEST(OnClockTest, StampsASeriesWithNoClockBesideAClockedSeries) {
         clocked(aligned_at(::x::telem::Series(std::vector<float>{1}), 0), 11)
     );
     frame.emplace(10, aligned_at(::x::telem::Series(std::vector<float>{2}), 1));
-    on.s->ingest(frame);
+    on.channels->ingest(frame);
     bool changed = false;
     const auto [d1, t1] = on.next(changed);
     ASSERT_TRUE(changed);
@@ -3358,10 +3532,7 @@ class Stretches {
 public:
     OnUnderTest on;
 
-    Stretches(
-        const types::ChannelKey ch,
-        const std::vector<runtime::state::ChannelDigest> &channels
-    ):
+    Stretches(const types::ChannelKey ch, const std::vector<Digest> &channels):
         on(ch, channels) {}
 
     /// @brief buffers value on ch and stamp on index, both at alignment a.
@@ -3381,7 +3552,7 @@ public:
             ::x::telem::NO_GROUP,
             clocked(aligned_at(::x::telem::Series(stamp), a.uint64()), index)
         );
-        this->on.s->ingest(frame);
+        this->on.channels->ingest(frame);
     }
 
     /// @brief buffers value on ch at alignment a, with no time on index.
@@ -3396,7 +3567,7 @@ public:
             ch,
             clocked(aligned_at(::x::telem::Series(value), a.uint64()), index)
         );
-        this->on.s->ingest(frame);
+        this->on.channels->ingest(frame);
     }
 
     /// @brief buffers stamps on index from alignment a, in a frame with no channel, as
@@ -3411,13 +3582,13 @@ public:
             ::x::telem::NO_GROUP,
             clocked(aligned_at(::x::telem::Series(stamps), a.uint64()), index)
         );
-        this->on.s->ingest(frame);
+        this->on.channels->ingest(frame);
     }
 
     /// @brief drops every read series but the latest on each channel, as a flush does.
     void clear_reads() const {
         ::x::telem::Frame out;
-        this->on.s->flush_into(out, FLUSH_NOW);
+        this->on.channels->flush_into(out, FLUSH_NOW);
     }
 
     /// @brief resets the node as a stage entry at now does.
@@ -3961,7 +4132,7 @@ TEST(OnClockTest, PairsTwoChannelsOnOneClock) {
         ::x::telem::NO_GROUP,
         clocked(aligned_at(::x::telem::Series(static_cast<int64_t>(100)), 0), 11)
     );
-    on.s->ingest(frame);
+    on.channels->ingest(frame);
     bool changed = false;
     const auto [d, t] = on.next(changed);
     ASSERT_TRUE(changed);
@@ -3983,7 +4154,7 @@ TEST(OnClockTest, PairsASeriesWithATimeOutsideTheChannels) {
             11
         ),
     });
-    on.s->ingest(frame);
+    on.channels->ingest(frame);
     bool changed = false;
     const auto [d, t] = on.next(changed);
     ASSERT_TRUE(changed);
@@ -3991,7 +4162,7 @@ TEST(OnClockTest, PairsASeriesWithATimeOutsideTheChannels) {
     auto checker = ASSERT_NIL_P(on.s->node("source"));
     EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 100);
     // The time is not a sample of the channel of the clock.
-    EXPECT_FALSE(checker.read_series(11).ok);
+    EXPECT_FALSE(on.channels->read_series(11).ok);
 }
 
 /// @brief it should pair each part of a data series that a writer split with the
@@ -4011,7 +4182,7 @@ TEST(OnClockTest, PairsADataSeriesSplitInsideItsTime) {
         clocked(aligned_at(::x::telem::Series(std::vector<float>{1, 2}), 0), 11)
     );
     frame.emplace(10, clocked(aligned_at(::x::telem::Series(3.0f), 2), 11));
-    t.on.s->ingest(frame);
+    t.on.channels->ingest(frame);
     const auto first = t.fire();
     ASSERT_TRUE(first.has_value());
     EXPECT_FLOAT_EQ(first.value().first, 1);
@@ -4035,7 +4206,7 @@ TEST(OnClockTest, PairsADataSeriesWithASliceOfALongerTime) {
         )
     );
     frame.emplace(10, clocked(aligned_at(::x::telem::Series(2.0f), 1), 11));
-    t.on.s->ingest(frame);
+    t.on.channels->ingest(frame);
     const auto fired = t.fire();
     ASSERT_TRUE(fired.has_value());
     EXPECT_FLOAT_EQ(fired.value().first, 2);
@@ -4059,7 +4230,7 @@ TEST(OnClockTest, PairsATimeOfTheSameBoundsFirst) {
         ::x::telem::NO_GROUP,
         clocked(aligned_at(::x::telem::Series(static_cast<int64_t>(300)), 0), 11)
     );
-    t.on.s->ingest(frame);
+    t.on.channels->ingest(frame);
     const auto fired = t.fire();
     ASSERT_TRUE(fired.has_value());
     EXPECT_EQ(fired.value().second, 300);
@@ -4154,7 +4325,7 @@ TEST(OnClockTest, ReadsAnIndexByName) {
         11,
         clocked(aligned_at(::x::telem::Series(std::vector<int64_t>{100, 200}), 0), 11)
     );
-    on.s->ingest(frame);
+    on.channels->ingest(frame);
     bool changed = false;
     const auto [d, t] = on.next(changed);
     ASSERT_TRUE(changed);
@@ -4185,7 +4356,7 @@ TEST(GroupFlush, GivesTwoOutputsATimeEachInSeparateCycles) {
     EXPECT_EQ(first.times->at(0).group, 0);
     ASSERT_EQ(first.times->at(0).series.size(), 1);
     EXPECT_EQ(first.times->at(0).series.at<int64_t>(0), LATER);
-    s.write_channel_f64(4, 2.0);
+    s.write_channel_typed(4, ::x::telem::FLOAT64_T, 2.0);
     x::telem::Frame second;
     s.flush_into(second, FLUSH_NOW);
     EXPECT_EQ(second.size(), 1);
@@ -4196,7 +4367,7 @@ TEST(GroupFlush, GivesTwoOutputsATimeEachInSeparateCycles) {
     ASSERT_EQ(second.times->at(0).series.size(), 1);
     EXPECT_EQ(second.times->at(0).series.at<int64_t>(0), FLUSH_NOW.nanoseconds())
         << "4 is on its own clock, so the time of 3 does not move it";
-    s.write_channel_f64(3, 3.0);
+    s.write_channel_typed(3, ::x::telem::FLOAT64_T, 3.0);
     x::telem::Frame third;
     s.flush_into(third, FLUSH_NOW);
     EXPECT_EQ(third.size(), 1);
@@ -4217,10 +4388,10 @@ TEST(GroupFlush, StampsTheBodyWritesOfACompiledPairWithOneTime) {
     const auto groups = create_groups(digests, {3, 4}, {{3, 4}});
     ASSERT_EQ(groups, (std::vector<std::vector<types::ChannelKey>>{{3, 4}}));
     State s(digests, groups);
-    s.write_channel_f64(3, 1.0);
-    s.write_channel_f64(3, 2.0);
-    s.write_channel_f64(4, 3.0);
-    s.write_channel_f64(4, 4.0);
+    s.write_channel_typed(3, ::x::telem::FLOAT64_T, 1.0);
+    s.write_channel_typed(3, ::x::telem::FLOAT64_T, 2.0);
+    s.write_channel_typed(4, ::x::telem::FLOAT64_T, 3.0);
+    s.write_channel_typed(4, ::x::telem::FLOAT64_T, 4.0);
     x::telem::Frame out;
     s.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(out.size(), 2);
@@ -4261,7 +4432,7 @@ namespace {
 /// writer gave its group in the same frame.
 TEST(OnGroupTimeTest, PairsASeriesWithNoClockWithTheTimeOfItsGroup) {
     OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T}});
-    on.s->ingest(bus_frame(
+    on.channels->ingest(bus_frame(
         7,
         10,
         aligned_at(::x::telem::Series(std::vector<float>{1, 2}), 0),
@@ -4282,12 +4453,12 @@ TEST(OnGroupTimeTest, PairsASeriesWithNoClockWithTheTimeOfItsGroup) {
 /// since each writer aligns its groups with no clock on its own.
 TEST(OnGroupTimeTest, StartsTheMarkAgainForANewWriter) {
     const Stretches t(10, {{10, ::x::telem::FLOAT32_T}});
-    t.on.s->ingest(
+    t.on.channels->ingest(
         bus_frame(7, 10, aligned_at(::x::telem::Series(1.0f), 5), 0, stamp_at(100, 5))
     );
     t.expect_fire(1);
     t.clear_reads();
-    t.on.s->ingest(
+    t.on.channels->ingest(
         bus_frame(8, 10, aligned_at(::x::telem::Series(2.0f), 0), 0, stamp_at(200, 0))
     );
     const auto fired = t.fire();
@@ -4300,7 +4471,7 @@ TEST(OnGroupTimeTest, StartsTheMarkAgainForANewWriter) {
 /// from a writer on the bus, then from the Core on the clock that storage picked.
 TEST(OnGroupTimeTest, GivesEachSampleOnceWhenAChannelGoesFromTheBusToTheCore) {
     const Stretches t(10, {{10, ::x::telem::FLOAT32_T}});
-    t.on.s->ingest(
+    t.on.channels->ingest(
         bus_frame(7, 10, aligned_at(::x::telem::Series(1.0f), 5), 0, stamp_at(100, 5))
     );
     EXPECT_EQ(t.fire(), (std::pair{1.0f, int64_t{100}}));
@@ -4308,7 +4479,7 @@ TEST(OnGroupTimeTest, GivesEachSampleOnceWhenAChannelGoesFromTheBusToTheCore) {
     ::x::telem::Frame core(1);
     core.emplace(10, clocked(aligned_at(::x::telem::Series(2.0f), 0), 21));
     core.emplace_time(::x::telem::NO_GROUP, clocked(stamp_at(200, 0), 21));
-    t.on.s->ingest(core);
+    t.on.channels->ingest(core);
     EXPECT_EQ(t.fire(), (std::pair{2.0f, int64_t{200}}));
     EXPECT_FALSE(t.fire().has_value());
 }
@@ -4317,12 +4488,12 @@ TEST(OnGroupTimeTest, GivesEachSampleOnceWhenAChannelGoesFromTheBusToTheCore) {
 /// not fire again.
 TEST(OnGroupTimeTest, KeepsTheMarkForOneWriter) {
     const Stretches t(10, {{10, ::x::telem::FLOAT32_T}});
-    t.on.s->ingest(
+    t.on.channels->ingest(
         bus_frame(7, 10, aligned_at(::x::telem::Series(1.0f), 5), 0, stamp_at(100, 5))
     );
     t.expect_fire(1);
     t.clear_reads();
-    t.on.s->ingest(
+    t.on.channels->ingest(
         bus_frame(7, 10, aligned_at(::x::telem::Series(2.0f), 0), 0, stamp_at(200, 0))
     );
     EXPECT_FALSE(t.fire().has_value()) << "the series is behind the mark";
@@ -4340,7 +4511,7 @@ TEST(OnGroupTimeTest, StampsASeriesWithNoGroupOnArrival) {
         stamp_at(100, 0)
     );
     frame.emplace(10, aligned_at(::x::telem::Series(1.0f), 0));
-    t.on.s->ingest(frame);
+    t.on.channels->ingest(frame);
     const auto fired = t.fire();
     ASSERT_TRUE(fired.has_value());
     EXPECT_FLOAT_EQ(fired.value().first, 1);
@@ -4359,7 +4530,7 @@ TEST(OnGroupTimeTest, PairsASeriesWithAClockByItsIndex) {
         stamp_at(999, 0)
     );
     frame.emplace_time(::x::telem::NO_GROUP, clocked(stamp_at(100, 0), 11));
-    t.on.s->ingest(frame);
+    t.on.channels->ingest(frame);
     const auto fired = t.fire();
     ASSERT_TRUE(fired.has_value());
     EXPECT_EQ(fired.value().second, 100);
@@ -4368,10 +4539,10 @@ TEST(OnGroupTimeTest, PairsASeriesWithAClockByItsIndex) {
 /// @brief it should keep the group time of a series that a flush keeps.
 TEST(OnGroupTimeTest, KeepsTheGroupTimeOfAKeptSeriesThroughAFlush) {
     const Stretches t(10, {{10, ::x::telem::FLOAT32_T}});
-    t.on.s->ingest(
+    t.on.channels->ingest(
         bus_frame(7, 10, aligned_at(::x::telem::Series(1.0f), 0), 0, stamp_at(100, 0))
     );
-    t.on.s->ingest(
+    t.on.channels->ingest(
         bus_frame(7, 10, aligned_at(::x::telem::Series(2.0f), 1), 0, stamp_at(200, 1))
     );
     t.clear_reads();
@@ -4385,14 +4556,14 @@ TEST(OnGroupTimeTest, KeepsTheGroupTimeOfAKeptSeriesThroughAFlush) {
 /// samples, and fire on the next series.
 TEST(OnGroupTimeTest, SkipsAGroupTimeOfAnotherLength) {
     const Stretches t(10, {{10, ::x::telem::FLOAT32_T}});
-    t.on.s->ingest(bus_frame(
+    t.on.channels->ingest(bus_frame(
         7,
         10,
         aligned_at(::x::telem::Series(std::vector<float>{1, 2}), 0),
         0,
         stamp_at(100, 0)
     ));
-    t.on.s->ingest(
+    t.on.channels->ingest(
         bus_frame(7, 10, aligned_at(::x::telem::Series(3.0f), 2), 0, stamp_at(300, 2))
     );
     const auto fired = t.fire();
@@ -4436,8 +4607,8 @@ TEST(JoinSeriesTest, GivesTheSamplesOfAllSeriesWithTheirTimesAtOnce) {
                 12,
                 2 * i
             );
-        on.s->ingest(frame);
-        on.s->join_series();
+        on.channels->ingest(frame);
+        on.channels->join_series();
         EXPECT_EQ(on.next(changed), (std::pair<size_t, size_t>{3, 3}));
         const auto f = static_cast<float>(11 * first);
         EXPECT_EQ(
@@ -4451,7 +4622,7 @@ TEST(JoinSeriesTest, GivesTheSamplesOfAllSeriesWithTheirTimesAtOnce) {
         on.next(changed);
         EXPECT_FALSE(changed);
         ::x::telem::Frame out;
-        on.s->flush_into(out, FLUSH_NOW);
+        on.channels->flush_into(out, FLUSH_NOW);
     }
 }
 
@@ -4459,8 +4630,8 @@ TEST(JoinSeriesTest, GivesTheSamplesOfAllSeriesWithTheirTimesAtOnce) {
 /// emits. The cycle after it must emit nothing.
 template<typename T>
 std::vector<T> gathered(const OnUnderTest &on, const ::x::telem::Frame &frame) {
-    on.s->ingest(frame);
-    on.s->join_series();
+    on.channels->ingest(frame);
+    on.channels->join_series();
     std::vector<T> out;
     bool changed = false;
     const auto [data, time] = on.next(changed);
@@ -4470,7 +4641,7 @@ std::vector<T> gathered(const OnUnderTest &on, const ::x::telem::Frame &frame) {
     on.next(changed);
     EXPECT_FALSE(changed);
     ::x::telem::Frame flushed;
-    on.s->flush_into(flushed, FLUSH_NOW);
+    on.channels->flush_into(flushed, FLUSH_NOW);
     return out;
 }
 
@@ -4517,8 +4688,8 @@ TEST(JoinSeriesTest, LeavesSeriesWithNoClockApart) {
     ::x::telem::Frame frame(2);
     emplace_part(frame, 10, ::x::telem::Series(1.0f), {}, 0, 0);
     emplace_part(frame, 10, ::x::telem::Series(2.0f), {}, 0, 2);
-    on.s->ingest(frame);
-    on.s->join_series();
+    on.channels->ingest(frame);
+    on.channels->join_series();
     bool changed = false;
     EXPECT_EQ(on.next(changed), (std::pair<size_t, size_t>{1, 1}));
     EXPECT_EQ(on.next(changed), (std::pair<size_t, size_t>{1, 1}));

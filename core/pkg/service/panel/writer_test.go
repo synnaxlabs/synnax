@@ -67,44 +67,21 @@ var _ = Describe("Writer", func() {
 			Expect(leaf.Tabs[0].Key()).To(Equal(key))
 		})
 
-		It("Should accept a tab that displays an ICD", func(ctx SpecContext) {
-			tx := DeferClose(db.OpenTx())
-			root := leafNode(panel.Tab{Variant: panel.ResourceTab{
-				Key: uuid.New(),
-				Resource: resource.ID{
-					Type: resource.TypeICD,
-					Key:  uuid.New().String(),
-				},
-			}})
-			p := panel.Panel{Name: "icd", Root: root, Project: &proj.Key}
-			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
-		})
-
-		It("Should accept a tab that displays a view", func(ctx SpecContext) {
-			tx := DeferClose(db.OpenTx())
-			root := leafNode(panel.Tab{Variant: panel.ResourceTab{
-				Key: uuid.New(),
-				Resource: resource.ID{
-					Type: resource.TypeView,
-					Key:  uuid.New().String(),
-				},
-			}})
-			p := panel.Panel{Name: "view", Root: root, Project: &proj.Key}
-			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
-		})
-
-		It("Should accept a tab that displays a video view", func(ctx SpecContext) {
-			tx := DeferClose(db.OpenTx())
-			root := leafNode(panel.Tab{Variant: panel.ResourceTab{
-				Key: uuid.New(),
-				Resource: resource.ID{
-					Type: resource.TypeVideo,
-					Key:  uuid.New().String(),
-				},
-			}})
-			p := panel.Panel{Name: "video", Root: root, Project: &proj.Key}
-			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
-		})
+		DescribeTable("Should accept a tab that displays a resource",
+			func(ctx SpecContext, t resource.Type) {
+				tx := DeferClose(db.OpenTx())
+				root := leafNode(panel.Tab{Variant: panel.ResourceTab{
+					Key:      uuid.New(),
+					Resource: resource.ID{Type: t, Key: uuid.New().String()},
+				}})
+				p := panel.Panel{Name: "test", Root: root, Project: &proj.Key}
+				Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
+			},
+			Entry("ICD", resource.TypeICD),
+			Entry("view", resource.TypeView),
+			Entry("video", resource.TypeVideo),
+			Entry("channel", resource.TypeChannel),
+		)
 
 		DescribeTable("Should reject a caller-provided tree that violates invariants",
 			func(ctx SpecContext, root func() panel.Node, expected string) {
@@ -171,7 +148,7 @@ var _ = Describe("Writer", func() {
 
 		It("Should refuse a panel whose key exists", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
-			other := project.Project{Name: "ignored"}
+			other := project.Project{Name: uuid.New().String()}
 			Expect(projectSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 			stored := panel.Panel{Name: "first", Project: &proj.Key}
 			Expect(svc.NewWriter(tx).Create(ctx, &stored)).To(Succeed())
@@ -238,7 +215,7 @@ var _ = Describe("Writer", func() {
 
 		It("Should give each panel its own project", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
-			other := project.Project{Name: "other-project"}
+			other := project.Project{Name: uuid.New().String()}
 			Expect(projectSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 			ps := []panel.Panel{
 				{Name: "a", Project: &proj.Key},
@@ -289,7 +266,7 @@ var _ = Describe("Writer", func() {
 	Describe("Apply of a project move", func() {
 		It("Should move the panel into the project", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
-			other := project.Project{Name: "destination"}
+			other := project.Project{Name: uuid.New().String()}
 			Expect(projectSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 			p := panel.Panel{Name: "moved", Project: &proj.Key}
 			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
@@ -350,13 +327,21 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("Dispatch", func() {
-		create := func(ctx context.Context, root panel.Node) panel.Key {
+		createNamed := func(
+			ctx context.Context,
+			name string,
+			root panel.Node,
+		) panel.Key {
 			GinkgoHelper()
-			p := panel.Panel{Name: "test", Root: root, Project: &proj.Key}
+			p := panel.Panel{Name: name, Root: root, Project: &proj.Key}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &p)
 			})).To(Succeed())
 			return p.Key
+		}
+		create := func(ctx context.Context, root panel.Node) panel.Key {
+			GinkgoHelper()
+			return createNamed(ctx, "test", root)
 		}
 
 		It(
@@ -384,7 +369,7 @@ var _ = Describe("Writer", func() {
 			"Should reject a create without changing the panel it names",
 			func(ctx SpecContext) {
 				target := create(ctx, leafNode())
-				other := create(ctx, leafNode())
+				other := createNamed(ctx, "other", leafNode())
 				Expect(dispatch(ctx, target, "d1", []panel.Action{
 					panel.NewCreateAction(panel.CreatePayload{
 						Panel: panel.Panel{
@@ -400,7 +385,7 @@ var _ = Describe("Writer", func() {
 						ContainSubstring("only the Core dispatches a panel create"),
 					),
 				))
-				Expect(retrieve(ctx, db, other).Name).To(Equal("test"))
+				Expect(retrieve(ctx, db, other).Name).To(Equal("other"))
 			},
 		)
 

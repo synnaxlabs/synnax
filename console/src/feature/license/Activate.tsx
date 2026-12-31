@@ -15,7 +15,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Logo } from "@synnaxlabs/lyra/logo";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { License as PLicense, Synnax } from "@synnaxlabs/pluto";
+import { License, Synnax } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Handoff } from "@/feature/license/Handoff";
@@ -39,7 +39,7 @@ export const Activate = ({ onBack }: ActivateProps): ReactElement => {
   const { details } = Synnax.useConnectionStatus();
   const target = Session.Core.useSelectSelected();
   const logOut = Core.useLogOut();
-  const result = PLicense.useResult({});
+  const result = License.useResult({});
   const fingerprint = result.data?.fingerprint ?? [];
   const expired = ExpiredLicenseError.matches(details.error);
   const noHardware = result.data != null && fingerprint.length === 0;

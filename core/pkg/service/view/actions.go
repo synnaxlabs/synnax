@@ -78,7 +78,7 @@ type statusDocument struct {
 // channelDocument is the part of a channel view that path actions edit.
 type channelDocument struct {
 	document[channel.Where]
-	Layout ChannelLayout `json:"layout"`
+	Grouping ChannelGrouping `json:"grouping"`
 }
 
 // edit applies a path action to a copy of the view's document. An action outside the
@@ -118,7 +118,7 @@ func edit(v View, a patch.Action) (View, error) {
 		d, err := patch.Edit(
 			channelDocument{
 				document: newDocument(variant.Base, variant.Where),
-				Layout:   variant.Layout,
+				Grouping: variant.Grouping,
 			},
 			a,
 		)
@@ -126,7 +126,7 @@ func edit(v View, a patch.Action) (View, error) {
 			return View{}, err
 		}
 		variant.Base, variant.Where = d.base(variant.Key), d.Where
-		variant.Layout = d.Layout
+		variant.Grouping = d.Grouping
 		return View{Variant: variant}, nil
 	}
 	return View{}, errors.Newf(

@@ -376,10 +376,12 @@ var _ = Describe("AlertTask", func() {
 				))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return rec.Write(ctx, tx)
-				})).To(MatchError(
-					`routing_key: secret "Routing key file" is a file of rack 2, ` +
-						"not of rack 1: validation error",
-				))
+				})).To(MatchError(And(
+					HavePrefix("routing_key: secret "),
+					HaveSuffix(
+						"is a file of rack 2, not of rack 1: validation error",
+					),
+				)))
 			},
 		)
 

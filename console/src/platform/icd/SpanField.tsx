@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { type CrudeTimeSpan, type deep, TimeSpan } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -37,8 +37,8 @@ export const SpanField = <V extends CrudeTimeSpan>({
   placeholder,
   toValue,
 }: SpanFieldProps<V>): ReactElement => {
-  const { set, remove, mode } = PForm.useContext();
-  const state = PForm.useFieldState<CrudeTimeSpan | string | undefined>(path, {
+  const { set, remove, mode } = Form.useContext();
+  const state = Form.useFieldState<CrudeTimeSpan | string | undefined>(path, {
     optional: true,
   });
   const check = (span: TimeSpan): string | null => {

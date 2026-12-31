@@ -16,8 +16,8 @@ import (
 	"slices"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
-	"github.com/synnaxlabs/x/set"
 )
 
 // Interner turns state lists into enumerations in one transaction. Lists with the same
@@ -30,8 +30,10 @@ type Interner struct {
 	pending []Enumeration
 }
 
-// NewInterner opens an Interner that creates enumerations through w.
+// NewInterner opens an Interner that creates enumerations through w. An enumeration
+// whose name is taken gets a free one.
 func (w Writer) NewInterner() *Interner {
+	w = w.WithRenameIfTaken(true)
 	return &Interner{w: &w, made: map[string]Enumeration{}}
 }
 
@@ -42,7 +44,8 @@ func NewPendingInterner() *Interner {
 }
 
 // Pending returns the enumerations that an Interner from NewPendingInterner made, in
-// the order made. Create them with Writer.CreateMany before a record that links them.
+// the order made. Create them with a writer that has RenameIfTaken set, before a record
+// that links them.
 func (in *Interner) Pending() []Enumeration { return in.pending }
 
 // Intern returns an enumeration named name with entries. It returns the enumeration
@@ -55,14 +58,7 @@ func (in *Interner) Intern(
 	name string,
 	entries []Entry,
 ) (Enumeration, error) {
-	values := set.Set[float64]{}
-	kept := make([]Entry, 0, len(entries))
-	for _, e := range entries {
-		if !values.Contains(e.Value) {
-			values.Add(e.Value)
-			kept = append(kept, e)
-		}
-	}
+	kept := lo.UniqBy(entries, func(e Entry) float64 { return e.Value })
 	id, err := contentID(kept)
 	if err != nil {
 		return Enumeration{}, err

@@ -30,10 +30,11 @@
 #include "x/cpp/telem/telem.h"
 
 #include "driver/bus/device.h"
-#include "driver/bus/holders.h"
 #include "driver/bus/receiver.h"
 #include "driver/bus/sender.h"
 #include "driver/common/common.h"
+#include "driver/common/holders.h"
+#include "driver/common/input.h"
 #include "driver/common/read_task.h"
 #include "driver/common/write_task.h"
 #include "driver/task/task.h"
@@ -52,10 +53,10 @@ using Acquire = std::function<
 class Source final : public common::Source {
     Acquire acquire;
     /// @brief claim holds the device for the task until it is destroyed.
-    std::unique_ptr<Holders::Claim> claim;
+    std::unique_ptr<common::Holders::Claim> claim;
     Receiver receiver;
-    /// @brief bound holds the channel of each binding.
-    std::vector<synnax::channel::Channel> bound;
+    /// @brief bound holds the input of each binding.
+    std::vector<common::Input> bound;
     bool data_saving_disabled;
     /// @brief conn is the connection to the device while the source runs.
     std::shared_ptr<transport::Connection> conn;
@@ -66,20 +67,20 @@ public:
     /// @param acquire acquires the connection to the device.
     /// @param claim the read claim on the device.
     /// @param receiver reads the messages of the entries.
-    /// @param bound the channel of each binding of the entries.
+    /// @param bound the input of each binding of the entries.
     /// @param data_saving_disabled true when the task streams its data without saving
     /// it.
     Source(
         Acquire acquire,
-        std::unique_ptr<Holders::Claim> claim,
+        std::unique_ptr<common::Holders::Claim> claim,
         Receiver receiver,
-        std::vector<synnax::channel::Channel> bound,
+        std::vector<common::Input> bound,
         bool data_saving_disabled
     );
 
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const override;
 
-    [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override;
+    [[nodiscard]] std::vector<common::Input> inputs() const override;
 
     /// @brief acquires the connection to the device.
     x::errors::Error
@@ -162,7 +163,7 @@ public:
 /// @param datagram true when each read on the connection gives one datagram.
 /// @param claims holds the device for the task.
 /// @returns the error of the retrieve of the ICDs of entries or their channels, the
-/// error of Receiver::create, and the error of ReadClaims::claim.
+/// error of Receiver::create, and the error of common::ReadClaims::claim.
 std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
@@ -171,7 +172,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::string &device,
     Acquire acquire,
     bool datagram,
-    ReadClaims &claims
+    common::ReadClaims &claims
 );
 
 /// @brief configures a write task that sends targets to a device. Its sink shares the

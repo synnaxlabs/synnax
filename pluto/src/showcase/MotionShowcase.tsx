@@ -228,7 +228,10 @@ export const MotionShowcase = (): ReactElement => {
   const [unknown, setUnknown] = useState(false);
   const [motionDisabled, setMotionDisabled] = useState(false);
   const reading = { value: unknown ? NaN : value, stale };
-  const readings = { value: reading, alarm: reading };
+  const readings = new Map([
+    ["value", reading],
+    ["alarm", reading],
+  ]);
   return (
     <Flex.Box y gap="large">
       <SubcategorySection

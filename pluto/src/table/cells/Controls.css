@@ -9,7 +9,8 @@
  * included in the file licenses/APL.txt.
  */
 
-.pluto-table__cell--control > .pluto-table__cell--content {
+.pluto-table__cell--control {
+    container-type: size;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -52,12 +53,17 @@
     --pluto-table-control-min: 15rem;
 }
 
-/* The stale badge takes the room at the start of the cell, so a switch holds its place
-   when its state goes stale. */
-.pluto-table__stale {
-    position: absolute;
-    left: max(0.5rem, 50% - 6.5rem);
-    pointer-events: none;
+/* A large field in a short cell is as tall as the cell allows, with room for the focus
+   ring round it. */
+.pluto-table__control--setpoint
+    :is(.pluto-command-field__control, .pluto-command-field__set) {
+    --pluto-table-field-height: min(
+        var(--pluto-height),
+        100cqh - 2 * (var(--pluto-focus-ring-offset) + 1px)
+    );
+
+    height: var(--pluto-table-field-height);
+    min-height: var(--pluto-table-field-height);
 }
 
 /* The knob is a lighter shade of the track, as it is on a switch with no color. A light

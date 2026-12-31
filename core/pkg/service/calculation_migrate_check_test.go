@@ -34,7 +34,7 @@ var _ = Describe("Calculation records upgrade checks", func() {
 			ctx SpecContext,
 		) {
 			n := testutil.NewNode(ctx)
-			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
+			keys := MustSucceed(n.CreateChannels(ctx, []distchannel.Channel{
 				{Name: "windowed", RawKey: distchannel.FreeKey, Virtual: true},
 			}))
 			unissued := distchannel.NewKey(node.KeyFree, 1<<19)

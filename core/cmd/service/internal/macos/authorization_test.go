@@ -66,11 +66,9 @@ var _ = Describe("Authorization", func() {
 			StartHeld: func() error { return call("start-held") },
 			Stop:      func(name string) error { return call("stop for " + name) },
 			Restart:   func() error { return call("restart") },
-			Set: func(setting, value string) error {
-				return call("set " + setting + " to " + value)
+			Set: func(settings []string) error {
+				return call("set " + strings.Join(settings, " "))
 			},
-			Log:         func() ([]byte, error) { return []byte("one\n"), call("log") },
-			SupportFile: func() ([]byte, error) { return []byte("PK"), call("support") },
 		}
 	})
 	// ask sends request over a socket, and returns the answer and the error of Answer.
@@ -97,15 +95,19 @@ var _ = Describe("Authorization", func() {
 		return string(answer), err
 	}
 
+	It("Should restart the Core with no authorization", func() {
+		Expect(ask("restart\n")).To(Equal("ok\n"))
+		Expect(calls).To(Equal([]string{"restart"}))
+	})
+
 	DescribeTable("Should do what an administrator asks for",
 		func(line, call string) {
 			Expect(ask(line + "\n" + approved)).To(Equal("ok\n"))
 			Expect(calls).To(Equal([]string{call}))
 		},
 		Entry("start under a hold", "start-held", "start-held"),
-		Entry("restart", "restart", "restart"),
-		Entry("change the port", "set port 9091", "set port to 9091"),
-		Entry("encrypt", "set encryption on", "set encryption to on"),
+		Entry("change the port", "set port 9091", "set port 9091"),
+		Entry("encrypt", "set encryption on", "set encryption on"),
 	)
 
 	It("Should do each request of the management tool", func() {
@@ -114,8 +116,10 @@ var _ = Describe("Authorization", func() {
 		for _, request := range readContract().Requests {
 			Expect(ask(request+"\n"+approved)).To(HavePrefix("ok"), request)
 			switch {
-			case request == "setup", request == "uninstall":
+			case request == "move", request == "setup", request == "uninstall":
 				Expect(core.args()).To(Equal("service " + request + " --answer -"))
+			case request == "move-cancel":
+				Expect(core.args()).To(Equal("service move --cancel --answer -"))
 			case strings.HasPrefix(request, "update"), request == "undo":
 				Expect(core.args()).To(HavePrefix("update "))
 			}
@@ -124,23 +128,23 @@ var _ = Describe("Authorization", func() {
 			"start-held",
 			HavePrefix("stop for "),
 			"restart",
-			"set port to 9091",
-			"set encryption to on",
-			"set encryption to off",
-			"set other-computers to on",
-			"set other-computers to off",
-			"log",
-			"support",
+			"set port 9091",
+			"set encryption on",
+			"set encryption off",
+			"set networks none",
+			"set networks all",
+			"set networks 192.168.1.0/24",
+			"set networks fd00:1234::/64",
+			"set disk-reserve 2000",
+			"set driver on",
+			"set driver off",
+			"set verbose on",
+			"set verbose off",
+			"set console-updates on",
+			"set console-updates off",
+			HavePrefix("set port 65535 encryption off networks 2001:db8:"),
 		))
 	})
-
-	DescribeTable("Should send the bytes of a file to an administrator",
-		func(line, want string) {
-			Expect(ask(line + "\n" + approved)).To(Equal(want))
-		},
-		Entry("the log", "log", "ok 4\none\n"),
-		Entry("the support file", "support-file", "ok 2\nPK"),
-	)
 
 	DescribeTable("Should give another process the rest of the request",
 		func(line, args string) {
@@ -161,7 +165,10 @@ var _ = Describe("Authorization", func() {
 			"update-file-when-idle", "update --file - --when-idle"),
 		Entry("the update that waits", "update-resume", "update resume"),
 		Entry("the end of a wait", "update-cancel", "update cancel"),
+		Entry("a version that failed", "update-retry", "update retry"),
 		Entry("an undo", "undo", "update undo --yes"),
+		Entry("a move of the data", "move", "service move"),
+		Entry("the end of a move", "move-cancel", "service move --cancel"),
 		Entry("the first password", "setup", "service setup"),
 		Entry("an uninstall", "uninstall", "service uninstall"),
 	)
@@ -171,17 +178,23 @@ var _ = Describe("Authorization", func() {
 			To(HavePrefix("failed to start synnax update: "))
 	})
 
-	It("Should resume an update only for the Core", func() {
-		if os.Geteuid() == 0 {
-			Skip("root can act as the Core")
-		}
-		Expect(host.Install(io.Discard, binary)).To(Succeed())
-		Expect(os.Remove(host.Binary())).To(Succeed())
-		for _, authorization := range []string{"", approved} {
-			Expect(ask("update-resume-when-idle\n" + authorization)).
-				To(Equal("only the Core can ask for this\n"))
-		}
-	})
+	DescribeTable("Should refuse a request of the Core from an administrator",
+		func(line string) {
+			if os.Geteuid() == 0 {
+				Skip("root can act as the Core")
+			}
+			Expect(host.Install(io.Discard, binary)).To(Succeed())
+			Expect(os.Remove(host.Binary())).To(Succeed())
+			for _, authorization := range []string{"", approved} {
+				Expect(ask(line + "\n" + authorization)).
+					To(Equal("only the Core can ask for this\n"))
+			}
+		},
+		Entry("the update that waits, when nothing records", "update-resume-when-idle"),
+		Entry("the update that waits, now", "core-update-resume"),
+		Entry("an update", "core-update 0.64.0"),
+		Entry("an update that waits", "core-update-when-idle 0.64.0"),
+	)
 
 	It("Should stop the Core for the user of the connection", func() {
 		Expect(ask("stop\n" + approved)).To(Equal("ok\n"))
@@ -199,15 +212,15 @@ var _ = Describe("Authorization", func() {
 		},
 		Entry("start under a hold", "start-held"),
 		Entry("stop", "stop"),
-		Entry("restart", "restart"),
 		Entry("change the port", "set port 9091"),
-		Entry("read the log", "log"),
-		Entry("read the support file", "support-file"),
 		Entry("update", "update 0.64.0"),
 		Entry("update from a file", "update-file"),
 		Entry("update now", "update-resume"),
 		Entry("cancel an update", "update-cancel"),
+		Entry("allow a version again", "update-retry"),
 		Entry("undo", "undo"),
+		Entry("move the data", "move"),
+		Entry("cancel a move", "move-cancel"),
 		Entry("set the first password", "setup"),
 		Entry("uninstall", "uninstall"),
 	)
@@ -231,7 +244,7 @@ var _ = Describe("Authorization", func() {
 
 	It("Should tell why an action failed, in one line", func() {
 		actions.Restart = func() error { return errors.New("the Core\ndid not stop") }
-		Expect(ask("restart\n" + approved)).To(Equal("the Core did not stop\n"))
+		Expect(ask("restart\n")).To(Equal("the Core did not stop\n"))
 	})
 
 	Describe("Rule", func() {
@@ -251,7 +264,7 @@ var _ = Describe("Authorization", func() {
 			Expect(value("shared")).To(Equal("false"))
 			Expect(value("timeout")).To(Equal("30"))
 			Expect(value("default-prompt.en")).
-				To(Equal("Synnax Core wants to make a change."))
+				To(Equal("Synnax Core Manager wants to make a change."))
 		})
 
 		It("Should replace a rule that another user added", func() {
@@ -259,7 +272,7 @@ var _ = Describe("Authorization", func() {
 			Expect(host.Install(io.Discard, binary)).To(Succeed())
 			Expect(value("class")).To(Equal("user"))
 			Expect(os.WriteFile(security.rule(), []byte("allow"), 0o600)).To(Succeed())
-			Expect(host.Update()).To(Succeed())
+			Expect(host.Configure()).To(Succeed())
 			Expect(value("class")).To(Equal("user"))
 		})
 

@@ -35,8 +35,8 @@ dispatches every release ([RFC 0058](docs/tech/rfc/0058-release-workflow.md)).
   while the label stays deploys it again. Add it when the PR changes the Console UI or
   needs a live Core to review. Add `preview/devices` too when the review needs the
   Driver with simulated devices and tasks. Such a preview uses twice the memory.
-  `preview/docs`, `preview/foundation`, `preview/landing`, and `preview/portal` do the
-  same for each site on Vercel.
+  `preview/docs`, `preview/landing`, and `preview/portal` do the same for each site on
+  Vercel.
 - A PR never bumps a version. Every manifest carries `0.0.0`, and Release resolves each
   version from Git tags.
 
@@ -67,8 +67,9 @@ A branch that `Agent - Issue` pushes, `agent/issue-*`, waits by the same rule: C
 `Check - Classify`, `CodeQL`, `Preview`, and `Preview - Sites` each fail their first
 job, and so run none of its code, until a maintainer approves the head. Then rerun the
 failed jobs of each run. Each push needs a new approval. The agent's change cannot touch
-`.github/workflows/`, `.github/agents/`, `.github/scripts/`, `.github/actions/`, or
-`infra/agent-cli/`.
+a symlink, a submodule, or a file that runs in CI or steers an agent, such as
+`.github/`, `.sedosaur/`, `.claude/`, or an `AGENTS.md`. `is_protected` in
+`.github/scripts/issue_deliver.py` holds the rule.
 
 A self-hosted runner keeps its disk between jobs, so a fork's pull request runs no job
 on one. It skips the C++ tests, the C++ lint, and the C++ benchmarks. The merge queue
@@ -187,8 +188,9 @@ Add the `agent/start` label to a GitHub issue to start an agent on it. Only a pe
 with write access can start one. Read the issue first, since anyone can file one, and
 the label gives its text to an agent. The agent cannot write to GitHub: a second job
 opens its `review/human` PR, or comments with what stops a fix. Other agents leave that
-PR alone until you read it and add `agent/autofix`. To start another agent, remove the
-label and add it again.
+PR alone until you read it and add `agent/autofix`. The label counts only from a person
+with write access. To start another agent, remove the `agent/start` label and add it
+again.
 
 ## Issue priority
 

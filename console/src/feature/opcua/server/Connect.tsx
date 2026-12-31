@@ -7,10 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/feature/opcua/device/Connect.css";
-
 import { type certificate, type opcua, status, TimeSpan } from "@synnaxlabs/client";
-import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -40,8 +37,7 @@ import {
 import { Security } from "@/feature/opcua/server/Security";
 import { Analytics } from "@/platform/analytics";
 import { Certificate } from "@/platform/certificate";
-import { CSS } from "@/platform/css";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
 
@@ -94,7 +90,10 @@ const { useUpdate: useTrust } = Flux.createUpdate<TrustParams, certificate.Certi
     name: "server certificate",
     verbs: verbs.SAVE,
     update: async ({ client, data: { name, pem } }) =>
-      await client.certificates.create({ name, source: "stored", pem }),
+      await client.certificates.create(
+        { name, source: "stored", pem },
+        { renameIfTaken: true },
+      ),
   },
 );
 
@@ -113,7 +112,7 @@ const Connect = ({
   rack: defaultRack,
   close,
   onBack,
-}: PlatformDevice.ConnectProps) => {
+}: Device.ConnectProps) => {
   const { capture } = Analytics.use();
   const [failure, setFailure] = useState<Failure | null>(null);
 
@@ -166,18 +165,26 @@ const Connect = ({
   });
   const rack = Form.useFieldValue(path.rack, { ctx: form });
   const { update: remove } = PCertificate.useDelete();
+  /** Saves the server with the certificate trusted, or restores its trust. */
+  const saveTrusted = async (certificate: certificate.Key): Promise<boolean> => {
+    const prev = form.get(TRUST).value;
+    form.set(TRUST, { type: "pinned", certificate, unconfirmed: false });
+    if (await saveAsync()) return true;
+    form.set(TRUST, prev);
+    // The failure stays shown on the connection with the restored trust.
+    const restored = form.get(path.connection).value;
+    setFailure((f) => (f == null ? null : { ...f, connection: restored }));
+    return false;
+  };
   const { update: trust } = useTrust({
     afterSuccess: async ({ data }) => {
-      const prev = form.get(TRUST).value;
-      form.set(TRUST, { type: "pinned", certificate: data.key });
-      if (await saveAsync()) return;
-      form.set(TRUST, prev);
-      // The failure stays shown on the connection with the restored trust.
-      const restored = form.get(path.connection).value;
-      setFailure((f) => (f == null ? null : { ...f, connection: restored }));
-      remove(data.key);
+      if (!(await saveTrusted(data.key))) remove(data.key);
     },
   });
+  const handleConfirm = () => {
+    const { value } = form.get(TRUST);
+    if (value.type === "pinned") void saveTrusted(value.certificate);
+  };
   const handleTrust = ({ pem }: CertificateInfo) => {
     // The offer goes away, so a second click cannot save a second certificate.
     setFailure(null);
@@ -193,7 +200,7 @@ const Connect = ({
     rack,
   });
   return (
-    <PlatformDevice.ConnectFrame>
+    <Device.ConnectFrame>
       <Modal.Header icon={<Icon.Logo.OPCUA />}>{HEADER}</Modal.Header>
       <Modal.Body gap="large">
         <Form.Form<typeof formSchema> {...form}>
@@ -209,17 +216,15 @@ const Connect = ({
                 path={path.connection.endpoint}
                 label="Endpoint"
                 padHelpText={false}
-                inputProps={ENDPOINT_INPUT_PROPS}
               />
-              <PlatformDevice.RackField integration={INTEGRATION_KEY} />
-              <Form.Field path={path.connection.auth} label="Login" padHelpText={false}>
-                {renderAuth}
-              </Form.Field>
+              <Device.RackField integration={INTEGRATION_KEY} />
+              <AuthFields />
             </Form.Section>
             <Form.Section title="Security">
               <Security
                 offer={shown?.offer ?? null}
                 onTrust={handleTrust}
+                onConfirm={handleConfirm}
                 rejection={shown?.rejection ?? null}
               />
             </Form.Section>
@@ -245,7 +250,7 @@ const Connect = ({
           </Form.Sections>
         </Form.Form>
       </Modal.Body>
-      <PlatformDevice.ConnectFooter
+      <Device.ConnectFooter
         reason={reason}
         variant={variant}
         message={stat.description}
@@ -253,17 +258,14 @@ const Connect = ({
         onCancel={() => close()}
         onBack={onBack}
       />
-    </PlatformDevice.ConnectFrame>
+    </Device.ConnectFrame>
   );
 };
 
-export const NETWORK: PlatformDevice.Network = { ...DEVICE_NETWORK, Connect };
+export const NETWORK: Device.Network = { ...DEVICE_NETWORK, Connect };
 
 /** Opens the connect form of a new typed OPC UA server, or of the one with the key. */
-export const useConnectModal = PlatformDevice.createConnectModal(
-  Connect,
-  INTEGRATION_KEY,
-);
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
 
 type AuthType = opcua.server.Auth["type"];
 
@@ -273,45 +275,34 @@ const AUTH_DEFAULTS: Record<AuthType, opcua.server.Auth> = {
   certificate: { type: "certificate", certificate: "" },
 };
 
-/** Picks how the Driver logs in, with the fields of that login beside it. */
-const AuthField = ({ value, onChange }: Input.Control<opcua.server.Auth>) => {
-  const name = Form.useFieldValue(path.name);
+/** Picks how the Driver logs in, with the fields of that login under it. */
+const AuthFields = () => {
+  const name = Form.useFieldValue(path.name) || DEVICE_NETWORK.title;
   const rack = Form.useFieldValue(path.rack);
+  const type = Form.useFieldValue(path.connection.auth.type);
   return (
     <>
-      <Select.Buttons<AuthType>
-        value={value.type}
-        onChange={(type: AuthType) => onChange(AUTH_DEFAULTS[type])}
-      >
-        <Select.Item<AuthType> itemKey="anonymous">Anonymous</Select.Item>
-        <Select.Item<AuthType> itemKey="username">User name</Select.Item>
-        <Select.Item<AuthType> itemKey="certificate">Certificate</Select.Item>
-      </Select.Buttons>
-      {value.type === "username" && (
-        <div className={CSS.BE("opc-connect", "login")}>
-          <Form.TextField
-            path={USERNAME.username}
-            label="User name"
-            padHelpText={false}
-          />
-          <Input.Item label="Password" padHelpText={false}>
-            <Secret.Select
-              value={value.password ?? ""}
-              onChange={(password) =>
-                onChange(
-                  password === ""
-                    ? { type: "username", username: value.username }
-                    : { ...value, password },
-                )
-              }
-              defaultName={`${name} password`}
-              rack={rack}
-              allowNone
-            />
-          </Input.Item>
-        </div>
+      <Form.Field path={path.connection.auth} label="Login" padHelpText={false}>
+        {({ value, onChange }) => (
+          <Select.Buttons<AuthType>
+            value={value.type}
+            onChange={(type: AuthType) => onChange(AUTH_DEFAULTS[type])}
+          >
+            <Select.Item<AuthType> itemKey="anonymous">Anonymous</Select.Item>
+            <Select.Item<AuthType> itemKey="username">Username</Select.Item>
+            <Select.Item<AuthType> itemKey="certificate">Certificate</Select.Item>
+          </Select.Buttons>
+        )}
+      </Form.Field>
+      {type === "username" && (
+        <Secret.OptionalPasswordLoginField
+          username={USERNAME.username}
+          password={USERNAME.password}
+          name={name}
+          rack={rack}
+        />
       )}
-      {value.type === "certificate" && (
+      {type === "certificate" && (
         <Certificate.Field
           path={CERTIFICATE_LOGIN.certificate}
           label="User certificate"
@@ -324,8 +315,6 @@ const AuthField = ({ value, onChange }: Input.Control<opcua.server.Auth>) => {
     </>
   );
 };
-
-const renderAuth = Component.renderProp(AuthField);
 
 interface TimeoutFieldProps {
   path: deep.Target<number>;
@@ -360,8 +349,7 @@ const HEADER = ["Device", "Connect", "OPC UA server"];
 const NAME_INPUT_PROPS = {
   level: "h2",
   variant: "text",
+  autoFocus: true,
   placeholder: "Server name",
   "aria-label": "Name",
 } as const;
-
-const ENDPOINT_INPUT_PROPS = { autoFocus: true } as const;

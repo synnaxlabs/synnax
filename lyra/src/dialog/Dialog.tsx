@@ -177,6 +177,7 @@ export const Dialog = ({
     modalPosition,
     trigger,
     pending,
+    openOnFocusOutside,
   } = useInternalContext("Dialog.Dialog");
   const { visible, placed, variant, close } = useContext();
   const modal = variant === "modal";
@@ -230,10 +231,14 @@ export const Dialog = ({
       {...rest}
       {...{ [PORTAL_OWNER_ATTR]: id }}
     >
-      <Shortcut.Area active overlay>
-        <Cancel onCancel={close} />
-        {children}
-      </Shortcut.Area>
+      {openOnFocusOutside ? (
+        children
+      ) : (
+        <Shortcut.Area active overlay>
+          <Cancel onCancel={close} />
+          {children}
+        </Shortcut.Area>
+      )}
     </Flex.Box>
   );
   const target = portalTarget ?? getRootElement();

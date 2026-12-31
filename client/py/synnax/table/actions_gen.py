@@ -29,59 +29,51 @@ class CreatePayload(BaseModel):
 
 
 class AddRowPayload(BaseModel):
-    """Inserts a row with the given key at the given index. Three flows:
+    """Inserts a row with the given key at the given index, which clamps to the end.
+    Each column gets the cell that cells holds under the key of the column, or else a
+    copy of cell_template, so the row always has one cell in each column. A cell whose
+    column is gone is dropped.
 
-    1. User gesture with cell_template against a non-empty table: replicate the template
-    once per existing column. 2. User gesture with cell_template against a fully-empty
-    table: seed a 1x1 grid (one template replica plus one default-sized column). 3. Undo
-    replay of RemoveRow (cell_template is null, cells is non-empty): use cells as-is. If
-    the original RemoveRow had stripped the table down to no columns, the explicit cells
-    trigger the same column-bootstrap as flow 2.
-
-    Derived replica keys come from the template's key with the last four hex digits
-    replaced by the column index. Bootstrapped columns derive their keys from the row's
-    key the same way. Out-of-range indices clamp to the end.
+    The key of a copy is the key of cell_template with the index of the column as its
+    last four hex digits.
     """
 
     index: int = Field(ge=0, le=4294967295)
     key: str = Field(default_factory=lambda: str(uuid4()))
     size: float
-    cells: list[Cell] = Field(default_factory=list)
-    cell_template: Cell | None = None
+    cells: dict[str, Cell] = Field(default_factory=dict)
+    cell_template: Cell
 
 
 class RemoveRowPayload(BaseModel):
-    """Removes the row with the given key and its cells. No-op if no row has the key."""
+    """Removes the row with the given key and its cells. When it is the last frozen row,
+    the row above it becomes the last one. No-op if no row has the key.
+    """
 
     key: str
 
 
 class AddColPayload(BaseModel):
-    """Inserts a column with the given key at the given index. Three flows:
+    """Inserts a column with the given key at the given index, which clamps to the end.
+    Each row gets the cell that cells holds under the key of the row, or else a copy of
+    cell_template, so the column always has one cell in each row. A cell whose row is
+    gone is dropped.
 
-    1. User gesture with cell_template against a non-empty table: replicate the template
-    once per existing row. 2. User gesture with cell_template against a fully-empty
-    table: seed a 1x1 grid (one template replica plus one default-sized row). 3. Undo
-    replay of RemoveCol (cell_template is null, cells is non-empty): use cells as-is. If
-    the original RemoveCol had stripped the table down to no rows, the explicit cells
-    trigger the same row-bootstrap as flow 2.
-
-    Derived replica keys come from the template's key with the last four hex digits
-    replaced by the row index. Bootstrapped rows derive their keys from the column's key
-    the same way. Cells whose index exceeds the row count are dropped. Out-of-range
-    indices clamp to the end of every row's cells list.
+    The key of a copy is the key of cell_template with the index of the row as its last
+    four hex digits.
     """
 
     index: int = Field(ge=0, le=4294967295)
     key: str = Field(default_factory=lambda: str(uuid4()))
     size: float
-    cells: list[Cell] = Field(default_factory=list)
-    cell_template: Cell | None = None
+    cells: dict[str, Cell] = Field(default_factory=dict)
+    cell_template: Cell
 
 
 class RemoveColPayload(BaseModel):
-    """Removes the column with the given key and its cell in every row. No-op if no
-    column has the key.
+    """Removes the column with the given key and its cell in every row. When it is the
+    last frozen column, the one to its left becomes the last one. No-op if no column has
+    the key.
     """
 
     key: str
@@ -103,8 +95,9 @@ class ResizeColPayload(BaseModel):
 
 class MoveRowPayload(BaseModel):
     """Moves the row with the given key so that it ends up at index to, shifting the
-    rows in between by one. The row keeps its size and cells. No-op if no row has the
-    key; to clamps to the last row.
+    rows in between by one. The row keeps its size and cells. A row that moves in among
+    the frozen rows is frozen too, and one that moves out is not. No-op if no row has
+    the key; to clamps to the last row.
     """
 
     key: str
@@ -113,9 +106,9 @@ class MoveRowPayload(BaseModel):
 
 class MoveColPayload(BaseModel):
     """Moves the column with the given key so that it ends up at index to, shifting the
-    columns in between by one. The column keeps its size and its cell in every row.
-    No-op if no column has the key; to clamps to the last column. A row missing a cell
-    at the old or new index is left unchanged.
+    columns in between by one. The column keeps its size and its cell in every row. A
+    column that moves in among the frozen columns is frozen too, and one that moves out
+    is not. No-op if no column has the key; to clamps to the last column.
     """
 
     key: str
@@ -123,8 +116,8 @@ class MoveColPayload(BaseModel):
 
 
 class SetCellPayload(BaseModel):
-    """Replaces the config of the cell with the key cell.key. No-op if no row holds a
-    cell with that key.
+    """Replaces the config of the cell with the key cell.key, and keeps its format.
+    No-op if no row holds a cell with that key.
     """
 
     cell: Cell
@@ -133,7 +126,7 @@ class SetCellPayload(BaseModel):
 class EraseCellsPayload(BaseModel):
     """Erases the cells whose keys are in cells. Any row whose every cell is in the
     selection is removed entirely; same for columns. Cells that survive that row/column
-    removal have their config replaced with the template, keeping their original keys.
+    removal have their config replaced with the template, keeping their keys and format.
     Keys that no row holds are skipped.
     """
 
@@ -141,13 +134,15 @@ class EraseCellsPayload(BaseModel):
     template: CellConfig
 
 
-# Replaces the value at a path in the table's name, group, or project, or in
-# the config of a cell. No-op when no row holds the cell.
+# Replaces the value at a path in the table's name, group, project, gridlines,
+# or frozen row or column, or in the config, fill, borders, alignment, or
+# merge of a cell. No-op when no row holds the cell.
 SetPayload = patch.Set
 
 
-# Removes the table's group or project, or an entry or field in the config of
-# a cell. No-op when no row holds the cell.
+# Removes the table's group, project, gridlines, or frozen row or column, or
+# an entry or field in the config, fill, borders, alignment, or merge of a
+# cell. No-op when no row holds the cell.
 RemovePayload = patch.Remove
 
 

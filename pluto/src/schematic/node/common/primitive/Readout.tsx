@@ -9,10 +9,11 @@
 
 import "@/schematic/node/common/primitive/Readout.css";
 
+import type { channel } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Text } from "@synnaxlabs/lyra/text";
-import type { text } from "@synnaxlabs/x";
-import type { ReactElement, ReactNode, Ref } from "react";
+import type { text, xy } from "@synnaxlabs/x";
+import type { ReactElement, ReactNode, Ref, RefCallback } from "react";
 
 import { CSS } from "@/css";
 
@@ -40,6 +41,22 @@ export interface ReadoutProps {
   units?: string;
   /** valueRef receives the value cell, so a value drawn on the canvas can fit it. */
   valueRef?: Ref<HTMLParagraphElement>;
+}
+
+/** The props of a hook that draws the value of a channel in a readout. */
+export interface UseReadoutProps {
+  nodeKey: string;
+  position?: xy.XY;
+  channel: channel.Key;
+  size: Component.Size;
+  stalenessTimeout?: number;
+}
+
+export interface UseReadoutReturn {
+  stale: boolean;
+  received: boolean;
+  /** valueRef receives the value cell of the readout. */
+  valueRef: RefCallback<HTMLParagraphElement>;
 }
 
 /**

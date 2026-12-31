@@ -13,6 +13,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -22,13 +23,17 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/goback"
-	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/move"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
+	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/x/errors"
+	xos "github.com/synnaxlabs/x/os"
 )
 
 const (
@@ -36,14 +41,16 @@ const (
 	system = "macOS"
 )
 
-// otherComputersNote says what the setting other-computers does on Windows only.
-const otherComputersNote = ""
+// networksNote says what the setting networks does on Windows only.
+const networksNote = ""
 
 // firewallSetter returns nil. The firewall of macOS is off by default, and it lets in
 // signed programs by default.
 func firewallSetter() func(context.Context, bool) (undo func() error, err error) {
 	return nil
 }
+
+const moveExample = `synnax service move "/Volumes/Data/Synnax Core"`
 
 func core() macos.Host { return macos.System() }
 
@@ -61,7 +68,12 @@ func prepareConfig(_ io.Writer, path string) error {
 func tool() manager.Tool { return manager.System(core().Dir()) }
 
 // customize adds the commands that launchd runs.
-func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
+func customize(group, installCmd *cobra.Command, _ ...*cobra.Command) {
+	installCmd.Flags().Bool(
+		flagCopyData,
+		false,
+		"Give the service a copy of the data folder. The old folder does not change",
+	)
 	group.AddCommand(&cobra.Command{
 		Use:    "run",
 		Short:  "Run the Core in this process, for launchd",
@@ -83,11 +95,15 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 				StopTimeout: macos.ExitTimeout - 10*time.Second,
 				Starting:    func() error { return nil },
 				Ready: func(ctx context.Context) error {
-					return errors.Combine(core().Update(), tool().Update(ctx))
+					return errors.Combine(core().Configure(), tool().Update(ctx))
 				},
 				GoBack:   findGoBack,
 				Resume:   func(context.Context) error { return RequestResume() },
 				Describe: describeStatus,
+				Updater: updaterForClients(
+					core().RequestUpdate,
+					core().RequestResumeNow,
+				),
 			})
 		},
 	}, &cobra.Command{
@@ -104,30 +120,18 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 			}
 			return errors.Combine(core().Answer(conn, macos.Actions{
 				StartHeld: func() error { return startAndWait(c.Context(), io.Discard) },
-				Stop: func(administrator string) error {
-					if err := launch.HoldAs(
-						installation.StateDir(),
-						administrator,
-						core(),
-					); err != nil {
+				Stop:      hold,
+				Restart:   func() error { return restart(c.Context(), io.Discard) },
+				Set: func(settings []string) error {
+					changes, err := setting.Parse(settings)
+					if err != nil {
 						return err
 					}
-					return Stop()
+					return changeSettings(c.Context(), io.Discard, changes)
 				},
-				Restart: func() error { return restart(c.Context(), io.Discard) },
-				Set: func(setting, value string) error {
-					return changeSetting(c.Context(), io.Discard, setting, value)
-				},
-				Log:         recentLog,
-				SupportFile: supportFile,
 			}), conn.Close())
 		},
 	})
-}
-
-// readLog returns the end of the log in the file at path, up to limit bytes.
-func readLog(path string, limit int) ([]byte, error) {
-	return installation.ReadLog(path, limit)
 }
 
 // findGoBack returns how an undo of the last update of data can put back its Core.
@@ -136,8 +140,7 @@ func readLog(path string, limit int) ([]byte, error) {
 func findGoBack(ctx context.Context, data string) (*installation.GoBack, error) {
 	return goback.Find(
 		ctx,
-		installation.Installation{Binary: core().Binary()}.Old(),
-		data,
+		installation.Installation{Binary: core().Binary(), Data: data},
 		func(string) bool { return false },
 	)
 }
@@ -166,6 +169,11 @@ func install(ctx context.Context, out io.Writer) error {
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		return errors.Wrap(err, "failed to resolve executable path")
 	}
+	if viper.GetBool(flagCopyData) {
+		if err = copyData(out); err != nil {
+			return err
+		}
+	}
 	if err = resolvePaths(); err != nil {
 		return errors.Wrap(err, "failed to resolve the service paths")
 	}
@@ -182,8 +190,39 @@ func install(ctx context.Context, out io.Writer) error {
 	return installTool(ctx, out, tool())
 }
 
+// copyData copies the data folder in viper into the folder of the service, and gives
+// viper the copy. When the service has a config file, install keeps that file and its
+// data, and copyData only says so.
+func copyData(out io.Writer) error {
+	exists, err := xos.FileExists(ConfigPath())
+	if err != nil {
+		return err
+	}
+	if exists {
+		_, err = fmt.Fprintf(
+			out,
+			"Kept the settings and the data of the earlier install in %s.\n",
+			ConfigDir(),
+		)
+		return err
+	}
+	data, err := core().CopyData(viper.GetString(cmdstart.FlagData))
+	if err != nil {
+		return errors.Wrapf(
+			err,
+			"failed to use the settings in %s",
+			viper.ConfigFileUsed(),
+		)
+	}
+	viper.Set(cmdstart.FlagData, data)
+	return nil
+}
+
 func uninstall(ctx context.Context, out io.Writer) error {
 	if err := requireAdministrator(); err != nil {
+		return err
+	}
+	if err := endMove(ctx); err != nil {
 		return err
 	}
 	return core().Uninstall(ctx, out, tool())
@@ -198,10 +237,20 @@ func start() error {
 	return core().Start()
 }
 
+// requestRestart makes the control job restart the Core, and waits until it serves
+// again.
+func requestRestart(context.Context, io.Writer) error { return core().RequestRestart() }
+
 // RequestResume makes the control job install the update that waits, unless something
 // records. It needs root, and it does not wait for the update, which goes on when this
 // process ends.
 func RequestResume() error { return core().RequestResume() }
+
+// startMove starts the process that does the move that waits.
+func startMove() error { return core().Detach(moveArgs...) }
+
+// resumeMove does the move that waits, in the process of startMove.
+func resumeMove(ctx context.Context) error { return move.Run(ctx, moveConfig()) }
 
 // Stop stops the Core service and waits until the Core exits. It does nothing when the
 // service is not running. The Core starts again when the computer starts.
@@ -225,7 +274,11 @@ func status() (StatusInfo, error) {
 	if err != nil {
 		return StatusInfo{}, err
 	}
-	info := StatusInfo{Installed: installed, State: "Stopped", ConfigPath: ConfigPath()}
+	info := StatusInfo{
+		Installed:  installed,
+		State:      "Stopped",
+		configInfo: readConfigInfo(ConfigPath()),
+	}
 	// launchd has no supported way to ask for the process of a job, so the process that
 	// the Core wrote down counts while it runs.
 	live := false
@@ -240,7 +293,10 @@ func status() (StatusInfo, error) {
 		info.ProcessID = state.Process
 		info.State = phaseText(state.Phase)
 	}
-	if err = info.readFiles(core().StateDir()); err != nil {
+	if info.Copies, err = installation.FindCopies(StateDir()); err != nil {
+		return StatusInfo{}, err
+	}
+	if err = info.readState(core().StateDir()); err != nil {
 		return StatusInfo{}, err
 	}
 	return info, nil

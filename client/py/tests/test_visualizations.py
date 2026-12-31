@@ -66,7 +66,7 @@ KINDS = [
 
 @pytest.fixture
 def project(client: sy.Synnax) -> sy.Project:
-    return client.projects.create(name="Visualization Project")
+    return client.projects.create(name=f"Visualization Project {uuid4()}")
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -88,7 +88,7 @@ class TestClient:
         c = kind.client(client)
         a = c.create(name="Child A", project=project.key)
         b = c.create(name="Child B", project=project.key)
-        other = client.projects.create(name="Other Project")
+        other = client.projects.create(name=f"Other Project {uuid4()}")
         c.create(name="Other", project=other.key)
         retrieved = c.retrieve(projects=[project.key])
         assert {r.key for r in retrieved} == {a.key, b.key}

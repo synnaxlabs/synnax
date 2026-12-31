@@ -584,7 +584,7 @@ var _ = Describe("Writer in concurrent transactions", func() {
 			for range 30 {
 				p := policy.Policy{
 					Role:    custom.Key,
-					Name:    "moving",
+					Name:    uuid.New().String(),
 					Objects: []resource.ID{{Type: "channel", Key: "ch1"}},
 					Actions: []access.Action{access.ActionRetrieve},
 				}
@@ -636,19 +636,20 @@ var _ = Describe("ResolveRolesWith", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		tx = DeferClose(db.OpenTx())
-		held, other = role.Role{Name: "held"}, role.Role{Name: "other"}
+		held = role.Role{Name: uuid.New().String()}
+		other = role.Role{Name: uuid.New().String()}
 		rw := roleSvc.NewWriter(tx, true)
 		Expect(rw.Create(ctx, &held)).To(Succeed())
 		Expect(rw.Create(ctx, &other)).To(Succeed())
 		heldPolicy = policy.Policy{
 			Role:    held.Key,
-			Name:    "held-policy",
+			Name:    uuid.New().String(),
 			Objects: []resource.ID{{Type: resource.TypeChannel}},
 			Actions: []access.Action{access.ActionRetrieve},
 		}
 		otherP = policy.Policy{
 			Role:    other.Key,
-			Name:    "other-policy",
+			Name:    uuid.New().String(),
 			Objects: []resource.ID{{Type: resource.TypeChannel}},
 			Actions: []access.Action{access.ActionRetrieve},
 		}

@@ -140,6 +140,6 @@ var _ = Describe("Handler", func() {
 		Expect(grpcicd.NewICDCreateServiceClient(conn).Exec(
 			ctx,
 			&grpcicd.CreateRequest{Icds: []*icdpb.ICD{{Key: "not-a-uuid"}}},
-		)).Error().To(MatchError(ContainSubstring("invalid uuid")))
+		)).Error().To(MatchError(ContainSubstring(`"path":["icds"`)))
 	})
 })

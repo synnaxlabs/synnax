@@ -108,7 +108,7 @@ func (u *UnaryClient[RQ, RQT, RS, RST]) Send(
 	_, err = u.MiddlewareCollector.Exec(
 		freighter.Context{
 			Context:  ctx,
-			Target:   address.Newf("%s.%s", target, u.ServiceDesc.ServiceName),
+			Target:   target + "." + address.Address(u.ServiceDesc.ServiceName),
 			Role:     freighter.RoleClient,
 			Protocol: "grpc",
 			Params:   make(freighter.Params),

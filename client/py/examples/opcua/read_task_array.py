@@ -145,3 +145,6 @@ except KeyboardInterrupt:
 finally:
     # Ensure cursor is always shown even if something goes wrong
     print("\033[?25h", end="", flush=True)
+
+# Task names are unique, so delete the task to let the example start again.
+client.tasks.delete(tsk.key)

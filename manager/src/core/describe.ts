@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { installation } from "@synnaxlabs/client";
+import { installation } from "@synnaxlabs/client/installation/internal";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { type TimeStamp, url } from "@synnaxlabs/x";
+import { strings, type TimeStamp, url } from "@synnaxlabs/x";
 
-import { startSentence, toSentence } from "@/core/sentence";
+import { isMoving } from "@/core/move";
 import {
   type Condition,
   isDiskFull,
@@ -20,9 +20,14 @@ import {
 } from "@/core/snapshot";
 
 /** @returns the host and port that a person types to reach the Core. */
-export const formatAddress = ({ host, port, loopback }: installation.Address): string =>
+export const formatAddress = ({
+  host,
+  networkHost,
+  port,
+  loopback,
+}: installation.Address): string =>
   // Another computer cannot use the address, so it must not look like it can.
-  url.formatAddress(loopback ? "localhost" : host, port);
+  url.formatAddress(loopback ? "localhost" : (networkHost ?? host), port);
 
 // The tooltip of the icon has the same words, in `src-tauri/src/tray.rs`.
 const TITLES: Record<Condition, string> = {
@@ -30,6 +35,7 @@ const TITLES: Record<Condition, string> = {
   starting: "Starting",
   stopping: "Stopping",
   updating: "Updating",
+  moving: "Moving data",
   held: "Stopped",
   stopped: "Stopped",
   crashed: "Stopped by itself",
@@ -42,6 +48,7 @@ const VARIANTS: Record<Condition, Status.Variant> = {
   starting: "loading",
   stopping: "loading",
   updating: "loading",
+  moving: "loading",
   held: "warning",
   stopped: "warning",
   crashed: "error",
@@ -55,6 +62,7 @@ const STEPS: Record<installation.Step, string> = {
   services: "Loading channels and users",
   port: "Opening its port",
   driver: "Starting the Driver",
+  serve: "Serving clients",
 };
 
 interface Reason {
@@ -90,11 +98,16 @@ const describeCause = (cause: installation.Cause, retry: string): Reason => {
         reason: "Another program is using its data",
         detail: `Another program is using its data, often a second Core in a terminal. Close it, then ${retry}.`,
       };
+    case "data_missing":
+      return {
+        reason: "Its data folder is not there",
+        detail: `The folder with its data is not there. Connect the disk that holds it, then ${retry}.`,
+      };
     case "data_refused":
       // The message of this cause already says what to do.
       return {
         reason: "This version can't open its data",
-        detail: toSentence(cause.message),
+        detail: strings.completeSentence(cause.message),
       };
     case "config_invalid":
       return {
@@ -116,7 +129,7 @@ const describeCause = (cause: installation.Cause, retry: string): Reason => {
       };
     case "other":
       return {
-        reason: startSentence(cause.message),
+        reason: strings.startSentence(cause.message),
         detail: `The Core ended with an error. To continue, ${retry}. If the error comes back, send it to your administrator.`,
         error: cause.message,
       };
@@ -162,6 +175,9 @@ const describeReason = (snapshot: Snapshot): Reason => {
     case "updating":
       if (update != null) return describeUpdate(update);
       return { reason: "This can take a moment", detail: "This can take a moment" };
+    case "moving":
+      // The panel shows the progress instead of a reason.
+      return { reason: "", detail: "Nothing records during this part of the move." };
     case "held": {
       const who = hold == null ? "An administrator" : `\`${hold.user}\``;
       const when = hold == null ? "" : `, ${formatTime(hold.created)}`;
@@ -173,23 +189,24 @@ const describeReason = (snapshot: Snapshot): Reason => {
     case "stopped":
       return {
         reason: "Nothing is recording",
-        detail: "Nothing records until someone starts the Core.",
+        detail: isMoving(snapshot)
+          ? "Nothing records until someone starts the Core or its data has moved."
+          : "Nothing records until someone starts the Core.",
       };
     case "crashed": {
-      const { reason, detail, error } =
+      const described =
         state?.cause == null
           ? {
               reason: "No cause was found",
               detail:
                 "Start the Core again. If it stops again, tell your administrator.",
-              error: undefined,
             }
           : describeCause(state.cause, "start the Core");
       const since =
         state == null
           ? ""
           : `Nothing has recorded since ${formatTime(state.updated)}. `;
-      return { reason, detail: `${since}${detail}`, error };
+      return { ...described, detail: `${since}${described.detail}` };
     }
     case "failed":
       if (state?.cause != null) return describeCause(state.cause, "try again");
@@ -235,3 +252,7 @@ export const describe = (snapshot: Snapshot): Description => {
     ...describeReason(snapshot),
   };
 };
+
+/** @returns the name of the Core with its version, once the Core wrote one. */
+export const formatName = (state: Snapshot["state"]): string =>
+  state == null ? "Synnax Core" : `Synnax Core ${state.version}`;

@@ -39,7 +39,7 @@ var _ = Describe("Writes on a full disk", func() {
 		keys channel.Keys
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = openTestDB(ctx, fs.NewMem())
+		db = mustOpenDBOnFS(ctx, fs.NewMem())
 		keys = make(channel.Keys, 0, 2)
 		for range 2 {
 			key := GenerateChannelKey()
@@ -152,8 +152,10 @@ var _ = Describe("Writes on a full disk", func() {
 				transfers.Add(int64(len(u.Transfers)))
 			}))
 			seen := make(set.Set[telem.Alignment])
-			for second := telem.TimeStamp(10); second < 19; second++ {
-				db.full.Store(second >= 13 && second < 16)
+			for second := telem.TimeStamp(10); second < 22; second++ {
+				db.full.Store(
+					second >= 13 && second < 16 || second >= 18 && second < 20,
+				)
 				Expect(write(waiting, second)).To(BeFalse())
 				Expect(write(w, second)).To(BeTrue())
 				values, at := streamed(ctx)
@@ -166,7 +168,7 @@ var _ = Describe("Writes on a full disk", func() {
 				}
 			}
 			Expect(transfers.Load()).To(BeZero())
-			Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 16, 17, 18}))
+			Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 16, 17, 20, 21}))
 		},
 		Entry("with auto commit", func(cfg *writer.Config) {
 			cfg.EnableAutoCommit = new(true)
@@ -224,7 +226,7 @@ var _ = Describe("Writes on a full disk", func() {
 	DescribeTable("Should keep the samples from before the disk fills through a crash",
 		func(ctx SpecContext, autoCommit bool) {
 			disk := MustSucceed(fault.New(fault.Config{}))
-			db = openTestDB(ctx, disk)
+			db = mustOpenDBOnFS(ctx, disk)
 			key := GenerateChannelKey()
 			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 				Key:      key,
@@ -246,14 +248,15 @@ var _ = Describe("Writes on a full disk", func() {
 			}
 			Eventually(func() []int64 {
 				image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-				return openTestDB(ctx, image).values(ctx, telem.TimeRangeMax, key)
+				return mustOpenDBOnFS(ctx, image).values(ctx, telem.TimeRangeMax, key)
 			}).Should(Equal([]int64{10, 11}))
 		},
 		Entry("with auto commit", true),
 		Entry("with explicit commits", false),
 	)
 
-	DescribeTable("Should say at the next commit alone that a write was not saved",
+	DescribeTable(
+		"Should say only at the write and at the next commit that it was not saved",
 		func(ctx SpecContext, withVirtual bool) {
 			cfg := controlConfig("task", 200, keys...)
 			if withVirtual {
@@ -278,8 +281,12 @@ var _ = Describe("Writes on a full disk", func() {
 							telem.NewSeriesV(int64(second)),
 						},
 					),
-				}).Unsaved).To(BeFalse())
+				}).Unsaved).To(Equal(second == 12 || second == 13))
 				streamed(ctx)
+				Expect(exec(writer.Request{
+					Command: writer.CommandSetAuthority,
+					Config:  writer.Config{Authorities: []control.Authority{200}},
+				}).Unsaved).To(BeFalse())
 				if second%2 == 0 {
 					continue
 				}
@@ -290,6 +297,24 @@ var _ = Describe("Writes on a full disk", func() {
 		},
 		Entry("of stored channels", false),
 		Entry("of stored and virtual channels", true),
+	)
+
+	DescribeTable("Should say on the writer whether the last write was not saved",
+		func(ctx SpecContext, sync bool) {
+			cfg := controlConfig("task", 200, keys...)
+			cfg.EnableAutoCommit, cfg.Sync = new(true), new(sync)
+			w := MustOpen(db.svc.Open(ctx, cfg))
+			Expect(w.Unsaved()).To(BeFalse())
+			for second := telem.TimeStamp(10); second < 15; second++ {
+				full := second == 11 || second == 12
+				db.full.Store(full)
+				Expect(write(w, second)).To(BeTrue())
+				streamed(ctx)
+				Expect(w.Unsaved()).To(Equal(full && sync))
+			}
+		},
+		Entry("with sync", true),
+		Entry("without sync", false),
 	)
 
 	It("Should not say that a write was not saved when it lacked control", func(
@@ -308,7 +333,10 @@ var _ = Describe("Writes on a full disk", func() {
 					telem.NewSeriesV[int64](10),
 				},
 			),
-		}).Authorized).To(BeFalse())
+		})).To(And(
+			HaveField("Authorized", false),
+			HaveField("Unsaved", false),
+		))
 		Expect(send(writer.Request{Command: writer.CommandCommit}).Unsaved).
 			To(BeFalse())
 	})
@@ -323,7 +351,10 @@ var _ = Describe("Writes on a full disk", func() {
 			Expect(send(writer.Request{
 				Command: writer.CommandWrite,
 				Frame:   frame.NewUnary(virtual, telem.NewSeriesV[int64](10)),
-			}).Authorized).To(BeTrue())
+			})).To(And(
+				HaveField("Authorized", true),
+				HaveField("Unsaved", false),
+			))
 			Expect(send(writer.Request{Command: writer.CommandCommit}).Unsaved).
 				To(BeFalse())
 		})
@@ -400,7 +431,7 @@ var _ = Describe("Writes on a full disk", func() {
 	DescribeTable("Should store again once a delete of most of the open file of the "+
 		"writer gave its space back", func(ctx SpecContext, writes bool) {
 		mem := fs.NewMem()
-		db = openTestDB(ctx, mem)
+		db = mustOpenDBOnFS(ctx, mem)
 		key := db.createStored(ctx, telem.Int64T)
 		keys = channel.Keys{channel.Key(key)}
 		cfg := controlConfig("task", 200, keys...)

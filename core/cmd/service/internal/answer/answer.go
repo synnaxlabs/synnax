@@ -55,12 +55,43 @@ func Write(w io.Writer, data []byte, result error) error {
 // Read reads the answer of a command that returns no data from r. It returns nil when
 // the command succeeded, and why the command failed otherwise.
 func Read(r io.Reader) error {
-	line, err := bufio.NewReader(io.LimitReader(r, maxSize)).ReadString('\n')
+	line, err := readLine(bufio.NewReader(io.LimitReader(r, maxSize)))
 	if err != nil {
-		return errors.Wrap(err, "the Core service gave no answer")
+		return err
 	}
-	if line = strings.TrimSuffix(line, "\n"); line != ok {
+	if line != ok {
 		return errors.New(line)
 	}
 	return nil
+}
+
+// ReadID reads the answer of a command that returns the ID of a process as its data
+// from r. It returns why the command failed when it did.
+func ReadID(r io.Reader) (uint32, error) {
+	in := bufio.NewReader(io.LimitReader(r, maxSize))
+	line, err := readLine(in)
+	if err != nil {
+		return 0, err
+	}
+	size, hasData := strings.CutPrefix(line, ok+" ")
+	if !hasData {
+		return 0, errors.New(line)
+	}
+	data, err := io.ReadAll(in)
+	if err != nil {
+		return 0, errors.Wrap(err, "the Core service gave no process")
+	}
+	id, err := strconv.ParseUint(string(data), 10, 32)
+	if err != nil || size != strconv.Itoa(len(data)) {
+		return 0, errors.New("the Core service gave no process")
+	}
+	return uint32(id), nil
+}
+
+func readLine(r *bufio.Reader) (string, error) {
+	line, err := r.ReadString('\n')
+	if err != nil {
+		return "", errors.Wrap(err, "the Core service gave no answer")
+	}
+	return strings.TrimSuffix(line, "\n"), nil
 }

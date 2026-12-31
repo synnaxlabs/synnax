@@ -113,8 +113,10 @@ class DriverNIDigitalWrite(Latency):
                 while (sy.Timestamp.now() - start_time) < sy.TimeSpan.SECOND * 3:
                     cmd_state = not cmd_state
 
-                    ctrl[do_1_cmd.key] = int(cmd_state)
+                    # The state can come back before the next line of this loop, so
+                    # take the time before the command.
                     write_time = sy.Timestamp.now()
+                    ctrl[do_1_cmd.key] = int(cmd_state)
 
                     ctrl.wait_until(
                         _equals(do_1_state.key, int(cmd_state)),

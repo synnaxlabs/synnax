@@ -9,7 +9,7 @@
 
 import { query, schematic } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Access, Diagram, Schematic as Base, Viewport } from "@synnaxlabs/pluto";
+import { Access, Diagram, Schematic, Viewport } from "@synnaxlabs/pluto";
 
 import { Selectable } from "@/feature/schematic/Selectable";
 import { Panel } from "@/platform/panel";
@@ -42,28 +42,31 @@ const TAB = {
   iconKey: "schematic",
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Name: Panel.createEditableTabName(
-    { useEnsure: Base.useEnsure, useName: Base.useName, useRename: Base.useRename },
+    {
+      useEnsure: Schematic.useEnsure,
+      useName: Schematic.useName,
+      useRename: Schematic.useRename,
+    },
     <Icon.Schematic />,
   ),
-  restore: async ({ client, project, resource }) => {
+  restore: async ({ client, resource }) => {
     const corpse = query.requireCorpse(
       client.schematics.watch(resource.key).getCached(),
     );
-    // A restored record comes back in the project, as its group may be gone.
-    await client.schematics.create({
-      ...corpse,
-      project,
-      group: undefined,
-    });
+    // A restored record comes back outside its group, which may be gone.
+    await client.schematics.create(
+      { ...corpse, group: undefined },
+      { renameIfTaken: true },
+    );
   },
+  retrieveProject: async ({ client, key }) =>
+    (await client.schematics.retrieve({ key })).project,
   // Only these hooks, so the bundler can drop the rest of the namespace.
-  Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),
+  Guard: Panel.createGuard({ useTombstone: Schematic.useTombstone }),
   gestures: ({ state, client, key }) =>
     Diagram.describeGestures({
       gestures:
-        Viewport.DEFAULT_GESTURES[
-          Session.Schematic.selectViewport({ state, key }).mode
-        ],
+        Viewport.DEFAULT_GESTURES[Session.Schematic.selectViewportMode({ state, key })],
       editable:
         Session.Schematic.selectEditable({ state, key }) &&
         Access.updateGranted({ client, id: schematic.resourceID(key) }),

@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -56,12 +57,16 @@ var _ = Describe("Files", func() {
 			Expect(state.Process).To(BeEquivalentTo(12))
 		})
 
-		It("Should keep the form that the management tool reads", func() {
-			sample := MustSucceed(os.ReadFile("../../testdata/manager/state.json"))
-			put("core.json", string(sample))
-			state := MustSucceed(installation.ReadState(dir))
-			Expect(json.Marshal(state)).To(MatchJSON(sample))
-		})
+		DescribeTable("Should keep the form that the management tool reads",
+			func(name string) {
+				sample := readSample(name)
+				put("core.json", string(sample))
+				state := MustSucceed(installation.ReadState(dir))
+				Expect(json.Marshal(state)).To(MatchJSON(sample))
+			},
+			Entry("a Core that serves", "state.json"),
+			Entry("a Core that failed", "state_failed.json"),
+		)
 
 		It("Should fail on a file that is not JSON", func() {
 			put("core.json", "{")
@@ -74,6 +79,38 @@ var _ = Describe("Files", func() {
 			put("core.json", `{"phase": "paused", "step": "driver"}`)
 			Expect(installation.ReadState(dir)).Error().
 				To(MatchError(validate.ErrValidation))
+		})
+	})
+
+	Describe("WriteConsoleUpdates", func() {
+		It("Should change the last state of a Core that does not run", func() {
+			put("core.json", string(readSample("state_failed.json")))
+			before := MustSucceed(installation.ReadState(dir))
+			Expect(before.ConsoleUpdates).To(BeFalse())
+			Expect(installation.WriteConsoleUpdates(dir, true)).To(Succeed())
+			before.ConsoleUpdates = true
+			Expect(installation.ReadState(dir)).To(Equal(before))
+		})
+
+		It("Should leave the state of a Core that runs to that Core", func() {
+			r := MustSucceed(installation.OpenReporter(
+				installation.ReporterConfig{Dir: dir, Version: "0.63.0"},
+			))
+			DeferCleanup(func() { r.Close(nil) })
+			Expect(installation.WriteConsoleUpdates(dir, true)).To(Succeed())
+			Expect(installation.ReadState(dir)).
+				To(HaveField("ConsoleUpdates", BeFalse()))
+		})
+
+		It("Should write no state when no Core wrote one", func() {
+			Expect(installation.WriteConsoleUpdates(dir, true)).To(Succeed())
+			Expect(installation.ReadState(dir)).To(BeNil())
+		})
+
+		It("Should fail on a state that it cannot read", func() {
+			put("core.json", "{")
+			Expect(installation.WriteConsoleUpdates(dir, true)).
+				To(MatchError(HavePrefix("failed to read ")))
 		})
 	})
 
@@ -168,11 +205,39 @@ var _ = Describe("Files", func() {
 				To(HaveValue(Equal("disk full")))
 		})
 
-		It("Should keep the form that the management tool reads", func() {
-			sample := MustSucceed(os.ReadFile("../../testdata/manager/update.json"))
-			put("update.json", string(sample))
-			read := MustSucceed(installation.ReadUpdate(dir))
-			Expect(json.Marshal(read)).To(MatchJSON(sample))
+		DescribeTable("Should keep the form that the management tool reads",
+			func(name string) {
+				sample := readSample(name)
+				put("update.json", string(sample))
+				read := MustSucceed(installation.ReadUpdate(dir))
+				Expect(json.Marshal(read)).To(MatchJSON(sample))
+			},
+			Entry("an update that goes on", "update.json"),
+			Entry("an update that the Core refuses", "update_refused.json"),
+		)
+
+		It("Should find no update in a new folder", func() {
+			Expect(installation.CheckUpdate(dir)).To(Succeed())
+		})
+
+		DescribeTable("Should find an update that goes on",
+			func(phase installation.UpdatePhase, matcher types.GomegaMatcher) {
+				working := update
+				working.Phase = phase
+				Expect(installation.WriteUpdate(dir, working)).To(Succeed())
+				Expect(installation.CheckUpdate(dir)).To(matcher)
+			},
+			Entry("one that waits", installation.UpdatePhaseWaiting, Succeed()),
+			Entry("one that works", installation.UpdatePhaseRunning, MatchError(
+				"an update or an undo of the Core is in progress",
+			)),
+			Entry("one that is done", installation.UpdatePhaseDone, Succeed()),
+			Entry("one that failed", installation.UpdatePhaseFailed, Succeed()),
+		)
+
+		It("Should not count an updater that ended", func() {
+			put("update.json", string(readSample("update.json")))
+			Expect(installation.CheckUpdate(dir)).To(Succeed())
 		})
 
 		It("Should reject an update with no phase", func() {

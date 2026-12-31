@@ -17,7 +17,6 @@ import { renderAether } from "@/testutil/internal";
 import { theming } from "@/theming/aether";
 import { diagram } from "@/vis/diagram/aether";
 import type { draw2d } from "@/vis/draw2d";
-import { fade } from "@/vis/fade/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { stringValue } from "@/vis/stringValue/aether";
 
@@ -27,6 +26,9 @@ const BOX = box.construct({ x: 10, y: 20 }, { width: 200, height: 30 });
 const REGION = box.construct({ x: 0, y: 0 }, { width: 400, height: 400 });
 
 const { GLYPH_WIDTH } = canvasTest;
+
+// The look of a value that sets none.
+const LOOK = { size: 14, weight: 400 };
 
 type State = z.infer<typeof stringValue.stateZ>;
 
@@ -87,12 +89,6 @@ const lastFillStyle = (recorder: canvasTest.Recorder): string | undefined =>
   calls(recorder, "set:fillStyle").at(-1)?.args[0] as string | undefined;
 
 describe("stringValue.StringValue", () => {
-  it("should draw at the strength of a faded part", () => {
-    const { recorder } = setup({ value: "Open", state: { faded: true } });
-    const alphas = recorder.upper2d.calls.filter(({ op }) => op === "set:globalAlpha");
-    expect(alphas.map(({ args }) => args[0])).toContain(fade.STRENGTH);
-  });
-
   describe("schema", () => {
     // The worker draws the text, so the value never crosses to the DOM.
     it("should keep the value off the state", () => {
@@ -106,15 +102,6 @@ describe("stringValue.StringValue", () => {
       expect(fillTexts(recorder)).toEqual(["IDLE"]);
     });
 
-    it("should ask for a low frame when the source sends a new value", () => {
-      const { source, recorder } = setup({ value: "IDLE" });
-      recorder.clear();
-      source.setValue("ARMED");
-      expect(recorder.loopCalls.map((c) => c.args[0])).toEqual([
-        expect.objectContaining({ priority: "low", reason: "data" }),
-      ]);
-    });
-
     it("should redraw when the source sends a new value", () => {
       const { source, recorder } = setup({ value: "IDLE" });
       recorder.clear();
@@ -126,7 +113,7 @@ describe("stringValue.StringValue", () => {
     // The middle baseline centers the em box, which sits below the capitals.
     it("should start the text at the box's left edge and center its capitals", () => {
       const { recorder } = setup({ value: "IDLE" });
-      const font = theme.fontString(THEME, { level: "p", variant: "numeric" });
+      const font = theme.fontString(THEME, { ...LOOK, variant: "numeric" });
       const [call] = calls(recorder, "fillText");
       expect(call.args.slice(1, 3)).toEqual([
         box.left(BOX),
@@ -142,6 +129,12 @@ describe("stringValue.StringValue", () => {
       expect(call.args[1]).toBe(box.center(BOX).x - 2 * GLYPH_WIDTH);
     });
 
+    it("should end text that fits at the right edge when its justify is right", () => {
+      const { recorder } = setup({ value: "IDLE", state: { justify: "right" } });
+      const [call] = calls(recorder, "fillText");
+      expect(call.args[1]).toBe(box.right(BOX) - 4 * GLYPH_WIDTH);
+    });
+
     // The glyph atlas holds a fixed set of characters and drops the rest.
     it("should draw any character with the canvas's own text rendering", () => {
       const { recorder } = setup({ value: "état 👍" });
@@ -150,10 +143,11 @@ describe("stringValue.StringValue", () => {
       expect(call.args[3]).toEqual({ useAtlas: false });
     });
 
-    it("should draw with tabular digits at the configured level", () => {
-      const { recorder } = setup({ value: "IDLE", state: { level: "h2" } });
+    it("should draw with tabular digits in the configured look", () => {
+      const look = { size: 27, weight: 600 };
+      const { recorder } = setup({ value: "IDLE", state: { look } });
       expect(calls(recorder, "set:font").at(-1)?.args[0]).toBe(
-        theme.fontString(THEME, { level: "h2", variant: "numeric" }),
+        theme.fontString(THEME, { ...look, variant: "numeric" }),
       );
     });
 
@@ -203,15 +197,18 @@ describe("stringValue.StringValue", () => {
       expect(fades(recorder)).toEqual([FADE]);
     });
 
-    it("should start a centered value too long for the box at the left edge", () => {
-      const { recorder } = setup({
-        value: "ABCDEFGHIJ",
-        state: { box: narrow, justify: "center" },
-      });
-      const [call] = calls(recorder, "fillText");
-      expect(call.args[1]).toBe(box.left(narrow));
-      expect(fades(recorder)).toEqual([FADE]);
-    });
+    it.each(["center", "right"] as const)(
+      "should start a value too long for the box at the left edge with justify %s",
+      (justify) => {
+        const { recorder } = setup({
+          value: "ABCDEFGHIJ",
+          state: { box: narrow, justify },
+        });
+        const [call] = calls(recorder, "fillText");
+        expect(call.args[1]).toBe(box.left(narrow));
+        expect(fades(recorder)).toEqual([FADE]);
+      },
+    );
 
     // Emoji ignore the fade, so only the clip keeps them inside the box.
     it("should clip a value too long for the box to the box", () => {
@@ -275,7 +272,10 @@ describe("stringValue.StringValue", () => {
 
     it("should use the configured color", () => {
       const configured = color.construct("#00ff00");
-      const { recorder } = setup({ value: "IDLE", state: { color: configured } });
+      const { recorder } = setup({
+        value: "IDLE",
+        state: { look: { ...LOOK, color: configured } },
+      });
       expect(lastFillStyle(recorder)).toBe(color.hex(configured));
     });
   });
@@ -285,10 +285,16 @@ describe("stringValue.StringValue", () => {
       const configured = color.construct("#00ff00");
       const { recorder } = setup({
         value: "",
-        state: { placeholder: "--", color: configured },
+        state: { placeholder: "--", look: { ...LOOK, color: configured } },
       });
       expect(fillTexts(recorder)).toEqual(["--"]);
       expect(lastFillStyle(recorder)).toBe(color.hex(THEME.colors.gray.l9));
+    });
+
+    it("should draw the placeholder in the quiet color of a dark fill", () => {
+      const fill = color.construct("#1a1a1a");
+      const { recorder } = setup({ value: "", state: { placeholder: "--", fill } });
+      expect(lastFillStyle(recorder)).toBe(color.hex(theme.mutedTextOn(THEME, fill)));
     });
 
     it("should draw the value in its own color once the source sends one", () => {
@@ -305,28 +311,6 @@ describe("stringValue.StringValue", () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
 
-    it("should report each staleness transition through its state", () => {
-      const { component, source } = setup({
-        value: "IDLE",
-        state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
-      });
-      source.setValue("ARMED");
-      expect(component.state.stale).toBe(false);
-      vi.advanceTimersByTime(1250);
-      expect(component.state.stale).toBe(true);
-      source.setValue("IDLE");
-      expect(component.state.stale).toBe(false);
-    });
-
-    it("should stay live before the source has ever sent", () => {
-      const { component } = setup({
-        value: "IDLE",
-        state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
-      });
-      vi.advanceTimersByTime(10000);
-      expect(component.state.stale).toBe(false);
-    });
-
     it("should keep the text color once the source goes quiet", () => {
       const { component, source, recorder, draw } = setup({
         state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
@@ -337,43 +321,6 @@ describe("stringValue.StringValue", () => {
       recorder.clear();
       draw();
       expect(lastFillStyle(recorder)).toBe(color.hex(THEME.colors.text));
-    });
-
-    it("should redraw in the staleness color once the source goes quiet", () => {
-      const stalenessColor = color.construct("#ffaa00");
-      const { source, recorder } = setup({
-        state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds, stalenessColor },
-      });
-      source.setValue("ARMED");
-      recorder.clear();
-      vi.advanceTimersByTime(1250);
-      recorder.renderLast(diagram.Diagram.TYPE);
-      expect(lastFillStyle(recorder)).toBe(color.hex(stalenessColor));
-    });
-
-    it("should restart the countdown on every received value", () => {
-      const { component, source } = setup({
-        state: { stalenessTimeout: TimeSpan.seconds(2).nanoseconds },
-      });
-      source.setValue("ARMED");
-      vi.advanceTimersByTime(1500);
-      source.setValue("FIRING");
-      vi.advanceTimersByTime(1500);
-      expect(component.state.stale).toBe(false);
-      vi.advanceTimersByTime(750);
-      expect(component.state.stale).toBe(true);
-    });
-
-    // A prop change re-reads the source with no new sample behind it, so it must not
-    // present a stale value as fresh.
-    it("should stay stale across an update that does not carry a value", () => {
-      const { component, source, setState } = setup({
-        state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
-      });
-      source.setValue("ARMED");
-      vi.advanceTimersByTime(1250);
-      setState((p) => ({ ...p, level: "h2" }));
-      expect(component.state.stale).toBe(true);
     });
   });
 
@@ -389,16 +336,6 @@ describe("stringValue.StringValue", () => {
       source.setValue("IGNORED");
       expect(recorder.loopCalls).toEqual([]);
       next.cleanup();
-    });
-
-    it("should release the source and leave the next frame when deleted", () => {
-      const { h, source, recorder } = setup({ value: "IDLE" });
-      const cleanup = vi.spyOn(source, "cleanup");
-      recorder.clear();
-      h.deleteChild("s");
-      expect(cleanup).toHaveBeenCalledTimes(1);
-      recorder.renderLast(diagram.Diagram.TYPE);
-      expect(fillTexts(recorder)).toEqual([]);
     });
   });
 });

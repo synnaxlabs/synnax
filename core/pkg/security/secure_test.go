@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
@@ -24,7 +25,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -56,19 +56,13 @@ var _ = Describe("Key exchange", func() {
 		if mode == security.KeyExchangeCNSA2 {
 			DeferCleanup(resetTLS13Suites)
 		}
-		var core zapcore.Core
-		core, logs = observer.New(zapcore.DebugLevel)
-		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-			ZapLogger: zap.New(core),
-		}))
+		var ins alamos.Instrumentation
+		ins, logs = ObservedInstrumentation(zapcore.DebugLevel)
 		prov := MustSucceed(security.NewProvider(security.ProviderConfig{
-			FS: certFS,
-			Instrumentation: alamos.New(
-				"security",
-				alamos.WithLogger(logger),
-			),
-			Insecure:    new(false),
-			KeyExchange: mode,
+			FS:              certFS,
+			Instrumentation: ins,
+			Insecure:        new(false),
+			KeyExchange:     mode,
 		}))
 		src := MustSucceed(file.NewSource(certFS, nodeCertPath, nodeKeyPath))
 		return prov.TLSConfigFor(src)

@@ -18,21 +18,14 @@
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/json/value.h"
 
 namespace x::json {
 /// @brief Converts a google::protobuf::Struct to json.
 /// @param pb The protobuf Struct to convert.
 /// @returns A pair containing the JSON and an error if one occurred.
 inline std::pair<json, errors::Error> from_struct(const google::protobuf::Struct &pb) {
-    std::string json_str;
-    const auto status = google::protobuf::util::MessageToJsonString(pb, &json_str);
-    if (!status.ok())
-        return {{}, errors::Error(errors::VALIDATION, std::string(status.message()))};
-    try {
-        return {nlohmann::json::parse(json_str), errors::NIL};
-    } catch (const nlohmann::json::parse_error &e) {
-        return {{}, errors::Error(errors::VALIDATION, e.what())};
-    }
+    return from_message(pb);
 }
 
 /// @brief Converts json to a google::protobuf::Struct, setting it on

@@ -13,7 +13,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from freighter import FileTransport, RequestTooLarge, UnaryClient
-from synnax import group as group_, resource
+from synnax import group as group_, project as project_, resource
 from synnax.channel import types_gen as channel
 from synnax.exceptions import TooLargeError, ValidationError, _too_large
 from synnax.impact.types_gen import (
@@ -31,6 +31,8 @@ from synnax.impact.types_gen import (
     MoveChannelsResponse,
     MoveGroupsChange,
     MoveGroupsResponse,
+    MoveToTierChange,
+    MoveToTierResponse,
     Plan,
     PlanRequest,
     RenameChannelChange,
@@ -71,6 +73,9 @@ class ImportChange(BaseModel):
             file holds no name.
         parent: Is the record to create the imported record under.
         group: Is the group to put the imported record in.
+        rename_if_taken: Is whether a record whose name is taken gets the first free
+            number, such as ``"Overview (1)"``. When False, a taken name fails the
+            import.
     """
 
     type: Literal["import"] = "import"
@@ -78,6 +83,7 @@ class ImportChange(BaseModel):
     filename: str
     parent: resource.ID | None = None
     group: group_.Key | None = None
+    rename_if_taken: bool = False
 
 
 def _wire_picks(picks: list[Pick] | None) -> dict[str, Effect]:
@@ -154,21 +160,50 @@ def move_groups(
     return MoveGroupsChange(groups=keys, parent=parent)
 
 
+def move_to_tier(
+    *,
+    channels: list[channel.Key] | None = None,
+    groups: list[group_.Key] | None = None,
+    project: project_.Key | None = None,
+) -> MoveToTierChange:
+    """Returns the change that moves channels and channel folders, each folder with
+    every channel and folder in it, to the top of a project or of the Global tier, and
+    heals each tombstone at a new path. Its apply raises CrossedLinkError when the move
+    leaves a link from one project to another, or from a global record to a record of a
+    project.
+
+    :param channels: The channels to move.
+    :param groups: The channel folders to move.
+    :param project: The project to move them to. None moves them to the Global tier.
+    """
+    return MoveToTierChange(
+        channels=channels or [], groups=groups or [], project=project
+    )
+
+
 def import_file(
     file: FilePath,
     filename: str | None = None,
     parent: resource.ID | None = None,
     group: group_.Key | None = None,
+    rename_if_taken: bool = False,
 ) -> ImportChange:
     """Returns the change that imports the file at the path file, named filename, or
     the base name of file for None. Its plan holds one entry for each raw channel key in
     the file: the entry of a live channel keeps the link, or drops it when the file's
     type can drop a link, and shows the path of the channel; the entry of a key of no
-    channel drops the link, or detaches it for a task.
+    channel drops the link, or detaches it for a task. With rename_if_taken, a record
+    whose name is taken gets the first free number.
     """
     if filename is None:
         filename = os.path.basename(os.fspath(file))
-    return ImportChange(file=file, filename=filename, parent=parent, group=group)
+    return ImportChange(
+        file=file,
+        filename=filename,
+        parent=parent,
+        group=group,
+        rename_if_taken=rename_if_taken,
+    )
 
 
 def _import_picks(picks: list[Pick] | None) -> dict[str, Effect]:
@@ -188,6 +223,7 @@ type _Response = (
     | RenameChannelResponse
     | RenameGroupResponse
     | MoveGroupsResponse
+    | MoveToTierResponse
 )
 
 
@@ -205,6 +241,8 @@ def _response_type(change: Change) -> type[_Response]:
         return RenameGroupResponse
     if isinstance(change, MoveGroupsChange):
         return MoveGroupsResponse
+    if isinstance(change, MoveToTierChange):
+        return MoveToTierResponse
     return DeleteResponse
 
 
@@ -239,6 +277,7 @@ class Client:
                 filename=change.filename,
                 parent=change.parent,
                 group=change.group,
+                rename_if_taken=change.rename_if_taken,
                 picks=_import_picks(picks),
             )
             return self._upload("/impact/import/plan", change.file, params)
@@ -266,6 +305,7 @@ class Client:
                 filename=change.filename,
                 parent=change.parent,
                 group=change.group,
+                rename_if_taken=change.rename_if_taken,
                 picks=_import_picks(picks),
                 token=token,
             )

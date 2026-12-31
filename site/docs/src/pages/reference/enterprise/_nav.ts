@@ -65,6 +65,10 @@ export const ENTERPRISE_NAV: Nav.PageNavNode = {
       name: "Run as a service",
     },
     {
+      href: "/reference/enterprise/git",
+      name: "Connect a Git repository",
+    },
+    {
       href: "/reference/enterprise/production-checklist",
       name: "Production checklist",
     },

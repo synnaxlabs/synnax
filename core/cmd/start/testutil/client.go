@@ -26,8 +26,7 @@ import (
 
 // Client is the root user of a Core with no TLS.
 type Client struct {
-	// Address is the host and the port of the Core.
-	Address string
+	address string
 	token   string
 }
 
@@ -35,7 +34,7 @@ type Client struct {
 // given password.
 func LogIn(address, password string) Client {
 	GinkgoHelper()
-	c := Client{Address: address}
+	c := Client{address: address}
 	var res struct {
 		Token string `json:"token"`
 	}
@@ -64,7 +63,7 @@ func (c Client) Try(path string, body any) (int, []byte) {
 	GinkgoHelper()
 	req := MustSucceed(http.NewRequest(
 		http.MethodPost,
-		"http://"+c.Address+"/api/v1/"+path,
+		"http://"+c.address+"/api/v1/"+path,
 		bytes.NewReader(MustSucceed(json.Marshal(body))),
 	))
 	req.Header.Set("Content-Type", "application/json")

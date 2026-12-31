@@ -13,6 +13,7 @@ import { deep, observe, xy } from "@synnaxlabs/x";
 import type {
   Body,
   End,
+  Layout,
   LayoutParams,
   Line,
 } from "@/schematic/edge/common/lines/layout";
@@ -59,15 +60,8 @@ export interface Store {
   unrouted: (key: string) => boolean;
   /** bodies returns the symbols that the last commit laid the lines around. */
   bodies: () => ReadonlyMap<string, Body>;
-  /** commit swaps in new lines, where they meet at each junction and line part, the
-   * lines with no path, and the symbols. Lines that did not change keep their
-   * identity. */
-  commit: (
-    next: Line[],
-    meets?: Map<string, xy.XY>,
-    unrouted?: Set<string>,
-    bodies?: ReadonlyMap<string, Body>,
-  ) => void;
+  /** commit swaps in a new layout. Lines that did not change keep their identity. */
+  commit: (next: Layout) => void;
   /** subscribeCommit notifies after each commit, also one that changes no line. */
   subscribeCommit: (onCommit: () => void) => () => void;
   /** subscribeInput notifies when the draft or a dragged path changes. */
@@ -99,12 +93,10 @@ export const createStore = (): Store => {
   let drawn: Line[] = [];
   let byKey = new Map<string, Line>();
   let meets = new Map<string, xy.XY>();
-  let pathless = new Set<string>();
-  let bodies: ReadonlyMap<string, Body> = new Map();
+  let pathless: Layout["unrouted"] = new Set();
+  let bodies: Layout["bodies"] = new Map();
   let draft: Draft | null = null;
-  let draftSignature = "null";
   let guides: Pen.Guide[] = [];
-  let guidesSignature = "[]";
   const guideListeners = new observe.Observer<void>();
   let hot: string | null = null;
   const hotListeners = new observe.Observer<void>();
@@ -121,19 +113,15 @@ export const createStore = (): Store => {
     meet: (key) => meets.get(key),
     unrouted: (key) => pathless.has(key),
     bodies: () => bodies,
-    commit: (
-      next,
-      nextMeets = new Map(),
-      unrouted = new Set(),
-      nextBodies = new Map(),
-    ) => {
-      pathless = unrouted;
-      bodies = nextBodies;
+    commit: (next) => {
+      pathless = next.unrouted;
+      bodies = next.bodies;
       // A junction whose meet stays keeps the same point, so its grip draws again only
       // when it moves.
-      let changed = next.length !== drawn.length || nextMeets.size !== meets.size;
+      let changed =
+        next.lines.length !== drawn.length || next.meets.size !== meets.size;
       const keptMeets = new Map<string, xy.XY>();
-      for (const [key, at] of nextMeets) {
+      for (const [key, at] of next.meets) {
         const prev = meets.get(key);
         const kept = prev != null && xy.equals(prev, at) ? prev : at;
         if (kept !== prev) changed = true;
@@ -141,7 +129,7 @@ export const createStore = (): Store => {
       }
       const nextByKey = new Map<string, Line>();
       let hasOpenArms = false;
-      const nextLines = next.map((line, i) => {
+      const nextLines = next.lines.map((line, i) => {
         const prev = byKey.get(line.key);
         const kept = prev != null && deep.equal(prev, line) ? prev : line;
         if (kept !== drawn[i]) changed = true;
@@ -162,18 +150,14 @@ export const createStore = (): Store => {
     subscribeInput: (f) => inputs.onChange(f),
     draft: () => draft,
     setDraft: (next) => {
-      const signature = JSON.stringify(next);
-      if (signature === draftSignature) return;
-      draftSignature = signature;
+      if (deep.equal(draft, next)) return;
       draft = next;
       inputs.notify();
     },
     subscribeGuides: (f) => guideListeners.onChange(f),
     guides: () => guides,
     setGuides: (next) => {
-      const signature = JSON.stringify(next);
-      if (signature === guidesSignature) return;
-      guidesSignature = signature;
+      if (deep.equal(guides, next)) return;
       guides = next;
       guideListeners.notify();
     },

@@ -12,8 +12,8 @@
 .console-login__form {
     width: 100%;
     height: 100%;
-    padding: 2rem 4rem;
-    overflow-y: auto;
+    padding: 2rem calc(4rem - var(--pluto-scrollbar-width)) 2rem 4rem;
+    overflow-y: var(--pluto-scrollbar-overflow);
 }
 
 /* the tallest login fits the card only with a smaller mark */
@@ -30,7 +30,6 @@
 /* never shrinks below its content, so a long provider list scrolls instead of being cut
    off above and below the centered column */
 .console-login__content {
-    container: login-content / inline-size;
     flex-shrink: 0;
 }
 
@@ -38,15 +37,14 @@
    scroll bar sits in the form's padding, so the buttons are as wide as the other rows. */
 .console-login__providers {
     flex-shrink: 0;
-    width: calc(100% + 1rem);
-    margin-right: -1rem;
+    width: calc(100% + var(--pluto-scrollbar-width));
+    margin-right: calc(-1 * var(--pluto-scrollbar-width));
     max-height: calc(3 * var(--pluto-height-large) + 2 * 1rem);
-    overflow-y: auto;
+    overflow-y: var(--pluto-scrollbar-overflow);
     scroll-snap-type: y mandatory;
 
     & > * {
         flex-shrink: 0;
-        width: 100cqi;
         scroll-snap-align: start;
     }
 }

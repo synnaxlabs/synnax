@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/query"
@@ -136,10 +137,16 @@ func fuzzImport(f *testing.F, format icd.ImportFormat) func(*testing.T, []byte) 
 		f.Fatal(err)
 	}
 	closeOnCleanup(enums)
+	scales, err := scale.OpenService(f.Context(), scale.ServiceConfig{DB: db})
+	if err != nil {
+		f.Fatal(err)
+	}
+	closeOnCleanup(scales)
 	s, err := icd.OpenService(f.Context(), icd.ServiceConfig{
 		DB:          db,
 		ImEx:        imex.NewService(),
 		Enumeration: enums,
+		Scale:       scales,
 	})
 	if err != nil {
 		f.Fatal(err)

@@ -30,9 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	tableversions "github.com/synnaxlabs/synnax/pkg/service/table/versions"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/defaults"
-	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -48,7 +46,9 @@ var _ = Describe("References across holders", Ordered, func() {
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		layer = MustOpenContext(svclayer.Open(ctx, node))
-		proj = project.Project{Name: "Holders"}
+	})
+	BeforeEach(func(ctx SpecContext) {
+		proj = project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())
@@ -61,9 +61,7 @@ var _ = Describe("References across holders", Ordered, func() {
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, layer.Channel, &ch)
 		return ch
 	}
 
@@ -88,12 +86,12 @@ var _ = Describe("References across holders", Ordered, func() {
 		for i := range keys {
 			cols[i] = table.Column{Key: "col" + string(rune('a'+i)), Size: 72}
 		}
-		return table.Table{
+		return defaults.Fill(table.Table{
 			Name:    "readings",
 			Project: &proj.Key,
 			Columns: cols,
 			Rows:    []table.Row{{Key: "row", Size: 36, Cells: cells}},
-		}
+		})
 	}
 
 	It("Should clear a never-issued key on a table import and keep a deleted one", func(
@@ -314,7 +312,7 @@ var _ = Describe("References across holders", Ordered, func() {
 			}
 			return w.Create(ctx, &user)
 		})).To(Succeed())
-		r := resolver.New(layer.Channel, db)
+		r := resolver.New(layer.Channel, db, nil)
 		Eventually(func(g Gomega) {
 			g.Expect(r.Search(ctx, prefix)).
 				To(ContainElement(HaveField("ID", int(user.Key()))))
@@ -324,7 +322,7 @@ var _ = Describe("References across holders", Ordered, func() {
 	})
 
 	It(
-		"Should keep the weak uses of a deleted channel and drop the detached ones",
+		"Should keep the weak uses of a deleted channel",
 		func(
 			ctx SpecContext,
 		) {
@@ -336,24 +334,12 @@ var _ = Describe("References across holders", Ordered, func() {
 			}
 			plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
 			plot.Channels.Y1 = []channel.Key{ch.Key()}
-			sock := socket.Socket{
-				Rack:  layer.Rack.EmbeddedKey,
-				Name:  "Telemetry downlink",
-				Local: net.BindAddress{Port: new(uint16(5020))},
-				Reads: map[string]socket.ReadChannels{
-					"entry#message": {
-						Channels: map[string]channel.Key{"/rpm": ch.Key()},
-					},
-				},
-			}
+
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := layer.Schematic.NewWriter(tx).Create(ctx, &sch); err != nil {
 					return err
 				}
-				if err := layer.LinePlot.NewWriter(tx).Create(ctx, &plot); err != nil {
-					return err
-				}
-				return layer.UDP.Sockets.NewWriter(tx).Create(ctx, &sock)
+				return layer.LinePlot.NewWriter(tx).Create(ctx, &plot)
 			})).To(Succeed())
 			Expect(deleteChannel(ctx, ch.Key())).To(Succeed())
 			uses := MustSucceed(layer.Channel.Uses(ctx, db, []channel.Key{ch.Key()}))

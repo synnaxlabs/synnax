@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	filter "github.com/synnaxlabs/x/filter/versions/v0"
@@ -142,14 +143,16 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v2.Tombstone{
-				Key:   v2.Key(2),
-				Name:  "test_2",
-				Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+				Key:     v2.Key(2),
+				Name:    "test_2",
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 			}),
 			Entry("zero values", v2.Tombstone{
-				Key:   v2.Key(0),
-				Name:  "",
-				Group: nil,
+				Key:     v2.Key(0),
+				Name:    "",
+				Group:   nil,
+				Project: nil,
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -431,9 +434,10 @@ func BenchmarkEncodeDecodeRetiredClock(b *testing.B) {
 
 func BenchmarkEncodeDecodeTombstone(b *testing.B) {
 	seed := v2.Tombstone{
-		Key:   v2.Key(2),
-		Name:  "test_2",
-		Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+		Key:     v2.Key(2),
+		Name:    "test_2",
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -761,9 +765,10 @@ func FuzzDecodeRetiredClock(f *testing.F) {
 func FuzzDecodeTombstone(f *testing.F) {
 	{
 		seed := v2.Tombstone{
-			Key:   v2.Key(2),
-			Name:  "test_2",
-			Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+			Key:     v2.Key(2),
+			Name:    "test_2",
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -773,9 +778,10 @@ func FuzzDecodeTombstone(f *testing.F) {
 	}
 	{
 		seed := v2.Tombstone{
-			Key:   v2.Key(0),
-			Name:  "",
-			Group: nil,
+			Key:     v2.Key(0),
+			Name:    "",
+			Group:   nil,
+			Project: nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

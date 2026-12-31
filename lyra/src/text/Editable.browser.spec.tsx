@@ -87,6 +87,19 @@ describe("Editable", () => {
     });
   });
 
+  describe("an edit that a key starts", () => {
+    it("should take the focus before the next key", async () => {
+      const { getByText } = await renderThemed(<Field />);
+      const el = getByText("Name").element();
+      document.addEventListener("keydown", () => Text.edit(ID), { once: true });
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true }));
+      // The browser runs the microtasks of a key press before it sends the next one.
+      await Promise.resolve();
+      expect(document.activeElement).toBe(el);
+      expect(window.getSelection()?.toString()).toBe("Name");
+    });
+  });
+
   describe("a cut name", () => {
     it("should scroll back to its start when Enter commits", async () => {
       const { getByText } = await renderThemed(<Field />);
@@ -151,6 +164,19 @@ describe("Editable", () => {
       await expect.poll(() => el.getAttribute("contenteditable")).toBe("false");
       expect(onChange).not.toHaveBeenCalled();
     });
+
+    it.each(["Enter", "Escape"])(
+      "should leave no text selected after %s",
+      async (key) => {
+        const { getByText } = await renderThemed(<Field />);
+        const el = getByText("Name").element();
+        await userEvent.dblClick(el);
+        await expect.poll(() => window.getSelection()?.toString()).toBe("Name");
+        await userEvent.keyboard(`{${key}}`);
+        await expect.poll(() => el.getAttribute("contenteditable")).toBe("false");
+        expect(window.getSelection()?.toString()).toBe("");
+      },
+    );
 
     it("should resolve asyncEdit as not renamed", async () => {
       const onChange = vi.fn();

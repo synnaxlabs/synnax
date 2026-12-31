@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
@@ -39,7 +40,7 @@ const dropStatusPrefix = "channel_drop_failed/"
 // so it never runs in a commit hook.
 func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) {
 	statusKey := dropStatusPrefix + d.Key.String()
-	if err := deleteKeys(ctx, s.db, s.cfg.TS, d.Keys); err != nil {
+	if err := deleteKeys(ctx, s.cfg.DB, s.cfg.TS, d.Keys); err != nil {
 		s.cfg.L.Error(
 			"failed to delete the storage of deleted channels",
 			zap.Error(err),
@@ -55,13 +56,13 @@ func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) {
 				"Storage did not delete the data of channels %s. The Core tries again "+
 					"at its next start. %s",
 				strings.Join(keys, ", "),
-				err.Error(),
+				stringer.Sentence(err.Error()),
 			),
 			Time: telem.Now(),
 		})
 		return
 	}
-	if err := s.db.WithTx(ctx, func(tx gorp.Tx) error {
+	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		if err := s.pendingDrops.NewDelete().
 			Where(gorp.MatchKeys[uuid.UUID, *PendingDrop](d.Key)).
 			Exec(ctx, tx); err != nil {
@@ -81,6 +82,46 @@ func (s *Service) DataTypes(
 	tr telem.TimeRange,
 ) ([]telem.DataType, error) {
 	return s.cfg.TS.Types(ctx, cesium.ChannelKey(key), tr)
+}
+
+// StoredUnits returns the key in Channel.Units of each unit of the stored samples of
+// the channel key in tr, with no repeats. It returns none for a channel with no stored
+// samples in tr.
+func (s *Service) StoredUnits(
+	ctx context.Context,
+	key Key,
+	tr telem.TimeRange,
+) ([]UnitKey, error) {
+	ranges, err := s.cfg.TS.Units(ctx, cesium.ChannelKey(key), tr)
+	if err != nil {
+		return nil, err
+	}
+	var units []UnitKey
+	for _, r := range ranges {
+		if u := UnitKey(r.Unit); !slices.Contains(units, u) {
+			units = append(units, u)
+		}
+	}
+	return units, nil
+}
+
+// TimesWithData returns the parts of tr that storage holds samples of the channel key
+// for, in time order, with none that overlap or touch. The end of a domain, such as
+// when a device goes offline, ends a time range. It returns no time ranges for a
+// channel with no stored samples in tr.
+func (s *Service) TimesWithData(
+	ctx context.Context,
+	key Key,
+	tr telem.TimeRange,
+) ([]telem.TimeRange, error) {
+	return s.cfg.TS.TimesWithData(ctx, cesium.ChannelKey(key), tr)
+}
+
+// End returns the time after the last stored sample of the channel key, or zero for a
+// channel with none. Storage reports samples from before it that it gets later as a
+// change of the history of the channel, and others not.
+func (s *Service) End(key Key) telem.TimeStamp {
+	return s.cfg.TS.End(cesium.ChannelKey(key))
 }
 
 // deleteKeys deletes keys from ts in one call, with each clock that they leave with no
@@ -150,7 +191,7 @@ func recordedKeys(ctx context.Context, db *gorp.DB, keys Keys) (set.Set[Key], er
 func (s *Service) syncRecordedClocks(ctx context.Context) {
 	s.recordedMu.Lock()
 	defer s.recordedMu.Unlock()
-	if err := setRecordedClocks(ctx, s.db, s.cfg.TS); err != nil {
+	if err := setRecordedClocks(ctx, s.cfg.DB, s.cfg.TS); err != nil {
 		s.cfg.L.Error("failed to read the time channels for storage", zap.Error(err))
 	}
 }
@@ -196,7 +237,7 @@ func recordsClock(c Channel) bool {
 func (s *Service) checkStorage(ctx context.Context, recorded Keys) error {
 	var pending []PendingDrop
 	if err := gorp.BindValues(s.pendingDrops.NewRetrieve(), &pending).
-		Exec(ctx, s.db); err != nil {
+		Exec(ctx, s.cfg.DB); err != nil {
 		return err
 	}
 	for _, d := range pending {
@@ -218,11 +259,11 @@ func (s *Service) checkStorage(ctx context.Context, recorded Keys) error {
 	}
 	// A failed delete raises its own status and keeps its pending drop for the next
 	// start, so the warning leaves its keys out.
-	kept, err := keptData(ctx, s.db, stored)
+	kept, err := keptData(ctx, s.cfg.DB, stored)
 	if err != nil {
 		return err
 	}
-	return s.db.WithTx(ctx, func(tx gorp.Tx) error {
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		w := s.cfg.Status.NewWriter(tx)
 		if len(kept) == 0 {
 			return w.Delete(ctx, keptDataStatusKey)
@@ -257,7 +298,7 @@ func keptDataDescription(kept []cesium.StoredKey) string {
 
 // setStatus sets st, and logs a failure to set it.
 func (s *Service) setStatus(ctx context.Context, st status.Status[any]) {
-	if err := s.db.WithTx(ctx, func(tx gorp.Tx) error {
+	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return s.cfg.Status.NewWriter(tx).Set(ctx, &st)
 	}); err != nil {
 		s.cfg.L.Error("failed to set a channel storage status", zap.Error(err))

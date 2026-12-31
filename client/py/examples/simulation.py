@@ -87,7 +87,7 @@ sensor_states: dict[str, CrudeSeries] = {
 }
 
 # Open a streamer to listen for incoming valve commands.
-with client.open_streamer([channel.key for channel in valve_commands]) as streamer:
+with client.open_streamer(read_from) as streamer:
     i = 0
     # Open a writer to write data to Synnax.
     with client.open_writer(sy.Timestamp.now(), write_to) as writer:

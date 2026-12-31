@@ -13,6 +13,7 @@ package directory
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/filter"
 )
 
@@ -39,4 +40,6 @@ type Where struct {
 	// Nested matches the directories that another directory holds, or the root when
 	// false.
 	Nested *bool `json:"nested,omitzero" msgpack:"nested,omitempty"`
+	// Projects matches the directories in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }

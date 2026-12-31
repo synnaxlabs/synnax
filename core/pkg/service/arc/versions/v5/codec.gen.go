@@ -13,6 +13,7 @@ package v5
 
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	"uuid"
@@ -89,6 +90,12 @@ func (bv Base) EncodeOrc(w *orc.Writer) error {
 			w.Uint32(uint32(bv.Writes[i]))
 		}
 	}
+	if bv.Project != nil {
+		w.Bool(true)
+		w.Write((*bv.Project)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -159,6 +166,19 @@ func (bv *Base) DecodeOrc(r *orc.Reader) error {
 					bv.Writes[i] = channel.Key(rawV)
 				}
 			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			bv.Project = &hv
 		}
 	}
 	return nil

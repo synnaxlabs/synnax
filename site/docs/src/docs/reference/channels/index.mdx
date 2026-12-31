@@ -202,8 +202,8 @@ A read gives the time of each channel with its samples. See
 
 ## Names
 
-A channel name can hold any visible text except a `.`, which separates the groups of a
-path. Each name is unique in its [group](#groups-and-paths), and names are
+A channel name can hold any visible text except a `.`, which separates the folders of a
+path. Each name is unique in its [folder](#folders-and-paths), and names are
 case-sensitive. Arc automations and calculated channels use names to refer to channels.
 In them, a name that is not an Arc
 [identifier](/reference/control/arc/reference/syntax#identifiers), such as one with a
@@ -215,8 +215,8 @@ These rules give names that are easy to find:
 - Use lowercase letters and underscores.
 - Put the system first, then the measurement: `ox_tank_pressure`, not
   `pressure_ox_tank`. Channels of one system then sort together.
-- Put the unit last when the channel has one: `ox_tank_pressure_psi`. Channels have no
-  unit field.
+- Put the unit last when the channel has one: `ox_tank_pressure_psi`. Give the channel
+  its [unit](/reference/channels/reference) too, so that Synnax can convert it.
 - Keep test and run facts out of names. Put them in [ranges](/reference/ranges) and
   their metadata.
 
@@ -227,36 +227,57 @@ These rules give names that are easy to find:
 | `OxTankPressure` | `ox_tank_pressure`     | One style makes names easy to type and match.           |
 | `tc_3_hotfire_7` | `tc_3_degc`            | One channel holds data from all runs. Ranges mark runs. |
 
-### Groups and paths
+### Folders and paths
 
-A group holds channels and other groups, as a folder holds files. A name is unique in
-its group, and the top level counts as one group. So two channels in different groups
-can have the same name, but a channel and a group in the same group cannot.
+A folder holds channels and other folders. A name is unique in its folder, and the top
+level counts as one folder. So two channels in different folders can have the same name,
+but a channel and a folder in the same folder cannot. In the client libraries, a folder
+is a `group`.
 
-The path of a channel is the names of its groups from the top, then its name, joined by
+The path of a channel is the names of its folders from the top, then its name, joined by
 `.`. Scripts, Arc automations, and calculated channels use a path to refer to a channel
-in a group:
+in a folder:
 
-| Refer to        | Finds                                       |
-| --------------- | ------------------------------------------- |
-| `pt_01`         | The channel `pt_01` at the top level only.  |
-| `stand_a.pt_01` | The channel `pt_01` in the group `stand_a`. |
+| Refer to        | Finds                                        |
+| --------------- | -------------------------------------------- |
+| `pt_01`         | The channel `pt_01` at the top level only.   |
+| `stand_a.pt_01` | The channel `pt_01` in the folder `stand_a`. |
 
-When a channel moves into another group, or a group in its path gets a new name, the
+When a channel moves into another folder, or a folder in its path gets a new name, the
 path changes. Synnax changes the calculated channels and the Arc automations that use
 the old path to use the new path. A script that uses the old path no longer finds the
 channel. Update it to the new path.
 
-A group name can hold spaces, but it needs at least one visible character, and no `.` or
-invisible character, such as a tab or a zero-width space. In Arc, put a path in single
-quotes when a name in it holds a space, a `-`, or another character that an Arc
+A folder name can hold spaces, but it needs at least one visible character, and no `.`
+or invisible character, such as a tab or a zero-width space. In Arc, put a path in
+single quotes when a name in it holds a space, a `-`, or another character that an Arc
 identifier cannot hold: `'Stand A.pt_01'`.
+
+### Channels in a project
+
+A channel belongs to one [project](/reference/visualize/projects), or to Global, which
+every project can use. A channel in a folder is in the project of the folder. With no
+folder, a channel that you create in the Console goes in the open project. A channel
+that a task or a script creates is global, unless the script
+[names a project](/reference/channels/create#in-a-project). You can
+[move a channel or a folder](#move-channels-to-global-or-to-a-project) between them.
+
+Two projects can each have a channel at the path `pressure.pt_01`. A name at the top
+level of Global is taken in every project, so a path never finds both a global channel
+and a channel of the project.
+
+| Reader                                          | Reads the path in           |
+| ----------------------------------------------- | --------------------------- |
+| An Arc automation or a calculation in a project | Its own project and Global. |
+| A global Arc automation or calculation          | Global only.                |
+| A script that names a project                   | That project and Global.    |
+| A script that names no project                  | Global and every project.   |
 
 <Divider.Divider x />
 
 ## Channels that tasks create
 
-When you start a task in the Console, the Console creates its channels. The names start
+When you start a task in the Console, the Core creates its channels. The names start
 with the device identifier, such as `dev1`:
 
 | Task       | Channels                                            | Example names     |
@@ -265,19 +286,21 @@ with the device identifier, such as `dev1`:
 | Write task | For each output, a command channel.                 | `dev1_ao_0_cmd`   |
 | Write task | For each output that reports back, a state channel. | `dev1_ao_0_state` |
 
-To use a different name, set the channel name in the task configuration. Modbus, OPC UA,
-and HTTP write tasks have no state channels. When you configure a task from Python or
-TypeScript, you create its channels yourself.
+To use a different name, set the channel name in the task configuration. Allen-Bradley,
+Modbus, OPC UA, and HTTP write tasks have no state channels. When you configure a task
+from Python or TypeScript, you create its channels yourself.
 
 <Divider.Divider x />
 
 ## Channels in the Console
 
-The <Icon.Channel /> channels toolbar shows all of the channels in Synnax. To open it,
-click its icon or press **C**.
+The <Icon.Channel /> channels toolbar shows the channels of the open project, and the
+global channels in the **Global** section at the bottom. To open the toolbar, click its
+icon or press **Alt+C** (**Option+C** on macOS).
 
-- Click <Icon.Search /> in the toolbar header and type part of a name to filter the
-  channels.
+- Click **Global** to open or close the section. The Console remembers your choice.
+- Click <Icon.Search /> in the toolbar header and type part of a name to find channels
+  of the open project and global channels.
 - Double-click a channel to add it to the focused
   [log](/reference/visualize/logs#create-a-log) if you can edit the log, or to the
   focused line plot if it can show the channel. Otherwise, the Console opens a new line
@@ -285,10 +308,11 @@ click its icon or press **C**.
   always opens in a new [video view](/reference/visualize/video).
 - Drag a channel onto a Y axis of a line plot, or onto a schematic to
   [add a symbol](/reference/visualize/schematics#drop-channels-on-a-schematic) for it.
-- Right-click a channel to edit, rename, or delete it. To move channels into a group,
-  drag them onto the group, or right-click them and select **Group selection** to make a
-  new group for them. To move channels to the top level, drag them onto the empty space
-  below the last row. A move changes the [path](#groups-and-paths) of the channel.
+- Right-click a channel to edit, rename, or delete it. To move channels into a folder,
+  drag them onto the folder, or right-click them and select **Move to new folder** to
+  make a folder for them. To move channels to the top level of the project or of Global,
+  drag them onto the empty space below the last row. A move changes the
+  [path](#folders-and-paths) of the channel.
 - A calculated channel shows a status icon for a warning or an error. Hover over the
   icon to see the message and reason.
 
@@ -301,22 +325,55 @@ The toolbar has buttons to open the channel explorer, to
 [create a channel](/reference/channels/create), and to
 [create a calculated channel](/reference/channels/calculated).
 
+### Move channels to Global or to a project
+
+Move a channel to Global to use it in every project. A move takes channels and folders
+from the top level only. A folder moves with everything in it.
+
+- To move channels to Global, drag them onto the **Global** section, or right-click them
+  and select **Move to Global**. A closed section opens when you hold the drag on it.
+- To move global channels to the open project, drag them onto the channels of the
+  project, or right-click them and select **Move to**, followed by the project name.
+
+When the move changes other records, a dialog lists them. Click **Move** to apply the
+change. The move does not happen when it breaks one of these rules:
+
+- A global record can use only global records. You cannot move a calculated channel to
+  Global while its inputs are in a project. Move the inputs with it.
+- A project cannot use another project's records. You cannot move a global channel to a
+  project while another project uses it.
+
 <Divider.Divider x />
 
 ## Frequently asked questions
 
 ### Can I change the data type of a channel?
 
-Yes, for a data channel or a virtual channel. In the Console, right-click the channel
-and select **Edit channel**. Samples that are already stored keep their data type, and a
-running task writes the new type after its next deploy. For a calculated channel, Synnax
-sets the type from the expression and operations. An edit of the calculation can change
-that type.
+Yes, for a data channel or a virtual channel. In the Console, right-click the channel,
+select **Open**, and pick the type under **Details**. Samples that are already stored
+keep their data type, and a running task writes the new type after its next deploy. For
+a calculated channel, Synnax sets the type from the expression and operations. An edit
+of the calculation can change that type.
 
 A running Arc automation reads and writes the old type until you deploy or start it
 again. It also takes the new type when the Driver or Core that runs it restarts. When an
 integer channel becomes a float, the automation drops the fraction of each sample until
 then, and its status shows a warning.
+
+### Can I change the unit of a channel?
+
+You can give a unit to a channel that has none, and correct a wrong unit. In the
+Console, right-click the channel, select **Open**, and enter the unit under **Details**.
+No number changes.
+
+- **The first unit**: If the channel stores samples, the Console asks if they are in
+  that unit too.
+- **A wrong unit**: The correction covers every sample that the channel has in that
+  unit.
+
+You cannot give a channel that has a unit another one for its new samples. When a script
+writes samples in another unit of the same kind, name the unit in the
+[writer](/reference/client/write-data#writer-options), and each read converts them.
 
 ### What happens when I rename a channel?
 

@@ -11,6 +11,7 @@ import type {
   Aggregation,
   destructor,
   MultiSeries,
+  StaticWindow,
   TimeRange,
   TimeStamp,
   Window,
@@ -71,10 +72,11 @@ export interface LatestLimit {
 }
 
 /**
- * Gives the live samples of each video channel in order, from a keyframe on, for one
- * reader. A sample is in one snapshot only, and value returns the same snapshot until
- * the channel changes. So a reader takes the samples of a snapshot only when the
- * snapshot is not the one it took last. Each channel has a stream of its own.
+ * Gives the samples of each video channel in order, from a keyframe on. With no window,
+ * it gives the live samples for one reader. A live sample is in one snapshot only, and
+ * value returns the same snapshot until the channel changes. So a reader takes the
+ * samples of a snapshot only when the snapshot is not the one it took last. Each live
+ * channel has a stream of its own.
  */
 export interface VideoLimit {
   variant: "video";
@@ -102,9 +104,16 @@ export interface LatestRequest {
   limit: LatestLimit;
 }
 
-/** A request that gives every live sample of its video channels. */
+/** A request that gives the samples of its video channels, live or stored. */
 export interface VideoRequest {
   keys: channel.Key[];
+  /**
+   * Gives the stored samples of the window, from the keyframe of the last picture at or
+   * before its start. That picture can be much older than the start. Each snapshot
+   * holds the whole window, and none of it until its read lands. With no window, the
+   * request gives the live samples.
+   */
+  window?: StaticWindow;
   limit: VideoLimit;
 }
 
@@ -115,9 +124,9 @@ export type SubscribeRequest =
 /** The samples a subscription serves for one channel. */
 export interface Snapshot {
   /**
-   * The channel's samples in time order. For a video request, only the samples since
-   * the snapshot before. When a new keyframe comes before the reader takes them, they
-   * start at that keyframe, and missed does not change.
+   * The channel's samples in time order. For a live video request, only the samples
+   * since the snapshot before. When a new keyframe comes before the reader takes them,
+   * they start at that keyframe, and missed does not change.
    */
   series: MultiSeries;
   /**
@@ -160,9 +169,9 @@ export interface Snapshot {
    */
   reading?: boolean;
   /**
-   * For a video request, the number of times that samples were lost: on a slow link,
-   * when the stream dropped, or when more than 16 MB waited for the reader. The samples
-   * go on from the next keyframe.
+   * For a live video request, the number of times that samples were lost: on a slow
+   * link, when the stream dropped, or when more than 16 MB waited for the reader. The
+   * samples go on from the next keyframe.
    */
   missed?: number;
 }
@@ -174,8 +183,8 @@ export interface Snapshot {
  */
 export interface Subscription {
   /**
-   * @returns the samples of the channel. For a video request, each new snapshot takes
-   * the unread samples, so a channel has one reader. The channel must be in the
+   * @returns the samples of the channel. For a live video request, each new snapshot
+   * takes the unread samples, so a channel has one reader. The channel must be in the
    * request.
    */
   value: (key: channel.Key) => Snapshot;

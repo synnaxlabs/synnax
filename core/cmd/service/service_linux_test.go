@@ -200,6 +200,17 @@ log-file-max-size: 50
 				return []int{r, e, s}
 			}
 
+			// unlockThread unlocks the thread when err, the result of its reset, is
+			// nil, and returns err. A thread whose goroutine ends locked exits, and a
+			// switch of ids misses an exiting thread, so the AsOwner of the next spec
+			// can find its capabilities.
+			unlockThread := func(err error) error {
+				if err == nil {
+					runtime.UnlockOSThread()
+				}
+				return err
+			}
+
 			It("Should give the owner of the directory each file that the function "+
 				"writes, on each of its threads", func() {
 				dir := mkdir()
@@ -317,10 +328,10 @@ log-file-max-size: 50
 						)
 					}()
 					held.Wait()
-					cleared <- errors.Join(
+					cleared <- unlockThread(errors.Join(
 						unix.Prctl(unix.PR_CAP_AMBIENT, unix.PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0),
 						unix.Capset(&header, &before[0]),
-					)
+					))
 				}()
 				DeferCleanup(func() {
 					held.Done()
@@ -349,7 +360,9 @@ log-file-max-size: 50
 					runtime.LockOSThread()
 					set <- unix.Prctl(unix.PR_SET_SECUREBITS, keepOnSwitch, 0, 0, 0)
 					held.Wait()
-					cleared <- unix.Prctl(unix.PR_SET_SECUREBITS, 0, 0, 0, 0)
+					cleared <- unlockThread(
+						unix.Prctl(unix.PR_SET_SECUREBITS, 0, 0, 0, 0),
+					)
 				}()
 				DeferCleanup(func() {
 					held.Done()
@@ -999,6 +1012,7 @@ log-file-max-size: 50
 				for range 256 {
 					threads.Go(func() {
 						runtime.LockOSThread()
+						defer runtime.UnlockOSThread()
 						held.Wait()
 					})
 				}
@@ -1191,6 +1205,45 @@ log-file-max-size: 50
 				Expect(service.DataDir()).To(Equal(MustSucceed(os.Getwd())))
 			},
 		)
+	})
+
+	Describe("CertsDir", func() {
+		It("Should return no directory when there is no service", func() {
+			Expect(service.CertsDir()).To(BeEmpty())
+		})
+
+		It("Should return the directory in the config file of the service", func() {
+			path := filepath.Join(GinkgoT().TempDir(), "config.yaml")
+			Expect(os.WriteFile(path, []byte("certs-dir: /mnt/certs\n"), 0o600)).
+				To(Succeed())
+			systemctl.Install(
+				"/var/lib/synnax",
+				"/usr/local/bin/synnax",
+				"start",
+				"--config="+path,
+			)
+			Expect(service.CertsDir()).To(Equal("/mnt/certs"))
+		})
+
+		It("Should return the directory in the command of the service", func() {
+			systemctl.Install(
+				"/var/lib/synnax",
+				"/usr/local/bin/synnax",
+				"start",
+				"--certs-dir=certs",
+			)
+			Expect(service.CertsDir()).To(Equal("/var/lib/synnax/certs"))
+		})
+
+		It("Should fail when it cannot read the config file", func() {
+			systemctl.Install(
+				"/var/lib/synnax",
+				"/usr/local/bin/synnax",
+				"start",
+				"--config="+filepath.Join(GinkgoT().TempDir(), "config.yaml"),
+			)
+			Expect(service.CertsDir()).Error().To(MatchError(fs.ErrNotExist))
+		})
 	})
 
 	Describe("FormatStatus", func() {

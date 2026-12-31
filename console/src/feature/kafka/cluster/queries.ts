@@ -94,9 +94,8 @@ export const ZERO_FORM_VALUES: FormValues = {
   rack: 0,
   name: "",
   brokers: [{ host: "" }],
-  transport: { type: "plaintext" },
-  auth: { mechanism: "none" },
-  reads: [],
+  transport: kafka.cluster.clusterZ.shape.transport.parse(undefined),
+  auth: kafka.cluster.clusterZ.shape.auth.parse(undefined),
 };
 
 /**

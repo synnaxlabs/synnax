@@ -37,7 +37,7 @@ var _ = Describe("Write and records with many links", func() {
 			for i := range labels {
 				labels[i] = label.Label{
 					Key:   uuid.New(),
-					Name:  "read",
+					Name:  uuid.New().String(),
 					Color: labelColor,
 				}
 			}

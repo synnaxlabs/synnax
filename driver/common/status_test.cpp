@@ -28,6 +28,9 @@ std::shared_ptr<task::MockContext> create_context() {
     );
 }
 
+/// @brief the task that the specs report the statuses of.
+const synnax::task::Task TASK{.name = "task1", .type = "ni_analog_read"};
+
 /// @brief a mock context whose status writes block, once blocking is set, until
 /// unblock.
 class BlockingWrites {
@@ -70,17 +73,13 @@ x::errors::Error field_error() {
 /// @brief it should correctly communicate the starting state of a task.
 TEST(TestTaskStateHandler, testStartCommunication) {
     const auto ctx = create_context();
-    const synnax::task::Task task{
-        .name = "task1",
-        .type = "ni_analog_read",
-    };
-    auto handler = StatusHandler(ctx, task);
+    auto handler = StatusHandler(ctx, TASK);
 
     handler.send_start("cmd_key");
     ASSERT_GE(ctx->snapshot().size(), 1);
     const auto first = ctx->snapshot()[0];
     EXPECT_TRUE(first.key.empty());
-    EXPECT_EQ(first.owner, synnax::task::resource_id(task.key));
+    EXPECT_EQ(first.owner, synnax::task::resource_id(TASK.key));
     EXPECT_EQ(first.details.cmd, "cmd_key");
     EXPECT_EQ(first.name, "task1");
     EXPECT_EQ(first.variant, synnax::status::VARIANT_SUCCESS);
@@ -94,7 +93,7 @@ TEST(TestTaskStateHandler, testStartCommunication) {
     handler.send_start("cmd_key");
     ASSERT_GE(ctx->snapshot().size(), 2);
     const auto second = ctx->snapshot()[1];
-    EXPECT_EQ(second.owner, synnax::task::resource_id(task.key));
+    EXPECT_EQ(second.owner, synnax::task::resource_id(TASK.key));
     EXPECT_EQ(second.details.cmd, "cmd_key");
     EXPECT_EQ(second.name, "task1");
     EXPECT_EQ(second.variant, synnax::status::VARIANT_ERROR);
@@ -135,8 +134,7 @@ TEST(TestTaskStateHandler, WarningBeforeTheStartAnswer) {
 /// that follows as stopped.
 TEST(TestTaskStateHandler, testCancelledStartSendsNothing) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    auto handler = StatusHandler(ctx, task);
+    auto handler = StatusHandler(ctx, TASK);
     handler.error(
         x::errors::Error(x::errors::CANCELLED, "bus start"),
         "Failed to start task"
@@ -172,17 +170,13 @@ TEST(TestTaskStateHandler, testEchoesConfigHash) {
 /// @brief it should correctly communicate a warning to the context.
 TEST(TestTaskStateHandler, testSendWarning) {
     const auto ctx = create_context();
-    const synnax::task::Task task{
-        .name = "task1",
-        .type = "ni_analog_read",
-    };
-    auto handler = StatusHandler(ctx, task, x::telem::TimeSpan(0));
+    auto handler = StatusHandler(ctx, TASK, x::telem::TimeSpan(0));
 
     handler.send_warning("Test warning message", "");
     ASSERT_GE(ctx->snapshot().size(), 1);
     const auto first = ctx->snapshot()[0];
     EXPECT_EQ(first.name, "task1");
-    EXPECT_EQ(first.owner, synnax::task::resource_id(task.key));
+    EXPECT_EQ(first.owner, synnax::task::resource_id(TASK.key));
     EXPECT_EQ(first.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(first.message, "Test warning message");
 
@@ -193,7 +187,7 @@ TEST(TestTaskStateHandler, testSendWarning) {
     handler.send_warning("This warning should not be sent", "");
     ASSERT_EQ(ctx->snapshot().size(), 2);
     const auto second = ctx->snapshot()[1];
-    EXPECT_EQ(second.owner, synnax::task::resource_id(task.key));
+    EXPECT_EQ(second.owner, synnax::task::resource_id(TASK.key));
     EXPECT_EQ(second.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(second.message, "Failed to start task");
     EXPECT_EQ(second.description, "task validation error");
@@ -202,23 +196,19 @@ TEST(TestTaskStateHandler, testSendWarning) {
 /// @brief it should correctly move the task back to a nominal running state.
 TEST(TestTaskStateHandle, testClearWarning) {
     const auto ctx = create_context();
-    const synnax::task::Task task{
-        .name = "task1",
-        .type = "ni_analog_read",
-    };
-    auto handler = StatusHandler(ctx, task, x::telem::TimeSpan(0));
+    auto handler = StatusHandler(ctx, TASK, x::telem::TimeSpan(0));
 
     handler.send_warning("Test warning message", "");
     ASSERT_GE(ctx->snapshot().size(), 1);
     const auto first = ctx->snapshot()[0];
-    EXPECT_EQ(first.owner, synnax::task::resource_id(task.key));
+    EXPECT_EQ(first.owner, synnax::task::resource_id(TASK.key));
     EXPECT_EQ(first.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(first.message, "Test warning message");
 
     handler.clear_warning();
     ASSERT_GE(ctx->snapshot().size(), 2);
     const auto second = ctx->snapshot()[1];
-    EXPECT_EQ(second.owner, synnax::task::resource_id(task.key));
+    EXPECT_EQ(second.owner, synnax::task::resource_id(TASK.key));
     EXPECT_EQ(second.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(second.message, "Task running");
 
@@ -241,11 +231,7 @@ TEST(TestTaskStateHandle, testClearWarning) {
 /// @brief it should immediately send an error status to the context.
 TEST(TestTaskStateHandler, testSendError) {
     const auto ctx = create_context();
-    const synnax::task::Task task{
-        .name = "task1",
-        .type = "ni_analog_read",
-    };
-    auto handler = StatusHandler(ctx, task);
+    auto handler = StatusHandler(ctx, TASK);
 
     handler.send_error(
         x::errors::Error(x::errors::VALIDATION, "fatal runtime error"),
@@ -253,7 +239,7 @@ TEST(TestTaskStateHandler, testSendError) {
     );
     ASSERT_GE(ctx->snapshot().size(), 1);
     const auto first = ctx->snapshot()[0];
-    EXPECT_EQ(first.owner, synnax::task::resource_id(task.key));
+    EXPECT_EQ(first.owner, synnax::task::resource_id(TASK.key));
     EXPECT_EQ(first.name, "task1");
     EXPECT_EQ(first.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(first.details.running, false);
@@ -270,8 +256,7 @@ TEST(TestTaskStateHandler, testSendError) {
 /// start.
 TEST(TestTaskStateHandler, testStartSendsFieldErrors) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    auto handler = StatusHandler(ctx, task);
+    auto handler = StatusHandler(ctx, TASK);
     const auto err = field_error();
     handler.error(err, "Failed to start task");
     handler.send_start("start_cmd");
@@ -313,8 +298,7 @@ TEST(TestTaskStateHandler, testSendErrorSendsFieldErrors) {
 /// @brief it should send the field errors of an error that a stop reports.
 TEST(TestTaskStateHandler, testStopSendsFieldErrors) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    auto handler = StatusHandler(ctx, task);
+    auto handler = StatusHandler(ctx, TASK);
     const auto err = field_error();
     handler.error(err, "Failed to stop task");
     handler.send_stop("stop_cmd");
@@ -330,8 +314,7 @@ TEST(TestTaskStateHandler, testStopSendsFieldErrors) {
 /// with no data.
 TEST(TestTaskStateHandler, testStopSendsMalformedFieldErrorsAsText) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    auto handler = StatusHandler(ctx, task);
+    auto handler = StatusHandler(ctx, TASK);
     const std::string malformed = R"({"errors":[1]})";
     handler.error(x::errors::Error(x::errors::VALIDATION, malformed), "Failed to stop");
     handler.send_stop("stop_cmd");
@@ -344,8 +327,7 @@ TEST(TestTaskStateHandler, testStopSendsMalformedFieldErrorsAsText) {
 /// status that clears it.
 TEST(TestTaskStateHandler, testWarningDropsFieldErrors) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    auto handler = StatusHandler(ctx, task, x::telem::TimeSpan(0));
+    auto handler = StatusHandler(ctx, TASK, x::telem::TimeSpan(0));
     handler.send_error(field_error(), "Failed to read");
     handler.reset();
     handler.send_warning("Buffer overflow", "");
@@ -360,16 +342,12 @@ TEST(TestTaskStateHandler, testWarningDropsFieldErrors) {
 /// @brief it should correctly communicate the stopping state of a task.
 TEST(TestTaskStateHandler, testStopCommunication) {
     const auto ctx = create_context();
-    const synnax::task::Task task{
-        .name = "task1",
-        .type = "ni_analog_read",
-    };
-    auto handler = StatusHandler(ctx, task);
+    auto handler = StatusHandler(ctx, TASK);
 
     handler.send_stop("cmd_key");
     ASSERT_GE(ctx->snapshot().size(), 1);
     const auto first = ctx->snapshot()[0];
-    EXPECT_EQ(first.owner, synnax::task::resource_id(task.key));
+    EXPECT_EQ(first.owner, synnax::task::resource_id(TASK.key));
     EXPECT_EQ(first.details.cmd, "cmd_key");
     EXPECT_EQ(first.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(first.details.running, false);
@@ -382,7 +360,7 @@ TEST(TestTaskStateHandler, testStopCommunication) {
     handler.send_stop("cmd_key");
     ASSERT_GE(ctx->snapshot().size(), 2);
     const auto second = ctx->snapshot()[1];
-    EXPECT_EQ(second.owner, synnax::task::resource_id(task.key));
+    EXPECT_EQ(second.owner, synnax::task::resource_id(TASK.key));
     EXPECT_EQ(second.details.cmd, "cmd_key");
     EXPECT_EQ(second.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(second.details.running, false);
@@ -434,18 +412,14 @@ TEST(TestTaskStateHandler, testSendStoppedKeepsError) {
 /// @brief ack should re-send the current status unchanged, stamping the command.
 TEST(TestTaskStateHandler, testAckReSendsCurrentStatus) {
     const auto ctx = create_context();
-    const synnax::task::Task task{
-        .name = "task1",
-        .type = "ni_analog_read",
-    };
-    auto handler = StatusHandler(ctx, task);
+    auto handler = StatusHandler(ctx, TASK);
 
     handler.send_start("cmd_key");
     handler.send_warning("Task degraded", "");
     handler.ack("cmd_key_2", true);
     ASSERT_GE(ctx->snapshot().size(), 3);
     const auto third = ctx->snapshot()[2];
-    EXPECT_EQ(third.owner, synnax::task::resource_id(task.key));
+    EXPECT_EQ(third.owner, synnax::task::resource_id(TASK.key));
     EXPECT_EQ(third.details.cmd, "cmd_key_2");
     EXPECT_EQ(third.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(third.message, "Task degraded");
@@ -455,28 +429,73 @@ TEST(TestTaskStateHandler, testAckReSendsCurrentStatus) {
 /// @brief ack before any send should answer with the seeded configured status.
 TEST(TestTaskStateHandler, testAckBeforeAnySend) {
     const auto ctx = create_context();
-    const synnax::task::Task task{
-        .name = "task1",
-        .type = "ni_analog_read",
-    };
-    auto handler = StatusHandler(ctx, task);
+    auto handler = StatusHandler(ctx, TASK);
 
     handler.ack("cmd_key", false);
     ASSERT_GE(ctx->snapshot().size(), 1);
     const auto first = ctx->snapshot()[0];
-    EXPECT_EQ(first.owner, synnax::task::resource_id(task.key));
+    EXPECT_EQ(first.owner, synnax::task::resource_id(TASK.key));
     EXPECT_EQ(first.details.cmd, "cmd_key");
     EXPECT_EQ(first.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(first.message, "Task configured");
     EXPECT_EQ(first.details.running, false);
 }
 
+/// @brief answer should send the current status with the key of the command, and keep
+/// the task running.
+TEST(TestTaskStateHandler, testAnswerSendsCurrentStatus) {
+    const auto ctx = create_context();
+    StatusHandler handler(ctx, TASK);
+    handler.send_start("start");
+    handler.answer("tare", x::errors::NIL, "Failed to tare");
+    const auto statuses = ctx->snapshot();
+    ASSERT_EQ(statuses.size(), 2);
+    EXPECT_EQ(statuses[1].details.cmd, "tare");
+    EXPECT_EQ(statuses[1].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(statuses[1].message, "Started task");
+    EXPECT_TRUE(statuses[1].details.running);
+}
+
+/// @brief answer should send the error of a command that failed, then show the status
+/// of the task again, since the task still runs.
+TEST(TestTaskStateHandler, testAnswerSendsAnErrorAndKeepsTheStatus) {
+    const auto ctx = create_context();
+    StatusHandler handler(ctx, TASK, 1 * x::telem::MILLISECOND);
+    handler.send_start("start");
+    handler.answer(
+        "tare",
+        x::errors::Error(x::errors::VALIDATION, "The channel has no value."),
+        "Failed to tare"
+    );
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
+    const auto statuses = ctx->snapshot();
+    EXPECT_EQ(statuses[1].details.cmd, "tare");
+    EXPECT_EQ(statuses[1].variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(statuses[1].message, "Failed to tare");
+    EXPECT_EQ(statuses[1].description, "The channel has no value.");
+    EXPECT_TRUE(statuses[1].details.running);
+    EXPECT_EQ(statuses[2].details.cmd, driver::task::NO_COMMAND);
+    EXPECT_EQ(statuses[2].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(statuses[2].message, "Started task");
+    EXPECT_TRUE(statuses[2].details.running);
+}
+
+/// @brief answer should send nothing once the handler is closed, since another instance
+/// can already own the status of the task.
+TEST(TestTaskStateHandler, testAnswerSendsNothingAfterClose) {
+    const auto ctx = create_context();
+    StatusHandler handler(ctx, TASK);
+    handler.send_start("start");
+    handler.close();
+    handler.answer("tare", x::errors::NIL, "Failed to tare");
+    EXPECT_EQ(ctx->snapshot().size(), 1);
+}
+
 /// @brief it should send repeated identical warnings inside the window only once.
 TEST(TestStatusWindow, testSuppressesIdenticalWarnings) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto window = 50 * x::telem::MILLISECOND;
-    auto handler = StatusHandler(ctx, task, window);
+    auto handler = StatusHandler(ctx, TASK, window);
 
     handler.send_warning("skew too high", "");
     handler.send_warning("skew too high", "");
@@ -525,9 +544,8 @@ TEST(TestStatusWindow, testSendsWarningAgainAfterClear) {
 /// @brief it should send a change inside the window once the window ends.
 TEST(TestStatusWindow, testDelaysChangeUntilWindowEnds) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto window = 100 * x::telem::MILLISECOND;
-    auto handler = StatusHandler(ctx, task, window);
+    auto handler = StatusHandler(ctx, TASK, window);
 
     handler.send_warning("skew too high", "");
     handler.send_warning("array mismatch", "");
@@ -543,8 +561,7 @@ TEST(TestStatusWindow, testDelaysChangeUntilWindowEnds) {
 /// that recovers and then reads normally makes no further status call.
 TEST(TestStatusWindow, testSendsRecoveryWithoutAnotherCall) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    auto handler = StatusHandler(ctx, task, 100 * x::telem::MILLISECOND);
+    auto handler = StatusHandler(ctx, TASK, 100 * x::telem::MILLISECOND);
 
     handler.send_warning("Failed to read data", "The device is unreachable.");
     handler.clear_warning();
@@ -560,9 +577,8 @@ TEST(TestStatusWindow, testSendsRecoveryWithoutAnotherCall) {
 /// @brief it should send only the latest of many changes inside the window.
 TEST(TestStatusWindow, testSendsLatestOfManyChanges) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto window = 100 * x::telem::MILLISECOND;
-    auto handler = StatusHandler(ctx, task, window);
+    auto handler = StatusHandler(ctx, TASK, window);
 
     for (int i = 0; i < 100; ++i)
         handler.send_warning(i % 2 == 0 ? "warning A" : "warning B", "");
@@ -578,9 +594,8 @@ TEST(TestStatusWindow, testSendsLatestOfManyChanges) {
 /// changed back to the one already sent.
 TEST(TestStatusWindow, testSkipsChangeThatReturnsToSentStatus) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto window = 50 * x::telem::MILLISECOND;
-    auto handler = StatusHandler(ctx, task, window);
+    auto handler = StatusHandler(ctx, TASK, window);
 
     handler.send_warning("warning A", "");
     handler.send_warning("warning B", "");
@@ -592,8 +607,7 @@ TEST(TestStatusWindow, testSkipsChangeThatReturnsToSentStatus) {
 /// @brief it should send two warnings with the same message and different causes.
 TEST(TestStatusWindow, testSendsDifferentWarningDescriptions) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    auto handler = StatusHandler(ctx, task, 50 * x::telem::MILLISECOND);
+    auto handler = StatusHandler(ctx, TASK, 50 * x::telem::MILLISECOND);
 
     handler.send_warning("Failed to read data", "The device is unreachable.");
     handler.send_warning("Failed to read data", "The channel no longer exists.");
@@ -616,9 +630,8 @@ StatusHandler &start(StatusHandler &handler) {
 /// its own starts its next run with no warning.
 TEST(TestBackgroundWarning, ResetClearsIt) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto window = 10 * x::telem::MILLISECOND;
-    StatusHandler handler(ctx, task, window);
+    StatusHandler handler(ctx, TASK, window);
     start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
     handler.send_stopped(synnax::status::VARIANT_SUCCESS, "Task stopped", "");
     handler.reset();
@@ -633,8 +646,7 @@ TEST(TestBackgroundWarning, ResetClearsIt) {
 /// @brief it should show a background warning while the task runs.
 TEST(TestBackgroundWarning, ShowsWhileRunning) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
+    StatusHandler handler(ctx, TASK, 10 * x::telem::MILLISECOND);
     start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     const auto shown = ctx->snapshot()[1];
@@ -650,8 +662,7 @@ TEST(TestBackgroundWarning, ShowsWhileRunning) {
 /// both.
 TEST(TestBackgroundWarning, KeepsTheWarningOfEachSource) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
+    StatusHandler handler(ctx, TASK, 10 * x::telem::MILLISECOND);
     start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
     handler.set_background_warning(
         Background::CoreWait,
@@ -675,8 +686,7 @@ TEST(TestBackgroundWarning, KeepsTheWarningOfEachSource) {
 TEST(TestBackgroundWarning, ChangesWhileAWriteBlocks) {
     BlockingWrites writes;
     const auto ctx = writes.ctx;
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
+    StatusHandler handler(ctx, TASK, 10 * x::telem::MILLISECOND);
     start(handler);
     writes.blocking = true;
     handler.set_background_warning(Background::Forwarder, BACKGROUND);
@@ -694,8 +704,7 @@ TEST(TestBackgroundWarning, ChangesWhileAWriteBlocks) {
 TEST(TestBackgroundWarning, WarningSkipsABlockedWrite) {
     BlockingWrites writes;
     const auto ctx = writes.ctx;
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
+    StatusHandler handler(ctx, TASK, 10 * x::telem::MILLISECOND);
     start(handler);
     writes.blocking = true;
     handler.set_background_warning(Background::Forwarder, BACKGROUND);
@@ -719,8 +728,7 @@ TEST(TestBackgroundWarning, WarningSkipsABlockedWrite) {
 TEST(TestBackgroundWarning, AnswersSkipABlockedWrite) {
     BlockingWrites writes;
     const auto ctx = writes.ctx;
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
+    StatusHandler handler(ctx, TASK, 10 * x::telem::MILLISECOND);
     start(handler);
     writes.blocking = true;
     handler.set_background_warning(Background::Forwarder, BACKGROUND);
@@ -748,9 +756,8 @@ TEST(TestBackgroundWarning, AnswersSkipABlockedWrite) {
 TEST(TestBackgroundWarning, CloseDropsWaitingAnswers) {
     BlockingWrites writes;
     const auto ctx = writes.ctx;
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto window = 10 * x::telem::MILLISECOND;
-    StatusHandler handler(ctx, task, window);
+    StatusHandler handler(ctx, TASK, window);
     start(handler);
     writes.blocking = true;
     handler.set_background_warning(Background::Forwarder, BACKGROUND);
@@ -769,9 +776,8 @@ TEST(TestBackgroundWarning, CloseDropsWaitingAnswers) {
 TEST(TestBackgroundWarning, DestroySendsWaitingAnswers) {
     BlockingWrites writes;
     const auto ctx = writes.ctx;
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     {
-        StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
+        StatusHandler handler(ctx, TASK, 10 * x::telem::MILLISECOND);
         start(handler);
         writes.blocking = true;
         handler.set_background_warning(Background::Forwarder, BACKGROUND);
@@ -787,9 +793,8 @@ TEST(TestBackgroundWarning, DestroySendsWaitingAnswers) {
 /// @brief it should not show a background warning while the task is stopped.
 TEST(TestBackgroundWarning, HiddenWhileStopped) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto window = 10 * x::telem::MILLISECOND;
-    StatusHandler handler(ctx, task, window);
+    StatusHandler handler(ctx, TASK, window);
     handler.send_stop("cmd");
     handler.set_background_warning(Background::Forwarder, BACKGROUND);
     std::this_thread::sleep_for((3 * window).chrono());
@@ -800,8 +805,7 @@ TEST(TestBackgroundWarning, HiddenWhileStopped) {
 /// and show the background warning again once the task clears its own.
 TEST(TestBackgroundWarning, TaskWarningOverridesIt) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
+    StatusHandler handler(ctx, TASK, 10 * x::telem::MILLISECOND);
     start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
     handler.send_warning("Falling behind hardware", "Skew.");
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().back().message, "Falling behind hardware");
@@ -813,8 +817,7 @@ TEST(TestBackgroundWarning, TaskWarningOverridesIt) {
 /// @brief it should stop showing the background warning once it is cleared.
 TEST(TestBackgroundWarning, Clears) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
+    StatusHandler handler(ctx, TASK, 10 * x::telem::MILLISECOND);
     start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     handler.set_background_warning(Background::Forwarder, {});
@@ -829,9 +832,8 @@ TEST(TestBackgroundWarning, Clears) {
 /// show it again while the error stands.
 TEST(TestBackgroundWarning, ErrorHidesIt) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto window = 10 * x::telem::MILLISECOND;
-    StatusHandler handler(ctx, task, window);
+    StatusHandler handler(ctx, TASK, window);
     start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     handler.send_error(x::errors::VALIDATION, "Failed to read data");
@@ -851,9 +853,8 @@ TEST(TestBackgroundWarning, ErrorHidesIt) {
 /// @brief it should send nothing for a background warning after the handler closes.
 TEST(TestBackgroundWarning, SendsNothingAfterClose) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto window = 10 * x::telem::MILLISECOND;
-    StatusHandler handler(ctx, task, window);
+    StatusHandler handler(ctx, TASK, window);
     start(handler).close();
     handler.set_background_warning(Background::Forwarder, BACKGROUND);
     std::this_thread::sleep_for((3 * window).chrono());
@@ -864,9 +865,8 @@ TEST(TestBackgroundWarning, SendsNothingAfterClose) {
 /// next run starts without it.
 TEST(TestBackgroundWarning, StopReportsAndClearsIt) {
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto window = 10 * x::telem::MILLISECOND;
-    StatusHandler handler(ctx, task, window);
+    StatusHandler handler(ctx, TASK, window);
     start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
     handler.send_stop("stop");
     const auto stopped = ctx->snapshot().back();
@@ -883,9 +883,8 @@ TEST(TestBackgroundWarning, StopReportsAndClearsIt) {
 /// @brief it should send a repeated identical background warning only once.
 TEST(TestBackgroundWarning, SendsRepeatsOnce) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto window = 10 * x::telem::MILLISECOND;
-    StatusHandler handler(ctx, task, window);
+    StatusHandler handler(ctx, TASK, window);
     start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     for (int i = 0; i < 2; i++) {
@@ -899,8 +898,7 @@ TEST(TestBackgroundWarning, SendsRepeatsOnce) {
 /// @brief clearing a warning should drop the description that explained it.
 TEST(TestTaskStateHandler, ClearWarningDropsDescription) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    auto handler = StatusHandler(ctx, task, x::telem::TimeSpan(0));
+    auto handler = StatusHandler(ctx, TASK, x::telem::TimeSpan(0));
 
     handler.send_warning("Failed to read data", "The device is unreachable.");
     handler.clear_warning();
@@ -913,8 +911,7 @@ TEST(TestTaskStateHandler, ClearWarningDropsDescription) {
 /// warnings. An answer that meets a write in progress reaches ctx through the flusher.
 TEST(TestTaskStateHandler, AckWhileWarningOnAnotherThread) {
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    auto handler = StatusHandler(ctx, task, x::telem::TimeSpan(0));
+    auto handler = StatusHandler(ctx, TASK, x::telem::TimeSpan(0));
     handler.send_start("start_cmd");
     std::thread warner([&] {
         for (int i = 0; i < 100; i++) {
@@ -937,8 +934,7 @@ TEST(TestTaskStateHandler, AckWhileWarningOnAnotherThread) {
 /// @brief it should send repeated identical errors inside the window only once.
 TEST(TestStatusWindow, testSuppressesIdenticalErrors) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    auto handler = StatusHandler(ctx, task);
+    auto handler = StatusHandler(ctx, TASK);
 
     const auto err = x::errors::Error(x::errors::VALIDATION, "device disconnected");
     handler.send_error(err, "Failed to run Arc program");
@@ -954,8 +950,7 @@ TEST(TestStatusWindow, testSuppressesIdenticalErrors) {
 /// acknowledgments.
 TEST(TestStatusWindow, testStartSkipsWindow) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    auto handler = StatusHandler(ctx, task);
+    auto handler = StatusHandler(ctx, TASK);
 
     handler.send_start("cmd1");
     handler.send_start("cmd2");
@@ -968,8 +963,7 @@ TEST(TestStatusWindow, testStartSkipsWindow) {
 /// acknowledgments.
 TEST(TestStatusWindow, testStopSkipsWindow) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    auto handler = StatusHandler(ctx, task);
+    auto handler = StatusHandler(ctx, TASK);
 
     handler.send_stop("cmd1");
     handler.send_stop("cmd2");
@@ -982,9 +976,8 @@ TEST(TestStatusWindow, testStopSkipsWindow) {
 /// as the reply carries the latest state.
 TEST(TestStatusWindow, testReplySkipsWindowAndReplacesPending) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto window = 100 * x::telem::MILLISECOND;
-    auto handler = StatusHandler(ctx, task, window);
+    auto handler = StatusHandler(ctx, TASK, window);
 
     handler.send_warning("skew too high", "");
     handler.send_warning("array mismatch", "");
@@ -1001,10 +994,9 @@ TEST(TestStatusWindow, testReplySkipsWindowAndReplacesPending) {
 /// stops without a stop status must write nothing more.
 TEST(TestStatusWindow, testDestroyDropsPending) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto window = 50 * x::telem::MILLISECOND;
     {
-        auto handler = StatusHandler(ctx, task, window);
+        auto handler = StatusHandler(ctx, TASK, window);
         handler.send_warning("skew too high", "");
         handler.send_warning("array mismatch", "");
     }
@@ -1016,9 +1008,8 @@ TEST(TestStatusWindow, testDestroyDropsPending) {
 /// replies.
 TEST(TestStatusWindow, testCloseDropsPending) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto window = 50 * x::telem::MILLISECOND;
-    auto handler = StatusHandler(ctx, task, window);
+    auto handler = StatusHandler(ctx, TASK, window);
     handler.send_warning("skew too high", "");
     handler.send_warning("array mismatch", "");
     handler.close();
@@ -1035,9 +1026,8 @@ TEST(TestStatusWindow, testCloseDropsPending) {
 /// a window while the flusher waits.
 TEST(TestStatusWindow, testKeepsWindowWhenAnotherThreadSends) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto window = 20 * x::telem::MILLISECOND;
-    auto handler = StatusHandler(ctx, task, window);
+    auto handler = StatusHandler(ctx, TASK, window);
     // A tight loop of changes often takes the lock at the end of a window before the
     // flusher does, then queues the next change.
     const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(1);
@@ -1060,8 +1050,7 @@ TEST(TestStatusWindow, testKeepsWindowWhenAnotherThreadSends) {
 /// variant differs.
 TEST(TestStatusWindow, testDifferentVariantSameMessage) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    auto handler = StatusHandler(ctx, task, 50 * x::telem::MILLISECOND);
+    auto handler = StatusHandler(ctx, TASK, 50 * x::telem::MILLISECOND);
 
     handler.send_warning("device issue", "");
     handler.send_error(
@@ -1178,10 +1167,9 @@ TEST(TestHandleConfigErr, testErrorReplacingARunningInstanceKeepsItRunning) {
 /// @brief it should send the field errors of a config error in the status details.
 TEST(TestHandleConfigErr, testSendsFieldErrors) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     x::json::Parser parser(x::json::json::object());
     parser.field_err("channels.0.port", "must be positive");
-    configure(ctx, task, {ConfigureResult{}, parser.error()}, "start_cmd");
+    configure(ctx, TASK, {ConfigureResult{}, parser.error()}, "start_cmd");
     ASSERT_EQ(ctx->snapshot().size(), 1);
     ASSERT_TRUE(ctx->snapshot()[0].details.data.has_value());
     EXPECT_EQ(
@@ -1193,10 +1181,9 @@ TEST(TestHandleConfigErr, testSendsFieldErrors) {
 /// @brief it should send no status data for a config error with no field errors.
 TEST(TestHandleConfigErr, testSendsNoDataForPlainError) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     configure(
         ctx,
-        task,
+        TASK,
         {ConfigureResult{}, x::errors::Error(x::errors::VALIDATION, "bad config")},
         "start_cmd"
     );
@@ -1208,14 +1195,13 @@ TEST(TestHandleConfigErr, testSendsNoDataForPlainError) {
 /// its failed deploy.
 TEST(TestHandleConfigErr, testFailedDeployOfARunningTaskSendsFieldErrors) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     ctx->statuses.push_back({
         .details = {.running = true, .data = x::json::json::object_t{{"rate", 1}}},
-        .owner = synnax::task::resource_id(task.key),
+        .owner = synnax::task::resource_id(TASK.key),
     });
     x::json::Parser parser(x::json::json::object());
     parser.field_err("channels.0.port", "must be positive");
-    configure(ctx, task, {ConfigureResult{}, parser.error()}, "start_cmd");
+    configure(ctx, TASK, {ConfigureResult{}, parser.error()}, "start_cmd");
     ASSERT_EQ(ctx->snapshot().size(), 2);
     const auto s = ctx->snapshot()[1];
     EXPECT_EQ(s.message, "Failed to deploy changes");
@@ -1228,10 +1214,9 @@ TEST(TestHandleConfigErr, testFailedDeployOfARunningTaskSendsFieldErrors) {
 /// state of the task and not as a reply.
 TEST(TestHandleConfigErr, testFailedRedeployAnswersNoCommand) {
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     configure(
         ctx,
-        task,
+        TASK,
         {ConfigureResult{}, x::errors::Error(x::errors::VALIDATION, "bad config")},
         task::REDEPLOY
     );
@@ -1244,8 +1229,7 @@ TEST(TestHandleConfigErr, testFailedRedeployAnswersNoCommand) {
 /// not configured, even when the instance ran when the deploy began.
 TEST(TestHandleConfigErr, testErrorAfterTheInstanceStoppedReportsItStopped) {
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    const auto owner = synnax::task::resource_id(task.key);
+    const auto owner = synnax::task::resource_id(TASK.key);
     ctx->statuses.push_back({.details = {.running = true}, .owner = owner});
     ctx->statuses.push_back({
         .variant = synnax::status::VARIANT_ERROR,
@@ -1255,7 +1239,7 @@ TEST(TestHandleConfigErr, testErrorAfterTheInstanceStoppedReportsItStopped) {
     });
     configure(
         ctx,
-        task,
+        TASK,
         {ConfigureResult{}, x::errors::Error(x::errors::VALIDATION, "bad config")},
         "start_2"
     );
@@ -1267,7 +1251,6 @@ TEST(TestHandleConfigErr, testErrorAfterTheInstanceStoppedReportsItStopped) {
 /// @brief it should not start a redeploy, which replaces a stopped task.
 TEST(TestHandleConfigErr, testRedeployDoesNotAutoStart) {
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     ConfigureResult res;
     auto recording = std::make_unique<RecordingTask>();
     auto *raw = recording.get();
@@ -1276,7 +1259,7 @@ TEST(TestHandleConfigErr, testRedeployDoesNotAutoStart) {
     res.auto_start = true;
     auto [tsk, handled] = configure(
         ctx,
-        task,
+        TASK,
         {std::move(res), x::errors::NIL},
         task::REDEPLOY
     );
@@ -1290,10 +1273,9 @@ TEST(TestHandleConfigErr, testRedeployDoesNotAutoStart) {
 /// start is answered as stopped.
 TEST(TestHandleConfigErr, testCancelledConfigureWritesNothing) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     auto [tsk, handled] = configure(
         ctx,
-        task,
+        TASK,
         {ConfigureResult{}, x::errors::Error(x::errors::CANCELLED, "bus start")},
         "start_cmd"
     );
@@ -1305,11 +1287,10 @@ TEST(TestHandleConfigErr, testCancelledConfigureWritesNothing) {
 /// @brief a config error should list each field error on its own line.
 TEST(TestHandleConfigErr, ListsFieldErrors) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     x::json::Parser parser(x::json::json::object());
     parser.field_err("device", "this field is required");
     parser.field_err("channels.0.port", "must be positive");
-    configure(ctx, task, {ConfigureResult{}, parser.error()}, "start_cmd");
+    configure(ctx, TASK, {ConfigureResult{}, parser.error()}, "start_cmd");
     ASSERT_EQ(ctx->snapshot().size(), 1);
     EXPECT_EQ(ctx->snapshot()[0].message, "Failed to configure task");
     EXPECT_EQ(
@@ -1363,12 +1344,11 @@ TEST(TestHandleConfigErr, testErrorAtBootOfAMovedTaskSilent) {
 /// status.
 TEST(TestHandleConfigErr, testErrorAtBootWithAutoStart) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     ConfigureResult res;
     res.auto_start = true;
     auto [tsk, handled] = configure(
         ctx,
-        task,
+        TASK,
         {std::move(res), x::errors::Error(x::errors::VALIDATION, "bad config")},
         ""
     );
@@ -1383,12 +1363,11 @@ TEST(TestHandleConfigErr, testErrorAtBootWithAutoStart) {
 /// that follows it is what answers the command.
 TEST(TestHandleConfigErr, testSuccessWithPendingStart) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     ConfigureResult res;
     res.task = std::make_unique<RecordingTask>();
     auto [tsk, handled] = configure(
         ctx,
-        task,
+        TASK,
         {std::move(res), x::errors::NIL},
         "start_cmd"
     );
@@ -1400,10 +1379,9 @@ TEST(TestHandleConfigErr, testSuccessWithPendingStart) {
 /// @brief a successful configure at boot should not write a status.
 TEST(TestHandleConfigErr, testSuccessAtBootSilent) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     ConfigureResult res;
     res.task = std::make_unique<RecordingTask>();
-    auto [tsk, handled] = configure(ctx, task, {std::move(res), x::errors::NIL}, "");
+    auto [tsk, handled] = configure(ctx, TASK, {std::move(res), x::errors::NIL}, "");
     EXPECT_TRUE(handled);
     EXPECT_NE(tsk, nullptr);
     EXPECT_TRUE(ctx->snapshot().empty());
@@ -1413,7 +1391,6 @@ TEST(TestHandleConfigErr, testSuccessAtBootSilent) {
 /// command starts it with its own key.
 TEST(TestHandleConfigErr, testAutoStartLeavesThePendingStart) {
     const auto ctx = create_context();
-    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     ConfigureResult res;
     auto recording = std::make_unique<RecordingTask>();
     auto *raw = recording.get();
@@ -1421,7 +1398,7 @@ TEST(TestHandleConfigErr, testAutoStartLeavesThePendingStart) {
     res.auto_start = true;
     auto [tsk, handled] = configure(
         ctx,
-        task,
+        TASK,
         {std::move(res), x::errors::NIL},
         "start_cmd"
     );

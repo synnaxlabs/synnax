@@ -22,6 +22,7 @@ describe("Where", () => {
       const client = createTestClient();
       let racks = new Map<number, number>();
       const keys = new Map<string, string>();
+      const names = new Map<string, string>();
       const serials = new Map<string, string>();
       const chassis = new Map<string, string>();
       return {
@@ -33,10 +34,11 @@ describe("Where", () => {
             records.map(([, d]) => d.rack),
           );
           records.forEach(([, d]) => keys.set(d.key, uuid.create()));
-          // Serials are unique on a Core, so each run appends digits, which keep the
-          // vector prefixes and add no letters for a contains case to match.
+          // Names and serials are unique on a Core, so each run appends digits, which
+          // keep the vector prefixes and add no letters for a contains case to match.
           const run = TimeStamp.now().valueOf().toString();
-          records.forEach(([, { serial }]) => {
+          records.forEach(([, { name, serial }]) => {
+            [name, name.toLowerCase()].forEach((n) => names.set(n, `${n} ${run}`));
             if (serial != null) serials.set(serial, `${serial}_${run}`);
           });
           const holders = new Map<string, number>();
@@ -46,7 +48,7 @@ describe("Where", () => {
           const created = await client.ni.chassis.create(
             [...holders].map(([key, rack]) => ({
               rack,
-              name: `where-chassis-${key}`,
+              name: `where-chassis-${key}-${run}`,
               resourceName: uuid.create(),
               model: "cDAQ-9178",
             })),
@@ -59,6 +61,7 @@ describe("Where", () => {
             values: new Map<unknown, unknown>([
               ...racks,
               ...keys,
+              ...names,
               ...serials,
               ...chassis,
             ]),
@@ -69,6 +72,7 @@ describe("Where", () => {
             records.map(([, { status: _, ...d }]) => ({
               ...d,
               key: keys.get(d.key),
+              name: names.get(d.name) ?? d.name,
               rack: racks.get(d.rack) ?? d.rack,
               ...(d.chassis != null && { chassis: chassis.get(d.chassis) }),
               ...(d.serial != null && { serial: serials.get(d.serial) }),

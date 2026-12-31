@@ -120,7 +120,7 @@ class ChannelGroups(ConsoleCase):
         parent = self.console.channels.tree.get_group(self.group_a)
         self.console.channels.tree.expand(parent)
 
-        # Delete nested group_b first (expand so Ungroup appears).
+        # Delete nested group_b first (expand it so the menu shows Delete).
         nested = self.console.channels.tree.get_group(self.group_b)
         self.console.channels.tree.expand(nested)
         self.console.channels.tree.delete_group(nested)

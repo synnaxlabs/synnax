@@ -20,11 +20,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -125,7 +127,7 @@ var _ = Describe("Writer", func() {
 				Expect(lineplotSvc.NewWriter(tx).Create(ctx, &lp)).To(Succeed())
 				l := defaults.Fill(log.Log{Name: "l", Project: &proj.Key})
 				Expect(logSvc.NewWriter(tx).Create(ctx, &l)).To(Succeed())
-				t := table.Table{Name: "t", Project: &proj.Key}
+				t := defaults.Fill(table.Table{Name: "t", Project: &proj.Key})
 				Expect(tableSvc.NewWriter(tx).Create(ctx, &t)).To(Succeed())
 				p := panel.Panel{Name: "p", Project: &proj.Key}
 				Expect(panelSvc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
@@ -189,6 +191,26 @@ var _ = Describe("Writer", func() {
 				))
 			},
 		)
+
+		It("Should leave out a range that recorded the commit of the project", func(
+			ctx SpecContext,
+		) {
+			proj := project.Project{Name: "recorded"}
+			Expect(svc.NewWriter(tx).Create(ctx, &proj)).To(Succeed())
+			l := defaults.Fill(log.Log{Name: "l", Project: &proj.Key})
+			Expect(logSvc.NewWriter(tx).Create(ctx, &l)).To(Succeed())
+			r := ranger.Range{Name: "Hot fire", TimeRange: telem.NewRangeSeconds(1, 5)}
+			w := rangerSvc.NewWriter(tx)
+			Expect(w.Create(ctx, &r)).To(Succeed())
+			Expect(w.AttachConfiguration(ctx, r.Key, ranger.Configuration{
+				Time: telem.Now(),
+				Commits: []ranger.UnitCommit{{
+					Project: &proj.Key,
+					Hash:    "3b4fcf4924f0c1d2e3f405162738495a6b7c8d9e",
+				}},
+			})).To(Succeed())
+			Expect(svc.Children(ctx, tx, proj.Key)).To(ConsistOf(l.ResourceID()))
+		})
 	})
 	It("Should return the children of a project through a snapshot", func(
 		ctx SpecContext,

@@ -12,19 +12,19 @@ import "@xyflow/react/dist/base.css";
 
 import { schematic, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Component } from "@synnaxlabs/lyra/component";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, color, type dimensions, narrow, xy } from "@synnaxlabs/x";
-import { ReactFlowProvider } from "@xyflow/react";
+import { box, color, type dimensions, id, narrow, xy } from "@synnaxlabs/x";
+import { type NodeProps, ReactFlowProvider, SmoothStepEdge } from "@xyflow/react";
 import { createContext, type ReactElement, use } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { page, server } from "vitest/browser";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
 import { Node } from "@/schematic/node";
+import { Reported } from "@/schematic/reported";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { backdrop } from "@/vis/backdrop/aether";
 import { Diagram } from "@/vis/diagram";
@@ -75,7 +75,7 @@ interface ContainerProps {
 const Container = ({ wall, name = "" }: ContainerProps): ReactElement => (
   <ReactFlowProvider>
     <Haul.Provider>
-      <Node.GroupBox.MembersProvider value={new Map()}>
+      <Node.GroupBox.Parents.Context value={new Map()}>
         <Node.GroupBox.spec.Node
           nodeKey="c"
           selected={false}
@@ -84,7 +84,7 @@ const Container = ({ wall, name = "" }: ContainerProps): ReactElement => (
           onConfigChange={NOOP}
           config={schematic.groupBoxNodeConfigZ.parse({ variant: "group_box", wall })}
         />
-      </Node.GroupBox.MembersProvider>
+      </Node.GroupBox.Parents.Context>
     </Haul.Provider>
   </ReactFlowProvider>
 );
@@ -145,7 +145,7 @@ describe("GroupBox walls", () => {
             await unmount();
           }
     await expect(`${JSON.stringify(record, sortKeys, 2)}\n`).toMatchFileSnapshot(
-      `__snapshots__/walls.${server.browser}.json`,
+      "__snapshots__/walls.json",
     );
   });
 
@@ -206,7 +206,7 @@ describe("GroupBox walls", () => {
   it("should leave unfilled each shape of a custom outline that sets no fill", async () => {
     const client = createTestClient();
     const hull = await client.schematics.symbols.create({
-      name: "Hull",
+      name: `Hull ${id.create()}`,
       data: {
         drawing: {
           type: "svg",
@@ -259,8 +259,11 @@ describe("Trace", () => {
   it("should trace the box that stands in for a custom outline that fails to load", async () => {
     const client = createTestClient();
     const Wrapper = await createAsyncSynnaxWrapper({ client });
-    const store = Node.GroupBox.createTraceStore();
-    // No symbol has this key, so the outline fails to load.
+    const store = Reported.createStore<Node.GroupBox.Trace>();
+    const load = Promise.withResolvers<never>();
+    const retrieve = vi
+      .spyOn(client.schematics.symbols, "retrieve")
+      .mockReturnValue(load.promise);
     const wall = createWall(
       { type: "custom", key: "00000000-0000-4000-8000-000000000000" },
       "sealed",
@@ -275,6 +278,9 @@ describe("Trace", () => {
         </Theming.Provider>
       </Wrapper>,
     );
+    await vi.waitFor(() => expect(retrieve).toHaveBeenCalled());
+    expect(store.get().get("c")).toBeUndefined();
+    load.reject(new Error("The load failed."));
     const trace = await vi.waitFor(() => {
       const found = store.get().get("c");
       if (found == null || found.rings.length === 0) throw new Error("no trace");
@@ -318,10 +324,9 @@ describe("Theme paint", () => {
       },
     ],
   });
-  const NO_VALUES: Node.Custom.StateValues = new Map();
 
   const Painted = (): ReactElement => {
-    const paints = Node.Custom.usePaints(spec, NO_VALUES);
+    const paints = Node.Custom.usePaints(spec, Node.Custom.NO_READINGS);
     return (
       <Node.Primitive.Div>
         <Node.Custom.Drawing spec={spec} paints={paints} />
@@ -363,7 +368,7 @@ describe("Theme paint", () => {
       await unmount();
     }
     await expect(`${JSON.stringify(record, sortKeys, 2)}\n`).toMatchFileSnapshot(
-      `__snapshots__/theme_paint.${server.browser}.json`,
+      "__snapshots__/theme_paint.json",
     );
   });
 });
@@ -415,9 +420,8 @@ describe("Container face", () => {
    * of a tank that the container holds. */
   const LEVEL = [0, 128, 255];
   const AT: xy.XY = { x: 40, y: 30 };
-  const MEMBERS = new Map();
+  const PARENTS = new Map();
   const REGISTRY = { ...diagram.REGISTRY, ...backdrop.REGISTRY };
-  const NOOP_VIEWPORT = (): void => {};
 
   interface Faced {
     container: HTMLElement;
@@ -429,13 +433,17 @@ describe("Container face", () => {
   const WallContext = createContext<schematic.Wall | null>(null);
   WallContext.displayName = "WallContext";
 
-  const NodeView = ({ nodeKey, position }: Diagram.NodeProps): ReactElement => {
+  const NodeView = ({
+    id,
+    positionAbsoluteX: x,
+    positionAbsoluteY: y,
+  }: NodeProps): ReactElement => {
     const wall = use(WallContext);
     if (wall == null) throw new Error("no wall");
     return (
       <Node.GroupBox.spec.Node
-        nodeKey={nodeKey}
-        position={position}
+        nodeKey={id}
+        position={{ x, y }}
         selected={false}
         name=""
         onNameChange={NOOP}
@@ -445,7 +453,8 @@ describe("Container face", () => {
     );
   };
 
-  const Faced = Diagram.create({ node: Component.renderProp(NodeView) });
+  const NODE_TYPES = { custom: NodeView };
+  const EDGE_TYPES = { default: SmoothStepEdge };
 
   /** renderFaced draws a container of wall in a diagram, at AT. */
   const renderFaced = async (
@@ -471,27 +480,35 @@ describe("Container face", () => {
         <Theming.Provider theme={theme}>
           <Shortcut.Provider bindings={BINDINGS} os="macOS">
             <Haul.Provider>
-              <Node.GroupBox.MembersProvider value={MEMBERS}>
+              <Node.GroupBox.Parents.Context value={PARENTS}>
                 <WallContext value={w}>
                   <div style={{ width: 600, height: 400 }}>
-                    <Faced
-                      nodes={[{ key: "c", position: AT }]}
-                      edges={[]}
-                      onNodesChange={NOOP}
-                      onEdgesChange={NOOP}
-                      selected={[]}
-                      onSelectionChange={NOOP}
-                      editable={false}
-                      onEditableChange={NOOP}
-                      viewport={{ position: xy.ZERO, zoom: 1 }}
-                      onViewportChange={NOOP_VIEWPORT}
-                      viewportMode="zoom"
-                      onViewportModeChange={NOOP}
-                      visible
-                    />
+                    <Diagram.Provider>
+                      <Diagram.Diagram
+                        nodeTypes={NODE_TYPES}
+                        edgeTypes={EDGE_TYPES}
+                        nodes={[{ key: "c", position: AT }]}
+                        edges={[]}
+                        onMove={NOOP}
+                        onConnect={NOOP}
+                        onDelete={NOOP}
+                        selected={[]}
+                        onSelectionChange={NOOP}
+                        editable={false}
+                        onEditableChange={NOOP}
+                        viewportMode="zoom"
+                        onViewportModeChange={NOOP}
+                        dragHandle=".pluto-drag-handle"
+                        pointedNode={() => null}
+                        isJunction={() => false}
+                        snap={{ disabled: true, mode: "partner" }}
+                        onSnapChange={NOOP}
+                        visible
+                      />
+                    </Diagram.Provider>
                   </div>
                 </WallContext>
-              </Node.GroupBox.MembersProvider>
+              </Node.GroupBox.Parents.Context>
             </Haul.Provider>
           </Shortcut.Provider>
         </Theming.Provider>
@@ -523,7 +540,7 @@ describe("Container face", () => {
   const createHull = async (client: Synnax): Promise<string> =>
     (
       await client.schematics.symbols.create({
-        name: "Filled hull",
+        name: `Filled hull ${id.create()}`,
         data: {
           drawing: {
             type: "svg",
@@ -628,7 +645,7 @@ describe("Container face", () => {
   it("should leave out of the face each shape that a custom outline does not draw", async () => {
     const client = createTestClient();
     const { key } = await client.schematics.symbols.create({
-      name: "Clipped hull",
+      name: `Clipped hull ${id.create()}`,
       data: {
         drawing: {
           type: "svg",
@@ -675,15 +692,15 @@ describe("Container face", () => {
     const client = createTestClient();
     const palette = await client.groups.create({
       scope: "color",
-      name: "Face palette",
+      name: `Face palette ${id.create()}`,
     });
     const named = await client.colors.create({
-      name: "Deck blue",
+      name: `Deck blue ${id.create()}`,
       light: "#3366cc",
       group: palette.key,
     });
     const { key } = await client.schematics.symbols.create({
-      name: "Named hull",
+      name: `Named hull ${id.create()}`,
       data: {
         drawing: {
           type: "svg",
@@ -712,6 +729,8 @@ describe("Container face", () => {
       client,
     );
     await wallOf(container);
+    // A look finds its color in the list of all colors, which the Core can answer late.
+    await client.colors.watch({}).retrieve();
     const blue = color.hex(color.construct("#3366cc"));
     await vi.waitFor(() => {
       recorder.lower2d.calls.length = 0;
@@ -741,7 +760,7 @@ describe("Container face", () => {
   it("should keep in the wall the fill of a shape in a color the face cannot read", async () => {
     const client = createTestClient();
     const { key } = await client.schematics.symbols.create({
-      name: "Wide gamut hull",
+      name: `Wide gamut hull ${id.create()}`,
       data: {
         drawing: {
           type: "svg",

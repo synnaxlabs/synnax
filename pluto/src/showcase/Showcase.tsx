@@ -52,10 +52,12 @@ const ShowcaseSection = ({
 );
 
 export const Showcase = () => {
-  const [display, setDisplay] = state.usePersisted<(typeof DISPLAY)[number][]>(
+  const [stored, setDisplay] = state.usePersisted<(typeof DISPLAY)[number][]>(
     DISPLAY,
     "display",
   );
+  // An older showcase stored keys that have no section now.
+  const display = stored.filter((key) => DISPLAY.includes(key));
 
   const showcaseItems = [
     {

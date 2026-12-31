@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -57,7 +58,7 @@ func runSync(cmd *cobra.Command, p *printer, _ []string) error {
 	}
 	cache := format.LoadCache(repoRoot)
 
-	syncResult, err := syncOutputs(ctx, p, result, repoRoot, formatters, cache, 0)
+	syncResult, err := syncOutputs(ctx, p, result, repoRoot, formatters, cache)
 	if err != nil {
 		return errors.Wrap(err, "failed to sync files")
 	}
@@ -145,9 +146,7 @@ func (p *printer) writtenFiles(r *syncResult) {
 			pluginByPath[f] = name
 		}
 	}
-	writtenSorted := append([]string(nil), r.Written...)
-	sort.Strings(writtenSorted)
-	for _, f := range writtenSorted {
+	for _, f := range slices.Sorted(slices.Values(r.Written)) {
 		p.fileWritten(pluginByPath[f], f)
 	}
 }
@@ -225,7 +224,6 @@ func syncOutputs(
 	repoRoot string,
 	formatters *format.Registry,
 	cache *format.Cache,
-	workers int,
 ) (*syncResult, error) {
 	r := &syncResult{
 		Written:   make([]string, 0),
@@ -237,18 +235,16 @@ func syncOutputs(
 	if err != nil {
 		return nil, err
 	}
+	p.formatPlan(len(toFormat), len(r.Skipped))
 	if len(toFormat) == 0 {
-		p.formatPlan(0, len(r.Skipped))
 		return r, nil
 	}
-
-	p.formatPlan(len(toFormat), len(r.Skipped))
 	batch, err := stageOutputs(toFormat)
 	if err != nil {
 		return nil, err
 	}
 	formatStart := time.Now()
-	formatted := formatters.FormatBatch(ctx, batch, workers)
+	formatted := formatters.FormatBatch(ctx, batch, 0)
 	for _, f := range formatted {
 		if f.Err != nil {
 			return nil, f.Err
@@ -256,7 +252,7 @@ func syncOutputs(
 	}
 	p.arrowDone(time.Since(formatStart))
 
-	if err := writeOutputs(ctx, toFormat, formatted, cache, r, workers); err != nil {
+	if err := writeOutputs(ctx, toFormat, formatted, cache, r); err != nil {
 		return nil, err
 	}
 	p.writePlan(len(r.Written), len(r.Unchanged))
@@ -339,22 +335,17 @@ func stageOutputs(toFormat []pendingOutput) ([]format.File, error) {
 }
 
 // writeOutputs writes each formatted file whose bytes differ from the file on disk,
-// records the outcome in r, and updates the cache. It runs on workers goroutines, or
-// GOMAXPROCS when workers is not positive.
+// records the outcome in r, and updates the cache. It runs on GOMAXPROCS goroutines.
 func writeOutputs(
 	ctx context.Context,
 	toFormat []pendingOutput,
 	formatted []format.Result,
 	cache *format.Cache,
 	r *syncResult,
-	workers int,
 ) error {
 	var mu sync.Mutex
 	eg, gctx := errgroup.WithContext(ctx)
-	if workers <= 0 {
-		workers = runtime.GOMAXPROCS(0)
-	}
-	eg.SetLimit(workers)
+	eg.SetLimit(runtime.GOMAXPROCS(0))
 	for i, p := range toFormat {
 		eg.Go(func() error {
 			if err := gctx.Err(); err != nil {

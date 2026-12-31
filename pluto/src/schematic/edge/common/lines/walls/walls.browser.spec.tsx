@@ -12,7 +12,6 @@ import { Theming } from "@synnaxlabs/lyra/theming";
 import { narrow, type xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { server } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
 import { Lines } from "@/schematic/edge/common/lines";
@@ -34,9 +33,6 @@ const PAINT = ["fill", "stroke", "stroke-width", "stroke-linecap"];
  * and y 40 to 200. */
 const ORIGIN = { x: 40, y: 40 };
 const DIMS = { width: 240, height: 160 };
-
-const drawOf: Lines.DrawingProps["drawOf"] = (variant) =>
-  variant === "pipe" ? "tube" : { dashed: true };
 
 interface Path {
   key: string;
@@ -102,10 +98,9 @@ const linesOf = (kind: schematic.WallKind): Lines.Line[] => {
     points,
     bridges: [],
     gaps: [],
-    variant: wire ? "electric" : "pipe",
+    draw: wire ? { dashed: true } : "tube",
     strokeWidth: 2,
     width: wire ? 1.5 : Lines.tubeWidth(2),
-    tubular: !wire,
     labels: [],
     wallCrossings: through.get(key),
   }));
@@ -117,7 +112,7 @@ const Scene = ({ kind, zoom = 1 }: { kind: schematic.WallKind; zoom?: number }) 
     style={{ transform: `scale(${zoom})`, transformOrigin: "0 0", width: 360 }}
   >
     <svg width={360} height={280} overflow="visible">
-      <Lines.Drawing lines={linesOf(kind)} drawOf={drawOf} />
+      <Lines.Drawing lines={linesOf(kind)} />
     </svg>
   </div>
 );
@@ -177,7 +172,7 @@ describe("Wall crossings", () => {
     expect(record.shield.dark).toEqual([]);
     expect(record.scope.dark).toEqual([]);
     await expect(`${JSON.stringify(record, sortKeys, 2)}\n`).toMatchFileSnapshot(
-      `__snapshots__/marks.${server.browser}.json`,
+      "__snapshots__/marks.json",
     );
   });
 

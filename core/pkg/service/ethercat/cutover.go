@@ -15,6 +15,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -105,6 +106,10 @@ type network struct {
 	name string
 }
 
+func (n network) compare(other network) int {
+	return cmp.Or(cmp.Compare(n.rack, other.rack), cmp.Compare(n.name, other.name))
+}
+
 // noNetwork is the interface of the master that holds the slaves of a rack with no
 // usable network name. No adapter has this name, so no scan finds the master, and a
 // task on it fails to start.
@@ -133,17 +138,20 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 			).Exec(ctx, tx); err != nil {
 				return err
 			}
-			m := move{cfg: cfg, svc: s, tx: tx, ins: ins}
+			var renames device.Renames
+			m := move{cfg: cfg, svc: s, tx: tx, ins: ins, renames: &renames}
 			networks := make(map[network][]legacyRow)
+			rows := make([]legacyRow, 0, len(devices))
 			for _, d := range devices {
 				var r legacyRow
 				if err := device.Decode(d, &r.props); err != nil {
-					if err = m.drop(ctx, d, err.Error()); err != nil {
+					if err = m.drop(ctx, d, err); err != nil {
 						return err
 					}
 					continue
 				}
 				r.Device = d
+				rows = append(rows, r)
 				n := network{rack: d.Rack, name: r.props.Network}
 				if (master.Master{
 					Rack: n.rack, Name: n.name, Interface: n.name,
@@ -152,25 +160,31 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 				}
 				networks[n] = append(networks[n], r)
 			}
-			for n, rows := range networks {
-				if err := m.network(ctx, n, rows); err != nil {
+			if err := fillFromEntries(ctx, tx, cfg.Channel, rows); err != nil {
+				return err
+			}
+			// The first network keeps a name that two of them have, so their order is
+			// fixed.
+			for _, n := range slices.SortedFunc(maps.Keys(networks), network.compare) {
+				if err := m.network(ctx, n, networks[n]); err != nil {
 					return err
 				}
 			}
-			return nil
+			return renames.Report(ctx, tx, ins, cfg.Status)
 		},
 	)
 }
 
 type move struct {
-	cfg ServiceConfig
-	svc *Service
-	tx  gorp.Tx
-	ins alamos.Instrumentation
+	cfg     ServiceConfig
+	svc     *Service
+	tx      gorp.Tx
+	ins     alamos.Instrumentation
+	renames *device.Renames
 }
 
 // drop drops d and deletes it from the legacy table.
-func (m move) drop(ctx context.Context, d device.Device, reason string) error {
+func (m move) drop(ctx context.Context, d device.Device, reason error) error {
 	if err := device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, reason); err != nil {
 		return err
 	}
@@ -185,6 +199,51 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 			cmp.Compare(a.Key, b.Key),
 		)
 	})
+	mst := newMaster(n, rows)
+	g, err := m.group(ctx, rows)
+	if err != nil {
+		return err
+	}
+	mst.Group = g
+	name := mst.Name
+	if err = m.svc.Masters.NewWriter(m.tx).
+		WithRenameIfTaken(true).
+		Create(ctx, &mst); err != nil {
+		if !errors.Is(err, validate.ErrValidation) {
+			return err
+		}
+		for _, r := range rows {
+			if err := m.drop(ctx, r.Device, err); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	m.renames.Add(mst.ResourceID(), name, mst.Name)
+	keys := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		moved, err := m.slave(ctx, n, mst.Key, r)
+		if err != nil {
+			return err
+		}
+		if !moved {
+			continue
+		}
+		keys = append(keys, device.TypedKey(r.Key))
+	}
+	return m.svc.Masters.NewWriter(m.tx).Apply(
+		ctx,
+		mst.Key,
+		master.NewSetAction(master.SetPayload(patch.Set{
+			Path:  []string{"slaves"},
+			Value: keys,
+		})),
+	)
+}
+
+// newMaster returns the master of n, whose slaves are rows, with no group. It takes the
+// first network name that rows hold.
+func newMaster(n network, rows []legacyRow) master.Master {
 	mst := master.Master{
 		Key: xuuid.NewV5(
 			masterKeyNamespace,
@@ -203,50 +262,15 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 			break
 		}
 	}
-	g, err := m.group(ctx, rows)
-	if err != nil {
-		return err
-	}
-	mst.Group = g
-	if err = m.svc.Masters.NewWriter(m.tx).Create(ctx, &mst); err != nil {
-		if !errors.Is(err, validate.ErrValidation) {
-			return err
-		}
-		for _, r := range rows {
-			if err := m.drop(ctx, r.Device, err.Error()); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	keys := make([]uuid.UUID, 0, len(rows))
-	for _, r := range rows {
-		moved, err := m.slave(ctx, mst.Key, r)
-		if err != nil {
-			return err
-		}
-		if !moved {
-			continue
-		}
-		keys = append(keys, device.TypedKey(r.Key))
-		if n.name == noNetwork {
-			if err := m.reportNoNetwork(ctx, r); err != nil {
-				return err
-			}
-		}
-	}
-	return m.svc.Masters.NewWriter(m.tx).Apply(
-		ctx,
-		mst.Key,
-		master.NewSetAction(master.SetPayload(patch.Set{
-			Path:  []string{"slaves"},
-			Value: keys,
-		})),
-	)
+	return mst
 }
 
 // reportNoNetwork reports that r has no network interface, and how its tasks get one.
-func (m move) reportNoNetwork(ctx context.Context, r legacyRow) error {
+// It does nothing when n has one.
+func (m move) reportNoNetwork(ctx context.Context, n network, r legacyRow) error {
+	if n.name != noNetwork {
+		return nil
+	}
 	next := "Then select the found device in each task, because this one has no " +
 		"serial number to match."
 	if r.props.Serial > 0 && r.props.VendorID != 0 && r.props.ProductCode != 0 {
@@ -285,9 +309,14 @@ func (m move) group(ctx context.Context, rows []legacyRow) (*group.Key, error) {
 	)
 }
 
-// slave moves r into the slave table under the master with key mst. It returns false
-// when it drops r.
-func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, error) {
+// slave moves r of the network n into the slave table under the master with key mst. It
+// returns false when it drops r.
+func (m move) slave(
+	ctx context.Context,
+	n network,
+	mst master.Key,
+	r legacyRow,
+) (bool, error) {
 	p := r.props
 	next := slave.Slave{
 		Key:         device.TypedKey(r.Key),
@@ -315,11 +344,18 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 	left := m.entries(r, &next)
 	m.settings(r, &next)
 	m.configure(r, &next)
-	if err := m.svc.Slaves.NewWriter(m.tx).Create(ctx, &next); err != nil {
+	if err := m.svc.Slaves.NewWriter(m.tx).
+		WithRenameIfTaken(true).
+		Create(ctx, &next); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return false, err
 		}
-		return false, m.drop(ctx, r.Device, err.Error())
+		return false, m.drop(ctx, r.Device, err)
+	}
+	m.renames.Add(next.ResourceID(), r.Name, next.Name)
+	r.Name = next.Name
+	if err := m.reportNoNetwork(ctx, n, r); err != nil {
+		return false, err
 	}
 	if err := m.reportEntries(ctx, r, left); err != nil {
 		return false, err
@@ -327,9 +363,6 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 	if err := device.CarryStatus[slave.StatusDetails](
 		ctx, m.tx, m.cfg.Status, r.Key, slave.ResourceID(next.Key),
 	); err != nil {
-		return false, err
-	}
-	if err := m.bind(ctx, r, next.Key); err != nil {
 		return false, err
 	}
 	return true, m.cfg.Legacy.Delete(ctx, m.tx, r.Key)

@@ -8,8 +8,9 @@
 # included in the file licenses/APL.txt.
 
 # Runs the hitl suite against the real hardware of synnax-server-1. Its runner group
-# admits only this workflow from main, so code from a fork or a branch never reaches the
-# station. It runs apart from the nightly run, whose build uses the same artifact names.
+# admits only this workflow and check.stations.yaml, both from main, so code from a fork
+# or a branch never reaches the station. It runs apart from the nightly run, whose build
+# uses the same artifact names.
 
 name: Test - HITL
 
@@ -231,6 +232,12 @@ jobs:
           uv run python -m tests.hitl.station --server $env:CORE_HOST --port
           $env:CORE_PORT --password synnax-test-password
 
+      # Builds that do not use the slots would keep server-2 busy through the whole wait.
+      # They stop here, and the last step continues them.
+      - name: Freeze the other builds on server-2
+        shell: powershell
+        run: .github/scripts/hitl_load_guard.ps1 freeze
+
       # A load on server-2 that is not the test's own skews the timing of its cases. A
       # Bazel build there takes about 40 minutes, and the load needs a few more to fall.
       - name: Wait for server-2 to be idle
@@ -317,7 +324,7 @@ jobs:
           RUNNING: ${{ steps.services.outputs.running }}
         run: Start-Service -Name ($env:RUNNING -split ',')
 
-      - name: Resume the factory-bench jobs on server-2
+      - name: Resume the jobs and builds on server-2
         if: always() && steps.pause.outcome != 'skipped'
         shell: powershell
         run: .github/scripts/hitl_load_guard.ps1 release

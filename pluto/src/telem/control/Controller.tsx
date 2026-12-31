@@ -9,7 +9,6 @@
 
 import type { channel } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { type PropsWithChildren, type ReactElement, useEffect } from "react";
 import type { z } from "zod";
 
@@ -68,19 +67,20 @@ export const Controller = ({
   disabled = false,
   ...props
 }: ControllerProps): ReactElement => {
-  const memoProps = useMemoDeepEqual({ ...props, disabled });
-  const [{ path }, { status, needsControlOf }, setState, methods] = Aether.use({
+  const {
+    path,
+    methods,
+    reported: { status, needsControlOf },
+  } = Aether.useControlled({
     type: control.Controller.TYPE,
     schema: control.controllerStateZ,
-    initialState: memoProps,
+    props: { ...props, disabled },
     methods: control.controllerMethodsZ,
+    select: ({ status, needsControlOf }) => ({ status, needsControlOf }),
   });
   useEffect(() => {
     onStatusChange?.(status ?? "released");
   }, [status, onStatusChange]);
-  useEffect(() => {
-    setState((state) => ({ ...state, ...memoProps }));
-  }, [memoProps, setState]);
   useEffect(() => () => onStatusChange?.("released"), []);
   const key = path[path.length - 1];
   const value = {

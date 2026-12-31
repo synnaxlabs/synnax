@@ -19,8 +19,11 @@ import { Group } from "@/group";
 /** The key of the palette that holds the named colors in no palette. */
 export const NO_PALETTE = "";
 
+// One object for every caller, because the client parses each new query object once.
+const ALL = {};
+
 const useAll = (): color.Named[] => {
-  const list = useResultList({});
+  const list = useResultList(ALL);
   return list.variant === "success" ? list.data : [];
 };
 
@@ -52,7 +55,7 @@ export const usePalettes = (): Color.Palette[] => {
  * Returns the series colors in palette order. The caller re-renders only when one of
  * them changes.
  */
-export const useSeries = (): color.Named[] => useResultSeries({}).data ?? [];
+export const useSeries = (): color.Named[] => useResultSeries(ALL).data ?? [];
 
 /** Returns the series colors in palette order, resolved for the theme. */
 export const useSeriesValues = (): xcolor.Color[] => {
@@ -83,7 +86,9 @@ export const useValues = (
   const keys = unique
     .unique(refs.flatMap((ref) => (ref?.type === "named" ? [ref.key] : [])))
     .sort();
-  const named = new Map((useResultAmong({ keys }).data ?? []).map((c) => [c.key, c]));
+  // With no named color, a query would render the caller again when the list loads.
+  const { data } = useResultAmong(keys.length === 0 ? null : { keys });
+  const named = new Map((data ?? []).map((c) => [c.key, c]));
   return refs.map((ref) =>
     ref == null ? undefined : aetherColor.resolve(ref, named, t),
   );

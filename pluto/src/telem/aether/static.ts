@@ -7,16 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  bounds,
-  DataType,
-  MultiSeries,
-  Series,
-  TimeRange,
-  TimeSpan,
-  TimeStamp,
-  typedArrayZ,
-} from "@synnaxlabs/x";
+import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import type { Factory } from "@/telem/aether/factory";
@@ -25,10 +16,7 @@ import {
   type NumberSource,
   type NumberSourceSpec,
   type Result,
-  type SeriesSource,
-  type SeriesSourceSpec,
   type Spec,
-  type StringSourceSpec,
   success,
   type Telem,
 } from "@/telem/aether/telem";
@@ -37,52 +25,13 @@ export class StaticFactory implements Factory {
   type = "static";
   create(spec: Spec): Telem | null {
     switch (spec.type) {
-      case FixedSeries.TYPE:
-        return new FixedSeries(spec.props);
       case FixedNumber.TYPE:
         return new FixedNumber(spec.props);
-      case FixedString.TYPE:
-        return new FixedString(spec.props);
       case Clock.TYPE:
         return new Clock(spec.props);
       default:
         return null;
     }
-  }
-}
-
-export const fixedSeriesPropsZ = z.object({
-  data: z.array(typedArrayZ),
-  offsets: z.array(z.number()).default([]),
-});
-
-export type FixedArrayProps = z.input<typeof fixedSeriesPropsZ>;
-
-class FixedSeries
-  extends AbstractSource<typeof fixedSeriesPropsZ>
-  implements SeriesSource
-{
-  data: Series[];
-  schema = fixedSeriesPropsZ;
-
-  static readonly TYPE = "static-series";
-
-  constructor(props: unknown) {
-    super(props);
-    this.data = this.props.data.map(
-      (x, i) =>
-        new Series({
-          data: x,
-          dataType: DataType.FLOAT32,
-          timeRange: TimeRange.ZERO,
-          sampleOffset: this.props.offsets[i] ?? 0,
-        }),
-    );
-  }
-
-  value(): Result<[bounds.Bounds, MultiSeries]> {
-    const b = bounds.union(this.data.map((x) => x.bounds));
-    return success([b, new MultiSeries(this.data)]);
   }
 }
 
@@ -98,19 +47,6 @@ export class FixedNumber
   schema = fixedNumberPropsZ;
 
   value(): Result<number> {
-    return success(this.props);
-  }
-}
-
-export const fixedStringPropsZ = z.string();
-
-export type FixedStringProps = z.infer<typeof fixedStringPropsZ>;
-
-export class FixedString extends AbstractSource<typeof fixedStringPropsZ> {
-  static readonly TYPE = "static-string";
-  schema = fixedStringPropsZ;
-
-  value(): Result<string> {
     return success(this.props);
   }
 }
@@ -154,25 +90,11 @@ export class Clock extends AbstractSource<typeof clockPropsZ> implements NumberS
   }
 }
 
-export const fixedArray = (props: FixedArrayProps): SeriesSourceSpec => ({
-  type: FixedSeries.TYPE,
-  props,
-  variant: "source",
-  valueType: "series",
-});
-
 export const fixedNumber = (value: number): NumberSourceSpec => ({
   type: FixedNumber.TYPE,
   props: value,
   variant: "source",
   valueType: "number",
-});
-
-export const fixedString = (value: string): StringSourceSpec => ({
-  type: FixedString.TYPE,
-  props: value,
-  variant: "source",
-  valueType: "string",
 });
 
 export const clock = (props: ClockProps): NumberSourceSpec => ({

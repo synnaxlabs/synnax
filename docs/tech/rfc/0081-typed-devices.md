@@ -158,6 +158,7 @@ one shared behavior, and it stays in the status service (§4.2).
 | UDP         | `udp.Socket`       | `udp_socket`       | connected  |
 | CAN         | `can.Bus`          | `can_bus`          | connected  |
 | WebSocket   | `websocket.Server` | `websocket_server` | connected  |
+| Logix       | `logix.Controller` | `logix_controller` | connected  |
 
 An `ni.Device` is a module in a chassis or a standalone USB or PCIe device; the two
 differ only in whether `chassis` is set. A chassis carries identity only: no task
@@ -502,7 +503,7 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    - Trust: `validation_disabled`, else `pinned` to its certificate, else `first_use`.
    - A read takes its channel's index; a binding to a missing channel drops, warned.
    - An `ns=` binding is parked in the server's `unresolved` list, warned.
-   - `read_node_timeout` carries over; a missing or non-positive one stays absent.
+   - `read_node_timeout` takes its default of 20 s; 0.62.2 has no such field.
    - An endpoint without a scheme gains `opc.tcp://`; another bad one is dropped.
    - LabJack `model` `LJM_dtT4`-`T8` maps to `t4`-`t8`; a non-`uint32` key drops the
      row.

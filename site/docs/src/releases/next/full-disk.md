@@ -15,6 +15,7 @@ with it. Now the Core keeps running:
   that was not saved.
 
 A Driver on another computer keeps the data that it holds for the Core until the Core
-can save it. To change the limit, start the Core with `--disk-reserve`. A Core that is
-already below the limit stops saving at its first start of this version, so free some
-space first.
+can save it. A Kafka read task goes back to Kafka for the records of that time and saves
+them. To change the limit, start the Core with `--disk-reserve`. A Core that is already
+below the limit stops saving at its first start of this version, so free some space
+first.

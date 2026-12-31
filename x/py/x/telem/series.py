@@ -246,6 +246,7 @@ class _Payload(BaseModel):
     alignment: Alignment = Alignment(0, 0)
     alignment_multiple: int = 1
     clock: int = Field(default=0, exclude_if=lambda c: c == 0)
+    unit_key: int = Field(default=0, exclude_if=lambda u: u == 0)
 
 
 def _from_payload(p: _Payload) -> Series:
@@ -256,6 +257,7 @@ def _from_payload(p: _Payload) -> Series:
         alignment=p.alignment,
         alignment_multiple=p.alignment_multiple,
         clock=p.clock,
+        unit_key=p.unit_key,
     )
 
 
@@ -267,6 +269,7 @@ def _to_payload(s: Series) -> _Payload:
         alignment=s.alignment,
         alignment_multiple=s.alignment_multiple,
         clock=s.clock,
+        unit_key=s.unit_key,
     )
 
 
@@ -308,6 +311,15 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
     Core reduced the Series from a longer one."""
     clock: int
     """The key of the clock that timed the samples. Zero means no clock."""
+    unit_key: int
+    """The key of the unit of the samples, among the units of their channel. Zero is the
+    unit of the samples from before the channel had one."""
+    unit: str
+    """The unit of the samples, such as psi. A read sets it, and it is empty when the
+    samples have no unit. No payload holds it."""
+    target_unit: str | None
+    """The unit that a read asked for, when the samples do not convert to it. It is None
+    for every other series. No payload holds it."""
     # _scope names the frame that the alignments hold in, or is None when they name the
     # same samples in every frame. No payload holds it.
     _scope: uuid.UUID | None
@@ -330,18 +342,30 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
         alignment: CrudeAlignment | None = None,
         alignment_multiple: int | None = None,
         clock: int | None = None,
+        unit_key: int | None = None,
+        unit: str | None = None,
+        target_unit: str | None = None,
     ):
         if data_type is not None:
             data_type = DataType(data_type)
         align = None if alignment is None else Alignment(alignment)
         scope: uuid.UUID | None = None
+        if isinstance(data, MultiSeries):
+            if len(data.series) != 1:
+                raise ValueError(
+                    "[Series] - MultiSeries with more than one series cannot be "
+                    "converted to a Series"
+                )
+            data = data.series[0]
         if isinstance(
             data, (Timestamp, int, float, np.number, np.bool_, np.datetime64)
         ):
             data_type = data_type or DataType(data)
             data_ = _encode_samples([data], data_type)
         elif isinstance(data, Series):
-            data_type = data_type or data.data_type
+            if data_type is not None and data_type != data.data_type:
+                data = data.astype(data_type)
+            data_type = data.data_type
             data_ = data.data
             time_range = data.time_range if time_range is None else time_range
             align = data.alignment if align is None else align
@@ -349,26 +373,13 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
                 alignment_multiple = data.alignment_multiple
             if clock is None:
                 clock = data.clock
+            if unit_key is None:
+                unit_key = data.unit_key
+            if unit is None:
+                unit = data.unit
+            if target_unit is None:
+                target_unit = data.target_unit
             scope = data._scope if align == data.alignment else None
-        elif isinstance(data, MultiSeries):
-            if len(data.series) == 1:
-                data_type = data_type or data.series[0].data_type
-                data_ = data.series[0].data
-                time_range = (
-                    data.series[0].time_range if time_range is None else time_range
-                )
-                align = data.series[0].alignment if align is None else align
-                if alignment_multiple is None:
-                    alignment_multiple = data.series[0].alignment_multiple
-                if clock is None:
-                    clock = data.series[0].clock
-                if align == data.series[0].alignment:
-                    scope = data.series[0]._scope
-            else:
-                raise ValueError(
-                    "[Series] - MultiSeries with more than one series cannot be "
-                    "converted to a Series"
-                )
         elif isinstance(data, np.ndarray) or _is_pandas_series(data):
             arr: np.ndarray
             if _is_pandas_series(data):
@@ -419,6 +430,9 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             1 if alignment_multiple is None else alignment_multiple
         )
         self.clock = 0 if clock is None else clock
+        self.unit_key = 0 if unit_key is None else unit_key
+        self.unit = "" if unit is None else unit
+        self.target_unit = target_unit
         self._scope = scope
         self._codec: Final[_Codec[T]] = _CODECS[data_type]
         self._len_cache = None
@@ -613,6 +627,9 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             alignment=self.alignment,
             alignment_multiple=self.alignment_multiple,
             clock=self.clock,
+            unit_key=self.unit_key,
+            unit=self.unit,
+            target_unit=self.target_unit,
         )
         converted._scope = self._scope
         return converted
@@ -769,6 +786,26 @@ def elapsed_seconds(d: npt.NDArray[np.int64]) -> npt.NDArray[np.float64]:
     return (d - d[:1]) / TimeSpan.SECOND
 
 
+def _unit_of(series: Iterable[Series]) -> str:
+    """:returns: the one unit of the series, or an empty string if one has none.
+    :raises ValueError: When they hold samples in units that do not convert to one
+        unit."""
+    unit: str | None = None
+    missing = False
+    for s in series:
+        if s.unit == "":
+            missing = True
+            continue
+        other = unit if s.target_unit is None else s.target_unit
+        if other is not None and other != s.unit:
+            raise ValueError(
+                f"[MultiSeries] - cannot read samples in {s.unit} and in {other} as "
+                f"one array: read them in {s.unit}, or read each series on its own"
+            )
+        unit = s.unit
+    return "" if missing or unit is None else unit
+
+
 class MultiSeries[T: SampleValue = SampleValue](ArrayOperators):
     _series: tuple[Series[T], ...]
 
@@ -802,6 +839,7 @@ class MultiSeries[T: SampleValue = SampleValue](ArrayOperators):
         if len(self.series) == 0:
             target_dtype = dtype if dtype is not None else np.float64
             return np.empty((0,), dtype=target_dtype)
+        _unit_of(self.series)
         if len(self.series) == 1:
             return self.series[0].__array__(dtype=dtype, copy=copy)
         target_dtype = dtype if dtype is not None else self._widened_type().np
@@ -871,6 +909,14 @@ class MultiSeries[T: SampleValue = SampleValue](ArrayOperators):
         for s in self.series[1:]:
             dt = dt.widen(s.data_type)
         return dt
+
+    @property
+    def unit(self) -> str:
+        """:returns: the one unit of every series, or an empty string if a series has
+        none.
+        :raises ValueError: When the series hold samples in units that do not convert to
+            one unit."""
+        return _unit_of(self.series)
 
     def __len__(self) -> int:
         return sum(len(s) for s in self.series)

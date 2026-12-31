@@ -75,7 +75,7 @@ var _ = Describe("Reporter", func() {
 			Reporter: r,
 			Restart:  func() error { return nil },
 		}))
-		return MustSucceed(s.Info()).State
+		return s.Info(true).State
 	}
 	// current is for Eventually, because on Windows a read can fail while the Reporter
 	// replaces the file.
@@ -93,6 +93,7 @@ var _ = Describe("Reporter", func() {
 	// eventually waits until ctx ends, because the Reporter syncs the file and a busy
 	// disk can take seconds for that.
 	eventually := func(ctx context.Context, actual any) AsyncAssertion {
+		GinkgoHelper()
 		return Eventually(actual).WithContext(ctx)
 	}
 
@@ -191,6 +192,7 @@ var _ = Describe("Reporter", func() {
 		r.Activities(activities)
 		clock.Advance(time.Second)
 		eventually(ctx, current).Should(HaveField("Phase", installation.PhaseRunning))
+		Expect(read().Step).To(Equal(installation.StepServe))
 		Expect(read().Addresses).To(Equal(addresses))
 		Expect(read().Activities).To(Equal(activities))
 		r.Stopping()
@@ -198,6 +200,7 @@ var _ = Describe("Reporter", func() {
 		eventually(ctx, current).Should(HaveField("Phase", installation.PhaseStopping))
 		r.Close(nil)
 		Expect(read().Phase).To(Equal(installation.PhaseStopped))
+		Expect(read().Step).To(Equal(installation.StepServe))
 		Expect(read().Addresses).To(BeEmpty())
 		Expect(read().Activities).To(BeEmpty())
 	}, SpecTimeout(time.Minute))
@@ -247,6 +250,71 @@ var _ = Describe("Reporter", func() {
 		clock.Advance(time.Second)
 		Eventually(current).WithContext(ctx).Should(HaveField("DiskFull", BeFalse()))
 	}, SpecTimeout(time.Minute))
+
+	It("Should show whether the Console can update the Core", func(ctx SpecContext) {
+		r := open()
+		r.ConsoleUpdates(false)
+		Expect(clock.Pending()).To(BeZero())
+		r.ConsoleUpdates(true)
+		clock.Advance(time.Second)
+		Eventually(current).WithContext(ctx).
+			Should(HaveField("ConsoleUpdates", BeTrue()))
+		r.ConsoleUpdates(true)
+		Expect(clock.Pending()).To(BeZero())
+		r.ConsoleUpdates(false)
+		clock.Advance(time.Second)
+		Eventually(current).WithContext(ctx).
+			Should(HaveField("ConsoleUpdates", BeFalse()))
+	}, SpecTimeout(time.Minute))
+
+	Describe("The settings and the disk", func() {
+		disk := installation.Disk{
+			Telemetry: 3 * telem.Gigabyte,
+			Free:      5 * telem.Gigabyte,
+			Size:      20 * telem.Gigabyte,
+			Reserve:   telem.Gigabyte,
+		}
+
+		It("Should write the settings at once, and keep them after the stop", func() {
+			cfg.Settings = &installation.Settings{
+				Listener: &installation.ListenerSettings{Port: 9090, Networks: "all"},
+				Driver:   true,
+			}
+			cfg.ConsoleUpdates = new(true)
+			r := open()
+			written := And(
+				HaveField("Settings", Equal(cfg.Settings)),
+				HaveField("ConsoleUpdates", BeTrue()),
+			)
+			Expect(read()).To(written)
+			r.Close(cause)
+			Expect(read()).To(written)
+		})
+
+		It("Should keep the use of the disk until the Core measures it again", func(
+			ctx SpecContext,
+		) {
+			r := open()
+			Expect(read().Disk).To(BeNil())
+			r.Disk(disk)
+			clock.Advance(time.Second)
+			eventually(ctx, current).
+				Should(HaveField("Disk", HaveValue(Equal(disk))))
+			r.Close(cause)
+			Expect(read().Disk).To(HaveValue(Equal(disk)))
+			open()
+			Expect(read().Disk).To(HaveValue(Equal(disk)))
+		}, SpecTimeout(time.Minute))
+
+		It("Should not keep the use of a disk that holds another folder", func() {
+			r := open()
+			r.Disk(disk)
+			r.Close(nil)
+			cfg.Data = filepath.Join(GinkgoT().TempDir(), "data")
+			open()
+			Expect(read().Disk).To(BeNil())
+		})
+	})
 
 	It("Should not say after a stop that the disk is full", func(ctx SpecContext) {
 		r := open()
@@ -403,6 +471,8 @@ var _ = Describe("Reporter", func() {
 		r.Running(nil)
 		r.Activities(nil)
 		r.DiskFull(true)
+		r.ConsoleUpdates(true)
+		r.Disk(installation.Disk{})
 		Expect(r.Idle()).To(BeZero())
 		r.GoBack(nil)
 		r.Setup(nil)

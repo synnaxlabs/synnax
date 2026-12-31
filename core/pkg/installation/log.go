@@ -15,6 +15,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -30,8 +31,12 @@ import (
 
 // ReadLog returns the end of the log of the Core: whole lines in order of time, up to
 // limit bytes. The log is the file at path and the older files that the Core moved
-// aside, which stand beside it. ReadLog returns no bytes when there is no log.
+// aside, which stand beside it. ReadLog returns no bytes when there is no log, or when
+// path is empty.
 func ReadLog(path string, limit int) (_ []byte, err error) {
+	if path == "" {
+		return nil, nil
+	}
 	// Windows lets the Core move a log aside while this root has it open.
 	dir, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
@@ -99,11 +104,7 @@ func olderLogs(dir *os.Root, name string) ([]string, error) {
 			times[stamp] = file
 		}
 	}
-	stamps := make([]string, 0, len(times))
-	for stamp := range times {
-		stamps = append(stamps, stamp)
-	}
-	slices.Sort(stamps)
+	stamps := slices.Sorted(maps.Keys(times))
 	slices.Reverse(stamps)
 	names := make([]string, len(stamps))
 	for i, stamp := range stamps {

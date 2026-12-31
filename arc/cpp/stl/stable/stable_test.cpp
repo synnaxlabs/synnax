@@ -111,6 +111,13 @@ void write_source_at(
 }
 }
 
+/// @brief a stable_for node with a duration of one second.
+class StableForTest : public ::testing::Test {
+protected:
+    TestSetup setup{x::telem::SECOND.nanoseconds()};
+    StableFor node = setup.make_node();
+};
+
 TEST(StableForInputsTest, CreatesInputsFromValidParams) {
     const types::Params params{
         testutil::param("duration", types::Kind::I64, x::telem::SECOND.nanoseconds())
@@ -159,10 +166,7 @@ TEST(StableForModuleTest, CreatesNodeWithBareTypeViaMultiFactory) {
 }
 
 /// @brief Does not emit before the duration elapses.
-TEST(StableForTest, DoesNotEmitBeforeDuration) {
-    TestSetup setup(x::telem::SECOND.nanoseconds());
-    auto node = setup.make_node();
-
+TEST_F(StableForTest, DoesNotEmitBeforeDuration) {
     const auto start_ns = x::telem::MILLISECOND.nanoseconds();
     auto source = setup.make_source_node();
     write_source(source, {5}, {start_ns});
@@ -180,10 +184,7 @@ TEST(StableForTest, DoesNotEmitBeforeDuration) {
 }
 
 /// @brief Emits when the value has been stable for the configured duration.
-TEST(StableForTest, EmitsWhenStableForDuration) {
-    TestSetup setup(x::telem::SECOND.nanoseconds());
-    auto node = setup.make_node();
-
+TEST_F(StableForTest, EmitsWhenStableForDuration) {
     const auto start_ns = x::telem::MILLISECOND.nanoseconds();
     auto source = setup.make_source_node();
     write_source(source, {5}, {start_ns});
@@ -211,10 +212,7 @@ TEST(StableForTest, EmitsWhenStableForDuration) {
 }
 
 /// @brief A value change resets the stability timer using the new sample's timestamp.
-TEST(StableForTest, ResetsTimerOnValueChange) {
-    TestSetup setup(x::telem::SECOND.nanoseconds());
-    auto node = setup.make_node();
-
+TEST_F(StableForTest, ResetsTimerOnValueChange) {
     const auto start_ns = x::telem::MILLISECOND.nanoseconds();
     auto source1 = setup.make_source_node();
     write_source(source1, {5}, {start_ns});
@@ -246,10 +244,7 @@ TEST(StableForTest, ResetsTimerOnValueChange) {
 }
 
 /// @brief The same stable value is not emitted twice.
-TEST(StableForTest, DoesNotEmitSameValueTwice) {
-    TestSetup setup(x::telem::SECOND.nanoseconds());
-    auto node = setup.make_node();
-
+TEST_F(StableForTest, DoesNotEmitSameValueTwice) {
     const auto start_ns = x::telem::MILLISECOND.nanoseconds();
     auto source = setup.make_source_node();
     write_source(source, {5}, {start_ns});
@@ -269,10 +264,7 @@ TEST(StableForTest, DoesNotEmitSameValueTwice) {
 }
 
 /// @brief A new different value emits after stabilizing.
-TEST(StableForTest, EmitsDifferentValueAfterStablePeriod) {
-    TestSetup setup(x::telem::SECOND.nanoseconds());
-    auto node = setup.make_node();
-
+TEST_F(StableForTest, EmitsDifferentValueAfterStablePeriod) {
     // First value 5 stabilizes.
     const auto start_ns = x::telem::MILLISECOND.nanoseconds();
     auto source1 = setup.make_source_node();
@@ -300,10 +292,7 @@ TEST(StableForTest, EmitsDifferentValueAfterStablePeriod) {
 }
 
 /// @brief Multiple values in a single input batch track the last change timestamp.
-TEST(StableForTest, HandlesMultipleValuesInSingleInput) {
-    TestSetup setup(x::telem::SECOND.nanoseconds());
-    auto node = setup.make_node();
-
+TEST_F(StableForTest, HandlesMultipleValuesInSingleInput) {
     // Write batch: [5, 10, 10] with timestamps [100ms, 200ms, 300ms].
     // Value changes from nil->5 at 100ms, then 5->10 at 200ms.
     const auto ms = x::telem::MILLISECOND.nanoseconds();
@@ -324,10 +313,7 @@ TEST(StableForTest, HandlesMultipleValuesInSingleInput) {
 }
 
 /// @brief Reset clears all tracking state.
-TEST(StableForTest, ResetClearsState) {
-    TestSetup setup(x::telem::SECOND.nanoseconds());
-    auto node = setup.make_node();
-
+TEST_F(StableForTest, ResetClearsState) {
     const auto start_ns = x::telem::MILLISECOND.nanoseconds();
     auto source = setup.make_source_node();
     write_source(source, {5}, {start_ns});
@@ -345,10 +331,7 @@ TEST(StableForTest, ResetClearsState) {
 }
 
 /// @brief Values written while the stage was inactive do not fire after reset.
-TEST(StableForTest, ResetIgnoresDataWrittenWhileInactive) {
-    TestSetup setup(x::telem::SECOND.nanoseconds());
-    auto node = setup.make_node();
-
+TEST_F(StableForTest, ResetIgnoresDataWrittenWhileInactive) {
     auto source = setup.make_source_node();
     write_source(source, {5}, {x::telem::SECOND.nanoseconds()});
     auto ctx = make_context();
@@ -366,10 +349,7 @@ TEST(StableForTest, ResetIgnoresDataWrittenWhileInactive) {
 }
 
 /// @brief Empty input doesn't crash or emit.
-TEST(StableForTest, HandlesEmptyInput) {
-    TestSetup setup(x::telem::SECOND.nanoseconds());
-    auto node = setup.make_node();
-
+TEST_F(StableForTest, HandlesEmptyInput) {
     bool changed = false;
     auto ctx = make_context();
     ctx.cycle.now = x::telem::Timestamp(x::telem::SECOND);
@@ -379,10 +359,7 @@ TEST(StableForTest, HandlesEmptyInput) {
 }
 
 /// @brief is_output_truthy delegates to state.
-TEST(StableForTest, IsOutputTruthyDelegatesToState) {
-    TestSetup setup(x::telem::SECOND.nanoseconds());
-    auto node = setup.make_node();
-
+TEST_F(StableForTest, IsOutputTruthyDelegatesToState) {
     EXPECT_FALSE(node.is_output_truthy(0));
 
     const auto start_ns = x::telem::MILLISECOND.nanoseconds();
@@ -397,10 +374,7 @@ TEST(StableForTest, IsOutputTruthyDelegatesToState) {
 }
 
 /// @brief Same value repeated in input uses the first occurrence for stability.
-TEST(StableForTest, HandlesSameValueRepeatedInInput) {
-    TestSetup setup(x::telem::SECOND.nanoseconds());
-    auto node = setup.make_node();
-
+TEST_F(StableForTest, HandlesSameValueRepeatedInInput) {
     // Send same value [5, 5, 5, 5] — last_changed stays at first sample's time.
     const auto ms = x::telem::MILLISECOND.nanoseconds();
     auto source = setup.make_source_node();
@@ -420,10 +394,7 @@ TEST(StableForTest, HandlesSameValueRepeatedInInput) {
 }
 
 /// @brief After reset, the same value can be emitted again.
-TEST(StableForTest, ResetAllowsSameValueToEmitAgain) {
-    TestSetup setup(x::telem::SECOND.nanoseconds());
-    auto node = setup.make_node();
-
+TEST_F(StableForTest, ResetAllowsSameValueToEmitAgain) {
     const auto start_ns = x::telem::MILLISECOND.nanoseconds();
     auto source1 = setup.make_source_node();
     write_source(source1, {5}, {start_ns});

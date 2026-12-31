@@ -114,7 +114,7 @@ public:
     }
 
     x::errors::Error create(std::vector<Device> &created) override {
-        return this->devices().create(created);
+        return this->devices().create(created, {.rename_if_taken = true});
     }
 
     x::errors::Error update_identity(const Device &stored, const Device &dev) override {

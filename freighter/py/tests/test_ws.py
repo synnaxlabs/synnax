@@ -10,7 +10,8 @@
 import asyncio
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from typing import Literal, override
 from uuid import uuid4
 
@@ -26,6 +27,7 @@ from websockets.sync.server import ServerConnection
 import freighter.exceptions
 from freighter.context import Context
 from freighter.http import HTTPClient
+from freighter.stream import Stream
 from freighter.transport import AsyncNext, Empty, Next, P
 from freighter.url import URL
 from freighter.websocket import (
@@ -223,6 +225,61 @@ class TestFailedOpen:
         with pytest.raises(RuntimeError):
             client.stream("/", Empty, Empty)
         assert closed.wait(2)
+
+
+@asynccontextmanager
+async def _stalled_stream(
+    host: str,
+) -> AsyncIterator[tuple[Stream[Empty, Empty], AsyncServerConnection]]:
+    """Opens a sync stream on a server that acks the open, then stops reading, so it
+    never answers the closing handshake."""
+    accepted: asyncio.Future[AsyncServerConnection] = asyncio.Future()
+
+    async def handler(ws: AsyncServerConnection) -> None:
+        await ws.send(
+            JSONCodec().encode(WebsocketMessage[Empty](type="open", payload=Empty()))
+        )
+        ws.transport.pause_reading()
+        accepted.set_result(ws)
+        await ws.wait_closed()
+
+    async with async_serve(handler, host, 0) as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        client = create_ws_client(URL(host=host, port=port))
+        stream = await asyncio.to_thread(client.stream, "/", Empty, Empty)
+        ws = await accepted
+        try:
+            yield stream, ws
+        finally:
+            ws.transport.resume_reading()
+
+
+@pytest.mark.asyncio
+class TestSyncLocalClose:
+    async def test_no_handshake_wait(self, host: str) -> None:
+        """Should drop the connection at once when the server does not answer the
+        closing handshake."""
+        async with _stalled_stream(host) as (stream, ws):
+            # Less than the time that the closing handshake waits for the server.
+            async with asyncio.timeout(5):
+                await asyncio.to_thread(stream.close)
+            ws.transport.resume_reading()
+            async with asyncio.timeout(5):
+                await ws.wait_closed()
+
+    async def test_after_close(self, host: str) -> None:
+        """Should raise EOF on a receive and a send, and do nothing on a close send,
+        after a local close."""
+        async with _stalled_stream(host) as (stream, _):
+            async with asyncio.timeout(5):
+                await asyncio.to_thread(stream.close)
+            with pytest.raises(freighter.EOF):
+                stream.receive()
+            with pytest.raises(freighter.EOF):
+                stream.receive(timeout=0)
+            with pytest.raises(freighter.EOF):
+                stream.send(Empty())
+            stream.close_send()
 
 
 class TestWithCodec:
@@ -469,6 +526,58 @@ class TestParts:
         assert stream.receive(timeout=5) == Message(id=1, message=_LONG)
         assert stream.receive(timeout=5) == Message(id=2, message="done")
         stream.close()
+
+
+def _wait_received(stream: Stream[Empty, Message]) -> None:
+    deadline = time.monotonic() + 5
+    while not stream.received():
+        assert time.monotonic() < deadline, "the stream received no message"
+        time.sleep(0.01)
+
+
+class TestReceived:
+    def test_sync_parts(self, parts_endpoint: tuple[URL, threading.Event]) -> None:
+        """Should return False while a message waits for its parts, and True once a
+        full message waits to be received."""
+        url, resume = parts_endpoint
+        stream = create_ws_client(url).stream("/", Empty, Message)
+        assert not stream.received()
+        resume.set()
+        _wait_received(stream)
+        assert stream.receive().id == 1
+        _wait_received(stream)
+        assert stream.receive().id == 2
+        stream.close()
+
+    def test_sync_after_receive(self, errorless_close_endpoint: URL) -> None:
+        """Should return False when the stream holds no message."""
+        stream = create_ws_client(errorless_close_endpoint).stream("/", Empty, Empty)
+        with pytest.raises(freighter.EOF):
+            stream.receive()
+        assert not stream.received()
+
+    def test_sync_overflow(self, overflow_endpoint: URL) -> None:
+        """Should fail the stream when the parts that it takes in pass the limit."""
+        client = create_ws_client(overflow_endpoint, receive_limit=_LIMIT)
+        stream = client.stream("/", Empty, Message)
+        _wait_received(stream)
+        with pytest.raises(freighter.exceptions.ReceiveOverflow, match="1024"):
+            stream.receive()
+        assert not stream.received()
+
+    def test_sync_transport_close(self, host: str) -> None:
+        """Should return True until receive raises a close that came with no close
+        message."""
+
+        def handler(ws: ServerConnection) -> None:
+            ws.send(_encode("open", 0, ""))
+
+        with serve_in_thread(handler, host) as url:
+            stream = create_ws_client(url).stream("/", Empty, Message)
+            _wait_received(stream)
+            with pytest.raises(freighter.EOF):
+                stream.receive()
+            assert not stream.received()
 
 
 @pytest.mark.ws

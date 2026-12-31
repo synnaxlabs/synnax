@@ -122,7 +122,7 @@ var _ = Describe("Clock users in parts", func() {
 	})
 	// begin claims the stamps from 15 to 25 of keys for a delete.
 	begin := func(keys ...uint32) (*state.Delete, error) {
-		return s.BeginDelete(keys, s.Drops(), 15, 25)
+		return beginDelete(s, keys, s.Drops(), 15, 25)
 	}
 	// clockCut returns the Tombstone of the stamp 20 of clock 5, and dataCut that of
 	// the sample of key 6 on it.

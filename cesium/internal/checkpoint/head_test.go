@@ -26,6 +26,22 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// withUnits gives each segment of s a unit of its own, from 0x0100 on.
+func withUnits(s *state.Snapshot) *state.Snapshot {
+	unit := uint16(0x0100)
+	for i, c := range s.Channels {
+		segs := make([]state.Segment, 0, 4)
+		for seg := range c.All() {
+			with := *seg
+			with.Unit = unit
+			unit++
+			segs = append(segs, with)
+		}
+		s.Channels[i] = state.NewChannel(c.Key, segs...)
+	}
+	return s
+}
+
 var _ = Describe("Head", func() {
 	DescribeTable(
 		"Should decode the state that it encodes",
@@ -46,6 +62,7 @@ var _ = Describe("Head", func() {
 		Entry("a small state", sample(2)),
 		Entry("a state over three chunks", sample(4000)),
 		Entry("an empty state", &state.Snapshot{Sequence: 1}),
+		Entry("a state with units", withUnits(sample(2))),
 		Entry("a state with an old data file", &state.Snapshot{
 			Sequence: 1,
 			Limits:   state.Limits{Segments: 3, Alignments: 2},
@@ -119,6 +136,22 @@ var _ = Describe("Head", func() {
 		Expect(b[clocks : clocks+8]).To(Equal(le32(5, 7)))
 		intents, _ := section(b, 9)
 		Expect(b[intents : intents+8]).To(Equal(le32(2, 6)))
+	})
+
+	It("Should write the unit of a segment in the last two bytes of its record, which "+
+		"are zero with no unit", func() {
+		none := MustSucceed(encode(db, generation, sample(2)))
+		segs, n := section(none, 5)
+		for i := range n {
+			Expect(none[segs+32*i+30 : segs+32*i+32]).To(Equal([]byte{0, 0}))
+		}
+		b := MustSucceed(encode(db, generation, withUnits(sample(2))))
+		for i := range n {
+			Expect(binary.LittleEndian.Uint16(b[segs+32*i+30:])).
+				To(Equal(uint16(0x0100 + i)))
+			Expect(b[segs+32*i : segs+32*i+30]).
+				To(Equal(none[segs+32*i : segs+32*i+30]))
+		}
 	})
 
 	It("Should write the check flag of a segment beside its sealed flag", func() {
@@ -327,8 +360,15 @@ var _ = Describe("Head checks", func() {
 		record = append(record, make([]byte, 6)...)
 		Expect(decode(withRecord(empty, 5, record))).Error().To(And(
 			MatchError(place.ErrCorrupt),
-			MatchError(ContainSubstring("1 segment and 0 pointer records, but the "+
-				"channels name 0 and 0")),
+			MatchError(ContainSubstring("1 segment records, but no channel record")),
+		))
+	})
+
+	It("Should refuse pointer records in a head with no segment record", func() {
+		empty := MustSucceed(encode(db, generation, &state.Snapshot{}))
+		Expect(decode(withRecord(empty, 6, make([]byte, 36)))).Error().To(And(
+			MatchError(place.ErrCorrupt),
+			MatchError(ContainSubstring("1 pointer records, but no segment record")),
 		))
 	})
 

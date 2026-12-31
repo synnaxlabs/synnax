@@ -220,11 +220,32 @@ TEST(ClibClient, OpenWithAPIKeyAndPasswordReturnsValidationError) {
     EXPECT_STREQ(err.type, "sy.validation");
 }
 
+/// @brief it should reject an open with no API key and no password before it reaches
+/// for the Core. An open that tried port 1 would fail with a connection error.
+TEST(ClibClient, OpenWithoutCredentialsReturnsValidationError) {
+    for (const char *password: {static_cast<const char *>(nullptr), ""}) {
+        const auto options = new_options();
+        ASSERT_EQ(synnax_options_set_port(options.get(), 1, nullptr), OK);
+        ASSERT_EQ(synnax_options_set_password(options.get(), password, nullptr), OK);
+        SynnaxError err;
+        SynnaxClient *client = nullptr;
+        const int32_t code = synnax_client_open(options.get(), &client, &err);
+        EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
+        EXPECT_EQ(client, nullptr);
+        EXPECT_STREQ(err.type, "sy.validation");
+        EXPECT_STREQ(
+            err.message,
+            "No credentials were given. Give an API key or a username and password."
+        );
+    }
+}
+
 /// @brief it should report a connection error and leave out_client null (without
 /// leaking) when the target cluster is unreachable.
 TEST(ClibClient, testOpenAgainstUnreachableClusterReturnsError) {
     const auto options = new_options();
     ASSERT_EQ(synnax_options_set_port(options.get(), 59999, nullptr), OK);
+    ASSERT_EQ(synnax_options_set_password(options.get(), "test-password", nullptr), OK);
     ASSERT_EQ(synnax_options_set_max_retries(options.get(), 1, nullptr), OK);
     SynnaxError err;
     SynnaxClient *client = nullptr;
@@ -268,6 +289,7 @@ TEST(ClibClient, OpenUsesTLSByDefault) {
     const auto options = new_options();
     ASSERT_EQ(synnax_options_set_host(options.get(), "127.0.0.1", nullptr), OK);
     ASSERT_EQ(synnax_options_set_port(options.get(), server.port, nullptr), OK);
+    ASSERT_EQ(synnax_options_set_password(options.get(), "test-password", nullptr), OK);
     SynnaxError err;
     SynnaxClient *client = nullptr;
     EXPECT_NE(synnax_client_open(options.get(), &client, &err), OK);
@@ -302,6 +324,7 @@ TEST(ClibClient, OpenReadsInsecureFromEnvironment) {
 /// @brief it should reject a CA certificate given with TLS off.
 TEST(ClibClient, OpenWithCACertAndNoTLSReturnsValidationError) {
     const auto options = new_options();
+    ASSERT_EQ(synnax_options_set_password(options.get(), "test-password", nullptr), OK);
     ASSERT_EQ(synnax_options_set_insecure(options.get(), 1, nullptr), OK);
     ASSERT_EQ(
         synnax_options_set_ca_cert(options.get(), "/etc/synnax/ca.pem", nullptr),

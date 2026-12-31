@@ -45,10 +45,10 @@ export const cells = (session: capture.CaptureSession, columns: number): Cells =
   const { page } = session;
   const toolbar = drawer(page);
   const change = toolbar.locator("[aria-label='Change cell type']").first();
-  // Clicking a cell does not reopen a closed toolbar, and V toggles it.
+  // Clicking a cell does not reopen a closed toolbar, and Alt+B toggles it.
   const showToolbar = async (): Promise<void> => {
     await session.settle(200);
-    if (!(await change.isVisible())) await session.press("v");
+    if (!(await change.isVisible())) await session.press("Alt+KeyB");
     await session.waitFor(change);
   };
   const cell = (row: number, column: number): Locator =>
@@ -67,12 +67,12 @@ export const cells = (session: capture.CaptureSession, columns: number): Cells =
       await session.click(cell(row, column), { zoom: false });
       await showToolbar();
       await session.click(change, { zoom: false });
-      const option = page
-        .locator(".pluto-table-cell-change-variant__dialog [role='option']")
+      const type = toolbar
+        .locator(".console-table__cells [draggable]")
         .filter({ hasText: "Readout" })
         .first();
-      await session.waitFor(option);
-      await session.click(option, { text: true, zoom: false });
+      await session.waitFor(type);
+      await session.click(type, { zoom: false });
       const telemetry = toolbar.getByText("Telemetry", { exact: true }).first();
       await session.waitFor(telemetry);
       await session.click(telemetry, { text: true, zoom: false });
@@ -95,7 +95,7 @@ export const cells = (session: capture.CaptureSession, columns: number): Cells =
 export const stageStill = async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
   await session.click(capture.control(page, "edit-off"), { zoom: false });
-  await session.click(capture.control(page, "align-box-center"), { zoom: false });
+  await session.click(capture.control(page, "align-box-top-left"), { zoom: false });
   await capture.hideBottomToolbar(session);
   await session.settleWall(2000);
   await session.settle(500);

@@ -31,6 +31,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -135,6 +136,8 @@ const (
 	// recognizes KindAmbient as the boundary above the user program — it
 	// walks to the topmost user-program scope and stops there.
 	KindAmbient
+	// KindStruct represents a struct declaration. Its Type.Inputs are its fields.
+	KindStruct
 )
 
 // IsValueVariable reports whether s is a `:=`/`$=` value binding.
@@ -191,6 +194,56 @@ func (s *Symbol) CopyOrigin() *Symbol {
 		return s.Origin
 	}
 	return s
+}
+
+// HoldsStruct reports whether s is a variable or a parameter that holds a struct.
+func (s *Symbol) HoldsStruct() bool { return s.Struct != nil }
+
+// FieldName returns the name of the variable that holds field of a struct variable.
+func FieldName(variable, field string) string { return variable + "." + field }
+
+// Field returns the symbol of the field name of the struct that s holds, or nil.
+func (s *Symbol) Field(name string) *Symbol {
+	if !s.HoldsStruct() || s.Parent == nil {
+		return nil
+	}
+	return s.Parent.FindChild(FieldName(s.Name, name))
+}
+
+// IsField reports whether s is a field of the struct that a variable or parameter
+// holds.
+func (s *Symbol) IsField() bool {
+	head, _, dotted := strings.Cut(s.Name, ".")
+	if !dotted || s.Parent == nil {
+		return false
+	}
+	holder := s.Parent.FindChild(head)
+	return holder != nil && holder.HoldsStruct()
+}
+
+// FlatParams returns params with each struct parameter replaced by its fields.
+func FlatParams(params types.Params) types.Params {
+	if !slices.ContainsFunc(params, isStructParam) {
+		return params
+	}
+	flat := make(types.Params, 0, len(params))
+	for _, param := range params {
+		if !isStructParam(param) {
+			flat = append(flat, param)
+			continue
+		}
+		for _, field := range param.Type.Inputs {
+			field.Name = FieldName(param.Name, field.Name)
+			flat = append(flat, field)
+		}
+	}
+	return flat
+}
+
+func isStructParam(
+	param types.Param,
+) bool {
+	return param.Type.Kind == types.KindStruct
 }
 
 // IsSequenceInput reports whether s is a parameter of a sequence or a top-level stage.
@@ -309,6 +362,8 @@ type Symbol struct {
 	Target *Symbol
 	// Origin is the variable whose copy of a body this variable names, if not its own.
 	Origin *Symbol
+	// Struct is the declaration of the struct that this variable holds a value of.
+	Struct *Symbol
 	// Used reports whether this alias has been consulted by a Resolve call.
 	// Drives unused-import diagnostics. Only set on KindModuleAlias symbols;
 	// other Kinds leave it false because nothing reads it and writing to
@@ -515,9 +570,12 @@ func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 			child.ID = s.addIndex()
 		}
 	case KindInput, KindOutput, KindLoopVariable:
-		child.ID = s.addIndex()
+		// A parameter that holds a struct is no value, so it takes no slot.
+		if !child.HoldsStruct() {
+			child.ID = s.addIndex()
+		}
 	case KindChannel, KindFunction, KindBlock, KindSequence, KindStage, KindConstant,
-		KindLoop, KindModule, KindModuleAlias, KindAmbient:
+		KindLoop, KindModule, KindModuleAlias, KindAmbient, KindStruct:
 	default:
 		panic("unknown symbol kind " + sym.Kind.String())
 	}
@@ -558,7 +616,8 @@ func (s *Symbol) appendValues(name string, values []*Symbol) []*Symbol {
 				values = append(values, child)
 			}
 		case KindChannel, KindFunction, KindBlock, KindSequence, KindStage,
-			KindConstant, KindLoop, KindModule, KindModuleAlias, KindAmbient:
+			KindConstant, KindLoop, KindModule, KindModuleAlias, KindAmbient,
+			KindStruct:
 		default:
 			panic("unknown symbol kind " + child.Kind.String())
 		}
@@ -589,6 +648,8 @@ func (k Kind) noun() string {
 		return "constant"
 	case KindModule, KindModuleAlias:
 		return "import"
+	case KindStruct:
+		return "struct"
 	case KindBlock, KindLoop, KindAmbient:
 		return "symbol"
 	default:
@@ -877,6 +938,7 @@ func (s *Symbol) resolvePath(
 	)
 	variable, tail, memberErr := s.copyVariable(ctx, n, opts)
 	param := s.BodyInput(n)
+	holder, field, fieldErr := s.structField(ctx, n)
 	switch {
 	case param != nil:
 		// Only a call knows the stage or sequence, so the call checks the member.
@@ -884,6 +946,8 @@ func (s *Symbol) resolvePath(
 	case memberErr != nil:
 	case variable != nil && tail != "":
 		member = variable.Target.BodyMember(tail)
+	case holder != "":
+		member, memberErr = field, fieldErr
 	case module != nil && !strings.Contains(n.Tail, "."):
 		member, memberErr = module.Resolve(ctx, n.Tail)
 	}
@@ -896,15 +960,9 @@ func (s *Symbol) resolvePath(
 	}
 	switch {
 	case member != nil && channel != nil:
-		clash := &pathClashError{Path: path, Module: n.Head}
-		if variable != nil {
-			clash = &pathClashError{
-				Path:     path,
-				Variable: strings.TrimSuffix(path, "."+tail),
-			}
-		}
-		if param != nil {
-			clash = &pathClashError{Path: path, Parameter: n.Head}
+		clash := newPathClashError(n, param, variable, tail)
+		if holder != "" && param == nil {
+			clash = &pathClashError{Path: path, Variable: holder}
 		}
 		return nil, codes.PathClash.Mark(clash)
 	case member != nil:
@@ -916,20 +974,83 @@ func (s *Symbol) resolvePath(
 		return channel, nil
 	case memberErr != nil:
 		return nil, memberErr
-	case module == nil && s.IsAmbientModule(n.Head):
+	}
+	return nil, s.undefinedPathError(ctx, n, module)
+}
+
+// undefinedPathError returns the error for the dotted name n, which names no symbol and
+// no channel. module is the module that the head of n names, or nil.
+func (s *Symbol) undefinedPathError(
+	ctx context.Context,
+	n parser.Name,
+	module *Symbol,
+) error {
+	if module == nil && s.IsAmbientModule(n.Head) {
 		// The hint names the import that the module needs.
-		return nil, codes.SymbolUndefined.Mark(
-			&UndefinedSymbolError{ctx: ctx, Name: path, scope: s},
+		return codes.SymbolUndefined.Mark(
+			&UndefinedSymbolError{ctx: ctx, Name: n.String(), scope: s},
 		)
 	}
-	return nil, codes.ChannelUndefined.Mark(&UndefinedSymbolError{
+	return codes.ChannelUndefined.Mark(&UndefinedSymbolError{
 		ctx:     ctx,
-		Name:    path,
+		Name:    n.String(),
 		scope:   s,
 		channel: true,
-		keyword: keyword,
+		keyword: n.KeywordSegment(),
 		before:  n.Before,
 	})
+}
+
+// structField returns the struct variable that starts n and the variable of its field.
+func (s *Symbol) structField(
+	ctx context.Context,
+	n parser.Name,
+) (holder string, field *Symbol, err error) {
+	if variable := s.findDeclared(n.Head, (*Symbol).HoldsStruct); variable != nil {
+		if field = variable.Field(n.Tail); field == nil {
+			err = codes.SymbolUndefined.Mark(
+				&noFieldError{Struct: variable.Struct.Name, Field: n.Tail},
+			)
+		}
+		return n.Head, field, err
+	}
+	module := s.findModule(n.Head)
+	name, rest, dotted := strings.Cut(n.Tail, ".")
+	if module == nil || module.Target == nil || !dotted {
+		return "", nil, nil
+	}
+	variable := module.Target.FindChild(name)
+	if variable == nil || !variable.HoldsStruct() {
+		return "", nil, nil
+	}
+	holder = n.Head + "." + name
+	if variable.Field(rest) == nil {
+		return holder, nil, codes.SymbolUndefined.Mark(
+			&noFieldError{Struct: variable.Struct.Name, Field: rest},
+		)
+	}
+	field, err = module.Resolve(ctx, FieldName(name, rest))
+	return holder, field, err
+}
+
+// newPathClashError returns the error of n, a name of both a channel and a member of
+// param, of variable at tail, or of a module when both are nil.
+func newPathClashError(
+	n parser.Name,
+	param,
+	variable *Symbol,
+	tail string,
+) *pathClashError {
+	clash := &pathClashError{Path: n.String()}
+	switch {
+	case param != nil:
+		clash.Parameter = n.Head
+	case variable != nil:
+		clash.Variable = strings.TrimSuffix(clash.Path, "."+tail)
+	default:
+		clash.Module = n.Head
+	}
+	return clash
 }
 
 // findModule returns the import alias that name refers to from s. Only an import makes
@@ -1258,17 +1379,16 @@ func (s *Symbol) resolveLexical(
 	opts resolveOpts,
 	origin *Symbol,
 ) (*Symbol, error) {
-	if child := s.FindChild(name); child != nil {
-		if opts.includeInternal || (!child.Internal && child.Kind != KindModule) {
-			if child.Kind == KindModuleAlias && !opts.suppressUsage {
-				child.Used = true
-			}
-			// A second name for a parameter is the parameter.
-			if !opts.declared && child.Origin != nil && child.Origin.IsBodyInput() {
-				return child.Origin, nil
-			}
-			return child, nil
+	if child := s.FindChild(name); child != nil &&
+		(opts.includeInternal || (!child.Internal && child.Kind != KindModule)) {
+		if child.Kind == KindModuleAlias && !opts.suppressUsage {
+			child.Used = true
 		}
+		// A second name for a parameter is the parameter.
+		if !opts.declared && child.Origin != nil && child.Origin.IsBodyInput() {
+			return child.Origin, nil
+		}
+		return child, nil
 	}
 	if sym, err := s.resolveGlobal(ctx, name, opts, origin); sym != nil || err != nil {
 		return sym, err

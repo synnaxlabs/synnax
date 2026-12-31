@@ -102,3 +102,60 @@ func BenchmarkWriterSet(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkRetrieveOrdered measures a read of the first 50 statuses in an order, from a
+// table of the given size. The statuses share the six variants evenly.
+func BenchmarkRetrieveOrdered(b *testing.B) {
+	variants := []status.Variant{
+		status.VariantSuccess, status.VariantInfo, status.VariantWarning,
+		status.VariantError, status.VariantLoading, status.VariantDisabled,
+	}
+	for _, order := range []struct {
+		name string
+		by   status.Order[any]
+	}{
+		{name: "name", by: status.OrderByName(gorp.DirectionAsc)},
+		{name: "time", by: status.OrderByTime(gorp.DirectionDesc)},
+		{name: "variant", by: status.OrderByVariant(gorp.DirectionAsc)},
+	} {
+		for _, size := range []int{100, 10_000} {
+			b.Run(fmt.Sprintf("order=%s/statuses=%d", order.name, size), func(
+				b *testing.B,
+			) {
+				ctx := b.Context()
+				db, svc := openBenchService(b)
+				statuses := make([]status.Status[any], size)
+				for i := range statuses {
+					statuses[i] = status.Status[any]{
+						Key:     fmt.Sprintf("status-%d", i),
+						Name:    fmt.Sprintf("Status %d", i),
+						Variant: variants[i%len(variants)],
+						Message: "Driver running",
+						Time:    telem.TimeStamp(i + 1),
+					}
+				}
+				if err := db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).SetMany(ctx, &statuses)
+				}); err != nil {
+					b.Fatal(err)
+				}
+				b.ReportAllocs()
+				runtime.GC()
+				b.ResetTimer()
+				for range b.N {
+					var res []status.Status[any]
+					if err := svc.NewRetrieve[any]().
+						OrderBy(order.by).
+						Limit(50).
+						Entries(&res).
+						Exec(ctx, db); err != nil {
+						b.Fatal(err)
+					}
+					if len(res) != 50 {
+						b.Fatalf("read %d statuses, not 50", len(res))
+					}
+				}
+			})
+		}
+	}
+}

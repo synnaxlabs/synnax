@@ -22,9 +22,7 @@ import synnax as sy
 from framework.utils import create_channel
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
-    assert_configure_not_found,
     assert_create_refused,
-    assert_deploy_fails,
     assert_duplicate_channel_rejected,
     assert_start_rejected,
 )
@@ -36,7 +34,7 @@ class ModbusInvalidConfig(SimulatorCase):
     Tests (run sequentially):
         1. Nonexistent server — server key that doesn't exist.
         2. Zero stream rate — the Core refuses it.
-        3. Invalid rates — sample rate less than stream rate.
+        3. Invalid rates — stream rate above the sample rate, refused on the save.
         4. Nonexistent channel key — Synnax channel that doesn't exist.
         5. Invalid address — register address the server doesn't serve.
         6. Duplicate channel — two tasks using the same channel.
@@ -66,7 +64,11 @@ class ModbusInvalidConfig(SimulatorCase):
             self._uint8_channel("modbus_inv_dev_ch"),
             device=uuid4(),
         )
-        assert_configure_not_found(self, task, "a nonexistent server")
+        message = assert_create_refused(self.client, task, "a nonexistent server")
+        assert "config.device" in message and "does not exist" in message, (
+            f"Refusal should name the server field, got {message!r}"
+        )
+        self.log(f"  Correctly refused (a nonexistent server): {message}")
 
     def test_zero_stream_rate(self) -> None:
         """Save a read task with a stream rate of zero. The Core refuses it."""
@@ -83,10 +85,8 @@ class ModbusInvalidConfig(SimulatorCase):
         self.log(f"  Correctly refused (zero stream rate): {message}")
 
     def test_invalid_rates(self) -> None:
-        """Start a read task with sample rate less than stream rate.
-
-        The driver validates the rate relation when the task deploys.
-        """
+        """Save a read task with a stream rate above the sample rate. The save is
+        refused."""
         self.log("Testing: Invalid rates (sample_rate < stream_rate)")
         task = self._read_task(
             "Modbus Invalid Rate Test",
@@ -94,15 +94,20 @@ class ModbusInvalidConfig(SimulatorCase):
             sample_rate=10 * sy.Rate.HZ,
             stream_rate=100 * sy.Rate.HZ,
         )
-        assert_deploy_fails(self, task, "invalid rates")
+        message = assert_create_refused(self.client, task, "invalid rates")
+        assert "stream_rate: must be less than or equal to" in message, (
+            f"Refusal should name the stream rate, got {message!r}"
+        )
+        self.log(f"  Correctly refused (invalid rates): {message}")
 
     def test_nonexistent_channel_key(self) -> None:
         """Save a read task with a Synnax channel key that doesn't exist. Configure
         refuses it while it binds the channel on the server."""
         self.log("Testing: Nonexistent Synnax channel key")
         task = self._read_task("Modbus Invalid Channel Key Test", 999999999)
-        message = assert_configure_not_found(self, task, "a nonexistent channel key")
+        message = assert_create_refused(self.client, task, "a nonexistent channel key")
         assert "999999999" in message, f"Refusal should name the channel, got {message}"
+        self.log(f"  Correctly refused (a nonexistent channel key): {message}")
 
     def test_invalid_address(self) -> None:
         """Start a read task with a register address the simulator doesn't serve."""
@@ -114,7 +119,7 @@ class ModbusInvalidConfig(SimulatorCase):
         )
         message = assert_start_rejected(self.client, task, "invalid address")
         expected = (
-            "Failed to read data: modbus_inv_addr_ch (input registers 65000): "
+            "Failed to read data: Channel modbus_inv_addr_ch (input registers 65000): "
             "Illegal data address"
         )
         assert message == expected, f"Rejection should be {expected!r}, got {message!r}"
@@ -127,7 +132,8 @@ class ModbusInvalidConfig(SimulatorCase):
         narrow = ModbusSim.create_server(self.client, rack.key)
         narrow.name = "Modbus Two Register Requests"
         narrow.request_policy = sy.modbus.server.RequestPolicy(max_read_registers=2)
-        self.track_test_modbus_servers([self.client.modbus.servers.create(narrow).key])
+        created = self.client.modbus.servers.create(narrow, rename_if_taken=True)
+        self.track_test_modbus_servers([created.key])
         task = sy.modbus.ReadTask(
             name="Modbus Wide String Test",
             device=narrow.key,

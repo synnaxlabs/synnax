@@ -281,7 +281,7 @@ describe("User", () => {
       } = await createTestUser(client, { role: r.key });
       // a self-rename needs update on the user, as any rename does
       await client.access.policies.create({
-        name: "self rename",
+        name: `self rename ${id.create()}`,
         role: r.key,
         objects: [user.resourceID(u.key)],
         actions: ["update"],

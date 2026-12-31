@@ -58,7 +58,9 @@ def create_read_endpoint(
             method=method, path=path, parameters=[p for p, _ in params]
         ),
     )
-    ic = client.icds.create(name=f"{method} {path}", messages=[request, reply])
+    ic = client.icds.create(
+        name=f"{method} {path}", messages=[request, reply], rename_if_taken=True
+    )
     return sy.http.ReadEndpoint(
         icd=ic.key,
         request=sy.icd.WriteMessage(

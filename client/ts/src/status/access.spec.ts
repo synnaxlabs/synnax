@@ -127,7 +127,7 @@ describe("status", () => {
 
     it("should give the label keys of a status to a caller that cannot read the labels", async () => {
       const lbl = await client.labels.create({
-        name: "test",
+        name: `test ${id.create()}`,
         color: { type: "fixed", value: "#FF0000" },
       });
       const userClient = await createTestClientWithPolicy(client, [

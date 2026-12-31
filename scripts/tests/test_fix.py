@@ -302,6 +302,16 @@ class TestFix:
         for name in ["main.sh", "branch.sh"]:
             assert "Copyright" not in repo.git("show", f":{name}")
 
+    @pytest.mark.parametrize("args", [[], ["--staged"]])
+    def test_should_pass_a_submodule_listed_last(
+        self, repo: Repo, args: list[str]
+    ) -> None:
+        repo.write("a.sh", "echo a\n")
+        repo.git("clone", "-q", ".", "sub")
+        repo.git("add", "a.sh", "sub")
+        assert repo.fix(*args).returncode == 0
+        assert repo.header("a.sh")
+
     def test_should_ignore_unstaged_files(self, repo: Repo) -> None:
         repo.write("a.sh", "echo a\n")
         assert repo.fix("--staged").returncode == 0

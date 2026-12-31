@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { scheduler } from "@synnaxlabs/x";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "tauri" }));
@@ -42,7 +43,11 @@ beforeEach(() => {
   mocks.engine = "tauri";
 });
 
-afterEach(() => clearMocks());
+// Unmount first, so that a late effect does not call the cleared mock.
+afterEach(() => {
+  cleanup();
+  clearMocks();
+});
 
 describe("Trust.retrieve", () => {
   it("should read the certificate at the address, with the accepted CA", async () => {
@@ -120,6 +125,14 @@ describe("Trust.use", () => {
     expect(result.current.certificate).toBeUndefined();
   });
 
+  it("should not read after it unmounts", async () => {
+    const reads = answerCertificate(() => ({ state: "trusted" }));
+    const { unmount } = renderHook(() => Trust.use(REACH));
+    unmount();
+    await scheduler.nextTask();
+    expect(reads).toEqual([]);
+  });
+
   it("should read nothing while it is not enabled", () => {
     const reads = answerCertificate(() => ({ state: "trusted" }));
     const { result } = renderHook(() => Trust.use(REACH, false));
@@ -160,7 +173,12 @@ describe("Trust.statusOf", () => {
     [
       { state: "invalid", error: "bad signature" },
       "The certificate of the Core is not valid",
-      /core\.lan:9090: bad signature\./,
+      /core\.lan:9090: bad signature\.$/,
+    ],
+    [
+      { state: "invalid", error: "Bad signature." },
+      "The certificate of the Core is not valid",
+      /core\.lan:9090: Bad signature\.$/,
     ],
   ])("should explain %o", (certificate, message, description) => {
     expect(Trust.statusOf(REACH, certificate)).toMatchObject({

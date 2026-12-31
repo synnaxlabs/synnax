@@ -39,6 +39,7 @@ import (
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
@@ -568,27 +569,7 @@ func (d *Driver) handleStart(ctx context.Context, cmd task.Command) {
 			if ctx.Err() != nil {
 				return
 			}
-			d.cfg.L.Error("failed to configure task",
-				zap.Stringer("task", tsk),
-				zap.Error(err),
-			)
-			// Factories answer their own failures. Neither of these reaches one:
-			// an unhandled type never gets to a factory, and a factory that ran
-			// out of time has no live context to write with.
-			switch {
-			case errors.Is(err, ErrTaskNotHandled):
-				d.ackFailure(ctx, tsk, cmd, "Failed to configure task", fmt.Sprintf(
-					"No integration on this Core runs '%s' tasks. Move the task to a "+
-						"Driver that has the integration. %s",
-					tsk.Type, err,
-				))
-			case errors.Is(err, context.DeadlineExceeded):
-				ConfigReporter{
-					DB:              d.cfg.DB,
-					Status:          d.cfg.Status,
-					Instrumentation: d.cfg.Instrumentation,
-				}.Report(ctx, tsk, cmd.Key, err)
-			}
+			d.reportConfigureFailure(ctx, tsk, cmd, err)
 			return
 		}
 		d.mu.RLock()
@@ -599,6 +580,37 @@ func (d *Driver) handleStart(ctx context.Context, cmd task.Command) {
 		}
 	}
 	d.exec(ctx, inst.task, cmd)
+}
+
+// reportConfigureFailure logs err, the failure to configure tsk for cmd, and answers
+// cmd when no factory did.
+func (d *Driver) reportConfigureFailure(
+	ctx context.Context,
+	tsk task.Task,
+	cmd task.Command,
+	err error,
+) {
+	d.cfg.L.Error("failed to configure task",
+		zap.Stringer("task", tsk),
+		zap.Error(err),
+	)
+	// Factories answer their own failures. Neither of these reaches one: an unhandled
+	// type never gets to a factory, and a factory that ran out of time has no live
+	// context to write with.
+	switch {
+	case errors.Is(err, ErrTaskNotHandled):
+		d.ackFailure(ctx, tsk, cmd, "Failed to configure task", fmt.Sprintf(
+			"No integration on this Core runs '%s' tasks. Move the task to a "+
+				"Driver that has the integration. %s",
+			tsk.Type, stringer.Sentence(err.Error()),
+		))
+	case errors.Is(err, context.DeadlineExceeded):
+		ConfigReporter{
+			DB:              d.cfg.DB,
+			Status:          d.cfg.Status,
+			Instrumentation: d.cfg.Instrumentation,
+		}.Report(ctx, tsk, cmd.Key, err)
+	}
 }
 
 // startRun hands t, the task of key, to RunTasks, and returns its started Run. When ctx
@@ -655,11 +667,12 @@ func (d *Driver) ackFailure(
 // refusePinnedStart answers a pinned start whose config changed after the sender saw
 // it. The live instance runs on as it was.
 func (d *Driver) refusePinnedStart(ctx context.Context, t task.Task, cmd task.Command) {
-	if err := d.answer(ctx, t, cmd.Key, func(stat *task.Status) {
+	if err := d.answer(ctx, t, cmd.Key, func(stat *task.Status) bool {
 		stat.Variant = status.VariantWarning
 		stat.Message = "Config changed"
 		stat.Description = "The task config changed after you saw it. Review the " +
 			"task, then start it again."
+		return true
 	}); err != nil {
 		d.cfg.L.Error("failed to write refused start status", zap.Error(err))
 	}
@@ -692,31 +705,18 @@ func (d *Driver) refuseCommand(
 	}
 	description := "The task is not running on this Driver. Start the task first."
 	if deployErr != nil {
-		description = deployErr.Error()
-	} else {
-		var stat task.Status
-		if err := d.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-			return d.cfg.Status.NewRetrieve[task.StatusDetails]().
-				Where(status.MatchOwners[task.StatusDetails](tsk.ResourceID())).
-				Entry(&stat).
-				Exec(ctx, snap)
-		}); err != nil && !errors.Is(err, query.ErrNotFound) {
-			d.cfg.L.Error(
-				"failed to retrieve status for refused command",
-				zap.Error(err),
-			)
-			return
-		}
-		// The task moved here while another driver still runs it.
-		if stat.Details.Running {
-			return
-		}
+		description = task.ErrorText(deployErr)
 	}
-	if err := d.answer(ctx, tsk, cmd.Key, func(stat *task.Status) {
+	if err := d.answer(ctx, tsk, cmd.Key, func(stat *task.Status) bool {
+		// The task moved here while another driver still runs it.
+		if deployErr == nil && stat.Details.Running {
+			return false
+		}
 		stat.Variant = status.VariantError
 		stat.Message = "Task is not running"
 		stat.Description = description
 		stat.Details.Running = false
+		return true
 	}); err != nil {
 		d.cfg.L.Error("failed to write refused command status", zap.Error(err))
 	}
@@ -724,12 +724,12 @@ func (d *Driver) refuseCommand(
 
 // answer writes a status for t that answers cmdKey. It starts from the stored status,
 // so the name, running state, and config hash stay as they were, and edit sets the
-// rest.
+// rest. It writes nothing when edit returns false.
 func (d *Driver) answer(
 	ctx context.Context,
 	t task.Task,
 	cmdKey string,
-	edit func(*task.Status),
+	edit func(*task.Status) bool,
 ) error {
 	return d.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		stat := task.Status{Owner: new(t.ResourceID()), Name: t.Name}
@@ -739,7 +739,9 @@ func (d *Driver) answer(
 			Exec(ctx, tx); err != nil && !errors.Is(err, query.ErrNotFound) {
 			return err
 		}
-		edit(&stat)
+		if !edit(&stat) {
+			return nil
+		}
 		stat.Details.Rack = t.Rack
 		stat.Details.Cmd = cmdKey
 		stat.Details.Data = nil
@@ -766,7 +768,7 @@ func (d *Driver) exec(ctx context.Context, t Task, cmd task.Command) {
 	if err == nil || ctx.Err() != nil {
 		return
 	}
-	description := err.Error()
+	description := task.ErrorText(err)
 	switch {
 	case errors.Is(err, ErrUnsupportedCommand):
 		d.cfg.L.Warn(
@@ -801,10 +803,11 @@ func (d *Driver) exec(ctx context.Context, t Task, cmd task.Command) {
 		}
 		return
 	}
-	if err = d.answer(ctx, tsk, cmd.Key, func(stat *task.Status) {
+	if err = d.answer(ctx, tsk, cmd.Key, func(stat *task.Status) bool {
 		stat.Variant = status.VariantError
 		stat.Message = failureMessage(cmd.Type)
 		stat.Description = description
+		return true
 	}); err != nil {
 		d.cfg.L.Error("failed to write command failure status", zap.Error(err))
 	}

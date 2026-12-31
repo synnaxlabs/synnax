@@ -14,6 +14,7 @@ import type { PropsWithChildren, ReactElement } from "react";
 import type { z } from "zod";
 
 import { aether } from "@/aether/aether";
+import { telem } from "@/telem/aether";
 import { Control } from "@/telem/control";
 import { control } from "@/telem/control/aether";
 import { Provider, type ProviderProps } from "@/telem/control/parts/Provider";
@@ -44,6 +45,17 @@ export interface TestControl {
   setStatus: (status: control.Status) => Promise<void>;
 }
 
+const NOOP = new telem.NoopFactory();
+
+/** Creates sinks for the commands of a view, which send nothing. */
+const COMMANDS: telem.Factory = {
+  type: "commands",
+  create: ({ type }) =>
+    type === control.SetChannelValue.TYPE
+      ? NOOP.create(telem.noopNumericSinkSpec)
+      : null,
+};
+
 /**
  * createControl returns stand-ins for the controller and the control states of a view.
  * They record what the view asks for and open no writer.
@@ -59,7 +71,7 @@ export const createControl = (): TestControl => {
   class Controller
     extends aether.Composite<
       typeof control.controllerStateZ,
-      object,
+      { telemCtx: telem.Context },
       aether.Component,
       typeof control.controllerMethodsZ
     >
@@ -68,7 +80,13 @@ export const createControl = (): TestControl => {
     override schema = control.controllerStateZ;
     override methods = control.controllerMethodsZ;
 
-    override afterUpdate(): void {
+    override afterUpdate(ctx: aether.Context): void {
+      if (ctx.getOptional(telem.CONTEXT_KEY) != null)
+        this.internal.telemCtx = telem.useChildContext(
+          ctx,
+          COMMANDS,
+          this.internal.telemCtx,
+        );
       publishController = () => this.setState((prev) => ({ ...prev, ...controller }));
       if (!deep.partialEqual(this.state, controller)) publishController();
     }

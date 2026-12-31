@@ -90,15 +90,21 @@ var _ = Describe("SugarEncodingError", func() {
 		)
 	})
 
-	It("Should describe the value being encoded", func() {
+	It("Should name the type of the value", func() {
 		Expect(encoding.SugarEncodingError(make(chan int), errBase)).To(
-			MatchError(ContainSubstring("kind=chan, type=chan int")),
+			MatchError("failed to encode chan int: base failure"),
+		)
+	})
+
+	It("Should name the type that the value points to", func() {
+		Expect(encoding.SugarEncodingError(new(int), errBase)).To(
+			MatchError("failed to encode int: base failure"),
 		)
 	})
 
 	It("Should describe a nil value without panicking", func() {
 		Expect(encoding.SugarEncodingError(nil, errBase)).To(
-			MatchError(ContainSubstring("kind=invalid, type=<nil>")),
+			MatchError("failed to encode <nil>: base failure"),
 		)
 	})
 })

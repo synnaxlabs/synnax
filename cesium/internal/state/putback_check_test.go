@@ -58,7 +58,7 @@ var _ = Describe("Check: a put-back record among the segments of its key", func(
 			nil,
 			func(uint64) {},
 		)).To(Succeed())
-		d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 15, 25))
+		d := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 15, 25))
 		Expect(d.Release()).To(Succeed())
 		Expect(segments(MustSucceed(s.Snapshot()).Channels[1])).To(HaveExactElements(
 			HaveField("ID", uint64(3)),

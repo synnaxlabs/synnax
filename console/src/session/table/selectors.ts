@@ -10,14 +10,16 @@
 import type { table } from "@synnaxlabs/client";
 import { type Properties, Table } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
-import { useSelector } from "react-redux";
+import { useSelector, useStore } from "react-redux";
 
 import {
+  type Copied,
   type Position,
   SLICE_NAME,
   type SliceState,
   type State,
   type StoreState,
+  type ToolbarTab,
   ZERO_STATE,
 } from "@/session/table/slice";
 import { Window } from "@/session/window";
@@ -52,6 +54,11 @@ const selectPosition = (params: KeyedSelectorParams): Position =>
 
 export const useSelectPosition = createSelector(selectPosition);
 
+const selectToolbarTab = (params: KeyedSelectorParams): ToolbarTab =>
+  selectState(params).toolbarTab;
+
+export const useSelectToolbarTab = createSelector(selectToolbarTab);
+
 const selectPropertiesTab = (
   params: KeyedSelectorParams,
 ): Properties.TabKey | undefined => selectState(params).propertiesTab;
@@ -67,3 +74,15 @@ const selectSelectedCellKeys = (params: KeyedSelectorParams): string[] =>
   selectState(params).selectedCells;
 
 export const useSelectSelectedCellKeys = createSelector(selectSelectedCellKeys);
+
+const selectCopied = (state: StoreState): Copied | null =>
+  selectSliceState(state).copied;
+
+/** @returns the properties copied last, or null. */
+export const useSelectCopied = (): Copied | null => useSelector(selectCopied);
+
+/** @returns a function that reads the properties copied last, or null, when it runs. */
+export const useGetCopied = (): (() => Copied | null) => {
+  const store = useStore<StoreState>();
+  return () => selectCopied(store.getState());
+};

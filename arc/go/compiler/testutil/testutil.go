@@ -427,25 +427,16 @@ func (m *opcodeMatcher) FailureMessage(actual any) string {
 	b.WriteString(strings.Repeat("-", 70) + "\n")
 
 	for i := range maxLen {
-		var expectedStr, actualStr string
-		var marker string
-
+		expectedStr, actualStr := "<missing>", "<missing>"
 		if i < len(m.expected) {
 			expectedStr = m.expected[i].String()
-		} else {
-			expectedStr = "<missing>"
 		}
-
 		if i < len(actualOpcodes) {
 			actualStr = actualOpcodes[i].String()
-		} else {
-			actualStr = "<missing>"
 		}
-
+		marker := " ✓"
 		if expectedStr != actualStr {
 			marker = " ✗"
-		} else {
-			marker = " ✓"
 		}
 
 		_, _ = fmt.Fprintf(
@@ -469,9 +460,8 @@ func (m *opcodeMatcher) NegatedFailureMessage(actual any) string {
 	if !ok {
 		return fmt.Sprintf("Expected not to match, but got invalid type %T", actual)
 	}
-	actualOpcodes := opcodesFromBytes(v)
-
-	return "Expected opcodes not to match, but they did:\n  " + actualOpcodes.String()
+	return "Expected opcodes not to match, but they did:\n  " +
+		opcodesFromBytes(v).String()
 }
 
 func opcodesFromBytes(data []byte) opcodes {

@@ -21,6 +21,7 @@ export const LIST_COMMAND = "palette_show_commands";
 const SearchCommand = Command.create({
   key: SEARCH_COMMAND,
   name: "Search",
+  aliases: ["find", "go to"],
   icon: <Icon.Search />,
   keys: ["Mod+P"],
 });
@@ -28,6 +29,7 @@ const SearchCommand = Command.create({
 const ListCommand = Command.create({
   key: LIST_COMMAND,
   name: "Show commands",
+  aliases: ["palette", "actions"],
   icon: <Icon.Terminal />,
   keys: ["Mod+Shift+P"],
 });
@@ -38,6 +40,7 @@ export const SHEET_COMMAND = "shortcut_sheet_show";
 const SheetCommand = Command.create({
   key: SHEET_COMMAND,
   name: "Show keyboard shortcuts",
+  aliases: ["hotkeys", "keybindings", "help"],
   icon: <Icon.Keyboard.Command />,
   keys: ["Mod+/"],
 });
@@ -53,6 +56,7 @@ const createEditCommand = (
     key,
     name,
     icon,
+    job: "Edit",
     keys: Shortcut.DEFAULT_BINDINGS[key],
     useVisible: Command.useHidden,
   });

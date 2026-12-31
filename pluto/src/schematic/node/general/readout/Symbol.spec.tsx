@@ -13,15 +13,15 @@ import {
   DataType,
   framer,
   schematic,
-  type Synnax as Client,
+  type Synnax,
   user,
 } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
-import { id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
-import { act, render, waitFor } from "@testing-library/react";
+import { id, uuid } from "@synnaxlabs/x";
+import { render, waitFor } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -33,6 +33,7 @@ import {
   createEnumeration as createEnumerationOf,
 } from "@/enumeration/testutil";
 import { Lens } from "@/schematic/lens";
+import { fakeRest, settleAfter } from "@/schematic/lens/testutil";
 import { Readout } from "@/schematic/node/general/readout";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
@@ -77,7 +78,7 @@ const Node = ({ config }: { config: Config }): ReactElement => (
 
 const renderNode = async (
   config: Config,
-  as: Client = client,
+  as: Synnax = client,
 ): Promise<ReturnType<typeof render>> => {
   const Wrapper = await createAsyncSynnaxWrapper({
     client: as,
@@ -97,6 +98,8 @@ const renderNode = async (
 };
 
 describe("Readout under the active lens", () => {
+  fakeRest();
+
   const BANDS = [
     { key: "low", threshold: 0, color: "#00ff00", normal: true },
     { key: "high", threshold: 50, color: "#ff0000" },
@@ -117,7 +120,7 @@ describe("Readout under the active lens", () => {
       telemFactories: [factory],
       renderContext: canvasTest.record(),
     });
-    const { findByText, getByText } = render(
+    const { getByText } = render(
       <Wrapper>
         <Lens.Provider lens="active">
           <Node config={{ channel: key, redline: { bands: BANDS } }} />
@@ -126,18 +129,17 @@ describe("Readout under the active lens", () => {
       </Wrapper>,
     );
     await waitFor(() => expect(sources.has(key)).toBe(true));
-    if (sample != null) act(() => sources.get(key)?.setValue(sample));
-    if (faded) {
-      await findByText("true");
-      return;
-    }
     // A readout fades one second after its first sample ends the wait for data.
-    await sleep.sleep(TimeSpan.milliseconds(1200));
-    getByText("false");
+    await settleAfter(() => {
+      if (sample != null) sources.get(key)?.setValue(sample);
+    });
+    getByText(String(faded));
   });
 });
 
 describe("Readout of a name under the active lens", () => {
+  fakeRest();
+
   const Probe = (): ReactElement => <output>{String(Lens.useFaded("r1"))}</output>;
 
   it.each([
@@ -166,16 +168,15 @@ describe("Readout of a name under the active lens", () => {
     );
     await waitFor(() => expect(sources.has(key)).toBe(true));
     // A readout fades one second after its first sample ends the wait for data.
-    await act(async () => {
-      sources.get(key)?.setValue(sample);
-      await sleep.sleep(TimeSpan.milliseconds(1500));
-    });
+    await settleAfter(() => sources.get(key)?.setValue(sample));
     getByText(sample === 1 ? "Primed" : "Fault");
     getByText(String(faded));
   });
 });
 
 describe("Readout under the controls lens", () => {
+  fakeRest();
+
   const Probe = (): ReactElement => <output>{String(Lens.useFaded("r1"))}</output>;
 
   it.each<[string, DataType, () => Promise<Config>]>([
@@ -210,10 +211,9 @@ describe("Readout under the controls lens", () => {
     );
     await waitFor(() => expect(sources.has(key) || textSources.has(key)).toBe(true));
     // Data that has yet to arrive also keeps a part bright, for one second.
-    await act(async () => {
+    await settleAfter(() => {
       sources.get(key)?.setValue(1);
       textSources.get(key)?.setValue("Chilldown");
-      await sleep.sleep(TimeSpan.milliseconds(1500));
     });
     getByText("false");
   });
@@ -229,25 +229,23 @@ describe("Readout lost channel", () => {
       async () => ({ enumeration: await createEnumeration() }),
     ],
   ])(
-    "should show only the deleted badge, below the box, for %s",
+    "should show only the badge of a deleted channel for %s",
     async (_, dataType, createConfig) => {
       const ch = await createChannel(dataType);
       await client.channels.delete(ch.key);
-      const { findByText, queryByRole } = await renderNode({
+      const { findByRole, queryByText, queryByRole } = await renderNode({
         channel: ch.key,
         ...(await createConfig()),
       });
-      const text = await findByText("Deleted channel");
-      expect(text.closest(".lyra-badge")).not.toBeNull();
-      expect(text.closest(`.${CSS.BE("grid", "item")}`)).not.toBeNull();
-      expect(text.closest(`.${CSS.BE("readout", "content")}`)).toBeNull();
+      await findByRole("img", { name: "Deleted channel" });
+      expect(queryByText("Deleted channel")).toBeNull();
       expect(queryByRole("img", { name: "Unknown" })).toBeNull();
     },
   );
 
   it("should say nothing until the Core deletes its channel", async () => {
     const ch = await createChannel();
-    const { container, findByText, queryByText } = await renderNode({
+    const { container, findByRole, queryByRole } = await renderNode({
       channel: ch.key,
     });
     await waitFor(() =>
@@ -255,9 +253,9 @@ describe("Readout lost channel", () => {
         container.querySelector(`.${CSS.BE("readout", "content")}`),
       ).not.toBeNull(),
     );
-    expect(queryByText("Deleted channel")).toBeNull();
+    expect(queryByRole("img", { name: "Deleted channel" })).toBeNull();
     await client.channels.delete(ch.key);
-    expect(await findByText("Deleted channel")).toBeTruthy();
+    expect(await findByRole("img", { name: "Deleted channel" })).toBeTruthy();
   });
 
   it("should show only the unknown badge for a channel the user cannot read", async () => {
@@ -272,9 +270,9 @@ describe("Readout lost channel", () => {
       ],
       actions: ["retrieve"],
     });
-    const { findByRole, queryByText } = await renderNode({ channel: ch.key }, viewer);
+    const { findByRole, queryByRole } = await renderNode({ channel: ch.key }, viewer);
     expect(await findByRole("img", { name: "Unknown" })).toBeTruthy();
-    expect(queryByText("Deleted channel")).toBeNull();
+    expect(queryByRole("img", { name: "Deleted channel" })).toBeNull();
   });
 });
 
@@ -295,7 +293,7 @@ describe("Readout staleness", () => {
     ["a number", { channel: 1 }],
     ["a name", { channel: 1, enumeration: uuid.create() }],
   ])(
-    "should show the stale indicator on the corner of the box for %s",
+    "should show the stale indicator beside its box without a name for %s",
     async (_, config) => {
       const { findByRole } = render(
         <Wrapper>
@@ -304,7 +302,7 @@ describe("Readout staleness", () => {
       );
       const indicator = await findByRole("img", { name: "Stale" });
       expect(
-        indicator.closest(".pluto-drag-handle > .pluto-badge-corner"),
+        indicator.closest(".pluto-drag-handle > .pluto-node-indicator"),
       ).not.toBeNull();
     },
   );

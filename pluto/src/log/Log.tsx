@@ -18,6 +18,7 @@ import { Base, type BaseProps } from "@/log/Base";
 import { filterNewChannels } from "@/log/channels";
 import { use, useRedo, useSingleDispatch, useUndo } from "@/log/queries";
 import { useKey } from "@/log/Suspended";
+import { Text } from "@/text";
 
 const useUndoRedo = (key: log.Key): Menu.UndoRedoItemsProps => {
   const { undo, canUndo } = useUndo({ key });
@@ -33,6 +34,7 @@ export interface LogProps extends Omit<
   | "timestampsHidden"
   | "timestampPrecision"
   | "timeZone"
+  | "look"
 > {
   /** Whether dropped channels join the log. */
   editable?: boolean;
@@ -54,7 +56,10 @@ export const Log = ({ editable = true, ...props }: LogProps): ReactElement | nul
     timestampsHidden,
     timestampPrecision,
     timeZone,
+    textStyle,
+    textColor,
   } = use({ key });
+  const look = Text.useLook(textStyle, textColor);
   const undoRedo = useUndoRedo(key);
   const telem = streamMultiChannelLog({ channels: [] });
   const dispatch = useSingleDispatch();
@@ -86,6 +91,7 @@ export const Log = ({ editable = true, ...props }: LogProps): ReactElement | nul
       timestampsHidden={timestampsHidden}
       timestampPrecision={timestampPrecision}
       timeZone={timeZone}
+      look={look}
       undoRedo={undoRedo}
       {...props}
     />

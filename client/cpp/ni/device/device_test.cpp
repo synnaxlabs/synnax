@@ -25,7 +25,7 @@ create_device(const Synnax &client, const std::string &resource_name) {
     EXPECT_NIL(client.racks.create(r));
     auto dev = Device{
         .rack = r.key,
-        .name = "NI 9205",
+        .name = make_unique_name("NI 9205"),
         .resource_name = resource_name,
         .model = "9205",
     };
@@ -40,7 +40,7 @@ TEST(Client, CreatesAndRetrievesByKey) {
     const auto [dev, r] = create_device(client, x::uuid::create().to_string());
     ASSERT_FALSE(dev.key.is_nil());
     const auto got = ASSERT_NIL_P(client.ni.devices.retrieve(dev.key));
-    ASSERT_EQ(got.name, "NI 9205");
+    ASSERT_EQ(got.name, dev.name);
     ASSERT_EQ(got.rack, r.key);
 }
 
@@ -71,11 +71,11 @@ TEST(Client, CreatesListInOrder) {
     ASSERT_NIL(client.racks.create(r));
     std::vector<Device> devices{
         {.rack = r.key,
-         .name = "First",
+         .name = make_unique_name("First"),
          .resource_name = x::uuid::create().to_string(),
          .model = "9205"},
         {.rack = r.key,
-         .name = "Second",
+         .name = make_unique_name("Second"),
          .resource_name = x::uuid::create().to_string(),
          .model = "9211"},
     };
@@ -84,6 +84,21 @@ TEST(Client, CreatesListInOrder) {
         const auto got = ASSERT_NIL_P(client.ni.devices.retrieve(dev.key));
         ASSERT_EQ(got.name, dev.name);
     }
+}
+
+/// @brief it should refuse a device whose name is taken, or number the name when the
+/// options ask for a free one.
+TEST(Client, CreatesWithATakenName) {
+    const auto client = new_test_client();
+    const auto [first, r] = create_device(client, x::uuid::create().to_string());
+    auto again = first;
+    again.key = x::uuid::UUID();
+    again.resource_name = x::uuid::create().to_string();
+    ASSERT_OCCURRED_AS(client.ni.devices.create(again), x::errors::VALIDATION);
+    ASSERT_NIL(client.ni.devices.create(again, {.rename_if_taken = true}));
+    ASSERT_EQ(again.name, first.name + " (1)");
+    const auto got = ASSERT_NIL_P(client.ni.devices.retrieve(again.key));
+    ASSERT_EQ(got.name, again.name);
 }
 
 /// @brief it should reject a retrieve of one device with a limit.
@@ -103,16 +118,17 @@ TEST(Client, RejectsLimitOnRetrieveOne) {
 TEST(Client, DispatchesActions) {
     const auto client = new_test_client();
     const auto [dev, r] = create_device(client, x::uuid::create().to_string());
+    const auto name = make_unique_name("Thermocouples");
     ASSERT_NIL(client.ni.devices.dispatch(
         dev.key,
-        {set(SetPayload{.path = {"name"}, .value = "Thermocouples"})}
+        {set(SetPayload{.path = {"name"}, .value = name})}
     ));
     ASSERT_NIL(client.ni.devices.dispatch(
         dev.key,
         {set(SetPayload{.path = {"model"}, .value = "9205 (rev B)"})}
     ));
     const auto got = ASSERT_NIL_P(client.ni.devices.retrieve(dev.key));
-    ASSERT_EQ(got.name, "Thermocouples");
+    ASSERT_EQ(got.name, name);
     ASSERT_EQ(got.model, "9205 (rev B)");
     ASSERT_EQ(got.resource_name, dev.resource_name);
 }

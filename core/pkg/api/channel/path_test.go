@@ -10,15 +10,11 @@
 package channel_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -38,9 +34,7 @@ var _ = Describe("Paths", func() {
 		shownDir, hidDir string
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = MustSucceed(rbactestutil.CreateUser(
-			ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
-		))
+		u = CreateUser(ctx, db, layer)
 		shownDir, hidDir = UniqueChannelName(), UniqueChannelName()
 		shown = group.Group{Name: shownDir, Scope: resource.TypeChannel}
 		hidden = group.Group{Name: hidDir, Scope: resource.TypeChannel}
@@ -64,10 +58,11 @@ var _ = Describe("Paths", func() {
 				atTop, inShown, inHidden,
 			})
 		})).To(Succeed())
-		grantOn(
+		GrantRetrieve(
 			ctx,
-			u.ResourceID(),
-			[]access.Action{access.ActionRetrieve},
+			db,
+			layer,
+			u,
 			resource.ID{Type: resource.TypeChannel},
 			shown.ResourceID(),
 		)

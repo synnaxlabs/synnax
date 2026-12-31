@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -43,7 +44,7 @@ var _ = Describe("Users of the stored keys", func() {
 			cesium.WithPartSize(telem.Byte),
 			// The check pass logs a record of each key that it checked. At this rate
 			// it ends no check, so only the part names the keys.
-			cesium.WithGCConfig(cesium.GCConfig{Rate: telem.Byte}),
+			cesium.WithGCConfig(rewrite.GCConfig{Rate: telem.Byte}),
 			cesium.WithErrorHandler(func(err error) {
 				select {
 				case faults <- err:

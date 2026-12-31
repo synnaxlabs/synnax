@@ -64,15 +64,12 @@ func (s *Service) Export(
 			"no config store registered for task type %q", t.Type,
 		)
 	}
-	body, err := store.Export(ctx, snap, t.Key)
+	env := imex.Envelope{Version: store.Version(), Type: t.Type, Name: t.Name}
+	err = store.Export(ctx, snap, t.Key, &env)
 	if errors.Is(err, query.ErrNotFound) {
-		body, err = map[string]any{}, nil
+		err = env.Encode(map[string]any{})
 	}
 	if err != nil {
-		return imex.Envelope{}, err
-	}
-	env := imex.Envelope{Version: store.Version(), Type: t.Type, Name: t.Name}
-	if err := env.Encode(body); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
@@ -142,7 +139,8 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			return resource.ID{}, err
 		}
 		t := Task{Name: env.Name, Type: env.Type, Config: config}
-		if err := s.NewWriter(tx).Create(ctx, &t); err != nil {
+		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
+		if err := w.Create(ctx, &t); err != nil {
 			return resource.ID{}, fileError(err)
 		}
 		return ResourceID(t.Key), nil
