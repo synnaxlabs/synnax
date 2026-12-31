@@ -107,6 +107,7 @@ var _ = Describe("Analyzer Integration", func() {
 			Entry("a sequence", "len", "sequence len() {\n}", 1),
 			Entry(
 				"a stage of a sequence",
+				"len",
 				"sequence run() {\n\tstage len {\n\t}\n}",
 				2,
 			),
