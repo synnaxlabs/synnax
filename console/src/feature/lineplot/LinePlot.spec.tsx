@@ -11,9 +11,9 @@ import { DataType, lineplot } from "@synnaxlabs/client";
 import { canvas } from "@synnaxlabs/pluto/ether";
 import { TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LinePlot } from "@/feature/lineplot";
 import {
@@ -156,6 +156,60 @@ describe("LinePlot tab content", () => {
           end: 2_000_000_000,
         }),
       );
+    });
+
+    describe("while the store of the drag waits", () => {
+      const AT_RELEASE = { lower: 1_000_000_000, upper: 2_000_000_000 };
+      let x1Bounds = AT_RELEASE;
+
+      const renderAndDrag = async () => {
+        x1Bounds = AT_RELEASE;
+        const { key, result, store } = await renderLinePlot(ContentInPointer, {
+          additionalRegistry: createStubRegistry({ x1Bounds: () => x1Bounds }),
+        });
+        vi.useFakeTimers({
+          toFake: [
+            "setTimeout",
+            "clearTimeout",
+            "requestAnimationFrame",
+            "cancelAnimationFrame",
+          ],
+        });
+        dragSelect(result.container, { x: 20, y: 20 }, { x: 80, y: 80 });
+        const selection = () =>
+          documentIn(store.getState()[Session.LinePlot.SLICE_NAME], key)?.selection;
+        return { result, selection };
+      };
+
+      const runTimers = async () =>
+        await act(async () => {
+          await vi.runOnlyPendingTimersAsync();
+        });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it("should keep the time range of the release when the data moves", async () => {
+        const { selection } = await renderAndDrag();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(0);
+        });
+        expect(selection()?.timeRange ?? null).toBeNull();
+        x1Bounds = { lower: 6_000_000_000, upper: 7_000_000_000 };
+        await runTimers();
+        expect(selection()?.timeRange).toEqual({
+          start: AT_RELEASE.lower,
+          end: AT_RELEASE.upper,
+        });
+      });
+
+      it("should store no time range when the plot closes first", async () => {
+        const { result, selection } = await renderAndDrag();
+        result.unmount();
+        await runTimers();
+        expect(selection()?.timeRange ?? null).toBeNull();
+      });
     });
   });
 });

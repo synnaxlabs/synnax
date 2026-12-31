@@ -59,8 +59,11 @@ const leafStub = (type: string): aether.ComponentConstructor =>
 
 /** What the stubbed workers of a plot answer in place of a drawn canvas. */
 export interface WorkerAnswers {
-  /** The values of x1 that the plot reads for each span of the home view. */
-  x1Bounds?: bounds.Bounds;
+  /**
+   * The values of x1 that the plot reads for each span of the home view. A function
+   * gives the values at the time of each read, as a live plot does.
+   */
+  x1Bounds?: bounds.Bounds | (() => bounds.Bounds);
   /** Gives the view to store for a viewport. Defaults to its positions. */
   getPersistedView?: (viewport: box.Box) => pLineplot.PersistedView;
   /** What the plot gives for a break action. With it, the plot has a closed break. */
@@ -105,7 +108,8 @@ const linePlotStub = ({
         this.setState((s) => ({ ...s, breaks }));
     }
     getXBounds(): Record<string, bounds.Bounds> {
-      return x1Bounds == null ? {} : { x1: x1Bounds };
+      if (x1Bounds == null) return {};
+      return { x1: typeof x1Bounds === "function" ? x1Bounds() : x1Bounds };
     }
     getPersistedView(viewport: box.Box): pLineplot.PersistedView {
       return getPersistedView(viewport);
@@ -244,7 +248,8 @@ export const pickNamedColor = async (
 
 /**
  * Drags a selection with Alt held across the viewport of the plot in container. A drag
- * sends its moves once per frame, so the frames run on fake timers.
+ * sends its moves once per frame, so the frames run on fake timers. Fake timers that
+ * the spec already set stay, and must hold the animation frames.
  */
 export const dragSelect = (container: HTMLElement, from: xy.XY, to: xy.XY): void => {
   const mask = container.querySelector<HTMLElement>(".pluto-viewport-mask__container");
@@ -257,7 +262,9 @@ export const dragSelect = (container: HTMLElement, from: xy.XY, to: xy.XY): void
     clientX: at.x,
     clientY: at.y,
   });
-  vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+  const faked = vi.isFakeTimers();
+  if (!faked)
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
   try {
     fireEvent.pointerDown(mask, pointer(from, 0));
     fireEvent.pointerMove(mask, pointer(to, -1));
@@ -266,7 +273,7 @@ export const dragSelect = (container: HTMLElement, from: xy.XY, to: xy.XY): void
     });
     fireEvent.pointerUp(mask, pointer(to, 0));
   } finally {
-    vi.useRealTimers();
+    if (!faked) vi.useRealTimers();
   }
 };
 
