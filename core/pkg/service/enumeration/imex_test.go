@@ -165,6 +165,6 @@ var _ = Describe("ImEx", func() {
 			`{"version":1,"type":"enumeration","name":"Vent"}`, "entries"),
 		Entry("of a newer version",
 			`{"version":99,"type":"enumeration","name":"Vent","entries":[]}`,
-			"enumeration version 99"),
+			"and the file has version 99"),
 	)
 })

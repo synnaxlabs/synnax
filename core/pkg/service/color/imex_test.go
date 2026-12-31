@@ -178,6 +178,6 @@ var _ = Describe("ImEx", func() {
 			`{"version":1,"type":"color","name":"Trip"}`, "light"),
 		Entry("of a newer version",
 			`{"version":99,"type":"color","name":"Trip","light":"#ff0000"}`,
-			"color version 99"),
+			"and the file has version 99"),
 	)
 })
