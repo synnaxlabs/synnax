@@ -23,8 +23,10 @@ import (
 
 var _ = Describe("Order of two units", func() {
 	var r wazero.Runtime
-	BeforeEach(func(ctx SpecContext) { r = wazero.NewRuntime(ctx) })
-	AfterEach(func(ctx SpecContext) { Expect(r.Close(ctx)).To(Succeed()) })
+	BeforeEach(func(ctx SpecContext) {
+		r = wazero.NewRuntime(ctx)
+		DeferCleanup(r.Close)
+	})
 
 	DescribeTable("should order two 64-bit integers that do not fit in one unit",
 		func(
