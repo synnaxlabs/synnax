@@ -348,7 +348,7 @@ class TestAvailable:
             "[amd64])",
             "Inst libc6:i386 [1] (2 Ubuntu:24.04/noble-security [i386]) [libc6:amd64 ]",
             "Inst linux-image-7 (7 Ubuntu:24.04/noble-security [amd64])",
-            "Inst byobu [1] (2 Ubuntu:24.04/noble-updates [all])",
+            "Inst rsync [1] (2 Ubuntu:24.04/noble-updates [all])",
             "Inst docker-ce [1] (2 Docker CE:noble [amd64])",
             "Conf tar (2 Ubuntu:24.04/noble-security [amd64])",
         ]
