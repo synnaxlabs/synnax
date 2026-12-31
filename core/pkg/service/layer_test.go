@@ -45,6 +45,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	oidctestutil "github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	authv0 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/avatar"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
@@ -1769,7 +1770,7 @@ var _ = Describe("Layer", func() {
 			Expect(second.Close(ctx)).To(Succeed())
 			third := open("second-password-2")
 			Expect(third.Auth.Authenticate(ctx, token)).Error().
-				To(MatchError(auth.ErrInvalidToken))
+				To(HaveWireType("sy.auth.invalid_token.password_changed"))
 			Expect(third.Close(ctx)).To(Succeed())
 		},
 	)
@@ -2142,7 +2143,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Term:  "pump",
 			Types: []resource.Type{resource.TypeNIChassis, resource.TypeNIDevice},
 		}))
-		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+		Expect(lo.Map(res, func(r resource.Match, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(c.ResourceID(), d.ResourceID()))
 	})
@@ -2166,7 +2167,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Term:  "pump",
 			Types: []resource.Type{resource.TypeOPCUAServer},
 		}))
-		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+		Expect(lo.Map(res, func(r resource.Match, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(s.ResourceID()))
 	})
@@ -2189,7 +2190,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Term:  "pump",
 			Types: []resource.Type{resource.TypeLabjackDevice},
 		}))
-		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+		Expect(lo.Map(res, func(r resource.Match, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(d.ResourceID()))
 	})
@@ -2214,7 +2215,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Term:  "gateway",
 			Types: []resource.Type{resource.TypeHTTPServer},
 		}))
-		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+		Expect(lo.Map(res, func(r resource.Match, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(s.ResourceID()))
 	})
@@ -2240,7 +2241,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Term:  "pump broker",
 			Types: []resource.Type{resource.TypeMqttBroker},
 		}))
-		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+		Expect(lo.Map(res, func(r resource.Match, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(b.ResourceID()))
 	})
@@ -2261,7 +2262,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Term:  "flame trench",
 			Types: []resource.Type{resource.TypeRTSPCamera},
 		}))
-		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+		Expect(lo.Map(res, func(r resource.Match, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(c.ResourceID()))
 	})
@@ -2294,7 +2295,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Term:  "pump",
 			Types: []resource.Type{resource.TypeSiftEnvironment},
 		}))
-		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+		Expect(lo.Map(res, func(r resource.Match, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(e.ResourceID()))
 	})
@@ -2317,7 +2318,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Term:  "pump cluster",
 			Types: []resource.Type{resource.TypeKafkaCluster},
 		}))
-		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+		Expect(lo.Map(res, func(r resource.Match, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(c.ResourceID()))
 	})
@@ -2339,7 +2340,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Term:  "turbine",
 			Types: []resource.Type{resource.TypeLogixController},
 		}))
-		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+		Expect(lo.Map(res, func(r resource.Match, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(c.ResourceID()))
 	})
@@ -2362,7 +2363,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Term:  "gateway",
 			Types: []resource.Type{resource.TypeModbusServer},
 		}))
-		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+		Expect(lo.Map(res, func(r resource.Match, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(s.ResourceID()))
 	})
@@ -2701,9 +2702,10 @@ var _ = Describe("Auth methods", func() {
 			ctx,
 			node,
 			service.LayerConfig{OIDCProviders: []oidc.Provider{{
-				Name:     "idp",
-				Issuer:   idp.Issuer(),
-				ClientID: oidctestutil.ClientID,
+				Name:                "idp",
+				Issuer:              idp.Issuer(),
+				ClientID:            oidctestutil.ClientID,
+				UserCreationEnabled: true,
 			}}},
 		))
 		StartRun(layer.Run)

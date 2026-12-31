@@ -9,14 +9,14 @@
 
 import "@/platform/secret/LoginField.css";
 
-import type { rack } from "@synnaxlabs/client";
+import type { rack, secret } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import type { deep } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
-import { Field } from "@/platform/secret/Field";
+import { Field, Select } from "@/platform/secret/Field";
 
 export interface LoginRowProps extends PropsWithChildren {
   /** The path to the username in the form values. */
@@ -35,16 +35,19 @@ export const LoginRow = ({ username, children }: LoginRowProps): ReactElement =>
   </Form.Field>
 );
 
-export interface LoginFieldProps {
+interface BaseProps {
   /** The path to the username in the form values. */
   username: deep.Path<string>;
-  /** The path to the secret that holds the password in the form values. */
-  password: deep.Path<string>;
   /** The name of the device. A created secret's name starts with it. */
   name: string;
   /** The rack of the device. The password lists only the file items of this rack. */
   rack: rack.Key;
-  /** Whether the user may clear the password. */
+}
+
+export interface LoginFieldProps extends BaseProps {
+  /** The path to the secret that holds the password in the form values. */
+  password: deep.Path<secret.Key>;
+  /** Whether the user may clear the password, which then holds the zero key. */
   allowNone?: boolean;
 }
 
@@ -63,7 +66,42 @@ export const LoginField = ({
       defaultName={`${name} password`}
       rack={rack}
       padHelpText={false}
+      required={!allowNone}
       allowNone={allowNone}
     />
   </LoginRow>
 );
+
+export interface OptionalPasswordLoginFieldProps extends BaseProps {
+  /** The path to the optional secret that holds the password in the form values. */
+  password: deep.Path<secret.Key | undefined>;
+}
+
+/**
+ * A {@link LoginField} for form values that leave out a password the login does not
+ * have. A cleared password is removed.
+ */
+export const OptionalPasswordLoginField = ({
+  username,
+  password,
+  name,
+  rack,
+}: OptionalPasswordLoginFieldProps): ReactElement => {
+  const { set, remove } = Form.useContext();
+  const value = Form.useFieldValue(password, { optional: true }) ?? "";
+  const handleChange = (next: secret.Key) =>
+    next === "" ? remove(password) : set(password, next);
+  return (
+    <LoginRow username={username}>
+      <Input.Item label="Password" padHelpText={false}>
+        <Select
+          value={value}
+          onChange={handleChange}
+          defaultName={`${name} password`}
+          rack={rack}
+          allowNone
+        />
+      </Input.Item>
+    </LoginRow>
+  );
+};

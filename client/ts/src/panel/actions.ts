@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type direction, type location, type patch, zod } from "@synnaxlabs/x";
+import { type direction, type location, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 import * as z from "zod";
 
@@ -39,9 +39,6 @@ const documentZ = z.object({
   name: z.string(),
   project: zod.nullToUndefined(project.keyZ),
 });
-
-const applyPath = (state: Draft<Panel>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
 
 const walkLeaf = (root: Draft<Node>, pathKey: number): Draft<LeafNode> | null => {
   const n = findNode(root, pathKey);
@@ -353,7 +350,7 @@ const handlers: Handlers = {
     if (!replaceTab(state.root, payload.key, next)) return NO_OP;
     return { inverse: [], targets: [payload.key] };
   },
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 export const reduceAll = createReduceAll(handlers);

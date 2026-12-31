@@ -36,8 +36,6 @@ type BranchContext struct {
 	// takes without a handshake: see the PlainLoopback of Listener and the Connections
 	// of Config.
 	NoHandshake bool
-	// Debug is a flag to enable debugging endpoints and utilities.
-	Debug bool
 	// FaultGuard checks each panic that the branch recovers from a request handler.
 	FaultGuard fault.Guard
 }
