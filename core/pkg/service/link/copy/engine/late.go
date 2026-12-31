@@ -177,7 +177,6 @@ func (s *lateSender) read(
 ) (err error) {
 	it, err := s.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
 		Keys: keys, Bounds: tr, ChunkSize: chunkSize,
-		Units: framer.UnitSelection{Stored: true},
 	})
 	if err != nil {
 		return err
