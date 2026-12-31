@@ -604,20 +604,28 @@ describe("activate", () => {
       await store.query.execute(
         sql`ALTER TABLE activation DROP COLUMN fingerprint_scheme`,
       );
-      await store.query.execute(
-        sql`INSERT INTO activation (key, license, fingerprint)
-          VALUES (${key}, ${lic.key}, ARRAY[${HASH_A}])`,
-      );
-      await store.query.execute(sql.raw(await readFile(MIGRATION, "utf8")));
-      const result = await reissue(store, signer, {
-        activationKey: key,
-        actor: "user_a",
-        now: NOW,
-      });
-      expect(readKey(result.key)).toMatchObject({
-        fingerprints: [HASH_A],
-        fingerprint_scheme: 1,
-      });
+      try {
+        await store.query.execute(
+          sql`INSERT INTO activation (key, license, fingerprint)
+            VALUES (${key}, ${lic.key}, ARRAY[${HASH_A}])`,
+        );
+        await store.query.execute(sql.raw(await readFile(MIGRATION, "utf8")));
+        const result = await reissue(store, signer, {
+          activationKey: key,
+          actor: "user_a",
+          now: NOW,
+        });
+        expect(readKey(result.key)).toMatchObject({
+          fingerprints: [HASH_A],
+          fingerprint_scheme: 1,
+        });
+      } finally {
+        // Later specs share the table, also when a step above fails.
+        await store.query.execute(
+          sql`ALTER TABLE activation
+            ADD COLUMN IF NOT EXISTS fingerprint_scheme integer DEFAULT 1 NOT NULL`,
+        );
+      }
     });
 
     it("should record nothing when signing fails", async () => {
