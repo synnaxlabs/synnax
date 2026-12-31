@@ -238,6 +238,20 @@ var _ = Describe("Units", func() {
 			MustSucceed(svc.CompileProgram(ctx, key))
 		})
 
+		It("Should keep ignoring the unit of a channel that has a later one", func(
+			ctx SpecContext,
+		) {
+			ch := moved(ctx, "au_moved", telem.Float64T)
+			use := channel.UnitUse{Channel: ch.Key(), Unit: ignored}
+			key := with(
+				ctx, arc.TypeAutomation, "au_ignores", "au_moved -> au_plain", use,
+			)
+			used(ctx, key, ch.Key())
+			Expect(units(ctx, key)).To(ConsistOf(use))
+			Expect(MustSucceed(svc.CompileProgram(ctx, key)).ProgramUnits).
+				To(ContainElement(psi(ch)))
+		})
+
 		It("Should refuse a module that reads a channel in another unit", func(
 			ctx SpecContext,
 		) {

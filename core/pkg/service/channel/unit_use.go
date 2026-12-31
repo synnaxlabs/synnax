@@ -38,8 +38,9 @@ func UnitOf(c Channel, uses []UnitUse) (UnitKey, string) {
 	return key, c.Units[key]
 }
 
-// IsFirstUnit reports whether key is the first unit of c, or c has none. A program that
-// reads c in its first unit gets the numbers that it got when c had no unit.
+// IsFirstUnit reports whether key is the first unit of c, or UnlabeledUnit when c has
+// none. A program that reads c in its first unit gets the numbers that it got when c
+// had no unit.
 func IsFirstUnit(c Channel, key UnitKey) bool {
 	return key == channel.FirstUnit(c.Units)
 }

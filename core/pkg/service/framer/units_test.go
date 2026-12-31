@@ -546,8 +546,7 @@ var _ = Describe("Units", func() {
 			Expect(nextLater().Unmarshal[float64]()).To(HaveExactElements(20.0))
 			apply(ctx, channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"}))
 			// The other calculation changes after the unit, so its result shows that
-			// the
-			// running calculations took the unit.
+			// the running calculations took the unit.
 			change(ctx, later, func(calc *calculation.Calculation) {
 				calc.Expression = fmt.Sprintf("return %s * 3", ch.Name)
 			})
