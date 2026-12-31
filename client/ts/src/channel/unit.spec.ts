@@ -52,14 +52,6 @@ describe("unit", () => {
     expect(ch.units).toBeUndefined();
   });
 
-  it("should refuse to change the unit of a channel or to take it off", async () => {
-    const ch = await create("psi");
-    for (const unit of ["bar", ""])
-      await expect(
-        client.channels.dispatch(ch.key, channel.setUnit({ unit })),
-      ).rejects.toThrow('already has the unit "psi"');
-  });
-
   it("should keep the unit through a change to text and back", async () => {
     const ch = await create("psi");
     const setType = (value: string): channel.Action =>
@@ -71,6 +63,21 @@ describe("unit", () => {
 
   it.each<[string, string | undefined, channel.Action[]]>([
     ["a first unit", undefined, [channel.setUnit({ unit: "psi" })]],
+    ["another unit", "psi", [channel.setUnit({ unit: "bar" })]],
+    [
+      "a unit that the channel had before",
+      "psi",
+      [channel.setUnit({ unit: "bar" }), channel.setUnit({ unit: "psi" })],
+    ],
+    [
+      "two stretches with no unit",
+      "psi",
+      [
+        channel.setUnit({ unit: "" }),
+        channel.setUnit({ unit: "bar" }),
+        channel.setUnit({ unit: "" }),
+      ],
+    ],
     [
       "an emptied label",
       "psi",

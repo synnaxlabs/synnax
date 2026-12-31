@@ -76,6 +76,7 @@ class _UnitChangesRequest(BaseModel):
     arc: Key | None = None
     channel: channel_.Key | None = None
     labels: list[channel_.LabelUnitPayload] | None = None
+    unit: str | None = None
 
 
 class UnitChanges(BaseModel):
@@ -471,24 +472,32 @@ class Client:
         labels: Sequence[channel_.LabelUnitPayload],
     ) -> UnitChanges: ...
 
+    @overload
+    def retrieve_unit_changes(
+        self, *, channel: channel_.Key, unit: str
+    ) -> UnitChanges: ...
+
     def retrieve_unit_changes(
         self,
         *,
         arc: Key | None = None,
         channel: channel_.Key | None = None,
         labels: Sequence[channel_.LabelUnitPayload] | None = None,
+        unit: str | None = None,
     ) -> UnitChanges:
         """Retrieves the records whose programs take other numbers, or do not compile,
         once an Arc reads its channels in their units, or once a channel has the
-        labels. Changes nothing.
+        labels. For a new unit, retrieves the records whose programs lose samples or
+        do not compile. Changes nothing.
 
         :param arc: The key of the Arc that would read its channels in their units, as
             update_task with use_units makes it do.
-        :param channel: The key of the channel that would get the labels.
+        :param channel: The key of the channel that would get the labels or the unit.
         :param labels: The new texts of units of the channel.
+        :param unit: The unit of the new samples of the channel.
         :returns: The records that change.
         :raises NotFoundError: When the Arc or the channel does not exist.
-        :raises ValidationError: When a label is not valid.
+        :raises ValidationError: When a label or the unit is not valid.
         """
         return self._client.send(
             "/arc/unit-changes",
@@ -496,6 +505,7 @@ class Client:
                 arc=arc,
                 channel=channel,
                 labels=None if labels is None else list(labels),
+                unit=unit,
             ),
             UnitChanges,
         )

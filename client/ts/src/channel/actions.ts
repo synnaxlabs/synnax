@@ -88,8 +88,8 @@ export const rename: (payload: z.input<typeof renamePayloadZ>) => Action =
   /* @__PURE__ */ build("rename", "rename");
 
 /**
- * Gives a channel that has no unit one for its new samples, such as psi. To correct a
- * wrong unit, use {@link labelUnit}.
+ * Changes the unit of the new samples of a channel, such as to psi. The samples that it
+ * has keep theirs. To correct a wrong unit, use {@link labelUnit}.
  */
 export const setUnit: (payload: z.input<typeof setUnitPayloadZ>) => Action =
   /* @__PURE__ */ build("set_unit", "setUnit");

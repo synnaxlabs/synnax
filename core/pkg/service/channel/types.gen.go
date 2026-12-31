@@ -60,8 +60,8 @@ type PendingDrop = versions.PendingDrop
 // users has a record.
 type RetiredClock = versions.RetiredClock
 
-// UnitChange is one place where a program takes other numbers when the unit of a
-// channel changes.
+// UnitChange is one place where a program takes other numbers, or loses samples, when
+// the unit of a channel changes.
 type UnitChange struct {
 	// Line is the line of the text of the Arc that changes, from 1. Zero for a graph, a
 	// calculation, or the program as a whole.
@@ -72,8 +72,8 @@ type UnitChange struct {
 	Refused bool `json:"refused" msgpack:"refused"`
 }
 
-// UnitEffect is a record whose program takes other numbers when the unit of a channel
-// changes.
+// UnitEffect is a record whose program takes other numbers, or loses samples, when the
+// unit of a channel changes.
 type UnitEffect struct {
 	// Record is the Arc, or the channel that the calculation writes.
 	Record resource.ID `json:"record" msgpack:"record"`

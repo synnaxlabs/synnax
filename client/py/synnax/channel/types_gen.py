@@ -52,8 +52,8 @@ class UnitUse(BaseModel):
 
 
 class UnitChange(BaseModel):
-    """Is one place where a program takes other numbers when the unit of a channel
-    changes.
+    """Is one place where a program takes other numbers, or loses samples, when the unit
+    of a channel changes.
 
     Attributes:
         line: Is the line of the text of the Arc that changes, from 1. Zero for a graph,
@@ -230,7 +230,8 @@ class Cursor(BaseModel):
 
 
 class UnitEffect(BaseModel):
-    """Is a record whose program takes other numbers when the unit of a channel changes.
+    """Is a record whose program takes other numbers, or loses samples, when the unit of
+    a channel changes.
 
     Attributes:
         record: Is the Arc, or the channel that the calculation writes.

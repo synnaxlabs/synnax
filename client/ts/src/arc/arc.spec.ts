@@ -375,6 +375,32 @@ describe("arc", () => {
       expect((await client.channels.retrieve(input.key)).unit).toBe("psi");
     });
 
+    it("should name what a new unit stops, and nothing for one that converts", async () => {
+      const [input, reader] = await createReader();
+      const retrieve = async (unit: string) =>
+        await client.arcs.retrieveUnitChanges({ channel: input.key, unit });
+      await expect
+        .poll(async () => await retrieve("V"))
+        .toEqual({
+          effects: [
+            {
+              record: arc.resourceID(reader.key),
+              name: reader.name,
+              changes: [
+                {
+                  line: 0,
+                  message: "skips each new sample, since V does not convert to psi",
+                  refused: false,
+                },
+              ],
+            },
+          ],
+          hidden: 0,
+        });
+      expect(await retrieve("bar")).toEqual({ effects: [], hidden: 0 });
+      expect((await client.channels.retrieve(input.key)).unit).toBe("psi");
+    });
+
     it("should name nothing for an Arc that reads its channels in their units", async () => {
       const [, reader] = await createReader();
       expect(await client.arcs.retrieveUnitChanges({ arc: reader.key })).toEqual({

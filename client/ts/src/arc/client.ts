@@ -130,9 +130,13 @@ const unitChangesReqZ = z.union([
     channel: channel.keyZ,
     labels: channel.labelUnitPayloadZ.array(),
   }),
+  z.strictObject({ channel: channel.keyZ, unit: z.string() }),
 ]);
 
-/** An Arc that ignores the units of its channels, or a channel with new labels. */
+/**
+ * An Arc that ignores the units of its channels, a channel with new labels, or a
+ * channel with another unit for its new samples.
+ */
 export type UnitChangesParams = z.input<typeof unitChangesReqZ>;
 
 const unitChangesZ = z.object({
@@ -537,8 +541,8 @@ export class Client extends query.Retriever<
 
   /**
    * The records whose programs take other numbers, or do not compile, once an Arc
-   * reads its channels in their units, or once a channel has the labels. Changes
-   * nothing.
+   * reads its channels in their units, or once a channel has the labels. For a new
+   * unit, the records whose programs lose samples or do not compile. Changes nothing.
    */
   async retrieveUnitChanges(params: UnitChangesParams): Promise<UnitChanges> {
     return await this.cfg.unary.send(

@@ -105,6 +105,9 @@
     padding-left: calc(2rem - var(--pluto-border-width));
 }
 
+.console-channel-overview__choices {
+    margin: 0.5rem 0 0.5rem 2rem;
+}
 .console-channel-overview__note {
     padding: 0.5rem 2rem 1rem;
 }

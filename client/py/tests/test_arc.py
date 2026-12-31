@@ -587,6 +587,11 @@ class TestArcTask:
         changes = client.arcs.retrieve_unit_changes(channel=pressure.key, labels=labels)
         assert [e.record.key for e in changes.effects] == [str(arc.key)]
         assert changes.effects[0].changes[0].message == "60psi is 4.13685 bar"
+        changes = client.arcs.retrieve_unit_changes(channel=pressure.key, unit="V")
+        assert [e.changes[0].message for e in changes.effects] == [
+            "skips each new sample, since V does not convert to psi"
+        ]
+        assert client.channels.retrieve(pressure.key).unit == "psi"
 
     def test_retrieve_unit_changes_of_missing_arc(self, client: sy.Synnax) -> None:
         """Should raise when the Arc does not exist."""

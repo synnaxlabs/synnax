@@ -78,8 +78,8 @@ UnitChange struct {
 
     @cpp omit
     @doc value """
-        is one place where a program takes other numbers when the unit of a channel
-        changes.
+        is one place where a program takes other numbers, or loses samples, when the
+        unit of a channel changes.
     """
     @go output "core/pkg/service/channel"
     @pb omit
@@ -100,8 +100,8 @@ UnitEffect struct {
 
     @cpp omit
     @doc value """
-        is a record whose program takes other numbers when the unit of a channel
-        changes.
+        is a record whose program takes other numbers, or loses samples, when the unit
+        of a channel changes.
     """
     @go output "core/pkg/service/channel"
     @pb omit
@@ -236,8 +236,9 @@ Channel struct {
         }
 
         @doc value """
-            gives a channel that has no unit one for its new samples. The samples that
-            it has keep theirs. To correct a wrong unit, use LabelUnit.
+            changes the unit of the new samples of the channel. The samples that it has
+            keep theirs. Each program, screen, and limit that uses the channel keeps the
+            unit that its numbers are in. To correct a wrong unit, use LabelUnit.
         """
     }
 
