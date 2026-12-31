@@ -113,15 +113,17 @@ TEST(BaseURLTest, EncodesBasePath) {
     );
 }
 
-/// @brief it should copy the timeout and request cap of the server, and send no
+/// @brief it should copy the timeouts and request cap of the server, and send no
 /// credentials for a server with none.
 TEST(ReadConnectionTest, NoAuth) {
     auto server = plaintext_server("example.com", 8080);
     server.timeout = 5 * x::telem::SECOND;
+    server.connect_timeout = 2 * x::telem::SECOND;
     server.max_concurrent_requests = 3;
     const auto conn = ASSERT_NIL_P(read_connection(server, offline_reader()));
     EXPECT_EQ(conn.base_url, "http://example.com:8080");
     EXPECT_EQ(conn.timeout, 5 * x::telem::SECOND);
+    EXPECT_EQ(conn.connect_timeout, 2 * x::telem::SECOND);
     EXPECT_EQ(conn.max_concurrent_requests, 3);
     EXPECT_EQ(conn.max_response_size, DEFAULT_MAX_RESPONSE_SIZE);
     EXPECT_TRUE(conn.auth_headers.empty());
@@ -233,12 +235,16 @@ TEST(RetrieveConnectionTest, ServerNotFound) {
 }
 
 TEST(BuildRequestTest, MergesURLAndPath) {
-    auto conn = ConnectionConfig{.base_url = "http://example.com"};
+    auto conn = ConnectionConfig{
+        .base_url = "http://example.com",
+        .connect_timeout = 2 * x::telem::SECOND,
+    };
     RequestConfig req{.method = Method::GET, .path = "/api/data"};
     auto r = build_request(conn, req);
     EXPECT_EQ(r.url, "http://example.com/api/data");
     EXPECT_EQ(r.method, Method::GET);
     EXPECT_EQ(r.timeout, conn.timeout);
+    EXPECT_EQ(r.connect_timeout, conn.connect_timeout);
     EXPECT_FALSE(r.tls.verification_disabled);
 }
 

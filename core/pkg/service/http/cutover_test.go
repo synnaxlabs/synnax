@@ -161,10 +161,17 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(t.ServerTrust.Variant).To(Equal(tls.ValidationDisabledServerTrust{}))
 	})
 
-	DescribeTable("Should clamp the timeout",
+	DescribeTable("Should clamp the timeout and connect for as long",
 		func(ctx SpecContext, props map[string]any, expected telem.TimeSpan) {
-			Expect(move(ctx, "10.0.0.5", props).Timeout).To(Equal(expected))
+			s := move(ctx, "10.0.0.5", props)
+			Expect(s.Timeout).To(Equal(expected))
+			Expect(s.ConnectTimeout).To(Equal(expected))
 		},
+		Entry(
+			"longer than the default connect timeout",
+			map[string]any{"timeout_ms": 30_000},
+			30*telem.Second,
+		),
 		Entry("missing", map[string]any{}, 100*telem.Millisecond),
 		Entry("too short", map[string]any{"timeout_ms": 1}, 10*telem.Millisecond),
 		Entry("too long", map[string]any{"timeout_ms": 7_200_000}, telem.Hour),

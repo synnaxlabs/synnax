@@ -37,7 +37,7 @@ const useConnectForm = PlatformDevice.createUseConnectForm({
   initialValues: INITIAL_VALUES,
 });
 
-const TIMING_PATHS = [formPath.timeout];
+const TIMING_PATHS = [formPath.timeout, formPath.connectTimeout];
 
 const summarizeTiming: Form.OptionalSectionProps["summarize"] = (get) =>
   `${new TimeSpan(get(formPath.timeout).value).toString()} timeout`;
@@ -126,6 +126,21 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
         defaults={INITIAL_VALUES}
       >
         <Form.Field<number> path={formPath.timeout} label="Timeout" padHelpText={false}>
+          {(p) => (
+            <Input.TimeSpan
+              {...p}
+              inline
+              unit={TimeSpan.SECOND}
+              precision={TimeSpan.NANOSECOND}
+              check={checkTimeout}
+            />
+          )}
+        </Form.Field>
+        <Form.Field<number>
+          path={formPath.connectTimeout}
+          label="Connect timeout"
+          padHelpText={false}
+        >
           {(p) => (
             <Input.TimeSpan
               {...p}

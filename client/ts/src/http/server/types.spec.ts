@@ -31,6 +31,7 @@ describe("serverZ", () => {
     expect(server.address.port).toBeUndefined();
     expect(server.basePath).toEqual("");
     expect(server.timeout).toEqual(TimeSpan.SECOND.nanoseconds);
+    expect(server.connectTimeout).toEqual(TimeSpan.seconds(5).nanoseconds);
     expect(server.maxConcurrentRequests).toEqual(6);
     expect(server.auth).toEqual({ type: "none" });
     expect(server.healthCheck.method).toEqual("GET");
@@ -55,6 +56,7 @@ describe("serverZ", () => {
     ["an unknown transport", { transport: { type: "ftp" } }],
     ["port 0", { address: { host: "api.example.com", port: 0 } }],
     ["a timeout under 10 ms", { timeout: TimeSpan.milliseconds(9).nanoseconds }],
+    ["a connect timeout over 1 h", { connectTimeout: TimeSpan.hours(2).nanoseconds }],
     ["more than 64 concurrent requests", { maxConcurrentRequests: 65 }],
     ["a plaintext token", { auth: { type: "bearer", token: "hunter2" } }],
     ["an API key with no header", { auth: { type: "api_key_header", key: SECRET } }],

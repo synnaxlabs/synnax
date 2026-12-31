@@ -485,6 +485,7 @@ class TestHTTPServerResource:
         assert server.address.port is None
         assert server.base_path == ""
         assert server.timeout == sy.TimeSpan.SECOND
+        assert server.connect_timeout == 5 * sy.TimeSpan.SECOND
         assert server.max_concurrent_requests == 6
         assert isinstance(server.auth, sy.http.auth.NoneAuth)
         assert server.health_check.method == "GET"
@@ -525,6 +526,7 @@ class TestHTTPServerResource:
             {"transport": {"type": "ftp"}},
             {"address": {"host": "api.example.com", "port": 0}},
             {"timeout": 9 * sy.TimeSpan.MILLISECOND},
+            {"connect_timeout": 9 * sy.TimeSpan.MILLISECOND},
             {"max_concurrent_requests": 0},
             {"max_concurrent_requests": 65},
             {"auth": {"type": "bearer", "token": "plaintext"}},
@@ -532,7 +534,7 @@ class TestHTTPServerResource:
         ],
     )
     def test_rejects_an_invalid_server(self, change: dict[str, Any]) -> None:
-        """Should reject an unknown transport, a zero port, a timeout under 10 ms, a
+        """Should reject an unknown transport, a zero port, timeouts under 10 ms, a
         request cap out of range, a binding with no channel, a plaintext token, and an
         unknown auth type."""
         with pytest.raises(ValidationError):

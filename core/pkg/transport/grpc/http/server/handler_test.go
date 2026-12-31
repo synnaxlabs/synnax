@@ -37,6 +37,7 @@ func newServer() svcserver.Server {
 		Transport:             tls.Transport{Variant: tls.PlaintextTransport{}},
 		Address:               net.Address{Host: "api.local"},
 		Timeout:               telem.Second,
+		ConnectTimeout:        5 * telem.Second,
 		MaxConcurrentRequests: 6,
 		Auth:                  auth.Auth{Variant: auth.NoneAuth{}},
 		HealthCheck: svcserver.HealthCheck{

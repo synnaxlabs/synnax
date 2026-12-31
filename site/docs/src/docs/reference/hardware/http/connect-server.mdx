@@ -138,11 +138,16 @@ a check of your own, select **Custom**:
 | `auth`                    | `{"type": "none"}` | See [authentication](#authentication).                                                               |
 | `health_check`            |                    | Unset sends a `GET` to the base address. See [health check](#health-check).                          |
 | `timeout`                 | 1 s                | In the **Timing** section. The time the Driver waits for each response.                              |
+| `connect_timeout`         | 5 s                | In the **Timing** section. The longest the Driver waits for a connection to the server.              |
 | `max_concurrent_requests` | `6`                | **Max concurrent** in the **Requests** section. The most requests open to the server at once.        |
 
-`timeout` is from 10 ms to 1 hour. In code, it is a `TimeSpan`, such as
-`sy.TimeSpan.SECOND` in Python or `TimeSpan.seconds(1)` in TypeScript. The Driver waits
-at most 5 s for a connection to the server, even when `timeout` is longer.
+`timeout` and `connect_timeout` are from 10 ms to 1 hour. In code, each is a `TimeSpan`,
+such as `sy.TimeSpan.SECOND` in Python or `TimeSpan.seconds(1)` in TypeScript.
+
+`connect_timeout` covers the DNS lookup, the connection, and the TLS handshake. That
+time also counts toward `timeout`, so the shorter of the two ends the wait for a
+connection. A server from version 0.62 or earlier starts with its `connect_timeout`
+equal to its `timeout`.
 
 <Divider.Divider x />
 
@@ -227,7 +232,9 @@ await client.http.servers.create({
 
 The health check got no answer from the server. The description shows the reason. A
 wrong **Encryption**, a certificate that the Driver does not trust, or a server slower
-than the **Timeout** (1 s by default) can cause it.
+than the **Timeout** (1 s by default) can cause it. If the description says
+`no connection to the server within`, the **Connect timeout** (5 s by default) ended the
+wait.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -238,8 +245,12 @@ than the **Timeout** (1 s by default) can cause it.
    **None**.
 4. For a server with a certificate from a private authority, set **Trust** to
    **Certificate authority**. See [TLS](#tls).
-5. For a slow server, open **Timing** and increase **Timeout**.
-6. [Redeploy](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task)
+5. For a server that connects but answers slowly, open **Timing** and increase
+   **Timeout**.
+6. For a server that is slow to connect, open **Timing**. If the description says
+   `no connection to the server within`, increase **Connect timeout**. If not, increase
+   **Timeout**, because it is the shorter limit.
+7. [Redeploy](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task)
    each running task on the server.
 
 </Problem.Fix>

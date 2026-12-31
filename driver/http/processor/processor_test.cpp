@@ -211,14 +211,14 @@ TEST(ProcessorTest, ConnectTimeoutEndsLongRequest) {
     ASSERT_NIL(server.start());
     auto req = make_request(silent_tls_url(server));
     req.timeout = 60 * x::telem::SECOND;
-    const auto connect_timeout = 100 * x::telem::MILLISECOND;
+    req.connect_timeout = 100 * x::telem::MILLISECOND;
 
-    Processor proc(DEFAULT_ACTIVE_POLL_TIMEOUT, connect_timeout);
+    Processor proc;
     const auto [resp, err] = proc.execute(req);
     ASSERT_OCCURRED_AS(err, errors::UNREACHABLE_ERROR);
     EXPECT_EQ(
         err.data(),
-        "no connection to the server within " + connect_timeout.to_string()
+        "no connection to the server within " + req.connect_timeout.to_string()
     );
     EXPECT_FALSE(resp.sent);
     EXPECT_LT(resp.time_range.end - resp.time_range.start, req.timeout);
@@ -231,8 +231,9 @@ TEST(ProcessorTest, RequestTimeoutEndsConnect) {
     ASSERT_NIL(server.start());
     auto req = make_request(silent_tls_url(server));
     req.timeout = 100 * x::telem::MILLISECOND;
+    req.connect_timeout = 60 * x::telem::SECOND;
 
-    Processor proc(DEFAULT_ACTIVE_POLL_TIMEOUT, 60 * x::telem::SECOND);
+    Processor proc;
     const auto [resp, err] = proc.execute(req);
     ASSERT_OCCURRED_AS(err, errors::UNREACHABLE_ERROR);
     EXPECT_EQ(err.data(), curl_easy_strerror(CURLE_OPERATION_TIMEDOUT));
