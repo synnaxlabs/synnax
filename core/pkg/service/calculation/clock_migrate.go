@@ -590,6 +590,8 @@ func (p *clockPass) holders(
 ) ([]string, error) {
 	var out []string
 	placed := set.New[gorp.Target]()
+	// places holds each reference through which a record holds index.
+	places := make(map[gorp.Target][]string)
 	for _, u := range p.Uses[index.Key()] {
 		placed.Add(u.Holder)
 		out = append(out, u.Record+" "+u.At)
@@ -599,13 +601,20 @@ func (p *clockPass) holders(
 		if textReferences.Contains(id) && placed.Contains(e.Holder) {
 			continue
 		}
-		words, err := p.Name(ctx, p.tx, e.Holder)
+		places[e.Holder] = append(
+			places[e.Holder],
+			strings.ReplaceAll(e.Reference, "_", " "),
+		)
+	}
+	for holder, at := range places {
+		words, err := p.Name(ctx, p.tx, holder)
 		if err != nil {
 			return nil, err
 		}
+		slices.Sort(at)
 		out = append(
 			out,
-			fmt.Sprintf("%s (%s)", words, strings.ReplaceAll(e.Reference, "_", " ")),
+			fmt.Sprintf("%s (%s)", words, strings.Join(slices.Compact(at), ", ")),
 		)
 	}
 	slices.Sort(out)

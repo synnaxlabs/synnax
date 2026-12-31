@@ -64,6 +64,70 @@ func (s *Service) Dispatch(
 	return computed, nil
 }
 
+// Placement is a new place of a channel.
+type Placement struct {
+	// Group is the folder of the channel, or nil for the top of its project, or of
+	// Global.
+	Group *group.Key
+	// Name is the name of the channel.
+	Name string
+}
+
+func (p Placement) actions() []channel.Action {
+	return []channel.Action{
+		channel.NewRenameAction(channel.RenamePayload{Name: p.Name}),
+		channel.NewSetAction(channel.SetPayload{
+			Path: []string{"group"}, Value: p.Group,
+		}),
+	}
+}
+
+// Place gives each channel of places its new place in tx, and edits the texts and heals
+// the tombstones as Dispatch does for one channel. It reads and edits each text once,
+// however many channels it names. refused holds a validation error for each channel
+// that cannot take its place. When it holds one, the caller must roll tx back.
+func (s *Service) Place(
+	ctx context.Context,
+	tx gorp.Tx,
+	places map[channel.Key]Placement,
+) (refused map[channel.Key]error, err error) {
+	keys := slices.Sorted(maps.Keys(places))
+	edits := make([]channelEdit, 0, len(keys))
+	for _, key := range keys {
+		e, err := s.dispatchEdit(ctx, tx, key, places[key].actions())
+		if err != nil {
+			return nil, err
+		}
+		edits = append(edits, e)
+	}
+	c, err := s.channelPaths(ctx, tx, edits...)
+	if err != nil {
+		return nil, err
+	}
+	_, t, err := s.mergeTexts(ctx, tx, c, nil, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	w := s.cfg.Channel.NewWriter(tx)
+	refused = make(map[channel.Key]error)
+	for _, key := range keys {
+		_, err = w.Apply(ctx, key, places[key].actions()...)
+		if err != nil && !errors.Is(err, validate.ErrValidation) {
+			return nil, err
+		}
+		if err != nil {
+			refused[key] = channel.WithoutPosition(err)
+		}
+	}
+	if len(refused) > 0 {
+		return refused, nil
+	}
+	if err = t.apply(ctx, tx, s.cfg.TextHolders); err != nil {
+		return nil, err
+	}
+	return nil, w.Heal(ctx, nil, slices.Sorted(maps.Keys(c.channels))...)
+}
+
 // PrepareDispatch prepares the text part of Dispatch's apply of acts to the channel
 // key, outside the write lock. It returns nil when no channel has the key, which
 // Dispatch then refuses.
@@ -89,27 +153,38 @@ func (s *Service) dispatchChannelPaths(
 	key channel.Key,
 	acts []channel.Action,
 ) (*changes, error) {
+	e, err := s.dispatchEdit(ctx, snap, key, acts)
+	if err != nil {
+		return nil, err
+	}
+	return s.channelPaths(ctx, snap, e)
+}
+
+// dispatchEdit returns the channel key before and after the apply of acts, as snap sees
+// it. A move that the channel writer refuses changes nothing.
+func (s *Service) dispatchEdit(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key channel.Key,
+	acts []channel.Action,
+) (channelEdit, error) {
 	var prev channel.Channel
 	if err := s.cfg.Channel.NewRetrieve().
 		Where(channel.MatchKeys(key)).
 		Entry(&prev).
 		Exec(ctx, snap); err != nil {
-		return nil, err
+		return channelEdit{}, err
 	}
 	next, err := channel.Reduce(prev, acts...)
 	if err != nil {
-		return nil, err
+		return channelEdit{}, err
 	}
 	next.Name = norm.NFC.String(next.Name)
 	next, _, err = s.cfg.Channel.Place(ctx, snap, prev, next)
 	if errors.Is(err, validate.ErrValidation) {
-		// The channel writer refuses the move with this error.
-		return &changes{}, nil
+		return channelEdit{prev: prev, next: prev}, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	return s.channelPaths(ctx, snap, channelEdit{prev: prev, next: next})
+	return channelEdit{prev: prev, next: next}, err
 }
 
 // healing is the plan of the heals of a move, and what applying it leaves.
@@ -126,16 +201,15 @@ type healing struct {
 	keep set.Set[resource.ID]
 }
 
-// planHeals returns the heals that moving each channel of moves to the folder that it
-// maps to, and renaming each channel of renames to the name that it maps to, make, as
-// snap sees them, with their entries. A holder's entry takes the pick of chosen, or
-// offers no choice when chosen is nil. kept counts only the records that allowed
-// accepts, or each record when allowed is nil.
+// planHeals returns the heals that giving each channel of keys the place that next
+// returns for it makes, as snap sees them, with their entries. A holder's entry takes
+// the pick of chosen, or offers no choice when chosen is nil. kept counts only the
+// records that allowed accepts, or each record when allowed is nil.
 func (s *Service) planHeals(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	moves map[channel.Key]*group.Key,
-	renames map[channel.Key]string,
+	keys []channel.Key,
+	next func(channel.Channel) channel.Channel,
 	chosen *impact.Picks,
 	allowed func(resource.ID) (bool, error),
 ) (healing, error) {
@@ -143,7 +217,7 @@ func (s *Service) planHeals(
 		h   healing
 		err error
 	)
-	if h.heals, err = s.cfg.Channel.Heals(ctx, snap, moves, renames); err != nil {
+	if h.heals, err = s.cfg.Channel.Heals(ctx, snap, keys, next); err != nil {
 		return healing{}, err
 	}
 	listed := make(set.Set[resource.ID])

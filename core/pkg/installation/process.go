@@ -23,6 +23,9 @@ func (s State) Live() (bool, error) { return isLive(s.Process, s.Started) }
 // live reports whether the updater that wrote u still works.
 func (u Update) live() (bool, error) { return isLive(u.Process, u.Started) }
 
+// Live reports whether the process that wrote m still runs.
+func (m Move) Live() (bool, error) { return isLive(m.Process, m.Started) }
+
 func isLive(process uint32, started telem.TimeStamp) (bool, error) {
 	now, running, err := processStart(process)
 	return running && now == started, err

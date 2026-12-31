@@ -353,6 +353,31 @@ func retrieveTask(ctx SpecContext, snap gorp.Snapshot, key task.Key) task.Task {
 	return tsk
 }
 
+// retrieveArc returns the stored Arc with key.
+func retrieveArc(ctx context.Context, key arc.Key) arc.Arc {
+	GinkgoHelper()
+	var a arc.Arc
+	Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
+		To(Succeed())
+	return a
+}
+
+// taskConfigHash returns a poll of the config hash of the task with key, or an empty
+// string when no task has key. The task sync runs on a debouncer, so a hash assertion
+// after a dispatch must poll.
+func taskConfigHash(ctx SpecContext, key task.Key) func() string {
+	return func() string {
+		var tsk task.Task
+		if err := taskSvc.NewRetrieve().
+			Where(task.MatchKeys(key)).
+			Entry(&tsk).
+			Exec(ctx, db); err != nil {
+			return ""
+		}
+		return tsk.ConfigHash
+	}
+}
+
 // newChannel creates a virtual float64 channel named name.
 func newChannel(ctx SpecContext, name string) channel.Channel {
 	GinkgoHelper()

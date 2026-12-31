@@ -39,7 +39,8 @@ type OrderField int32
 const (
 	OrderField_ORDER_FIELD_UNSPECIFIED OrderField = 0
 	OrderField_ORDER_FIELD_NAME        OrderField = 1
-	OrderField_ORDER_FIELD_TIME        OrderField = 2
+	OrderField_ORDER_FIELD_VARIANT     OrderField = 2
+	OrderField_ORDER_FIELD_TIME        OrderField = 3
 )
 
 // Enum value maps for OrderField.
@@ -47,12 +48,14 @@ var (
 	OrderField_name = map[int32]string{
 		0: "ORDER_FIELD_UNSPECIFIED",
 		1: "ORDER_FIELD_NAME",
-		2: "ORDER_FIELD_TIME",
+		2: "ORDER_FIELD_VARIANT",
+		3: "ORDER_FIELD_TIME",
 	}
 	OrderField_value = map[string]int32{
 		"ORDER_FIELD_UNSPECIFIED": 0,
 		"ORDER_FIELD_NAME":        1,
-		"ORDER_FIELD_TIME":        2,
+		"ORDER_FIELD_VARIANT":     2,
+		"ORDER_FIELD_TIME":        3,
 	}
 )
 
@@ -90,8 +93,10 @@ type Cursor struct {
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	// name is the name of the status at the position, when the order sorts by it.
 	Name *string `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	// variant is the variant of the status at the position, when the order sorts by it.
+	Variant *pb.Variant `protobuf:"varint,3,opt,name=variant,proto3,enum=service.status.pb.Variant,oneof" json:"variant,omitempty"`
 	// time is the time of the status at the position, when the order sorts by it.
-	Time          *int64 `protobuf:"varint,3,opt,name=time,proto3,oneof" json:"time,omitempty"`
+	Time          *int64 `protobuf:"varint,4,opt,name=time,proto3,oneof" json:"time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -138,6 +143,13 @@ func (x *Cursor) GetName() string {
 		return *x.Name
 	}
 	return ""
+}
+
+func (x *Cursor) GetVariant() pb.Variant {
+	if x != nil && x.Variant != nil {
+		return *x.Variant
+	}
+	return pb.Variant(0)
 }
 
 func (x *Cursor) GetTime() int64 {
@@ -344,12 +356,15 @@ var File_core_pkg_api_status_pb_status_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_status_pb_status_proto_rawDesc = "" +
 	"\n" +
-	"#core/pkg/api/status/pb/status.proto\x12\rapi.status.pb\x1a'core/pkg/service/status/pb/status.proto\"^\n" +
+	"#core/pkg/api/status/pb/status.proto\x12\rapi.status.pb\x1a'core/pkg/service/status/pb/status.proto\"\xa5\x01\n" +
 	"\x06Cursor\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x17\n" +
-	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12\x17\n" +
-	"\x04time\x18\x03 \x01(\x03H\x01R\x04time\x88\x01\x01B\a\n" +
-	"\x05_nameB\a\n" +
+	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x129\n" +
+	"\avariant\x18\x03 \x01(\x0e2\x1a.service.status.pb.VariantH\x01R\avariant\x88\x01\x01\x12\x17\n" +
+	"\x04time\x18\x04 \x01(\x03H\x02R\x04time\x88\x01\x01B\a\n" +
+	"\x05_nameB\n" +
+	"\n" +
+	"\b_variantB\a\n" +
 	"\x05_time\"X\n" +
 	"\x05Order\x12/\n" +
 	"\x05field\x18\x01 \x01(\x0e2\x19.api.status.pb.OrderFieldR\x05field\x12\x1e\n" +
@@ -369,12 +384,13 @@ const file_core_pkg_api_status_pb_status_proto_rawDesc = "" +
 	"\x06_limit\"[\n" +
 	"\x10RetrieveResponse\x125\n" +
 	"\bstatuses\x18\x01 \x03(\v2\x19.service.status.pb.StatusR\bstatuses\x12\x10\n" +
-	"\x03seq\x18\x02 \x01(\x04R\x03seq*U\n" +
+	"\x03seq\x18\x02 \x01(\x04R\x03seq*n\n" +
 	"\n" +
 	"OrderField\x12\x1b\n" +
 	"\x17ORDER_FIELD_UNSPECIFIED\x10\x00\x12\x14\n" +
-	"\x10ORDER_FIELD_NAME\x10\x01\x12\x14\n" +
-	"\x10ORDER_FIELD_TIME\x10\x02B\xa6\x01\n" +
+	"\x10ORDER_FIELD_NAME\x10\x01\x12\x17\n" +
+	"\x13ORDER_FIELD_VARIANT\x10\x02\x12\x14\n" +
+	"\x10ORDER_FIELD_TIME\x10\x03B\xa6\x01\n" +
 	"\x11com.api.status.pbB\vStatusProtoP\x01Z.github.com/synnaxlabs/synnax/pkg/api/status/pb\xa2\x02\x03ASP\xaa\x02\rApi.Status.Pb\xca\x02\rApi\\Status\\Pb\xe2\x02\x19Api\\Status\\Pb\\GPBMetadata\xea\x02\x0fApi::Status::Pbb\x06proto3"
 
 var (
@@ -397,20 +413,22 @@ var file_core_pkg_api_status_pb_status_proto_goTypes = []any{
 	(*Order)(nil),            // 2: api.status.pb.Order
 	(*RetrieveRequest)(nil),  // 3: api.status.pb.RetrieveRequest
 	(*RetrieveResponse)(nil), // 4: api.status.pb.RetrieveResponse
-	(*pb.Where)(nil),         // 5: service.status.pb.Where
-	(*pb.Status)(nil),        // 6: service.status.pb.Status
+	(pb.Variant)(0),          // 5: service.status.pb.Variant
+	(*pb.Where)(nil),         // 6: service.status.pb.Where
+	(*pb.Status)(nil),        // 7: service.status.pb.Status
 }
 var file_core_pkg_api_status_pb_status_proto_depIdxs = []int32{
-	0, // 0: api.status.pb.Order.field:type_name -> api.status.pb.OrderField
-	5, // 1: api.status.pb.RetrieveRequest.where:type_name -> service.status.pb.Where
-	2, // 2: api.status.pb.RetrieveRequest.order:type_name -> api.status.pb.Order
-	1, // 3: api.status.pb.RetrieveRequest.after:type_name -> api.status.pb.Cursor
-	6, // 4: api.status.pb.RetrieveResponse.statuses:type_name -> service.status.pb.Status
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	5, // 0: api.status.pb.Cursor.variant:type_name -> service.status.pb.Variant
+	0, // 1: api.status.pb.Order.field:type_name -> api.status.pb.OrderField
+	6, // 2: api.status.pb.RetrieveRequest.where:type_name -> service.status.pb.Where
+	2, // 3: api.status.pb.RetrieveRequest.order:type_name -> api.status.pb.Order
+	1, // 4: api.status.pb.RetrieveRequest.after:type_name -> api.status.pb.Cursor
+	7, // 5: api.status.pb.RetrieveResponse.statuses:type_name -> service.status.pb.Status
+	6, // [6:6] is the sub-list for method output_type
+	6, // [6:6] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_api_status_pb_status_proto_init() }

@@ -35,15 +35,20 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	xcolor "github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -53,6 +58,7 @@ import (
 var sharedTypes = []resource.Type{
 	resource.TypeColor,
 	resource.TypeEnumeration,
+	resource.TypeScale,
 	resource.TypeLabel,
 	resource.TypeSchematicSymbol,
 	resource.TypeICD,
@@ -143,6 +149,7 @@ func (c core) stored(ctx SpecContext) map[resource.Type]any {
 	var (
 		colors       []color.Named
 		enumerations []enumeration.Enumeration
+		scales       []scale.Scale
 		labels       []label.Label
 		symbols      []symbol.Symbol
 		icds         []icd.ICD
@@ -154,6 +161,7 @@ func (c core) stored(ctx SpecContext) map[resource.Type]any {
 	Expect(c.Color.NewRetrieve().Entries(&colors).Exec(ctx, c.db)).To(Succeed())
 	Expect(c.Enumeration.NewRetrieve().Entries(&enumerations).Exec(ctx, c.db)).
 		To(Succeed())
+	Expect(c.Scale.NewRetrieve().Entries(&scales).Exec(ctx, c.db)).To(Succeed())
 	Expect(c.Label.NewRetrieve().Entries(&labels).Exec(ctx, c.db)).To(Succeed())
 	Expect(c.Schematic.Symbol.NewRetrieve().Entries(&symbols).Exec(ctx, c.db)).
 		To(Succeed())
@@ -167,6 +175,7 @@ func (c core) stored(ctx SpecContext) map[resource.Type]any {
 	return map[resource.Type]any{
 		resource.TypeColor:           colors,
 		resource.TypeEnumeration:     enumerations,
+		resource.TypeScale:           scales,
 		resource.TypeLabel:           labels,
 		resource.TypeSchematicSymbol: symbols,
 		resource.TypeICD:             icds,
@@ -265,9 +274,7 @@ func (c core) apply(
 	typ resource.Type,
 ) {
 	GinkgoHelper()
-	d := newFolders(
-		c, files, owner, lo.Ternary(group.InProject(typ), resource.TypeProject, typ),
-	)
+	d := newFolders(c, files, owner, group.ScopeOf(typ))
 	for _, f := range files {
 		if len(f.Records) == 0 {
 			continue
@@ -276,7 +283,7 @@ func (c core) apply(
 			Filename: path.Base(f.Path),
 			Parent:   owner,
 			Group:    d.key(ctx, path.Dir(f.Path)),
-			Rack:     coreRack.ResourceID(),
+			Rack:     embeddedRack.ResourceID(),
 		}
 		for _, text := range c.texts(f) {
 			c.write(ctx, func(tx gorp.Tx) error {
@@ -307,8 +314,8 @@ func (c core) texts(f session.TreeFile) []string {
 	return []string{string(text)}
 }
 
-// coreRack is the rack of the Core of each layer.
-const coreRack rack.Key = 65537
+// embeddedRack is the rack of the embedded Driver of each layer.
+const embeddedRack rack.Key = 65537
 
 var _ = Describe("Tree", func() {
 	var c core
@@ -350,6 +357,26 @@ var _ = Describe("Tree", func() {
 		pem, key := certtestutil.NewPair()
 		c.write(ctx, func(tx gorp.Tx) error {
 			if err := c.Enumeration.NewWriter(tx).CreateMany(ctx, pair); err != nil {
+				return err
+			}
+			if err := c.Scale.NewWriter(tx).CreateMany(ctx, []scale.Scale{
+				{
+					Name:       "TC-12",
+					ScaledUnit: "K",
+					Curve: curve.Curve{Variant: curve.PolynomialCurve{
+						Coeffs: []curve.Coefficient{273.15, 1},
+					}},
+				},
+				{
+					Name:         "PT-104",
+					RawUnit:      "V",
+					ScaledUnit:   "psi",
+					Curve:        curve.Curve{Variant: curve.LinearCurve{Slope: 125}},
+					SerialNumber: "88213",
+					Calibrated:   new(telem.TimeStamp(20454 * telem.Day)),
+					Project:      &proj.Key,
+				},
+			}); err != nil {
 				return err
 			}
 			if err := c.Label.NewWriter(tx).Create(ctx, &label.Label{
@@ -409,7 +436,7 @@ var _ = Describe("Tree", func() {
 				&secret.Secret{Variant: secret.FileSecret{
 					Base:     secret.Base{Name: "Client key"},
 					Filename: "key.pem",
-					Rack:     coreRack,
+					Rack:     embeddedRack,
 				}},
 				nil,
 			); err != nil {
@@ -462,6 +489,7 @@ var _ = Describe("Tree", func() {
 			"labels/critical.json",
 			"policies/edit pumps.json",
 			"roles/shift lead.json",
+			"scales/tc-12.json",
 			"secrets/client key.json",
 			"secrets/plant private key.json",
 			"secrets/plc password.json",
@@ -475,6 +503,7 @@ var _ = Describe("Tree", func() {
 				"projects/fridge/colors/alarms/folder.json",
 				"projects/fridge/enumerations/chiller.json",
 				"projects/fridge/icds/pump controller.json",
+				"projects/fridge/scales/pt-104.json",
 			}))
 	})
 
@@ -490,7 +519,7 @@ var _ = Describe("Tree", func() {
 			"color":{"type":"named","key":"Status A/B.Open"}
 		}`))
 		Expect(wide["policies/edit pumps.json"]).To(MatchJSON(`{
-			"version":2,"type":"policy","name":"Edit pumps","role":"Shift lead",
+			"version":3,"type":"policy","name":"Edit pumps","role":"Shift lead",
 			"objects":[
 				{"type":"label","key":""},
 				{"type":"enumeration","key":"Vent"},
@@ -498,6 +527,12 @@ var _ = Describe("Tree", func() {
 				{"type":"project","key":"Fridge"}
 			],
 			"actions":["retrieve"]
+		}`))
+		Expect(own["projects/fridge/scales/pt-104.json"]).To(MatchJSON(`{
+			"version":0,"type":"scale","name":"PT-104",
+			"raw_unit":"V","scaled_unit":"psi",
+			"curve":{"type":"linear","slope":125,"offset":0},
+			"serial_number":"88213","calibrated":"2026-01-01"
 		}`))
 		Expect(wide["symbols/valves/ball valve.json"]).
 			To(ContainSubstring(`"enumeration":"Vent"`))
@@ -592,7 +627,7 @@ var _ = Describe("Tree", func() {
 		pol := policy.Policy{
 			Name: "Use the rack",
 			Objects: []resource.ID{
-				coreRack.ResourceID(),
+				embeddedRack.ResourceID(),
 				{Type: resource.TypeLabel},
 			},
 			Actions: []access.Action{access.ActionRetrieve},
@@ -609,7 +644,8 @@ var _ = Describe("Tree", func() {
 		Expect(files[0].Unnamed).To(Equal([]session.Unnamed{{
 			Record: policy.ResourceID(pol.Key),
 			Path:   []string{"objects", "0"},
-			Target: coreRack.ResourceID(),
+			Target: embeddedRack.ResourceID(),
+			Name:   "Node 1 Embedded Driver",
 		}}))
 		Expect(texts(files)["policies/use the rack.json"]).
 			To(ContainSubstring(`"objects":[{"type":"label","key":""}]`))
@@ -624,6 +660,34 @@ var _ = Describe("Tree", func() {
 		Expect(got.Objects).To(ConsistOf(pol.Objects))
 	})
 
+	DescribeTable("Should list a link to no record with no name", func(
+		ctx SpecContext,
+		target resource.ID,
+	) {
+		lead := role.Role{Name: "Shift lead"}
+		c.write(ctx, func(tx gorp.Tx) error {
+			if err := c.RBAC.Role.NewWriter(tx, false).Create(ctx, &lead); err != nil {
+				return err
+			}
+			return c.RBAC.Policy.NewWriter(tx, false).Create(ctx, &policy.Policy{
+				Name:    "Read the plot",
+				Role:    lead.Key,
+				Objects: []resource.ID{target},
+				Actions: []access.Action{access.ActionRetrieve},
+			})
+		})
+		files := c.files(ctx, resource.ID{}, nil, resource.TypePolicy)
+		Expect(files).To(HaveLen(1))
+		Expect(files[0].Unnamed).To(ConsistOf(SatisfyAll(
+			HaveField("Target", target), HaveField("Name", ""),
+		)))
+	},
+		Entry("when the record is gone", lineplot.ResourceID(uuid.New())),
+		Entry("when no record can have the key", resource.ID{
+			Type: resource.TypeRange, Key: "no key",
+		}),
+	)
+
 	It("Should not name a record that the subject cannot read", func(ctx SpecContext) {
 		open := c.createColor(ctx, "Open", nil, nil)
 		c.write(ctx, func(tx gorp.Tx) error {
@@ -637,7 +701,9 @@ var _ = Describe("Tree", func() {
 		}, resource.TypeLabel)
 		Expect(files).To(HaveLen(1))
 		Expect(files[0].Unnamed).To(ConsistOf(
-			HaveField("Target", color.ResourceID(open.Key)),
+			SatisfyAll(
+				HaveField("Target", color.ResourceID(open.Key)), HaveField("Name", ""),
+			),
 		))
 	})
 
@@ -647,6 +713,40 @@ var _ = Describe("Tree", func() {
 		Expect(
 			c.files(ctx, resource.ID{}, nil, resource.TypeRole, resource.TypePolicy),
 		).To(BeEmpty())
+	})
+
+	It("Should have a folder for each type of record that has an owner", func(
+		ctx SpecContext,
+	) {
+		owned := make(set.Set[resource.Type])
+		for _, table := range c.db.ReferencedTables() {
+			for _, ref := range c.db.References(table) {
+				t := resource.Type(ref.ID.Table)
+				if ref.Owner && c.Resource.Provides(t) {
+					owned.Add(t)
+				}
+			}
+		}
+		tree := session.NewTree(
+			ctx, c.ImEx, c.Channel, c.Resource, c.db, nil, resource.ID{},
+		)
+		without := lo.Filter(owned.Slice(), func(t resource.Type, _ int) bool {
+			_, err := tree.Files(t)
+			if err == nil {
+				return false
+			}
+			Expect(err).To(MatchError(ContainSubstring("a tree has no folder")))
+			return true
+		})
+		Expect(without).To(ConsistOf(
+			// The file of a channel holds its calculation, a directory is a folder of
+			// the Arc files, and Git holds the commits.
+			resource.TypeCalculation,
+			resource.TypeArcDirectory,
+			resource.TypeCommit,
+			// No file holds a text style yet.
+			resource.TypeTextStyle,
+		))
 	})
 
 	It("Should refuse a type that has no folder", func(ctx SpecContext) {
@@ -691,7 +791,7 @@ var _ = Describe("Tree", func() {
 			})
 			Expect(session.PlanImport(
 				ctx, c.ImEx, c.Channel, c.Resource, c.db, session.File{
-					Text: `{"version":2,"type":"policy","name":"Read",` +
+					Text: `{"version":3,"type":"policy","name":"Read",` +
 						`"role":"Shift lead","actions":["retrieve"],` +
 						`"objects":[` + object + `]}`,
 					Tree: true,
@@ -708,8 +808,8 @@ var _ = Describe("Tree", func() {
 			`no project is named "Fridge"`),
 		Entry("of a type that is not in a tree", `{"type":"rack","key":"Rack 1"}`,
 			`no file can name a record of type "rack"`),
-		Entry("of a cleanup rule", `{"type":"cleanup_rule","key":"Fridge"}`,
-			`no file can name a record of type "cleanup_rule"`),
+		Entry("of a retention rule", `{"type":"retention_rule","key":"Fridge"}`,
+			`no file can name a record of type "retention_rule"`),
 		Entry("with no key", `{"type":"label"}`, "objects.0.key"),
 	)
 })

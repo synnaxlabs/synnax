@@ -59,7 +59,7 @@ const ZERO_VARIANTS: {
   [K in view.Type]: Omit<Extract<view.View, { type: K }>, keyof view.Base>;
 } = {
   range: { type: "range", sort: "newest", layout: "tree" },
-  status: { type: "status", sort: "newest" },
+  status: { type: "status", sort: "severity" },
   channel: { type: "channel", grouping: "folder" },
 };
 
@@ -327,6 +327,7 @@ const Strip = ({ onContextMenu, icon, onAnchorChange }: StripProps): ReactElemen
     <Tabs.Selector
       ref={ref}
       aria-label="Views"
+      className={CSS.BE("view", "strip")}
       variant="text"
       size="medium"
       sizing="content"

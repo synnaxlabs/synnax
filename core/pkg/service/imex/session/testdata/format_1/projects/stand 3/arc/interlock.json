@@ -1,0 +1,12 @@
+{
+  "version": 5,
+  "type": "arc-automation",
+  "name": "interlock",
+  "source": {
+    "mode": "text"
+  },
+  "task": {
+    "auto_start": true,
+    "performance": "auto"
+  }
+}

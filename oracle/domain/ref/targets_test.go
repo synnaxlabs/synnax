@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/domain/ref"
 	"github.com/synnaxlabs/oracle/resolution"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 // record returns a struct of the resource type name whose key has the type key.
@@ -82,6 +83,17 @@ var _ = Describe("Targets", func() {
 			Entry("that names types and holds a key", field(expr("types", "color")),
 				"color.Key", "can name types only when it holds resource IDs"),
 		)
+	})
+
+	Describe("Keyed", func() {
+		It("Should return the resource type that a key type identifies", func() {
+			Expect(MustBeOK(targets.Keyed("color.Key"))).To(Equal("color"))
+		})
+
+		It("Should return none for the key type of no resource", func() {
+			_, ok := targets.Keyed("uuid")
+			Expect(ok).To(BeFalse())
+		})
 	})
 
 	Describe("Record", func() {

@@ -22,6 +22,9 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v1.Version
 
+// Definition names the generated JSON Schema of Named.
+const Definition = "color.Named"
+
 // Links are the fields of an exported Named that name other records.
 var Links = []imex.Link{}
 

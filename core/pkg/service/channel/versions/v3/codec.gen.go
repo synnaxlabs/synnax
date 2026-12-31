@@ -15,6 +15,7 @@ import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	filter "github.com/synnaxlabs/x/filter/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -39,6 +40,15 @@ func (c Channel) EncodeOrc(w *orc.Writer) error {
 		w.Write((*c.Project)[:])
 	} else {
 		w.Bool(false)
+	}
+	w.Uint16(uint16(c.Unit))
+	w.Bool(c.Units != nil)
+	if c.Units != nil {
+		w.Uint32(uint32(len(c.Units)))
+		for key, val := range c.Units {
+			w.Uint16(uint16(key))
+			w.String(val)
+		}
 	}
 	return nil
 }
@@ -93,6 +103,41 @@ func (c *Channel) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			c.Project = &hv
+		}
+	}
+	{
+		rawV, err := r.Uint16()
+		if err != nil {
+			return err
+		}
+		c.Unit = UnitKey(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			c.Units = make(map[UnitKey]string, n)
+			for range n {
+				var key UnitKey
+				var val string
+				{
+					rawV, err := r.Uint16()
+					if err != nil {
+						return err
+					}
+					key = UnitKey(rawV)
+				}
+				if val, err = r.String(); err != nil {
+					return err
+				}
+				c.Units[key] = val
+			}
 		}
 	}
 	return nil
@@ -228,6 +273,23 @@ func (wv Where) EncodeOrc(w *orc.Writer) error {
 		for j := range wv.Projects {
 			w.Write(wv.Projects[j][:])
 		}
+	} else {
+		w.Bool(false)
+	}
+	if wv.Devices != nil {
+		w.Bool(true)
+		w.Uint32(uint32(len(wv.Devices)))
+		for j := range wv.Devices {
+			if err := wv.Devices[j].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	} else {
+		w.Bool(false)
+	}
+	if wv.Global != nil {
+		w.Bool(true)
+		w.Bool(*wv.Global)
 	} else {
 		w.Bool(false)
 	}
@@ -471,6 +533,37 @@ func (wv *Where) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			wv.Devices = make([]resource.ID, n)
+			for j := range wv.Devices {
+				if err = wv.Devices[j].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv bool
+			if hv, err = r.Bool(); err != nil {
+				return err
+			}
+			wv.Global = &hv
 		}
 	}
 	return nil

@@ -84,9 +84,9 @@
         "upper": 5.16666666667
       },
       "scale": {
-        "input_unit": "V",
+        "raw_unit": "V",
         "offset": -0.25,
-        "output_unit": "vrms-custom",
+        "scaled_unit": "vrms-custom",
         "slope": 1.5,
         "type": "linear"
       },

@@ -111,12 +111,7 @@ var _ = Describe("Stream-only alignment checks", func() {
 	onlyA := func() []cesium.ChannelKey { return []cesium.ChannelKey{a} }
 	stored := func(ctx context.Context, k cesium.ChannelKey) []int64 {
 		GinkgoHelper()
-		read := MustSucceed(db.Read(ctx, telem.TimeRangeMax, k)).Get(k)
-		values := make([]int64, 0, read.Len())
-		for _, s := range read.Series {
-			values = append(values, s.Unmarshal[int64]()...)
-		}
-		return values
+		return int64s(MustSucceed(db.Read(ctx, telem.TimeRangeMax, k)), k)
 	}
 
 	DescribeTable(

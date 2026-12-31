@@ -97,8 +97,8 @@ var _ = Describe("Project folder upgrade", func() {
 			Expect(l.Project.NewRetrieve().Entries(&projects).Exec(ctx, n.DB)).
 				To(Succeed())
 			Expect(projects).To(ConsistOf(
-				project.Project{Key: p1.Key, Name: "Stand"},
-				project.Project{Key: p2.Key, Name: "Bench"},
+				project.Project{Key: p1.Key, Name: "Stand", Handle: "stand"},
+				project.Project{Key: p2.Key, Name: "Bench", Handle: "bench"},
 			))
 
 			By("Deleting the project folders and keeping every other group")
@@ -120,12 +120,10 @@ var _ = Describe("Project folder upgrade", func() {
 				Entry(&stored).
 				Exec(ctx, n.DB)).To(Succeed())
 			Expect(stored.Project).To(HaveValue(Equal(p1.Key)))
-			var held []resource.ID
-			Expect(n.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-				held, err = l.Group.Children(ctx, snap, plots.Key)
-				return err
-			})).To(Succeed())
-			Expect(held).To(BeEmpty())
+			Expect(l.Resource.Placed(ctx, n.DB, resource.TypePanel)).
+				ToNot(ContainElement(
+					HaveField("Places", ContainElement(plots.ResourceID())),
+				))
 		},
 	)
 })

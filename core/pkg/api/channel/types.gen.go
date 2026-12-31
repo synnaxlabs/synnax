@@ -67,6 +67,15 @@ type Channel struct {
 	Calculation *uuid.UUID `json:"calculation,omitzero" msgpack:"calculation,omitempty"`
 	// Project is the project that holds the channel. Absent when global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Unit is the unit of new samples and of reads, such as psi. Empty means no unit.
+	Unit string `json:"unit" msgpack:"unit"`
+	// Units is the text of each unit that the channel has had. Key 0 is for the samples
+	// from before the channel had a unit. Samples whose unit a repair lost have key
+	// 65535, which never has an entry.
+	Units map[servicechannel.UnitKey]string `json:"units,omitzero" msgpack:"units,omitempty"`
+	// UnitKey is the entry of units that new samples are in. Its text is unit. Two
+	// entries can have one text, so the text alone does not name the entry.
+	UnitKey servicechannel.UnitKey `json:"unit_key" msgpack:"unit_key"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -209,6 +218,9 @@ type RetrieveRequest struct {
 // schema constraints.
 func (r RetrieveRequest) Validate() error {
 	v := validate.New()
+	if r.Where != nil {
+		v.Exec(func() error { return validate.PathedError(r.Where.Validate(), "where") })
+	}
 	if r.Order != nil {
 		v.Exec(func() error { return validate.PathedError(r.Order.Validate(), "order") })
 	}

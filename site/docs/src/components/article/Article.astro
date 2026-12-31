@@ -48,14 +48,12 @@ const publishedLabel =
             <Breadcrumb url={url} title={title} />
         )}
         {edition && <Edition.Badge edition={edition} />}
-    </div>
-    {published && (
-        <div class="blog-meta">
+        {published && (
             <time class="blog-published" datetime={published}>
                 {publishedLabel}
             </time>
-        </div>
-    )}
+        )}
+    </div>
     <Text.Text
         className="article-title"
         el="h1"
@@ -118,7 +116,7 @@ const publishedLabel =
 
             & a.lyra-text {
                 white-space: nowrap;
-                color: var(--pluto-gray-l8);
+                color: var(--site-muted-color);
                 font-weight: 375;
                 font-size: var(--pluto-p-size);
 
@@ -254,7 +252,7 @@ const publishedLabel =
                 font-family: var(--pluto-font-family);
                 font-size: var(--pluto-small-size);
                 line-height: var(--pluto-small-line-height);
-                color: var(--pluto-gray-l8);
+                color: var(--site-muted-color);
                 font-style: italic;
                 text-align: center;
                 text-wrap: balance;

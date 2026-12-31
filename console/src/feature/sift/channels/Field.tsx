@@ -22,7 +22,7 @@ const QUERY: PChannel.ListQuery = {
   },
 };
 
-export interface FieldProps extends Omit<Channel.ChooserFieldProps, "query"> {}
+export interface FieldProps extends Pick<Channel.ChooserFieldProps, "path"> {}
 
 /** Chooses the channels to send to Sift. */
 export const Field = (props: FieldProps): ReactElement => (

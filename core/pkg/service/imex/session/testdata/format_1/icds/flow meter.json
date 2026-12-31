@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "type": "icd",
+  "name": "Flow meter",
+  "messages": [
+    {
+      "key": "846ea9bc-0a5e-482b-8184-7c4a0d79a733",
+      "name": "Value",
+      "payload": {
+        "format": "json",
+        "fields": [
+          {
+            "type": "float",
+            "key": "a7138471-caf8-4073-a60e-2b3144cb3855",
+            "name": "state",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/state",
+            "states": {
+              "enumeration": "Valve state",
+              "words": []
+            }
+          }
+        ]
+      },
+      "replies": []
+    }
+  ]
+}

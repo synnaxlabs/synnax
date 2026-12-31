@@ -26,7 +26,6 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/telem"
@@ -57,25 +56,6 @@ var _ = Describe("Running task deletes", Ordered, func() {
 			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
 		return ch.Key()
-	}
-	// reportStopped writes the status a task writes when it stops.
-	reportStopped := func(ctx SpecContext, t task.Task) {
-		GinkgoHelper()
-		stat := task.Status{
-			Owner:   new(t.ResourceID()),
-			Variant: status.VariantSuccess,
-			Message: "Stopped task",
-			Time:    telem.Now(),
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Status.NewWriter(tx).Set(ctx, &stat)
-		})).To(Succeed())
-	}
-	taskExists := func(ctx SpecContext, k task.Key) bool {
-		GinkgoHelper()
-		return MustSucceed(layer.Task.NewRetrieve().
-			Where(task.MatchKeys(k)).
-			Exists(ctx, db))
 	}
 	channelExists := func(ctx SpecContext, k channel.Key) bool {
 		GinkgoHelper()
@@ -108,27 +88,6 @@ var _ = Describe("Running task deletes", Ordered, func() {
 			Records: []resource.ID{channel.ResourceID(ch)},
 		}}
 	}
-	// expectStop expects a stop command for t while t still exists, then runs then. The
-	// returned channel closes once it has.
-	expectStop := func(
-		ctx SpecContext,
-		commands <-chan task.Command,
-		t task.Task,
-		then func(),
-	) <-chan struct{} {
-		driver := make(chan struct{})
-		go func() {
-			defer GinkgoRecover()
-			defer close(driver)
-			var cmd task.Command
-			Eventually(commands).Should(Receive(&cmd))
-			Expect(cmd.Task).To(Equal(t.Key))
-			Expect(cmd.Type).To(Equal("stop"))
-			Expect(taskExists(ctx, t.Key)).To(BeTrue())
-			then()
-		}()
-		return driver
-	}
 
 	It("Should stop a running task that a delete pick removes before its record goes",
 		func(ctx SpecContext) {
@@ -136,8 +95,8 @@ var _ = Describe("Running task deletes", Ordered, func() {
 			t := createRunningTask(ctx, db, layer, ch)
 			u := CreateUser(ctx, db, layer)
 			grantDelete(ctx, u, ch, t)
-			driver := expectStop(ctx, streamCommands(ctx, layer), t, func() {
-				reportStopped(ctx, t)
+			driver := expectStop(ctx, db, layer, t, func() {
+				reportStopped(ctx, db, layer, t)
 			})
 			MustSucceed(
 				svc.ApplyHandler(binder)(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
@@ -148,7 +107,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 				}),
 			)
 			Eventually(driver).Should(BeClosed())
-			Expect(taskExists(ctx, t.Key)).To(BeFalse())
+			Expect(taskExists(ctx, db, layer, t.Key)).To(BeFalse())
 			Expect(channelExists(ctx, ch)).To(BeFalse())
 		},
 	)
@@ -173,7 +132,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 			Not(MatchError(ContainSubstring(t.Key.String()))),
 		))
 		Consistently(commands).WithTimeout(500 * time.Millisecond).ShouldNot(Receive())
-		Expect(taskExists(ctx, t.Key)).To(BeTrue())
+		Expect(taskExists(ctx, db, layer, t.Key)).To(BeTrue())
 		Expect(channelExists(ctx, ch)).To(BeTrue())
 	})
 
@@ -203,7 +162,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 			Consistently(commands).
 				WithTimeout(500 * time.Millisecond).
 				ShouldNot(Receive())
-			Expect(taskExists(ctx, t.Key)).To(BeTrue())
+			Expect(taskExists(ctx, db, layer, t.Key)).To(BeTrue())
 			Expect(channelExists(ctx, ch)).To(BeTrue())
 		},
 	)
@@ -216,7 +175,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		canceled, cancel := context.WithCancel(ctx)
 		defer cancel()
 		reqCtx := AuthedCtx(canceled, u)
-		driver := expectStop(ctx, streamCommands(ctx, layer), t, cancel)
+		driver := expectStop(ctx, db, layer, t, cancel)
 		Expect(svc.ApplyHandler(binder)(reqCtx, apiimpact.ApplyRequest{
 			Change: deleteOf(ch),
 			Picks: map[string]impact.Effect{
@@ -224,7 +183,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 			},
 		})).Error().To(MatchError(context.Canceled))
 		Eventually(driver).Should(BeClosed())
-		Expect(taskExists(ctx, t.Key)).To(BeTrue())
+		Expect(taskExists(ctx, db, layer, t.Key)).To(BeTrue())
 		Expect(channelExists(ctx, ch)).To(BeTrue())
 	})
 
@@ -258,8 +217,8 @@ var _ = Describe("Running task deletes", Ordered, func() {
 				before := retrieveTask(ctx, t.Key)
 				u := CreateUser(ctx, db, layer)
 				grantDrop(ctx, u, ch, t)
-				driver := expectStop(ctx, streamCommands(ctx, layer), t, func() {
-					reportStopped(ctx, t)
+				driver := expectStop(ctx, db, layer, t, func() {
+					reportStopped(ctx, db, layer, t)
 				})
 				MustSucceed(
 					svc.ApplyHandler(binder)(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
@@ -284,7 +243,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 				grantDrop(ctx, u, ch, t)
 				canceled, cancel := context.WithCancel(ctx)
 				defer cancel()
-				driver := expectStop(ctx, streamCommands(ctx, layer), t, cancel)
+				driver := expectStop(ctx, db, layer, t, cancel)
 				Expect(svc.ApplyHandler(binder)(
 					AuthedCtx(canceled, u),
 					apiimpact.ApplyRequest{Change: deleteOf(ch), Picks: dropFrom(t)},

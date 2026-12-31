@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "type": "color",
+  "colors": [
+    {
+      "name": "Series 1",
+      "builtin": "Series 1",
+      "light": "#dc136c",
+      "dark": "#dc136c",
+      "position": "a0"
+    },
+    {
+      "name": "Series 10",
+      "builtin": "Series 10",
+      "light": "#0d9299",
+      "dark": "#64d1d8",
+      "position": "a9"
+    },
+    {
+      "name": "Series 11",
+      "builtin": "Series 11",
+      "light": "#908203",
+      "dark": "#cec15a",
+      "position": "aA"
+    },
+    {
+      "name": "Series 12",
+      "builtin": "Series 12",
+      "light": "#8059bb",
+      "dark": "#bd96fe",
+      "position": "aB"
+    },
+    {
+      "name": "Series 13",
+      "builtin": "Series 13",
+      "light": "#ac0184",
+      "dark": "#f25bc3",
+      "position": "aC"
+    },
+    {
+      "name": "Series 14",
+      "builtin": "Series 14",
+      "light": "#bb6452",
+      "dark": "#ffa28e",
+      "position": "aD"
+    },
+    {
+      "name": "Series 15",
+      "builtin": "Series 15",
+      "light": "#657ebc",
+      "dark": "#a1bcff",
+      "position": "aE"
+    },
+    {
+      "name": "Series 16",
+      "builtin": "Series 16",
+      "light": "#7c5f06",
+      "dark": "#b99a51",
+      "position": "aF"
+    },
+    {
+      "name": "Series 2",
+      "builtin": "Series 2",
+      "light": "#099be9",
+      "dark": "#20a4f3",
+      "position": "a1"
+    },
+    {
+      "name": "Series 3",
+      "builtin": "Series 3",
+      "light": "#45a73a",
+      "dark": "#96f98a",
+      "position": "a2"
+    },
+    {
+      "name": "Series 4",
+      "builtin": "Series 4",
+      "light": "#d67e00",
+      "dark": "#f18f01",
+      "position": "a3"
+    },
+    {
+      "name": "Series 5",
+      "builtin": "Series 5",
+      "light": "#fc5b6e",
+      "dark": "#fd5c6f",
+      "position": "a4"
+    },
+    {
+      "name": "Series 6",
+      "builtin": "Series 6",
+      "light": "#8075ff",
+      "dark": "#8075ff",
+      "position": "a5"
+    },
+    {
+      "name": "Series 7",
+      "builtin": "Series 7",
+      "light": "#c17bc2",
+      "dark": "#f7aef8",
+      "position": "a6"
+    },
+    {
+      "name": "Series 8",
+      "builtin": "Series 8",
+      "light": "#791e94",
+      "dark": "#8b33a7",
+      "position": "a7"
+    },
+    {
+      "name": "Series 9",
+      "builtin": "Series 9",
+      "light": "#107550",
+      "dark": "#5bb38a",
+      "position": "a8"
+    }
+  ]
+}

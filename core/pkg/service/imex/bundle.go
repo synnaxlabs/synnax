@@ -72,11 +72,6 @@ func (c *Claims) File(name, extension string) (string, error) {
 	return c.claim(filename.Fold(name), extension)
 }
 
-// Directory returns the directory name of the folder named name and takes it, with a
-// numeric suffix when it is taken. It keeps the case of name, since an import names the
-// folder after its directory.
-func (c *Claims) Directory(name string) (string, error) { return c.claim(name, "") }
-
 // Folder returns the directory name of the folder of a tree named name and takes it:
 // the name folded to lowercase and made safe for a disk, with a numeric suffix when it
 // is taken. The true name of a folder that has another name on the disk goes in its

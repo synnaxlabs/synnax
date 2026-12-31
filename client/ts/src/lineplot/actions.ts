@@ -26,8 +26,9 @@ import {
   removeRule,
   setAxisBounds,
   setAxisLabel,
+  setAxisLabelColor,
   setAxisLabelDirection,
-  setAxisLabelLevel,
+  setAxisLabelStyle,
   setAxisTickSpacing,
   setChannels,
   setLegendHidden,
@@ -48,7 +49,8 @@ import {
   setRuleLineWidth,
   setRulePosition,
   setRuleUnits,
-  setTitleLevel,
+  setTitleColor,
+  setTitleStyle,
   setTitleVisible,
   setXChannel,
 } from "@/lineplot/actions.gen";
@@ -182,11 +184,20 @@ const handlers: Handlers = {
     };
   },
 
-  setTitleLevel: (state, payload) => {
-    const oldLevel = state.title.level;
-    state.title.level = payload.level;
+  setTitleStyle: (state, payload) => {
+    const oldStyle = actions.snapshotDraft(state.title.textStyle);
+    state.title.textStyle = payload.textStyle;
     return {
-      inverse: [setTitleLevel({ level: oldLevel })],
+      inverse: [setTitleStyle({ textStyle: oldStyle })],
+      targets: [state.key],
+    };
+  },
+
+  setTitleColor: (state, payload) => {
+    const oldColor = actions.snapshotDraft(state.title.textColor);
+    state.title.textColor = payload.textColor;
+    return {
+      inverse: [setTitleColor({ textColor: oldColor })],
       targets: [state.key],
     };
   },
@@ -225,15 +236,14 @@ const handlers: Handlers = {
     };
   },
 
-  // removeChannel drops the y-channel and reconciles the line set; every line it
-  // produced is dropped. Dropped lines are restored verbatim on undo so user
+  // removeChannel drops each copy of the y-channel and reconciles the line set; every
+  // line it produced is dropped. Dropped lines are restored verbatim on undo so user
   // styling survives a remove/add cycle.
   removeChannel: (state, payload) => {
     const axis = payload.axisKey;
     const slice = state.channels[axis];
-    const idx = slice.indexOf(payload.channel);
-    if (idx === -1) return actions.NO_OP_RESULT;
-    slice.splice(idx, 1);
+    if (!slice.includes(payload.channel)) return actions.NO_OP_RESULT;
+    state.channels[axis] = slice.filter((c) => c !== payload.channel);
     const { lines, dropped } = reconcileLines(state.key, state.channels, state.lines);
     state.lines = lines;
     return {
@@ -433,13 +443,24 @@ const handlers: Handlers = {
     return { inverse, targets: [`axis:${payload.key}`] };
   },
 
-  setAxisLabelLevel: (state, payload) => {
+  setAxisLabelStyle: (state, payload) => {
     const axis = state.axes[payload.key];
-    const inverse = [
-      setAxisLabelLevel({ key: payload.key, labelLevel: axis.labelLevel }),
-    ];
-    axis.labelLevel = payload.labelLevel;
-    return { inverse, targets: [`axis:${payload.key}`] };
+    const oldStyle = actions.snapshotDraft(axis.labelStyle);
+    axis.labelStyle = payload.labelStyle;
+    return {
+      inverse: [setAxisLabelStyle({ key: payload.key, labelStyle: oldStyle })],
+      targets: [`axis:${payload.key}`],
+    };
+  },
+
+  setAxisLabelColor: (state, payload) => {
+    const axis = state.axes[payload.key];
+    const oldColor = actions.snapshotDraft(axis.labelColor);
+    axis.labelColor = payload.labelColor;
+    return {
+      inverse: [setAxisLabelColor({ key: payload.key, labelColor: oldColor })],
+      targets: [`axis:${payload.key}`],
+    };
   },
 
   setAxisBounds: (state, payload) => {
@@ -639,8 +660,10 @@ export const kindOf = (actions: Action[]): string => {
       return `axis:${a.setAxisLabel.key}`;
     case "set_axis_label_direction":
       return `axis:${a.setAxisLabelDirection.key}`;
-    case "set_axis_label_level":
-      return `axis:${a.setAxisLabelLevel.key}`;
+    case "set_axis_label_style":
+      return `axis:${a.setAxisLabelStyle.key}`;
+    case "set_axis_label_color":
+      return `axis:${a.setAxisLabelColor.key}`;
     case "set_axis_bounds":
       return `axis:${a.setAxisBounds.key}`;
     case "set_axis_tick_spacing":

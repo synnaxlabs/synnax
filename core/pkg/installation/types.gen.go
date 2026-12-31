@@ -85,6 +85,9 @@ const (
 	DataLockedCauseType CauseType = "data_locked"
 	// DataRefusedCauseType is data that this version of the Core does not open.
 	DataRefusedCauseType CauseType = "data_refused"
+	// DataMissingCauseType is a data folder on a disk that is not connected, or in a
+	// folder that does not exist.
+	DataMissingCauseType CauseType = "data_missing"
 	// ConfigInvalidCauseType is a flag or a config value that a person must fix.
 	ConfigInvalidCauseType CauseType = "config_invalid"
 	// CertificateInvalidCauseType is a certificate or a key that the Core cannot use.
@@ -132,6 +135,14 @@ type DataRefusedCause struct {
 }
 
 func (DataRefusedCause) isCauseVariant() {}
+
+// DataMissingCause is a data folder on a disk that is not connected, or in a folder
+// that does not exist.
+type DataMissingCause struct {
+	BaseCause
+}
+
+func (DataMissingCause) isCauseVariant() {}
 
 // ConfigInvalidCause is a flag or a config value that a person must fix.
 type ConfigInvalidCause struct {
@@ -191,6 +202,11 @@ func (u Cause) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type CauseType `json:"type"`
 			DataRefusedCause
 		}{Type: DataRefusedCauseType, DataRefusedCause: v})
+	case DataMissingCause:
+		return json.MarshalEncode(enc, struct {
+			Type CauseType `json:"type"`
+			DataMissingCause
+		}{Type: DataMissingCauseType, DataMissingCause: v})
 	case ConfigInvalidCause:
 		return json.MarshalEncode(enc, struct {
 			Type CauseType `json:"type"`
@@ -272,6 +288,15 @@ func (u *Cause) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.DataRefusedCause
+	case DataMissingCauseType:
+		var v struct {
+			Type CauseType `json:"type"`
+			DataMissingCause
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.DataMissingCause
 	case ConfigInvalidCauseType:
 		var v struct {
 			Type CauseType `json:"type"`
@@ -329,6 +354,8 @@ func (u Cause) Type() CauseType {
 		return DataLockedCauseType
 	case DataRefusedCause:
 		return DataRefusedCauseType
+	case DataMissingCause:
+		return DataMissingCauseType
 	case ConfigInvalidCause:
 		return ConfigInvalidCauseType
 	case CertificateInvalidCause:
@@ -360,6 +387,8 @@ func (u Cause) Base() BaseCause {
 		return variant.BaseCause
 	case DataRefusedCause:
 		return variant.BaseCause
+	case DataMissingCause:
+		return variant.BaseCause
 	case ConfigInvalidCause:
 		return variant.BaseCause
 	case CertificateInvalidCause:
@@ -385,6 +414,9 @@ func (u *Cause) SetBase(base BaseCause) {
 		variant.BaseCause = base
 		u.Variant = variant
 	case DataRefusedCause:
+		variant.BaseCause = base
+		u.Variant = variant
+	case DataMissingCause:
 		variant.BaseCause = base
 		u.Variant = variant
 	case ConfigInvalidCause:
@@ -615,6 +647,46 @@ type Setup struct {
 	Username string `json:"username" msgpack:"username"`
 }
 
+// ListenerSettings is how clients reach the Core.
+type ListenerSettings struct {
+	// Port is the port of the Core.
+	Port uint16 `json:"port" msgpack:"port"`
+	// Networks is what `synnax service set networks` takes: `none` for programs on this
+	// computer only, `all`, or one network such as `192.168.1.0/24`.
+	Networks string `json:"networks" msgpack:"networks"`
+	// Encrypted is whether clients on other computers must use TLS.
+	Encrypted bool `json:"encrypted" msgpack:"encrypted"`
+}
+
+// Settings are the settings in the config file of a Core that `synnax service set`
+// changes, except for the updates from the Console.
+type Settings struct {
+	// Listener is how clients reach the Core. It is absent when the config file has
+	// several listeners, or several networks for one, because a person then has to
+	// change them in the file.
+	Listener *ListenerSettings `json:"listener,omitzero" msgpack:"listener,omitempty"`
+	// DiskReserve is the free space at which the Core stops saving. It is absent when
+	// the Core picks it from the size of the disk.
+	DiskReserve *telem.Size `json:"disk_reserve,omitzero" msgpack:"disk_reserve,omitempty"`
+	// Driver is whether the Core starts its built-in Driver.
+	Driver bool `json:"driver" msgpack:"driver"`
+	// Verbose is whether the log holds the details that help to find a problem.
+	Verbose bool `json:"verbose" msgpack:"verbose"`
+}
+
+// Disk is how the disk that holds the data of a Core is used.
+type Disk struct {
+	// Telemetry is the size of the stored telemetry.
+	Telemetry telem.Size `json:"telemetry" msgpack:"telemetry"`
+	// Free is the free space.
+	Free telem.Size `json:"free" msgpack:"free"`
+	// Size is the size of the disk.
+	Size telem.Size `json:"size" msgpack:"size"`
+	// Reserve is the free space at which the Core stops saving. With zero it never
+	// stops.
+	Reserve telem.Size `json:"reserve" msgpack:"reserve"`
+}
+
 // State is what an installed Core tells the users of its own computer.
 type State struct {
 	// Version is the version of the Core.
@@ -654,6 +726,12 @@ type State struct {
 	// ConsoleUpdates is whether the Core lets an administrator update it from the
 	// Console. The setting in the config file decides, and this only shows it.
 	ConsoleUpdates bool `json:"console_updates" msgpack:"console_updates"`
+	// Settings are the settings that the Core read from its config file at its start.
+	// It is absent when the Core could not read them.
+	Settings *Settings `json:"settings,omitzero" msgpack:"settings,omitempty"`
+	// Disk is the disk that holds the data. It is absent before the first measure, and
+	// for a Core that keeps its data in memory.
+	Disk *Disk `json:"disk,omitzero" msgpack:"disk,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -793,6 +871,59 @@ func (u Update) Validate() error {
 	return v.Error()
 }
 
+// MovePhase is where a move of the data is. The Core works on while the move waits and
+// copies, and stops while the move switches to the new folder.
+type MovePhase string
+
+const (
+	MovePhaseWaiting   MovePhase = "waiting"
+	MovePhaseCopying   MovePhase = "copying"
+	MovePhaseSwitching MovePhase = "switching"
+	MovePhaseDone      MovePhase = "done"
+	MovePhaseFailed    MovePhase = "failed"
+)
+
+// IsValid reports whether m is one of the defined MovePhase
+// values.
+func (m MovePhase) IsValid() bool {
+	switch m {
+	case MovePhaseWaiting, MovePhaseCopying, MovePhaseSwitching, MovePhaseDone, MovePhaseFailed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Move is the last move of the data of an installed Core to another folder.
+type Move struct {
+	// From is the folder that held the data before the move.
+	From string `json:"from" msgpack:"from"`
+	// To is the new folder of the data.
+	To string `json:"to" msgpack:"to"`
+	// Phase is where the move is.
+	Phase MovePhase `json:"phase" msgpack:"phase"`
+	// Copied is how much the move has copied.
+	Copied telem.Size `json:"copied" msgpack:"copied"`
+	// Total is how much the move has to copy, which can change while it copies.
+	Total telem.Size `json:"total" msgpack:"total"`
+	// Process is the ID of the process that moves the data.
+	Process uint32 `json:"process" msgpack:"process"`
+	// Started is when that process started.
+	Started telem.TimeStamp `json:"started" msgpack:"started"`
+	// Updated is when that process last wrote this move.
+	Updated telem.TimeStamp `json:"updated" msgpack:"updated"`
+	// Error is why the move failed. The Core then uses the old folder.
+	Error *string `json:"error,omitzero" msgpack:"error,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (m Move) Validate() error {
+	v := validate.New()
+	v.Ternaryf("phase", !m.Phase.IsValid(), "invalid phase: %v", m.Phase)
+	return v.Error()
+}
+
 // LogLevel is how serious an entry of the log is.
 type LogLevel string
 
@@ -876,9 +1007,6 @@ type Info struct {
 	State State `json:"state" msgpack:"state"`
 	// LastBackup is the newest backup. It is absent when there is none.
 	LastBackup *Backup `json:"last_backup,omitzero" msgpack:"last_backup,omitempty"`
-	// FreeSpace is the free space on the disk that holds the data. It is absent for a
-	// Core that keeps its data in memory.
-	FreeSpace *telem.Size `json:"free_space,omitzero" msgpack:"free_space,omitempty"`
 	// Update is the update that waits or goes on, or that failed. It is absent once the
 	// Core has the version of the update.
 	Update *Update `json:"update,omitzero" msgpack:"update,omitempty"`

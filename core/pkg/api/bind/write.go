@@ -46,7 +46,8 @@ type Returns interface {
 //     that the subject owns before and after the change needs none of these;
 //   - for a changed record with no resource type, update on the record that it is
 //     placed in, its owner. A held record (ServiceConfig.Held) needs the action of the
-//     change on its owner instead, unless the subject is that owner;
+//     change on its owner instead, unless the subject is that owner. A new credential
+//     (ServiceConfig.Credentials) needs update on that owner too;
 //   - update on the target of each place link added or removed, except a link to the
 //     owner or to an owned record that the subject owns. For an owned record, a target
 //     in ServiceConfig.OwnedPlaces needs only retrieve. A target that the record
@@ -178,7 +179,16 @@ func WriteRights[RQ, RS freighter.Payload](
 	s *Service,
 	apply func(context.Context, gorp.Tx, rbac.Rights, RQ) (RS, error),
 ) freighter.UnaryHandler[RQ, RS] {
-	return write(s, func(ctx context.Context, tx gorp.Tx, req RQ) (RS, error) {
+	return write(s, withRights(s, apply), false)
+}
+
+// withRights returns apply with the rights of the subject, by the committed policies
+// that Write checks.
+func withRights[RQ, RS freighter.Payload](
+	s *Service,
+	apply func(context.Context, gorp.Tx, rbac.Rights, RQ) (RS, error),
+) func(context.Context, gorp.Tx, RQ) (RS, error) {
+	return func(ctx context.Context, tx gorp.Tx, req RQ) (RS, error) {
 		rights, err := s.cfg.RBAC.NewEnforcer(s.cfg.DB).
 			Rights(ctx, auth.GetSubject(ctx))
 		if err != nil {
@@ -186,7 +196,35 @@ func WriteRights[RQ, RS freighter.Payload](
 			return zero, err
 		}
 		return apply(ctx, tx, rights, req)
-	}, false)
+	}
+}
+
+// DryRun returns a handler that runs apply as WriteRights does, but rolls back every
+// write and returns what apply returned. It checks access only on the records that a
+// Named request names, so apply must refuse a subject that cannot read what it returns.
+// Use it for the plan of a write that only the write itself can work out.
+func DryRun[RQ, RS freighter.Payload](
+	s *Service,
+	apply func(context.Context, gorp.Tx, rbac.Rights, RQ) (RS, error),
+) freighter.UnaryHandler[RQ, RS] {
+	run := withRights(s, apply)
+	return func(ctx context.Context, req RQ) (res RS, err error) {
+		if err = s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			if n, ok := any(req).(Named); ok {
+				if err := s.enforceNamed(ctx, tx, n.Named()); err != nil {
+					return err
+				}
+			}
+			if res, err = run(ctx, tx, req); err != nil {
+				return err
+			}
+			return errRehearsed
+		}); !errors.Is(err, errRehearsed) {
+			var zero RS
+			return zero, err
+		}
+		return res, nil
+	}
 }
 
 // RehearseRetrievable returns a handler that runs a write as WriteRetrievable does,
@@ -198,7 +236,23 @@ func RehearseRetrievable[RQ, RS freighter.Payload](
 	s *Service,
 	apply func(context.Context, gorp.Tx, Retrievable, RQ) (RS, error),
 ) func(context.Context, RQ) error {
-	rehearsal := write(s, withRetrievable(s, apply), true)
+	return rehearse(s, withRetrievable(s, apply))
+}
+
+// RehearseRights returns a handler that runs a write as WriteRights does, and then does
+// as RehearseRetrievable does.
+func RehearseRights[RQ, RS freighter.Payload](
+	s *Service,
+	apply func(context.Context, gorp.Tx, rbac.Rights, RQ) (RS, error),
+) func(context.Context, RQ) error {
+	return rehearse(s, withRights(s, apply))
+}
+
+func rehearse[RQ, RS freighter.Payload](
+	s *Service,
+	apply func(context.Context, gorp.Tx, RQ) (RS, error),
+) func(context.Context, RQ) error {
+	rehearsal := write(s, apply, true)
 	return func(ctx context.Context, req RQ) error {
 		_, err := rehearsal(ctx, req)
 		return err
@@ -509,7 +563,7 @@ func (s *Service) recordNeeds(
 	if err != nil {
 		return gorp.Target{}, err
 	}
-	if action, ok := s.ownerAction(c, owner, subject, createdOrDeleted); ok {
+	for _, action := range s.ownerActions(c, owner, subject, createdOrDeleted) {
 		if err = needs.add(action, owner); err != nil {
 			return gorp.Target{}, err
 		}
@@ -518,8 +572,8 @@ func (s *Service) recordNeeds(
 }
 
 // linkNeeds adds the access that the links added and removed need to needs. A link to
-// owner, a link to a record that the write creates or deletes, and a place link into a
-// record that subject owns need none.
+// owner, a link to a record that the write creates or deletes, a use of a record of
+// ServiceConfig.Shipped, and a place link into a record that subject owns need none.
 func (s *Service) linkNeeds(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -543,6 +597,8 @@ func (s *Service) linkNeeds(
 			if owned && s.ownedPlace(l) {
 				action = access.ActionRetrieve
 			}
+		} else if id, ok := resourceOf(l.Target); ok && s.shipped(id) {
+			return nil
 		}
 		return needs.add(action, l.Target)
 	}
@@ -560,6 +616,11 @@ func (s *Service) linkNeeds(
 		}
 	}
 	return nil
+}
+
+// shipped reports whether id is a record of ServiceConfig.Shipped.
+func (s *Service) shipped(id resource.ID) bool {
+	return slices.Contains(s.cfg.Shipped, id)
 }
 
 // owned reports whether the change is to a record of an owned table that the subject
@@ -783,23 +844,35 @@ func ownerOf(c gorp.Change) (gorp.Target, error) {
 	return places[0].Target, nil
 }
 
-// ownerAction returns the action that c needs on owner, and false when it needs none.
-func (s *Service) ownerAction(
+// ownerActions returns the actions that c needs on owner.
+func (s *Service) ownerActions(
 	c gorp.Change,
 	owner gorp.Target,
 	subject resource.ID,
 	createdOrDeleted set.Set[gorp.Target],
-) (access.Action, bool) {
+) []access.Action {
 	if createdOrDeleted.Contains(owner) {
-		return "", false
+		return nil
 	}
 	if !slices.Contains(s.cfg.Held, c.Record.Table) {
-		return access.ActionUpdate, true
+		return []access.Action{access.ActionUpdate}
 	}
 	if id, ok := resourceOf(owner); ok && id == subject {
-		return "", false
+		return nil
 	}
-	return actionOf(c.Kind), true
+	if c.Kind == gorp.ChangeCreate {
+		return s.holderCreateActions(c.Record.Table)
+	}
+	return []access.Action{actionOf(c.Kind)}
+}
+
+// holderCreateActions returns the actions that a new held record of table needs on a
+// holder other than the subject.
+func (s *Service) holderCreateActions(table string) []access.Action {
+	if slices.Contains(s.cfg.Credentials, table) {
+		return []access.Action{access.ActionCreate, access.ActionUpdate}
+	}
+	return []access.Action{access.ActionCreate}
 }
 
 // resourceOf returns the resource of a record, and false when the table of the record

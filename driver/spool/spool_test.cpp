@@ -186,6 +186,7 @@ void expect_header_eq(const Header &actual, const Header &expected) {
     EXPECT_EQ(actual.cluster, expected.cluster);
     EXPECT_EQ(actual.channels, expected.channels);
     EXPECT_EQ(actual.data_types, expected.data_types);
+    EXPECT_EQ(actual.unit_keys, expected.unit_keys);
     EXPECT_EQ(actual.subject.name, expected.subject.name);
     EXPECT_EQ(actual.subject.group, expected.subject.group);
     EXPECT_EQ(actual.task, expected.task);
@@ -316,6 +317,30 @@ TEST_F(SpoolTest, WritesV1Segment) {
     EXPECT_EQ(actual_frame.SerializeAsString(), expected_frame.SerializeAsString());
 }
 
+/// @brief it should read back the unit of each channel after a reopen.
+TEST_F(SpoolTest, ReadsBackTheUnits) {
+    auto header = grouped_header();
+    header.unit_keys = {2, 0, 65535};
+    {
+        const auto spool = this->open_spool();
+        const auto writer = ASSERT_NIL_P(spool->open_writer(header));
+        x::telem::Frame fr(1, x::telem::Series(1.0f));
+        fr.emplace_time(0, stamps({10}));
+        ASSERT_NIL(writer->write(fr));
+    }
+    const auto spool = this->open_spool();
+    expect_header_eq(ASSERT_NIL_P(spool->open_reader(0))->header, header);
+}
+
+/// @brief it should keep the unit of each channel that stays.
+TEST(SubsetTest, KeepsTheUnitOfEachChannel) {
+    auto header = grouped_header();
+    header.unit_keys = {2, 0, 3};
+    const auto kept = subset(header, [](const std::uint32_t ch) { return ch == 2; });
+    EXPECT_EQ(kept.channels, (std::vector<std::uint32_t>{1, 3}));
+    EXPECT_EQ(kept.unit_keys, (std::vector<std::uint16_t>{2, 3}));
+}
+
 /// @brief it should read back every header field and the frames after a reopen.
 TEST_F(SpoolTest, ReadsBackAfterReopen) {
     const auto header = header_of(1);
@@ -436,6 +461,9 @@ TEST_F(SpoolTest, RefusesHeadersThatAreNotValid) {
     });
     expect_refused("header has unknown data type complex128", [](Header &h) {
         h.data_types[0] = x::telem::DataType("complex128");
+    });
+    expect_refused("header has 2 units for 3 channels", [](Header &h) {
+        h.unit_keys = {1, 0};
     });
     expect_refused("header has a duplicate channel", [](Header &h) {
         h.channels[1] = 1;
@@ -1281,6 +1309,30 @@ TEST_F(SpoolTest, RefusesTheBufferedFramesOfAFailedWrite) {
 #endif
 
 #ifndef _WIN32
+/// @brief it should refuse the frame whose write of the buffer fails, also when the
+/// record of the frame is as long as the file start that the failed write leaves.
+TEST_F(SpoolTest, RefusesTheFrameOfAFailedWriteOfTheFileStartSize) {
+    const auto spool = this->open_spool();
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true, true));
+    const x::telem::Frame frame{1, x::telem::Series(std::vector<float>(4, 1.5f))};
+    int written = 0;
+    x::errors::Error err;
+    {
+        x::fs::FileSizeLimit limit(journal::HEADER_SIZE);
+        for (; written < 100000 && !err; written++)
+            err = writer->write(frame);
+    }
+    ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
+    EXPECT_FALSE(writer->kept_last());
+    EXPECT_EQ(spool->refused(), written);
+    EXPECT_EQ(writer->lost(), written - 1);
+    EXPECT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
+    ASSERT_NIL(writer->close());
+    EXPECT_TRUE(spool->segments().empty());
+}
+#endif
+
+#ifndef _WIN32
 /// @brief it should commit from an open reader after a remove of its segment fails.
 /// Windows cannot put a directory at the name of a removed file that a reader holds.
 TEST_F(SpoolTest, CommitsAfterFailedRemove) {
@@ -1859,6 +1911,20 @@ INSTANTIATE_TEST_SUITE_P(
                             h.set_data_types(0, "complex128");
                         })},
             {CORRUPT, "header has unknown data type complex128"}
+        },
+        BadRecord{
+            "MissingUnit",
+            {.type = 1,
+             .payload = header_payload([](pb::Header &h) { h.add_unit_keys(1); })},
+            {CORRUPT, "header has 1 units for 2 channels"}
+        },
+        BadRecord{
+            "UnitThatIsTooLarge",
+            {.type = 1, .payload = header_payload([](pb::Header &h) {
+                            h.add_unit_keys(0);
+                            h.add_unit_keys(65536);
+                        })},
+            {CORRUPT, "65536 is out of range"}
         },
         BadRecord{
             "ChannelInTwoTimeGroups",

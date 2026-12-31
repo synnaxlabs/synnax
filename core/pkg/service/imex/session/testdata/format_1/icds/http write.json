@@ -1,0 +1,138 @@
+{
+  "version": 1,
+  "type": "icd",
+  "name": "http write",
+  "messages": [
+    {
+      "key": "015491eb-90e3-4942-97b8-e869ada19c46",
+      "name": "PUT /api/v1/fixtureCommand",
+      "payload": {
+        "format": "json",
+        "fields": [
+          {
+            "type": "unsigned",
+            "key": "6de48414-cd9c-4821-8ee3-32fa38395390",
+            "name": "command_modeCode",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/command/modeCode",
+            "states": {
+              "enumeration": "http write: command_modeCode",
+              "words": [
+                {
+                  "text": "idle",
+                  "entry": "759aad99-e848-41b6-90bf-559edf941971"
+                },
+                {
+                  "text": "running",
+                  "entry": "df886447-eb14-498b-8da7-140a5fad7a2f"
+                }
+              ]
+            }
+          },
+          {
+            "type": "string",
+            "key": "a9b387d6-fb51-4117-bd82-53ce915c4b11",
+            "name": "command_sourceSystem",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/command/sourceSystem",
+            "enum_values": [],
+            "default": "fixture-console"
+          },
+          {
+            "type": "float",
+            "key": "68a7cee8-0a53-44ca-aee5-6470983e8038",
+            "name": "command_priorityLevel",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/command/priorityLevel",
+            "default": 99.5
+          },
+          {
+            "type": "timestamp",
+            "key": "5e9931eb-c09a-48d9-94dd-691852f38a63",
+            "name": "command_sentAtMs",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/command/sentAtMs",
+            "time_format": "unix_ms",
+            "default": {
+              "type": "now"
+            }
+          },
+          {
+            "type": "uuid",
+            "key": "8c724486-9580-43b0-938a-8165d54f7e6d",
+            "name": "command_requestId",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/command/requestId",
+            "default": {
+              "type": "random"
+            }
+          }
+        ]
+      },
+      "replies": [],
+      "http": {
+        "method": "PUT",
+        "path": "/api/v1/fixtureCommand",
+        "parameters": [
+          {
+            "key": "3d242c0c-6a2c-4830-b071-89ec817174f5",
+            "name": "xApiKey",
+            "location": "header"
+          },
+          {
+            "key": "0a2783ef-988b-4dd7-8270-510b9fc3483c",
+            "name": "dryRun",
+            "location": "query"
+          }
+        ],
+        "idempotent": false
+      }
+    },
+    {
+      "key": "f995ab34-8665-4503-abfa-e9cb0b9e258e",
+      "name": "PATCH /api/v1/fixtureState",
+      "payload": {
+        "format": "json",
+        "fields": [
+          {
+            "type": "unsigned",
+            "key": "fbd6f9c6-fc7f-4426-80e0-6aff851f4471",
+            "name": "value",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": ""
+          }
+        ]
+      },
+      "replies": [],
+      "http": {
+        "method": "PATCH",
+        "path": "/api/v1/fixtureState",
+        "parameters": [
+          {
+            "key": "fc44782b-4dd8-48dd-a375-7ea48b57f0d8",
+            "name": "xTraceId",
+            "location": "header"
+          },
+          {
+            "key": "7bad5eb3-b289-403c-9ec3-0ecd9679a647",
+            "name": "regionCode",
+            "location": "query"
+          }
+        ],
+        "idempotent": false
+      }
+    }
+  ]
+}

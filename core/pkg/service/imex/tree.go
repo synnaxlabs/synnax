@@ -170,7 +170,7 @@ func (e *Envelope) Unpack(format Format) ([]string, error) {
 // isListHeader reports whether the field name stands once, beside the list of f.
 func (f Format) isListHeader(name string) bool {
 	return name == "version" || name == "type" ||
-		f.Part != nil && name == f.Part.versionField()
+		f.Part != nil && name == f.Part.VersionField()
 }
 
 // unpackEntry returns the files of the records that entry holds, and the name of the

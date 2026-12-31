@@ -126,7 +126,6 @@ var _ = Describe("@group namespaced", func() {
 				group   `+groupType+` {
 					@group scope channel
 					@group namespaced
-					@group tiered
 				}
 				project `+projectType+`
 

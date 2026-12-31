@@ -28,22 +28,23 @@ func (*Service) Type() resource.Type { return resource.TypeEtherCATSlave }
 // Match reports false: EtherCAT slaves have no Console-era file shape to recognize.
 func (*Service) Match(map[string]any) bool { return false }
 
-// RequiresLinks reports false: the import leaves out a binding with no channel.
+// RequiresLinks reports false: the file holds no channel link.
 func (*Service) RequiresLinks() bool { return false }
 
 // Format implements imex.Importer.
 func (*Service) Format(string) imex.Format {
 	return imex.Format{
-		Type:    resource.TypeEtherCATSlave,
-		Version: versions.Latest,
-		Links:   versions.Links,
+		Type:       resource.TypeEtherCATSlave,
+		Version:    versions.Latest,
+		Definition: versions.Definition,
+		Links:      versions.Links,
 	}
 }
 
 // Decode decodes env into the settings of an EtherCAT slave that its Write stores over
 // opts.Record. A scan finds each EtherCAT slave, so the Write returns a validation
-// error when opts.Record is nil. A binding with no channel is left out. An unknown
-// envelope version is a path-scoped validation error.
+// error when opts.Record is nil. An unknown envelope version is a path-scoped
+// validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	sl, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -67,9 +68,6 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if err := group.CheckMember(
 			ctx, tx, opts.Group, resource.TypeEtherCATSlave, nil,
 		); err != nil {
-			return resource.ID{}, err
-		}
-		if _, err := s.table.DropDangling(ctx, tx, &sl); err != nil {
 			return resource.ID{}, err
 		}
 		if err := s.NewWriter(tx).replace(ctx, *opts.Record, &sl); err != nil {

@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import type { Theming } from "@synnaxlabs/lyra/theming";
 import { box, dimensions, primitive, xy } from "@synnaxlabs/x";
 import type { InternalNode } from "@xyflow/react";
 
@@ -16,6 +15,7 @@ import { Edge } from "@/schematic/edge";
 import { type ElementConfig, inheritedColor } from "@/schematic/element";
 import type { Keepout } from "@/schematic/keepout";
 import { Node } from "@/schematic/node";
+import type { Text } from "@/text";
 import { Diagram } from "@/vis/diagram";
 
 /** Scene is the symbols and lines of a schematic as the layout of its lines reads
@@ -35,7 +35,8 @@ export interface CreateParams {
   keepouts: ReadonlyMap<string, Keepout.Part[]>;
   traces: ReadonlyMap<string, Node.GroupBox.Trace>;
   starts: ReadonlyMap<string, Node.Handle.Starts>;
-  theme: Theming.Theme;
+  /** resolveText resolves how the label of a line draws. */
+  resolveText: ReturnType<typeof Text.useResolve>;
   /** lines holds the lines and labels that a person draws and drags. */
   lines: Pick<Edge.Lines.Store, "draft" | "dragged" | "slid">;
 }
@@ -94,6 +95,7 @@ const bodyOf = (
     fitting: Node.isJunction(config) ? Node.teeLookOf(config, ends) : undefined,
     arms: armsOf(node, config, params),
     wall: wallOf(config, nodeBox, traces.get(node.id)),
+    inline: Node.isInline(config),
   };
 };
 
@@ -213,7 +215,7 @@ const draftOf = (
 
 /** create reads the scene of a schematic. */
 export const create = (params: CreateParams): Scene => {
-  const { nodes, edges, configs, theme, lines } = params;
+  const { nodes, edges, configs, resolveText, lines } = params;
   const draft = lines.draft();
   const bodies: Scene["bodies"] = new Map();
   for (const node of nodes.values()) {
@@ -226,9 +228,8 @@ export const create = (params: CreateParams): Scene => {
     const source = endOf(edge.source, look.draw, params);
     const target = endOf(edge.target, look.draw, params);
     if (source == null || target == null) return [];
-    const { level, positions } = config.label;
+    const { textStyle, textColor, positions } = config.label;
     const text = Node.Label.drawnText(config.label, edge.name).trim();
-    const size = theme.typography[level].size * theme.sizes.base;
     return [
       {
         key,
@@ -241,7 +242,11 @@ export const create = (params: CreateParams): Scene => {
         label:
           text === ""
             ? undefined
-            : { text, size, positions: lines.slid(key) ?? positions },
+            : {
+                text,
+                look: resolveText(textStyle, textColor),
+                positions: lines.slid(key) ?? positions,
+              },
         ...look,
       },
     ];

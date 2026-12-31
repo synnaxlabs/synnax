@@ -33,6 +33,11 @@ const useRenameSlave = Tree.createUseRename({
   convertKey: String,
 });
 
+const ReplaceMenuItem = Device.createReplaceMenuItem({
+  adapter: ADAPTER,
+  icon: HARDWARE.icon,
+});
+
 const ChangeIdentifierMenuItem = Device.createChangeIdentifierMenuItem({
   adapter: ADAPTER,
   icon: "Logo.EtherCAT",
@@ -59,6 +64,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
       {ids.length === 1 && (
         <>
           <ChangeIdentifierMenuItem {...props} />
+          <ReplaceMenuItem {...props} />
           <Menu.Divider />
         </>
       )}
@@ -85,6 +91,7 @@ const TreeItem = Tree.createItem({
   icon: <Icon.Logo.EtherCAT />,
   typeName: "EtherCAT slave",
   linkable: true,
+  children: Device.listChannels,
   Content,
   ContextMenu: TreeContextMenu,
 });

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "type": "enumeration",
+  "name": "Pump",
+  "builtin": "Pump",
+  "entries": [
+    {
+      "key": "stopped",
+      "value": 0,
+      "name": "Stopped",
+      "abnormal": false
+    },
+    {
+      "key": "running",
+      "value": 1,
+      "name": "Running",
+      "abnormal": false
+    }
+  ]
+}

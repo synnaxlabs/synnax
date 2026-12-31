@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "type": "color",
+  "colors": [
+    {
+      "name": "Coolant",
+      "light": "#ff0000"
+    }
+  ]
+}

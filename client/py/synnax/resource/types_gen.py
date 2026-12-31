@@ -117,7 +117,9 @@ TYPE_SCALE: Literal["scale"] = "scale"
 
 TYPE_GIT_REMOTE: Literal["git_remote"] = "git_remote"
 
-TYPE_CLEANUP_RULE: Literal["cleanup_rule"] = "cleanup_rule"
+TYPE_RETENTION_RULE: Literal["retention_rule"] = "retention_rule"
+
+TYPE_TEXT_STYLE: Literal["text_style"] = "text_style"
 
 
 Type = Literal[
@@ -173,5 +175,6 @@ Type = Literal[
     "commit",
     "scale",
     "git_remote",
-    "cleanup_rule",
+    "retention_rule",
+    "text_style",
 ]

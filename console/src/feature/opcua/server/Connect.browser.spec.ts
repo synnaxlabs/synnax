@@ -8,7 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { type rack, task, TimeSpan } from "@synnaxlabs/client";
-import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  CERTIFICATE,
+  createRunningRack,
+  createTestClient,
+  createTestClientWithRole,
+} from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { binary } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -19,7 +24,6 @@ import { page, server as browser } from "vitest/browser";
 import { OPCUA } from "@/feature/opcua";
 import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
 import type { Device } from "@/platform/device";
-import { createRunningRack } from "@/platform/device/testutil";
 import {
   findButton,
   findLastButton,
@@ -36,7 +40,9 @@ import {
 import {
   captureBrowserDownloads,
   findDialogTriggerByText,
+  getBySelector,
   getIconButton,
+  getInputBounds,
   getInputItem,
   isPlutoDisabled,
 } from "@/testutil";
@@ -50,6 +56,7 @@ const DEPRECATED_POLICY_WARNING =
 
 const openOnRunningRack = async (
   createParams?: (key: rack.Key) => Promise<Device.ConnectParams>,
+  as = client,
 ) => {
   const running = await createRunningRack(client, "opc");
   const scan = await running.createTask({
@@ -60,7 +67,7 @@ const openOnRunningRack = async (
   const { result } = await renderModalOpener(
     OPCUA.Server.useConnectModal,
     [(await createParams?.(running.key)) ?? { rack: running.key }],
-    { client },
+    { client: as },
   );
   const endpoint = await screen.findByLabelText(/^Endpoint/);
   fireEvent.change(endpoint, { target: { value: "opc.tcp://plc:4840" } });
@@ -101,8 +108,8 @@ const answerGetCertificate = async (
   });
 
 /** Opens the form on a running rack with security on and the Driver certificate. */
-const openWithDriverCertificate = async () => {
-  const opened = await openOnRunningRack();
+const openWithDriverCertificate = async (as = client) => {
+  const opened = await openOnRunningRack(undefined, as);
   const loaded = await answerGetCertificate(opened.scan);
   fireEvent.click(within(getInputItem("Mode")).getByText("Sign"));
   await loaded.answered;
@@ -168,14 +175,19 @@ const createServerCertificate = async () =>
     pem: CERTIFICATE.pem,
   });
 
-const pinned = (certificate: string): OPCUA.Server.FormValues["connection"] => ({
+const pinned = (
+  certificate: string,
+  unconfirmed: boolean = false,
+): OPCUA.Server.FormValues["connection"] => ({
   ...STORED,
   security: {
     mode: "sign",
     policy: "Basic256Sha256",
-    serverTrust: { type: "pinned", certificate },
+    serverTrust: { type: "pinned", certificate, unconfirmed },
   },
 });
+
+const AUTOMATIC_TRUST_WARNING = /^Trusted automatically/;
 
 const retrieveByName = async (name: string) =>
   await client.certificates.retrieve({ where: { name: { eq: name } } });
@@ -291,9 +303,9 @@ describe("OPCUA.Server.useConnectModal", () => {
     await renderModalOpener(OPCUA.Server.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    fireEvent.click(await screen.findByText("User name"));
+    fireEvent.click(await screen.findByText("Username"));
     fireEvent.click(await findDialogTriggerByText("No secret"));
-    fireEvent.click(await screen.findByText("New secret"));
+    fireEvent.click(await screen.findByText("Create secret"));
     const input = await screen.findByLabelText("Secret name");
     expect(input).toHaveProperty("value", "OPC UA server password");
   });
@@ -306,15 +318,15 @@ describe("OPCUA.Server.useConnectModal", () => {
     fireEvent.click(await screen.findByText("Sign"));
     fireEvent.click(await screen.findByText("Saved certificate"));
     fireEvent.click(await findDialogTriggerByText("Select a certificate"));
-    fireEvent.click(await screen.findByText("New certificate"));
+    fireEvent.click(await screen.findByText("Create certificate"));
     const input = await screen.findByLabelText("Certificate name");
     expect(input).toHaveProperty("value", "OPC UA server client certificate");
   });
 
-  it("should log in with a user name", async () => {
+  it("should log in with a username", async () => {
     const { scan, result } = await openOnRunningRack();
-    fireEvent.click(screen.getByText("User name"));
-    fireEvent.change(await screen.findByLabelText(/^User name/), {
+    fireEvent.click(screen.getByText("Username"));
+    fireEvent.change(await screen.findByLabelText(/^Username/), {
       target: { value: "operator" },
     });
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
@@ -324,6 +336,64 @@ describe("OPCUA.Server.useConnectModal", () => {
     if (key == null) throw new Error("the modal closed without a server");
     const server = await client.opcua.servers.retrieve({ key });
     expect(server.connection.auth).toEqual({ type: "username", username: "operator" });
+  });
+
+  it("should lay out the login under the buttons, equally wide on one line", async () => {
+    await openOnRunningRack();
+    fireEvent.click(screen.getByText("Username"));
+    const passwordSelect = await findDialogTriggerByText("No secret");
+    // The modal moves as it grows, so every box is read at one time.
+    const password = passwordSelect.getBoundingClientRect();
+    const username = getInputBounds(screen.getByLabelText(/^Username/));
+    const endpoint = getInputBounds(screen.getByLabelText(/^Endpoint/));
+    const label = screen.getByText("Password").getBoundingClientRect();
+    const login = screen
+      .getByRole("button", { name: "Anonymous" })
+      .getBoundingClientRect();
+    const rack = getBySelector(
+      getInputItem("Connect from"),
+      "button",
+    ).getBoundingClientRect();
+    expect(password.top).toBeCloseTo(username.top, 0);
+    expect(password.width).toBeCloseTo(username.width, 0);
+    expect(username.left).toBeCloseTo(endpoint.left, 0);
+    expect(password.right).toBeCloseTo(endpoint.right, 0);
+    expect(label.left).toBeGreaterThan(username.right);
+    expect(label.right).toBeLessThan(password.left);
+    expect(username.top - login.bottom).toBeCloseTo(rack.top - endpoint.bottom, 0);
+  });
+
+  it("should lay out the user certificate as its own field under the login", async () => {
+    await openOnRunningRack();
+    fireEvent.click(screen.getByText("Certificate"));
+    const select = await findDialogTriggerByText("Select a certificate");
+    const certificate = select.getBoundingClientRect();
+    const endpoint = getInputBounds(screen.getByLabelText(/^Endpoint/));
+    const label = screen.getByText("User certificate").getBoundingClientRect();
+    expect(certificate.left).toBeCloseTo(endpoint.left, 0);
+    expect(certificate.right).toBeCloseTo(endpoint.right, 0);
+    expect(label.right).toBeLessThan(certificate.left);
+  });
+
+  it("should store no password once the user clears it", async () => {
+    const password = await client.secrets.create({
+      name: uniqueName("opcua_password"),
+      source: "stored",
+      value: "hunter2",
+    });
+    const { scan, result } = await openStored(async () => ({
+      ...STORED,
+      auth: { type: "username", username: "op", password: password.key },
+    }));
+    fireEvent.keyDown(await findDialogTriggerByText(password.name), { key: "Delete" });
+    await findDialogTriggerByText("No secret");
+    const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
+    pressSubmit();
+    await accepted.answered;
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const { connection } = await client.opcua.servers.retrieve({ key });
+    expect(connection.auth).toEqual({ type: "username", username: "op" });
   });
 
   it("should not create the server when the Driver fails to connect", async () => {
@@ -610,7 +680,7 @@ describe("OPCUA.Server.useConnectModal", () => {
 
   it("should keep the old certificate once a trusted save passes", async () => {
     const old = await createServerCertificate();
-    const { scan, result } = await openStored(async () => pinned(old.key));
+    const { scan, result } = await openStored(async () => pinned(old.key, true));
     await offerCertificate(scan);
     const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
     fireEvent.click(findButton("Trust and connect"));
@@ -619,7 +689,11 @@ describe("OPCUA.Server.useConnectModal", () => {
     if (key == null) throw new Error("the modal closed without a server");
     const { connection } = await client.opcua.servers.retrieve({ key });
     expect(connection.security).toMatchObject({
-      serverTrust: { type: "pinned", certificate: expect.not.stringMatching(old.key) },
+      serverTrust: {
+        type: "pinned",
+        certificate: expect.not.stringMatching(old.key),
+        unconfirmed: false,
+      },
     });
     expect(await client.certificates.retrieve(old.key)).toMatchObject({
       name: old.name,
@@ -734,7 +808,81 @@ describe("OPCUA.Server.useConnectModal", () => {
     if (key == null) throw new Error("the modal closed without a server");
     const { connection } = await client.opcua.servers.retrieve({ key });
     expect(connection.security).toMatchObject({
-      serverTrust: { type: "pinned", certificate: pinned.key },
+      serverTrust: { type: "pinned", certificate: pinned.key, unconfirmed: false },
+    });
+  });
+
+  it("should confirm a certificate that the Driver trusted automatically", async () => {
+    const saved = await createServerCertificate();
+    const opened = await openStored(async () => pinned(saved.key, true));
+    await screen.findByText(AUTOMATIC_TRUST_WARNING);
+    const accepted = await answerNextCommand(client, opened.scan, TEST_CONNECTION);
+    fireEvent.click(findButton("Trust and connect"));
+    await accepted.answered;
+    const key = await opened.result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const { connection } = await client.opcua.servers.retrieve({ key });
+    expect(connection.security).toMatchObject({
+      serverTrust: { type: "pinned", certificate: saved.key, unconfirmed: false },
+    });
+  });
+
+  it("should keep the warning when the connect of a confirmation fails", async () => {
+    const saved = await createServerCertificate();
+    const opened = await openStored(async () => pinned(saved.key, true));
+    await screen.findByText(AUTOMATIC_TRUST_WARNING);
+    const failed = await answerNextCommand(client, opened.scan, {
+      ...TEST_CONNECTION,
+      variant: "error",
+      message: "Failed to connect to server",
+    });
+    fireEvent.click(findButton("Trust and connect"));
+    await failed.answered;
+    await screen.findByText("Failed to connect to server");
+    await screen.findByText(AUTOMATIC_TRUST_WARNING);
+    expect(await client.certificates.retrieve(saved.key)).toMatchObject({
+      name: saved.name,
+    });
+    expect(await saveSecurity(opened)).toMatchObject({
+      serverTrust: { type: "pinned", certificate: saved.key, unconfirmed: true },
+    });
+  });
+
+  it("should ask only to trust the certificate that the server sent instead", async () => {
+    const saved = await createServerCertificate();
+    const { scan } = await openStored(async () => pinned(saved.key, true));
+    await screen.findByText(AUTOMATIC_TRUST_WARNING);
+    await offerCertificate(scan);
+    expect(screen.queryByText(AUTOMATIC_TRUST_WARNING)).toBeNull();
+    expect(screen.getAllByText("Trust and connect")).toHaveLength(1);
+  });
+
+  it("should keep the warning of an unconfirmed trust when another field changes", async () => {
+    const saved = await createServerCertificate();
+    const opened = await openStored(async () => pinned(saved.key, true));
+    await screen.findByText(AUTOMATIC_TRUST_WARNING);
+    fireEvent.change(screen.getByDisplayValue(STORED.endpoint), {
+      target: { value: "opc.tcp://other:4840" },
+    });
+    fireEvent.click(screen.getByText("Sign and encrypt"));
+    expect(screen.getByText(AUTOMATIC_TRUST_WARNING)).toBeTruthy();
+    expect(await saveSecurity(opened)).toMatchObject({
+      mode: "sign_and_encrypt",
+      serverTrust: { type: "pinned", certificate: saved.key, unconfirmed: true },
+    });
+  });
+
+  it("should not warn about a certificate that a person picked", async () => {
+    const old = await createServerCertificate();
+    const next = await createServerCertificate();
+    const opened = await openStored(async () => pinned(old.key, true));
+    await screen.findByText(AUTOMATIC_TRUST_WARNING);
+    fireEvent.click(await findDialogTriggerByText(old.name));
+    fireEvent.click(await findOption("certificate", next.name));
+    await findDialogTriggerByText(next.name);
+    await waitFor(() => expect(screen.queryByText(AUTOMATIC_TRUST_WARNING)).toBeNull());
+    expect(await saveSecurity(opened)).toMatchObject({
+      serverTrust: { type: "pinned", certificate: next.key, unconfirmed: false },
     });
   });
 
@@ -936,7 +1084,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     expect(cmd.args).toMatchObject({
       serverConnection: { endpoint: "opc.tcp://plc:4840" },
     });
-    expect(await screen.findByText("The server lists no endpoints.")).toBeTruthy();
+    expect(await screen.findByText("The server lists no endpoints")).toBeTruthy();
   });
 
   it("should wait twice the request timeout and a margin for the connection test", async () => {
@@ -1030,6 +1178,16 @@ describe("OPCUA.Server.useConnectModal", () => {
       expect(downloads.anchors[0].download).toBe("driver-renewal.der");
     });
 
+    it("should not offer to regenerate the certificate to a user who cannot update the rack", async () => {
+      const operator = await createTestClientWithRole(client, "Operator");
+      const { scan } = await openWithDriverCertificate(operator);
+      const loaded = await answerGetCertificate(scan);
+      fireEvent.click(getIconButton(document.body, "settings"));
+      await loaded.answered;
+      expect(await screen.findByText("2029-01-15")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull();
+    });
+
     it("should show the regenerated Driver certificate once its view closes", async () => {
       const { scan } = await openWithDriverCertificate();
       const loaded = await answerGetCertificate(scan);
@@ -1037,7 +1195,7 @@ describe("OPCUA.Server.useConnectModal", () => {
       await loaded.answered;
       await screen.findByText("2029-01-15");
       const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
-      fireEvent.click(findButton("Regenerate"));
+      fireEvent.click(await screen.findByRole("button", { name: "Regenerate" }));
       await screen.findByText("Regenerate Driver certificate");
       fireEvent.click(findLastButton("Regenerate"));
       let cmd: task.Command;

@@ -1,0 +1,13 @@
+{
+  "version": 0,
+  "type": "scale",
+  "name": "plant_1 (2)",
+  "raw_unit": "V",
+  "scaled_unit": "valve-percent",
+  "curve": {
+    "type": "linear",
+    "slope": 0.5,
+    "offset": 1.25
+  },
+  "serial_number": ""
+}

@@ -237,9 +237,7 @@ TEST(ScanTask, testCheckReportsUnreachableServer) {
 
 /// @brief it should keep the connection to a server open between scans.
 TEST(ScanTask, testScanKeepsConnectionOpen) {
-    testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NIL(slave.start());
     const auto scanner = local_scanner();
     const auto server = local_server(slave.port());
@@ -252,9 +250,7 @@ TEST(ScanTask, testScanKeepsConnectionOpen) {
 
 /// @brief it should close the connection of a server that left the rack.
 TEST(ScanTask, testCheckReleasesRemovedServer) {
-    testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NIL(slave.start());
     const auto scanner = local_scanner();
     const auto server = local_server(slave.port());
@@ -268,9 +264,7 @@ TEST(ScanTask, testCheckReleasesRemovedServer) {
 /// @brief it should skip the probe of a server that answered a task since the last
 /// scan.
 TEST(ScanTask, testScanSkipsProbeAfterTaskReply) {
-    testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NIL(slave.start());
     auto devs = std::make_shared<device::Manager>();
     const auto scanner = local_scanner(devs);
@@ -293,7 +287,6 @@ TEST(ScanTask, testScanSkipsProbeAfterTaskReply) {
 /// the connection.
 TEST(ScanTask, testScanReportsSilentUnit) {
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
     slave_cfg.silent_units = {5};
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
@@ -309,9 +302,7 @@ TEST(ScanTask, testScanReportsSilentUnit) {
 
 /// @brief it should report the request counters of a server in its status.
 TEST(ScanTask, testScanReportsRequestStats) {
-    testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NIL(slave.start());
     const auto scanner = local_scanner();
     const auto server = local_server(slave.port());
@@ -434,9 +425,7 @@ TEST(ScanTask, testConnectionDuringSlowScan) {
 /// @brief it should wait the request delay of the tested device after a task's request
 /// on the shared connection.
 TEST(ScanTask, testConnectionWaitsRequestDelay) {
-    testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NIL(slave.start());
     auto ctx = scan_context();
     synnax::task::Task t;
@@ -468,7 +457,6 @@ TEST(ScanTask, testConnectionWaitsRequestDelay) {
 /// @brief it should fail a connection test when the unit does not answer.
 TEST(ScanTask, testConnectionFailsForSilentUnit) {
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
     slave_cfg.silent_units = {5};
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());

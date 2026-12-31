@@ -497,6 +497,22 @@ func (e *env) createNumbered(ctx SpecContext, name string) certificate.Certifica
 	return c
 }
 
+// share creates a certificate with the given name that uses the private key secret of
+// c.
+func (e *env) share(
+	ctx SpecContext,
+	c certificate.Certificate,
+	name string,
+) certificate.Certificate {
+	GinkgoHelper()
+	other := storedOf(c)
+	other.Key, other.Name = uuid.New(), name
+	shared := certificate.Certificate{Variant: other}
+	Expect(gorp.WrapWriter[certificate.Key, *certificate.Certificate](e.db).
+		Set(ctx, &shared)).To(Succeed())
+	return shared
+}
+
 // keyName returns the name of the private key secret of c.
 func (e *env) keyName(ctx SpecContext, c certificate.Certificate) string {
 	GinkgoHelper()

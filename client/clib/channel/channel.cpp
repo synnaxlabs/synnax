@@ -30,7 +30,7 @@ int32_t synnax_channel_retrieve_keys(
     clear_err(err);
     if (client == nullptr || names == nullptr || out_keys == nullptr)
         return validation_err(err, "null client, names, or out_keys");
-    try {
+    return guard(err, [&] {
         // LabVIEW's CLFN has no array-of-C-string-pointers type, so names arrives as a
         // single '\n'-delimited string (Array To Spreadsheet String); split it back
         // out.
@@ -43,10 +43,7 @@ int32_t synnax_channel_retrieve_keys(
             );
 
         auto [channels, c_err] = client->client.channels.retrieve(req);
-        if (!c_err.ok()) {
-            set_err(err, CODE_ERROR, c_err.type(), c_err.data());
-            return CODE_ERROR;
-        }
+        if (!c_err.ok()) return client_err(err, c_err);
 
         std::unordered_map<std::string, const synnax::channel::Channel *> by_name;
         by_name.reserve(channels.size());
@@ -80,17 +77,10 @@ int32_t synnax_channel_retrieve_keys(
         }
         if (!missing.empty()) {
             const auto nf = synnax::errors::not_found_error("channels", missing);
-            set_err(err, CODE_ERROR, nf.type(), nf.data());
-            return CODE_ERROR;
+            return client_err(err, nf);
         }
         return CODE_OK;
-    } catch (const std::exception &e) {
-        set_err(err, CODE_INTERNAL, "sy.internal", e.what());
-        return CODE_INTERNAL;
-    } catch (...) {
-        set_err(err, CODE_INTERNAL, "sy.internal", "unknown exception");
-        return CODE_INTERNAL;
-    }
+    });
 }
 
 int32_t synnax_channel_create(
@@ -106,7 +96,7 @@ int32_t synnax_channel_create(
     if (client == nullptr || out_keys == nullptr)
         return validation_err(err, "null client or out_keys");
     if (count == 0) return validation_err(err, "create requires at least one channel");
-    try {
+    return guard(err, [&] {
         const std::vector<std::string> name_list = split_newlines(names);
         const std::vector<std::string> dtype_list = split_newlines(data_types);
         if (name_list.size() != count || dtype_list.size() != count)
@@ -126,10 +116,7 @@ int32_t synnax_channel_create(
             chans.push_back(std::move(ch));
         }
         const auto c_err = client->client.channels.create(chans);
-        if (!c_err.ok()) {
-            set_err(err, CODE_ERROR, c_err.type(), c_err.data());
-            return CODE_ERROR;
-        }
+        if (!c_err.ok()) return client_err(err, c_err);
         for (size_t i = 0; i < count; i++) {
             if (chans[i].key == 0) {
                 set_err(
@@ -143,11 +130,5 @@ int32_t synnax_channel_create(
             out_keys[i] = chans[i].key;
         }
         return CODE_OK;
-    } catch (const std::exception &e) {
-        set_err(err, CODE_INTERNAL, "sy.internal", e.what());
-        return CODE_INTERNAL;
-    } catch (...) {
-        set_err(err, CODE_INTERNAL, "sy.internal", "unknown exception");
-        return CODE_INTERNAL;
-    }
+    });
 }

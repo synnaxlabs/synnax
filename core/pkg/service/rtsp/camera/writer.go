@@ -56,7 +56,7 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 // prepare validates c and refuses a rack that does not run RTSP and a client
 // certificate with no private key.
 func (w Writer) prepare(ctx context.Context, c Camera) error {
-	if err := validateFields(c); err != nil {
+	if err := c.Validate(); err != nil {
 		return err
 	}
 	if err := hardware.CheckRack(
@@ -192,8 +192,7 @@ func (w Writer) replace(ctx context.Context, id resource.ID, c *Camera) error {
 	if err != nil {
 		return err
 	}
-	if err = w.update(ctx, key, func(stored Camera) (Camera, error) {
-		keyBindings(stored, c)
+	if err = w.update(ctx, key, func(Camera) (Camera, error) {
 		return *c, nil
 	}); err != nil {
 		return err

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "type": "enumeration",
+  "name": "Switch",
+  "builtin": "Switch",
+  "entries": [
+    {
+      "key": "off",
+      "value": 0,
+      "name": "Off",
+      "abnormal": false
+    },
+    {
+      "key": "on",
+      "value": 1,
+      "name": "On",
+      "abnormal": false
+    }
+  ]
+}

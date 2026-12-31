@@ -1,0 +1,21 @@
+{
+  "version": 0,
+  "type": "scale",
+  "name": "PT-104",
+  "raw_unit": "V",
+  "scaled_unit": "psi",
+  "curve": {
+    "type": "map",
+    "raw": {
+      "lower": 0.5,
+      "upper": 4.5
+    },
+    "scaled": {
+      "lower": 0,
+      "upper": 500
+    }
+  },
+  "serial_number": "88213",
+  "calibrated": "2026-01-01",
+  "due": "2027-01-01"
+}

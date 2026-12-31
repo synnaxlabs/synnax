@@ -1,0 +1,97 @@
+{
+  "version": 5,
+  "type": "http_read",
+  "name": "http read",
+  "auto_start": true,
+  "data_saving_disabled": true,
+  "rate": 2.5,
+  "endpoints": [
+    {
+      "key": "ep-read-get",
+      "disabled": false,
+      "icd": "http read",
+      "request": {
+        "message": "ef3d37d3-22c2-45c6-b5fd-c5e69cbc4234",
+        "bindings": [
+          {
+            "type": "value",
+            "field": "4b9706a1-1732-4bc5-bf9f-b42d756662e0",
+            "value": {
+              "type": "string",
+              "value": "fixture-api-key-123"
+            }
+          },
+          {
+            "type": "value",
+            "field": "7a1fe529-ae84-439a-bdd1-98ae780a3c59",
+            "value": {
+              "type": "string",
+              "value": "fixture-site-7"
+            }
+          },
+          {
+            "type": "value",
+            "field": "03872337-2864-4970-8d3c-110c46f8b129",
+            "value": {
+              "type": "string",
+              "value": "true"
+            }
+          }
+        ]
+      },
+      "messages": [
+        {
+          "message": "96bf9b77-c03f-45b7-8d01-01ad230dcf08",
+          "bindings": [
+            {
+              "field": "d462a373-c546-402e-bd13-beec62d79999",
+              "channel": "plant_1"
+            },
+            {
+              "field": "8c2f39c9-1ce5-4603-bae5-3a79e0fd956b",
+              "channel": "plant_2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "ep-read-post",
+      "disabled": false,
+      "icd": "http read",
+      "request": {
+        "message": "d7ebcb64-f6a0-48ea-8d27-7453003dd577",
+        "bindings": [
+          {
+            "type": "value",
+            "field": "a3e25631-858b-4d17-864f-efd1e909821f",
+            "value": {
+              "type": "string",
+              "value": "fixture"
+            }
+          },
+          {
+            "type": "value",
+            "field": "4040e822-289e-4e85-9e6c-8a15866be1dd",
+            "value": {
+              "type": "string",
+              "value": "25"
+            }
+          }
+        ]
+      },
+      "messages": [
+        {
+          "message": "aeec774f-3468-4e8b-9ffe-1a72b70dff22",
+          "bindings": [
+            {
+              "field": "4bb8b6ef-f588-41bb-820b-f535d0f9fffb",
+              "channel": "plant_4"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "nan_fill_enabled": false
+}

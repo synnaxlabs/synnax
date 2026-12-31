@@ -23,6 +23,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -30,6 +33,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/spatial"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -193,24 +197,77 @@ var _ = Describe("Files of a tree", func() {
 			Expect(retrieve(ctx, id).Name).To(Equal("purge"))
 		})
 
-		It("Should refuse a file from before trees and keep the Arc", func(
+		It("Should move the Arc to the directory of its folder", func(
+			ctx SpecContext,
+		) {
+			root := rootDirectory(ctx, tx)
+			feed := directory.Directory{Name: "feed", Project: &proj.Key}
+			Expect(svc.NewWriter(tx).CreateDirectory(ctx, &feed, root.Key)).
+				To(Succeed())
+			content := file("arc-automation", "a := 1\n", "")
+			id := MustSucceed(write(ctx, content, inProject()))
+			opts := update(id)
+			opts.Directory = feed.ResourceID()
+			Expect(write(ctx, content, opts)).To(Equal(id))
+			b := retrieve(ctx, id)
+			Expect(b.Directory).To(HaveValue(Equal(feed.Key)))
+			Expect(textOf(b).Materialize().Raw).To(Equal("a := 1\n"))
+			Expect(write(ctx, content, update(id))).To(Equal(id))
+			Expect(retrieve(ctx, id).Directory).To(HaveValue(Equal(root.Key)))
+		})
+
+		It("Should refuse a folder that is not an Arc directory", func(
+			ctx SpecContext,
+		) {
+			content := file("arc-automation", "a := 1\n", "")
+			opts := update(MustSucceed(write(ctx, content, inProject())))
+			opts.Directory = proj.ResourceID()
+			Expect(write(ctx, content, opts)).Error().
+				To(MatchError(ContainSubstring("directory: must be an Arc directory")))
+		})
+
+		It("Should take a file from before trees, and keep the task", func(
 			ctx SpecContext,
 		) {
 			opts := inProject()
 			opts.Rack = testRack.ResourceID()
-			id := MustSucceed(write(
-				ctx, file("arc-automation", "x := 1\n", `,"task":{}`), opts,
-			))
-			before := exported(ctx, id)
-			Expect(write(ctx, strings.Replace(
-				file("arc-automation", "x := 2\n", ""), `"version":5`, `"version":4`, 1,
-			), update(id))).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"arc-automation version 4 is too old for a tree (oldest: 5)",
-				)),
-			))
-			Expect(exported(ctx, id)).To(Equal(before))
+			id := MustSucceed(write(ctx, file(
+				"arc-automation", "x := 1\n", `,"task":{"auto_start":true}`,
+			), opts))
+			for _, typ := range []string{"arc", "arc-automation"} {
+				Expect(write(ctx, strings.Replace(
+					file(typ, "x := 2\nabs (y) -> x\n", ""),
+					`"version":5`, `"version":4`, 1,
+				), update(id))).To(Equal(id))
+				// The text is in the form of the language of today.
+				Expect(textOf(retrieve(ctx, id)).Materialize().Raw).
+					To(Equal("x := 2\nabs(y) -> x\n"))
+				Expect(exported(ctx, id)).To(ContainSubstring(`"auto_start":true`))
+			}
+		})
+
+		It("Should give a new Arc of an old file the paths of its channels", func(
+			ctx SpecContext,
+		) {
+			g := group.Group{Name: "feed", Scope: resource.TypeChannel}
+			Expect(groupSvc.NewWriter(tx).Create(ctx, &g)).To(Succeed())
+			ch := channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Group:    &g.Key,
+			}
+			Expect(channelSvc.NewWriter(tx).Create(ctx, &ch)).To(Succeed())
+			reading := func(name string) string {
+				return "func f() f32 { return " + name + " }"
+			}
+			b := retrieve(ctx, MustSucceed(write(ctx, strings.Replace(
+				file("arc-automation", reading(ch.Name), ""),
+				`"version":5`, `"version":4`, 1,
+			), inProject())))
+			Expect(b.Project).To(HaveValue(Equal(proj.Key)))
+			Expect(textOf(b).Materialize().Raw).
+				To(Equal(reading("feed." + ch.Name)))
 		})
 
 		It("Should refuse another mode", func(ctx SpecContext) {
@@ -389,6 +446,37 @@ var _ = Describe("Files of a tree", func() {
 			to.Functions = ir.Functions{{Key: "scale"}}
 			Expect(write(ctx, graphFile(to), update(id))).Error().
 				To(MatchError(ContainSubstring("source.graph.functions: a file")))
+		})
+	})
+
+	Describe("Lift", func() {
+		DescribeTable("Should give the file as an export writes it", func(
+			ctx SpecContext, more string,
+		) {
+			content := file("arc-automation", "// The tank  \nx := 1\n", more)
+			var env imex.Envelope
+			Expect(json.Unmarshal([]byte(content), &env)).To(Succeed())
+			lifted := MustSucceed(svc.Lift(ctx, env))
+			Expect(string(MustSucceed(json.Marshal(lifted)))).To(Equal(content))
+		},
+			Entry("without a task", ""),
+			Entry(
+				"with a task", `,"task":{"auto_start":true,"performance":"low"}`,
+			),
+		)
+
+		It("Should refuse settings of a task on a module", func(ctx SpecContext) {
+			var env imex.Envelope
+			Expect(json.Unmarshal(
+				[]byte(
+					file("arc-module", "x := 1", `,"task":{"auto_start":true}`),
+				),
+				&env,
+			)).To(Succeed())
+			Expect(svc.Lift(ctx, env)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("task: ")),
+			))
 		})
 	})
 

@@ -1,0 +1,20 @@
+{
+  "version": 0,
+  "type": "logix_read",
+  "name": "logix read",
+  "auto_start": false,
+  "data_saving_disabled": false,
+  "sample_rate": 10,
+  "stream_rate": 5,
+  "channels": [
+    {
+      "key": "flow",
+      "name": "Flow",
+      "disabled": false,
+      "tag": "Program:Main.Flow",
+      "data_type": "float32",
+      "channel": "plant_1"
+    }
+  ],
+  "nan_fill_enabled": false
+}

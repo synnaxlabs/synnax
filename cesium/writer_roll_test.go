@@ -70,11 +70,7 @@ var _ = Describe("Writer rolls", func() {
 	stored := func(ctx context.Context, db *cesium.DB) []int64 {
 		GinkgoHelper()
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-		values := make([]int64, 0, fr.Get(data).Len())
-		for _, s := range fr.Get(data).Series {
-			values = append(values, s.Unmarshal[int64]()...)
-		}
-		return values
+		return int64s(fr, data)
 	}
 
 	It("Should keep only the synced samples after a crash between a commit that "+

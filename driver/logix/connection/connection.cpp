@@ -121,10 +121,9 @@ Handle::Handle(
 }
 
 Handle::~Handle() {
+    // The library ends a request in flight with a callback before this returns, and it
+    // makes no callback after.
     if (this->id > 0) plc_tag_destroy(this->id);
-    // The library makes no callback after plc_tag_destroy returns, and it reports no
-    // end for a request that it had not sent.
-    this->finish(PLCTAG_ERR_ABORT);
     this->load--;
 }
 

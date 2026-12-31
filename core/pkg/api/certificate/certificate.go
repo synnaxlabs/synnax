@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -90,6 +91,9 @@ type Input struct {
 	Source secret.Source `json:"source"`
 	// Name is the name of the certificate.
 	Name string `json:"name"`
+	// Handle is the handle of the certificate. An empty handle asks the Core to make
+	// one from the name.
+	Handle handle.Handle `json:"handle"`
 	// Pem is the leaf-first chain of a stored certificate.
 	Pem string `json:"pem"`
 	// PrivateKeyPem is the PEM private key of a stored certificate. The Core saves it
@@ -105,7 +109,7 @@ type Input struct {
 }
 
 func (in Input) certificate() (Certificate, error) {
-	base := certificate.Base{Key: in.Key, Name: in.Name}
+	base := certificate.Base{Key: in.Key, Handle: in.Handle, Name: in.Name}
 	v := validate.New()
 	var c Certificate
 	switch in.Source {

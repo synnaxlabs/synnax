@@ -157,7 +157,7 @@ jobs:
           log=$(mktemp)
           deployment=$(mktemp)
           for attempt in 1 2 3; do
-            if npx --yes vercel@63.1.2 deploy --cwd "$GITHUB_WORKSPACE" \
+            if npx --yes vercel@69.4.0 deploy --cwd "$GITHUB_WORKSPACE" \
               "${prebuilt[@]}" --archive=tgz --format=json \
               2>&1 > "$deployment" | tee "$log" >&2; then
               url=$(jq -er '.deployment.url // .url' "$deployment")
@@ -166,7 +166,8 @@ jobs:
             fi
             # A build failure repeats, so only a dropped connection or a Vercel fault
             # gets a retry.
-            grep -qE "fetch failed|Unexpected error. Please try again later" "$log" ||
+            grep -q -e "fetch failed" -e "Couldn't reach" \
+              -e "Unexpected error. Please try again later" "$log" ||
               exit 1
             echo "Deploy attempt $attempt failed with a transient error"
             sleep 10

@@ -229,6 +229,7 @@ class ExecutionClient:
             return
 
         failed_keys = {str(result) for result in failed}
+        failed_metrics = {str(result): result.metrics for result in failed}
         # A test in an asynchronous sequence can need its peers to run at the same
         # time, so its retry runs the whole sequence, unless the sequence is
         # independent. A peer keeps its first result until it runs again.
@@ -269,7 +270,10 @@ class ExecutionClient:
 
         with self._tests_lock:
             for test in self._tests:
-                if str(test) in retry_keys and test.status == STATUS.PASSED:
+                if str(test) not in retry_keys:
+                    continue
+                test.failed_metrics = failed_metrics[str(test)]
+                if test.status == STATUS.PASSED:
                     test.status = STATUS.FLAKY
                     self._on_status_change(test)
 

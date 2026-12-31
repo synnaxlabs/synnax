@@ -1,0 +1,13 @@
+{
+  "version": 0,
+  "type": "scale",
+  "name": "TC-12",
+  "raw_unit": "",
+  "scaled_unit": "K",
+  "curve": {
+    "type": "linear",
+    "slope": 1,
+    "offset": 273.15
+  },
+  "serial_number": ""
+}

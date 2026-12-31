@@ -148,12 +148,28 @@ class TestReader:
         client.read(sy.TimeRange.MAX, [written.key, other.key])
         assert sent_untimed == [[]]
 
-    @pytest.mark.parametrize("by_name", [False, True])
-    def test_read_one_channel(
-        self, written: sy.Channel, client: sy.Synnax, by_name: bool
+    def test_read_channel_object_untimed(
+        self,
+        written: sy.Channel,
+        client: sy.Synnax,
+        sent_untimed: list[list[int]],
     ) -> None:
-        """Should return a MultiSeries for a single key or name"""
-        series = client.read(sy.TimeRange.MAX, written.name if by_name else written.key)
+        """Should send the key of a single channel object read as untimed"""
+        client.read(sy.TimeRange.MAX, written)
+        assert sent_untimed == [[written.key]]
+
+    @pytest.mark.parametrize("form", ["key", "name", "channel"])
+    def test_read_one_channel(
+        self, written: sy.Channel, client: sy.Synnax, form: str
+    ) -> None:
+        """Should return a MultiSeries for a single channel, key, or name"""
+        refs: dict[str, sy.channel.Key | str | sy.Channel] = {
+            "key": written.key,
+            "name": written.name,
+            "channel": written,
+        }
+        ref = refs[form]
+        series = client.read(sy.TimeRange.MAX, ref)
         assert isinstance(series, sy.MultiSeries)
         assert np.array_equal(series, np.arange(10, dtype=np.float64))
 
@@ -753,6 +769,19 @@ class TestReadLatest:
                 first = len(stored) - len(want) + 1
                 stamps = seconds_linspace(first, count=len(want))
                 assert list(frame.time(ref)) == list(stamps)
+
+    def test_channel_object(
+        self, stored_channel: sy.Channel, client: sy.Synnax
+    ) -> None:
+        """Should read a MultiSeries for one channel object, and a Frame for a list of
+        one"""
+        _write(client, stored_channel, [1, 2, 3])
+        latest = client.read_latest(stored_channel, n=2)
+        assert isinstance(latest, sy.MultiSeries)
+        assert list(latest) == [2, 3]
+        frame = client.read_latest([stored_channel], n=2)
+        assert isinstance(frame, sy.Frame)
+        assert list(frame[stored_channel.key]) == [2, 3]
 
     def test_default_count(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
         """Should read one sample when no count is given"""

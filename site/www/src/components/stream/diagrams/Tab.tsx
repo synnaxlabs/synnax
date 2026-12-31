@@ -10,6 +10,7 @@
 import type { ReactElement } from "react";
 
 import { NODE_RX, type NodeColors } from "@/components/stream/diagrams/theme";
+import type { Direction } from "@/components/stream/diagrams/types";
 
 export const TAB_EXTEND = 10;
 export const MINI_TAB_EXTEND = 6;
@@ -17,9 +18,12 @@ export const MINI_TAB_EXTEND = 6;
 const TRANSITION = "fill 0.3s ease, stroke 0.3s ease";
 
 interface TabProps {
-  nodeEdgeX: number;
-  centerY: number;
-  side: "left" | "right";
+  /** The center of the edge of the node that the tab sits on. */
+  x: number;
+  y: number;
+  /** Whether the flow enters or leaves the node at the tab. */
+  side: "start" | "end";
+  direction: Direction;
   colors: NodeColors;
 }
 
@@ -50,14 +54,14 @@ const MINI_TAB: Geometry = {
 
 const draw = (
   { extend, overlap, inset, outer, inner }: Geometry,
-  { nodeEdgeX, centerY, side, colors }: TabProps,
+  { x, y, side, direction, colors }: TabProps,
 ): ReactElement => {
-  const x = side === "right" ? nodeEdgeX - overlap : nodeEdgeX - extend;
+  const left = side === "end" ? x - overlap : x - extend;
   return (
-    <g>
+    <g transform={direction === "down" ? `rotate(90 ${x} ${y})` : undefined}>
       <rect
-        x={x}
-        y={centerY - outer.height / 2}
+        x={left}
+        y={y - outer.height / 2}
         width={extend + overlap}
         height={outer.height}
         rx={outer.rx}
@@ -67,8 +71,8 @@ const draw = (
         style={{ transition: TRANSITION }}
       />
       <rect
-        x={x + inset}
-        y={centerY - inner.height / 2}
+        x={left + inset}
+        y={y - inner.height / 2}
         width={extend + overlap - 2 * inset}
         height={inner.height}
         rx={inner.rx}

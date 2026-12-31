@@ -432,6 +432,11 @@ void Controller::deny(const std::string &name) {
     this->tags.at(lower(name)).denied = true;
 }
 
+void Controller::refuse(const Service service) {
+    const std::scoped_lock lock(this->mu);
+    this->refused.insert(service);
+}
+
 void Controller::set_delay(const std::chrono::milliseconds delay) {
     const std::scoped_lock lock(this->mu);
     this->delay = delay;
@@ -709,6 +714,8 @@ Bytes Controller::dispatch(
     const auto path_bytes = in.take(in.next<std::uint8_t>() * std::size_t{2});
     if (in.overran()) return reply(service, NOT_ENOUGH_DATA);
     this->request_counts[static_cast<Service>(service)]++;
+    if (this->refused.contains(static_cast<Service>(service)))
+        return reply(service, SERVICE_NOT_SUPPORTED);
 
     if (std::ranges::equal(path_bytes, IDENTITY)) {
         if (service != GET_ATTRIBUTES_ALL) return reply(service, SERVICE_NOT_SUPPORTED);

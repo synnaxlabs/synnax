@@ -71,6 +71,33 @@ var _ = Describe("Part", func() {
 		Expect(string(MustSucceed(json.Marshal(packed)))).To(Equal(list))
 	})
 
+	It("Should name the field that holds the version of a part", func() {
+		Expect(part.VersionField()).To(Equal("calculation_version"))
+	})
+
+	It("Should join the texts that a list file gave for one entry", func() {
+		Expect(part.JoinText(channel, calculation)).To(Equal(both))
+	})
+
+	DescribeTable("Should refuse to join a text that is no file",
+		func(record, held string) {
+			Expect(part.JoinText(record, held)).Error().
+				To(MatchError(ContainSubstring("unexpected EOF")))
+		},
+		Entry("of the record", `{"name":`, calculation),
+		Entry("of the part", channel, `{"name":`),
+	)
+
+	DescribeTable("Outside", func(field string, outside bool) {
+		Expect(part.Outside(field)).To(Equal(outside))
+	},
+		Entry("the version", "version", true),
+		Entry("the type", "type", true),
+		Entry("the name", "name", true),
+		Entry("a shared field", "data_type", true),
+		Entry("a field of the part", "expression", false),
+	)
+
 	Describe("In a list file", func() {
 		format := imex.Format{List: "channels", Part: &part}
 		read := func(text string) imex.Envelope {

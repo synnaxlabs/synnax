@@ -1,0 +1,25 @@
+{
+  "version": 4,
+  "type": "modbus_write",
+  "name": "modbus write",
+  "auto_start": true,
+  "channels": [
+    {
+      "type": "coil",
+      "key": "ch-mb-coil-out",
+      "name": "fixture_mb_coil_output",
+      "disabled": false,
+      "channel": "plant_1",
+      "address": 2001
+    },
+    {
+      "type": "holding_register",
+      "key": "ch-mb-holding-out",
+      "name": "fixture_mb_holding_register_output",
+      "disabled": true,
+      "channel": "plant_2",
+      "address": 2002,
+      "data_type": "uint32"
+    }
+  ]
+}

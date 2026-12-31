@@ -161,9 +161,9 @@ describe("Tank shape and heads form", () => {
     const list = screen.getByRole("option", { name: "Skirt" }).parentElement;
     expect(list?.contains(none)).toBe(false);
     expect(none.querySelector("svg")).not.toBeNull();
-    expect(none.previousElementSibling?.classList.contains("lyra-menu__divider")).toBe(
-      true,
-    );
+    expect(
+      none.previousElementSibling?.classList.contains("lyra-select__divider"),
+    ).toBe(true);
   });
 
   it.each([

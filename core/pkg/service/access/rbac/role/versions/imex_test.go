@@ -40,7 +40,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 	It("Should decode an export with no key and the name of the file", func(
 		ctx SpecContext,
 	) {
-		got := MustSucceed(versions.DecodeImExEnvelope(ctx, read(0, fields)))
+		got := MustSucceed(versions.DecodeImExEnvelope(ctx, read(1, fields)))
 		Expect(got.Key).To(Equal(uuid.Nil()))
 		Expect(got.Name).To(Equal("Main"))
 		Expect(got.Description).To(Equal("Runs a shift"))

@@ -1,0 +1,26 @@
+{
+  "version": 0,
+  "type": "udp_read",
+  "name": "udp read",
+  "auto_start": false,
+  "data_saving_disabled": false,
+  "entries": [
+    {
+      "key": "meter",
+      "disabled": false,
+      "icd": "Flow meter",
+      "messages": [
+        {
+          "message": "846ea9bc-0a5e-482b-8184-7c4a0d79a733",
+          "bindings": [
+            {
+              "field": "a7138471-caf8-4073-a60e-2b3144cb3855",
+              "channel": "Plant.flow"
+            }
+          ]
+        }
+      ],
+      "requests": []
+    }
+  ]
+}

@@ -22,7 +22,7 @@
     margin: 0 auto;
     padding: 7rem 7rem 12rem;
 
-    & > * + * {
+    & > :where(:not(:first-child)) {
         margin-top: 6rem;
     }
 }

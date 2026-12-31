@@ -104,6 +104,22 @@ var _ = Describe("Ref", func() {
 		)
 	})
 
+	DescribeTable(
+		"IsUse",
+		func(f resolution.Field, use bool) {
+			Expect(ref.IsUse(f)).To(Equal(use))
+		},
+		Entry(
+			"Should report a reference of kind use",
+			field(expr("kind", "use")),
+			true,
+		),
+		Entry("Should not report a reference of another kind",
+			field(expr("kind", "parent")), false),
+		Entry("Should not report a reference with no kind",
+			field(expr("on_delete", "detach")), false),
+	)
+
 	Describe("EnumDirections", func() {
 		It("Should read the direction that each value of the enum names", func() {
 			Expect(MustSucceed(ref.EnumDirections(enum(true, "write", "read")))).

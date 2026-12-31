@@ -74,7 +74,7 @@ jobs:
           'duplication-')
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/jscpd-cli" \
-            jscpd@5.4.1
+            jscpd@5.4.3
           "$RUNNER_TEMP/jscpd-cli/node_modules/.bin/jscpd" \
             --config .github/agents/nightly/jscpd.json --output "$RUNNER_TEMP/jscpd" .
 

@@ -75,6 +75,26 @@ const remainder = <T extends TimeStamp | TimeSpan>(
   return (value instanceof TimeStamp ? new TimeStamp(v) : new TimeSpan(v)) as T;
 };
 
+// The class passes itself: the build emits `let TimeStamp = class TimeStamp`, and the
+// outer name has no value yet while the static fields are built.
+const createTimeStampZ = (Class: typeof TimeStamp) =>
+  z.union([
+    z.instanceof(Class),
+    z.object({ value: z.bigint() }).transform((v) => new TimeStamp(v.value)),
+    z
+      .string()
+      .regex(NANOSECONDS_RE)
+      .transform((n) => new TimeStamp(BigInt(n))),
+    z.number().transform((n) => new TimeStamp(n)),
+    z.bigint().transform((n) => new TimeStamp(n)),
+    z.date().transform((d) => new TimeStamp(d)),
+    z.custom<TimeSpan>((v) => v instanceof TimeSpan).transform((v) => new TimeStamp(v)),
+    dateComponentsZ.transform((v) => new TimeStamp(v)),
+  ]);
+type TimeStampZSchema = ReturnType<typeof createTimeStampZ>;
+/** TimeStampZ is the type of {@link timeStampZ}. */
+export interface TimeStampZ extends TimeStampZSchema {}
+
 /**
  * A UTC timestamp with nanosecond precision, stored as an int64.
  *
@@ -156,12 +176,19 @@ export class TimeStamp
     return milliseconds ? iso.slice(11, 23) : iso.slice(11, 19);
   }
 
-  private dateString(timeZone: TimeZone): string {
+  private yearIn(timeZone: TimeZone): number {
+    return timeZone === "UTC" ? this.year : this.localYear;
+  }
+
+  private dateString(timeZone: TimeZone, now?: CrudeTimeStamp): string {
     const date = this.date();
     const zone = timeZone === "UTC" ? "UTC" : undefined;
     const month = date.toLocaleString("default", { month: "short", timeZone: zone });
     const day = date.toLocaleString("default", { day: "numeric", timeZone: zone });
-    return `${month} ${day}`;
+    const text = `${month} ${day}`;
+    if (now == null) return text;
+    const year = this.yearIn(timeZone);
+    return year === new TimeStamp(now).yearIn(timeZone) ? text : `${text}, ${year}`;
   }
 
   /** @returns The UTC offset for the time zone of the machine. */
@@ -453,10 +480,17 @@ export class TimeStamp
     return this.withSubMillisecond(d);
   }
 
-  /** @returns the timestamp formatted per format, defaulting to ISO in UTC. */
+  /**
+   * @param now - Adds the year to "date", "dateTime", and "preciseDate" when the
+   * timestamp is in another year than now.
+   * @returns the timestamp formatted per format, defaulting to ISO in UTC.
+   *
+   * @example ts.toString("dateTime", "local", now) // => "Dec 9, 2025 10:00:00"
+   */
   override toString(
     format: TimestampFormat = "ISO",
     timeZone: TimeZone = "UTC",
+    now?: CrudeTimeStamp,
   ): string {
     switch (format) {
       case "ISODate":
@@ -466,11 +500,11 @@ export class TimeStamp
       case "preciseTime":
         return this.timeString(true, timeZone);
       case "date":
-        return this.dateString(timeZone);
+        return this.dateString(timeZone, now);
       case "preciseDate":
-        return `${this.dateString(timeZone)} ${this.timeString(true, timeZone)}`;
+        return `${this.dateString(timeZone, now)} ${this.timeString(true, timeZone)}`;
       case "dateTime":
-        return `${this.dateString(timeZone)} ${this.timeString(false, timeZone)}`;
+        return `${this.dateString(timeZone, now)} ${this.timeString(false, timeZone)}`;
       default:
         return this.toISOString(timeZone);
     }
@@ -670,19 +704,7 @@ export class TimeStamp
   static readonly ZERO = new TimeStamp(0);
 
   /** A zod schema for validating timestamps */
-  static readonly z = z.union([
-    z.instanceof(TimeStamp),
-    z.object({ value: z.bigint() }).transform((v) => new TimeStamp(v.value)),
-    z
-      .string()
-      .regex(NANOSECONDS_RE)
-      .transform((n) => new TimeStamp(BigInt(n))),
-    z.number().transform((n) => new TimeStamp(n)),
-    z.bigint().transform((n) => new TimeStamp(n)),
-    z.date().transform((d) => new TimeStamp(d)),
-    z.custom<TimeSpan>((v) => v instanceof TimeSpan).transform((v) => new TimeStamp(v)),
-    dateComponentsZ.transform((v) => new TimeStamp(v)),
-  ]);
+  static readonly z: TimeStampZ = createTimeStampZ(TimeStamp);
 
   /**
    * @returns a positive number when a is after b, negative when before, 0 when equal.
@@ -691,6 +713,24 @@ export class TimeStamp
     return Number(a.valueOf() - b.valueOf());
   }
 }
+
+// The class passes itself for the same reason as in createTimeStampZ.
+const createTimeSpanZ = (Class: typeof TimeSpan) =>
+  z.union([
+    z.object({ value: z.bigint() }).transform((v) => new TimeSpan(v.value)),
+    z
+      .string()
+      .regex(NANOSECONDS_RE)
+      .transform((n) => new TimeSpan(BigInt(n))),
+    z.number().transform((n) => new TimeSpan(n)),
+    z.bigint().transform((n) => new TimeSpan(n)),
+    z.instanceof(Class),
+    z.instanceof(TimeStamp).transform((t) => new TimeSpan(t)),
+    z.custom<Rate>((r) => r instanceof Rate).transform((r) => new TimeSpan(r)),
+  ]);
+type TimeSpanZSchema = ReturnType<typeof createTimeSpanZ>;
+/** TimeSpanZ is the type of {@link timeSpanZ}. */
+export interface TimeSpanZ extends TimeSpanZSchema {}
 
 /** TimeSpan represents a nanosecond precision duration. */
 export class TimeSpan
@@ -1003,18 +1043,7 @@ export class TimeSpan
   static readonly ZERO = new TimeSpan(0);
 
   /** A zod schema for validating and transforming time spans */
-  static readonly z = z.union([
-    z.object({ value: z.bigint() }).transform((v) => new TimeSpan(v.value)),
-    z
-      .string()
-      .regex(NANOSECONDS_RE)
-      .transform((n) => new TimeSpan(BigInt(n))),
-    z.number().transform((n) => new TimeSpan(n)),
-    z.bigint().transform((n) => new TimeSpan(n)),
-    z.instanceof(TimeSpan),
-    z.instanceof(TimeStamp).transform((t) => new TimeSpan(t)),
-    z.custom<Rate>((r) => r instanceof Rate).transform((r) => new TimeSpan(r)),
-  ]);
+  static readonly z: TimeSpanZ = createTimeSpanZ(TimeSpan);
 }
 
 const UNIT_NAMES: [TimeSpan, string[]][] = [
@@ -1395,12 +1424,7 @@ export const numericTimeRangeZ = z.object({
  */
 export interface NumericTimeRange extends z.infer<typeof numericTimeRangeZ> {}
 
-/**
- * Parses a number of nanoseconds, a decimal string, a bigint, or a TimeSpan into a
- * number of nanoseconds. A span above 2^53 ns (about 104 days) rounds to the nearest
- * number.
- */
-export const numericTimeSpanZ = z.union([
+const numericTimeSpanZSchema = z.union([
   z.number(),
   // Go marshals telem int64s as decimal strings in JSON.
   z.string().transform(Number),
@@ -1409,6 +1433,16 @@ export const numericTimeSpanZ = z.union([
   // structuredClone turns a TimeSpan into a plain {value: bigint}.
   z.object({ value: z.bigint() }).transform((v) => Number(v.value)),
 ]);
+type NumericTimeSpanZSchema = typeof numericTimeSpanZSchema;
+/** NumericTimeSpanZ is the type of {@link numericTimeSpanZ}. */
+export interface NumericTimeSpanZ extends NumericTimeSpanZSchema {}
+
+/**
+ * Parses a number of nanoseconds, a decimal string, a bigint, or a TimeSpan into a
+ * number of nanoseconds. A span above 2^53 ns (about 104 days) rounds to the nearest
+ * number.
+ */
+export const numericTimeSpanZ: NumericTimeSpanZ = numericTimeSpanZSchema;
 
 /**
  * A time span backed by a number instead of a TimeSpan/BigInt. Involves a loss of

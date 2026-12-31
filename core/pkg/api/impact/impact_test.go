@@ -195,11 +195,11 @@ var _ = Describe("Routes", Ordered, func() {
 			return nil, since, nil
 		}}
 		tr := MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
-			Channel:  layer.Channel,
-			Group:    layer.Group,
-			Cleanup:  layer.Cleanup,
-			RecordOf: layer.TaskHolders.RecordOf,
-			DB:       db,
+			Channel:   layer.Channel,
+			Group:     layer.Group,
+			Retention: layer.Retention,
+			RecordOf:  layer.TaskHolders.RecordOf,
+			DB:        db,
 			TextHolders: map[resource.Type]tree.TextHolder{
 				resource.TypeArc:     holder,
 				resource.TypeChannel: holder,
@@ -212,6 +212,7 @@ var _ = Describe("Routes", Ordered, func() {
 			Channel:  layer.Channel,
 			Resource: layer.Resource,
 			ImEx:     layer.ImEx,
+			Applier:  layer.Applier,
 		}))
 		planned := make(chan error, 1)
 		armed.Store(true)

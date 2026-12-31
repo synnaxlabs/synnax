@@ -26,7 +26,7 @@ Cesium. Look at:
 - **Gorp tables**: each `versions/` tree, `migrate.go`, `migrate.gen.go`, the entry
   types, their key types, and table names. Also look at migrations that read data that
   another service writes, and at migrations that run in the composition pass.
-- **Cesium**: `cesium/internal/meta`, `cesium/internal/migrate`, and the on-disk layout
+- **Cesium**: `cesium/internal/meta`, `cesium/internal/convert`, and the on-disk layout
   of the domain and index files.
 - **KV**: key prefixes and the encoded values.
 - **Core and Driver config**: CLI flags, environment variables, config files, and the

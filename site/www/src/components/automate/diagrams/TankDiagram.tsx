@@ -181,89 +181,91 @@ export const TankDiagram = ({
           className={ventActive ? "flow-line" : ""}
         />
       </g>
-      {authorityVisible && (
-        <g transform="translate(278, -2)">
-          <rect
-            x="0"
-            y="0"
-            width="64"
-            height="20"
-            rx="2"
-            fill="var(--pluto-gray-l2)"
-            stroke="var(--pluto-gray-l4)"
-            strokeWidth="1"
-          />
-          <rect
-            x="0"
-            y="0"
-            width={(state.authority / 255) * 64}
-            height="20"
-            rx="2"
-            fill={isEmergency ? COLOR_EMERGENCY : COLOR_ACTIVE}
-            opacity="0.25"
-            className="authority-fill"
-          />
-          <text
-            x="32"
-            y="10"
-            textAnchor="middle"
-            dominantBaseline="central"
-            className="diagram-badge-sm"
-            style={{ fill: "var(--pluto-gray-l9)" }}
-          >
-            auth {state.authority}
-          </text>
-        </g>
-      )}
+      <g className="diagram-badges">
+        {authorityVisible && (
+          <g transform="translate(278, -2)">
+            <rect
+              x="0"
+              y="0"
+              width="64"
+              height="20"
+              rx="2"
+              fill="var(--pluto-gray-l2)"
+              stroke="var(--pluto-gray-l4)"
+              strokeWidth="1"
+            />
+            <rect
+              x="0"
+              y="0"
+              width={(state.authority / 255) * 64}
+              height="20"
+              rx="2"
+              fill={isEmergency ? COLOR_EMERGENCY : COLOR_ACTIVE}
+              opacity="0.25"
+              className="authority-fill"
+            />
+            <text
+              x="32"
+              y="10"
+              textAnchor="middle"
+              dominantBaseline="central"
+              className="diagram-badge-sm"
+              style={{ fill: "var(--pluto-gray-l9)" }}
+            >
+              auth {state.authority}
+            </text>
+          </g>
+        )}
 
-      <rect
-        x="348"
-        y="-2"
-        width="64"
-        height="20"
-        rx="2"
-        fill={isEmergency ? COLOR_EMERGENCY : "var(--pluto-gray-l2)"}
-        fillOpacity={isEmergency ? 0.15 : 1}
-        stroke={isEmergency ? COLOR_EMERGENCY : "var(--pluto-gray-l4)"}
-        strokeWidth="1"
-        className={isEmergency ? "emergency-border" : ""}
-      />
-      <text
-        x="380"
-        y="8"
-        textAnchor="middle"
-        dominantBaseline="central"
-        className="diagram-badge-sm"
-        style={{ fill: isEmergency ? COLOR_EMERGENCY : "var(--pluto-gray-l9)" }}
-      >
-        {state.stage}
-      </text>
+        <rect
+          x="348"
+          y="-2"
+          width="64"
+          height="20"
+          rx="2"
+          fill={isEmergency ? COLOR_EMERGENCY : "var(--pluto-gray-l2)"}
+          fillOpacity={isEmergency ? 0.15 : 1}
+          stroke={isEmergency ? COLOR_EMERGENCY : "var(--pluto-gray-l4)"}
+          strokeWidth="1"
+          className={isEmergency ? "emergency-border" : ""}
+        />
+        <text
+          x="380"
+          y="8"
+          textAnchor="middle"
+          dominantBaseline="central"
+          className="diagram-badge-sm"
+          style={{ fill: isEmergency ? COLOR_EMERGENCY : "var(--pluto-gray-l9)" }}
+        >
+          {state.stage}
+        </text>
 
-      {state.stage === "safed" && (
-        <g transform="translate(348, 22)">
-          <rect
-            x="0"
-            y="0"
-            width="64"
-            height="20"
-            rx="2"
-            fill="var(--pluto-secondary-z)"
-            fillOpacity="0.15"
-            stroke="var(--pluto-secondary-z)"
-            strokeWidth="1"
-          />
-          <text
-            x="32"
-            y="10"
-            textAnchor="middle"
-            dominantBaseline="central"
-            className="diagram-badge-sm"
-            style={{ fill: "var(--pluto-secondary-z)" }}
-          >
-            SAFE
-          </text>
-        </g>
-      )}
+        {state.stage === "safed" && (
+          <g transform="translate(348, 22)">
+            <rect
+              x="0"
+              y="0"
+              width="64"
+              height="20"
+              rx="2"
+              fill="var(--pluto-secondary-z)"
+              fillOpacity="0.15"
+              stroke="var(--pluto-secondary-z)"
+              strokeWidth="1"
+            />
+            <text
+              x="32"
+              y="10"
+              textAnchor="middle"
+              dominantBaseline="central"
+              className="diagram-badge-sm"
+              style={{ fill: "var(--pluto-secondary-z)" }}
+            >
+              SAFE
+            </text>
+          </g>
+        )}
+      </g>
     </svg>
   );
 };

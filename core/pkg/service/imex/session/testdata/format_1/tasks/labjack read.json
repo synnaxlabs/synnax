@@ -1,0 +1,44 @@
+{
+  "version": 4,
+  "type": "labjack_read",
+  "name": "labjack read",
+  "auto_start": true,
+  "data_saving_disabled": true,
+  "sample_rate": 876.5,
+  "stream_rate": 87.5,
+  "channels": [
+    {
+      "type": "analog",
+      "key": "ch-lj-ai",
+      "name": "fixture_lj_ain2",
+      "disabled": false,
+      "channel": "plant_1",
+      "port": "AIN2",
+      "range": 10,
+      "neg_chan": 3,
+      "scale": "plant_1"
+    },
+    {
+      "type": "digital",
+      "key": "ch-lj-di",
+      "name": "fixture_lj_dio6",
+      "disabled": false,
+      "channel": "plant_2",
+      "port": "DIO6"
+    },
+    {
+      "type": "thermocouple",
+      "key": "ch-lj-tc",
+      "name": "fixture_lj_tc",
+      "disabled": true,
+      "channel": "plant_3",
+      "port": "AIN4",
+      "thermocouple_type": "E",
+      "neg_chan": 5,
+      "cjc_source": "TEMPERATURE_AIR_K",
+      "cjc_slope": 1.125,
+      "cjc_offset": -0.25,
+      "units": "F"
+    }
+  ]
+}

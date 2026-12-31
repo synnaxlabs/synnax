@@ -1,0 +1,19 @@
+{
+  "version": 0,
+  "type": "scale",
+  "name": "plant_2",
+  "raw_unit": "g",
+  "scaled_unit": "accel-custom",
+  "curve": {
+    "type": "map",
+    "raw": {
+      "lower": -5.5,
+      "upper": 5.5
+    },
+    "scaled": {
+      "lower": -100.5,
+      "upper": 100.5
+    }
+  },
+  "serial_number": ""
+}

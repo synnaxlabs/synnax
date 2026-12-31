@@ -66,7 +66,7 @@ type Moves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]] struct {
 	SetName func(name string) A
 	// Resource is the resource type of an entry.
 	Resource resource.Type
-	// The fields below are read only by DescribeAppliedMoves and DescribeTieredMoves.
+	// The fields below are read only by DescribeAppliedMoves.
 	//
 	// HasGroup reads the entries with the given keys that sit in a group when grouped
 	// is true, and the entries that do not when it is false.
@@ -88,7 +88,7 @@ type Moves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]] struct {
 		top *resource.ID,
 	) error
 	// NewInGroup returns an entry with the given name in the group g and the project p,
-	// where p is nil for a Core-wide entry. Only DescribeTieredMoves reads it.
+	// where p is nil for a global entry.
 	NewInGroup func(name string, g group.Key, p *project.Key) E
 	// RemoveGroup is the action that moves an entry out of its group.
 	RemoveGroup A
@@ -121,7 +121,7 @@ func (m Moves[K, E, A, W]) keepAppliedGroup(ctx context.Context) {
 		groups[i] = group.Group{
 			Name:   fmt.Sprintf("Concurrent %d", i),
 			Parent: new(project.ResourceID(m.Project)),
-			Scope:  m.groupScope(),
+			Scope:  group.ScopeOf(m.Resource),
 		}
 		m.createTempGroup(ctx, &groups[i])
 	}
@@ -175,7 +175,7 @@ func (m Moves[K, E, A, W]) keepProjectOfGroup(ctx context.Context) {
 		groups[i] = group.Group{
 			Name:   "destination",
 			Parent: new(project.ResourceID(p)),
-			Scope:  m.groupScope(),
+			Scope:  group.ScopeOf(m.Resource),
 		}
 		m.createTempGroup(ctx, &groups[i])
 	}
@@ -215,14 +215,6 @@ func (m Moves[K, E, A, W]) keepProjectOfGroup(ctx context.Context) {
 		}
 	})
 	wg.Wait()
-}
-
-// groupScope returns the scope of a group that can hold an entry.
-func (m Moves[K, E, A, W]) groupScope() resource.Type {
-	if group.Tiered(m.Resource) {
-		return m.Resource
-	}
-	return resource.TypeProject
 }
 
 // createTempGroup creates g and deletes it when the spec ends.

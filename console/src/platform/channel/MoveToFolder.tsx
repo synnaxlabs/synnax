@@ -9,15 +9,15 @@
 
 import "@/platform/channel/MoveToFolder.css";
 
-import { type channel, group, type project } from "@synnaxlabs/client";
+import { type channel, group } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Flux, Group, Project, Synnax } from "@synnaxlabs/pluto";
-import { type ReactElement, useSyncExternalStore } from "react";
+import { Access, Flux, Group } from "@synnaxlabs/pluto";
+import type { ReactElement } from "react";
 
+import { FolderHolder, type FolderHolderProps } from "@/platform/channel/FolderHolder";
 import { BY_NAME, FOLDERS } from "@/platform/channel/folders";
 import { useCreateFolder } from "@/platform/channel/useCreateFolder";
 import { useMoveToFolder } from "@/platform/channel/useMoveToFolder";
@@ -25,47 +25,11 @@ import { CSS } from "@/platform/css";
 
 const NONE = "none";
 
-const GLOBAL = "global";
-
 // A move ends the task, so a pick closes the whole menu.
 const CLOSES = { propagateClick: true, [Menu.CLOSES_ATTRIBUTE]: true };
 
-/** @returns the project that holds the folder, "global", or null while it loads. */
-const useHolder = (folder: group.Group): project.Key | typeof GLOBAL | null => {
-  const client = Synnax.use();
-  const subscribe = (onChange: () => void) =>
-    client?.groups.onAncestorsChange(folder.key, onChange) ?? (() => {});
-  return useSyncExternalStore(subscribe, () => {
-    const ancestors = client?.groups.getCachedAncestors(folder.key);
-    if (ancestors == null) return null;
-    const { parent } = ancestors.at(-1) ?? folder;
-    return parent?.type === "project" ? parent.key : GLOBAL;
-  });
-};
-
-interface HolderProps {
-  folder: group.Group;
-  home?: project.Key;
-}
-
-/** Names the project of a folder when a move there changes the project. */
-const Holder = ({ folder, home }: HolderProps): ReactElement | null => {
-  const holder = useHolder(folder);
-  const stays = holder == null || holder === (home ?? GLOBAL);
-  const { data } = Project.useResult(
-    stays || holder === GLOBAL ? null : { key: holder },
-  );
-  const name = holder === GLOBAL ? "Global" : data?.name;
-  if (stays || name == null) return null;
-  return (
-    <Text.Text level="small" color={9} className={CSS.BE("move-to-folder", "holder")}>
-      {name}
-    </Text.Text>
-  );
-};
-
 interface ItemProps
-  extends List.ItemRenderProps<group.Key>, Pick<HolderProps, "home"> {}
+  extends List.ItemRenderProps<group.Key>, Pick<FolderHolderProps, "home"> {}
 
 const Item = ({ home, ...props }: ItemProps): ReactElement | null => {
   const folder = List.useItem<group.Key, group.Group>(props.itemKey);
@@ -74,7 +38,7 @@ const Item = ({ home, ...props }: ItemProps): ReactElement | null => {
     <Group.ListItem
       {...props}
       {...CLOSES}
-      endContent={<Holder folder={folder} home={home} />}
+      endContent={<FolderHolder folder={folder} home={home} />}
     />
   );
 };
@@ -146,7 +110,6 @@ export const MoveToFolder = ({ channels }: MoveToFolderProps): ReactElement => {
             }
             footer={
               <>
-                <Menu.Divider />
                 {canCreate && (
                   <Select.CreateItem<group.Key, group.Group>
                     resourceName="folder"

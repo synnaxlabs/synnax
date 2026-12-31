@@ -29,7 +29,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/defaults"
@@ -78,12 +77,6 @@ var _ = Describe("DeleteHandler", Ordered, func() {
 			Where(project.MatchKeys(proj.Key)).
 			Exists(ctx, db))
 	}
-	taskExists := func(ctx SpecContext, key task.Key) bool {
-		GinkgoHelper()
-		return MustSucceed(layer.Task.NewRetrieve().
-			Where(task.MatchKeys(key)).
-			Exists(ctx, db))
-	}
 	// createRunning creates a running task in the project.
 	createRunning := func(ctx SpecContext) task.Task {
 		GinkgoHelper()
@@ -117,24 +110,6 @@ var _ = Describe("DeleteHandler", Ordered, func() {
 			resource.ID{Type: resource.TypeStatus},
 		)
 		grant(ctx, access.ActionUpdate, t.Rack.ResourceID())
-	}
-	// expectStop expects a stop command for t while t still exists, then runs then. The
-	// returned channel closes once it has.
-	expectStop := func(ctx SpecContext, t task.Task, then func()) <-chan struct{} {
-		GinkgoHelper()
-		commands := streamCommands(ctx, layer)
-		driver := make(chan struct{})
-		go func() {
-			defer GinkgoRecover()
-			defer close(driver)
-			var cmd task.Command
-			Eventually(commands).Should(Receive(&cmd))
-			Expect(cmd.Task).To(Equal(t.Key))
-			Expect(cmd.Type).To(Equal("stop"))
-			Expect(taskExists(ctx, t.Key)).To(BeTrue())
-			then()
-		}()
-		return driver
 	}
 
 	It("Should refuse the delete without delete on the project", func(
@@ -173,19 +148,12 @@ var _ = Describe("DeleteHandler", Ordered, func() {
 	) {
 		t := createRunning(ctx)
 		grantDelete(ctx, t)
-		driver := expectStop(ctx, t, func() {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Status.NewWriter(tx).Set(ctx, &task.Status{
-					Owner:   new(t.ResourceID()),
-					Variant: status.VariantSuccess,
-					Message: "Stopped task",
-					Time:    telem.Now(),
-				})
-			})).To(Succeed())
+		driver := expectStop(ctx, db, layer, t, func() {
+			reportStopped(ctx, db, layer, t)
 		})
 		MustSucceed(deleteAs(ctx))
 		Eventually(driver).Should(BeClosed())
-		Expect(taskExists(ctx, t.Key)).To(BeFalse())
+		Expect(taskExists(ctx, db, layer, t.Key)).To(BeFalse())
 		Expect(projectExists(ctx)).To(BeFalse())
 	})
 
@@ -196,10 +164,10 @@ var _ = Describe("DeleteHandler", Ordered, func() {
 		grantDelete(ctx, t)
 		canceled, cancel := context.WithCancel(ctx)
 		defer cancel()
-		driver := expectStop(ctx, t, cancel)
+		driver := expectStop(ctx, db, layer, t, cancel)
 		Expect(deleteAs(canceled)).Error().To(MatchError(context.Canceled))
 		Eventually(driver).Should(BeClosed())
-		Expect(taskExists(ctx, t.Key)).To(BeTrue())
+		Expect(taskExists(ctx, db, layer, t.Key)).To(BeTrue())
 		Expect(projectExists(ctx)).To(BeTrue())
 	})
 
@@ -220,7 +188,7 @@ var _ = Describe("DeleteHandler", Ordered, func() {
 		Expect(deleteAs(ctx)).Error().
 			To(Denied(u, access.ActionDelete, t.ResourceID()))
 		Consistently(commands).WithTimeout(500 * time.Millisecond).ShouldNot(Receive())
-		Expect(taskExists(ctx, t.Key)).To(BeTrue())
+		Expect(taskExists(ctx, db, layer, t.Key)).To(BeTrue())
 		Expect(projectExists(ctx)).To(BeTrue())
 	})
 })

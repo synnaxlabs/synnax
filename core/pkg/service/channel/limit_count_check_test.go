@@ -77,6 +77,18 @@ var _ = Describe("Channel limit count", func() {
 			Expect(create(ctx, &next)).To(limitExceeded)
 		})
 
+	It("Should count a channel that the transaction created before, and free its "+
+		"place when the transaction does not commit", func(ctx SpecContext) {
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			w := chSvc.NewWriter(tx)
+			first, second := newStored(), newStored()
+			Expect(w.Create(ctx, &first)).To(Succeed())
+			return w.Create(ctx, &second)
+		})).To(limitExceeded)
+		next := newStored()
+		Expect(create(ctx, &next)).To(Succeed())
+	})
+
 	It("Should keep counting a stored channel when a writer that holds it refuses its "+
 		"delete", func(ctx SpecContext) {
 		stored, next := newStored(), newStored()

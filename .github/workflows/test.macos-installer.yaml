@@ -97,7 +97,7 @@ jobs:
           TOOL: ${{ runner.temp }}/tool
         run: |
           package=github.com/synnaxlabs/synnax/pkg/version
-          contents="$TOOL/files/Synnax Core.app/Contents"
+          contents="$TOOL/files/Synnax Core Manager.app/Contents"
           mkdir "$TOOL/files"
           tar -xzf "$TOOL/manager.tar.gz" -C "$TOOL/files"
           for version in "$OLD" "$NEW"; do
@@ -106,7 +106,7 @@ jobs:
               "$contents/Info.plist"
             grep -F "<string>$version</string>" "$contents/Info.plist"
             tar -czf pkg/manager/assets/manager.tar.gz -C "$TOOL/files" \
-              "Synnax Core.app"
+              "Synnax Core Manager.app"
             ./go.sh build -ldflags="-w -s -X $package.version=$version" \
               -o "$OUT/synnax-v$version" .
           done

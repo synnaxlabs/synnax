@@ -121,7 +121,7 @@ export const useDrop = ({
   hits,
   onDrop,
   onSelectionChange,
-}: UseDropParams): Haul.UseDropReturn => {
+}: UseDropParams): Haul.UseDropTargetReturn => {
   const read = useRead();
   const addNode = useAddNode();
   const dropChannels = useDropChannels({ onSelectionChange });
@@ -150,12 +150,16 @@ export const useDrop = ({
     onDrop();
     return dropped;
   };
+  const dragging = Haul.useDraggingState();
   // In view mode, a drop could rebind the channel of a symbol that runs hardware.
-  return Haul.useDropTarget({
+  const props = Haul.useDropTarget({
     type: "Schematic",
     key: Scope.use(),
     canDrop: (props) =>
       editable && (canDropHaulItem(props) || Channel.canDropHaulItem(props)),
     onDrop: handleDrop,
   });
+  if (!canDropHaulItem(dragging)) return props;
+  // A symbol drags as its own drawing, which already shows where the drop places it.
+  return { ...props, "data-droppable": undefined, "data-drag-over": undefined };
 };

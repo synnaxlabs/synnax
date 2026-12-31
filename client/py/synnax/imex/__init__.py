@@ -8,8 +8,11 @@
 #  included in the file licenses/APL.txt.
 
 from synnax.imex.client import Client, Encoding
+from synnax.imex.types_gen import ExportedFiles, UnnamedLink
 
 __all__ = [
     "Client",
     "Encoding",
+    "ExportedFiles",
+    "UnnamedLink",
 ]

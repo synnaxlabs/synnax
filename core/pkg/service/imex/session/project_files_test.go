@@ -33,11 +33,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
+	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -239,6 +241,61 @@ var _ = Describe("Project files", func() {
 			Entry("when it does not exist yet", "", `"raw":{"channel":0}`),
 		)
 
+		Describe("Alerts", func() {
+			setStatus := func(ctx SpecContext, to core) {
+				GinkgoHelper()
+				to.write(ctx, func(tx gorp.Tx) error {
+					return to.Status.NewWriter(tx).Set(ctx, &status.Status[any]{
+						Key:     "fridge",
+						Name:    "Fridge pump",
+						Variant: status.VariantSuccess,
+						Time:    telem.Now(),
+					})
+				})
+			}
+			var files []session.TreeFile
+			BeforeEach(func(ctx SpecContext) {
+				setStatus(ctx, c)
+				t := task.Task{
+					Name: "Alerts",
+					Type: pagerduty.AlertTaskType,
+					Config: msgpack.EncodedJSON{"alerts": []any{map[string]any{
+						"key": "a1", "status": "fridge",
+					}}},
+				}
+				c.write(ctx, func(tx gorp.Tx) error {
+					return c.Task.NewWriter(tx).Create(ctx, &t)
+				})
+				files = c.files(ctx, resource.ID{}, nil, resource.TypeTask)
+			})
+
+			It("Should keep the key of the status that an alert watches", func(
+				ctx SpecContext,
+			) {
+				Expect(texts(files)).To(HaveKeyWithValue(
+					"tasks/alerts.json", ContainSubstring(`"status":"fridge"`),
+				))
+				Expect(files[0].Unnamed).To(BeEmpty())
+
+				next := openCore(ctx)
+				setStatus(ctx, next)
+				next.apply(ctx, files, resource.ID{}, resource.TypeTask)
+				Expect(texts(next.files(ctx, resource.ID{}, nil, resource.TypeTask))).
+					To(Equal(texts(files)))
+			})
+
+			It("Should clear a status that the Core does not have", func(
+				ctx SpecContext,
+			) {
+				next := openCore(ctx)
+				next.apply(ctx, files, resource.ID{}, resource.TypeTask)
+				Expect(texts(next.files(ctx, resource.ID{}, nil, resource.TypeTask))).
+					To(HaveKeyWithValue(
+						"tasks/alerts.json", ContainSubstring(`"status":""`),
+					))
+			})
+		})
+
 		It("Should have no file for the task of an Arc", func(ctx SpecContext) {
 			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 				Name: "interlock", Source: arc.Source{Variant: arc.TextSource{}},
@@ -299,7 +356,7 @@ var _ = Describe("Project files", func() {
 				opts := imex.ImportOptions{
 					Filename: path.Base(f.Path),
 					Parent:   owner,
-					Rack:     coreRack.ResourceID(),
+					Rack:     embeddedRack.ResourceID(),
 				}
 				to.write(ctx, func(tx gorp.Tx) error {
 					if at := path.Dir(f.Path); path.Base(at) != "arc" {
@@ -349,7 +406,7 @@ var _ = Describe("Project files", func() {
 			}}})
 			c.write(ctx, func(tx gorp.Tx) error {
 				_, err := c.Arc.NewWriter(tx).UpdateTask(ctx, key, arc.TaskUpdate{
-					Rack: new(coreRack), AutoStart: new(true),
+					Rack: new(embeddedRack), AutoStart: new(true),
 				})
 				return err
 			})
@@ -414,7 +471,7 @@ var _ = Describe("Project files", func() {
 			tokens := []string{
 				token(source, imex.ImportOptions{}),
 				token("x := 2\n", imex.ImportOptions{}),
-				token(source, imex.ImportOptions{Rack: coreRack.ResourceID()}),
+				token(source, imex.ImportOptions{Rack: embeddedRack.ResourceID()}),
 				token(source, imex.ImportOptions{Directory: feed}),
 			}
 			Expect(token(source, imex.ImportOptions{})).To(Equal(tokens[0]))
@@ -550,6 +607,7 @@ var _ = Describe("Project files", func() {
 				Record: panel.ResourceID(p.Key),
 				Path:   []string{"root", "first", "tabs", "0", "resource"},
 				Target: rng,
+				Name:   "Fill 1",
 			}}))
 		})
 
@@ -576,7 +634,11 @@ var _ = Describe("Project files", func() {
 			p.Project = &proj.Key
 			files := c.files(ctx, proj.ResourceID(), nil, resource.TypePanel)
 			Expect(files[0].Unnamed).To(ConsistOf(
-				HaveField("Target", bench), HaveField("Target", pressure),
+				SatisfyAll(HaveField("Target", bench), HaveField("Name", "Bench")),
+				SatisfyAll(
+					HaveField("Target", pressure),
+					HaveField("Name", "Pressure"),
+				),
 			))
 			c.apply(ctx, files, proj.ResourceID(), resource.TypePanel)
 			Expect(stored(ctx, p.Key)).To(Equal(p))
@@ -812,6 +874,7 @@ var _ = Describe("Project files", func() {
 				Record: moved.ResourceID(),
 				Path:   []string{"nodes", "0", "config", "page"},
 				Target: bench.ResourceID(),
+				Name:   "Bench",
 			}}))
 			c.apply(ctx, files, proj.ResourceID(), resource.TypeSchematic)
 			Expect(pages(ctx, c, "Overview")).
@@ -895,11 +958,21 @@ var _ = Describe("Project files", func() {
 		}
 
 		ambient := createChannel(ctx, c, "ambient", nil)
+		weather := c.createGroup(ctx, group.Group{
+			Name: "Weather", Scope: resource.TypeProject,
+		})
 		c.write(ctx, func(tx gorp.Tx) error {
-			return create(ctx, tx, nil, nil, ambient, ref)
+			if err := create(ctx, tx, nil, nil, ambient, ref); err != nil {
+				return err
+			}
+			return create(ctx, tx, nil, &weather.Key, ambient, ref)
 		})
 		global := c.files(ctx, resource.ID{}, nil, typ)
-		Expect(paths(global)).To(HaveExactElements(folder + "/overview.json"))
+		Expect(paths(global)).To(ConsistOf(
+			folder+"/overview.json",
+			folder+"/weather/folder.json",
+			folder+"/weather/overview.json",
+		))
 		createChannel(ctx, next, "ambient", nil)
 		next.apply(ctx, global, resource.ID{}, typ)
 		Expect(texts(next.files(ctx, resource.ID{}, nil, typ))).

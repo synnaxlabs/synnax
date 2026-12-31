@@ -440,7 +440,7 @@ class DIChannel(BaseModel):
         key: Uniquely identifies the channel within the task.
         name: Is the human-readable channel name.
         disabled: Is true when the channel is excluded from acquisition.
-        channel: Is the Synnax channel that raw samples are written to.
+        channel: Is the Synnax channel that samples are written to.
         port: Is the physical port the channel reads from.
         device: Is the key of the device the channel belongs to, if any.
         line: Is the digital line within the port the channel reads from.
@@ -651,7 +651,7 @@ class BaseAIChannel(ScaledInput):
         key: Uniquely identifies the channel within the task.
         name: Is the human-readable channel name.
         disabled: Is true when the channel is excluded from acquisition.
-        channel: Is the Synnax channel that raw samples are written to.
+        channel: Is the Synnax channel that samples are written to.
         port: Is the physical port the channel reads from.
         device: Is the key of the device the channel belongs to, if any.
     """
@@ -675,7 +675,7 @@ class BaseCIChannel(ScaledInput):
         key: Uniquely identifies the channel within the task.
         name: Is the human-readable channel name.
         disabled: Is true when the channel is excluded from acquisition.
-        channel: Is the Synnax channel that raw samples are written to.
+        channel: Is the Synnax channel that samples are written to.
         port: Is the physical counter the channel uses.
         device: Is the key of the device the counter belongs to, if any.
     """

@@ -13,6 +13,8 @@ import (
 	"context"
 	"encoding/json/v2"
 	"maps"
+	"slices"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -689,6 +691,12 @@ var _ = Describe("Service", func() {
 		),
 		Entry("zero stream rate", 10.0, 0.0, "stream_rate: must be greater than 0"),
 		Entry(
+			"stream rate above the sample rate",
+			2.0,
+			5.0,
+			"stream_rate: must be less than or equal to the sample rate",
+		),
+		Entry(
 			"negative stream rate",
 			10.0,
 			-1.0,
@@ -727,17 +735,6 @@ var _ = Describe("Service", func() {
 		Entry("a disabled channel", true),
 	)
 
-	// The Console saves each field edit, so a draft can hold a stream rate above its
-	// sample rate. The Driver refuses it on start.
-	It("Should store a read config whose stream rate is above its sample rate",
-		func(ctx SpecContext) {
-			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
-				"sample_rate": 10.0,
-				"stream_rate": 20.0,
-			})).Error().ToNot(HaveOccurred())
-		},
-	)
-
 	It("Should bound an imported scan rate above 1 GHz by its version", func(
 		ctx SpecContext,
 	) {
@@ -769,6 +766,188 @@ var _ = Describe("Service", func() {
 				channeltestutil.CreateVirtual(ctx, db, channelSvc, 2),
 			)
 			srv = createServer(ctx, db, svc.Servers, uuid.UUID{}, racks.EmbeddedKey)
+		})
+
+		It("Should return the slots of a read task", func(ctx SpecContext) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"device": srv,
+				"channels": []any{
+					map[string]any{
+						"type": "input_register", "key": "a", "address": 3,
+						"data_type": "uint16", "raw": map[string]any{"channel": 0},
+					},
+					map[string]any{
+						"type": "coil", "key": "b", "address": 4, "name": "pump_on",
+						"channel": channels[0], "disabled": true,
+					},
+				},
+			}))
+			found := MustSucceed(svc.Read.Slots(ctx, db, key))
+			Expect(found).To(HaveLen(3))
+			var s server.Server
+			Expect(svc.Servers.NewRetrieve().
+				Where(server.MatchKeys(srv)).
+				Entry(&s).
+				Exec(ctx, db)).To(Succeed())
+			entry := "Input register 3 of " + s.Name
+			Expect(found[0].Name).To(HaveSuffix("_register_input_3_u16"))
+			Expect(found[0].Accepts).ToNot(ContainElement(telem.Uint8T))
+			Expect(found[2].Accepts).To(ContainElement(telem.Uint8T))
+			found[0].Name, found[0].Accepts, found[2].Accepts = "", nil, nil
+			Expect(found).To(Equal([]config.Slot{
+				{
+					Entry:        entry,
+					DataType:     telem.Uint16T,
+					Converts:     true,
+					Path:         []string{"channels", "a", "channel"},
+					Position:     []string{"channels", "0", "channel"},
+					NamePosition: []string{"channels", "0", "name"},
+					Exclusive:    true,
+				},
+				{
+					Entry:     "the raw reading of " + entry,
+					Path:      []string{"channels", "a", "raw", "channel"},
+					Position:  []string{"channels", "0", "raw", "channel"},
+					Exclusive: true,
+					RawOf:     true,
+				},
+				{
+					Name:         "pump_on",
+					Entry:        "Coil 4 of " + s.Name,
+					DataType:     telem.Uint8T,
+					Converts:     true,
+					Path:         []string{"channels", "b", "channel"},
+					Position:     []string{"channels", "1", "channel"},
+					NamePosition: []string{"channels", "1", "name"},
+					Channel:      channels[0],
+					Disabled:     true,
+					Exclusive:    true,
+				},
+			}))
+		})
+
+		DescribeTable("Should take only a float for a register with a scale",
+			func(ctx SpecContext, variant string) {
+				slope := MustSucceed(scaletestutil.Create(ctx, db, scales, ""))
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": srv,
+					"channels": []any{map[string]any{
+						"type": variant, "key": "a", "address": 3,
+						"data_type": "int16", "scale": slope,
+					}},
+				}))
+				found := MustSucceed(svc.Read.Slots(ctx, db, key))
+				Expect(found).To(HaveLen(1))
+				Expect(found[0].DataType).To(Equal(telem.Float64T))
+				Expect(found[0].Accepts).To(Equal(config.FloatTypes()))
+				Expect(found[0].Converts).To(BeFalse())
+			},
+			Entry("holding", "holding_register"),
+			Entry("input", "input_register"),
+		)
+
+		DescribeTable("Should accept a boolean channel only for an output of one bit",
+			func(
+				ctx SpecContext,
+				store func() config.Store,
+				ch map[string]any,
+				accepts bool,
+			) {
+				ch["key"], ch["address"] = "a", 7
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device": srv, "channels": []any{ch},
+				}))
+				found := MustSucceed(store().Slots(ctx, db, key))
+				Expect(slices.Contains(found[0].Accepts, telem.BooleanT)).
+					To(Equal(accepts))
+			},
+			Entry("coil output", func() config.Store { return svc.Write },
+				map[string]any{"type": "coil"}, true),
+			Entry("bit output", func() config.Store { return svc.Write },
+				map[string]any{"type": "holding_register_bit", "bit": 5}, true),
+			Entry("register output", func() config.Store { return svc.Write },
+				map[string]any{"type": "holding_register", "data_type": "uint8"},
+				false),
+			Entry("coil input", func() config.Store { return svc.Read },
+				map[string]any{"type": "coil"}, false),
+		)
+
+		DescribeTable("Should take only a float for a register that is a float",
+			func(ctx SpecContext, dataType string, decimals bool) {
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": srv,
+					"channels": []any{map[string]any{
+						"type": "input_register", "key": "a", "address": 3,
+						"data_type": dataType,
+					}},
+				}))
+				found := MustSucceed(svc.Read.Slots(ctx, db, key))
+				Expect(found).To(HaveLen(1))
+				Expect(found[0].DataType).To(Equal(telem.DataType(dataType)))
+				Expect(slices.Contains(found[0].Accepts, telem.Int16T)).
+					To(Equal(!decimals))
+				Expect(found[0].Converts).To(Equal(!decimals))
+			},
+			Entry("float32", "float32", true),
+			Entry("float64", "float64", true),
+			Entry("int16", "int16", false),
+		)
+
+		DescribeTable("Should name the channel of a new entry",
+			func(
+				ctx SpecContext,
+				store func() config.Store,
+				ch map[string]any,
+				name string,
+				dataType telem.DataType,
+			) {
+				ch["key"], ch["address"] = "a", 7
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device": srv, "channels": []any{ch},
+				}))
+				found := MustSucceed(store().Slots(ctx, db, key))
+				Expect(found).To(HaveLen(1))
+				Expect(found[0].Name).To(HaveSuffix("_" + name))
+				Expect(found[0].DataType).To(Equal(dataType))
+				Expect(found[0].Accepts).To(ContainElement(dataType))
+				Expect(found[0].Converts).To(Equal(
+					dataType != telem.StringT && dataType != telem.Float32T,
+				))
+				misfit := config.MisfitChange
+				if strings.HasSuffix(name, "_cmd") {
+					misfit = config.MisfitKeep
+				}
+				Expect(found[0].Misfit).To(Equal(misfit))
+			},
+			Entry("discrete input", func() config.Store { return svc.Read },
+				map[string]any{"type": "discrete_input"},
+				"discrete_input_7", telem.Uint8T),
+			Entry("holding register", func() config.Store { return svc.Read },
+				map[string]any{"type": "holding_register", "data_type": "float32"},
+				"holding_register_input_7_f32", telem.Float32T),
+			Entry("string", func() config.Store { return svc.Read },
+				map[string]any{"type": "input_register_string", "length": 4},
+				"register_input_7_str", telem.StringT),
+			Entry("bit", func() config.Store { return svc.Read },
+				map[string]any{"type": "holding_register_bit", "bit": 5},
+				"holding_register_bit_input_7_5", telem.Uint8T),
+			Entry("coil output", func() config.Store { return svc.Write },
+				map[string]any{"type": "coil"},
+				"coil_output_7_cmd", telem.Uint8T),
+			Entry("register output", func() config.Store { return svc.Write },
+				map[string]any{"type": "holding_register", "data_type": "int32"},
+				"holding_register_output_7_i32_cmd", telem.Int32T),
+			Entry("bit output", func() config.Store { return svc.Write },
+				map[string]any{"type": "holding_register_bit", "bit": 5},
+				"holding_register_bit_output_7_5_cmd", telem.Uint8T),
+		)
+
+		It("Should refuse the slots of a task with no server", func(ctx SpecContext) {
+			for _, store := range []config.Store{svc.Read, svc.Write} {
+				key := MustSucceed(tasks.Create(ctx, store, msgpack.EncodedJSON{}))
+				Expect(store.Slots(ctx, db, key)).Error().
+					To(MatchError(ContainSubstring("device: choose a server")))
+			}
 		})
 
 		DescribeTable("Should return the address that a task reads or writes a "+

@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -53,15 +54,6 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 			Name:   name,
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
 		}
-	}
-	retrieveArc := func(ctx SpecContext, key arc.Key) arc.Arc {
-		GinkgoHelper()
-		var a arc.Arc
-		Expect(svc.NewRetrieve().
-			Where(arc.MatchKeys(key)).
-			Entry(&a).
-			Exec(ctx, db)).To(Succeed())
-		return a
 	}
 	lists := func(ctx SpecContext, key arc.Key) func() [2][]channel.Key {
 		return func() [2][]channel.Key {
@@ -305,9 +297,7 @@ export sequence s() { stage a { 1.0 -> kb_mseq } }
 	It("Should hold the channels of an automation's sequence and of the module "+
 		"functions it calls", func(ctx SpecContext) {
 		trig := channel.Channel{Name: "kb_trig", Virtual: true, DataType: telem.Uint8T}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &trig)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &trig)
 		fn := newChannel(ctx, "kb_fn")
 		seqOut := newChannel(ctx, "kb_seq_out")
 		m := newModule(

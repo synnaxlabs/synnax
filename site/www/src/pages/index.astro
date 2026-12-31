@@ -21,6 +21,7 @@ import Alarms from "@/components/stream/Alarms.astro";
 import Contact from "@/components/contact/Contact.astro";
 import RigettiBanner from "@/components/rigetti/Banner.astro";
 
+import { DOWNLOAD_URL } from "@/download";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import logo from "@synnaxlabs/lyra/static/logo/icon-white-favicon.svg";
 
@@ -48,7 +49,7 @@ const structuredData = {
             applicationCategory: "DeveloperApplication",
             operatingSystem: "macOS, Windows",
             url: "https://www.synnaxlabs.com",
-            downloadUrl: "https://docs.synnaxlabs.com/releases/desktop/download",
+            downloadUrl: DOWNLOAD_URL,
             offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
             softwareHelp: {
                 "@type": "CreativeWork",

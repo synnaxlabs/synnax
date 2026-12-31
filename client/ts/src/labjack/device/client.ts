@@ -92,4 +92,16 @@ export class Client extends statused.GroupedClient<
   async rename(key: Key, name: string): Promise<void> {
     await this.dispatch(key, set({ path: ["name"], value: name }));
   }
+
+  /**
+   * Gives the device the hardware of another device of the same model, such as the unit
+   * that takes the place of a broken one, then deletes the other device. The device
+   * keeps its name, tasks, and channels. Start its tasks again to use the new hardware.
+   * @throws {NotFoundError} if either device does not exist.
+   * @throws {PathError} if the devices differ in model or rack.
+   * @throws {ValidationError} if a task uses the replacement.
+   */
+  async replace(key: Key, replacement: Key): Promise<void> {
+    await this.replaceRequest(key, replacement);
+  }
 }

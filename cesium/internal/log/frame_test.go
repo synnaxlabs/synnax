@@ -261,6 +261,15 @@ var _ = Describe("Frame", func() {
 	})
 })
 
+var _ = DescribeTable(
+	"NextBlock",
+	func(off, want int64) { Expect(log.NextBlock(off)).To(Equal(want)) },
+	Entry("the start of the file", int64(0), int64(0)),
+	Entry("the start of a block", int64(8_192), int64(8_192)),
+	Entry("the first byte after a start", int64(8_193), int64(12_288)),
+	Entry("the last byte of a block", int64(12_287), int64(12_288)),
+)
+
 var _ = Describe("Header", func() {
 	DescribeTable(
 		"Should decode a copy that it encodes",

@@ -140,7 +140,7 @@ interface FactsProps {
 }
 
 const Facts = ({ info, refresh }: FactsProps): ReactElement => {
-  const { state, lastBackup, freeSpace } = info;
+  const { state, lastBackup } = info;
   const diskFull = useConnected() && state.diskFull;
   return (
     <Page.Card>
@@ -177,16 +177,6 @@ const Facts = ({ info, refresh }: FactsProps): ReactElement => {
           {lastBackup == null ? "None" : formatBackup(lastBackup)}
         </Text.Text>
       </Settings.Entry>
-      {freeSpace != null && (
-        <Settings.Entry label="Free disk space">
-          <Text.Text
-            color={diskFull ? undefined : 10}
-            status={diskFull ? "error" : undefined}
-          >
-            {freeSpace.gigabytes.toFixed(1)} GB
-          </Text.Text>
-        </Settings.Entry>
-      )}
       <RestartEntry />
     </Page.Card>
   );

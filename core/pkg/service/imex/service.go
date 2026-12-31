@@ -13,8 +13,10 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -131,14 +133,6 @@ func notFoundError[T ~string](typ T, kind string) error {
 	)
 }
 
-// ExporterRegistered reports whether an Exporter is registered for t.
-func (s *Service) ExporterRegistered(t resource.Type) bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	_, ok := s.exporters[t]
-	return ok
-}
-
 // ResolveType returns the registration type string Import will route envelope to. A
 // non-empty envelope.Type passes through; a typeless envelope's body is offered to
 // every Importer's Match in sorted type order, first claim winning. It returns a
@@ -180,6 +174,15 @@ func (s *Service) Format(envelope Envelope) (Format, error) {
 	return importer.Format(envelope.Type), nil
 }
 
+// Formats returns the Importer.Format of each type that has an Importer, by the type.
+func (s *Service) Formats() map[string]Format {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return lo.MapValues(s.importers, func(i Importer, typ string) Format {
+		return i.Format(typ)
+	})
+}
+
 // importerOf returns the Importer of envelope and its type, which ResolveType finds
 // when envelope has none.
 func (s *Service) importerOf(envelope Envelope) (Importer, string, error) {
@@ -197,10 +200,10 @@ func (s *Service) importerOf(envelope Envelope) (Importer, string, error) {
 }
 
 // Decode routes envelope to its Importer, which decodes and migrates it with no
-// transaction, and returns the Write that persists it. A nameless envelope takes the
-// extension-stripped base of file as its name. It returns a validation error scoped
-// to "type" when nothing is registered, and to "name" when the envelope is still
-// nameless after the fallback.
+// transaction, and returns the Write that persists it. It removes the whitespace at the
+// ends of the name. A nameless envelope takes the extension-stripped base of file as
+// its name. It returns a validation error scoped to "type" when nothing is registered,
+// and to "name" when the envelope is still nameless after the fallback.
 func (s *Service) Decode(
 	ctx context.Context,
 	envelope Envelope,
@@ -211,9 +214,10 @@ func (s *Service) Decode(
 		return nil, err
 	}
 	envelope.Type = typ
-	if envelope.Name == "" {
-		envelope.Name = filename.Stem(file)
-	}
+	envelope.Name = lo.CoalesceOrEmpty(
+		strings.TrimSpace(envelope.Name),
+		strings.TrimSpace(filename.Stem(file)),
+	)
 	if envelope.Name == "" {
 		return nil, newFieldError("name", "name must be a non-empty string")
 	}
@@ -236,6 +240,17 @@ func (s *Service) Decode(
 		}
 		return id, nil
 	}, nil
+}
+
+// Lift routes envelope to its Importer, which returns it with the body that an export
+// of its record has today (Importer.Lift). It returns a validation error scoped to
+// "type" when nothing is registered.
+func (s *Service) Lift(ctx context.Context, envelope Envelope) (Envelope, error) {
+	importer, _, err := s.importerOf(envelope)
+	if err != nil {
+		return Envelope{}, err
+	}
+	return importer.Lift(ctx, envelope)
 }
 
 // PlanMove reports whether the import of envelope with opts moves a link that reads

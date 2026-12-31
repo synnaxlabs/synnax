@@ -60,6 +60,16 @@ func (e DiskLowError) Error() string {
 
 func (DiskLowError) Unwrap() error { return ErrDiskLow }
 
+// DiskSpace is the space of the disk that holds the telemetry.
+type DiskSpace struct {
+	// Size is the size of the disk.
+	Size telem.Size
+	// Free is the space that the Core can still use.
+	Free telem.Size
+	// Reserve is the free space at which saving stops. With zero it never stops.
+	Reserve telem.Size
+}
+
 const diskFullType = "sy.storage.full"
 
 // ErrorProvider encodes and decodes ErrDiskFull for an errors.Codec, so a client can
@@ -116,14 +126,16 @@ type diskReading struct {
 
 // disk watches the free space of the disk that holds the telemetry.
 type disk struct {
-	ins      alamos.Instrumentation
-	fs       vfs.FS
-	dir      string
-	clock    xtime.Clock
-	reserve  uint64
-	onError  func(error)
-	onClear  func(error)
-	full     atomic.Bool
+	ins     alamos.Instrumentation
+	fs      vfs.FS
+	dir     string
+	clock   xtime.Clock
+	reserve uint64
+	onError func(error)
+	onClear func(error)
+	full    atomic.Bool
+	// space is the newest reading.
+	space    atomic.Pointer[DiskSpace]
 	since    time.Time
 	reported time.Time
 	// readings holds the reading of each of the last hours, the oldest first.
@@ -132,32 +144,35 @@ type disk struct {
 	lowDays int
 }
 
-// diskReserve returns the free space of a disk with usage at which saving stops.
-func diskReserve(cfg LayerConfig, usage vfs.DiskUsage) uint64 {
-	if cfg.DiskReserve != nil {
-		return uint64(*cfg.DiskReserve)
+// diskReserve returns the free space of a disk with usage at which saving stops: set,
+// or the default when set is nil.
+func diskReserve(set *telem.Size, usage vfs.DiskUsage) uint64 {
+	if set != nil {
+		return uint64(*set)
 	}
 	return min(maxDiskReserve, usage.TotalBytes/diskReserveShare)
 }
 
-// copyRoom returns the space of the disk that holds dir that a copy of old telemetry
-// may use: the free space above twice the reserve, so that what a recording saves
-// during the copy does not bring the disk to the reserve. It is negative with less free
-// space than that, and 0 when the read of the free space fails.
+// copyRoom returns the space of the disk that holds dir that the background copies of
+// telemetry may use, which compress it or replace old files: the free space above twice
+// the reserve, so that what a recording saves during a copy does not bring the disk to
+// the reserve. It is negative with less free space than that, and 0 when the read of
+// the free space fails.
 func copyRoom(cfg LayerConfig, fs vfs.FS, dir string) telem.Size {
 	usage, err := fs.GetDiskUsage(dir)
 	if err != nil {
-		cfg.L.Warn("cannot read the free space of the disk, so old time-series files "+
-			"wait for their copy", zap.Error(err))
+		cfg.L.Warn("cannot read the free space of the disk, so stored telemetry waits "+
+			"for its compression", zap.Error(err))
 		return 0
 	}
-	return telem.Size(usage.AvailBytes) - 2*telem.Size(diskReserve(cfg, usage))
+	reserve := telem.Size(diskReserve(cfg.DiskReserve, usage))
+	return telem.Size(usage.AvailBytes) - 2*reserve
 }
 
 // openDisk returns a watch of the disk that holds dir, after its first reading. It
-// returns nil when the reserve is zero, and for a file system that has no disk.
+// returns nil for a file system that has no disk.
 func openDisk(cfg LayerConfig, fs vfs.FS, dir string) *disk {
-	if *cfg.InMemory || (cfg.DiskReserve != nil && *cfg.DiskReserve == 0) {
+	if *cfg.InMemory {
 		return nil
 	}
 	usage, err := fs.GetDiskUsage(dir)
@@ -171,7 +186,7 @@ func openDisk(cfg LayerConfig, fs vfs.FS, dir string) *disk {
 		fs:      fs,
 		dir:     dir,
 		clock:   cmp.Or(cfg.Clock, xtime.Real),
-		reserve: diskReserve(cfg, usage),
+		reserve: diskReserve(cfg.DiskReserve, usage),
 		onError: cfg.ErrorHandler,
 		onClear: cfg.ClearHandler,
 		lowDays: -1,
@@ -182,7 +197,7 @@ func openDisk(cfg LayerConfig, fs vfs.FS, dir string) *disk {
 	if d.onClear == nil {
 		d.onClear = func(error) {}
 	}
-	d.update(usage.AvailBytes)
+	d.update(usage)
 	return d
 }
 
@@ -215,12 +230,21 @@ func (d *disk) run(ctx context.Context) error {
 			continue
 		}
 		failed = false
-		d.update(usage.AvailBytes)
+		d.update(usage)
 	}
 }
 
-// update applies a reading of the free space.
-func (d *disk) update(free uint64) {
+// update applies a reading of the space of the disk.
+func (d *disk) update(usage vfs.DiskUsage) {
+	free := usage.AvailBytes
+	d.space.Store(&DiskSpace{
+		Size:    telem.Size(usage.TotalBytes),
+		Free:    telem.Size(free),
+		Reserve: telem.Size(d.reserve),
+	})
+	if d.reserve == 0 {
+		return
+	}
 	now := d.clock.Now()
 	full := d.full.Load()
 	switch {

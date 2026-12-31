@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -85,50 +84,5 @@ var _ = Describe("Imports", func() {
 					Rack: r.ResourceID(), Parent: r.ResourceID(), Tree: true,
 				}, "parent: "),
 		)
-	})
-
-	Describe("KeyBindings", func() {
-		type binding struct {
-			key     string
-			channel channel.Key
-		}
-		fields := func(b *binding) (*string, channel.Key) { return &b.key, b.channel }
-
-		It("Should keep the keys that the bindings have", func() {
-			bindings := []binding{{key: "a", channel: 1}, {key: "b", channel: 2}}
-			hardware.KeyBindings([]binding{{key: "c", channel: 1}}, bindings, fields)
-			Expect(bindings).To(Equal(
-				[]binding{{key: "a", channel: 1}, {key: "b", channel: 2}},
-			))
-		})
-
-		It("Should take the key of the stored binding of the channel", func() {
-			bindings := []binding{{channel: 2}, {channel: 1}}
-			hardware.KeyBindings(
-				[]binding{{key: "a", channel: 1}, {key: "b", channel: 2}},
-				bindings,
-				fields,
-			)
-			Expect(bindings).To(Equal(
-				[]binding{{key: "b", channel: 2}, {key: "a", channel: 1}},
-			))
-		})
-
-		It("Should make a new key for any other binding", func() {
-			// The first binding holds the key of the stored binding of channel 2.
-			bindings := []binding{
-				{key: "b", channel: 1}, {channel: 2}, {channel: 3}, {channel: 3},
-			}
-			hardware.KeyBindings(
-				[]binding{{key: "b", channel: 2}, {key: "c", channel: 3}},
-				bindings,
-				fields,
-			)
-			Expect(bindings[0].key).To(Equal("b"))
-			Expect(bindings[2].key).To(Equal("c"))
-			first := MustSucceed(uuid.Parse(bindings[1].key))
-			second := MustSucceed(uuid.Parse(bindings[3].key))
-			Expect(first).ToNot(Equal(second))
-		})
 	})
 })

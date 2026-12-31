@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -30,21 +29,6 @@ var _ = Describe("Device", func() {
 		Connection: device.ConnectionWifi,
 		Identifier: "lj",
 		Model:      device.ModelT7,
-		Ports: device.Ports{Variant: device.T7Ports{
-			Mux80Attached: true,
-			AnalogInput: map[device.T7AnalogInputPort]channel.Key{
-				device.T7AnalogInputPortAin48: 3,
-			},
-			AnalogOutput: map[device.AnalogOutputPort]channel.CommandStatePair{
-				device.AnalogOutputPortDac0: {Command: 4, State: new(channel.Key(5))},
-			},
-			DigitalInput: map[device.T7DigitalPort]channel.Key{
-				device.T7DigitalPortDio0: 6,
-			},
-			DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
-				device.T7DigitalPortDio1: {Command: 7, State: new(channel.Key(8))},
-			},
-		}},
 	}
 	with := func(change func(*device.Device)) device.Device {
 		d := valid
@@ -52,16 +36,10 @@ var _ = Describe("Device", func() {
 		return d
 	}
 
-	It("Should keep the ports through JSON", func() {
+	It("Should keep a device through JSON", func() {
 		var got device.Device
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(valid)), &got)).To(Succeed())
 		Expect(got).To(Equal(valid))
-	})
-
-	It("Should reject an unknown ports model in JSON", func() {
-		var got device.Ports
-		Expect(json.Unmarshal([]byte(`{"model":"t9"}`), &got)).
-			To(MatchError(validate.ErrValidation))
 	})
 
 	It("Should accept a valid device", func() {
@@ -85,16 +63,6 @@ var _ = Describe("Device", func() {
 			d.Model = "t9"
 		}), "model"),
 		Entry("with no name", with(func(d *device.Device) { d.Name = "" }), "name"),
-		Entry("with no ports", with(func(d *device.Device) {
-			d.Ports = device.Ports{}
-		}), "ports"),
-		Entry("with a command channel of zero", with(func(d *device.Device) {
-			d.Ports = device.Ports{Variant: device.T7Ports{
-				DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
-					device.T7DigitalPortDio1: {},
-				},
-			}}
-		}), "command"),
 	)
 
 	DescribeTable("Should check the identifier",

@@ -20,23 +20,23 @@ const createPT104 = (): scale.Scale =>
   scale.scaleZ.parse({
     key: KEY,
     name: "PT-104",
-    inputUnit: "V",
-    outputUnit: "psi",
+    rawUnit: "V",
+    scaledUnit: "psi",
     curve: {
       type: "map",
-      preScaled: { lower: 0.5, upper: 4.5 },
+      raw: { lower: 0.5, upper: 4.5 },
       scaled: { lower: 0, upper: 500 },
     },
     serialNumber: "88213",
   });
 
 describe("scale.reduceAll", () => {
-  it("should set the output unit and keep the curve by identity", () => {
+  it("should set the scaled unit and keep the curve by identity", () => {
     const prev = createPT104();
     const { next } = scale.reduceAll(prev, [
-      scale.set({ path: ["outputUnit"], value: "bar" }),
+      scale.set({ path: ["scaledUnit"], value: "bar" }),
     ]);
-    expect(next.outputUnit).toBe("bar");
+    expect(next.scaledUnit).toBe("bar");
     expect(next.curve).toBe(prev.curve);
   });
 
@@ -61,7 +61,7 @@ describe("scale.reduceAll", () => {
       "a map with two equal readings",
       {
         type: "map",
-        preScaled: { lower: 4.5, upper: 4.5 },
+        raw: { lower: 4.5, upper: 4.5 },
         scaled: { lower: 0, upper: 500 },
       },
     ],
@@ -70,8 +70,8 @@ describe("scale.reduceAll", () => {
       {
         type: "table",
         breakpoints: [
-          { preScaled: 1, scaled: 20 },
-          { preScaled: 0, scaled: 0 },
+          { raw: 1, scaled: 20 },
+          { raw: 0, scaled: 0 },
         ],
       },
     ],
@@ -134,39 +134,21 @@ describe("scale.reduceAll", () => {
 describe("scale.encode", () => {
   it("should write a path in the snake case that the Core stores", () => {
     expect(
-      scale.encode(
-        createPT104(),
-        scale.set({ path: ["curve", "preScaled", "upper"], value: 5 }),
-      ),
-    ).toEqual(scale.set({ path: ["curve", "pre_scaled", "upper"], value: 5 }));
+      scale.encode(createPT104(), scale.set({ path: ["rawUnit"], value: "mV" })),
+    ).toEqual(scale.set({ path: ["raw_unit"], value: "mV" }));
   });
 
-  it("should write a curve in snake case", () => {
-    expect(
-      scale.encode(
-        createPT104(),
-        scale.set({
-          path: ["curve"],
-          value: {
-            type: "table",
-            breakpoints: [
-              { preScaled: 0, scaled: 0 },
-              { preScaled: 1, scaled: 20 },
-            ],
-          },
-        }),
-      ),
-    ).toEqual(
-      scale.set({
-        path: ["curve"],
-        value: {
-          type: "table",
-          breakpoints: [
-            { pre_scaled: 0, scaled: 0 },
-            { pre_scaled: 1, scaled: 20 },
-          ],
-        },
-      }),
-    );
+  it("should write a curve as it is", () => {
+    const action = scale.set({
+      path: ["curve"],
+      value: {
+        type: "table",
+        breakpoints: [
+          { raw: 0, scaled: 0 },
+          { raw: 1, scaled: 20 },
+        ],
+      },
+    });
+    expect(scale.encode(createPT104(), action)).toEqual(action);
   });
 });

@@ -141,31 +141,16 @@ var _ = Describe("Member", func() {
 			Exec(ctx, db)).To(Succeed())
 	}
 
-	Describe("Tiered", func() {
+	Describe("ScopeOf", func() {
 		DescribeTable(
-			"Should report a type whose groups sit at the top or under a project",
-			func(t resource.Type, tiered bool) {
-				Expect(group.Tiered(t)).To(Equal(tiered))
+			"Should return the scope of the groups that hold a type",
+			func(t, scope resource.Type) {
+				Expect(group.ScopeOf(t)).To(Equal(scope))
 			},
-			Entry("a color", resource.TypeColor, true),
-			Entry("a symbol", resource.TypeSchematicSymbol, true),
-			Entry("a schematic", resource.TypeSchematic, false),
-			Entry("a rack", resource.TypeRack, false),
-			Entry("a type that sits in no group", resource.TypeProject, false),
-		)
-	})
-
-	Describe("InProject", func() {
-		DescribeTable(
-			"Should report a type whose records each belong to one project",
-			func(t resource.Type, inProject bool) {
-				Expect(group.InProject(t)).To(Equal(inProject))
-			},
-			Entry("a schematic", resource.TypeSchematic, true),
-			Entry("a log", resource.TypeLog, true),
-			Entry("a color", resource.TypeColor, false),
-			Entry("a rack", resource.TypeRack, false),
-			Entry("a type that sits in no group", resource.TypeArc, false),
+			Entry("a color", resource.TypeColor, resource.TypeColor),
+			Entry("a schematic", resource.TypeSchematic, resource.TypeProject),
+			Entry("a rack", resource.TypeRack, resource.TypeDevice),
+			Entry("a type that sits in no group", resource.TypeArc, resource.Type("")),
 		)
 	})
 

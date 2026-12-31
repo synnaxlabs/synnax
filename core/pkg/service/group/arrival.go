@@ -75,7 +75,7 @@ func (s *Service) CheckArrivals(
 		for _, other := range arrived[at] {
 			if other.Place == a.Place || other.Place == unowned || a.Place == unowned {
 				clashes = append(clashes, gorp.UniqueError{
-					Space:  SiblingSpace(a.Scope),
+					Space:  siblingSpace(a.Scope),
 					Holder: other.Record,
 					Value:  a.Place,
 					Held:   other.Place,

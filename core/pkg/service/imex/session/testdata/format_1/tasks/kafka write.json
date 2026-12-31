@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "type": "kafka_write",
+  "name": "kafka write",
+  "auto_start": false,
+  "targets": [
+    {
+      "key": "32418470-74ed-456d-a3bb-96014cd307bb",
+      "disabled": false,
+      "topic": "plant.setpoints",
+      "record_key": "plant_1",
+      "icd": "kafka write",
+      "message": {
+        "message": "fa6db008-95ed-451e-9679-b82f879238d1",
+        "bindings": [
+          {
+            "type": "channel",
+            "field": "114b718c-6ad3-4ff4-a89a-fce6b1c97481",
+            "channel": "plant_1"
+          },
+          {
+            "type": "value",
+            "field": "50f54bae-ca03-4b85-9d47-3102150054b1",
+            "value": {
+              "type": "string",
+              "value": "plant_1"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

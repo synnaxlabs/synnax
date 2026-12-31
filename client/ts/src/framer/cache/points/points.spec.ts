@@ -28,7 +28,7 @@ import type { channel } from "@/channel";
 import { framer } from "@/framer";
 import { join } from "@/framer/cache/join";
 import { points as cachePoints } from "@/framer/cache/points";
-import { reader as cacheReader } from "@/framer/cache/reader";
+import { reader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { createOpener } from "@/framer/cache/testutil";
@@ -138,13 +138,13 @@ const createHarness = (core: SyntheticCore, { onRead }: HarnessProps = {}) => {
   const store = new cacheStore.Store({ now });
   const joins = new join.Joins(store);
   const reads: Read[] = [];
-  const readRemote: cacheReader.Remote = async (tr, keys, reduction) => {
+  const readRemote: reader.Remote = async (tr, keys, reduction) => {
     const read = { tr, keys };
     reads.push(read);
     const changed = await onRead?.(read, reads.length);
     return await readExact(core, changed ?? tr, keys, reduction);
   };
-  const reduced = cacheReader.createReduced({ readRemote, batchDebounce: DEBOUNCE });
+  const reduced = reader.createReduced({ readRemote, batchDebounce: DEBOUNCE });
   const streamer = new cacheStreamer.Multiplexed({
     store,
     joins,

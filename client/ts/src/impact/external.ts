@@ -8,4 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/impact/client";
+export * from "@/impact/picks";
 export * from "@/impact/types.gen";

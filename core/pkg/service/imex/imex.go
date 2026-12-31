@@ -72,28 +72,17 @@ func (v *Version) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
-// NewErrTooOld reports that a tree cannot hold a file of typ at version given. The
-// oldest version that it can hold is oldest. The error is path-scoped to the "version"
-// field.
-func NewErrTooOld(typ string, given, oldest Version) error {
-	return validate.PathedError(
-		errors.Wrapf(
-			validate.ErrValidation,
-			"%s version %d is too old for a tree (oldest: %d)",
-			typ, given, oldest,
-		),
-		"version",
-	)
-}
-
-// NewErrUnsupportedVersion reports that given exceeds the highest version this Core
-// supports for typ. The error is path-scoped to the "version" field.
+// NewErrUnsupportedVersion reports that this Core cannot read version given of typ,
+// whose highest version is supported. The error is path-scoped to the "version" field.
 func NewErrUnsupportedVersion(typ string, given, supported Version) error {
+	reason := "is newer than this Core supports"
+	if given < supported {
+		reason = "is not one that an export wrote"
+	}
 	return validate.PathedError(
 		errors.Wrapf(
 			validate.ErrValidation,
-			"%s version %d is newer than this Core supports (latest: %d)",
-			typ, given, supported,
+			"%s version %d %s (latest: %d)", typ, given, reason, supported,
 		),
 		"version",
 	)
@@ -106,6 +95,8 @@ type Ladder[T any] struct {
 	First Version
 	// Latest is the version stamped on exports and the newest version Decode accepts.
 	Latest Version
+	// Definition is the name of the generated schema of the type (Format.Definition).
+	Definition string
 	// Omit holds the path of each field that stays in the Core, in the form that Encode
 	// takes.
 	Omit []string
@@ -315,8 +306,8 @@ type BodyExporter interface {
 
 // Encode reduces data to its top-level fields and stamps them onto e as the body, after
 // the Version, Type, and Name headers. data wins for `type` and `name`; both must end
-// up non-empty. A top-level `key` is always dropped, since importers mint a fresh one.
-// On any error e is left untouched.
+// up non-empty. A top-level `key` or `handle` is always dropped: an import makes new
+// ones. On any error e is left untouched.
 //
 // data may be a map[string]any, whose fields sort by name; any other value must be a
 // struct. A BodyExporter is reduced through ExportBody instead of directly.
@@ -335,12 +326,14 @@ func (e *Envelope) Encode[T any](data T, omit ...string) error {
 		return errors.Wrap(err, "encode envelope")
 	}
 	typ, name := e.Type, e.Name
-	// The headers come first, and an importer mints a fresh key.
+	// The headers come first. An import makes a new key, and a new handle, as the
+	// record
+	// that the file came from can still hold its own.
 	members := make([]member, 3, len(fields)+3)
 	var left []member
 	for _, f := range fields {
 		switch f.name {
-		case "key", "version":
+		case "key", "handle", "version":
 			continue
 		case "type":
 			if typ, err = headerFrom(f); err != nil {
@@ -658,6 +651,11 @@ type Importer interface {
 	// resource. The registry resolves the envelope's Name before Decode, so importers
 	// treat it as the resource's name rather than re-deriving one from the body.
 	Decode(ctx context.Context, env Envelope) (Write, error)
+	// Lift returns env, a file of any version that a tree has held, with the body that
+	// an export of its record has today. The returned envelope is in the form that
+	// Encode leaves it in, and it holds each link as the decode options of env read it.
+	// Lift reads no stored data, so no format after the first tree can need some.
+	Lift(ctx context.Context, env Envelope) (Envelope, error)
 	// Match reports whether the envelope body, decoded as a flat map, is this
 	// importer's resource. It routes envelopes carrying no `type` header: some legacy
 	// Console state files never carried one, so Service.ResolveType offers the body to

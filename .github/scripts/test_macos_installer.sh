@@ -31,7 +31,7 @@ CONFIG="$DIR/config.yaml"
 DATA="$DIR/data"
 LINK=/usr/local/bin/synnax
 JOBS=/Library/LaunchDaemons
-TOOL="/Applications/Synnax Core.app"
+TOOL="/Applications/Synnax Core Manager.app"
 AGENT=/Library/LaunchAgents/com.synnaxlabs.core.manager.plist
 INSTALL_LOG=/var/log/install.log
 WORK=$(mktemp -d)
@@ -184,6 +184,34 @@ wait_update() {
     [ "$now" = "$1" ] || fail "the last update is $now, not $1"
 }
 
+# Waits until the last move of the data ended, and checks that the data is in $1.
+wait_move() {
+    local deadline=$((SECONDS + 180)) now
+    until [[ "$(state move .phase)" =~ ^(done|failed)$ ]]; do
+        [ $SECONDS -lt $deadline ] || fail "after 180 s, the move did not end"
+        sleep 1
+    done
+    now=$(state move '"\(.phase) to \(.to)\(.error // "")"')
+    [ "$now" = "done to $1" ] || fail "the last move is $now, not done to $1"
+}
+
+# Ejects the disk $1. macOS itself can use a disk for some seconds after it comes, but
+# nothing of Synnax may use one that the Core left.
+eject() {
+    local deadline=$((SECONDS + 60)) device output users
+    # A try can unmount the disk and still not eject it. Only the device is left then.
+    device=$(df "$1" | awk 'NR == 2 { print $1 }')
+    until output=$(hdiutil detach "$device" 2>&1); do
+        # lsof fails when no program uses the disk any more.
+        users=$(sudo lsof -n +f -- "$1" | awk 'NR > 1 { print $1 }' | sort -u | xargs) \
+            || true
+        echo "$output In use by: $users"
+        ! grep -qiE "(^| )synnax" <<< "$users" || fail "Synnax still uses $1: $users"
+        [ $SECONDS -lt $deadline ] || fail "after 60 s, $1 is still in use by '$users'"
+        sleep 1
+    done
+}
+
 hash_of() { sudo shasum -a 256 "$1" | cut -d " " -f 1; }
 
 # Logs in as the user of the first setup. The password stays out of the arguments.
@@ -312,6 +340,53 @@ older_version() {
         || fail "the script does not say why it refuses"
     [ "$(core_pid)" = "$pid" ] || fail "the refused install restarted the Core"
     [ "$(answer | jq -r .node_version)" = "$NEW_VERSION" ] || fail "the Core changed"
+}
+
+# Moves the data to another disk and back, as a person whose disk is full does. macOS
+# lets every user open the files on a disk that is new to it.
+moves_to_disk() {
+    local key disk="/Volumes/Core data" new image="$WORK/disk.sparseimage" output
+    new="$disk/Synnax Core"
+    key=$(cluster)
+    hdiutil create -quiet -type SPARSE -size 20g -fs APFS -volname "Core data" "$image"
+    hdiutil attach -quiet -owners off "$image"
+    ! output=$(sudo "$CORE" service move "$new" 2>&1) \
+        || fail "the data moved to a disk that every user can open"
+    grep -F "Ignore ownership" <<< "$output" || fail "the refusal says '$output'"
+    sudo test ! -e "$new" || fail "the refused move left $new"
+
+    sudo diskutil enableOwnership "$disk"
+    sudo "$CORE" service move "$new"
+    wait_move "$new"
+    wait_core "$NEW_VERSION"
+    [ "$(cluster)" = "$key" ] || fail "the Core started with new data"
+    log_in "$WORK/password" > /dev/null || fail "the password changed"
+    [ "$(stat -f "%Su %Lp" "$new")" = "root 700" ] \
+        || fail "the new folder has the access $(stat -f "%Su %Lp" "$new")"
+    wait_state
+    [ "$(state core .data)" = "$new" ] || fail "the state names $(state core .data)"
+    sudo test -e "$DATA" || fail "the move removed the old folder"
+
+    # The Core of a disk that is not there makes no new data in its place.
+    sudo "$CORE" service stop
+    eject "$disk"
+    ! output=$(sudo "$CORE" service start 2>&1) \
+        || fail "the Core started without its disk"
+    grep -F "$new is not there" <<< "$output" || fail "the start says '$output'"
+    [ "$(state core .cause.type)" = data_missing ] \
+        || fail "the cause in the state is $(state core .cause)"
+    [ ! -e "$disk" ] || fail "the Core made a folder in place of its disk"
+    # launchd starts the Core again until the disk is there.
+    hdiutil attach -quiet -owners on "$image"
+    wait_core "$NEW_VERSION"
+    [ "$(cluster)" = "$key" ] || fail "the Core started with new data"
+
+    sudo rm -rf "$DATA"
+    sudo "$CORE" service move "$DATA"
+    wait_move "$DATA"
+    wait_core "$NEW_VERSION"
+    [ "$(cluster)" = "$key" ] || fail "the Core started with new data"
+    eject "$disk"
 }
 
 opens_the_tool() {
@@ -463,6 +538,7 @@ check "The first setup replaces the password" first_setup
 check "An install of a newer version updates the Core" update
 check "An install of the same version keeps or starts the Core" same_version
 check "An older package changes nothing" older_version
+check "An administrator moves the data to another disk and back" moves_to_disk
 check "An install with a window opens the tool for the logged in user" opens_the_tool
 check "An update that fails puts the old Core back" failed_update
 check "An install puts back a Core that an update lost" lost_binary

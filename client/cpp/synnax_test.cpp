@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
+#include <cstdint>
+#include <limits>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -16,6 +19,7 @@
 #include "absl/log/log_sink_registry.h"
 #include "google/protobuf/empty.pb.h"
 #include "gtest/gtest.h"
+#include <grpcpp/grpcpp.h>
 
 #include "client/cpp/synnax.h"
 #include "freighter/cpp/grpc/grpc.h"
@@ -27,7 +31,10 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "core/pkg/transport/grpc/auth/auth.grpc.pb.h"
+#include "core/pkg/transport/grpc/channel/channel.grpc.pb.h"
 #include "core/pkg/transport/grpc/channel/channel.pb.h"
+#include "core/pkg/transport/grpc/connectivity/connectivity.grpc.pb.h"
 #include "core/pkg/transport/grpc/connectivity/connectivity.pb.h"
 
 /// @brief loads a JSON string into a fresh Config via override.
@@ -322,13 +329,132 @@ TEST(SynnaxConnectivity, ProbeFailsAgainstUnreachableCore) {
     synnax::Config cfg;
     cfg.port = 1;
     cfg.insecure = true;
-    cfg.username = "";
-    cfg.password = "";
     const synnax::Synnax client(cfg);
     const auto state = client.connectivity->check();
     EXPECT_EQ(state.status, synnax::connection::Status::FAILED);
     EXPECT_TRUE(state.error.matches(freighter::UNREACHABLE));
     EXPECT_FALSE(state.message.empty());
+}
+
+/// @brief it should default the username, but not the password.
+TEST(ConfigCredentials, NoDefaultPassword) {
+    const synnax::Config cfg;
+    EXPECT_EQ(cfg.username, "synnax");
+    EXPECT_EQ(cfg.password, "");
+}
+
+/// @brief it should take an API key or a password as credentials.
+TEST(ConfigCredentials, AcceptsAPIKeyOrPassword) {
+    EXPECT_NIL(synnax::Config{.password = "test-password"}.check_credentials());
+    EXPECT_NIL(synnax::Config{.api_key = "syk_key"}.check_credentials());
+}
+
+/// @brief it should fail a call without credentials before it reaches for the Core. A
+/// call that tried port 1 would fail with UNREACHABLE.
+TEST(ConfigCredentials, CallsFailWithoutCredentials) {
+    synnax::Config cfg;
+    cfg.port = 1;
+    cfg.insecure = true;
+    const synnax::Synnax client(cfg);
+    const auto err = client.channels.retrieve("missing").second;
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_EQ(
+        err.data(),
+        "No credentials were given. Give an API key or a username and password."
+    );
+    ASSERT_OCCURRED_AS(client.auth->authenticate(), x::errors::VALIDATION);
+}
+
+namespace {
+/// @brief answers each check with the channel retrieve as the only replayable route.
+class CheckService final : public grpc::connectivity::ConnectivityService::Service {
+public:
+    grpc::Status Exec(
+        grpc::ServerContext *,
+        const grpc::connectivity::CheckRequest *,
+        grpc::connectivity::CheckResponse *res
+    ) override {
+        res->set_node_version(synnax::version::get());
+        res->set_node_time(x::telem::Timestamp::now().nanoseconds());
+        res->set_replayable_hash("hash");
+        res->add_replayable_routes()->set_path("/channel/retrieve");
+        return grpc::Status::OK;
+    }
+};
+
+/// @brief opens a session for every login.
+class LoginService final : public grpc::auth::AuthSessionCreateService::Service {
+public:
+    grpc::Status Exec(
+        grpc::ServerContext *,
+        const grpc::auth::SessionCreateRequest *,
+        grpc::auth::SessionCreateResponse *res
+    ) override {
+        res->set_token("token");
+        res->mutable_session()->set_key("3f3a1b0e-7c2e-4a8f-9d6b-2a1c5e8f0b41");
+        res->mutable_session()->set_credential("8c1d2e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f");
+        return grpc::Status::OK;
+    }
+};
+
+/// @brief fails every request as a Core that the client cannot reach.
+class UnavailableService final : public grpc::channel::ChannelRetrieveService::Service {
+public:
+    std::atomic<std::uint32_t> requests = 0;
+
+    grpc::Status Exec(
+        grpc::ServerContext *,
+        const grpc::channel::RetrieveRequest *,
+        api::channel::pb::RetrieveResponse *
+    ) override {
+        ++this->requests;
+        return {grpc::StatusCode::UNAVAILABLE, "unavailable"};
+    }
+};
+
+/// @brief retrieves a channel with cfg from a Core that fails each retrieve as
+/// unreachable.
+/// @returns the number of times the client sent the retrieve.
+std::uint32_t sends_with(synnax::Config cfg) {
+    CheckService checks;
+    LoginService logins;
+    UnavailableService channels;
+    int port = 0;
+    grpc::ServerBuilder builder;
+    builder.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &port);
+    builder.RegisterService(&checks);
+    builder.RegisterService(&logins);
+    builder.RegisterService(&channels);
+    const auto server = builder.BuildAndStart();
+    cfg.host = "127.0.0.1";
+    cfg.port = static_cast<std::uint16_t>(port);
+    cfg.insecure = true;
+    cfg.password = "test-password";
+    const synnax::Synnax client(cfg);
+    const auto err = client.channels.retrieve("pressure").second;
+    EXPECT_TRUE(err.matches(freighter::UNREACHABLE)) << err;
+    return channels.requests;
+}
+}
+
+/// @brief it should send a request that cannot reach the Core again max_retries times.
+TEST(SynnaxReplay, MaxRetriesSetsResends) {
+    EXPECT_EQ(sends_with({.max_retries = 0}), 1);
+    EXPECT_EQ(sends_with({.max_retries = 1}), 2);
+}
+
+/// @brief it should send a request again three times by default.
+TEST(SynnaxReplay, DefaultResends) {
+    EXPECT_EQ(sends_with({}), 4);
+}
+
+/// @brief it should keep the largest max_retries as a limit that the breaker can hold.
+TEST(SynnaxReplay, LargestMaxRetries) {
+    constexpr auto largest = std::numeric_limits<std::uint32_t>::max();
+    EXPECT_EQ(
+        synnax::replay_breaker(largest).max_retries,
+        std::numeric_limits<int>::max()
+    );
 }
 
 namespace {
@@ -585,6 +711,7 @@ TEST(SynnaxNoTLS, NamesCauseAndFix) {
     synnax::Config cfg;
     cfg.host = "127.0.0.1";
     cfg.port = server.port;
+    cfg.password = "test-password";
     const synnax::Synnax client(cfg);
     const auto want = "The Core at " + cfg.address() +
                       " does not use TLS. If it runs with --insecure, set insecure to "

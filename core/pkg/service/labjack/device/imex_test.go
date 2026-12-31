@@ -34,7 +34,6 @@ var _ = Describe("Imports", func() {
 			Serial:     1001,
 			Connection: device.ConnectionUSB,
 			Model:      device.ModelT7,
-			Ports:      device.Ports{Variant: device.T7Ports{}},
 		})
 		Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
 		return Devices{

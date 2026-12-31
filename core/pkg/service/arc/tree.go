@@ -11,6 +11,7 @@ package arc
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"maps"
 	"slices"
@@ -29,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/jsonschema"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -50,6 +52,29 @@ type taskSettings struct {
 	Performance taskversions.Performance `json:"performance"`
 }
 
+// taskSchema returns the schema of taskSettings.
+func taskSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{
+		Description: "task holds the settings of the task that runs the Arc. An Arc " +
+			"with no task has none.",
+		Types: jsonschema.Types{jsonschema.TypeObject},
+		Properties: map[string]*jsonschema.Schema{
+			"auto_start": {
+				Description: "auto_start starts the task when the Driver starts.",
+				Types:       jsonschema.Types{jsonschema.TypeBoolean},
+				Default:     jsontext.Value("false"),
+			},
+			"performance": {
+				Description: "performance sets how closely the runtime holds timer " +
+					"deadlines.",
+				Ref:     jsonschema.DefRef("arc_task.Performance"),
+				Default: jsontext.Value(`"auto"`),
+			},
+		},
+		AdditionalProperties: &jsonschema.Schema{Never: true},
+	}
+}
+
 // UnmarshalJSON fills in the default of each setting that the file leaves out.
 func (t *taskSettings) UnmarshalJSON(b []byte) error {
 	type plain taskSettings
@@ -67,6 +92,15 @@ type treeFields struct {
 	} `json:"source"`
 	// Task is nil for an Arc with no task.
 	Task *taskSettings `json:"task"`
+}
+
+// setText gives b the text of the file as the file holds it, when b holds a text.
+func (f treeFields) setText(b *Base) {
+	if b.Source.Mode() == ModeText {
+		b.Source.Variant = TextSource{
+			Text: arctext.Text{Raw: f.Source.Text.Raw},
+		}
+	}
 }
 
 // validate returns a path-scoped validation error for a setting that no task of an Arc
@@ -109,10 +143,34 @@ func (s *Service) settingsOf(
 	return &taskSettings{AutoStart: cfg.AutoStart, Performance: cfg.Performance}, nil
 }
 
+// writeOldTree is writeTree for a, the converted Arc of a file older than
+// versions.PathVersion. An Arc that opts.Record names keeps its task.
+func (s *Service) writeOldTree(
+	ctx context.Context,
+	tx gorp.Tx,
+	a Arc,
+	opts imex.ImportOptions,
+) (resource.ID, error) {
+	var fields treeFields
+	if b := a.Base(); b.Source.Mode() == ModeText {
+		fields.Source.Text.Raw = Texts(a.Type(), b.Source)[0].Text
+	}
+	if opts.Record != nil {
+		key, err := resource.ParseUUIDKey(*opts.Record)
+		if err != nil {
+			return resource.ID{}, err
+		}
+		if fields.Task, err = s.settingsOf(ctx, tx, key); err != nil {
+			return resource.ID{}, err
+		}
+	}
+	return s.writeTree(ctx, tx, a, fields, opts)
+}
+
 // writeTree writes a, the Arc of a file of a tree with fields. It makes a new Arc in
-// the project and the directory of opts, or changes the Arc opts.Record. The text of
-// the Arc becomes the text of the file with no change, so the next export gives the
-// same file.
+// the project and the directory of opts, or changes the Arc opts.Record and moves it
+// to that directory. The text of the Arc becomes the text of the file with no change,
+// so the next export gives the same file.
 func (s *Service) writeTree(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -121,11 +179,7 @@ func (s *Service) writeTree(
 	opts imex.ImportOptions,
 ) (resource.ID, error) {
 	b := a.Base()
-	if b.Source.Mode() == ModeText {
-		b.Source.Variant = TextSource{
-			Text: arctext.Text{Raw: fields.Source.Text.Raw},
-		}
-	}
+	fields.setText(&b)
 	var err error
 	if b.Project, err = project.SharedOwner(opts.Parent, opts.Tree); err != nil {
 		return resource.ID{}, err
@@ -139,6 +193,7 @@ func (s *Service) writeTree(
 		if b.Key, err = resource.ParseUUIDKey(*opts.Record); err != nil {
 			return resource.ID{}, err
 		}
+		b.Directory = &in
 		if err = s.replace(ctx, w, b); err != nil {
 			return resource.ID{}, err
 		}
@@ -201,9 +256,10 @@ func (w Writer) setTask(
 	return err
 }
 
-// replace gives the stored Arc with the key of next the name and the source of next, by
-// edits of w that each open editor applies. It returns a validation error when the
-// source of next has another mode, and query.ErrNotFound when no Arc has the key.
+// replace gives the stored Arc with the key of next the name, the directory, and the
+// source of next, by edits of w that each open editor applies. It returns a validation
+// error when the source of next has another mode, and query.ErrNotFound when no Arc has
+// the key.
 func (s *Service) replace(ctx context.Context, w Writer, next Base) error {
 	var a Arc
 	if err := gorp.BindValue(w.table.NewRetrieve().
@@ -220,6 +276,11 @@ func (s *Service) replace(ctx context.Context, w Writer, next Base) error {
 		acts = append(acts, NewSetAction(SetPayload{
 			Path: []string{"name"}, Value: next.Name,
 		}))
+	}
+	if lo.FromPtr(prev.Directory) != lo.FromPtr(next.Directory) {
+		acts = append(acts, NewSetDirectoryAction(
+			SetDirectoryPayload{Directory: lo.FromPtr(next.Directory)},
+		))
 	}
 	switch to := next.Source.Variant.(type) {
 	case TextSource:

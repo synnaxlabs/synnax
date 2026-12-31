@@ -22,6 +22,9 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v0.Version
 
+// Definition names the generated JSON Schema of Server.
+const Definition = "http_server.Server"
+
 // Links are the fields of an exported Server that name other records.
 var Links = []imex.Link{
 	{
@@ -54,8 +57,6 @@ var Links = []imex.Link{
 		Union:    "auth.type",
 		Variants: []string{"api_key_header", "api_key_query_param"},
 	},
-	{Path: "reads.*.channel", Type: "channel"},
-	{Path: "writes.*.channel", Type: "channel"},
 }
 
 // autoDecodeEnvelope decodes a server-exported envelope as its version's Server

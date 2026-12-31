@@ -42,7 +42,6 @@ var _ = Describe("Signals", func() {
 			Serial:     470010001,
 			Connection: device.ConnectionUSB,
 			Model:      device.ModelT7,
-			Ports:      device.Ports{Variant: device.T7Ports{}},
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &d)
@@ -60,36 +59,6 @@ var _ = Describe("Signals", func() {
 			return svc.NewWriter(tx).Delete(ctx, d.Key)
 		})).To(Succeed())
 		Expect(testutil.ReceiveDeletedKeys(deletes)).To(Equal([]uuid.UUID{d.Key}))
-	})
-
-	It("Should expect a create when a held channel is deleted", func(ctx SpecContext) {
-		env := testutil.OpenSignals(ctx)
-		MustOpen(device.OpenService(ctx, hardware.Config{
-			DB:      env.Node.DB,
-			Status:  env.Status,
-			Signals: env.Provider,
-		}))
-		env.Run()
-		testutil.ExpectCreateOnChannelDelete(
-			ctx,
-			env,
-			"sy_labjack_device_action_set",
-			func(ch channel.Key) *device.Device {
-				return &device.Device{
-					Key:        uuid.New(),
-					Rack:       env.Rack.EmbeddedKey,
-					Name:       "T7-0001",
-					Serial:     470010001,
-					Connection: device.ConnectionUSB,
-					Model:      device.ModelT7,
-					Ports: device.Ports{Variant: device.T7Ports{
-						AnalogInput: map[device.T7AnalogInputPort]channel.Key{
-							device.T7AnalogInputPortAin0: ch,
-						},
-					}},
-				}
-			},
-		)
 	})
 
 	It("Should stream each key given to OpenStreamer", func(ctx SpecContext) {
@@ -116,7 +85,6 @@ var _ = Describe("Signals", func() {
 			Serial:     470010004,
 			Connection: device.ConnectionUSB,
 			Model:      device.ModelT7,
-			Ports:      device.Ports{Variant: device.T7Ports{}},
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &d)
@@ -143,7 +111,6 @@ var _ = Describe("Signals", func() {
 			Serial:     470010002,
 			Connection: device.ConnectionUSB,
 			Model:      device.ModelT7,
-			Ports:      device.Ports{Variant: device.T7Ports{}},
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &d)
@@ -198,7 +165,6 @@ var _ = Describe("ItPublishesEntries", Ordered, func() {
 						Serial:     470010003,
 						Connection: device.ConnectionUSB,
 						Model:      device.ModelT7,
-						Ports:      device.Ports{Variant: device.T7Ports{}},
 					}
 				},
 				SetName: func(name string) device.Action {

@@ -15,9 +15,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -105,6 +107,64 @@ var _ = Describe("Service", func() {
 				Expect(e.svc.Uses(ctx, e.db, c.Base().Key)).To(ContainElement(d1))
 			},
 		)
+	})
+
+	Describe("OwnedSecrets", func() {
+		owned := func(ctx SpecContext, certs ...certificate.Certificate) []secret.Key {
+			GinkgoHelper()
+			return MustSucceed(e.svc.OwnedSecrets(ctx, e.db, lo.Map(
+				certs,
+				func(c certificate.Certificate, _ int) certificate.Key {
+					return c.Base().Key
+				},
+			)...))
+		}
+		withKey := func(ctx SpecContext, name string) certificate.Certificate {
+			GinkgoHelper()
+			key := newKey()
+			return e.create(
+				ctx,
+				stored(name, newCertificate(key, "a", time.Hour)),
+				encodeKey(key),
+			)
+		}
+
+		It("Should return the secret that a create made for the private key", func(
+			ctx SpecContext,
+		) {
+			c, numbered := withKey(ctx, "Plant"), e.createNumbered(ctx, "Line")
+			Expect(owned(ctx, c, numbered)).To(ConsistOf(
+				*storedOf(c).PrivateKey, *storedOf(numbered).PrivateKey,
+			))
+		})
+		It("Should return nothing for a certificate without a private key", func(
+			ctx SpecContext,
+		) {
+			Expect(owned(ctx, e.create(ctx, stored("Plant", pemText), nil))).
+				To(BeEmpty())
+			Expect(owned(ctx, e.create(ctx, file("Rig", coreRack), nil))).To(BeEmpty())
+		})
+		It("Should return nothing for a missing certificate", func(ctx SpecContext) {
+			Expect(e.svc.OwnedSecrets(ctx, e.db, uuid.New())).To(BeEmpty())
+		})
+		It("Should not return a secret that a person renamed", func(ctx SpecContext) {
+			c := withKey(ctx, "Plant")
+			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+				return e.secrets.NewWriter(tx).
+					Rename(ctx, *storedOf(c).PrivateKey, "Shared key")
+			})).To(Succeed())
+			Expect(owned(ctx, c)).To(BeEmpty())
+		})
+		It("Should return a secret that two certificates share only for both", func(
+			ctx SpecContext,
+		) {
+			c := withKey(ctx, "Plant")
+			other := e.share(ctx, c, "Plant (1)")
+			Expect(owned(ctx, c)).To(BeEmpty())
+			Expect(owned(ctx, other)).To(BeEmpty())
+			Expect(owned(ctx, c, other)).
+				To(Equal([]secret.Key{*storedOf(c).PrivateKey}))
+		})
 	})
 
 	Describe("HasPrivateKey", func() {

@@ -11,6 +11,8 @@
 // It also holds the name rules and staged renames that upgrade migrations use.
 package v0
 
+import "cmp"
+
 // String returns a string representation of the ID in the format "Type:Key".
 func (i ID) String() string { return string(i.Type) + ":" + i.Key }
 
@@ -20,3 +22,8 @@ func (i ID) IsZero() bool { return i.Key == "" && i.Type == "" }
 // IsType returns true if the ID represents a type identifier (has a Type but no Key).
 // Type IDs are used to identify resource types rather than specific resource instances.
 func (i ID) IsType() bool { return i.Type != "" && i.Key == "" }
+
+// Compare orders IDs by type, then key, as cmp.Compare does.
+func (i ID) Compare(other ID) int {
+	return cmp.Or(cmp.Compare(i.Type, other.Type), cmp.Compare(i.Key, other.Key))
+}

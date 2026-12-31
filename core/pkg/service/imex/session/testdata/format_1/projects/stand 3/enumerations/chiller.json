@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "type": "enumeration",
+  "name": "Chiller",
+  "entries": [
+    {
+      "key": "trip",
+      "value": 2,
+      "name": "Tripped",
+      "abnormal": false,
+      "color": {
+        "type": "named",
+        "key": "Coolant"
+      }
+    }
+  ]
+}

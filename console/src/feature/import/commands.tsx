@@ -15,6 +15,7 @@ import { Import } from "@/platform/import";
 const ImportCommand = Command.create({
   key: "component_import",
   name: "Import components",
+  aliases: ["upload", "load"],
   icon: <Icon.Import />,
   useOnSelect: Import.use,
   useVisible: Import.useCanImport,

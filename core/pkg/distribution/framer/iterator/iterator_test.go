@@ -11,10 +11,13 @@ package iterator_test
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -24,9 +27,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/address"
+	"github.com/synnaxlabs/x/confluence"
+	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -106,6 +114,30 @@ var _ = Describe("Iterator", func() {
 
 					Expect(iter.Close()).To(Succeed())
 				},
+			)
+
+			DescribeTable("Should hold no data after a seek", func(
+				ctx SpecContext, seek func(*iterator.Iterator) bool,
+			) {
+				iter := MustSucceed(s.dist.Framer.OpenIterator(ctx, iterator.Config{
+					Keys:   s.keys,
+					Bounds: telem.TimeRangeMax,
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Next(4 * telem.Second)).To(BeTrue())
+				Expect(iter.Value().Count()).To(Equal(2))
+				Expect(seek(iter)).To(BeTrue())
+				Expect(iter.Value().Count()).To(BeZero())
+				Expect(iter.Close()).To(Succeed())
+			},
+				Entry("to the start", (*iterator.Iterator).SeekFirst),
+				Entry("to the end", (*iterator.Iterator).SeekLast),
+				Entry("forward to a stamp", func(i *iterator.Iterator) bool {
+					return i.SeekGE(13 * telem.SecondTS)
+				}),
+				Entry("back to a stamp", func(i *iterator.Iterator) bool {
+					return i.SeekLE(13 * telem.SecondTS)
+				}),
 			)
 
 			Specify("Aggregation", func(ctx SpecContext) {
@@ -308,8 +340,13 @@ var _ = Describe("ClockGroups", func() {
 })
 
 var _ = Describe("Read failure", func() {
-	It("Should return the read error from Close", func(ctx SpecContext) {
-		faulty := WrapFaultyFS(xfs.NewMem())
+	var (
+		faulty *FaultyFS
+		host   testutil.Node
+		keys   channel.Keys
+	)
+	BeforeEach(func(ctx SpecContext) {
+		faulty = WrapFaultyFS(xfs.NewMem())
 		kv := DeferClose(memkv.New())
 		store := &storage.Layer{
 			KV:   kv,
@@ -325,12 +362,12 @@ var _ = Describe("Read failure", func() {
 		}
 		store.TS.SetRecordedClocks(nil)
 		StartRun(store.Run)
-		host := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
+		host = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 		channels := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
 			Name:     "failure",
 			DataType: telem.Int64T,
 		}}))
-		keys := testutil.ChannelKeys(channels)
+		keys = testutil.ChannelKeys(channels)
 		writeClocked(
 			ctx,
 			host,
@@ -338,7 +375,9 @@ var _ = Describe("Read failure", func() {
 			telem.NewSeriesSecondsTSV(10, 11, 12),
 			telem.NewSeriesV[int64](10, 11, 12),
 		)
+	})
 
+	It("Should return the read error from Close", func(ctx SpecContext) {
 		iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
 			Keys:   keys,
 			Bounds: telem.TimeRangeMax,
@@ -349,6 +388,112 @@ var _ = Describe("Read failure", func() {
 		}
 		Expect(iter.Close()).To(MatchError(ContainSubstring(ErrFault.Error())))
 		Expect(iter.Close()).To(Succeed())
+	})
+
+	Describe("Panic", func() {
+		cfg := func() iterator.Config {
+			return iterator.Config{Keys: keys, Bounds: telem.TimeRangeMax, ChunkSize: 1}
+		}
+		// expectWhole reads every sample, and expects count of them.
+		expectWhole := func(ctx context.Context, count int64) {
+			GinkgoHelper()
+			iter := MustSucceed(host.Framer.OpenIterator(ctx, cfg()))
+			Expect(iter.SeekFirst()).To(BeTrue())
+			Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
+			Expect(iter.Value().Get(keys[0]).Len()).To(Equal(count))
+			Expect(iter.Close()).To(Succeed())
+		}
+		DescribeTable("Should leave no file open, and read and write on", func(
+			ctx SpecContext, read func(context.Context),
+		) {
+			expectWhole(ctx, 3)
+			open := faulty.OpenFiles()
+			read(ctx)
+			expectWhole(ctx, 3)
+			Expect(faulty.OpenFiles()).To(Equal(open))
+			writeClocked(
+				ctx,
+				host,
+				keys,
+				telem.NewSeriesSecondsTSV(20),
+				telem.NewSeriesV[int64](20),
+			)
+			expectWhole(ctx, 4)
+		},
+			Entry("when storage panics", func(ctx context.Context) {
+				iter := MustSucceed(host.Framer.OpenIterator(ctx, cfg()))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				faulty.SetOptions(WithFailWhere(FaultOpReadAt, func(string) bool {
+					panic("the disk broke")
+				}))
+				Expect(iter.Next(telem.TimeSpanMax)).To(BeFalse())
+				faulty.SetOptions()
+				broke := MatchError(ContainSubstring("the disk broke"))
+				Expect(iter.Error()).To(broke)
+				Expect(iter.Close()).To(broke)
+			}),
+			Entry("when emit panics between two chunks", func(ctx context.Context) {
+				stream := MustSucceed(host.Framer.NewStreamIterator(ctx, cfg()))
+				sCtx, cancel := signal.WithCancel(ctx)
+				req := confluence.NewStream[iterator.Request]()
+				res := confluence.NewStream[iterator.Response]()
+				stream.InFrom(req)
+				stream.OutTo(res)
+				stream.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+				p := &iterator.Pipeline{
+					Requests:  req,
+					Responses: res,
+					Shutdown:  cancel,
+					WaitGroup: sCtx,
+				}
+				Expect(p.Exec(
+					iterator.Request{Command: iterator.CommandSeekFirst}, discard,
+				).Ack).To(BeTrue())
+				Expect(func() {
+					p.Exec(iterator.Request{
+						Command: iterator.CommandNext, Span: telem.TimeSpanMax,
+					}, func(iterator.Response) error { panic("emit broke") })
+				}).To(PanicWith("emit broke"))
+				Expect(p.Close()).To(Succeed())
+			}),
+		)
+
+		It("Should close the storage iterator, whose errors follow the panic", func(
+			ctx SpecContext,
+		) {
+			second := testutil.ChannelKeys(MustSucceed(host.CreateChannels(
+				ctx,
+				[]channel.Channel{{Name: "failure_second", DataType: telem.Int64T}},
+			)))
+			writeClocked(
+				ctx,
+				host,
+				second,
+				telem.NewSeriesSecondsTSV(10, 11, 12),
+				telem.NewSeriesV[int64](10, 11, 12),
+			)
+			iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
+				Keys:   append(slices.Clone(keys), second...),
+				Bounds: telem.TimeRangeMax,
+			}))
+			Expect(iter.SeekFirst()).To(BeTrue())
+			// The read of the first channel fails, and that of the second panics.
+			var first string
+			faulty.SetOptions(WithFailWhere(FaultOpReadAt, func(name string) bool {
+				if first == "" {
+					first = name
+				}
+				if name != first {
+					panic("the disk broke")
+				}
+				return true
+			}))
+			Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+			err := iter.Close()
+			Expect(err).To(MatchError(ContainSubstring("the disk broke")))
+			// Combine keeps a second error as a detail.
+			Expect(fmt.Sprintf("%+v", err)).To(ContainSubstring(ErrFault.Error()))
+		})
 	})
 })
 
@@ -483,3 +628,86 @@ func openScenario(ctx context.Context) scenario {
 		channels: channels,
 	}
 }
+
+// endlessReader answers a request with data until its context ends.
+type endlessReader struct {
+	confluence.AbstractUnarySink[iterator.Request]
+	confluence.AbstractUnarySource[iterator.Response]
+}
+
+func (r *endlessReader) Flow(sCtx signal.Context, opts ...confluence.Option) {
+	o := confluence.NewOptions(opts)
+	o.AttachClosables(r.Out)
+	send := func(ctx context.Context, _ iterator.Request) error {
+		for {
+			if err := signal.SendUnderContext(
+				ctx,
+				r.Out.Inlet(),
+				iterator.Response{Variant: iterator.ResponseVariantData},
+			); err != nil {
+				return err
+			}
+		}
+	}
+	signal.GoRange(sCtx, r.In.Outlet(), send, o.Signal...)
+}
+
+var _ = Describe("New", func() {
+	// open returns an Iterator over a stream that answers each request with f.
+	open := func(
+		ctx context.Context,
+		f func() iterator.Response,
+	) *iterator.Iterator {
+		stream := &confluence.LinearTransform[iterator.Request, iterator.Response]{}
+		stream.Transform = func(
+			context.Context,
+			iterator.Request,
+		) (iterator.Response, bool, error) {
+			return f(), true, nil
+		}
+		return iterator.New(ctx, stream, alamos.Instrumentation{})
+	}
+
+	It("Should run commands on the stream until Close", func(ctx SpecContext) {
+		iter := open(ctx, func() iterator.Response {
+			return iterator.Response{Variant: iterator.ResponseVariantAck, Ack: true}
+		})
+		Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+		Expect(iter.Error()).To(Succeed())
+		Expect(iter.Close()).To(Succeed())
+		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+		Expect(iter.Error()).To(MatchError(iterator.ErrClosed))
+	})
+
+	It("Should stop each part of a stream when one fails", func(ctx SpecContext) {
+		errPart := errors.New("the part broke")
+		failing := &confluence.LinearTransform[iterator.Response, iterator.Response]{}
+		failing.Transform = func(
+			context.Context,
+			iterator.Response,
+		) (iterator.Response, bool, error) {
+			return iterator.Response{}, false, errPart
+		}
+		p := plumber.New()
+		p.SetSegment("reader", &endlessReader{})
+		p.SetSegment("failing", failing)
+		p.MustConnect[iterator.Response]("reader", "failing", 1)
+		iter := iterator.New(ctx, &plumber.Segment[iterator.Request, iterator.Response]{
+			Pipeline:         p,
+			RouteInletsTo:    []address.Address{"reader"},
+			RouteOutletsFrom: []address.Address{"failing"},
+		}, alamos.Instrumentation{})
+		expectReturns(func() {
+			Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+			Expect(iter.Error()).To(MatchError(errPart))
+			Expect(iter.Close()).To(MatchError(errPart))
+		})
+	})
+
+	It("Should turn a panic of the stream into its error", func(ctx SpecContext) {
+		iter := open(ctx, func() iterator.Response { panic("the read broke") })
+		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+		Expect(iter.Error()).To(MatchError(ContainSubstring("the read broke")))
+		Expect(iter.Close()).To(MatchError(ContainSubstring("the read broke")))
+	})
+})

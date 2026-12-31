@@ -58,6 +58,7 @@ var typeFolders = map[resource.Type]string{
 	resource.TypePolicy:          "policies",
 	resource.TypeRole:            "roles",
 	resource.TypeRTSPCamera:      devicesFolder,
+	resource.TypeScale:           "scales",
 	resource.TypeSchematic:       "schematics",
 	resource.TypeSchematicSymbol: "symbols",
 	resource.TypeSecret:          "secrets",
@@ -70,11 +71,6 @@ var typeFolders = map[resource.Type]string{
 	resource.TypeVideo:           "videos",
 	resource.TypeWebsocketServer: devicesFolder,
 }
-
-// isDevice reports whether t is a type of device. The path of a device is its name
-// alone, wherever it sits, because the folders of devices stand below racks, and no
-// path names a rack.
-func isDevice(t resource.Type) bool { return typeFolders[t] == devicesFolder }
 
 const (
 	// projectsFolder is the folder of a tree that holds a folder for each project.
@@ -102,6 +98,19 @@ type TreeFile struct {
 	Unnamed []Unnamed
 }
 
+// Content returns the bytes of f on disk, as text. JSON is indented, and ends in a
+// newline. The same record always gives the same content.
+func (f TreeFile) Content() (string, error) {
+	if f.Text != nil {
+		return *f.Text, nil
+	}
+	text, err := encode(f.Envelope)
+	if err != nil {
+		return "", err
+	}
+	return text + "\n", nil
+}
+
 // Unnamed is a link that a file leaves out, since no path names its record alone.
 type Unnamed struct {
 	// Record is the record that holds the link.
@@ -110,6 +119,9 @@ type Unnamed struct {
 	Path []string
 	// Target is the record that the link names.
 	Target resource.ID
+	// Name is the name of Target. It is empty when the Core has no such record, and
+	// when the subject cannot retrieve it.
+	Name string
 }
 
 // Tree writes the files of a tree for the records of one project, or for the global
@@ -117,6 +129,10 @@ type Unnamed struct {
 type Tree struct {
 	export *Export
 	recs   *records
+	// named takes each record that a file names. Nil keeps none.
+	named set.Set[resource.ID]
+	// only are the records that Files writes. Nil means all of them.
+	only set.Set[resource.ID]
 }
 
 // NewTree returns a Tree for the records of project in snap, or for the global records
@@ -149,14 +165,10 @@ func (t *Tree) Files(types ...resource.Type) ([]TreeFile, error) {
 		return nil, err
 	}
 	asked, listed := set.New(types...), set.New(types...)
-	if slices.ContainsFunc(types, isDevice) {
+	if slices.ContainsFunc(types, resource.IsDevice) {
 		// The files of every type of device share one folder, so the name of each one
 		// depends on the devices of the other types.
-		for typ := range typeFolders {
-			if isDevice(typ) {
-				listed.Add(typ)
-			}
-		}
+		listed.Add(resource.DeviceTypes()...)
 	}
 	tops := make(map[string]*folder)
 	for typ := range listed {
@@ -174,7 +186,8 @@ func (t *Tree) Files(types ...resource.Type) ([]TreeFile, error) {
 			tops[name] = top
 		}
 		for _, rec := range all {
-			if rec.project == t.recs.project {
+			if rec.project == t.recs.project &&
+				(t.only == nil || t.only.Contains(rec.ID)) {
 				top.add(rec)
 			}
 		}
@@ -190,10 +203,14 @@ func (t *Tree) Files(types ...resource.Type) ([]TreeFile, error) {
 		}
 		files = append(files, written...)
 	}
+	sortFiles(files)
+	return files, nil
+}
+
+func sortFiles(files []TreeFile) {
 	slices.SortFunc(files, func(a, b TreeFile) int {
 		return cmp.Compare(a.Path, b.Path)
 	})
-	return files, nil
 }
 
 // withTexts returns files with each text that belongs in a file of its own
@@ -249,15 +266,8 @@ func (t *Tree) Header() (TreeFile, error) {
 	if err != nil {
 		return TreeFile{}, err
 	}
-	env := imex.Envelope{
-		Version: projectversions.Latest,
-		Type:    string(resource.TypeProject),
-		Name:    p.Name,
-	}
-	if err = env.Encode(struct{}{}); err != nil {
-		return TreeFile{}, err
-	}
-	if env, err = env.Freeze(); err != nil {
+	env, err := projectFile(p.Name)
+	if err != nil {
 		return TreeFile{}, err
 	}
 	return TreeFile{
@@ -265,6 +275,19 @@ func (t *Tree) Header() (TreeFile, error) {
 		Envelope: env,
 		Records:  []resource.ID{p.ID},
 	}, nil
+}
+
+// projectFile returns the file of the project with name.
+func projectFile(name string) (imex.Envelope, error) {
+	env := imex.Envelope{
+		Version: projectversions.Latest,
+		Type:    string(resource.TypeProject),
+		Name:    name,
+	}
+	if err := env.Encode(struct{}{}); err != nil {
+		return imex.Envelope{}, err
+	}
+	return env.Freeze()
 }
 
 // root returns the path of the folder that holds the files of the project, or "" for
@@ -474,13 +497,22 @@ func (t *Tree) file(
 			return from, true, nil
 		}
 		to, err := t.recs.nameOf(l, from.Text)
-		if err != nil || to != (imex.Name{}) {
-			return to, err == nil, err
+		if err != nil {
+			return imex.Name{}, false, err
+		}
+		if to != (imex.Name{}) {
+			if t.named != nil {
+				t.named.Add(resource.ID{Type: l.Type, Key: from.Text})
+			}
+			return to, true, nil
+		}
+		target := resource.ID{Type: l.Type, Key: from.Text}
+		name, err := t.recs.shownName(target)
+		if err != nil {
+			return imex.Name{}, false, err
 		}
 		unnamed = append(unnamed, Unnamed{
-			Record: id,
-			Path:   at,
-			Target: resource.ID{Type: l.Type, Key: from.Text},
+			Record: id, Path: at, Target: target, Name: name,
 		})
 		return imex.Name{}, false, nil
 	}); err != nil {

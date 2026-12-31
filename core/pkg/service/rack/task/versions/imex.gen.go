@@ -28,9 +28,10 @@ const Latest = v0.Version
 // StatusConfigLadder decodes StatusConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var StatusConfigLadder = imex.Ladder[StatusConfig]{
-	First:  v0.Version,
-	Latest: Latest,
-	Decode: decodeStatusConfig,
+	First:      v0.Version,
+	Latest:     Latest,
+	Definition: "rack_task.StatusConfig",
+	Decode:     decodeStatusConfig,
 }
 
 func decodeStatusConfig(

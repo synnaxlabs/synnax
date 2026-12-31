@@ -26,8 +26,8 @@ import (
 // env with the key of the record that each link names, and the record that the file
 // updates, or nil for a new record. For an update, env also holds what an export of the
 // record leaves out: each marked field, and each link that no path can name. The
-// channel links stay as paths, which the Import reads. An error names every link that
-// names no record.
+// channel links stay as paths, which the Import reads. A file from before trees keeps
+// its links, which hold keys. An error names every link that names no record.
 func readTree(
 	ctx context.Context,
 	registry *imex.Service,
@@ -38,28 +38,27 @@ func readTree(
 	env imex.Envelope,
 ) (imex.Envelope, *resource.ID, error) {
 	opts := f.Options
+	env, err := identify(registry, env, opts.Filename)
+	if err != nil {
+		return imex.Envelope{}, nil, err
+	}
+	lifted, err := newLifter(ctx, registry).lift(env, f.Text, f.Beside)
+	if err != nil {
+		return imex.Envelope{}, nil, err
+	}
 	format, err := registry.Format(env)
 	if err != nil {
 		return imex.Envelope{}, nil, err
 	}
-	if env.Name == "" {
-		return imex.Envelope{}, nil, validate.PathedError(validate.ErrRequired, "name")
-	}
-	if err = checkVersion(env, format); err != nil {
+	if env, err = putText(lifted.env, format, lifted.beside); err != nil {
 		return imex.Envelope{}, nil, err
 	}
-	if env, err = env.WithoutFields(format.Carried...); err != nil {
-		return imex.Envelope{}, nil, err
-	}
-	if format.Text != (imex.TextFile{}) {
-		if env, err = env.PutText(format.Text, f.Beside); err != nil {
+	recs := newRecords(ctx, snap, resources, opts.Retrievable, opts.Parent)
+	if !beforeTrees(env) {
+		env, err = resolveLinks(env, recordLinks(format), recs, nil)
+		if err != nil {
 			return imex.Envelope{}, nil, err
 		}
-	}
-	links := recordLinks(format)
-	recs := newRecords(ctx, snap, resources, opts.Retrievable, opts.Parent)
-	if env, err = resolveLinks(env, links, recs); err != nil {
-		return imex.Envelope{}, nil, err
 	}
 	id, ok, err := recordOf(env, format, opts, recs)
 	if err != nil {
@@ -68,25 +67,62 @@ func readTree(
 	if !ok {
 		return env, nil, nil
 	}
-	stored, err := exportFor(ctx, registry, snap, id, env)
-	if err != nil {
-		return imex.Envelope{}, nil, err
-	}
-	env, err = env.Keep(stored, links, func(l imex.Link, key string) (bool, error) {
-		name, err := recs.nameOf(l, key)
-		return name == imex.Name{}, err
-	}, channels.LinkWriter(ctx, snap, opts.Retrievable))
-	if err != nil {
+	if env, err = keepLeftOut(
+		ctx,
+		registry,
+		channels,
+		snap,
+		recs,
+		id,
+		env,
+	); err != nil {
 		return imex.Envelope{}, nil, err
 	}
 	return env, &id, nil
 }
 
+// keepLeftOut returns env, the file of the stored record id with a key in each link,
+// with what an export of the record leaves out: each marked field, and each link that
+// no path of recs can name. A file from before trees holds them itself, so keepLeftOut
+// only checks its type.
+func keepLeftOut(
+	ctx context.Context,
+	registry *imex.Service,
+	channels *channel.Service,
+	snap gorp.Snapshot,
+	recs *records,
+	id resource.ID,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	stored, err := exportFor(ctx, registry, snap, id, env)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	if beforeTrees(env) {
+		return env, nil
+	}
+	format, err := registry.Format(env)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	return env.Keep(stored, recordLinks(format), func(
+		l imex.Link,
+		key string,
+	) (bool, error) {
+		name, err := recs.nameOf(l, key)
+		if err != nil {
+			return false, err
+		}
+		return name == imex.Name{}, nil
+	}, channels.LinkWriter(ctx, snap, recs.readable))
+}
+
 // recordLinks returns the links of format that readTree and Tree resolve. The channel
-// links go through the readers and writers of the channel service.
+// links go through the readers and writers of the channel service. A link by key to a
+// record that no file holds, such as the status of an alert, keeps its key.
 func recordLinks(format imex.Format) []imex.Link {
 	return slices.DeleteFunc(slices.Clone(format.Links), func(l imex.Link) bool {
-		return l.Type == resource.TypeChannel
+		return l.Type == resource.TypeChannel || !l.ID && outside.Contains(l.Type)
 	})
 }
 
@@ -130,7 +166,8 @@ func exportFor(
 	if err != nil {
 		return imex.Envelope{}, err
 	}
-	if stored.Type != env.Type {
+	// The type "arc" of an old Arc file names no kind of Arc.
+	if stored.Type != env.Type && env.Type != string(id.Type) {
 		return imex.Envelope{}, validate.PathedError(errors.Wrapf(
 			validate.ErrValidation,
 			"%q is a %s, and the file holds a %s",
@@ -142,26 +179,14 @@ func exportFor(
 	return stored, nil
 }
 
-// checkVersion returns an error when env is not at the version that an export of its
-// type stamps today.
-func checkVersion(env imex.Envelope, format imex.Format) error {
-	if env.Version == format.Version {
-		return nil
-	}
-	return validate.PathedError(errors.Wrapf(
-		validate.ErrValidation,
-		"the file is at version %d, and this Core reads a tree at version %d",
-		env.Version,
-		format.Version,
-	), "version")
-}
-
 // resolveLinks returns env with the key of the record in place of the path of each of
-// links. The error names every link that names no record.
+// links. The error names every link that names no record, except each one that leave
+// accepts, which resolveLinks leaves out. A nil leave accepts none.
 func resolveLinks(
 	env imex.Envelope,
 	links []imex.Link,
 	recs *records,
+	leave func(l imex.Link, at []string, name imex.Name) bool,
 ) (imex.Envelope, error) {
 	wrong := make([]error, 0, len(links)+1)
 	env, err := env.MapLinks(links, func(
@@ -174,10 +199,16 @@ func resolveLinks(
 		}
 		id, err := recs.resolve(l, name)
 		if errors.Is(err, validate.ErrValidation) {
+			if leave != nil && leave(l, at, name) {
+				return imex.Name{}, false, nil
+			}
 			wrong = append(wrong, validate.PathedError(err, at...))
 			return name, true, nil
 		}
-		return imex.Name{Text: id.Key}, true, err
+		if err != nil {
+			return imex.Name{}, false, err
+		}
+		return imex.Name{Text: id.Key}, true, nil
 	})
 	if err = errors.Join(append(wrong, err)...); err != nil {
 		return imex.Envelope{}, err

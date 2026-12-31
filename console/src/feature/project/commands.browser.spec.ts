@@ -18,6 +18,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderPalette } from "@/feature/command/testutil";
 import { Project } from "@/feature/project";
 import { expectOffered, findCommand } from "@/platform/command/testutil";
+import { createActiveState } from "@/platform/project/testutil";
 import { Session } from "@/session";
 import {
   captureBrowserDownloads,
@@ -161,7 +162,7 @@ describe("Project Commands", () => {
       commands: Project.COMMANDS,
       client,
       preloadedState: {
-        [Session.Project.SLICE_NAME]: { version: 0, selected: proj.key },
+        [Session.Project.SLICE_NAME]: createActiveState(proj),
       },
     });
     await openCommandPalette();
@@ -171,9 +172,9 @@ describe("Project Commands", () => {
     // Zip entry names are stored uncompressed, so the archive names its own files.
     const archive = new TextDecoder().decode(await downloads.blobs[0].arrayBuffer());
     expect(archive.startsWith("PK")).toBe(true);
-    expect(archive).toContain("manifest.json");
-    expect(archive).toContain(`${logName.toLowerCase()}.json`);
-    expect(archive).toContain("main.json");
+    expect(archive).toContain("synnax.json");
+    expect(archive).toContain(`/logs/${logName.toLowerCase()}.json`);
+    expect(archive).toContain("/panels/main.json");
   });
 });
 

@@ -227,7 +227,7 @@ describe("table queries", () => {
         expect(cell.variant).toEqual("text");
         if (cell.variant !== "text") continue;
         expect(cell.value).toEqual("");
-        expect(cell.level).toEqual("h5");
+        expect(cell.textStyle).toEqual(Table.Cell.defaultConfig("text").textStyle);
       }
     });
 
@@ -754,7 +754,7 @@ describe("table queries", () => {
       const created = await createTable();
       const { result } = await loadAndSelect(created.key, () => ({
         rows: Table.useRows({ key: created.key }),
-        cell: Table.useCell({ key: created.key, row: "r0", cellKey: "a" }),
+        cell: Table.useRowCells({ key: created.key, row: "r0" })?.[0],
         dispatch: Table.useDispatch(),
       }));
       const initial = result.current.rows;
@@ -785,10 +785,10 @@ describe("table queries", () => {
       await waitFor(() => expect(result.current.columns[0].size).toEqual(200));
     });
 
-    it("useCell returns the cell for a known key and updates after setCell", async () => {
+    it("useRowCells returns the cells of a row and updates after setCell", async () => {
       const created = await createTable();
       const { result } = await loadAndSelect(created.key, () => ({
-        cell: Table.useCell({ key: created.key, row: "r0", cellKey: "a" }),
+        cell: Table.useRowCells({ key: created.key, row: "r0" })?.[0],
         dispatch: Table.useDispatch(),
       }));
       const initial = result.current.cell?.config;
@@ -815,7 +815,7 @@ describe("table queries", () => {
       const created = await createTable();
       const { result } = await loadAndSelect(created.key, () => ({
         formats: Table.useFormats({ key: created.key }),
-        cell: Table.useCell({ key: created.key, row: "r0", cellKey: "a" }),
+        cell: Table.useRowCells({ key: created.key, row: "r0" })?.[0],
         dispatch: Table.useDispatch(),
       }));
       const write = async (actions: table.Action[]) =>
@@ -859,10 +859,10 @@ describe("table queries", () => {
       await waitFor(() => expect(result.current.gridlines).toBe("never"));
     });
 
-    it("useCell returns undefined for an unknown cell key", async () => {
+    it("useRowCells returns undefined for an unknown row key", async () => {
       const created = await createTable();
       const { result } = await loadAndSelect(created.key, () =>
-        Table.useCell({ key: created.key, row: "r0", cellKey: "ghost" }),
+        Table.useRowCells({ key: created.key, row: "ghost" }),
       );
       expect(result.current).toBeUndefined();
     });

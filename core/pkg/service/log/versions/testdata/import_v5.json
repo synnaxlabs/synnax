@@ -2,7 +2,7 @@
   "type": "log",
   "timestamp_precision": 1,
   "channel_names_hidden": false,
-  "time_zone": "",
+  "time_zone": "local",
   "name": "Test Log V5",
   "channels": [
     {
@@ -21,8 +21,8 @@
       "notation": "standard",
       "alias": "",
       "timestamp_config": {
-        "format": "",
-        "time_zone": ""
+        "format": "preciseDate",
+        "time_zone": "local"
       }
     }
   ],

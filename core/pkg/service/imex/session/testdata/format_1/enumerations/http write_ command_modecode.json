@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "type": "enumeration",
+  "name": "http write: command_modeCode",
+  "entries": [
+    {
+      "key": "759aad99-e848-41b6-90bf-559edf941971",
+      "value": 1,
+      "name": "idle",
+      "abnormal": false
+    },
+    {
+      "key": "df886447-eb14-498b-8da7-140a5fad7a2f",
+      "value": 2,
+      "name": "running",
+      "abnormal": false
+    }
+  ]
+}

@@ -1,0 +1,192 @@
+{
+  "version": 4,
+  "type": "ni_counter_read",
+  "name": "ni counter read",
+  "auto_start": true,
+  "data_saving_disabled": true,
+  "sample_rate": 321.5,
+  "stream_rate": 32.5,
+  "channels": [
+    {
+      "type": "ci_frequency",
+      "scale": "plant_1 (3)",
+      "key": "ch-ci-frequency",
+      "name": "fixture_ci_frequency",
+      "disabled": false,
+      "channel": "plant_1",
+      "port": 0,
+      "range": {
+        "lower": 2.153846154,
+        "upper": 385.230769231
+      },
+      "units": "Hz",
+      "edge": "Falling",
+      "meas_method": "HighFreq2Ctr",
+      "meas_time": "12500000",
+      "divisor": 7,
+      "terminal": "/Dev1/PFI0"
+    },
+    {
+      "type": "ci_edge_count",
+      "key": "ch-ci-edge-count",
+      "name": "fixture_ci_edge_count",
+      "disabled": false,
+      "channel": "plant_2",
+      "port": 1,
+      "active_edge": "Falling",
+      "count_direction": "CountDown",
+      "initial_count": 1234,
+      "terminal": "/Dev1/PFI1"
+    },
+    {
+      "type": "ci_period",
+      "scale": "plant_3 (1)",
+      "key": "ch-ci-period",
+      "name": "fixture_ci_period",
+      "disabled": true,
+      "channel": "plant_3",
+      "port": 2,
+      "range": {
+        "lower": 8.33e-7,
+        "upper": 0.00074983333333
+      },
+      "units": "Seconds",
+      "starting_edge": "Falling",
+      "meas_method": "LargeRng2Ctr",
+      "meas_time": "25000000",
+      "divisor": 9,
+      "terminal": "/Dev1/PFI2"
+    },
+    {
+      "type": "ci_pulse_width",
+      "key": "ch-ci-pulse-width",
+      "name": "fixture_ci_pulse_width",
+      "disabled": false,
+      "channel": "plant_4",
+      "port": 3,
+      "range": {
+        "lower": 0.0002,
+        "upper": 0.55
+      },
+      "units": "Ticks",
+      "starting_edge": "Falling",
+      "terminal": "/Dev1/PFI3"
+    },
+    {
+      "type": "ci_semi_period",
+      "key": "ch-ci-semi-period",
+      "name": "fixture_ci_semi_period",
+      "disabled": false,
+      "channel": "plant_5",
+      "port": 4,
+      "range": {
+        "lower": 0.0004,
+        "upper": 0.65
+      },
+      "units": "Ticks",
+      "terminal": ""
+    },
+    {
+      "type": "ci_two_edge_sep",
+      "scale": "plant_6 (1)",
+      "key": "ch-ci-two-edge-sep",
+      "name": "fixture_ci_two_edge_sep",
+      "disabled": false,
+      "channel": "plant_6",
+      "port": 5,
+      "range": {
+        "lower": -0.00012463768116,
+        "upper": 0.00072463768116
+      },
+      "units": "Seconds",
+      "first_edge": "Falling",
+      "second_edge": "Rising",
+      "first_terminal": "",
+      "second_terminal": ""
+    },
+    {
+      "type": "ci_velocity_linear",
+      "key": "ch-ci-velocity-linear",
+      "name": "fixture_ci_velocity_linear",
+      "disabled": false,
+      "channel": "plant_7",
+      "port": 6,
+      "range": {
+        "lower": -10.5,
+        "upper": 10.5
+      },
+      "units": "in/s",
+      "decoding_type": "X2",
+      "dist_per_pulse": 0.0125,
+      "terminal_a": "/Dev1/PFI4",
+      "terminal_b": "/Dev1/PFI5"
+    },
+    {
+      "type": "ci_velocity_angular",
+      "key": "ch-ci-velocity-angular",
+      "name": "fixture_ci_velocity_angular",
+      "disabled": true,
+      "channel": "plant_8",
+      "port": 7,
+      "range": {
+        "lower": -720.5,
+        "upper": 720.5
+      },
+      "units": "Degrees/s",
+      "decoding_type": "X1",
+      "pulses_per_rev": 360,
+      "terminal_a": "/Dev1/PFI6",
+      "terminal_b": "/Dev1/PFI7"
+    },
+    {
+      "type": "ci_position_linear",
+      "key": "ch-ci-position-linear",
+      "name": "fixture_ci_position_linear",
+      "disabled": false,
+      "channel": "plant_9",
+      "port": 8,
+      "z_index_enabled": true,
+      "z_index_val": 0.5,
+      "z_index_phase": "ALowBHigh",
+      "terminal_z": "/Dev1/PFI10",
+      "units": "Inches",
+      "decoding_type": "TwoPulse",
+      "dist_per_pulse": 0.00025,
+      "initial_pos": 1.125,
+      "terminal_a": "/Dev1/PFI8",
+      "terminal_b": "/Dev1/PFI9"
+    },
+    {
+      "type": "ci_position_angular",
+      "key": "ch-ci-position-angular",
+      "name": "fixture_ci_position_angular",
+      "disabled": false,
+      "channel": "plant_10",
+      "port": 9,
+      "z_index_enabled": true,
+      "z_index_val": 1.5,
+      "z_index_phase": "AHighBLow",
+      "terminal_z": "/Dev1/PFI13",
+      "units": "Radians",
+      "decoding_type": "X2",
+      "pulses_per_rev": 1024,
+      "initial_angle": 0.7853,
+      "terminal_a": "/Dev1/PFI11",
+      "terminal_b": "/Dev1/PFI12"
+    },
+    {
+      "type": "ci_duty_cycle",
+      "key": "ch-ci-duty-cycle",
+      "name": "fixture_ci_duty_cycle",
+      "disabled": false,
+      "channel": "plant_11",
+      "port": 10,
+      "range": {
+        "lower": 4.5,
+        "upper": 9999.5
+      },
+      "active_edge": "Falling",
+      "terminal": "/Dev1/PFI14"
+    }
+  ]
+}

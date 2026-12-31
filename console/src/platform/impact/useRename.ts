@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type impact, resource } from "@synnaxlabs/client";
+import type { impact } from "@synnaxlabs/client";
 import { List } from "@synnaxlabs/lyra/list";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -31,9 +31,9 @@ export interface RenameParams {
 export const useRename = (): ((params: RenameParams) => void) => {
   const plan = useDialog();
   const handleError = Status.useErrorHandler();
-  return ({ resource: { id, name }, changeOf }) =>
+  return ({ resource: { key, name }, changeOf }) =>
     handleError(async () => {
-      const nameID = List.itemNameID(resource.idToString(id));
+      const nameID = List.itemNameID(key);
       const [next, renamed] = await Text.asyncEdit(nameID);
       if (!renamed) return;
       const applied = await plan({ change: changeOf(next), names: [name] });

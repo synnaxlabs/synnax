@@ -13,7 +13,6 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -28,21 +27,22 @@ func (*Service) Type() resource.Type { return resource.TypeRTSPCamera }
 // Match reports false: RTSP cameras have no Console-era file shape to recognize.
 func (*Service) Match(map[string]any) bool { return false }
 
-// RequiresLinks reports false: the import leaves out a binding with no channel.
+// RequiresLinks reports false: the file holds no channel link.
 func (*Service) RequiresLinks() bool { return false }
 
 // Format implements imex.Importer.
 func (*Service) Format(string) imex.Format {
 	return imex.Format{
-		Type:    resource.TypeRTSPCamera,
-		Version: versions.Latest,
-		Links:   versions.Links,
+		Type:       resource.TypeRTSPCamera,
+		Version:    versions.Latest,
+		Definition: versions.Definition,
+		Links:      versions.Links,
 	}
 }
 
 // Decode decodes env into an RTSP camera that its Write stores over opts.Record, or
-// makes with a new key on opts.Rack. A binding with no channel is left out. An unknown
-// envelope version is a path-scoped validation error.
+// makes with a new key on opts.Rack. An unknown envelope version is a path-scoped
+// validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	c, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -54,9 +54,6 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		opts imex.ImportOptions,
 	) (resource.ID, error) {
 		if err := opts.CheckTree(resource.TypeRTSPCamera); err != nil {
-			return resource.ID{}, err
-		}
-		if _, err := s.table.DropDangling(ctx, tx, &c); err != nil {
 			return resource.ID{}, err
 		}
 		c.Group = opts.Group
@@ -71,18 +68,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if c.Rack, c.Project, err = hardware.OwnersOf(opts); err != nil {
 			return resource.ID{}, err
 		}
-		keyBindings(Camera{}, &c)
 		if err := w.Create(ctx, &c); err != nil {
 			return resource.ID{}, err
 		}
 		return c.ResourceID(), nil
 	}, nil
-}
-
-// keyBindings gives a key to each binding of c, read from a file, that has none. A
-// binding on the channel of a binding of stored takes its key.
-func keyBindings(stored Camera, c *Camera) {
-	hardware.KeyBindings(stored.Reads, c.Reads, func(b *Read) (*string, channel.Key) {
-		return &b.Key, b.Channel
-	})
 }

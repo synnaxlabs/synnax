@@ -22,6 +22,9 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v0.Version
 
+// Definition names the generated JSON Schema of Video.
+const Definition = "video.Video"
+
 // Links are the fields of an exported Video that name other records.
 var Links = []imex.Link{
 	{Path: "channel", Type: "channel"},

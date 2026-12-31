@@ -8,11 +8,13 @@
 #  included in the file licenses/APL.txt.
 
 import argparse
+import io
 import sys
 from collections.abc import Sequence
 
 from synnax.cli.login import log_in
 from synnax.cli.logout import log_out
+from synnax.cli.tree import add_commands
 from synnax.config import PartialOptions
 from synnax.version import VERSION
 
@@ -93,11 +95,16 @@ def parser() -> argparse.ArgumentParser:
         ),
     )
     logout.set_defaults(run=lambda _: log_out())
+    add_commands(commands)
     return root
 
 
 def synnax(argv: Sequence[str] | None = None) -> None:
     """Runs the sy command. Exits with a non-zero code when the command fails."""
+    for stream in (sys.stdout, sys.stderr):
+        # Windows writes to a file or a pipe in a code page that lacks most names.
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="backslashreplace")
     args = parser().parse_args(argv)
     try:
         ok = args.run(args)

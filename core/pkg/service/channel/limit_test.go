@@ -22,6 +22,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
@@ -44,6 +45,52 @@ func newStored() channel.Channel {
 		DataType: telem.Float64T,
 	}
 }
+
+var _ = Describe("Keys of a create that rolls back", func() {
+	var x fixture
+	BeforeEach(func(ctx SpecContext) { x = openFixture(ctx) })
+	newFree := func() channel.Channel {
+		ch := virtualIn(channeltestutil.UniqueChannelName(), nil)
+		ch.RawKey = channel.FreeKey
+		return ch
+	}
+	rollBack := func(
+		ctx SpecContext,
+		ch channel.Channel,
+		end func(gorp.Tx) error,
+	) channel.Key {
+		GinkgoHelper()
+		Expect(x.db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := x.svc.NewWriter(tx).Create(ctx, &ch); err != nil {
+				return err
+			}
+			return end(tx)
+		})).To(MatchError(errRollback))
+		return ch.Key()
+	}
+
+	DescribeTable("Should go to the next create",
+		func(ctx SpecContext, build func() channel.Channel) {
+			key := rollBack(ctx, build(), bodyFails)
+			Expect(rollBack(ctx, build(), bodyFails)).To(Equal(key))
+			next := build()
+			Expect(x.create(ctx, &next)).To(Succeed())
+			Expect(next.Key()).To(Equal(key))
+			last := build()
+			Expect(x.create(ctx, &last)).To(Succeed())
+			Expect(last.Key()).To(BeNumerically(">", key))
+		},
+		Entry("of a stored channel", newStored),
+		Entry("of a free channel", newFree),
+	)
+
+	It("Should stay used when the commit fails", func(ctx SpecContext) {
+		key := rollBack(ctx, newFree(), laterHookFails)
+		next := newFree()
+		Expect(x.create(ctx, &next)).To(Succeed())
+		Expect(next.Key()).To(BeNumerically(">", key))
+	})
+})
 
 var _ = Describe("Create at a limit of one channel", func() {
 	var x fixture
@@ -268,7 +315,9 @@ var _ = Describe("Channel limit", func() {
 			Expect(found).To(HaveLen(1))
 			Expect(found[0].Variant).To(Equal(status.VariantWarning))
 			Expect(found[0].Message).To(Equal("Channels exceed the license limit"))
-			Expect(found[0].Description).To(HaveSuffix(errLimit.Error()))
+			Expect(found[0].Description).To(HaveSuffix(
+				stringer.Sentence(errLimit.Error()),
+			))
 		})
 
 		It("Should delete the status under the limit", func(ctx SpecContext) {

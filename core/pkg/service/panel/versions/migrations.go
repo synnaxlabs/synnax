@@ -97,3 +97,6 @@ func migratePanel(ctx context.Context, p0 v0.Panel) (Panel, error) {
 // version, which the bundle body mirrors: the same fields, with each resource reference
 // in the tree rewritten to a bundle path.
 const Latest = v6.Version
+
+// Definition names the generated JSON Schema of Panel.
+const Definition = "panel.Panel"

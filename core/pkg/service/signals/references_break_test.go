@@ -17,6 +17,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -125,9 +126,7 @@ var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &c)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, db, channelSvc, &c)
 			return c.Key()
 		}
 		usesOf := func(k channel.Key) []channel.Use {
@@ -178,9 +177,7 @@ var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
 		ch := retrieveChannel(ctx, "sy_reference_change")
 		responses := openStreamer(ctx, ch.Key())
 		c := channel.Channel{Name: nextName(), DataType: telem.Float32T, Virtual: true}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &c)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &c)
 		keys := []string{
 			"12:schematic:7", "", "ключ✓\x00\n", strings.Repeat("9:", 5000), ":",
 		}

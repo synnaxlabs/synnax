@@ -34,7 +34,7 @@ import { Note } from "@synnaxlabs/lyra/note";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Credential, Synnax } from "@synnaxlabs/pluto";
-import { deep, errors, url } from "@synnaxlabs/x";
+import { deep, errors, strings, url } from "@synnaxlabs/x";
 import {
   type ReactElement,
   type SubmitEvent,
@@ -48,6 +48,7 @@ import { Certificate } from "@/feature/auth/Certificate";
 import { Shell } from "@/feature/shell";
 import { Core } from "@/platform/core";
 import { OIDC } from "@/platform/credential/oidc";
+import { Password } from "@/platform/credential/password";
 import { CSS } from "@/platform/css";
 import { Trust } from "@/platform/trust";
 import { Session } from "@/session";
@@ -446,7 +447,7 @@ export const Login = (): ReactElement => {
           addStatus({
             variant: "error",
             message: "Failed to save session",
-            description: `Your username and password work now. Log in with them. ${errors.fromUnknown(e).message}`,
+            description: `Your username and password work now. Log in with them. ${strings.completeSentence(errors.fromUnknown(e).message)}`,
           });
           return;
         }
@@ -484,12 +485,17 @@ export const Login = (): ReactElement => {
 
   const handleSubmit = (e: SubmitEvent<HTMLFormElement>): void => {
     e.preventDefault();
-    // a disabled submit button still submits its form
-    if (submitDisabled) return;
     setRedeemRefusal(null);
     const coreToConnect = servingCore ?? selectedCore;
     if (!methods.validate() || coreToConnect == null) return;
     const credentials = methods.value();
+    const problem = inviteRevealed
+      ? Password.findProblem(credentials.password)
+      : undefined;
+    if (problem != null) {
+      methods.setStatus(path.password, { variant: "error", message: problem });
+      return;
+    }
     setLeft(false);
     if (inviteRevealed) {
       redeemWithPassword(coreToConnect, trimmedInvite, credentials);
@@ -524,6 +530,8 @@ export const Login = (): ReactElement => {
   };
 
   const handleCancelInvite = (): void => {
+    // a login accepts a password that an invite refuses
+    methods.clearStatuses();
     setRedeemRefusal(null);
     endProviderLogin();
     setInviteRevealed(false);
@@ -658,6 +666,7 @@ export const Login = (): ReactElement => {
                         />
                         <Form.TextField
                           path={path.password}
+                          helpText={inviteRevealed ? Password.RULE : undefined}
                           required={false}
                           inputProps={PASSWORD_INPUT_PROPS}
                         />

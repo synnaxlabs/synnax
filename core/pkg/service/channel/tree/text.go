@@ -10,7 +10,6 @@
 package tree
 
 import (
-	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -676,9 +675,7 @@ func (t texting) apply(
 	holders map[resource.Type]TextHolder,
 ) error {
 	ids := t.edited.Slice()
-	slices.SortFunc(ids, func(a, b resource.ID) int {
-		return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Key, b.Key))
-	})
+	slices.SortFunc(ids, resource.ID.Compare)
 	for _, id := range ids {
 		if err := gorp.Derive(tx, func() error {
 			return holders[id.Type].Edit(ctx, tx, id, t.holders[id].edits)

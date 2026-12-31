@@ -45,6 +45,25 @@ var _ = Describe("ID", func() {
 			Expect(v0.ID{Key: "cat"}.IsZero()).To(BeFalse())
 		})
 	})
+	DescribeTable("Compare", func(a, b v0.ID, expected int) {
+		Expect(a.Compare(b)).To(Equal(expected))
+	},
+		Entry("should put a lower type first",
+			v0.ID{Type: v0.TypeChannel, Key: "b"},
+			v0.ID{Type: v0.TypeGroup, Key: "a"},
+			-1,
+		),
+		Entry("should order one type by key",
+			v0.ID{Type: v0.TypeChannel, Key: "b"},
+			v0.ID{Type: v0.TypeChannel, Key: "a"},
+			1,
+		),
+		Entry("should find an ID equal to itself",
+			v0.ID{Type: v0.TypeChannel, Key: "a"},
+			v0.ID{Type: v0.TypeChannel, Key: "a"},
+			0,
+		),
+	)
 	Describe("IsType", func() {
 		It("Should return true if the Key is empty", func() {
 			Expect(v0.ID{Type: v0.TypeChannel}.IsType()).To(BeTrue())

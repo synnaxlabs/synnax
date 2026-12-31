@@ -13,6 +13,7 @@ import (
 	"context"
 	crand "crypto/rand"
 	"encoding/binary"
+	"math"
 	"math/rand/v2"
 	"time"
 
@@ -33,7 +34,7 @@ import (
 
 type Option func(*options)
 
-// defaultChunkSize keeps a chunk of a fixed-span read at about 64 MB of 8-byte samples.
+// defaultChunkSize keeps a chunk at about 64 MiB of 8-byte samples.
 const defaultChunkSize = 1 << 23
 
 type options struct {
@@ -41,6 +42,9 @@ type options struct {
 	dirname   string
 	gcCfg     rewrite.GCConfig
 	chunkSize int64
+	// room returns the free space that a rewrite may use. It is nil without
+	// WithRewriteRoom.
+	room func() telem.Size
 	// clockKeys returns new clock keys. It is nil without WithClockKeys.
 	clockKeys func(ctx context.Context, n int) ([]ChannelKey, error)
 	// conversionProgress receives the progress of a conversion of the old layout. It is
@@ -94,13 +98,20 @@ func mergeAndValidateOptions(o *options) error {
 		return err
 	}
 	gcCfg := rewrite.GCConfig{
-		TryInterval: 30 * time.Second,
-		Threshold:   0.2,
-		Rate:        16 << 20,
+		TryInterval:      30 * time.Second,
+		Threshold:        0.2,
+		Rate:             16 << 20,
+		Waiting:          16 << 20,
+		EncodingDisabled: new(false),
 	}.Override(o.gcCfg)
+	gcCfg.MaxRate = override.Numeric(
+		min(gcCfg.Rate, math.MaxInt64/4)*4,
+		gcCfg.MaxRate,
+	)
 	if err := gcCfg.Validate(); err != nil {
 		return err
 	}
+	gcCfg.Rate = min(gcCfg.Rate, gcCfg.MaxRate)
 	o.gcCfg, o.Threshold = gcCfg, gcCfg.Threshold
 	o.FileSize = override.Numeric(1*telem.Gigabyte, o.FileSize)
 	if o.FileSize > maxSegmentSize {
@@ -225,19 +236,41 @@ func WithReadsChecked() Option { return func(o *options) { o.ReadsChecked = true
 // layout into the files of new data, then remove it. A delete from an old data file
 // then frees space, as one from new data does. UndoPointerLog no longer gives the
 // samples of a removed file back, so set it only once no undo to the old layout can
-// come. A copy that frees nothing starts only when it fits in the size that room
-// returns, which must return at once. Without the option, an old data file goes only
-// once a delete leaves it with no sample.
-func WithVersion0Rewritable(room func() telem.Size) Option {
-	return func(o *options) { o.Version0Room = room }
+// come. Without the option, an old data file goes only once a delete leaves it with no
+// sample.
+func WithVersion0Rewritable() Option {
+	return func(o *options) { o.Version0Rewritable = true }
 }
 
-// WithGCConfig sets the garbage collection configuration for the DB. See
-// rewrite.GCConfig for more details.
+// WithRewriteRoom sets the free space of the disk that the garbage collection may use.
+// It encodes a sealed segment, or copies an old data file with few deleted samples,
+// only when the result fits in the size that room returns. room must return at once.
+// Without the option, each of them has room.
+func WithRewriteRoom(room func() telem.Size) Option {
+	return func(o *options) { o.room = room }
+}
+
+// WithGCConfig sets each field of the garbage collection configuration that gcCfg sets.
+// See rewrite.GCConfig for more details.
 func WithGCConfig(
 	gcCfg rewrite.GCConfig,
 ) Option {
-	return func(o *options) { o.gcCfg = gcCfg }
+	return func(o *options) { o.gcCfg = o.gcCfg.Override(gcCfg) }
+}
+
+// WithEncodingDisabled leaves the samples of new data as they are, instead of encoding
+// them in less space once their segment file is full. Encoded data still reads. A later
+// open without the option encodes what this one left. What waits past the limit of
+// rewrite.GCConfig.Waiting stays as it is for good.
+func WithEncodingDisabled() Option {
+	return WithGCConfig(rewrite.GCConfig{EncodingDisabled: new(true)})
+}
+
+// WithMaxRewriteRate sets the most bytes a second that the garbage collection reads. It
+// writes no more than it reads. Without the option, it is 4 times the Rate of
+// rewrite.GCConfig.
+func WithMaxRewriteRate(rate telem.Size) Option {
+	return WithGCConfig(rewrite.GCConfig{MaxRate: rate})
 }
 
 // WithInstrumentation sets the instrumentation the DB will use for logging, tracing,
@@ -295,10 +328,14 @@ func WithPartSize(size telem.Size) Option {
 
 // WithChunkSize sets the most samples, summed over an iterator's channels, that one
 // chunk of a fixed-span Next or Prev holds. The samples of variable types in a chunk of
-// any span also take at most 8 bytes for each sample of size, so 64 MiB by default. A
-// run of equal timestamps can exceed both, and one large sample the bytes. Defaults to
-// 8,388,608 samples. IteratorConfig.AutoChunkSize sets the chunk size of an automatic
-// span, per channel.
+// any span, and those of fixed types in a chunk of an automatic span, also take at most
+// 8 bytes for each sample of size, so 64 MiB by default. In an automatic span with
+// both, the fixed types take at most half of that. The timestamps that come with the
+// samples do not count, and take at most as much as the limit of the fixed types in an
+// automatic span. A run of equal timestamps can exceed each limit, and one large sample
+// the bytes. Defaults to 8,388,608 samples. IteratorConfig.AutoChunkSize also limits an
+// automatic span, per channel. A read with a limit reduction counts the points of fixed
+// types against AutoChunkSize alone.
 func WithChunkSize(size int64) Option {
 	return func(o *options) { o.chunkSize = size }
 }

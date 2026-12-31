@@ -133,7 +133,6 @@ var _ = Describe("Import plans", func() {
 				Serial:     470010001,
 				Connection: ljdevice.ConnectionUSB,
 				Model:      ljdevice.ModelT7,
-				Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
 			}
 			return l.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)
 		})).To(Succeed())

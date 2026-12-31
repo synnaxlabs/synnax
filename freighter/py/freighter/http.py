@@ -18,13 +18,20 @@ from contextlib import contextmanager
 from typing import IO, Any, Self
 from urllib.parse import unquote, urlencode, urlsplit
 
-from urllib3 import PoolManager, ProxyManager, Retry, make_headers
+from urllib3 import (
+    PoolManager,
+    ProxyManager,
+    Retry,
+    Timeout as PoolTimeout,
+    make_headers,
+)
 from urllib3.exceptions import MaxRetryError, ProtocolError, ReadTimeoutError
 from urllib3.response import BaseHTTPResponse
 
 from freighter.context import Context
 from freighter.exceptions import (
     HTTPStatusError,
+    ReceiveOverflow,
     RequestTooLarge,
     Timeout,
     Unreachable,
@@ -41,7 +48,12 @@ REQUEST_SIZE_LIMIT = 4 << 20
 size limit of the Core's router. A body that is not bytes or a file goes out
 unchecked."""
 
+RESPONSE_SIZE_LIMIT = 512 << 20
+"""The largest response body in bytes that an HTTPClient reads into memory by default.
+It is the limit of the TypeScript client. A download or a stream has no limit."""
+
 _CONTENT_TOO_LARGE = 413
+_READ_SIZE = 1 << 20
 
 
 def _body_size(body: bytes | IO[bytes] | Iterable[bytes] | None) -> int | None:
@@ -108,6 +120,8 @@ class HTTPClient(MiddlewareCollector):
     _codec: Codec
     _registry: Registry
     _retries: Retry | None
+    _timeout: PoolTimeout | float
+    _response_size_limit: int
 
     def __init__(
         self,
@@ -116,6 +130,8 @@ class HTTPClient(MiddlewareCollector):
         codec: Codec,
         registry: Registry,
         ssl_context: ssl.SSLContext | None = None,
+        timeout: PoolTimeout | float | None = None,
+        response_size_limit: int = RESPONSE_SIZE_LIMIT,
         **kwargs: Any,
     ) -> None:
         """
@@ -125,6 +141,11 @@ class HTTPClient(MiddlewareCollector):
         :param registry: Decodes the errors that the server returns.
         :param ssl_context: The TLS context that verifies the server. The client uses
             HTTPS when set and plain HTTP when None.
+        :param timeout: Limits each request. None is the default of the socket module,
+            which sets no limit.
+        :param response_size_limit: The largest response body in bytes, after
+            decompression, that the client reads into memory. A larger one raises
+            ReceiveOverflow. A download or a stream has no limit.
 
         The client connects through the proxy that freighter.proxy.resolve picks for
         url, and sends the credentials in the proxy URL.
@@ -136,6 +157,8 @@ class HTTPClient(MiddlewareCollector):
         self._codec = codec
         self._registry = registry
         self._retries = None
+        self._timeout = PoolTimeout() if timeout is None else timeout
+        self._response_size_limit = response_size_limit
         proxy = resolve(url, secure=ssl_context is not None)
         if proxy is None:
             self._pool = PoolManager(ssl_context=ssl_context, **kwargs)
@@ -158,9 +181,21 @@ class HTTPClient(MiddlewareCollector):
         """Returns a client that sends each request once, over the connections of this
         client. It starts with the middleware of this client, and later calls to use
         change only the client they are made on."""
+        client = self._copy()
+        client._retries = Retry(total=0)
+        return client
+
+    def with_timeout(self, timeout: PoolTimeout) -> Self:
+        """Returns a client that limits each request with timeout, over the connections
+        of this client. It starts with the middleware of this client, and later calls to
+        use change only the client they are made on."""
+        client = self._copy()
+        client._timeout = timeout
+        return client
+
+    def _copy(self) -> Self:
         client = copy.copy(self)
         client._middleware = self._middleware.copy()
-        client._retries = Retry(total=0)
         return client
 
     def send(
@@ -254,13 +289,13 @@ class HTTPClient(MiddlewareCollector):
         res_container: list[BaseHTTPResponse | None] = [None]
 
         def finalizer(ctx: Context) -> Context:
-            http_res, out_ctx = self._request(
+            http_res, _, out_ctx = self._request(
                 ctx,
                 url=url,
                 content_type=self._codec.content_type(),
                 accept=accept,
                 body=self._codec.encode(req),
-                preload_content=False,
+                stream=True,
             )
             res_container[0] = http_res
             return out_ctx
@@ -302,18 +337,18 @@ class HTTPClient(MiddlewareCollector):
         res_container: list[RS | None] = [None]
 
         def finalizer(ctx: Context) -> Context:
-            http_res, out_ctx = self._request(
+            _, data, out_ctx = self._request(
                 ctx,
                 url=url,
                 content_type=content_type,
                 accept=self._codec.content_type(),
                 body=body,
-                preload_content=True,
+                stream=False,
                 retries=retries,
             )
-            if len(http_res.data) == 0:
+            if len(data) == 0:
                 raise ValueError(f"expected a non-empty response body from {url!r}")
-            res_container[0] = self._codec.decode(http_res.data, res_t)
+            res_container[0] = self._codec.decode(data, res_t)
             return out_ctx
 
         self.exec(in_ctx, finalizer=finalizer)
@@ -328,15 +363,17 @@ class HTTPClient(MiddlewareCollector):
         content_type: str,
         accept: str,
         body: bytes | IO[bytes] | Iterable[bytes] | None,
-        preload_content: bool,
+        stream: bool,
         retries: Retry | None = None,
-    ) -> tuple[BaseHTTPResponse, Context]:
-        """Issues a POST to url and returns the response alongside an outgoing context.
+    ) -> tuple[BaseHTTPResponse, bytes, Context]:
+        """Issues a POST to url and returns the response, its body, and an outgoing
+        context.
 
         Raises Timeout when no response arrives in time, Unreachable on another
-        transport failure, and the decoded server error on a non-2xx status. On success
-        the response body has not been consumed; when preload_content is False the
-        caller owns release_conn. A retries value of None defers to the client, then to
+        transport failure, ReceiveOverflow on a body larger than the client reads, and
+        the decoded server error on a non-2xx status. When stream is True, the body of a
+        success is unread and returned empty, and the caller owns release_conn. A
+        retries value of None defers to the client, then to
         the pool default; pass Retry(total=0) to disable retries. Never pass False:
         urllib3 then raises the raw connection error instead of MaxRetryError.
         """
@@ -356,9 +393,12 @@ class HTTPClient(MiddlewareCollector):
                 url=url,
                 headers=headers,
                 body=body,
-                preload_content=preload_content,
+                preload_content=False,
                 retries=self._retries if retries is None else retries,
+                timeout=self._timeout,
             )
+            ok = 200 <= http_res.status < 300
+            data = b"" if ok and stream else self._read(http_res, url)
         except MaxRetryError as e:
             raise Unreachable(target=url, message=str(e.reason or "Unreachable")) from e
         # urllib3 never retries a read error on a POST, so it raises it unwrapped.
@@ -367,28 +407,40 @@ class HTTPClient(MiddlewareCollector):
         except ProtocolError as e:
             raise Unreachable(target=url, message=str(e)) from e
         out_ctx.params = http_res.headers
-        if not 200 <= http_res.status < 300:
-            try:
-                if http_res.status == _CONTENT_TOO_LARGE:
-                    raise RequestTooLarge(
-                        f"[freighter] {url} refused the request as too large: HTTP 413"
+        if ok:
+            return http_res, data, out_ctx
+        if http_res.status == _CONTENT_TOO_LARGE:
+            raise RequestTooLarge(
+                f"[freighter] {url} refused the request as too large: HTTP 413"
+            )
+        status = HTTPStatusError(
+            f"[freighter] HTTP {http_res.status} from {url}: {http_res.reason}",
+            http_res.status,
+        )
+        try:
+            decoded = self._registry.decode(self._codec.decode(data, ExceptionPayload))
+        except Exception as e:
+            raise status from e
+        raise status if decoded is None else decoded
+
+    def _read(self, http_res: BaseHTTPResponse, url: str) -> bytes:
+        """Returns the whole body of http_res and releases its connection."""
+        chunks: list[bytes] = []
+        size = 0
+        try:
+            for chunk in http_res.stream(_READ_SIZE):
+                size += len(chunk)
+                if size > self._response_size_limit:
+                    raise ReceiveOverflow(
+                        f"[freighter] the response from {url} has more than "
+                        f"{self._response_size_limit} bytes, the most that the client "
+                        "reads"
                     )
-                status = HTTPStatusError(
-                    f"[freighter] HTTP {http_res.status} from {url}: {http_res.reason}",
-                    http_res.status,
-                )
-                try:
-                    payload = self._codec.decode(http_res.data, ExceptionPayload)
-                    decoded = self._registry.decode(payload)
-                except Exception as e:
-                    raise status from e
-                if decoded is None:
-                    raise status
-                raise decoded
-            finally:
-                if not preload_content:
-                    # A 413 leaves its body unread, and the next request on the
-                    # connection would read it as the start of its own answer.
-                    http_res.drain_conn()
-                    http_res.release_conn()
-        return http_res, out_ctx
+                chunks.append(chunk)
+        except BaseException:
+            # The connection still holds unread body bytes.
+            http_res.close()
+            raise
+        finally:
+            http_res.release_conn()
+        return b"".join(chunks)

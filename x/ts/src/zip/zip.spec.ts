@@ -31,6 +31,15 @@ describe("create", () => {
     expect(new TextDecoder().decode(entries["nested/b.json"])).toBe("[]");
   });
 
+  it("compresses the files when asked", async () => {
+    const files = [source("a.json", "[]".repeat(10_000))];
+    const stored = await collect(zip.create(files));
+    const compressed = await collect(zip.create(files, { compressed: true }));
+    expect(stored.length).toBeGreaterThan(20_000);
+    expect(compressed.length).toBeLessThan(1_000);
+    expect(unzipSync(compressed)["a.json"]).toEqual(unzipSync(stored)["a.json"]);
+  });
+
   it("reads Blob sources", async () => {
     const bytes = await collect(
       zip.create([{ path: "a.txt", read: async () => new Blob(["blob body"]) }]),

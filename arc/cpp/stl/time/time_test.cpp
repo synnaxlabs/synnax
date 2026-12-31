@@ -283,10 +283,7 @@ TEST(TimeModuleTest, RejectsNonPositiveLiteralSpan) {
         runtime::node::Config(wait.ir, wait.ir.nodes[0], wait.make_node())
     );
     EXPECT_TRUE(result.second.matches(x::errors::VALIDATION));
-    EXPECT_EQ(
-        result.second.data(),
-        "The duration parameter must be positive, not 0ns."
-    );
+    EXPECT_EQ(result.second.data(), "The duration parameter must be positive, not 0s.");
     EXPECT_EQ(factory->shortest_span(), x::telem::TimeSpan::max());
 }
 
@@ -468,7 +465,7 @@ TEST(IntervalTest, ParksAndReportsOnceOnNonPositivePeriod) {
     EXPECT_EQ(deadline_calls, 0);
     ASSERT_EQ(reported.size(), 1);
     EXPECT_TRUE(reported[0].matches(runtime::errors::WARNING));
-    EXPECT_EQ(reported[0].data(), "The interval period must be positive, not 0ns.");
+    EXPECT_EQ(reported[0].data(), "The interval period must be positive, not 0s.");
 }
 
 /// @brief Test that reset re-arms the non-positive period warning.
@@ -831,7 +828,7 @@ TEST(WaitTest, ParksAndReportsOnceOnNonPositiveDuration) {
     EXPECT_EQ(deadline_calls, 0);
     ASSERT_EQ(reported.size(), 1);
     EXPECT_TRUE(reported[0].matches(runtime::errors::WARNING));
-    EXPECT_EQ(reported[0].data(), "The wait duration must be positive, not 0ns.");
+    EXPECT_EQ(reported[0].data(), "The wait duration must be positive, not 0s.");
 }
 
 /// @brief An interval should fire on its deadline and not one nanosecond before it.
@@ -1897,10 +1894,10 @@ TEST(FormatTest, WarnsOnAnUnknownTimeZoneHandle) {
 /// @brief it should warn and return the empty string on an invalid zone.
 TEST(FormatTest, WarnsOnAnInvalidZone) {
     FormatFixture f;
-    EXPECT_EQ(f.format(0, "", "America/Denvr"), "");
+    EXPECT_EQ(f.format(0, "", "America/Nowhere"), "");
     ASSERT_EQ(f.reports.size(), 1);
     EXPECT_EQ(f.reports[0].first, "Failed to format timestamp");
-    EXPECT_EQ(f.reports[0].second, "The time zone \"America/Denvr\" is invalid.");
+    EXPECT_EQ(f.reports[0].second, "The time zone \"America/Nowhere\" is invalid.");
 }
 
 /// @brief it should format valid format and zone handles without a warning.

@@ -1,0 +1,19 @@
+{
+  "version": 0,
+  "type": "scale",
+  "name": "plant_6",
+  "raw_unit": "mV/V",
+  "scaled_unit": "kN-custom",
+  "curve": {
+    "type": "map",
+    "raw": {
+      "lower": -2.5,
+      "upper": 3.5
+    },
+    "scaled": {
+      "lower": -102.83711100194526,
+      "upper": 152.3796041736259
+    }
+  },
+  "serial_number": ""
+}

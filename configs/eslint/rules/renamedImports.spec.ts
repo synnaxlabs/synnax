@@ -39,6 +39,7 @@ tester.run("renamed-imports", renamedImports, {
     'import { delete as del } from "a";\nexport const d = del;',
     'import { "a-b" as ab } from "a";\nexport const x = ab;',
     'export { Tree as Base } from "a";',
+    'import { type resource as _resource } from "a";\nexport const r = 1;',
     'import * as Base from "a";\nexport const b = Base;',
     'import Base from "a";\nexport const b = Base;',
   ],
@@ -87,6 +88,16 @@ tester.run("renamed-imports", renamedImports, {
     {
       code: 'import { Menu as PMenu } from "a";\nexport const m = <PMenu>x</PMenu>;',
       output: 'import { Menu } from "a";\nexport const m = <Menu>x</Menu>;',
+      errors: [{ messageId: "alias" }],
+    },
+    {
+      code: 'import { Device as PDevice } from "a";\nexport const o = { Device: PDevice };',
+      output: 'import { Device } from "a";\nexport const o = { Device };',
+      errors: [{ messageId: "alias" }],
+    },
+    {
+      code: 'import { foo as _foo } from "a";\nexport const f = _foo;',
+      output: 'import { foo } from "a";\nexport const f = foo;',
       errors: [{ messageId: "alias" }],
     },
     {

@@ -18,44 +18,18 @@ const DEVICE = {
   serial: 470010001,
   connection: "LJM_ctUSB",
   model: "t7",
-  ports: { model: "t7" },
 } as const;
 
 describe("deviceZ", () => {
   it("should parse a device and apply the defaults", () => {
     const device = labjack.device.deviceZ.parse(DEVICE);
-    expect(device.ports).toEqual({
-      model: "t7",
-      mux80Attached: false,
-      analogInput: {},
-      analogOutput: {},
-      digitalInput: {},
-      digitalOutput: {},
-    });
     expect(device.identifier).toEqual("");
-  });
-
-  it("should parse the port maps of a device", () => {
-    const device = labjack.device.deviceZ.parse({
-      ...DEVICE,
-      ports: {
-        model: "t7",
-        analogInput: { AIN0: 1, AIN48: 2 },
-        digitalOutput: { DIO22: { command: 3, state: 4 } },
-      },
-    });
-    expect(device.ports).toMatchObject({
-      analogInput: { AIN0: 1, AIN48: 2 },
-      digitalOutput: { DIO22: { command: 3, state: 4 } },
-    });
   });
 
   const INVALID: [string, Record<string, unknown>][] = [
     ["an empty name", { name: "" }],
     ["a zero serial", { serial: 0 }],
     ["an unknown model", { model: "t9" }],
-    ["unknown ports", { ports: { model: "t9" } }],
-    ["a port of another model", { ports: { model: "t4", digitalInput: { DIO0: 5 } } }],
     ["an unknown connection", { connection: "LJM_ctTCP" }],
   ];
   it.each(INVALID)("should reject %s", (_, change) => {
@@ -66,14 +40,14 @@ describe("deviceZ", () => {
 });
 
 describe("actionZ", () => {
-  it("should parse a set on the ports of a device", () => {
+  it("should parse a set on a device", () => {
     const action = labjack.device.actionZ.parse({
       type: "set",
-      set: { path: ["ports", "mux80_attached"], value: true },
+      set: { path: ["identifier"], value: "bench" },
     });
     expect(action).toMatchObject({
       type: "set",
-      set: { path: ["ports", "mux80_attached"], value: true },
+      set: { path: ["identifier"], value: "bench" },
     });
   });
 

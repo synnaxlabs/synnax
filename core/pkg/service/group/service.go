@@ -166,6 +166,7 @@ func (s *Service) BuiltinDeleteMigration() gorp.Migration {
 // ProjectFolderDeleteMigration returns a migration that deletes every project folder: a
 // project group whose chain has no project at its top, such as a group that held
 // projects, a group under one, or a group in a cycle. It logs a warning for each one.
+// It runs once, on the first start after v0.62, which had no global folder of views.
 // The service layer runs it after the project chain drops the group of each project.
 func (s *Service) ProjectFolderDeleteMigration() gorp.Migration {
 	return migrate.New(
@@ -286,22 +287,6 @@ func (s *Service) NewRetrieve() Retrieve {
 	}
 }
 
-// Children returns the ID of every record and group that sits in the group with key, as
-// seen by snap. It lists only records of a resource type.
-func (s *Service) Children(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	key Key,
-) ([]resource.ID, error) {
-	ids, err := resource.Dependents(ctx, snap, s.table, key)
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(ids, func(id resource.ID) bool {
-		return !id.Type.IsValid()
-	}), nil
-}
-
 func (s *Service) Close() error {
 	if s.signals != nil {
 		return errors.Combine(s.signals.Close(), s.table.Close())
@@ -338,8 +323,7 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 
 // Create creates g, assigning a new key when g.Key is zero. A group with a parent takes
 // the parent's scope, and a scope that differs from the parent's is a validation error.
-// A group of Tiered members that gives its scope can also sit directly under a project.
-// A project group with no parent is a validation error, as a project group sits only
+// A group of channels, colors, or symbols that gives its scope can also sit directly
 // under a project. The commit carries a create action that holds the stored group.
 // Create returns an error wrapping validate.ErrValidation when a group with g.Key
 // exists, or another one has its name in its parent.
@@ -368,9 +352,6 @@ func (w Writer) Create(ctx context.Context, g *Group) error {
 // insert creates g, whose name the rule of its scope has checked.
 func (w Writer) insert(ctx context.Context, g *Group) error {
 	if err := g.Validate(); err != nil {
-		return err
-	}
-	if err := checkProjectParent(*g); err != nil {
 		return err
 	}
 	named := w.named(g.Scope)
@@ -414,9 +395,6 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			}
 			if sameID(g.Parent, next.Parent) {
 				return &next, nil
-			}
-			if err = checkProjectParent(next); err != nil {
-				return nil, err
 			}
 			var scope resource.Type
 			if next.Parent != nil {
@@ -487,10 +465,9 @@ func checkName(rules map[resource.Type]NameRule, g *Group) error {
 
 // SetParent moves the groups with keys under parent, or to the top level when parent is
 // nil, by applying a set parent action to each. Each group's scope must match the scope
-// of parent, except that a group of Tiered members can also move under a project. A
-// project group cannot move to the top level. A group that holds a rack or device
-// cannot move under a new top parent. A move under a new top parent runs the
-// MoveMembers hook.
+// of parent, except that a group of channels, colors, or symbols can also move under a
+// project. A group that holds a rack or device cannot move under a new top parent. A
+// move under a new top parent runs the MoveMembers hook.
 func (w Writer) SetParent(ctx context.Context, parent *resource.ID, keys ...Key) error {
 	act := NewSetParentAction(SetParentPayload{Parent: parent})
 	for _, k := range keys {
@@ -511,7 +488,7 @@ func (w Writer) parentScope(
 ) (resource.Type, error) {
 	switch parent.Type {
 	case resource.TypeProject:
-		if tieredScope(scope) {
+		if isTiered(scope) {
 			return scope, nil
 		}
 		return resource.TypeProject, nil
@@ -546,9 +523,10 @@ func (w Writer) parentScope(
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
 		resource.TypeCommit, resource.TypeSiftEnvironment, resource.TypeGitRemote,
-		resource.TypeCleanupRule,
+		resource.TypeRetentionRule,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeScale,
+		resource.TypeTextStyle,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
@@ -569,18 +547,6 @@ func (w Writer) parentScope(
 	}
 }
 
-// checkProjectParent returns a validation error when g is a project group with no
-// parent, as a project group sits only under a project.
-func checkProjectParent(g Group) error {
-	if g.Parent != nil || g.Scope != resource.TypeProject {
-		return nil
-	}
-	return validate.PathedError(errors.Wrap(
-		validate.ErrValidation,
-		"a project group sits only under a project",
-	), "parent")
-}
-
 func checkScope(g Group, parentScope resource.Type) error {
 	if g.Scope == parentScope {
 		return nil
@@ -596,7 +562,8 @@ func checkScope(g Group, parentScope resource.Type) error {
 // Delete deletes the groups with keys. It first runs the DeleteMembers hook of each
 // scope of the groups. The commit sends no action batch on the deleted groups. It
 // returns a validation error when a group still holds a member or a group that keys
-// does not name.
+// does not name. A record that only uses a group, such as a task that puts its new
+// channels there, is no member: the delete rule of its reference applies.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	if err := w.deleteMembers(ctx, keys); err != nil {
 		return err
@@ -612,6 +579,9 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 				return err
 			}
 			for _, d := range deps {
+				if d.Kind == gorp.Use {
+					continue
+				}
 				if d.Holder.Table == string(resource.TypeGroup) &&
 					named.Contains(d.Holder.Key) {
 					continue

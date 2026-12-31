@@ -27,6 +27,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/common/testutil.h"
 #include "driver/errors/errors.h"
 #include "driver/ni/daqmx/mock.h"
 #include "driver/ni/hardware/hardware.h"
@@ -120,6 +121,32 @@ TEST(ReadTaskConfigTest, testApplyTurnsOffReadAutoStart) {
     ASSERT_EQ(calls.size(), 1);
     EXPECT_EQ(calls[0]["args"]["attribute"], DAQmx_Read_AutoStart);
     EXPECT_EQ(calls[0]["args"]["value"], 0);
+}
+
+/// @brief it should end the tare of a channel when a setting that changes its readings
+/// changes, and keep it for a new name.
+TEST(ReadTaskConfigTest, testTareEndsWithTheSettings) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto other = create_analog_config(client)["channels"][0]["device"];
+    common::expect_tare_ends(
+        create_analog_config(client),
+        [&](const x::json::json &j) {
+            x::json::Parser parser(j);
+            const ni::ReadTaskConfig cfg(client, parser, "ni_analog_read");
+            EXPECT_NIL(parser.error());
+            return cfg.inputs.at(0);
+        },
+        {
+            {"/channels/0/port", 1},
+            {"/channels/0/terminal_config", "RSE"},
+            {"/channels/0/range/upper", 2},
+            {"/channels/0/sensitivity", 5},
+            {"/channels/0/device", other},
+        },
+        {{"/channels/0/key", "other"},
+         {"/channels/0/name", "PT-1"},
+         {"/sample_rate", 50}}
+    );
 }
 
 /// @brief it should refuse a channel whose scale the Core does not hold.
@@ -1848,7 +1875,7 @@ TEST(ReadTaskConfigTest, testWriterOfVirtualChannelsHasNoGroup) {
 }
 
 /// @brief it should refuse a channel on two enabled ports, since one time group holds
-/// each channel once, and accept it when one of the ports is disabled.
+/// each channel once.
 TEST(ReadTaskConfigTest, testRejectsChannelOnTwoPorts) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto j = create_analog_config(client);
@@ -1860,12 +1887,24 @@ TEST(ReadTaskConfigTest, testRejectsChannelOnTwoPorts) {
     const auto errors = p.error_json()["errors"];
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.1.channel");
-    EXPECT_EQ(errors[0]["message"], "another channel in the task reads into it");
+    const auto ch = ASSERT_NIL_P(client->channels.retrieve(key));
+    EXPECT_EQ(
+        errors[0]["message"],
+        "dev1/ai0 and dev1/ai1 both use channel " + ch.name +
+            ". Give each its own channel, or switch one off, then deploy the task."
+    );
+}
 
+/// @brief it should accept a channel on two ports when one of them is disabled.
+TEST(ReadTaskConfigTest, testAcceptsADisabledEntryOnASharedChannel) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto ch = create_virtual_channel(*client, x::telem::FLOAT64_T);
+    auto j = analog_config_reading(client, {ch.key, ch.key});
     j["channels"][1]["disabled"] = true;
-    auto disabled = x::json::Parser(j);
-    const ni::ReadTaskConfig disabled_cfg(client, disabled, "ni_analog_read");
-    ASSERT_NIL(disabled.error());
+    auto p = x::json::Parser(j);
+    const ni::ReadTaskConfig cfg(client, p, "ni_analog_read");
+    ASSERT_NIL(p.error());
+    EXPECT_EQ(cfg.channels.size(), 1);
 }
 
 /// @brief a reader that blocks for one sample period, as DAQmx does. A reader that

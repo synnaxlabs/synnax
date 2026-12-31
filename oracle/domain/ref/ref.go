@@ -23,6 +23,8 @@ const (
 	domainName     = "ref"
 	directionExpr  = "direction"
 	directionsExpr = "directions"
+	kindExpr       = "kind"
+	useKind        = "use"
 )
 
 // Direction is how the holder of a reference uses its targets. Generated Go writes it
@@ -65,6 +67,13 @@ func Declares(f resolution.Field) bool {
 		d.Expressions,
 		func(e resolution.Expression) bool { return e.Name != directionExpr },
 	)
+}
+
+// IsUse reports whether f holds a reference of kind use, such as a channel, and not one
+// to where its record sits, such as a group.
+func IsUse(f resolution.Field) bool {
+	expr, ok := f.Domains[domainName].Expressions.Find(kindExpr)
+	return ok && len(expr.Values) > 0 && textOf(expr.Values[0]) == useKind
 }
 
 // DirectionOf returns the direction that the @ref of f sets, or None. It returns an

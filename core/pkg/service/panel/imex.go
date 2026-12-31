@@ -34,11 +34,16 @@ func (*Service) RequiresLinks() bool { return false }
 // Format implements imex.Importer.
 func (*Service) Format(string) imex.Format {
 	return imex.Format{
-		Type:    resource.TypePanel,
-		Version: versions.Latest,
-		Links:   links,
+		Type:       resource.TypePanel,
+		Version:    versions.Latest,
+		Definition: versions.Definition,
+		Absent:     []string{ownerField},
+		Links:      links,
 	}
 }
+
+// ownerField names the person whose draft a panel is. No file holds a draft.
+const ownerField = "owner"
 
 // links are the fields of a panel file that name other records. A tab can show a record
 // of any type and of any project.
@@ -77,10 +82,26 @@ func (s *Service) Export(
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
+	return s.envelopeOf(p)
+}
+
+// Lift implements imex.Importer.
+func (s *Service) Lift(
+	ctx context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	p, err := versions.DecodeImExEnvelope(ctx, env)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	return s.envelopeOf(p)
+}
+
+func (s *Service) envelopeOf(p Panel) (imex.Envelope, error) {
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: p.Name,
 	}
-	if err = env.Encode(p, "owner", "project"); err != nil {
+	if err := env.Encode(p, ownerField, "project"); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil

@@ -36,6 +36,17 @@ export interface UnaryClient extends Transport {
     params?: Record<string, string>,
     onResponseError?: (error: Error) => void,
   ) => Promise<z.infer<RS>>;
+  /**
+   * Checks a request before a caller does work that a refused request would waste.
+   * Costs little for a small request, and encodes one that can be too large. A request
+   * that passes can still be refused by send. Absent when the client has no limit.
+   * @throws {RequestTooLarge} if the body is larger than the client sends.
+   */
+  checkSize?: <RQ extends z.ZodType>(
+    target: string,
+    req: z.input<RQ> | z.infer<RQ>,
+    reqSchema: RQ,
+  ) => void;
 }
 
 /**
@@ -79,6 +90,14 @@ export const unaryWithBreaker = (
 
     use(...mw: Middleware[]) {
       this.wrapped.use(...mw);
+    }
+
+    checkSize<RQ extends z.ZodType>(
+      target: string,
+      req: z.input<RQ> | z.infer<RQ>,
+      reqSchema: RQ,
+    ): void {
+      this.wrapped.checkSize?.(target, req, reqSchema);
     }
 
     async send<RQ extends z.ZodType, RS extends z.ZodType = RQ>(

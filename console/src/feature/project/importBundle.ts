@@ -13,9 +13,8 @@ import type { Import } from "@/platform/import";
 import { Session } from "@/session";
 
 /**
- * Imports a zipped project bundle through the Core and selects the created project. The
- * Core owns the bundle format — the current manifest layout and legacy LAYOUT.json
- * directories alike — and imports atomically.
+ * Imports a zipped project through the Core and selects the created project. The Core
+ * owns the format, which it tells from the files, and imports atomically.
  */
 export const importBundle: Import.BundleImporter = async (
   name,

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { scheduler } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 import {
   afterEach,
   assert,
@@ -163,17 +163,16 @@ const renderCheckable = async (
 const FOOTER_HEIGHT = 100;
 const KEYS = Array.from({ length: 30 }, (_, i) => `key-${i}`);
 
-const renderFooter = async (): Promise<Element> => {
+const renderFooter = async (
+  footer: ReactNode = <div style={{ height: FOOTER_HEIGHT }} />,
+): Promise<HTMLElement> => {
   const { getByText } = await renderThemed(
     <Shortcut.Provider>
       <Dialog.Frame>
         <Select.Frame<string, undefined> data={KEYS} onChange={() => {}}>
           <Select.SingleTrigger placeholder="Pick" />
           <Select.Dialog>
-            <Select.Body<string>
-              resourceName="key"
-              footer={<div id="footer" style={{ height: FOOTER_HEIGHT }} />}
-            >
+            <Select.Body<string> resourceName="key" footer={footer}>
               {({ key, ...p }) => (
                 <Select.Item key={key} {...p}>
                   {p.itemKey}
@@ -189,7 +188,18 @@ const renderFooter = async (): Promise<Element> => {
   const dialog = page.getByRole("dialog");
   await expect.element(dialog).toBeVisible();
   await placed(dialog.element());
-  return document.getElementById("footer") as Element;
+  return document.querySelector(".lyra-select__body") as HTMLElement;
+};
+
+// An option can leave the footer while the dialog is open, as Select.CreateItem does.
+const LeavingButton = (): ReactNode => {
+  const [shown, setShown] = useState(true);
+  if (!shown) return null;
+  return (
+    <Button.CreateListItem size="small" onClick={() => setShown(false)}>
+      Create key
+    </Button.CreateListItem>
+  );
 };
 
 const MANY_KEYS = Array.from({ length: 60 }, (_, i) => `key-${i}`);
@@ -273,12 +283,9 @@ const renderPinnedOptions = async (
             <Select.Body<string>
               resourceName="key"
               footer={
-                <>
-                  <Menu.Divider />
-                  <Select.Item<string> itemKey="none" textValue="No key">
-                    No key
-                  </Select.Item>
-                </>
+                <Select.Item<string> itemKey="none" textValue="No key">
+                  No key
+                </Select.Item>
               }
             >
               {({ key, ...p }) => (
@@ -305,7 +312,7 @@ const renderPinnedOptions = async (
       .getByRole("option", { name: "alpha" })
       .element()
       .getBoundingClientRect(),
-    divider: rect(".lyra-select__body > .lyra-menu__divider"),
+    divider: rect(".lyra-select__body > .lyra-select__divider"),
     pinned: page
       .getByRole("option", { name: "No key" })
       .element()
@@ -829,6 +836,13 @@ describe("Select", () => {
         .element()
         .querySelector(".lyra-dialog-views")
         ?.classList.contains("lyra--pack");
+
+    it("should give its name to its list", async () => {
+      await openStage("dialog");
+      await expect
+        .element(page.getByRole("listbox", { name: "Stage", exact: true }))
+        .toBeVisible();
+    });
 
     it("should pick with the arrow keys and Enter, and not filter as the user types", async () => {
       const onChange = await openStage("menu");
@@ -1401,8 +1415,8 @@ describe("Select", () => {
 
   describe("footer", () => {
     it("should keep its height when the list overflows the dialog", async () => {
-      const footer = await renderFooter();
-      expect(footer.getBoundingClientRect().height).toBe(FOOTER_HEIGHT);
+      const { lastElementChild: footer } = await renderFooter();
+      expect(footer?.getBoundingClientRect().height).toBe(FOOTER_HEIGHT);
     });
 
     it("should line up its options and divider with the options of the list", async () => {
@@ -1424,11 +1438,38 @@ describe("Select", () => {
     });
 
     it("should not inset a footer that pins no option", async () => {
-      const footer = await renderFooter();
-      const body = footer.parentElement as HTMLElement;
-      expect(footer.getBoundingClientRect().left).toBe(
+      const body = await renderFooter();
+      expect(body.lastElementChild?.getBoundingClientRect().left).toBe(
         body.getBoundingClientRect().left + body.clientLeft,
       );
+    });
+
+    it("should set a create button apart with the space it has at its sides", async () => {
+      const body = await renderFooter(
+        <Button.CreateListItem size="small">Create key</Button.CreateListItem>,
+      );
+      const button = page.getByRole("button", { name: "Create key" }).element();
+      const line = body.querySelector(".lyra-select__divider") as Element;
+      const { left, top } = button.getBoundingClientRect();
+      const { left: lineLeft, bottom } = line.getBoundingClientRect();
+      expect(lineLeft).toBe(left);
+      expect(top - bottom).toBe(
+        left - body.getBoundingClientRect().left - body.clientLeft,
+      );
+    });
+
+    it("should draw no divider above a hint", async () => {
+      const body = await renderFooter(<Text.Text>Or type a time</Text.Text>);
+      const line = body.querySelector(".lyra-select__divider") as Element;
+      expect(computed(line, "display")).toBe("none");
+    });
+
+    it("should hide its divider once nothing is left under it", async () => {
+      const body = await renderFooter(<LeavingButton />);
+      const line = body.querySelector(".lyra-select__divider") as Element;
+      expect(computed(line, "display")).not.toBe("none");
+      await userEvent.click(page.getByRole("button", { name: "Create key" }));
+      await expect.poll(() => computed(line, "display")).toBe("none");
     });
   });
 
@@ -1552,6 +1593,22 @@ describe("Select", () => {
       const button = await renderButtons("card");
       expect(button("One").getBoundingClientRect().width).toBe(
         button("A much longer second option").getBoundingClientRect().width,
+      );
+    });
+
+    it("should keep the cards of a row at the same height", async () => {
+      const { getByRole } = await renderThemed(
+        <Select.Buttons value={1} onChange={() => {}} variant="card">
+          <Select.Item itemKey={1}>One</Select.Item>
+          <Select.Item itemKey={2}>
+            <Text.Text>Two</Text.Text>
+            <Text.Text>Description</Text.Text>
+          </Select.Item>
+        </Select.Buttons>,
+      );
+      const [short, tall] = getByRole("button").elements();
+      expect(short.getBoundingClientRect().height).toBe(
+        tall.getBoundingClientRect().height,
       );
     });
 
@@ -1811,6 +1868,105 @@ describe("Select", () => {
       // With no menu open, Escape closes the dialog.
       await userEvent.keyboard("{Escape}");
       await expect.element(second).not.toBeInTheDocument();
+    });
+  });
+});
+
+describe("trigger with a status", () => {
+  const single = (
+    value: string,
+    triggerProps?: Select.SingleTriggerProps,
+  ): ReactElement => (
+    <Select.Simple<string>
+      value={value}
+      onChange={() => {}}
+      resourceName="port"
+      triggerProps={{ icon: <Icon.Device />, ...triggerProps }}
+    >
+      <Select.Item itemKey="1">Port 1</Select.Item>
+    </Select.Simple>
+  );
+
+  const multiple = (value: string[]): ReactElement => (
+    <Select.Simple<string>
+      multiple
+      value={value}
+      onChange={() => {}}
+      resourceName="port"
+    >
+      <Select.Item itemKey="1">Port 1</Select.Item>
+    </Select.Simple>
+  );
+
+  /** @returns the trigger of the control in a field that shows the status, if any. */
+  const renderTrigger = async (
+    control: ReactElement,
+    status?: "error" | "warning",
+  ): Promise<HTMLElement> => {
+    const { container } = await renderThemed(
+      <Input.Item showLabel={false} showHelpText={false} status={status} helpText="Bad">
+        {control}
+      </Input.Item>,
+    );
+    const trigger = container.querySelector<HTMLElement>(".lyra-dialog__trigger");
+    assert(trigger != null);
+    return trigger;
+  };
+
+  /** @returns the text color of the trigger and of each part in it. */
+  const colors = (trigger: HTMLElement): string[] =>
+    [trigger, ...trigger.querySelectorAll("*")].map((el) => computed(el, "color"));
+
+  describe.each(["error", "warning"] as const)("%s", (status) => {
+    it.each([
+      ["a select", single("1")],
+      ["an empty select", single("")],
+      ["a multiple select", multiple(["1"])],
+      ["an empty multiple select", multiple([])],
+    ])("should show on the border of %s, not on its value", async (_, control) => {
+      const plain = colors(await renderTrigger(control));
+      const trigger = await renderTrigger(control, status);
+      expect(colors(trigger)).toEqual(plain);
+      const border = (): string => computed(trigger, "border-top-color");
+      expect(border()).toBe(resolve(`var(--pluto-${status}-z)`));
+      await userEvent.hover(trigger);
+      expect(colors(trigger)).toEqual(plain);
+      expect(border()).toBe(resolve(`var(--pluto-${status}-p1)`));
+    });
+
+    it("should dim a disabled select", async () => {
+      const trigger = await renderTrigger(single("1", { disabled: true }), status);
+      expect(computed(trigger, "color")).toBe(resolve("var(--pluto-text-disabled)"));
+    });
+
+    it("should color a shadow select, which has no border", async () => {
+      const control = single("1", { variant: "shadow" });
+      const plain = computed(await renderTrigger(control), "color");
+      const marked = computed(await renderTrigger(control, status), "color");
+      expect(marked).not.toBe(plain);
+    });
+
+    it("should keep the text color of a custom trigger that is a field", async () => {
+      const trigger = await renderTrigger(
+        <Dialog.Frame>
+          <Dialog.Trigger field status={status}>
+            Port 1
+          </Dialog.Trigger>
+        </Dialog.Frame>,
+      );
+      expect(computed(trigger, "color")).toBe(resolve("var(--pluto-text-color)"));
+      expect(computed(trigger, "border-top-color")).toBe(
+        resolve(`var(--pluto-${status}-z)`),
+      );
+    });
+
+    it("should color a trigger that is only a button", async () => {
+      const trigger = await renderTrigger(
+        <Dialog.Frame>
+          <Dialog.Trigger status={status}>Menu</Dialog.Trigger>
+        </Dialog.Frame>,
+      );
+      expect(computed(trigger, "color")).not.toBe(resolve("var(--pluto-text-color)"));
     });
   });
 });

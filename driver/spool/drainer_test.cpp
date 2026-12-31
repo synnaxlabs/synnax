@@ -120,6 +120,10 @@ protected:
         ASSERT_TRUE(file.good());
     }
 
+    /// @brief the length of a text that is over 32 MiB, so the Core receives no message
+    /// with it.
+    static constexpr std::size_t TOO_LONG_TEXT = 34'000'000;
+
     /// @brief a channel key that the Core does not have, as after a delete.
     static constexpr std::uint32_t DELETED = 0x7FFFFFF0;
 
@@ -342,6 +346,22 @@ protected:
         return std::make_unique<Drainer>(std::move(cfg));
     }
 
+    /// @brief drains the spool, then stops the drainer. The drainer removes a segment
+    /// before it counts the loss, but it reports the loss before it stops.
+    /// @returns the losses that the drainer reported.
+    [[nodiscard]] Losses reported_losses() const {
+        Losses reported;
+        auto cfg = this->config();
+        cfg.on_loss = [&reported](const Losses &lost, const std::vector<BadSegment> &) {
+            reported = lost;
+        };
+        {
+            Drainer drainer(std::move(cfg));
+            EXPECT_TRUE(this->drained(&drainer));
+        }
+        return reported;
+    }
+
     /// @returns 50 times a millisecond apart, from an hour ago.
     static std::vector<x::telem::Timestamp> outage_times() {
         const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
@@ -560,6 +580,58 @@ TEST_F(DrainerTest, ReadTimesReadsChannelsOfDifferentLengths) {
     ASSERT_TRUE(ASSERT_NIL_P(read_times(this->client->telem, all, types)) == stored);
 }
 
+/// @brief read_times should read every sample of text channels, also when the texts of
+/// one step are longer than the 4 MiB default of a gRPC message.
+TEST_F(DrainerTest, ReadTimesReadsLongTexts) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    StoredTimes stored;
+    ChannelBounds all;
+    std::unordered_map<std::uint32_t, x::telem::DataType> types;
+    const auto store = [&](const std::vector<std::size_t> &lengths) {
+        const auto ch = create_stored_channel(*this->client, x::telem::STRING_T);
+        auto &times = stored[ch.key];
+        auto writer = ASSERT_NIL_P(
+            this->client->telem.open_writer(timed_writer_config({ch.key}, start))
+        );
+        std::vector<std::string> texts;
+        std::vector<x::telem::Timestamp> stamps;
+        std::size_t size = 0;
+        const auto flush = [&] {
+            x::telem::Frame fr;
+            fr.emplace(ch.key, x::telem::Series(texts));
+            fr.emplace_time(0, x::telem::Series(stamps));
+            ASSERT_NIL(writer.write(fr));
+            texts.clear();
+            stamps.clear();
+            size = 0;
+        };
+        for (const auto length: lengths) {
+            if (size > 0 && size + length > 1'000'000) flush();
+            times.push_back(start + x::telem::MILLISECOND * times.size());
+            stamps.push_back(times.back());
+            texts.emplace_back(length, 'a');
+            size += length;
+        }
+        flush();
+        ASSERT_NIL_P(writer.commit());
+        ASSERT_NIL(writer.close());
+        all.emplace(
+            ch.key,
+            x::telem::TimeRange{start, times.back() + x::telem::TimeSpan(1)}
+        );
+        types.emplace(ch.key, ch.data_type);
+    };
+    store(std::vector<std::size_t>(2'500, 10));
+    std::vector<std::size_t> lengths(700, 10);
+    lengths.insert(lengths.end(), 60, 200'000);
+    lengths.push_back(3'500'000);
+    lengths.insert(lengths.end(), 20, 10);
+    store(lengths);
+    store({3'500'000, 10});
+    store({3'500'000, 10});
+    ASSERT_TRUE(ASSERT_NIL_P(read_times(this->client->telem, all, types)) == stored);
+}
+
 /// @brief read_times should return the error of a read that the Core refuses.
 TEST_F(DrainerTest, ReadTimesReturnsTheErrorOfARefusedRead) {
     const auto now = x::telem::Timestamp::now();
@@ -623,6 +695,40 @@ TEST_F(DrainerTest, DrainsASegmentSpooledBeforeADataTypeChange) {
     const auto &got = iter.value.series->at(0);
     ASSERT_EQ(got.data_type(), x::telem::FLOAT32_T);
     ASSERT_EQ(got.values<float>(), (std::vector{1.5f, 1.5f}));
+    ASSERT_NIL(iter.close());
+}
+
+/// @brief it should store a segment in the unit it was spooled in after a channel edit
+/// changes the unit of its channel.
+TEST_F(DrainerTest, DrainsASegmentSpooledBeforeAUnitChange) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    auto header = this->header(this->cluster);
+    header.unit_keys = {0};
+    this->write_segment({start}, header);
+    const x::json::json set = {
+        {"type", "set_unit"},
+        {"set_unit", {{"unit", "psi"}}},
+    };
+    ASSERT_NIL_P(post_api(
+        "/channel/dispatch",
+        {{"key", this->data.key}, {"actions", x::json::json::array({set})}}
+    ));
+    header.unit_keys = {1};
+    this->write_segment({start + x::telem::SECOND}, header);
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost().frames, 0);
+    auto iter = ASSERT_NIL_P(this->client->telem.open_iterator(
+        synnax::framer::IteratorConfig{
+            .channels = {this->data.key},
+            .bounds = x::telem::TimeRange(start, start + 2 * x::telem::SECOND),
+        }
+    ));
+    ASSERT_TRUE(ASSERT_NIL_P(iter.seek_ge(start)));
+    ASSERT_TRUE(ASSERT_NIL_P(iter.next(2 * x::telem::SECOND)));
+    ASSERT_EQ(iter.value.size(), 2);
+    EXPECT_EQ(iter.value.series->at(0).unit_key, 0);
+    EXPECT_EQ(iter.value.series->at(1).unit_key, 1);
     ASSERT_NIL(iter.close());
 }
 
@@ -717,10 +823,7 @@ TEST_F(DrainerTest, DrainsPastASegmentWhoseRemoveFailed) {
 /// @brief it should delete and count a segment of another cluster.
 TEST_F(DrainerTest, DeletesASegmentOfAnotherCluster) {
     this->write_segment({x::telem::Timestamp::now()}, x::uuid::create());
-    const auto drainer = this->drainer();
-    ASSERT_TRUE(this->drained(drainer.get()));
-    ASSERT_EQ(drainer->lost().segments, 1);
-    ASSERT_EQ(drainer->lost().frames, 0);
+    ASSERT_EQ(this->reported_losses(), (Losses{.segments = 1}));
 }
 
 /// @brief it should count a segment of another cluster whose file a failed remove
@@ -736,10 +839,7 @@ TEST_F(DrainerTest, CountsASegmentOfAnotherClusterWhoseRemoveFailed) {
             },
         },
     });
-    const auto drainer = this->drainer();
-    ASSERT_TRUE(this->drained(drainer.get()));
-    ASSERT_EVENTUALLY_EQ(drainer->lost().segments, 1);
-    ASSERT_EQ(drainer->lost().frames, 0);
+    ASSERT_EQ(this->reported_losses(), (Losses{.segments = 1}));
 }
 
 /// @brief it should set aside a segment with no cluster.
@@ -1262,6 +1362,35 @@ TEST_F(DrainerTest, KeepsTheFramesBetweenRefusedFrames) {
     ASSERT_EQ(
         this->stored(this->data, {times.front(), times.back() + x::telem::SECOND}),
         kept_values(times.size(), bad)
+    );
+}
+
+/// @brief it should drop and count only a frame whose text is too long for the Core to
+/// receive, and send the frames around it.
+TEST_F(DrainerTest, DropsAFrameThatIsTooLongForTheCore) {
+    const auto text = create_stored_channel(*this->client, x::telem::STRING_T);
+    auto header = this->header(this->cluster);
+    header.channels = {text.key};
+    header.data_types = {x::telem::STRING_T};
+    header.time_groups = {{text.key}};
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+    // clang-tidy refuses a constructor with this length.
+    std::string too_long;
+    too_long.resize(TOO_LONG_TEXT, 'a');
+    for (int i = 0; i < 5; i++) {
+        x::telem::Frame fr;
+        fr.emplace(text.key, x::telem::Series(i == 2 ? too_long : std::to_string(i)));
+        fr.emplace_time(0, x::telem::Series(start + i * x::telem::MILLISECOND));
+        ASSERT_NIL(writer->write(fr));
+    }
+    ASSERT_NIL(writer->close());
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), (Losses{.frames = 1}));
+    ASSERT_EQ(
+        this->stored<std::string>(text, {start, start + x::telem::SECOND}),
+        (std::vector<std::string>{"0", "1", "3", "4"})
     );
 }
 

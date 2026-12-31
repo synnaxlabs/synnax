@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "type": "enumeration",
+  "name": "Normally open valve",
+  "builtin": "Normally open valve",
+  "entries": [
+    {
+      "key": "open",
+      "value": 0,
+      "name": "Open",
+      "abnormal": false
+    },
+    {
+      "key": "closed",
+      "value": 1,
+      "name": "Closed",
+      "abnormal": false
+    }
+  ]
+}

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <map>
 #include <set>
 #include <utility>
@@ -15,9 +16,11 @@
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/enumeration/types.gen.h"
+#include "client/cpp/icd/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/synnax.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 
 #include "driver/codec/json.h"
 #include "driver/icd/retrieve.h"
@@ -36,6 +39,58 @@ linked_enumerations(const std::vector<synnax::icd::ICD> &icds) {
                         keys.insert(st->enumeration);
     return {keys.begin(), keys.end()};
 }
+
+/// @returns all that changes what the fields of m hold: how the message is found, its
+/// request over HTTP, and its fields without their names and limits.
+x::json::json layout(const synnax::icd::Message &m) {
+    auto out = synnax::icd::to_json(m.payload);
+    for (auto &field: out.at("fields"))
+        for (const auto *label: {"name", "min", "max"})
+            field.erase(label);
+    out["message"] = m.key.to_json();
+    if (m.http.has_value()) out["http"] = m.http->to_json();
+    return out;
+}
+}
+
+x::json::json
+settings_of(const synnax::icd::ICD &ic, const synnax::icd::WriteMessage &wm) {
+    const auto m = std::ranges::find(
+        ic.messages,
+        wm.message,
+        &synnax::icd::Message::key
+    );
+    if (m == ic.messages.end()) return {};
+    return {{"layout", layout(*m)}, {"values", wm.to_json()}};
+}
+
+x::json::json Resources::field_settings(
+    const synnax::icd::ICD &ic,
+    const synnax::icd::MessageKey &message,
+    const synnax::icd::FieldKey &field
+) {
+    const auto m = std::ranges::find(ic.messages, message, &synnax::icd::Message::key);
+    if (m == ic.messages.end()) return {};
+    auto out = layout(*m);
+    if (ic.framing.has_value()) out["framing"] = synnax::icd::to_json(*ic.framing);
+    // Another field changes this one only when it picks the frames that hold it: a
+    // multiplexor above the field, or the identifier of the message.
+    const auto all = std::exchange(out.at("fields"), x::json::json::array());
+    auto &used = out.at("fields");
+    const auto use = [&](const x::json::json &key) {
+        const auto f = std::ranges::find_if(all, [&key](const auto &candidate) {
+            return candidate.at("key") == key;
+        });
+        if (f == all.end() || std::ranges::find(used, *f) != used.end()) return false;
+        used.push_back(*f);
+        return true;
+    };
+    auto key = field.to_json();
+    while (use(key))
+        key = used.back().value("multiplexor", x::json::json());
+    if (const auto id = out.find("identifier"); id != out.end())
+        use(id->value("field", x::json::json()));
+    return out;
 }
 
 std::pair<Resources, x::errors::Error> retrieve(

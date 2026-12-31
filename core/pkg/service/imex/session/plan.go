@@ -38,7 +38,8 @@ type File struct {
 	// record and names each other record by its path. Its import updates the record of
 	// its type that has its name, in Options.Group and in the project Options.Parent,
 	// and makes a new record there when none has it. An update keeps the fields that an
-	// export leaves out. The file must be at the version that an export writes.
+	// export leaves out. The file can be of any version. One from before trees names
+	// each other record by its key, as a file that is not of a tree does.
 	// Options.Parent is zero for a global record. The caller refuses a plan with a
 	// record that the subject cannot read. A nil Options.Retrievable lets a path name
 	// every record.

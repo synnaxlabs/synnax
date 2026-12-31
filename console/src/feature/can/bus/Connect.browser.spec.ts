@@ -11,6 +11,7 @@ import { can } from "@synnaxlabs/client";
 import {
   createCANScanDriver,
   createListInterfacesReply,
+  createRunningRack,
   createTestClient,
 } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -19,7 +20,6 @@ import { describe, expect, it } from "vitest";
 
 import { CAN } from "@/feature/can";
 import { createTestSink } from "@/platform/analytics/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
 

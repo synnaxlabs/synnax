@@ -84,13 +84,18 @@ func (r importRequest) Named() []resource.ID {
 // "params" request param. Missing params, or params that are not JSON, fail with a
 // validation error.
 func paramsOf[P interface{ Validate() error }](ctx context.Context) (P, error) {
+	v, _ := freighter.MDFromContext(ctx).Get("params")
+	s, _ := v.(string)
+	return decodeParams[P]([]byte(s))
+}
+
+// decodeParams returns the params in text. It fails as paramsOf fails.
+func decodeParams[P interface{ Validate() error }](text []byte) (P, error) {
 	var zero, params P
-	v, ok := freighter.MDFromContext(ctx).Get("params")
-	s, isStr := v.(string)
-	if !ok || !isStr || s == "" {
+	if len(text) == 0 {
 		return zero, validate.PathedError(validate.ErrRequired, "params")
 	}
-	if err := json.Unmarshal([]byte(s), &params); err != nil {
+	if err := json.Unmarshal(text, &params); err != nil {
 		return zero, validate.PathedError(
 			errors.Wrapf(validate.ErrValidation, "invalid params: %v", err),
 			"params",

@@ -16,7 +16,7 @@ import type { Variant } from "@/status/core";
 
 /**
  * A faint outer track around a solid core, drawn on a 13 unit grid so it lands on whole
- * pixels wherever the font size is 13px. The colour arrives through `style` because
+ * pixels wherever the font size is 13px. The color arrives through `style` because
  * `.lyra-icon` sets `color: inherit`, and a class rule outranks a presentation
  * attribute.
  */

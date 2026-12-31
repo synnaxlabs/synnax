@@ -460,3 +460,60 @@ describe("default ranges", () => {
     expect(range).toBeUndefined();
   });
 });
+
+describe("shared channels", () => {
+  const FIX = "Give each its own channel, or switch one off, then deploy the task.";
+  const READ_RATES = { sampleRate: 10, streamRate: 5 };
+
+  it.each([
+    {
+      ports: "ai0 and temperature sensor",
+      schema: NI.Task.deployAnalogReadConfigZ,
+      field: "channel",
+      channels: [
+        NI.Task.createAIChannel("ai_voltage"),
+        NI.Task.createAIChannel("ai_temp_builtin"),
+      ],
+    },
+    {
+      ports: "ctr0 and ctr1",
+      schema: NI.Task.deployCounterReadConfigZ,
+      field: "channel",
+      channels: [NI.Task.createCIChannel(), { ...NI.Task.createCIChannel(), port: 1 }],
+    },
+    {
+      ports: "port0/line0 and port0/line1",
+      schema: NI.Task.deployDigitalReadConfigZ,
+      field: "channel",
+      channels: [NI.Task.createDIChannel(), { ...NI.Task.createDIChannel(), line: 1 }],
+    },
+    {
+      ports: "ao0 and ao1",
+      schema: NI.Task.deployAnalogWriteConfigZ,
+      field: "cmdChannel",
+      channels: [NI.Task.createAOChannel(), { ...NI.Task.createAOChannel(), port: 1 }],
+    },
+    {
+      ports: "port0/line0 and port0/line1",
+      schema: NI.Task.deployDigitalWriteConfigZ,
+      field: "cmdChannel",
+      channels: [NI.Task.createDOChannel(), { ...NI.Task.createDOChannel(), line: 1 }],
+    },
+  ])("should name $ports of a $field", ({ ports, schema, field, channels }) => {
+    const issues = schema.safeParse({
+      ...READ_RATES,
+      stateRate: 10,
+      channels: channels.map((c, i) => ({
+        ...c,
+        key: `k${i}`,
+        device: DEVICE,
+        [field]: 55,
+      })),
+    }).error?.issues;
+    const message = `${ports} both use one channel. ${FIX}`;
+    expect(issues).toEqual([
+      expect.objectContaining({ path: ["channels", 0, field], message }),
+      expect.objectContaining({ path: ["channels", 1, field], message }),
+    ]);
+  });
+});

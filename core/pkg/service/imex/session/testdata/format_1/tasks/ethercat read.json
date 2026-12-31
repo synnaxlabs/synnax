@@ -1,0 +1,31 @@
+{
+  "version": 4,
+  "type": "ethercat_read",
+  "name": "ethercat read",
+  "auto_start": true,
+  "data_saving_disabled": true,
+  "sample_rate": 765.5,
+  "stream_rate": 76.5,
+  "channels": [
+    {
+      "type": "unresolved",
+      "key": "ch-ecat-auto-in",
+      "name": "fixture_ecat_auto_in",
+      "disabled": false,
+      "channel": "plant_1",
+      "pdo": "Analog Input Ch1"
+    },
+    {
+      "type": "entry",
+      "key": "ch-ecat-manual-in",
+      "name": "fixture_ecat_manual_in",
+      "disabled": true,
+      "channel": "plant_2",
+      "index": 24592,
+      "sub_index": 3,
+      "data_type": "float32",
+      "calibrated": false
+    }
+  ],
+  "startup_parameters": []
+}

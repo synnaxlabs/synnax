@@ -35,4 +35,6 @@ Panel struct extends v5.Panel {
             the theme picks it.
         """
     }
+
+    @go imex schema
 }

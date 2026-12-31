@@ -1,0 +1,13 @@
+{
+  "version": 0,
+  "type": "scale",
+  "name": "plant_1",
+  "raw_unit": "V",
+  "scaled_unit": "",
+  "curve": {
+    "type": "linear",
+    "slope": 2.25,
+    "offset": -1.125
+  },
+  "serial_number": ""
+}

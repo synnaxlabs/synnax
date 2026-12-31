@@ -1,0 +1,51 @@
+{
+  "version": 5,
+  "type": "arc-automation",
+  "name": "drawn",
+  "source": {
+    "mode": "graph",
+    "graph": {
+      "functions": [],
+      "edges": [
+        {
+          "source": {
+            "node": "read",
+            "param": "output"
+          },
+          "target": {
+            "node": "write",
+            "param": "input"
+          },
+          "kind": 1,
+          "key": "e1"
+        }
+      ],
+      "nodes": [
+        {
+          "key": "read",
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "key": "write",
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        }
+      ],
+      "inputs": {
+        "read": {
+          "channel": "pressure",
+          "type": "on"
+        },
+        "write": {
+          "channel": "valve",
+          "type": "write"
+        }
+      }
+    }
+  }
+}

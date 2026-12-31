@@ -39,14 +39,22 @@ func moves() svctestutil.Moves[log.Key, *log.Log, log.Action, log.Writer] {
 		New: func(name string, p project.Key) *log.Log {
 			return new(defaults.Fill(log.Log{Name: name, Project: &p}))
 		},
+		NewInGroup: func(name string, g group.Key, p *project.Key) *log.Log {
+			return new(defaults.Fill(log.Log{Name: name, Group: &g, Project: p}))
+		},
 		Retrieve: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
 			key log.Key,
-		) (e *log.Log, err error) {
-			e = new(log.Log)
-			err = svc.NewRetrieve().Where(log.MatchKeys(key)).Entry(e).Exec(ctx, snap)
-			return e, err
+		) (*log.Log, error) {
+			var e log.Log
+			if err := svc.NewRetrieve().
+				Where(log.MatchKeys(key)).
+				Entry(&e).
+				Exec(ctx, snap); err != nil {
+				return nil, err
+			}
+			return &e, nil
 		},
 		Location: func(e *log.Log) (*group.Key, *project.Key) {
 			return e.Group, e.Project

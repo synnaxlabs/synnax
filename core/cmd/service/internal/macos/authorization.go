@@ -52,7 +52,7 @@ const controlRule = `<?xml version="1.0" encoding="UTF-8"?>
     <key>default-prompt</key>
     <dict>
         <key>en</key>
-        <string>Synnax Core wants to make a change.</string>
+        <string>Synnax Core Manager wants to make a change.</string>
     </dict>
 </dict>
 </plist>

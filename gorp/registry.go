@@ -775,13 +775,11 @@ type planWalk struct {
 	limit        int
 	queue        []Target
 	restrictions []restriction
-	restricted   set.Set[Target]
+	// restricted holds each dependent of restrictions.
+	restricted set.Set[Target]
 	// effects holds, by OnDelete, the effect of the walk on each entry it meets, for
 	// PlanDelete. It is nil for a delete.
 	effects *[Weak + 1][]DeleteEffect
-	// links holds every Restrict link that the walk meets when effects is not nil,
-	// where restrictions holds only the first link of each dependent.
-	links []restriction
 }
 
 // record adds the effect of the delete of target on dep, which holds it through ref,
@@ -862,23 +860,14 @@ func (w *planWalk) visit(ref registeredReference, dep, target Target) error {
 		if w.plan.contains(dep) {
 			return nil
 		}
-		if w.effects != nil {
-			w.links = append(
-				w.links,
-				restriction{ref: ref, dependent: dep, target: target},
-			)
-		}
-		if w.restricted.Contains(dep) {
-			return nil
-		}
-		w.restricted.Add(dep)
 		w.restrictions = append(
 			w.restrictions,
 			restriction{ref: ref, dependent: dep, target: target},
 		)
+		w.restricted.Add(dep)
 		// The closure holds at most limit entries, so at least one restricted
 		// dependent stays outside it.
-		if len(w.restrictions) > w.limit {
+		if len(w.restricted) > w.limit {
 			if err := w.checkRestrictions(); err != nil {
 				if w.effects != nil {
 					return w.tooManyRestricts()

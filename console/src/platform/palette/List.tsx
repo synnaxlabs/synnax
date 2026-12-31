@@ -18,10 +18,19 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Flux } from "@synnaxlabs/pluto";
 import { destructor, type record, strings } from "@synnaxlabs/x";
-import { Fragment, type MouseEvent, type ReactElement, useRef } from "react";
+import {
+  Fragment,
+  type MouseEvent,
+  type ReactElement,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { CSS } from "@/platform/css";
+import { Stale } from "@/platform/palette/stale";
 
 const [Term, useTermContext] = context.create<string>({
   defaultValue: "",
@@ -48,6 +57,10 @@ export interface BaseListProps<E extends record.Keyed<string>>
   prefix?: string;
   listItem: Component.RenderProp<List.ItemProps<string>>;
   search: (term: string) => void;
+  /** Whether data is an answer. Only a list that answers after the search has it. */
+  answered?: boolean;
+  /** The term of the last search that ended, in an answer or a failure. */
+  settledTerm?: string;
   more?: () => void;
   inputPlaceholder: ReactElement;
   /** Renders the details and actions of the highlighted result beside the list. */
@@ -107,6 +120,8 @@ const PaneFrame = ({ pane }: PaneFrameProps): ReactElement => {
 export const BaseList = <E extends record.Keyed<string>>({
   listItem,
   search,
+  answered,
+  settledTerm,
   more,
   prefix = "",
   inputPlaceholder,
@@ -122,10 +137,23 @@ export const BaseList = <E extends record.Keyed<string>>({
   // The search field keeps the focus while the palette is open, so the palette's
   // commands beat the ones of the workspace behind it.
   const inputRef = useRef<HTMLInputElement>(null);
-  const handleSearch = (v: string) => {
-    onChange(v);
-    search(strings.trimPrefix(v, prefix));
+  const [searched, setSearched] = useState<string>();
+  const runSearch = (v: string) => {
+    const next = strings.trimPrefix(v, prefix);
+    setSearched(next);
+    search(next);
   };
+  const handleChange = (v: string) => {
+    onChange(v);
+    runSearch(v);
+  };
+  // A list can mount with text, as when a person pastes ">theme" into the search.
+  useEffect(() => {
+    if (value !== prefix) runSearch(value);
+  }, []);
+  let searchVariant: Select.SearchVariant = "success";
+  if (answered != null && searched != null)
+    searchVariant = Flux.searchVariant({ answered, settledTerm }, searched);
   return (
     <Term value={strings.trimPrefix(value, prefix)}>
       <Shortcut.Area active focus={inputRef}>
@@ -135,6 +163,8 @@ export const BaseList = <E extends record.Keyed<string>>({
           onFetchMore={more}
           itemHeight={ITEM_HEIGHT}
           initialHover={0}
+          searchText={value}
+          searchVariant={searchVariant}
           closeDialogOnSelect
           virtual
         >
@@ -148,7 +178,7 @@ export const BaseList = <E extends record.Keyed<string>>({
             size="huge"
             flush
             bordered={false}
-            onChange={handleSearch}
+            onChange={handleChange}
             value={value}
             autoComplete="off"
             full="x"
@@ -169,7 +199,11 @@ export const BaseList = <E extends record.Keyed<string>>({
             >
               <List.Items emptyContent={emptyContent}>{listItem}</List.Items>
             </List.Scroll>
-            {pane != null && <PaneFrame pane={pane} />}
+            {pane != null && (
+              <Stale value={searchVariant === "loading"}>
+                <PaneFrame pane={pane} />
+              </Stale>
+            )}
           </Flex.Box>
         </Select.Frame>
       </Shortcut.Area>

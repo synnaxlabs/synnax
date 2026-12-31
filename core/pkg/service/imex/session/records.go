@@ -11,13 +11,16 @@ package session
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
@@ -41,11 +44,15 @@ type records struct {
 	byID map[resource.ID]record
 	// byPlace holds each record of types that a path may name.
 	byPlace map[place][]record
-	// siblings holds each record of types in the project of the files.
+	// matched holds the records that match gave a path, by the type and that path.
+	matched map[place][]record
+	// siblings holds each record of types by its place in a folder.
 	siblings map[sibling]resource.ID
 	folders  map[resource.ID]resource.Placed
 	// listed are the types of folder that folders holds.
 	listed set.Set[resource.Type]
+	// gone are the records that no name may resolve to, since a delete follows.
+	gone set.Set[resource.ID]
 }
 
 func newRecords(
@@ -67,10 +74,19 @@ func newRecords(
 		types:     make(map[resource.Type][]record),
 		byID:      make(map[resource.ID]record),
 		byPlace:   make(map[place][]record),
+		matched:   make(map[place][]record),
 		siblings:  make(map[sibling]resource.ID),
 		folders:   make(map[resource.ID]resource.Placed),
 		listed:    make(set.Set[resource.Type]),
 	}
+}
+
+// in returns the finder of the records that the files of project name, or the global
+// files for the zero ID. It shares the records that r listed.
+func (r *records) in(project resource.ID) *records {
+	c := *r
+	c.project = project
+	return &c
 }
 
 // record is a record with its place in the tree.
@@ -92,21 +108,23 @@ type place struct {
 	path    string
 }
 
-// sibling is the name of a record of one type in a folder. The zero folder is the place
-// outside every folder.
+// sibling is the name of a record of one type in a folder of project. The zero folder
+// is the place outside every folder, and the zero project the one outside every
+// project.
 type sibling struct {
-	typ    resource.Type
-	folder resource.ID
-	name   string
+	typ     resource.Type
+	project resource.ID
+	folder  resource.ID
+	name    string
 }
 
-// newSibling returns the sibling with name in folder. The path of a device holds no
-// folder, so every device is a sibling in the zero folder.
-func newSibling(t resource.Type, folder resource.ID, name string) sibling {
-	if isDevice(t) {
+// newSibling returns the sibling with name in folder of project. The path of a device
+// holds no folder, so every device is a sibling in the zero folder.
+func newSibling(t resource.Type, project, folder resource.ID, name string) sibling {
+	if resource.IsDevice(t) {
 		folder = resource.ID{}
 	}
-	return sibling{typ: t, folder: folder, name: name}
+	return sibling{typ: t, project: project, folder: folder, name: name}
 }
 
 // folder returns the folder that holds the record, or the zero ID for none.
@@ -117,9 +135,11 @@ func (r record) folder() resource.ID {
 	return r.folders[len(r.folders)-1].ID
 }
 
-// path returns the path that names the record in a file.
+// path returns the path that names the record in a file. The path of a device is its
+// name alone, wherever it sits, because the folders of devices stand below racks, and
+// no path names a rack.
 func (r record) path() string {
-	if isDevice(r.ID.Type) {
+	if resource.IsDevice(r.ID.Type) {
 		return r.Name
 	}
 	names := make([]string, 0, len(r.folders)+1)
@@ -140,13 +160,25 @@ func (r *records) at(
 	if _, err = r.of(t); err != nil {
 		return resource.ID{}, false, err
 	}
-	id, ok = r.siblings[newSibling(t, folder, name)]
+	id, ok = r.siblings[newSibling(t, r.project, folder, name)]
 	return id, ok, nil
 }
 
-// named returns the records of type t that path names in a file of the project: each
-// one at path in the project or outside every project.
+// match makes path name the record id, in project or outside every project for the zero
+// ID, and no other stored record. A record of a copy can have another path here than in
+// the files, such as a built-in color that a person renamed.
+func (r *records) match(path string, id, project resource.ID) {
+	at := place{typ: id.Type, path: path}
+	r.matched[at] = append(r.matched[at], record{ID: id, project: project})
+}
+
+// named returns the records of type t that path names in a file of the project: those
+// that match gave the path, or else each one at path in the project or outside every
+// project.
 func (r *records) named(t resource.Type, path string) ([]record, error) {
+	if matched := r.matched[place{typ: t, path: path}]; len(matched) > 0 {
+		return matched, nil
+	}
 	found, err := r.namedIn(t, path, resource.ID{})
 	if err != nil || r.project.IsZero() {
 		return found, err
@@ -233,13 +265,46 @@ func (r *records) nameOf(l imex.Link, key string) (imex.Name, error) {
 	return imex.Name{Text: path}, err
 }
 
+// defaultKeys are the keys of the built-in records that the default of a link can name.
+// No one can delete these records, but a person can rename them.
+var defaultKeys = set.New(lo.Map(text.Builtins(), func(s text.Style, _ int) string {
+	return s.Key.String()
+})...)
+
+// isDefault reports whether name, in the field of l, is the default of a link that a
+// file leaves out: the key of a built-in record.
+func isDefault(l imex.Link, name imex.Name) bool {
+	return l.Type == resource.TypeTextStyle && defaultKeys.Contains(name.Text)
+}
+
+// holdsDefault reports whether text, the text of a file, can hold the default of a
+// link.
+func holdsDefault(text string) bool {
+	return lo.SomeBy(defaultKeys.Slice(), func(key string) bool {
+		return strings.Contains(text, key)
+	})
+}
+
 // resolve returns the record that name names in the field of l. It returns a validation
 // error when name names no record or more than one.
-func (r *records) resolve(l imex.Link, name imex.Name) (resource.ID, error) {
-	if l.ID {
-		return r.findAnywhere(l.Type, name)
+func (r *records) resolve(l imex.Link, name imex.Name) (id resource.ID, err error) {
+	if isDefault(l, name) {
+		return resource.ID{Type: l.Type, Key: name.Text}, nil
 	}
-	return r.find(l.Type, name.Text)
+	if l.ID {
+		id, err = r.findAnywhere(l.Type, name)
+	} else {
+		id, err = r.find(l.Type, name.Text)
+	}
+	if err == nil && r.gone.Contains(id) {
+		return resource.ID{}, errors.Wrapf(
+			validate.ErrValidation,
+			"the file of the %s at %q is gone",
+			l.Type,
+			name.Text,
+		)
+	}
+	return id, err
 }
 
 // outside are the types whose records are not in a tree. Another Core has no such
@@ -251,7 +316,7 @@ var outside = set.New(
 	resource.TypeUser,
 	resource.TypeView,
 	resource.TypeNode,
-	resource.TypeCleanupRule,
+	resource.TypeRetentionRule,
 )
 
 // inTree reports whether a file can name a record of type t.
@@ -284,6 +349,20 @@ func (r *records) nameAnywhere(id resource.ID) (imex.Name, error) {
 		return imex.Name{}, err
 	}
 	return name, nil
+}
+
+// shownName returns the name of the record id, in a tree or not. It returns an empty
+// name when id names no record, and when readable refuses the record.
+func (r *records) shownName(id resource.ID) (string, error) {
+	found, err := r.resources.Retrieve(r.ctx, r.snap, r.readable, id)
+	if _, denied := errors.AsType[resource.DeniedError](err); denied {
+		return "", nil
+	}
+	// A stored link can hold a key that no record can have.
+	if err = errors.Skip(err, validate.ErrValidation); err != nil || len(found) == 0 {
+		return "", err
+	}
+	return found[0].Name, nil
 }
 
 // findAnywhere returns the one record of type t that name names, as nameAnywhere wrote
@@ -357,9 +436,7 @@ func (r *records) of(t resource.Type) ([]record, error) {
 		}
 		all = append(all, rec)
 		r.byID[rec.ID] = rec
-		if rec.project == r.project {
-			r.siblings[newSibling(t, rec.folder(), rec.Name)] = rec.ID
-		}
+		r.siblings[newSibling(t, rec.project, rec.folder(), rec.Name)] = rec.ID
 		if rec.readable {
 			at := place{typ: t, project: rec.project, path: rec.path()}
 			r.byPlace[at] = append(r.byPlace[at], rec)
@@ -367,6 +444,32 @@ func (r *records) of(t resource.Type) ([]record, error) {
 	}
 	r.types[t] = all
 	return all, nil
+}
+
+// forget makes r list the records of type t and the folders again, after a write of
+// one.
+func (r *records) forget(t resource.Type) {
+	for _, rec := range r.types[t] {
+		delete(r.byID, rec.ID)
+	}
+	delete(r.types, t)
+	maps.DeleteFunc(r.byPlace, func(p place, _ []record) bool { return p.typ == t })
+	maps.DeleteFunc(
+		r.siblings,
+		func(s sibling, _ resource.ID) bool { return s.typ == t },
+	)
+	clear(r.folders)
+	clear(r.listed)
+}
+
+// forgetAll makes r list everything again.
+func (r *records) forgetAll() {
+	clear(r.types)
+	clear(r.byID)
+	clear(r.byPlace)
+	clear(r.siblings)
+	clear(r.folders)
+	clear(r.listed)
 }
 
 // locate returns p with its project and its folders. No path may name a record when

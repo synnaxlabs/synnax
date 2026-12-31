@@ -34,8 +34,8 @@ func ScaleToPB(r scale.Scale) (*Scale, error) {
 	}
 	pb := &Scale{
 		Name:         r.Name,
-		InputUnit:    r.InputUnit,
-		OutputUnit:   r.OutputUnit,
+		RawUnit:      r.RawUnit,
+		ScaledUnit:   r.ScaledUnit,
 		SerialNumber: r.SerialNumber,
 		Key:          r.Key.String(),
 		Curve:        curveVal,
@@ -80,8 +80,8 @@ func ScaleFromPB(pb *Scale) (scale.Scale, error) {
 		}
 	}
 	r.Name = pb.Name
-	r.InputUnit = pb.InputUnit
-	r.OutputUnit = pb.OutputUnit
+	r.RawUnit = pb.RawUnit
+	r.ScaledUnit = pb.ScaledUnit
 	r.SerialNumber = pb.SerialNumber
 	if pb.Calibrated != nil {
 		v := telem.TimeStamp(*pb.Calibrated)

@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "type": "enumeration",
+  "name": "Line contents",
+  "builtin": "Line contents",
+  "entries": [
+    {
+      "key": "empty",
+      "value": 0,
+      "name": "Empty",
+      "abnormal": false
+    },
+    {
+      "key": "gas",
+      "value": 1,
+      "name": "Gas",
+      "abnormal": false
+    },
+    {
+      "key": "liquid",
+      "value": 2,
+      "name": "Liquid",
+      "abnormal": false
+    },
+    {
+      "key": "two_phase",
+      "value": 3,
+      "name": "Two phase",
+      "abnormal": false
+    }
+  ]
+}

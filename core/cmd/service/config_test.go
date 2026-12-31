@@ -77,15 +77,17 @@ var _ = Describe("WriteConfig", func() {
 		Expect(install("--fips")).To(HaveKeyWithValue(cmdstart.FlagFIPS, true))
 	})
 
-	It("Should leave out the disk reserve when the operator does not give the flag",
-		func() {
-			Expect(install()).ToNot(HaveKey(cmdstart.FlagDiskReserve))
-		})
-
-	It("Should write a disk reserve that the operator gives", func() {
-		Expect(install("--disk-reserve=1000")).
-			To(HaveKeyWithValue(cmdstart.FlagDiskReserve, 1000))
-	})
+	DescribeTable(
+		"Should write a number that the Core can pick only when the operator "+
+			"gives the flag",
+		func(flag string) {
+			Expect(install()).ToNot(HaveKey(flag))
+			Expect(os.Remove(path)).To(Succeed())
+			Expect(install("--" + flag + "=20")).To(HaveKeyWithValue(flag, 20))
+		},
+		Entry("the disk reserve", cmdstart.FlagDiskReserve),
+		Entry("the background disk rate", cmdstart.FlagBackgroundDiskRate),
+	)
 
 	It("Should leave out the service-only settings", func() {
 		viper.Set("auto-start", true)

@@ -1,0 +1,19 @@
+{
+  "version": 0,
+  "type": "scale",
+  "name": "plant_13",
+  "raw_unit": "V/V",
+  "scaled_unit": "Pa",
+  "curve": {
+    "type": "map",
+    "raw": {
+      "lower": -1.25,
+      "upper": 2.25
+    },
+    "scaled": {
+      "lower": -325000,
+      "upper": 625000
+    }
+  },
+  "serial_number": ""
+}

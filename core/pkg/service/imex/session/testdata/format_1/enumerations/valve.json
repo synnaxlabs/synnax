@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "type": "enumeration",
+  "name": "Valve",
+  "builtin": "Valve",
+  "entries": [
+    {
+      "key": "closed",
+      "value": 0,
+      "name": "Closed",
+      "abnormal": false
+    },
+    {
+      "key": "open",
+      "value": 1,
+      "name": "Open",
+      "abnormal": false
+    }
+  ]
+}

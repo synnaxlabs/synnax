@@ -160,15 +160,15 @@ class Client:
     def export(
         self, key: Key, dest: FilePath, *, encoding: imex.Encoding = "JSON"
     ) -> None:
-        """Exports a project and its contents as a bundle, streaming it into dest.
+        """Exports a project as a zip archive, streaming it into dest.
 
-        The bundle is a zip archive with one file per document and panel, group
-        children as directories, and a manifest.json that names the project.
+        The archive has one file per record, in a folder per type. It also holds each
+        global item that the project uses.
 
         :param key: The key of the project to export.
-        :param dest: The path to write the bundle to. It must have a ``.zip``
+        :param dest: The path to write the archive to. It must have a ``.zip``
             extension. The write is atomic: a failure leaves an existing dest as it was.
-        :param encoding: The serialization of the member files.
+        :param encoding: The serialization of the files.
         :raises NotFoundError: If no project exists for key.
         """
         self._file_transport.download(
@@ -176,22 +176,24 @@ class Client:
         )
 
     def import_(self, source: FilePath, *, rename_if_taken: bool = False) -> Project:
-        """Imports a project bundle from a zip archive, streamed from disk.
+        """Imports a zip archive that ``export`` or an older Console wrote, streamed
+        from disk.
 
-        The Core creates a new project and imports every member in one transaction,
-        so a failure leaves nothing behind. When the manifest has no name, the Core
-        names the project after the file, with the extension removed.
+        The Core creates a new project and imports every file in one transaction, so a
+        failure leaves nothing behind. The project uses each global item that the Core
+        already has, and gets its own copy of the others. A status lists each link that
+        the Core has no match for, such as a device.
 
-        :param source: The path of the bundle. It must have a ``.zip`` extension.
+        :param source: The path of the archive. It must have a ``.zip`` extension.
         :param rename_if_taken: Whether a project whose name is taken gets the first
             free number, such as ``"Stand 4 (1)"``. When False, a taken name raises a
             ValidationError.
         :returns: The created project.
         :raises TooLargeError: If the client, the Core or a proxy refuses the file
             because of its size.
-        :raises ValidationError: If the manifest is missing, malformed, or of another
-            bundle kind, if two member names collide, or if a member cannot be
-            imported.
+        :raises ValidationError: If the archive is no export of a project, if a file
+            cannot be imported, or if a file names a channel that the Core does not
+            have.
         """
         try:
             return self._file_transport.upload(
@@ -208,6 +210,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -222,6 +225,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -236,6 +240,22 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        one: bool = ...,
+    ) -> Project: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -251,6 +271,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -279,9 +300,11 @@ class Client:
         """Retrieves projects. With no arguments, retrieves every project.
 
         Each filter field takes a value, a list of values, or an operator, and a project
-        must match every field. A plain ``key`` or ``name`` returns one project.
+        must match every field. A plain ``key``, ``handle``, or ``name`` returns one
+        project.
 
         :param key: Keeps projects with this key.
+        :param handle: Keeps projects with this handle.
         :param name: Keeps projects with this name.
         :param and_: Keeps projects that match every filter in the list.
         :param or_: Keeps projects that match any filter in the list.
@@ -294,8 +317,9 @@ class Client:
         :param after: Retrieves the projects past this position in the order: the key of
             the last project of the page before, and its value of the order field.
         :param one: Returns one project for any filter.
-        :returns: One project for a plain ``key`` or ``name``, or when ``one`` is set,
-            otherwise a list of projects. The list leaves out keys that do not exist.
+        :returns: One project for a plain ``key``, ``handle``, or ``name``, or when
+            ``one`` is set, otherwise a list of projects. The list leaves out keys that
+            do not exist.
         :raises NotFoundError: If one project is wanted and none matches.
         :raises MultipleFoundError: If one project is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one project is wanted

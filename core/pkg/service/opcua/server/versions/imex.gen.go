@@ -22,6 +22,9 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v0.Version
 
+// Definition names the generated JSON Schema of Server.
+const Definition = "opcua_server.Server"
+
 // Links are the fields of an exported Server that name other records.
 var Links = []imex.Link{
 	{
@@ -42,9 +45,6 @@ var Links = []imex.Link{
 		Union:    "connection.security.mode",
 		Variants: []string{"sign", "sign_and_encrypt"},
 	},
-	{Path: "reads.*.channel", Type: "channel"},
-	{Path: "writes.*.channel", Type: "channel"},
-	{Path: "unresolved.*.channel", Type: "channel"},
 }
 
 // autoDecodeEnvelope decodes a server-exported envelope as its version's Server

@@ -31,13 +31,15 @@ import { CSS } from "@/css";
 import { Content } from "@/table/cells/Cell";
 import type { VariantProps } from "@/table/cells/Cells";
 import { useEditable } from "@/table/cells/editable";
-import { StaleBadge } from "@/table/cells/StaleBadge";
+import { Problems } from "@/table/cells/Problems";
+import { useShownText } from "@/table/cells/shownText";
 import { telem } from "@/telem/aether";
 import { Control } from "@/telem/control";
 import { control } from "@/telem/control/aether";
 import { Button as BaseButton } from "@/vis/button";
 import { Command } from "@/vis/command";
 import { Options } from "@/vis/options";
+import { Problem } from "@/vis/problem";
 import { Readout } from "@/vis/readout";
 import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
 import { StateIndicator } from "@/vis/stateIndicator";
@@ -55,6 +57,10 @@ export const CONTROL_NAMES = {
 } as const satisfies Partial<Record<table.CellConfigType, string>>;
 
 type Variant = keyof typeof CONTROL_NAMES;
+
+// How the state beside a select draws.
+const STATE_LEVEL = "h5";
+const STATE_WEIGHT = 450;
 
 /** The least width in px of a cell that shows every part of its control. */
 export const MIN_WIDTHS = {
@@ -99,6 +105,8 @@ interface UseCommandProps {
 
 interface UseCommandReturn {
   deleted: boolean;
+  /** lost is true when another took the cell from this table. */
+  lost: boolean;
   disabled: boolean;
   guard: Control.Parts.Guard;
 }
@@ -109,11 +117,12 @@ const useCommand = (
   { cellKey, commandChannel, stateChannel = 0 }: UseCommandProps,
 ): UseCommandReturn => {
   const deleted = Channel.useAnyDeleted([commandChannel, stateChannel]);
-  const { guard } = Control.Parts.usePart(cellKey, CONTROL_NAMES[variant], [
+  const { lost, guard } = Control.Parts.usePart(cellKey, CONTROL_NAMES[variant], [
     commandChannel,
   ]);
   return {
     deleted,
+    lost,
     disabled: deleted || primitive.isZero(commandChannel),
     guard,
   };
@@ -122,7 +131,8 @@ const useCommand = (
 interface UseSettableReturn extends UseCommandReturn {
   /** The last value sent, by any session. */
   value: number | null;
-  send: (value: number) => void;
+  /** Sends value, and returns false when another has control and it cannot go out. */
+  send: (value: number) => boolean;
 }
 
 // Registers the command of a cell that follows the value it sends.
@@ -140,9 +150,12 @@ const useSettable = (variant: Variant, props: UseCommandProps): UseSettableRetur
 interface FrameProps extends PropsWithChildren, Pick<VariantProps, "cellKey"> {
   variant: Variant;
   deleted: boolean;
-  stale?: boolean;
+  /** What a copy of the cell gives. A state before the control gives its own. */
+  text?: string;
   /** What the cell shows before its control. */
   state?: ReactNode;
+  /** The problems of the state, when no state shows before the control. */
+  problems?: ReactNode;
   controlRef?: (el: HTMLDivElement | null) => void;
 }
 
@@ -152,16 +165,22 @@ const Frame = ({
   variant,
   cellKey,
   deleted,
-  stale = false,
+  text,
   state,
+  problems,
   controlRef,
   children,
 }: FrameProps): ReactElement => {
   const editable = useEditable();
+  useShownText(cellKey, deleted ? undefined : text);
+  const faded = Problem.useIsFaded(cellKey);
   return (
-    <Content kind="control">
+    <Content kind="control" faded={faded}>
       {deleted ? (
-        <Channel.Deleted />
+        <>
+          <Channel.Deleted />
+          <Problems cellKey={cellKey} deleted />
+        </>
       ) : (
         <>
           {state}
@@ -175,7 +194,7 @@ const Frame = ({
           >
             {children}
           </div>
-          {stale && <StaleBadge />}
+          {problems}
         </>
       )}
       <Control.Parts.Icon
@@ -191,7 +210,7 @@ const Frame = ({
 /** Button is a cell that sends a command on a press. */
 export const Button = (props: VariantProps<table.ButtonCellConfig>): ReactElement => {
   const { cellKey, commandChannel, mode, onClickDelay, label } = props;
-  const resolve = Color.useResolve();
+  const [fillColor] = Color.useValues([props.fillColor]);
   const { deleted, disabled, guard } = useCommand("button", props);
   const handlers = BaseButton.use({
     aetherKey: cellKey,
@@ -205,7 +224,7 @@ export const Button = (props: VariantProps<table.ButtonCellConfig>): ReactElemen
         {...handlers}
         mode={mode}
         onClickDelay={onClickDelay}
-        fillColor={resolve(props.fillColor)}
+        fillColor={fillColor}
         size="small"
         full="x"
         justify="center"
@@ -229,32 +248,48 @@ const SWITCH_STATES: Options.State[] = [OFF, ON];
  * or does not follow the last command.
  */
 export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElement => {
-  const { cellKey, stateChannel, stalenessTimeout, onClickDelay } = props;
-  const resolve = Color.useResolve();
-  const { deleted, disabled, guard, value, send } = useSettable("switch", props);
-  const { key, stale } = StateIndicator.use({
+  const { cellKey, commandChannel, stateChannel, stalenessTimeout, onClickDelay } =
+    props;
+  const [fillColor] = Color.useValues([props.fillColor]);
+  const { deleted, lost, disabled, guard, value, send } = useSettable("switch", props);
+  const { key, unmatched, stale, received } = StateIndicator.use({
     aetherKey: stateKey(cellKey),
     source: telem.streamChannelValue({ channel: stateChannel }),
     options: SWITCH_STATES,
     stalenessTimeout,
   });
   const state = SWITCH_STATES.find((s) => s.key === key);
-  const pending = state != null && value != null && value !== state.value;
+  const channel = commandChannel.toString();
+  const lastSent = Command.useLastSent({ reported: { [channel]: value }, lost });
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const [asking, setAsking] = useState(false);
   const ask = guard(() => setAsking(true));
-  const handleChange = (): void => {
-    if (state == null || pending) ask();
-    else send(state === ON ? OFF.value : ON.value);
+  const sendAndRecord = (v: number): void => {
+    if (send(v)) lastSent.record(channel, v);
   };
-  const tint = color.rgbaString(resolve(props.fillColor));
+  const handleChange = (): void => {
+    const newest = lastSent.get(channel);
+    const pending = state != null && newest != null && newest !== state.value;
+    if (state == null || pending) ask();
+    else sendAndRecord(state === ON ? OFF.value : ON.value);
+  };
+  const tint = color.rgbaString(fillColor);
   const style: CSSProperties = { [COLOR]: tint };
   return (
     <Frame
       {...props}
       variant="switch"
       deleted={deleted}
-      stale={stale}
+      text={state?.name}
+      problems={
+        <Problems
+          cellKey={cellKey}
+          channel={stateChannel}
+          stale={stale}
+          received={received}
+          unmatched={unmatched}
+        />
+      }
       controlRef={setAnchor}
     >
       <Input.Switch
@@ -280,7 +315,7 @@ export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElemen
               name,
               onSelect: () => {
                 setAsking(false);
-                send(value);
+                sendAndRecord(value);
               },
             }))}
           />
@@ -290,19 +325,14 @@ export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElemen
   );
 };
 
-interface StateProps extends PropsWithChildren, Pick<VariantProps, "box"> {
-  stale: boolean;
-}
+interface StateProps extends PropsWithChildren, Pick<VariantProps, "box"> {}
 
-const State = ({ box: b, stale, children }: StateProps): ReactElement => {
+const State = ({ box: b, children }: StateProps): ReactElement => {
   const style = { width: box.width(stateBox(b)) };
   return (
-    <>
-      <div className={CSS.BE("table", "control-state")} style={style}>
-        {children}
-      </div>
-      {stale && <StaleBadge />}
-    </>
+    <div className={CSS.BE("table", "control-state")} style={style}>
+      {children}
+    </div>
   );
 };
 
@@ -311,28 +341,45 @@ interface NumberStateProps extends Pick<
   "cellKey" | "box" | "fill" | "stateChannel" | "stalenessTimeout" | "level"
 > {}
 
-// NumberState draws the number that the device reports on the canvas, so a sample never
-// renders the cell.
-const NumberState = ({
+// useNumberState draws the number that the device reports on the canvas, so a sample
+// never renders the cell.
+const useNumberState = ({
   cellKey,
   box: b,
   fill,
   stateChannel,
   stalenessTimeout,
   level,
-}: NumberStateProps): ReactElement => {
-  const { stale } = Value.use({
+}: NumberStateProps): Value.UseReturn => {
+  const t = Theming.use();
+  return Value.use({
     aetherKey: stateKey(cellKey),
     box: stateBox(b),
     telem: telem.streamChannelValue({ channel: stateChannel }),
     fill,
     stalenessTimeout,
-    level,
+    look: { size: theme.fontSize(t, level), weight: 400 },
     location: location.CENTER,
     clip: true,
     placeholder: Readout.PLACEHOLDER,
+    faded: Problem.useIsFaded(cellKey),
   });
-  return <State box={b} stale={stale} />;
+};
+
+const NumberState = (props: NumberStateProps): ReactElement => {
+  const { cellKey, box: b, stateChannel } = props;
+  const { stale, received } = useNumberState(props);
+  return (
+    <>
+      <State box={b} />
+      <Problems
+        cellKey={cellKey}
+        channel={stateChannel}
+        stale={stale}
+        received={received}
+      />
+    </>
+  );
 };
 
 /**
@@ -343,20 +390,22 @@ export const Setpoint = (
   props: VariantProps<table.SetpointCellConfig>,
 ): ReactElement => {
   const { units, level, onClickDelay } = props;
-  const resolve = Color.useResolve();
+  const [fillColor] = Color.useValues([props.fillColor]);
   const { deleted, disabled, value, send } = useSettable("setpoint", props);
+  const hasState = showsState(props, MIN_WIDTHS.setpoint);
   return (
     <Frame
       {...props}
       variant="setpoint"
       deleted={deleted}
-      state={showsState(props, MIN_WIDTHS.setpoint) && <NumberState {...props} />}
+      text={hasState ? undefined : value?.toString()}
+      state={hasState && <NumberState {...props} />}
     >
       <Command.NumberField
         value={value}
         onSend={send}
         units={box.width(props.box) < MIN_WIDTHS.setpoint ? undefined : units}
-        fillColor={resolve(props.fillColor)}
+        fillColor={fillColor}
         size={Component.TEXT_LEVEL_SIZES[level]}
         level={level}
         disabled={disabled}
@@ -368,32 +417,55 @@ export const Setpoint = (
   );
 };
 
+// Unnamed draws the number of a state that no entry names. It reports no problem, as
+// OptionState does.
+const Unnamed = (props: NumberStateProps): null => {
+  useNumberState(props);
+  return null;
+};
+
 // OptionState shows the name of the state that the device reports. A number that no
 // entry names shows as itself.
 const OptionState = (props: VariantProps<table.SelectCellConfig>): ReactElement => {
   const { cellKey, box: b, fill, stateChannel, enumeration, stalenessTimeout } = props;
   const t = Theming.use();
-  const { ready, entry, unnamed, stale } = Readout.useEntry({
+  const { ready, entry, unnamed, stale, received } = Readout.useEntry({
     aetherKey: `${cellKey}-option`,
     loading: false,
     channel: stateChannel,
     enumeration,
     stalenessTimeout,
   });
-  if (unnamed) return <NumberState {...props} level="h5" />;
+  useShownText(cellKey, entry == null ? undefined : Options.optionName(entry));
   return (
-    <State box={b} stale={stale}>
-      {ready && entry == null && <Readout.Placeholder level="h5" fill={fill} />}
-      {entry != null && (
-        <Text.Text
-          level="h5"
-          overflow="fade"
-          color={theme.textOn(t, t.colors.gray.l11, fill)}
-        >
-          {Options.optionName(entry)}
-        </Text.Text>
-      )}
-    </State>
+    <>
+      <State box={b}>
+        {unnamed && <Unnamed {...props} level={STATE_LEVEL} />}
+        {ready && entry == null && !unnamed && (
+          <Readout.Placeholder
+            look={{ size: theme.fontSize(t, STATE_LEVEL), weight: STATE_WEIGHT }}
+            fill={fill}
+          />
+        )}
+        {entry != null && (
+          <Text.Text
+            level={STATE_LEVEL}
+            weight={STATE_WEIGHT}
+            overflow="fade"
+            color={theme.textOn(t, t.colors.gray.l11, fill)}
+          >
+            {Options.optionName(entry)}
+          </Text.Text>
+        )}
+      </State>
+      <Problems
+        cellKey={cellKey}
+        channel={stateChannel}
+        stale={stale}
+        received={received}
+        unmatched={ready && received && entry == null}
+      />
+    </>
   );
 };
 
@@ -403,21 +475,24 @@ const OptionState = (props: VariantProps<table.SelectCellConfig>): ReactElement 
  */
 export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElement => {
   const { enumeration, onClickDelay } = props;
-  const resolve = Color.useResolve();
+  const [fillColor] = Color.useValues([props.fillColor]);
   const { states: options } = Options.use(enumeration);
   const { deleted, disabled, value, send } = useSettable("select", props);
+  const sent = options.find((o) => o.value === value);
+  const hasState = showsState(props, MIN_WIDTHS.select);
   return (
     <Frame
       {...props}
       variant="select"
       deleted={deleted}
-      state={showsState(props, MIN_WIDTHS.select) && <OptionState {...props} />}
+      text={hasState || sent == null ? undefined : Options.optionName(sent)}
+      state={hasState && <OptionState {...props} />}
     >
       <Command.SelectField
-        value={options.find((o) => o.value === value)?.key ?? null}
+        value={sent?.key ?? null}
         options={options}
         onSend={send}
-        fillColor={resolve(props.fillColor)}
+        fillColor={fillColor}
         size="small"
         level="h5"
         disabled={disabled}

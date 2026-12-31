@@ -1,0 +1,16 @@
+{
+  "version": 0,
+  "type": "logix_write",
+  "name": "logix write",
+  "auto_start": false,
+  "channels": [
+    {
+      "key": "flow",
+      "name": "Flow",
+      "disabled": false,
+      "tag": "Program:Main.Flow",
+      "data_type": "float32",
+      "cmd_channel": "plant_1"
+    }
+  ]
+}

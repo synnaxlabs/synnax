@@ -1,0 +1,8 @@
+{
+  "version": 0,
+  "type": "rtsp_read",
+  "name": "rtsp read",
+  "auto_start": false,
+  "data_saving_disabled": false,
+  "path": "/stream1"
+}

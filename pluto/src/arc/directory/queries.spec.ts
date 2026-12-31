@@ -80,6 +80,71 @@ describe("Arc.Directory", () => {
     await expect(retrieveDirectories(d.key)).rejects.toSatisfy(NotFoundError.matches);
   });
 
+  describe("failures", () => {
+    const createFolder = async (parent = root.key) =>
+      await client.arcs.directories.create({ parent, name: uniqueName("d") });
+
+    it("should start the reason of a refused delete with a capital", async () => {
+      const d = await createFolder();
+      await createFolder(d.key);
+      const { result } = renderHook(() => Arc.Directory.useDelete(), { wrapper });
+      await act(async () => {
+        expect(await result.current.updateAsync(d.key)).toBe(false);
+      });
+      expect(result.current.status.message).toBe("Failed to delete folder");
+      expect(result.current.status.description).toBe(`Folder "${d.name}" is not empty`);
+    });
+
+    it("should start the reason of a refused delete of several with a capital", async () => {
+      const empty = await createFolder();
+      const full = await createFolder();
+      await createFolder(full.key);
+      const { result } = renderHook(() => Arc.Directory.useDelete(), { wrapper });
+      await act(async () => {
+        expect(await result.current.updateAsync([empty.key, full.key])).toBe(false);
+      });
+      expect(result.current.status.description).toBe(
+        `Folder "${full.name}" is not empty`,
+      );
+    });
+
+    it("should start the reason of a refused rename with a capital", async () => {
+      const [d, other] = [await createFolder(), await createFolder()];
+      const { result } = renderHook(() => Arc.Directory.useRename(), { wrapper });
+      await act(async () => {
+        const data = { key: d.key, name: other.name };
+        expect(await result.current.updateAsync(data)).toBe(false);
+      });
+      expect(result.current.status.description).toBe(
+        `Name "${other.name}" is already used in this folder`,
+      );
+    });
+
+    it("should start the reason of a refused create with a capital", async () => {
+      const { name } = await createFolder();
+      const { result } = renderHook(() => Arc.Directory.useCreate(), { wrapper });
+      await act(async () => {
+        expect(await result.current.updateAsync({ parent: root.key, name })).toBe(
+          false,
+        );
+      });
+      expect(result.current.status.description).toBe(
+        `Name "${name}" is already used in this folder`,
+      );
+    });
+
+    it("should keep the case of a name that starts the reason", async () => {
+      const { result } = renderHook(() => Arc.Directory.useCreate(), { wrapper });
+      await act(async () => {
+        const data = { parent: root.key, name: "math" };
+        expect(await result.current.updateAsync(data)).toBe(false);
+      });
+      expect(result.current.status.description).toBe(
+        '"math" is a standard module name and cannot go directly under Arcs',
+      );
+    });
+  });
+
   describe("useResultList", () => {
     it("should find a directory by its name", async () => {
       const d = await client.arcs.directories.create({

@@ -325,12 +325,11 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			apply: func(
 				ctx context.Context, w httpserver.Writer, key httpserver.Key, s patch.Set,
 			) error {
-				_, err := w.Apply(
+				return w.Apply(
 					ctx,
 					key,
 					httpserver.NewSetAction(httpserver.SetPayload(s)),
 				)
-				return err
 			},
 			query: func(p project.Key) httpserver.Retrieve {
 				return layer.HTTP.Servers.NewRetrieve().
@@ -374,7 +373,6 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Serial:     rand.Uint32(),
 					Connection: labjack.ConnectionUSB,
 					Model:      labjack.ModelT7,
-					Ports:      labjack.Ports{Variant: labjack.T7Ports{}},
 				})
 			},
 			writer: func(tx gorp.Tx) labjack.Writer {
@@ -527,8 +525,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			apply: func(
 				ctx context.Context, w opcua.Writer, key opcua.Key, s patch.Set,
 			) error {
-				_, err := w.Apply(ctx, key, opcua.NewSetAction(opcua.SetPayload(s)))
-				return err
+				return w.Apply(ctx, key, opcua.NewSetAction(opcua.SetPayload(s)))
 			},
 			query: func(p project.Key) opcua.Retrieve {
 				return layer.OPCUA.Servers.NewRetrieve().Where(opcua.MatchProjects(p))
@@ -827,30 +824,22 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			resource.TypeEtherCATMaster: {},
 			resource.TypeEtherCATSlave: {
 				"identifier", "disabled", "startup_parameters",
-				"read_bindings", "write_bindings",
 			},
 			resource.TypeHTTPServer: {
 				"transport", "address", "base_path", "timeout",
-				"max_concurrent_requests", "auth", "health_check", "reads", "writes",
+				"max_concurrent_requests", "auth", "health_check",
 			},
 			resource.TypeKafkaCluster:    {"brokers", "transport", "auth"},
-			resource.TypeLabjackDevice:   {"identifier", "ports"},
-			resource.TypeLogixController: {"address", "path", "reads", "writes"},
-			resource.TypeModbusServer: {
-				"connection", "request_policy", "reads", "writes",
-			},
+			resource.TypeLabjackDevice:   {"identifier"},
+			resource.TypeLogixController: {"address", "path"},
+			resource.TypeModbusServer:    {"connection", "request_policy"},
 			resource.TypeMqttBroker: {
 				"address", "transport", "auth", "keep_alive", "sparkplug",
 			},
-			resource.TypeNIChassis: {},
-			resource.TypeNIDevice: {
-				"analog_input", "analog_output", "counter_input",
-				"digital_input", "digital_output",
-			},
-			resource.TypeOPCUAServer: {
-				"connection", "reads", "writes", "unresolved",
-			},
-			resource.TypeRTSPCamera:      {"address", "transport", "auth", "reads"},
+			resource.TypeNIChassis:       {},
+			resource.TypeNIDevice:        {},
+			resource.TypeOPCUAServer:     {"connection"},
+			resource.TypeRTSPCamera:      {"address", "transport", "auth"},
 			resource.TypeSerialPort:      {"path", "line"},
 			resource.TypeSiftEnvironment: {"address", "transport"},
 			resource.TypeTCPServer:       {"address"},
@@ -924,18 +913,19 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			everyType,
 		)
 
-		DescribeTable("Should add no file to the bundle of the project",
+		DescribeTable("Should add no file to a copy of the project",
 			func(ctx SpecContext, d typedDevice) {
 				create(ctx, d, &stand3)
-				files, members := MustSucceed2(layer.Bundle.Export(
+				files := MustSucceed(layer.Bundle.Export(
 					ctx,
 					db,
 					stand3,
 					xjson.Codec,
 					func(resource.ID) bool { return true },
 				))
-				Expect(files).To(SatisfyAll(HaveLen(1), HaveKey("manifest.json")))
-				Expect(members).To(BeEmpty())
+				Expect(slices.Collect(maps.Keys(files))).To(ConsistOf(
+					imex.FormatFilename, MatchRegexp(`^projects/[^/]+/project\.json$`),
+				))
 			},
 			everyType,
 		)

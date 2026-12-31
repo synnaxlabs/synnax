@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/versions/channel/v2"
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
@@ -16,44 +15,6 @@ import "schemas/x/versions/net/v0"
 
 Key = uuid {
     @doc value "uniquely identifies a Logix controller."
-}
-
-Read struct {
-    key     string      {
-        @doc value "is the channel key as a string, which keys the binding in the list."
-        @go imex   omit
-    }
-    tag     string      {
-        @doc value """
-            is the name of the tag as Studio 5000 shows it, such as
-            Program:Main.Pump.Speed or Temps[3].
-        """
-    }
-    channel channel.Key {
-        @doc value "is the channel that holds the samples of the tag."
-    }
-
-    @doc value  "binds a tag to the channel that holds its samples."
-    @go marshal
-}
-
-Write struct {
-    key     string      {
-        @doc value "is the channel key as a string, which keys the binding in the list."
-        @go imex   omit
-    }
-    tag     string      {
-        @doc value """
-            is the name of the tag as Studio 5000 shows it, such as
-            Program:Main.Pump.Speed or Temps[3].
-        """
-    }
-    channel channel.Key {
-        @doc value "is the channel that commands the tag."
-    }
-
-    @doc value  "binds a tag to the channel that commands it."
-    @go marshal
 }
 
 StatusDetails struct {
@@ -96,12 +57,6 @@ Controller struct {
             is the CIP path from the address to the controller, as pairs of a port and
             an address. 1,0 is the backplane and slot 0.
         """
-    }
-    reads   Read[] = [] {
-        @doc value "bind the tags that read tasks sample to channels."
-    }
-    writes  Write[] = [] {
-        @doc value "bind the tags that write tasks command to channels."
     }
     status  Status?      {
         @doc value  "is the current connection status of the controller."

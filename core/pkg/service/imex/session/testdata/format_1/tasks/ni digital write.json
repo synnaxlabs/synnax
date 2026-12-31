@@ -1,0 +1,31 @@
+{
+  "version": 4,
+  "type": "ni_digital_write",
+  "name": "ni digital write",
+  "auto_start": true,
+  "data_saving_disabled": true,
+  "state_rate": 76.5,
+  "execution_rate": 0,
+  "channels": [
+    {
+      "key": "ch-do-0",
+      "disabled": false,
+      "cmd_channel": "plant_1",
+      "state_channel": "plant_2",
+      "cmd_channel_name": "fixture_do_cmd_0",
+      "state_channel_name": "fixture_do_state_0",
+      "port": 0,
+      "line": 2
+    },
+    {
+      "key": "ch-do-1",
+      "disabled": true,
+      "cmd_channel": "plant_3",
+      "state_channel": "plant_4",
+      "cmd_channel_name": "fixture_do_cmd_1",
+      "state_channel_name": "fixture_do_state_1",
+      "port": 1,
+      "line": 5
+    }
+  ]
+}

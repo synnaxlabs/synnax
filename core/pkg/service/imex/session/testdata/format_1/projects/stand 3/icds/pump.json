@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "type": "icd",
+  "name": "Pump",
+  "messages": [
+    {
+      "key": "d587fedd-e43b-42f6-9133-0dd941639aca",
+      "name": "State",
+      "payload": {
+        "format": "json",
+        "fields": [
+          {
+            "type": "float",
+            "key": "12eb820d-7274-4d78-b096-037bae1af8b3",
+            "name": "state",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/state",
+            "states": {
+              "enumeration": "Chiller",
+              "words": []
+            }
+          }
+        ]
+      },
+      "replies": []
+    }
+  ]
+}

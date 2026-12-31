@@ -22,6 +22,9 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v0.Version
 
+// Definition names the generated JSON Schema of Socket.
+const Definition = "udp_socket.Socket"
+
 // Links are the fields of an exported Socket that name other records.
 var Links = []imex.Link{}
 

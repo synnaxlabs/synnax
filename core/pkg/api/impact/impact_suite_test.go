@@ -77,6 +77,7 @@ func openRoutes(db *gorp.DB, layer *service.Layer) (*apiimpact.Service, *bind.Se
 		Channel:  layer.Channel,
 		Resource: layer.Resource,
 		ImEx:     layer.ImEx,
+		Applier:  layer.Applier,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 		IdempotencySecret: []byte("secret"),
@@ -203,6 +204,62 @@ func createRunningTask(
 		return layer.Task.NewWriter(tx).Create(ctx, &t)
 	})).To(Succeed())
 	return t
+}
+
+// reportStopped writes the status that t writes when it stops.
+func reportStopped(
+	ctx context.Context,
+	db *gorp.DB,
+	layer *service.Layer,
+	t task.Task,
+) {
+	GinkgoHelper()
+	stat := task.Status{
+		Owner:   new(t.ResourceID()),
+		Variant: status.VariantSuccess,
+		Message: "Stopped task",
+		Time:    telem.Now(),
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return layer.Status.NewWriter(tx).Set(ctx, &stat)
+	})).To(Succeed())
+}
+
+func taskExists(
+	ctx context.Context,
+	db *gorp.DB,
+	layer *service.Layer,
+	key task.Key,
+) bool {
+	GinkgoHelper()
+	return MustSucceed(layer.Task.NewRetrieve().
+		Where(task.MatchKeys(key)).
+		Exists(ctx, db))
+}
+
+// expectStop expects a stop command for t while t still exists, then runs then. The
+// returned channel closes once it has.
+func expectStop(
+	ctx context.Context,
+	db *gorp.DB,
+	layer *service.Layer,
+	t task.Task,
+	then func(),
+) <-chan struct{} {
+	GinkgoHelper()
+	commands := streamCommands(ctx, layer)
+	driver := make(chan struct{})
+	go func() {
+		defer GinkgoRecover()
+		defer close(driver)
+		var cmd task.Command
+		Eventually(commands).Should(Receive(&cmd))
+		Expect(cmd.Task).To(Equal(t.Key))
+		Expect(cmd.Type).To(Equal("stop"))
+		Expect(taskExists(ctx, db, layer, t.Key)).To(BeTrue())
+		then()
+	}()
+	return driver
 }
 
 // streamCommands sends each command written to the task command channel of layer on

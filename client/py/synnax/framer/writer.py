@@ -35,6 +35,7 @@ from synnax.framer.codec import (
     LOW_PERF_SPECIAL_CHAR,
     WSCodec,
 )
+from synnax.framer.common import drop, drop_on_failure
 from synnax.framer.frame import CrudeFrame, FramePayload, K
 from synnax.telem import CrudeSeries, CrudeTimestamp, TimeSpan, Timestamp
 from x.control import Authority, CrudeAuthority, WriterSubject
@@ -79,6 +80,8 @@ class WriterConfig(BaseModel):
     time_groups: list[list[channel.Key]] | None = None
     arrival_timed: bool = False
     time_of: channel.Key | None = None
+    # The unit of the samples of each channel, as text.
+    units: dict[channel.Key, str] = {}
 
 
 class WriterRequest(BaseModel):
@@ -188,6 +191,7 @@ def open_config(
         time_groups=adapter.time_groups,
         arrival_timed=arrival_timed,
         time_of=adapter.time_of,
+        units=adapter.units,
     )
 
 
@@ -602,16 +606,13 @@ class AsyncWriter:
     async def _open(self, config: WriterConfig) -> None:
         client = self._client.with_codec(_WSWriterCodec(self._adapter.codec))
         self._stream = await client.stream(_ENDPOINT, WriterRequest, WriterResponse)
-        try:
+        async with drop_on_failure(self._stream):
             await self._stream.send(
                 WriterRequest(command=WriterCommand.OPEN, config=config)
             )
             opened = await self._stream.receive()
             self._adapter.set_clocks(opened.clocks or [])
             self._subject_key = opened.subject_key
-        except BaseException:
-            await self._drop()
-            raise
 
     @property
     def subject_key(self) -> str:
@@ -770,7 +771,7 @@ class AsyncWriter:
         except asyncio.CancelledError:
             if self._close_exc is None:
                 self._close_exc = WriterClosed()
-            await self._drop()
+            await drop(self._stream)
             raise
         finally:
             if self._close_exc is None:
@@ -778,13 +779,6 @@ class AsyncWriter:
             await self._stream.close()
         if not isinstance(self._close_exc, WriterClosed):
             raise self._close_exc
-
-    async def _drop(self) -> None:
-        # Skips the wait for the closing handshake, which a Core that does not answer
-        # makes long.
-        with suppress(TimeoutError):
-            async with asyncio.timeout(0):
-                await self._stream.close()
 
     def _check_open(self) -> None:
         if self._close_exc is not None:

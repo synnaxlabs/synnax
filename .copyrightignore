@@ -7,6 +7,10 @@
 **/nisyscfg_errors.h
 **/nisyscfg.h
 **/nidaqmx.h
+
+# LabJack LJM
+driver/labjack/ljm/LabJackM.h
+
 vendor/open62541/open62541/**
 vendor/libmodbus/libmodbus/**
 vendor/libplctag/libplctag/**
@@ -37,6 +41,9 @@ site/www/src/components/sponsorships/*.svg
 
 # Module versions copied from the Bazel Central Registry
 vendor/registry/**
+
+# Trees that a release exported
+core/pkg/service/imex/session/testdata/**
 
 # Arc programs the Console shows to users verbatim
 console/src/feature/project/*.arc

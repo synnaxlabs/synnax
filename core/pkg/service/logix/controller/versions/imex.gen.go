@@ -22,11 +22,11 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v0.Version
 
+// Definition names the generated JSON Schema of Controller.
+const Definition = "logix_controller.Controller"
+
 // Links are the fields of an exported Controller that name other records.
-var Links = []imex.Link{
-	{Path: "reads.*.channel", Type: "channel"},
-	{Path: "writes.*.channel", Type: "channel"},
-}
+var Links = []imex.Link{}
 
 // autoDecodeEnvelope decodes a server-exported envelope as its version's Controller
 // shape and lifts it through the per-version migration chain to the current shape. A

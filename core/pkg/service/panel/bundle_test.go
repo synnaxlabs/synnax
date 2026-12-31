@@ -10,8 +10,8 @@
 package panel_test
 
 import (
-	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -23,160 +23,52 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/panel/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	xcolor "github.com/synnaxlabs/x/color"
-	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// encodedBody unpacks env's wire form into the generic map assertions inspect.
-func encodedBody(env imex.Envelope) map[string]any {
+// bundleMember returns the envelope of a panel of a bundle with root and the fields of
+// extra, as the exports of older Cores hold it.
+func bundleMember(root panel.Node, extra map[string]any) imex.Envelope {
 	GinkgoHelper()
-	raw := MustSucceed(json.Marshal(env))
-	var m map[string]any
-	Expect(json.Unmarshal(raw, &m)).To(Succeed())
-	return m
+	env := imex.Envelope{Version: versions.Latest, Type: "panel", Name: "Controls"}
+	body := map[string]any{"root": root}
+	maps.Copy(body, extra)
+	Expect(env.Encode(body)).To(Succeed())
+	return WireRoundTrip(env)
 }
 
-// rootOf returns the panel tree from an encoded envelope body.
-func rootOf(env imex.Envelope) map[string]any {
+// bundleLeaf returns the envelope of a panel of a bundle with one leaf of tabs.
+func bundleLeaf(tabs ...map[string]any) imex.Envelope {
 	GinkgoHelper()
-	root, ok := encodedBody(env)["root"].(map[string]any)
-	Expect(ok).To(BeTrue())
-	return root
+	env := imex.Envelope{Version: versions.Latest, Type: "panel", Name: "Controls"}
+	Expect(env.Encode(map[string]any{
+		"root": map[string]any{"variant": "leaf", "tabs": tabs},
+	})).To(Succeed())
+	return WireRoundTrip(env)
 }
 
-var _ = Describe("EncodeBundle", func() {
-	It("Should stamp the panel envelope headers", func() {
-		p := panel.Panel{Name: "Controls", Root: leafNode()}
-		env := MustSucceed(panel.EncodeBundle(p, nil))
-		Expect(env.Version).To(Equal(versions.Latest))
-		Expect(env.Type).To(Equal("panel"))
-		Expect(env.Name).To(Equal("Controls"))
-		body := encodedBody(env)
-		Expect(body).To(HaveKeyWithValue("type", "panel"))
-		Expect(body).To(HaveKeyWithValue("name", "Controls"))
-		Expect(body).To(HaveKeyWithValue(
-			"version", BeNumerically("==", versions.Latest),
-		))
-	})
-
-	It("Should rewrite resource references to bundle paths", func() {
-		first, second := tab(uuid.New()), tab(uuid.New())
-		refs := map[resource.ID]string{
-			mustResource(first):  "chamber_pressure.json",
-			mustResource(second): "propulsion/pressurization.json",
-		}
-		p := panel.Panel{
-			Name: "Controls",
-			Root: splitNode(
-				spatial.DirectionX, 0.5, leafNode(first), leafNode(second),
-			),
-		}
-		root := rootOf(MustSucceed(panel.EncodeBundle(p, refs)))
-		Expect(root).To(HaveKeyWithValue("variant", "split"))
-		firstLeaf, ok := root["first"].(map[string]any)
-		Expect(ok).To(BeTrue())
-		Expect(firstLeaf["tabs"]).To(ConsistOf(SatisfyAll(
-			HaveKeyWithValue("variant", "resource"),
-			HaveKeyWithValue("resource", "chamber_pressure.json"),
-			HaveKeyWithValue("key", first.Key().String()),
-		)))
-		lastLeaf, ok := root["last"].(map[string]any)
-		Expect(ok).To(BeTrue())
-		Expect(lastLeaf["tabs"]).To(ConsistOf(
-			HaveKeyWithValue("resource", "propulsion/pressurization.json"),
-		))
-	})
-
-	It("Should pass view tabs through unchanged", func() {
-		view := viewTab(uuid.New(), "docs")
-		p := panel.Panel{Name: "Controls", Root: leafNode(view)}
-		root := rootOf(MustSucceed(panel.EncodeBundle(p, nil)))
-		Expect(root["tabs"]).To(ConsistOf(SatisfyAll(
-			HaveKeyWithValue("variant", "view"),
-			HaveKeyWithValue("type", "docs"),
-			HaveKeyWithValue("key", view.Key().String()),
-		)))
-	})
-
-	It("Should strip resource tabs whose target is not a member", func() {
-		member, stranger := tab(uuid.New()), tab(uuid.New())
-		refs := map[resource.ID]string{mustResource(member): "kept.json"}
-		p := panel.Panel{Name: "Controls", Root: leafNode(member, stranger)}
-		root := rootOf(MustSucceed(panel.EncodeBundle(p, refs)))
-		Expect(root["tabs"]).To(ConsistOf(
-			HaveKeyWithValue("resource", "kept.json"),
-		))
-	})
-
-	It("Should collapse a leaf emptied by stripping", func() {
-		member, stranger := tab(uuid.New()), tab(uuid.New())
-		refs := map[resource.ID]string{mustResource(member): "kept.json"}
-		p := panel.Panel{
-			Name: "Controls",
-			Root: splitNode(
-				spatial.DirectionY, 0.5, leafNode(member), leafNode(stranger),
-			),
-		}
-		root := rootOf(MustSucceed(panel.EncodeBundle(p, refs)))
-		Expect(root).To(HaveKeyWithValue("variant", "leaf"))
-		Expect(root["tabs"]).To(ConsistOf(
-			HaveKeyWithValue("resource", "kept.json"),
-		))
-	})
-
-	It("Should collapse a split whose both sides were emptied", func() {
-		first, second := tab(uuid.New()), tab(uuid.New())
-		p := panel.Panel{
-			Name: "Controls",
-			Root: splitNode(
-				spatial.DirectionX, 0.5, leafNode(first), leafNode(second),
-			),
-		}
-		root := rootOf(MustSucceed(panel.EncodeBundle(p, nil)))
-		Expect(root).To(HaveKeyWithValue("variant", "leaf"))
-		Expect(root["tabs"]).To(BeEmpty())
-	})
-
-	It("Should collapse nested splits emptied by stripping", func() {
-		member, s1, s2 := tab(uuid.New()), tab(uuid.New()), tab(uuid.New())
-		refs := map[resource.ID]string{mustResource(member): "kept.json"}
-		p := panel.Panel{
-			Name: "Controls",
-			Root: splitNode(
-				spatial.DirectionY,
-				0.5,
-				splitNode(spatial.DirectionX, 0.5, leafNode(s1), leafNode(s2)),
-				leafNode(member),
-			),
-		}
-		root := rootOf(MustSucceed(panel.EncodeBundle(p, refs)))
-		Expect(root).To(HaveKeyWithValue("variant", "leaf"))
-		Expect(root["tabs"]).To(ConsistOf(
-			HaveKeyWithValue("resource", "kept.json"),
-		))
-	})
-
-	It("Should reject a panel without a name", func() {
-		Expect(panel.EncodeBundle(panel.Panel{Root: leafNode()}, nil)).Error().
-			To(MatchError(ContainSubstring("name must be a non-empty string")))
-	})
-})
+// bundleTab returns a tab of a bundle that shows the member at path.
+func bundleTab(key uuid.UUID, path string) map[string]any {
+	return map[string]any{
+		"key": key.String(), "variant": "resource", "resource": path,
+	}
+}
 
 var _ = Describe("DecodeBundle", func() {
 	It("Should resolve resource paths back to resource IDs", func(ctx SpecContext) {
-		first, second := tab(uuid.New()), tab(uuid.New())
-		encodeRefs := map[resource.ID]string{
-			mustResource(first):  "chamber_pressure.json",
-			mustResource(second): "propulsion/pressurization.json",
+		first, second := uuid.New(), uuid.New()
+		leaf := func(tab map[string]any) map[string]any {
+			return map[string]any{"variant": "leaf", "tabs": []any{tab}}
 		}
-		p := panel.Panel{
-			Name: "Controls",
-			Root: splitNode(
-				spatial.DirectionX, 0.5, leafNode(first), leafNode(second),
-			),
-		}
-		env := MustSucceed(panel.EncodeBundle(p, encodeRefs))
+		env := imex.Envelope{Version: versions.Latest, Type: "panel", Name: "Controls"}
+		Expect(env.Encode(map[string]any{"root": map[string]any{
+			"variant":   "split",
+			"direction": "x",
+			"size":      0.5,
+			"first":     leaf(bundleTab(first, "chamber_pressure.json")),
+			"last":      leaf(bundleTab(second, "propulsion/pressurization.json")),
+		}})).To(Succeed())
 		minted := map[string]resource.ID{
 			"chamber_pressure.json": {
 				Type: resource.TypeLineplot, Key: uuid.New().String(),
@@ -192,7 +84,7 @@ var _ = Describe("DecodeBundle", func() {
 		firstLeaf, ok := split.First.Variant.(panel.LeafNode)
 		Expect(ok).To(BeTrue())
 		Expect(firstLeaf.Tabs).To(HaveLen(1))
-		Expect(firstLeaf.Tabs[0].Key()).To(Equal(first.Key()))
+		Expect(firstLeaf.Tabs[0].Key()).To(Equal(first))
 		Expect(mustResource(firstLeaf.Tabs[0])).
 			To(Equal(minted["chamber_pressure.json"]))
 		lastLeaf, ok := split.Last.Variant.(panel.LeafNode)
@@ -203,11 +95,8 @@ var _ = Describe("DecodeBundle", func() {
 
 	It("Should keep the panel's icon and color", func(ctx SpecContext) {
 		c := fixedColor("#dc136c")
-		p := panel.Panel{
-			Name: "Controls", Root: leafNode(), Icon: new("valve"), Color: c,
-		}
-		env := MustSucceed(panel.EncodeBundle(p, nil))
-		decoded := MustSucceed(panel.DecodeBundle(ctx, WireRoundTrip(env), nil))
+		env := bundleMember(leafNode(), map[string]any{"icon": "valve", "color": c})
+		decoded := MustSucceed(panel.DecodeBundle(ctx, env, nil))
 		Expect(decoded.Icon).To(HaveValue(Equal("valve")))
 		Expect(decoded.Color).To(Equal(c))
 	})
@@ -252,10 +141,8 @@ var _ = Describe("DecodeBundle", func() {
 	})
 
 	It("Should pass view tabs through unchanged", func(ctx SpecContext) {
-		view := viewTab(uuid.New(), "docs")
-		p := panel.Panel{Name: "Controls", Root: leafNode(view)}
-		env := MustSucceed(panel.EncodeBundle(p, nil))
-		decoded := MustSucceed(panel.DecodeBundle(ctx, WireRoundTrip(env), nil))
+		env := bundleMember(leafNode(viewTab(uuid.New(), "docs")), nil)
+		decoded := MustSucceed(panel.DecodeBundle(ctx, env, nil))
 		leaf, ok := decoded.Root.Variant.(panel.LeafNode)
 		Expect(ok).To(BeTrue())
 		Expect(leaf.Tabs).To(HaveLen(1))
@@ -266,24 +153,16 @@ var _ = Describe("DecodeBundle", func() {
 
 	It("Should remove Arc explorer tabs", func(ctx SpecContext) {
 		docs := viewTab(uuid.New(), "docs")
-		p := panel.Panel{
-			Name: "Controls",
-			Root: leafNode(viewTab(uuid.New(), "arc_explorer"), docs),
-		}
-		env := MustSucceed(panel.EncodeBundle(p, nil))
-		decoded := MustSucceed(panel.DecodeBundle(ctx, WireRoundTrip(env), nil))
+		env := bundleMember(leafNode(viewTab(uuid.New(), "arc_explorer"), docs), nil)
+		decoded := MustSucceed(panel.DecodeBundle(ctx, env, nil))
 		Expect(decoded.Root).To(Equal(leafNode(docs)))
 	})
 
 	It("Should reject a path the reference table does not hold", func(
 		ctx SpecContext,
 	) {
-		t := tab(uuid.New())
-		refs := map[resource.ID]string{mustResource(t): "missing.json"}
-		env := MustSucceed(panel.EncodeBundle(
-			panel.Panel{Name: "Controls", Root: leafNode(t)}, refs,
-		))
-		Expect(panel.DecodeBundle(ctx, WireRoundTrip(env), nil)).Error().To(SatisfyAll(
+		env := bundleLeaf(bundleTab(uuid.New(), "missing.json"))
+		Expect(panel.DecodeBundle(ctx, env, nil)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(`"missing.json"`)),
 		))
@@ -322,41 +201,6 @@ var _ = Describe("DecodeBundle", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("holds no member path")),
 		))
-	})
-})
-
-var _ = Describe("ResourceRefs", func() {
-	taskID := func() resource.ID {
-		return resource.ID{Type: resource.TypeTask, Key: uuid.New().String()}
-	}
-	taskTab := func(id resource.ID) panel.Tab {
-		return panel.Tab{Variant: panel.ResourceTab{Key: uuid.New(), Resource: id}}
-	}
-
-	It("Should collect every resource the tree's resource tabs reference", func() {
-		task, plot := taskID(), uuid.New()
-		root := splitNode(
-			spatial.DirectionX,
-			0.5,
-			leafNode(taskTab(task), tab(plot)),
-			leafNode(viewTab(uuid.New(), "docs")),
-		)
-		Expect(panel.ResourceRefs(root)).To(ConsistOf(task, tabResource(plot)))
-	})
-
-	It("Should return a resource referenced by two tabs once", func() {
-		id := taskID()
-		root := splitNode(
-			spatial.DirectionX,
-			0.5,
-			leafNode(taskTab(id)),
-			leafNode(taskTab(id)),
-		)
-		Expect(panel.ResourceRefs(root)).To(ConsistOf(id))
-	})
-
-	It("Should return nothing for a tree of view tabs", func() {
-		Expect(panel.ResourceRefs(leafNode(viewTab(uuid.New(), "docs")))).To(BeEmpty())
 	})
 })
 

@@ -37,7 +37,6 @@ Role struct {
         on resources.
     """
     @go entry
-    @go imex
     @go marshal
     @go migrate
     @resource type "role"

@@ -71,7 +71,7 @@ const GroupPicker = ({
 }: View.Filter.PickerProps<group.Key[]>): ReactElement => {
   const { data, getItem, subscribe, status, more, search } = Flux.useList(
     (client) => client.groups,
-    { name: "groups", query: { scope: "channel", order: { field: "name" } } },
+    { name: "folders", query: { scope: "channel", order: { field: "name" } } },
   );
   return (
     <Select.Frame<group.Key, group.Group | undefined>
@@ -83,8 +83,8 @@ const GroupPicker = ({
       subscribe={subscribe}
       onFetchMore={more}
     >
-      <Select.Dialog surface="menu" aria-label="Groups">
-        <Select.Body<group.Key> resourceName="group" onSearch={search} status={status}>
+      <Select.Dialog surface="menu" aria-label="Folders">
+        <Select.Body<group.Key> resourceName="folder" onSearch={search} status={status}>
           {groupItem}
         </Select.Body>
       </Select.Dialog>
@@ -99,22 +99,22 @@ const GroupValue = ({
   // still exist. Only a read that succeeds can tell that none of them does.
   const { variant, data: groups = [] } = Group.useResultList({ key: { in: value } });
   if (groups.length === 0) {
-    if (variant === "success") return <>Deleted group</>;
-    if (variant === "error") return <>Unavailable group</>;
+    if (variant === "success") return <>Deleted folder</>;
+    if (variant === "error") return <>Unavailable folder</>;
     return <Icon.Loading />;
   }
   return (
     <>
       {summarize(
         groups.map(({ name }) => name),
-        "groups",
+        "folders",
       )}
     </>
   );
 };
 
 const GROUP: View.Filter.Property<channel.Where, group.Key[]> = {
-  name: "Group",
+  name: "Folder",
   icon: Icon.Group,
   decode: (node) =>
     View.Filter.soleField(node) === "within" &&

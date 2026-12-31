@@ -22,6 +22,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/common/testutil.h"
 #include "driver/modbus/device/device.h"
 #include "driver/modbus/modbus.h"
 #include "driver/modbus/read_task.h"
@@ -639,6 +640,45 @@ TEST_F(ModbusReadTest, testScalesRegisters) {
     read_task->stop("stop_cmd", true);
 }
 
+/// @brief it should end the tare of a channel when a setting that changes its readings
+/// changes, and keep it for a new name.
+TEST_F(ModbusReadTest, testTareEndsWithTheSettings) {
+    const auto ch = create_virtual_channel(*this->client, x::telem::FLOAT64_T);
+    const auto other = ASSERT_NIL_P(
+        testutil::create_server(
+            *this->client,
+            this->rack.key,
+            device::ConnectionConfig{"127.0.0.1", 1502, false, true}
+        )
+    );
+    auto config = this->create_base_config();
+    config["channels"].push_back(create_channel_config("holding_register", ch, 0));
+    const auto input_of = [&](const x::json::json &j) {
+        x::json::Parser parser(j);
+        const ReadTaskConfig cfg(this->client, parser);
+        EXPECT_NIL(parser.error());
+        return cfg.inputs.at(0);
+    };
+    common::expect_tare_ends(
+        config,
+        input_of,
+        {
+            {"/channels/0/address", 1},
+            {"/channels/0/type", "input_register"},
+            {"/channels/0/data_type", "int64"},
+            {"/channels/0/words_swapped", true},
+            {"/device", other.key.to_string()},
+        },
+        {{"/channels/0/key", "other"},
+         {"/channels/0/name", "PT-1"},
+         {"/sample_rate", 50}}
+    );
+    // The word order of the server applies to a channel that sets none.
+    EXPECT_EQ(input_of(config).settings.at("swap_words"), false);
+    config["device"] = other.key.to_string();
+    EXPECT_EQ(input_of(config).settings.at("swap_words"), true);
+}
+
 /// @brief it should refuse a channel whose scale the Core does not hold.
 TEST_F(ModbusReadTest, testRefusesMissingScale) {
     this->client->scales = synnax::scale::testutil::client({});
@@ -1060,7 +1100,22 @@ TEST_F(ModbusReadTest, testDuplicateChannelRejected) {
     const auto errors = p.error_json()["errors"];
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.1.channel");
-    EXPECT_EQ(errors[0]["message"], "another channel in the task reads into it");
+    EXPECT_EQ(
+        errors[0]["message"],
+        "coil 0 and coil 1 both use channel " + ch.name +
+            ". Give each its own channel, or switch one off, then deploy the task."
+    );
+}
+
+/// @brief it should accept the channel of another entry that is disabled.
+TEST_F(ModbusReadTest, testAcceptsADisabledEntryOnASharedChannel) {
+    const auto ch = create_virtual_channel(*client, x::telem::UINT8_T, "dup");
+    auto cfg = create_base_config();
+    cfg["channels"].push_back(create_channel_config("coil", ch, 0));
+    cfg["channels"].push_back(create_channel_config("coil", ch, 1, true));
+    auto p = x::json::Parser(cfg);
+    const ReadTaskConfig task_cfg(client, p);
+    ASSERT_NIL(p.error());
 }
 
 /// @brief it should reject a register data type the Driver cannot decode.

@@ -14,14 +14,17 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -41,11 +44,16 @@ func (*Service) RequiresLinks() bool { return false }
 // Format implements imex.Importer.
 func (*Service) Format(string) imex.Format {
 	return imex.Format{
-		Type:    resource.TypeCalculation,
-		Version: versions.Latest,
-		Links:   versions.Links,
+		Type:       resource.TypeCalculation,
+		Version:    versions.Latest,
+		Definition: versions.Definition,
+		Absent:     []string{readsField},
+		Links:      versions.Links,
 	}
 }
+
+// readsField holds the channels that a compile finds, so a file leaves it out.
+const readsField = "reads"
 
 // file is the body of the file of a calculation, which has the name of its output.
 type file struct {
@@ -55,8 +63,7 @@ type file struct {
 }
 
 // Export retrieves the calculation identified by id from snap and serializes it with
-// the name and the data type of its output, stamping versions.Latest. The file leaves
-// out the output, and the reads, which a compile finds. Export returns
+// the name and the data type of its output, stamping versions.Latest. Export returns
 // query.ErrNotFound if no calculation has id.Key.
 func (s *Service) Export(
 	ctx context.Context,
@@ -79,13 +86,44 @@ func (s *Service) Export(
 		return imex.Envelope{}, err
 	}
 	f.DataType = output.DataType
-	env := imex.Envelope{
-		Version: versions.Latest, Type: string(s.Type()), Name: output.Name,
+	return s.envelopeOf(output.Name, f)
+}
+
+// Lift implements imex.Importer.
+func (s *Service) Lift(
+	ctx context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	c, dataType, err := decodeFile(ctx, env)
+	if err != nil {
+		return imex.Envelope{}, err
 	}
-	if err := env.Encode(f, "output", "reads"); err != nil {
+	return s.envelopeOf(env.Name, file{DataType: dataType, Calculation: c})
+}
+
+func (s *Service) envelopeOf(name string, f file) (imex.Envelope, error) {
+	env := imex.Envelope{
+		Version: versions.Latest, Type: string(s.Type()), Name: name,
+	}
+	if err := env.Encode(f, "output", readsField); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
+}
+
+// decodeFile returns the calculation that env holds, and the data type of its output.
+func decodeFile(
+	ctx context.Context,
+	env imex.Envelope,
+) (Calculation, telem.DataType, error) {
+	c, err := versions.DecodeImExEnvelope(ctx, env)
+	if err != nil {
+		return Calculation{}, "", err
+	}
+	f, err := env.Decode[struct {
+		DataType telem.DataType `json:"data_type"`
+	}]()
+	return c, f.DataType, err
 }
 
 // Decode decodes env into a Calculation that its Write persists on the channel with the
@@ -96,13 +134,7 @@ func (s *Service) Export(
 // no such channel, and when the expression does not give the data type of the file. It
 // fails as Writer.Create and Writer.Apply do.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
-	c, err := versions.DecodeImExEnvelope(ctx, env)
-	if err != nil {
-		return nil, err
-	}
-	f, err := env.Decode[struct {
-		DataType telem.DataType `json:"data_type"`
-	}]()
+	c, dataType, err := decodeFile(ctx, env)
 	if err != nil {
 		return nil, err
 	}
@@ -127,22 +159,87 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			err = withoutOutput(w.Create(ctx, &c))
 		}
 		if err != nil {
-			return resource.ID{}, err
+			return resource.ID{}, uncompiled(err)
 		}
 		output, err = s.output(ctx, tx, c)
 		if err != nil {
 			return resource.ID{}, err
 		}
-		if output.DataType != f.DataType {
+		if output.DataType != dataType {
 			return resource.ID{}, validate.PathedError(errors.Wrapf(
 				validate.ErrValidation,
 				"the expression gives %s, but the file says %s",
 				output.DataType,
-				f.DataType,
+				dataType,
 			), "data_type")
 		}
 		return ResourceID(c.Key), nil
 	}, nil
+}
+
+// ImportFile is the file of a calculation in a tree, and the options of its import.
+type ImportFile struct {
+	Envelope imex.Envelope
+	Options  imex.ImportOptions
+}
+
+// ImportOrder returns the indexes of files in the order in which the writes that Decode
+// returns for them succeed: each calculation after those of files that it reads. The
+// channels of files must exist in tx. The place of a calculation that is not valid, or
+// that reads itself through others, means nothing, and its write returns the error.
+func (s *Service) ImportOrder(
+	ctx context.Context,
+	tx gorp.Tx,
+	files []ImportFile,
+) ([]int, error) {
+	var (
+		reads    = make([][]channel.Key, len(files))
+		byOutput = make(map[channel.Key]int, len(files))
+		analyzer = s.NewWriter(tx).newAnalyzer()
+	)
+	for i, f := range files {
+		c, err := versions.DecodeImExEnvelope(ctx, f.Envelope)
+		if err != nil {
+			continue
+		}
+		output, err := s.outputAt(ctx, tx, f.Envelope.Name, f.Options)
+		if errors.Is(err, validate.ErrValidation) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		byOutput[output.Key()] = i
+		result, err := analyzer.AnalyzeExpression(
+			ctx, output, c.Expression, compiler.HasDerivative(c.Operations),
+		)
+		if _, ok := errors.AsType[*diagnostics.Diagnostics](err); ok {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		reads[i] = slices.Concat(result.Deps, Resets(c.Operations))
+	}
+	order := make([]int, 0, len(files))
+	seen := make(set.Set[int], len(files))
+	var add func(i int)
+	add = func(i int) {
+		if seen.Contains(i) {
+			return
+		}
+		seen.Add(i)
+		for _, read := range reads[i] {
+			if j, ok := byOutput[read]; ok {
+				add(j)
+			}
+		}
+		order = append(order, i)
+	}
+	for i := range files {
+		add(i)
+	}
+	return order, nil
 }
 
 // outputAt returns the channel with name at the place of opts.
@@ -220,6 +317,19 @@ func (w Writer) update(
 	// Also with no action, Apply gives the output the data type of the expression.
 	_, err = w.Apply(ctx, c.Key, acts...)
 	return err
+}
+
+// uncompiled returns err as a validation error of the expression when err says that the
+// expression does not compile, since the file is wrong then. It returns every other
+// error unchanged.
+func uncompiled(err error) error {
+	d, ok := errors.AsType[*diagnostics.Diagnostics](err)
+	if !ok {
+		return err
+	}
+	return validate.PathedError(
+		errors.Wrap(validate.ErrValidation, d.Error()), "expression",
+	)
 }
 
 // withoutOutput returns err without the path of the output, which no file holds.

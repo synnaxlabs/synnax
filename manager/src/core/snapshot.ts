@@ -18,6 +18,8 @@ export const conditionZ = z.enum([
   "stopping",
   // The updater changes the version of the Core.
   "updating",
+  // The Core is stopped while its data moves to another folder.
+  "moving",
   // An administrator stopped the Core, so only an administrator can start it.
   "held",
   "stopped",
@@ -40,8 +42,6 @@ const readable = <S extends z.ZodType>(schema: S) =>
   });
 
 export const snapshotZ = z.object({
-  /** The name of this computer. */
-  host: z.string(),
   condition: conditionZ,
   /**
    * What the Core wrote last. Absent when it never wrote, or when that no longer
@@ -62,6 +62,10 @@ export const snapshotZ = z.object({
   check: z.enum(["checking", "done", "failed"]).optional(),
   /** The name of the file for an update that the person chose last. */
   file: z.string().optional(),
+  /** The last move of the data, while it goes on or has a result to show. */
+  move: readable(installation.moveZ),
+  /** The path of the new folder for the data that the person chose last. */
+  folder: z.string().optional(),
   /** Absent once the change is done, or when the person declined it. */
   request: requestZ.optional(),
   /** Whether the user hid the icon of the tool. */
@@ -93,4 +97,15 @@ export const isWaiting = ({ request }: Snapshot): boolean =>
 export const needsAdministrator = (
   { type }: Change,
   { condition }: Snapshot,
-): boolean => type !== "start" || condition === "held";
+): boolean => {
+  switch (type) {
+    case "restart":
+    case "log":
+    case "support_file":
+      return false;
+    case "start":
+      return condition === "held";
+    default:
+      return true;
+  }
+};

@@ -24,7 +24,7 @@ downward only — a layer never imports one above it:
 3. **`service/`** — business logic on top of distribution: resource (search and names
    across types), group, auth, access, user, ranger, rack, task, integration devices
    (ni, labjack, ...), arc, project items (schematic, lineplot, log, video, table,
-   panel, view), label, status, cleanup.
+   panel, view), label, status, retention.
 4. **`api/`** (highest) — transport-agnostic client interface: request/response types,
    validation, Freighter-compatible service definitions.
 
@@ -39,7 +39,8 @@ Supporting packages outside the stack:
 - `release/` — downloads release files and checks their signatures.
 - `version/` — build version stamping.
 - `installation/` — the Core service on this computer: the files in which it reports its
-  state, a hold, and the last update, its log, and the support file.
+  state, a hold, the last update, and the last move of its data, its log, and the
+  support file.
 - `manager/` — embeds the Core management tool (`/manager/`), and installs, updates, and
   removes it with the service on Windows and macOS.
 

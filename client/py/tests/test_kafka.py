@@ -203,11 +203,10 @@ class TestKafkaClusterResource:
         assert cluster.brokers[0].port is None
         assert isinstance(cluster.transport, sy.kafka.cluster.PlaintextTransport)
         assert isinstance(cluster.auth, sy.kafka.cluster.NoneAuth)
-        assert cluster.reads == []
 
-    def test_parses_tls_credentials_and_reads(self) -> None:
-        """Should parse TLS, SCRAM credentials, and a read with its defaults."""
-        password, message = uuid4(), uuid4()
+    def test_parses_tls_and_credentials(self) -> None:
+        """Should parse TLS and SCRAM credentials."""
+        password = uuid4()
         cluster = sy.kafka.cluster.Cluster.model_validate(
             {
                 **self.CLUSTER,
@@ -217,7 +216,6 @@ class TestKafkaClusterResource:
                     "username": "admin",
                     "password": password,
                 },
-                "reads": [{"topic": "plant", "message": message, "channel": 2}],
             }
         )
         assert isinstance(cluster.transport, sy.kafka.cluster.TLSTransport)
@@ -225,8 +223,6 @@ class TestKafkaClusterResource:
         assert cluster.transport.client_certificate is None
         assert isinstance(cluster.auth, sy.kafka.cluster.ScramSha512Auth)
         assert cluster.auth.password == password
-        assert cluster.reads[0].record_key is None
-        assert cluster.reads[0].pointer == ""
 
     @pytest.mark.parametrize(
         "change",
@@ -238,42 +234,13 @@ class TestKafkaClusterResource:
             {"transport": {"type": "ssl"}},
             {"auth": {"mechanism": "plain", "username": "a", "password": "plain"}},
             {"auth": {"mechanism": "scram_sha_256", "username": "a"}},
-            {"reads": [{"topic": "plant", "channel": 2}]},
-            {
-                "reads": [
-                    {
-                        "topic": "plant",
-                        "record_key": "",
-                        "message": uuid4(),
-                        "channel": 2,
-                    }
-                ]
-            },
         ],
     )
     def test_rejects_an_invalid_cluster(self, change: dict[str, Any]) -> None:
         """Should reject an empty name, broker list, or host, a zero port, an unknown
-        transport, a plaintext or absent password, a read with no message, and an
-        empty record key."""
+        transport, and a plaintext or absent password."""
         with pytest.raises(ValidationError):
             sy.kafka.cluster.Cluster.model_validate({**self.CLUSTER, **change})
-
-    def test_parses_a_record_key(self) -> None:
-        """Should keep the record key of a read that names one."""
-        cluster = sy.kafka.cluster.Cluster.model_validate(
-            {
-                **self.CLUSTER,
-                "reads": [
-                    {
-                        "topic": "plant",
-                        "record_key": "pump",
-                        "message": uuid4(),
-                        "channel": 2,
-                    }
-                ],
-            }
-        )
-        assert cluster.reads[0].record_key == "pump"
 
     def test_requires_brokers(self) -> None:
         """Should reject a cluster with no brokers field."""

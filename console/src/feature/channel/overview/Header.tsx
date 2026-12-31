@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, impact, PathError } from "@synnaxlabs/client";
+import { channel, impact } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -16,7 +16,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel as PChannel, Flux, Project } from "@synnaxlabs/pluto";
+import { Channel as PChannel, Project } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
 import { ContextMenu, type MenuItemKey } from "@/feature/channel/ContextMenu";
@@ -24,6 +24,7 @@ import { Open } from "@/feature/channel/open";
 import { Channel } from "@/platform/channel";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
+import { Errors } from "@/platform/errors";
 import { Impact } from "@/platform/impact";
 import { RecordPage } from "@/platform/record-page";
 
@@ -31,13 +32,6 @@ export interface PartProps {
   ch: channel.Channel;
   canEdit: boolean;
 }
-
-/** @returns what the name field shows for a name that the Core refused, or null. */
-const nameRefusal = (error: unknown): string | null =>
-  // The path of a rename starts with the place of the channel in the request.
-  PathError.matchExact(error) && error.path.at(-1) === "name"
-    ? Flux.refusalText("name", error.error.message)
-    : null;
 
 const Name = ({ ch, canEdit }: PartProps): ReactElement => {
   const plan = Impact.useDialog();
@@ -62,7 +56,7 @@ const Name = ({ ch, canEdit }: PartProps): ReactElement => {
         change: impact.renameChannel(ch.key, name),
         names: [ch.name],
         onRefused: (error) => {
-          const message = nameRefusal(error);
+          const message = Errors.nameRefusal(error);
           if (message == null) return false;
           setRefused({ name, message });
           return true;
@@ -167,7 +161,7 @@ const More = ({ ch }: Pick<PartProps, "ch">): ReactElement => (
     >
       <Icon.KebabMenu />
     </Dialog.Trigger>
-    <Menu.Dialog>
+    <Menu.Dialog aria-label="Channel actions">
       <MoreMenu ch={ch} />
     </Menu.Dialog>
   </Dialog.Frame>

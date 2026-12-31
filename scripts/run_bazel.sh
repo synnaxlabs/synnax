@@ -9,13 +9,13 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Runs Bazel, and recovers once from an external repo that cannot be loaded.
+# Runs Bazel, and recovers once from an unloadable external repo or stale outputs.
 #
 # Self-hosted runners keep the Bazel output base warm between jobs. Each external repo
 # there is a symlink into the shared repo contents cache, so a deleted cache entry
 # leaves a repo that Bazel records as fetched but cannot load. Every later job on that
 # machine then fails in the same way. Wipe the output base and the contents cache, then
-# run the command again.
+# run the command again. Outputs of another dependency version need only the first wipe.
 #
 # Usage: run_bazel.sh test --test_output=all //x/cpp/...
 
@@ -35,21 +35,27 @@ if [ "$status" -eq 0 ]; then
     exit 0
 fi
 
-# Retry an unloadable repo or a stale output tree only. A compile error or a failed test
+# Retry an unloadable repo or a stale output tree only. A source defect or a failed test
 # ends the job here.
 corrupt_repo="Error loading '@@|no such package '@@|@@[^']*' is invalid because"
-# A dependency version bump leaves archives from the old version in a warm output base,
-# so linking an external target finds no definition for the new symbols. A first-party
-# link failure is a source defect and must fail at once, so it is not matched here.
+# A dependency version bump, or a job on a branch with another version, leaves archives
+# and headers from the old version in a warm output base. An external target then fails
+# to link or to compile. A first-party failure is a source defect and must fail at once,
+# so it is not matched here.
 stale_outputs="ERROR: .*Linking external/.* failed"
-if ! grep -qE "$corrupt_repo|$stale_outputs" "$log"; then
+stale_outputs+="|ERROR: [^ ]*/external/[^ ]*: Compiling .* failed"
+if grep -qE "$corrupt_repo" "$log"; then
+    echo "::warning::Bazel hit an unloadable repo. Wiping the output base and the repos."
+    repository_cache=$(bazel info repository_cache 2> /dev/null || true)
+    bazel clean --expunge
+    if [ -n "$repository_cache" ]; then
+        rm -rf "${repository_cache:?}/contents"
+    fi
+elif grep -qE "$stale_outputs" "$log"; then
+    # The other runners of the machine share the contents cache, so it stays.
+    echo "::warning::Bazel hit stale outputs. Wiping the output base."
+    bazel clean --expunge
+else
     exit "$status"
-fi
-
-echo "::warning::Bazel hit an unloadable repo or stale outputs. Wiping the output base."
-repository_cache=$(bazel info repository_cache 2> /dev/null || true)
-bazel clean --expunge
-if [ -n "$repository_cache" ]; then
-    rm -rf "${repository_cache:?}/contents"
 fi
 bazel "$@"

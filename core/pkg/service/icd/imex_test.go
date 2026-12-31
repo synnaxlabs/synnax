@@ -117,8 +117,9 @@ var _ = Describe("ImEx", func() {
 
 	It("Should report the form of the files that an export writes", func() {
 		Expect(svc.Format("icd")).To(Equal(imex.Format{
-			Type:    resource.TypeICD,
-			Version: versions.Latest,
+			Type:       resource.TypeICD,
+			Version:    versions.Latest,
+			Definition: "icd.ICD",
 			Links: []imex.Link{{
 				Path: "messages.*.payload.fields.*.states.enumeration",
 				Type: resource.TypeEnumeration,
@@ -583,6 +584,23 @@ var _ = Describe("ImEx", func() {
 					HaveField("Words", HaveLen(2)),
 				))
 				Expect(count(ctx)).To(Equal(before))
+			})
+
+			It("Should lift to the same file, apart from the list", func(
+				ctx SpecContext,
+			) {
+				text := func(e imex.Envelope) string {
+					GinkgoHelper()
+					frozen := MustSucceed(e.Freeze())
+					return string(MustSucceed(json.Marshal(MustSucceed(
+						frozen.WithoutFields(svc.Format("").Carried...),
+					))))
+				}
+				exported := MustSucceed(
+					exportSvc.Export(ctx, exportDB, icd.ResourceID(plant.Key)),
+				)
+				Expect(text(MustSucceed(exportSvc.Lift(ctx, env)))).
+					To(Equal(text(exported)))
 			})
 
 			It("Should refuse a file of no tree", func(ctx SpecContext) {

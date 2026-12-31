@@ -22,17 +22,11 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v2.Version
 
+// Definition names the generated JSON Schema of Device.
+const Definition = "ni_device.Device"
+
 // Links are the fields of an exported Device that name other records.
-var Links = []imex.Link{
-	{Path: "analog_input.temperature", Type: "channel"},
-	{Path: "analog_input.channels.*", Type: "channel"},
-	{Path: "analog_output.*.command", Type: "channel"},
-	{Path: "analog_output.*.state", Type: "channel"},
-	{Path: "counter_input.*.channel", Type: "channel"},
-	{Path: "digital_input.*.lines.*", Type: "channel"},
-	{Path: "digital_output.*.lines.*.command", Type: "channel"},
-	{Path: "digital_output.*.lines.*.state", Type: "channel"},
-}
+var Links = []imex.Link{}
 
 // autoDecodeEnvelope decodes a server-exported envelope as its version's Device
 // shape and lifts it through the per-version migration chain to the current shape. A

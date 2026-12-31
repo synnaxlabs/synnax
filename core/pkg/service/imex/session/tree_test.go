@@ -39,6 +39,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	servicetext "github.com/synnaxlabs/synnax/pkg/service/text"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -140,7 +141,8 @@ var _ = Describe("Tree files", func() {
 	}
 
 	// treeText returns the file of the record id as a tree holds it. It holds no key of
-	// the record, and the path of trip in place of its key. change edits the body.
+	// the record, and the path of trip and of each built-in text style in place of its
+	// key. change edits the body.
 	treeText := func(
 		ctx SpecContext,
 		id resource.ID,
@@ -156,7 +158,11 @@ var _ = Describe("Tree files", func() {
 			change(body)
 		}
 		b = MustSucceed(json.Marshal(body, json.Deterministic(true)))
-		return strings.ReplaceAll(string(b), trip.Key.String(), "Alarms.Trip")
+		text := strings.ReplaceAll(string(b), trip.Key.String(), "Alarms.Trip")
+		for _, s := range servicetext.Builtins() {
+			text = strings.ReplaceAll(text, s.Key.String(), s.Name)
+		}
+		return text
 	}
 	fileIn := func(in *group.Key, text string) session.File {
 		return session.File{
@@ -280,6 +286,7 @@ var _ = Describe("Tree files", func() {
 			stored := createLog(ctx, &feed.Key)
 			f := fileIn(nil, treeText(ctx, stored.ResourceID(), func(b map[string]any) {
 				b["channels"] = []any{}
+				delete(b, "text_style")
 			}))
 			p := MustSucceed(plan(ctx, f))
 			Expect(p.Records).To(BeEmpty())
@@ -307,7 +314,7 @@ var _ = Describe("Tree files", func() {
 			Entry("its group", func(log.Log) resource.ID { return feed.ResourceID() }),
 		)
 
-		It("Should update a task and keep what its file leaves out", func(
+		It("Should update a task and keep the rack, which its file leaves out", func(
 			ctx SpecContext,
 		) {
 			r := rack.Rack{Name: "Stand"}
@@ -336,7 +343,8 @@ var _ = Describe("Tree files", func() {
 				`"component":"tank"`, `"component":"feed line"`, 1,
 			))
 			Expect(f.Text).To(ContainSubstring("feed line"))
-			Expect(f.Text).ToNot(ContainSubstring("tank_status"))
+			Expect(f.Text).To(ContainSubstring(`"status":"tank_status"`))
+			Expect(f.Text).ToNot(ContainSubstring("rack"))
 			f.Options.Parent = resource.ID{}
 			Expect(MustSucceed(apply(ctx, f, "")).Records).
 				To(Equal([]resource.ID{task.ResourceID(t.Key)}))
@@ -632,9 +640,9 @@ var _ = Describe("Tree files", func() {
 				MatchError(ContainSubstring(msg)),
 			))
 		},
-		Entry("at an older version",
-			func(b map[string]any) { b["version"] = 5 },
-			"version", "the file is at version 5"),
+		Entry("at a newer version",
+			func(b map[string]any) { b["version"] = 99 },
+			"version", "log version 99 is newer than this Core supports"),
 		Entry("with no name",
 			func(b map[string]any) { delete(b, "name") },
 			"name", "required"),

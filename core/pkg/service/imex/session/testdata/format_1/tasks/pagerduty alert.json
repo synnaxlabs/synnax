@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "type": "pagerduty_alert",
+  "name": "pagerduty alert",
+  "auto_start": true,
+  "routing_key": "pagerduty alert routing key",
+  "alerts": [
+    {
+      "key": "alert-overpressure",
+      "errors_critical": true,
+      "component": "fixture-component-pump",
+      "group": "fixture-group-fluids",
+      "class": "fixture-class-overpressure",
+      "disabled": false
+    },
+    {
+      "key": "alert-secondary",
+      "errors_critical": true,
+      "component": "fixture-component-valve",
+      "group": "fixture-group-pneumatics",
+      "class": "fixture-class-leak",
+      "disabled": true
+    }
+  ]
+}
