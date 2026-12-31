@@ -720,7 +720,12 @@ describe("Table cell menu", () => {
       });
       const textStyle: text.Ref = { type: "named", key };
       const config = table.cellConfigZ.parse({ variant: "text", textStyle });
-      const menu = await renderMenu(["d"], createGrid(), { as: createTestClient() });
+      const other = createTestClient();
+      const menu = await renderMenu(["d"], createGrid(), { as: other });
+      // The window loads the styles after it draws, and pastes the look until then.
+      await waitFor(() =>
+        expect(other.textStyles.watch(key).getCached()).toBeDefined(),
+      );
       act(() => {
         menu.store.dispatch(
           Session.Table.copyProperties({
