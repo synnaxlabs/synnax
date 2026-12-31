@@ -744,10 +744,10 @@ public:
 
     /// @brief sends a commit and returns before the Core answers it, so the caller can
     /// go on with writes. The commit covers the writes before it, and none after it.
-    /// @param on_commit gets the result, in the order of the commits. It runs on the
-    /// thread of wait(), or else during a later call that reads the stream. It never
-    /// runs when the commit fails or the stream ends first. The close then returns the
-    /// error.
+    /// @param on_commit gets the result, in the order of the commits, and can be empty.
+    /// It runs on the thread of wait(), or else during a later call that reads the
+    /// stream. It never runs when the commit fails or the stream ends first. The close
+    /// then returns the error.
     /// @returns the error of the send, or of an earlier call.
     [[nodiscard]] x::errors::Error start_commit(OnCommit on_commit);
 

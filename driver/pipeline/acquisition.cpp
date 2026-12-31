@@ -59,7 +59,9 @@ x::errors::Error SynnaxWriter::commit() {
 
 x::errors::Error SynnaxWriter::start_commit(const std::function<void()> &on_commit) {
     return this->internal.start_commit(
-        [on_commit](const synnax::framer::CommitResult &) { on_commit(); }
+        [on_commit](const synnax::framer::CommitResult &) {
+            if (on_commit) on_commit();
+        }
     );
 }
 

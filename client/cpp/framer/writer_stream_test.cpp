@@ -473,6 +473,33 @@ TEST(WriterStream, LaterCallsHandStartedCommitsTheirAnswers) {
     ASSERT_EQ(answers, 2);
 }
 
+/// @brief it should return the error that a wait read, and send no commit after it.
+TEST(WriterStream, StartCommitReturnsTheErrorThatWaitRead) {
+    auto stream = std::make_unique<AnsweringStream>(1);
+    auto *answering = stream.get();
+    answering->release();
+    const auto client = writer_client(std::move(stream));
+    auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
+    int answers = 0;
+    const auto count = [&answers](const CommitResult &) { answers++; };
+    ASSERT_NIL(writer.start_commit(count));
+    writer.wait();
+    ASSERT_OCCURRED_AS(writer.start_commit(count), x::errors::VALIDATION);
+    ASSERT_EQ(answering->sent_count(), 1);
+    ASSERT_EQ(answers, 0);
+}
+
+/// @brief it should take the answer to a commit started with no callback.
+TEST(WriterStream, StartCommitTakesNoCallback) {
+    auto stream = std::make_unique<AnsweringStream>(0);
+    stream->release();
+    const auto client = writer_client(std::move(stream));
+    auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
+    ASSERT_NIL(writer.start_commit(nullptr));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+}
+
 /// @brief it should not report a started commit that the Core refuses as committed.
 TEST(WriterStream, StartedCommitThatFailsEndsTheWriter) {
     auto stream = std::make_unique<AnsweringStream>(1);

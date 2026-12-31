@@ -107,11 +107,12 @@ struct Writer::Ack {
             on_commit = std::move(this->started.front());
             this->started.pop_front();
         }
-        on_commit(CommitResult::from_proto(res));
+        if (on_commit) on_commit(CommitResult::from_proto(res));
         return true;
     }
     /// @brief true once wait() reads an error response. The Core then refuses
-    /// every later write without a response, so write returns the error.
+    /// every later write and commit without a response, so write and start_commit
+    /// return the error.
     std::atomic<bool> failed = false;
 };
 
@@ -178,6 +179,8 @@ std::pair<CommitResult, x::errors::Error> Writer::commit_result() {
 
 x::errors::Error Writer::start_commit(OnCommit on_commit) {
     if (this->close_err) return this->close_err;
+    if (this->pending->failed.load(std::memory_order_acquire))
+        return this->close(x::errors::NIL);
     grpc::framer::WriterRequest req;
     req.set_command(command(WriterCommand::Commit));
     {

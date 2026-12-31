@@ -1361,6 +1361,27 @@ TEST(ForwarderTest, ConfirmsOnlyTheFramesBeforeTheCommit) {
     }
 }
 
+/// @brief it should stop its wait for the answer to a commit when the stream ends, and
+/// take none of the frames before or after that commit as confirmed.
+TEST(ForwarderTest, EndsTheWaitForAnAnswerWithTheStream) {
+    const auto server = std::make_shared<LateAnswerFactory>();
+    const auto budget = std::make_shared<Budget>(size_t{64} * 1024 * 1024);
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2}},
+        {.budget = budget, .commit_interval = x::telem::HOUR, .commit_frames = 3}
+    );
+    write_frames(forwarder, 3);
+    ASSERT_AWAITED_SAME(server->commits.load(), 1);
+    // The third frame after the commit reaches the bound, so the forwarder waits.
+    write_frames(forwarder, 3);
+    ASSERT_AWAITED_SAME(server->written.load(), 6);
+    server->answer(0, true);
+    ASSERT_AWAITED_SAME(forwarder.dropped().unconfirmed, 6);
+    ASSERT_EQ(budget->held_sent(), 0);
+    static_cast<void>(forwarder.close());
+}
+
 /// @brief it should give back the frames of a commit once the Core answers it, though
 /// no frame comes after it.
 TEST(ForwarderTest, ConfirmsAnAnswerWhileIdle) {
