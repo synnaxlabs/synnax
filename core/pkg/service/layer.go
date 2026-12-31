@@ -2100,6 +2100,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.Device.DropMigration(l.RBAC.Policy),
 			newTimeNameMigration(l.Arc, timeUses),
 			newPathMigration(l.Status),
+			channelKeyMigration,
 			l.Calculation.ClockMigration(calculation.ClockMigrationConfig{
 				Status:       l.Status,
 				Framer:       cfg.Distribution.Framer,
