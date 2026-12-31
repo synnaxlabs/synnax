@@ -240,6 +240,15 @@ func compileCompoundValue(
 		expr = ctx.AST.Expression()
 		elem = target.Unwrap()
 	)
+	if op == "%" {
+		right, ok, err := expression.CompileRemainder(ctx, target, expr)
+		if err != nil {
+			return types.Type{}, types.Type{}, err
+		}
+		if ok {
+			return right.Type, right.Calculation, nil
+		}
+	}
 	if op == "*" || op == "/" {
 		right, err := expression.CompileOperand(
 			ctx, op, target, expr, expression.Compile,
@@ -252,15 +261,6 @@ func compileCompoundValue(
 		}
 		exprType, elem.Unit = right.Type, right.Type.Unwrap().Unit
 	} else {
-		if op == "%" {
-			right, ok, err := expression.CompileRemainder(ctx, target, expr)
-			if err != nil {
-				return types.Type{}, types.Type{}, err
-			}
-			if ok {
-				return right.Type, right.Calculation, nil
-			}
-		}
 		exprType, err = expression.CompileWrite(ctx.Child(expr).WithHint(elem), target)
 		if err != nil {
 			return types.Type{}, types.Type{}, err

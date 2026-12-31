@@ -232,7 +232,10 @@ func (m *move) create(
 ) (bool, error) {
 	var err error
 	if next.Auth, err = m.auth(ctx, auth); err == nil {
-		err = m.svc.Servers.NewWriter(m.tx).WithRenameIfTaken(true).Create(ctx, next)
+		err = m.svc.Servers.NewWriter(m.tx).
+			WithRenameIfTaken(true).
+			WithHandlesLater().
+			Create(ctx, next)
 	}
 	if err == nil {
 		m.renames.Add(next.ResourceID(), m.d.Name, next.Name)

@@ -148,6 +148,7 @@ Client::connect(const Config &cfg) {
     );
     curl_easy_setopt(h, CURLOPT_WS_OPTIONS, static_cast<long>(CURLWS_NOAUTOPONG));
     curl_easy_setopt(h, CURLOPT_ERRORBUFFER, client->detail.data());
+    curl_easy_setopt(h, CURLOPT_USERAGENT, curl::user_agent().c_str());
     for (const auto &header: cfg.headers)
         client->headers = curl_slist_append(client->headers, header.c_str());
     if (client->headers != nullptr)
