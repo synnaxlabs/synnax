@@ -229,26 +229,24 @@ class TestAuthRetry:
         """Should raise the refusal of the stored password when the Core refuses the
         others too, and try them all again on the next login.
         """
-        auth, login = _unanswered_auth(
-            sy.AuthError("stored"), sy.AuthError("no"), sy.AuthError("no"), None
-        )
+        no = sy.AuthError("no")
+        auth, login = _unanswered_auth(sy.AuthError("stored"), no, no, no, no, None)
         with pytest.raises(sy.AuthError, match="stored"):
             auth.authenticate()
         assert not auth.authenticated
         auth.authenticate()
-        assert _passwords(login) == ["first", "second", "third", "first"]
+        assert _passwords(login) == ["first", "second", "third"] * 2
 
     def test_busy_while_trying_unanswered_passwords(self) -> None:
-        """Should raise Busy without trying the passwords after it, and keep them for
-        the next login.
+        """Should raise Busy without trying the passwords after it, and keep them all
+        for the next login.
         """
-        auth, login = _unanswered_auth(
-            sy.AuthError("no"), sy.Busy("busy"), sy.AuthError("no"), None
-        )
+        no = sy.AuthError("no")
+        auth, login = _unanswered_auth(no, sy.Busy("busy"), no, no, None)
         with pytest.raises(sy.Busy):
             auth.authenticate()
         auth.authenticate()
-        assert _passwords(login) == ["first", "second", "first", "second"]
+        assert _passwords(login) == ["first", "second", "first", "second", "third"]
 
 
 def _unanswered_auth(
@@ -797,12 +795,18 @@ class TestAPIKeyID:
         body = base64.urlsafe_b64encode(key.bytes + bytes(32)).decode().rstrip("=")
         assert sy.auth.api_key_id(f"syk_{body}") == key
 
+    @pytest.mark.parametrize("length", [47, 49])
+    def test_refuses_another_length(self, length: int) -> None:
+        """Should refuse a token one byte shorter or longer than an API key."""
+        body = base64.urlsafe_b64encode(bytes(length)).decode().rstrip("=")
+        with pytest.raises(sy.InvalidToken, match="malformed API key"):
+            sy.auth.api_key_id(f"syk_{body}")
+
     @pytest.mark.parametrize(
         ("token", "message"),
         [
             pytest.param("sys_token", "not an API key", id="another prefix"),
             pytest.param("syk_a", "malformed API key", id="not base64"),
-            pytest.param("syk_AAAA", "malformed API key", id="too short"),
         ],
     )
     def test_refuses(self, token: str, message: str) -> None:
