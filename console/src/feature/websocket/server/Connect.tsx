@@ -52,8 +52,13 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
       <Modal.Header icon={<Icon.Network />}>{HEADER}</Modal.Header>
       <Modal.Body gap="large" justify="start">
         <Form.Form<typeof formSchema> {...form}>
+          <Form.TextField
+            path={formPath.name}
+            showLabel={false}
+            padHelpText={false}
+            inputProps={NAME_INPUT_PROPS}
+          />
           <Form.Sections>
-            <Device.NameSection />
             <Form.Section title="Connection">
               <Address.Field
                 path={formPath.address}
@@ -119,6 +124,14 @@ export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KE
 const NETWORK_TITLE = "WebSocket server";
 
 const HEADER = ["Device", "Connect", NETWORK_TITLE];
+
+const NAME_INPUT_PROPS = {
+  level: "h2",
+  variant: "text",
+  autoFocus: true,
+  placeholder: "Server name",
+  "aria-label": "Name",
+} as const;
 
 const PLAINTEXT_PORT = 80;
 

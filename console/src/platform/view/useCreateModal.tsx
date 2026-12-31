@@ -13,6 +13,7 @@ import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -86,10 +87,23 @@ const Create = ({
       <Modal.Header icon={<Icon.View />}>View.Create</Modal.Header>
       <Modal.Body>
         <Form.Form<typeof View.formSchema> {...form}>
-          {/* The label sits above the name, so the icon button lines up with the input. */}
-          <Flex.Box x align="end" gap="medium">
+          {/* The name is as tall as the icon button, so its error shows under it and
+              moves nothing. */}
+          <Flex.Box x align="start" gap="medium">
             <IconField />
-            <Modals.NameField path={path.name} grow />
+            <Form.Field path={path.name} showLabel={false} padHelpText={false} grow>
+              {(p) => (
+                <Input.Text
+                  placeholder="View name"
+                  aria-label="View name"
+                  variant="text"
+                  autoFocus
+                  level="h3"
+                  size="large"
+                  {...p}
+                />
+              )}
+            </Form.Field>
           </Flex.Box>
         </Form.Form>
       </Modal.Body>

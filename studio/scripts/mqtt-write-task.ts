@@ -33,7 +33,7 @@ export default serverTaskScript(MQTT, {
       { text: true },
     );
     session.endZoom();
-    const topic = session.page.getByLabel("Topic *", { exact: true });
+    const topic = session.page.getByPlaceholder("Topic", { exact: true });
     await session.waitFor(topic);
     await session.type("plant/valve/set");
     await session.hold(500);

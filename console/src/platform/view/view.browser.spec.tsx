@@ -156,7 +156,7 @@ const renderHarness = async (
 const openCreateModal = async (): Promise<HTMLInputElement> => {
   const add = await waitFor(() => getIconButton(getViews(), "add"));
   fireEvent.click(add);
-  return await screen.findByLabelText<HTMLInputElement>("Name *");
+  return await screen.findByPlaceholderText<HTMLInputElement>("View name");
 };
 
 /** @returns the views bar of the frame. */
@@ -296,7 +296,7 @@ describe("View", () => {
     expect(create.getAttribute("aria-disabled")).toBeNull();
     fireEvent.click(create);
     expect(await screen.findByText("Name is required")).toBeTruthy();
-    expect(screen.getByLabelText("Name *")).toBeTruthy();
+    expect(screen.getByPlaceholderText("View name")).toBeTruthy();
   });
 
   it("draws the explorer icon on a static tab and a view icon on a saved one", async () => {

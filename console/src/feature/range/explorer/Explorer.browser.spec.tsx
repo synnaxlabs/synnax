@@ -906,7 +906,7 @@ describe("range/explorer/Explorer", () => {
       await renderExplorer();
       await openMenuOf(parent);
       fireEvent.click(await menuItem("Start child range"));
-      const name = await screen.findByLabelText("Name *");
+      const name = await screen.findByLabelText("Range name");
       const modal = name.closest<HTMLElement>(".console-range-create-layout");
       if (modal == null) throw new Error("create modal not found");
       // The parent select of the modal names the range.

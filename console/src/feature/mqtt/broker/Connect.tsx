@@ -253,6 +253,7 @@ const Connect = ({
       {...result}
       icon={<Icon.Logo.MQTT />}
       header={HEADER}
+      namePlaceholder="Broker name"
       reason={reason}
       onCancel={() => close()}
       onBack={onBack}

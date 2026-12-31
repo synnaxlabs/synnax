@@ -208,14 +208,14 @@ class DevicesClient(ResourceClient):
 
     def fill_connect(self, *, name: str, host: str, port: int) -> None:
         """Fill the open connect form of a network device and click Connect."""
-        self.modal.get_by_label("Name *", exact=True).fill(name)
+        self.modal.get_by_label("Name", exact=True).fill(name)
         self.modal.get_by_label(re.compile(r"^Host\b")).fill(host)
         self.modal.get_by_label(re.compile(r"^Port\b")).fill(str(port))
         click_past(self.modal.get_by_role("button", name="Connect", exact=True))
 
     def fill_connect_serial(self, *, name: str, serial_port: str) -> None:
         """Fill the open connect form of a serial device and click Connect."""
-        self.modal.get_by_label("Name *", exact=True).fill(name)
+        self.modal.get_by_label("Name", exact=True).fill(name)
         self.modal.get_by_label(re.compile(r"^Serial port\b")).fill(serial_port)
         click_past(self.modal.get_by_role("button", name="Connect", exact=True))
 

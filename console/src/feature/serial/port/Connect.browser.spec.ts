@@ -61,7 +61,7 @@ describe("Serial.Port.useConnectModal", () => {
 
   it("should start with an empty, focused name", async () => {
     await renderModalOpener(Serial.Port.useConnectModal, [{}], { client });
-    const name = await screen.findByLabelText("Name *");
+    const name = await screen.findByPlaceholderText("Device name");
     expect(name).toHaveProperty("value", "");
     expect(document.activeElement).toBe(name);
   });
@@ -75,7 +75,7 @@ describe("Serial.Port.useConnectModal", () => {
       { client, analytics },
     );
     const name = uniqueName("serial");
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: name },
     });
     fireEvent.change(screen.getByPlaceholderText("/dev/ttyUSB0"), {
@@ -115,7 +115,7 @@ describe("Serial.Port.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: uniqueName("serial") },
     });
     fireEvent.click(screen.getByRole("button", { name: "Find ports" }));
@@ -175,7 +175,7 @@ describe("Serial.Port.useConnectModal", () => {
     await renderModalOpener(Serial.Port.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: uniqueName("serial") },
     });
     fireEvent.change(screen.getByPlaceholderText("/dev/ttyUSB0"), {

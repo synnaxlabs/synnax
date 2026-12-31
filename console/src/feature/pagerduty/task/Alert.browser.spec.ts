@@ -172,7 +172,7 @@ describe("PagerDuty Alert form", () => {
     await renderAlert({ task: { ...ZERO_DRAFT, name } });
     fireEvent.click(await findDialogTriggerByText("Select a secret"));
     fireEvent.click(await screen.findByText("Create secret"));
-    const input = await screen.findByLabelText("Name *");
+    const input = await screen.findByLabelText("Secret name");
     expect(input).toHaveProperty("value", `${name} routing key`);
   });
 

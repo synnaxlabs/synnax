@@ -454,7 +454,7 @@ describe("range/overview", () => {
       await renderOverview(parent.key);
       fireEvent.click(await screen.findByRole("button", { name: "Child range" }));
       const name = createTestRangeName(client, "child");
-      fireEvent.change(await screen.findByLabelText("Name *"), {
+      fireEvent.change(await screen.findByLabelText("Range name"), {
         target: { value: name },
       });
       fireEvent.click(await screen.findByRole("button", { name: "Create" }));
@@ -477,7 +477,7 @@ describe("range/overview", () => {
         await screen.findByRole("button", { name: "Create child range" }),
       );
       const name = createTestRangeName(client, "child");
-      fireEvent.change(await screen.findByLabelText("Name *"), {
+      fireEvent.change(await screen.findByLabelText("Range name"), {
         target: { value: name },
       });
       await screen.findByRole("button", { name: /^Start, .*14:00$/ });

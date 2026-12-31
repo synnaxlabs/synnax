@@ -44,7 +44,7 @@ const Create = ({
       <Modal.Header icon={<Icon.Label />}>Label.Create</Modal.Header>
       <Modal.Body>
         <Form.Form<typeof Label.createFormSchema> {...form}>
-          <Label.Fields autoFocus />
+          <Label.Fields variant="text" level="h3" autoFocus />
         </Form.Form>
       </Modal.Body>
       <Modal.Footer>

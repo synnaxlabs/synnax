@@ -151,7 +151,7 @@ describe("Range.ContextMenu", () => {
     await renderMenu([rng]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Start child range" }));
     const name = createTestRangeName(client, "child");
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByLabelText("Range name"), {
       target: { value: name },
     });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -211,7 +211,7 @@ describe("Range.ContextMenu", () => {
       searchIn(labels, "Search labels...", name);
       fireEvent.click(await within(labels).findByText(`Create label "${name}"`));
       expect(screen.queryByRole("menu")).toBeNull();
-      const input = await screen.findByLabelText("Name *");
+      const input = await screen.findByPlaceholderText("Label name");
       expect(input).toHaveProperty("value", name);
       await act(async () => {
         fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -232,7 +232,7 @@ describe("Range.ContextMenu", () => {
       await renderMenu(ranges);
       fireEvent.click(within(await openSubmenu("Labels")).getByText("Create label"));
       const name = createTestLabelName(client, "created");
-      fireEvent.change(await screen.findByLabelText("Name *"), {
+      fireEvent.change(await screen.findByPlaceholderText("Label name"), {
         target: { value: name },
       });
       await act(async () => {
@@ -459,7 +459,7 @@ describe("Range.ContextMenu", () => {
       await renderMenu(ranges);
       fireEvent.click(within(await openSubmenu("Parent")).getByText("Create range"));
       const name = createTestRangeName(client, "group");
-      fireEvent.change(await screen.findByLabelText("Name *"), {
+      fireEvent.change(await screen.findByPlaceholderText("Range name"), {
         target: { value: name },
       });
       await act(async () => {

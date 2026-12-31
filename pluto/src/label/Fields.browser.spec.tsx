@@ -24,30 +24,38 @@ const rect = (label: string): DOMRect => {
 const middle = ({ top, height }: DOMRect): number => top + height / 2;
 
 describe("Label.Fields", () => {
-  it("should center the color on the name with and without an error", () => {
-    let validate = (): boolean => true;
-    const Fields = (): ReactElement => {
-      const { form } = Label.useCreateForm({ query: null });
-      validate = () => form.validate();
-      return (
-        <Theming.Provider theme={Theming.SYNNAX_LIGHT}>
-          <Form.Form<typeof Label.createFormSchema> {...form}>
-            <Label.Fields />
-          </Form.Form>
-        </Theming.Provider>
-      );
-    };
-    render(<Fields />, { wrapper: createSynnaxWrapper({ client: null }) });
-    const color = rect("Label color");
-    const name = rect("Name *");
-    expect(middle(color)).toBeCloseTo(middle(name), 0);
-    act(() => {
-      validate();
-    });
-    const help = screen.getByText("Name is required").getBoundingClientRect();
-    expect(rect("Label color").toJSON()).toEqual(color.toJSON());
-    expect(rect("Name *").toJSON()).toEqual(name.toJSON());
-    expect(help.top).toBeGreaterThanOrEqual(name.bottom);
-    expect(help.left).toBeGreaterThanOrEqual(name.left);
-  });
+  it.each([
+    ["the default level", "13px", {}],
+    ["level h3", "21px", { variant: "text", level: "h3" }],
+  ] satisfies [string, string, Label.FieldsProps][])(
+    "should center the color on the name with and without an error at %s",
+    (_, size, props) => {
+      let validate = (): boolean => true;
+      const Fields = (): ReactElement => {
+        const { form } = Label.useCreateForm({ query: null });
+        validate = () => form.validate();
+        return (
+          <Theming.Provider theme={Theming.SYNNAX_LIGHT}>
+            <Form.Form<typeof Label.createFormSchema> {...form}>
+              <Label.Fields {...props} />
+            </Form.Form>
+          </Theming.Provider>
+        );
+      };
+      render(<Fields />, { wrapper: createSynnaxWrapper({ client: null }) });
+      // The theme gives the levels their sizes.
+      expect(getComputedStyle(screen.getByLabelText("Label name")).fontSize).toBe(size);
+      const color = rect("Label color");
+      const name = rect("Label name");
+      expect(middle(color)).toBeCloseTo(middle(name), 0);
+      act(() => {
+        validate();
+      });
+      const help = screen.getByText("Name is required").getBoundingClientRect();
+      expect(rect("Label color").toJSON()).toEqual(color.toJSON());
+      expect(rect("Label name").toJSON()).toEqual(name.toJSON());
+      expect(help.top).toBeGreaterThanOrEqual(name.bottom);
+      expect(help.left).toBeGreaterThanOrEqual(name.left);
+    },
+  );
 });

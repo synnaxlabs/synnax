@@ -44,7 +44,7 @@ import {
   typeText,
 } from "@/platform/icd/testutil";
 import { Modals } from "@/platform/modals";
-import { findLastButton, findPromptInput } from "@/platform/modals/testutil";
+import { findLastButton } from "@/platform/modals/testutil";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { createActiveState } from "@/platform/project/testutil";
 import { Tree } from "@/platform/tree";
@@ -1792,7 +1792,7 @@ describe("ICD editor", () => {
       fireEvent.click(
         await screen.findByRole("option", { name: "Create enumeration" }),
       );
-      const input = await findPromptInput("Name *");
+      const input = await screen.findByLabelText<HTMLInputElement>("Enumeration name");
       expect(input.value).toBe(name);
       fireEvent.click(findLastButton("Create"));
       await waitFor(async () => {

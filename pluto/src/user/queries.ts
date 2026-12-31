@@ -132,7 +132,7 @@ export const formSchema = user.userZ
     key: user.keyZ.optional(),
     username: z.string(),
     password: z.string(),
-    name: z.string().min(1, "Full name is required"),
+    name: z.string().min(1, "Name is required"),
   })
   .superRefine(({ username, password }, ctx) => {
     if (username !== "" && password === "")

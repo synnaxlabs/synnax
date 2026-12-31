@@ -274,7 +274,12 @@ const useSlot = (
   return data == null ? null : slotOf(data, key);
 };
 
-const NAME_INPUT_PROPS = { autoFocus: false } as const;
+const NAME_INPUT_PROPS = {
+  level: "h2",
+  variant: "text",
+  placeholder: "EtherCAT module",
+  "aria-label": "Name",
+} as const;
 
 const General = (): ReactElement => {
   const key = Form.useFieldValue(path.key);
@@ -284,11 +289,6 @@ const General = (): ReactElement => {
   const ideas = slot == null ? [] : suggestIdentifiers(slot);
   return (
     <Form.Section title="General">
-      <Modals.NameField
-        path={path.name}
-        padHelpText={false}
-        inputProps={NAME_INPUT_PROPS}
-      />
       <Form.TextField
         path={path.identifier}
         label="Identifier"
@@ -466,6 +466,12 @@ export const Configure = ({
       </Modal.Header>
       <Modal.Body align="stretch" gap="large">
         <Form.Form<typeof formSchema> {...form}>
+          <Form.TextField
+            path={path.name}
+            showLabel={false}
+            padHelpText={false}
+            inputProps={NAME_INPUT_PROPS}
+          />
           <SetupNote slaveKey={deviceKey} />
           <div className={CSS.BE("ethercat-configure", "columns")}>
             {shared ? (

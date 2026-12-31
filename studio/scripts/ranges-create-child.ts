@@ -45,7 +45,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
 
   await capture.contextMenu(session, parent, "Start child range");
   const modal = page.locator(capture.MODAL).first();
-  const name = modal.getByLabel("Name *", { exact: true }).first();
+  const name = modal.getByPlaceholder("Range name").first();
   await session.waitFor(name);
   await session.hold(400);
   await session.zoom(modal);

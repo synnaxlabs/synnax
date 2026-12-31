@@ -33,7 +33,7 @@ describe("User.useRegisterModal", () => {
       expect(findButton("Register").className).not.toContain("lyra--disabled"),
     );
     fireEvent.click(findButton("Register"));
-    await waitFor(() => expect(screen.getByText("Full name is required")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Name is required")).toBeTruthy());
     expect(screen.queryByText("Password is required")).toBeNull();
     expect(screen.getByText("Username")).toBeTruthy();
   });
@@ -55,8 +55,8 @@ describe("User.useRegisterModal", () => {
     expect(screen.getByLabelText<HTMLInputElement>(/^Password/).placeholder).toEqual(
       "None",
     );
-    expect(screen.getByLabelText<HTMLInputElement>(/^Full name/).placeholder).toEqual(
-      "",
+    expect(screen.getByLabelText<HTMLInputElement>(/^Name/).placeholder).toEqual(
+      "Full name",
     );
   });
 
@@ -78,7 +78,7 @@ describe("User.useRegisterModal", () => {
     await screen.findByText("Username");
     fireEvent.click(await screen.findByText("Select role"));
     await screen.findByText("Owner");
-    expect(screen.queryByText("Full name is required")).toBeNull();
+    expect(screen.queryByText("Name is required")).toBeNull();
   });
 
   it.each(["Username", "Password"])(
@@ -90,14 +90,14 @@ describe("User.useRegisterModal", () => {
         expect(findButton("Register").className).not.toContain("lyra--disabled"),
       );
       await pressEnterIn(field);
-      await screen.findByText("Full name is required");
+      await screen.findByText("Name is required");
     },
   );
 
   it("should not submit on Enter when no Core is connected", async () => {
     await openModal(User.useRegisterModal);
     await pressEnterIn(await screen.findByLabelText(/^Username/));
-    expect(screen.queryByText("Full name is required")).toBeNull();
+    expect(screen.queryByText("Name is required")).toBeNull();
   });
 
   it("should mark only the name and the role as required", async () => {
@@ -106,7 +106,7 @@ describe("User.useRegisterModal", () => {
     const marked = screen
       .getAllByText("*")
       .map((mark) => mark.closest("label")?.textContent);
-    expect(marked).toEqual(["Full name *", "Role *"]);
+    expect(marked).toEqual(["Name *", "Role *"]);
   });
 
   it("should reject a username with no password", async () => {
@@ -147,7 +147,7 @@ describe("User.useRegisterModal", () => {
     const [role] = await client.access.roles.retrieve({ limit: 1 });
     const name = uniqueName("user");
     await openModal(User.useRegisterModal, { client });
-    fireEvent.change(await screen.findByLabelText(/^Full name/), {
+    fireEvent.change(await screen.findByLabelText(/^Name/), {
       target: { value: name },
     });
     fireEvent.change(screen.getByLabelText(/^Username/), {
@@ -171,7 +171,7 @@ describe("User.useRegisterModal", () => {
     const [role] = await client.access.roles.retrieve({ limit: 1 });
     const name = uniqueName("user");
     await openModal(User.useRegisterModal, { client });
-    fireEvent.change(await screen.findByLabelText(/^Full name/), {
+    fireEvent.change(await screen.findByLabelText(/^Name/), {
       target: { value: name },
     });
     fireEvent.click(await screen.findByText("Select role"));
@@ -180,7 +180,7 @@ describe("User.useRegisterModal", () => {
     fireEvent.click(findButton("Register"));
 
     await screen.findByText("No API keys");
-    expect(screen.queryByLabelText(/^Full name/)).toBeNull();
+    expect(screen.queryByLabelText(/^Name/)).toBeNull();
     await screen.findByText("Create password");
     const users = await client.users.retrieve({});
     const created = users.find((u) => u.name === name);
@@ -200,7 +200,7 @@ describe("User.useRegisterModal", () => {
 
     await openModal(User.useRegisterModal, { client });
     await screen.findByText("Username");
-    fireEvent.change(screen.getByLabelText(/^Full name/), {
+    fireEvent.change(screen.getByLabelText(/^Name/), {
       target: { value: "Ada Lovelace" },
     });
     fireEvent.change(screen.getByLabelText(/^Username/), {

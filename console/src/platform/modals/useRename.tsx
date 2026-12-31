@@ -9,6 +9,7 @@
 
 import { Button } from "@synnaxlabs/lyra/button";
 import type { Icon } from "@synnaxlabs/lyra/icon";
+import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -16,7 +17,6 @@ import { strings } from "@synnaxlabs/x";
 import { useState } from "react";
 
 import { createPrompt } from "@/platform/modals/factory";
-import { NameInput } from "@/platform/modals/NameField";
 import type { Session } from "@/session";
 
 /** An action offered in place of a name, such as an import from a file. */
@@ -32,7 +32,6 @@ export interface RenameParams {
   action?: string;
   allowEmpty?: boolean;
   initialValue?: string;
-  /** Labels the field and names it in its error. Defaults to "Name". */
   label?: string;
   title?: string;
   icon?: Icon.ReactElement;
@@ -70,17 +69,26 @@ const Rename = ({
     <Modal.Frame>
       <Modal.Header icon={icon}>{title}</Modal.Header>
       <Modal.Body>
-        <NameInput
+        <Input.Item
           label={label}
           required={!allowEmpty}
-          error={error}
-          value={name}
-          onChange={(next) => {
-            setName(next);
-            setError(undefined);
-          }}
-          selectOnFocus
-        />
+          helpText={error}
+          status={error != null ? "error" : "success"}
+          padHelpText
+        >
+          <Input.Text
+            autoFocus
+            placeholder={label}
+            level="h2"
+            variant="text"
+            value={name}
+            onChange={(next) => {
+              setName(next);
+              setError(undefined);
+            }}
+            selectOnFocus
+          />
+        </Input.Item>
       </Modal.Body>
       <Modal.Footer>
         {alternative != null && (
@@ -100,6 +108,7 @@ const Rename = ({
         <Nav.Bar.End x align="center">
           <Button.Button
             status="success"
+            disabled={!allowEmpty && blank}
             variant="filled"
             onClick={handleClick}
             command={Shortcut.SUBMIT_COMMAND}

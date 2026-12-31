@@ -27,7 +27,7 @@ describe("RTSP.Camera commands", () => {
     });
     await openCommandPalette("Connect RTSP");
     await selectCommand("Connect RTSP camera");
-    expect(await screen.findByLabelText("Name *")).toBeTruthy();
+    expect(await screen.findByPlaceholderText("Camera name")).toBeTruthy();
   });
 
   it("should offer the connect command to an engineer", async () => {

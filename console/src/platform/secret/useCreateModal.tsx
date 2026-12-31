@@ -28,6 +28,18 @@ const valueFormZ = z.object({ value: z.string().min(1, "Value is required") });
 
 const path = Secret.createFormPath;
 
+const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
+  level: "h2",
+  variant: "text",
+  placeholder: "Secret name",
+  "aria-label": "Secret name",
+};
+
+const FOCUSED_NAME_INPUT_PROPS: Partial<Input.TextProps> = {
+  ...NAME_INPUT_PROPS,
+  autoFocus: true,
+};
+
 const VALUE_INPUT_PROPS: Partial<Input.TextProps> = {
   type: "password",
   placeholder: "Value",
@@ -116,7 +128,12 @@ const Create = ({ close, name: initialName, rack }: CreateProps): ReactElement =
       <Modal.Header icon={<Icon.Secret />}>Secret.Create</Modal.Header>
       <Modal.Body>
         <Form.Form<typeof Secret.createFormSchema> {...form}>
-          <Modals.NameField path={path.name} inputProps={{ autoFocus: !named }} />
+          <Form.TextField
+            path={path.name}
+            showLabel={false}
+            padHelpText={false}
+            inputProps={named ? NAME_INPUT_PROPS : FOCUSED_NAME_INPUT_PROPS}
+          />
           {primitive.isNonZero(rack) && (
             <Form.Field<secret.Source> path={path.source} label="Source">
               {({ value, onChange }) => (

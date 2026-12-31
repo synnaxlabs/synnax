@@ -75,8 +75,13 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
       <Modal.Header icon={<Icon.Logo.Rockwell />}>{HEADER}</Modal.Header>
       <Modal.Body gap="large" justify="start">
         <Form.Form<typeof formSchema> {...form}>
+          <Form.TextField
+            path={formPath.name}
+            showLabel={false}
+            padHelpText={false}
+            inputProps={NAME_INPUT_PROPS}
+          />
           <Form.Sections>
-            <Device.NameSection />
             <Form.Section title="Connection">
               <Address.Field path={formPath.address} defaultPort={DEFAULT_PORT} />
               <Form.TextField
@@ -102,6 +107,14 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
 };
 
 const HEADER = ["Device", "Connect", TITLE];
+
+const NAME_INPUT_PROPS = {
+  level: "h2",
+  variant: "text",
+  autoFocus: true,
+  placeholder: "Controller name",
+  "aria-label": "Name",
+} as const;
 
 /** Opens the connect form of a new Logix controller, or of the one with the key. */
 export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);

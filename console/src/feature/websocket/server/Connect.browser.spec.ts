@@ -66,7 +66,7 @@ describe("WebSocket.Server.useConnectModal", () => {
 
   it("should start the cursor on the name", async () => {
     await renderModalOpener(WebSocket.Server.useConnectModal, [{}], { client });
-    expect(await screen.findByLabelText("Name *")).toHaveFocus();
+    expect(await screen.findByLabelText("Name")).toHaveFocus();
   });
 
   it("should create a server with the trimmed host and report it", async () => {
@@ -78,7 +78,7 @@ describe("WebSocket.Server.useConnectModal", () => {
       { client, analytics },
     );
     const name = uniqueName("websocket");
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByPlaceholderText("Server name"), {
       target: { value: name },
     });
     fireEvent.change(screen.getByLabelText(/^Host/), {
@@ -152,7 +152,7 @@ describe("WebSocket.Server.useConnectModal", () => {
     await renderModalOpener(WebSocket.Server.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByPlaceholderText("Server name"), {
       target: { value: uniqueName("websocket") },
     });
     fireEvent.change(screen.getByLabelText(/^Host/), { target: { value: "   " } });

@@ -139,6 +139,7 @@ const Field = ({ environmentPath, picked, ...rest }: FieldProps) => {
                 handleError(async () => {
                   const name = await rename({
                     title: "Create asset",
+                    label: "Asset name",
                     action: "Create",
                     icon: <Icon.Logo.Sift />,
                   });

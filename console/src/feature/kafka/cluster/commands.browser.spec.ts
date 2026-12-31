@@ -24,6 +24,6 @@ describe("Kafka.Cluster commands", () => {
     });
     await openCommandPalette("Connect Kafka");
     await selectCommand("Connect Kafka cluster");
-    expect(await screen.findByLabelText("Name *")).toBeTruthy();
+    expect(await screen.findByPlaceholderText("Cluster name")).toBeTruthy();
   });
 });

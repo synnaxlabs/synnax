@@ -84,7 +84,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await session.hold(600);
   await session.zoom(modal);
 
-  await session.click(modal.getByLabel("Name *", { exact: true }).first());
+  await session.click(modal.getByPlaceholder("Core name").first());
   await session.type(CORE_NAME);
   await session.hold(300);
   await session.click(modal.getByLabel(/^Host/).first());

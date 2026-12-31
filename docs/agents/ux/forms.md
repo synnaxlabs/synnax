@@ -7,12 +7,9 @@
   cap.
 - Body: fields are 18 px (3 rem) apart, with labels above them. Help and error text sits
   in that gap, so a field never moves when an error shows.
-- A modal that creates, connects, configures, or renames an object starts with its name:
-  a normal field with the label "Name" and the required mark, and no placeholder
-  (`Modals.NameField`, or `Modals.NameInput` with no form). In `Form.Sections`, the
-  label sits beside the input. The button stays enabled with a blank name, and a click
-  shows "Name is required" under the field. A prompt for another value uses the word of
-  that value, such as "Topic".
+- A modal that creates a named object starts with a title field: a bare heading input
+  with no label, and a placeholder that names the object ("Channel name"). It sits 24 px
+  (4 rem) above the other fields.
 - Footer: no divider. Cancel, then the primary button, at the trailing edge. The leading
   edge holds only Back, a mode switch ("Create more"), a status summary, or, in a dialog
   that creates an item, a text button that imports the item instead (Import folder in
@@ -97,8 +94,9 @@ keeps the select.
   ("9092", "Auto"), or "None" when it has no default. A required field has none, and its
   label has the mark. A placeholder never holds an example value or an instruction. A
   validation message teaches a strict format ("Must be host:port, for example
-  localhost:9092"). A search, a filter, and a select prompt keep their placeholders. So
-  does a name with no label, such as a page title or a row under a "Name" header.
+  localhost:9092"). A modal's title field, a search, a filter, and a select prompt keep
+  their placeholders. A name of normal size with no label, such as a new row in a
+  Settings list, has the placeholder "Name" and an `aria-label` that says which name.
 - The description of a status, such as a notification, keeps its period, also after one
   sentence. See `../status.md`.
 - Fields that belong together share a row: host and port, username and password, the

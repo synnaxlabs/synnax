@@ -43,7 +43,7 @@ export const INTEGRATIONS = ["opc", "modbus", "http"];
 
 /** nameInput returns the name input at the top of a connect form. */
 export const nameInput = (modal: Locator): Locator =>
-  modal.getByRole("textbox", { name: "Name *", exact: true }).first();
+  modal.getByRole("textbox", { name: "Name", exact: true }).first();
 
 export const MODBUS: Server = {
   server: { protocol: "modbus", port: 5020 },

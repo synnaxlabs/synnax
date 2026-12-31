@@ -36,10 +36,7 @@ export const openProject = async (
     await existing.click({ timeout: 5000 });
   else {
     await newProject(session).click({ timeout: 5000 });
-    const name = page
-      .locator(capture.MODAL)
-      .getByLabel("Name *", { exact: true })
-      .first();
+    const name = page.locator(capture.MODAL).getByPlaceholder("Name").first();
     await session.waitFor(name);
     await name.fill(project);
     await page.getByRole("button", { name: "Create", exact: true }).click();

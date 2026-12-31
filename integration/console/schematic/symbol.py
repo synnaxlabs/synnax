@@ -395,7 +395,7 @@ class Symbol(ABC):
         )
         modal = self.page.locator(self.layout.MODAL_SELECTOR)
         modal.wait_for(state="visible", timeout=5000)
-        modal.get_by_label("Name *", exact=True).fill(name)
+        modal.get_by_label("Enumeration name", exact=True).fill(name)
         for row, entry in enumerate(entries, start=1):
             if row > 1:
                 click_past(modal.get_by_role("button", name="Add entry", exact=True))

@@ -213,7 +213,7 @@ class AccessClient(ResourceClient):
         modal = self.layout.page.locator(self.layout.MODAL_SELECTOR)
         modal.wait_for(state="visible", timeout=5000)
         fields = (
-            ("Full name", name if name is not None else username),
+            ("Name", name if name is not None else username),
             ("Username", username),
             ("Password", password),
         )

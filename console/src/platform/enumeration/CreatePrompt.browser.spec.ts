@@ -36,7 +36,7 @@ const openPrompt = async (params: PEnumeration.CreatePromptParams): Promise<Open
 };
 
 const nameField = async (): Promise<HTMLInputElement> =>
-  await screen.findByLabelText<HTMLInputElement>("Name *");
+  await screen.findByLabelText<HTMLInputElement>("Enumeration name");
 
 // commit types into a cell of the entries table, then blurs it to commit the text.
 const commit = (label: string, value: string): void => {
@@ -65,7 +65,7 @@ describe("Enumeration.CreatePromptProvider", () => {
     const e = await client.enumerations.retrieve(key);
     expect(e.name).toBe(name);
     expect(e.entries.map((en) => [en.name, en.value])).toEqual([["Off", 0]]);
-    await waitFor(() => expect(screen.queryByLabelText("Name *")).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText("Enumeration name")).toBeNull());
   });
 
   it("should create the entries typed into the table", async () => {
@@ -144,14 +144,14 @@ describe("Enumeration.CreatePromptProvider", () => {
     commit("Name 1", "Off");
     escape(field);
     expect(await screen.findByText("Discard unsaved edits?")).toBeTruthy();
-    expect(screen.getByLabelText("Name *")).toBeTruthy();
+    expect(screen.getByLabelText("Enumeration name")).toBeTruthy();
   });
 
   it("should close on one Escape from the name field and create nothing", async () => {
     const { result } = await openPrompt({ name: "Pump", entries: [] });
     const field = await nameField();
     escape(field);
-    await waitFor(() => expect(screen.queryByLabelText("Name *")).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText("Enumeration name")).toBeNull());
     expect(await result).toBeNull();
   });
 

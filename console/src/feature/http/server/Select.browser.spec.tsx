@@ -56,7 +56,7 @@ describe("HTTP.Server.Select", () => {
     await renderSelect();
     fireEvent.click(await findDialogTrigger());
     fireEvent.click(await screen.findByText("Connect HTTP server"));
-    expect(await screen.findByLabelText("Name *")).toBeTruthy();
+    expect(await screen.findByLabelText("Name")).toBeTruthy();
   });
 
   it("should offer the connect form to a user who may create only servers", async () => {

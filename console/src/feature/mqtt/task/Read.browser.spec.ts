@@ -1555,7 +1555,7 @@ describe("MQTT read form", () => {
     await renderRead();
     const dialog = await openAddData();
     fireEvent.click(dialog.getByRole("button", { name: "Add a topic by name" }));
-    const topic = await screen.findByLabelText("Topic *");
+    const topic = await screen.findByPlaceholderText("Topic");
     await waitFor(() => expect(document.activeElement).toBe(topic));
   });
 
@@ -1563,7 +1563,7 @@ describe("MQTT read form", () => {
     const { draft } = await renderRead();
     const dialog = await openAddData();
     fireEvent.click(dialog.getByRole("button", { name: "Add a topic by name" }));
-    fireEvent.change(await screen.findByLabelText("Topic *"), {
+    fireEvent.change(await screen.findByPlaceholderText("Topic"), {
       target: { value: "plant/kiln" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
@@ -4023,7 +4023,7 @@ describe("MQTT read form", () => {
     const addTopic = async (taskKey: string, topic: string) => {
       const dialog = await openAddData();
       fireEvent.click(dialog.getByRole("button", { name: "Add a topic by name" }));
-      fireEvent.change(await screen.findByLabelText("Topic *"), {
+      fireEvent.change(await screen.findByPlaceholderText("Topic"), {
         target: { value: topic },
       });
       fireEvent.click(screen.getByRole("button", { name: "Add" }));
@@ -4443,7 +4443,7 @@ describe("MQTT read form", () => {
       const { draft } = await renderRead({ entries: [lone, pump, twin] });
       const dialog = await openAddData();
       fireEvent.click(dialog.getByRole("button", { name: "Add a topic by name" }));
-      fireEvent.change(await screen.findByLabelText("Topic *"), {
+      fireEvent.change(await screen.findByPlaceholderText("Topic"), {
         target: { value: "plant/pump/3" },
       });
       fireEvent.click(screen.getByRole("button", { name: "Add" }));

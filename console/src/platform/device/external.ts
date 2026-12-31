@@ -33,7 +33,6 @@ export * from "@/platform/device/FreePorts";
 export * from "@/platform/device/integration";
 export * from "@/platform/device/listChannels";
 export * from "@/platform/device/LocationBadge";
-export * from "@/platform/device/NameSection";
 export * from "@/platform/device/ports";
 export * from "@/platform/device/RackField";
 export * from "@/platform/device/ReplaceMenuItem";

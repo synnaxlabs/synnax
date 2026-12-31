@@ -80,6 +80,7 @@ export const Connect = (props: Device.ConnectProps): ReactElement => {
       {...result}
       icon={<Icon.Logo.Sift />}
       header={HEADER}
+      namePlaceholder="Environment name"
       onCancel={() => props.close()}
       onBack={props.onBack}
     >

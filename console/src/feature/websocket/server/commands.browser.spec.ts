@@ -27,7 +27,7 @@ describe("WebSocket.Server commands", () => {
     });
     await openCommandPalette("Connect WebSocket");
     await selectCommand("Connect WebSocket server");
-    expect(await screen.findByLabelText("Name *")).toBeTruthy();
+    expect(await screen.findByPlaceholderText("Server name")).toBeTruthy();
   });
 
   it("should offer the connect command to an engineer", async () => {

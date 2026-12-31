@@ -34,7 +34,7 @@ class ConnectOPCUA(OPCUACase):
         devices.pick_integration(NETWORK)
         modal = devices.modal
         name = f"Secured server {random_name()}"
-        modal.get_by_label("Name *", exact=True).fill(name)
+        modal.get_by_label("Name", exact=True).fill(name)
         modal.get_by_label(re.compile(r"^Endpoint\b")).fill(
             OPCUATLSDriverCertificateSim.endpoint
         )

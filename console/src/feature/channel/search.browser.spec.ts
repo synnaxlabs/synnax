@@ -351,9 +351,7 @@ describe("channel/search rename", () => {
     await renderChannelPane(ch);
     fireEvent.click(await screen.findByText("Rename"));
     const name = `renamed_${id.create()}`;
-    fireEvent.change(await screen.findByLabelText("Name *"), {
-      target: { value: name },
-    });
+    fireEvent.change(await screen.findByRole("textbox"), { target: { value: name } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText(`Rename channel ${ch.name} to ${name}`);
     await waitFor(() =>

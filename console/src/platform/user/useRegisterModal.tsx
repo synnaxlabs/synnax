@@ -25,6 +25,14 @@ import { Modals } from "@/platform/modals";
 
 const path = User.formPath;
 
+const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
+  variant: "text",
+  level: "h2",
+  autoFocus: true,
+  placeholder: "Full name",
+  full: "x",
+};
+
 const USERNAME_INPUT_PROPS: Partial<Input.TextProps> = {
   placeholder: "None",
   name: "username",
@@ -80,7 +88,11 @@ const Register = ({ close }: Modals.ContentProps<Record<never, never>, void>) =>
       <Modal.Body>
         <Form.Form<typeof User.formSchema> {...form}>
           <Flex.Box y>
-            <Modals.NameField path={path.name} label="Full name" />
+            <Form.TextField
+              path={path.name}
+              label="Name"
+              inputProps={NAME_INPUT_PROPS}
+            />
             {/* the role stays out, because its select button would submit the form */}
             <form id={formID} onSubmit={handleSubmit} style={{ display: "contents" }}>
               <Form.TextField

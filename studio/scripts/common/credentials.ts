@@ -37,7 +37,7 @@ export const openCreateKey = async (
 ): Promise<Locator> => {
   await session.click(modal.getByRole("button", { name: "Create key", exact: true }));
   const create = session.page.locator(capture.MODAL).last();
-  await session.click(create.getByLabel("Name *", { exact: true }));
+  await session.click(create.getByPlaceholder("Key name", { exact: true }));
   await session.type(name);
   await session.hold(400);
   await session.click(create.getByRole("button", { name: "Create", exact: true }));

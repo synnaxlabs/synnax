@@ -13,6 +13,7 @@ import { type enumeration, UnexpectedError } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -71,11 +72,24 @@ const Create = ({
       <Modal.Header icon={<Icon.Enumeration />}>Enumeration.Create</Modal.Header>
       <Modal.Body>
         <Form.Form<typeof Enumeration.createFormSchema> {...form}>
-          <Modals.NameField
+          <Form.Field
             path={path.name}
             className={CSS.BE("enumeration", "create-name")}
-            inputProps={NAME_INPUT_PROPS}
-          />
+            showLabel={false}
+          >
+            {(p) => (
+              <Input.Text
+                placeholder="Enumeration name"
+                aria-label="Enumeration name"
+                variant="text"
+                autoFocus
+                selectOnFocus
+                level="h3"
+                full="x"
+                {...p}
+              />
+            )}
+          </Form.Field>
         </Form.Form>
         <Enumeration.Table
           value={entries}
@@ -99,8 +113,6 @@ const Create = ({
     </Modal.Frame>
   );
 };
-
-const NAME_INPUT_PROPS = { selectOnFocus: true } as const;
 
 const useCreateModal = Modals.createPrompt<
   enumeration.Key,

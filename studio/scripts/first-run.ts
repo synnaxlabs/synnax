@@ -50,7 +50,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await capture.hideBottomToolbar(session);
   await session.moveTo({ x: 800, y: 450 });
   const modal = page.locator(capture.MODAL).first();
-  const name = modal.getByLabel("Name *", { exact: true }).first();
+  const name = modal.getByPlaceholder("Name").first();
 
   session.startRecording();
   await session.hold(1200);

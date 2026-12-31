@@ -53,7 +53,7 @@ describe("TCP.Server.useConnectModal", () => {
       { client, analytics },
     );
     const name = uniqueName("tcp");
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: name },
     });
     fireEvent.change(screen.getByPlaceholderText("192.168.1.20"), {
@@ -118,7 +118,7 @@ describe("TCP.Server.useConnectModal", () => {
     await renderModalOpener(TCP.Server.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: uniqueName("tcp") },
     });
     fireEvent.change(screen.getByPlaceholderText("192.168.1.20"), {
@@ -174,7 +174,7 @@ describe("TCP.Server.useConnectModal", () => {
     await renderModalOpener(TCP.Server.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: uniqueName("tcp") },
     });
     fireEvent.change(screen.getByPlaceholderText("192.168.1.20"), {

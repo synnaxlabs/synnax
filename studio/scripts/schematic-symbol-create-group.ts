@@ -27,10 +27,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     page.getByRole("button", { name: "Create folder", exact: true }).first(),
     { zoom: false },
   );
-  const name = page
-    .locator(capture.MODAL)
-    .getByLabel("Name *", { exact: true })
-    .first();
+  const name = page.locator(capture.MODAL).getByPlaceholder("Name").first();
   await session.waitFor(name);
   await session.hold(600);
   await session.zoom(page.locator(capture.MODAL).first());

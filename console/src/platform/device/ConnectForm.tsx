@@ -12,6 +12,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import type { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import type { Flux } from "@synnaxlabs/pluto";
+import { deep } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 import type { z } from "zod";
 
@@ -20,7 +21,6 @@ import {
   type ConnectFooterProps,
 } from "@/platform/device/ConnectFooter";
 import { ConnectFrame } from "@/platform/device/ConnectFrame";
-import { NameSection } from "@/platform/device/NameSection";
 
 export interface ConnectFormProps<Schema extends z.ZodType<query.Data>>
   extends
@@ -29,6 +29,7 @@ export interface ConnectFormProps<Schema extends z.ZodType<query.Data>>
     PropsWithChildren {
   icon: Icon.ReactElement;
   header: string[];
+  namePlaceholder: string;
 }
 
 /**
@@ -43,6 +44,7 @@ export const ConnectForm = <Schema extends z.ZodType<query.Data>>({
   variant,
   icon,
   header,
+  namePlaceholder,
   reason,
   onCancel,
   onBack,
@@ -52,10 +54,12 @@ export const ConnectForm = <Schema extends z.ZodType<query.Data>>({
     <Modal.Header icon={icon}>{header}</Modal.Header>
     <Modal.Body gap="large" justify="start">
       <Form.Form<Schema> {...form}>
-        <Form.Sections>
-          <NameSection />
-          {children}
-        </Form.Sections>
+        <Form.TextField
+          path={NAME_PATH}
+          showLabel={false}
+          inputProps={{ ...NAME_INPUT_PROPS, placeholder: namePlaceholder }}
+        />
+        <Form.Sections>{children}</Form.Sections>
       </Form.Form>
     </Modal.Body>
     <ConnectFooter
@@ -68,3 +72,12 @@ export const ConnectForm = <Schema extends z.ZodType<query.Data>>({
     />
   </ConnectFrame>
 );
+
+const NAME_PATH = deep.path<{ name: string }>().name;
+
+const NAME_INPUT_PROPS = {
+  level: "h2",
+  variant: "text",
+  "aria-label": "Name",
+  autoFocus: true,
+} as const;

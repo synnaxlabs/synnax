@@ -129,7 +129,7 @@ describe("Label.Select", () => {
     fireEvent.click(getIconButton(await findDialogTrigger(), "add"));
     fireEvent.click(await screen.findByText("Create label"));
     const name = createTestLabelName(client);
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
       target: { value: name },
     });
     rerender(renderField([createdBefore.key, addedMeanwhile.key]));
@@ -158,7 +158,7 @@ describe("Label.Select", () => {
     fireEvent.click(getIconButton(await findDialogTrigger(), "add"));
     fireEvent.click(await screen.findByText("Create label"));
     const name = createTestLabelName(client);
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
       target: { value: name },
     });
     await act(async () => {
@@ -200,7 +200,7 @@ describe("Label.Select", () => {
       target: { value: name },
     });
     fireEvent.click(await screen.findByText(`Create label "${name}"`));
-    const input = await screen.findByLabelText("Name *");
+    const input = await screen.findByPlaceholderText("Label name");
     expect(input).toHaveProperty("value", name);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -217,7 +217,7 @@ describe("Label.Select", () => {
     const name = createTestLabelName(client);
     await openAndSearch(name);
     fireEvent.click(await screen.findByText(`Create label "${name}"`));
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
       target: { value: existing.name },
     });
     await act(async () => {
@@ -285,7 +285,7 @@ const middle = (el: HTMLElement): number => {
 
 /** Clears the name, and checks that its error moves neither the name nor the color. */
 const expectColorOnLine = async (submit?: () => void): Promise<void> => {
-  const name = await screen.findByLabelText("Name *");
+  const name = await screen.findByLabelText("Label name");
   const color = screen.getByLabelText("Label color");
   const offset = (): number => middle(color) - middle(name);
   expect(Math.abs(offset())).toBeLessThan(1);
@@ -345,7 +345,9 @@ describe("Label.Select edit", () => {
     });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
     expect(await screen.findByText("Edit label")).toBeTruthy();
-    expect(screen.getByLabelText<HTMLInputElement>("Name *").value).toBe(listed.name);
+    expect(screen.getByLabelText<HTMLInputElement>("Label name").value).toBe(
+      listed.name,
+    );
   });
 
   it("should rename a label, then return to the search on Back", async () => {
@@ -353,7 +355,7 @@ describe("Label.Select edit", () => {
     const onChange = await renderAndSearch(listed);
     await openEdit(listed.name);
     expect(document.activeElement).toBe(screen.getByLabelText("Back"));
-    const name = screen.getByLabelText<HTMLInputElement>("Name *");
+    const name = screen.getByLabelText<HTMLInputElement>("Label name");
     expect(name.value).toBe(listed.name);
     const renamed = uniqueToken();
     fireEvent.change(name, { target: { value: renamed } });

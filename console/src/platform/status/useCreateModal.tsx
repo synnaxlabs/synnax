@@ -51,7 +51,18 @@ const Create = ({ close, statusKey }: Modals.ContentProps<CreateModalParams, voi
       <Modal.Header icon={<Icon.Status />}>Status.Create</Modal.Header>
       <Modal.Body>
         <Form.Form<typeof Status.formSchema> {...form}>
-          <Modals.NameField path={path.name} />
+          <Form.TextField
+            path={path.name}
+            showLabel={false}
+            padHelpText={false}
+            inputProps={{
+              autoFocus: true,
+              level: "h2",
+              variant: "text",
+              placeholder: "Status name",
+              "aria-label": "Status name",
+            }}
+          />
           <Form.Field path={path.variant} label="Variant">
             {(props) => <Status.SelectVariant {...props} />}
           </Form.Field>

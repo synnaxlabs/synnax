@@ -101,7 +101,7 @@ class ChannelClient(ResourceClient):
         virtual: bool,
     ) -> None:
         """Fills the fields of the open create modal for one channel."""
-        self.layout.dialog.get_by_label("Name *", exact=True).fill(name)
+        self.layout.locator("input[placeholder='Channel name']").fill(name)
         if virtual:
             self._select_kind("Virtual")
         self.layout.click_btn("Data type")
@@ -198,7 +198,7 @@ class ChannelClient(ResourceClient):
         """
         self.open_create_calculated_modal()
 
-        name_input = self.layout.dialog.get_by_label("Name *", exact=True)
+        name_input = self.layout.locator("input[placeholder='Channel name']")
         name_input.fill(name)
 
         editor = self.layout.locator(".monaco-editor")
@@ -561,16 +561,12 @@ class ChannelClient(ResourceClient):
     def open_create_modal(self) -> None:
         """Open the Create Channel modal via command palette."""
         self.layout.open_modal("Create channel", selector=self.layout.MODAL_SELECTOR)
-        self.layout.dialog.get_by_label("Name *", exact=True).wait_for(
-            state="visible", timeout=5000
-        )
+        self.layout.wait_for_selector_visible("input[placeholder='Channel name']")
 
     def open_create_calculated_modal(self) -> None:
         """Open the Create Calculated Channel modal via command palette."""
         self.layout.open_modal(
             "Create calculated channel", selector=self.layout.MODAL_SELECTOR
         )
-        self.layout.dialog.get_by_label("Name *", exact=True).wait_for(
-            state="visible", timeout=5000
-        )
+        self.layout.wait_for_selector_visible("input[placeholder='Channel name']")
         self.layout.wait_for_selector_visible(".monaco-editor")

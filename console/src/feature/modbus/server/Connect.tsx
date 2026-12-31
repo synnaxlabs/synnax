@@ -134,8 +134,13 @@ const Connect = ({
       <Modal.Header icon={<Icon.Logo.Modbus />}>{HEADER}</Modal.Header>
       <Modal.Body gap="large">
         <Form.Form<typeof formSchema> {...form}>
+          <Form.TextField
+            path={formPath.name}
+            showLabel={false}
+            padHelpText={false}
+            inputProps={NAME_INPUT_PROPS}
+          />
           <Form.Sections className={SECTIONS_CLASS}>
-            <PlatformDevice.NameSection />
             <Form.Section title="Connection">
               <Form.Field
                 path={connectionPath.transport}
@@ -274,6 +279,14 @@ export const useConnectModal = PlatformDevice.createConnectModal(
 const HEADER = ["Device", "Connect", "Modbus server"];
 
 const SECTIONS_CLASS = CSS.BE("modbus-connect", "sections");
+
+const NAME_INPUT_PROPS = {
+  level: "h2",
+  variant: "text",
+  autoFocus: true,
+  placeholder: "Server name",
+  "aria-label": "Name",
+} as const;
 
 // Matches DEFAULT_TCP_PORT in the Driver, which an absent port takes.
 const DEFAULT_TCP_PORT = 502;

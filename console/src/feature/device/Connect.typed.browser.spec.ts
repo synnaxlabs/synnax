@@ -43,7 +43,7 @@ describe("Device.useConnectModal with Modbus servers", () => {
       [{ integration: "modbus", rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByLabelText("Name"), {
       target: { value: uniqueName("modbus_server") },
     });
     fireEvent.change(screen.getByPlaceholderText("localhost"), {
@@ -67,7 +67,7 @@ describe("Device.useConnectModal with typed serial ports", () => {
   it("should create a typed serial port from the picker", async () => {
     const name = uniqueName("serial");
     const rack = await openPicker("serial");
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: name },
     });
     fireEvent.change(screen.getByPlaceholderText("/dev/ttyUSB0"), {
@@ -98,28 +98,28 @@ describe("Device.useConnectModal for MQTT", () => {
 describe("Device.useConnectModal for RTSP", () => {
   it("should open the camera form from the picker", async () => {
     await openPicker("rtsp");
-    expect(await screen.findByLabelText("Name *")).toBeTruthy();
+    expect(await screen.findByPlaceholderText("Camera name")).toBeTruthy();
   });
 });
 
 describe("Device.useConnectModal for Allen-Bradley", () => {
   it("should open the controller form from the picker", async () => {
     await openPicker("logix");
-    expect(await screen.findByLabelText("Name *")).toBeTruthy();
+    expect(await screen.findByPlaceholderText("Controller name")).toBeTruthy();
   });
 });
 
 describe("Device.useConnectModal for Sift", () => {
   it("should open the typed environment form from the picker", async () => {
     await openPicker("sift");
-    expect(await screen.findByLabelText("Name *")).toBeTruthy();
+    expect(await screen.findByPlaceholderText("Environment name")).toBeTruthy();
   });
 });
 
 describe("Device.useConnectModal", () => {
   it("should create a typed CAN bus from the picker", async () => {
     const rack = await openPicker(CAN.Bus.INTEGRATION_KEY);
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByPlaceholderText("Bus name"), {
       target: { value: uniqueName("can_bus") },
     });
     fireEvent.change(screen.getByPlaceholderText("can0"), {
@@ -139,7 +139,7 @@ describe("Device.useConnectModal for TCP", () => {
   it("should create a typed TCP server from the picker", async () => {
     const name = uniqueName("tcp");
     const rack = await openPicker("tcp");
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: name },
     });
     fireEvent.change(screen.getByPlaceholderText("192.168.1.20"), {
@@ -159,7 +159,7 @@ describe("Device.useConnectModal for TCP", () => {
 describe("Device.useConnectModal for UDP", () => {
   it("should create a typed UDP socket from the picker", async () => {
     const rack = await openPicker("udp");
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: uniqueName("udp") },
     });
     commitFieldInput(screen.getAllByLabelText<HTMLInputElement>(/^Port/)[0], "5032");
@@ -177,7 +177,7 @@ describe("Device.useConnectModal for WebSocket", () => {
   it("should create a typed WebSocket server from the picker", async () => {
     const name = uniqueName("websocket");
     const rack = await openPicker("websocket");
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByPlaceholderText("Server name"), {
       target: { value: name },
     });
     fireEvent.change(screen.getByLabelText(/^Host/), {

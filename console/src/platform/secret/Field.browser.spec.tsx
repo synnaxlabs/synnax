@@ -286,7 +286,7 @@ describe("Secret.Field", () => {
   it("opens the create dialog with the default name and focuses the value", async () => {
     const { defaultName } = await renderField();
     await openCreate("Select a secret");
-    const name = await screen.findByLabelText("Name *");
+    const name = await screen.findByLabelText("Secret name");
     expect(name).toHaveProperty("value", defaultName);
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByPlaceholderText("Value")),
@@ -306,7 +306,7 @@ describe("Secret.Field", () => {
     const existing = await createSecret(client, created);
     const { onChange } = await renderField();
     await openCreate("Select a secret");
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByLabelText("Secret name"), {
       target: { value: existing.name },
     });
     fireEvent.change(screen.getByPlaceholderText("Value"), {
@@ -327,7 +327,7 @@ describe("Secret.Field", () => {
     fireEvent.click(
       await screen.findByRole("option", { name: `Create secret "${name}"` }),
     );
-    expect(await screen.findByLabelText("Name *")).toHaveProperty("value", name);
+    expect(await screen.findByLabelText("Secret name")).toHaveProperty("value", name);
   });
 
   it("hides the create option for a secret name in another case", async () => {
@@ -399,7 +399,7 @@ describe("Secret.Field", () => {
     const { onChange } = await renderField(s.key);
     await openCreate(s.name);
     fireEvent.click(findButton("Cancel"));
-    await waitFor(() => expect(screen.queryByLabelText("Name *")).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText("Secret name")).toBeNull());
     await act(async () => {});
     expect(onChange).not.toHaveBeenCalled();
     await findDialogTriggerByText(s.name);
@@ -423,7 +423,7 @@ describe("Secret.Field", () => {
   it("offers no file to a field with no rack", async () => {
     await renderField();
     await openCreate("Select a secret");
-    await screen.findByLabelText("Name *");
+    await screen.findByLabelText("Secret name");
     expect(screen.queryByText("File on Driver")).toBeNull();
   });
 

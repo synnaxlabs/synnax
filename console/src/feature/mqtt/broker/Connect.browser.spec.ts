@@ -64,7 +64,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     await renderModalOpener(MQTT.Broker.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByPlaceholderText("Broker name"), {
       target: { value: name },
     });
     fireEvent.change(screen.getByLabelText(/^Host/), {

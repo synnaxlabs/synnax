@@ -57,7 +57,7 @@ const openNew = async () => {
     [{ rack: rack.key }],
     { client },
   );
-  fireEvent.change(await screen.findByLabelText("Name *"), {
+  fireEvent.change(await screen.findByPlaceholderText("Device name"), {
     target: { value: uniqueName("udp") },
   });
   return { ...opened, rack };
@@ -234,7 +234,7 @@ describe("UDP.Socket.useConnectModal", () => {
       [{ rack: rack.key }],
       { client, analytics },
     );
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: uniqueName("udp") },
     });
     commitFieldInput(portInputs()[0], "5032");

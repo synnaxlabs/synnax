@@ -228,7 +228,7 @@ describe("rack tree item", () => {
     const { store } = await renderMenu([r]);
     await selectTestProject(store, client);
     fireEvent.click(await screen.findByText("Create Arc automation"));
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByPlaceholderText("Arc name"), {
       target: { value: name },
     });
     fireEvent.click(findModalButton("Create"));

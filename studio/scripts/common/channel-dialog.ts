@@ -54,7 +54,7 @@ export const openCreateDialog = async (
 
   await capture.clickToolbarCreate(session);
   const modal = page.locator(capture.MODAL).first();
-  const name = modal.getByLabel("Name *", { exact: true }).first();
+  const name = modal.getByPlaceholder("Name").first();
   await session.waitFor(name);
   await session.hold(600);
   await session.zoom(modal);

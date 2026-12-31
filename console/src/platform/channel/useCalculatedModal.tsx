@@ -58,6 +58,14 @@ const BOOLEAN_QUERY: Channel.ListQuery = {
   where: { dataType: { eq: DataType.BOOLEAN } },
 };
 
+const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
+  autoFocus: true,
+  level: "h2",
+  variant: "text",
+  placeholder: "Channel name",
+  "aria-label": "Channel name",
+};
+
 const EXTRA_MENU_ITEMS = <ContextMenu.ReloadConsoleItem />;
 
 interface ExpressionEditorProps
@@ -182,7 +190,12 @@ const Calculated = ({
       </Modal.Header>
       <Modal.Body justify="start">
         <Form.Form<typeof Channel.calculatedFormSchema> {...form}>
-          <Modals.NameField path={path.name} inputProps={{ ref: nameRef }} />
+          <Form.TextField
+            path={path.name}
+            showLabel={false}
+            padHelpText={false}
+            inputProps={{ ...NAME_INPUT_PROPS, ref: nameRef }}
+          />
           {!isEdit && (
             <Form.Field path={path.group} label="Folder">
               {({ value, onChange }) => (

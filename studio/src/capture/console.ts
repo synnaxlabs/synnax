@@ -114,7 +114,7 @@ export const logIn = async (
       await existing.click({ timeout: 5000 });
     else {
       await newProject.click({ timeout: 5000 });
-      const nameInput = page.getByLabel("Name *", { exact: true }).first();
+      const nameInput = page.getByPlaceholder("Name").first();
       await session.waitFor(nameInput, 300);
       await nameInput.fill(project);
       await session.settle(300);

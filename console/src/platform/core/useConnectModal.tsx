@@ -229,7 +229,16 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
       <Modal.Header icon={<Icon.Core />}>Connect a Core</Modal.Header>
       <Form.Form<typeof FORM_SCHEMA> {...methods}>
         <Modal.Body gap="tiny" align="stretch">
-          <Modals.NameField path={path.name} />
+          <Form.TextField
+            path={path.name}
+            inputProps={{
+              autoFocus: true,
+              variant: "text",
+              level: "h2",
+              placeholder: "Core name",
+              grow: true,
+            }}
+          />
           <Flex.Box x align="stretch">
             <Form.TextField path={path.host} grow />
             <Form.Field<number> path={path.port}>

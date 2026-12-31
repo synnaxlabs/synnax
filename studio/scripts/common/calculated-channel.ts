@@ -95,7 +95,7 @@ export const create = async (
   await session.moveTo(action);
   await session.hold(300);
   await session.click(action);
-  const name = m.modal.getByLabel("Name *", { exact: true }).first();
+  const name = m.modal.getByPlaceholder("Name").first();
   await session.waitFor(name);
   await m.zoom();
   await session.hold(300);

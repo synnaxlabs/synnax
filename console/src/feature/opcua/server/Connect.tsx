@@ -204,8 +204,13 @@ const Connect = ({
       <Modal.Header icon={<Icon.Logo.OPCUA />}>{HEADER}</Modal.Header>
       <Modal.Body gap="large">
         <Form.Form<typeof formSchema> {...form}>
+          <Form.TextField
+            path={path.name}
+            showLabel={false}
+            padHelpText={false}
+            inputProps={NAME_INPUT_PROPS}
+          />
           <Form.Sections>
-            <Device.NameSection />
             <Form.Section title="Connection">
               <Form.TextField
                 path={path.connection.endpoint}
@@ -340,3 +345,11 @@ const TimeoutField = ({ path: fieldPath, label, lower }: TimeoutFieldProps) => {
 };
 
 const HEADER = ["Device", "Connect", "OPC UA server"];
+
+const NAME_INPUT_PROPS = {
+  level: "h2",
+  variant: "text",
+  autoFocus: true,
+  placeholder: "Server name",
+  "aria-label": "Name",
+} as const;

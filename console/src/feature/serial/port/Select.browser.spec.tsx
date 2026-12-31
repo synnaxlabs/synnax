@@ -55,6 +55,6 @@ describe("Serial.Port.Select", async () => {
     );
     fireEvent.click(await findDialogTrigger());
     fireEvent.click(await screen.findByText("Connect Serial device"));
-    expect(await screen.findByLabelText("Name *")).toBeTruthy();
+    expect(await screen.findByPlaceholderText("Device name")).toBeTruthy();
   });
 });

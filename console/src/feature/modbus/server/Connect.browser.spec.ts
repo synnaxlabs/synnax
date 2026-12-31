@@ -79,7 +79,7 @@ describe("Modbus.Server.useConnectModal", () => {
 
   it("should start the cursor on the name", async () => {
     await renderModalOpener(Modbus.Server.useConnectModal, [{}], { client });
-    expect(await screen.findByLabelText("Name *")).toHaveFocus();
+    expect(await screen.findByLabelText("Name")).toHaveFocus();
   });
 
   it("should create a server in the typed table", async () => {
@@ -89,7 +89,7 @@ describe("Modbus.Server.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByLabelText("Name"), {
       target: { value: uniqueName("modbus_server") },
     });
     fireEvent.change(screen.getByPlaceholderText("localhost"), {
@@ -268,7 +268,7 @@ describe("Modbus.Server.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByLabelText("Name"), {
       target: { value: uniqueName("modbus_server") },
     });
     fireEvent.change(screen.getByPlaceholderText("localhost"), {
@@ -298,7 +298,7 @@ describe("Modbus.Server.useConnectModal", () => {
       client,
     });
     const name = uniqueName("unreachable");
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByLabelText("Name"), {
       target: { value: name },
     });
     fireEvent.change(screen.getByPlaceholderText("localhost"), {
@@ -322,7 +322,7 @@ describe("Modbus.Server.useConnectModal", () => {
     await renderModalOpener(Modbus.Server.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    const name = await screen.findByLabelText<HTMLInputElement>("Name *");
+    const name = await screen.findByLabelText<HTMLInputElement>("Name");
     expect(name.value).toBe("");
     pressSubmit();
     expect(await screen.findByText("Name is required")).toBeTruthy();

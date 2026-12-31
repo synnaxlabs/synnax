@@ -27,7 +27,6 @@ import type { Device } from "@/platform/device";
 import {
   findButton,
   findLastButton,
-  findPromptInput,
   pressSubmit,
   renderModalOpener,
 } from "@/platform/modals/testutil";
@@ -74,7 +73,7 @@ const openOnRunningRack = async (
   const endpoint = await screen.findByLabelText(/^Endpoint/);
   fireEvent.change(endpoint, { target: { value: "opc.tcp://plc:4840" } });
   if (createParams == null)
-    fireEvent.change(screen.getByLabelText("Name *"), {
+    fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: uniqueName("opcua_server") },
     });
   return { scan, result };
@@ -286,7 +285,7 @@ describe("OPCUA.Server.useConnectModal", () => {
 
   it("should start the cursor on the name", async () => {
     await renderModalOpener(OPCUA.Server.useConnectModal, [{}], { client });
-    expect(await screen.findByLabelText("Name *")).toHaveFocus();
+    expect(await screen.findByLabelText("Name")).toHaveFocus();
   });
 
   it("should ask for a name when a new server has none", async () => {
@@ -294,7 +293,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     await renderModalOpener(OPCUA.Server.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    const name = await screen.findByLabelText<HTMLInputElement>("Name *");
+    const name = await screen.findByLabelText<HTMLInputElement>("Name");
     expect(name.value).toBe("");
     pressSubmit();
     expect(await screen.findByText("Name is required")).toBeTruthy();
@@ -308,7 +307,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     fireEvent.click(await screen.findByText("Username"));
     fireEvent.click(await findDialogTriggerByText("No secret"));
     fireEvent.click(await screen.findByText("Create secret"));
-    const input = await findPromptInput("Name *");
+    const input = await screen.findByLabelText("Secret name");
     expect(input).toHaveProperty("value", "OPC UA server password");
   });
 
@@ -321,7 +320,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     fireEvent.click(await screen.findByText("Saved certificate"));
     fireEvent.click(await findDialogTriggerByText("Select a certificate"));
     fireEvent.click(await screen.findByText("Create certificate"));
-    const input = await findPromptInput("Name *");
+    const input = await screen.findByLabelText("Certificate name");
     expect(input).toHaveProperty("value", "OPC UA server client certificate");
   });
 
@@ -401,7 +400,7 @@ describe("OPCUA.Server.useConnectModal", () => {
   it("should not create the server when the Driver fails to connect", async () => {
     const { scan } = await openOnRunningRack();
     const name = uniqueName("opcua_server");
-    fireEvent.change(screen.getByLabelText("Name *"), { target: { value: name } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: name } });
     const { answered } = await answerNextCommand(client, scan, {
       ...TEST_CONNECTION,
       variant: "error",
@@ -502,7 +501,7 @@ describe("OPCUA.Server.useConnectModal", () => {
   it("should not create the server when the endpoint changes during the test", async () => {
     const { scan } = await openOnRunningRack();
     const name = uniqueName("opcua_server");
-    fireEvent.change(screen.getByLabelText("Name *"), { target: { value: name } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: name } });
     const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
     try {
       pressSubmit();

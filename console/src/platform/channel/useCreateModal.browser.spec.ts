@@ -29,7 +29,6 @@ import { Channel } from "@/platform/channel";
 import {
   findButton,
   findLastButton,
-  findPromptInput,
   getSwitch,
   type ModalOpenerHandle,
   renderModalOpener,
@@ -73,12 +72,12 @@ const openModal = async ({
         onStatuses == null ? undefined : createElement(CaptureStatuses, { onStatuses }),
     },
   );
-  await screen.findByLabelText("Name *");
+  await screen.findByPlaceholderText("Channel name");
   return handle;
 };
 
 const setName = (name: string): void => {
-  fireEvent.change(screen.getByLabelText("Name *"), {
+  fireEvent.change(screen.getByPlaceholderText("Channel name"), {
     target: { value: name },
   });
 };
@@ -167,7 +166,9 @@ describe("useCreateModal", () => {
         expect(created.dataType.equals(DataType.FLOAT32)).toBe(true);
         expect(created.group).toBeUndefined();
       });
-      await waitFor(() => expect(screen.queryByLabelText("Name *")).toBeNull());
+      await waitFor(() =>
+        expect(screen.queryByPlaceholderText("Channel name")).toBeNull(),
+      );
     });
 
     it("should store the description without its outer white space", async () => {
@@ -219,7 +220,9 @@ describe("useCreateModal", () => {
         expect(created.virtual).toBe(true);
       });
       await waitFor(() => {
-        expect(screen.getByLabelText<HTMLInputElement>("Name *").value).toBe("");
+        expect(
+          screen.getByPlaceholderText<HTMLInputElement>("Channel name").value,
+        ).toBe("");
       });
       expect(getKind("Data").getAttribute("aria-pressed")).toBe("true");
     });
@@ -265,7 +268,9 @@ describe("useCreateModal", () => {
           expect(ch.project).toBe(open.key);
           expect(ch.group).toBeUndefined();
         });
-        await waitFor(() => expect(screen.getByLabelText("Name *")).toHaveValue(""));
+        await waitFor(() =>
+          expect(screen.getByPlaceholderText("Channel name")).toHaveValue(""),
+        );
       }
     });
 
@@ -353,7 +358,9 @@ describe("useCreateModal", () => {
       await clickCreate();
       await waitFor(async () => expect(await folderOf(first)).toEqual(folder.key));
       await waitFor(() =>
-        expect(screen.getByLabelText<HTMLInputElement>("Name *").value).toBe(""),
+        expect(
+          screen.getByPlaceholderText<HTMLInputElement>("Channel name").value,
+        ).toBe(""),
       );
       const second = uniqueName("virt");
       createVirtual(second);
@@ -397,7 +404,9 @@ describe("useCreateModal", () => {
           `A ${holder} named ${name} already exists in the same group`,
         );
         expect(statuses.filter(({ variant }) => variant === "error")).toEqual([]);
-        expect(document.activeElement).toBe(screen.getByLabelText("Name *"));
+        expect(document.activeElement).toBe(
+          screen.getByPlaceholderText("Channel name"),
+        );
         expect((await named()).map(({ key }) => key)).toEqual(before);
       },
     );
@@ -434,7 +443,7 @@ describe("useCreateModal", () => {
       fireEvent.click(screen.getByRole("button", { name: /^Folder / }));
       fireEvent.click(await screen.findByText("Create folder"));
       const name = uniqueName("folder");
-      fireEvent.change(await findPromptInput("Name *"), {
+      fireEvent.change(await screen.findByPlaceholderText("Name"), {
         target: { value: name },
       });
       await act(async () => {
@@ -520,7 +529,7 @@ describe("useCreateModal", () => {
       await openModal();
       await clickCreate();
       await waitFor(() => expect(screen.getByText("Name is required")).toBeTruthy());
-      expect(screen.getByLabelText("Name *")).toBeTruthy();
+      expect(screen.getByPlaceholderText("Channel name")).toBeTruthy();
     });
 
     it("should refuse a description past the cap at its field and create nothing", async () => {

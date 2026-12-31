@@ -65,7 +65,7 @@ class SymbolToolbar:
         )
         new_group.wait_for(state="visible", timeout=5000)
         click_past(new_group)
-        name_input = self.layout.dialog.get_by_label("Name *", exact=True)
+        name_input = self.layout.locator("input[placeholder='Name']")
         self.layout.wait_for_visible(name_input)
         return name_input
 

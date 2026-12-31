@@ -82,7 +82,7 @@ describe("Range.useCreateModal", () => {
     await clickWhenEnabled("Create");
     expect(await screen.findByText("Name is required")).toBeTruthy();
     const name = createTestRangeName(client, "named");
-    fireEvent.change(screen.getByLabelText("Name *"), {
+    fireEvent.change(screen.getByPlaceholderText("Range name"), {
       target: { value: name },
     });
     await clickWhenEnabled("Create");
@@ -225,7 +225,7 @@ describe("Range.useCreateChildModal", () => {
   const openChild = async (parent: ranger.Range, as: Synnax = client) => {
     const name = createTestRangeName(client, "child");
     await renderModalOpener(Range.useCreateChildModal, [parent], { client: as });
-    fireEvent.change(await screen.findByLabelText("Name *"), {
+    fireEvent.change(await screen.findByLabelText("Range name"), {
       target: { value: name },
     });
     return name;

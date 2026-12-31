@@ -47,7 +47,7 @@ const testAndSubmit = async (scan: task.Task): Promise<task.Command> => {
 };
 
 const fill = async (name: string, host: string): Promise<void> => {
-  fireEvent.change(await screen.findByLabelText("Name *"), {
+  fireEvent.change(await screen.findByPlaceholderText("Controller name"), {
     target: { value: name },
   });
   fireEvent.change(screen.getByLabelText(/^Host/), { target: { value: host } });

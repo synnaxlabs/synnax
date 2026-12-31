@@ -36,7 +36,7 @@ describe("arc/Selectable", () => {
       </Base>
     );
     select(Selectable, wrapper);
-    expect(await screen.findByLabelText("Name *")).toBeTruthy();
+    expect(await screen.findByPlaceholderText("Arc name")).toBeTruthy();
   });
 });
 

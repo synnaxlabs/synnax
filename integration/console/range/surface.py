@@ -14,6 +14,7 @@ from console.base import ResourceClient
 FAVORITE_ACTIONS = ("Add to favorites", "Favorite")
 UNFAVORITE_ACTIONS = ("Remove from favorites", "Unfavorite")
 CREATE_MODAL_SELECTOR = ".console-range-create-layout"
+_NAME_INPUT_PLACEHOLDER = "Range name"
 _STAGE_MENU_SELECTOR = ".pluto-stage-button__menu"
 
 # The stage menu names its items by action, not by the stage they reach.
@@ -94,7 +95,9 @@ class Surface(ResourceClient):
         Assumes the modal is already open and visible.
         """
         modal = self.layout.page.locator(CREATE_MODAL_SELECTOR)
-        name_input = modal.get_by_label("Name *", exact=True)
+        # Scope to the modal: the range overview page has a name input with the
+        # same placeholder.
+        name_input = modal.locator(f"input[placeholder='{_NAME_INPUT_PLACEHOLDER}']")
         name_input.fill(name)
 
         if stage is not None:

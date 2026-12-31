@@ -14,6 +14,7 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -109,8 +110,19 @@ const Create = ({
       <Modal.Header icon={<Icon.Range />}>Range.Create</Modal.Header>
       <Modal.Body>
         <Form.Form<typeof Ranger.createFormSchema> {...form}>
-          <Modals.NameField path={path.name} />
           <Flex.Box y gap="huge">
+            <Form.Field path={path.name} showLabel={false} padHelpText={false}>
+              {(p) => (
+                <Input.Text
+                  autoFocus
+                  level="h2"
+                  variant="text"
+                  placeholder="Range name"
+                  aria-label="Range name"
+                  {...p}
+                />
+              )}
+            </Form.Field>
             <TimelineField onEdit={handleKeepTime} />
             <Flex.Box x align="center">
               <Form.Field

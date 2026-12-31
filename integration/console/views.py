@@ -150,7 +150,7 @@ class ViewsClient(ResourceClient):
         self.page.get_by_role("button", name="Create view", exact=True).first.click()
         modal = self.layout.dialog
         modal.wait_for(state="visible", timeout=5000)
-        modal.get_by_label("Name *", exact=True).fill(name)
+        modal.get_by_placeholder("View name", exact=True).fill(name)
         modal.get_by_role("button", name="Create", exact=True).click(timeout=5000)
         modal.wait_for(state="hidden", timeout=5000)
         self.wait_for(name)

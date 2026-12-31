@@ -81,10 +81,7 @@ export const openProject = async (session: capture.CaptureSession): Promise<void
   const create = page.getByText("Create project").first();
   await session.waitFor(create, 1800);
   await create.click();
-  const name = page
-    .locator(capture.MODAL)
-    .getByLabel("Name *", { exact: true })
-    .first();
+  const name = page.locator(capture.MODAL).getByPlaceholder("Name").first();
   await session.waitFor(name);
   await name.fill("Thermocouple test");
   await page.getByRole("button", { name: "Create", exact: true }).click();

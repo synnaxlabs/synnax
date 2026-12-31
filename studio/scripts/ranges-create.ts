@@ -49,7 +49,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     page.getByRole("button", { name: "Create past range", exact: true }),
   );
   const modal = page.locator(capture.MODAL).first();
-  const name = modal.getByLabel("Name *", { exact: true }).first();
+  const name = modal.getByPlaceholder("Name").first();
   await session.waitFor(name);
   await session.hold(400);
   await session.zoom(modal);

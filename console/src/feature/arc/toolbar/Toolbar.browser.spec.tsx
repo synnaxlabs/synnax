@@ -172,7 +172,7 @@ describe("arc/Toolbar", () => {
     const { store } = await renderToolbar();
     await waitFor(() => getIconButton(document.body, "add"));
     fireEvent.click(getIconButton(document.body, "add"));
-    const input = await screen.findByLabelText("Name *");
+    const input = await screen.findByPlaceholderText("Arc name");
     const name = uniqueName("arc");
     fireEvent.change(input, { target: { value: name } });
     const create = screen.getByRole("button", { name: "Create" });
@@ -342,7 +342,7 @@ describe("arc/Toolbar", () => {
       await act(async () => {
         fireEvent.click(createArcItem);
       });
-      expect(await screen.findByLabelText("Name *")).toBeTruthy();
+      expect(await screen.findByPlaceholderText("Arc name")).toBeTruthy();
     });
   });
 });

@@ -76,6 +76,7 @@ export const Connect = (props: Device.ConnectProps): ReactElement => {
       {...result}
       icon={<Icon.Network />}
       header={HEADER}
+      namePlaceholder="Device name"
       onCancel={() => props.close()}
       onBack={props.onBack}
     >

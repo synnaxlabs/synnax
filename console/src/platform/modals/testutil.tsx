@@ -375,20 +375,6 @@ export const findModalWithText = async (text: string): Promise<HTMLElement> =>
   });
 
 /**
- * Waits for a prompt that opens over another form, and returns its input with the
- * label. The form below holds an input with the same label.
- */
-export const findPromptInput = async (label: string): Promise<HTMLInputElement> =>
-  await waitFor(() => {
-    const inputs = screen.getAllByLabelText<HTMLInputElement>(label);
-    const input = inputs[inputs.length - 1];
-    const top = Array.from(document.querySelectorAll("dialog[open]")).at(-1);
-    if (inputs.length < 2 || input.closest("dialog[open]") !== top)
-      throw new Error(`no prompt with the input ${label} is open over the form`);
-    return input;
-  });
-
-/**
  * Whether the top open modal draws. A pending modal holds the page but draws nothing. A
  * dropdown open in the modal does not count as a second modal.
  */
