@@ -232,7 +232,7 @@ func (r *registry) onCommit(_ context.Context, c gorp.Commit) {
 	for ch := range r.cfg.Link.Changes(c) {
 		if ch.Kind == gorp.ChangeDelete {
 			for _, p := range r.all() {
-				p.unsaved.Store(true)
+				p.end(ch.Key)
 			}
 		}
 	}
@@ -442,7 +442,11 @@ func (p *progress) core() uuid.UUID {
 // end makes the progress hold nothing when it is that of the link with key. The next
 // save deletes what is stored of it.
 func (p *progress) end(key link.Key) {
-	p.mu.Lock()
+	for start := time.Now(); !p.mu.TryLock(); time.Sleep(10 * time.Millisecond) {
+		if time.Since(start) > 15*time.Second {
+			return
+		}
+	}
 	defer p.mu.Unlock()
 	if p.memory.Link == key {
 		p.forgetLocked()
