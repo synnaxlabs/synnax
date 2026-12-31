@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//! The check, download, and install of a Console update. They replace the commands of the
-//! updater plugin, which check only the minisign signature. An update installs only when
-//! its Ed25519 and ML-DSA statements are both valid. The plugin also checks the minisign
-//! signature and can refuse an update, but it never lets one pass by itself.
+//! The check, download, and install of a Console update. They replace the commands of
+//! the updater plugin, which check only the minisign signature. An update installs only
+//! when its Ed25519 and ML-DSA statements are both valid. The plugin also checks the
+//! minisign signature and can refuse an update, but it never lets one pass by itself.
 
 mod statement;
 
@@ -45,8 +45,8 @@ struct Verified {
 
 impl Resource for Verified {}
 
-/// Returns the statements in the field of the manifest platforms whose minisign signature
-/// is signature. Platforms that share a file share its statements.
+/// Returns the statements in the field of the manifest platforms whose minisign
+/// signature is signature. Platforms that share a file share its statements.
 fn statements(manifest: &Value, signature: &str, field: &str) -> String {
     let Some(platforms) = manifest.get("platforms").and_then(Value::as_object) else {
         return String::new();
@@ -125,7 +125,8 @@ async fn check_latest<R: Runtime>(
     }))
 }
 
-/// Downloads the update at rid and checks its signatures. Returns the rid of the verified file for [`updater_install`].
+/// Downloads the update at rid and checks its signatures. Returns the rid of the
+/// verified file for [`updater_install`].
 #[tauri::command]
 pub async fn updater_download<R: Runtime>(
     webview: Webview<R>,

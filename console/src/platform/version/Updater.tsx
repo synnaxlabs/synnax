@@ -80,7 +80,7 @@ export type InstallMiddleware = (install: () => Promise<void>) => Promise<void>;
 const runInstall: InstallMiddleware = async (install) => await install();
 
 /**
- * Downloads update and checks its minisign and ML-DSA signatures.
+ * Downloads update and checks its Ed25519 and ML-DSA signatures.
  * @returns the resource id of the verified file.
  */
 const downloadVerified = async (

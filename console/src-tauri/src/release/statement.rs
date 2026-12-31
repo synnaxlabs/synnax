@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//! The two halves of a release signature, Ed25519 and ML-DSA-87: statements in the compact
-//! form `<header>.<payload>.<signature>`, three base64url parts with no padding.
+//! The two halves of a release signature, Ed25519 and ML-DSA-87: statements in the
+//! compact form `<header>.<payload>.<signature>`, three base64url parts with no
+//! padding.
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -51,7 +52,8 @@ pub const HALVES: [Half; 2] = [ED25519, ML_DSA];
 
 const TYPE: &str = "synnax-release";
 
-/// Why a release file has no valid statement of one half. A later variant is a closer miss.
+/// Why a release file has no valid statement of one half. A later variant is a closer
+/// miss.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Error {
     /// The manifest has no statement for the file.
@@ -105,8 +107,8 @@ struct Payload {
 }
 
 /// Passes when one statement in statements, one per line, is validly signed with a key
-/// of the half and names the file, its version, and its SHA-512 hash. Statements with an
-/// unknown key id are skipped.
+/// of the half and names the file, its version, and its SHA-512 hash. Statements with
+/// an unknown key id are skipped.
 pub fn verify(statements: &str, half: &Half, file: &File) -> Result<(), Error> {
     let sha512 = hash(MessageDigest::sha512(), file.bytes).expect("OpenSSL has SHA-512");
     let mut closest = Error::Missing;
