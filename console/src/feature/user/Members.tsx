@@ -96,7 +96,7 @@ const Member = ({ login, ...props }: MemberProps): ReactElement | null => {
         <List.Cell>
           {login != null &&
             (login.username == null ? (
-              <Text.Text color={9} title="No username">
+              <Text.Text color={9} square={false} title="No username">
                 -
               </Text.Text>
             ) : (
