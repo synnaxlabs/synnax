@@ -349,7 +349,7 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 	}
 	samples, groups := bySetting(copies)
 	e.cfg.Fills.Restart()
-	e.cfg.Deletes.keep(held)
+	e.cfg.Deletes.keep(set.New(lo.Keys(copies)...))
 	e.taken, e.uncounted = nil, len(groups)
 	sCtx, cancel := signal.WithCancel(
 		ctx, signal.WithInstrumentation(e.cfg.Instrumentation),
