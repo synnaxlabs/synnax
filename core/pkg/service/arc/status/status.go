@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/internal/taskreporter"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lsp/doc"
@@ -201,7 +202,7 @@ func dispatchSet(
 ) status.Key {
 	key, multi, err := stat.SetByKeyOrName(ctx, keyOrName, message, variantStr)
 	if err != nil {
-		report(ctx, status.VariantWarning, setFailed, err.Error())
+		report(ctx, status.VariantWarning, setFailed, task.ErrorText(err))
 		return ""
 	}
 	if multi {

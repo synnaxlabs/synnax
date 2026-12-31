@@ -218,8 +218,7 @@ var _ = Describe("ImEx", func() {
 		// rewrite returns env with the carried part of its body changed by edit.
 		rewrite := func(env imex.Envelope, edit func(*carried)) imex.Envelope {
 			GinkgoHelper()
-			var body map[string]any
-			Expect(json.Unmarshal(MustSucceed(json.Marshal(env)), &body)).To(Succeed())
+			body := MustSucceed(env.Decode[map[string]any]())
 			c := MustSucceed(env.Decode[carried]())
 			edit(&c)
 			body["enumeration_version"] = c.EnumerationVersion
@@ -501,10 +500,10 @@ var _ = Describe("ImEx", func() {
 			Expect(svc.Decode(ctx, env)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(fmt.Sprintf(
-					"enumeration_version: enumeration version %d is newer than this "+
-						"Core supports (latest: %d): validation error",
-					newer,
+					"enumeration_version: this Core supports enumerations up to "+
+						"version %d, and the file has version %d: validation error",
 					enumerationversions.Latest,
+					newer,
 				)),
 			))
 		})

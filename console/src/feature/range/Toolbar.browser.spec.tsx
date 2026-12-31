@@ -20,6 +20,7 @@ import { color as xcolor, sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxl
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { renderLinePlot } from "@/feature/lineplot/testutil";
 import { Toolbar } from "@/feature/lineplot/toolbar";
@@ -30,14 +31,19 @@ import { Modals } from "@/platform/modals";
 import { createTestRange, createTestRangeName } from "@/platform/range/testutil";
 import { Session } from "@/session";
 import {
+  centerOf,
   createConsoleWrapper,
   createTestClientWithGrants,
+  getCaret,
   type Grants,
+  guideLineOf,
+  guideLinesShown,
   HaulProvider,
   openContextMenu,
   resolveFocusedTab,
   selectTestProject,
   type TestStore,
+  textLeftOf,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -359,6 +365,27 @@ describe("range/Toolbar", () => {
       await waitFor(() => expect(queryLine("Recent", phase.name)).toBeNull());
       fireEvent.click(within(ended).getByRole("button", { name: "Expand" }));
       expect(await findLine("Recent", phase.name)).toBeTruthy();
+    });
+
+    it("should line up a heading with its lines, and a guide line with its caret", async () => {
+      const now = TimeStamp.now();
+      const ended = new TimeRange(now.sub(TimeSpan.seconds(5)), now);
+      const parent = await createRange(uniqueName("parent"), ended);
+      const child = await createRange(uniqueName("child"), ended, parent.key);
+      await renderToolbar();
+      const line = await findLine("Recent", parent.name);
+      const title = within(groupOf("Recent")).getByText("Recent");
+      const caret = centerOf(getCaret(line));
+      const near = (a: number, b: number): void =>
+        expect(Math.abs(a - b)).toBeLessThan(1);
+      near(centerOf(getCaret(title)), caret);
+      near(textLeftOf(title), textLeftOf(within(line).getByText(parent.name)));
+      fireEvent.click(within(line).getByRole("button", { name: "Expand" }));
+      const childLine = await findLine("Recent", child.name);
+      near(guideLineOf(childLine), caret);
+      expect(guideLinesShown(childLine)).toBe(false);
+      await userEvent.hover(childLine);
+      expect(guideLinesShown(childLine)).toBe(true);
     });
 
     it("should keep a collapsed group collapsed after a remount", async () => {

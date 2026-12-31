@@ -108,7 +108,9 @@ Manager.
 
 import argparse
 import os
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor, wait as futures_wait
+from pathlib import Path
 from typing import Protocol
 
 import synnax as sy
@@ -121,6 +123,8 @@ from common import (
     OFFLINE,
     ChannelCreateError,
     Channels,
+    Creator,
+    ReadsLatest,
     Streams,
     Writes,
     add_connection_args,
@@ -137,7 +141,7 @@ from common import (
     secret,
     shield,
 )
-from cost import QUERY_TIME, Cost
+from cost import QUERY_TIME, Cost, Lister
 from events import Events
 from gate import (
     DRAIN_TIMEOUT,
@@ -147,7 +151,7 @@ from gate import (
     GATE_LOG,
     Gate,
 )
-from github import GitHub
+from github import GitHub, Send, send
 from heartbeat import Heartbeat
 from jobs import Jobs
 from log import Log
@@ -164,7 +168,7 @@ from pools import (
     wait_channels,
 )
 from publisher import Publisher, Stamped, on_change
-from registry import RunnerRegistry
+from registry import STATE_FILE, RunnerRegistry
 from reruns import STATE_FILE as RERUNS_FILE, Reruns
 from scaler import (
     SCALER_CMD,
@@ -526,10 +530,32 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
-def main() -> None:
+class Store(Creator, Lister, Protocol):
+    """The channel calls that main() and what it builds make."""
+
+
+class Connection(Core, ReadsLatest, Protocol):
+    """The part of the Core that main() and what it builds use."""
+
+    @property
+    def channels(self) -> Store: ...
+
+    def close(self) -> object: ...
+
+
+def main(
+    *,
+    connect: Callable[..., Connection] = connect,
+    create_aws: Callable[[], AWS] = AWS,
+    send: Send = send,
+    registry: Path = STATE_FILE,
+    reruns: Path = RERUNS_FILE,
+) -> None:
     args = parse_args()
     store = parameter_store()
-    github = GitHub(secret("GH_APP_ID", store=store), secret("GH_APP_KEY", store=store))
+    github = GitHub(
+        secret("GH_APP_ID", store=store), secret("GH_APP_KEY", store=store), send=send
+    )
     client = connect(args, store=store)
     channels = Channels(client=client, enabled=args.create_channels)
     log = Log(client=client, channels=channels, channel=LOG)
@@ -588,8 +614,8 @@ def main() -> None:
         port=args.webhook_port,
         report=log.error,
     )
-    aws = AWS()
-    runners = RunnerRegistry()
+    aws = create_aws()
+    runners = RunnerRegistry(registry)
     runners.add(github.runner_status()[1], found=aws.instances())
     cost = Cost(log=log, aws=aws)
     cost.create_state(client, known=runners.snapshot())
@@ -614,7 +640,7 @@ def main() -> None:
         gate=gate,
         log=log,
         webhook=webhook,
-        reruns=Reruns(github=github, log=scaler_log, path=RERUNS_FILE),
+        reruns=Reruns(github=github, log=scaler_log, path=reruns),
     )
     try:
         while True:

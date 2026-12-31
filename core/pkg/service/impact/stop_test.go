@@ -177,7 +177,7 @@ var _ = Describe("Stop", func() {
 					Picks: map[resource.ID]impact.Effect{rangeOf("1"): "restrict"},
 				}),
 			).Error().
-				To(MatchError(ContainSubstring("restrict is not a choice")))
+				To(MatchError(ContainSubstring("\"restrict\" is not a choice")))
 			Expect(stopped).To(BeEmpty())
 		})
 	})

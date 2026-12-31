@@ -37,7 +37,9 @@ export const Card = ({
   children,
 }: CardProps): ReactElement => (
   <Root>
-    <Nebula.Nebula />
+    <div aria-hidden="true">
+      <Nebula.Nebula />
+    </div>
     <nav className="portal-auth__islands">
       <a
         className="portal-auth__island portal-auth__island--square portal-frost"
@@ -53,11 +55,11 @@ export const Card = ({
         </Button.Button>
       </span>
     </nav>
-    <div className="portal-auth__stage">
+    <main className="portal-auth__stage">
       <Flex.Box y gap="huge" className="portal-auth portal portal-frost">
         <Flex.Box y gap="small" align="center">
           {icon}
-          <Text.Text level="h3" weight={500}>
+          <Text.Text level="h3" el="h1" weight={500}>
             {title}
           </Text.Text>
           {description != null && (
@@ -83,6 +85,6 @@ export const Card = ({
           </Flex.Box>
         )}
       </Flex.Box>
-    </div>
+    </main>
   </Root>
 );

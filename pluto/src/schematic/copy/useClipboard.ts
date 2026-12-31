@@ -19,6 +19,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { strings, xy } from "@synnaxlabs/x";
 import type { ClipboardEvent, RefObject } from "react";
 
+import { Clipboard } from "@/clipboard";
 import {
   containerOf,
   type Items,
@@ -32,9 +33,7 @@ import { Synnax } from "@/synnax";
 import { Text } from "@/text";
 import type { Diagram } from "@/vis/diagram";
 
-// The "web " prefix is required: Chrome silently drops custom MIME types from
-// the clipboard without it.
-const MIME = "web application/synnax-schematic+json";
+const MIME = `${Clipboard.MIME_PREFIX}schematic+json`;
 const VERSION = 2;
 
 interface Payload extends Items {

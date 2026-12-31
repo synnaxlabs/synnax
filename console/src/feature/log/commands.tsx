@@ -29,6 +29,7 @@ const SelectAllCommand = Command.create({
   name: "Select all log lines",
   icon: <Icon.Selection />,
   keys: ["Mod+A"],
+  job: "Selection",
 });
 
 const ClearSelectionCommand = Command.create({
@@ -37,6 +38,7 @@ const ClearSelectionCommand = Command.create({
   aliases: ["deselect", "unselect"],
   icon: <Icon.ClearSelection />,
   keys: ["Escape"],
+  job: "Selection",
 });
 
 const PauseCommand = Command.create({
@@ -45,6 +47,7 @@ const PauseCommand = Command.create({
   aliases: ["hold", "freeze", "stop"],
   icon: <Icon.Pause />,
   keys: ["H"],
+  job: "View",
 });
 
 export const COMMANDS = [

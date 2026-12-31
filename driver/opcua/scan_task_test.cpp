@@ -1585,7 +1585,7 @@ TEST_F(TestScanTask, testRecordsFailureIsPartialScan) {
     ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
     ASSERT_EQ(
         err.data(),
-        "Failed to save the Driver certificate in the Core: rack:" +
+        "Failed to save the Driver certificate in the Core: subject rack:" +
             std::to_string(other.key) + " cannot delete certificate:" +
             file.key.to_string() + ": access denied: auth error"
     );

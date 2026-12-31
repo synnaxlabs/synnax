@@ -15,9 +15,9 @@ and the move of the data.
 
 ## 0 Summary
 
-This plan takes 10 PRs, one for each phase of §8. Phases 1 to 7 are on `main`. Phases 8
+This plan takes 11 PRs, one for each phase of §8. Phases 1 to 7 are on `main`. Phases 8
 to 10 change who may do what (§4.2), and put the settings of the Core in the window
-(§5.6).
+(§5.6). Phase 11 keeps the data of a Core that a person started in a terminal (§5.2).
 
 People who never open a terminal can install, watch, start, stop, and update the Core on
 Windows and macOS. A small tool, installed with the Core, does it: an icon in the
@@ -397,6 +397,17 @@ until nothing records (§5.4). The job of §4.2 installs that update, because ma
 the script of a package after 10 minutes. Installer refuses an Intel processor and an
 older package before the script starts. An install with the `installer` command opens
 nothing.
+
+Up to 0.62, a Mac had no installer. A person started the Core in a terminal, and its
+permanent settings are in `/usr/local/synnax/config.yaml`. When that file exists and
+there is no service, the script installs with those settings and `--copy-data`, which
+gives the service a copy of the data folder. The copy shares its blocks with the old
+folder, so it takes no space and no time. A service that uses the old folder itself was
+rejected: the Core is root, and `synnax update` works as the owner of the data
+(`AsOwner`). A search for other data folders was rejected too: the file names the
+folder. When the data cannot be copied, the install stops and says why, because an empty
+Core would look like lost data. The Windows installer does not read the old file,
+because each user of the computer can write it.
 
 ### 5.3 First setup
 
@@ -786,6 +797,7 @@ PR description names.
 | 8     | Let each user restart the Core and read its log     | `core/cmd/service`, `core/cmd/update`, `core/pkg/installation`, `core/pkg/manager`, `manager`, `console`, `.github`, `site`                                                                                              | 7          |
 | 9     | Change the settings of the Core in the tool         | `core/cmd/listener`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/installation`, `core/pkg/server`, `core/pkg/storage`, `client/ts`, `console`, `manager`, `schemas`, `docs/agents/ux`, `site`     | 8          |
 | 10    | Move the data of the Core from the tool             | `.github`, `core/cmd/exit`, `core/cmd/service`, `core/pkg/installation`, `core/pkg/storage`, `x/go/io/fs`, `client/ts`, `manager`, `schemas`, `docs/agents/ux`, `site`                                                   | 9          |
+| 11    | Use the settings and data of an old Core on a Mac   | `.github`, `core/cmd/service`, `core/pkg/storage`, `site`                                                                                                                                                                | 4          |
 
 ### 8.0 Compatibility
 
