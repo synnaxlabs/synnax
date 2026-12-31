@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { auth } from "@synnaxlabs/client";
+import { sideGaps } from "@synnaxlabs/lyra/styletest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -49,7 +50,7 @@ const serveProviders = (providers = PROVIDERS): void => {
 
 const scrollParent = (el: HTMLElement): HTMLElement => {
   for (let p = el.parentElement; p != null; p = p.parentElement)
-    if (getComputedStyle(p).overflowY === "auto") return p;
+    if (["auto", "scroll"].includes(getComputedStyle(p).overflowY)) return p;
   throw new Error("no scrolling ancestor");
 };
 
@@ -65,14 +66,14 @@ const cardHeight = (): number => {
   return card.getBoundingClientRect().height;
 };
 
-const renderCores = async () => {
+const renderCores = async (cores = [CORE]) => {
   const { wrapper, store } = await createSessionConsoleWrapper({
     client: null,
     preloadedState: {
       [Session.Core.SLICE_NAME]: {
         ...Session.Core.ZERO_SLICE_STATE,
-        cores: { [CORE.key]: CORE },
-        order: [CORE.key],
+        cores: Object.fromEntries(cores.map((c) => [c.key, c])),
+        order: cores.map(({ key }) => key),
         selected: undefined,
       },
     },
@@ -83,7 +84,7 @@ const renderCores = async () => {
     </Auth.Guard>,
     { wrapper },
   );
-  await screen.findByText(CORE.name);
+  await screen.findByText(cores[0].name);
   return store;
 };
 
@@ -121,6 +122,19 @@ describe("auth/Login", () => {
     fireEvent.click(screen.getByText(CORE.name));
     await screen.findByText("I have an invite code");
     await vi.waitFor(() => expect(cardHeight()).toBeCloseTo(height, 0));
+  });
+
+  it("should scroll a list of more Cores than the card holds", async () => {
+    const cores = Array.from({ length: 20 }, (_, i) =>
+      createCore(`core-${i}`, { name: `Core ${i}`, port: CORE.port }),
+    );
+    await renderCores(cores);
+    const last = screen.getByText("Core 19").closest(".lyra-list__item");
+    assert(last instanceof HTMLElement);
+    const list = scrollParent(last);
+    expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+    const { left, right } = sideGaps(last, list);
+    expect(right).toBe(left);
   });
 
   it("should scroll many providers in a window of three whole buttons", async () => {

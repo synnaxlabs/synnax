@@ -55,6 +55,7 @@ import {
   getIconButton,
   HaulProvider,
   openSubmenu,
+  pickOption,
   type TestStore,
 } from "@/testutil";
 
@@ -703,10 +704,7 @@ describe("Panel.Selector", () => {
     ): Promise<void> => {
       fireEvent.contextMenu(screen.getByText(pan.name));
       const projects = await openSubmenu("Move to project");
-      fireEvent.change(within(projects).getByPlaceholderText("Search projects..."), {
-        target: { value: to.name },
-      });
-      fireEvent.click(await within(projects).findByText(to.name));
+      await pickOption(to.name, "Search projects...", projects);
     };
 
     const moveTo = async (pan: panel.Panel, to: project.Project): Promise<void> => {
