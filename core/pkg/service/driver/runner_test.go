@@ -743,9 +743,8 @@ var _ = Describe("Runner", func() {
 		)
 	})
 
-	Describe("ShowUnseen", func() {
-		const note = "Waiting for the first valid value of temp, level"
-		fields := []string{"temp", "level"}
+	Describe("ShowNote", func() {
+		const note = "Waiting for a value."
 		var r *driver.Runner
 
 		BeforeEach(func(ctx SpecContext) {
@@ -753,23 +752,23 @@ var _ = Describe("Runner", func() {
 			Expect(r.Start(ctx, "cmd-1")).To(Succeed())
 		})
 
-		It("Should name the fields in a running status until there are none",
+		It("Should show the note in a running status until it is empty",
 			func(ctx SpecContext) {
-				r.ShowUnseen(ctx, fields)
+				r.ShowNote(ctx, note)
 				stat := retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantSuccess))
 				Expect(stat.Message).To(Equal("Started task"))
 				Expect(stat.Description).To(Equal(note))
 				Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
-				r.ShowUnseen(ctx, nil)
+				r.ShowNote(ctx, "")
 				Expect(retrieve(ctx).Description).To(BeEmpty())
 			},
 		)
 
-		It("Should show the fields once a warning of the run clears",
+		It("Should show the note once a warning of the run clears",
 			func(ctx SpecContext) {
 				r.Report(ctx, "Failed to read data", errors.New("flaky"))
-				r.ShowUnseen(ctx, fields)
+				r.ShowNote(ctx, note)
 				stat := retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantWarning))
 				Expect(stat.Description).To(Equal("flaky"))
@@ -780,34 +779,34 @@ var _ = Describe("Runner", func() {
 			},
 		)
 
-		It("Should show the fields once a background warning clears",
+		It("Should show the note once a background warning clears",
 			func(ctx SpecContext) {
 				w := driver.Warning{Message: "Writes blocked", Description: "Taken"}
 				r.SetBackground(ctx, driver.BackgroundGaps, w)
-				r.ShowUnseen(ctx, fields)
+				r.ShowNote(ctx, note)
 				Expect(retrieve(ctx).Description).To(Equal("Taken"))
 				r.SetBackground(ctx, driver.BackgroundGaps, driver.Warning{})
 				Expect(retrieve(ctx).Description).To(Equal(note))
 			},
 		)
 
-		It("Should show no fields after a stop or in the next run",
+		It("Should show no note after a stop or in the next run",
 			func(ctx SpecContext) {
-				r.ShowUnseen(ctx, fields)
+				r.ShowNote(ctx, note)
 				stop := task.Command{Task: t.Key, Type: "stop", Key: "cmd-2"}
 				Expect(r.Exec(ctx, stop)).To(Succeed())
-				r.ShowUnseen(ctx, fields)
+				r.ShowNote(ctx, note)
 				Expect(retrieve(ctx).Description).To(BeEmpty())
 				Expect(r.Start(ctx, "cmd-3")).To(Succeed())
 				Expect(retrieve(ctx).Description).To(BeEmpty())
 			},
 		)
 
-		It("Should write the fields again after their write failed",
+		It("Should write the note again after its write failed",
 			func(ctx SpecContext) {
-				r.ShowUnseen(hookkv.WithHook(ctx, refuse), fields)
+				r.ShowNote(hookkv.WithHook(ctx, refuse), note)
 				Expect(retrieve(ctx).Description).To(BeEmpty())
-				r.ShowUnseen(ctx, fields)
+				r.ShowNote(ctx, note)
 				Expect(retrieve(ctx).Description).To(Equal(note))
 			},
 		)

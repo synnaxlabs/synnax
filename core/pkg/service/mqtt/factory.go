@@ -478,6 +478,7 @@ func (f *Factory) configureRead(
 		birthGrace: f.cfg.BirthGrace,
 		skipHold:   f.cfg.SkipHold,
 		topics:     make(map[string]*readTopic),
+		unseen:     new(read.Unseen),
 		tags:       make(map[tagID]readTag),
 		lastStamp:  make(map[channel.Key]telem.TimeStamp),
 		framer:     f.cfg.Framer,
@@ -527,7 +528,7 @@ func (f *Factory) openRead(
 		TimeGroups:      w.timeGroups,
 		Task:            t,
 		Scaler:          scaler,
-		Unseen:          src.unseen,
+		Note:            src.unseen.Note,
 		Mode:            mode,
 	})
 	if err != nil {
@@ -601,6 +602,7 @@ func (s *readSource) addEntry(
 			)
 		}
 		s.topics[topic.topic] = topic
+		s.unseen.Add(source, topic.topic)
 		for _, g := range topic.groups {
 			w.add(g.Channels, g.TimeKey())
 		}

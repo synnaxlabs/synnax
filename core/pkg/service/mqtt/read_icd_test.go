@@ -653,7 +653,7 @@ var _ = Describe("Read task ICD messages", func() {
 					}).Should(Succeed())
 				}
 				broker.publish("plant/status", `{"temp":null,"level":1}`, false)
-				described("Waiting for the first valid value of temp (plant/status)")
+				described("Waiting for the first valid value of temp (plant/status).")
 				Eventually(func() telem.Series { return stored(ctx, data[1]) }).
 					Should(MatchSeriesData(telem.NewSeriesV(1.0)))
 				Expect(stored(ctx, data[0]).Len()).To(BeZero())
@@ -692,7 +692,7 @@ var _ = Describe("Read task ICD messages", func() {
 				GinkgoHelper()
 				Eventually(func() string { return taskStatus(ctx, t).Description }).
 					Should(Equal(
-						"Waiting for the first valid value of temp (" + topic + ")",
+						"Waiting for the first valid value of temp (" + topic + ").",
 					))
 			}
 			exec("start", 2)

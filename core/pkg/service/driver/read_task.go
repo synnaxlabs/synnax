@@ -112,11 +112,11 @@ type ReadTaskConfig struct {
 	//
 	// [OPTIONAL]
 	Scaler *scale.Scaler
-	// Unseen returns the fields that Source skips and that had no valid value yet. The
-	// task calls it after each read and names them in its status.
+	// Note returns a fact about Source that needs no action, or an empty string. The
+	// task calls it after each read, and shows it in its status while it runs well.
 	//
 	// [OPTIONAL]
-	Unseen func() []string
+	Note func() string
 	// Breaker sets the backoff between reads that fail with ErrTemporary.
 	//
 	// [OPTIONAL] - Defaults to retrying forever, from 1s up to 30s between reads.
@@ -155,7 +155,7 @@ func (c ReadTaskConfig) Override(other ReadTaskConfig) ReadTaskConfig {
 		c.Task = other.Task
 	}
 	c.Scaler = override.Nil(c.Scaler, other.Scaler)
-	c.Unseen = override.Nil(c.Unseen, other.Unseen)
+	c.Note = override.Nil(c.Note, other.Note)
 	c.Breaker = c.Breaker.Override(other.Breaker)
 	c.Mode = override.Numeric(c.Mode, other.Mode)
 	return c
@@ -271,8 +271,8 @@ func (t *ReadTask) run(ctx context.Context, r Reader) (err error) {
 		brk.Reset()
 		t.Report(ctx, "Failed to read some data", err)
 		t.showScaling(ctx)
-		if t.cfg.Unseen != nil {
-			t.ShowUnseen(ctx, t.cfg.Unseen())
+		if t.cfg.Note != nil {
+			t.ShowNote(ctx, t.cfg.Note())
 		}
 		if !w.write(b) {
 			return stopped()

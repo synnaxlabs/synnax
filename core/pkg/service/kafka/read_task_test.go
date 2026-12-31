@@ -453,7 +453,7 @@ var _ = Describe("Read task", func() {
 				))
 			}
 			produceAt(ctx, topic, 10_000, map[string]any{"v": nil})
-			described("Waiting for the first valid value of v (" + topic + ")")
+			described("Waiting for the first valid value of v (" + topic + ").")
 			produceAt(ctx, topic, 11_000, map[string]any{"v": 2.0})
 			Expect(floats(expectStored(ctx, data.Key(), 1))).To(Equal([]float64{2}))
 			described("")
@@ -466,13 +466,13 @@ var _ = Describe("Read task", func() {
 			valve := createChannel(ctx, telem.Float64T)
 			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
-			var records []kafka.ReadRecord
-			for key, ch := range map[string]channel.Channel{"pump": pump, "valve": valve} {
+			record := func(key string, ch channel.Channel) kafka.ReadRecord {
 				rec := unstampedRecords(ctx, ch)[0]
 				rec.Key, rec.RecordKey = "r-"+key, key
 				rec.Messages[0].Bindings[0].InvalidSkipped = true
-				records = append(records, rec)
+				return rec
 			}
+			records := []kafka.ReadRecord{record("pump", pump), record("valve", valve)}
 			dt, t := configure(ctx, kafka.ReadConfig{
 				Device: new(dev.Key), Topics: oneTopic(topic, records),
 			})
@@ -493,14 +493,14 @@ var _ = Describe("Read task", func() {
 			produce("pump", 1.0)
 			expectStored(ctx, pump.Key(), 1)
 			produce("valve", nil)
-			described(waiting + from("valve"))
+			described(waiting + from("valve") + ".")
 			Expect(dt.Exec(ctx, task.Command{Task: t.Key, Type: "stop", Key: "cmd-3"})).
 				To(Succeed())
 			start(ctx, dt, t)
 			produce("pump", nil)
-			described(waiting + from("pump"))
+			described(waiting + from("pump") + ".")
 			produce("valve", nil)
-			described(waiting + from("pump") + ", " + from("valve"))
+			described(waiting + from("pump") + " and " + from("valve") + ".")
 		},
 	)
 

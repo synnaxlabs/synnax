@@ -133,6 +133,24 @@ type skip struct {
 	missed bool
 	// valid is true once a payload held a valid value for the field.
 	valid bool
+	// unseen is the Unseen that describes the field, if any.
+	unseen *Unseen
+}
+
+// miss records a payload with no valid value for the field.
+func (s *skip) miss() {
+	if !s.missed && s.unseen != nil {
+		s.unseen.changed = true
+	}
+	s.missed = true
+}
+
+// hit records a valid value of the field.
+func (s *skip) hit() {
+	if !s.valid && s.unseen != nil {
+		s.unseen.changed = true
+	}
+	s.valid = true
 }
 
 type sourceRead struct {
@@ -453,7 +471,7 @@ func (s *Source) Decode(data []byte) (samples []Sample, ok bool, err error) {
 		if g := rd.groups[f.Binding]; g >= 0 {
 			dropped[g-rd.first] = true
 			if sk := s.groups[g].skips; sk != nil {
-				sk.missed = true
+				sk.miss()
 				continue
 			}
 		}
@@ -482,7 +500,8 @@ func (s *Source) Decode(data []byte) (samples []Sample, ok bool, err error) {
 				break
 			}
 			if grp.skips != nil && isNaN(rd.dataTypes[b], data) {
-				grp.skips.missed, unselected = true, true
+				grp.skips.miss()
+				unselected = true
 				break
 			}
 			if converter := rd.converters[b]; converter != nil {
@@ -495,7 +514,7 @@ func (s *Source) Decode(data []byte) (samples []Sample, ok bool, err error) {
 			continue
 		}
 		if grp.skips != nil {
-			grp.skips.valid = true
+			grp.skips.hit()
 		}
 		sample := Sample{Group: g, Data: grp.data}
 		if grp.stamp >= 0 {
@@ -508,47 +527,12 @@ func (s *Source) Decode(data []byte) (samples []Sample, ok bool, err error) {
 	return s.out, true, err
 }
 
-// Unseen returns the name of each field that skips its invalid values and that had no
-// valid value since Bind or ResetUnseen, in binding order. A name holds the message of
-// the field too when the Read has more than one. It leaves out a field that no payload
-// has missed.
-func (s *Source) Unseen() []string {
-	var names []string
-	for _, g := range s.groups {
-		if g.skips == nil || !g.skips.missed || g.skips.valid {
-			continue
-		}
-		name := g.skips.name
-		if len(s.reads) > 1 {
-			name += " of " + g.Message
-		}
-		if !slices.Contains(names, name) {
-			names = append(names, name)
-		}
-	}
-	return names
-}
-
-// ResetUnseen forgets which fields had a valid value for Unseen. A task calls it at the
-// start of each run.
-func (s *Source) ResetUnseen() {
-	for _, g := range s.groups {
-		if g.skips != nil {
-			g.skips.missed, g.skips.valid = false, false
-		}
-	}
-}
-
 // isNaN reports whether data, one sample of the data type dt, is a float NaN.
 func isNaN(dt telem.DataType, data []byte) bool {
-	switch dt {
-	case telem.Float64T:
+	if dt == telem.Float64T {
 		return math.IsNaN(math.Float64frombits(telem.ByteOrder.Uint64(data)))
-	case telem.Float32T:
-		return math.IsNaN(
-			float64(math.Float32frombits(telem.ByteOrder.Uint32(data))),
-		)
-	default:
-		return false
 	}
+	return dt == telem.Float32T && math.IsNaN(
+		float64(math.Float32frombits(telem.ByteOrder.Uint32(data))),
+	)
 }

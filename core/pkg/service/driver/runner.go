@@ -11,7 +11,6 @@ package driver
 
 import (
 	"context"
-	"strings"
 	"sync"
 	"uuid"
 
@@ -490,14 +489,9 @@ func (r *Runner) ShowScaling(ctx context.Context, scaler *scale.Scaler) {
 	)
 }
 
-// ShowUnseen names fields, which the task skips and which had no valid value yet, in
-// the status of a task that runs well. No fields clears the text. Any goroutine of a
-// run can call it.
-func (r *Runner) ShowUnseen(ctx context.Context, fields []string) {
-	var note string
-	if len(fields) > 0 {
-		note = "Waiting for the first valid value of " + strings.Join(fields, ", ")
-	}
+// ShowNote sets note, a fact that needs no action, as the description of the status of
+// a task that runs well. An empty note clears it. Any goroutine of a run can call it.
+func (r *Runner) ShowNote(ctx context.Context, note string) {
 	if err := r.status.setNote(ctx, note); err != nil {
 		r.cfg.L.Error("failed to write task status note", zap.Error(err))
 	}

@@ -481,9 +481,9 @@ var _ = Describe("ReadTask", func() {
 		})
 	})
 
-	Describe("Unseen", func() {
-		It("Should name the fields after each read", func(ctx SpecContext) {
-			unseen := make(chan []string, 2)
+	Describe("Note", func() {
+		It("Should show the note after each read", func(ctx SpecContext) {
+			notes := make(chan string, 2)
 			rt := MustSucceed(driver.NewReadTask(driver.ReadTaskConfig{
 				Source: src,
 				DB:     db, Status: statusSvc,
@@ -491,17 +491,16 @@ var _ = Describe("ReadTask", func() {
 				Channel:  channelSvc,
 				Channels: channel.Keys{dataCh.Key()},
 				Task:     t,
-				Unseen:   func() []string { return <-unseen },
+				Note:     func() string { return <-notes },
 			}))
 			DeferCleanup(func(ctx SpecContext) { Expect(rt.Stop(ctx)).To(Succeed()) })
 			StartRun(rt.Run)
 			Expect(rt.Start(ctx, driver.NoCommand)).To(Succeed())
 			description := func() string { return retrieve(ctx).Description }
-			unseen <- []string{"temp"}
+			notes <- "Waiting for a value."
 			src.results <- samples(1)
-			Eventually(description).
-				Should(Equal("Waiting for the first valid value of temp"))
-			unseen <- nil
+			Eventually(description).Should(Equal("Waiting for a value."))
+			notes <- ""
 			src.results <- samples(2)
 			Eventually(description).Should(BeEmpty())
 		})

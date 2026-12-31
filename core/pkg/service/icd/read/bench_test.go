@@ -30,8 +30,10 @@ import (
 // benchSource returns a source of one message with a timestamp field at /ts and n
 // float fields at /f0 to /f(n-1), and a document of it. A stamped source writes the
 // floats to stored channels that /ts stamps. Else each float writes to a virtual
-// channel of its own.
-func benchSource(b *testing.B, n int, stamped bool) (*read.Source, []byte) {
+// channel of its own. The floats skip their invalid values when skipping.
+func benchSource(
+	b *testing.B, n int, stamped, skipping bool,
+) (*read.Source, []byte) {
 	b.Helper()
 	ts := jsonField(
 		"ts", "/ts", icd.TimestampJSONField{TimeFormat: payload.TimeFormatUnixNs},
@@ -49,7 +51,9 @@ func benchSource(b *testing.B, n int, stamped bool) (*read.Source, []byte) {
 		channels[key] = icdv0.Channel{
 			Name: name, DataType: telem.Float64T, Virtual: !stamped,
 		}
-		bindings = append(bindings, bind(f, key))
+		rb := bind(f, key)
+		rb.InvalidSkipped = skipping
+		bindings = append(bindings, rb)
 		fmt.Fprintf(&doc, ",%q:1234.5678", name)
 	}
 	doc.WriteByte('}')
@@ -117,7 +121,7 @@ func BenchmarkSourceDecode(b *testing.B) {
 				layout = "stamped"
 			}
 			b.Run(fmt.Sprintf("%s/fields=%d", layout, n), func(b *testing.B) {
-				s, doc := benchSource(b, n, stamped)
+				s, doc := benchSource(b, n, stamped, false)
 				checkDecode(b, s, doc, n, stamped)
 				b.ReportAllocs()
 				b.SetBytes(int64(len(doc)))
@@ -128,5 +132,28 @@ func BenchmarkSourceDecode(b *testing.B) {
 				}
 			})
 		}
+	}
+}
+
+// BenchmarkSourceDecodeUnseen decodes documents that give no value to any of n fields
+// that skip their invalid values, and gets the note of the fields after each, as a task
+// does.
+func BenchmarkSourceDecodeUnseen(b *testing.B) {
+	for _, n := range []int{1, 10, 100} {
+		b.Run(fmt.Sprintf("fields=%d", n), func(b *testing.B) {
+			s, _ := benchSource(b, n, true, true)
+			u := new(read.Unseen)
+			u.Add(s, "plant/status")
+			doc := []byte(`{"ts":1767323045123456789}`)
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, ok, err := s.Decode(doc); err != nil || !ok {
+					b.Fatalf("decode: ok %t, err %v", ok, err)
+				}
+				if u.Note() == "" {
+					b.Fatal("the note names no field")
+				}
+			}
+		})
 	}
 }
