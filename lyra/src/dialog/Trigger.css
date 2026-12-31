@@ -27,6 +27,13 @@
         .lyra--status-warning
     ):not(.lyra--disabled, .lyra-btn--preview) {
     color: var(--pluto-text-color);
+
+    /* As in an input, the status leaves the border while the field is in use. */
+    &:is(:focus, [aria-expanded="true"]) {
+        --pluto-border-color: var(--pluto-gray-l7);
+        --pluto-hover-border-color: var(--pluto-gray-l8);
+        --pluto-active-border-color: var(--pluto-gray-l8);
+    }
 }
 
 /* A pack rounds the frame, which the trigger fills. */

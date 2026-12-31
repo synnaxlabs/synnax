@@ -16,7 +16,6 @@
 package filter
 
 import (
-	"bytes"
 	"strconv"
 	"strings"
 	"text/template"
@@ -194,11 +193,7 @@ func generateFile(
 	if err != nil {
 		return nil, errors.Wrapf(err, "filter %s", where.QualifiedName)
 	}
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 func buildData(

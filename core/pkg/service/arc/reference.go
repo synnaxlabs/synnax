@@ -186,6 +186,19 @@ func (c heldChannels) reads(a *Arc) []channel.Key {
 
 func (heldChannels) writes(a *Arc) []channel.Key { return a.Base().Writes }
 
+// all returns every channel that an Arc with base b holds: its lists and, in a graph
+// Arc, the channel of each node input.
+func (c heldChannels) all(b Base) []channel.Key {
+	lists := slices.Concat(b.Reads, b.Writes)
+	src, ok := b.Source.Variant.(GraphSource)
+	if !ok {
+		return lists
+	}
+	return c.params().nodeKeys(lists, src.Graph, func(types.Param, channel.Key) bool {
+		return true
+	})
+}
+
 // writeInputs returns the channel of each node input of a graph Arc whose param can
 // write.
 func (c heldChannels) writeInputs(a *Arc) []channel.Key {
@@ -283,7 +296,7 @@ func newChannelReference(
 	targets func(*Arc) []channel.Key,
 	detach func(*Arc, channel.Key),
 	retarget func(context.Context, gorp.Tx, *Arc, map[channel.Key]channel.Key) error,
-) gorp.Reference[Key, *Arc] {
+) *gorp.KeyReference[Key, *Arc, channel.Key] {
 	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Arc, channel.Key]{
 		Name:     name,
 		Table:    string(resource.TypeChannel),
@@ -296,19 +309,34 @@ func newChannelReference(
 	})
 }
 
+// channelReferences are the references from each Arc to the channels it uses.
+type channelReferences struct {
+	reads, writes, writeInputs *gorp.KeyReference[Key, *Arc, channel.Key]
+}
+
+func (r channelReferences) all() []gorp.Reference[Key, *Arc] {
+	return []gorp.Reference[Key, *Arc]{r.reads, r.writes, r.writeInputs}
+}
+
 // newChannelReferences returns the references from each Arc to the channels it uses:
 // reads, its reads list and the graph inputs that only read; writes, its writes list;
 // and write_inputs, the graph inputs that can write. The lists only cache the channels
 // that the text or functions name, so they follow a heal, as the inputs that only read
 // do. write_inputs cannot retarget, so no heal moves the output of a node. params
 // returns the channel params of the flow functions that a graph node can be.
-func newChannelReferences(params func() channelParams) []gorp.Reference[Key, *Arc] {
+func newChannelReferences(params func() channelParams) channelReferences {
 	c := heldChannels{params: params}
 	read, write := channel.DirectionRead.Tag(), channel.DirectionWrite.Tag()
-	return []gorp.Reference[Key, *Arc]{
-		newChannelReference("reads", read, c.reads, c.detach, c.retargetReads),
-		newChannelReference("writes", write, c.writes, c.detach, c.retargetWrites),
-		newChannelReference("write_inputs", write, c.writeInputs, c.detach, nil),
+	return channelReferences{
+		reads: newChannelReference(
+			"reads", read, c.reads, c.detach, c.retargetReads,
+		),
+		writes: newChannelReference(
+			"writes", write, c.writes, c.detach, c.retargetWrites,
+		),
+		writeInputs: newChannelReference(
+			"write_inputs", write, c.writeInputs, c.detach, nil,
+		),
 	}
 }
 

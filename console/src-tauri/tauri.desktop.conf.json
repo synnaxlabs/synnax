@@ -22,6 +22,19 @@
       }
     }
   },
+  "app": {
+    "security": {
+      "capabilities": [
+        "migrated",
+        {
+          "identifier": "login-link",
+          "description": "Reads the login link of Synnax Desktop",
+          "windows": ["*"],
+          "permissions": ["deep-link:default"]
+        }
+      ]
+    }
+  },
   "plugins": {
     "updater": {
       "endpoints": ["https://docs.synnaxlabs.com/releases/desktop/latest.json"]

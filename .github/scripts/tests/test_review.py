@@ -258,6 +258,14 @@ class TestInlineFindings:
         [posted] = gh.written("POST", "pulls/7/reviews")
         assert posted["commit_id"] == "head"
 
+    def test_should_count_a_line_with_a_form_feed_once(self, gh: FakeGH) -> None:
+        patch = "@@ -0,0 +1,2 @@\n+one\f two\n+three"
+        gh.files.append({"filename": "b.go", "patch": patch})
+        found = [finding(path="b.go", line=n, title=f"T{n}") for n in (2, 3)]
+        post(record(*found), target=TARGET, gh=gh)
+        [posted] = gh.written("POST", "pulls/7/reviews")
+        assert [c["line"] for c in posted["comments"]] == [2]
+
     def test_should_post_nothing_on_a_head_a_force_push_dropped(
         self, gh: FakeGH
     ) -> None:

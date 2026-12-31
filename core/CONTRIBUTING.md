@@ -29,8 +29,8 @@ To run the test suite, run the following command from the `core` directory of th
 repository:
 
 ```bash
-go test -v ./...
+go tool ginkgo -r
 ```
 
-This will run every test suite in the server codebase. You can also run a test suite for
-a specific package by running `go test` in the directory of that package.
+This will run every test suite in the Core codebase. You can also run a test suite for a
+specific package by running `go tool ginkgo` in the directory of that package.

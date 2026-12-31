@@ -147,6 +147,8 @@ interface DetailsProps {
 const Details = ({ ruleKey }: DetailsProps): ReactElement | null => {
   const rule = LinePlot.useRule({ ruleKey });
   const axes = LinePlot.useAxes();
+  const axisUnits = LinePlot.useAxesUnits();
+  const units = axisUnits[rule.axis];
   const dispatch = LinePlot.useSingleDispatch();
 
   const handleChangeLabel = (label: string): void =>
@@ -154,12 +156,16 @@ const Details = ({ ruleKey }: DetailsProps): ReactElement | null => {
   const handleChangeUnits = (units: string): void =>
     dispatch(lineplot.setRuleUnits({ key: ruleKey, units }));
   const handleChangePosition = (position: number): void =>
-    dispatch(lineplot.setRulePosition({ key: ruleKey, position }));
+    dispatch([
+      ...LinePlot.pinAxisUnits(rule.axis, units),
+      lineplot.setRulePosition({ key: ruleKey, position }),
+    ]);
   const handleChangeColor = (v?: color.Ref): void =>
     dispatch(lineplot.setRuleColor({ key: ruleKey, color: v }));
   const handleChangeAxis = (axis: lineplot.AxisKey): void => {
     const position = midpoint(axes[axis].bounds);
     dispatch([
+      ...LinePlot.pinAxisUnits(axis, axisUnits[axis]),
       lineplot.setRuleAxis({ key: ruleKey, axis }),
       lineplot.setRulePosition({ key: ruleKey, position }),
     ]);
@@ -175,17 +181,20 @@ const Details = ({ ruleKey }: DetailsProps): ReactElement | null => {
         <Input.Item label="Label" grow>
           <Input.Text onChange={handleChangeLabel} value={rule.label} />
         </Input.Item>
-        <Input.Item label="Units">
-          <Input.Text
-            onChange={handleChangeUnits}
-            value={rule.units}
-            className={CSS.BE("line-plot", "toolbar", "rules-units")}
-          />
-        </Input.Item>
+        {units === "" && (
+          <Input.Item label="Units">
+            <Input.Text
+              onChange={handleChangeUnits}
+              value={rule.units}
+              className={CSS.BE("line-plot", "toolbar", "rules-units")}
+            />
+          </Input.Item>
+        )}
         <Input.Item label="Position">
           <Input.Numeric
             onChange={handleChangePosition}
-            value={Number(rule.position.toFixed(2))}
+            value={Number(LinePlot.Rule.formatPosition(rule.position))}
+            endContent={units === "" ? undefined : units}
             className={CSS.BE("line-plot", "toolbar", "rules-position")}
           />
         </Input.Item>
@@ -226,6 +235,7 @@ export const Rules = (): ReactElement => {
   const key = LinePlot.useKey();
   const axes = LinePlot.useAxes();
   const rules = LinePlot.useRules();
+  const axisUnits = LinePlot.useAxesUnits();
   const selectedRuleKeys = Session.LinePlot.useSelectSelectedRules();
   const dispatchSession = useDispatch();
   const dispatch = LinePlot.useSingleDispatch();
@@ -240,7 +250,10 @@ export const Rules = (): ReactElement => {
     const position = midpoint(axes[axis].bounds);
     const label = `Rule ${rules.length + 1}`;
     const rule = lineplot.ruleZ.parse({ key: ruleKey, label, axis, position });
-    dispatch(lineplot.setRule({ rule }));
+    dispatch([
+      ...LinePlot.pinAxisUnits(axis, axisUnits[axis]),
+      lineplot.setRule({ rule }),
+    ]);
     setSelectedRuleKeys([ruleKey]);
   };
 
