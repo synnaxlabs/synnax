@@ -72,8 +72,8 @@ const (
 )
 
 // WithRuntimeUnits returns a copy of i with only the units that a runtime reads, as
-// types.WithRuntimeUnits does. Two programs that differ only in the other units do the
-// same.
+// types.ParamsWithRuntimeUnits does. Two programs that differ only in the other units
+// do the same.
 func (i IR) WithRuntimeUnits() IR {
 	i.Functions = lo.Map(i.Functions, func(f Function, _ int) Function {
 		f.Inputs = types.ParamsWithRuntimeUnits(f.Inputs)

@@ -83,7 +83,6 @@ UnitChange struct {
     """
     @go output "core/pkg/service/channel"
     @pb omit
-    @py omit
 }
 
 UnitEffect struct {
@@ -106,7 +105,6 @@ UnitEffect struct {
     """
     @go output "core/pkg/service/channel"
     @pb omit
-    @py omit
 }
 
 Name = string {
