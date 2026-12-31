@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -21,6 +22,12 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
+
+func resourcesOf(matches []resource.Match) []resource.Resource {
+	return lo.Map(matches, func(m resource.Match, _ int) resource.Resource {
+		return m.Resource
+	})
+}
 
 var _ = Describe("Service", func() {
 	var (
@@ -139,11 +146,57 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Search", func() {
+		It("Should rank equal names of two types alike, and closer names lower",
+			func(ctx SpecContext) {
+				res := MustSucceed(
+					svc.Search(ctx, db, resource.SearchQuery{Term: "pump"}),
+				)
+				Expect(res).To(HaveLen(4))
+				Expect(res[0].Rank).To(Equal(res[1].Rank))
+				Expect(res[1].Rank).To(BeNumerically("<", res[2].Rank))
+				Expect(res[2].Rank).To(BeNumerically("<", res[3].Rank))
+				Expect(res).To(HaveEach(HaveField("Partial", BeFalse())))
+			},
+		)
+
+		It("Should mark each match that lacks a word of the term partial",
+			func(ctx SpecContext) {
+				res := MustSucceed(svc.Search(ctx, db, resource.SearchQuery{
+					Term: "valve pump",
+				}))
+				Expect(res).ToNot(BeEmpty())
+				Expect(res).To(HaveEach(HaveField("Partial", BeTrue())))
+			},
+		)
+
+		It("Should not mark a match partial that has every word with its description",
+			func(ctx SpecContext) {
+				channels.create(ctx, db, &channelEntry{
+					Key: "4", Name: "PT-1", Description: "pump valve",
+				})
+				res := MustSucceed(svc.Search(ctx, db, resource.SearchQuery{
+					Term: "valve pump",
+				}))
+				Expect(len(res)).To(BeNumerically(">", 1))
+				for _, m := range res {
+					Expect(m.Partial).To(Equal(m.ID != channels.id("4")), m.Name)
+				}
+			},
+		)
+
+		It("Should give no rank for an empty term", func(ctx SpecContext) {
+			res := MustSucceed(svc.Search(ctx, db, resource.SearchQuery{}))
+			Expect(res).ToNot(BeEmpty())
+			Expect(res).To(HaveEach(And(
+				HaveField("Rank", BeZero()), HaveField("Partial", BeFalse()),
+			)))
+		})
+
 		It("Should merge the matches of every type, closest match first",
 			func(ctx SpecContext) {
-				Expect(MustSucceed(svc.Search(ctx, db, resource.SearchQuery{
+				Expect(resourcesOf(MustSucceed(svc.Search(ctx, db, resource.SearchQuery{
 					Term: "pump",
-				}))).To(Equal([]resource.Resource{
+				})))).To(Equal([]resource.Resource{
 					{ID: channels.id("2"), Name: "pump"},
 					{ID: racks.id("1"), Name: "pump"},
 					{ID: channels.id("1"), Name: "pump pressure"},
@@ -153,10 +206,10 @@ var _ = Describe("Service", func() {
 		)
 
 		It("Should search only the given types", func(ctx SpecContext) {
-			Expect(MustSucceed(svc.Search(ctx, db, resource.SearchQuery{
+			Expect(resourcesOf(MustSucceed(svc.Search(ctx, db, resource.SearchQuery{
 				Term:  "pump",
 				Types: []resource.Type{resource.TypeRack},
-			}))).To(Equal([]resource.Resource{
+			})))).To(Equal([]resource.Resource{
 				{ID: racks.id("1"), Name: "pump"},
 				{ID: racks.id("2"), Name: "pump station rack"},
 			}))
@@ -164,10 +217,10 @@ var _ = Describe("Service", func() {
 
 		It("Should keep the closest merged matches within the limit",
 			func(ctx SpecContext) {
-				Expect(MustSucceed(svc.Search(ctx, db, resource.SearchQuery{
+				Expect(resourcesOf(MustSucceed(svc.Search(ctx, db, resource.SearchQuery{
 					Term:  "pump",
 					Limit: 2,
-				}))).To(Equal([]resource.Resource{
+				})))).To(Equal([]resource.Resource{
 					{ID: channels.id("2"), Name: "pump"},
 					{ID: racks.id("1"), Name: "pump"},
 				}))
@@ -176,11 +229,11 @@ var _ = Describe("Service", func() {
 
 		It("Should fill the page with the matches that Except keeps",
 			func(ctx SpecContext) {
-				Expect(MustSucceed(svc.Search(ctx, db, resource.SearchQuery{
+				Expect(resourcesOf(MustSucceed(svc.Search(ctx, db, resource.SearchQuery{
 					Term:   "pump",
 					Limit:  2,
 					Except: func(id resource.ID) bool { return id.Type == resource.TypeRack },
-				}))).To(Equal([]resource.Resource{
+				})))).To(Equal([]resource.Resource{
 					{ID: channels.id("2"), Name: "pump"},
 					{ID: channels.id("1"), Name: "pump pressure"},
 				}))
@@ -190,7 +243,11 @@ var _ = Describe("Service", func() {
 		Describe("Empty term", func() {
 			It("Should list the resources of every type in order of type",
 				func(ctx SpecContext) {
-					Expect(MustSucceed(svc.Search(ctx, db, resource.SearchQuery{}))).
+					Expect(
+						resourcesOf(
+							MustSucceed(svc.Search(ctx, db, resource.SearchQuery{})),
+						),
+					).
 						To(Equal([]resource.Resource{
 							{ID: channels.id("1"), Name: "pump pressure"},
 							{ID: channels.id("2"), Name: "pump"},
@@ -202,18 +259,18 @@ var _ = Describe("Service", func() {
 			)
 
 			It("Should list only the given types", func(ctx SpecContext) {
-				Expect(MustSucceed(svc.Search(ctx, db, resource.SearchQuery{
+				Expect(resourcesOf(MustSucceed(svc.Search(ctx, db, resource.SearchQuery{
 					Types: []resource.Type{resource.TypeRack},
-				}))).To(Equal([]resource.Resource{
+				})))).To(Equal([]resource.Resource{
 					{ID: racks.id("1"), Name: "pump"},
 					{ID: racks.id("2"), Name: "pump station rack"},
 				}))
 			})
 
 			It("Should fill the limit across types", func(ctx SpecContext) {
-				Expect(MustSucceed(svc.Search(ctx, db, resource.SearchQuery{
+				Expect(resourcesOf(MustSucceed(svc.Search(ctx, db, resource.SearchQuery{
 					Limit: 4,
-				}))).To(Equal([]resource.Resource{
+				})))).To(Equal([]resource.Resource{
 					{ID: channels.id("1"), Name: "pump pressure"},
 					{ID: channels.id("2"), Name: "pump"},
 					{ID: channels.id("3"), Name: "valve"},
@@ -223,10 +280,14 @@ var _ = Describe("Service", func() {
 
 			It("Should fill the page with the resources that Except keeps",
 				func(ctx SpecContext) {
-					Expect(MustSucceed(svc.Search(ctx, db, resource.SearchQuery{
-						Limit:  3,
-						Except: func(id resource.ID) bool { return id == channels.id("2") },
-					}))).To(Equal([]resource.Resource{
+					Expect(
+						resourcesOf(
+							MustSucceed(svc.Search(ctx, db, resource.SearchQuery{
+								Limit:  3,
+								Except: func(id resource.ID) bool { return id == channels.id("2") },
+							})),
+						),
+					).To(Equal([]resource.Resource{
 						{ID: channels.id("1"), Name: "pump pressure"},
 						{ID: channels.id("3"), Name: "valve"},
 						{ID: racks.id("1"), Name: "pump"},
@@ -239,9 +300,13 @@ var _ = Describe("Service", func() {
 					tx := db.OpenTx()
 					defer func() { Expect(tx.Close()).To(Succeed()) }()
 					racks.create(ctx, tx, &rackEntry{Key: "3", Name: "staged"})
-					Expect(MustSucceed(svc.Search(ctx, tx, resource.SearchQuery{
-						Types: []resource.Type{resource.TypeRack},
-					}))).To(ContainElement(resource.Resource{
+					Expect(
+						resourcesOf(
+							MustSucceed(svc.Search(ctx, tx, resource.SearchQuery{
+								Types: []resource.Type{resource.TypeRack},
+							})),
+						),
+					).To(ContainElement(resource.Resource{
 						ID:   racks.id("3"),
 						Name: "staged",
 					}))
@@ -254,9 +319,9 @@ var _ = Describe("Service", func() {
 				tx := db.OpenTx()
 				defer func() { Expect(tx.Close()).To(Succeed()) }()
 				channels.create(ctx, tx, &channelEntry{Key: "4", Name: "staged"})
-				Expect(MustSucceed(svc.Search(ctx, tx, resource.SearchQuery{
+				Expect(resourcesOf(MustSucceed(svc.Search(ctx, tx, resource.SearchQuery{
 					Term: "staged",
-				}))).To(Equal([]resource.Resource{
+				})))).To(Equal([]resource.Resource{
 					{ID: channels.id("4"), Name: "staged"},
 				}))
 			},
@@ -320,7 +385,10 @@ var _ = Describe("Service", func() {
 		It("Should retrieve and search resources through a snapshot", func(
 			ctx SpecContext,
 		) {
-			var retrieved, found []resource.Resource
+			var (
+				retrieved []resource.Resource
+				found     []resource.Match
+			)
 			Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
 				if retrieved, err = svc.Retrieve(
 					ctx,
@@ -339,7 +407,7 @@ var _ = Describe("Service", func() {
 			Expect(retrieved).To(Equal([]resource.Resource{
 				{ID: racks.id("1"), Name: "pump"},
 			}))
-			Expect(found).To(Equal([]resource.Resource{
+			Expect(resourcesOf(found)).To(Equal([]resource.Resource{
 				{ID: racks.id("1"), Name: "pump"},
 				{ID: racks.id("2"), Name: "pump station rack"},
 			}))

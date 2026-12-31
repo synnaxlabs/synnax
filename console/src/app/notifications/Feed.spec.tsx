@@ -379,6 +379,48 @@ describe("Notifications.useForward", () => {
     expect(screen.queryByText(info)).toBeNull();
   });
 
+  it("should notify one outage of a link once, however its reason changes", async () => {
+    const { key } = await createWaitingLink(client, uniqueName("Central"));
+    const message = uniqueName("Not connected");
+    const report = async (
+      variant: "warning" | "error" | "success",
+      description: string,
+      text: string = message,
+    ): Promise<void> => {
+      await client.statuses.set({
+        owner: link.resourceID(key),
+        name: "Central",
+        variant,
+        message: text,
+        description,
+        time: TimeStamp.now(),
+      });
+      await settleWrites(client);
+    };
+    const advance = (span: TimeSpan): void =>
+      act(() => void vi.advanceTimersByTime(span.milliseconds));
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "Date", "Temporal"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    await report("warning", "The connection was lost.");
+    advance(TimeSpan.seconds(5));
+    expect(await screen.findByText(message)).toBeTruthy();
+    advance(TimeSpan.seconds(7));
+    await report("warning", "Nothing answers.");
+    expect(screen.queryByText(message)).toBeNull();
+    await report("error", "Nothing answers.");
+    expect(screen.getByText(message)).toBeTruthy();
+    advance(TimeSpan.seconds(7));
+    await report("success", "");
+    await report("error", "Nothing answers.");
+    expect(screen.getByText(message)).toBeTruthy();
+    const changed = uniqueName("Needs an update");
+    await report("error", "Nothing answers.", changed);
+    expect(screen.getByText(changed)).toBeTruthy();
+  });
+
   it.each([
     ["channels", CoreLink.Task.PROGRESS_KEY_PREFIX],
     ["ranges", CoreLink.Task.RANGES_PROGRESS_KEY_PREFIX],
@@ -401,6 +443,39 @@ describe("Notifications.useForward", () => {
       await settleWrites(client);
       expect(screen.queryByText(progress)).toBeNull();
       expect(await screen.findByText(await write("error"))).toBeTruthy();
+    },
+  );
+
+  it.each([
+    ["channels", CoreLink.Task.PROGRESS_KEY_PREFIX],
+    ["ranges", CoreLink.Task.RANGES_PROGRESS_KEY_PREFIX],
+  ])(
+    "should notify a failed copy of %s again when only its reason changes",
+    async (_, prefix) => {
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout", "Date", "Temporal"],
+        shouldAdvanceTime: true,
+      });
+      await renderForward();
+      const key = `${prefix}${uniqueName("core")}`;
+      const message = uniqueName("Copy failed");
+      const report = async (description: string): Promise<void> => {
+        await client.statuses.set({
+          key,
+          name: "",
+          variant: "error",
+          message,
+          description,
+          time: TimeStamp.now(),
+        });
+        await settleWrites(client);
+      };
+      await report("The disk is full.");
+      expect(screen.getByText(message)).toBeTruthy();
+      act(() => void vi.advanceTimersByTime(TimeSpan.seconds(7).milliseconds));
+      expect(screen.queryByText(message)).toBeNull();
+      await report("The channel is deleted.");
+      expect(screen.getByText(message)).toBeTruthy();
     },
   );
 

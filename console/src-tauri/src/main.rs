@@ -26,7 +26,6 @@ mod supervisor;
 #[cfg(not(feature = "desktop"))]
 mod updater;
 
-#[cfg(not(feature = "desktop"))]
 use desktop::certificate;
 use desktop::{background::Background, crypto, fips, tls_proxy};
 use tauri::{Manager, State};
@@ -76,6 +75,7 @@ fn main() {
         keychain::keychain_delete,
         #[cfg(target_os = "macos")]
         mouse::mouse_release,
+        core_certificate,
         oidc::oidc_secrets,
         oidc::oidc_listen,
         oidc::oidc_wait,
@@ -202,7 +202,6 @@ fn main() {
 
 /// Returns what the certificate of the Core at the address means for a connection to it.
 /// `accepted` is the SHA-256 of the CA that a person accepted for the Core.
-#[cfg(not(feature = "desktop"))]
 #[tauri::command]
 async fn core_certificate(
     host: String,
