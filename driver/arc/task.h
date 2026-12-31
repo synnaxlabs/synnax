@@ -322,9 +322,9 @@ class Task final : public task::Task {
     /// @brief the keys of the channels that carry the changes that can change the
     /// calculations.
     struct Signals {
-        synnax::channel::Key channel_set = 0;
-        synnax::channel::Key channel_delete = 0;
-        synnax::channel::Key calculation_set = 0;
+        synnax::channel::Channel channel_set;
+        synnax::channel::Channel channel_delete;
+        synnax::channel::Channel calculation_set;
     };
     class Reloader;
     /// @brief loads the calculations again when they change.
@@ -920,16 +920,20 @@ class Task final : public task::Task {
                         return true;
                 return false;
             };
-            for (const auto [key, series]: frame)
-                if (key == signals.channel_delete) {
+            for (const auto [key, series]: frame) {
+                const auto carries = [&](const synnax::channel::Channel &ch) {
+                    return key == ch.key && task::holds_type_of(ch, series);
+                };
+                if (carries(signals.channel_delete)) {
                     for (const auto k: series.values<synnax::channel::Key>())
                         if (this->watched.contains(k)) return true;
-                } else if (key == signals.channel_set) {
+                } else if (carries(signals.channel_set)) {
                     if (sets_watched(series, "key")) return true;
                 } else if (
-                    key == signals.calculation_set && sets_watched(series, "output")
+                    carries(signals.calculation_set) && sets_watched(series, "output")
                 )
                     return true;
+            }
             return false;
         }
     };
@@ -942,7 +946,7 @@ class Task final : public task::Task {
         Signals signals;
 
     public:
-        Watch(Task &task, const Signals &signals): task(task), signals(signals) {}
+        Watch(Task &task, Signals signals): task(task), signals(std::move(signals)) {}
 
         x::errors::Error write(x::telem::Frame &frame) override {
             if (this->task.reloader->changes(frame, this->signals))
@@ -1386,11 +1390,11 @@ public:
             Signals signals;
             for (const auto &ch: channels)
                 if (ch.name == synnax::channel::SET_CHANNEL)
-                    signals.channel_set = ch.key;
+                    signals.channel_set = ch;
                 else if (ch.name == synnax::channel::DELETE_CHANNEL)
-                    signals.channel_delete = ch.key;
+                    signals.channel_delete = ch;
                 else if (ch.name == synnax::arc::CALCULATION_SET_CHANNEL)
-                    signals.calculation_set = ch.key;
+                    signals.calculation_set = ch;
             if (!watch_factory)
                 watch_factory = std::make_shared<pipeline::SynnaxStreamerFactory>(
                     ctx->client
@@ -1411,9 +1415,9 @@ public:
                 synnax::framer::StreamerConfig{
                     .channels =
                         {
-                            signals.channel_set,
-                            signals.channel_delete,
-                            signals.calculation_set,
+                            signals.channel_set.key,
+                            signals.channel_delete.key,
+                            signals.calculation_set.key,
                         }
                 },
                 std::make_unique<Watch>(*task, signals),

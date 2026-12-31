@@ -51,6 +51,7 @@ backplane
 backticked
 badc
 basex
+bazelbuild
 bazelignore
 bazelrc
 bazelversion
@@ -114,8 +115,10 @@ coldflow
 collab
 colorpb
 colorv
+confdef
 configdc
 configmarker
+confold
 copyrightignore
 coredumpctl
 coverprofile
@@ -228,6 +231,7 @@ frametimes
 freighterctx
 freighterctxkeep
 freightfluence
+freqs
 fromdate
 fset
 fspath
@@ -293,6 +297,7 @@ headerless
 historizing
 historyless
 hitl
+hkcu
 hklm
 hookkv
 hostedtoolcache
@@ -308,8 +313,11 @@ httpapi
 httprequest
 icds
 icdv
+iconset
+iconutil
 idents
 iepe
+imagebuilder
 imager
 imds
 imex
@@ -320,6 +328,7 @@ infof
 ingesters
 ingestionconfigsv
 ingestv
+insertmacro
 interleavings
 interner
 ioav
@@ -370,6 +379,7 @@ linkobj
 linkopt
 linkopts
 linspace
+linuxmint
 ljme
 llms
 llvmpipe
@@ -379,8 +389,10 @@ localsubnet
 logix
 logtext
 lookback
+lproj
 lreal
 lsan
+lsappinfo
 luks
 lumpur
 lvclass
@@ -419,6 +431,7 @@ modicon
 monostate
 mosquitto
 mqtts
+msiexec
 mstcpip
 multiedit
 multiplexor
@@ -432,6 +445,7 @@ navigations
 nbirth
 ncmd
 ndeath
+needrestart
 neondatabase
 nestif
 nethttp
@@ -460,8 +474,11 @@ nodrag
 nohup
 nolint
 nolintnextline
+nologo
 nonroot
+noownercopy
 norecursedirs
+norestart
 noservice
 nosniff
 nosystem
@@ -470,6 +487,7 @@ npcap
 nport
 nprocessors
 nptdms
+nrconf
 nrse
 nsis
 ntdll
@@ -494,6 +512,7 @@ opfs
 opkg
 oracleparser
 orientable
+osascript
 ossl
 overlayable
 overrange
@@ -646,6 +665,7 @@ simdaq
 sizekind
 sizeversions
 skia
+sntp
 socketcan
 soem
 sparkline
@@ -665,6 +685,7 @@ statusv
 steinhart
 stljoin
 stlop
+stlseries
 stlstrings
 storer
 straightenable
@@ -717,6 +738,7 @@ testonly
 testpackage
 testpass
 testpaths
+testuser
 testutil
 testuuidentry
 textutil
@@ -834,6 +856,7 @@ webglcontextlost
 webglcontextrestored
 wght
 windir
+winres
 wita
 withcount
 withresolvers

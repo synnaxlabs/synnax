@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/throttle"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -48,6 +49,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	User *user.Service
+	// Throttle holds the answers of repeated failed password logins.
+	//
+	// [REQUIRED]
+	Throttle *throttle.Throttle
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -58,6 +63,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Auth = override.Nil(c.Auth, other.Auth)
 	c.Password = override.Nil(c.Password, other.Password)
 	c.User = override.Nil(c.User, other.User)
+	c.Throttle = override.Nil(c.Throttle, other.Throttle)
 	return c
 }
 
@@ -68,6 +74,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("auth", c.Auth)
 	v.NotNil("password", c.Password)
 	v.NotNil("user", c.User)
+	v.NotNil("throttle", c.Throttle)
 	return v.Error()
 }
 
@@ -77,6 +84,7 @@ type Service struct {
 	auth     *auth.Service
 	password *password.Service
 	user     *user.Service
+	throttle *throttle.Throttle
 }
 
 // NewService opens a new session API service.
@@ -90,6 +98,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		auth:     cfg.Auth,
 		password: cfg.Password,
 		user:     cfg.User,
+		throttle: cfg.Throttle,
 	}, nil
 }
 
@@ -127,12 +136,26 @@ type CreateResponse struct {
 
 // Create logs the subject in with the proof in req and returns the session, its token,
 // and the user record when the subject is a user. With req.Cookie set, the token goes
-// to the transport through [apiauth.SessionCookieParam] and the body carries none.
+// to the transport through [apiauth.SessionCookieParam] and the body carries none. The
+// answer to a wrong password waits as [throttle.Throttle] does.
 func (s *Service) Create(
 	ctx context.Context,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	session, tk, err := s.auth.LogIn(ctx, req.Proof)
+	var (
+		session auth.Session
+		tk      string
+	)
+	logIn := func() (err error) {
+		session, tk, err = s.auth.LogIn(ctx, req.Proof)
+		return err
+	}
+	var err error
+	if p, ok := req.Proof.Variant.(auth.PasswordProof); ok {
+		err = s.throttle.Check(freighter.MDFromContext(ctx), p.Username, logIn)
+	} else {
+		err = logIn()
+	}
 	if err != nil {
 		return CreateResponse{}, err
 	}
@@ -254,18 +277,28 @@ type DeleteRequest struct {
 	Keys []auth.SessionKey `json:"keys"`
 }
 
-// Delete ends the given sessions. Unknown keys are ignored. Ending the caller's own
-// session asks the transport to clear its cookie, if it set one.
+// Delete ends the given sessions. Unknown keys are ignored. A client of another session
+// learns that it was revoked. Ending the caller's own session is a logout, and asks the
+// transport to clear its cookie, if it set one.
 func (s *Service) Delete(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DeleteRequest,
 ) (struct{}, error) {
-	if lo.Contains(req.Keys, apiauth.GetSession(ctx).Key) {
+	w := s.auth.NewWriter(tx)
+	own := apiauth.GetSession(ctx).Key
+	if lo.Contains(req.Keys, own) {
 		freighter.MDFromContext(ctx).Set(
 			apiauth.SessionCookieParam,
 			apiauth.SessionCookie{},
 		)
+		if err := w.Delete(ctx, own); err != nil {
+			return struct{}{}, err
+		}
 	}
-	return struct{}{}, s.auth.NewWriter(tx).Delete(ctx, req.Keys...)
+	return struct{}{}, w.Revoke(
+		ctx,
+		auth.EndReasonRevoked,
+		lo.Without(req.Keys, own)...,
+	)
 }

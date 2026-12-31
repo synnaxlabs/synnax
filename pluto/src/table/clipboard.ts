@@ -20,9 +20,12 @@ import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { csv, runtime, type xy } from "@synnaxlabs/x";
 import type { ClipboardEvent, ClipboardEventHandler, RefObject } from "react";
 
+import { Clipboard } from "@/clipboard";
 import { Synnax } from "@/synnax";
 import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
+import { useSingleDispatch } from "@/table/dispatch";
+import { lookOf } from "@/table/format";
 import { growTo } from "@/table/insert";
 import { findCellPosition, layoutOf } from "@/table/layout";
 import { Merge } from "@/table/merge";
@@ -32,10 +35,7 @@ import { useRead } from "@/table/queries";
 import { Scope } from "@/table/scope";
 import { Text } from "@/text";
 
-// The "web " prefix is required: Chrome silently drops custom MIME types from
-// the clipboard without it.
-const MIME_PREFIX = "web application/synnax-";
-const MIME = `${MIME_PREFIX}table+json`;
+const MIME = `${Clipboard.MIME_PREFIX}table+json`;
 const VERSION = 3;
 const TEXT = "text/plain";
 
@@ -120,7 +120,7 @@ const useClipboardBase = ({
   container,
 }: UseClipboardParams): UseClipboardReturn => {
   const client = Synnax.use();
-  const dispatch = Merge.useDispatch({ key });
+  const dispatch = useSingleDispatch({ key });
   const selectedRef = useSyncedRef(selected);
   const getTable = useRead({ key });
   const pasteText = Paste.useText({ key, confirmLosses, chooseList, onPaste });
@@ -155,11 +155,18 @@ const useClipboardBase = ({
     for (const cellKey of selectedRef.current) {
       const p = findCellPosition(rows, cellKey);
       if (p == null) continue;
-      const { config, fillColor, align } = t.rows[p.y].cells[p.x];
+      const cell = t.rows[p.y].cells[p.x];
       const borders = shown.get(cellKey) ?? {};
       const merge = held.get(cellKey)?.mark;
       keys.push(cellKey);
-      copied.push({ row: p.y, col: p.x, config, fillColor, align, borders, merge });
+      copied.push({
+        row: p.y,
+        col: p.x,
+        config: cell.config,
+        ...lookOf(cell),
+        borders,
+        merge,
+      });
     }
     if (copied.length === 0) return [];
     const minRow = Math.min(...copied.map(({ row }) => row));
@@ -206,7 +213,8 @@ const useClipboardBase = ({
     const raw = e.clipboardData.getData(MIME);
     if (raw === "") {
       // The text of a copied schematic only describes it.
-      if (e.clipboardData.types.some((type) => type.startsWith(MIME_PREFIX))) return;
+      if (e.clipboardData.types.some((type) => type.startsWith(Clipboard.MIME_PREFIX)))
+        return;
       const text = e.clipboardData.getData(TEXT);
       if (text === "") return;
       e.preventDefault();
@@ -239,7 +247,7 @@ const useClipboardBase = ({
     );
     const merges = Merge.mergesOf(grown);
     const copies = at.flatMap(({ x, y, cell }, i): Copy[] => {
-      const { config, fillColor, align, borders } = cell;
+      const { config, borders } = cell;
       const { minWidth = 0 } = Cell.REGISTRY[config.variant];
       const linesAt = (place: xy.XY): table.Borders => ({
         ...outerLinesOf(grown, place),
@@ -249,8 +257,7 @@ const useClipboardBase = ({
         x,
         y,
         config,
-        fillColor,
-        align,
+        ...lookOf(cell),
         borders: linesAt({ x, y }),
         merge: marks[i],
         width: config.variant === targets[i].config.variant ? 0 : minWidth,

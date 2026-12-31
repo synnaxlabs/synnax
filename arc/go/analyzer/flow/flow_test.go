@@ -4385,3 +4385,34 @@ x => press(target=1) -> {
 } => press(target=1)`, protocol.Position{Line: 3, Character: 0}),
 	)
 })
+
+var _ = Describe("Series triggers", func() {
+	DescribeTable("Should refuse a trigger that does not take the value of the edge",
+		func(bCtx SpecContext, chain, message string) {
+			ctx := analyzeProgram(bCtx, `
+func pair() {v f64} series f64 { return [v, v] }
+func scale() {v f64} f64 { return v * 2.0 }
+func peak() {s series f64} f64 { return s[0] }
+func ints() {s series i32} i32 { return s[0] }
+func ms() {v f64} series f64 ms { return [1ms] }
+func secs() {s series f64 s} i64 { return len(s) }
+x -> `+chain, NewRoot(nil, symbol.Symbol{
+				Name: "x",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F64()),
+				ID:   1,
+			}))
+			Expect(ctx.Diagnostics.String()).To(ContainSubstring(message))
+		},
+		Entry("a function that takes one item", "pair() -> scale()",
+			"upstream value type series f64 does not match func 'scale' trigger "+
+				"parameter 'v' type f64\n  note: the function gets the whole series"),
+		Entry("a scalar for a function that takes a series", "peak()",
+			"upstream value type f64 does not match func 'peak' trigger parameter "+
+				"'s' type series f64\n  note: the edge gives one value at a time"),
+		Entry("another element type", "pair() -> ints()",
+			"upstream value type series f64 does not match func 'ints'"),
+		Entry("another unit", "ms() -> secs()",
+			"upstream value type series f64 ms does not match func 'secs'"),
+	)
+})

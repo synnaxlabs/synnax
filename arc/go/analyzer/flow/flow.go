@@ -466,16 +466,28 @@ func consultTrigger[T antlr.ParserRuleContext](
 			))
 			return
 		}
+		mismatch := codes.TypeMismatch.Atf(
+			ctx.AST,
+			"upstream value type %s does not match func '%s' trigger parameter '%s' type %s",
+			upstreamType,
+			name,
+			target,
+			targetParam.Type,
+		)
+		// A constraint lets a number take a series, as in `s + 1`, so it cannot reject
+		// a series for a generic parameter.
+		if gives := upstreamType.Kind == types.KindSeries; upstreamType.IsValid() &&
+			gives != (targetParam.Type.Kind == types.KindSeries) {
+			note := "the edge gives one value at a time, not a series"
+			if gives {
+				note = "the function gets the whole series, not one item at a time"
+			}
+			ctx.Diagnostics.Add(mismatch.WithNote(note))
+			return
+		}
 		if err := atypes.Check(ctx.Constraints, targetParam.Type, upstreamType, ctx.AST,
 			"upstream connection to func '"+name+"'"); err != nil {
-			d := codes.TypeMismatch.Atf(
-				ctx.AST,
-				"upstream value type %s does not match func '%s' trigger parameter '%s' type %s",
-				upstreamType,
-				name,
-				target,
-				targetParam.Type,
-			)
+			d := mismatch
 			var hinted diagnostics.HintProvider
 			if errors.As(err, &hinted) && hinted.GetHint() != "" {
 				d.Notes = append(
@@ -697,13 +709,16 @@ func checkFlowSink(
 	if converts {
 		check = atypes.CheckConverted
 	}
-	if err := check(
+	err := check(
 		ctx.Constraints,
 		expected,
 		actual,
 		ctx.AST,
 		"flow to channel sink",
-	); err != nil {
+	)
+	// The type of an untyped variable is a constraint, and a constraint takes a series.
+	isSeries := srcType.Kind == types.KindSeries
+	if err != nil || isSeries != (chanValueType.Kind == types.KindSeries) {
 		ctx.Diagnostics.Add(
 			codes.TypeMismatch.Atf(
 				ctx.AST,

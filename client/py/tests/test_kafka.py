@@ -23,7 +23,7 @@ from x.strings import random_name
 @pytest.fixture
 def kafka_cluster(client: sy.Synnax) -> Iterator[sy.kafka.cluster.Cluster]:
     """Creates a Kafka cluster on the embedded rack that runs Kafka."""
-    rack = client.racks.retrieve(embedded=True, integrations="kafka", one=True)
+    rack = client.racks.retrieve_embedded("kafka")
     cluster = client.kafka.clusters.create(
         sy.kafka.cluster.Cluster(
             rack=rack.key,
