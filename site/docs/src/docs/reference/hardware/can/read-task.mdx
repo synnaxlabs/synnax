@@ -470,7 +470,7 @@ Entry settings:
 
 <Problem.List>
 
-<Problem.Item message={"message <name> of ICD <icd> has no CAN identifier"}>
+<Problem.Item message={"Message <name> of ICD <icd> has no CAN identifier"}>
 <Problem.Cause>
 
 The task cannot match frames to a message with no CAN ID.
@@ -485,7 +485,7 @@ Open the message in the ICD editor, set its **Identifier** to **CAN**, and enter
 
 <Problem.Item
   message={
-    "message <a> of ICD <icd> matches the same CAN ID 0x<id> as message <b> of ICD <icd>, so the task cannot tell their frames apart"
+    "Message <a> of ICD <icd> matches the same CAN ID 0x<id> as message <b> of ICD <icd>, so the task cannot tell their frames apart"
   }
 >
 <Problem.Cause>
@@ -502,7 +502,7 @@ Disable one of the entries, or change the ID or mask of one message.
 
 <Problem.Item
   message={
-    "message <name> of ICD <icd> is a CAN FD frame, but CAN bus <bus> has no CAN FD"
+    "Message <name> of ICD <icd> is a CAN FD frame, but CAN bus <bus> has no CAN FD"
   }
 >
 <Problem.Cause>
@@ -538,9 +538,9 @@ Turn off **Listen-only** on the bus, or remove the requests of the entry.
 
 <Problem.Item
   message={[
-    "message <name> of ICD <icd> is a J1939 message, but a CAN read task sends only requests of one frame",
-    "message <name> of ICD <icd> holds <n> bytes, but a classic CAN frame holds at most 8",
-    "message <name> of ICD <icd> has CAN ID 0x<id>, but a standard ID is at most 0x7FF",
+    "Message <name> of ICD <icd> is a J1939 message, but a CAN read task sends only requests of one frame",
+    "Message <name> of ICD <icd> holds <n> bytes, but a classic CAN frame holds at most 8",
+    "Message <name> of ICD <icd> has CAN ID 0x<id>, but a standard ID is at most 0x7FF",
   ]}
 >
 <Problem.Cause>

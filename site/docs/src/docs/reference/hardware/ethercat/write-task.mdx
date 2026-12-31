@@ -338,7 +338,7 @@ find the entry by its name.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["Data type ... does not fit entry ...", "data type ... is ... but entry ... holds ..."]}>
+<Problem.Item message={["Data type ... does not fit entry ...", "Data type ... is ... but entry ... holds ..."]}>
 <Problem.Cause>
 
 The data type of the channel has a different size from the entry. The Console shows the
@@ -352,7 +352,7 @@ Select a number type of the same size, such as `uint8` for a 1-bit output.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"data type float32 needs a 32 bit entry, but entry ... holds ... bits. Pick an integer type."}>
+<Problem.Item message={"Data type float32 needs a 32 bit entry, but entry ... holds ... bits. Pick an integer type."}>
 <Problem.Cause>
 
 A float data type is on an output entry with fewer bits than the type.
@@ -365,7 +365,7 @@ Select an integer type of the same size as the entry.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"stop value ... does not fit entry ... on module .... Pick ..."}>
+<Problem.Item message={"Stop value ... does not fit entry ... on module .... Pick ..."}>
 <Problem.Cause>
 
 The **Stop value** of a channel is out of range for its entry, or it is not a whole
@@ -379,7 +379,7 @@ Set a **Stop value** in the range that the message gives.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["More than one channel uses entry ...", "another channel already uses entry ..."]}>
+<Problem.Item message={["More than one channel uses entry ...", "Another channel already uses entry ..."]}>
 <Problem.Cause>
 
 Two channels of the task use the same entry.

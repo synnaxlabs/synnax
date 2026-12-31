@@ -356,8 +356,8 @@ Add the entries to that task, or delete one of the tasks.
 
 <Problem.Item
   message={[
-    "messages <a> and <b> have different formats",
-    "message <name> is read twice",
+    "Messages <a> and <b> have different formats",
+    "Message <name> is read twice",
   ]}
 >
 <Problem.Cause>
@@ -373,7 +373,7 @@ Read messages of one format in each task, and read each message once.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"the framing of ICD <name> cannot hold the start request of the entry that reads message \"<message>\": <reason>"}>
+<Problem.Item message={"The framing of ICD <name> cannot hold the start request of the entry that reads message \"<message>\": <reason>"}>
 <Problem.Cause>
 
 The start request of an entry does not fit the framing of its ICD, such as a request
@@ -387,7 +387,7 @@ Change the start request so that it [fits the framing](#send-requests).
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"the framing of ICD <name> cannot hold the request of the entry that reads message \"<message>\": <reason>"}>
+<Problem.Item message={"The framing of ICD <name> cannot hold the request of the entry that reads message \"<message>\": <reason>"}>
 <Problem.Cause>
 
 A request of an entry does not fit the framing of its ICD, such as a request that is not
@@ -403,9 +403,9 @@ Change the bytes of the request so that they [fit the framing](#send-requests).
 
 <Problem.Item
   message={[
-    "messages <a> and <b> both have no <rule>, and no request names <a> as its reply",
-    "replies <a> and <b> of message <name> both have no <rule>, so the task cannot tell them apart",
-    "messages <a> and <b> both have no <rule>",
+    "Messages <a> and <b> both have no <rule>, and no request names <a> as its reply",
+    "Replies <a> and <b> of message <name> both have no <rule>, so the task cannot tell them apart",
+    "Messages <a> and <b> both have no <rule>",
   ]}
 >
 <Problem.Cause>
@@ -425,8 +425,8 @@ reply of its own request.
 
 <Problem.Item
   message={[
-    "message <name>: field <field> needs a value or a default",
-    "field <field> of a request takes a value, not a channel",
+    "Message <name>: field <field> needs a value or a default",
+    "Field <field> of a request takes a value, not a channel",
   ]}
 >
 <Problem.Cause>
