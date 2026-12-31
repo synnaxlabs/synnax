@@ -100,8 +100,17 @@
     padding: 1.5rem;
 }
 
+/* The text of the input starts where the other values of the section do. */
+.console-channel-overview__unit input {
+    padding-left: calc(2rem - var(--pluto-border-width));
+}
+
 .console-channel-overview__note {
     padding: 0.5rem 2rem 1rem;
+}
+
+.console-channel-overview__effects {
+    padding: 0 2rem 1rem;
 }
 
 .console-channel-overview__confirm {

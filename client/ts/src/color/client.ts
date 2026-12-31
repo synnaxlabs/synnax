@@ -95,6 +95,10 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
       name: "named colors",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
+      inline: ({ light, project }) => ({
+        value: { type: "fixed", value: light },
+        project,
+      }),
     });
     // Every write to a named color reaches the client as actions.
     const dispatcher = new actions.Controller<Key, Named, Action>({
@@ -103,7 +107,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
       ...actions.cacheHooks(cache),
       send: actions.sender(unary, "/color/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
-      encode,
+      encode: actions.createEncodeAll(reduceAll, encode),
       createOf,
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));

@@ -9,9 +9,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Sparkplug B is a specification on top of MQTT that SCADA systems and industrial gateways
@@ -46,8 +46,8 @@ The IDs cannot hold `/`, `+`, or `#`.
 
 The **Sparkplug B** settings of the broker control the host application:
 
-- **Sparkplug mode** -> **Passive**, the default, makes Synnax a host that publishes
-  nothing. **Primary host** with a **Host ID** makes Synnax publish the retained message
+- **Role** -> **Passive**, the default, makes Synnax a host that publishes nothing.
+  **Primary host** with a **Host ID** makes Synnax publish the retained message
   `spBv1.0/STATE/<host_id>`. It says that Synnax is online while the Core has a
   connection to the broker.
 - **Groups** -> the group IDs that the **Add data** dialog searches. Separate them with
@@ -96,14 +96,15 @@ virtual channel, store nothing, so they drop historical values with no warning.
 5. Click **Add** _N_ **tags**.
 6. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates a channel for each tag.
+The Core creates a channel for each tag.
 
 <Video id="hardware/mqtt/sparkplug-read" label="Read Sparkplug B tags into channels" />
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create a channel for each tag first.
+When you configure the task, the Core creates each channel that a tag leaves out. To
+choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -132,7 +133,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create a channel for each tag first.
+When you configure the task, the Core creates each channel that a tag leaves out. To
+choose the name of a channel, create it first.
 
 ```typescript
 import { mqtt } from "@synnaxlabs/client";
@@ -189,7 +191,7 @@ with no reply. To confirm a command, read the tag back with a read task.
    edge node declares.
 5. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates a command channel for each tag.
+The Core creates a command channel for each tag.
 
   </Fragment>
   <Fragment slot="python">
@@ -365,25 +367,24 @@ higher authority on the channel keeps control, so the command is dropped with a 
 
 A tag in a read task has these settings:
 
-| Field       | Default     | Notes                                                                                                |
-| ----------- | ----------- | ---------------------------------------------------------------------------------------------------- |
-| `group`     |             | See [identify a tag](#identify-a-tag).                                                               |
-| `edge_node` |             | See [identify a tag](#identify-a-tag).                                                               |
-| `device`    | `""`        | Empty for a tag of the edge node.                                                                    |
-| `tag`       |             | The name of the tag.                                                                                 |
-| `channel`   |             | The channel that records the value.                                                                  |
-| `data_type` | `"float64"` | The data type of the channel.                                                                        |
-| `scale`     |             | The key of a [scale](/reference/hardware/scales) for a number tag. Absent writes the value as it is. |
-| `raw`       |             | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.          |
+| Field       | Default | Notes                                                                                                |
+| ----------- | ------- | ---------------------------------------------------------------------------------------------------- |
+| `group`     |         | See [identify a tag](#identify-a-tag).                                                               |
+| `edge_node` |         | See [identify a tag](#identify-a-tag).                                                               |
+| `device`    | `""`    | Empty for a tag of the edge node.                                                                    |
+| `tag`       |         | The name of the tag.                                                                                 |
+| `channel`   |         | The channel that records the value.                                                                  |
+| `data_type` |         | The data type of the channel. Absent uses the type of `channel`, or `float64` for a new channel.     |
+| `scale`     |         | The key of a [scale](/reference/hardware/scales) for a number tag. Absent writes the value as it is. |
+| `raw`       |         | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.          |
 
 In Python, a tag to read is a `SparkplugReadEntry`, and a tag to command is a
 `SparkplugWriteTarget`. In TypeScript, each is a plain object of type `"sparkplug"`. A
 tag to command has the same identity fields, a `command`, and a **Sparkplug B type**
 (`tag_type`), which is `"double"` by default. A command is `ChannelWriteCommand`, which
 sends the values written to an existing `channel`, or `NoneWriteCommand` (the default),
-which sends nothing. The Console gives a target with no command a new command channel at
-configure. It stores `CreateWriteCommand`, which names the command channel to create,
-until it creates the channel. The Core refuses to configure a target that holds it.
+which sends nothing. `CreateWriteCommand` names a command channel that the Core creates
+when you configure the task.
 
 The edge node task, of type `mqtt_sparkplug_edge`, has these settings:
 
@@ -396,11 +397,10 @@ The edge node task, of type `mqtt_sparkplug_edge`, has these settings:
 
 Each of its tags (`EdgeTag`) has a `name`, a `channel`, a `tag_type` (`"double"` by
 default), and a `command`. A command is `NoneEdgeCommand` (the default), which rejects
-commands, or `ChannelEdgeCommand`, which writes commands to an existing `channel`. The
-Console stores `CreateEdgeCommand`, which names a command channel to create, until it
-creates the channel at configure. The Core refuses to configure a tag that holds it. In
-TypeScript, a tag is a plain object, and a command is a plain object with a `type` of
-`none`, `channel`, or `create`. Every birth declares the tags `bdSeq` and
+commands, or `ChannelEdgeCommand`, which writes commands to an existing `channel`.
+`CreateEdgeCommand` names a command channel that the Core creates when you configure the
+task. In TypeScript, a tag is a plain object, and a command is a plain object with a
+`type` of `none`, `channel`, or `create`. Every birth declares the tags `bdSeq` and
 `Node Control/Rebirth`, so no tag of the task can use these names.
 
 ### Data types
@@ -462,32 +462,32 @@ Give each tag its own name and its own command channel.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"Tag ...: command channel ... does not exist. Create it, then set its key"}>
+<Problem.Item message={"Tag ...: command channel ... does not exist. Create it, then set its key."}>
 <Problem.Cause>
 
-A tag of an edge node task holds a `CreateEdgeCommand`. Only the Console creates its
-channel.
+A tag of an edge node task holds a `CreateEdgeCommand`. The Core creates its channel
+when you configure the task.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Create the command channel, then give the tag a `ChannelEdgeCommand` with its key. Or
-configure the task from the Console.
+Configure the task: click **Deploy and start** in the Console, or call `configure` in
+code. Or give the tag a `ChannelEdgeCommand` with the key of an existing channel.
 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"Target ...: command channel ... does not exist. Create it, then set its key"}>
+<Problem.Item message={"Target ...: command channel ... does not exist. Create it, then set its key."}>
 <Problem.Cause>
 
-A target of a write task holds a `CreateWriteCommand`. Only the Console creates its
-channel.
+A target of a write task holds a `CreateWriteCommand`. The Core creates its channel when
+you configure the task.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Create the command channel, then give the target a `ChannelWriteCommand` with its key.
-Or configure the task from the Console.
+Configure the task: click **Deploy and start** in the Console, or call `configure` in
+code. Or give the target a `ChannelWriteCommand` with the key of an existing channel.
 
 </Problem.Fix>
 </Problem.Item>

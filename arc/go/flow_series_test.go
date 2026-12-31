@@ -1,0 +1,141 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package arc_test
+
+import (
+	"encoding/json/v2"
+	"os"
+	"strings"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc"
+	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/telem"
+)
+
+// flowSeriesPath is the file with the programs of these specs. A C++ spec runs the same
+// programs, so that both runtimes give the same results.
+const flowSeriesPath = "../testdata/flow_series.json"
+
+type flowSeriesProgram struct {
+	Name   string   `json:"name"`
+	Source []string `json:"source"`
+	// Inputs holds the samples that each step sends to x.
+	Inputs [][]float64 `json:"inputs"`
+	// Expected holds the samples that each step writes to out.
+	Expected [][]string `json:"expected"`
+}
+
+type flowSeriesPrograms struct {
+	Prelude  []string            `json:"prelude"`
+	Programs []flowSeriesProgram `json:"programs"`
+}
+
+var _ = Describe("Series in a flow", func() {
+	// The tree needs the programs before a spec runs, so an assertion cannot check
+	// the read.
+	var data flowSeriesPrograms
+	file, readErr := os.ReadFile(flowSeriesPath)
+	if readErr == nil {
+		readErr = json.Unmarshal(file, &data)
+	}
+	names := strings.NewReplacer("%x%", "x", "%out%", "out")
+	prelude := strings.Join(data.Prelude, "\n") + "\n"
+
+	It("Should read the programs", func() {
+		Expect(readErr).ToNot(HaveOccurred())
+		Expect(data.Programs).ToNot(BeEmpty())
+	})
+
+	DescribeTableSubtree(
+		"Program",
+		func(program flowSeriesProgram) {
+			It("Should give each reader whole series", func(ctx SpecContext) {
+				h := newFlowHarness(
+					ctx,
+					prelude+names.Replace(strings.Join(program.Source, "\n")),
+					telem.Float64T,
+					telem.StringT,
+				)
+				defer h.Close(ctx)
+				Expect(program.Inputs).To(HaveLen(len(program.Expected)))
+				for i, input := range program.Inputs {
+					h.Step(ctx, 100, telem.NewSeriesV(input...))
+					written := []string{}
+					if fr, ok := h.Flush(); ok {
+						written = append(written, readAll[string](fr, 200)...)
+					}
+					Expect(written).To(Equal(program.Expected[i]), "step %d", i)
+				}
+			})
+		},
+		lo.Map(data.Programs, func(p flowSeriesProgram, _ int) TableEntry {
+			return Entry(p.Name, p)
+		}),
+	)
+
+	DescribeTable(
+		"Should refuse a flow that cannot use a series",
+		func(ctx SpecContext, source, message string) {
+			root := moduleRoot(nil, channelSymbols(map[string]channelDef{
+				"x":   {types.F64(), 100},
+				"out": {types.F64(), 200},
+			}))
+			Expect(arc.CompileText(ctx, arc.Text{Raw: `
+				import math
+				import stable
+				func scale() {v f64} f64 { return v * 2.0 }
+				` + prelude + source}, root)).
+				Error().To(MatchError(ContainSubstring(message)))
+		},
+		Entry("a generic function", `x -> pair() -> math.avg() -> out`,
+			"upstream value type series f64 does not match func 'math.avg'"),
+		Entry("a generic function that holds values",
+			`x -> pair() -> stable.for(1s) -> out`,
+			"upstream value type series f64 does not match func 'stable.for'"),
+		Entry("select", `x -> pair() -> select() -> {true: scale()}`,
+			"upstream value type series f64 does not match func 'select'"),
+		Entry("a variable", `
+			sequence main() {
+				held f64 := 0.0
+				x -> pair() -> held
+			}
+			x > 0.0 => main()`,
+			"func pair output type series f64 does not match channel held"),
+		Entry("a variable with no type", `
+			sequence main() {
+				held := 0.0
+				x -> pair() -> held
+			}
+			x > 0.0 => main()`,
+			"func pair output type series f64 does not match channel held"),
+	)
+
+	It("Should write the numbers of a series to a channel", func(ctx SpecContext) {
+		h := newFlowHarness(
+			ctx, prelude+`x -> pair() -> out`, telem.Float64T, telem.Float64T,
+		)
+		defer h.Close(ctx)
+		h.Step(ctx, 100, telem.NewSeriesV(1.0, 2.0))
+		fr, changed := h.Flush()
+		Expect(changed).To(BeTrue())
+		Expect(readAll[float64](fr, 200)).To(Equal([]float64{1, 1.5, 2, 2.5}))
+	})
+
+	It("Should run a flow that ends with a series", func(ctx SpecContext) {
+		h := newFlowHarness(ctx, prelude+`x -> pair()`, telem.Float64T, telem.Float64T)
+		defer h.Close(ctx)
+		h.Step(ctx, 100, telem.NewSeriesV(1.0))
+		_, changed := h.Flush()
+		Expect(changed).To(BeFalse())
+	})
+})

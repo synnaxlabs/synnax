@@ -24,9 +24,9 @@ import (
 
 // ProvisionRoot makes the user whose password holds creds.Username the only root user,
 // promoting or creating it with the role rootRole, and demotes every other root user
-// without changing its role. It writes the password only when creds does not verify,
-// and reports whether that write replaced a stored password. An empty creds.Password
-// keeps the stored password, and then
+// without changing its role. A promotion also enables a disabled user. It writes the
+// password only when creds does not verify, and reports whether that write replaced a
+// stored password. An empty creds.Password keeps the stored password, and then
 // ProvisionRoot returns query.ErrNotFound when no password holds creds.Username. It
 // runs in one transaction and returns a validation error when creds.Username is empty,
 // or when creds.Password must be written and is not a valid new password.
@@ -43,7 +43,7 @@ func ProvisionRoot(
 	}
 	var hash password.Hash
 	if changed {
-		if hash, err = passwords.Hash(creds.Password); err != nil {
+		if hash, err = passwords.Hash(ctx, creds.Password); err != nil {
 			return User{}, false, errors.Wrap(err, "set the password of the root user")
 		}
 	}
@@ -183,6 +183,7 @@ func (s *Service) resolveRoot(
 	}
 	existing.RootUser = true
 	existing.Role = rootRole
+	existing.Disabled = false
 	s.cfg.L.Info("promoted existing user to root", zap.String("username", username))
 	return existing, nil
 }

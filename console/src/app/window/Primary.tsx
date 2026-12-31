@@ -34,7 +34,6 @@ const SideEffect = (): null => {
   EtherCAT.Slave.useListenForChanges();
   NI.Device.useListenForChanges();
   LabJack.Device.useListenForChanges();
-  EtherCAT.Device.useListenForReplacements();
   Notifications.useForward();
   Link.useDeep();
   PlatformPanel.useOpenPending();

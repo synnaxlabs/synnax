@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	xtestutil "github.com/synnaxlabs/x/testutil"
 )
@@ -66,4 +67,20 @@ func Create(
 	gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.NewWriter(tx).Create(ctx, ch)
 	})).To(gomega.Succeed())
+}
+
+// CreateFolder creates a top-level channel folder named name through groups in a
+// transaction of its own on db, expects the create to succeed, and returns the folder.
+func CreateFolder(
+	ctx context.Context,
+	db *gorp.DB,
+	groups *group.Service,
+	name string,
+) group.Group {
+	ginkgo.GinkgoHelper()
+	g := group.Group{Name: name, Scope: resource.TypeChannel}
+	gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return groups.NewWriter(tx).Create(ctx, &g)
+	})).To(gomega.Succeed())
+	return g
 }

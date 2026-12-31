@@ -19,16 +19,21 @@ import { CSS } from "@/css";
 import type { Lost, Report } from "@/vis/problem/report";
 import { Staleness } from "@/vis/staleness";
 
-/** Unknown shows that a state has no data, or names no entry. */
-const Unknown = (): ReactElement => (
+interface WarningProps {
+  label: string;
+  icon: Icon.FC;
+}
+
+/** Warning shows a problem that loses data. */
+const Warning = ({ label, icon: Glyph }: WarningProps): ReactElement => (
   <Badge.Badge
     status="warning"
     className={CSS.B("problem-badge")}
     role="img"
-    aria-label="Unknown"
+    aria-label={label}
   >
     <Status.Indicator variant="warning">
-      <Icon.QuestionMark className={CSS.BE("problem-badge", "icon")} />
+      <Glyph className={CSS.BE("problem-badge", "icon")} />
     </Status.Indicator>
   </Badge.Badge>
 );
@@ -46,6 +51,7 @@ const Unset = (): ReactElement => (
 
 export interface BadgesProps {
   stale: boolean;
+  deleted?: boolean;
   unknown?: boolean;
   unset?: boolean;
 }
@@ -53,13 +59,15 @@ export interface BadgesProps {
 /** Badges shows the badges of a part side by side. */
 export const Badges = ({
   stale,
+  deleted = false,
   unknown = false,
   unset = false,
 }: BadgesProps): ReactElement => (
   <Flex.Box x align="center" gap="tiny">
     {unset && <Unset />}
+    {deleted && <Warning label="Deleted channel" icon={Icon.Close} />}
     {stale && <Staleness.Badge />}
-    {unknown && <Unknown />}
+    {unknown && <Warning label="Unknown" icon={Icon.QuestionMark} />}
   </Flex.Box>
 );
 
@@ -69,9 +77,11 @@ export const badgesOf = ({
   missing,
   unmatched,
   unreadable,
+  deleted,
   unset,
 }: Lost & Pick<Report, "unset">): BadgesProps => ({
   unset,
+  deleted: deleted.length > 0,
   stale: stale.length > 0,
   unknown: missing.length > 0 || unmatched.length > 0 || unreadable.length > 0,
 });

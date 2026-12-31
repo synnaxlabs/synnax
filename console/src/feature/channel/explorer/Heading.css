@@ -33,6 +33,14 @@
     }
 }
 
+/* The size and place of the icon of a line, so the name sits over the names too. */
+.console-channel-heading__icon {
+    display: flex;
+    flex-shrink: 0;
+    margin: 0 0.5rem 0 -0.5rem;
+    font-size: 2.5rem;
+}
+
 .console-channel-heading__name {
     overflow: hidden;
     white-space: nowrap;

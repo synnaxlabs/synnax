@@ -12,8 +12,8 @@ import "schemas/synnax/versions/color/v1"
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v4"
+import "schemas/synnax/versions/text/v0"
 import "schemas/x/versions/spatial/v0"
-import "schemas/x/versions/text/v0"
 
 Key = v0.Key
 
@@ -35,7 +35,26 @@ AxisKey enum extends XAxisKey, YAxisKey {
     @doc value "names one of the five fixed plot axes."
 }
 
-Title = v5.Title
+Title struct {
+    text_style text.Ref = {
+        type = "named",
+        key = "d0db7361-03b0-458d-9949-a09db6eee12a"
+    } {
+        @doc value "is the size and weight of the title text."
+    }
+    text_color color.Ref? {
+        @doc value """
+            is the color of the title text, a named color or a fixed color. Absent uses
+            the color of the text style, or else the text color of the theme.
+        """
+    }
+    visible    bool = false {
+        @doc value "is whether the title is shown above the plot."
+    }
+
+    @doc value  "is the plot title configuration."
+    @go marshal
+}
 
 Legend = v5.Legend
 
@@ -103,8 +122,17 @@ XAxis struct {
     label_direction spatial.Direction = spatial.DirectionX {
         @doc value "is the orientation in which the label text is laid out."
     }
-    label_level     text.Level = text.LevelSmall {
-        @doc value "is the typography level of the label."
+    label_style     text.Ref = {
+        type = "named",
+        key = "6e63e43e-025b-432c-97ff-b6c4ec14578a"
+    } {
+        @doc value "is the size and weight of the label."
+    }
+    label_color     color.Ref?            {
+        @doc value """
+            is the color of the label, a named color or a fixed color. Absent uses the
+            color of the text style, or else the text color of the theme.
+        """
     }
     bounds          spatial.ClosedBounds? {
         @doc value """
@@ -119,6 +147,13 @@ XAxis struct {
     tick_spacing    float64 = 75 {
         @doc value    "is the target pixel distance between adjacent tick marks."
         @validate min 50
+    }
+    units           string = "" {
+        @doc value """
+            is the unit that the axis draws in, such as psi. The bounds of the axis and
+            the positions of its rules are in it. Empty follows the first channel of the
+            axis.
+        """
     }
     kind            XAxisKind = time {
         @doc value "is what the axis plots against."
@@ -138,8 +173,17 @@ YAxis struct {
     label_direction spatial.Direction = spatial.DirectionY {
         @doc value "is the orientation in which the label text is laid out."
     }
-    label_level     text.Level = text.LevelSmall {
-        @doc value "is the typography level of the label."
+    label_style     text.Ref = {
+        type = "named",
+        key = "6e63e43e-025b-432c-97ff-b6c4ec14578a"
+    } {
+        @doc value "is the size and weight of the label."
+    }
+    label_color     color.Ref?            {
+        @doc value """
+            is the color of the label, a named color or a fixed color. Absent uses the
+            color of the text style, or else the text color of the theme.
+        """
     }
     bounds          spatial.ClosedBounds? {
         @doc value """
@@ -154,6 +198,13 @@ YAxis struct {
     tick_spacing    float64 = 75 {
         @doc value    "is the target pixel distance between adjacent tick marks."
         @validate min 15
+    }
+    units           string = "" {
+        @doc value """
+            is the unit that the axis draws in, such as psi. The bounds of the axis and
+            the positions of its rules are in it. Empty follows the first channel of the
+            axis.
+        """
     }
 
     @doc value  "is the configuration of one y-axis."
@@ -192,6 +243,15 @@ Line struct extends v10.Line {
     }
 }
 
-Rule struct extends v10.Rule {}
+Rule struct extends v10.Rule {
+    @doc value "is a horizontal or vertical line drawn over the plot."
+}
 
-LinePlot struct extends v10.LinePlot {}
+LinePlot struct extends v10.LinePlot {
+    ranges {
+        @go imex omit
+    }
+    rules  {
+        @doc value "holds the rules drawn over the plot."
+    }
+}

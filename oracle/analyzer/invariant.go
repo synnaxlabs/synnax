@@ -11,6 +11,7 @@ package analyzer
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -192,40 +193,47 @@ func variantFields(
 // constructible reports whether a default value can leave f unset.
 func constructible(f resolution.Field) bool { return f.Default != nil || f.Optional }
 
-// checkLiteralDefaults enforces that an array or struct literal in a field's own
-// default fits the field's type. A struct literal sets only fields that the type
-// declares, each once, and leaves out none that is required and has no default, except
-// that {} is the empty value of any struct. A union variant that the literal names
-// alone has no such field. A fixed-size array has all its elements. Each value has the
-// kind of its type. The generators do not report a literal that does not fit: Go drops
-// the default, and TypeScript writes it as it stands. The check does not read the
-// entries of a map or a record, a value whose type is a type parameter or bytes, or a
-// default that a struct inherits.
+// uuidPattern matches the text of a UUID as the Core writes it.
+var uuidPattern = regexp.MustCompile(
+	`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`,
+)
+
+// checkLiteralDefaults enforces that an array literal, a struct literal, or the text of
+// a UUID in a field's own default fits the field's type. A struct literal sets only
+// fields that the type declares, each once, and leaves out none that is required and
+// has no default, except that {} is the empty value of any struct. A union variant that
+// the literal names alone has no such field. A fixed-size array has all its elements.
+// Each value has the kind of its type. The generators do not report a literal that does
+// not fit: Go drops the default, and TypeScript writes it as it stands. The check does
+// not read the entries of a map or a record, a value whose type is a type parameter or
+// bytes, or a default that a struct inherits.
 func checkLiteralDefaults(c *analysisCtx) {
 	forEachDefaultedField(c, func(typ resolution.Type, f resolution.Field) {
-		if k := f.Default.Kind; k != resolution.ValueKindArray &&
-			k != resolution.ValueKindStruct {
+		k := f.Default.Kind
+		isUUIDText := k == resolution.ValueKindString &&
+			resolution.PrimitiveBase(f.Type, c.table) == "uuid"
+		if k != resolution.ValueKindArray && k != resolution.ValueKindStruct &&
+			!isUUIDText {
 			return
 		}
-		literal{c: c, typ: typ, field: f}.check(f.Name, f.Type, *f.Default)
+		literal{
+			c:       c,
+			subject: fmt.Sprintf("default of field %q in %q", f.Name, typ.Name),
+		}.check(f.Name, f.Type, *f.Default)
 	})
 }
 
-// literal is the array or struct literal that field, of the struct typ, defaults to.
+// literal checks a literal against the type it must fit.
 type literal struct {
-	c     *analysisCtx
-	typ   resolution.Type
-	field resolution.Field
+	c *analysisCtx
+	// subject names what holds the literal, for the reports.
+	subject string
+	// complete refuses {} for a struct that has a required field.
+	complete bool
 }
 
 func (l literal) report(problem string) {
-	l.c.diag.Add(diagnostics.Errorf(
-		nil,
-		"default of field %q in %q %s",
-		l.field.Name,
-		l.typ.Name,
-		problem,
-	))
+	l.c.diag.Add(diagnostics.Errorf(nil, "%s %s", l.subject, problem))
 }
 
 // check reports where val, or a value inside it, does not fit ref. name is the field
@@ -320,7 +328,7 @@ func (l literal) checkFields(
 		}
 		l.check(fv.Name, field.Type, fv.Value)
 	}
-	if len(seen) > 0 {
+	if len(seen) > 0 || l.complete {
 		l.checkRequired(resolved.Name, fields, seen)
 	}
 	return true
@@ -385,6 +393,9 @@ func (l literal) mismatch(
 	case primitive == "uuid" && val.Kind == resolution.ValueKindInt:
 		// 0 is the zero UUID.
 		return primitive, val.IntValue != 0
+	case primitive == "uuid" && val.Kind == resolution.ValueKindString:
+		// The generated Go and Python parse the text when they make the default.
+		return primitive, !uuidPattern.MatchString(val.StringValue)
 	case resolution.IsStringPrimitive(primitive):
 		return primitive, val.Kind != resolution.ValueKindString
 	case primitive == "bool":
@@ -393,7 +404,8 @@ func (l literal) mismatch(
 		return primitive, val.Kind != resolution.ValueKindInt &&
 			val.Kind != resolution.ValueKindFloat
 	case resolution.IsNumberPrimitive(primitive):
-		return primitive, val.Kind != resolution.ValueKindInt
+		return primitive, val.Kind != resolution.ValueKindInt ||
+			!holdsInteger(primitive, val.IntValue)
 	}
 	return "", false
 }

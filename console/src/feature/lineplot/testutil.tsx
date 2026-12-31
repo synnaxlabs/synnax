@@ -7,13 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type connection, lineplot, type Synnax as Client } from "@synnaxlabs/client";
+import {
+  type channel,
+  type connection,
+  DataType,
+  lineplot,
+  type Synnax as Client,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { LinePlot, Panel, Synnax } from "@synnaxlabs/pluto";
 import { aether, lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
-import { type bounds, type box, deep, id, TimeStamp } from "@synnaxlabs/x";
+import { type bounds, box, deep, id, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
@@ -60,8 +66,8 @@ const leafStub = (type: string): aether.ComponentConstructor =>
 export interface WorkerAnswers {
   /** The values of x1 that the plot reads for each span of the home view. */
   x1Bounds?: bounds.Bounds;
-  /** Gives the box to store for a viewport. Defaults to the viewport. */
-  getHomeViewport?: (viewport: box.Box) => box.Box;
+  /** Gives the view to store for a viewport. Defaults to its positions. */
+  getPersistedView?: (viewport: box.Box) => pLineplot.PersistedView;
   /** What the plot gives for a break action. With it, the plot has a closed break. */
   breakChange?: pLineplot.BreaksChange;
   /** The range that the strip of x1 reads as under the pointer. */
@@ -72,14 +78,18 @@ export interface WorkerAnswers {
 
 const plotMethodsZ = {
   getXBounds: pLineplot.linePlotMethodsZ.getXBounds,
-  getHomeViewport: pLineplot.linePlotMethodsZ.getHomeViewport,
+  getPersistedView: pLineplot.linePlotMethodsZ.getPersistedView,
   getBreakChange: pLineplot.linePlotMethodsZ.getBreakChange,
 };
 
 // linePlotStub stubs the worker of a plot.
 const linePlotStub = ({
   x1Bounds,
-  getHomeViewport = (viewport) => viewport,
+  getPersistedView = (viewport) => ({
+    variant: "position",
+    x: box.xBounds(viewport),
+    y: box.yBounds(viewport),
+  }),
   breakChange,
 }: WorkerAnswers = {}): aether.ComponentConstructor =>
   class
@@ -102,8 +112,8 @@ const linePlotStub = ({
     getXBounds(): Record<string, bounds.Bounds> {
       return x1Bounds == null ? {} : { x1: x1Bounds };
     }
-    getHomeViewport(viewport: box.Box): box.Box {
-      return getHomeViewport(viewport);
+    getPersistedView(viewport: box.Box): pLineplot.PersistedView {
+      return getPersistedView(viewport);
     }
     getBreakChange(): pLineplot.BreaksChange | null {
       return breakChange ?? null;
@@ -215,6 +225,15 @@ const { Content } = TABS[lineplot.TYPE_RESOURCE_ID.type];
 
 /** The tab content of a plot, in a pointer scope on the page. */
 export const ContentInPointer = inPointer(Content);
+
+/** Creates a channel that nothing writes to, with a unit. */
+export const createChannelIn = async (unit: string): Promise<channel.Channel> =>
+  await client.channels.create({
+    name: uniqueName("pressure"),
+    dataType: DataType.FLOAT32,
+    virtual: true,
+    unit,
+  });
 
 /** Opens the context menu of the plot that renderLinePlot rendered. */
 export const openPlotMenu = (): void => {

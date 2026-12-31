@@ -10,12 +10,10 @@
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Select } from "@synnaxlabs/lyra/select";
-import { deep, type text } from "@synnaxlabs/x";
+import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { size } from "@/schematic/node/common/size";
-
-const path = deep.path<{ size: Component.Size; level: text.Level }>();
+const path = deep.path<{ size: Component.Size }>();
 
 export const SizeField = (
   props: Partial<Form.FieldProps<Component.Size>>,
@@ -26,27 +24,3 @@ export const SizeField = (
 );
 
 const selectSize = Component.renderProp(Select.Component.Size);
-
-/** A size field for symbols that store a text level instead of a size. */
-export const LevelSizeField = (
-  props: Partial<Form.FieldProps<text.Level>>,
-): ReactElement => (
-  <Form.Field path={path.level} label="Size" padHelpText={false} {...props}>
-    {selectLevelSize}
-  </Form.Field>
-);
-
-const SelectLevelSize = ({
-  value,
-  onChange,
-}: {
-  value: text.Level;
-  onChange: (level: text.Level) => void;
-}): ReactElement => (
-  <Select.Component.Size
-    value={size.BY_LEVEL[value]}
-    onChange={(value: Component.Size) => onChange(size.LEVELS[value])}
-  />
-);
-
-const selectLevelSize = Component.renderProp(SelectLevelSize);

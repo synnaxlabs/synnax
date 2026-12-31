@@ -1255,9 +1255,12 @@ export class Table<
 
     this.batch(() =>
       toDelete.forEach(({ key: k, value }) => {
+        // The Core gets a local delete after the edits that the entry shows. It sends
+        // its own delete after the edits that it saved, which the base holds.
+        const corpse = removal === "local" ? this.entries.get(k) : value;
         this.applyDelete(k);
-        if (removal !== "evict" && value != null) {
-          this.tombstones.set(k, new Deleted(value, TimeStamp.now()));
+        if (removal !== "evict" && corpse != null) {
+          this.tombstones.set(k, new Deleted(corpse, TimeStamp.now()));
           // The Core sends no delete for a key it already lost. Its mark then holds
           // until the stream reopens, or until a reconcile finds the key gone.
           if (removal === "local") this.pendingDeletes.add(k);

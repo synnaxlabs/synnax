@@ -14,10 +14,14 @@ package status
 import (
 	"context"
 	"encoding/json/v2"
+	"slices"
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -109,11 +113,12 @@ func resolveDetails(s *status.Status[any]) error {
 		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
-		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
+		resource.TypeArcFolder, resource.TypeSecret, resource.TypeCertificate,
 		resource.TypeCommit, resource.TypeSiftEnvironment, resource.TypeGitRemote,
 		resource.TypeRetentionRule,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeScale,
+		resource.TypeTextStyle,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
@@ -189,7 +194,8 @@ type SetByKeyOrNameRequest struct {
 type SetByKeyOrNameResponse struct {
 	// Key is the key of the upserted status.
 	Key status.Key `json:"key"`
-	// MultipleMatches reports whether multiple statuses matched by name.
+	// MultipleMatches reports whether more than one status that the subject can
+	// retrieve or update matched by name.
 	MultipleMatches bool `json:"multiple_matches"`
 }
 
@@ -201,10 +207,13 @@ func (r SetByKeyOrNameResponse) Returned() []resource.ID {
 	return []resource.ID{status.ResourceID(r.Key)}
 }
 
-// SetByKeyOrName upserts a status by key or by name.
+// SetByKeyOrName upserts a status by key or by name. A name matches only the statuses
+// that rights allow the subject to retrieve or update. When only other statuses have
+// the name, it returns an error that wraps access.ErrDenied and names no status.
 func (s *Service) SetByKeyOrName(
 	ctx context.Context,
 	tx gorp.Tx,
+	rights rbac.Rights,
 	req SetByKeyOrNameRequest,
 ) (SetByKeyOrNameResponse, error) {
 	if !req.Variant.IsValid() {
@@ -216,6 +225,22 @@ func (s *Service) SetByKeyOrName(
 	matches, err := s.internal.ResolveKeyOrName(ctx, tx, req.KeyOrName)
 	if err != nil {
 		return SetByKeyOrNameResponse{}, err
+	}
+	retrievable := rights.Allowed(access.ActionRetrieve)
+	updatable := rights.Allowed(access.ActionUpdate)
+	named := len(matches) > 0
+	matches = slices.DeleteFunc(matches, func(st status.Status[any]) bool {
+		id := status.ResourceID(st.Key)
+		return st.Key != req.KeyOrName && !retrievable(id) && !updatable(id)
+	})
+	if named && len(matches) == 0 {
+		// The subject could not match a new status either, so each set would create one
+		// more status with the name.
+		return SetByKeyOrNameResponse{}, access.Denied(
+			auth.GetSubject(ctx),
+			access.ActionUpdate,
+			resource.ID{Type: resource.TypeStatus},
+		)
 	}
 	st, newer := status.SetTarget(
 		matches,

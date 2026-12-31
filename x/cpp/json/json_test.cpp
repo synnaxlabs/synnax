@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -494,7 +495,7 @@ TEST(testConfig, testParseFromFileInvalidJSON) {
     std::remove(test_file.c_str());
 }
 
-/// @brief it should add custom xerror as field error.
+/// @brief it should add custom error as a field error.
 TEST(testConfig, testFieldErrWithXError) {
     const json j = {};
     Parser parser(j);
@@ -2058,5 +2059,50 @@ TEST(Encode, WritesText) {
 /// @brief it should return VALIDATION for a string that is not valid UTF-8.
 TEST(Encode, RefusesInvalidUTF8) {
     ASSERT_OCCURRED_AS_P(encode(json("\xFF")), errors::VALIDATION);
+}
+
+/// @returns JSON text of depth arrays inside one another.
+std::string nested_arrays(const std::size_t depth) {
+    return std::string(depth, '[') + std::string(depth, ']');
+}
+
+/// @brief it should parse a value nested as deep as the limit.
+TEST(ParseShallow, AcceptsMaxNesting) {
+    const auto text = nested_arrays(MAX_NESTING);
+    EXPECT_EQ(ASSERT_NIL_P(parse_shallow(text)).dump(), text);
+}
+
+/// @brief it should count the nesting depth, not the containers.
+TEST(ParseShallow, AcceptsManySiblings) {
+    json expected = json::array();
+    for (std::size_t i = 0; i < 2 * MAX_NESTING; i++)
+        expected.push_back({{"a", json::array({i})}});
+    EXPECT_EQ(ASSERT_NIL_P(parse_shallow(expected.dump())), expected);
+}
+
+/// @brief it should not count brackets inside a string, also after an escaped quote.
+TEST(ParseShallow, IgnoresBracketsInStrings) {
+    const json expected = {"\"" + std::string(MAX_NESTING + 1, '['), "\\"};
+    EXPECT_EQ(ASSERT_NIL_P(parse_shallow(expected.dump())), expected);
+}
+
+/// @brief it should reject arrays and objects nested deeper than the limit.
+TEST(ParseShallow, RejectsPastMaxNesting) {
+    std::string objects = "1";
+    for (std::size_t i = 0; i <= MAX_NESTING; i++)
+        objects = R"({"a":)" + objects + "}";
+    for (const auto &text: {nested_arrays(MAX_NESTING + 1), objects}) {
+        const auto [value, err] = parse_shallow(text);
+        ASSERT_OCCURRED_AS(err, errors::VALIDATION);
+        EXPECT_EQ(err.data(), "nests deeper than 256 levels");
+        EXPECT_TRUE(value.is_null());
+    }
+}
+
+/// @brief it should reject text that is not JSON without quoting it.
+TEST(ParseShallow, RejectsInvalidJSON) {
+    const auto err = parse_shallow(R"({"token": "hunter2)").second;
+    ASSERT_OCCURRED_AS(err, errors::VALIDATION);
+    EXPECT_FALSE(err.data().contains("hunter2"));
 }
 }

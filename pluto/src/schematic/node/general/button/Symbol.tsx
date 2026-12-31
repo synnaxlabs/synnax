@@ -15,7 +15,6 @@ import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
-import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Indicator } from "@/schematic/node/common/indicator";
 import { Primitive } from "@/schematic/node/general/button/primitive";
@@ -50,16 +49,15 @@ export const Symbol = ({
   // A person styles a button before it has a channel, so its colors show meanwhile.
   const { editable } = Diagram.useContext();
   const text = label.text || name;
-  const report: Problem.Report = {
+  const report = Problem.useReport(nodeKey, {
     name: text,
     stale: [],
     missing: [],
     unmatched: [],
     unreadable: [],
-    deleted,
+    deleted: deleted ? [commandChannel] : [],
     unset,
-  };
-  Problem.useReport(nodeKey, deleted || unset ? report : null);
+  });
   Lens.useReport(nodeKey, {
     control: primitive.isNonZero(commandChannel),
     lost: taken || deleted,
@@ -80,8 +78,7 @@ export const Symbol = ({
         channels={[commandChannel]}
         deleted={deleted}
       />
-      {deleted && <Deleted.Item />}
-      {unset && <Indicator.Named {...report} beside="body" />}
+      {(deleted || unset) && <Indicator.Named {...report} beside="body" />}
       <Primitive.Button
         label={label}
         text={text}

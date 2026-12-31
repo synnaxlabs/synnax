@@ -34,6 +34,61 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// UnitUse is the unit that a program reads and writes a channel in.
+type UnitUse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// channel is the channel.
+	Channel uint32 `protobuf:"varint,1,opt,name=channel,proto3" json:"channel,omitempty"`
+	// unit is the unit, as its key in the units of the channel.
+	Unit          uint32 `protobuf:"varint,2,opt,name=unit,proto3" json:"unit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UnitUse) Reset() {
+	*x = UnitUse{}
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UnitUse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UnitUse) ProtoMessage() {}
+
+func (x *UnitUse) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UnitUse.ProtoReflect.Descriptor instead.
+func (*UnitUse) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *UnitUse) GetChannel() uint32 {
+	if x != nil {
+		return x.Channel
+	}
+	return 0
+}
+
+func (x *UnitUse) GetUnit() uint32 {
+	if x != nil {
+		return x.Unit
+	}
+	return 0
+}
+
 // Channel is a channel as the Core stores it. This type is used internally by the
 // server; clients should use APIChannel instead.
 type Channel struct {
@@ -52,14 +107,21 @@ type Channel struct {
 	// group is the group the channel sits in, if any.
 	Group *string `protobuf:"bytes,6,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	// project is the project that holds the channel. Absent when global.
-	Project       *string `protobuf:"bytes,7,opt,name=project,proto3,oneof" json:"project,omitempty"`
+	Project *string `protobuf:"bytes,7,opt,name=project,proto3,oneof" json:"project,omitempty"`
+	// unit is the entry of units that new samples are in and that reads return.
+	Unit uint32 `protobuf:"varint,8,opt,name=unit,proto3" json:"unit,omitempty"`
+	// units is the text of each unit that the channel has had, such as psi. The Core
+	// never deletes an entry, because stored samples point at it. Key 0 is for the
+	// samples from before the channel had a unit, and has no entry until a person labels
+	// them. Samples whose unit a repair lost have key 65535, which never has an entry.
+	Units         map[uint32]string `protobuf:"bytes,9,rep,name=units,proto3" json:"units,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Channel) Reset() {
 	*x = Channel{}
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[0]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -71,7 +133,7 @@ func (x *Channel) String() string {
 func (*Channel) ProtoMessage() {}
 
 func (x *Channel) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[0]
+	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -84,7 +146,7 @@ func (x *Channel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Channel.ProtoReflect.Descriptor instead.
 func (*Channel) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{0}
+	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *Channel) GetKey() uint32 {
@@ -136,59 +198,18 @@ func (x *Channel) GetProject() string {
 	return ""
 }
 
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// command is the channel that commands the port.
-	Command uint32 `protobuf:"varint,1,opt,name=command,proto3" json:"command,omitempty"`
-	// state is the channel that holds the state of the port.
-	State         *uint32 `protobuf:"varint,2,opt,name=state,proto3,oneof" json:"state,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CommandStatePair) Reset() {
-	*x = CommandStatePair{}
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[1]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CommandStatePair) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CommandStatePair) ProtoMessage() {}
-
-func (x *CommandStatePair) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_channel_pb_channel_proto_msgTypes[1]
+func (x *Channel) GetUnit() uint32 {
 	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CommandStatePair.ProtoReflect.Descriptor instead.
-func (*CommandStatePair) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP(), []int{1}
-}
-
-func (x *CommandStatePair) GetCommand() uint32 {
-	if x != nil {
-		return x.Command
+		return x.Unit
 	}
 	return 0
 }
 
-func (x *CommandStatePair) GetState() uint32 {
-	if x != nil && x.State != nil {
-		return *x.State
+func (x *Channel) GetUnits() map[uint32]string {
+	if x != nil {
+		return x.Units
 	}
-	return 0
+	return nil
 }
 
 type WhereList struct {
@@ -808,7 +829,9 @@ type Where struct {
 	// devices matches the channels that tasks read or write on any of the given devices.
 	// Tasks the caller cannot retrieve count. A device the caller cannot retrieve matches
 	// no channel.
-	Devices       *ResourceIdList `protobuf:"bytes,17,opt,name=devices,proto3" json:"devices,omitempty"`
+	Devices *ResourceIdList `protobuf:"bytes,17,opt,name=devices,proto3" json:"devices,omitempty"`
+	// global matches the channels in no project, or the channels in a project when false.
+	Global        *bool `protobuf:"varint,18,opt,name=global,proto3,oneof" json:"global,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -962,11 +985,21 @@ func (x *Where) GetDevices() *ResourceIdList {
 	return nil
 }
 
+func (x *Where) GetGlobal() bool {
+	if x != nil && x.Global != nil {
+		return *x.Global
+	}
+	return false
+}
+
 var File_core_pkg_service_channel_pb_channel_proto protoreflect.FileDescriptor
 
 const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
-	")core/pkg/service/channel/pb/channel.proto\x12\x12service.channel.pb\x1a+core/pkg/service/resource/pb/resource.proto\x1a\x1bx/go/filter/pb/filter.proto\"\xd8\x01\n" +
+	")core/pkg/service/channel/pb/channel.proto\x12\x12service.channel.pb\x1a+core/pkg/service/resource/pb/resource.proto\x1a\x1bx/go/filter/pb/filter.proto\"7\n" +
+	"\aUnitUse\x12\x18\n" +
+	"\achannel\x18\x01 \x01(\rR\achannel\x12\x12\n" +
+	"\x04unit\x18\x02 \x01(\rR\x04unit\"\xe4\x02\n" +
 	"\aChannel\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
@@ -974,14 +1007,16 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\avirtual\x18\x04 \x01(\bR\avirtual\x12 \n" +
 	"\vdescription\x18\x05 \x01(\tR\vdescription\x12\x19\n" +
 	"\x05group\x18\x06 \x01(\tH\x00R\x05group\x88\x01\x01\x12\x1d\n" +
-	"\aproject\x18\a \x01(\tH\x01R\aproject\x88\x01\x01B\b\n" +
+	"\aproject\x18\a \x01(\tH\x01R\aproject\x88\x01\x01\x12\x12\n" +
+	"\x04unit\x18\b \x01(\rR\x04unit\x12<\n" +
+	"\x05units\x18\t \x03(\v2&.service.channel.pb.Channel.UnitsEntryR\x05units\x1a8\n" +
+	"\n" +
+	"UnitsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\b\n" +
 	"\x06_groupB\n" +
 	"\n" +
-	"\b_project\"Q\n" +
-	"\x10CommandStatePair\x12\x18\n" +
-	"\acommand\x18\x01 \x01(\rR\acommand\x12\x19\n" +
-	"\x05state\x18\x02 \x01(\rH\x00R\x05state\x88\x01\x01B\b\n" +
-	"\x06_state\">\n" +
+	"\b_project\">\n" +
 	"\tWhereList\x121\n" +
 	"\x06values\x18\x01 \x03(\v2\x19.service.channel.pb.WhereR\x06values\"!\n" +
 	"\aKeyList\x12\x16\n" +
@@ -1015,7 +1050,7 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\x0eProjectKeyList\x12\x16\n" +
 	"\x06values\x18\x01 \x03(\tR\x06values\"A\n" +
 	"\x0eResourceIdList\x12/\n" +
-	"\x06values\x18\x01 \x03(\v2\x17.service.resource.pb.IDR\x06values\"\xf0\a\n" +
+	"\x06values\x18\x01 \x03(\v2\x17.service.resource.pb.IDR\x06values\"\x98\b\n" +
 	"\x05Where\x12/\n" +
 	"\x03and\x18\x01 \x01(\v2\x1d.service.channel.pb.WhereListR\x03and\x12-\n" +
 	"\x02or\x18\x02 \x01(\v2\x1d.service.channel.pb.WhereListR\x02or\x120\n" +
@@ -1037,7 +1072,8 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\x04used\x18\x0f \x01(\v2\x11.x.filter.pb.BoolH\n" +
 	"R\x04used\x88\x01\x01\x12>\n" +
 	"\bprojects\x18\x10 \x01(\v2\".service.channel.pb.ProjectKeyListR\bprojects\x12<\n" +
-	"\adevices\x18\x11 \x01(\v2\".service.channel.pb.ResourceIdListR\adevicesB\x06\n" +
+	"\adevices\x18\x11 \x01(\v2\".service.channel.pb.ResourceIdListR\adevices\x12\x1b\n" +
+	"\x06global\x18\x12 \x01(\bH\vR\x06global\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
 	"\x05_nameB\x0e\n" +
@@ -1052,7 +1088,8 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
 	"\b_groupedB\r\n" +
 	"\v_calculatedB\a\n" +
-	"\x05_usedB\xc5\x01\n" +
+	"\x05_usedB\t\n" +
+	"\a_globalB\xc5\x01\n" +
 	"\x16com.service.channel.pbB\fChannelProtoP\x01Z3github.com/synnaxlabs/synnax/pkg/service/channel/pb\xa2\x02\x03SCP\xaa\x02\x12Service.Channel.Pb\xca\x02\x12Service\\Channel\\Pb\xe2\x02\x1eService\\Channel\\Pb\\GPBMetadata\xea\x02\x14Service::Channel::Pbb\x06proto3"
 
 var (
@@ -1067,10 +1104,10 @@ func file_core_pkg_service_channel_pb_channel_proto_rawDescGZIP() []byte {
 	return file_core_pkg_service_channel_pb_channel_proto_rawDescData
 }
 
-var file_core_pkg_service_channel_pb_channel_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_core_pkg_service_channel_pb_channel_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_core_pkg_service_channel_pb_channel_proto_goTypes = []any{
-	(*Channel)(nil),           // 0: service.channel.pb.Channel
-	(*CommandStatePair)(nil),  // 1: service.channel.pb.CommandStatePair
+	(*UnitUse)(nil),           // 0: service.channel.pb.UnitUse
+	(*Channel)(nil),           // 1: service.channel.pb.Channel
 	(*WhereList)(nil),         // 2: service.channel.pb.WhereList
 	(*KeyList)(nil),           // 3: service.channel.pb.KeyList
 	(*KeySet)(nil),            // 4: service.channel.pb.KeySet
@@ -1084,36 +1121,38 @@ var file_core_pkg_service_channel_pb_channel_proto_goTypes = []any{
 	(*ProjectKeyList)(nil),    // 12: service.channel.pb.ProjectKeyList
 	(*ResourceIdList)(nil),    // 13: service.channel.pb.ResourceIdList
 	(*Where)(nil),             // 14: service.channel.pb.Where
-	(*pb.ID)(nil),             // 15: service.resource.pb.ID
-	(*pb1.String)(nil),        // 16: x.filter.pb.String
-	(*pb1.Bool)(nil),          // 17: x.filter.pb.Bool
+	nil,                       // 15: service.channel.pb.Channel.UnitsEntry
+	(*pb.ID)(nil),             // 16: service.resource.pb.ID
+	(*pb1.String)(nil),        // 17: x.filter.pb.String
+	(*pb1.Bool)(nil),          // 18: x.filter.pb.Bool
 }
 var file_core_pkg_service_channel_pb_channel_proto_depIdxs = []int32{
-	14, // 0: service.channel.pb.WhereList.values:type_name -> service.channel.pb.Where
-	3,  // 1: service.channel.pb.KeySet.in:type_name -> service.channel.pb.KeyList
-	5,  // 2: service.channel.pb.NodeKeySet.in:type_name -> service.channel.pb.NodeKeyList
-	7,  // 3: service.channel.pb.TelemDataTypeSet.in:type_name -> service.channel.pb.TelemDataTypeList
-	9,  // 4: service.channel.pb.StringSet.in:type_name -> service.channel.pb.StringList
-	15, // 5: service.channel.pb.ResourceIdList.values:type_name -> service.resource.pb.ID
-	2,  // 6: service.channel.pb.Where.and:type_name -> service.channel.pb.WhereList
-	2,  // 7: service.channel.pb.Where.or:type_name -> service.channel.pb.WhereList
-	14, // 8: service.channel.pb.Where.not:type_name -> service.channel.pb.Where
-	4,  // 9: service.channel.pb.Where.key:type_name -> service.channel.pb.KeySet
-	16, // 10: service.channel.pb.Where.name:type_name -> x.filter.pb.String
-	6,  // 11: service.channel.pb.Where.leaseholder:type_name -> service.channel.pb.NodeKeySet
-	8,  // 12: service.channel.pb.Where.data_type:type_name -> service.channel.pb.TelemDataTypeSet
-	17, // 13: service.channel.pb.Where.builtin:type_name -> x.filter.pb.Bool
-	10, // 14: service.channel.pb.Where.path:type_name -> service.channel.pb.StringSet
-	11, // 15: service.channel.pb.Where.groups:type_name -> service.channel.pb.GroupKeyList
-	11, // 16: service.channel.pb.Where.within:type_name -> service.channel.pb.GroupKeyList
-	17, // 17: service.channel.pb.Where.used:type_name -> x.filter.pb.Bool
-	12, // 18: service.channel.pb.Where.projects:type_name -> service.channel.pb.ProjectKeyList
-	13, // 19: service.channel.pb.Where.devices:type_name -> service.channel.pb.ResourceIdList
-	20, // [20:20] is the sub-list for method output_type
-	20, // [20:20] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	15, // 0: service.channel.pb.Channel.units:type_name -> service.channel.pb.Channel.UnitsEntry
+	14, // 1: service.channel.pb.WhereList.values:type_name -> service.channel.pb.Where
+	3,  // 2: service.channel.pb.KeySet.in:type_name -> service.channel.pb.KeyList
+	5,  // 3: service.channel.pb.NodeKeySet.in:type_name -> service.channel.pb.NodeKeyList
+	7,  // 4: service.channel.pb.TelemDataTypeSet.in:type_name -> service.channel.pb.TelemDataTypeList
+	9,  // 5: service.channel.pb.StringSet.in:type_name -> service.channel.pb.StringList
+	16, // 6: service.channel.pb.ResourceIdList.values:type_name -> service.resource.pb.ID
+	2,  // 7: service.channel.pb.Where.and:type_name -> service.channel.pb.WhereList
+	2,  // 8: service.channel.pb.Where.or:type_name -> service.channel.pb.WhereList
+	14, // 9: service.channel.pb.Where.not:type_name -> service.channel.pb.Where
+	4,  // 10: service.channel.pb.Where.key:type_name -> service.channel.pb.KeySet
+	17, // 11: service.channel.pb.Where.name:type_name -> x.filter.pb.String
+	6,  // 12: service.channel.pb.Where.leaseholder:type_name -> service.channel.pb.NodeKeySet
+	8,  // 13: service.channel.pb.Where.data_type:type_name -> service.channel.pb.TelemDataTypeSet
+	18, // 14: service.channel.pb.Where.builtin:type_name -> x.filter.pb.Bool
+	10, // 15: service.channel.pb.Where.path:type_name -> service.channel.pb.StringSet
+	11, // 16: service.channel.pb.Where.groups:type_name -> service.channel.pb.GroupKeyList
+	11, // 17: service.channel.pb.Where.within:type_name -> service.channel.pb.GroupKeyList
+	18, // 18: service.channel.pb.Where.used:type_name -> x.filter.pb.Bool
+	12, // 19: service.channel.pb.Where.projects:type_name -> service.channel.pb.ProjectKeyList
+	13, // 20: service.channel.pb.Where.devices:type_name -> service.channel.pb.ResourceIdList
+	21, // [21:21] is the sub-list for method output_type
+	21, // [21:21] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_channel_pb_channel_proto_init() }
@@ -1121,7 +1160,6 @@ func file_core_pkg_service_channel_pb_channel_proto_init() {
 	if File_core_pkg_service_channel_pb_channel_proto != nil {
 		return
 	}
-	file_core_pkg_service_channel_pb_channel_proto_msgTypes[0].OneofWrappers = []any{}
 	file_core_pkg_service_channel_pb_channel_proto_msgTypes[1].OneofWrappers = []any{}
 	file_core_pkg_service_channel_pb_channel_proto_msgTypes[4].OneofWrappers = []any{}
 	file_core_pkg_service_channel_pb_channel_proto_msgTypes[6].OneofWrappers = []any{}
@@ -1134,7 +1172,7 @@ func file_core_pkg_service_channel_pb_channel_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_channel_pb_channel_proto_rawDesc), len(file_core_pkg_service_channel_pb_channel_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   15,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -175,11 +175,14 @@ type Base struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key is the unique identifier for this certificate.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// handle names the certificate in files, links, and scripts. It is unique in the
+	// Core.
+	Handle string `protobuf:"bytes,2,opt,name=handle,proto3" json:"handle,omitempty"`
 	// name is a human-readable name for the certificate.
-	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	// uses are the resources that use the certificate and that the caller can read,
 	// filled only when a retrieve request asks for them.
-	Uses          *ResourceIdList `protobuf:"bytes,3,opt,name=uses,proto3" json:"uses,omitempty"`
+	Uses          *ResourceIdList `protobuf:"bytes,4,opt,name=uses,proto3" json:"uses,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -217,6 +220,13 @@ func (*Base) Descriptor() ([]byte, []int) {
 func (x *Base) GetKey() string {
 	if x != nil {
 		return x.Key
+	}
+	return ""
+}
+
+func (x *Base) GetHandle() string {
+	if x != nil {
+		return x.Handle
 	}
 	return ""
 }
@@ -534,14 +544,16 @@ type Where struct {
 	Not *Where `protobuf:"bytes,3,opt,name=not,proto3,oneof" json:"not,omitempty"`
 	// key selects by key.
 	Key *UuidSet `protobuf:"bytes,4,opt,name=key,proto3,oneof" json:"key,omitempty"`
+	// handle selects by handle.
+	Handle *pb2.String `protobuf:"bytes,5,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
 	// name selects by name.
-	Name *pb2.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Name *pb2.String `protobuf:"bytes,6,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// source selects by source.
-	Source *SecretSourceSet `protobuf:"bytes,6,opt,name=source,proto3,oneof" json:"source,omitempty"`
+	Source *SecretSourceSet `protobuf:"bytes,7,opt,name=source,proto3,oneof" json:"source,omitempty"`
 	// racks matches the file certificates on any of the given racks.
-	Racks *RackKeyList `protobuf:"bytes,7,opt,name=racks,proto3" json:"racks,omitempty"`
+	Racks *RackKeyList `protobuf:"bytes,8,opt,name=racks,proto3" json:"racks,omitempty"`
 	// keyed matches the certificates with a private key, or without one when false.
-	Keyed         *bool `protobuf:"varint,8,opt,name=keyed,proto3,oneof" json:"keyed,omitempty"`
+	Keyed         *bool `protobuf:"varint,9,opt,name=keyed,proto3,oneof" json:"keyed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -600,6 +612,13 @@ func (x *Where) GetNot() *Where {
 func (x *Where) GetKey() *UuidSet {
 	if x != nil {
 		return x.Key
+	}
+	return nil
+}
+
+func (x *Where) GetHandle() *pb2.String {
+	if x != nil {
+		return x.Handle
 	}
 	return nil
 }
@@ -874,11 +893,12 @@ const file_core_pkg_service_certificate_pb_certificate_proto_rawDesc = "" +
 	"\x04sha1\x18\x05 \x01(\tR\x04sha1\x12\x16\n" +
 	"\x06sha256\x18\x06 \x01(\tR\x06sha256\"A\n" +
 	"\x0eResourceIdList\x12/\n" +
-	"\x06values\x18\x01 \x03(\v2\x17.service.resource.pb.IDR\x06values\"h\n" +
+	"\x06values\x18\x01 \x03(\v2\x17.service.resource.pb.IDR\x06values\"\x80\x01\n" +
 	"\x04Base\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12:\n" +
-	"\x04uses\x18\x03 \x01(\v2&.service.certificate.pb.ResourceIdListR\x04uses\"B\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
+	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12:\n" +
+	"\x04uses\x18\x04 \x01(\v2&.service.certificate.pb.ResourceIdListR\x04uses\"B\n" +
 	"\tWhereList\x125\n" +
 	"\x06values\x18\x01 \x03(\v2\x1d.service.certificate.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -894,18 +914,20 @@ const file_core_pkg_service_certificate_pb_certificate_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2(.service.certificate.pb.SecretSourceListR\x02inB\x05\n" +
 	"\x03_eq\"%\n" +
 	"\vRackKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\rR\x06values\"\xd5\x03\n" +
+	"\x06values\x18\x01 \x03(\rR\x06values\"\x92\x04\n" +
 	"\x05Where\x123\n" +
 	"\x03and\x18\x01 \x01(\v2!.service.certificate.pb.WhereListR\x03and\x121\n" +
 	"\x02or\x18\x02 \x01(\v2!.service.certificate.pb.WhereListR\x02or\x124\n" +
 	"\x03not\x18\x03 \x01(\v2\x1d.service.certificate.pb.WhereH\x00R\x03not\x88\x01\x01\x126\n" +
-	"\x03key\x18\x04 \x01(\v2\x1f.service.certificate.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
-	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x12D\n" +
-	"\x06source\x18\x06 \x01(\v2'.service.certificate.pb.SecretSourceSetH\x03R\x06source\x88\x01\x01\x129\n" +
-	"\x05racks\x18\a \x01(\v2#.service.certificate.pb.RackKeyListR\x05racks\x12\x19\n" +
-	"\x05keyed\x18\b \x01(\bH\x04R\x05keyed\x88\x01\x01B\x06\n" +
+	"\x03key\x18\x04 \x01(\v2\x1f.service.certificate.pb.UuidSetH\x01R\x03key\x88\x01\x01\x120\n" +
+	"\x06handle\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x06handle\x88\x01\x01\x12,\n" +
+	"\x04name\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x04name\x88\x01\x01\x12D\n" +
+	"\x06source\x18\a \x01(\v2'.service.certificate.pb.SecretSourceSetH\x04R\x06source\x88\x01\x01\x129\n" +
+	"\x05racks\x18\b \x01(\v2#.service.certificate.pb.RackKeyListR\x05racks\x12\x19\n" +
+	"\x05keyed\x18\t \x01(\bH\x05R\x05keyed\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
-	"\x04_keyB\a\n" +
+	"\x04_keyB\t\n" +
+	"\a_handleB\a\n" +
 	"\x05_nameB\t\n" +
 	"\a_sourceB\b\n" +
 	"\x06_keyed\"\x9d\x01\n" +
@@ -973,19 +995,20 @@ var file_core_pkg_service_certificate_pb_certificate_proto_depIdxs = []int32{
 	3,  // 8: service.certificate.pb.Where.or:type_name -> service.certificate.pb.WhereList
 	9,  // 9: service.certificate.pb.Where.not:type_name -> service.certificate.pb.Where
 	5,  // 10: service.certificate.pb.Where.key:type_name -> service.certificate.pb.UuidSet
-	15, // 11: service.certificate.pb.Where.name:type_name -> x.filter.pb.String
-	7,  // 12: service.certificate.pb.Where.source:type_name -> service.certificate.pb.SecretSourceSet
-	8,  // 13: service.certificate.pb.Where.racks:type_name -> service.certificate.pb.RackKeyList
-	0,  // 14: service.certificate.pb.CertificateStoredPayload.details:type_name -> service.certificate.pb.Details
-	0,  // 15: service.certificate.pb.CertificateFilePayload.details:type_name -> service.certificate.pb.Details
-	2,  // 16: service.certificate.pb.Certificate.base:type_name -> service.certificate.pb.Base
-	10, // 17: service.certificate.pb.Certificate.stored:type_name -> service.certificate.pb.CertificateStoredPayload
-	11, // 18: service.certificate.pb.Certificate.file:type_name -> service.certificate.pb.CertificateFilePayload
-	19, // [19:19] is the sub-list for method output_type
-	19, // [19:19] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	15, // 11: service.certificate.pb.Where.handle:type_name -> x.filter.pb.String
+	15, // 12: service.certificate.pb.Where.name:type_name -> x.filter.pb.String
+	7,  // 13: service.certificate.pb.Where.source:type_name -> service.certificate.pb.SecretSourceSet
+	8,  // 14: service.certificate.pb.Where.racks:type_name -> service.certificate.pb.RackKeyList
+	0,  // 15: service.certificate.pb.CertificateStoredPayload.details:type_name -> service.certificate.pb.Details
+	0,  // 16: service.certificate.pb.CertificateFilePayload.details:type_name -> service.certificate.pb.Details
+	2,  // 17: service.certificate.pb.Certificate.base:type_name -> service.certificate.pb.Base
+	10, // 18: service.certificate.pb.Certificate.stored:type_name -> service.certificate.pb.CertificateStoredPayload
+	11, // 19: service.certificate.pb.Certificate.file:type_name -> service.certificate.pb.CertificateFilePayload
+	20, // [20:20] is the sub-list for method output_type
+	20, // [20:20] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_certificate_pb_certificate_proto_init() }

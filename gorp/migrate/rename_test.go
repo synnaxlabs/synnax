@@ -76,6 +76,14 @@ var _ = Describe("Rename", func() {
 		Expect(table.Close()).To(Succeed())
 	}
 
+	openFormer := func(ctx context.Context, migrations ...gorp.Migration) {
+		GinkgoHelper()
+		table := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[int32, *priorEntry]{
+			DB: db, Migrations: migrations,
+		}))
+		Expect(table.Close()).To(Succeed())
+	}
+
 	retrieveRenamed := func(ctx context.Context) []*movedEntry {
 		GinkgoHelper()
 		var res []*movedEntry
@@ -103,11 +111,7 @@ var _ = Describe("Rename", func() {
 		})
 
 	It("Should skip the migrations that ran under the old name", func(ctx SpecContext) {
-		former := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[int32, *priorEntry]{
-			DB:         db,
-			Migrations: []gorp.Migration{counted("first")},
-		}))
-		Expect(former.Close()).To(Succeed())
+		openFormer(ctx, counted("first"))
 		Expect(runs).To(Equal([]string{"first"}))
 		openRenamed(ctx, counted("first"), counted("second"))
 		Expect(runs).To(Equal([]string{"first", "second"}))
@@ -116,14 +120,12 @@ var _ = Describe("Rename", func() {
 	})
 
 	It("Should delete the migration record of the old name", func(ctx SpecContext) {
-		former := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[int32, *priorEntry]{
-			DB:         db,
-			Migrations: []gorp.Migration{counted("first")},
-		}))
-		Expect(former.Close()).To(Succeed())
+		openFormer(ctx, counted("first"))
 		openRenamed(ctx, counted("first"))
-		Expect(gorp.Applied(db, "priorEntry", "first")).To(BeFalse())
-		Expect(gorp.Applied(db, "movedEntry", "first")).To(BeTrue())
+		openRenamed(ctx, counted("first"))
+		Expect(runs).To(Equal([]string{"first"}))
+		openFormer(ctx, counted("first"))
+		Expect(runs).To(Equal([]string{"first", "first"}))
 	})
 
 	It(

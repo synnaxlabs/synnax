@@ -16,7 +16,7 @@ its own. Each series names its clock, and a series whose type differs from the s
 agreed type carries a 1-byte type code. Every frame the Core sends holds the time of its
 data, unless the request marks a key untimed. A reader gets a channel's time with
 `frame.time(channel)`, and calculation inputs on two clocks pair by sample time. Each
-index channel becomes a clock at the upgrade, and the typed device links a port to a
+index channel becomes a clock at the upgrade, and the entry of a task links a port to a
 channel. Each code cite is at `main` commit `715fdee9d7f`, unless the text names a tag.
 
 ## 1 Motivation
@@ -1070,12 +1070,13 @@ false by default (§4.5).
 ### 4.9 Tasks and devices
 
 **The rule**: A hardware task config holds ports, hardware facts, and scales. It holds
-no channel name, no channel data type, no index key, and no clock key. The typed device
-holds the link from a hardware address to a channel key. Each task writer derives its
-groups from its config at open and stores none, and it finds its clock again through
-continuation. A partial group from a task fails loud, as a partial index group does on
-`main`. Every Driver integration and both ICD readers change in a phase of their own
-(§5), and the Driver updates with the Core.
+no channel name, no channel data type, no index key, and no clock key. From Phase 54,
+its entries hold the link from a hardware address to a channel key, which the typed
+device holds until then. Each task writer derives its groups from its config at open and
+stores none, and it finds its clock again through continuation. A partial group from a
+task fails loud, as a partial index group does on `main`. Every Driver integration and
+both ICD readers change in a phase of their own (§5), and the Driver updates with the
+Core.
 
 | Producer                                                   | Groups                                                                                                                                                                                                                        |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1161,8 +1162,10 @@ continuation. A partial group from a task fails loud, as a partial index group d
   `core/pkg/service/mqtt/edge_task.go:688-698`), so a channel with no index keeps its
   own time and never takes the arrival time.
 
-**Port maps**: The phases below keep the link rule that `main` gives each channel field.
-Item 6 of the amendments to RFC 0081 below changes it later. In these phases, most typed
+**Port maps**: Phase 54 takes the port maps off the typed devices, and the entry of a
+task then holds the only link between a port and a channel (item 3 of the amendments to
+RFC 0081 below). Until then, the phases below keep the link rule that `main` gives each
+channel field, which item 6 of those amendments changes. In these phases, most typed
 devices declare `@ref kind use` with `@ref on_delete restrict`, map values included
 (`schemas/synnax/ni_device.oracle:187-207`). The read channels of the serial port, the
 TCP and WebSocket servers, the UDP socket, and the CAN bus detach
@@ -1197,8 +1200,8 @@ field of its typed device in a new schema version:
 
 **Amendments to RFC 0081:**
 
-1. **§4.1**: No typed device stores an index key, and a channel appears once across the
-   port maps of a device.
+1. **§4.1**: No typed device stores an index key or, from Phase 54 of this RFC, a
+   channel.
 2. **Task configs** (RFC 0081 Phase 22): A config holds the typed device key, ports,
    hardware facts, and scales, and no clock. Until Phase 54 of this RFC the Console
    still makes data channels.
@@ -1451,7 +1454,7 @@ Each rule closes a way to pair data with the wrong stamps and give no error.
 | Join policy and the primary                                   | the calculation service                                                                              | `arc/go`                                           | Arc flows                                                   |
 | Widening of mixed types                                       | client series libraries                                                                              | -                                                  | the Core                                                    |
 | Name proposers                                                | each integration, injected into the task service                                                     | channel and group services                         | load-time registration                                      |
-| Port to channel link                                          | the typed device (RFC 0081)                                                                          | the channel key type                               | the task config                                             |
+| Port to channel link                                          | the config entry of the task (§4.9)                                                                  | the channel key type                               | the typed device                                            |
 | Device path resolver                                          | each integration, injected at the API layer                                                          | its device package, channel paths                  | the channel service                                         |
 | Device name uniqueness                                        | a Gorp unique space over the typed device tables (RFC 0119 §4.1), then a scoped unique check in Gorp | Gorp                                               | a check across tables in a service                          |
 | The retired index table (Phase 50)                            | `core/pkg/service/channel`, written by the last composition migration                                | Gorp, Cesium's `Keys`                              | show in an API or search                                    |
@@ -1778,8 +1781,12 @@ a failed gate. Decisions 10, 13, 19, 29, 32, and 35 to 44 settle them.
     would make live equal history and make a fast input wait.
 13. **Running operations keep `main`'s behavior**: A history read counts from the read
     start, and live counts from its open.
-14. **Port links on the device, not in the task config**: A port keeps its channel
-    across a task delete and create, at the cost of two hops from channel to task.
+14. **Port links in the task config, not on the device**: The entry of a task is the
+    only link between a port and a channel, so one record says which channel an entry
+    uses. Cost: a port does not bring its old channel back after its task is deleted and
+    made again. The new entry gets a new channel, unless the user selects the old one.
+    Rejected: port links on the device, which keep the channel of a port across a task
+    delete and create, but need two hops from a channel to its task.
 15. **An exact lookup accepts device paths**: A string that matches a channel path and a
     device path of two channels fails and names both. Rejected: device paths that
     resolve only in search and pickers, which never break a lookup.

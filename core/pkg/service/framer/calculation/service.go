@@ -269,11 +269,12 @@ func (s *Service) rejectDefinition(
 	message string,
 	err error,
 ) {
+	err = s.cfg.Channel.NameErrors(ctx, err, nil)
 	st := &Status{
 		Name:        ch.Name,
 		Variant:     status.VariantError,
 		Message:     message,
-		Description: s.cfg.Channel.NameErrors(ctx, err, nil).Error(),
+		Description: errors.MessageWithout(err, validate.ErrValidation),
 		Time:        telem.Now(),
 	}
 	s.cfg.L.Warn(st.String())
@@ -538,6 +539,7 @@ func (s *Service) load(
 			Keys:      keys,
 			Bounds:    telem.TimeRange{Start: telem.TimeStampMin, End: before},
 			ChunkSize: chunkSize,
+			Units:     framer.UnitSelection{Stored: true},
 		})
 	})
 	if errors.Is(err, query.ErrUnsupported) {
@@ -554,12 +556,21 @@ func (s *Service) openCalculator(
 	if err != nil {
 		return nil, err
 	}
+	unitReader, err := s.cfg.Framer.NewUnitReader(
+		ctx,
+		framer.UnitSelection{},
+		mod.Dependencies.Reads.Slice(),
+	)
+	if err != nil {
+		return nil, err
+	}
 	calc, err := calculator.Open(
 		ctx,
 		calculator.Config{
 			Module:   mod,
 			TimeKeys: &s.state.timeKeys,
 			Load:     s.load,
+			Units:    unitReader,
 		},
 	)
 	if err != nil {
@@ -580,12 +591,14 @@ func groupEquals(mods []compiler.Module, g *group) bool {
 	)
 }
 
-// sameModule reports whether a and b run the same calculation on channels of the same
-// types and clocks. The names of the channels can differ.
+// sameModule reports whether a and b run the same calculation, with the same code, on
+// channels of the same types, clocks, and units. The names of the channels can differ.
 func sameModule(a, b compiler.Module) bool {
 	return a.Channel.Equals(b.Channel, "Name") &&
+		a.Channel.Unit == b.Channel.Unit &&
 		a.Calculation.Key == b.Calculation.Key &&
 		a.Calculation.Expression == b.Calculation.Expression &&
+		a.SameCode(b) &&
 		// A primary with no stamps of its own is not in the Primary of the module.
 		reflect.DeepEqual(a.Calculation.Primary, b.Calculation.Primary) &&
 		slices.EqualFunc(

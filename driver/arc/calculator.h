@@ -109,6 +109,8 @@ private:
         std::unordered_set<::arc::types::ChannelKey> reads;
         /// @brief the calculated channel.
         ::arc::types::ChannelKey channel = 0;
+        /// @brief the unit of the calculated channel, as its key in the units of it.
+        std::uint16_t unit = 0;
         /// @brief the primary input of the calculation, whose clock times its results,
         /// or 0 for a calculation that has a clock of its own or none.
         ::arc::types::ChannelKey primary = 0;
@@ -134,6 +136,8 @@ private:
         MissingInputs shown;
         /// @brief the inputs whose samples lost their times.
         std::vector<::arc::stl::channels::Skip> skips;
+        /// @brief the inputs whose samples do not convert to their unit.
+        std::vector<::arc::stl::channels::Mix> mixes;
     };
     /// @brief the number of computes with a missing input and no output between them
     /// after which the warning shows. Before it, the inputs can still be starting. The
@@ -255,7 +259,8 @@ private:
 
     /// @brief reads the stored samples of ch and their stamps with read. Any failure,
     /// thrown ones included, becomes the error of the result. A series that does not
-    /// convert to the data type of ch drops the samples before it, with no error.
+    /// convert to the data type or the unit of ch drops the samples before it, with no
+    /// error.
     static ::arc::stl::join::Stored read_one(
         const ReadStored &read,
         const ::arc::stl::channels::Digest &ch,
@@ -277,6 +282,10 @@ private:
             }
             for (const auto &[key, series]: frame) {
                 if (key != ch.key || series.empty()) continue;
+                if (ch.mixes(series.unit_key)) {
+                    s.parts.clear();
+                    continue;
+                }
                 auto [data, convert_err] = x::telem::convert(series, ch.data_type);
                 if (convert_err) {
                     // An older sample would hide that this one has no value.
@@ -439,7 +448,7 @@ private:
             }
             // The samples and the stamps of one channel are two inputs.
             if (!warn || !warned.insert(names[input]).second) return;
-            auto description = calculated + " holds no stored sample of " +
+            auto description = "Channel " + calculated + " holds no stored sample of " +
                                names[input] + " until its first live sample.";
             if (!err.data().empty()) description += " " + err.data();
             warn({"Failed to load calculation inputs", description});
@@ -522,6 +531,7 @@ private:
                 {.runtime = std::move(rt),
                  .reads = std::move(reads),
                  .channel = c.channel,
+                 .unit = calculated.empty() ? std::uint16_t{0} : calculated[0].unit,
                  .primary = clock == 0 ? c.primary : 0,
                  .clock = clock,
                  .wake = std::move(wake),
@@ -582,8 +592,8 @@ private:
         }
     }
 
-    /// @brief returns the warning of the skips of each module and of the missing inputs
-    /// that it shows.
+    /// @brief returns the warning of the skips and mixes of each module and of the
+    /// missing inputs that it shows.
     [[nodiscard]] common::Warning missing_warning() const {
         std::string description;
         const auto add = [&description](const std::string &sentence) {
@@ -604,6 +614,9 @@ private:
         for (const auto &m: this->modules)
             for (const auto &skip: m.skips)
                 add(::arc::runtime::skipped_samples(m.name, skip));
+        for (const auto &m: this->modules)
+            for (const auto &mix: m.mixes)
+                add(::arc::runtime::mixed_samples(m.name, mix));
         if (description.empty()) return {};
         return {
             missing ? "Input has no value" : ::arc::runtime::SKIPPED_SAMPLES,
@@ -712,6 +725,7 @@ private:
         for (auto [key, series]: out) {
             if (key != m.channel) continue;
             series.clock = m.clock;
+            series.unit_key = m.unit;
             output = output || !series.empty();
             frame.emplace(key, std::move(series));
         }
@@ -929,6 +943,10 @@ public:
             this->add_times(frame, held);
             for (auto &skip: m.runtime->take_skips()) {
                 m.skips.push_back(std::move(skip));
+                changed = true;
+            }
+            for (auto &mix: m.runtime->take_mixes()) {
+                m.mixes.push_back(std::move(mix));
                 changed = true;
             }
             if (m.joined.empty()) continue;

@@ -326,7 +326,7 @@ class Frame:
             )
         raise NotFoundError(
             f"The frame holds no time for {name}. The read marked it untimed, or its "
-            "stamps are in another frame of the read"
+            "stamps are in another frame of the read."
         )
 
     def to_payload(self) -> FramePayload:

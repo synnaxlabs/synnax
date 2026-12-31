@@ -10,7 +10,7 @@
 import type { UnknownAction } from "@reduxjs/toolkit";
 import { schematic } from "@synnaxlabs/client";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
-import { color, type sticky } from "@synnaxlabs/x";
+import { color, type sticky, uuid } from "@synnaxlabs/x";
 import { renderHook } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { Provider } from "react-redux";
@@ -416,19 +416,24 @@ describe("Schematic Slice", () => {
       expect(result.current).toBeNull();
     });
 
-    it("should keep the copied config for every window and document", () => {
+    it("should keep the copied properties for every window and document", () => {
       const config = createValve();
-      store.dispatch(Schematic.copyProperties({ config }));
+      const inlines = {
+        [uuid.create()]: { type: "fixed" as const, size: 31, weight: 650 },
+      };
+      store.dispatch(Schematic.copyProperties({ config, inlines }));
       const { result } = renderHook(Schematic.useSelectCopied, { wrapper });
-      expect(result.current).toEqual(config);
+      expect(result.current).toEqual({ config, inlines });
       expect(store.getState()[Schematic.SLICE_NAME].windows).toEqual({});
     });
 
-    it("should replace the config copied before", () => {
-      store.dispatch(Schematic.copyProperties({ config: createValve() }));
+    it("should replace the properties copied before", () => {
+      store.dispatch(Schematic.copyProperties({ config: createValve(), inlines: {} }));
       const pipe = schematic.elementConfigZ.parse({ variant: "pipe" });
-      store.dispatch(Schematic.copyProperties({ config: pipe }));
-      expect(store.getState()[Schematic.SLICE_NAME].copied?.variant).toBe("pipe");
+      store.dispatch(Schematic.copyProperties({ config: pipe, inlines: {} }));
+      expect(store.getState()[Schematic.SLICE_NAME].copied?.config.variant).toBe(
+        "pipe",
+      );
     });
   });
 
@@ -492,7 +497,10 @@ describe("persistence", () => {
       [Schematic.SLICE_NAME]: {
         version: 1 as const,
         windows: inWindow(structuredClone(documents)),
-        copied: schematic.elementConfigZ.parse({ variant: "pipe" }),
+        copied: {
+          config: schematic.elementConfigZ.parse({ variant: "pipe" }),
+          inlines: {},
+        },
         recentSymbols: ["tank", "ball_valve"],
       },
     };

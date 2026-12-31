@@ -33,7 +33,10 @@ export interface StatusTreeItemLocation<R> {
   format?: Location.Format;
 }
 
-export interface CreateStatusTreeItemParams<R extends StatusRecord> {
+export interface CreateStatusTreeItemParams<R extends StatusRecord> extends Pick<
+  Tree.CreateItemParams,
+  "canDrop" | "useDrop"
+> {
   /** What the resource is called in a menu, such as "Modbus server". */
   typeName: string;
   icon: Icon.ReactElement;
@@ -76,6 +79,8 @@ export const createStatusTreeItem = <R extends StatusRecord>({
   children,
   location,
   connectionless,
+  canDrop,
+  useDrop,
 }: CreateStatusTreeItemParams<R>): Tree.Item => {
   const useDeleteResource = Tree.createUseDelete({
     type: typeName,
@@ -91,7 +96,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
       ? undefined
       : Tree.createUseRename({ useUpdate: useRename, resourceID, convertKey: String });
   const useRenameOrNull = useRenameResource ?? (() => null);
-  const renamable = useRenameResource != null;
+  const renameable = useRenameResource != null;
 
   const TreeContextMenu: Tree.ContextMenu = (props) => {
     const {
@@ -168,7 +173,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
         connectionless={connectionless}
         location={data == null ? "" : location.value(data)}
         locationFormat={location.format}
-        renamable={renamable}
+        renameable={renameable}
       />
     );
   };
@@ -181,5 +186,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
     useRename: useRenameResource,
     Content,
     ContextMenu: TreeContextMenu,
+    canDrop,
+    useDrop,
   });
 };

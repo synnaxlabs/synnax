@@ -21,11 +21,13 @@ import {
   createTestClient,
   createTestClientWithPolicy,
   RECONCILE_RETRY,
+  type RequestCount,
 } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { act, render, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { describe, expect, it } from "vitest";
+import * as z from "zod";
 
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { Problem } from "@/vis/problem";
@@ -91,7 +93,7 @@ const Part = ({ partKey, ...rest }: PartProps): null => {
     missing: [],
     unmatched: [],
     unreadable: [],
-    deleted: false,
+    deleted: [],
     ...rest,
   });
   return null;
@@ -286,49 +288,85 @@ describe("Problem.Provider", () => {
     const TARGETS = ["calculation", "channel", "task", "rack"].map(
       (name) => `/${name}/retrieve`,
     );
+    const questionZ = z.object({
+      where: z.record(
+        z.string(),
+        z.object({ in: z.array(z.union([z.string(), z.number()])) }),
+      ),
+    });
+
+    /**
+     * @returns the requests to each target, without those that name only other records.
+     * The client reads each unknown record that another spec file renames.
+     */
+    const createAsked = (
+      requests: RequestCount,
+      channels: channel.Channel[],
+      writer: task.Task,
+    ) => {
+      const own = new Set<unknown>([
+        ...channels.map(({ key }) => key),
+        writer.key,
+        writer.rack,
+      ]);
+      return (target: string): unknown[] =>
+        requests.to(target).filter((req) => {
+          const { data } = questionZ.safeParse(req);
+          if (data == null) return true;
+          return Object.values(data.where).some((op) => op.in.some((k) => own.has(k)));
+        });
+    };
 
     it.each([1, 200])("should ask once for %i parts of one task", async (count) => {
       const channels = await createChannels(Math.min(count, 20));
-      await fail(await createWriter(channels));
+      const writer = await createWriter(channels);
+      await fail(writer);
       const viewer = createTestClient();
       await viewer.connect();
-      const requests = await countRequests(viewer);
+      const asked = createAsked(await countRequests(viewer), channels, writer);
       const { causes } = await renderProblems(
         { parts: partsOf(channels, count) },
         viewer,
       );
       await settled(() => expect(causes()[0]?.parts).toHaveLength(count));
-      const counts = TARGETS.map((target) => requests.to(target).length);
+      const counts = TARGETS.map((target) => asked(target).length);
       expect(Math.max(...counts)).toBeLessThanOrEqual(1);
-      expect(requests.to("/task/retrieve")).toHaveLength(1);
+      expect(asked("/task/retrieve")).toHaveLength(1);
     });
 
     it("should ask nothing new when a channel comes back and goes again", async () => {
       const channels = await createChannels(2);
-      await fail(await createWriter(channels));
+      const writer = await createWriter(channels);
+      await fail(writer);
       const viewer = createTestClient();
       const parts = partsOf(channels);
       const { causes, show } = await renderProblems({ parts }, viewer);
       await settled(() => expect(causes()[0]?.parts).toHaveLength(2));
-      const requests = await countRequests(viewer);
+      const asked = createAsked(await countRequests(viewer), channels, writer);
       show({ parts: [parts[0]] });
       await settled(() => expect(causes()[0]?.parts).toHaveLength(1));
       show({ parts });
       await settled(() => expect(causes()[0]?.parts).toHaveLength(2));
-      expect(TARGETS.flatMap((target) => requests.to(target))).toEqual([]);
+      expect(TARGETS.flatMap(asked)).toEqual([]);
     });
 
     it("should ask nothing while the view is hidden", async () => {
       const channels = await createChannels(1);
-      await fail(await createWriter(channels));
+      const writer = await createWriter(channels);
+      await fail(writer);
       const viewer = createTestClient();
       await viewer.connect();
-      const requests = await countRequests(viewer);
+      const asked = createAsked(await countRequests(viewer), channels, writer);
       const parts = partsOf(channels);
       const { causes, show } = await renderProblems({ parts, visible: false }, viewer);
-      await act(async () => await new Promise((resolve) => setTimeout(resolve, 1500)));
+      // The hidden view mounted first, so its time to ask ended before this one's did.
+      const shown = await renderProblems(
+        { parts: partsOf(await createChannels(1)) },
+        viewer,
+      );
+      await settled(() => expect(shown.causes()).toHaveLength(1));
       expect(causes()).toEqual([]);
-      expect(TARGETS.flatMap((target) => requests.to(target))).toEqual([]);
+      expect(TARGETS.flatMap(asked)).toEqual([]);
       show({ parts });
       await settled(() => expect(causes()).toHaveLength(1));
     });
