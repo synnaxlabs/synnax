@@ -30,6 +30,7 @@ func (l *Layer) SecretRedirects(db *gorp.DB) (
 		l.GitRemote.Destination(),
 		l.HTTP.Servers.Destination(),
 		l.Kafka.Clusters.Destination(),
+		l.Link.Destination(),
 		l.MQTT.Brokers.Destination(),
 		l.OPCUA.Servers.Destination(),
 		l.RTSP.Cameras.Destination(),
