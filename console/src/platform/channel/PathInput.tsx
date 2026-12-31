@@ -76,11 +76,10 @@ const FolderItem = (props: Select.ItemProps<string>): ReactElement => {
 // Keeps the focus in the field, so the user goes on typing after a pick.
 const keepFocus = (e: MouseEvent<HTMLElement>): void => e.preventDefault();
 
-interface FieldProps extends Input.Control<string> {
-  planned?: string;
-  "aria-label"?: string;
+interface FieldProps
+  extends Input.Control<string>, Pick<PathInputProps, "planned" | "aria-label"> {
   listing: Listing;
-  isVisible: boolean;
+  visible: boolean;
   onListingChange: (listing: Listing) => void;
   onPick: (folder: string) => void;
 }
@@ -90,7 +89,7 @@ const Field = ({
   onChange,
   planned,
   listing,
-  isVisible,
+  visible,
   onListingChange,
   onPick,
   ...rest
@@ -101,7 +100,7 @@ const Field = ({
   // The Core names a channel with no name, and answers for the text of a moment ago.
   const isPlanned = value !== "" && name === "" && planned?.startsWith(folder) === true;
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>): void => {
-    if (!isVisible) {
+    if (!visible) {
       if (e.key !== "ArrowDown") return;
       e.preventDefault();
       // The list would take the key that opens it as its first move.
@@ -124,7 +123,7 @@ const Field = ({
   };
   const handleToggle = (): void => {
     inputRef.current?.focus();
-    onListingChange(isVisible ? CLOSED : ALL);
+    onListingChange(visible ? CLOSED : ALL);
   };
   return (
     <>
@@ -144,7 +143,7 @@ const Field = ({
             size="small"
             tooltip="Choose folder"
             aria-label="Choose folder"
-            aria-expanded={isVisible && !listing.isTyped}
+            aria-expanded={visible && !listing.isTyped}
             // The arrow keys open the list too.
             tabIndex={-1}
             onMouseDown={keepFocus}
@@ -241,7 +240,7 @@ export const PathInput = ({
           onChange={onChange}
           planned={planned}
           listing={listing}
-          isVisible={isVisible}
+          visible={isVisible}
           onListingChange={setListing}
           onPick={handlePick}
         />
