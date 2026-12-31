@@ -132,9 +132,9 @@ const keepInstances = (original: unknown, copy: unknown): void => {
     if (narrow.isObject(v) && !narrow.isPlainObject(v)) set(v);
     else keepInstances(v, next);
   };
-  if (Array.isArray(original) && Array.isArray(copy)) {
+  if (Array.isArray(original) && Array.isArray(copy))
     for (const [i, v] of original.entries()) keep(v, (c) => (copy[i] = c), copy[i]);
-  } else if (narrow.isPlainObject(original) && narrow.isPlainObject(copy))
+  else if (narrow.isPlainObject(original) && narrow.isPlainObject(copy))
     for (const [k, v] of Object.entries(original)) {
       if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
       keep(v, (c) => (copy[k] = c), copy[k]);
