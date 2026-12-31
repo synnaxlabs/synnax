@@ -275,6 +275,11 @@ cannot connect with `cnsa2`. Before you set a mode, make sure that each client r
 offers one of its groups. See
 [Post-quantum key exchange](/reference/client/connect#post-quantum-key-exchange).
 
+With `cnsa2`, the Core also logs a warning when its certificate or its CA is not
+ML-DSA-87, and still starts. Before you change to
+[ML-DSA certificates](#use-ml-dsa-certificates), check each client: the Console on macOS
+refuses them, also through its CNSA 2.0 proxy.
+
 ### Find classical clients
 
 When a client connects with a classical key exchange group, such as X25519 or P-256, the
