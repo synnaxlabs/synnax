@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
@@ -91,6 +92,12 @@ func (g *guestSessions) refuseKey() {
 	g.Lock()
 	defer g.Unlock()
 	g.refusesKey = true
+}
+
+func (g *guestSessions) takeKey() {
+	g.Lock()
+	defer g.Unlock()
+	g.refusesKey = false
 }
 
 func (g *guestSessions) fail(err error) {
@@ -353,6 +360,202 @@ var _ = Describe("Pass", func() {
 		_, got := MustSucceed2(c.ReadMessage())
 		Expect(string(got)).To(Equal(msg))
 	}
+
+	Describe("To a Core of another minor release", func() {
+		reason := "Core A runs 9.41.0 and this Core runs " + version.Get()
+		// give makes Core A come back with release.
+		give := func(ctx context.Context, release string, want OmegaMatcher) {
+			GinkgoHelper()
+			a.version.Store(&release)
+			a.line.cut()
+			Eventually(func() (link.Status, error) {
+				b.clock.Advance(maxWait)
+				return b.statusOf(ctx, key)
+			}).Should(want)
+		}
+		BeforeEach(func(ctx SpecContext) {
+			give(ctx, "9.41.0", passOnlyUpdate("Core A"))
+		})
+
+		DescribeTable("Should pass a call for an update",
+			func(ctx SpecContext, path string) {
+				got := send(newRequest(ctx, http.MethodPost, path, "{}"))
+				Expect(got.StatusCode).To(Equal(http.StatusOK))
+				Expect(string(got.Body)).To(SatisfyAll(
+					HavePrefix("POST /api/v1/"+path+" HTTP/1.1\r\n"), HaveSuffix("{}"),
+				))
+			},
+			Entry("that reads the state", "installation/retrieve"),
+			Entry("that starts it", "installation/update"),
+			Entry("that installs it now", "installation/update/resume"),
+			Entry("that cancels it", "installation/update/cancel"),
+		)
+
+		DescribeTable("Should refuse any other call before it logs in",
+			func(ctx SpecContext, path string) {
+				Expect(refusal(ctx, path)).To(SatisfyAll(
+					MatchError(link.ErrDown), MatchError(HavePrefix(reason)),
+				))
+				Expect(a.guests.count()).To(BeZero())
+			},
+			Entry("for data", "channel/retrieve"),
+			Entry("for a restart", "installation/restart"),
+			Entry("for the log", "installation/log/retrieve"),
+			Entry("for an update of a Core behind it",
+				"link/9ab1b7e5-1ad8-4a8c-9f5e-0a55a04cf0d6/installation/update"),
+			Entry("below an update", "installation/update/later"),
+			Entry("with an escaped path", "installation%2Fupdate"),
+		)
+
+		It("Should refuse a stream", func(ctx SpecContext) {
+			req := newRequest(ctx, http.MethodGet, "frame/stream", "")
+			req.Header.Set("Connection", "Upgrade")
+			req.Header.Set("Upgrade", "websocket")
+			Expect(refusalOf(req)).To(MatchError(HavePrefix(reason)))
+		})
+
+		Describe("From a Core behind this one", func() {
+			var (
+				c   *runningCore
+				toB link.Key
+				bob auth.Session
+			)
+			BeforeEach(func(ctx SpecContext) {
+				c = openCore(ctx, "Core C")
+				u := MustSucceed(rbactestutil.CreateUser(
+					ctx, c.db, c.access, c.users, user.User{Name: "Bob"},
+				))
+				bob = auth.Session{Key: uuid.New(), Subject: u.ResourceID()}
+				b.api = func(w http.ResponseWriter, r *http.Request) {
+					path := strings.TrimPrefix(
+						r.URL.EscapedPath(), "/api/v1/link/"+key.String()+"/",
+					)
+					if err := b.link.Pass(w, r, link.PassedCall{
+						Link: key, Path: path, Session: session,
+					}); err != nil {
+						b.refuse(w, err)
+					}
+				}
+				toB = c.dial(ctx, b, "Core B", false)
+				c.keep()
+				Eventually(c.statusOf).WithArguments(ctx, toB).Should(beConnected())
+			})
+			// callA sends a call to path of Core A, over Core B.
+			callA := func(
+				ctx context.Context, path string,
+			) (*httptest.ResponseRecorder, error) {
+				w := httptest.NewRecorder()
+				if err := c.link.Pass(w, newRequest(ctx, http.MethodPost, "", "{}"),
+					link.PassedCall{
+						Link:    toB,
+						Path:    "link/" + key.String() + "/" + path,
+						Session: bob,
+					}); err != nil {
+					return nil, err
+				}
+				return w, nil
+			}
+
+			It("Should pass only an update", func(ctx SpecContext) {
+				w := MustSucceed(callA(ctx, "installation/retrieve"))
+				Expect(w.Code).To(Equal(http.StatusOK))
+				Expect(w.Body.String()).To(HavePrefix(
+					"POST /api/v1/installation/retrieve HTTP/1.1\r\n",
+				))
+				w = MustSucceed(callA(ctx, "rack/retrieve"))
+				Expect(w.Code).To(Equal(http.StatusBadRequest))
+				Expect(w.Body.String()).To(ContainSubstring(reason))
+			})
+
+			It("Should pass nothing once this Core has the other release too", func(
+				ctx SpecContext,
+			) {
+				b.version.Store(new("9.41.0"))
+				b.line.cut()
+				Eventually(func() (link.Status, error) {
+					c.clock.Advance(maxWait)
+					return c.statusOf(ctx, toB)
+				}).Should(passOnlyUpdate("Core B"))
+				Expect(callA(ctx, "installation/retrieve")).Error().
+					To(MatchError(link.ErrDown))
+			})
+		})
+
+		It("Should ask only for the rights of an update", func(ctx SpecContext) {
+			grant(ctx, access.ActionUpdate, resource.ID{Type: resource.TypeBuiltin})
+			grant(ctx, access.ActionRetrieve, resource.ID{Type: resource.TypeBuiltin})
+			grant(ctx, access.ActionRetrieve, resource.ID{Type: resource.TypeChannel})
+			send(newRequest(ctx, http.MethodPost, "installation/update", "{}"))
+			Expect(a.guests.scopes()).To(ConsistOf(HaveField("Permissions",
+				HaveExactElements(auth.Permission{
+					Types:   []resource.Type{resource.TypeBuiltin},
+					Actions: []access.Action{access.ActionUpdate},
+				}),
+			)))
+			give(ctx, version.Get(), beConnected())
+			call(ctx)
+			Expect(a.guests.scopes()).To(ContainElement(HaveField("Permissions",
+				ContainElement(HaveField(
+					"Types", HaveExactElements(resource.TypeChannel),
+				)),
+			)))
+		})
+	})
+
+	Describe("On a link that Core A opens", func() {
+		// release lets Core A answer the check of Core B.
+		var release func()
+		BeforeEach(func(ctx SpecContext) {
+			b.remove(ctx, key)
+			key = b.create(
+				ctx, "Core A", link.Route{Variant: link.AnswerRoute{User: b.user}},
+			)
+			Eventually(func() error {
+				_, err := b.get(ctx, key, "/name")
+				return err
+			}).Should(MatchError(ContainSubstring("Core A: the link is down")))
+			gate := make(chan struct{})
+			release = sync.OnceFunc(func() { close(gate) })
+			DeferCleanup(release)
+			a.checkGate.Store(&gate)
+			a.dial(ctx, b, "Core B", true)
+		})
+
+		// openingStream is a request that begins a WebSocket.
+		openingStream := func(ctx context.Context) *http.Request {
+			GinkgoHelper()
+			req := newRequest(ctx, http.MethodGet, "frame/stream", "")
+			req.Header.Set("Connection", "Upgrade")
+			req.Header.Set("Upgrade", "websocket")
+			return req
+		}
+
+		DescribeTable("Should pass no call before the release of Core A is known",
+			func(ctx SpecContext, theirs string, isPassed bool) {
+				a.version.Store(&theirs)
+				a.keep()
+				Eventually(a.held).Should(Receive())
+				isDown := MatchError(ContainSubstring("Core A: the link is down"))
+				Expect(refusal(ctx, "channel/retrieve")).To(isDown)
+				Expect(refusalOf(openingStream(ctx))).To(isDown)
+				Expect(b.get(ctx, key, "/name")).Error().To(isDown)
+				release()
+				if isPassed {
+					Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+					Expect(call(ctx).StatusCode).To(Equal(http.StatusOK))
+					Expect(send(openingStream(ctx)).StatusCode).To(Equal(http.StatusOK))
+					return
+				}
+				Eventually(b.statusOf).WithArguments(ctx, key).
+					Should(passOnlyUpdate("Core A"))
+				isRefused := MatchError(ContainSubstring("Core A runs 9.41.0"))
+				Expect(refusal(ctx, "channel/retrieve")).To(isRefused)
+				Expect(refusalOf(openingStream(ctx))).To(isRefused)
+			},
+			Entry("another minor", "9.41.0", false),
+			Entry("the same minor", version.Get(), true),
+		)
+	})
 
 	Describe("The request", func() {
 		It("Should reach the other Core as the person sent it", func(ctx SpecContext) {

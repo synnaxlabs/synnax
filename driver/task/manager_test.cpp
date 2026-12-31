@@ -2656,6 +2656,17 @@ TEST_F(TaskManagerTest, Command) {
     ASSERT_EQ((s.details.data.value())["msg"], "hi");
 }
 
+/// @brief it should hold the data type of its channel only when the types are equal.
+TEST(HoldsTypeOf, ComparesTheDataTypes) {
+    const synnax::channel::Channel ch{
+        .name = synnax::task::CMD_CHANNEL,
+        .data_type = x::telem::JSON_T,
+    };
+    EXPECT_TRUE(holds_type_of(ch, x::telem::Series(x::json::json{{"key", "a"}})));
+    EXPECT_FALSE(holds_type_of(ch, x::telem::Series(1.0)));
+    EXPECT_FALSE(holds_type_of(ch, x::telem::Series(std::string("a"))));
+}
+
 /// @brief it should write no status for a start of a task on another rack.
 TEST_F(TaskManagerTest, IgnoresForeignRack) {
     start_manager(std::make_unique<EchoTaskFactory>());
@@ -5762,6 +5773,54 @@ std::shared_ptr<synnax::Synnax> scripted_client(
     return c;
 }
 }
+
+/// @brief a manager that gets a series of another data type on the built-in channel
+/// that the parameter names.
+class BuiltinSeriesTypeTest : public TaskManagerTest,
+                              public testing::WithParamInterface<std::string> {};
+
+/// @brief it should skip the series and run the command after it.
+TEST_P(BuiltinSeriesTypeTest, SkipsASeriesOfAnotherType) {
+    auto task = synnax::task::Task{
+        .rack = rack.key,
+        .name = make_unique_channel_name("t"),
+        .type = SYNTHETIC_TASK_TYPE,
+    };
+    ASSERT_NIL(rack.tasks.create(task));
+    auto factory = std::make_unique<RunningTaskFactory>();
+    auto *f = factory.get();
+    const auto stream = std::make_shared<ScriptedStream>();
+    ASSERT_NO_FATAL_FAILURE(
+        start_manager(std::move(factory), {}, scripted_client(stream))
+    );
+    ASSERT_EVENTUALLY_EQ(built(*f).size(), 1);
+    const auto ch = ASSERT_NIL_P(client->channels.retrieve(GetParam()));
+    const auto cmd_ch = ASSERT_NIL_P(
+        client->channels.retrieve(synnax::task::CMD_CHANNEL)
+    );
+    const synnax::task::Command cmd{
+        .task = task.key,
+        .type = "test",
+        .key = unique_key("after")
+    };
+    stream->push_frame(x::telem::Frame(ch.key, x::telem::Series(1.0)));
+    stream->push_frame(x::telem::Frame(cmd_ch.key, x::telem::Series(cmd.to_json())));
+    ASSERT_EVENTUALLY_EQ(built(*f).front()->exec_count.load(), 1);
+    EXPECT_EQ(built(*f).size(), 1);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    BuiltinChannels,
+    BuiltinSeriesTypeTest,
+    testing::Values(
+        synnax::task::SET_CHANNEL,
+        synnax::task::DELETE_CHANNEL,
+        synnax::task::CMD_CHANNEL,
+        synnax::control::CHANNEL_NAME,
+        synnax::rack::SET_CHANNEL
+    ),
+    [](const auto &param) { return param.param; }
+);
 
 /// @brief it should apply a command that arrived before a missed marker, remove a task
 /// the Core deleted, and keep a task with an unchanged config running.

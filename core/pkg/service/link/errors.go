@@ -51,14 +51,21 @@ func (e unsentError) Error() string { return string(e) }
 // Unwrap returns ErrDown.
 func (unsentError) Unwrap() error { return ErrDown }
 
-// releaseError is an ErrDown for a Core whose release does not work with that of this
-// Core. Clients see it as a type of its own.
+// releaseError is an ErrDown for a call that a Core of another minor release does not
+// get. Clients see it as a type of its own.
 type releaseError struct{ unsentError }
 
 func newReleaseError(name, theirs, ours string) error {
 	return releaseError{unsentError(name + " runs " + theirs + " and this Core runs " +
-		ours + ": the two Cores run releases that do not work together")}
+		ours + ". Between two minor releases, a link passes only an update. Update " +
+		"the Core that has the older release.")}
 }
+
+// limitedError is the releaseError of a link that is up and passes only an update.
+type limitedError struct{ error }
+
+// Unwrap returns the releaseError.
+func (e limitedError) Unwrap() error { return e.error }
 
 // IsDisconnected reports whether err is an ErrDown only because the link has no
 // connection. It is false for a cause that needs a person, such as a refused key.

@@ -1,0 +1,586 @@
+{
+  "calls": [
+    {
+      "path": "/api/v1/connectivity/check",
+      "request": {},
+      "answers": [
+        {
+          "cluster_key": "c2f0b9c3-7d0a-4a76-8d0c-5f1f7a8f2b11",
+          "node_version": "0.64.0",
+          "node_key": 1,
+          "node_time": "1798650000000000000",
+          "name": "Core A",
+          "store_key": "7d3a1c52-2f0e-4b8f-9a57-6b1d0c9e4f21",
+          "license": "ok",
+          "replayable_hash": "5d41"
+        }
+      ]
+    },
+    {
+      "path": "/api/v1/auth/session/create",
+      "request": {
+        "proof": {
+          "method": "api_key",
+          "key": "the API key of the link"
+        },
+        "scope": {
+          "name": "Alice, through Core B",
+          "permissions": [
+            {
+              "types": ["builtin"],
+              "actions": ["update"]
+            }
+          ]
+        }
+      },
+      "answers": [
+        {
+          "token": "the token",
+          "session": {
+            "key": "0b0c7f5e-6b0f-4c52-9d3f-0a4d5ce1b6a1",
+            "scope": {
+              "name": "Alice, through Core B",
+              "permissions": [
+                {
+                  "types": ["builtin"],
+                  "actions": ["update"]
+                }
+              ]
+            }
+          },
+          "user": {
+            "key": "5f9a1df4-6c0e-4c8c-9a59-1f4cbb0a9f0e"
+          }
+        }
+      ]
+    },
+    {
+      "path": "/api/v1/auth/session/renew",
+      "request": {},
+      "answers": [
+        {
+          "session": {
+            "key": "0b0c7f5e-6b0f-4c52-9d3f-0a4d5ce1b6a1",
+            "scope": {
+              "name": "Alice, through Core B",
+              "permissions": [{ "types": ["builtin"], "actions": ["update"] }]
+            }
+          },
+          "user": { "key": "5f9a1df4-6c0e-4c8c-9a59-1f4cbb0a9f0e" }
+        }
+      ]
+    },
+    {
+      "path": "/api/v1/auth/session/delete",
+      "request": {
+        "keys": ["0b0c7f5e-6b0f-4c52-9d3f-0a4d5ce1b6a1"]
+      },
+      "answers": [{}]
+    },
+    {
+      "path": "/api/v1/installation/retrieve",
+      "request": {},
+      "answers": [
+        {
+          "installation": null
+        },
+        {
+          "installation": {
+            "state": {
+              "version": "0.64.0",
+              "data": "/var/lib/synnax",
+              "phase": "running",
+              "step": "serve",
+              "process": 812,
+              "started": "1798650000000000000",
+              "updated": "1798650000000000000",
+              "addresses": [
+                {
+                  "host": "localhost",
+                  "network_host": "core-a.local",
+                  "port": 9090,
+                  "secure": true,
+                  "loopback": false,
+                  "plain_loopback": true
+                }
+              ],
+              "activities": [
+                {
+                  "type": "task",
+                  "name": "Read the pressures",
+                  "started": "1798650000000000000",
+                  "auto_start": true
+                },
+                {
+                  "type": "writer",
+                  "name": "Import",
+                  "started": "1798650000000000000"
+                }
+              ],
+              "disk_full": false,
+              "console_updates": true,
+              "go_back": {
+                "version": "0.63.0",
+                "created": "1798650000000000000",
+                "loses_telemetry": true,
+                "removes_tool": true
+              },
+              "ca": {
+                "certificate": "-----BEGIN CERTIFICATE-----",
+                "fingerprint": "AB:CD",
+                "starts": "1798650000000000000",
+                "expires": "1798650000000000000"
+              },
+              "setup": {
+                "username": "synnax"
+              },
+              "settings": {
+                "listener": {
+                  "port": 9090,
+                  "networks": "all",
+                  "encrypted": true
+                },
+                "disk_reserve": 1073741824,
+                "driver": true,
+                "verbose": true
+              },
+              "disk": {
+                "telemetry": 1000,
+                "free": 2000,
+                "size": 4000,
+                "reserve": 500
+              }
+            },
+            "last_backup": {
+              "time": "1798650000000000000",
+              "version": "0.63.0"
+            },
+            "update": {
+              "phase": "waiting",
+              "step": "download",
+              "when_idle": true,
+              "undo": false,
+              "refused": false,
+              "process": 813,
+              "started": "1798650000000000000",
+              "updated": "1798650000000000000",
+              "from": "0.64.0",
+              "to": "0.65.0"
+            },
+            "update_blocks": [],
+            "refused_version": "0.64.1"
+          }
+        },
+        {
+          "installation": {
+            "state": {
+              "version": "0.64.0",
+              "data": "/var/lib/synnax",
+              "phase": "starting",
+              "step": "config",
+              "process": 812,
+              "started": "1798650000000000000",
+              "updated": "1798650000000000000",
+              "addresses": [
+                {
+                  "host": "localhost",
+                  "network_host": "core-a.local",
+                  "port": 9090,
+                  "secure": true,
+                  "loopback": false,
+                  "plain_loopback": true
+                }
+              ],
+              "activities": [],
+              "disk_full": false,
+              "console_updates": true,
+              "cause": {
+                "type": "port_in_use",
+                "message": "Another program uses port 9090.",
+                "port": 9090,
+                "program": "java"
+              }
+            },
+            "update": {
+              "phase": "running",
+              "step": "stop",
+              "when_idle": false,
+              "undo": false,
+              "refused": false,
+              "process": 813,
+              "started": "1798650000000000000",
+              "updated": "1798650000000000000",
+              "from": "0.64.0",
+              "to": "0.65.0"
+            },
+            "update_blocks": ["no_service"]
+          }
+        },
+        {
+          "installation": {
+            "state": {
+              "version": "0.64.0",
+              "data": "/var/lib/synnax",
+              "phase": "stopping",
+              "step": "data",
+              "process": 812,
+              "started": "1798650000000000000",
+              "updated": "1798650000000000000",
+              "addresses": [
+                {
+                  "host": "localhost",
+                  "network_host": "core-a.local",
+                  "port": 9090,
+                  "secure": true,
+                  "loopback": false,
+                  "plain_loopback": true
+                }
+              ],
+              "activities": [],
+              "disk_full": false,
+              "console_updates": true,
+              "cause": {
+                "type": "disk_full",
+                "message": "Another program uses port 9090."
+              }
+            },
+            "update": {
+              "phase": "running",
+              "step": "install",
+              "when_idle": false,
+              "undo": false,
+              "refused": false,
+              "process": 813,
+              "started": "1798650000000000000",
+              "updated": "1798650000000000000",
+              "from": "0.64.0",
+              "to": "0.65.0"
+            },
+            "update_blocks": ["setting_off"]
+          }
+        },
+        {
+          "installation": {
+            "state": {
+              "version": "0.64.0",
+              "data": "/var/lib/synnax",
+              "phase": "stopped",
+              "step": "services",
+              "process": 812,
+              "started": "1798650000000000000",
+              "updated": "1798650000000000000",
+              "addresses": [
+                {
+                  "host": "localhost",
+                  "network_host": "core-a.local",
+                  "port": 9090,
+                  "secure": true,
+                  "loopback": false,
+                  "plain_loopback": true
+                }
+              ],
+              "activities": [],
+              "disk_full": false,
+              "console_updates": true,
+              "cause": {
+                "type": "data_locked",
+                "message": "Another program uses port 9090."
+              }
+            },
+            "update": {
+              "phase": "running",
+              "step": "start",
+              "when_idle": false,
+              "undo": false,
+              "refused": false,
+              "process": 813,
+              "started": "1798650000000000000",
+              "updated": "1798650000000000000",
+              "from": "0.64.0",
+              "to": "0.65.0"
+            },
+            "update_blocks": ["not_encrypted"]
+          }
+        },
+        {
+          "installation": {
+            "state": {
+              "version": "0.64.0",
+              "data": "/var/lib/synnax",
+              "phase": "failed",
+              "step": "port",
+              "process": 812,
+              "started": "1798650000000000000",
+              "updated": "1798650000000000000",
+              "addresses": [
+                {
+                  "host": "localhost",
+                  "network_host": "core-a.local",
+                  "port": 9090,
+                  "secure": true,
+                  "loopback": false,
+                  "plain_loopback": true
+                }
+              ],
+              "activities": [],
+              "disk_full": false,
+              "console_updates": true,
+              "cause": {
+                "type": "data_refused",
+                "message": "Another program uses port 9090."
+              }
+            },
+            "update": {
+              "phase": "failed",
+              "step": "restore",
+              "when_idle": false,
+              "undo": true,
+              "refused": true,
+              "process": 813,
+              "started": "1798650000000000000",
+              "updated": "1798650000000000000",
+              "from": "0.64.0",
+              "to": "0.65.0",
+              "error": "the download failed"
+            },
+            "update_blocks": ["no_service"]
+          }
+        },
+        {
+          "installation": {
+            "state": {
+              "version": "0.64.0",
+              "data": "/var/lib/synnax",
+              "phase": "starting",
+              "step": "driver",
+              "process": 812,
+              "started": "1798650000000000000",
+              "updated": "1798650000000000000",
+              "addresses": [
+                {
+                  "host": "localhost",
+                  "network_host": "core-a.local",
+                  "port": 9090,
+                  "secure": true,
+                  "loopback": false,
+                  "plain_loopback": true
+                }
+              ],
+              "activities": [],
+              "disk_full": false,
+              "console_updates": true,
+              "cause": {
+                "type": "data_missing",
+                "message": "Another program uses port 9090."
+              }
+            },
+            "update": {
+              "phase": "done",
+              "step": "start",
+              "when_idle": false,
+              "undo": false,
+              "refused": false,
+              "process": 813,
+              "started": "1798650000000000000",
+              "updated": "1798650000000000000",
+              "from": "0.64.0",
+              "to": "0.65.0"
+            },
+            "update_blocks": ["setting_off"]
+          }
+        },
+        {
+          "installation": {
+            "state": {
+              "version": "0.64.0",
+              "data": "/var/lib/synnax",
+              "phase": "stopping",
+              "step": "config",
+              "process": 812,
+              "started": "1798650000000000000",
+              "updated": "1798650000000000000",
+              "addresses": [
+                {
+                  "host": "localhost",
+                  "network_host": "core-a.local",
+                  "port": 9090,
+                  "secure": true,
+                  "loopback": false,
+                  "plain_loopback": true
+                }
+              ],
+              "activities": [],
+              "disk_full": false,
+              "console_updates": true,
+              "cause": {
+                "type": "config_invalid",
+                "message": "Another program uses port 9090."
+              }
+            },
+            "update": {
+              "phase": "running",
+              "step": "stop",
+              "when_idle": false,
+              "undo": false,
+              "refused": false,
+              "process": 813,
+              "started": "1798650000000000000",
+              "updated": "1798650000000000000",
+              "from": "0.64.0",
+              "to": "0.65.0"
+            },
+            "update_blocks": ["not_encrypted"]
+          }
+        },
+        {
+          "installation": {
+            "state": {
+              "version": "0.64.0",
+              "data": "/var/lib/synnax",
+              "phase": "stopped",
+              "step": "data",
+              "process": 812,
+              "started": "1798650000000000000",
+              "updated": "1798650000000000000",
+              "addresses": [
+                {
+                  "host": "localhost",
+                  "network_host": "core-a.local",
+                  "port": 9090,
+                  "secure": true,
+                  "loopback": false,
+                  "plain_loopback": true
+                }
+              ],
+              "activities": [],
+              "disk_full": false,
+              "console_updates": true,
+              "cause": {
+                "type": "certificate_invalid",
+                "message": "Another program uses port 9090."
+              }
+            },
+            "update": {
+              "phase": "running",
+              "step": "install",
+              "when_idle": false,
+              "undo": false,
+              "refused": false,
+              "process": 813,
+              "started": "1798650000000000000",
+              "updated": "1798650000000000000",
+              "from": "0.64.0",
+              "to": "0.65.0"
+            },
+            "update_blocks": ["no_service"]
+          }
+        },
+        {
+          "installation": {
+            "state": {
+              "version": "0.64.0",
+              "data": "/var/lib/synnax",
+              "phase": "failed",
+              "step": "services",
+              "process": 812,
+              "started": "1798650000000000000",
+              "updated": "1798650000000000000",
+              "addresses": [
+                {
+                  "host": "localhost",
+                  "network_host": "core-a.local",
+                  "port": 9090,
+                  "secure": true,
+                  "loopback": false,
+                  "plain_loopback": true
+                }
+              ],
+              "activities": [],
+              "disk_full": false,
+              "console_updates": true,
+              "cause": {
+                "type": "driver_unavailable",
+                "message": "Another program uses port 9090."
+              }
+            },
+            "update": {
+              "phase": "running",
+              "step": "start",
+              "when_idle": false,
+              "undo": false,
+              "refused": false,
+              "process": 813,
+              "started": "1798650000000000000",
+              "updated": "1798650000000000000",
+              "from": "0.64.0",
+              "to": "0.65.0"
+            },
+            "update_blocks": ["setting_off"]
+          }
+        },
+        {
+          "installation": {
+            "state": {
+              "version": "0.64.0",
+              "data": "/var/lib/synnax",
+              "phase": "starting",
+              "step": "port",
+              "process": 812,
+              "started": "1798650000000000000",
+              "updated": "1798650000000000000",
+              "addresses": [
+                {
+                  "host": "localhost",
+                  "network_host": "core-a.local",
+                  "port": 9090,
+                  "secure": true,
+                  "loopback": false,
+                  "plain_loopback": true
+                }
+              ],
+              "activities": [],
+              "disk_full": false,
+              "console_updates": true,
+              "cause": {
+                "type": "other",
+                "message": "Another program uses port 9090."
+              }
+            },
+            "update": {
+              "phase": "failed",
+              "step": "restore",
+              "when_idle": false,
+              "undo": true,
+              "refused": true,
+              "process": 813,
+              "started": "1798650000000000000",
+              "updated": "1798650000000000000",
+              "from": "0.64.0",
+              "to": "0.65.0",
+              "error": "the download failed"
+            },
+            "update_blocks": ["not_encrypted"]
+          }
+        }
+      ]
+    },
+    {
+      "path": "/api/v1/installation/update",
+      "request": {
+        "version": "0.65.0",
+        "when_idle": true
+      },
+      "answers": [{}]
+    },
+    {
+      "path": "/api/v1/installation/update/resume",
+      "request": {},
+      "answers": [{}]
+    },
+    {
+      "path": "/api/v1/installation/update/cancel",
+      "request": {},
+      "answers": [{}]
+    }
+  ]
+}

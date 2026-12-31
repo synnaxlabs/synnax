@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { compare, record, unique } from "@synnaxlabs/x";
+import { compare, record, unique, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import type { query } from "@/query";
@@ -228,6 +228,8 @@ export class Client {
         channel: set,
         records: table.name,
         schema: keyedZ,
+        // A sample can hold a large edit of a document.
+        skim: (raw) => zod.parse(keyedZ, raw),
         // The caller may not be able to read a record that the table does not hold,
         // so the searches that cover its type and the answers of its ID refetch
         // instead of reading it.

@@ -48,6 +48,7 @@ import {
   QueryError,
   RepeatedUsernameError,
   RequiresTLS,
+  ReversalTooLargeError,
   RouteError,
   Timeout,
   UnauthorizedError,
@@ -75,6 +76,7 @@ const NOT_SENT = new Set([
   FreighterError.TYPE,
   HTTPStatusError.TYPE,
   RequestTooLarge.TYPE,
+  ReversalTooLargeError.TYPE,
   UnsupportedRuntimeError.TYPE,
   UploadRejectedError.TYPE,
 ]);
