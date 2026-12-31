@@ -43,6 +43,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	groupversions "github.com/synnaxlabs/synnax/pkg/service/group/versions"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	groupv2 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -97,8 +98,13 @@ func storeV062(
 		channelversions.NewMigrations(1),
 		"v63_channel_name_rule",
 	)
-	// The chain of the group table holds no step of the upgrade.
-	markChainApplied(ctx, n.DB, "Group", groupversions.Migrations)
+	markAppliedBefore(
+		ctx,
+		n.DB,
+		"Group",
+		groupversions.Migrations,
+		groupv2.Migration.Key(),
+	)
 	alloc := make([]distchannel.Channel, len(names))
 	for i, name := range names {
 		alloc[i] = distchannel.Channel{

@@ -23,7 +23,7 @@ from synnax import (
     status as status_,
 )
 from synnax.resource import ID
-from x import filter
+from x import filter, handle as handle_
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -84,6 +84,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         interface: Selects by interface.
         rack: Selects by rack.
@@ -98,6 +99,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     interface: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
@@ -120,6 +122,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "interface": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
@@ -173,6 +176,8 @@ class Master(BaseModel):
 
     Attributes:
         key: Uniquely identifies the master.
+        handle: Names the master in files, links, and scripts. It is unique among the
+            devices of its project.
         rack: Is the key of the rack the master runs on.
         name: Is a human-readable name for the master.
         interface: Is the network interface the master drives, such as eth0 or igh:0.
@@ -186,6 +191,9 @@ class Master(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     rack: rack_.Key = Field(ge=0, le=4294967295)
     name: str = Field(min_length=1)
     interface: str = Field(min_length=1)

@@ -245,6 +245,7 @@ func ServerToPB(r server.Server) (*Server, error) {
 		return nil, err
 	}
 	pb := &Server{
+		Handle:                r.Handle,
 		Rack:                  uint32(r.Rack),
 		Name:                  r.Name,
 		BasePath:              r.BasePath,
@@ -309,6 +310,7 @@ func ServerFromPB(pb *Server) (server.Server, error) {
 			return server.Server{}, err
 		}
 	}
+	r.Handle = pb.Handle
 	r.Rack = rack.Key(pb.Rack)
 	r.Name = pb.Name
 	r.BasePath = pb.BasePath
@@ -516,6 +518,13 @@ func WhereToPB(r server.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -572,6 +581,13 @@ func WhereFromPB(pb *Where) (server.Where, error) {
 			return server.Where{}, err
 		}
 		r.Key = &val
+	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return server.Where{}, err
+		}
+		r.Handle = &val
 	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)

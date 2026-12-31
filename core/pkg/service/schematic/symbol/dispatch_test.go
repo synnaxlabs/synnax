@@ -119,10 +119,11 @@ var _ = Describe("Dispatch", func() {
 			set("group", g.Key),
 		)).To(Succeed())
 		Expect(retrieve(ctx)).To(Equal(symbol.Symbol{
-			Key:   sym.Key,
-			Name:  "After",
-			Data:  data,
-			Group: &g.Key,
+			Key:    sym.Key,
+			Handle: sym.Handle,
+			Name:   "After",
+			Data:   data,
+			Group:  &g.Key,
 		}))
 	})
 

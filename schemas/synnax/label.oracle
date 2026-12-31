@@ -32,6 +32,7 @@ Label struct {
             names the label in files, links, and scripts. It is unique in the Core.
         """
         @index sibling
+        @patch
         @search
     }
     name   string        {
