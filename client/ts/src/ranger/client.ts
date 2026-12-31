@@ -202,7 +202,8 @@ export class Range {
   }
 
   async read(channel: channel.Lookup | channel.Payload): Promise<MultiSeries>;
-  async read(channels: channel.Params): Promise<framer.Frame>;
+  async read(channels: (channel.Lookup | channel.Payload)[]): Promise<framer.Frame>;
+  async read(channels: channel.Params): Promise<MultiSeries | framer.Frame>;
   async read(channels: channel.Params): Promise<MultiSeries | framer.Frame> {
     return await this.frameClient.read(this.timeRange, channels);
   }

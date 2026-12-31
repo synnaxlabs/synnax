@@ -313,9 +313,14 @@ export class Client {
   ): Promise<MultiSeries>;
   async read(
     tr: CrudeTimeRange | CrudeTimeRange[],
-    channels: channel.Params,
+    channels: (channel.Lookup | channel.Payload)[],
     opts?: ReadOptions,
   ): Promise<Frame>;
+  async read(
+    tr: CrudeTimeRange | CrudeTimeRange[],
+    channels: channel.Params,
+    opts?: ReadOptions,
+  ): Promise<MultiSeries | Frame>;
   /**
    * Reads every sample the given channels hold within the time range.
    *
@@ -392,10 +397,16 @@ export class Client {
   ): Promise<MultiSeries>;
 
   async readLatest(
-    channels: channel.Params,
+    channels: (channel.Lookup | channel.Payload)[],
     n: number,
     opts?: ReadLatestOptions,
   ): Promise<Frame>;
+
+  async readLatest(
+    channels: channel.Params,
+    n: number,
+    opts?: ReadLatestOptions,
+  ): Promise<MultiSeries | Frame>;
 
   /**
    * Reads the latest n samples from the given channel(s). If fewer than n samples are

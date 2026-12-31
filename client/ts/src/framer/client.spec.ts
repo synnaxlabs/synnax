@@ -9,7 +9,7 @@
 
 import { Unreachable } from "@synnaxlabs/freighter";
 import { id, MultiSeries, TimeRange, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, expectTypeOf, it, onTestFinished } from "vitest";
 import * as z from "zod";
 
 import type { channel } from "@/channel";
@@ -196,6 +196,15 @@ describe("Client", () => {
       const byName = await client.read(TimeRange.MAX, [b.name, c]);
       expect(Array.from(byName.get(b.name))).toEqual([3, 4]);
       expect(Array.from(byName.get(c.name))).toEqual([5, 6]);
+    });
+    it("should type a read of one channel or a list as a MultiSeries or a Frame", async () => {
+      const params = (await newStoredChannel(client)) as channel.Params;
+      const read = await client.read(TimeRange.MAX, params);
+      expectTypeOf(read).toEqualTypeOf<MultiSeries | framer.Frame>();
+      expect(read).toBeInstanceOf(MultiSeries);
+      const latest = await client.readLatest(params, 1);
+      expectTypeOf(latest).toEqualTypeOf<MultiSeries | framer.Frame>();
+      expect(latest).toBeInstanceOf(MultiSeries);
     });
     it("should release control of the channels when a write fails", async () => {
       const data = await newStoredChannel(client);
