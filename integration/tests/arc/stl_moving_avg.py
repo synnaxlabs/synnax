@@ -78,7 +78,7 @@ import math
             first = 0
             for size in FRAME_SIZES:
                 frame = SAMPLES[first : first + size]
-                stamps = [start + offset * SECOND for offset, _ in frame]
+                stamps = [start + SECOND * offset for offset, _ in frame]
                 w.write({"time": stamps, self.input: [value for _, value in frame]})
                 first += size
         for channel in self.expected:
