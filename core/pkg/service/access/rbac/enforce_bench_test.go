@@ -10,11 +10,13 @@
 package rbac_test
 
 import (
+	"fmt"
 	"strconv"
 	"testing"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -136,6 +138,48 @@ func BenchmarkEnforceObjects(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// BenchmarkEnforcePolicies measures the access check of a request against a role of n
+// policies that each name one record. The request names one of the records, or all.
+func BenchmarkEnforcePolicies(b *testing.B) {
+	for _, n := range []int{10, 100, 1000} {
+		ctx := b.Context()
+		db, svc, _, u := benchUser(b)
+		objects := channels(n)
+		policies := make([]policy.Policy, n)
+		for i, object := range objects {
+			policies[i] = policy.Policy{
+				Role:    u.Role,
+				Name:    "channel " + object.Key,
+				Objects: []resource.ID{object},
+				Actions: []access.Action{access.ActionRetrieve},
+			}
+		}
+		if err := db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.RBAC.Policy.NewWriter(tx, false).CreateMany(ctx, &policies)
+		}); err != nil {
+			b.Fatal(err)
+		}
+		run := func(name string, objects []resource.ID) {
+			b.Run(fmt.Sprintf("policies=%d/objects=%s", n, name), func(b *testing.B) {
+				req := access.Request{
+					Subject: user.ResourceID(u.Key),
+					Action:  access.ActionRetrieve,
+					Objects: objects,
+				}
+				b.ReportAllocs()
+				for b.Loop() {
+					err := svc.RBAC.NewEnforcer(db).Enforce(b.Context(), req)
+					if err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		}
+		run("1", objects[n-1:])
+		run("all", objects)
 	}
 }
 
