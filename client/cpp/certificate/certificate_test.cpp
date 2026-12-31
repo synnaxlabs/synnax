@@ -189,7 +189,7 @@ TEST(CertificateTest, DeleteRefusesOtherRack) {
     ASSERT_OCCURRED_AS(err, auth::ERR_ACCESS_DENIED);
     ASSERT_EQ(
         err.data(),
-        "rack:" + std::to_string(other.key) + " cannot delete certificate:" +
+        "subject rack:" + std::to_string(other.key) + " cannot delete certificate:" +
             file.key.to_string() + ": access denied: auth error"
     );
     ASSERT_NIL_P(client.certificates.retrieve(file.key));

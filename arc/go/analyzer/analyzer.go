@@ -60,8 +60,43 @@ func AnalyzeProgram(ctx acontext.Context[parser.IProgramContext]) {
 		applyTypeSubstitutionsToSymbols(ctx, ctx.Scope)
 		substituteTypeMap(ctx)
 	}
+	expression.CheckSeriesNegations(ctx)
 	constant.Check(ctx)
+	checkFieldValues(ctx)
 	checkComputedReads(ctx)
+}
+
+// checkFieldValues rejects a field of a struct variable whose value the compiler does
+// not fold, because a function cannot read it. It runs after constant.Check, so it can
+// skip a value that already has an error.
+func checkFieldValues(ctx acontext.Context[parser.IProgramContext]) {
+	for _, variable := range ctx.Scope.Children() {
+		if !variable.HoldsStruct() {
+			continue
+		}
+		for _, param := range variable.Struct.Type.Inputs {
+			field := variable.Field(param.Name)
+			if field == nil || !field.IsComputed() || !field.Type.IsValid() {
+				continue
+			}
+			value, ok := field.AST.(parser.IStructFieldValueContext)
+			if !ok || hasError(*ctx.Diagnostics, value) {
+				continue
+			}
+			expr := value.Expression()
+			if err := statement.ConstantError(expr, field.Type); err != nil {
+				d := diagnostics.Error(err, expr)
+				if d.Code == codes.ConstantOverflow.Code {
+					ctx.Diagnostics.Add(d)
+					continue
+				}
+			}
+			ctx.Diagnostics.Add(codes.StructValue.Atf(
+				value, "the value of field '%s' of struct '%s' must be a constant",
+				param.Name, variable.Struct.Name,
+			))
+		}
+	}
 }
 
 // checkComputedReads rejects a func that reads a computed top-level variable. It runs

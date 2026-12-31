@@ -99,6 +99,7 @@ describe("Category", () => {
       expect(
         Category.paste(source, target, ["telemetry", "style"], false, {
           dataTypeOf: () => DataType.FLOAT32,
+          unitOf: () => "",
           specOf: () => undefined,
         }),
       ).toMatchObject({
@@ -109,13 +110,16 @@ describe("Category", () => {
 
     describe("nominal rate of a line", () => {
       const RATE = 1;
+      const RATE_KG = 5;
       const TYPES = new Map([
         [RATE, DataType.FLOAT32],
+        [RATE_KG, DataType.FLOAT32],
         [2, DataType.BOOLEAN],
         [3, DataType.UINT8],
       ]);
       const lookup: Category.Lookup = {
         dataTypeOf: (key) => TYPES.get(key),
+        unitOf: (key) => ({ [RATE]: "g/s", [RATE_KG]: "kg/s" })[key] ?? "",
         specOf: () => undefined,
       };
       const lineOn = (key: number, upper: number) =>
@@ -140,6 +144,14 @@ describe("Category", () => {
       ])("does not paste %s %s", (_, __, source, target) => {
         expect(Category.paste(source, target, ["telemetry"], false, lookup)).toEqual(
           target,
+        );
+      });
+
+      it("converts between the units of the two channels", () => {
+        const source = lineOn(RATE, 2000);
+        const target = lineOn(RATE_KG, 100);
+        expect(Category.paste(source, target, ["telemetry"], false, lookup)).toEqual(
+          lineOn(RATE_KG, 2),
         );
       });
 
@@ -462,6 +474,7 @@ describe("Category", () => {
       const LAMP = "5a3f0b52-6d0e-4a0c-9c55-0d4c7f1f3a02";
       const lookup: Category.Lookup = {
         dataTypeOf: () => undefined,
+        unitOf: () => "",
         specOf: (key) =>
           key === VALVE
             ? Schematic.Node.BUILTINS.get("valve")

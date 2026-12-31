@@ -124,6 +124,18 @@ jobs:
         working-directory: manager
         run: pnpm exec tauri build --config src-tauri/release.tauri.conf.json --no-sign
 
+      # With no actool from Xcode 26 or later, Tauri leaves the layered icon out and
+      # still passes.
+      - name: Check the layered icon (macOS)
+        if: inputs.os == 'macos'
+        run: |
+          APP="$TARGET/bundle/macos/Synnax Core Manager.app"
+          if [ ! -f "$APP/Contents/Resources/Assets.car" ]; then
+            echo "::error::The tool has no layered icon. Is Xcode 26 or later selected?"
+            xcodebuild -version || true
+            exit 1
+          fi
+
       - name: Build the tool (Windows)
         if: inputs.os == 'windows'
         working-directory: manager

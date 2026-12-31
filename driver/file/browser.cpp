@@ -189,17 +189,20 @@ Browser::list(const std::string &path) const {
     if (path.empty()) return {this->top(), x::errors::NIL};
     const auto requested = to_path(path);
     if (!requested.is_absolute())
-        return {{}, {x::fs::INVALID_PATH, path + " is not an absolute path."}};
+        return {{}, {x::fs::INVALID_PATH, "The path " + path + " is not absolute."}};
     const auto dir = normal(requested);
     // The path came from UTF-8, so it and its parent convert back.
     const auto dir_name = to_utf8(dir).value();
     std::error_code ec;
     const auto status = std::filesystem::status(dir, ec);
     if (status.type() == std::filesystem::file_type::not_found)
-        return {{}, {x::fs::NOT_FOUND, dir_name + " does not exist."}};
+        return {{}, {x::fs::NOT_FOUND, "The folder " + dir_name + " does not exist."}};
     if (ec) return {{}, read_error(ec, dir_name)};
     if (!std::filesystem::is_directory(status))
-        return {{}, {x::fs::INVALID_PATH, dir_name + " is not a folder."}};
+        return {
+            {},
+            {x::fs::INVALID_PATH, "The path " + dir_name + " is not a folder."}
+        };
 
     std::vector<Entry> found;
     for (auto it = std::filesystem::directory_iterator(dir, ec);

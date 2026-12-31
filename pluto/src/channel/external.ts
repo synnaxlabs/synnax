@@ -12,6 +12,7 @@ export * from "@/channel/drop";
 export * from "@/channel/Folder";
 export * from "@/channel/HaulPreview";
 export * from "@/channel/Icons";
+export * from "@/channel/menu";
 export * from "@/channel/queries";
 export * from "@/channel/resolveIcon";
 export * from "@/channel/resolveKindName";

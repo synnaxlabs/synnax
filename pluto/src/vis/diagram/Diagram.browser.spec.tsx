@@ -662,6 +662,17 @@ describe("Diagram", () => {
       expect(handleScale(live)).toBe("0.5");
     });
 
+    it("should mark the root as magnified while the zoom is above 100%", async () => {
+      const magnified = CSS.BM("diagram", "magnified");
+      const onViewportChange = await renderFocused(<Diagram.Controls.FitView />);
+      expect(flowRoot().classList).not.toContain(magnified);
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));
+      expect(onViewportChange.mock.lastCall?.[0].zoom).toBe(4);
+      await waitFor(() => expect(flowRoot().classList).toContain(magnified));
+      fireEvent.click(screen.getByRole("button", { name: "Fit view to contents" }));
+      await waitFor(() => expect(flowRoot().classList).not.toContain(magnified));
+    });
+
     it("should write no zoom on the root, whose style every part inherits", async () => {
       await renderFocused();
       fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));
@@ -820,6 +831,17 @@ describe("Diagram", () => {
         </button>
       );
     };
+
+    it("should keep the box that lays out the nodes when the pane changes height", async () => {
+      const { onViewportChange } = await renderDiagram();
+      await waitForFit(onViewportChange);
+      const viewport = flowRoot().querySelector<HTMLElement>(".react-flow__viewport");
+      if (viewport == null) throw new Error("the diagram has no viewport");
+      const height = viewport.offsetHeight;
+      await resizeAndSettle({ height: "300px" });
+      expect(container().offsetHeight).toBe(300);
+      expect(viewport.offsetHeight).toBe(height);
+    });
 
     it("should fit again in view mode while the view is still a fit", async () => {
       const { onViewportChange } = await renderDiagram(undefined, { editable: false });
