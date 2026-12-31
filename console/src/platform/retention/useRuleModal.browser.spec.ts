@@ -207,7 +207,9 @@ describe("useRuleModal", () => {
     expect(isDisabled(findButton("Create rule"))).toBe(true);
     await pick(AGE, "30 days");
     expect(await screen.findByText("160 B")).toBeTruthy();
-    expect(screen.getByText(startsInADay("will be deleted", opened))).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByText(startsInADay("will be deleted", opened))).toBeTruthy(),
+    );
     await press("Create rule");
     const { keep, keepLonger } = await findRule(target);
     expect(keep?.equals(TimeSpan.days(30))).toBe(true);
@@ -1024,9 +1026,9 @@ describe("useRuleModal", () => {
     expect(isDisabled(findButton("Create rule"))).toBe(true);
     fails = false;
     fireEvent.click(findButton("Try again"));
+    await waitFor(() => expect(isDisabled(findButton("Create rule"))).toBe(false));
     expect(await screen.findByText("160 B")).toBeTruthy();
     expect(screen.queryByText("Failed to preview the rule")).toBeNull();
-    expect(isDisabled(findButton("Create rule"))).toBe(false);
   });
 
   it("should say why it cannot read the saved data, and read again", async () => {
