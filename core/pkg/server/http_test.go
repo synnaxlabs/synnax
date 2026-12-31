@@ -103,7 +103,7 @@ var _ = Describe("HTTP", func() {
 	)
 
 	It("Should prefer a handler of a path to the router", func(ctx context.Context) {
-		serve(nil, false, func(b *server.SecureHTTPBranch) {
+		serve(nil, func(b *server.SecureHTTPBranch) {
 			b.Handlers = map[string]http.Handler{
 				"/api/other": http.HandlerFunc(
 					func(w http.ResponseWriter, _ *http.Request) {
