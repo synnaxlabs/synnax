@@ -13,6 +13,7 @@ import * as z from "zod";
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
 import { staleness } from "@/vis/staleness/aether";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 
 const readZ = z.object({
   key: z.string(),
@@ -23,8 +24,8 @@ const readZ = z.object({
 export const watchStateZ = z.object({
   /** What to watch. Every cell that loses its data the same way shares one. */
   reads: readZ.array(),
-  /** The values that have a name. Absent for cells that show no names. */
-  named: z.number().array().optional(),
+  /** The values that have a name. Empty for cells that show no names. */
+  named: z.object({ value: z.number() }).array().default([]),
   /** The keys of the reads that got a sample. */
   received: z.string().array().default([]),
   /** The keys of the reads that got no new sample within their timeout. */
@@ -136,9 +137,12 @@ export class Watch extends aether.Leaf<typeof watchStateZ, InternalState> {
   private match({ source, facts }: Entry): void {
     const { named } = this.state;
     let unmatched = false;
-    if (named != null) {
+    if (named.length > 0) {
       const { data } = source.value();
-      unmatched = typeof data !== "number" || !named.includes(data);
+      unmatched =
+        typeof data === "number" &&
+        !isNaN(data) &&
+        stateIndicator.optionOf(named, data) == null;
     }
     if (unmatched === facts.unmatched) return;
     facts.unmatched = unmatched;

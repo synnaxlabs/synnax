@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
 import { table } from "@/table/aether";
-import { LOADING_STATUS } from "@/telem/aether/telem";
+import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import {
   describeChildRenders,
@@ -613,7 +613,7 @@ describe("aether Table", () => {
     it("gives null for a number and a text that still load", () => {
       const number = telemTest.source(NaN);
       const text = telemTest.source("");
-      for (const source of [number, text]) source.status = LOADING_STATUS;
+      for (const source of [number, text]) source.status = telem.LOADING_STATUS;
       const parts = { A1: createNumber(number), B1: createText(text) };
       const texts = textsOf(parts, ["A1", "B1"]);
       expect(texts()).toEqual({ A1: null, B1: null });
