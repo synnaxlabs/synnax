@@ -14,6 +14,7 @@ import "schemas/synnax/secret"
 import "schemas/synnax/status"
 import "schemas/synnax/tls"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/net"
 import "schemas/x/patch"
 
@@ -60,13 +61,23 @@ Environment struct {
         @doc value "uniquely identifies the environment."
         @key
     }
-    rack      rack.Key     {
+    handle    handle.Handle = "" {
+        @doc value     """
+            names the environment in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
+    rack      rack.Key      {
         @doc value     "is the key of the rack that connects to the environment."
         @patch
         @ref kind      place
         @ref on_delete restrict
     }
-    name      string       {
+    name      string        {
         @doc value         "is a human-readable name for the environment."
         @filter
         @index sibling     project
@@ -76,7 +87,7 @@ Environment struct {
         @search
         @validate required
     }
-    address   net.Address  {
+    address   net.Address   {
         @doc value "is the address of the Sift gRPC API. Absent port takes 443."
         @patch
     }
@@ -84,19 +95,19 @@ Environment struct {
         @doc value "is the transport that the Core connects to the Sift API over."
         @patch
     }
-    api_key   secret.Key?  {
+    api_key   secret.Key?   {
         @doc value     "is the secret that holds the Sift API key, if any."
         @patch
         @ref kind      use
         @ref on_delete restrict
         @ref same      rack
     }
-    status    Status?      {
+    status    Status?       {
         @doc value  "is the current connection status of the environment."
         @go marshal omit
         @include
     }
-    group     group.Key?   {
+    group     group.Key?    {
         @doc value     "is the group the environment sits in, if any."
         @group pinned
         @group scope   device
@@ -104,7 +115,7 @@ Environment struct {
         @ref kind      place
         @ref on_delete detach
     }
-    project   project.Key? {
+    project   project.Key?  {
         @doc value     """
             is the project that holds the environment. Absent when the environment is
             global.
@@ -143,6 +154,7 @@ Environment struct {
 
 Where filter Environment {
     key
+    handle
     name
     rack
     groups   group.Key[]   {

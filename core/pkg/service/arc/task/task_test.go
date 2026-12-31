@@ -82,6 +82,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
+	"github.com/synnaxlabs/x/validate"
 	"github.com/tetratelabs/wazero/experimental"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
@@ -6973,6 +6974,133 @@ var _ = Describe("Task", func() {
 					Expect(current(Default).Time).To(Equal(warned.Time))
 				},
 			)
+		})
+
+		Describe("Program units", func() {
+			// openMoved creates a channel that was in psi before its new samples in
+			// bar.
+			openMoved := func(ctx SpecContext, t telem.DataType) *channel.Channel {
+				GinkgoHelper()
+				ch := &channel.Channel{
+					Name:     "moved_" + uuid.New().String()[:8],
+					Virtual:  true,
+					DataType: t,
+					Unit:     1,
+					Units:    map[channel.UnitKey]string{0: "psi", 1: "bar"},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, ch)
+				})).To(Succeed())
+				return ch
+			}
+			// startKept starts raw as a program that takes each of chs in psi.
+			startKept := func(ctx SpecContext, raw string, chs ...*channel.Channel) {
+				GinkgoHelper()
+				uses := make([]channel.UnitUse, len(chs))
+				for i, ch := range chs {
+					uses[i] = channel.UnitUse{Channel: ch.Key(), Unit: 0}
+				}
+				startWith(ctx, newFactoryWith(func(
+					context.Context, uuid.UUID, rack.Key,
+				) (svcarc.AutomationArc, error) {
+					root := symbol.NewRoot(
+						resolver.New(channelSvc, db, nil, uses...), stl.NewSymbols(),
+					)
+					program, err := arc.CompileText(ctx, arc.Text{Raw: raw}, root)
+					return svcarc.AutomationArc{
+						Key:          uuid.New(),
+						Name:         "test-arc",
+						Program:      &program,
+						ProgramUnits: uses,
+					}, err
+				}), "test-kept-units")
+			}
+			// writeBar writes the values of s, in bar, to ch.
+			writeBar := func(ctx SpecContext, ch *channel.Channel, s telem.Series) {
+				GinkgoHelper()
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           []channel.Key{ch.Key()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewUnary(ch.Key(), s))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			}
+
+			It("Should refuse a first unit for a stored channel that it writes", func(
+				ctx SpecContext,
+			) {
+				input := createVirtualCh(ctx, "in", telem.Uint8T)
+				output := createStored(ctx, "out")
+				startText(
+					ctx,
+					arc.Text{Raw: input.Name + " -> " + output.Name},
+					"test-stored",
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(
+						ctx,
+						output.Key(),
+						channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"}),
+					)
+					return err
+				})).To(MatchError(validate.ErrValidation))
+			})
+
+			It("Should compare a channel in the unit of the program", func(
+				ctx SpecContext,
+			) {
+				input := openMoved(ctx, telem.Float64T)
+				output := createVirtualCh(ctx, "tripped", telem.BooleanT)
+				startKept(ctx, input.Name+" > 50 -> "+output.Name, input)
+				responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
+				defer stop()
+				// trips returns what the program makes of value, in bar.
+				trips := func(value float64) bool {
+					GinkgoHelper()
+					writeBar(ctx, input, telem.NewSeriesV(value))
+					var res framer.StreamerResponse
+					Eventually(responses).Should(Receive(&res))
+					got := res.Frame.Get(output.Key()).Series
+					Expect(got).To(HaveLen(1))
+					return got[0].ValueAt[bool](0)
+				}
+				By("Reading 43.5 psi")
+				Expect(trips(3)).To(BeFalse())
+				By("Reading 58 psi")
+				Expect(trips(4)).To(BeTrue())
+			})
+
+			It("Should keep the fractions of whole numbers in another unit", func(
+				ctx SpecContext,
+			) {
+				input := openMoved(ctx, telem.Int16T)
+				output := createVirtualCh(ctx, "whole_out", telem.Float64T)
+				startKept(ctx, input.Name+" -> "+output.Name, input)
+				responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
+				defer stop()
+				writeBar(ctx, input, telem.NewSeriesV[int16](3))
+				var res framer.StreamerResponse
+				Eventually(responses).Should(Receive(&res))
+				Expect(res.Frame.Get(output.Key()).Series[0].ValueAt[float64](0)).
+					To(BeNumerically("~", 43.5113, 1e-3))
+			})
+
+			It("Should write a channel in the unit of the program", func(
+				ctx SpecContext,
+			) {
+				input := createVirtualCh(ctx, "kept_input", telem.Float64T)
+				output := openMoved(ctx, telem.Float64T)
+				startKept(ctx, input.Name+" -> "+output.Name, output)
+				responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
+				defer stop()
+				writeBar(ctx, input, telem.NewSeriesV(50.0))
+				var res framer.StreamerResponse
+				Eventually(responses).Should(Receive(&res))
+				By("Reading the output in bar, the unit of its new samples")
+				Expect(res.Frame.Get(output.Key()).Series[0].ValueAt[float64](0)).
+					To(BeNumerically("~", 3.44738, 1e-5))
+			})
 		})
 
 		It("Should keep its data types and warn again after a stop and a start", func(

@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "x/cpp/telem/convert.h"
+#include "x/cpp/unit/unit.h"
 
 #include "arc/cpp/stl/channels/state.h"
 
@@ -153,12 +154,37 @@ std::string Digest::unit_text(const std::uint16_t key) const {
     return it == this->units.end() ? "" : it->second;
 }
 
-bool Digest::mixes(const std::uint16_t from) const {
-    if (from == this->unit || from == LOST_UNIT || this->unit_text(this->unit).empty())
-        return false;
-    // A key that units does not have is a unit that the channel got later. Only key 0
-    // can have no text.
-    return from != 0 || !this->unit_text(from).empty();
+void Digest::use_unit(const std::uint16_t key) {
+    const auto now = this->unit_text(this->unit);
+    const auto next = this->unit_text(key);
+    this->unit = key;
+    if (now == next || now.empty() || next.empty() ||
+        this->data_type == x::telem::FLOAT32_T || !x::unit::measures(this->data_type))
+        return;
+    this->data_type = x::telem::FLOAT64_T;
+}
+
+bool Digest::convert_unit(x::telem::Series &series) const {
+    const auto from = series.unit_key;
+    if (from == this->unit || from == LOST_UNIT ||
+        !x::unit::measures(series.data_type()))
+        return true;
+    const auto to_text = this->unit_text(this->unit);
+    if (to_text.empty()) return true;
+    const auto it = this->units.find(from);
+    // Another key that units does not have is a unit that the channel got later.
+    if (it == this->units.end()) return from == 0;
+    if (it->second.empty()) return true;
+    if (it->second != to_text) {
+        const auto *source = x::unit::find(it->second);
+        const auto *target = x::unit::find(to_text);
+        if (source == nullptr || target == nullptr) return false;
+        const auto conversion = x::unit::Conversion::between(*source, *target);
+        if (!conversion.has_value()) return false;
+        series = conversion->series(series);
+    }
+    series.unit_key = this->unit;
+    return true;
 }
 
 void State::ingest(const x::telem::Frame &frame) {
@@ -174,7 +200,7 @@ void State::ingest(const x::telem::Frame &frame) {
         auto &buffer = this->reads[key];
         const auto digest = this->digests.find(key);
         const auto digested = digest != this->digests.end();
-        if (digested && digest->second.mixes(frame.series->at(i).unit_key)) {
+        if (digested && !digest->second.convert_unit(frame.series->at(i))) {
             const auto from = frame.series->at(i).unit_key;
             if (buffer.mixed.insert(from).second)
                 this->mixes.push_back({
