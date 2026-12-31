@@ -909,11 +909,14 @@ describe("Custom.Drawing motion", () => {
       const createNested = (
         look: schematic.symbol.Look,
         part: Partial<schematic.symbol.Part> = {},
-        viewport: string = VIEWPORT,
+        viewports: string[] = [VIEWPORT],
       ): schematic.symbol.Spec => {
+        const nested = viewports.reduceRight(
+          (content, viewport) => `<svg ${viewport}>${content}</svg>`,
+          '<rect class="inner" width="1" height="1"/>',
+        );
         const markup =
-          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
-          `<svg ${viewport}><rect class="inner" width="1" height="1"/></svg>` +
+          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">${nested}` +
           '<rect class="far" x="6" y="6" width="2" height="2"/></svg>';
         const inner = { key: "inner", name: "Inner", selectors: [".inner"], ...part };
         const spec = createSpec([{ ...look, part: "inner" }], [inner]);
@@ -948,6 +951,18 @@ describe("Custom.Drawing motion", () => {
         expect(attr(".inner", "transform")).toBe("rotate(90 0.75 0.75)");
       });
 
+      it("should find the pivot through an svg in a nested svg with no view box", async () => {
+        const { frame, attr } = await setup({
+          spec: createNested(SPIN, { pivot: { x: 0.4, y: 0.4 } }, [
+            'x="1" y="1" width="50%" height="80%"',
+            'x="1" y="2" width="40%" height="25%" viewBox="0 0 1 1"',
+          ]),
+        });
+        frame(0);
+        frame(500);
+        expect(attr(".inner", "transform")).toBe("rotate(90 1 0.5)");
+      });
+
       it("should move a shape by a fraction of the drawing", async () => {
         const { attr } = await setup({
           spec: createNested(MOVE),
@@ -957,11 +972,9 @@ describe("Custom.Drawing motion", () => {
       });
 
       it("should move a shape in a hidden drawing by the same fraction", async () => {
-        const spec = createNested(
-          MOVE,
-          {},
+        const spec = createNested(MOVE, {}, [
           'width="40%" height="40%" viewBox="0 0 1 1"',
-        );
+        ]);
         const { attr, container, rerender } = await setup({
           spec: { ...spec, looks: [] },
         });
@@ -998,11 +1011,9 @@ describe("Custom.Drawing motion", () => {
         ["a width of zero", 'width="0" height="4" viewBox="0 0 1 1"', "2 2"],
       ])("should find the pivot through %s", async (_, viewport, at) => {
         const { frame, attr } = await setup({
-          spec: createNested(
-            SPIN,
-            { pivot: { x: 0.4, y: 0.4 } },
+          spec: createNested(SPIN, { pivot: { x: 0.4, y: 0.4 } }, [
             `x="2" y="2" ${viewport}`,
-          ),
+          ]),
         });
         frame(0);
         frame(500);
