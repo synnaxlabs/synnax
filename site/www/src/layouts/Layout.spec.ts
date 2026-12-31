@@ -32,7 +32,7 @@ describe("Layout", () => {
   it("should let a visitor skip the header", async () => {
     const doc = await render("https://www.synnaxlabs.com/");
     const link = doc.querySelector("a")!;
-    expect(link.textContent).toBe("Skip to content");
+    expect(link.textContent?.trim()).toBe("Skip to content");
     expect(doc.querySelector(link.getAttribute("href")!)?.tagName).toBe("MAIN");
   });
 
