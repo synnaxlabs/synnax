@@ -48,11 +48,10 @@ function Assert([bool]$condition, [string]$message) {
     if (-not $condition) { throw $message }
 }
 
-function Invoke-Program([string]$path, [string]$arguments) {
+function Invoke-Program([string]$path, [string]$arguments, [int[]]$codes = 0) {
     Write-Host "> $(Split-Path $path -Leaf) $arguments"
     $code = (Start-Process $path $arguments -Wait -PassThru).ExitCode
-    # 3010 is a success that needs a restart.
-    Assert ($code -in 0, 3010) "$(Split-Path $path -Leaf) exited with $code"
+    Assert ($code -in $codes) "$(Split-Path $path -Leaf) exited with $code"
 }
 
 function Install-Setup([string]$folder, [string]$arguments) {
@@ -61,7 +60,14 @@ function Install-Setup([string]$folder, [string]$arguments) {
 
 function Install-Msi([string]$folder, [string]$arguments) {
     $msi = (Resolve-Path "$folder\*.msi").Path
-    Invoke-Program "msiexec.exe" "/i `"$msi`" /passive /norestart $arguments"
+    # 3010: a file was in use. The new program is in place, or waits for a restart.
+    Invoke-Program "msiexec.exe" "/i `"$msi`" /passive /norestart $arguments" (0, 3010)
+    $version = (Split-Path $msi -Leaf).Split("_")[1]
+    $entry = Get-Entries |
+        Where-Object { $_.PSChildName -like "{*}" -and $_.DisplayVersion -eq $version }
+    $file = Join-Path $entry.InstallLocation.Trim('"') $program
+    $found = (Get-Item $file).VersionInfo.ProductVersion
+    Assert ($found -eq $version) "$file has version $found, not $version"
 }
 
 # Returns the Consoles in the list of installed programs.
