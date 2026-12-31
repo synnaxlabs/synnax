@@ -438,7 +438,7 @@ class TestAsyncIteratorLoop:
         core = _IteratorCore()
         async with connect(core) as client:
             if is_async:
-                a = await client.open_async_iterator((1, "1970-01-01T00:00:01Z"), 1)
+                a = await client.open_async_iterator((1, np.datetime64(1, "s")), 1)
                 await a.next(timedelta(seconds=1))
                 await a.prev(5)
                 await a.seek_le(datetime.fromtimestamp(2, UTC))

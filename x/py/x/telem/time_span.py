@@ -143,9 +143,9 @@ class TimeSpan(int):
 
     @staticmethod
     def from_seconds(span: CrudeTimeSpan) -> TimeSpan:
-        """Converts a duration parameter. Every Python API that takes a duration uses
-        this conversion, so a bare number is seconds. The TimeSpan constructor reads a
-        bare number as nanoseconds instead.
+        """Converts a duration parameter that reads a bare number as seconds, such as a
+        timeout. The TimeSpan constructor reads a bare number as nanoseconds instead. So
+        do the spans of an iterator and the persist interval of a writer.
         """
         # np.timedelta64 is an np.integer, so it must convert by its unit first.
         if isinstance(span, (TimeSpan, Timestamp, np.timedelta64)):

@@ -157,7 +157,7 @@ class TestReaderTimeRanges:
         [
             (sy.TimeRange(1, 2), [_FIRST]),
             ((1, 2), [_FIRST]),
-            ((1, "1970-01-01T00:00:01Z"), [{"start": 1, "end": 10**9}]),
+            ((1, np.datetime64(1, "s")), [{"start": 1, "end": 10**9}]),
             (_FIRST, [_FIRST]),
             ([sy.TimeRange(1, 2), (3, 4)], [_FIRST, _SECOND]),
             ((sy.TimeRange(1, 2), sy.TimeRange(3, 4)), [_FIRST, _SECOND]),
@@ -180,6 +180,14 @@ class TestReaderTimeRanges:
         reader.read_csv(tr, 1, dest="out.csv")
         reader.read_tdms(tr, 1, dest="out.tdms")
         assert [req["time_ranges"] for req in transport.requests] == [sent] * 3
+
+    def test_generator(
+        self, reader: Reader, transport: _RecordingFileTransport
+    ) -> None:
+        """Should read each time range of an iterable that runs out after one pass."""
+        ranges: Any = (sy.TimeRange(s, s + 1) for s in (1, 3))
+        reader.read(ranges, 1)
+        assert transport.requests[0]["time_ranges"] == [_FIRST, _SECOND]
 
     @pytest.mark.parametrize("tr", [[1, 2], [sy.TimeRange(1, 2), 3], "2026-12-31"])
     def test_not_a_time_range(

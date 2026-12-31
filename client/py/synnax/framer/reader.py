@@ -206,13 +206,14 @@ def to_time_ranges(tr: CrudeTimeRange | Sequence[CrudeTimeRange]) -> list[TimeRa
         return [TimeRange(tr)]
     if isinstance(tr, tuple) and len(tr) > 0 and not _is_time_range(tr[0]):
         return [TimeRange(tr)]
-    for item in tr:
+    items = list(tr)
+    for item in items:
         if not _is_time_range(item):
             raise ValidationError(
                 f"{item!r} is not a time range. Give one time range as a (start, end) "
                 "tuple."
             )
-    return [TimeRange(item) for item in tr]
+    return [TimeRange(item) for item in items]
 
 
 def _is_time_range(value: object) -> bool:
