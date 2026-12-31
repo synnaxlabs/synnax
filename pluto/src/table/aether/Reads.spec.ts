@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 
 import { table } from "@/table/aether";
-import { LOADING_STATUS } from "@/telem/aether/telem";
+import { telem } from "@/telem/aether";
 import { TelemTest } from "@/telem/testutil";
 import { renderAether } from "@/testutil/internal";
 
@@ -76,13 +76,19 @@ describe("table/aether/Reads", () => {
     expect(h.component.texts({ all: false })).toEqual({ r1: "3.00" });
   });
 
+  it("gives the name of a value that a float32 cannot hold", () => {
+    const names = [{ value: 4.2, name: "Half open" }];
+    const { h } = setup({ reads: [readOf(1)], names }, { 1: Math.fround(4.2) });
+    expect(h.component.texts({ all: false })).toEqual({ r1: "Half open" });
+  });
+
   it("gives null while the names or a value load", () => {
     const { h, sources } = setup({ reads: [readOf(1)], names: null }, { 1: 1 });
     expect(h.component.texts({ all: false })).toEqual({ r1: null });
     h.setState((s) => ({ ...s, names: [] }));
     expect(h.component.texts({ all: false })).toEqual({ r1: "1.00" });
     const source = sources.get(1)!;
-    source.status = LOADING_STATUS;
+    source.status = telem.LOADING_STATUS;
     source.setValue(NaN);
     expect(h.component.texts({ all: false })).toEqual({ r1: null });
   });
