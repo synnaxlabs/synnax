@@ -43,6 +43,7 @@ var _ = Describe("Replace", func() {
 		d.Rack = svc.Rack.EmbeddedKey
 		d.Name = uuid.New().String()
 		d.Serial = rand.Uint32()
+		d.Connection = device.ConnectionUSB
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.LabJack.Devices.NewWriter(tx).Create(ctx, &d)
 		})).To(Succeed())
