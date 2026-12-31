@@ -144,7 +144,7 @@ describe("Settings", () => {
       expect(check("Detailed log").checked).toBe(true);
     });
 
-    it.each<Core.Condition>(["stopped", "crashed", "failed"])(
+    it.each<Core.Condition>(["held", "stopped", "crashed", "failed"])(
       "should start a Core that is %s with the new settings",
       (condition) => {
         const { change } = openSettings(pretendSnapshot(condition));
@@ -154,13 +154,8 @@ describe("Settings", () => {
       },
     );
 
-    it("should not start a Core that an administrator stopped", () => {
+    it("should not start a stopped Core for a setting that needs no restart", () => {
       const { change } = openSettings(pretendSnapshot("held"));
-      fireEvent.click(check("Detailed log"));
-      expect(screen.getByText(/^An administrator stopped the Core/)).toBeTruthy();
-      fireEvent.click(button(/^Save and start/));
-      expect(change).not.toHaveBeenCalled();
-      fireEvent.click(check("Detailed log"));
       fireEvent.click(check("Updates from the Console"));
       fireEvent.click(button(/^Save$/));
       expect(change).toHaveBeenCalledExactlyOnceWith({
@@ -264,6 +259,19 @@ describe("Settings", () => {
       type("Port", "65536");
       fireEvent.click(button(/^Save and restart/));
       expect(change).toHaveBeenCalledExactlyOnceWith({ type: "set", port: 65535 });
+    });
+
+    it("should refuse a port that browsers block", () => {
+      const { change } = openSettings(idle());
+      type("Port", "1");
+      expect(screen.getByText(/^Web browsers block port 1,/)).toBeTruthy();
+      expect(screen.queryByText(/must then use port/)).toBeNull();
+      fireEvent.click(button(/^Save and restart/));
+      expect(change).not.toHaveBeenCalled();
+      type("Port", "9091");
+      expect(screen.queryByText(/^Web browsers block/)).toBeNull();
+      fireEvent.click(button(/^Save and restart/));
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "set", port: 9091 });
     });
 
     it.each<[string, Partial<installation.State>, boolean]>([

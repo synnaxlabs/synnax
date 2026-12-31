@@ -491,8 +491,11 @@ the text editor that the person has.
   a save keeps a change that someone made in the file. Only updates from the Console
   need no restart.
 - **Recordings**: The save button says how many recordings it interrupts, and asks
-  first. A stopped Core gets **Save and start**. While a hold is on, the page saves
-  nothing that needs a restart, and says why.
+  first. A stopped Core gets **Save and start**. That ends a hold too, because only an
+  administrator can save. To refuse the save until someone starts the Core was rejected:
+  a person often stops the Core to change its settings.
+- **Ports**: The page and `synnax service set` refuse each port that web browsers block,
+  because the Console uses the engine of a browser.
 - **The keys**: `synnax service set` takes `networks` (§7.1) in place of
   `other-computers`, with `none`, `all`, or one network. It takes three new keys:
   `disk-reserve`, `driver`, and `verbose`. A `disk-reserve` of `default` gives the

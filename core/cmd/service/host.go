@@ -117,8 +117,8 @@ func restart(ctx context.Context, w io.Writer) error {
 }
 
 // changeSettings makes the changes in the config file, and restarts the Core once when
-// one of them needs that. When the Core cannot start with them, changeSettings undoes
-// them all. While a hold is on, it takes only settings that need no restart.
+// one of them needs that, which ends a hold. When the Core cannot start with them,
+// changeSettings undoes them all.
 func changeSettings(
 	ctx context.Context,
 	w io.Writer,
@@ -136,7 +136,7 @@ func changeSettings(
 	}
 	defer func() { err = errors.Combine(err, lock.Close()) }()
 	if changes.Restarts() {
-		if err = launch.CheckRestart(StateDir(), core()); err != nil {
+		if err = launch.CheckRelaunch(StateDir(), core()); err != nil {
 			return err
 		}
 	}
@@ -149,7 +149,9 @@ func changeSettings(
 		Path:         ConfigPath(),
 		OpenFirewall: firewallSetter(),
 		Save:         saveConfig,
-		Restart:      func() error { return restart(ctx, w) },
+		Restart: func() error {
+			return launch.Relaunch(ctx, w, Stop, launchConfig())
+		},
 		Follow: func() error {
 			on := installation.ConsoleUpdates(ConfigPath())
 			launch.Await(ctx, StateDir(), func(s installation.State) bool {

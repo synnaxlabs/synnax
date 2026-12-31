@@ -89,6 +89,20 @@ describe("settings", () => {
     });
   });
 
+  describe("Core.isPortBlocked", () => {
+    it.each([
+      [1, true],
+      [6000, true],
+      [10080, true],
+      [80, false],
+      [443, false],
+      [9090, false],
+      [undefined, false],
+    ])("should know whether browsers block the port %s: %s", (port, blocked) => {
+      expect(Core.isPortBlocked({ port })).toBe(blocked);
+    });
+  });
+
   describe("Core.mustRestart", () => {
     it.each<[Core.Settings, boolean]>([
       [{}, false],

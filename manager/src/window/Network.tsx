@@ -13,7 +13,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { type PropsWithChildren, type ReactElement, useEffect, useState } from "react";
 
-import type { Core } from "@/core";
+import { Core } from "@/core";
 import { CSS } from "@/css";
 import { Native } from "@/native";
 import { Message } from "@/window/Card";
@@ -128,6 +128,7 @@ export const Network = ({ used, value, onChange }: FormProps): ReactElement => {
     );
   const cause = condition === "failed" ? state?.cause : undefined;
   const taken = cause?.type === "port_in_use" && cause.port === port;
+  const blocked = Core.isPortBlocked(value);
   const shared = networks !== "none";
   return (
     <Section title="Network">
@@ -170,7 +171,12 @@ export const Network = ({ used, value, onChange }: FormProps): ReactElement => {
         </Flex.Box>
         <Note>{describeAccess(used, value)}</Note>
         {taken && <Note status="error">{`Another program uses port ${port}.`}</Note>}
-        {port !== used.port && (
+        {blocked && (
+          <Note status="error">
+            {`Web browsers block port ${port}, so the Console can't connect to it.`}
+          </Note>
+        )}
+        {port !== used.port && !blocked && (
           <Note>{`Every Console, script, and Driver must then use port ${port}.`}</Note>
         )}
         {shared && !encryption && (

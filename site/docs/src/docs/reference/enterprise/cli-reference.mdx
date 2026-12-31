@@ -1160,13 +1160,15 @@ synnax service restart
 ### service set
 
 On Windows and macOS, changes one or more settings in `config.yaml`. The Core restarts
-one time with all of them. A change of only `console-updates` needs no restart:
+one time with all of them, which also starts a stopped Core and ends a stop with
+`--hold`. A change of only `console-updates` needs no restart:
 
 ```bash
 synnax service set port 9091 networks 192.168.1.0/24
 ```
 
-- `port` -> the port of the Core.
+- `port` -> the port of the Core. The command refuses the ports that web browsers block,
+  such as 1 and 6000, because the Console cannot connect to them.
 - `encryption` -> `on` or `off`. With `on`, clients on other computers must use TLS. The
   Core makes a CA and a certificate for each name and address of the computer. Programs
   on this computer can also connect without TLS. The command makes only the files that

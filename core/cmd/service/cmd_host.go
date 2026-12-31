@@ -215,8 +215,8 @@ func newSetCmd() *cobra.Command {
 			"A change of console-updates applies at once. The other changes restart " +
 			"the Core, one time for all of them. The command changes nothing when the " +
 			"Core cannot use one of the values. When the Core does not start with the " +
-			"new values, the command puts the old ones back. While a stop with --hold " +
-			"is on, it changes only console-updates.",
+			"new values, the command puts the old ones back. A restart also starts a " +
+			"Core that is stopped, and ends a stop with --hold.",
 		Example: "synnax service set port 9091\n" +
 			"synnax service set encryption on networks 192.168.1.0/24",
 		Args: cobra.MinimumNArgs(2),

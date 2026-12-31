@@ -149,6 +149,22 @@ func CheckRestart(dir string, g Gate) error {
 	if err := CheckStart(dir, g); err != nil {
 		return err
 	}
+	return checkUnchanged(dir)
+}
+
+// CheckRelaunch is CheckRestart for an administrator, who can end a hold.
+func CheckRelaunch(dir string, g Gate) error {
+	held, err := Held(dir, g)
+	if err != nil {
+		return err
+	}
+	if held == nil {
+		return CheckRestart(dir, g)
+	}
+	return checkUnchanged(dir)
+}
+
+func checkUnchanged(dir string) error {
 	if err := installation.CheckUpdate(dir); err != nil {
 		return err
 	}
