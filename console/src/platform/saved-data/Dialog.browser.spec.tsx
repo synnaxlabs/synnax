@@ -21,19 +21,20 @@ const LINES = Array.from({ length: 1000 }, (_, i): SavedData.RangeLine => ({
   loss: "1 MB",
 }));
 
-const renderLosses = async (
-  onHover: SavedData.RangeLossesProps["onHover"] = vi.fn(),
-): Promise<HTMLElement> => {
+const renderLosses = async ({
+  lines = LINES,
+  onHover = vi.fn(),
+}: Partial<SavedData.RangeLossesProps> = {}): Promise<HTMLElement> => {
   const { wrapper } = await createConsoleWrapper({ client: null });
   const { container } = render(
     <SavedData.Outcome>
       <SavedData.Total title="1 GB" />
       <SavedData.RangeLosses
         heading="1000 ranges lose 1 GB"
-        lines={LINES}
+        lines={lines}
         onHover={onHover}
       >
-        2 ranges are hidden.
+        <span>2 ranges are hidden.</span>
       </SavedData.RangeLosses>
     </SavedData.Outcome>,
     { wrapper },
@@ -58,9 +59,22 @@ describe("RangeLosses", () => {
     );
   });
 
+  it("should keep the note at the top left when it has no lines", async () => {
+    const list = await renderLosses({ lines: [] });
+    const box = list.getBoundingClientRect();
+    const note = screen.getByText("2 ranges are hidden.").getBoundingClientRect();
+    expect(note.left - box.left).toBeLessThan(5);
+    expect(note.top - box.top).toBeLessThan(5);
+  });
+
+  it("should let the user select the note", async () => {
+    const list = await renderLosses();
+    expect(getComputedStyle(list).userSelect).toBe("text");
+  });
+
   it("should name the range of a line that scrolls in under the pointer", async () => {
     const onHover = vi.fn();
-    const list = await renderLosses(onHover);
+    const list = await renderLosses({ onHover });
     list.scrollTop = list.scrollHeight;
     fireEvent.pointerEnter(await screen.findByText("Test 1000"));
     await waitFor(() => expect(onHover).toHaveBeenLastCalledWith(LINES[999].key));

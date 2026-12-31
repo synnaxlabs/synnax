@@ -75,6 +75,12 @@
     padding: 0 0 2.5rem;
     mask-image: linear-gradient(to top, transparent, black 4rem);
     overscroll-behavior: contain;
+    -webkit-user-select: text;
+    user-select: text;
+
+    /* With no lines, the note stays at the top left. */
+    justify-content: flex-start;
+    align-items: stretch;
 
     /* Firefox shows a bar only while the list scrolls, so it keeps the room here. */
     @supports not selector(::-webkit-scrollbar) {
