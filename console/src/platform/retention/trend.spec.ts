@@ -296,8 +296,9 @@ describe("useTrend", () => {
     it("should ask the Core once about each set of channels", async () => {
       const [keys, tag] = await createShared();
       const now = TimeStamp.now();
+      // One rule keeps its data longest in the range, and the other one outside of it.
       await createTestRange(client, {
-        timeRange: new TimeRange(now.sub(TimeSpan.days(50)), now.add(TimeSpan.DAY)),
+        timeRange: new TimeRange(now.sub(TimeSpan.days(20)), now.add(TimeSpan.DAY)),
         labels: [tag],
       });
       const { takeAsked } = await renderInTab(keys);
@@ -326,10 +327,10 @@ describe("useTrend", () => {
         await vi.advanceTimersByTimeAsync(TimeSpan.minutes(6).milliseconds);
       });
 
-    // The client compares the clock with the one of the Core, so the clock stays real.
+    // The client compares the date with the one of the Core, so the date stays real.
     const fakeTimers = (): void => {
       vi.useFakeTimers({
-        toFake: ["setTimeout", "clearTimeout"],
+        toFake: ["setTimeout", "clearTimeout", "performance"],
         shouldAdvanceTime: true,
       });
       onTestFinished(() => {
@@ -354,7 +355,7 @@ describe("useTrend", () => {
       await expectNoneAsked(tab);
       expect(result.current.trend).toBe(trend);
       show();
-      await waitLong();
+      // Its forecast is older than the wait, so it loads again at once.
       await waitFor(() => expect(result.current.trend).not.toBe(trend));
     });
 
