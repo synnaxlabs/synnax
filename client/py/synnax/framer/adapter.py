@@ -768,8 +768,8 @@ class WriteFrameAdapter:
             try:
                 return Series(data)
             except OverflowError:
-                # An integer that int64 cannot hold can fit the type of the channel.
-                if data_type is None or not data_type.has_np:
+                # Only uint64 holds an integer that int64 cannot.
+                if data_type != DataType.UINT64:
                     raise
         return Series(data, data_type=data_type)
 

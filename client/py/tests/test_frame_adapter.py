@@ -218,6 +218,8 @@ class TestWriteFrameAdapter:
             (_INT64, [1, 2**63]),
             (_UINT64, 2**64),
             (_UINT64, [-1, 2**63]),
+            (_FLOAT64, 2**63),
+            (_FLOAT32, [1, 2**200]),
         ],
     )
     def test_refuse_overflow(self, ch: Payload, samples: Any) -> None:
