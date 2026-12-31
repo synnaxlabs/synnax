@@ -874,6 +874,26 @@ var _ = Describe("Parser", func() {
 			})))
 		})
 
+		DescribeTable("Should refuse a deep nest with stray closers", func(
+			unit string,
+		) {
+			source := "Rows const Row = " + strings.Repeat(unit, 1_000)
+			Expect(parser.Parse(source)).Error().To(MatchError(
+				ContainSubstring("nesting is deeper than the limit of 100"),
+			))
+		},
+			Entry("an array and an angle bracket", "[>"),
+			Entry("an array and a brace", "[}"),
+			Entry("a struct and a bracket", "{a = ]"),
+		)
+
+		It("Should stop when error recovery nests maps that closed", func() {
+			Expect(parser.Parse("Rows " + strings.Repeat("map<>", 1_000))).Error().
+				To(MatchError(
+					ContainSubstring("nesting is deeper than the limit of 100"),
+				))
+		})
+
 		It("Should not count brackets that closed", func() {
 			MustSucceed(parser.Parse(strings.Repeat("A struct {}\n", 200)))
 		})

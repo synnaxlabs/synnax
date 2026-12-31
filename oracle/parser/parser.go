@@ -77,10 +77,13 @@ func parseWithContext[T any](
 	parser.RemoveErrorListeners()
 	parser.AddErrorListener(errLis)
 	stream.Fill()
-	if diag := checkNesting(stream); diag != nil {
-		return zeroT, diag
+	if exceeded := checkNesting(stream); exceeded != nil {
+		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
 	}
-	result := parseFn(parser)
+	result, exceeded := parseWithinLimit(parser, parseFn)
+	if exceeded != nil {
+		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
+	}
 	if !diag.Ok() {
 		return zeroT, diag
 	}
