@@ -336,11 +336,11 @@ var _ = Describe("Convert", func() {
 			"authority 50\nstage hold() {\n"+
 				"    control.set_authority(value=60, channel=daq_time)\n}",
 			"authority 50\nstage hold() {\n}"),
-		Entry("a call that a comma ends and that never gives less than the data has",
+		Entry("a call above a flow that never gives less than the data has",
 			"authority 50\nstage hold() {\n"+
-				"    control.set_authority(value=60, channel=daq_time),\n"+
-				"    trig -> valve,\n}",
-			"authority 50\nstage hold() {\n    trig -> valve,\n}"),
+				"    control.set_authority(value=60, channel=daq_time)\n"+
+				"    trig -> valve\n}",
+			"authority 50\nstage hold() {\n    trig -> valve\n}"),
 		Entry("an entry at the level of data that calls raise one at a time",
 			"authority (100 daq_time 100)\ntrig -> 'rig.ai 1'\n"+
 				"cmd -> control.set_authority(value=220, channel=ai_0)\n"+
@@ -487,17 +487,17 @@ var _ = Describe("Convert", func() {
 				"cmd -> control.set_authority(value=50, channel=daq_time)",
 			"authority (100 ai_0 100)\n"+
 				"cmd -> control.set_authority(value=50, channel=ai_0)"),
-		Entry("a call in a stage that a comma ends, for two data channels",
+		Entry("a call in a stage above a flow, for two data channels",
 			"trig -> 'rig.ai 1'\n"+
 				"stage hold() {\n"+
-				"    control.set_authority(value=5, channel=daq_time),\n"+
-				"    trig -> valve,\n"+
+				"    control.set_authority(value=5, channel=daq_time)\n"+
+				"    trig -> valve\n"+
 				"}",
 			"trig -> 'rig.ai 1'\n"+
 				"stage hold() {\n"+
 				"    control.set_authority(value=5, channel=ai_0)\n"+
-				"    control.set_authority(value=5, channel='rig.ai 1'),\n"+
-				"    trig -> valve,\n"+
+				"    control.set_authority(value=5, channel='rig.ai 1')\n"+
+				"    trig -> valve\n"+
 				"}"),
 		Entry("steps of a sequence beside each other",
 			"sequence hold() {\n"+

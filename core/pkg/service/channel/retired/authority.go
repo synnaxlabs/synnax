@@ -996,7 +996,7 @@ func (s *source) settle(c call, to []setting, inner []text.Edit) ([]text.Edit, b
 		case c.calls && c.sourceEnd > c.start:
 			return []text.Edit{{Start: c.sourceEnd, End: c.end}}, true
 		}
-		return []text.Edit{s.removal(c.start, s.comma(c.end))}, true
+		return []text.Edit{s.removal(c.start, c.end)}, true
 	}
 	edits, ok := set(to[0])
 	if !ok || (len(to) > 1 && !c.copies()) {
@@ -1028,19 +1028,6 @@ func (s *source) settle(c call, to []setting, inner []text.Edit) ([]text.Edit, b
 		edits = append(edits, text.Edit{Start: c.end, End: c.end, Text: more.String()})
 	}
 	return edits, true
-}
-
-// comma returns the end of the comma that follows the item of a body that ends at end,
-// or end with none.
-func (s *source) comma(end int) int {
-	next := end
-	for next < len(s.runes) && blank(s.runes[next]) {
-		next++
-	}
-	if next < len(s.runes) && s.runes[next] == ',' {
-		return next + 1
-	}
-	return end
 }
 
 // indent returns the blank runes that start the line of the rune at i.

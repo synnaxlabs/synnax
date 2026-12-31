@@ -361,7 +361,13 @@ func (w *loneValueRewrite) hasNoEffect(
 func (w *loneValueRewrite) dividesFloats(
 	node parser.IMultiplicativeExpressionContext,
 ) bool {
-	t := w.Types[node].Unwrap()
-	return t.IsFloat() || t.Kind == types.KindVariable && t.Constraint != nil &&
-		t.Constraint.Kind == types.KindFloatConstant
+	// The analysis gives a type to each operand, but not to node.
+	return slices.ContainsFunc(
+		node.AllUnaryExpression(),
+		func(operand parser.IUnaryExpressionContext) bool {
+			t := w.Types[operand].Unwrap()
+			return t.IsFloat() || t.Kind == types.KindVariable && t.Constraint != nil &&
+				t.Constraint.Kind == types.KindFloatConstant
+		},
+	)
 }
