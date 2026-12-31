@@ -1776,15 +1776,13 @@ var _ = Describe("Service", func() {
 			}))
 		})
 
-		It("Should keep the slots with no names when the folder takes no channel", func(
+		It("Should give no names to slots whose folder has no name", func(
 			ctx SpecContext,
 		) {
-			folder := retrieveFolder(ctx, createFolder(ctx, createProject(ctx)))
-			at := folder.Name + "."
 			t := readTask(
 				createDevice(ctx, newIdentifier()),
-				analog("a", "AIN0", entry{"name": at}),
-				analog("b", "AIN1", entry{"name": at, "disabled": true}),
+				analog("a", "AIN0", entry{"name": "bad..temp"}),
+				analog("b", "AIN1", entry{"name": "bad..level", "disabled": true}),
 			)
 			store(ctx, &t)
 			Expect(answers(ctx, t)).To(Equal([]answer{{}, {}}))
