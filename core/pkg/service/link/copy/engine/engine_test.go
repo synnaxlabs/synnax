@@ -460,19 +460,21 @@ var _ = Describe("Engine", func() {
 			held[keys[1]] = c
 			return held, err
 		}
+		// One delete is there when the Engine starts, and one comes while the copy waits.
+		Expect(from.Framer.DeleteTimeRange(ctx, keys, at(11).Range(at(12)))).
+			To(Succeed())
 		e, stop = start(ctx)
-		Expect(from.Framer.DeleteTimeRange(
-			ctx, keys, (11 * telem.SecondTS).Range(12*telem.SecondTS),
-		)).To(Succeed())
 		store(ctx, svcframer.WriterModePersistStream, 13)
+		Expect(from.Framer.DeleteTimeRange(ctx, keys, at(12).Range(at(13)))).
+			To(Succeed())
 		Eventually(to.Stored).WithArguments(ctx, copies[0]).
 			WithTimeout(10 * time.Second).
-			Should(Equal([]int64{10, 12, 13}))
+			Should(Equal([]int64{10, 13}))
 		Expect(to.Stored(ctx, copies[1])).To(Equal([]int64{10, 11, 12}))
 		stop()
 		cfg.Positions, cfg.Copies = e.State().Positions, all
 		start(ctx)
-		arrive(ctx, 10, 12, 13)
+		arrive(ctx, 10, 13)
 	})
 
 	It("Should send samples from between two domains here that came live", func(
