@@ -425,7 +425,7 @@ describe("ICD.Write.create value rules of another type", () => {
 });
 
 describe("ICD.Write.unbind", () => {
-  it("should clear each channel, on or off, and keep the fixed values", () => {
+  it("should clear each channel and its name, on or off, and keep the fixed values", () => {
     const setpoint = createField("setpoint", "float");
     const limit = createField("limit", "float");
     const mode = createField("mode", "string");
@@ -434,7 +434,10 @@ describe("ICD.Write.unbind", () => {
       field: mode.key,
       value: { type: "string", value: "auto" },
     };
-    const write = createWrite([onChannel(setpoint, 12), auto], [onChannel(limit, 13)]);
+    const write = createWrite(
+      [{ ...onChannel(setpoint, 12), name: "tank.setpoint" }, auto],
+      [onChannel(limit, 13)],
+    );
     expect(ICD.Write.unbind(write)).toEqual(
       createWrite([onChannel(setpoint), auto], [onChannel(limit)]),
     );

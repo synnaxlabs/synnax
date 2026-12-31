@@ -289,9 +289,9 @@ describe("ICD", () => {
     });
 
     describe("unbindMessage", () => {
-      it("should put each field, on or off, on a new channel and keep its scale", () => {
+      it("should put each field, on or off, on a new channel with no name and keep its scale", () => {
         const { bindings, disabledBindings } = ICD.unbindMessage(
-          createRead([other], [scaled]),
+          createRead([{ ...other, name: "tank.other" }], [scaled]),
         );
         expect(bindings).toEqual([bind(other.field)]);
         expect(disabledBindings).toEqual([

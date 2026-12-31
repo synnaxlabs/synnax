@@ -953,6 +953,16 @@ const Entries: FC<EntriesProps> = ({
   const { push } = PForm.useFieldList(root.config.entries);
   const entries = PForm.useFieldValue(root.config.entries);
   const treeRef = useRef<HTMLDivElement>(null);
+  const tagMove = (key: string): ICD.Move => {
+    const path = deep.variant(root.config.entries[key], "type", "sparkplug");
+    return {
+      channels: [ctx.get(path.channel).value],
+      onRename: (inFolder) => {
+        const { channel, name } = ctx.get(path).value;
+        if (channel === 0) ctx.set(path.name, inFolder(name));
+      },
+    };
+  };
   const {
     tree,
     handleSelect,
@@ -968,6 +978,7 @@ const Entries: FC<EntriesProps> = ({
     sourceOf: (e) => (isPlain(e) ? e : null),
     pathOf: plainPath,
     SourceItem,
+    sourceMove: tagMove,
     messageName: (entry, held) =>
       nextMessageName(ctx.get(plainPath(entry)).value, held),
     made,

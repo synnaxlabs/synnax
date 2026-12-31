@@ -33,6 +33,7 @@ import {
   heldMessage,
   useFormats,
 } from "@/platform/icd/Formats";
+import { type Move, moveOf, MoveToFolder } from "@/platform/icd/MoveToFolder";
 import { createPayload, createSiblingPayload } from "@/platform/icd/payload";
 import {
   type Field,
@@ -43,6 +44,7 @@ import {
   type ReadSource,
   type TreeField,
   treeFieldOf,
+  unbindField,
   unbindMessage,
   withoutField,
   withRead,
@@ -248,6 +250,8 @@ interface BaseArgs<S extends Source> {
   pathOf: (key: string) => deep.Path<ReadSource>;
   /** Renders the tree item of a source. */
   SourceItem: FC<Tree.ItemRenderProps<string>>;
+  /** @returns the move of the channel of a source that reads no ICD messages. */
+  sourceMove?: (key: string) => Move;
   /** The fields with float channels can tare while the task runs. */
   tareable?: boolean;
   /** @returns a name for a new message of a source that no message in held has. */
@@ -324,6 +328,7 @@ export const use = <
   sourceOf,
   pathOf,
   SourceItem,
+  sourceMove,
   tareable = false,
   messageName,
   fallbackPayload = () => createSiblingPayload([], "json"),
@@ -338,6 +343,7 @@ export const use = <
   const ctx = Form.useContext();
   const formats = useFormats();
   const deleteItem = useDeleteItem();
+  const inheritFolder = Task.useInheritFolder();
   const { groups: grouping } = layout;
   const lists = (): List<S>[] =>
     grouping == null
@@ -479,12 +485,28 @@ export const use = <
     if (held == null) return;
     const message = held.key;
     const field = createMessageField(held.payload);
-    formatOf(formats, source.icd).insert(
-      fieldsPath(message),
-      field,
-      held.payload.fields.at(-1)?.key,
-    );
-    read(sourceKey, r, treeFieldOf(field), true);
+    const { bindings } = source.messages[r];
+    const node = selected.length > 0 ? byKey.get(selected[0]) : undefined;
+    const beside =
+      node?.kind === "field" && node.source === sourceKey && node.read === r
+        ? node.field.key
+        : undefined;
+    const copied = bindings.find((b) => b.field === beside) ?? bindings.at(-1);
+    ctx.batch(() => {
+      formatOf(formats, source.icd).insert(
+        fieldsPath(message),
+        field,
+        held.payload.fields.at(-1)?.key,
+      );
+      read(sourceKey, r, treeFieldOf(field), true);
+      const path = pathOf(sourceKey).messages[r].bindings;
+      ctx.set(
+        path,
+        ctx
+          .get(path)
+          .value.map((b) => (b.field === field.key ? inheritFolder(b, copied) : b)),
+      );
+    });
     const parent = source.messages.length > 1 ? [messageKey(sourceKey, message)] : [];
     onExpand((prev) => unique.unique([...prev, sourceKey, ...parent]));
     onSelect([fieldKey(sourceKey, message, field.key)]);
@@ -513,7 +535,8 @@ export const use = <
 
   /**
    * Copies each chosen field after it in its message. Each chosen source that reads the
-   * field reads its copy into a new channel, as with Add field. Selects the first copy.
+   * field reads its copy into a new channel in the folder of the field's channel.
+   * Selects the first copy.
    */
   const duplicateFields = (chosen: FieldNode[]) => {
     const copies = new Map<string, Field>();
@@ -541,7 +564,7 @@ export const use = <
         if (binding != null)
           ctx.set(bindings, [
             ...value,
-            { ...Task.unbindRead(binding), field: copy.key },
+            inheritFolder({ ...unbindField(binding), field: copy.key }, binding),
           ]);
         keys.push(fieldKey(source, message, copy.key));
       }
@@ -551,7 +574,8 @@ export const use = <
 
   /**
    * Copies each chosen source after it. A copy reads the messages of its source, each
-   * field into a new channel. Selects the first copy.
+   * field into a new channel in the folder of the field's channel. Selects the first
+   * copy.
    */
   const duplicateSources = (chosen: SourceNode[]) => {
     const copies: InitialSource[] = [];
@@ -564,7 +588,17 @@ export const use = <
           { ...ctx.get(deep.widen<S[]>(list)[source]).value, key },
           source,
         );
-        const messages = ctx.get(pathOf(source).messages).value.map(unbindMessage);
+        const messages = ctx.get(pathOf(source).messages).value.map((message) => {
+          const copy = unbindMessage(message);
+          const { bindings, disabledBindings } = message;
+          return {
+            ...copy,
+            bindings: copy.bindings.map((b, i) => inheritFolder(b, bindings[i])),
+            disabledBindings: copy.disabledBindings.map((b, i) =>
+              inheritFolder(b, disabledBindings[i]),
+            ),
+          };
+        });
         ctx.set(pathOf(key).messages, messages);
         copies.push({ key, messages });
       }
@@ -639,12 +673,36 @@ export const use = <
   /** @returns whether the source of a key reads ICD messages. */
   const readsMessages = (key: string): boolean =>
     all().some((s) => s.key === key && sourceOf(s) != null);
+  /** @returns the moves of the channels of a read, or of one field of it. */
+  const readMoves = (source: string, r: number, field?: icd.FieldKey): Move[] => {
+    const { bindings, disabledBindings } = pathOf(source).messages[r];
+    return [bindings, disabledBindings].map((path) => moveOf(ctx, path, field));
+  };
+  const movesOf = (node: Node): Move[] => {
+    if (node.kind === "field") return readMoves(node.source, node.read, node.field.key);
+    if (node.kind === "message") return readMoves(node.source, node.read);
+    if (!readsMessages(node.source))
+      return sourceMove == null ? [] : [sourceMove(node.source)];
+    const { value } = ctx.get(pathOf(node.source).messages);
+    return value.flatMap((_, r) => readMoves(node.source, r));
+  };
   const contextMenu = ({ keys }: Menu.ContextMenuMenuProps) => {
     const chosenGroups = keys.filter((k) => groups.has(k));
+    const chosen = keys.flatMap((k) => byKey.get(k) ?? []);
+    const grouped =
+      grouping == null
+        ? []
+        : chosenGroups.flatMap((k) =>
+            ctx
+              .get(grouping.sourcesOf(k))
+              .value.map(({ key }): SourceNode => ({ kind: "source", source: key })),
+          );
+    const moveItem = <MoveToFolder moves={[...chosen, ...grouped].flatMap(movesOf)} />;
     if (chosenGroups.length > 0)
       return (
         <Task.Views.ContextMenu
           keys={keys}
+          extraMenuItems={moveItem}
           onRemove={
             chosenGroups.length === keys.length
               ? () => removeGroups(chosenGroups)
@@ -652,7 +710,6 @@ export const use = <
           }
         />
       );
-    const chosen = keys.flatMap((k) => byKey.get(k) ?? []);
     const switchable = chosen.filter(
       (n): n is SourceNode | FieldNode => n.kind !== "message",
     );
@@ -715,12 +772,15 @@ export const use = <
         onDuplicate={onDuplicate}
         tareChannels={tareable ? tareChannels : undefined}
         extraMenuItems={
-          source != null && (
-            <Menu.Item itemKey="addMessage" onClick={() => addMessage(source)}>
-              <Icon.Add />
-              Add message
-            </Menu.Item>
-          )
+          <>
+            {source != null && (
+              <Menu.Item itemKey="addMessage" onClick={() => addMessage(source)}>
+                <Icon.Add />
+                Add message
+              </Menu.Item>
+            )}
+            {moveItem}
+          </>
         }
       />
     );

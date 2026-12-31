@@ -37,10 +37,13 @@ const channelBinding = (field: icd.FieldKey): icd.ChannelWriteBinding => ({
   name: "",
 });
 
-const unbindField = (b: icd.WriteBinding): icd.WriteBinding =>
-  b.type === "channel" ? { ...b, channel: 0 } : b;
+export const unbindField = (b: icd.WriteBinding): icd.WriteBinding =>
+  b.type === "channel" ? { ...b, channel: 0, name: "" } : b;
 
-/** @returns message with no command channels, so a deploy makes one for each field. */
+/**
+ * @returns message with no command channels and no names for them, so a deploy makes
+ * one for each field.
+ */
 export const unbind = (message: icd.WriteMessage): icd.WriteMessage => ({
   ...message,
   bindings: message.bindings.map(unbindField),

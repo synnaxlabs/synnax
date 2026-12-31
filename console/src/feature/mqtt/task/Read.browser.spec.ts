@@ -33,6 +33,7 @@ import {
   createICDReaderClient,
   focusedIn,
   holdBatches,
+  moveToFolder,
   pickMessage,
   pickMessageFormat,
   pickNewMessage,
@@ -5079,6 +5080,22 @@ describe("MQTT read form", () => {
   });
 
   describe("Sparkplug B entries", () => {
+    it("should put the new channel of a tag in the picked folder", async () => {
+      const { name } = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+      });
+      const { draft } = await renderRead({
+        entries: [createTagEntry("flow", { name: "tank.flow" })],
+      });
+      await moveToFolder(await screen.findByRole("treeitem", { name: /flow/ }), name);
+      await waitFor(async () =>
+        expect(sparkplugOf((await retrieveEntries(draft.key))[0]).name).toBe(
+          `${name}.flow`,
+        ),
+      );
+    });
+
     it("should list a tag by its full path beside a plain entry", async () => {
       await renderRead({
         fields: [createField("temperature", "float")],

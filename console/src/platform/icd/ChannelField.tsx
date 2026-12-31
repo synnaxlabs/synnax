@@ -24,10 +24,8 @@ export interface ChannelFieldProps extends Task.ChannelFieldProps {
  * trees show no channel names, so the name also renames a channel that exists.
  */
 export const ChannelField = (props: ChannelFieldProps): ReactElement => {
-  const { path, namePath, skipped } = props;
-  const { set } = Form.useContext();
+  const { path, skipped } = props;
   const key = Form.useFieldValue(path);
-  const name = Form.useFieldValue(namePath);
   return (
     <>
       <Task.ChannelField {...props} />
@@ -36,8 +34,6 @@ export const ChannelField = (props: ChannelFieldProps): ReactElement => {
           label="Name"
           channel={key}
           path={path}
-          name={name}
-          onNameChange={(next) => set(namePath, next)}
           skipped={skipped}
         />
       )}

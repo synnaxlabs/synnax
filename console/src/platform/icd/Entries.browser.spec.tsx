@@ -31,7 +31,6 @@ import { Task } from "@/platform/task";
 import {
   awaitEditableForm,
   clickListButton,
-  commitFieldInput,
   findDetailsPane,
   planChannelNames,
   renderTaskFormTab,
@@ -649,25 +648,6 @@ describe("ICD.Entries", () => {
     await screen.findByPlaceholderText("port_1_temperature");
     fireEvent.click(await screen.findByRole("treeitem", { name: /^pressure/ }));
     await screen.findByPlaceholderText("port_2_pressure");
-  });
-
-  it("should store the name that a user types for a deleted channel", async () => {
-    const ch = await client.channels.create({
-      name: uniqueName("temperature"),
-      dataType: DataType.FLOAT64,
-      virtual: true,
-    });
-    await client.channels.delete(ch.key);
-    const entry = await createEntry(client, TEMPERATURE);
-    entry.messages[0].bindings[0].channel = ch.key;
-    const { key } = await renderEntries({ entries: [entry] });
-    fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
-    commitFieldInput(await screen.findByLabelText("Name"), "engine.temperature");
-    await waitFor(async () =>
-      expect((await retrieveEntries(key))[0].messages[0].bindings).toMatchObject([
-        { channel: ch.key, name: "engine.temperature" },
-      ]),
-    );
   });
 
   it("should show the planned channel name of a time field that a message reads alone", async () => {

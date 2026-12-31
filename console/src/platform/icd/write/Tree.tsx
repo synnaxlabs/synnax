@@ -31,10 +31,16 @@ import {
   heldMessage,
   useFormats,
 } from "@/platform/icd/Formats";
+import { type Move, moveOf, MoveToFolder } from "@/platform/icd/MoveToFolder";
 import { type Field, fieldsPath, jsonFields, writeFields } from "@/platform/icd/read";
 import { Tree as ICDTree } from "@/platform/icd/tree";
 import { FieldDetails } from "@/platform/icd/write/Details";
-import { unselected, withChannel, withoutField } from "@/platform/icd/write/write";
+import {
+  unbindField,
+  unselected,
+  withChannel,
+  withoutField,
+} from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
 
 /** A target of a write task, in the task's form. */
@@ -99,8 +105,13 @@ export interface UseTreeArgs<T extends Target> {
   TargetItem: FC<Tree.ItemRenderProps<string>>;
   /** @returns the pane of a selected target. onAddField adds a field to its message. */
   targetPane: (target: T, onAddField: () => void) => Pane;
-  /** @returns a copy of a target with a new key. Omitted, the menu has no Duplicate. */
+  /**
+   * @returns a copy of a target with a new key. The tree puts the channels of its
+   * message in the folders of those they copy. Omitted, the menu has no Duplicate.
+   */
   duplicate?: (target: T) => T;
+  /** @returns the move of the channel of a target that sends no ICD message. */
+  targetMove?: (key: string) => Move;
   /** The key of each selected tree item. */
   selected: string[];
   onSelect: Dispatch<SetStateAction<string[]>>;
@@ -213,6 +224,7 @@ export const useTree = <T extends Target>({
   TargetItem,
   targetPane,
   duplicate,
+  targetMove,
   selected,
   onSelect,
   expanded,
@@ -221,6 +233,7 @@ export const useTree = <T extends Target>({
   const ctx = Form.useContext();
   const formats = useFormats();
   const deleteItem = ICDTree.useDeleteItem();
+  const inheritFolder = Task.useInheritFolder();
   const all = Form.useFieldValue(path);
   const [added, setAdded] = useState<icd.FieldKey>();
   const [created, setCreated] = useState<icd.FieldKey[]>([]);
@@ -319,6 +332,15 @@ export const useTree = <T extends Target>({
     return sent != null && heldMessage(formats, sent.icd, sent.message) != null;
   };
 
+  /** @returns added with its new channel in the folder of the one of copied. */
+  const inFolderOf = (
+    added: icd.WriteBinding,
+    copied?: icd.WriteBinding,
+  ): icd.WriteBinding =>
+    added.type === "channel" && copied?.type === "channel"
+      ? inheritFolder(added, copied)
+      : added;
+
   /**
    * Adds a field to the message of a target and to its ICD, and selects it. Each target
    * that sends the message sends the field from a channel that deploying creates.
@@ -328,6 +350,8 @@ export const useTree = <T extends Target>({
     const held = heldMessage(formats, sent.icd, sent.message);
     if (held == null) throw new Error(`ICD ${sent.icd} has no message ${sent.message}`);
     const field = createMessageField(held.payload);
+    const node = selected.length > 0 ? byKey.get(selected[0]) : undefined;
+    const beside = node?.kind === "field" ? node.field.key : undefined;
     ctx.batch(() => {
       formatOf(formats, sent.icd).insert(
         fieldsPath(sent.message),
@@ -337,7 +361,16 @@ export const useTree = <T extends Target>({
       for (const t of targets()) {
         const other = messageOf(t);
         if (other?.message !== sent.message) continue;
-        ctx.set(other.path, withChannel(ctx.get(other.path).value, field.key));
+        const write = ctx.get(other.path).value;
+        const onChannels = write.bindings.filter(({ type }) => type === "channel");
+        const copied = onChannels.find((b) => b.field === beside) ?? onChannels.at(-1);
+        const next = withChannel(write, field.key);
+        ctx.set(other.path, {
+          ...next,
+          bindings: next.bindings.map((b) =>
+            b.field === field.key ? inFolderOf(b, copied) : b,
+          ),
+        });
       }
     });
     setAdded(field.key);
@@ -379,10 +412,23 @@ export const useTree = <T extends Target>({
     duplicate == null
       ? undefined
       : (keys: string[]) => {
-          const copies = targets()
-            .filter(({ key }) => keys.includes(key))
-            .map(duplicate);
-          Form.fieldListUtils(ctx, path).push(copies);
+          const copied = targets().filter(({ key }) => keys.includes(key));
+          const copies = copied.map(duplicate);
+          ctx.batch(() => {
+            Form.fieldListUtils(ctx, path).push(copies);
+            copies.forEach((copy, i) => {
+              const from = messageOf(copied[i]);
+              const to = messageOf(copy);
+              if (from == null || to == null) return;
+              for (const list of ["bindings", "disabledBindings"] as const) {
+                const prior = ctx.get(from.path[list]).value;
+                ctx.set(
+                  to.path[list],
+                  ctx.get(to.path[list]).value.map((b, j) => inFolderOf(b, prior[j])),
+                );
+              }
+            });
+          });
           onExpand((prev) => unique.unique([...prev, ...expandedOf(copies, groups)]));
           onSelect([copies[0].key]);
         };
@@ -408,7 +454,7 @@ export const useTree = <T extends Target>({
   /**
    * Copies each chosen field after it in its message, at a pointer of its own. Each
    * target that sends the message and binds the field binds its copy the same way, with
-   * a new channel for a channel. Selects the first copy.
+   * a new channel in the same folder for a channel. Selects the first copy.
    */
   const duplicateFields = (chosen: FieldNode[]) => {
     const copies = new Map<string, icd.JSONField>();
@@ -446,9 +492,7 @@ export const useTree = <T extends Target>({
             if (binding == null) continue;
             ctx.set(other.path.bindings, [
               ...bindings,
-              binding.type === "channel"
-                ? { ...binding, field: copy.key, channel: 0 }
-                : { ...binding, field: copy.key },
+              inFolderOf({ ...unbindField(binding), field: copy.key }, binding),
             ]);
           }
         }
@@ -458,11 +502,28 @@ export const useTree = <T extends Target>({
     onSelect(keys.slice(0, 1));
   };
 
+  /** @returns the moves of the channels of a target, or of one field of it. */
+  const movesOf = (target: string, field?: icd.FieldKey): Move[] => {
+    const sent = sentBy(target);
+    if (sent == null) return targetMove == null ? [] : [targetMove(target)];
+    const { bindings, disabledBindings } = sent.path;
+    return [bindings, disabledBindings].map((list) => moveOf(ctx, list, field));
+  };
+
   const contextMenu = ({ keys }: Menu.ContextMenuMenuProps) => {
     const fields = keys.flatMap((k) => {
       const node = byKey.get(k);
       return node?.kind === "field" ? [node] : [];
     });
+    const chosen = chosenTargets(keys);
+    const moveItem = (
+      <MoveToFolder
+        moves={[
+          ...fields.flatMap(({ target, field }) => movesOf(target, field.key)),
+          ...chosen.flatMap((target) => movesOf(target)),
+        ]}
+      />
+    );
     if (fields.length > 0) {
       const onlyFields = fields.length === keys.length;
       const copyable = onlyFields && fields.every(({ field }) => field.copyable);
@@ -477,10 +538,10 @@ export const useTree = <T extends Target>({
             onlyFields ? deleteItem(deleted, () => removeFields(fields)) : undefined
           }
           onDuplicate={copyable ? () => duplicateFields(fields) : undefined}
+          extraMenuItems={moveItem}
         />
       );
     }
-    const chosen = chosenTargets(keys);
     const off = chosen.filter((key) => ctx.get(disabledPath(key)).value);
     const [only] = keys;
     const addable =
@@ -495,6 +556,7 @@ export const useTree = <T extends Target>({
         }
         onAddField={addable ? () => addField(only) : undefined}
         onDuplicate={duplicateTargets}
+        extraMenuItems={moveItem}
       />
     );
   };
