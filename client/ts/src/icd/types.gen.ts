@@ -829,6 +829,13 @@ const readBindingZSchema = z.object({
   scale: zod.nullToUndefined(scale.keyZ),
   /** raw says where the task saves the readings, if it does. */
   raw: zod.nullToUndefined(scale.rawReadingsZ),
+  /**
+   * invalidSkipped is true when the task skips a missing or invalid value of the field
+   * with no warning. A NaN is invalid too. The task writes nothing for the field, not
+   * even its raw reading or a NaN fill, and still writes the other fields of the
+   * message. Has no effect on the field that gives the time of the message.
+   */
+  invalidSkipped: z.boolean().default(false),
 });
 type ReadBindingZSchema = typeof readBindingZSchema;
 export interface ReadBindingZ extends ReadBindingZSchema {}

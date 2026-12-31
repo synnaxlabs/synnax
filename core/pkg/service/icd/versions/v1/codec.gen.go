@@ -1614,11 +1614,13 @@ func (rb ReadBinding) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.Bool(rb.InvalidSkipped)
 	return nil
 }
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (rb *ReadBinding) DecodeOrc(r *orc.Reader) error {
+	var err error
 	if _, err := r.Read(rb.Field[:]); err != nil {
 		return err
 	}
@@ -1671,6 +1673,9 @@ func (rb *ReadBinding) DecodeOrc(r *orc.Reader) error {
 			}
 			rb.Raw = &hv
 		}
+	}
+	if rb.InvalidSkipped, err = r.Bool(); err != nil {
+		return err
 	}
 	return nil
 }

@@ -436,6 +436,11 @@ class ReadBinding(BaseModel):
         scale: Is the key of the scale that turns the reading into the value of the
             channel, if any.
         raw: Says where the task saves the readings, if it does.
+        invalid_skipped: Is true when the task skips a missing or invalid value of the
+            field with no warning. A NaN is invalid too. The task writes nothing for the
+            field, not even its raw reading or a NaN fill, and still writes the other
+            fields of the message. Has no effect on the field that gives the time of the
+            message.
     """
 
     field: FieldKey
@@ -443,6 +448,7 @@ class ReadBinding(BaseModel):
     data_type: telem.DataType | None = None
     scale: scale_.Key | None = None
     raw: scale_.RawReadings | None = None
+    invalid_skipped: bool = False
 
 
 class WriteBaseBinding(BaseModel):

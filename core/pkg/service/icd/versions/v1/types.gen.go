@@ -2832,6 +2832,11 @@ type ReadBinding struct {
 	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
 	// Raw says where the task saves the readings, if it does.
 	Raw *scale.RawReadings `json:"raw,omitzero" msgpack:"raw,omitempty"`
+	// InvalidSkipped is true when the task skips a missing or invalid value of the
+	// field with no warning. A NaN is invalid too. The task writes nothing for the
+	// field, not even its raw reading or a NaN fill, and still writes the other fields
+	// of the message. Has no effect on the field that gives the time of the message.
+	InvalidSkipped bool `json:"invalid_skipped" msgpack:"invalid_skipped"`
 }
 
 // ReadMessage reads one message of an ICD.

@@ -259,6 +259,7 @@ inline ReadBinding ReadBinding::parse(x::json::Parser parser) {
         .data_type = parser.field<std::optional<::x::telem::DataType>>("data_type"),
         .scale = parser.field<std::optional<::synnax::scale::Key>>("scale"),
         .raw = parser.field<std::optional<::synnax::scale::RawReadings>>("raw"),
+        .invalid_skipped = parser.field<bool>("invalid_skipped", false),
     };
 }
 
@@ -269,6 +270,7 @@ inline x::json::json ReadBinding::to_json() const {
     if (this->data_type.has_value()) j["data_type"] = *this->data_type;
     if (this->scale.has_value()) j["scale"] = this->scale->to_json();
     if (this->raw.has_value()) j["raw"] = this->raw->to_json();
+    j["invalid_skipped"] = this->invalid_skipped;
     return j;
 }
 
