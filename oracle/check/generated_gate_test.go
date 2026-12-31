@@ -192,11 +192,11 @@ var _ = Describe("GeneratedGate", func() {
 		It("Should pass a generated file in a testdata folder", func(ctx SpecContext) {
 			write("testdata/a/out.golden", goHeader)
 			write("out/testdata/a/out.golden", goHeader)
-			write("out/mytestdata/gone.gen.go", goHeader)
+			write("out/old_testdata/gone.gen.go", goHeader)
 			report := check.NewGeneratedGate(formatters, 1).
 				Run(ctx, resultWith(nil), check.Env{RepoRoot: repoRoot})
 			Expect(report.Findings).To(ConsistOf(
-				HaveField("Path", filepath.Join("out", "mytestdata", "gone.gen.go")),
+				HaveField("Path", filepath.Join("out", "old_testdata", "gone.gen.go")),
 			))
 		})
 

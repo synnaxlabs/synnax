@@ -15,13 +15,14 @@ import (
 	"flag"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	gocmp "github.com/google/go-cmp/cmp"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/x/errors"
 	xtestutil "github.com/synnaxlabs/x/testutil"
@@ -29,56 +30,44 @@ import (
 
 var updateGolden = flag.Bool("update", false, "write the golden files of the plugins")
 
-const (
-	goldenInput  = "in.oracle"
-	goldenOutput = "out.golden"
-)
-
-// DescribeGolden adds one spec for each folder testdata/<case> of the package under
-// test that has an in.oracle file. The spec calls ExpectGolden with the folder. To
-// write the golden files of a package, run its specs with the -update flag:
+// ExpectGolden asserts the output of p for each golden case, a folder in dir that has
+// an in.oracle file. The name of the folder is the namespace of that schema, and
+// out.golden in the folder holds the files that p must generate from it. Each generated
+// file starts with a "-- path --" line, in the order of the paths.
+//
+// With the -update flag, it writes each out.golden instead:
 //
 //	go tool ginkgo ./plugin/ts/constants -- -update
-func DescribeGolden(p plugin.Plugin) {
-	ginkgo.GinkgoHelper()
-	inputs := lo.Must(filepath.Glob(filepath.Join("testdata", "*", goldenInput)))
-	ginkgo.Describe("Golden files", func() {
-		if len(inputs) == 0 {
-			ginkgo.It("Should have a golden case", func() {
-				ginkgo.Fail("no testdata/<case>/" + goldenInput + " in this package")
-			})
-		}
-		for _, input := range inputs {
-			dir := filepath.Dir(input)
-			ginkgo.It("Should generate the output of "+filepath.Base(dir), func() {
-				ExpectGolden(dir, p)
-			})
-		}
-	})
-}
-
-// ExpectGolden asserts that p generates the files in out.golden of dir from the schema
-// in.oracle of dir. The name of dir is the namespace of the schema. Each generated file
-// starts with a "-- path --" line, in the order of the paths. With the -update flag, it
-// writes out.golden instead.
 func ExpectGolden(dir string, p plugin.Plugin) {
 	ginkgo.GinkgoHelper()
-	source := xtestutil.MustSucceed(os.ReadFile(filepath.Join(dir, goldenInput)))
-	resp := MustGenerate(string(source), filepath.Base(dir), NewMockFileLoader(), p)
-	got := joinFiles(resp.Files)
-	path := filepath.Join(dir, goldenOutput)
-	if *updateGolden {
-		gomega.Expect(os.WriteFile(path, got, 0o644)).To(gomega.Succeed())
-		return
+	cases := os.DirFS(dir)
+	inputs := xtestutil.MustSucceed(fs.Glob(cases, "*/in.oracle"))
+	gomega.Expect(inputs).ToNot(gomega.BeEmpty(), "no golden case in %s", dir)
+	var stale strings.Builder
+	for _, input := range inputs {
+		name := path.Dir(input)
+		source := xtestutil.MustSucceed(fs.ReadFile(cases, input))
+		resp := MustGenerate(string(source), name, NewMockFileLoader(), p)
+		got := joinFiles(resp.Files)
+		output := path.Join(name, "out.golden")
+		if *updateGolden {
+			gomega.Expect(os.WriteFile(filepath.Join(dir, output), got, 0o644)).
+				To(gomega.Succeed())
+			continue
+		}
+		want, err := fs.ReadFile(cases, output)
+		if !errors.Is(err, fs.ErrNotExist) {
+			gomega.Expect(err).ToNot(gomega.HaveOccurred())
+		}
+		if !bytes.Equal(want, got) {
+			stale.WriteString(output + " (-golden +generated):\n")
+			stale.WriteString(gocmp.Diff(string(want), string(got)))
+		}
 	}
-	want, err := os.ReadFile(path)
-	if !errors.Is(err, fs.ErrNotExist) {
-		gomega.Expect(err).ToNot(gomega.HaveOccurred())
-	}
-	gomega.Expect(bytes.Equal(want, got)).To(gomega.BeTrueBecause(
-		"%s is stale. Run the specs with -update to write it (-golden +generated):\n%s",
-		path, gocmp.Diff(string(want), string(got)),
-	))
+	gomega.Expect(stale.Len()).To(gomega.BeZero(), func() string {
+		return "Golden files are stale. Run the specs with -update to write them.\n" +
+			stale.String()
+	})
 }
 
 func joinFiles(files []plugin.File) []byte {
