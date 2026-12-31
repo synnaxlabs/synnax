@@ -83,10 +83,11 @@ func SocketToPB(r socket.Socket) (*Socket, error) {
 		return nil, err
 	}
 	pb := &Socket{
-		Rack:  uint32(r.Rack),
-		Name:  r.Name,
-		Key:   r.Key.String(),
-		Local: localVal,
+		Handle: r.Handle,
+		Rack:   uint32(r.Rack),
+		Name:   r.Name,
+		Key:    r.Key.String(),
+		Local:  localVal,
 	}
 	if r.Remote != nil {
 		var err error
@@ -130,6 +131,7 @@ func SocketFromPB(pb *Socket) (socket.Socket, error) {
 			return socket.Socket{}, err
 		}
 	}
+	r.Handle = pb.Handle
 	r.Rack = rack.Key(pb.Rack)
 	r.Name = pb.Name
 	if pb.Remote != nil {
@@ -341,6 +343,13 @@ func WhereToPB(r socket.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -397,6 +406,13 @@ func WhereFromPB(pb *Where) (socket.Where, error) {
 			return socket.Where{}, err
 		}
 		r.Key = &val
+	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return socket.Where{}, err
+		}
+		r.Handle = &val
 	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)
