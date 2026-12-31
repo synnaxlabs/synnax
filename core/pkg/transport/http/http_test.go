@@ -623,6 +623,18 @@ var _ = Describe("HTTP", func() {
 			),
 		)
 
+		DescribeTable("Should limit a request that needs no session to 64 KiB",
+			func(path string) {
+				res := postJSON(app, "/api/v1"+path, nil, strings.Repeat("a", 64<<10))
+				Expect(res.StatusCode).To(Equal(http.StatusRequestEntityTooLarge))
+			},
+			Entry("auth methods", "/auth/methods"),
+			Entry("session create", "/auth/session/create"),
+			Entry("invite redeem", "/auth/oidc/invite/redeem"),
+			Entry("invite redeem with password", "/auth/oidc/invite/redeem-password"),
+			Entry("connectivity check", "/connectivity/check"),
+		)
+
 		DescribeTable("Should not register a route for a deleted endpoint",
 			func(path string) {
 				res := httptestutil.Serve(

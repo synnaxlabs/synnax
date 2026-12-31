@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/hpack"
 	"google.golang.org/grpc"
@@ -47,14 +48,14 @@ const http2Preface = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\x00\x00\x00\x04\x00\x00\x
 const passthrough = "passthrough:///"
 
 // grpcRequest is the client preface and the headers of a gRPC call, with no message.
-func grpcRequest() []byte {
+func grpcRequest(method string) []byte {
 	GinkgoHelper()
 	var block bytes.Buffer
 	enc := hpack.NewEncoder(&block)
 	for _, f := range []hpack.HeaderField{
 		{Name: ":method", Value: "POST"},
 		{Name: ":scheme", Value: "http"},
-		{Name: ":path", Value: "/grpc.health.v1.Health/Watch"},
+		{Name: ":path", Value: method},
 		{Name: ":authority", Value: "localhost"},
 		{Name: "content-type", Value: "application/grpc"},
 		{Name: "te", Value: "trailers"},
@@ -325,7 +326,7 @@ var _ = Describe("gRPC", func() {
 		DeferCleanup(conn.Close)
 		// The headers of a gRPC call, then silence: the client reads the Core's pings
 		// but never acknowledges them.
-		MustSucceed(conn.Write(grpcRequest()))
+		MustSucceed(conn.Write(grpcRequest(healthpb.Health_Watch_FullMethodName)))
 		Expect(conn.SetReadDeadline(time.Now().Add(10 * time.Second))).To(Succeed())
 		closed := make(chan error, 1)
 		go func() {
@@ -333,6 +334,40 @@ var _ = Describe("gRPC", func() {
 			closed <- err
 		}()
 		Eventually(closed, 5*time.Second).Should(Receive(Succeed()))
+	})
+
+	It("Should end a request that takes over a minute to arrive before login", func(
+		ctx SpecContext,
+	) {
+		clock := timetestutil.NewClock(time.Unix(0, 0))
+		b := run(server.Config{
+			Listeners: []server.Listener{{Address: localhost}},
+			Security:  server.SecurityConfig{Insecure: new(true)},
+			Branches: []server.Branch{&server.GRPCBranch{
+				Transports: []fgrpc.BindableTransport{
+					healthTransport{Server: health.NewServer()},
+				},
+				Clock: clock,
+			}},
+		})
+		conn := MustSucceed(net.Dial("tcp", xnet.HostPort(b.Addresses()[0], 0)))
+		DeferCleanup(conn.Close)
+		deadline, _ := ctx.Deadline()
+		Expect(conn.SetDeadline(deadline)).To(Succeed())
+		MustSucceed(conn.Write(grpcRequest(healthpb.Health_Check_FullMethodName)))
+		Eventually(clock.Pending).Should(Equal(1))
+		clock.Advance(time.Minute)
+		framer := http2.NewFramer(io.Discard, conn)
+		framer.ReadMetaHeaders = hpack.NewDecoder(4<<10, nil)
+		var fields []hpack.HeaderField
+		for fields == nil {
+			if h, ok := MustSucceed(framer.ReadFrame()).(*http2.MetaHeadersFrame); ok {
+				fields = h.Fields
+			}
+		}
+		Expect(fields).To(ContainElement(
+			hpack.HeaderField{Name: "grpc-status", Value: "4"},
+		))
 	})
 })
 
@@ -409,7 +444,10 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 				},
 			}},
 		})
-		silent = openSilent(xnet.HostPort(b.Addresses()[0], 0), grpcRequest())
+		silent = openSilent(
+			xnet.HostPort(b.Addresses()[0], 0),
+			grpcRequest(healthpb.Health_Watch_FullMethodName),
+		)
 		unmatched = openSilent(xnet.HostPort(b.Addresses()[0], 0), []byte(http2Preface))
 		secureAddr, anchors := serveSecure(
 			&server.GRPCBranch{},

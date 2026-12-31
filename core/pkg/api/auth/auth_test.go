@@ -261,6 +261,18 @@ var _ = Describe("Middleware", func() {
 		Expect(mw.Exec(requestCtx(ctx), passthrough)).Error().
 			To(MatchError(auth.ErrAuth))
 	})
+	It("Should tell the transport about a caller with a session only", func(
+		ctx SpecContext,
+	) {
+		calls := 0
+		hooked := freighter.WithOnAuthenticated(ctx, func() { calls++ })
+		Expect(mw.Exec(requestCtx(hooked), passthrough)).Error().
+			To(MatchError(auth.ErrAuth))
+		Expect(calls).To(BeZero())
+		Expect(exec(withToken(hooked, freighter.VariantUnary), passthrough)).
+			To(Succeed())
+		Expect(calls).To(Equal(1))
+	})
 	It("Should close a stream when its session ends", func(ctx SpecContext) {
 		key := MustSucceed(authSvc.Authenticate(ctx, token)).Key
 		errs := make(chan error, 1)

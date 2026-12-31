@@ -17,8 +17,10 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
+	xtime "github.com/synnaxlabs/x/time"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/keepalive"
 )
@@ -39,6 +41,16 @@ const (
 	defaultMessageSizeLimit = 32 << 20
 	// defaultRequestSizeLimit is the limit that the HTTP router has for a request.
 	defaultRequestSizeLimit = 4 << 20
+	// loginReceiveTimeout is how long a request can take to arrive on a connection
+	// where no caller has logged in. A request of defaultRequestSizeLimit arrives in
+	// time on a link of 600 kbit/s.
+	loginReceiveTimeout = time.Minute
+	// loginTotalSize is how many bytes of requests in progress the connections where no
+	// caller has logged in hold together.
+	loginTotalSize = 64 << 20
+	// loginConnSize is how many of those bytes one connection can always hold. A login
+	// takes at most 64 KiB, and the headers of its connection fit in the rest.
+	loginConnSize = 128 << 10
 )
 
 // GRPCBranch is a Branch that serves gRPC traffic.
@@ -73,6 +85,11 @@ type GRPCBranch struct {
 	//
 	// [OPTIONAL] - Defaults to 4 MiB.
 	RequestSizeLimit int
+	// Clock schedules the end of the time that a request has to arrive before a caller
+	// logs in on its connection.
+	//
+	// [OPTIONAL] - Defaults to the clock of the system.
+	Clock xtime.Clock
 	// ShutdownTimeout bounds how long Stop waits for the calls in flight to return.
 	//
 	// [OPTIONAL] - Defaults to 10 seconds.
@@ -102,9 +119,15 @@ func (g *GRPCBranch) Key() string { return "grpc" }
 // Init implements Branch.
 func (g *GRPCBranch) Init(ctx BranchContext) {
 	g.ins = ctx.Instrumentation
+	limits := fgrpc.UnauthenticatedLimits{
+		Clock:          cmp.Or(g.Clock, xtime.Real),
+		ReceiveTimeout: loginReceiveTimeout,
+		TotalSize:      loginTotalSize,
+		ConnSize:       loginConnSize,
+	}
 	g.server = grpc.NewServer(slices.Concat(
+		limits.ServerOptions(g.credentials(ctx)),
 		[]grpc.ServerOption{
-			g.credentials(ctx),
 			grpc.WaitForHandlers(true),
 			grpc.MaxConcurrentStreams(
 				cmp.Or(g.MaxConcurrentStreams, defaultMaxConcurrentStreams),
@@ -170,14 +193,16 @@ func (g *GRPCBranch) Stop(ctx context.Context) {
 	}
 }
 
-func (g *GRPCBranch) credentials(ctx BranchContext) grpc.ServerOption {
+func (g *GRPCBranch) credentials(
+	ctx BranchContext,
+) credentials.TransportCredentials {
 	if *ctx.Security.Insecure {
-		return grpc.Creds(insecure.NewCredentials())
+		return insecure.NewCredentials()
 	}
 	// If we're running in secure mode, use mux credentials that pass TLS handshake
 	// information from the TLS multiplexer to the grpc server, which allows
 	// our services that need mTLS to validate against it.
-	return grpc.Creds(plainLoopbackCredentials{
+	return plainLoopbackCredentials{
 		MuxCredentials: &fgrpc.MuxCredentials{Instrumentation: ctx.Instrumentation},
-	})
+	}
 }

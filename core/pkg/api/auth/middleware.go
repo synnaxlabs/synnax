@@ -58,6 +58,7 @@ func Middleware(svc *auth.Service) freighter.Middleware {
 		if err != nil {
 			return freighter.Context{}, err
 		}
+		freighter.Authenticated(ctx)
 		ctx.Set(subjectKey, session.Subject)
 		ctx.Set(sessionKey, session)
 		if ctx.Variant != freighter.VariantStream {
