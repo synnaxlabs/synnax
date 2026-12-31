@@ -44,6 +44,7 @@ class APIKeyRenewer:
         retry_base_interval: CrudeTimeSpan = TimeSpan.SECOND * 10,
         retry_max_interval: CrudeTimeSpan = TimeSpan.MINUTE * 10,
         clock_skew: Callable[[], TimeSpan] = lambda: TimeSpan(0),
+        now: Callable[[], Timestamp] = Timestamp.now,
     ) -> None:
         """Creates a renewer that is not started.
 
@@ -57,6 +58,7 @@ class APIKeyRenewer:
         :param retry_max_interval: The longest wait between attempts.
         :param clock_skew: Returns how far the clock of this host is ahead of the clock
             of the Core, which sets the times of the key.
+        :param now: Returns the time by the clock of this host.
         :raises ValidationError: If renew_lead is not greater than 0 and less than 1.
         """
         if not 0 < renew_lead < 1:
@@ -69,6 +71,7 @@ class APIKeyRenewer:
         self._retry_base = TimeSpan.from_seconds(retry_base_interval)
         self._retry_max = TimeSpan.from_seconds(retry_max_interval)
         self._clock_skew = clock_skew
+        self._now = now
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -134,7 +137,7 @@ class APIKeyRenewer:
         return waited
 
     def _until(self, time: int) -> TimeSpan:
-        return TimeSpan(time - (int(Timestamp.now()) - int(self._clock_skew())))
+        return TimeSpan(time - (int(self._now()) - int(self._clock_skew())))
 
     def _wait(self, span: TimeSpan) -> None:
         if self._stop_event.wait(span.seconds):
