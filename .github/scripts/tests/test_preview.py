@@ -762,12 +762,12 @@ class TestWorkflowMark:
     """Tests for the events that update the review mark of a preview."""
 
     @pytest.fixture
-    def workflow(self) -> dict[str, Any]:
-        workflow: dict[str, Any] = yaml.safe_load(WORKFLOW.read_text())
+    def workflow(self) -> dict[Any, Any]:
+        workflow: dict[Any, Any] = yaml.safe_load(WORKFLOW.read_text())
         return workflow
 
     def test_should_run_when_sedosaur_edits_the_body(
-        self, workflow: dict[str, Any]
+        self, workflow: dict[Any, Any]
     ) -> None:
         # YAML 1.1 reads the key "on" as true.
         assert "edited" in workflow[True]["pull_request"]["types"]
@@ -777,12 +777,12 @@ class TestWorkflowMark:
             "'sedosaur[bot]' && "
         ) in condition
 
-    def test_should_not_deploy_on_an_edit(self, workflow: dict[str, Any]) -> None:
+    def test_should_not_deploy_on_an_edit(self, workflow: dict[Any, Any]) -> None:
         condition = " ".join(workflow["jobs"]["build"]["if"].split())
         assert "&& github.event.action != 'edited' &&" in condition
 
     def test_should_not_cancel_a_deploy_on_an_edit(
-        self, workflow: dict[str, Any]
+        self, workflow: dict[Any, Any]
     ) -> None:
         group = " ".join(workflow["concurrency"]["group"].split())
         assert "${{ (github.event.action == 'edited' ||" in group
@@ -790,7 +790,7 @@ class TestWorkflowMark:
 
     @pytest.mark.parametrize("job", ["deploy", "mark"])
     def test_should_let_the_mark_read_the_score(
-        self, workflow: dict[str, Any], job: str
+        self, workflow: dict[Any, Any], job: str
     ) -> None:
         assert workflow["jobs"][job]["permissions"]["checks"] == "read"
 
