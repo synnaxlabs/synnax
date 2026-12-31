@@ -696,6 +696,13 @@ func checkFlowSink(
 		if converts, ok = expression.CheckUnits(ctx, write); !ok {
 			return
 		}
+		if converts && source.Kind == types.KindSeries {
+			ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
+				ctx.AST, "cannot write %s to '%s' (%s)",
+				source, name, sym.Type.UnwrapChan(),
+			).WithNote("give the series in " + chanValueType.Unwrap().Unit.Name))
+			return
+		}
 	}
 	if !srcType.IsValid() {
 		return
