@@ -97,11 +97,11 @@ describe("LinePlot legend", () => {
     },
   ])("should link $name to a library color", async ({ count, stored }) => {
     const data = await createDataChannel();
-    const ranges = await client.ranges.create(
-      Array.from({ length: count }, () => ({
-        name: uniqueName("lp_legend_range"),
-        timeRange: TIME_RANGE,
-      })),
+    const ranges = await Promise.all(
+      Array.from(
+        { length: count },
+        async () => await createTestRange(client, { timeRange: TIME_RANGE }),
+      ),
     );
     const named = await client.colors.create({
       name: uniqueName("lp_legend_color"),
