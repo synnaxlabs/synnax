@@ -362,8 +362,8 @@ class Partition<S extends object> {
     const slot = stored == null ? 0 : nextSlot(stored);
     const value = { ...data };
     if (committed != null && stored != null) {
-      // Another browser tab can save to the same ring. A slice this session did not
-      // change keeps the stored value, so the save does not undo the other tab's change.
+      // Another browser tab can save to the same ring. A slice this tab did not change
+      // keeps the stored value, so this save does not undo the other tab's change.
       const latest = (await this.db.get(this.stateKey(stored))) as Partial<S> | null;
       this.keys().forEach((key) => {
         if (latest?.[key] != null && deep.equal(committed[key], data[key]))
