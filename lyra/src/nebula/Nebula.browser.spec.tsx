@@ -42,7 +42,7 @@ const readPixels = (container: HTMLElement): Uint8ClampedArray => {
 const readDrawn = async (container: HTMLElement): Promise<Uint8ClampedArray> =>
   await vi.waitFor(() => {
     const pixels = readPixels(container);
-    if (!pixels.some((_, i) => i % 4 === 3 && pixels[i] > 0))
+    if (!pixels.some((_, i) => i % 4 === 3 && (pixels[i] ?? 0) > 0))
       throw new Error("the nebula has not drawn");
     return pixels;
   });
@@ -66,7 +66,8 @@ describe("Nebula", () => {
     const pixels = await readDrawn(renderNebula());
     // A faint pixel loses color precision to premultiplied storage.
     const solid: number[] = [];
-    for (let i = 0; i < pixels.length; i += 4) if (pixels[i + 3] >= 64) solid.push(i);
+    for (let i = 0; i < pixels.length; i += 4)
+      if ((pixels[i + 3] ?? 0) >= 64) solid.push(i);
     expect(solid.length).toBeGreaterThan(0);
     for (const i of solid)
       LIGHT_INK.forEach((channel, c) => expect(pixels[i + c]).toBeCloseTo(channel, -1));

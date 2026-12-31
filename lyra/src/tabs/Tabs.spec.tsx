@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { createEvent, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
@@ -401,7 +402,7 @@ describe("Tabs", () => {
       render(<ClosableTabs onClose={onClose} />);
       const closeButtons = screen.getAllByRole("button", { name: /close/i });
       expect(closeButtons).toHaveLength(2);
-      fireEvent.click(closeButtons[1]);
+      fireEvent.click(mustAt(closeButtons, 1));
       expect(onClose).toHaveBeenCalledTimes(1);
       expect(onClose).toHaveBeenCalledWith("b");
     });
@@ -409,7 +410,7 @@ describe("Tabs", () => {
     it("should not select the tab whose close button is clicked", () => {
       const onClose = vi.fn();
       render(<ClosableTabs onClose={onClose} />);
-      fireEvent.click(screen.getAllByRole("button", { name: /close/i })[1]);
+      fireEvent.click(mustAt(screen.getAllByRole("button", { name: /close/i }), 1));
       expect(screen.getByText("Content A")).toBeTruthy();
       expect(screen.queryByText("Content B")).toBeNull();
     });
@@ -885,7 +886,7 @@ describe("Tabs", () => {
       beginDrag();
       fireStripDrag("drop", 90);
       expect(onDrop).toHaveBeenCalledTimes(1);
-      expect(onDrop.mock.calls[0][0].index).toEqual(1);
+      expect(mustAt(onDrop.mock.calls, 0)[0].index).toEqual(1);
     });
 
     it("should resolve the index from the cursor position across the strip", () => {
