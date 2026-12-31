@@ -15,6 +15,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
@@ -125,6 +126,17 @@ type SearchQuery struct {
 	Except func(ID) bool
 }
 
+// Match is a resource that a search found.
+type Match struct {
+	Resource
+	// Rank orders the matches of one term, also between two Cores. A lower rank is a
+	// closer match. It is zero for an empty term.
+	Rank uint32 `json:"rank" msgpack:"rank"`
+	// Partial is true when no name matches every word of the term, so the search
+	// returned the matches of some words. It is the same for every match of a search.
+	Partial bool `json:"partial" msgpack:"partial"`
+}
+
 // Search returns the resources that match q, closest match first. For an empty term,
 // it lists the resources in order of type, then in the order of each Provider. Search
 // reads through snap. A limit out of bounds, or a type with no Provider, is a
@@ -133,7 +145,7 @@ func (s *Service) Search(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	q SearchQuery,
-) ([]Resource, error) {
+) ([]Match, error) {
 	v := validate.New()
 	v.GreaterThanEq("limit", q.Limit, 0)
 	v.LessThanEq("limit", q.Limit, maxSearchLimit)
@@ -148,7 +160,13 @@ func (s *Service) Search(
 		limit = defaultSearchLimit
 	}
 	if q.Term == "" {
-		return s.list(ctx, snap, q, limit)
+		listed, err := s.list(ctx, snap, q, limit)
+		if err != nil {
+			return nil, err
+		}
+		return lo.Map(listed, func(r Resource, _ int) Match {
+			return Match{Resource: r}
+		}), nil
 	}
 	results := make([]search.Result[ID], 0, len(s.types))
 	for _, t := range s.types {
@@ -165,7 +183,18 @@ func (s *Service) Search(
 		}
 		results = append(results, res)
 	}
-	return s.retrieve(ctx, snap, search.Merge(limit, results...).Keys)
+	merged := search.Merge(limit, results...)
+	found, err := s.retrieve(ctx, snap, merged.Keys)
+	if err != nil {
+		return nil, err
+	}
+	ranks := make(map[ID]uint32, len(merged.Keys))
+	for i, rank := range merged.Ranks() {
+		ranks[merged.Keys[i]] = rank
+	}
+	return lo.Map(found, func(r Resource, _ int) Match {
+		return Match{Resource: r, Rank: ranks[r.ID], Partial: !merged.Complete()}
+	}), nil
 }
 
 func (s *Service) list(

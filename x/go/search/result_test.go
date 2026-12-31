@@ -204,6 +204,38 @@ var _ = Describe("Result", func() {
 			To(Equal([]string{"a", "b", "d"}))
 	})
 
+	Describe("Ranks", func() {
+		It("Should give equal matches of two indexes one rank", func() {
+			q := search.Query[string]{Term: "pressure"}
+			a := newIndex(map[string]string{"a1": "pressure", "a2": "pressure feed"})
+			b := newIndex(map[string]string{"b1": "pressure feed"})
+			ranks := a.Search(q).Ranks()
+			Expect(ranks).To(HaveLen(2))
+			Expect(ranks[0]).To(BeNumerically("<", ranks[1]))
+			Expect(b.Search(q).Ranks()).To(Equal(ranks[1:]))
+		})
+
+		It("Should keep the rank of each key through Merge", func() {
+			q := search.Query[string]{Term: "pressure"}
+			a := newIndex(map[string]string{"a1": "pressure"}).Search(q)
+			b := newIndex(map[string]string{"b1": "pressure feed"}).Search(q)
+			merged := search.Merge(0, b, a)
+			Expect(merged.Keys).To(Equal([]string{"a1", "b1"}))
+			Expect(merged.Ranks()).To(Equal(append(a.Ranks(), b.Ranks()...)))
+		})
+	})
+
+	DescribeTable("Complete",
+		func(term string, expected bool) {
+			i := newIndex(map[string]string{"1": "blob tree", "2": "my blob"})
+			Expect(i.Search(search.Query[string]{Term: term}).Complete()).
+				To(Equal(expected))
+		},
+		Entry("Should be true when a text matches every word", "blob tree", true),
+		Entry("Should be false when each text matches some words", "blob pump", false),
+		Entry("Should be false when no text matches", "zzzzzzzz", false),
+	)
+
 	Describe("MapKeys", func() {
 		It("Should replace each key and keep the rank of each", func() {
 			a := search.New[int]()

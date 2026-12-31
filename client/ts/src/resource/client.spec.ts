@@ -46,10 +46,45 @@ describe("Resource", () => {
       const token = randomToken();
       const exact = await createGroup(token);
       const partial = await createLabel(`${token} pump`);
-      expect(await client.resources.search({ searchTerm: token })).toEqual([
-        { key: `group:${exact.key}`, id: exact, name: token },
-        { key: `label:${partial.key}`, id: partial, name: `${token} pump` },
+      const found = await client.resources.search({ searchTerm: token });
+      expect(found).toEqual([
+        {
+          key: `group:${exact.key}`,
+          id: exact,
+          name: token,
+          rank: expect.any(Number),
+          partial: false,
+        },
+        {
+          key: `label:${partial.key}`,
+          id: partial,
+          name: `${token} pump`,
+          rank: expect.any(Number),
+          partial: false,
+        },
       ]);
+      expect(found[0].rank).toBeLessThan(found[1].rank);
+    });
+
+    it("should mark the matches partial when no name matches every word", async () => {
+      const token = randomToken();
+      await createGroup(token);
+      const found = await client.resources.search({
+        searchTerm: `${token} ${randomToken()}`,
+        types: ["group"],
+      });
+      expect(found.find((r) => r.name === token)?.partial).toBe(true);
+    });
+
+    it("should show a rename in the next search", async () => {
+      const token = randomToken();
+      const g = await createGroup(token);
+      const params: resource.SearchParams = { searchTerm: token, types: ["group"] };
+      const [before] = await client.resources.search(params);
+      await client.groups.rename(g.key, `${token} renamed`);
+      const [after] = await client.resources.search(params);
+      expect(after.name).toEqual(`${token} renamed`);
+      expect(after.rank).toBeGreaterThan(before.rank);
     });
 
     it("should search only the given types", async () => {

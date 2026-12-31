@@ -33,6 +33,14 @@ type Result[K comparable] struct {
 	fullRanks []uint32
 }
 
+// Ranks returns the rank of each of Keys, in the same order. A lower rank is a closer
+// match, and the ranks of one term compare between indexes.
+func (r Result[K]) Ranks() []uint32 { return r.ranks }
+
+// Complete reports whether the primary text of some entry matches every word of the
+// term. Every one of Keys then matches every word.
+func (r Result[K]) Complete() bool { return r.complete }
+
 // newRank packs a match score and a token count into a rank that sorts higher scores
 // first, then fewer tokens.
 func newRank(score int32, tokens int) uint32 {

@@ -41,10 +41,23 @@ class TestSearch:
         partial = _create_label(client, f"{token} pump")
 
         def check() -> None:
-            assert client.resources.search(token) == [
-                sy.resource.Resource(id=exact, name=token),
-                sy.resource.Resource(id=partial, name=f"{token} pump"),
+            res = client.resources.search(token)
+            assert [(r.id, r.name, r.partial) for r in res] == [
+                (exact, token, False),
+                (partial, f"{token} pump", False),
             ]
+            assert res[0].rank < res[1].rank
+
+        assert_eventually(check)
+
+    def test_marks_partial_matches(self, client: sy.Synnax) -> None:
+        """Should mark the matches partial when no name matches every word."""
+        token = _token()
+        group = _create_group(client, token)
+
+        def check() -> None:
+            res = client.resources.search(f"{token} {_token()}", types=["group"])
+            assert [r.partial for r in res if r.id == group] == [True]
 
         assert_eventually(check)
 

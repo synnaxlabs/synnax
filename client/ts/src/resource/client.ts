@@ -60,6 +60,25 @@ const normalize = ({ searchTerm, types, limit }: SearchParams): Search => ({
 const retrieveReqZ = z.object({ ids: idZ.array() });
 const resZ = z.object({ resources: resourceZ.array().default(() => []) });
 
+const matchZ = resourceZ.and(
+  z.object({
+    /**
+     * Orders the matches of one term, also between two Cores. A lower rank is a closer
+     * match. It is zero for an empty term.
+     */
+    rank: z.number(),
+    /**
+     * Whether no name matches every word of the term, so the search returned the
+     * matches of some words. It is the same for every match of a search.
+     */
+    partial: z.boolean(),
+  }),
+);
+/** A resource that {@link Client.search} found. */
+export interface Match extends z.infer<typeof matchZ> {}
+
+const searchResZ = z.object({ resources: matchZ.array().default(() => []) });
+
 const keyZ = z.union([z.string(), z.number()]);
 const keyedZ = z.object({ key: keyZ });
 
@@ -92,7 +111,6 @@ export interface ClientConfig {
 export class Client {
   private readonly client: UnaryClient;
   private readonly table: query.Table<string, Resource>;
-  private readonly searches: query.space.Space<Search, Resource[], string, Resource>;
   private readonly byKey: query.space.Space<string, Resource, string, Resource>;
   private readonly byKeys: query.space.Space<string[], Resource[], string, Resource>;
   private readonly lists: query.list.Lists<
@@ -115,24 +133,19 @@ export class Client {
         .entries(channels)
         .flatMap(([type, ch]) => (ch == null ? [] : this.listeners(type, ch))),
     });
-    // The Core hides records that a Resource cannot show, so it answers every search.
-    this.searches = cache.queries<Search, Resource[], string, Resource>({
-      name: "resources",
-      table: this.table,
-      fetch: async (q) =>
-        await this.table.track(async (since) => {
-          const resources = await this.execSearch(q);
-          this.table.ingest(resources, { since });
-          return resources.map((r) => r.key);
-        }),
-      compose: (records) => records,
-    });
     // The Core alone ranks a search, so each list is one window in its order.
     this.lists = cache.lists<ListQuery, Resource, string, Resource, string, never>({
       name: "resources",
       table: this.table,
-      fetch: async ({ searchTerm, types, limit }) =>
-        await this.execSearch(normalize({ searchTerm, types, limit })),
+      fetch: async ({ searchTerm, types, limit }) => {
+        const { resources } = await this.client.send(
+          "/resource/search",
+          normalize({ searchTerm, types, limit }),
+          searchReqZ,
+          resZ,
+        );
+        return resources;
+      },
       compose: (record) => record,
       cursor: ({ key }) => key,
       compare: compare.codePoints,
@@ -172,8 +185,14 @@ export class Client {
    * term lists the resources in order of type.
    * @throws {ValidationError} if a type is unknown, or the limit is out of bounds.
    */
-  async search(params: SearchParams): Promise<Resource[]> {
-    return await this.searches.retrieve(normalize(params));
+  async search(params: SearchParams): Promise<Match[]> {
+    const { resources } = await this.client.send(
+      "/resource/search",
+      normalize(params),
+      searchReqZ,
+      searchResZ,
+    );
+    return resources;
   }
 
   /**
@@ -229,7 +248,6 @@ export class Client {
           unheld.forEach((k) => table.stampWrite(k));
           if (unheld.length > 0) {
             const covers = (q: { types?: Type[] }) => q.types?.includes(type) ?? true;
-            this.searches.refetchMatching(covers);
             this.lists.refetchMatching(covers);
             this.byKey.refetchMatching((k) => unheld.includes(k));
             this.byKeys.refetchMatching((ks) => ks.some((k) => unheld.includes(k)));
@@ -250,16 +268,6 @@ export class Client {
       }),
     };
     return [onSet, onDelete];
-  }
-
-  private async execSearch(q: Search): Promise<Resource[]> {
-    const { resources } = await this.client.send(
-      "/resource/search",
-      q,
-      searchReqZ,
-      resZ,
-    );
-    return resources;
   }
 
   private async execRetrieve(ids: ID[]): Promise<Resource[]> {
