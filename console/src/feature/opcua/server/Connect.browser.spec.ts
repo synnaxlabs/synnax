@@ -22,6 +22,7 @@ import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
 import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
+import { createTestSink } from "@/platform/analytics/testutil";
 import { Device } from "@/platform/device";
 import {
   findButton,
@@ -66,10 +67,11 @@ const openOnRunningRack = async (
     type: OPCUA.Device.SCAN_TYPE,
     config: {},
   });
+  const analytics = createTestSink();
   const { result } = await renderModalOpener(
     OPCUA.Server.useConnectModal,
     [(await createParams?.(running.key)) ?? { rack: running.key }],
-    { client: as },
+    { client: as, analytics },
   );
   const endpoint = await screen.findByLabelText(/^Endpoint/);
   fireEvent.change(endpoint, { target: { value: "opc.tcp://plc:4840" } });
@@ -77,7 +79,7 @@ const openOnRunningRack = async (
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: uniqueName("opcua_server") },
     });
-  return { scan, result };
+  return { scan, result, analytics };
 };
 
 const DRIVER_CERTIFICATE: OPCUA.Device.CertificateInfo = {
@@ -266,7 +268,7 @@ const listEndpoints = async (scan: task.Task): Promise<HTMLElement> => {
 
 describe("OPCUA.Server.useConnectModal", () => {
   it("should create the server once the Driver connects to it", async () => {
-    const { scan, result } = await openOnRunningRack();
+    const { scan, result, analytics } = await openOnRunningRack();
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
     pressSubmit();
     const cmd = await answered;
@@ -282,6 +284,9 @@ describe("OPCUA.Server.useConnectModal", () => {
     if (key == null) throw new Error("the modal closed without a server");
     const server = await client.opcua.servers.retrieve({ key });
     expect(server.connection.endpoint).toBe("opc.tcp://plc:4840");
+    expect(analytics.capture).toHaveBeenCalledWith("device_connected", {
+      integration: "opcua",
+    });
   });
 
   it("should say what the closed section of a server holds", async () => {

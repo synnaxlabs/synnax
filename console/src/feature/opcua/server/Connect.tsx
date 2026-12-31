@@ -154,6 +154,8 @@ const useConnectForm = Device.createUseConnectForm({
   useForm,
   integration: INTEGRATION_KEY,
   name: "OPC UA",
+  // The events of earlier releases hold this key.
+  analyticsKey: "opcua",
   initialValues: ZERO_FORM_VALUES,
   beforeValidate: checkEmptyKeys,
   test,
