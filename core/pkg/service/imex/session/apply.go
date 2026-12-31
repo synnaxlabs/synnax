@@ -164,10 +164,7 @@ func (a *Applier) apply(
 	if err != nil {
 		return UnitResult{}, err
 	}
-	if base, err = w.nameDefaults(base); err != nil {
-		return UnitResult{}, err
-	}
-	if w.unit.files, err = w.nameDefaults(unit.files); err != nil {
+	if err = w.nameDefaults(&base, &w.unit.files); err != nil {
 		return UnitResult{}, err
 	}
 	if err = w.checkPicks(base, w.unit.files, core); err != nil {
