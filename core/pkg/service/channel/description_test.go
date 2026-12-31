@@ -77,6 +77,23 @@ var _ = Describe("Description", func() {
 		},
 	)
 
+	It(
+		"Should rank a channel with the word in its name above one that describes it",
+		func(
+			ctx SpecContext,
+		) {
+			word := uniqueWord()
+			mentions := described(UniqueChannelName(), word)
+			Expect(x.create(ctx, &mentions)).To(Succeed())
+			named := described(UniqueChannelName(), "")
+			named.Name = "Pressure of " + word
+			Expect(x.create(ctx, &named)).To(Succeed())
+			found := search(ctx, word)
+			Expect(found).To(ContainElements(named.Key(), mentions.Key()))
+			Expect(found[0]).To(Equal(named.Key()))
+		},
+	)
+
 	It("Should drop the old words of a description from search after a set", func(
 		ctx SpecContext,
 	) {

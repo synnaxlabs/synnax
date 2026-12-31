@@ -165,13 +165,13 @@ Channel struct {
         @search
     }
     name        string = "" {
-        @doc value        """
+        @doc value      """
             is free text that people read in place of the handle. It can repeat, and
             nothing names the channel by it. Empty shows the handle.
         """
-        @index fallback   handle
+        @index fallback handle
         @index sorted
-        @search secondary
+        @search
     }
     data_type   telem.DataType       {
         @doc value "is the data type of samples stored in this channel."

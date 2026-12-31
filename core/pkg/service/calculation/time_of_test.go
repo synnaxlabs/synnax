@@ -65,14 +65,16 @@ var _ = Describe("CreateTimeOf", func() {
 		ctx SpecContext,
 	) {
 		key := MustSucceed(timeOf(ctx, source(ctx, "ai_0", nil), channel.Channel{
-			Handle: "daq_time",
-			Name:   "the clock of the rack",
+			Handle:      "daq_time",
+			Name:        "DAQ time",
+			Description: "the clock of the rack",
 		}))
 		var output channel.Channel
 		Expect(channels.NewRetrieve().Where(channel.MatchKeys(key)).Entry(&output).
 			Exec(ctx, db)).To(Succeed())
 		Expect(output.Handle).To(Equal("daq_time"))
-		Expect(output.Name).To(Equal("the clock of the rack"))
+		Expect(output.Name).To(Equal("DAQ time"))
+		Expect(output.Description).To(Equal("the clock of the rack"))
 		Expect(output.DataType).To(Equal(telem.TimestampT))
 		Expect(output.Virtual).To(BeTrue())
 		Expect(expression(ctx, key)).To(Equal("return time.of(ai_0)"))

@@ -80,6 +80,7 @@ var _ = Describe("Migrations", func() {
 			LocalIndex:  1,
 			DataType:    telem.Float32T,
 			Group:       &g,
+			Description: "of the tank",
 		}, v2.Channel{
 			Name:        "doubled",
 			Leaseholder: node.KeyFree,
@@ -97,10 +98,11 @@ var _ = Describe("Migrations", func() {
 			Exec(ctx, db)).To(Succeed())
 		Expect(migrated).To(ConsistOf(
 			v3.Channel{
-				RawKey:   1<<20 | 2,
-				Handle:   "ai_0",
-				DataType: telem.Float32T,
-				Group:    &g,
+				RawKey:      1<<20 | 2,
+				Handle:      "ai_0",
+				DataType:    telem.Float32T,
+				Group:       &g,
+				Description: "of the tank",
 			},
 			v3.Channel{
 				RawKey:   channel.NewKey(node.KeyFree, 3),

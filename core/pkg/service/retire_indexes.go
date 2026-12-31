@@ -394,8 +394,9 @@ func (p *retirePass) createKept(
 					"-",
 					"_",
 				),
-				Group: index.Group,
-				Name:  index.Name,
+				Group:       index.Group,
+				Name:        index.Name,
+				Description: index.Description,
 			},
 		)
 		if err != nil {

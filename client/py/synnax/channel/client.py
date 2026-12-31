@@ -747,7 +747,8 @@ class Client:
 
     def dispatch(self, key: Key, actions: Action | list[Action]) -> None:
         """Applies actions to a channel, in order, in one transaction. Path actions
-        edit only the channel's handle, group, project, description, and data type.
+        edit only the channel's handle, name, description, group, project, and data
+        type.
 
         :param key: The key of the channel.
         :param actions: The actions to apply, such as ``channel.rename``.
