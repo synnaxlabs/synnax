@@ -9,27 +9,9 @@
 
 import * as z from "zod";
 import {
-  $ZodAny,
-  $ZodArray,
-  $ZodCatch,
-  $ZodCodec,
-  $ZodDefault,
   $ZodDiscriminatedUnion,
-  $ZodLazy,
-  $ZodMap,
-  $ZodNonOptional,
-  $ZodNullable,
-  $ZodObject,
-  $ZodOptional,
-  $ZodPipe,
-  $ZodPrefault,
-  $ZodReadonly,
-  $ZodRecord,
-  $ZodTransform,
-  $ZodTuple,
   type $ZodType,
-  $ZodUnion,
-  $ZodUnknown,
+  type $ZodTypes,
   getDiscriminatedOption,
 } from "zod/v4/core";
 
@@ -53,25 +35,33 @@ export interface GetFieldSchemaOptions<
 const NOT_FOUND = Symbol("notFound");
 type NotFound = typeof NOT_FOUND;
 
+type TypeName = $ZodTypes["_zod"]["def"]["type"];
+
+// Compares the type name, because instanceof on a Zod class is several times slower.
+const is = <T extends TypeName>(
+  schema: $ZodType,
+  type: T,
+): schema is Extract<$ZodTypes, { _zod: { def: { type: T } } }> =>
+  schema._zod.def.type === type;
+
 /** Resolves an optional, default, nullable, pipe, or lazy wrapper to what it wraps. */
 export const unwrap = (schema: $ZodType): $ZodType => {
   for (;;)
     if (
-      schema instanceof $ZodOptional ||
-      schema instanceof $ZodDefault ||
-      schema instanceof $ZodPrefault ||
-      schema instanceof $ZodNullable ||
-      schema instanceof $ZodReadonly ||
-      schema instanceof $ZodCatch ||
-      schema instanceof $ZodNonOptional
+      is(schema, "optional") ||
+      is(schema, "default") ||
+      is(schema, "prefault") ||
+      is(schema, "nullable") ||
+      is(schema, "readonly") ||
+      is(schema, "catch") ||
+      is(schema, "nonoptional")
     )
       schema = schema._zod.def.innerType;
-    // A core codec has the def of a pipe but not its class.
-    else if (schema instanceof $ZodPipe || schema instanceof $ZodCodec) {
+    else if (is(schema, "pipe")) {
       // A preprocess pipes a transform into the schema; a transform pipes out of it.
       const { in: input, out } = schema._zod.def;
-      schema = input instanceof $ZodTransform ? out : input;
-    } else if (schema instanceof $ZodLazy) schema = schema._zod.def.getter();
+      schema = is(input, "transform") ? out : input;
+    } else if (is(schema, "lazy")) schema = schema._zod.def.getter();
     else return schema;
 };
 
@@ -115,8 +105,8 @@ const walk = (
   const part = parts[index];
   if (part == null) return schema;
   schema = unwrap(schema);
-  if (schema instanceof $ZodUnknown || schema instanceof $ZodAny) return schema;
-  if (schema instanceof $ZodObject) {
+  if (is(schema, "unknown") || is(schema, "any")) return schema;
+  if (is(schema, "object")) {
     const { shape, catchall } = schema._zod.def;
     const best = deep.step(shape, parts, index);
     const field = best == null ? null : shape[best.key];
@@ -127,11 +117,11 @@ const walk = (
     if (catchall == null) return NOT_FOUND;
     return walk(catchall, parts, index + 1, child(values, part), found);
   }
-  if (schema instanceof $ZodArray) {
+  if (is(schema, "array")) {
     const { element } = schema._zod.def;
     return walk(element, parts, index + 1, child(values, part), found);
   }
-  if (schema instanceof $ZodTuple) {
+  if (is(schema, "tuple")) {
     const i = deep.getIndex(part);
     if (i == null) return NOT_FOUND;
     const { items, rest } = schema._zod.def;
@@ -140,19 +130,19 @@ const walk = (
     const value = Array.isArray(values) ? values[i] : undefined;
     return walk(item, parts, index + 1, value, found);
   }
-  if (schema instanceof $ZodRecord || schema instanceof $ZodMap) {
+  if (is(schema, "record") || is(schema, "map")) {
     const { valueType } = schema._zod.def;
     return walk(valueType, parts, index + 1, child(values, part), found);
   }
-  if (schema instanceof $ZodDiscriminatedUnion) {
-    const { discriminator } = schema._zod.def;
-    const value = narrow.isObject(values) ? values[discriminator] : undefined;
-    const option = findOption(schema, value);
-    if (option == null) return NOT_FOUND;
-    found.push({ path: [...parts.slice(0, index), discriminator], value });
-    return walk(option, parts, index, values, found);
-  }
-  if (schema instanceof $ZodUnion) {
+  if (is(schema, "union")) {
+    if (schema instanceof $ZodDiscriminatedUnion) {
+      const { discriminator } = schema._zod.def;
+      const value = narrow.isObject(values) ? values[discriminator] : undefined;
+      const option = findOption(schema, value);
+      if (option == null) return NOT_FOUND;
+      found.push({ path: [...parts.slice(0, index), discriminator], value });
+      return walk(option, parts, index, values, found);
+    }
     // A plain union is a migration or a loose alternative: the first member that
     // contains the path serves it.
     const length = found.length;
