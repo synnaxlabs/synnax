@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Button } from "@synnaxlabs/lyra/button";
-import type { Icon } from "@synnaxlabs/lyra/icon";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
@@ -123,3 +123,25 @@ const Rename = ({
 };
 
 export const useRename = createPrompt<string, RenameParams>(Rename);
+
+const RENAME_ICON = <Icon.Rename />;
+
+/**
+ * Asks for the new name of a resource, for a surface with no name to edit in place.
+ * @param typeName - What the title calls the resource, such as "Range".
+ * @returns a function that takes the current name. It resolves to null when the user
+ * cancels or keeps the name.
+ */
+export const useAskName = (
+  typeName: string,
+): ((name: string) => Promise<string | null>) => {
+  const prompt = useRename();
+  return async (name) => {
+    const next = await prompt({
+      initialValue: name,
+      title: `${typeName}.Rename`,
+      icon: RENAME_ICON,
+    });
+    return next === name ? null : next;
+  };
+};

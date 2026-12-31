@@ -28,8 +28,9 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { DataType, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { createElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -39,7 +40,7 @@ import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findLastButton } from "@/platform/modals/testutil";
 import { focusResource } from "@/platform/panel/testutil";
 import { renderPane, renderPanes, renderRows } from "@/platform/search/testutil";
-import { createResource } from "@/platform/tree/testutil";
+import { createResource, renderResourceMenu } from "@/platform/tree/testutil";
 import { createTestClientWithGrants, getBySelector, MONACO_TIMEOUT } from "@/testutil";
 
 const client = createTestClient();
@@ -342,6 +343,27 @@ describe("channel/search facts", () => {
     },
     MONACO_TIMEOUT,
   );
+});
+
+describe("channel/search menu", () => {
+  const renderMenu = async (ch: channel.Channel): Promise<void> => {
+    const Item = Channel.SEARCH_LIST_ITEMS.channel;
+    assertDefined(Item);
+    const item = createResource(channel.resourceID(ch.key), ch.name);
+    await renderResourceMenu(createElement(Item.ContextMenu, { item }), { client });
+    await screen.findByText("Move to folder");
+  };
+
+  it("should offer the rename of the palette once", async () => {
+    await renderMenu(await newVirtualChannel(client));
+    expect(screen.getAllByText("Rename")).toHaveLength(1);
+  });
+
+  it("should offer Rename beside the edit of a calculation", async () => {
+    await renderMenu(await createTestCalculatedChannel(client));
+    expect(screen.getAllByText("Edit calculation")).toHaveLength(1);
+    expect(screen.getAllByText("Rename")).toHaveLength(1);
+  });
 });
 
 describe("channel/search rename", () => {

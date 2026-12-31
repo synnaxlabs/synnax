@@ -59,6 +59,7 @@ const WriteTaskItem = PlatformDevice.createTaskContextMenuItem({
 const DeviceMenu: Tree.Menu = ({ resources, onRename, editMenuItems }) => {
   const client = Synnax.use();
   const ids = resources.map(({ id }) => id);
+  const { rename } = Tree.useMenuCommands();
   const selection = { ids };
   const hasUpdatePermission = Access.useUpdateGranted(ids);
   const hasDeletePermission = Access.useDeleteGranted(ids);
@@ -96,7 +97,7 @@ const DeviceMenu: Tree.Menu = ({ resources, onRename, editMenuItems }) => {
       {hasUpdatePermission && ids.length === 1 && onRename != null && (
         <ContextMenu.RenameItem
           onClick={() => onRename(resources[0])}
-          shortcut={ContextMenu.RENAME_COMMAND}
+          shortcut={rename}
         />
       )}
       {hasUpdatePermission && editMenuItems}

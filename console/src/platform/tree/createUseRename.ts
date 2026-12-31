@@ -13,7 +13,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import type { Flux } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 
-import type { Resource } from "@/platform/tree/types";
+import type { AskName, Resource } from "@/platform/tree/types";
 
 export interface CreateUseRenameParams<K extends record.Key> {
   useUpdate: Flux.UseUpdate<record.KeyedNamed<K>>;
@@ -21,23 +21,28 @@ export interface CreateUseRenameParams<K extends record.Key> {
   convertKey: (key: string) => K;
 }
 
+const editInPlace: AskName = async (id) => {
+  const [name, renamed] = await Text.asyncEdit(
+    List.itemNameID(resource.idToString(id)),
+  );
+  return renamed ? name : null;
+};
+
 /**
- * Returns a hook that renames a resource in place: the tree item's name turns editable,
- * and the committed name goes to the Core.
+ * Returns a hook that renames a resource. By default, the name of the tree item turns
+ * editable, and the committed name goes to the Core. A surface with no name to edit in
+ * place passes the hook another way to ask.
  */
 export const createUseRename = <K extends record.Key>({
   useUpdate,
   resourceID,
   convertKey,
-}: CreateUseRenameParams<K>): (() => (resource: Resource) => void) => {
-  const useRename = () => {
+}: CreateUseRenameParams<K>): ((askName?: AskName) => (resource: Resource) => void) => {
+  const useRename = (askName: AskName = editInPlace) => {
     const { update } = useUpdate({
       beforeUpdate: async ({ data }: Flux.BeforeUpdateParams<record.KeyedNamed<K>>) => {
-        const [name, renamed] = await Text.asyncEdit(
-          List.itemNameID(resource.idToString(resourceID(data.key))),
-        );
-        if (!renamed) return false;
-        return { ...data, name };
+        const name = await askName(resourceID(data.key), data.name);
+        return name == null ? false : { ...data, name };
       },
     });
     return ({ id, name }: Resource) => update({ key: convertKey(id.key), name });

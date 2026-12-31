@@ -100,6 +100,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
 
   const DeviceMenu: Tree.Menu = ({ resources, onRename, editMenuItems }) => {
     const ids = resources.map(({ id }) => id);
+    const { rename } = Tree.useMenuCommands();
     const hasDeletePermission = Access.useDeleteGranted(ids);
     const hasUpdatePermission = Access.useUpdateGranted(ids);
     const hasCreateTaskPermission = Access.useCreateGranted(task.TYPE_RESOURCE_ID);
@@ -111,7 +112,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
         {onRename != null && ids.length === 1 && hasUpdatePermission && (
           <ContextMenu.RenameItem
             onClick={() => onRename(resources[0])}
-            shortcut={ContextMenu.RENAME_COMMAND}
+            shortcut={rename}
           />
         )}
         {connect != null && ids.length === 1 && hasUpdatePermission && (

@@ -28,16 +28,24 @@ interface DeviceMenuProps {
 }
 
 const DeviceMenu = ({ id }: DeviceMenuProps): ReactElement => {
-  const Base = Tree.useItems()[id.type]?.Menu;
+  const item = Tree.useItems()[id.type];
   const { data: resources = [] } = Resource.useResultMultiple({ ids: [id] });
-  if (Base == null || resources.length === 0) return FALLBACK;
-  return <Base resources={resources} />;
+  const askName = Modals.useAskName("Device");
+  if (item?.Menu == null || resources.length === 0) return FALLBACK;
+  const { Menu: Base, OnRename, renameable } = item;
+  return (
+    <OnRename askName={(_, name) => askName(name)}>
+      {(rename) => (
+        <Base resources={resources} onRename={renameable ? rename : undefined} />
+      )}
+    </OnRename>
+  );
 };
 
 /**
  * @returns the menu that a select opens on a device: the menu of the device in the
- * Devices toolbar, without the items that need the toolbar. Undefined in a modal, where
- * a tab that an item opens would sit behind the modal.
+ * Devices toolbar, without the items that need the toolbar. Rename opens a dialog.
+ * Undefined in a modal, where a tab that an item opens would sit behind the modal.
  */
 export const useSelectMenu = (
   resourceID: (key: string) => resource.ID,

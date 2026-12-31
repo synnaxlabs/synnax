@@ -13,7 +13,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Flux } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
-import { expectAlways } from "@synnaxlabs/x/testutil";
+import { expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type ReactElement, Suspense, use } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -44,7 +44,10 @@ const { useUpdate: useDelete } = Flux.createUpdate<string | string[]>({
 const { useUpdate: useRename } = Flux.createUpdate<{ key: string; name: string }>({
   name: "Spec device",
   verbs: verbs.RENAME,
-  update: async ({ data }) => data,
+  update: async ({ client, data }) => {
+    await client.ni.devices.rename(data.key, data.name);
+    return data;
+  },
 });
 
 const ITEMS: Tree.Items = {
@@ -148,8 +151,42 @@ describe("Device.Select menu", () => {
     within(menu).getByText("Copy");
     within(menu).getByText("Delete");
     within(menu).getByText("Reload Console");
-    expect(within(menu).queryByText("Rename")).toBeNull();
     expect(within(menu).queryByText("Move to new folder")).toBeNull();
+  });
+
+  it("should rename the device through a dialog, with no key of the tree", async () => {
+    const dev = await createTestDevice(client);
+    await renderSelect(dev.key);
+    const menu = await openMenu(await findDialogTriggerByText(dev.name));
+    const item = (await within(menu).findByText("Rename")).closest("button");
+    expect(item?.querySelector('[aria-label="shortcut"]')).toBeNull();
+    fireEvent.click(within(menu).getByText("Rename"));
+    const input = await screen.findByRole("textbox");
+    expect(input).toHaveValue(dev.name);
+    const name = uniqueName("renamed");
+    fireEvent.change(input, { target: { value: name } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(async () =>
+      expect((await client.ni.devices.retrieve({ key: dev.key })).name).toBe(name),
+    );
+  });
+
+  it("should offer no Rename for a type that has none", async () => {
+    const dev = await createTestDevice(client);
+    const onLoad = vi.fn();
+    const SpecMenu: Tree.Menu = ({ onRename }) => {
+      onLoad(onRename);
+      return null;
+    };
+    await renderWithDeviceForm(
+      <Tree.Provider items={{ ni_device: Tree.createItem({ Menu: SpecMenu }) }}>
+        <SpecSelect />
+      </Tree.Provider>,
+      { deviceKey: dev.key, client },
+    );
+    fireEvent.contextMenu(await findDialogTriggerByText(dev.name));
+    await waitFor(() => expect(onLoad).toHaveBeenCalled());
+    expect(onLoad).toHaveBeenLastCalledWith(undefined);
   });
 
   it("should open the menu of a device in the list, and close the list when an item acts", async () => {
@@ -182,6 +219,7 @@ describe("Device.Select menu", () => {
     const menu = await openMenu(await findDialogTriggerByText(dev.name));
     await within(menu).findByText("Copy");
     expect(within(menu).queryByText("Edit connection")).toBeNull();
+    expect(within(menu).queryByText("Rename")).toBeNull();
     expect(within(menu).queryByText("Delete")).toBeNull();
   });
 

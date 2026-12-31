@@ -86,10 +86,18 @@ export interface ContextMenuProps extends BaseProps {
 
 export interface ContextMenu extends FC<ContextMenuProps> {}
 
+/**
+ * Asks the user for a new name of a resource. It resolves to null when the resource
+ * keeps its name.
+ */
+export interface AskName {
+  (id: resource.ID, name: string): Promise<string | null>;
+}
+
 export interface MenuProps {
   /** The records that the menu acts on. There is at least one. */
   resources: Resource[];
-  /** Edits the name of the record in place. Without it, Rename is absent. */
+  /** Renames the record. Without it, Rename is absent. */
   onRename?: (resource: Resource) => void;
   /** Items that the surface adds, such as Move to new folder in a tree. */
   editMenuItems?: ReactNode;

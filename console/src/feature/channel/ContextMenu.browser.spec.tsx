@@ -74,6 +74,47 @@ describe("Channel.ContextMenu", () => {
       expect(screen.getByText(item)).toBeTruthy();
   });
 
+  describe("rename with no name to edit in place", () => {
+    const openRename = async (ch: channel.Channel): Promise<HTMLElement> => {
+      await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, { client });
+      fireEvent.click(await screen.findByText("Rename"));
+      return await screen.findByRole("textbox");
+    };
+
+    it("should rename the channel through a dialog that holds its name", async () => {
+      const ch = await createChannel();
+      const input = await openRename(ch);
+      expect(input).toHaveValue(ch.name);
+      const name = uniqueName("renamed");
+      fireEvent.change(input, { target: { value: name } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(ch.key)).name).toBe(name),
+      );
+    });
+
+    it("should leave Rename out when the surface replaces it", async () => {
+      const ch = await createChannel();
+      await renderResourceMenu(
+        <Channel.ContextMenu keys={[ch.key]} replacedItems={["rename"]} />,
+        { client },
+      );
+      // Move to folder needs the same grant as Rename.
+      expect(await screen.findByText("Move to folder")).toBeTruthy();
+      expect(screen.queryByText("Rename")).toBeNull();
+    });
+
+    it("should leave Rename out for several channels", async () => {
+      const channels = [await createChannel(), await createChannel()];
+      await renderResourceMenu(
+        <Channel.ContextMenu keys={channels.map(({ key }) => key)} />,
+        { client },
+      );
+      expect(await screen.findByText("Move to folder")).toBeTruthy();
+      expect(screen.queryByText("Rename")).toBeNull();
+    });
+  });
+
   it("should show before the Core tells what uses the channel", async () => {
     const ch = await createChannel();
     const subject = createTestClient();
