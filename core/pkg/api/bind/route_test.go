@@ -163,3 +163,29 @@ var _ = Describe("Replayable", func() {
 		Expect(binder.Replayable()).To(BeEmpty())
 	})
 })
+
+// largeServer is a unary server whose route takes larger requests than the others.
+type largeServer struct {
+	*fmock.UnaryServer[labelsRequest, labelsResponse]
+	route bind.LargeRoute
+}
+
+func (s *largeServer) LargeRoute() bind.LargeRoute { return s.route }
+
+var _ = Describe("LargeRoutes", func() {
+	network := fmock.NewNetwork[labelsRequest, labelsResponse]()
+
+	It("Should list the servers that take larger requests in order", func() {
+		table := bind.LargeRoute{Path: "/table/dispatch", SizeLimit: 32}
+		log := bind.LargeRoute{Path: "/log/dispatch", SizeLimit: 16}
+		Expect(bind.LargeRoutes(
+			&largeServer{UnaryServer: network.UnaryServer(""), route: table},
+			&routedServer{UnaryServer: network.UnaryServer(""), path: "/label/create"},
+			&largeServer{UnaryServer: network.UnaryServer(""), route: log},
+		)).To(Equal([]bind.LargeRoute{table, log}))
+	})
+
+	It("Should leave out a server that has no large route", func() {
+		Expect(bind.LargeRoutes(network.UnaryServer(""))).To(BeEmpty())
+	})
+})

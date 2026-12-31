@@ -119,7 +119,8 @@ Cell struct {
         @doc value """
             is the same for each cell of a merged cell. The cells that share it show as
             one cell when they fill a rectangle and only the first one has content. Else
-            each one shows on its own.
+            each one shows on its own. A cell added among them needs the same value to
+            join them.
         """
         @patch
     }

@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -204,7 +205,7 @@ var _ = Describe("OIDC links", func() {
 			resetLinks(ctx, bob.Key)
 			Expect(
 				authSvc.LogIn(ctx, oidcProof(grantAccount(sub)), auth.Origin{}),
-			).Error().To(MatchError(auth.ErrInvalidCredentials))
+			).Error().To(MatchError(auth.ErrAccountUnlinked))
 			linkAccount(ctx, bobToken, sub)
 			token := logIn(ctx, oidcProof(grantAccount(sub)))
 			Expect(MustSucceed(authSvc.Authenticate(ctx, token)).Subject).
@@ -297,6 +298,32 @@ var _ = Describe("OIDC links", func() {
 				Entry(&oidc.Link{}).Exec(ctx, db)).To(MatchError(query.ErrNotFound))
 			Expect(authSvc.Authenticate(ctx, linkedToken)).Error().
 				To(HaveWireType("sy.auth.invalid_token.session_revoked"))
+		})
+		It("Should refuse a login and an invite of a disabled user", func(
+			ctx SpecContext,
+		) {
+			sub := uuid.New().String()
+			linkAccount(ctx, bobToken, sub)
+			invited := createUser(ctx, "invited-"+uuid.New().String())
+			created := MustSucceed(createInvite(
+				authed(ctx, rootToken),
+				apioidc.CreateInviteRequest{User: invited.Key},
+			))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				disable := user.NewSetAction(
+					user.SetPayload{Path: []string{"disabled"}, Value: true},
+				)
+				w := userSvc.NewWriter(tx)
+				return errors.Combine(
+					w.Apply(ctx, bob.Key, disable),
+					w.Apply(ctx, invited.Key, disable),
+				)
+			})).To(Succeed())
+			Expect(authSvc.LogIn(ctx, auth.Proof{
+				Variant: auth.OIDCProof{OIDCCredentials: grantAccount(sub)},
+			}, auth.Origin{})).Error().To(HaveWireType("sy.auth.user_disabled"))
+			Expect(redeem(ctx, created.Token, grantAccount(uuid.New().String()))).
+				Error().To(HaveWireType("sy.auth.user_disabled"))
 		})
 		It("Should deny a user removing another user's link", func(ctx SpecContext) {
 			alice := createUser(ctx, "alice-"+uuid.New().String())

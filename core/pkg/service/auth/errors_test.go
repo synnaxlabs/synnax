@@ -25,6 +25,7 @@ var _ = Describe("Errors", func() {
 			Expect(codec.Decode(pld)).To(MatchError(err))
 		},
 		Entry("InvalidCredentials", auth.ErrInvalidCredentials),
+		Entry("AccountUnlinked", auth.ErrAccountUnlinked),
 		Entry("MissingCredentials", auth.ErrMissingCredentials),
 		Entry("RepeatedUsername", auth.ErrRepeatedUsername),
 		Entry("PasswordExists", auth.ErrPasswordExists),
@@ -35,6 +36,15 @@ var _ = Describe("Errors", func() {
 		Entry("Busy", auth.ErrBusy),
 		Entry("Auth", auth.ErrAuth),
 	)
+	It("Should keep the wire type of a disabled user", func() {
+		pld := errors.Payload{
+			Type: "sy.auth.user_disabled",
+			Data: "the user is disabled: auth error",
+		}
+		err := codec.Decode(pld)
+		Expect(err).To(MatchError(auth.ErrAuth))
+		Expect(codec.Encode(err, false)).To(Equal(pld))
+	})
 	DescribeTable("Should keep the wire type of a session that ended for a reason",
 		func(pld errors.Payload) {
 			err := codec.Decode(pld)

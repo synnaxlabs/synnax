@@ -103,7 +103,7 @@ var _ = Describe("Reset", func() {
 			resetBob(ctx)
 			Expect(authSvc.Authenticate(ctx, token)).Error().
 				To(HaveWireType("sy.auth.invalid_token.session_revoked"))
-			Expect(logIn()).Error().To(MatchError(auth.ErrInvalidCredentials))
+			Expect(logIn()).Error().To(MatchError(auth.ErrAccountUnlinked))
 			Expect(oidcSvc.NewRetrieve().
 				Where(oidc.MatchAccounts(verified.ID)).
 				Exists(ctx, db)).To(BeFalse())

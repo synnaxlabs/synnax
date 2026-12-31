@@ -53,9 +53,10 @@ type Provider struct {
 	// ClientSecret authenticates the Core at the provider's token endpoint. It is empty
 	// for a public client.
 	ClientSecret string
-	// UserCreationDisabled stops the first login of an unlinked account from creating
-	// a user. Such an account then logs in only after its user links it.
-	UserCreationDisabled bool
+	// UserCreationEnabled lets the first login of an unlinked account create a user.
+	// Every account that the provider accepts can then read the data of the Core. When
+	// it is false, an account logs in only after a user links it or redeems an invite.
+	UserCreationEnabled bool
 	// PicturesDisabled stops the Core from copying the picture of an account when its
 	// user logs in. The pictures already copied stay.
 	PicturesDisabled bool
@@ -533,10 +534,10 @@ func exchange(
 }
 
 // Authenticate implements [auth.Authenticator]. The first login of an unlinked account
-// creates a user with the new user role and links the account to it, unless the
-// provider disables user creation or a reset unlinked the account from a user that
-// still exists. Then it returns [auth.ErrInvalidCredentials]. A link is found by the
-// issuer and the account, so renaming a provider in the config keeps its links.
+// creates a user with the new user role and links the account to it when the provider
+// enables user creation. Otherwise it returns [auth.ErrAccountUnlinked], also while a
+// user exists that a reset unlinked the account from. A link is found by the issuer and
+// the account, so renaming a provider in the config keeps its links.
 func (s *Service) Authenticate(
 	ctx context.Context,
 	proof auth.Proof,
@@ -563,15 +564,15 @@ func (s *Service) Authenticate(
 		if !errors.Is(err, query.ErrNotFound) {
 			return err
 		}
-		if s.providers[account.Provider].UserCreationDisabled {
-			return auth.ErrInvalidCredentials
+		if !s.providers[account.Provider].UserCreationEnabled {
+			return auth.ErrAccountUnlinked
 		}
 		held, err := s.heldForUser(ctx, tx, account)
 		if err != nil {
 			return err
 		}
 		if held {
-			return auth.ErrInvalidCredentials
+			return auth.ErrAccountUnlinked
 		}
 		link, err = s.createUser(ctx, tx, account)
 		return err
