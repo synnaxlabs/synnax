@@ -59,10 +59,9 @@ guaranteed.
 ### Arc control authority
 
 Arc is now fully compatible with Synnax's
-[control authority](/reference/control/arc/concepts/control-authority) system. When
-multiple writers target the same channel, authority determines whose values take effect.
-This applies across all writer types, including Arc programs, Python scripts, and
-schematic controls.
+[control authority](/reference/control/authority) system. When multiple writers target
+the same channel, authority determines whose values take effect. This applies across all
+writer types, including Arc programs, Python scripts, and schematic controls.
 
 The `authority` keyword sets a program's priority level from 0 to 255, where higher
 values take precedence. You can set a uniform level, assign different levels per
@@ -97,8 +96,7 @@ channel, and escalate when conditions require it. For example, an abort stage ca
 to 255 to take precedence over all other writers.
 
 For the full details on declaring authority, runtime changes, and multi-writer
-coordination, see the
-[control authority documentation](/reference/control/arc/concepts/control-authority).
+coordination, see the [control authority documentation](/reference/control/authority).
 
 <Divider.Divider x />
 

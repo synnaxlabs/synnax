@@ -10,6 +10,8 @@
  */
 
 .lyra-modal__body {
+    --pluto-status-inset: 0rem;
+
     padding: 3rem
         calc(var(--pluto-modal-body-inset) - var(--pluto-scrollbar-width, 0px)) 6rem
         var(--pluto-modal-body-inset);
