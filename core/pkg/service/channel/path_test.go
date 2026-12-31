@@ -111,7 +111,7 @@ var _ = Describe("Paths", Ordered, func() {
 			Expect(at).To(Equal(channel.Place{Handle: stand + "_2"}))
 		})
 
-		It("Should number a Core-wide name past each project that holds it", func(
+		It("Should number a Global name past each project that holds it", func(
 			ctx SpecContext,
 		) {
 			tx := DeferClose(x.db.OpenTx())
@@ -122,9 +122,10 @@ var _ = Describe("Paths", Ordered, func() {
 				Expect(gorp.WrapWriter[group.Key, *group.Group](tx).Set(
 					ctx,
 					&group.Group{
-						Key:   uuid.New(),
-						Name:  name,
-						Scope: resource.TypeChannel,
+						Key:    uuid.New(),
+						Name:   name,
+						Handle: name,
+						Scope:  resource.TypeChannel,
 						Parent: &resource.ID{
 							Type: resource.TypeProject, Key: uuid.New().String(),
 						},
@@ -342,24 +343,13 @@ var _ = Describe("Paths", Ordered, func() {
 	})
 
 	It("Should join the names of the folders and the channel of each path", func() {
-		folders := group.Path{{Name: "stand"}, {Name: "sensors"}}
+		folders := group.Path{{Handle: "stand"}, {Handle: "sensors"}}
 		Expect(channel.PathTexts([]channel.Path{
-			{Folders: folders, Name: "pt_01"},
-			{Name: "at_top"},
-			{Folders: folders[:1], Name: "pt_02"},
+			{Folders: folders, Handle: "pt_01"},
+			{Handle: "at_top"},
+			{Folders: folders[:1], Handle: "pt_02"},
 		})).To(Equal([]string{"stand.sensors.pt_01", "at_top", "stand.pt_02"}))
 		Expect(channel.PathTexts(nil)).To(BeEmpty())
-	})
-
-	It("Should find a path sent in another normal form", func(ctx SpecContext) {
-		// The folder's name is stored with one letter, and sent as a letter and a mark.
-		dir := x.folder(ctx, "\u00C5_"+stand, nil)
-		ch := x.createIn(ctx, UniqueChannelName(), dir)
-		w := channel.NormalizeWhere(channel.Where{Path: &filter.Set[string]{
-			In: []string{"A\u030A_" + stand + "." + ch.Handle},
-		}})
-		Expect(x.keysAt(ctx, x.db, MustSucceed(channel.MatchWhere(w)))).
-			To(ConsistOf(ch.Key()))
 	})
 
 	var vectors pathVectors
@@ -414,12 +404,6 @@ var _ = Describe("Paths", Ordered, func() {
 					stand + "." + name,
 				})).To(Equal(channel.Keys{atTop.Key(), inStand.Key()}))
 			})
-
-		It("Should compare each name in NFC", func(ctx SpecContext) {
-			cafe := x.createIn(ctx, "café_"+name, nil)
-			Expect(x.svc.KeysByPaths(ctx, x.db, nil, nil, []string{"café_" + name})).
-				To(Equal(channel.Keys{cafe.Key()}))
-		})
 
 		It("Should name the paths of the name that the subject can see when a path is "+
 			"missing", func(ctx SpecContext) {
@@ -696,14 +680,14 @@ var _ = Describe("Path", func() {
 		},
 		Entry(
 			"through folders that the subject can see",
-			channel.Path{Folders: group.Path{stand}, Name: "pt"},
+			channel.Path{Folders: group.Path{stand}, Handle: "pt"},
 			true,
 		),
 		Entry(
 			"through a folder that the subject cannot see",
-			channel.Path{Folders: group.Path{stand, sensors}, Name: "pt"},
+			channel.Path{Folders: group.Path{stand, sensors}, Handle: "pt"},
 			false,
 		),
-		Entry("at the top level", channel.Path{Name: "pt"}, true),
+		Entry("at the top level", channel.Path{Handle: "pt"}, true),
 	)
 })

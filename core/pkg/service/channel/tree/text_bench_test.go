@@ -165,7 +165,7 @@ func (t *textBench) renameFolder(b *testing.B, name string) {
 			"",
 			t.folder.Key,
 			nil,
-			group.NewSetAction(group.SetPayload{Path: []string{"name"}, Value: name}),
+			group.NewSetAction(group.SetPayload{Path: []string{"handle"}, Value: name}),
 		)
 	}); err != nil {
 		b.Fatalf("failed to rename the folder: %v", err)

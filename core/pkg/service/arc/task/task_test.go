@@ -2363,7 +2363,7 @@ var _ = Describe("Task", func() {
 				)
 			},
 			Entry("of a calculation with a bare name", "temp_f"),
-			Entry("of a calculation with a name in quotes", "temp f"),
+			Entry("of a calculation with a handle in quotes", "temp-f"),
 		)
 
 		It("Should fire an Arc by a value that reads the time of the same sample", func(

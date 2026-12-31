@@ -193,7 +193,9 @@ var _ = Describe("Check: text pass", Ordered, func() {
 	}
 	fn := func(body string) string { return "func a() f64 {\n    return " + body + "\n}" }
 	renameAct := func(name string) group.Action {
-		return group.NewSetAction(group.SetPayload{Path: []string{"name"}, Value: name})
+		return group.NewSetAction(
+			group.SetPayload{Path: []string{"handle"}, Value: name},
+		)
 	}
 	applyMove := func(
 		ctx SpecContext,

@@ -66,7 +66,7 @@ var _ = Describe("NumberDuplicateNames", func() {
 		Expect(number(ctx, resource.TypeColor, high)).To(Equal(renamed(low)))
 	})
 
-	It("Should pass over the groups of a scope with a name rule", func(
+	It("Should pass over the groups of a namespaced scope", func(
 		ctx SpecContext,
 	) {
 		Expect(number(ctx, resource.TypeChannel)).To(BeEmpty())

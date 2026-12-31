@@ -71,7 +71,7 @@ func describeBenchChannels(b *testing.B, env *benchEnv) {
 			}
 			if _, err := w.Apply(b.Context(), ch.Key(), channel.NewSetAction(
 				channel.SetPayload{
-					Path:  []string{"description"},
+					Path:  []string{"name"},
 					Value: fmt.Sprintf("Calculated output of bench sensor %d", i),
 				},
 			)); err != nil {
@@ -80,7 +80,7 @@ func describeBenchChannels(b *testing.B, env *benchEnv) {
 		}
 		return nil
 	}); err != nil {
-		b.Fatalf("failed to describe channels: %v", err)
+		b.Fatalf("failed to name channels: %v", err)
 	}
 	var found []channel.Channel
 	if err := env.svc.NewRetrieve().

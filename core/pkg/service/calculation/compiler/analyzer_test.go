@@ -149,14 +149,6 @@ var _ = Describe("Kept channels", func() {
 			Expect(res.Deps).To(ConsistOf(top))
 		},
 		Entry(
-			"in a folder with a space, that the name read before it moved",
-			"Stand A",
-			func(name string) string {
-				return `"` + name + `" now reads a channel that is not in a folder, ` +
-					`but it read a channel in a folder before`
-			},
-		),
-		Entry(
 			"that the name read before it moved",
 			"plant",
 			func(name string) string {
@@ -183,10 +175,10 @@ var _ = Describe("Kept channels", func() {
 			Expect(res.Deps).To(HaveLen(1))
 		},
 		Entry(
-			"in a folder with a space, that the name read before it moved",
-			"Stand A",
+			"with the text that reads it",
+			"plant",
 			func(name string) string {
-				return `write 'Stand A.` + name + `' to read that channel`
+				return `write plant.` + name + ` to read that channel`
 			},
 		),
 		Entry(
@@ -203,7 +195,7 @@ var _ = Describe("Kept channels", func() {
 		"see", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()
 		top := create(ctx, "", name)
-		kept := create(ctx, "Stand A", name)
+		kept := create(ctx, "stand_a", name)
 		a := newAnalyzer().
 			WithChannels(channelSvc, nil).
 			WithAllowed(func(id resource.ID) bool { return id.Type != resource.TypeGroup })
@@ -211,7 +203,7 @@ var _ = Describe("Kept channels", func() {
 		Expect(err).To(MatchError(SatisfyAll(
 			ContainSubstring(`"`+name+`" now reads a channel that is not in a `+
 				`folder, but it read a channel in a folder before`),
-			Not(ContainSubstring("Stand A")),
+			Not(ContainSubstring("stand_a")),
 		)))
 		Expect(res.Deps).To(ConsistOf(top))
 	})

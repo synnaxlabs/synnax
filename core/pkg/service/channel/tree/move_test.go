@@ -761,7 +761,7 @@ var _ = Describe("Move", func() {
 			)
 			edits := []channel.Action{
 				channel.NewSetAction(channel.SetPayload{
-					Path:  []string{"description"},
+					Path:  []string{"name"},
 					Value: "Inlet pressure",
 				}),
 				channel.NewSetAction(channel.SetPayload{
@@ -832,7 +832,7 @@ var _ = Describe("Move", func() {
 			})
 		})
 
-		It("Should refuse the rename of a built-in channel", func(ctx SpecContext) {
+		It("Should refuse a new handle for a built-in channel", func(ctx SpecContext) {
 			builtin := channel.Channel{
 				Handle:   UniqueChannelName(),
 				DataType: telem.Float32T,
@@ -848,7 +848,9 @@ var _ = Describe("Move", func() {
 				impact.ApplyOptions{},
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("can't rename built-in channel")),
+				MatchError(
+					ContainSubstring("cannot change the handle of built-in channel"),
+				),
 			))
 			Expect(nameOf(ctx, builtin.Key())).To(Equal(builtin.Handle))
 		})

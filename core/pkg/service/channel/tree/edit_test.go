@@ -339,13 +339,13 @@ var _ = Describe("Every edit", Ordered, func() {
 		Entry("a folder rename", renameGroup,
 			func(ctx SpecContext, s site) (resource.ID, string) {
 				holder := e.createNamedFolder(ctx, s.name, &s.from)
-				return holder.ResourceID(), "name: a group named " + s.name +
+				return holder.ResourceID(), "handle: a group with the handle " + s.name +
 					" already exists in the same group"
 			}),
 		Entry("a folder move", moveGroup,
 			func(ctx SpecContext, s site) (resource.ID, string) {
 				holder := e.createNamedFolder(ctx, s.g.Name, &s.to)
-				return holder.ResourceID(), "name: a group named " + s.g.Name +
+				return holder.ResourceID(), "handle: a group with the handle " + s.g.Name +
 					" already exists in the same group"
 			}),
 		Entry("a move of a channel to a tier", channelToTop,
@@ -357,7 +357,7 @@ var _ = Describe("Every edit", Ordered, func() {
 		Entry("a move of a folder to a tier", folderToTop,
 			func(ctx SpecContext, s site) (resource.ID, string) {
 				holder := e.createNamedFolder(ctx, s.g.Name, nil)
-				return holder.ResourceID(), "name: a group named " + s.g.Name +
+				return holder.ResourceID(), "handle: a group with the handle " + s.g.Name +
 					" already exists"
 			}),
 	)

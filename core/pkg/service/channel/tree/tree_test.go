@@ -511,7 +511,7 @@ var _ = Describe("Service", Ordered, func() {
 				e.createNamedFolder(ctx, name, &f)
 				create(ctx, name, p)
 				Expect(planUngroup(ctx, nil, f)).Error().To(MatchError(
-					"name: a channel named " + name +
+					"handle: a channel with the handle " + name +
 						" already exists in the same group",
 				))
 			})
@@ -524,7 +524,7 @@ var _ = Describe("Service", Ordered, func() {
 				held := create(ctx, UniqueChannelName(), p)
 				create(ctx, held.Handle, f)
 				Expect(planUngroup(ctx, nil, f)).Error().To(MatchError(
-					"name: a channel named " + held.Handle +
+					"handle: a channel with the handle " + held.Handle +
 						" already exists in the same group",
 				))
 			})
@@ -537,7 +537,7 @@ var _ = Describe("Service", Ordered, func() {
 					create(ctx, name, f)
 					e.createNamedFolder(ctx, name, &g)
 					Expect(planUngroup(ctx, nil, f, g)).Error().To(MatchError(
-						"name: a group named " + name +
+						"handle: a group with the handle " + name +
 							" already exists in the same group",
 					))
 				},
@@ -718,7 +718,7 @@ var _ = Describe("Service", Ordered, func() {
 				Expect(folderExists(ctx, g)).To(BeFalse())
 			})
 
-			It("Should ungroup a folder whose kept name breaks the name rule", func(
+			It("Should ungroup a folder whose name holds a tab", func(
 				ctx SpecContext,
 			) {
 				p := e.createFolder(ctx, nil)

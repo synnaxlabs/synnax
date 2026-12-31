@@ -1521,34 +1521,6 @@ var _ = Describe("Framer", func() {
 		})
 	})
 
-	Describe("Delete by a decomposed name", func() {
-		It("Should delete the data of the channel that holds the name in NFC", func(
-			ctx SpecContext,
-		) {
-			ch := createStored(ctx, telem.Float32T)
-			// A Core with name validation off stored a name in NFC outside the rule.
-			stored := ch
-			stored.Handle = ch.Handle + "_\u00E9"
-			Expect(
-				gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &stored),
-			).
-				To(Succeed())
-			name := ch.Handle + "_e\u0301"
-			keys := channel.Keys{ch.Key()}
-			writeStored(ctx, ch, telem.SecondTS, telem.NewSeriesV[float32](1, 2, 3))
-			Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
-				Names:  []string{name},
-				Bounds: telem.TimeRangeMax,
-			})).Error().ToNot(HaveOccurred())
-			iter := MustSucceed(framerSvc.OpenIterator(ctx, svcframer.IteratorConfig{
-				Keys:   keys,
-				Bounds: telem.TimeRangeMax,
-			}))
-			Expect(iter.SeekFirst()).To(BeFalse())
-			Expect(iter.Close()).To(Succeed())
-		})
-	})
-
 	Describe("Stream", func() {
 		var (
 			readable = resource.ID{Type: resource.TypeTask, Key: "readable"}

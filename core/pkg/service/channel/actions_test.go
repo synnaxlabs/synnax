@@ -93,7 +93,7 @@ var _ = Describe("Actions", Ordered, func() {
 	) {
 		ch := create(ctx, virtual)
 		recorded := len(rec.Snapshot())
-		acts := []channel.Action{set("description", "announced")}
+		acts := []channel.Action{set("name", "announced")}
 		var id uint64
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			id = svc.NewWriter(tx).WithDispatchKey("dk").Announce(ch.Key(), acts...)

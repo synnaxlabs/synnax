@@ -150,18 +150,6 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			Entry("in a folder", true),
 		)
 
-		It("Should compare the name of a folder in NFC", func(ctx SpecContext) {
-			name := UniqueChannelName()
-			x.folder(ctx, name+"\u00C5", nil)
-			taken := MatchError(ContainSubstring(
-				takenText("group", name+"\u00C5", nil),
-			))
-			ch := x.createIn(ctx, UniqueChannelName(), nil)
-			Expect(x.rename(ctx, ch.Key(), name+"A\u030A")).To(taken)
-			decomposed := virtualIn(name+"A\u030A", nil)
-			Expect(x.create(ctx, &decomposed)).To(taken)
-		})
-
 		DescribeTable("Should take a name that is free in the new folder", func(
 			ctx SpecContext,
 			actions func(name string, to *group.Key) []channel.Action,

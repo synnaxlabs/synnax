@@ -80,7 +80,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 			Expect(planned.Token).ToNot(BeEmpty())
 		})
 
-		DescribeTable("Should refuse a name that the apply refuses",
+		DescribeTable("Should refuse a handle that the apply refuses",
 			func(
 				ctx SpecContext,
 				nameIn func(SpecContext, group.Group) string,
@@ -95,27 +95,27 @@ var _ = Describe("Folder edits", Ordered, func() {
 				))
 			},
 			Entry(
-				"a name that a folder holds",
+				"a handle that a folder holds",
 				func(ctx SpecContext, parent group.Group) string {
 					return e.createFolder(ctx, &parent).Name
 				},
-				"^name: a group named .* already exists in the same group$",
+				"^handle: a group with the handle .* already exists in the same group$",
 			),
 			Entry(
-				"a name that a channel holds",
+				"a handle that a channel holds",
 				func(ctx SpecContext, parent group.Group) string {
 					return e.createChannel(ctx, UniqueChannelName(), &parent).Handle
 				},
-				"^name: a channel named .* already exists in the same group$",
+				"^handle: a channel with the handle .* already exists in the same group$",
 			),
 			Entry(
-				"a name that the folder name rule refuses",
+				"a handle that breaks the format",
 				func(SpecContext, group.Group) string { return "a.b" },
-				"must hold a visible character",
+				"must match",
 			),
 		)
 
-		It("Should give each name its own token", func(ctx SpecContext) {
+		It("Should give each handle its own token", func(ctx SpecContext) {
 			g := e.createFolder(ctx, nil)
 			plan := func(name string) string {
 				GinkgoHelper()
@@ -151,18 +151,25 @@ var _ = Describe("Folder edits", Ordered, func() {
 	})
 
 	Describe("Apply of ChangeGroupHandle", func() {
-		It("Should rename the folder as the plan lists", func(ctx SpecContext) {
-			g := e.createFolder(ctx, nil)
-			name := UniqueChannelName()
-			planned := MustSucceed(
-				e.plan(ctx, e.svc.ChangeGroupHandle(g.Key, name), impact.PlanOptions{}),
-			)
-			applied := MustSucceed(rename(ctx, g, name, impact.ApplyOptions{
-				Token: planned.Token,
-			}))
-			Expect(applied).To(Equal(planned))
-			Expect(retrieve(ctx, g).Name).To(Equal(name))
-		})
+		It(
+			"Should change the handle of the folder as the plan lists",
+			func(ctx SpecContext) {
+				g := e.createFolder(ctx, nil)
+				name := UniqueChannelName()
+				planned := MustSucceed(
+					e.plan(
+						ctx,
+						e.svc.ChangeGroupHandle(g.Key, name),
+						impact.PlanOptions{},
+					),
+				)
+				applied := MustSucceed(rename(ctx, g, name, impact.ApplyOptions{
+					Token: planned.Token,
+				}))
+				Expect(applied).To(Equal(planned))
+				Expect(retrieve(ctx, g).Handle).To(Equal(name))
+			},
+		)
 
 		It("Should return only the records when the token is empty", func(
 			ctx SpecContext,
@@ -172,34 +179,34 @@ var _ = Describe("Folder edits", Ordered, func() {
 			Expect(rename(ctx, g, name, impact.ApplyOptions{})).To(Equal(impact.Plan{
 				Records: []resource.ID{g.ResourceID()},
 			}))
-			Expect(retrieve(ctx, g).Name).To(Equal(name))
+			Expect(retrieve(ctx, g).Handle).To(Equal(name))
 		})
 
-		It("Should refuse a name that a sibling holds", func(ctx SpecContext) {
+		It("Should refuse a handle that a sibling holds", func(ctx SpecContext) {
 			parent := e.createFolder(ctx, nil)
 			a, b := e.createFolder(ctx, &parent), e.createFolder(ctx, &parent)
 			Expect(rename(ctx, b, a.Name, impact.ApplyOptions{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(MatchRegexp(
-					`^name: a group named .* already exists in the same group`,
+					`^handle: a group with the handle .* already exists in the same group`,
 				)),
 				MatchError(func(err error) bool {
 					_, ok := errors.AsType[gorp.UniqueError](err)
 					return ok
 				}, "a gorp.UniqueError"),
 			))
-			Expect(retrieve(ctx, b).Name).To(Equal(b.Name))
+			Expect(retrieve(ctx, b).Handle).To(Equal(b.Handle))
 		})
 
-		It("Should refuse a name that the folder name rule refuses", func(
+		It("Should refuse a handle that breaks the format", func(
 			ctx SpecContext,
 		) {
 			g := e.createFolder(ctx, nil)
 			Expect(rename(ctx, g, "a.b", impact.ApplyOptions{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("must hold a visible character")),
+				MatchError(ContainSubstring("must match")),
 			))
-			Expect(retrieve(ctx, g).Name).To(Equal(g.Name))
+			Expect(retrieve(ctx, g).Handle).To(Equal(g.Handle))
 		})
 	})
 
@@ -373,7 +380,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 			rec := record()
 			Expect(dispatch(ctx, g, setName(UniqueChannelName()))).
 				To(notChannelFolder)
-			Expect(retrieve(ctx, g).Name).To(Equal(g.Name))
+			Expect(retrieve(ctx, g).Handle).To(Equal(g.Handle))
 			Expect(rec.Snapshot()).To(BeEmpty())
 		})
 

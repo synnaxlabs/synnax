@@ -154,6 +154,9 @@ var _ = Describe("Siblings of two tiers", func() {
 			other := store(ctx, stand4, "pressure")
 			Expect(moveToTop(ctx, g)).To(MatchError(inProject))
 			Expect(rename(ctx, other, "valves")).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).ChangeHandle(ctx, other, "valves")
+			})).To(Succeed())
 			Expect(moveToTop(ctx, g)).To(Succeed())
 		},
 	)

@@ -139,7 +139,9 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 			asked = append(asked, id)
 			return false, nil
 		})).To(Succeed())
-		Expect(asked).To(Equal([]resource.ID{group.ResourceID(holder)}))
+		// The holder has both the name and the handle of the group that moves.
+		id := group.ResourceID(holder)
+		Expect(asked).To(Equal([]resource.ID{id, id}))
 	})
 
 	It("Should return the error of allowed", func(ctx SpecContext) {

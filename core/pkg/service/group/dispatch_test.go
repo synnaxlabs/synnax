@@ -129,28 +129,7 @@ var _ = Describe("Dispatch", func() {
 		Expect(moved).To(Equal([][]group.Key{{child.Key}}))
 	})
 
-	It("Should broadcast a rename of a channel folder with the name that it stores",
-		func(ctx SpecContext) {
-			folder := group.Group{Name: "Folder", Scope: resource.TypeChannel}
-			create(ctx, &folder)
-			rec := record()
-			Expect(write(ctx, func(w group.Writer) error {
-				return w.Apply(ctx, folder.Key, set("name", "cafe\u0301"))
-			})).To(Succeed())
-			var stored group.Group
-			Expect(svc.NewRetrieve().
-				Where(group.MatchKeys(folder.Key)).
-				Entry(&stored).
-				Exec(ctx, db)).To(Succeed())
-			Expect(stored.Name).To(Equal("caf\u00e9"))
-			frames := rec.Snapshot()
-			Expect(frames).To(HaveLen(1))
-			Expect(
-				frames[0].Actions,
-			).To(Equal([]group.Action{set("name", "caf\u00e9")}))
-		})
-
-	It("Should broadcast a rename of a folder of a scope with no rule as sent",
+	It("Should broadcast a rename of a folder as sent",
 		func(ctx SpecContext) {
 			rec := record()
 			Expect(apply(ctx, set("name", "cafe\u0301"))).To(Succeed())

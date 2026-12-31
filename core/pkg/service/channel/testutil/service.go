@@ -45,8 +45,8 @@ func OpenService(
 	return svc
 }
 
-// OpenGroups opens a group service on db with the folder name rules of channels. The
-// service closes when the spec or the container ends.
+// OpenGroups opens a group service on db. The service closes when the spec or the
+// container ends.
 func OpenGroups(ctx context.Context, db *gorp.DB) *group.Service {
 	ginkgo.GinkgoHelper()
 	return xtestutil.MustOpen(group.OpenService(ctx, group.ServiceConfig{

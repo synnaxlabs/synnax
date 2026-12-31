@@ -28,7 +28,7 @@ import (
 )
 
 type channelPayload struct {
-	Name        string   `json:"name"`
+	Handle      string   `json:"handle"`
 	Leaseholder node.Key `json:"leaseholder"`
 }
 
@@ -83,17 +83,17 @@ func createChannel(ctx context.Context, ch *channel.Channel) {
 	})).To(Succeed())
 }
 
-// receivePayloads receives set payloads until one names name, and returns each payload
-// of that frame that names it.
+// receivePayloads receives set payloads until one has handle, and returns each payload
+// of that frame that has it.
 func receivePayloads(
 	responses confluence.Outlet[framer.StreamerResponse],
-	name string,
+	handle string,
 ) []map[string]any {
 	GinkgoHelper()
 	var payloads []map[string]any
 	receiveSeries(responses, func(g Gomega, s telem.Series) {
 		g.Expect(s.DecodeJSON[map[string]any]()).To(ContainElement(
-			HaveKeyWithValue("name", name),
+			HaveKeyWithValue("handle", handle),
 			&payloads,
 		))
 	})
@@ -109,7 +109,7 @@ var _ = Describe("Signals", func() {
 		createChannel(ctx, &ch)
 		receiveSeries(responses, func(g Gomega, s telem.Series) {
 			g.Expect(s.DecodeJSON[channelPayload]()).To(ContainElement(
-				channelPayload{Name: ch.Handle, Leaseholder: node.KeyBootstrapper},
+				channelPayload{Handle: ch.Handle, Leaseholder: node.KeyBootstrapper},
 			))
 		})
 	})
@@ -143,7 +143,7 @@ var _ = Describe("Signals", func() {
 			})).To(Succeed())
 			receiveSeries(responses, func(g Gomega, s telem.Series) {
 				g.Expect(s.DecodeJSON[map[string]any]()).To(ContainElement(SatisfyAll(
-					HaveKeyWithValue("name", ch.Handle),
+					HaveKeyWithValue("handle", ch.Handle),
 					HaveKeyWithValue("builtin", builtin),
 				)))
 			})

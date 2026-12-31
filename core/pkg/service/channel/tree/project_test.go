@@ -799,7 +799,7 @@ var _ = Describe("Projects", Ordered, func() {
 			to := createProject(ctx, "stand_"+ch.Handle)
 			move := svc.MoveToTier([]channel.Key{ch.Key()}, []group.Key{g.Key}, to)
 			refused := MatchError(
-				"name: a channel named " + ch.Handle + " already exists",
+				"handle: a channel with the handle " + ch.Handle + " already exists",
 			)
 			Expect(svc.Plan(ctx, db, move, nil, impact.PlanOptions{})).
 				Error().To(refused)

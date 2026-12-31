@@ -499,7 +499,7 @@ var _ = Describe("Writer", func() {
 			ch := createVirtual(ctx)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.NewWriter(tx).Apply(ctx, ch.Key(), channel.NewSetAction(
-					channel.SetPayload{Path: []string{"description"}, Value: "d"},
+					channel.SetPayload{Path: []string{"name"}, Value: "d"},
 				))
 				return err
 			})).To(Succeed())

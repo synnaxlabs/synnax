@@ -147,7 +147,7 @@ var _ = Describe("time.of", func() {
 			ch.Group = &g.Key
 		}
 		ch = create(ctx, ch)
-		mod := MustSucceed(compileCalc(ctx, name+" stamps", expression))
+		mod := MustSucceed(compileCalc(ctx, name+"_stamps", expression))
 		Expect(nodesOf(mod, "time.of")).To(HaveLen(1))
 		Expect(nodesOf(mod, "on")).To(HaveLen(on))
 		Expect(body(mod)).To(ContainSubstring(fmt.Sprintf(lowered, ch.Key())))
@@ -155,18 +155,18 @@ var _ = Describe("time.of", func() {
 	},
 		Entry("when a keyword is the name",
 			"", "stage", "return time.of('stage')", 0, "return time_of_%d"),
-		Entry("when the channel is in a folder with a space",
-			"Hot side", "hot", "return time.of('Hot side.hot')", 0,
+		Entry("when the channel is in a folder",
+			"Hot side", "hot-1", "return time.of('hot_side.hot-1')", 0,
 			"return time_of_%d"),
 		Entry("in a format string",
-			"", "Oil in", `return f"at {time.of('Oil in')}"`, 0, "{time_of_%d}"),
+			"", "oil-in", `return f"at {time.of('oil-in')}"`, 0, "{time_of_%d}"),
 		Entry("in a raw format string",
-			"", "Oil raw", `return rf"at\d {time.of('Oil raw')}"`, 0, "{time_of_%d}"),
+			"", "oil-raw", `return rf"at\d {time.of('oil-raw')}"`, 0, "{time_of_%d}"),
 		Entry("beside a quoted read of the channel",
-			"", "Oil out",
-			"if 'Oil out' > 1.0 {\n\treturn time.of('Oil out')\n}\n"+
-				"return time.of('Oil out')",
-			1, "if 'Oil out' > 1.0 {\n\treturn time_of_%d"),
+			"", "oil-out",
+			"if 'oil-out' > 1.0 {\n\treturn time.of('oil-out')\n}\n"+
+				"return time.of('oil-out')",
+			1, "if 'oil-out' > 1.0 {\n\treturn time_of_%d"),
 	)
 
 	It("Should read a channel and its stamps with no join", func(ctx SpecContext) {

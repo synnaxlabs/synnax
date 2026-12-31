@@ -248,16 +248,4 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 			Expect(second.Name).To(Equal(name + " (1)"))
 		},
 	)
-
-	It("Should refuse a taken name in a scope with a name rule for each writer", func(
-		ctx SpecContext,
-	) {
-		name := unique("ruled")
-		MustSucceed(create(ctx, name, resource.TypeDevice, nil))
-		Expect(write(ctx, func(w group.Writer) error {
-			return w.WithRenameIfTaken(true).Create(
-				ctx, &group.Group{Name: name, Scope: resource.TypeDevice},
-			)
-		})).To(taken)
-	})
 })
