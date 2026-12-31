@@ -439,7 +439,7 @@ describe("calculation", () => {
       const source = await newVirtualChannel(client);
       const calc = await client.calculations.create({
         name: id.create(),
-        expression: `return ${source.name} + 1psi`,
+        expression: `return ${source.handle} + 1psi`,
       });
       const watcher = createTestClient();
       await watcher.connect();

@@ -81,7 +81,7 @@ describe("changeSource", () => {
       deviceName: device.name,
       task: key,
     };
-    expect(await client.tasks.changeSource({ channel: a.name, address: 9 })).toEqual({
+    expect(await client.tasks.changeSource({ channel: a.handle, address: 9 })).toEqual({
       moved: [
         {
           channels: [a.key],

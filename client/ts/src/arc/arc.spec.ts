@@ -348,7 +348,7 @@ describe("arc", () => {
         type: "automation",
         source: {
           mode: "text",
-          text: { raw: `${input.name} > 50psi -> ${output.name}` },
+          text: { raw: `${input.handle} > 50psi -> ${output.handle}` },
         },
       });
       return [input, reader];
@@ -396,7 +396,7 @@ describe("arc", () => {
         type: "automation",
         source: {
           mode: "text",
-          text: { raw: `${input.name} > 50psi -> ${output.name}` },
+          text: { raw: `${input.handle} > 50psi -> ${output.handle}` },
         },
       });
       await client.arcs.updateTask(key, { rack: rack.key });
