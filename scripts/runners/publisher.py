@@ -9,7 +9,8 @@
 
 """A writer that owns its own lifetime, so callers never hold a closed one."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
+from typing import NamedTuple
 
 import synnax as sy
 
@@ -22,19 +23,26 @@ OPEN_LEEWAY = 100 * sy.TimeSpan.MILLISECOND
 ANCHOR = sy.TimeSpan.MILLISECOND
 
 
+class Stamped(NamedTuple):
+    """Samples of channels that share their times, for Publisher.write_stamped."""
+
+    # The name that Channels.timed created the channels with.
+    time: str
+    at: sy.TimeStamp | list[sy.TimeStamp]
+    values: Mapping[str, object]
+
+
 def on_change[V](
-    index: str, *, last: dict[str, V], current: dict[str, V], now: sy.TimeStamp
-) -> dict[str, object] | None:
-    """The frame for a change, None without one. The first is one sample per channel,
+    time: str, *, last: dict[str, V], current: dict[str, V], now: sy.TimeStamp
+) -> list[Stamped]:
+    """The samples for a change, none without one. The first is one sample per channel,
     later ones [previous, current] at [now - ANCHOR, now]."""
     if current == last:
-        return None
+        return []
     if not last:
-        return {index: now, **current}
-    return {
-        index: [now - ANCHOR, now],
-        **{c: [last.get(c, v), v] for c, v in current.items()},
-    }
+        return [Stamped(time, at=now, values=current)]
+    steps = {c: [last.get(c, v), v] for c, v in current.items()}
+    return [Stamped(time, at=[now - ANCHOR, now], values=steps)]
 
 
 class Publisher:
@@ -57,7 +65,7 @@ class Publisher:
         self.channels = channels
         self.authority = authority
         self.report = report
-        # With auto_index the Core stamps the index at write time, so the caller
+        # With auto_index the Core stamps the samples at write time, so the caller
         # writes values only and cannot land a sample before the writer's start.
         self.auto_index = auto_index
         self.writer: Writer | None = None
@@ -67,6 +75,18 @@ class Publisher:
         if channels != self.channels:
             self.channels = channels
             self.close()
+
+    def retarget_timed(self, groups: Mapping[str, Iterable[str]]) -> None:
+        """Moves to the channels of groups, which maps each name given to
+        Channels.timed to its channels. Write to them with write_stamped."""
+        self.retarget(
+            [
+                c
+                for time, channels in groups.items()
+                if (names := list(channels))
+                for c in (time, *names)
+            ]
+        )
 
     def open(self) -> bool:
         """Opens ahead of the first write, to hold control while idle."""
@@ -100,6 +120,15 @@ class Publisher:
             self.report(self.name, e)
             self.close()
             return False
+
+    def write_stamped(
+        self, samples: list[Stamped], *, authority: sy.Authority | None = None
+    ) -> bool:
+        """Writes samples that the caller timed, all or none of them. See write."""
+        frame: dict[str, object] = {}
+        for s in samples:
+            frame |= {s.time: s.at, **s.values}
+        return self.write(frame, authority=authority)
 
     def close(self) -> None:
         close_quietly(self.writer)

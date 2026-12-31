@@ -11,12 +11,13 @@ import {
   channel,
   DataType,
   ranger,
-  type Synnax as Client,
+  type Synnax,
   TimeRange,
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -31,7 +32,14 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Tree } from "@/platform/tree";
 import { UsedBy } from "@/platform/used-by";
-import { createConsoleWrapper, createTestClientWithGrants } from "@/testutil";
+import {
+  centerOf,
+  createConsoleWrapper,
+  createTestClientWithGrants,
+  getBySelector,
+  getCaret,
+  textLeftOf,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -68,7 +76,7 @@ interface RenderListOptions extends Pick<RenderOptions, "onCaughtError"> {
   /** The tree items that open each type of use. */
   items?: Tree.Items;
   /** The client that reads the uses. */
-  as?: Client;
+  as?: Synnax;
 }
 
 /** Renders the list, and returns a function that renders it again with other props. */
@@ -150,6 +158,25 @@ describe("UsedBy.List", () => {
     expect(reads.getByText("2")).toBeTruthy();
     expect(reads.getByText(reader.name)).toBeTruthy();
     expect(reads.getByText(other.name)).toBeTruthy();
+  });
+
+  it("should line up a heading with the uses below it", async () => {
+    const reader = await createChannel();
+    await renderList(
+      { kind: "channel", uses: [read(reader)] },
+      {
+        items: {
+          channel: Tree.createItem({ typeName: "Channel", icon: <Icon.Channel /> }),
+        },
+      },
+    );
+    const use = await screen.findByText(reader.name);
+    const heading = screen.getByRole("button", { name: /^Read by/ });
+    const icon = getBySelector(use.parentElement!, "svg");
+    expect(Math.abs(centerOf(getCaret(heading)) - centerOf(icon))).toBeLessThan(1);
+    expect(
+      Math.abs(textLeftOf(screen.getByText("Read by")) - textLeftOf(use)),
+    ).toBeLessThan(1);
   });
 
   it("should leave out the heading of a direction that no use has", async () => {

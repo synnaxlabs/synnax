@@ -12,6 +12,7 @@ import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { status } from "@/status/aether";
+import { Grid } from "@/vis/diagram/aether/grid";
 import { render } from "@/vis/render";
 
 export const diagramStateZ = z.object({
@@ -95,4 +96,5 @@ export class Diagram extends aether.Composite<typeof diagramStateZ, InternalStat
 
 export const REGISTRY = {
   [Diagram.TYPE]: Diagram,
+  [Grid.TYPE]: Grid,
 };

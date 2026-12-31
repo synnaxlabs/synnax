@@ -28,6 +28,9 @@
 #include "grpcpp/security/tls_certificate_provider.h"
 #include "grpcpp/security/tls_certificate_verifier.h"
 #include "grpcpp/security/tls_credentials_options.h"
+#include "openssl/err.h"
+#include "openssl/pem.h"
+#include "openssl/x509.h"
 
 #include "freighter/cpp/freighter.h"
 #include "freighter/cpp/grpc/keepalive.h"
@@ -40,8 +43,8 @@ const std::string ERROR_KEY = "error";
 /// @brief the gRPC environment variable naming a PEM file of trust anchors.
 const std::string ROOTS_FILE_ENV = "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH";
 /// @brief the key exchange groups that TLS credentials offer, most preferred first.
-/// BoringSSL sends key shares for the first group and the first classical group, so a
-/// Core that accepts only MLKEM1024 asks for it in one more round trip.
+/// OpenSSL sends a key share for the first group only, so a Core that accepts only
+/// MLKEM1024 asks for it in one more round trip.
 const std::vector<grpc_tls_key_exchange_group> KEY_EXCHANGE_GROUPS = {
     GRPC_TLS_GROUP_X25519_MLKEM768,
     GRPC_TLS_GROUP_MLKEM1024,
@@ -49,6 +52,31 @@ const std::vector<grpc_tls_key_exchange_group> KEY_EXCHANGE_GROUPS = {
     GRPC_TLS_GROUP_SECP256R1,
     GRPC_TLS_GROUP_SECP384R1,
 };
+
+/// @brief returns the reason OpenSSL gives for refusing the first certificate in pem
+/// that it cannot read, such as " (invalid utf8string)" for a name that is not valid
+/// UTF-8, or an empty string.
+inline std::string pem_error(const std::string &pem) {
+    ERR_clear_error();
+    BIO *bio = BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size()));
+    while (X509 *cert = PEM_read_bio_X509(bio, nullptr, nullptr, nullptr))
+        X509_free(cert);
+    BIO_free(bio);
+    // The first error on the queue is the cause. The others wrap it.
+    const char *reason = ERR_reason_error_string(ERR_get_error());
+    ERR_clear_error();
+    if (reason == nullptr) return "";
+    return " (" + std::string(reason) + ")";
+}
+
+/// @brief returns true when msg is the TLS error for a peer whose reply is not TLS.
+/// OpenSSL reads the first bytes of such a reply as a record header, so it reports a
+/// wrong version or, when the bytes hold a valid version, a record that is too long.
+inline bool is_not_tls(const std::string &msg) {
+    return msg.contains("wrong version number") ||
+           msg.contains("WRONG_VERSION_NUMBER") ||
+           msg.contains("packet length too long");
+}
 
 /// @brief adds each param of ctx to grpc_ctx as metadata. gRPC accepts only lowercase
 /// metadata keys, so each key is lowercased.
@@ -71,9 +99,7 @@ inline x::errors::Error err_from_status(const ::grpc::Status &status) {
     if (msg.contains("---")) return x::errors::Error(msg);
     switch (status.error_code()) {
         case ::grpc::StatusCode::UNAVAILABLE:
-            // BoringSSL reads the first bytes of a reply that is not TLS as a record
-            // of an unknown version.
-            if (msg.contains("WRONG_VERSION_NUMBER")) return {NO_TLS, msg};
+            if (priv::is_not_tls(msg)) return {NO_TLS, msg};
             return {UNREACHABLE, msg};
         case ::grpc::StatusCode::DEADLINE_EXCEEDED:
             return {TIMEOUT, msg};
@@ -93,9 +119,10 @@ inline x::errors::Error err_from_status(const ::grpc::Status &status) {
 /// PEM file. A leaf certificate can be its own anchor.
 /// @param ca_cert the path to the PEM file. When empty, the credentials use the file
 /// named by GRPC_DEFAULT_SSL_ROOTS_FILE_PATH, or the system trust store when that is
-/// unset.
+/// unset or names a file that does not open.
 /// @returns the credentials, or an error when the file at ca_cert cannot be read or
-/// holds no certificates, or when the trust anchors are not valid PEM.
+/// holds no certificates, when the file of the variable opens but cannot be read, or
+/// when the trust anchors are not valid PEM.
 inline std::pair<std::shared_ptr<::grpc::ChannelCredentials>, x::errors::Error>
 ssl_credentials(const std::string &ca_cert) {
     // Both files go in as explicit roots, because gRPC allows a leaf certificate as
@@ -117,11 +144,13 @@ ssl_credentials(const std::string &ca_cert) {
         roots = std::move(contents);
     } else if (
         const char *path = std::getenv(priv::ROOTS_FILE_ENV.c_str()); path != nullptr
-    )
-        if (auto [contents, err] = x::fs::read_file(path); !err) {
-            roots = std::move(contents);
-            roots_path = path;
-        }
+    ) {
+        auto [contents, err] = x::fs::read_file(path);
+        // As in gRPC, a missing file means the system trust store.
+        if (err && !err.matches(x::fs::NOT_FOUND)) return {nullptr, err};
+        roots = std::move(contents);
+        roots_path = path;
+    }
     ::grpc::experimental::TlsChannelCredentialsOptions opts;
     if (!roots.empty()) {
         auto provider = std::make_shared<
@@ -133,8 +162,8 @@ ssl_credentials(const std::string &ca_cert) {
                 nullptr,
                 x::errors::Error(
                     x::errors::VALIDATION,
-                    "the trust anchors in " + roots_path +
-                        " are not valid: " + std::string(status.message())
+                    "the trust anchors in " + roots_path + " are not valid: " +
+                        std::string(status.message()) + priv::pem_error(roots)
                 )
             };
         opts.set_root_certificate_provider(provider);
@@ -153,6 +182,11 @@ const std::chrono::milliseconds UNARY_TIMEOUT = std::chrono::seconds(60);
 /// A call in that wait fails at once, so it must be shorter than the time between the
 /// tries of a caller. The gRPC default grows to two minutes over a long outage.
 const std::chrono::milliseconds MAX_RECONNECT_BACKOFF = std::chrono::seconds(1);
+
+/// @brief the longest message in bytes that a client reads. A longer one fails its call
+/// with RESOURCE_EXHAUSTED. It is about twice the largest frame that the Core sends for
+/// a read: 256 MiB of samples and stamps, and one sample of up to 256 MiB.
+constexpr int MAX_RECEIVE_SIZE = 1 << 30;
 
 class Pool {
     std::mutex mu;
@@ -232,6 +266,7 @@ public:
             GRPC_ARG_MAX_RECONNECT_BACKOFF_MS,
             static_cast<int>(MAX_RECONNECT_BACKOFF.count())
         );
+        args.SetMaxReceiveMessageSize(MAX_RECEIVE_SIZE);
         auto channel = CreateCustomChannel(host_addr, this->credentials, args);
         this->channels[host_addr] = channel;
         return {channel, x::errors::NIL};
@@ -252,8 +287,12 @@ class UnaryClient final : public freighter::UnaryClient<RQ, RS>, Finalizer<RQ, R
     const x::url::URL base_target;
 
 public:
+    UnaryClient(const std::shared_ptr<Pool> &pool, x::url::URL base_target):
+        pool(pool), base_target(std::move(base_target)) {}
+
+    /// @throws std::invalid_argument if base_target is not a valid address.
     UnaryClient(const std::shared_ptr<Pool> &pool, const std::string &base_target):
-        pool(pool), base_target(x::url::URL(base_target)) {}
+        UnaryClient(pool, x::url::URL(base_target)) {}
 
     explicit UnaryClient(const std::shared_ptr<Pool> &pool): pool(pool) {}
 
@@ -269,7 +308,9 @@ public:
         RQ &request,
         const SendOptions &opts
     ) override {
-        Context ctx(priv::PROTOCOL, this->base_target.child(target), UNARY);
+        auto [url, err] = this->base_target.child(target);
+        if (err) return {RS(), err};
+        Context ctx(priv::PROTOCOL, url, UNARY);
         ctx.deadline = opts.deadline;
         ctx.canceler = opts.canceler != nullptr ? opts.canceler : this->pool->canceler;
         for (const auto &[k, v]: opts.params)
@@ -446,8 +487,12 @@ class StreamClient final
     MiddlewareCollector<std::nullptr_t, std::unique_ptr<freighter::Stream<RQ, RS>>> mw;
 
 public:
+    StreamClient(const std::shared_ptr<Pool> &pool, x::url::URL base_target):
+        pool(pool), base_target(std::move(base_target)) {}
+
+    /// @throws std::invalid_argument if base_target is not a valid address.
     StreamClient(const std::shared_ptr<Pool> &pool, const std::string &base_target):
-        pool(pool), base_target(x::url::URL(base_target)) {}
+        StreamClient(pool, x::url::URL(base_target)) {}
 
     explicit StreamClient(const std::shared_ptr<Pool> &pool): pool(pool) {}
 
@@ -473,7 +518,9 @@ public:
         const std::string &target,
         const std::shared_ptr<Canceler> &canceler
     ) override {
-        auto ctx = Context(priv::PROTOCOL, this->base_target.child(target), STREAM);
+        auto [url, url_err] = this->base_target.child(target);
+        if (url_err) return {nullptr, url_err};
+        auto ctx = Context(priv::PROTOCOL, url, STREAM);
         ctx.canceler = canceler != nullptr ? canceler : this->pool->canceler;
         auto v = nullptr;
         auto [stream, err] = this->mw.exec(ctx, this, v);

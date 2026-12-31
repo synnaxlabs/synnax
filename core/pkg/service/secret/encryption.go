@@ -22,9 +22,17 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
+)
+
+// ErrKeyMismatch is returned when the secrets key cannot decrypt a data key that an
+// earlier start stored.
+var ErrKeyMismatch = errors.New(
+	"the secrets key does not match the key that encrypted this Core's secrets",
 )
 
 // EncryptionKey is a 32-byte AES-256 key.
@@ -101,11 +109,22 @@ func readEncryptionKey(path string) (EncryptionKey, error) {
 	if err != nil {
 		return EncryptionKey{}, err
 	}
-	k, err := ParseEncryptionKey(string(b))
+	k, err := ParseEncryptionKey(string(encoding.TrimBOM(b)))
 	if err != nil {
 		return EncryptionKey{}, errors.Wrapf(err, "invalid secrets key in %s", path)
 	}
 	return k, nil
+}
+
+// WriteFile replaces the file at path with a file that holds data and that only its
+// owner can read. The new file appears with all of data, and it is on disk when
+// WriteFile returns.
+func WriteFile(path, data string) error {
+	path = filepath.Clean(path)
+	if err := xfs.RemoveFile(path); err != nil {
+		return err
+	}
+	return createExclusive(path, data)
 }
 
 // createExclusive creates a file at path that holds data and that only its owner can
@@ -118,20 +137,20 @@ func createExclusive(path, data string) (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Combine(err, os.Remove(tmp.Name())) }()
+	defer func() { err = errors.Combine(err, xfs.RemoveFile(tmp.Name())) }()
 	_, err = tmp.WriteString(data)
 	err = errors.Combine(err, tmp.Sync())
-	if err = errors.Combine(err, tmp.Close()); err != nil {
+	if err := errors.Combine(err, tmp.Close()); err != nil {
 		return err
 	}
-	if err = os.Link(tmp.Name(), path); err != nil {
+	if err := os.Link(tmp.Name(), path); err != nil {
 		return err
 	}
 	return syncDir(dir)
 }
 
-// CheckEncryptionKey returns an error when k cannot decrypt the data key of the stored
-// secrets. On a DB with no such data key, it creates one under k.
+// CheckEncryptionKey returns ErrKeyMismatch when k cannot decrypt the data key of the
+// stored secrets. On a DB with no such data key, it creates one under k.
 func CheckEncryptionKey(ctx context.Context, db *gorp.DB, k EncryptionKey) error {
 	_, err := openSecretCipher(ctx, db, k)
 	return err
@@ -142,14 +161,14 @@ func openSecretCipher(
 	db *gorp.DB,
 	k EncryptionKey,
 ) (cipher.AEAD, error) {
-	return openCipher(ctx, db, k, "sy_secret_data_key")
+	return OpenCipher(ctx, db, k, dataKeyName)
 }
 
-// openCipher returns an AEAD under a data key that db stores at dataKeyKey, encrypted
+// OpenCipher returns an AEAD under a data key that db stores at dataKeyKey, encrypted
 // under k. The first call for a dataKeyKey creates its data key, so callers must not
-// make first calls for the same dataKeyKey at once. It returns an error when k cannot
-// decrypt the stored data key.
-func openCipher(
+// make first calls for the same dataKeyKey at once. It returns ErrKeyMismatch when k
+// cannot decrypt the stored data key.
+func OpenCipher(
 	ctx context.Context,
 	db *gorp.DB,
 	k EncryptionKey,
@@ -184,7 +203,7 @@ func loadDataKey(
 	if errors.Is(err, query.ErrNotFound) {
 		dataKey := NewEncryptionKey()
 		sealed = outer.Seal(nil, nil, dataKey[:], dataKeyKey)
-		if err = db.Set(ctx, dataKeyKey, sealed); err != nil {
+		if err := db.Set(ctx, dataKeyKey, sealed); err != nil {
 			return EncryptionKey{}, err
 		}
 		return dataKey, nil
@@ -193,13 +212,11 @@ func loadDataKey(
 		return EncryptionKey{}, err
 	}
 	plain, openErr := outer.Open(nil, nil, sealed, dataKeyKey)
-	if err = closer.Close(); err != nil {
+	if err := closer.Close(); err != nil {
 		return EncryptionKey{}, err
 	}
 	if openErr != nil {
-		return EncryptionKey{}, errors.New(
-			"the secrets key does not match the key that encrypted this Core's secrets",
-		)
+		return EncryptionKey{}, ErrKeyMismatch
 	}
 	return EncryptionKey(plain), nil
 }

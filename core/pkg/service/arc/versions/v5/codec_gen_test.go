@@ -19,7 +19,8 @@ import (
 	. "github.com/onsi/gomega"
 	text "github.com/synnaxlabs/arc/text/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	crdt "github.com/synnaxlabs/x/crdt/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
@@ -28,12 +29,14 @@ import (
 
 var (
 	fullyPopulatedBase = v5.Base{
-		Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Name:      "test_2",
-		Source:    v5.Source{Variant: v5.TextSource{Text: text.Text{Doc: text.Document{}}}},
-		Directory: new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-		Reads:     []channel.Key{channel.Key(8)},
-		Writes:    []channel.Key{channel.Key(9)},
+		Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Name:    "test_2",
+		Source:  v5.Source{Variant: v5.TextSource{Text: text.Text{Doc: text.Document{}}}},
+		Folder:  new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+		Reads:   []channel.Key{channel.Key(8)},
+		Writes:  []channel.Key{channel.Key(9)},
+		Units:   []channel.UnitUse{{Channel: channel.Key(11), Unit: channel.UnitKey(12)}},
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 	}
 )
 
@@ -77,9 +80,11 @@ var _ = Describe("Codec", func() {
 						Doc: text.Document{Inserts: []crdt.Insert{}, Deletes: []crdt.Delete{}},
 					},
 				}},
-				Directory: nil,
-				Reads:     []channel.Key{},
-				Writes:    []channel.Key{},
+				Folder:  nil,
+				Reads:   []channel.Key{},
+				Writes:  []channel.Key{},
+				Units:   []channel.UnitUse{},
+				Project: nil,
 			}),
 			Entry("empty collections", v5.Base{
 				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -89,9 +94,11 @@ var _ = Describe("Codec", func() {
 						Doc: text.Document{Inserts: []crdt.Insert{}, Deletes: []crdt.Delete{}},
 					},
 				}},
-				Directory: new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
-				Reads:     []channel.Key{},
-				Writes:    []channel.Key{},
+				Folder:  new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+				Reads:   []channel.Key{},
+				Writes:  []channel.Key{},
+				Units:   []channel.UnitUse{},
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 			}),
 		)
 	})
@@ -188,9 +195,11 @@ func FuzzDecodeBase(f *testing.F) {
 					Doc: text.Document{Inserts: []crdt.Insert{}, Deletes: []crdt.Delete{}},
 				},
 			}},
-			Directory: nil,
-			Reads:     []channel.Key{},
-			Writes:    []channel.Key{},
+			Folder:  nil,
+			Reads:   []channel.Key{},
+			Writes:  []channel.Key{},
+			Units:   []channel.UnitUse{},
+			Project: nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -207,9 +216,11 @@ func FuzzDecodeBase(f *testing.F) {
 					Doc: text.Document{Inserts: []crdt.Insert{}, Deletes: []crdt.Delete{}},
 				},
 			}},
-			Directory: new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
-			Reads:     []channel.Key{},
-			Writes:    []channel.Key{},
+			Folder:  new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+			Reads:   []channel.Key{},
+			Writes:  []channel.Key{},
+			Units:   []channel.UnitUse{},
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

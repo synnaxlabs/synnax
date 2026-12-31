@@ -19,9 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -30,9 +28,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -42,6 +37,7 @@ var _ = Describe(
 	ContinueOnFailure,
 	func() {
 		var (
+			r     = &records{}
 			layer *service.Layer
 			db    *gorp.DB
 			proj  project.Project
@@ -50,91 +46,17 @@ var _ = Describe(
 		)
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
-			node := testutil.NewNode(ctx)
-			db = node.DB
-			layer = MustOpenContext(svclayer.Open(ctx, node))
+			layer, db = openLayer(ctx)
 			svc, binder := openRoutes(db, layer)
 			plan = svc.PlanHandler(binder)
 			apply = svc.ApplyHandler(binder)
-			proj = project.Project{Name: "answers"}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Project.NewWriter(tx).Create(ctx, &proj)
-			})).To(Succeed())
+			proj = createProject(ctx, db, layer, "answers")
+			*r = records{db: db, layer: layer, proj: proj.Key}
 		})
 
-		createChannel := func(
-			ctx SpecContext,
-			name string,
-			g *group.Key,
-		) channel.Channel {
-			GinkgoHelper()
-			ch := channel.Channel{
-				Name:     name,
-				DataType: telem.Float32T,
-				Virtual:  true,
-				Group:    g,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
-			return ch
-		}
-		createFolder := func(ctx SpecContext) group.Group {
-			GinkgoHelper()
-			g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Group.NewWriter(tx).Create(ctx, &g)
-			})).To(Succeed())
-			return g
-		}
-		// deleteShown creates a channel in folder g, shows it in a schematic, and
-		// deletes it, so a tombstone keeps its path. It returns the channel and the
-		// schematic.
-		deleteShown := func(
-			ctx SpecContext,
-			g group.Group,
-		) (channel.Channel, schematic.Key) {
-			GinkgoHelper()
-			ch := createChannel(ctx, UniqueChannelName(), &g.Key)
-			var value schematic.ValueNodeConfig
-			value.SetDefaults()
-			value.Channel = ch.Key()
-			s := schematic.Schematic{
-				Name:    "pid",
-				Project: &proj.Key,
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := layer.Schematic.NewWriter(tx).Create(ctx, &s); err != nil {
-					return err
-				}
-				return layer.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
-			})).To(Succeed())
-			return ch, s.Key
-		}
-		shown := func(ctx SpecContext, k schematic.Key) channel.Key {
-			GinkgoHelper()
-			var s schematic.Schematic
-			Expect(layer.Schematic.NewRetrieve().
-				Where(schematic.MatchKeys(k)).
-				Entry(&s).
-				Exec(ctx, db)).To(Succeed())
-			value, ok := s.Nodes[0].Config.Variant.(schematic.ValueNodeConfig)
-			Expect(ok).To(BeTrue())
-			return value.Channel
-		}
-		groupOf := func(ctx SpecContext, k channel.Key) *group.Key {
-			GinkgoHelper()
-			var ch channel.Channel
-			Expect(layer.Channel.NewRetrieve().
-				Where(channel.MatchKeys(k)).
-				Entry(&ch).
-				Exec(ctx, db)).To(Succeed())
-			return ch.Group
-		}
+		createChannel, createFolder := r.createChannel, r.createFolder
+		deleteShown, shown, groupOf := r.deleteShown, r.shown, r.groupOf
+		createUser := r.createUser
 		// expectHeld checks that ch and the task t still exist.
 		expectHeld := func(ctx SpecContext, ch channel.Channel, t task.Task) {
 			GinkgoHelper()
@@ -144,17 +66,6 @@ var _ = Describe(
 			Expect(layer.Task.NewRetrieve().
 				Where(task.MatchKeys(t.Key)).
 				Exists(ctx, db)).To(BeTrue())
-		}
-		// createUser creates a user that may retrieve, update, and delete objects.
-		createUser := func(ctx SpecContext, objects ...resource.ID) user.User {
-			GinkgoHelper()
-			u := CreateUser(ctx, db, layer)
-			Grant(ctx, db, layer, u, []access.Action{
-				access.ActionRetrieve,
-				access.ActionUpdate,
-				access.ActionDelete,
-			}, objects...)
-			return u
 		}
 		pickOf := func(id resource.ID, pick impact.Effect) map[string]impact.Effect {
 			return map[string]impact.Effect{id.String(): pick}
@@ -252,8 +163,8 @@ var _ = Describe(
 				s schematic.Key,
 			) {
 				GinkgoHelper()
-				g = createFolder(ctx)
-				dead, s = deleteShown(ctx, g)
+				g = createFolder(ctx, nil)
+				dead, s = deleteShown(ctx, UniqueChannelName(), g)
 				live = createChannel(ctx, dead.Name, nil)
 				return g, dead, live, s
 			}

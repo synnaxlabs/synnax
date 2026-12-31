@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from hypothesis import given, strategies as st
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 import x.telem as sy
 from x.exceptions import ContiguityError
@@ -331,6 +331,44 @@ class TestTimestamp:
 
 @pytest.mark.telem
 class TestTimeRange:
+    @pytest.mark.parametrize(
+        "crude",
+        [
+            (1000, 2000),
+            {"start": 1000, "end": 2000},
+            sy.TimeRange(1000, 2000),
+        ],
+    )
+    def test_construction_from_crude(self, crude: sy.CrudeTimeRange) -> None:
+        """Should build a TimeRange from a tuple, a mapping, or a TimeRange"""
+        tr = sy.TimeRange(crude)
+        assert tr.start == sy.Timestamp(1000)
+        assert tr.end == sy.Timestamp(2000)
+
+    def test_construction_from_short_tuple(self) -> None:
+        """Should raise a ValueError for a tuple that is not (start, end)"""
+        short: Any = (1000,)
+        with pytest.raises(ValueError, match="unpack"):
+            sy.TimeRange(short)
+
+    def test_clamp_crude(self) -> None:
+        """Should clamp by a bound given as a tuple or a mapping"""
+        tr = sy.TimeRange(0, 3000)
+        assert tr.clamp((1000, 2000)) == sy.TimeRange(1000, 2000)
+        assert tr.clamp({"start": 1000, "end": 2000}) == sy.TimeRange(1000, 2000)
+
+    def test_overlaps_with_crude(self) -> None:
+        """Should compare against a range given as a tuple or a mapping"""
+        tr = sy.TimeRange(0, 3000)
+        assert tr.overlaps_with((1000, 4000))
+        assert not tr.overlaps_with({"start": 3000, "end": 4000})
+
+    def test_contains_crude_range(self) -> None:
+        """Should check a range given as a tuple or a mapping"""
+        tr = sy.TimeRange(0, 3000)
+        assert tr.contains((1000, 2000))
+        assert not tr.contains({"start": 1000, "end": 4000})
+
     def test_is_open_ended(self) -> None:
         """Should return True only when the end is Timestamp.MAX"""
         assert sy.TimeRange.MAX.is_open_ended
@@ -362,7 +400,7 @@ class TestTimeRange:
         tr = sy.TimeRange(0, 1000)
         assert tr.contains(sy.Timestamp(500))
 
-    def test_doesnt_contain_stamp(self) -> None:
+    def test_does_not_contain_stamp(self) -> None:
         """Should return false if the range doesn't contain a timestamp"""
         tr = sy.TimeRange(0, 1000)
         assert not tr.contains(sy.Timestamp(1500))
@@ -464,10 +502,9 @@ class TestTimeRange:
 class TestTimeSpan:
     def test_since(self) -> None:
         """Should return the sy.TimeSpan since the given timestamp"""
-        now = sy.Timestamp.now()
-        one_sec_ago = now - 1 * sy.TimeSpan.SECOND
-        assert sy.TimeSpan.since(one_sec_ago) < 1002 * sy.TimeSpan.MILLISECOND
-        assert sy.TimeSpan.since(one_sec_ago) > 998 * sy.TimeSpan.MILLISECOND
+        start = sy.Timestamp.now() - sy.TimeSpan.SECOND
+        elapsed = sy.TimeSpan.since(start)
+        assert sy.TimeSpan.SECOND <= elapsed <= start.span(sy.Timestamp.now())
 
     @pytest.mark.parametrize(
         ("crude", "expected"),
@@ -587,7 +624,7 @@ class TestTimeSpan:
                 "1d 10m 100ms",
             ),
             (10 * sy.TimeSpan.HOUR + 10 * sy.TimeSpan.NANOSECOND, "10h 10ns"),
-            (sy.TimeSpan.ZERO, "0ns"),
+            (sy.TimeSpan.ZERO, "0s"),
         ],
     )
     def test_str(self, span: sy.TimeSpan, expected: str) -> None:
@@ -1034,6 +1071,7 @@ class TestDataType:
             (sy.DataType.STRING, True),
             (sy.DataType.JSON, True),
             (sy.DataType.BYTES, True),
+            (sy.DataType.VIDEO, True),
             (sy.DataType.BOOLEAN, False),
             (sy.DataType.UUID, False),
             (sy.DataType.TIMESTAMP, False),
@@ -1076,6 +1114,7 @@ class TestDataType:
             sy.DataType.STRING,
             sy.DataType.JSON,
             sy.DataType.BYTES,
+            sy.DataType.VIDEO,
         }
         assert len(sy.DataType.ALL) == len(set(sy.DataType.ALL))
 
@@ -1126,12 +1165,33 @@ class TestSize:
     def test_construction(self, crude: sy.CrudeSize, expected: sy.Size) -> None:
         assert sy.Size(crude) == expected
 
+    def test_units(self) -> None:
+        """Should count in steps of 1,000, as the other clients and the Console do"""
+        size = sy.Size(2_500_000_000_000)
+        assert size == sy.Size.TB * 2 + sy.Size.GB * 500
+        assert (size.tb, size.tb_int) == (2.5, 2)
+        assert (size.gb, size.gb_int) == (2500, 2500)
+        assert size.mb == 2_500_000
+        assert size.kb == 2_500_000_000
+
+    def test_model_field(self) -> None:
+        """Should be a field of a model that reads and writes a number"""
+
+        class Model(BaseModel):
+            size: sy.Size
+
+        model = Model.model_validate_json('{"size": 1000}')
+        assert model.size == sy.Size.KB
+        assert type(model.size) is sy.Size
+        assert model.model_dump_json() == '{"size":1000}'
+
     @pytest.mark.parametrize(
         ("value", "expected"),
         [
-            (sy.Size.GB + sy.Size.MB * 500, "1gb 500mb"),
-            (sy.Size.GB * 0, "0b"),
-            (sy.Size(2048), "2kb"),
+            (sy.Size.GB + sy.Size.MB * 500, "1GB 500MB"),
+            (sy.Size.GB * 0, "0B"),
+            (sy.Size(2048), "2KB 48B"),
+            (sy.Size(1_002_003_004_005), "1TB 2GB 3MB 4KB 5B"),
         ],
     )
     def test_str(self, value: sy.Size, expected: str) -> None:
@@ -1582,6 +1642,7 @@ class TestDataTypeCode:
             (sy.DataType.BYTES, 14),
             (sy.DataType.JSON, 15),
             (sy.DataType.BOOLEAN, 16),
+            (sy.DataType.VIDEO, 17),
         ],
     )
     def test_code_round_trip(self, data_type: sy.DataType, code: int) -> None:
@@ -1596,7 +1657,7 @@ class TestDataTypeCode:
 
     def test_code_with_no_data_type(self) -> None:
         """Should map a code with no data type to None"""
-        for code in (0, 17, 255):
+        for code in (0, 18, 255):
             assert sy.data_type_of(code) is None
 
     def test_code_of_crude(self) -> None:
@@ -1619,7 +1680,7 @@ _WIDEN_CASES = json.loads(_WIDEN_PATH.read_text())["cases"]
 class TestDataTypeWiden:
     def test_every_pair(self) -> None:
         """Should hold every pair of data types"""
-        assert len(_WIDEN_CASES) == 256
+        assert len(_WIDEN_CASES) == 289
 
     @pytest.mark.parametrize(
         "case", _WIDEN_CASES, ids=[f"{c['a']}-{c['b']}" for c in _WIDEN_CASES]

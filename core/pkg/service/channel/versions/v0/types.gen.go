@@ -20,9 +20,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Name is a human-readable name for a channel. Must start with a letter or underscore
-// and contain only letters, digits, and underscores. Names are not guaranteed to be
-// unique across channels.
+// Name is a human-readable name for a channel. It can hold any visible text, but no '.'
+// and no invisible character. A name is unique in its group.
 type Name = string
 
 // OperationType is the type of aggregation operation to apply to channel data over

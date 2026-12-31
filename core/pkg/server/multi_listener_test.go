@@ -15,11 +15,13 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json/v2"
+	"encoding/pem"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"path"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -32,9 +34,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -45,75 +48,77 @@ import (
 var _ = Describe("MultiListener", func() {
 	It("Should present each listener's own certificate", func() {
 		fs := xfs.NewMem()
-		testutil.GenerateCerts(fs)
-		prov := MustSucceed(security.NewProvider(security.ProviderConfig{
-			FS:       fs,
-			Insecure: new(false),
-		}))
-		ca := MustSucceed(cert.NewFactory(cert.FactoryConfig{
-			FS:      fs,
-			KeySize: testutil.SmallKeySize,
-		}))
-		srcA := MustSucceed(auto.NewSource(ca, "hostA:1"))
-		srcB := MustSucceed(auto.NewSource(ca, "hostB:1"))
-		s := MustSucceed(server.Serve(server.Config{
+		prov := secureProvider(fs)
+		ca := newCA(fs)
+		srcA := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: "hostA"}))
+		srcB := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: "hostB"}))
+		s := run(server.Config{
 			Listeners: []server.Listener{
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(srcA)},
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(srcB)},
+				{
+					Address:  loopbackAddress,
+					TLS:      prov.TLSConfigFor(srcA),
+					Loopback: true,
+				},
+				{
+					Address:  loopbackAddress,
+					TLS:      prov.TLSConfigFor(srcB),
+					Loopback: true,
+				},
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
 				&server.SecureHTTPBranch{},
 			},
-		}))
+		})
 		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
 		anchors := certPool(MustSucceed(l.TrustAnchorsPEM()))
 		Expect(handshake(s.Addresses()[0], anchors, "hostA")).To(Succeed())
 		Expect(handshake(s.Addresses()[1], anchors, "hostB")).To(Succeed())
 		Expect(handshake(s.Addresses()[0], anchors, "hostB")).
 			To(MatchError(ContainSubstring("not hostB")))
-		Expect(s.Close()).To(Succeed())
 	})
 
 	It("Should serve certificates a client verifies with the trust anchor", func() {
 		fs := xfs.NewMem()
-		testutil.GenerateCerts(fs)
-		prov := MustSucceed(security.NewProvider(security.ProviderConfig{
-			FS:       fs,
-			Insecure: new(false),
-		}))
-		ca := MustSucceed(cert.NewFactory(cert.FactoryConfig{
-			FS:      fs,
-			KeySize: testutil.SmallKeySize,
-		}))
+		prov := secureProvider(fs)
+		ca := newCA(fs)
 		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
-		autoSrc := MustSucceed(auto.NewSource(ca, "localhost:0"))
+		autoSrc := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: "localhost"}))
 		fileSrc := MustSucceed(file.NewSource(
 			fs,
 			cert.DefaultLoaderConfig.AbsoluteNodeCertPath(),
 			cert.DefaultLoaderConfig.AbsoluteNodeKeyPath(),
 		))
-		s := MustSucceed(server.Serve(server.Config{
+		s := run(server.Config{
 			Listeners: []server.Listener{
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(autoSrc)},
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(fileSrc)},
+				{
+					Address:  loopbackAddress,
+					TLS:      prov.TLSConfigFor(autoSrc),
+					Loopback: true,
+				},
+				{
+					Address:  loopbackAddress,
+					TLS:      prov.TLSConfigFor(fileSrc),
+					Loopback: true,
+				},
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
 				&server.SecureHTTPBranch{},
 			},
-		}))
+		})
 		anchors := certPool(MustSucceed(l.TrustAnchorsPEM()))
 		Expect(handshake(s.Addresses()[0], anchors, "localhost")).To(Succeed())
 		Expect(handshake(s.Addresses()[1], anchors, "localhost")).To(Succeed())
 		// The node certificate anchors only itself, so on its own it cannot verify the
-		// separate certificate the auto source signs for its listener.
-		nodeOnly := certPool(
+		// separate certificate the auto source signs for its listener. The CA follows
+		// it in the file.
+		node, _ := pem.Decode(
 			MustSucceed(readFile(fs, cert.DefaultLoaderConfig.AbsoluteNodeCertPath())),
 		)
+		nodeOnly := certPool(pem.EncodeToMemory(node))
 		Expect(handshake(s.Addresses()[0], nodeOnly, "localhost")).
 			To(MatchError(ContainSubstring("certificate signed by unknown authority")))
-		Expect(s.Close()).To(Succeed())
 	})
 
 	It("Should serve a node certificate an unrelated CA did not sign", func() {
@@ -138,45 +143,51 @@ var _ = Describe("MultiListener", func() {
 			cert.DefaultLoaderConfig.AbsoluteNodeCertPath(),
 			cert.DefaultLoaderConfig.AbsoluteNodeKeyPath(),
 		))
-		s := MustSucceed(server.Serve(server.Config{
+		s := run(server.Config{
 			Listeners: []server.Listener{
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(src)},
+				{
+					Address:  loopbackAddress,
+					TLS:      prov.TLSConfigFor(src),
+					Loopback: true,
+				},
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
 				&server.SecureHTTPBranch{},
 			},
-		}))
+		})
 		anchors := certPool(MustSucceed(l.TrustAnchorsPEM()))
 		Expect(handshake(s.Addresses()[0], anchors, "localhost")).To(Succeed())
-		Expect(s.Close()).To(Succeed())
 	})
 
-	It("Should close earlier listeners when a later listener fails to bind", func() {
+	It("Should close earlier listeners when a later listener fails to bind", func(
+		ctx SpecContext,
+	) {
 		// A first server holds the port on every interface, the same way the second
 		// binds it.
-		occupier := MustOpen(server.Serve(server.Config{
-			Debug:     new(false),
+		occupier := run(server.Config{
 			Security:  server.SecurityConfig{Insecure: new(true)},
-			Listeners: []server.Listener{{Address: "localhost:0"}},
-		}))
+			Listeners: []server.Listener{{Address: localhost}},
+		})
 		occupiedAddr := occupier.Addresses()[0]
-		Expect(server.Serve(server.Config{
-			Debug:    new(false),
+		Expect(server.Open(ctx, server.Config{
 			Security: server.SecurityConfig{Insecure: new(true)},
 			Listeners: []server.Listener{
-				{Address: "localhost:0"},
+				{Address: localhost},
 				{Address: occupiedAddr},
 			},
-		})).Error().To(MatchError(ContainSubstring("bind")))
+		})).Error().To(MatchError(
+			HavePrefix("port %s is in use by ", port(occupiedAddr)),
+		))
 	})
 
 	Describe("Loopback", func() {
 		// reachable reports whether a TCP dial to host on the address's port succeeds.
-		reachable := func(host string, addr address.Address) bool {
+		reachable := func(host string, addr xnet.Address) bool {
+			GinkgoHelper()
 			conn, err := net.DialTimeout(
 				"tcp",
-				net.JoinHostPort(host, addr.PortString()[1:]),
+				net.JoinHostPort(host, port(addr)),
 				250*time.Millisecond,
 			)
 			if err != nil {
@@ -191,14 +202,13 @@ var _ = Describe("MultiListener", func() {
 				if external == "" {
 					Skip("no non-loopback IPv4 interface")
 				}
-				s := MustOpen(server.Serve(server.Config{
-					Debug:    new(false),
+				s := run(server.Config{
 					Security: server.SecurityConfig{Insecure: new(true)},
 					Listeners: []server.Listener{
-						{Address: "localhost:0", Loopback: loopback},
+						{Address: localhost, Loopback: loopback},
 					},
 					Branches: []server.Branch{&server.SecureHTTPBranch{}},
-				}))
+				})
 				addr := s.Addresses()[0]
 				Expect(reachable("127.0.0.1", addr)).To(BeTrue())
 				Expect(reachable(external, addr)).To(Equal(!loopback))
@@ -206,31 +216,25 @@ var _ = Describe("MultiListener", func() {
 			Entry("every interface by default", false),
 			Entry("only the loopback interface when Loopback is set", true),
 		)
-		serveLoopback := func(addr address.Address) *server.Server {
+		serveLoopback := func(addr xnet.Address, rec *listenRecorder) *server.Server {
 			GinkgoHelper()
-			return MustOpen(server.Serve(server.Config{
-				Debug:    new(false),
+			return run(server.Config{
 				Security: server.SecurityConfig{Insecure: new(true)},
 				Listeners: []server.Listener{
 					{Address: addr, Loopback: true},
 				},
 				Branches: []server.Branch{&server.SecureHTTPBranch{}},
-			}))
+				Listen:   rec.listen,
+			})
 		}
 		It("Should serve HTTP and gRPC over TLS on both loopback interfaces for the "+
 			"host localhost", func(ctx SpecContext) {
 			skipWithoutIPv6()
 			fs := xfs.NewMem()
-			testutil.GenerateCerts(fs)
-			prov := MustSucceed(security.NewProvider(security.ProviderConfig{
-				FS:       fs,
-				Insecure: new(false),
-			}))
-			ca := MustSucceed(cert.NewFactory(cert.FactoryConfig{
-				FS:      fs,
-				KeySize: testutil.SmallKeySize,
-			}))
-			src := MustSucceed(auto.NewSource(ca, "localhost:0"))
+			prov := secureProvider(fs)
+			ca := newCA(fs)
+			src := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: "localhost"}))
+			rec := &listenRecorder{}
 			r := MustSucceed(fhttp.NewRouter(
 				fhttp.RouterConfig{Errors: errors.NewCodec()},
 			))
@@ -238,11 +242,10 @@ var _ = Describe("MultiListener", func() {
 				BindHandler(func(_ context.Context, req int) (int, error) {
 					return req + 1, nil
 				})
-			s := MustOpen(server.Serve(server.Config{
-				Debug:    new(false),
+			s := run(server.Config{
 				Security: server.SecurityConfig{Insecure: new(false)},
 				Listeners: []server.Listener{{
-					Address:  "localhost:0",
+					Address:  localhost,
 					Loopback: true,
 					TLS:      prov.TLSConfigFor(src),
 				}},
@@ -252,16 +255,24 @@ var _ = Describe("MultiListener", func() {
 					}},
 					&server.SecureHTTPBranch{Router: r},
 				},
-			}))
+				Listen: rec.listen,
+			})
 			l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
 			tlsCfg := &tls.Config{
 				RootCAs:    certPool(MustSucceed(l.TrustAnchorsPEM())),
 				ServerName: "localhost",
 			}
-			port := s.Addresses()[0].PortString()[1:]
-			for _, host := range []string{"127.0.0.1", "::1"} {
-				By("Serving HTTP on " + host)
-				target := net.JoinHostPort(host, port)
+			ipv4 := s.Addresses()[0]
+			Expect(rec.requested).To(Equal([]string{
+				"127.0.0.1:0",
+				net.JoinHostPort("::1", port(ipv4)),
+			}))
+			Expect(rec.bound).To(HaveLen(2))
+			for _, target := range []string{
+				net.JoinHostPort("127.0.0.1", port(ipv4)),
+				rec.bound[1].Addr().String(),
+			} {
+				By("Serving HTTP on " + target)
 				client := &http.Client{Transport: &http.Transport{
 					TLSClientConfig:   tlsCfg,
 					DisableKeepAlives: true,
@@ -273,15 +284,13 @@ var _ = Describe("MultiListener", func() {
 					bytes.NewReader(MustSucceed(json.Marshal(1))),
 				))
 				req.Header.Set("Content-Type", "application/json")
-				res := MustSucceed(client.Do(req))
-				body := MustSucceed(io.ReadAll(res.Body))
-				Expect(res.Body.Close()).To(Succeed())
+				res := MustSucceed(httptestutil.Send(client.Do, req))
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
 				var got int
-				Expect(json.Unmarshal(body, &got)).To(Succeed())
+				Expect(json.Unmarshal(res.Body, &got)).To(Succeed())
 				Expect(got).To(Equal(2))
 
-				By("Serving gRPC on " + host)
+				By("Serving gRPC on " + target)
 				conn := MustSucceed(grpc.NewClient(
 					target,
 					grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg)),
@@ -293,34 +302,61 @@ var _ = Describe("MultiListener", func() {
 			}
 		})
 		It("Should bind only IPv4 for the host 127.0.0.1", func() {
-			skipWithoutIPv6()
-			addr := serveLoopback("127.0.0.1:0").Addresses()[0]
-			Expect(addr.Host()).To(Equal("127.0.0.1"))
+			rec := &listenRecorder{}
+			addr := serveLoopback(
+				xnet.Address{Host: "127.0.0.1", Port: new(uint16(0))},
+				rec,
+			).Addresses()[0]
+			Expect(addr.Host).To(Equal("127.0.0.1"))
+			Expect(rec.requested).To(Equal([]string{"127.0.0.1:0"}))
 			Expect(reachable("127.0.0.1", addr)).To(BeTrue())
-			Expect(reachable("::1", addr)).To(BeFalse())
 		})
 		It("Should serve IPv4 when the IPv6 loopback bind fails", func() {
-			skipWithoutIPv6()
-			occupier := MustSucceed(
-				net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv6loopback}),
-			)
-			DeferCleanup(occupier.Close)
-			port := address.Address(occupier.Addr().String()).Port()
-			s := serveLoopback(address.Newf("localhost:%d", port))
-			Expect(s.Addresses()[0].Port()).To(Equal(port))
-			Expect(reachable("127.0.0.1", s.Addresses()[0])).To(BeTrue())
-			// The occupier, not the Core, accepts a dial to the IPv6 loopback port.
-			Expect(reachable("::1", s.Addresses()[0])).To(BeTrue())
-			Expect(occupier.SetDeadline(time.Now().Add(time.Second))).To(Succeed())
-			conn := MustSucceed(occupier.Accept())
-			Expect(conn.Close()).To(Succeed())
+			rec := &listenRecorder{ipv6Failed: true}
+			addr := serveLoopback(localhost, rec).Addresses()[0]
+			Expect(rec.requested).To(Equal([]string{
+				"127.0.0.1:0",
+				net.JoinHostPort("::1", port(addr)),
+			}))
+			Expect(rec.bound).To(HaveLen(1))
+			Expect(reachable("127.0.0.1", addr)).To(BeTrue())
 		})
 	})
 })
 
+// listenRecorder is a server.Config.Listen that records each address the Server
+// requests. It binds an IPv6 address on a port the kernel picks, because another
+// process can hold the port the Server requests.
+type listenRecorder struct {
+	// ipv6Failed fails every IPv6 bind.
+	ipv6Failed bool
+	requested  []string
+	bound      []net.Listener
+}
+
+func (r *listenRecorder) listen(
+	ctx context.Context,
+	network, addr string,
+) (net.Listener, error) {
+	r.requested = append(r.requested, addr)
+	if strings.HasPrefix(addr, "[::1]:") {
+		if r.ipv6Failed {
+			return nil, errors.New("bind failed")
+		}
+		addr = "[::1]:0"
+	}
+	l, err := (&net.ListenConfig{}).Listen(ctx, network, addr)
+	if err != nil {
+		return nil, err
+	}
+	r.bound = append(r.bound, l)
+	return l, nil
+}
+
 // skipWithoutIPv6 skips the spec when this machine cannot bind the IPv6 loopback
 // interface.
 func skipWithoutIPv6() {
+	GinkgoHelper()
 	l, err := net.Listen("tcp", "[::1]:0")
 	if err != nil {
 		Skip("no IPv6 loopback interface")
@@ -328,13 +364,15 @@ func skipWithoutIPv6() {
 	Expect(l.Close()).To(Succeed())
 }
 
-// externalIPv4 returns an IPv4 address of a non-loopback interface on this machine, or
-// an empty string when it has none.
+// externalIPv4 returns an IPv4 address of this machine on a network, or an empty string
+// when it has none. Windows gives an adapter with no network a link-local address, and
+// no program can bind it.
 func externalIPv4() string {
+	GinkgoHelper()
 	addrs := MustSucceed(net.InterfaceAddrs())
 	for _, a := range addrs {
 		ipNet, ok := a.(*net.IPNet)
-		if !ok || ipNet.IP.IsLoopback() || ipNet.IP.To4() == nil {
+		if !ok || !ipNet.IP.IsGlobalUnicast() || ipNet.IP.To4() == nil {
 			continue
 		}
 		return ipNet.IP.String()
@@ -365,8 +403,8 @@ func certPool(pemBytes []byte) *x509.CertPool {
 	return pool
 }
 
-func handshake(addr address.Address, pool *x509.CertPool, serverName string) error {
-	conn, err := tls.Dial("tcp", addr.String(), &tls.Config{
+func handshake(addr xnet.Address, pool *x509.CertPool, serverName string) error {
+	conn, err := tls.Dial("tcp", xnet.HostPort(addr, 0), &tls.Config{
 		RootCAs:    pool,
 		ServerName: serverName,
 	})

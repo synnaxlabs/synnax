@@ -15,12 +15,17 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/handle"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -35,11 +40,11 @@ var _ = Describe("Writer", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		env = racktestutil.OpenServices(ctx)
-		svc = MustOpen(master.OpenService(ctx, master.ServiceConfig{
+		svc = MustOpen(master.OpenService(ctx, hardware.Config{
 			DB:     env.DB,
 			Status: env.Status,
 		}))
-		slaves = MustOpen(slave.OpenService(ctx, slave.ServiceConfig{
+		slaves = MustOpen(slave.OpenService(ctx, hardware.Config{
 			DB:     env.DB,
 			Status: env.Status,
 		}))
@@ -50,7 +55,7 @@ var _ = Describe("Writer", func() {
 	newMaster := func() master.Master {
 		return master.Master{
 			Rack:      env.Rack.EmbeddedKey,
-			Name:      "EtherCAT eth0",
+			Name:      "EtherCAT " + uuid.New().String(),
 			Interface: "eth0",
 		}
 	}
@@ -78,6 +83,47 @@ var _ = Describe("Writer", func() {
 			Exec(ctx, tx)).To(Succeed())
 		return s
 	}
+
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[master.Key, *master.Master] {
+		return svctestutil.Handles[master.Key, *master.Master]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *master.Master {
+				r := newMaster()
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *master.Master) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, e *master.Master, rename bool) error {
+				return w.WithRenameIfTaken(rename).Create(ctx, e)
+			},
+			CreateLater: w.WithHandlesLater().Create,
+			SetHandle: func(
+				ctx context.Context,
+				key master.Key,
+				h handle.Handle,
+			) error {
+				return w.Apply(ctx, key, master.NewSetAction(
+					master.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*master.Master, error) {
+				match, err := master.MatchWhere(master.Where{Handle: &where})
+				if err != nil {
+					return nil, err
+				}
+				var es []master.Master
+				err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+				return lo.ToSlicePtr(es), err
+			},
+			FillHandles: svc.FillHandles,
+			Rack:        env.Rack.EmbeddedKey,
+		}
+	})
 
 	Describe("Create", func() {
 		It("Should mint a key and write a pending status", func(ctx SpecContext) {

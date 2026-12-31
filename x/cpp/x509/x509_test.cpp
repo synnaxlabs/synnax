@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <string>
+#include <utility>
 
 #include "gtest/gtest.h"
 
@@ -18,6 +19,101 @@
 
 namespace x::x509 {
 namespace {
+/// @brief a certificate whose subject holds a NumericString.
+const std::string CERT_NUMERIC = R"(-----BEGIN CERTIFICATE-----
+MIIBSjCB8aADAgECAgEIMAoGCCqGSM49BAMCMC8xEDAOBgNVBAMTB251bWVyaWMx
+DTALBgNVBAUSBDQyIDcxDDAKBgMqAwgSAzEyMzAeFw0yNjAxMDEwMDAwMDBaFw0y
+NzAxMDEwMDAwMDBaMC8xEDAOBgNVBAMTB251bWVyaWMxDTALBgNVBAUSBDQyIDcx
+DDAKBgMqAwgSAzEyMzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABLw4lkTtJ/T4
+PO71liCaQg46+tafvX0aW2cviMj+52AwyzDyCnTygLgGh5Q76IMApJk/WSpERDYA
+lsmhwz1QY9kwCgYIKoZIzj0EAwIDSAAwRQIgCEN+/A/qTvEOW1/LsgB3i1rmb2BJ
+hhkSnCbERKf/xM8CIQDFBenaYI7T9bTTfwDAo6a/4katmokiJn5czkoG/d7M6Q==
+-----END CERTIFICATE-----
+)";
+
+/// @brief a self-signed RSA-2048 certificate for CN=rsa, valid from 2026 to 2036.
+const std::string CERT_RSA = R"(-----BEGIN CERTIFICATE-----
+MIIC3DCCAcSgAwIBAgIUJRY+bG4FzdPD01RKRSlIwheCiTUwDQYJKoZIhvcNAQEL
+BQAwDjEMMAoGA1UEAwwDcnNhMB4XDTI2MDEwMTAwMDAwMFoXDTM2MDEwMTAwMDAw
+MFowDjEMMAoGA1UEAwwDcnNhMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKC
+AQEAqnFyiFn5TCLCs4SFa8RDrD0f9rc0Rj1NGpOoliut8bQI7q7iNxVdZl+cYEsX
+cjbeB1iTMIrWIPT+S9+br0s8eU8oMDBzExfG/6Irsn63SQ01rTEiascNa0L2HB42
+vwPBesXRKf4fM5qOy71ZDHlS4lOp4tzDSB9L1U/y2w0TtQISVqlneB0YHOi7iSOb
+HWdND8UsitfIk+d1unE/PztoqYH5OscNmk5hSOr6Ysr4i90n8Q5wtfJmWu3hY93G
+wIKjaJ7IFuWNXhMZqZZ6Qa61KhNx+DaaJItjb1tNr4PayRJsbJ+75fDNR9NJ+nll
+IUAf17vaoDeMZbsqEL7/oRKT3QIDAQABozIwMDAdBgNVHQ4EFgQUQc7dcDgOeOJ5
+EG6tD57kAOdH/3UwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEA
+EQve5bzsOZVifrUUPCpemiiFDFvcqqLZ9Bl88Win3VWw8o58uaK2YMqDqKlLl6yf
+E5C6Nozks5JtzX4LmKyp7OTUXQDLa+oUdjO1KRVadBLf/cdVnvAe95CJ+X7tjsGa
++jq7KlQVZa9Nehh2DLQBOVMoyObYWMVvmZWSvYxKLoJLGKyEfnBqdDSE59lIQYAN
+ipm5d2Zj24KwgsOMyVAltVA0huJI51PvizfsTlxW5BWPg659BCcDJoDX0n+nNMN1
+kjFccRkQPWjP9sT5PBr90udoMUoeKIPljD/plR2thJC1kjuRxjG0E7i4M1oQYlM7
++l5Thc22sc1+j1WO7jBFMA==
+-----END CERTIFICATE-----
+)";
+
+/// @brief the private key of CERT_RSA.
+const std::string KEY_RSA = R"(-----BEGIN PRIVATE KEY-----
+MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCqcXKIWflMIsKz
+hIVrxEOsPR/2tzRGPU0ak6iWK63xtAjuruI3FV1mX5xgSxdyNt4HWJMwitYg9P5L
+35uvSzx5TygwMHMTF8b/oiuyfrdJDTWtMSJqxw1rQvYcHja/A8F6xdEp/h8zmo7L
+vVkMeVLiU6ni3MNIH0vVT/LbDRO1AhJWqWd4HRgc6LuJI5sdZ00PxSyK18iT53W6
+cT8/O2ipgfk6xw2aTmFI6vpiyviL3SfxDnC18mZa7eFj3cbAgqNonsgW5Y1eExmp
+lnpBrrUqE3H4Npoki2NvW02vg9rJEmxsn7vl8M1H00n6eWUhQB/Xu9qgN4xluyoQ
+vv+hEpPdAgMBAAECggEAB8aPKnTevUA+UHRBcsFZMpiQE1axfGoIt3RFb6LK5Hwj
+IC7VER0MNFxn3n8hsOTOsj6yaeq1JBT1+PFYwXsVy8iQFWRQcgfwQyWoOq3MBmAj
+TIuX5CknWpC+eFmEg9uHAYClLylxtCf4tbpYpdhvFVyQ8B5dv+koy311n23asho0
+xmar76FdPpJYq6h5tYj0YG7Z8pRAvTgC+t8rSf0ZdAP3yafuJiPvyPLvrabJSYwu
+lZcEQ5HQxw0hfu0A9HaZR7Fq6UIJBCdcnN3qbflnMSSzFY99QZgcdZJ90dGUL4S5
+8MMT8T2W8PdS5aj6YiM13dTylIyt2/ddburuNcKuQQKBgQDh061lmV+D2a8Nnhy0
+gP5Whri7fRG4xegM4QfPd0/SkQHBrA7CaQlWQHd7KAc8T5nW++/n7qSFP2P5iJUA
+0coNVJ1jOZN/Tocx4QTugOmM6VmMoebAZ0BV1s86aabD9Wj+X+aMdowJKPGjhHDG
+fk8RAxTp38ySPDPmKftOFLw7sQKBgQDBN2QhzJ0jYXxcLjrKw9fasPs/+KQ63h3O
+bU6Ja6b/XqSBH72RWNroz2XUOK/byP1IAOsRwv/CldXb7sxR1k4OoShV7Ncb5gmj
+pB2i6k/1FpdRfinvQh3bHyctFnqsC3ZXXmhUai0lYG4Rpasuu4iUIJDHoF9DVT8D
+7tD0U9Wh7QKBgFpWnJH9Nfl/1ohjDOakh5pDkJjoInPBL+AfEUnMV/FLMuGwG8Nn
+02Veqq1oyOQ2j7sx07n7fHMVdb/4BGtsgSCuDbwI51lRJ8IrWxayGTvWiY05ox6q
+71CnewTKCP1xKgxAfvEH52MuruOT8q1lD+olSnN4pNSHItfbSX3ly5sxAoGBAL01
+sxbuOsuVAaV7mBNMKat9OO3yXVFQhjvKCujDxSu60LmqDYeyTd1CjGOAh6Zhcrb6
+PziLjs5M0LqpZOiXRqVI6CkM37HwWWwooOUTM+28i75AIGyugHI+VazvoH2uU9tH
+Fj/kIgXCIsehRrti5mK4aU80G1XiuuztBy7ckg4ZAoGACAuphhI1qNcnVp85S394
+9U64JVj4lVh3pk56O0JOlbnig8k3Kq6tyybavlXEIz/uQwJD2Yo3O7ctnVCYMKnW
+jVmp2dy83kcJTeJumsGn3l1D+xXWeYAgb7Di+UiAMaMeynGl+tWnECPFYlVs6sC8
+724zObEdzU+xl7yzNOy1QcA=
+-----END PRIVATE KEY-----
+)";
+
+/// @brief an RSA-2048 private key that does not match CERT_RSA.
+const std::string KEY_RSA_OTHER = R"(-----BEGIN PRIVATE KEY-----
+MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQDjSoqHrVFIY5CZ
+0xYmlbNcH1pgZViDrf9P8uiE/goSy4VtLV27d+0BkYnRz9yh/VGn5/LarhJFa8lF
+PcFdWfJXZCYqwgH4sTvcdSWHSWDWcU/SR82H4TG3A8Z/rNUu/Ufa1TOjKtOwdYak
+MvSho+S7CtLw0aq1znbUW++us3oxt/3rA9VmgSoBdEsltJRbdeIFH+alHWXMlA9i
+OiYzFGmJIufVZP0PrRGDje0K/FqGlRmWI0Bxbitx+bCtSVy84HtZtnGX02OaXa3c
+1Tlp3ST0xCOv3IJG9R/HgQxT+vSyrJZVcdJDtPR4URmcadamKyZgoll/35ICI6fa
+t4A0/HnrAgMBAAECggEAKx6ME1tFDVeeKiCKlj1WLobgLWNsnGaZBgDOLdTH8nLb
+2C+AFb2Vn/ONUtl9QNn+8LynLOdTHgppv5IMqfoTaJLeTsRJfXWaJqOuv/Cix2vt
+ubXXfwyw0siLktMmCmkQhapmxnCsglB5f5MPJ88g6H8QL5GHMkB9+KGMYfc4mk+y
+30NrR5l4DgJBFCOuty/uCI9LZhoxLWZZQBzrKIRg/LAxBTseWXyQ5TfZAYST/qlf
+HnAthPgcOyWo0i8EShjs9/i2luWJZ5+tYiAJ9ZkQ6zAe9f1kM8e7kQDq+twj0Qt2
+u6krrgy/19HmB64fGgjcu3cYXePFmGFQT4qoKIh/OQKBgQD9qi7xYI/JwY+ltD23
+0FyA4c5U5yEA14+svLMnBmnk8hgt8+icdpKjr0Ox9zsR1WkL0lothlTHBTLtLtJ1
+1mGPmW2d9d0ZQM+lR5Otg9UpTRqJezfKddu6loqubL0EhtHbD5+FHPIycgjaLAjs
+2YhIU5IvIN3qh+OYcsjCrydxhQKBgQDlYjPc5ghxvdaKQX5hRYLRcsUk1N7Hl+WM
+VSOZ/AVFFoNe/HoZtqw4tedkdM5T42ewH6yT5LQFlJRxAyGrL5uU0hoIqS/LCUq5
+NhQkmquARbFXXfYGgndHu1xfLzkwPqXMXDSH7q8zA0LA1maUgseAoDSX5D5tTn9h
+xTpqhORgrwKBgQDX3GzaJ4v06uys3DbxJzSw0HdfNNiW+Nlg66ug+ApBM+tzn25B
+R33+IPWAip0PzgX4c2cd+oRGYJw3znJ2qJqZMr1fgIxIIykQw1pefCN3ZA/DEsIl
+XipAHD+jsxEeuwP2YNMk2b8ZQoVZ88McmvkoY0WxKUzvefgqEPPbCGaOaQKBgFPH
+Cioj2fGw5CqawQ3F1YGp6VcKaFN9ptkaP2Z+JW6WSmTm0bGShlQwG9MU1kbNR5GL
+//wEC7v+CDk+a42aVbiFA/0lzc7aFfCPT8wOsZSn352JM9Is1GPeil45YSm9t9Br
+3MPI6TQ4fKjxpYWYPkU8Pfk745EImn2bCzrcTo0BAoGBAO9yl6frCE7NxsK3EydG
+bVoIK6i0Agz2cWVhDCqX8unBYrnGGb7kv6LALU/pJVqh+m9aAUK8HUWahccuzIBG
+llN4dpzgFXFKoRtH+hlPGZVCIFPiVpI3BvTzmWrkQ1P6jMjBprloTGu8I7r2h+fc
+wqW8d69hkGKmKYxUSJlAiL5B
+-----END PRIVATE KEY-----
+)";
+
 /// @brief testutil::KEY, encrypted with the password "secret".
 const std::string KEY_ENCRYPTED = R"(-----BEGIN ENCRYPTED PRIVATE KEY-----
 MIHsMFcGCSqGSIb3DQEFDTBKMCkGCSqGSIb3DQEFDDAcBAh6l9s/jp0Z5gICCAAw
@@ -159,14 +255,36 @@ TEST(CertificateTest, NonTextValuesMatchCore) {
     );
 }
 
-/// @brief it should print a name value that Go refuses as its bytes when they are
-/// UTF-8, and leave it out when they are not.
+/// @brief it should leave out a string value that is not UTF-8, also for an attribute
+/// type that Go does not name.
+TEST(CertificateTest, UnnamedValueNotUtf8LeftOut) {
+    auto der = ASSERT_NIL_P(Certificate::parse(CERT_VALUES)).der();
+    for (auto at = der.find("ia5"); at != std::string::npos; at = der.find("ia5", at))
+        der[at + 2] = static_cast<char>(0xFF);
+    ASSERT_EQ(
+        ASSERT_NIL_P(Certificate::parse(der)).subject(),
+        "CN=values,1.2.3.5=#1c0400000041,1.2.3.4=#03020780"
+    );
+}
+
+/// @brief it should read a certificate whose names Go refuses as the Core reads it:
+/// a value keeps its bytes when they are UTF-8, and is left out when they are not.
 TEST(CertificateTest, NamesGoRefuses) {
     const auto plc = ASSERT_NIL_P(Certificate::parse(CERT_PLC));
     ASSERT_EQ(plc.subject(), "CN=PLC_01");
     ASSERT_EQ(plc.issuer(), "CN=PLC_01");
-    ASSERT_EQ(ASSERT_NIL_P(Certificate::parse(CERT_BAD_UTF8)).subject(), "CN=badutf8");
-    ASSERT_EQ(ASSERT_NIL_P(Certificate::parse(CERT_BAD_BMP)).subject(), "CN=badbmp");
+    for (const auto &[pem, name]: {
+             std::pair{CERT_BAD_UTF8, "CN=badutf8"},
+             std::pair{CERT_BAD_BMP, "CN=badbmp"},
+         }) {
+        const auto cert = ASSERT_NIL_P(Certificate::parse(pem));
+        ASSERT_EQ(cert.subject(), name);
+        ASSERT_EQ(cert.issuer(), name);
+        ASSERT_EQ(cert.not_before(), telem::Timestamp(1767225600000000000));
+        ASSERT_EQ(cert.not_after(), telem::Timestamp(1798761600000000000));
+        ASSERT_EQ(cert.key_bits(), 256);
+        ASSERT_EQ(cert.pem(), pem);
+    }
 }
 
 /// @brief it should clamp the validity period to the range of a Timestamp, as the
@@ -290,6 +408,48 @@ TEST(CertificateTest, ParseRejectsGarbage) {
         ),
         INVALID
     );
+    ASSERT_OCCURRED_AS_P(
+        Certificate::parse(
+            "-----BEGIN CERTIFICATE-----\n!!!!\n-----END CERTIFICATE-----\n"
+        ),
+        INVALID
+    );
+}
+
+/// @brief it should read a NumericString name as Go does.
+TEST(CertificateTest, NumericStringName) {
+    const auto cert = ASSERT_NIL_P(Certificate::parse(CERT_NUMERIC));
+    ASSERT_EQ(cert.subject(), "SERIALNUMBER=42 7,CN=numeric,1.2.3.8=123");
+}
+
+/// @brief it should read a certificate renamed to a PrintableString that Go refuses,
+/// and match its key.
+TEST(CertificateTest, PrintableNamedMatchesKey) {
+    const auto cert = ASSERT_NIL_P(
+        Certificate::parse(
+            testutil::create_printable_named(CERT_RSA, KEY_RSA, "PLC_01")
+        )
+    );
+    ASSERT_EQ(cert.subject(), "CN=PLC_01");
+    ASSERT_EQ(cert.key_bits(), 2048);
+    ASSERT_NIL(cert.check_key(KEY_RSA));
+}
+
+/// @brief it should read a certificate that OpenSSL refuses as the Core does, and
+/// match its key.
+TEST(CertificateTest, RefusedCertificateMatchesKey) {
+    const auto original = ASSERT_NIL_P(Certificate::parse(CERT_RSA));
+    const auto cert = ASSERT_NIL_P(
+        Certificate::parse(testutil::create_invalid_utf8_named(CERT_RSA, KEY_RSA))
+    );
+    ASSERT_EQ(cert.subject(), "");
+    ASSERT_EQ(cert.issuer(), "");
+    ASSERT_EQ(cert.uri(), "");
+    ASSERT_EQ(cert.key_bits(), 2048);
+    ASSERT_EQ(cert.not_before(), original.not_before());
+    ASSERT_EQ(cert.not_after(), original.not_after());
+    ASSERT_NIL(cert.check_key(KEY_RSA));
+    ASSERT_OCCURRED_AS(cert.check_key(KEY_RSA_OTHER), KEY_INVALID);
 }
 
 /// @brief it should report the validity period.
@@ -306,6 +466,32 @@ TEST(CertificateTest, ValidAt) {
 TEST(CertificateTest, CheckKeyMatches) {
     const auto cert = ASSERT_NIL_P(Certificate::parse(testutil::CERTIFICATE));
     ASSERT_NIL(cert.check_key(testutil::KEY));
+}
+
+/// @brief it should skip the PEM blocks before the private key, such as the
+/// certificate or EC PARAMETERS, as the Core does.
+TEST(CertificateTest, CheckKeyAfterOtherBlocks) {
+    const auto cert = ASSERT_NIL_P(Certificate::parse(testutil::CERTIFICATE));
+    ASSERT_NIL(cert.check_key(testutil::CERTIFICATE + testutil::KEY));
+    ASSERT_NIL(cert.check_key(
+        "-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n"
+        "-----END EC PARAMETERS-----\n" +
+        testutil::KEY
+    ));
+}
+
+/// @brief it should reject a key when the certificate holds no DER, or the key block
+/// has no footer.
+TEST(CertificateTest, CheckKeyMalformed) {
+    ASSERT_OCCURRED_AS(Certificate().check_key(testutil::KEY), KEY_INVALID);
+    const auto cert = ASSERT_NIL_P(Certificate::parse(testutil::CERTIFICATE));
+    const auto err = cert.check_key(
+        "-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n"
+        "-----END EC PARAMETERS-----\n-----BEGIN PRIVATE KEY-----\nAAAA\n"
+    );
+    ASSERT_MATCHES(err, KEY_INVALID);
+    ASSERT_TRUE(err.data().starts_with("Failed to parse the private key: "))
+        << err.data();
 }
 
 /// @brief it should reject the private key of another certificate.

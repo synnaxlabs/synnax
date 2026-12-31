@@ -21,7 +21,9 @@ from x.strings import random_name
 def _create_environment(
     client: sy.Synnax, rack: sy.Rack
 ) -> sy.sift.environment.Environment:
-    api_key = client.secrets.create(name="Sift API key", value="key").key
+    api_key = client.secrets.create(
+        name=f"Sift API key {random_name()}", value="key"
+    ).key
     return client.sift.environments.create(
         sy.sift.environment.Environment(
             rack=rack.key,
@@ -36,7 +38,7 @@ def _create_environment(
 @pytest.fixture
 def sift_environment(client: sy.Synnax) -> sy.sift.environment.Environment:
     """A Sift environment on the rack of the Core, at an unreachable address."""
-    rack = client.racks.retrieve(embedded=True, integrations=sy.sift.INTEGRATION)[0]
+    rack = client.racks.retrieve_embedded(sy.sift.INTEGRATION)
     return _create_environment(client, rack)
 
 
@@ -56,7 +58,7 @@ class TestSiftStreamTask:
     def test_parse_internal(self) -> None:
         """Should parse the config of a stored task."""
         internal = sy.Task(
-            name="stream",
+            name=f"stream {random_name()}",
             type=sy.sift.StreamTask.TYPE,
             config={"device": str(self.KEY), "asset": "Stand 1", "channels": [3]},
         )
@@ -84,17 +86,16 @@ class TestSiftUpload:
         self,
         client: sy.Synnax,
         sift_environment: sy.sift.environment.Environment,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
     ) -> None:
         """Should send the time range to the Core, which rejects a future one."""
-        _, data = indexed_pair
         start = sy.Timestamp.now() + sy.TimeSpan.HOUR
         with pytest.raises(RuntimeError, match="starts in the future"):
             sy.sift.upload(
                 client.tasks,
                 sift_environment,
                 asset="Stand 1",
-                channels=[data.key],
+                channels=[stored_channel.key],
                 time_range=sy.TimeRange(start, start + sy.TimeSpan.SECOND),
             )
 
@@ -102,10 +103,9 @@ class TestSiftUpload:
         self,
         client: sy.Synnax,
         sift_environment: sy.sift.environment.Environment,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
     ) -> None:
         """Should upload a range, and name the status after it."""
-        _, data = indexed_pair
         end = sy.Timestamp.now() - sy.TimeSpan.SECOND
         rng = client.ranges.create(
             name=random_name(),
@@ -115,7 +115,7 @@ class TestSiftUpload:
             client.tasks,
             sift_environment,
             asset="Stand 1",
-            channels=[data.key],
+            channels=[stored_channel.key],
             range_key=rng.key,
         )
         stat = client.statuses.retrieve(key=key)
@@ -142,22 +142,45 @@ class TestSiftUpload:
         self,
         client: sy.Synnax,
         sift_environment: sy.sift.environment.Environment,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
     ) -> None:
         """Should return the key of the status that reports the upload."""
-        _, data = indexed_pair
         end = sy.Timestamp.now() - sy.TimeSpan.SECOND
         key = sy.sift.upload(
             client.tasks,
             sift_environment,
             asset="Stand 1",
-            channels=[data.key],
+            channels=[stored_channel.key],
             time_range=sy.TimeRange(end - sy.TimeSpan.SECOND, end),
         )
         assert key.startswith("sift_upload:")
         stat = client.statuses.retrieve(key=key)
         assert stat.name == "Stand 1"
         assert sy.sift.UploadDetails.model_validate(stat.details).positions == []
+        client.statuses.delete(key)
+
+    @pytest.mark.parametrize("form", ["tuple", "mapping"])
+    def test_crude_time_range(
+        self,
+        client: sy.Synnax,
+        sift_environment: sy.sift.environment.Environment,
+        stored_channel: sy.Channel,
+        form: str,
+    ) -> None:
+        """Should upload a time range given as a tuple or a mapping."""
+        end = sy.Timestamp.now() - sy.TimeSpan.SECOND
+        start = end - sy.TimeSpan.SECOND
+        tr: sy.telem.CrudeTimeRange = (
+            (start, end) if form == "tuple" else {"start": start, "end": end}
+        )
+        key = sy.sift.upload(
+            client.tasks,
+            sift_environment,
+            asset="Stand 1",
+            channels=[stored_channel.key],
+            time_range=tr,
+        )
+        assert key.startswith("sift_upload:")
         client.statuses.delete(key)
 
 

@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { group } from "@/group";
 import { createOf, reduceAll } from "@/labjack/device/actions";
 import {
   type Action,
@@ -37,6 +36,7 @@ import {
   serverComputed,
 } from "@/labjack/device/where.gen";
 import { statused } from "@/statused";
+import { task } from "@/task";
 import type { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_labjack_device_set";
@@ -49,7 +49,7 @@ const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
-export interface ClientConfig extends statused.Config {}
+export interface ClientConfig extends statused.Config, task.RefitConfig {}
 
 /**
  * Client creates, retrieves, updates, and deletes LabJack devices.
@@ -57,7 +57,7 @@ export interface ClientConfig extends statused.Config {}
  * create gives each new device a pending status. It throws a ValidationError if a
  * device is invalid, its key exists, or its rack does not exist.
  */
-export class Client extends statused.Client<
+export class Client extends statused.GroupedClient<
   typeof schemas.multiZ,
   Stored,
   Status,
@@ -65,15 +65,7 @@ export class Client extends statused.Client<
   New,
   "devices"
 > {
-  /**
-   * Builds requests that move devices between groups. The group must sit under the rack
-   * of each one.
-   */
-  readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
-    (key, acts) => this.dispatchRequest(key, acts),
-  );
-  /** Moves records into a group, or out of their group when the group is null. */
-  readonly setGroup: group.SetGroup<Key>;
+  private readonly config: ClientConfig;
 
   constructor(cfg: ClientConfig) {
     super(cfg, schemas, {
@@ -93,7 +85,7 @@ export class Client extends statused.Client<
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
-    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
+    this.config = cfg;
   }
 
   /**
@@ -103,5 +95,39 @@ export class Client extends statused.Client<
    */
   async rename(key: Key, name: string): Promise<void> {
     await this.dispatch(key, set({ path: ["name"], value: name }));
+  }
+
+  /**
+   * Gives the device the hardware of another device, such as the unit that takes the
+   * place of a broken one, then deletes the other device. The device keeps its name,
+   * tasks, and channels. Start its tasks again to use the new hardware.
+   *
+   * The new device can be another model. A channel that the model has a port for stays
+   * at its port. Give each other channel an entry in `ports`: a port, or none to switch
+   * it off. A dry run lists these channels in `unfit`.
+   * @returns what changed in the tasks of the device. It is empty when the devices have
+   * the same model.
+   * @throws {NotFoundError} if either device or a channel does not exist.
+   * @throws {PathError} if the devices differ in rack, or a channel that does not fit
+   * is not in `ports`.
+   * @throws {ValidationError} if a task uses the replacement.
+   */
+  async replace(
+    key: Key,
+    replacement: Key,
+    options: task.RefitOptions = {},
+  ): Promise<task.Refit> {
+    const res = await task.sendRefit(
+      this.config.unary,
+      this.config,
+      "/labjack/device/replace",
+      key,
+      replacement,
+      options,
+    );
+    if (options.dryRun === true) return res;
+    await this.cacheReplaced(key, replacement);
+    if (task.changedTask(res)) await this.config.refreshTasks(resourceID(key));
+    return res;
   }
 }

@@ -26,7 +26,7 @@ import {
 import { type Language, registerLanguage } from "@/code/language";
 import { useLanguageServer } from "@/code/lsp";
 import { resolveKeybindings, usePageKeys } from "@/code/pageKeys";
-import { useTheme } from "@/code/theme";
+import { setTheme, useTheme } from "@/code/theme";
 import { Synnax } from "@/synnax";
 
 export type * as Monaco from "@codingame/monaco-vscode-editor-api";
@@ -169,7 +169,7 @@ interface ContextValue {
 }
 
 // One rejected promise, not one per call: use() re-renders on an uncached promise, so a
-// fresh rejection each time livelocks the boundary instead of settling it.
+// fresh rejection each time renders the boundary forever instead of settling it.
 const NOT_MOUNTED: Promise<Monaco> = Promise.reject(
   new Error("Code.Provider is not mounted"),
 );
@@ -351,10 +351,10 @@ export const useColorized = (code: string, language: string): string | undefined
   useAsyncEffect(
     async (signal) => {
       const monaco = await preload();
-      // Monaco keeps one theme for every editor and colored block.
-      monaco.editor.setTheme(theme);
+      await setTheme(theme);
       const colored = await monaco.editor.colorize(code, language, {});
-      if (!signal.aborted) setHTML(colored);
+      // Monaco writes each space as a no-break space, which keeps a line from wrapping.
+      if (!signal.aborted) setHTML(colored.replaceAll("\u00a0", " "));
     },
     [preload, code, language, theme],
   );

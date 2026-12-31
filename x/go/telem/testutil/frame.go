@@ -38,3 +38,22 @@ func SeriesAt(fr frame, i int) telem.Series {
 	}
 	panic("index out of range")
 }
+
+// TimeRangeOf returns the range from the start of the first series of m to the end of
+// the last one. It is zero when m is empty.
+func TimeRangeOf(m telem.MultiSeries) telem.TimeRange {
+	if len(m.Series) == 0 {
+		return telem.TimeRange{}
+	}
+	return m.Series[0].TimeRange.Start.
+		Range(m.Series[len(m.Series)-1].TimeRange.End)
+}
+
+// DataOf returns the data of each series of m, one after the other.
+func DataOf(m telem.MultiSeries) []byte {
+	var data []byte
+	for _, s := range m.Series {
+		data = append(data, s.Data...)
+	}
+	return data
+}

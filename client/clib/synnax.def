@@ -39,7 +39,9 @@ EXPORTS
     synnax_writer_options_set_err_on_unauthorized
     synnax_writer_options_set_auto_commit
     synnax_writer_options_set_auto_index_persist_interval
-    synnax_writer_options_set_auto_index
+    synnax_writer_options_set_time_groups
+    synnax_writer_options_set_time_of
+    synnax_writer_options_set_arrival_timed
     synnax_writer_open
     synnax_writer_write
     synnax_writer_write_strings

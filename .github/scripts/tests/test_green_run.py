@@ -8,14 +8,13 @@
 #  included in the file licenses/APL.txt.
 
 import json
-import os
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import write_stubs
+from scripts_common import read_lines, stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "green_run.sh"
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "green_run"
@@ -130,24 +129,19 @@ class GitHub:
         output = self.tmp_path / "output"
         result = subprocess.run(
             [str(SCRIPT), sha],
-            env={
-                **os.environ,
-                "PATH": f"{bin_dir}:{os.environ['PATH']}",
-                "GITHUB_REPOSITORY": REPO,
-                "GITHUB_OUTPUT": str(output),
-                "GH_API_RETRY_DELAY": "0",
-                "LOG": str(log),
-                "STATE": str(state),
-            },
+            env=stub_env(
+                bin_dir,
+                GITHUB_REPOSITORY=REPO,
+                GITHUB_OUTPUT=str(output),
+                GH_API_RETRY_DELAY="0",
+                LOG=str(log),
+                STATE=str(state),
+            ),
             capture_output=True,
             text=True,
         )
-        outputs = {}
-        if output.exists():
-            outputs = dict(
-                line.split("=", 1) for line in output.read_text().splitlines()
-            )
-        calls = log.read_text().splitlines() if log.exists() else []
+        outputs = dict(line.split("=", 1) for line in read_lines(output))
+        calls = read_lines(log)
         return Result(result.returncode, result.stdout, result.stderr, outputs, calls)
 
 

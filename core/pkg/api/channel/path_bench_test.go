@@ -13,19 +13,16 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
@@ -34,23 +31,9 @@ import (
 // BenchmarkPathFill measures a retrieve of a page of 100 channels in 10 folders two
 // levels down, with and without include_path.
 func BenchmarkPathFill(b *testing.B) {
-	gomega.RegisterTestingT(b)
-	ctx := b.Context()
-	node := disttestutil.OpenNode(ctx)
-	layer, err := svclayer.Open(ctx, node)
-	if err != nil {
-		b.Fatalf("failed to open the layer: %v", err)
-	}
-	defer func() {
-		if err := layer.Close(b.Context()); err != nil {
-			b.Errorf("failed to close the layer: %v", err)
-		}
-		if err := node.Close(); err != nil {
-			b.Errorf("failed to close the node: %v", err)
-		}
-	}()
-	retrieve := benchRetrieve(b, node.DB, layer)
-	subject, keys := createPathChannels(b, node.DB, layer)
+	db, layer := openBenchLayer(b)
+	retrieve := benchRetrieve(b, db, layer)
+	subject, keys := createPathChannels(b, db, layer)
 	run := func(b *testing.B, path bool) {
 		b.Helper()
 		b.ReportAllocs()

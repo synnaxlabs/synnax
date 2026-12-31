@@ -15,4 +15,3 @@ export * from "@/vis/staleness/Fields";
 export * from "@/vis/staleness/Provider";
 
 export const DEFAULT_TIMEOUT = staleness.DEFAULT_TIMEOUT;
-export const resolveColor = staleness.resolveColor;

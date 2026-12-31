@@ -42,13 +42,7 @@ func AddImport(root *symbol.Symbol, module string) []protocol.TextEdit {
 	}
 	block.WriteString(")\n")
 	// Each later statement is deleted on its own, so the comments between them stay.
-	edits := []protocol.TextEdit{{
-		Range: protocol.Range{
-			Start: diagnostics.TokenStart(stmts[0].GetStart()),
-			End:   diagnostics.TokenEnd(stmts[0].GetStop()),
-		},
-		NewText: block.String(),
-	}}
+	edits := []protocol.TextEdit{Replace(stmts[0], block.String())}
 	for _, stmt := range stmts[1:] {
 		edits = append(edits, RemoveStatement(stmt))
 	}

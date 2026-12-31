@@ -11,6 +11,7 @@ package status_test
 
 import (
 	"encoding/json/v2"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -27,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -301,7 +303,7 @@ var _ = Describe("Service.Set access", func() {
 	}
 	createLabel := func(ctx SpecContext) label.Label {
 		GinkgoHelper()
-		l := label.Label{Name: "label", Color: labelColor}
+		l := label.Label{Name: uuid.New().String(), Color: labelColor}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return labelSvc.NewWriter(tx).Create(ctx, &l)
 		})).To(Succeed())
@@ -424,7 +426,7 @@ func createRack(ctx SpecContext) resource.ID {
 
 func createTask(ctx SpecContext) resource.ID {
 	GinkgoHelper()
-	t := task.Task{Key: uuid.New(), Name: "task"}
+	t := task.Task{Key: uuid.New(), Name: uuid.New().String()}
 	Expect(tasks.NewCreate().Entry(&t).Exec(ctx, db)).To(Succeed())
 	return t.ResourceID()
 }
@@ -534,6 +536,108 @@ var _ = Describe("Service.SetByKeyOrName", func() {
 				Expect(res.MultipleMatches).To(BeTrue())
 			},
 		)
+	})
+
+	Describe("names", func() {
+		var (
+			name string
+			// keys are the keys of two statuses named name, in key order.
+			keys []string
+			u    user.User
+		)
+		messageOf := func(ctx SpecContext, key string) string {
+			GinkgoHelper()
+			var s status.Status[any]
+			Expect(statusSvc.NewRetrieve[any]().
+				Where(status.MatchKeys[any](key)).
+				Entry(&s).
+				Exec(ctx, db)).To(Succeed())
+			return s.Message
+		}
+		set := func(ctx SpecContext) (apistatus.SetByKeyOrNameResponse, error) {
+			return setByKeyOrName(
+				AuthedCtx(ctx, u),
+				apistatus.SetByKeyOrNameRequest{
+					KeyOrName: name,
+					Message:   "updated",
+					Variant:   status.VariantWarning,
+				},
+			)
+		}
+		BeforeEach(func(ctx SpecContext) {
+			u = freshUser(ctx)
+			name = "api_names_" + uuid.New().String()
+			keys = []string{uuid.New().String(), uuid.New().String()}
+			slices.Sort(keys)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return statusSvc.NewWriter(tx).SetMany(ctx, &[]status.Status[any]{
+					{
+						Key: keys[0], Name: name, Message: "first",
+						Variant: status.VariantInfo, Time: telem.Now(),
+					},
+					{
+						Key: keys[1], Name: name, Message: "second",
+						Variant: status.VariantInfo, Time: telem.Now(),
+					},
+				})
+			})).To(Succeed())
+		})
+
+		It("Should update the status that the subject can retrieve", func(
+			ctx SpecContext,
+		) {
+			grantOn(ctx, u.ResourceID(),
+				[]access.Action{access.ActionRetrieve, access.ActionUpdate},
+				status.ResourceID(keys[1]))
+			Expect(set(ctx)).To(Equal(apistatus.SetByKeyOrNameResponse{Key: keys[1]}))
+			Expect(messageOf(ctx, keys[0])).To(Equal("first"))
+			Expect(messageOf(ctx, keys[1])).To(Equal("updated"))
+		})
+
+		It("Should update a status that the subject can only update", func(
+			ctx SpecContext,
+		) {
+			grantOn(ctx, u.ResourceID(),
+				[]access.Action{access.ActionUpdate},
+				status.ResourceID(keys[1]))
+			Expect(set(ctx)).To(Equal(apistatus.SetByKeyOrNameResponse{Key: keys[1]}))
+		})
+
+		It(
+			"Should deny a set that matches only statuses the subject cannot retrieve",
+			func(ctx SpecContext) {
+				grantOn(ctx, u.ResourceID(),
+					[]access.Action{access.ActionCreate},
+					statusTypeOnly)
+				Expect(set(ctx)).Error().To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					Not(MatchError(ContainSubstring(keys[0]))),
+					Not(MatchError(ContainSubstring(keys[1]))),
+				))
+				Expect(messageOf(ctx, keys[0])).To(Equal("first"))
+				Expect(messageOf(ctx, keys[1])).To(Equal("second"))
+			},
+		)
+
+		It("Should create one status for a subject that can only create", func(
+			ctx SpecContext,
+		) {
+			grantOn(ctx, u.ResourceID(),
+				[]access.Action{access.ActionCreate},
+				statusTypeOnly)
+			name = "api_names_" + uuid.New().String()
+			res := MustSucceed(set(ctx))
+			Expect(set(ctx)).Error().To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				Not(MatchError(ContainSubstring(res.Key))),
+			))
+			var found []status.Status[any]
+			Expect(statusSvc.NewRetrieve[any]().
+				Where(status.MatchNames[any](name)).
+				Entries(&found).
+				Exec(ctx, db)).To(Succeed())
+			Expect(found).To(ConsistOf(HaveField("Key", res.Key)))
+		})
 	})
 
 	Describe("time", func() {
@@ -789,6 +893,99 @@ var _ = Describe("Service.Retrieve", func() {
 			))
 			Expect(res.Statuses).To(HaveExactElements(HaveField("Key", s.Key)))
 		},
+	)
+
+	It("Should page the statuses in order of time", func(ctx SpecContext) {
+		newer := createStatus(ctx, "newer")
+		older := createStatus(ctx, "older")
+		newer.Time, older.Time = 20, 10
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := statusSvc.NewWriter(tx)
+			return errors.Join(w.Set(ctx, &newer), w.Set(ctx, &older))
+		})).To(Succeed())
+		req := apistatus.RetrieveRequest{
+			Where: &status.Where{Key: &filter.Set[status.Key]{
+				In: []status.Key{older.Key, newer.Key},
+			}},
+			Order: &apistatus.Order{Field: apistatus.OrderFieldTime, Descending: true},
+			Limit: new(uint32(1)),
+		}
+		first := MustSucceed(retrieve(AuthedCtx(ctx, author), req))
+		Expect(first.Statuses).To(HaveExactElements(HaveField("Key", newer.Key)))
+		req.After = &apistatus.Cursor{
+			Key: newer.Key, Time: &first.Statuses[0].Time,
+		}
+		Expect(MustSucceed(retrieve(AuthedCtx(ctx, author), req)).Statuses).
+			To(HaveExactElements(HaveField("Key", older.Key)))
+	})
+
+	It("Should refuse to resume an order by time from a cursor with no time", func(
+		ctx SpecContext,
+	) {
+		Expect(retrieve(AuthedCtx(ctx, author), apistatus.RetrieveRequest{
+			Order: &apistatus.Order{Field: apistatus.OrderFieldTime},
+			After: &apistatus.Cursor{Key: uuid.New().String()},
+		})).Error().To(MatchError(
+			"after.time: is required to resume an order by time: validation error",
+		))
+	})
+
+	It("Should page the statuses in order of variant, then name", func(
+		ctx SpecContext,
+	) {
+		names := []string{"b", "A", "c"}
+		statuses := make([]status.Status[any], len(names))
+		keys := make([]status.Key, len(names))
+		for i, name := range names {
+			statuses[i] = createStatus(ctx, name)
+			statuses[i].Name = name
+			statuses[i].Variant = status.VariantSuccess
+			keys[i] = statuses[i].Key
+		}
+		statuses[2].Variant = status.VariantError
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return statusSvc.NewWriter(tx).SetMany(ctx, &statuses)
+		})).To(Succeed())
+		req := apistatus.RetrieveRequest{
+			Where: &status.Where{Key: &filter.Set[status.Key]{In: keys}},
+			Order: &apistatus.Order{Field: apistatus.OrderFieldVariant},
+			Limit: new(uint32(2)),
+		}
+		first := MustSucceed(retrieve(AuthedCtx(ctx, author), req)).Statuses
+		Expect(first).To(HaveExactElements(
+			HaveField("Key", keys[2]), HaveField("Key", keys[1]),
+		))
+		req.After = &apistatus.Cursor{
+			Key: first[1].Key, Variant: &first[1].Variant, Name: &first[1].Name,
+		}
+		Expect(MustSucceed(retrieve(AuthedCtx(ctx, author), req)).Statuses).
+			To(HaveExactElements(HaveField("Key", keys[0])))
+	})
+
+	DescribeTable("Should refuse to resume an order by variant",
+		func(ctx SpecContext, after apistatus.Cursor, message string) {
+			after.Key = uuid.New().String()
+			Expect(retrieve(AuthedCtx(ctx, author), apistatus.RetrieveRequest{
+				Order: &apistatus.Order{Field: apistatus.OrderFieldVariant},
+				After: &after,
+			})).Error().To(MatchError(message))
+		},
+		Entry(
+			"from a cursor with no variant",
+			apistatus.Cursor{Name: new("a")},
+			"after.variant: is required to resume an order by variant: "+
+				"validation error",
+		),
+		Entry(
+			"from a cursor with no name",
+			apistatus.Cursor{Variant: new(status.VariantInfo)},
+			"after.name: is required to resume an order by variant: validation error",
+		),
+		Entry(
+			"from a cursor with a variant that does not exist",
+			apistatus.Cursor{Variant: new(status.Variant("bogus")), Name: new("a")},
+			"after.variant: invalid variant: bogus",
+		),
 	)
 
 	It("Should return a path error under where for an invalid where", func(

@@ -99,7 +99,7 @@ describe("createStore", () => {
     const store = await createStore({ enablePersistence: false });
     store.dispatch(Session.Core.select(REMOTE_KEY));
     store.dispatch(Session.Nav.showBottom({ windowKey: MAIN_WINDOW }));
-    expect(Session.Core.selectSelectedKey(store.getState())).toBe(REMOTE_KEY);
+    expect(store.getState().core.selected).toBe(REMOTE_KEY);
     expect(
       store.getState()[Session.Nav.SLICE_NAME].windows[MAIN_WINDOW]?.bottom.visible,
     ).toBe(true);
@@ -116,7 +116,7 @@ describe("createStore", () => {
         },
       }),
     });
-    expect(Session.Core.selectSelectedKey(store.getState())).toBe(REMOTE_KEY);
+    expect(store.getState().core.selected).toBe(REMOTE_KEY);
   });
 
   it("should hold the invite the address brought and never store it", async () => {
@@ -153,7 +153,7 @@ describe("createStore", () => {
       "Core selection not persisted yet",
     );
     const reloaded = await createStore();
-    expect(Session.Core.selectSelectedKey(reloaded.getState())).toBe(REMOTE_KEY);
+    expect(reloaded.getState().core.selected).toBe(REMOTE_KEY);
   });
 
   it("should keep the account link and analytics choice across launches", async () => {
@@ -237,7 +237,7 @@ describe("createStore", () => {
       expect(Session.Core.selectState(store.getState(), legacyKey)?.name).toBe(
         "Legacy",
       );
-      expect(Session.Core.selectSelectedKey(store.getState())).toBe(legacyKey);
+      expect(store.getState().core.selected).toBe(legacyKey);
     } finally {
       localStorage.removeItem("persisted-state.json:console-version");
       localStorage.removeItem("persisted-state.json:console-persisted-state.3");
@@ -483,12 +483,18 @@ describe("createStore", () => {
       }),
     );
     await enterAndEdit(store, REMOTE_KEY, CLUSTER_KEY);
-    expect((await clusterKeys(CLUSTER_KEY)).length).toBeGreaterThan(0);
+    const before = await clusterKeys(CLUSTER_KEY);
+    expect(before.length).toBeGreaterThan(0);
     store.dispatch(Session.Core.remove(REMOTE_KEY));
-    // The local Core reaches the same cluster, so its state outlives the removal.
-    await waitFor(async () =>
-      expect((await clusterKeys(CLUSTER_KEY)).length).toBeGreaterThan(0),
+    await waitForPersisted(
+      db,
+      (p) => p.core != null && p.core.cores[REMOTE_KEY] == null,
+      "the removal has not been persisted yet",
     );
+    // A purge queues behind the swap that saves the removal, so a flush waits for it.
+    await Session.Persist.flush(store.dispatch);
+    // The local Core reaches the same cluster, so its state outlives the removal.
+    expect(await clusterKeys(CLUSTER_KEY)).toEqual(before);
   });
 
   it("never writes transient haul state", async () => {
@@ -605,6 +611,6 @@ describe("reducer", () => {
         },
       }),
     );
-    expect(Session.Core.selectSelectedKey(next)).toBe(REMOTE_KEY);
+    expect(next.core.selected).toBe(REMOTE_KEY);
   });
 });

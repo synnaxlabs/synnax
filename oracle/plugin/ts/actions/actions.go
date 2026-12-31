@@ -18,7 +18,6 @@
 package actions
 
 import (
-	"bytes"
 	"strings"
 	"text/template"
 
@@ -128,11 +127,7 @@ func (p *Plugin) generateFile(
 	}
 	mgr.AddImport(paths.CalculateImport(outputPath, "client/ts/src/actions"), "actions")
 
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 // templateData's fields are read by fileTemplate, so they must stay exported.
@@ -165,9 +160,8 @@ type actionData struct {
 }
 
 var templateFuncs = template.FuncMap{
-	"camelCase":  casing.TypeCamel,
-	"pascalCase": casing.TypePascal,
-	"formatDoc":  doc.FormatTS,
+	"camelCase": casing.TypeCamel,
+	"formatDoc": doc.FormatTS,
 }
 
 var fileTemplate = template.Must(

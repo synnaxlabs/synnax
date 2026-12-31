@@ -21,9 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/confluence"
@@ -84,20 +82,11 @@ func (c *sendFailContext) Err() error {
 }
 
 var _ = Describe("Storage stream", func() {
-	// writeStamps writes the stamps 10 to 19 seconds to the index of keys.
+	// writeStamps writes the samples 10 to 19 to the channel of keys at their seconds.
 	writeStamps := func(ctx context.Context, dist testutil.Node, keys channel.Keys) {
 		GinkgoHelper()
-		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           keys,
-			Start:          10 * telem.SecondTS,
-			Sync:           new(true),
-			ControlSubject: testSubject,
-		}))
-		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17, 18, 19),
-		}))).To(BeTrue())
-		MustCommit(w)
-		Expect(w.Close()).To(Succeed())
+		values := []int64{10, 11, 12, 13, 14, 15, 16, 17, 18, 19}
+		writeClocked(ctx, dist, keys, secondStamps(values...), telem.NewSeries(values))
 	}
 	openStream := func(
 		ctx context.Context,
@@ -137,7 +126,7 @@ var _ = Describe("Storage stream", func() {
 				Expect(res.Ack).To(BeFalse())
 				break
 			}
-			lens = append(lens, SeriesAt(res.Frame, 0).Len())
+			lens = append(lens, res.Frame.Get(s.keys[0]).Len())
 			Eventually(responses.Outlet()).Should(Receive(&res))
 			Expect(res.Variant).To(Equal(iterator.ResponseVariantAck))
 			Expect(res.Ack).To(BeTrue())
@@ -241,40 +230,36 @@ var _ = Describe("Storage stream read failures", func() {
 		}
 		dir := GinkgoT().TempDir()
 		layer := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname: dir,
-			Version: "0.0.0",
+			Dirname:   dir,
+			Version:   "0.0.0",
+			ClockKeys: newClockKeys,
 		}))
+		layer.TS.SetRecordedClocks(nil)
 		stop := GoRun(GinkgoT().Context(), layer.Run)
 		DeferCleanup(
 			func(ctx SpecContext) { Expect(errors.Join(stop(), layer.Close(ctx))).To(Succeed()) },
 		)
 		dist = testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer})
-		idx := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
-			Name:     "time",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		}}))[0]
 		data := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{
-			{Name: "good", LocalIndex: idx.LocalKey, DataType: telem.Int64T},
-			{Name: "bad", LocalIndex: idx.LocalKey, DataType: telem.Int64T},
+			{Name: "good", DataType: telem.Int64T},
+			{Name: "bad", DataType: telem.Int64T},
 		}))
 		good, bad = data[0].Key(), data[1].Key()
-		keys := channel.Keys{idx.Key(), good, bad}
-		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           keys,
-			Start:          10 * telem.SecondTS,
-			Sync:           new(true),
-			ControlSubject: testSubject,
-		}))
-		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+		writeClocked(
+			ctx,
+			dist,
+			channel.Keys{good, bad},
 			telem.NewSeriesSecondsTSV(10, 11, 12),
 			telem.NewSeriesV[int64](1, 2, 3),
 			telem.NewSeriesV[int64](4, 5, 6),
-		}))).To(BeTrue())
-		MustCommit(w)
-		Expect(w.Close()).To(Succeed())
-		Expect(os.Remove(filepath.Join(dir, "cesium", bad.String(), "1.domain"))).
-			To(Succeed())
+		)
+		segments := MustSucceed(filepath.Glob(
+			filepath.Join(dir, "cesium", bad.String(), "*.seg"),
+		))
+		Expect(segments).ToNot(BeEmpty())
+		for _, segment := range segments {
+			Expect(os.Remove(segment)).To(Succeed())
+		}
 	})
 
 	DescribeTable("Should acknowledge a read where one channel fails, and send the "+
@@ -300,6 +285,8 @@ var _ = Describe("Storage stream read failures", func() {
 			Expect(res.Frame.Get(bad).Series).To(BeEmpty())
 			Expect(res.Frame.Get(good).Series).To(HaveLen(1))
 			Expect(res.Frame.Get(good).Series[0]).To(MatchSeriesDataV[int64](1, 2, 3))
+			Expect(timeOf(res.Frame, res.Frame.Get(good).Series[0])).
+				To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)))
 			Eventually(responses.Outlet()).Should(Receive(&res))
 			Expect(res.Variant).To(Equal(iterator.ResponseVariantAck))
 			Expect(res.Ack).To(BeTrue())

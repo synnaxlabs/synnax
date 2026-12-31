@@ -53,7 +53,9 @@ func (v DateTimeValue) String() string { return telem.TimeStamp(v).String() }
 // errValue is returned when a value cannot be sent as a data type.
 var errValue = errors.Wrap(validate.ErrValidation, "value does not fit the data type")
 
-func misfit(v Value, dt any) error { return errors.Wrapf(errValue, "%v as %s", v, dt) }
+func misfit(v Value, dt any) error {
+	return errors.Wrapf(errValue, "%v as %s", v, dt)
+}
 
 type numberKind uint8
 
@@ -162,7 +164,7 @@ func Compatible(ch telem.DataType, t DataType) bool {
 			telem.Float32T, telem.Float64T:
 			return true
 		case telem.TimestampT, telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT,
-			telem.BooleanT:
+			telem.BooleanT, telem.VideoT:
 			fallthrough
 		default:
 			return false
@@ -204,7 +206,7 @@ func ValueAt(series telem.Series, i int) (Value, error) {
 		return StringValue(series.At(i)), nil
 	case telem.TimestampT:
 		return DateTimeValue(series.ValueAt[telem.TimeStamp](i)), nil
-	case telem.UUIDT, telem.BytesT, telem.JSONT, telem.BooleanT:
+	case telem.UUIDT, telem.BytesT, telem.JSONT, telem.BooleanT, telem.VideoT:
 		fallthrough
 	default:
 		return nil, errors.Wrapf(
@@ -245,7 +247,7 @@ func AppendSample(dst []byte, dt telem.DataType, v Value) ([]byte, error) {
 		if ts, ok := v.(DateTimeValue); ok {
 			return telem.ByteOrder.AppendUint64(dst, uint64(ts)), nil
 		}
-	case telem.UUIDT, telem.BytesT, telem.JSONT, telem.BooleanT:
+	case telem.UUIDT, telem.BytesT, telem.JSONT, telem.BooleanT, telem.VideoT:
 	default:
 	}
 	return dst, misfit(v, dt)

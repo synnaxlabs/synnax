@@ -12,12 +12,15 @@ package versions_test
 import (
 	"context"
 	"encoding/json/v2"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/gorp/migrate"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/panel/versions"
@@ -251,6 +254,44 @@ var _ = Describe("Migrations", func() {
 		})
 	})
 
+	Describe("v0.62 panels", func() {
+		It("Should drop the group of a panel and keep its project", func() {
+			noop := func(context.Context, gorp.Tx, alamos.Instrumentation) error {
+				return nil
+			}
+			last := slices.IndexFunc(versions.Migrations, func(m gorp.Migration) bool {
+				return m.Key() == v5.NameMigration.Key()
+			})
+			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+				DB:        db,
+				Namespace: "Panel",
+				Migrations: lo.Map(
+					versions.Migrations[:last+1],
+					func(m gorp.Migration, _ int) gorp.Migration {
+						return migrate.New(m.Key(), noop)
+					},
+				),
+			})).To(Succeed())
+			proj, folder := uuid.New(), uuid.New()
+			stored := v5.Panel{
+				Key:     uuid.New(),
+				Name:    "Grouped",
+				Root:    v1.Node{Variant: v1.LeafNode{Tabs: []v1.Tab{}}},
+				Group:   &folder,
+				Project: &proj,
+			}
+			Expect(gorp.WrapWriter[v5.Key, *v5.Panel](db).Set(ctx, &stored)).
+				To(Succeed())
+			openTable()
+			Expect(retrieve(stored.Key)).To(Equal(versions.Panel{
+				Key:     stored.Key,
+				Name:    "Grouped",
+				Root:    v1.Node{Variant: v1.LeafNode{Tabs: []v1.Tab{}}},
+				Project: &proj,
+			}))
+		})
+	})
+
 	Describe("Composition", func() {
 		It("Should store each panel of a legacy layout at the latest version", func() {
 			lpKey := uuid.New().String()
@@ -312,6 +353,7 @@ var _ = Describe("Migrations", func() {
 			"v62_require_name",
 			"v63_color_ref",
 			"v63_strip_range_alias_tabs",
+			"v63_rename_arc_directory_tabs",
 		}))
 	})
 })

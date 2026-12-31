@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { mqtt, type Synnax, task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -29,6 +29,7 @@ import {
   awaitTextEditingElement,
   commitTextEdit,
   findDialogTriggerByText,
+  getInputItem,
   getLabeledInput,
   pickOption,
 } from "@/testutil";
@@ -45,12 +46,24 @@ const ZERO_DRAFT: task.New<MQTT.Task.EdgeSchemas> = {
 };
 
 const createDraft = async (client: Synnax, config: mqtt.EdgeConfig) =>
-  await client.tasks.create({ ...ZERO_DRAFT, config }, MQTT.Task.EDGE_SCHEMAS);
+  await client.tasks.create({ ...ZERO_DRAFT, config }, MQTT.Task.EDGE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const createTag = (
   key: string,
   overrides: Partial<MQTT.Task.EdgeTag> = {},
 ): MQTT.Task.EdgeTag => ({ ...mqtt.edgeTagZ.parse({}), key, ...overrides });
+
+const commandChannelOf = ({ command }: MQTT.Task.EdgeTag): number => {
+  if (command.type !== "channel") throw new Error(`command is ${command.type}`);
+  return command.channel;
+};
+
+const middle = (el: HTMLElement): number => {
+  const { top, height } = el.getBoundingClientRect();
+  return top + height / 2;
+};
 
 const createDataChannel = async (dataType: string = "float64") =>
   await client.channels.create({
@@ -116,6 +129,9 @@ describe("MQTT Edge form", () => {
     await screen.findByLabelText(/^Group/);
     expect(screen.getByLabelText(/^Edge node/)).toBeTruthy();
     expect(getLabeledInput("Authority").value).toBe("0");
+    within(getInputItem("Authority")).getByText(
+      "The control authority of the writes that commands make",
+    );
     expect(screen.getByRole("button", { name: "Auto start" })).toBeTruthy();
   });
 
@@ -128,7 +144,7 @@ describe("MQTT Edge form", () => {
     expect(screen.getByText("No command channel")).toBeTruthy();
     await waitFor(async () =>
       expect(await retrieveTags(draft.key)).toMatchObject([
-        { name: "", channel: 0, tagType: "double", commandChannel: 0 },
+        { name: "", channel: 0, tagType: "double", command: { type: "none" } },
       ]),
     );
   });
@@ -175,7 +191,12 @@ describe("MQTT Edge form", () => {
   it("should show the channel and the command channel of a tag", async () => {
     const ch = await createDataChannel();
     const cmd = await createDataChannel();
-    await renderEdge([createTag("t1", { channel: ch.key, commandChannel: cmd.key })]);
+    await renderEdge([
+      createTag("t1", {
+        channel: ch.key,
+        command: { type: "channel", channel: cmd.key },
+      }),
+    ]);
     await findDialogTriggerByText(ch.name);
     await screen.findByText(cmd.name);
     expect(screen.queryByText("No command channel")).toBeNull();
@@ -190,10 +211,36 @@ describe("MQTT Edge form", () => {
     await screen.findByText(cmdName);
     await waitFor(async () =>
       expect(await retrieveTags(draft.key)).toMatchObject([
-        { commandChannel: 0, commandChannelName: cmdName },
+        { command: { type: "create", name: cmdName } },
       ]),
     );
     expect(await client.channels.retrieve({ name: [cmdName] })).toEqual([]);
+  });
+
+  it("should take the commands of a tag from the channel that the user picks", async () => {
+    const ch = await createDataChannel();
+    const cmd = await newStoredChannel(client);
+    const { draft } = await renderEdge([
+      createTag("t1", {
+        name: "setpoint",
+        channel: ch.key,
+        command: { type: "create", name: "setpoint_cmd" },
+      }),
+    ]);
+    fireEvent.click(await screen.findByRole("button", { name: "Command channel" }));
+    await pickOption(cmd.name, "Search channels...");
+    await waitFor(async () =>
+      expect(await retrieveTags(draft.key)).toMatchObject([
+        { channel: ch.key, command: { type: "channel", channel: cmd.key } },
+      ]),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Command channel" }));
+    fireEvent.click(await screen.findByRole("option", { name: /Create channel/ }));
+    await waitFor(async () =>
+      expect(await retrieveTags(draft.key)).toMatchObject([
+        { channel: ch.key, command: { type: "create", name: "setpoint_cmd" } },
+      ]),
+    );
   });
 
   it("should mark a new command channel, unless its tag is disabled", async () => {
@@ -201,11 +248,15 @@ describe("MQTT Edge form", () => {
     const on = uniqueName("a_cmd");
     const off = uniqueName("b_cmd");
     await renderEdge([
-      createTag("t1", { name: "a", channel: ch.key, commandChannelName: on }),
+      createTag("t1", {
+        name: "a",
+        channel: ch.key,
+        command: { type: "create", name: on },
+      }),
       createTag("t2", {
         name: "b",
         channel: ch.key,
-        commandChannelName: off,
+        command: { type: "create", name: off },
         disabled: true,
       }),
     ]);
@@ -229,8 +280,7 @@ describe("MQTT Edge form", () => {
       ).toBe(true),
     );
     const [tag] = await retrieveTags(draft.key);
-    expect(tag.commandChannel).toBe(0);
-    expect(tag.commandChannelName).toBeUndefined();
+    expect(tag.command).toEqual({ type: "none" });
   });
 
   it("should remove the command channel of a tag without deleting it", async () => {
@@ -240,8 +290,7 @@ describe("MQTT Edge form", () => {
       createTag("t1", {
         name: "setpoint",
         channel: ch.key,
-        commandChannel: cmd.key,
-        commandChannelName: cmd.name,
+        command: { type: "channel", channel: cmd.key },
       }),
     ]);
     await screen.findByText(cmd.name);
@@ -251,8 +300,7 @@ describe("MQTT Edge form", () => {
     await screen.findByText("No command channel");
     await waitFor(async () => {
       const [tag] = await retrieveTags(draft.key);
-      expect(tag.commandChannel).toBe(0);
-      expect(tag.commandChannelName).toBeUndefined();
+      expect(tag.command).toEqual({ type: "none" });
     });
     expect((await client.channels.retrieve(cmd.key)).key).toBe(cmd.key);
   });
@@ -261,7 +309,11 @@ describe("MQTT Edge form", () => {
     const ch = await createDataChannel();
     const cmd = await createDataChannel();
     await renderEdge([
-      createTag("t1", { name: "setpoint", channel: ch.key, commandChannel: cmd.key }),
+      createTag("t1", {
+        name: "setpoint",
+        channel: ch.key,
+        command: { type: "channel", channel: cmd.key },
+      }),
     ]);
     await screen.findByText(cmd.name);
     await openTagMenu();
@@ -278,7 +330,13 @@ describe("MQTT Edge form", () => {
     const ch = await createDataChannel();
     const cmd = await createDataChannel();
     await renderEdge(
-      [createTag("t1", { name: "setpoint", channel: ch.key, commandChannel: cmd.key })],
+      [
+        createTag("t1", {
+          name: "setpoint",
+          channel: ch.key,
+          command: { type: "channel", channel: cmd.key },
+        }),
+      ],
       { as: await createChannelReadOnlyClient(client) },
     );
     await screen.findByText(cmd.name);
@@ -290,6 +348,24 @@ describe("MQTT Edge form", () => {
   });
 
   describe("deploying against a live Core", () => {
+    it("should keep the controls of a tag on the line of its name when it needs one", async () => {
+      const ch = await createDataChannel();
+      const { container } = await renderEdge([createTag("t1", { channel: ch.key })]);
+      const name = await screen.findByLabelText("Tag name");
+      const controls = [
+        await findDialogTriggerByText(ch.name),
+        await findDialogTriggerByText("Double"),
+        screen.getByText("No command channel"),
+        screen.getByLabelText("Enabled"),
+      ];
+      const offsets = (): number[] => controls.map((c) => middle(c) - middle(name));
+      const before = offsets();
+      before.forEach((offset) => expect(Math.abs(offset)).toBeLessThan(1));
+      await clickDeploy(container);
+      await screen.findByText("Name is required");
+      expect(offsets()).toEqual(before);
+    });
+
     it("should put the deploy errors on the fields they belong to", async () => {
       const dev = await createBroker(client);
       const config = { ...createEdgeConfig(dev.key, [createTag("t1")]), group: "a/b" };
@@ -314,7 +390,7 @@ describe("MQTT Edge form", () => {
       const tag = createTag("t1", {
         name: "setpoint",
         channel: ch.key,
-        commandChannel: cmd.key,
+        command: { type: "channel", channel: cmd.key },
         tagType: "float",
       });
       const { container, dev, draft } = await renderEdge([tag]);
@@ -341,7 +417,7 @@ describe("MQTT Edge form", () => {
           name: "setpoint",
           channel: ch.key,
           tagType: "float",
-          commandChannelName: cmdName,
+          command: { type: "create", name: cmdName },
         }),
       ]);
       const created = await deployAndAwaitTask(
@@ -350,10 +426,11 @@ describe("MQTT Edge form", () => {
         draft.key,
         MQTT.Task.EDGE_SCHEMAS,
       );
-      const cmd = await client.channels.retrieve(created.config.tags[0].commandChannel);
+      const cmd = await client.channels.retrieve(
+        commandChannelOf(created.config.tags[0]),
+      );
       expect(cmd.name).toBe(cmdName);
       expect(cmd.dataType.toString()).toBe("float32");
-      expect((await client.channels.retrieve(cmd.index)).name).toBe(`${cmdName}_time`);
     });
 
     it("should create a virtual command channel for a string tag", async () => {
@@ -363,7 +440,7 @@ describe("MQTT Edge form", () => {
           name: "mode",
           channel: ch.key,
           tagType: "string",
-          commandChannelName: uniqueName("mode_cmd"),
+          command: { type: "create", name: uniqueName("mode_cmd") },
         }),
       ]);
       const created = await deployAndAwaitTask(
@@ -372,7 +449,9 @@ describe("MQTT Edge form", () => {
         draft.key,
         MQTT.Task.EDGE_SCHEMAS,
       );
-      const cmd = await client.channels.retrieve(created.config.tags[0].commandChannel);
+      const cmd = await client.channels.retrieve(
+        commandChannelOf(created.config.tags[0]),
+      );
       expect(cmd.virtual).toBe(true);
       expect(cmd.dataType.toString()).toBe("string");
     });
@@ -384,12 +463,12 @@ describe("MQTT Edge form", () => {
         createTag("t1", {
           name: "a",
           channel: ch.key,
-          commandChannelName: uniqueName("a_cmd"),
+          command: { type: "create", name: uniqueName("a_cmd") },
         }),
         createTag("t2", {
           name: "b",
           channel: ch.key,
-          commandChannelName: disabledName,
+          command: { type: "create", name: disabledName },
           disabled: true,
         }),
       ]);
@@ -399,7 +478,10 @@ describe("MQTT Edge form", () => {
         draft.key,
         MQTT.Task.EDGE_SCHEMAS,
       );
-      expect(created.config.tags[1].commandChannel).toBe(0);
+      expect(created.config.tags[1].command).toEqual({
+        type: "create",
+        name: disabledName,
+      });
       expect(await client.channels.retrieve({ name: [disabledName] })).toEqual([]);
     });
 
@@ -409,12 +491,12 @@ describe("MQTT Edge form", () => {
       const tag = createTag("t1", {
         name: "a",
         channel: ch.key,
-        commandChannelName: cmdName,
+        command: { type: "create", name: cmdName },
       });
       const failing = createTag("t2", {
         name: "b",
         channel: ch.key,
-        commandChannelName: "bad name",
+        command: { type: "create", name: "bad.name" },
       });
       const first = await renderEdge([tag, failing]);
       await clickDeploy(first.container);
@@ -424,7 +506,10 @@ describe("MQTT Edge form", () => {
         ),
       );
       first.unmount();
-      const fixed = { ...failing, commandChannelName: uniqueName("b_cmd") };
+      const fixed: MQTT.Task.EdgeTag = {
+        ...failing,
+        command: { type: "create", name: uniqueName("b_cmd") },
+      };
       const config = createEdgeConfig(first.dev.key, [tag, fixed]);
       expect(
         await client.tasks.dispatch(
@@ -447,7 +532,7 @@ describe("MQTT Edge form", () => {
       );
       const named = await client.channels.retrieve({ name: [cmdName] });
       expect(named.map(({ key }) => key)).toEqual([
-        created.config.tags[0].commandChannel,
+        commandChannelOf(created.config.tags[0]),
       ]);
     });
   });

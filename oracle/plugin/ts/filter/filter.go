@@ -16,7 +16,7 @@
 package filter
 
 import (
-	"bytes"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -156,6 +156,8 @@ type orderData struct {
 	Access string
 	// Compare is the function that orders two sort values.
 	Compare string
+	// Then is the order of records with the same sort value, for an enum's order.
+	Then *orderData
 }
 
 type lineData struct {
@@ -191,11 +193,7 @@ func generateFile(
 	if err != nil {
 		return nil, errors.Wrapf(err, "filter %s", where.QualifiedName)
 	}
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 func buildData(
@@ -473,6 +471,13 @@ func orderOf(sort resolution.Sort, data *templateData, outputPath string) orderD
 		),
 	}
 	switch {
+	case sort.Then != nil:
+		od.Compare = "compare.ranked([" + strings.Join(
+			lo.Map(sort.Rank, func(v resolution.EnumValue, _ int) string {
+				return strconv.Quote(v.StringValue())
+			}), ", ",
+		) + "])"
+		od.Then = new(orderOf(*sort.Then, data, outputPath))
 	case sort.Textual:
 		od.Compare = "compare.text"
 	case sort.Type.Name == "telem.TimeStamp":
@@ -579,21 +584,24 @@ const whereInputZ: z.ZodType<Where, WhereInput> = /* @__PURE__ */ filter.whereIn
 
 type TreeInputShape = ReturnType<typeof filter.treeInputShape<Where, WhereInput>>;
 
+/** RetrieveInputZ is the schema that {@link retrieveInputZ} returns. */
+export interface RetrieveInputZ<O extends z.core.$ZodShape> extends filter.FieldsInputZ<
+  TreeInputShape & Inputs & O,
+  keyof (TreeInputShape & Inputs)
+> {}
+
 /**
  * retrieveInputZ reads the fields of a WhereInput and the given options, side by side,
  * into a request whose where holds the fields. A field set to undefined throws, since
  * dropping it would select every record.
  */
-export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
-  z
-    .strictObject<TreeInputShape & Inputs & O>({
-      ...filter.treeInputShape(whereInputZ),
-      ...inputs,
-      ...options,
-    })
-    .transform((input) =>
-      filter.split(input, ["and", "or", "not"{{ range .Lines }}, "{{ .Name }}"{{ end }}]),
-    );
+export const retrieveInputZ = <O extends z.core.$ZodShape>(
+  options: O,
+): RetrieveInputZ<O> =>
+  filter.fieldsInputZ(
+    { ...filter.treeInputShape(whereInputZ), ...inputs, ...options },
+    ["and", "or", "not"{{ range .Lines }}, "{{ .Name }}"{{ end }}],
+  );
 {{- if .Cursor }}
 {{- if .ListFields }}
 
@@ -613,9 +621,16 @@ const orderer = /* @__PURE__ */ filter.createOrderer(
   {
 {{- range .Orders }}
     {{ .Name }}: /* @__PURE__ */ filter.orderBy(
-      (record: {{ $.Record }}): Cursor => ({ key: record.key, {{ .Cursor }}: record.{{ .Access }} }),
+      (record: {{ $.Record }}): Cursor => ({ key: record.key, {{ .Cursor }}: record.{{ .Access }}{{ with .Then }}, {{ .Cursor }}: record.{{ .Access }}{{ end }} }),
       (cursor: Cursor) => cursor.{{ .Cursor }},
       {{ .Compare }},
+{{- with .Then }}
+      {
+        field: "{{ .Name }}",
+        value: (cursor: Cursor) => cursor.{{ .Cursor }},
+        compare: {{ .Compare }},
+      },
+{{- end }}
     ),
 {{- end }}
   },

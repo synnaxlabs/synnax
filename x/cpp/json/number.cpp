@@ -460,7 +460,7 @@ double Number::to_float64() const {
 
 errors::Error Number::check_fits(const telem::DataType &dt) const {
     if (this->kind == Kind::Float && dt == telem::FLOAT32_T && !std::isinf(this->f) &&
-        std::abs(this->f) > std::numeric_limits<float>::max())
+        std::isinf(static_cast<float>(this->f)))
         return errors::Error(
             errors::VALIDATION,
             this->to_string() + " overflows " + dt.name()

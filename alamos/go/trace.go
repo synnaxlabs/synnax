@@ -49,6 +49,8 @@ type TracingConfig struct {
 	// Filter is a function that is called to determine if a span should be created for
 	// the given key and environment. If the filter returns false, the span will not be
 	// created.
+	//
+	// [OPTIONAL] - Defaults to a filter at EnvironmentBench.
 	Filter EnvironmentFilter
 }
 
@@ -90,11 +92,6 @@ func NewTracer(configs ...TracingConfig) (*Tracer, error) {
 		return nil, err
 	}
 	return &Tracer{config: cfg, otel: cfg.OtelProvider.Tracer("")}, nil
-}
-
-// Debug calls Trace at the debug level.
-func (t *Tracer) Debug(ctx context.Context, key string) (context.Context, Span) {
-	return t.Trace(ctx, key, EnvironmentDebug)
 }
 
 // Prod calls Trace at the production level.

@@ -13,34 +13,15 @@ import type { ReactElement, ReactNode } from "react";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Shortcut } from "@/shortcut";
+import { createRect } from "@/testutil";
 import { Tooltip } from "@/tooltip";
 
 const DELAY = TimeSpan.milliseconds(100);
 const SKIP_DELAY = TimeSpan.milliseconds(300);
 
-const BUTTON_RECT = {
-  left: 100,
-  top: 100,
-  right: 200,
-  bottom: 140,
-  width: 100,
-  height: 40,
-  x: 100,
-  y: 100,
-  toJSON: () => ({}),
-} as DOMRect;
+const BUTTON_RECT = createRect(100, 100, 100, 40);
 
-const ZERO_RECT = {
-  left: 0,
-  top: 0,
-  right: 0,
-  bottom: 0,
-  width: 0,
-  height: 0,
-  x: 0,
-  y: 0,
-  toJSON: () => ({}),
-} as DOMRect;
+const ZERO_RECT = createRect(0, 0, 0, 0);
 
 const getTooltip = (): HTMLElement | null =>
   document.querySelector<HTMLElement>(".lyra-tooltip");

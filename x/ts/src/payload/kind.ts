@@ -12,7 +12,7 @@ import { type CrudeDataType, DataType } from "@/telem";
 
 /**
  * @returns the kind of a read field that writes to a channel of the given data type,
- * or undefined for the empty data type.
+ * or undefined for the empty data type and for one that no payload field holds.
  * @throws {Error} if dataType names no data type.
  */
 export const kindOf = (dataType: CrudeDataType): Kind | undefined => {
@@ -23,3 +23,7 @@ export const kindOf = (dataType: CrudeDataType): Kind | undefined => {
   const parsed = kindZ.safeParse(dt.toString());
   return parsed.success ? parsed.data : undefined;
 };
+
+/** @returns whether a field of the given kind holds numbers. */
+export const isNumber = (kind: Kind | undefined): boolean =>
+  kind === "float" || kind === "integer" || kind === "unsigned";

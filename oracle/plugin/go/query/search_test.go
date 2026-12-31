@@ -110,6 +110,15 @@ var _ = Describe("Nested search", func() {
 			"if e.Detail != nil {",
 			"texts = append(texts, string(e.Detail.Label))",
 		}),
+		Entry("an optional fixed-size array of structs", `
+			Message struct {
+				name string @search
+			}
+		`, "messages Message[4]?", []string{
+			"if e.Messages != nil {",
+			"for _, v1 := range e.Messages {",
+			"texts = append(texts, v1.Name)",
+		}),
 		Entry("arrays of structs in arrays of structs", `
 			Message struct {
 				name string @search

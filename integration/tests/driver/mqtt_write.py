@@ -14,6 +14,7 @@ from examples.mqtt_sim.server import (
 )
 
 import synnax as sy
+from framework.utils import create_channel
 from synnax import mqtt
 from tests.driver.mqtt_task import (
     MQTTWriteTaskCase,
@@ -22,7 +23,6 @@ from tests.driver.mqtt_task import (
     run_reader,
     write_until,
 )
-from tests.driver.task import create_channel, create_index
 
 
 class MQTTWriteValve(MQTTWriteTaskCase):
@@ -33,13 +33,11 @@ class MQTTWriteValve(MQTTWriteTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[mqtt.WriteTarget]:
-        idx = create_index(client, "mqtt_valve_cmd_time")
         cmd = create_channel(
             client,
             name="mqtt_valve_cmd",
             data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
+        ).key
         return [
             create_plain_target(
                 client,
@@ -108,20 +106,18 @@ class MQTTWriteSparkplug(MQTTWriteTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[mqtt.WriteTarget]:
-        idx = create_index(client, "mqtt_sparkplug_setpoint_cmd_time")
         cmd = create_channel(
             client,
             name="mqtt_sparkplug_setpoint_cmd",
             data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
+        ).key
         return [
             mqtt.SparkplugWriteTarget(
                 group=SPARKPLUG_GROUP,
                 edge_node=SPARKPLUG_EDGE_NODE,
                 device=SPARKPLUG_DEVICE,
                 tag="setpoint",
-                channel=cmd,
+                command=mqtt.ChannelWriteCommand(channel=cmd),
                 tag_type="double",
             ),
         ]

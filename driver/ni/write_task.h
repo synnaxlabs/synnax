@@ -13,9 +13,10 @@
 #include <condition_variable>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
-#include <set>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <type_traits>
@@ -28,7 +29,10 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/thread/rt/rt.h"
 
+#include "driver/common/claims.h"
 #include "driver/common/common.h"
+#include "driver/common/holders.h"
+#include "driver/common/output.h"
 #include "driver/common/write_task.h"
 #include "driver/ni/channel/channels.h"
 #include "driver/ni/hardware/hardware.h"
@@ -72,31 +76,46 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         const std::string &task_type
     ):
         ::synnax::ni::WriteConfig(::synnax::ni::WriteConfig::parse(cfg)) {
+        std::vector<std::unique_ptr<channel::Output>> commanded;
         cfg.iter("channels", [&](x::json::Parser &ch_cfg) {
             auto ch = channel::parse_output(ch_cfg, task_type);
             if (ch == nullptr || !ch->enabled) return;
-            if (ch->free_running)
+            if (ch->free_running) {
                 this->generators.push_back(std::move(ch));
-            else
-                this->channels[ch->cmd_ch_key] = std::move(ch);
+                return;
+            }
+            commanded.push_back(std::move(ch));
         });
-        if (channels.empty() && generators.empty()) {
+        if (commanded.empty() && generators.empty()) {
             cfg.field_err("channels", "task must have at least one enabled channel");
             return;
         }
         std::vector<std::optional<::synnax::ni::device::Key>> dev_keys;
-        dev_keys.reserve(this->generators.size() + this->channels.size());
+        dev_keys.reserve(this->generators.size() + commanded.size());
         for (const auto &generator: this->generators)
             dev_keys.push_back(generator->dev_key);
-        for (const auto &[_, ch]: this->channels)
+        for (const auto &ch: commanded)
             dev_keys.push_back(ch->dev_key);
         const auto aliases = retrieve_aliases(client, cfg, dev_keys);
         if (aliases.empty()) return;
         std::size_t alias_index = 0;
         for (const auto &generator: this->generators)
             generator->dev_loc = aliases[alias_index++];
-        for (const auto &[_, ch]: this->channels)
+        common::ChannelClaims states, cmds;
+        for (auto &ch: commanded) {
             ch->dev_loc = aliases[alias_index++];
+            const auto name = ch->location();
+            const auto cmd = ch->cmd_ch_key;
+            if (states.claim(
+                    client->channels,
+                    cfg,
+                    ch->path + ".state_channel",
+                    ch->state_ch_key,
+                    name
+                ) &&
+                cmds.claim(client->channels, cfg, ch->path + ".cmd_channel", cmd, name))
+                this->channels.emplace(cmd, std::move(ch));
+        }
         if (channels.empty()) return;
 
         std::vector<synnax::channel::Key> keys;
@@ -114,14 +133,23 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
             cfg.field_err("channels", "failed to retrieve channels: " + ch_err.data());
             return;
         }
+        std::vector<common::ScaledOutput> scaled;
         for (const auto &c: remote) {
             if (const auto it = state_to_cmd.find(c.key); it != state_to_cmd.end()) {
                 auto &ch = this->channels[it->second];
                 ch->bind_remote_info(c, ch->dev_loc);
             }
-            if (const auto it = this->channels.find(c.key); it != this->channels.end())
-                it->second->cmd_ch_name = c.name;
+            const auto it = this->channels.find(c.key);
+            if (it == this->channels.end()) continue;
+            it->second->cmd_ch_name = c.name;
+            it->second->cmd_ch_unit = common::unit_of(c);
+            if (const auto &scale = it->second->scale; scale.has_value())
+                scaled.push_back({c, *scale, it->second->range()});
         }
+        auto [inverses, scale_err] = common::invert_scales(client->scales, scaled);
+        if (scale_err) cfg.field_err("channels", scale_err.data());
+        for (auto &[key, inverse]: inverses)
+            this->channels.at(key)->inverse = std::move(inverse);
     }
 
     /// @brief returns the command and state channel of each output.
@@ -131,7 +159,13 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         std::vector<common::Sink::Output> outs;
         outs.reserve(this->channels.size());
         for (const auto &[_, ch]: this->channels)
-            outs.push_back({ch->cmd_ch_key, ch->state_ch, data_type, ch->cmd_ch_name});
+            outs.push_back(
+                {ch->cmd_ch_key,
+                 ch->state_ch,
+                 data_type,
+                 ch->cmd_ch_name,
+                 ch->cmd_ch_unit}
+            );
         return outs;
     }
 
@@ -205,7 +239,7 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
             out.path,
             "the device " + out.dev_loc +
                 " names more than one physical channel. Give the device an NI-MAX "
-                "alias with no comma, colon, or slash"
+                "alias with no comma, colon, or slash."
         );
     }
 
@@ -278,10 +312,14 @@ public:
     /// @brief constructs a sink that writes with the hardware that make_hw creates.
     /// @param rt_manager gives the loop thread of a clocked sink a real-time core.
     /// Nullptr runs the loop as a normal thread.
+    /// @param task the task that claims the outputs while the sink runs.
+    /// @param outputs the claims of every write task of the integration.
     WriteTaskSink(
         WriteTaskConfig cfg,
         MakeHardware make_hw,
-        std::shared_ptr<x::thread::rt::Manager> rt_manager
+        std::shared_ptr<x::thread::rt::Manager> rt_manager,
+        synnax::task::Task task,
+        common::OutputClaims outputs
     ):
         Sink(
             cfg.state_rate,
@@ -292,10 +330,30 @@ public:
         data_type(command_type()),
         make_hw(std::move(make_hw)),
         rt_manager(std::move(rt_manager)),
+        task(std::move(task)),
+        outputs(std::move(outputs)),
         buf(this->cfg.channels.size() + this->cfg.generators.size()),
         written(this->buf.size()),
         active(this->buf.size()),
-        staged(this->buf.size()) {}
+        signals(this->buf.size()),
+        staged(this->buf.size()) {
+        // DAQmx takes a value for every output in each write, and refuses the write
+        // when one is out of range, so an output with no command needs a valid value.
+        for (const auto &[key, i]: this->cfg.buf_indexes) {
+            const auto &out = *this->cfg.channels.at(key);
+            const auto value = out.initial_value();
+            this->written[i] = static_cast<T>(value);
+            const auto state = this->chan_state.find(out.state_ch.key);
+            if (state != this->chan_state.end())
+                state->second = out.state_ch.data_type.cast(
+                    x::telem::SampleValue(value)
+                );
+        }
+        this->buf = this->written;
+    }
+
+    WriteTaskSink(const WriteTaskSink &) = delete;
+    WriteTaskSink &operator=(const WriteTaskSink &) = delete;
 
     ~WriteTaskSink() override { this->stop_loop(); }
 
@@ -312,23 +370,34 @@ private:
     /// @brief builds the hardware for each run.
     MakeHardware make_hw;
     std::shared_ptr<x::thread::rt::Manager> rt_manager;
+    /// @brief the task that claims the outputs.
+    const synnax::task::Task task;
+    /// @brief the claims of every write task of the integration.
+    common::OutputClaims outputs;
+    /// @brief the claim on each output. Set on start and released on stop, after the
+    /// hardware.
+    std::vector<std::unique_ptr<common::Holders::Claim>> claims;
     /// @brief the underlying DAQmx hardware we write data to. Populated on start
     /// and released on stop.
     std::unique_ptr<Hardware> hw_writer;
-    /// @brief the latest commanded values. DAQmx reads one value for each channel of
-    /// the task, so generators hold unused slots at the end. Guarded by mu in a
-    /// clocked sink.
+    /// @brief the latest commanded values, in the units of their channels. DAQmx reads
+    /// one value for each channel of the task, so generators hold unused slots at the
+    /// end. Guarded by mu in a clocked sink.
     std::vector<T> buf;
     /// @brief the values of the last write that the hardware accepted. Owned by the
     /// loop thread of a clocked sink while it runs.
     std::vector<T> written;
     /// @brief the values the loop thread writes. Owned by the loop thread.
     std::vector<T> active;
+    /// @brief the values of the current write as the hardware takes them, such as
+    /// volts. Owned by the thread that writes.
+    std::vector<T> signals;
     /// @brief marks each output of buf that a command set after the loop thread
     /// copied buf to active. A failed write keeps these outputs. Guarded by mu.
     std::vector<bool> staged;
 
-    /// @brief guards buf, staged, pending, stopping, held_err, and late.
+    /// @brief guards buf, staged, staged_invalid, pending, stopping, held_err,
+    /// refused, and late.
     std::mutex mu;
     /// @brief wakes the loop thread when values are pending or the sink stops.
     std::condition_variable cv;
@@ -339,21 +408,56 @@ private:
     /// @brief the error of the last write of the loop thread, until write() or flush()
     /// returns it. A later write that succeeds clears it.
     x::errors::Error held_err = x::errors::NIL;
+    /// @brief the warning about the commands that the last write of the loop thread
+    /// refused as out of range. A later write that succeeds clears it.
+    common::Warning refused;
+    /// @brief the warning about the commands that did not convert in the writes that
+    /// staged buf. Guarded by mu.
+    common::Warning staged_invalid;
+    /// @brief staged_invalid of the values the loop thread writes. Owned by the loop
+    /// thread.
+    common::Warning active_invalid;
     /// @brief whether the loop thread missed a tick since the sink started.
     bool late = false;
     /// @brief writes at the ticks of the hardware clock.
     std::thread loop;
 
-    /// @brief implements common::Sink to claim the hardware and start it.
+    /// @brief claims each output of the task, generators included.
+    x::errors::Error claim_outputs() {
+        std::vector<common::OutputClaims::Output> outs;
+        for (const auto *out: this->cfg.outputs()) {
+            const auto port = out->port_name();
+            outs.push_back({
+                .serial = out->dev_key.value().to_string(),
+                .device = out->dev_loc,
+                .key = port,
+                .name = port,
+            });
+        }
+        auto [taken, err] = this->outputs.claim(this->task, outs);
+        this->claims = std::move(taken);
+        return err;
+    }
+
+    /// @brief implements common::Sink to claim the outputs and the hardware, and start
+    /// it.
+    /// @returns the error of common::OutputClaims::claim when another task holds an
+    /// output.
     x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
         // DAQmx rejects a second task with a live task's name.
         this->stop_loop();
         this->hw_writer.reset();
+        this->claims.clear();
+        if (auto err = this->claim_outputs()) return err;
         auto [hw, err] = this->make_hw(this->cfg);
-        if (err) return err;
+        if (err) {
+            this->claims.clear();
+            return err;
+        }
         this->hw_writer = std::move(hw);
         if (const auto start_err = this->hw_writer->start()) {
             this->hw_writer.reset();
+            this->claims.clear();
             return start_err;
         }
         if (!this->cfg.clocked()) return x::errors::NIL;
@@ -364,6 +468,8 @@ private:
             this->pending = false;
             this->stopping = false;
             this->held_err = x::errors::NIL;
+            this->refused = {};
+            this->staged_invalid = {};
             this->late = false;
         }
         this->loop = std::thread(&WriteTaskSink::run, this);
@@ -378,13 +484,15 @@ private:
         return std::exchange(this->held_err, x::errors::NIL);
     }
 
-    /// @brief implements common::Sink to stop the hardware and release it. A clocked
-    /// sink first writes the pending values and waits for the tick that applies them.
+    /// @brief implements common::Sink to stop the hardware, and release it and the
+    /// outputs. A clocked sink first writes the pending values and waits for the tick
+    /// that applies them.
     x::errors::Error stop() override {
         if (this->hw_writer == nullptr) return x::errors::NIL;
         this->stop_loop();
         const auto err = this->hw_writer->stop();
         this->hw_writer.reset();
+        this->claims.clear();
         return err;
     }
 
@@ -400,8 +508,8 @@ private:
     }
 
     /// @brief implements common::Sink to show the error of the last write of the loop
-    /// thread until write() or flush() returns it, then a missed tick until the task
-    /// restarts.
+    /// thread until write() or flush() returns it, then the commands it refused as out
+    /// of range, then a missed tick until the task restarts.
     [[nodiscard]] common::Warning held_warning() override {
         std::lock_guard lock(this->mu);
         if (this->held_err)
@@ -409,6 +517,7 @@ private:
                 .message = "Failed to write commands",
                 .description = common::error_sentence(this->held_err),
             };
+        if (!this->refused.empty()) return this->refused;
         if (this->late) return MISSED_CLOCK_TICKS;
         return {};
     }
@@ -420,13 +529,103 @@ private:
     x::errors::Error write(x::telem::Frame &frame) override {
         if (this->cfg.clocked()) return this->stage(frame);
         if (!this->copy_commands(frame)) return x::errors::NIL;
-        if (const auto err = this->hw_writer->write(buf)) {
+        if (const auto err = this->write_signals(this->buf)) {
+            if (err.matches(daqmx::ANALOG_WRITE_OUT_OF_BOUNDS))
+                return this->write_in_range();
             this->buf = this->written;
             return translate_error(err);
         }
         this->written = this->buf;
         this->set_state();
         return x::errors::NIL;
+    }
+
+    /// @brief writes values to the hardware. The value of an output with a scale goes
+    /// backwards through the scale first.
+    /// @returns ANALOG_WRITE_OUT_OF_BOUNDS, as DAQmx does, when no signal in the range
+    /// of an output gives its value.
+    x::errors::Error write_signals(const std::vector<T> &values) {
+        std::ranges::copy(values, this->signals.begin());
+        for (const auto &[key, i]: this->cfg.buf_indexes) {
+            const auto &inverse = this->cfg.channels.at(key)->inverse;
+            if (!inverse.has_value()) continue;
+            const auto signal = inverse->evaluate(static_cast<double>(values[i]));
+            if (!signal.has_value()) return daqmx::ANALOG_WRITE_OUT_OF_BOUNDS;
+            this->signals[i] = static_cast<T>(*signal);
+        }
+        return this->hw_writer->write(this->signals);
+    }
+
+    /// @brief writes each changed output of buf alone after a write of buf was out of
+    /// range, so that the values in range apply. Warns with the others, and keeps the
+    /// state of their outputs.
+    x::errors::Error write_in_range() {
+        auto positions = this->changed(this->buf);
+        auto err = x::errors::NIL;
+        if (positions.size() > 1) {
+            const auto tried = std::exchange(positions, {});
+            for (const auto i: tried) {
+                auto next = this->written;
+                next[i] = this->buf[i];
+                err = this->write_signals(next);
+                if (!err) {
+                    this->written[i] = this->buf[i];
+                    continue;
+                }
+                if (!err.matches(daqmx::ANALOG_WRITE_OUT_OF_BOUNDS)) break;
+                positions.push_back(i);
+                err = x::errors::NIL;
+            }
+        }
+        const auto warning = this->out_of_range(positions, this->buf);
+        {
+            std::lock_guard lock(this->mu);
+            this->roll_back_locked();
+        }
+        if (err) return translate_error(err);
+        this->warn(with_invalid(this->take_warning(), warning));
+        return x::errors::NIL;
+    }
+
+    /// @returns the positions of the commanded outputs whose value in values differs
+    /// from the last write that the hardware accepted, in order.
+    [[nodiscard]] std::vector<std::size_t> changed(const std::vector<T> &values) const {
+        std::vector<std::size_t> out;
+        for (const auto &[_, i]: this->cfg.buf_indexes)
+            if (values[i] != this->written[i]) out.push_back(i);
+        std::ranges::sort(out);
+        return out;
+    }
+
+    /// @returns the warning about the values at positions, which are out of range.
+    [[nodiscard]] common::Warning out_of_range(
+        const std::vector<std::size_t> &positions,
+        const std::vector<T> &values
+    ) const {
+        std::ostringstream commands;
+        for (const auto i: positions)
+            for (const auto &[key, pos]: this->cfg.buf_indexes) {
+                if (pos != i) continue;
+                if (commands.tellp() > 0) commands << ", ";
+                const auto &out = *this->cfg.channels.at(key);
+                commands << static_cast<double>(values[i]) << " for channel "
+                         << out.cmd_ch_name;
+                if (!out.inverse.has_value()) continue;
+                const auto [lower, upper] = out.inverse->values();
+                commands << ", which takes " << lower << " to " << upper
+                         << " through its scale";
+            }
+        if (commands.tellp() == 0) commands << "a command";
+        return {
+            .message = "Skipped out-of-range command",
+            .description = "The task skipped " + commands.str() + ". " +
+                           (positions.size() > 1
+                                ? "One or more of the values are outside the range "
+                                  "of their output."
+                                : "The value is outside the range of the output.") +
+                           " Send a value inside the range, or change the range of "
+                           "the output.",
+        };
     }
 
     /// @brief copies the latest value of each commanded output in frame into buf. A
@@ -454,6 +653,10 @@ private:
             std::lock_guard lock(this->mu);
             commanded = this->copy_commands(frame);
             if (commanded) {
+                if (auto invalid = this->take_warning(); !invalid.empty()) {
+                    this->staged_invalid = invalid;
+                    this->warn(std::move(invalid));
+                }
                 this->pending = true;
                 // Under mu, so that a failed write puts back a state set before it.
                 this->set_state();
@@ -504,11 +707,15 @@ private:
                 if (!this->pending) break;
                 std::ranges::copy(this->buf, this->active.begin());
                 std::ranges::fill(this->staged, false);
+                this->active_invalid = std::exchange(this->staged_invalid, {});
                 this->pending = false;
             }
             bool flagged = false;
-            auto err = this->hw_writer->write(this->active);
-            if (err.matches(daqmx::WRITE_LATE)) {
+            auto err = this->write_signals(this->active);
+            // After a wait that reports two writes in one tick, DAQmx reports them
+            // again on the next write, and still applies that write at its own tick.
+            if (err.matches(daqmx::WRITE_LATE) ||
+                err.matches(daqmx::MULTIPLE_WRITES_PER_CLOCK)) {
                 flagged = true;
                 err = x::errors::NIL;
             }
@@ -528,11 +735,20 @@ private:
             }
             if (!err && !failed) continue;
             failed = static_cast<bool>(err);
+            common::Warning refusal;
+            if (err.matches(daqmx::ANALOG_WRITE_OUT_OF_BOUNDS)) {
+                refusal = with_invalid(
+                    this->active_invalid,
+                    this->out_of_range(this->changed(this->active), this->active)
+                );
+                err = x::errors::NIL;
+            }
             {
                 std::lock_guard lock(this->mu);
-                if (err) this->roll_back_locked();
+                if (failed) this->roll_back_locked();
                 // A write that succeeds after a failed one clears its error.
                 this->held_err = translate_error(err);
+                this->refused = std::move(refusal);
             }
             this->warning_changed();
         }

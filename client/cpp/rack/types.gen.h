@@ -28,8 +28,18 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 
-#include "core/pkg/api/rack/pb/rack.pb.h"
-#include "core/pkg/service/rack/pb/rack.pb.h"
+namespace api::rack::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::rack::pb {
+class Rack;
+class StatusDetails;
+class Where;
+}
 
 namespace synnax::rack {
 
@@ -48,35 +58,25 @@ constexpr const char *INTEGRATION_FILE = "file";
 constexpr const char *INTEGRATION_HTTP = "http";
 constexpr const char *INTEGRATION_KAFKA = "kafka";
 constexpr const char *INTEGRATION_LABJACK = "labjack";
+constexpr const char *INTEGRATION_LOGIX = "logix";
 constexpr const char *INTEGRATION_MODBUS = "modbus";
 constexpr const char *INTEGRATION_MQTT = "mqtt";
 constexpr const char *INTEGRATION_NI = "ni";
 constexpr const char *INTEGRATION_OPC = "opc";
 constexpr const char *INTEGRATION_PAGERDUTY = "pagerduty";
+constexpr const char *INTEGRATION_RTSP = "rtsp";
 constexpr const char *INTEGRATION_SERIAL = "serial";
 constexpr const char *INTEGRATION_SIFT = "sift";
 constexpr const char *INTEGRATION_TCP = "tcp";
 constexpr const char *INTEGRATION_UDP = "udp";
 constexpr const char *INTEGRATION_WEBSOCKET = "websocket";
 /// @brief INTEGRATION_VALUES holds the value of each Integration member.
-inline constexpr std::array<std::string_view, 17> INTEGRATION_VALUES = {
-    INTEGRATION_ARC,
-    INTEGRATION_CAN,
-    INTEGRATION_ETHERCAT,
-    INTEGRATION_FILE,
-    INTEGRATION_HTTP,
-    INTEGRATION_KAFKA,
-    INTEGRATION_LABJACK,
-    INTEGRATION_MODBUS,
-    INTEGRATION_MQTT,
-    INTEGRATION_NI,
-    INTEGRATION_OPC,
-    INTEGRATION_PAGERDUTY,
-    INTEGRATION_SERIAL,
-    INTEGRATION_SIFT,
-    INTEGRATION_TCP,
-    INTEGRATION_UDP,
-    INTEGRATION_WEBSOCKET,
+inline constexpr std::array<std::string_view, 19> INTEGRATION_VALUES = {
+    INTEGRATION_ARC,       INTEGRATION_CAN,   INTEGRATION_ETHERCAT,  INTEGRATION_FILE,
+    INTEGRATION_HTTP,      INTEGRATION_KAFKA, INTEGRATION_LABJACK,   INTEGRATION_LOGIX,
+    INTEGRATION_MODBUS,    INTEGRATION_MQTT,  INTEGRATION_NI,        INTEGRATION_OPC,
+    INTEGRATION_PAGERDUTY, INTEGRATION_RTSP,  INTEGRATION_SERIAL,    INTEGRATION_SIFT,
+    INTEGRATION_TCP,       INTEGRATION_UDP,   INTEGRATION_WEBSOCKET,
 };
 
 /// @brief is_integration returns true when v is the value of one of the
@@ -90,9 +90,10 @@ constexpr bool is_integration(const std::string_view v) {
                    v == INTEGRATION_OPC || v == INTEGRATION_TCP || v == INTEGRATION_UDP;
         case 4:
             return v == INTEGRATION_FILE || v == INTEGRATION_HTTP ||
-                   v == INTEGRATION_MQTT || v == INTEGRATION_SIFT;
+                   v == INTEGRATION_MQTT || v == INTEGRATION_RTSP ||
+                   v == INTEGRATION_SIFT;
         case 5:
-            return v == INTEGRATION_KAFKA;
+            return v == INTEGRATION_KAFKA || v == INTEGRATION_LOGIX;
         case 6:
             return v == INTEGRATION_MODBUS || v == INTEGRATION_SERIAL;
         case 7:

@@ -20,6 +20,7 @@ import (
 	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v0"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v2"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
@@ -31,10 +32,10 @@ type RegisterValue struct {
 	// DataType is the data type the register contents are interpreted as.
 	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
 	// BytesSwapped is true when the byte order within each 16-bit word is swapped. When
-	// absent, the device's byte order applies.
+	// absent, the bytes_swapped of the server connection applies.
 	BytesSwapped *bool `json:"bytes_swapped,omitzero" msgpack:"bytes_swapped,omitempty"`
 	// WordsSwapped is true when the word order of multi-register values is swapped.
-	// When absent, the device's word order applies.
+	// When absent, the words_swapped of the server connection applies.
 	WordsSwapped *bool `json:"words_swapped,omitzero" msgpack:"words_swapped,omitempty"`
 }
 
@@ -62,7 +63,7 @@ type RegisterString struct {
 	// Length is the number of characters, two to each register.
 	Length uint16 `json:"length" msgpack:"length"`
 	// BytesSwapped is true when the two characters of each register are swapped. When
-	// absent, the device's byte order applies.
+	// absent, the bytes_swapped of the server connection applies.
 	BytesSwapped *bool `json:"bytes_swapped,omitzero" msgpack:"bytes_swapped,omitempty"`
 }
 
@@ -686,21 +687,45 @@ func (r *ReadConfig) SetDefaults() {
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
+// When the input sets one of two fields where one bounds the other, the default of the
+// absent one moves to the given value if the pair would break the bound.
 func (r *ReadConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain ReadConfig
-	if reflect.ValueOf(*r).IsZero() {
+	fresh := reflect.ValueOf(*r).IsZero()
+	if fresh {
 		r.SetDefaults()
 	}
-	return json.UnmarshalDecode(dec, (*plain)(r))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&r.StreamRate, &r.SampleRate)
+	}
+	if err := json.UnmarshalDecode(dec, (*plain)(r)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
 func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	type plain ReadConfig
-	if reflect.ValueOf(*r).IsZero() {
+	fresh := reflect.ValueOf(*r).IsZero()
+	if fresh {
 		r.SetDefaults()
 	}
-	return dec.Decode((*plain)(r))
+	var pair0 defaults.AtMost[telem.Rate]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&r.StreamRate, &r.SampleRate)
+	}
+	if err := dec.Decode((*plain)(r)); err != nil {
+		return err
+	}
+	pair0.Fill(func(v telem.Rate) bool {
+		return v >= 0 && v <= 1000000000 && v > 0
+	})
+	return nil
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

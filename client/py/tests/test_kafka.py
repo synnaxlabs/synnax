@@ -23,7 +23,7 @@ from x.strings import random_name
 @pytest.fixture
 def kafka_cluster(client: sy.Synnax) -> Iterator[sy.kafka.cluster.Cluster]:
     """Creates a Kafka cluster on the embedded rack that runs Kafka."""
-    rack = client.racks.retrieve(embedded=True, integrations="kafka", one=True)
+    rack = client.racks.retrieve_embedded("kafka")
     cluster = client.kafka.clusters.create(
         sy.kafka.cluster.Cluster(
             rack=rack.key,
@@ -51,27 +51,22 @@ class TestKafkaClusterClient:
         self, client: sy.Synnax, kafka_cluster: sy.kafka.cluster.Cluster
     ) -> None:
         """Should rename a cluster with a set action."""
+        name = random_name()
         client.kafka.clusters.dispatch(
             kafka_cluster.key,
             sy.kafka.cluster.set(
-                sy.kafka.cluster.SetPayload(path=["name"], value="Renamed")
+                sy.kafka.cluster.SetPayload(path=["name"], value=name)
             ),
         )
-        assert client.kafka.clusters.retrieve(kafka_cluster.key).name == "Renamed"
+        assert client.kafka.clusters.retrieve(kafka_cluster.key).name == name
 
-    def test_delete(self, client: sy.Synnax) -> None:
+    def test_delete(
+        self, client: sy.Synnax, kafka_cluster: sy.kafka.cluster.Cluster
+    ) -> None:
         """Should delete a cluster."""
-        rack = client.racks.retrieve(embedded=True, integrations="kafka", one=True)
-        cluster = client.kafka.clusters.create(
-            sy.kafka.cluster.Cluster(
-                rack=rack.key,
-                name=random_name(),
-                brokers=[net.Address(host="127.0.0.1")],
-            )
-        )
-        client.kafka.clusters.delete(cluster.key)
+        client.kafka.clusters.delete(kafka_cluster.key)
         with pytest.raises(sy.NotFoundError):
-            client.kafka.clusters.retrieve(cluster.key)
+            client.kafka.clusters.retrieve(kafka_cluster.key)
 
 
 @pytest.mark.kafka
@@ -142,12 +137,7 @@ class TestKafkaReadTask:
                 )
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            name="test-kafka-read-task",
-            type="kafka_read",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-kafka-read-task")
         parsed = sy.kafka.ReadTask(created)
         assert parsed.config.data_saving_disabled is True
         assert parsed.config.start_offset == "earliest"
@@ -192,12 +182,7 @@ class TestKafkaWriteTask:
                 )
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            name="test-kafka-write-task",
-            type="kafka_write",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-kafka-write-task")
         assert sy.kafka.WriteTask(created).config.targets == task.config.targets
 
 
@@ -218,11 +203,10 @@ class TestKafkaClusterResource:
         assert cluster.brokers[0].port is None
         assert isinstance(cluster.transport, sy.kafka.cluster.PlaintextTransport)
         assert isinstance(cluster.auth, sy.kafka.cluster.NoneAuth)
-        assert cluster.reads == []
 
-    def test_parses_tls_credentials_and_reads(self) -> None:
-        """Should parse TLS, SCRAM credentials, and a read with its defaults."""
-        password, message = uuid4(), uuid4()
+    def test_parses_tls_and_credentials(self) -> None:
+        """Should parse TLS and SCRAM credentials."""
+        password = uuid4()
         cluster = sy.kafka.cluster.Cluster.model_validate(
             {
                 **self.CLUSTER,
@@ -232,9 +216,6 @@ class TestKafkaClusterResource:
                     "username": "admin",
                     "password": password,
                 },
-                "reads": [
-                    {"topic": "plant", "message": message, "index": 1, "channel": 2}
-                ],
             }
         )
         assert isinstance(cluster.transport, sy.kafka.cluster.TLSTransport)
@@ -242,8 +223,6 @@ class TestKafkaClusterResource:
         assert cluster.transport.client_certificate is None
         assert isinstance(cluster.auth, sy.kafka.cluster.ScramSha512Auth)
         assert cluster.auth.password == password
-        assert cluster.reads[0].record_key is None
-        assert cluster.reads[0].pointer == ""
 
     @pytest.mark.parametrize(
         "change",
@@ -255,44 +234,13 @@ class TestKafkaClusterResource:
             {"transport": {"type": "ssl"}},
             {"auth": {"mechanism": "plain", "username": "a", "password": "plain"}},
             {"auth": {"mechanism": "scram_sha_256", "username": "a"}},
-            {"reads": [{"topic": "plant", "index": 1, "channel": 2}]},
-            {
-                "reads": [
-                    {
-                        "topic": "plant",
-                        "record_key": "",
-                        "message": uuid4(),
-                        "index": 1,
-                        "channel": 2,
-                    }
-                ]
-            },
         ],
     )
     def test_rejects_an_invalid_cluster(self, change: dict[str, Any]) -> None:
         """Should reject an empty name, broker list, or host, a zero port, an unknown
-        transport, a plaintext or absent password, a read with no message, and an
-        empty record key."""
+        transport, and a plaintext or absent password."""
         with pytest.raises(ValidationError):
             sy.kafka.cluster.Cluster.model_validate({**self.CLUSTER, **change})
-
-    def test_parses_a_record_key(self) -> None:
-        """Should keep the record key of a read that names one."""
-        cluster = sy.kafka.cluster.Cluster.model_validate(
-            {
-                **self.CLUSTER,
-                "reads": [
-                    {
-                        "topic": "plant",
-                        "record_key": "pump",
-                        "message": uuid4(),
-                        "index": 1,
-                        "channel": 2,
-                    }
-                ],
-            }
-        )
-        assert cluster.reads[0].record_key == "pump"
 
     def test_requires_brokers(self) -> None:
         """Should reject a cluster with no brokers field."""

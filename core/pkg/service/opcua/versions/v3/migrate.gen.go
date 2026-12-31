@@ -14,22 +14,68 @@ package v3
 import (
 	"context"
 
+	"github.com/samber/lo"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
 )
 
 func autoMigrateReadConfig(ctx context.Context, old v2.ReadConfig) (ReadConfig, error) {
 	device := migrateReadConfigDevice(ctx, old.Device)
+	channels, err := lo.MapErr(old.Channels, func(v v2.ReadChannel, _ int) (ReadChannel, error) {
+		return MigrateReadChannel(ctx, v)
+	})
+	if err != nil {
+		return ReadConfig{}, err
+	}
 	return ReadConfig{
 		ReadConfig:     old.ReadConfig,
 		Device:         device,
 		Sampling:       old.Sampling,
-		Channels:       old.Channels,
+		Channels:       channels,
 		NaNFillEnabled: old.NaNFillEnabled,
 	}, nil
 }
 
-func autoMigrateWriteConfig(_ context.Context, old v2.WriteConfig) (WriteConfig, error) {
+func autoMigrateWriteConfig(ctx context.Context, old v2.WriteConfig) (WriteConfig, error) {
+	channels, err := lo.MapErr(old.Channels, func(v v2.WriteChannel, _ int) (WriteChannel, error) {
+		return autoMigrateWriteChannel(ctx, v)
+	})
+	if err != nil {
+		return WriteConfig{}, err
+	}
 	return WriteConfig{
-		Channels: old.Channels,
+		Channels: channels,
+	}, nil
+}
+
+func autoMigrateReadChannel(ctx context.Context, old v2.ReadChannel) (ReadChannel, error) {
+	baseChannel, err := MigrateBaseChannel(ctx, old.BaseChannel)
+	if err != nil {
+		return ReadChannel{}, err
+	}
+	return ReadChannel{
+		BaseChannel: baseChannel,
+		Channel:     old.Channel,
+		Field:       old.Field,
+	}, nil
+}
+
+func autoMigrateWriteChannel(ctx context.Context, old v2.WriteChannel) (WriteChannel, error) {
+	baseChannel, err := MigrateBaseChannel(ctx, old.BaseChannel)
+	if err != nil {
+		return WriteChannel{}, err
+	}
+	return WriteChannel{
+		BaseChannel: baseChannel,
+		CmdChannel:  old.CmdChannel,
+	}, nil
+}
+
+func autoMigrateBaseChannel(_ context.Context, old v2.BaseChannel) (BaseChannel, error) {
+	return BaseChannel{
+		Key:      old.Key,
+		Name:     old.Name,
+		Disabled: old.Disabled,
+		NodeID:   old.NodeID,
+		NodeName: old.NodeName,
 	}, nil
 }

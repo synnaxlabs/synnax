@@ -10,8 +10,10 @@
 import "schemas/synnax/color"
 import "schemas/synnax/enumeration"
 import "schemas/synnax/group"
+import "schemas/synnax/project"
 import "schemas/synnax/resource"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 import "schemas/x/spatial"
 import "schemas/x/telem"
@@ -414,25 +416,30 @@ Spec struct {
 }
 
 Symbol struct {
-    key   Key = create {
+    key     Key = create {
         @doc value "is the unique identifier for this symbol."
         @key
     }
-    name  string         {
-        @doc value    "is a human-readable name for the symbol."
+    handle  handle.Handle = "" {
+        @doc value     """
+            names the symbol in files, links, and scripts. It is unique in its folder.
+        """
+        @index sibling group project
+        @search
+    }
+    name    string         {
+        @doc value     "is a human-readable name for the symbol."
+        @index sibling group project
         @index sorted
         @search
     }
-    data  Spec           {
-        @doc value "is the complete symbol specification."
-    }
-    group group.Key?     {
-        @doc value     "is the group the symbol sits in, if any."
-        @group scope   schematic_symbol
+    project project.Key?   {
+        @doc value     "is the project that holds the symbol. Absent when global."
         @ref kind      place
-        @ref on_delete detach
+        @ref on_delete cascade
+        @ref owner
     }
-    uses  resource.ID[]? {
+    uses    resource.ID[]? {
         @doc value     """
             are the schematics that use the symbol and that the caller can read, filled
             only when a retrieve request asks for them.
@@ -440,6 +447,16 @@ Symbol struct {
         @go marshal    omit
         @include
         @validate skip
+    }
+    data    Spec           {
+        @doc value "is the complete symbol specification."
+    }
+    group   group.Key?     {
+        @doc value     "is the group the symbol sits in, if any."
+        @group scope   schematic_symbol
+        @group tiered
+        @ref kind      place
+        @ref on_delete detach
     }
 
     action Create {
@@ -487,11 +504,15 @@ Builtin struct {
 
 Where filter Symbol {
     key
-    groups  group.Key[] {
+    handle
+    groups   group.Key[]   {
         @doc value "matches the symbols in any of the given groups."
     }
-    grouped bool        {
+    grouped  bool          {
         @doc value "matches the symbols in a group, or in no group when false."
+    }
+    projects project.Key[] {
+        @doc value "matches the symbols in any of the given projects."
     }
 
     @doc value         "is a filter that selects schematic symbols."

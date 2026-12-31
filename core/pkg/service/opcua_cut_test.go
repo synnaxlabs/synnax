@@ -87,13 +87,8 @@ var _ = Describe("OPC UA cut", func() {
 	It("Should point a policy on a legacy OPC UA device at the moved server", func(
 		ctx SpecContext,
 	) {
-		key := storeRetrievePolicy(
-			ctx,
-			node.DB,
-			device.Device{Key: "pump-plc"}.ResourceID(),
-		)
-		layer := MustOpenContext(svclayer.Open(ctx, node))
-		Expect(policyObjects(ctx, layer, node.DB, key)).To(Equal([]resource.ID{
+		one, _ := cutPolicies(ctx, node, "pump-plc")
+		Expect(one).To(Equal([]resource.ID{
 			server.ResourceID(device.TypedKey("pump-plc")),
 		}))
 	})

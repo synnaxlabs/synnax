@@ -39,12 +39,16 @@ export const describeChannels = (lic: license.License): string =>
 /** Where a license runs: on any machine, on the host, or on another machine only. */
 export type Binding = "floating" | "host" | "other";
 
-/** Judges where the license runs against the host's fingerprint. */
+/**
+ * Judges where the license runs against the host's fingerprint. The fingerprint holds
+ * scheme 1 hashes bare and the hashes of a later scheme after its number and a colon.
+ */
 export const resolveBinding = (
-  { fingerprints }: license.License,
+  { fingerprints, fingerprintScheme }: license.License,
   fingerprint: string[],
 ): Binding => {
   if (fingerprints.length === 0) return "floating";
+  const prefix = fingerprintScheme === 1 ? "" : `${fingerprintScheme}:`;
   const host = new Set(fingerprint);
-  return fingerprints.some((hash) => host.has(hash)) ? "host" : "other";
+  return fingerprints.some((hash) => host.has(prefix + hash)) ? "host" : "other";
 };

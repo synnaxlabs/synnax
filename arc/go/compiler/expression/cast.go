@@ -12,6 +12,7 @@ package expression
 import (
 	"fmt"
 	"math"
+	"math/big"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/samber/lo"
@@ -53,9 +54,18 @@ func EmitCast[ASTNode antlr.ParserRuleContext](
 	if !types.UnitsConvertible(from.Unit, to.Unit) {
 		return emitKindCast(ctx, from, to)
 	}
-	// The wider of the two types holds the value while it converts.
+	if isNarrowInteger(from) && isNarrowInteger(to) {
+		emitIntegerScale(ctx, from, to.Unit)
+		emitNumericCast(ctx, types.I64(), to)
+		return nil
+	}
+	// The wider of the two types holds the value while it converts. On a tie, the
+	// source type keeps the sign that the value was read with. A signed source scales
+	// in a signed type.
 	wide := to
-	if width(from) > width(to) {
+	if from.IsSignedInteger() && to.IsUnsignedInteger() && width(from) <= width(to) {
+		wide = types.I64()
+	} else if width(from) >= width(to) {
 		wide = from
 	}
 	wide.Unit = from.Unit
@@ -65,7 +75,51 @@ func EmitCast[ASTNode antlr.ParserRuleContext](
 	if err := emitUnitScale(ctx, wide, to.Unit); err != nil {
 		return err
 	}
+	ctx.Writer.WriteNarrow(wide)
 	return emitKindCast(ctx, wide, to)
+}
+
+// isNarrowInteger reports whether t is an integer of 32 bits or less.
+func isNarrowInteger(t types.Type) bool { return t.IsInteger() && !t.Is64Bit() }
+
+// emitIntegerScale converts the integer of type t on the stack, of 32 bits or less, to
+// an i64 in the unit to. The i64 wraps, so its low bits are always correct.
+func emitIntegerScale[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	t types.Type,
+	to *types.Unit,
+) {
+	up, down := types.UnitFactor(t.Unit, to), types.UnitFactor(to, t.Unit)
+	switch {
+	case up == math.Trunc(up):
+		emitNumericCast(ctx, t, types.I64())
+		ctx.Writer.WriteI64Const(lowBits(up))
+		ctx.Writer.WriteBinaryOp(wasm.OpI64Mul)
+	case down == math.Trunc(down) && down < math.MaxInt64:
+		emitNumericCast(ctx, t, types.I64())
+		ctx.Writer.WriteI64Const(int64(down))
+		ctx.Writer.WriteBinaryOp(wasm.OpI64DivS)
+	default:
+		emitFloatScale(ctx, t, to)
+		emitNumericCast(ctx, types.F64(), types.I64())
+	}
+}
+
+// emitFloatScale converts the integer of type t on the stack to an f64 in the unit to.
+func emitFloatScale[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	t types.Type,
+	to *types.Unit,
+) {
+	emitNumericCast(ctx, t, types.F64())
+	ctx.Writer.WriteF64Const(types.UnitFactor(t.Unit, to))
+	ctx.Writer.WriteBinaryOp(wasm.OpF64Mul)
+}
+
+// lowBits returns the low 64 bits of the whole number v.
+func lowBits(v float64) int64 {
+	whole, _ := big.NewFloat(v).Int(nil)
+	return int64(whole.And(whole, new(big.Int).SetUint64(math.MaxUint64)).Uint64())
 }
 
 // emitPeriod converts the rate on the stack to its period, which an integer rounds.
@@ -91,11 +145,11 @@ func emitPeriod[ASTNode antlr.ParserRuleContext](
 func width(t types.Type) int {
 	switch {
 	case t.Kind == types.KindF64:
-		return 3
+		return 10
 	case t.Kind == types.KindF32:
-		return 2
-	case t.Is64Bit():
-		return 1
+		return 9
+	case t.IsFixedWidth():
+		return t.Density()
 	default:
 		return 0
 	}
@@ -109,6 +163,11 @@ func emitUnitScale[ASTNode antlr.ParserRuleContext](
 	to *types.Unit,
 ) error {
 	elem := t.Unwrap()
+	if t.Kind != types.KindSeries && isNarrowInteger(elem) {
+		emitIntegerScale(ctx, elem, to)
+		ctx.Writer.WriteOpcode(wasm.OpI32WrapI64)
+		return nil
+	}
 	factor, divide, exact := types.UnitScale(elem, to)
 	op := "*"
 	if divide {
@@ -118,13 +177,13 @@ func emitUnitScale[ASTNode antlr.ParserRuleContext](
 		if !exact {
 			return errors.Newf("cannot convert a series of %s to %s", elem, to.Name)
 		}
-		writeConst(ctx.Writer, elem, factor)
+		writeFactor(ctx.Writer, elem, factor, divide)
 		return ctx.Resolver.EmitSeriesArithmetic(
 			ctx.Writer, ctx.WriterID, op, elem, true,
 		)
 	}
 	if exact {
-		writeConst(ctx.Writer, elem, factor)
+		writeFactor(ctx.Writer, elem, factor, divide)
 		return ctx.Writer.WriteBinaryOpInferred(op, elem)
 	}
 	if err := emitKindCast(ctx, elem, types.F64()); err != nil {
@@ -135,6 +194,19 @@ func emitUnitScale[ASTNode antlr.ParserRuleContext](
 	return emitKindCast(ctx, types.F64(), elem)
 }
 
+// writeFactor pushes the factor or the divisor of a unit conversion of type t. A
+// divisor above the range of a 64-bit type becomes the largest value of the type.
+func writeFactor(w *wasm.Writer, t types.Type, v float64, divide bool) {
+	switch {
+	case divide && t.Kind == types.KindI64 && v >= math.MaxInt64:
+		w.WriteI64Const(math.MaxInt64)
+	case divide && t.Kind == types.KindU64 && v >= math.MaxUint64:
+		w.WriteI64Const(-1)
+	default:
+		writeConst(w, t, v)
+	}
+}
+
 // writeConst pushes v as a constant of the numeric type t.
 func writeConst(w *wasm.Writer, t types.Type, v float64) {
 	switch {
@@ -143,7 +215,7 @@ func writeConst(w *wasm.Writer, t types.Type, v float64) {
 	case t.Kind == types.KindF32:
 		w.WriteF32Const(float32(v))
 	case t.Is64Bit():
-		w.WriteI64Const(int64(v))
+		w.WriteI64Const(lowBits(v))
 	default:
 		w.WriteI32Const(int32(v))
 	}
@@ -156,6 +228,15 @@ func emitKindCast[ASTNode antlr.ParserRuleContext](
 	if to.Kind == types.KindString {
 		return emitStringCast(ctx, from)
 	}
+	emitNumericCast(ctx, from, to)
+	return nil
+}
+
+// emitNumericCast converts the number of type from on the stack to the numeric type to.
+func emitNumericCast[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	from, to types.Type,
+) {
 	var (
 		fromWasm = wasm.ConvertType(from)
 		toWasm   = wasm.ConvertType(to)
@@ -164,15 +245,18 @@ func emitKindCast[ASTNode antlr.ParserRuleContext](
 		if !fitsIn(from, to) {
 			ctx.Writer.WriteNarrow(to)
 		}
-		return nil
+		return
 	}
 	if from.IsFloat() && (toWasm == wasm.I32 || toWasm == wasm.I64) {
 		emitFloatToInt(ctx, fromWasm, toWasm, to)
-		return nil
+		return
 	}
-	ctx.Writer.WriteOpcode(convertOpcode(fromWasm, toWasm, from.IsSignedInteger()))
+	ctx.Writer.WriteOpcode(convertOpcode(conversion{
+		from:   fromWasm,
+		to:     toWasm,
+		signed: from.IsSignedInteger(),
+	}))
 	ctx.Writer.WriteNarrow(to)
-	return nil
 }
 
 func emitStringCast[ASTNode antlr.ParserRuleContext](
@@ -201,61 +285,39 @@ func emitStringCast[ASTNode antlr.ParserRuleContext](
 	)
 }
 
-// convertOpcode returns the opcode that converts between two different WASM value
-// types, except for float to integer conversions.
-func convertOpcode(from, to wasm.ValueType, fromSigned bool) wasm.Opcode {
-	switch from {
-	case wasm.I32:
-		switch to {
-		case wasm.I64:
-			return lo.Ternary(fromSigned, wasm.OpI64ExtendI32S, wasm.OpI64ExtendI32U)
-		case wasm.F32:
-			return lo.Ternary(fromSigned, wasm.OpF32ConvertI32S, wasm.OpF32ConvertI32U)
-		case wasm.F64:
-			return lo.Ternary(fromSigned, wasm.OpF64ConvertI32S, wasm.OpF64ConvertI32U)
-		case wasm.I32:
-			panic("cast between equal wasm types")
-		default:
-			panic(fmt.Sprintf("unknown wasm type %d", to))
-		}
-	case wasm.I64:
-		switch to {
-		case wasm.I32:
-			return wasm.OpI32WrapI64
-		case wasm.F32:
-			return lo.Ternary(fromSigned, wasm.OpF32ConvertI64S, wasm.OpF32ConvertI64U)
-		case wasm.F64:
-			return lo.Ternary(fromSigned, wasm.OpF64ConvertI64S, wasm.OpF64ConvertI64U)
-		case wasm.I64:
-			panic("cast between equal wasm types")
-		default:
-			panic(fmt.Sprintf("unknown wasm type %d", to))
-		}
-	case wasm.F32:
-		switch to {
-		case wasm.F64:
-			return wasm.OpF64PromoteF32
-		case wasm.I32, wasm.I64:
-			panic("float to integer casts saturate through emitFloatToInt")
-		case wasm.F32:
-			panic("cast between equal wasm types")
-		default:
-			panic(fmt.Sprintf("unknown wasm type %d", to))
-		}
-	case wasm.F64:
-		switch to {
-		case wasm.F32:
-			return wasm.OpF32DemoteF64
-		case wasm.I32, wasm.I64:
-			panic("float to integer casts saturate through emitFloatToInt")
-		case wasm.F64:
-			panic("cast between equal wasm types")
-		default:
-			panic(fmt.Sprintf("unknown wasm type %d", to))
-		}
-	default:
-		panic(fmt.Sprintf("unknown wasm type %d", from))
+// conversion is a conversion between two WASM value types. signed reports whether the
+// source is a signed integer.
+type conversion struct {
+	from, to wasm.ValueType
+	signed   bool
+}
+
+// conversionOpcodes holds the opcode of each conversion between two different WASM
+// value types, except for float to integer conversions, which emitFloatToInt saturates.
+var conversionOpcodes = map[conversion]wasm.Opcode{
+	{from: wasm.I32, to: wasm.I64}:               wasm.OpI64ExtendI32U,
+	{from: wasm.I32, to: wasm.I64, signed: true}: wasm.OpI64ExtendI32S,
+	{from: wasm.I32, to: wasm.F32}:               wasm.OpF32ConvertI32U,
+	{from: wasm.I32, to: wasm.F32, signed: true}: wasm.OpF32ConvertI32S,
+	{from: wasm.I32, to: wasm.F64}:               wasm.OpF64ConvertI32U,
+	{from: wasm.I32, to: wasm.F64, signed: true}: wasm.OpF64ConvertI32S,
+	{from: wasm.I64, to: wasm.I32}:               wasm.OpI32WrapI64,
+	{from: wasm.I64, to: wasm.I32, signed: true}: wasm.OpI32WrapI64,
+	{from: wasm.I64, to: wasm.F32}:               wasm.OpF32ConvertI64U,
+	{from: wasm.I64, to: wasm.F32, signed: true}: wasm.OpF32ConvertI64S,
+	{from: wasm.I64, to: wasm.F64}:               wasm.OpF64ConvertI64U,
+	{from: wasm.I64, to: wasm.F64, signed: true}: wasm.OpF64ConvertI64S,
+	{from: wasm.F32, to: wasm.F64}:               wasm.OpF64PromoteF32,
+	{from: wasm.F64, to: wasm.F32}:               wasm.OpF32DemoteF64,
+}
+
+// convertOpcode returns the opcode of c, and panics when no single opcode converts it.
+func convertOpcode(c conversion) wasm.Opcode {
+	op, ok := conversionOpcodes[c]
+	if !ok {
+		panic(fmt.Sprintf("no opcode converts wasm type %d to %d", c.from, c.to))
 	}
+	return op
 }
 
 // emitFloatToInt truncates the float on the stack toward zero and saturates it at the
@@ -333,7 +395,7 @@ func narrowBounds(t types.Type) (lower, upper float64, ok bool) {
 		types.KindSeries, types.KindVariable, types.KindNumericConstant,
 		types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
-		types.KindStage, types.KindVarRef, types.KindBool:
+		types.KindStage, types.KindVarRef, types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + t.Kind.String())
 	}
@@ -354,7 +416,7 @@ func fitsIn(from, to types.Type) bool {
 		types.KindChan, types.KindSeries, types.KindVariable, types.KindNumericConstant,
 		types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
-		types.KindStage, types.KindVarRef:
+		types.KindStage, types.KindVarRef, types.KindStruct:
 	default:
 		panic("unknown type kind " + from.Kind.String())
 	}

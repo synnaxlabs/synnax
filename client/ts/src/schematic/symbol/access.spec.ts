@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { group } from "@/group";
@@ -18,11 +19,11 @@ const client = createTestClient();
 
 const createSymbol = async (): Promise<symbol.Symbol> => {
   const symbolGroup = await client.groups.create({
-    name: "Test Symbols",
+    name: `Test Symbols ${id.create()}`,
     scope: "schematic_symbol",
   });
   return await client.schematics.symbols.create({
-    name: "test",
+    name: `test ${id.create()}`,
     data: { drawing: { type: "svg", markup: "<svg></svg>" }, handles: [] },
     group: symbolGroup.key,
   });
@@ -61,11 +62,11 @@ describe("schematic_symbol", () => {
         actions: ["create", "update"],
       });
       const symbolGroup = await client.groups.create({
-        name: "Test Symbols",
+        name: `Test Symbols ${id.create()}`,
         scope: "schematic_symbol",
       });
       await userClient.schematics.symbols.create({
-        name: "test",
+        name: `test ${id.create()}`,
         data: {
           drawing: { type: "svg", markup: "<svg></svg>" },
           handles: [],
@@ -81,12 +82,12 @@ describe("schematic_symbol", () => {
         actions: [],
       });
       const symbolGroup = await client.groups.create({
-        name: "Test Symbols",
+        name: `Test Symbols ${id.create()}`,
         scope: "schematic_symbol",
       });
       await expect(
         userClient.schematics.symbols.create({
-          name: "test",
+          name: `test ${id.create()}`,
           data: {
             drawing: { type: "svg", markup: "<svg></svg>" },
             handles: [],

@@ -30,6 +30,49 @@ export const PARK = { x: 900, y: 24 };
  */
 export const NAV_PARK = { x: 26, y: 600 };
 
+/** SHOT_START is where the cursor rests as a shot starts, mid-window. */
+const SHOT_START = { x: 800, y: 450 };
+
+export interface StartShotOptions {
+  /** at is where the cursor rests as the shot starts. */
+  at?: { x: number; y: number };
+  /** hold is how long, in ms, the shot opens on a still frame. */
+  hold?: number;
+}
+
+/** startShot rests the cursor, starts recording, and holds on the first frame. */
+export const startShot = async (
+  session: CaptureSession,
+  { at = SHOT_START, hold = 1500 }: StartShotOptions = {},
+): Promise<void> => {
+  await session.moveTo(at);
+  session.startRecording();
+  await session.hold(hold);
+};
+
+export interface StillWindowOptions {
+  /** wall is how long, in ms, live content draws on wall time, which ticks outrun. */
+  wall?: number;
+  /** settle is how far, in ms, virtual time advances before the still. */
+  settle?: number;
+  /** regions are the elements whose boxes the still saves, keyed by region. */
+  regions?: Record<string, Locator | Locator[]>;
+}
+
+/**
+ * stillWindow parks the cursor at NAV_PARK, lets live content draw, and saves the
+ * window as the still "window".
+ */
+export const stillWindow = async (
+  session: CaptureSession,
+  { wall = 1500, settle = 1200, regions }: StillWindowOptions = {},
+): Promise<void> => {
+  await session.moveTo(NAV_PARK);
+  await session.settleWall(wall);
+  await session.settle(settle);
+  await session.still("window", regions);
+};
+
 /** MODAL selects an open modal dialog, such as a create form. */
 export const MODAL = ".lyra-dialog__dialog.lyra--modal";
 
@@ -50,7 +93,7 @@ export const logIn = async (
   await page.getByRole("button", { name: "Log In" }).click();
 
   const palette = page.locator(".console-palette button");
-  const newProject = page.getByText("New project").first();
+  const newProject = page.getByText("Create project").first();
   for (let i = 0; i < 900; i++) {
     if (await palette.isVisible().catch(() => false)) break;
     if (await newProject.isVisible().catch(() => false)) break;
@@ -75,7 +118,9 @@ export const logIn = async (
       await session.waitFor(nameInput, 300);
       await nameInput.fill(project);
       await session.settle(300);
-      await page.getByRole("button", { name: "Create" }).click({ timeout: 5000 });
+      await page
+        .getByRole("button", { name: "Create", exact: true })
+        .click({ timeout: 5000 });
     }
   }
   await session.waitFor(palette, 900);

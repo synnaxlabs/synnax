@@ -102,7 +102,6 @@ struct Fixture {
         spool::Header header{.cluster = x::uuid::create()};
         for (size_t c = 0; c < channels; c++) {
             header.channels.push_back(static_cast<std::uint32_t>(c + 1));
-            header.indexes.push_back(0);
             header.data_types.push_back(x::telem::FLOAT32_T);
         }
         std::vector<synnax::channel::Key> keys(
@@ -190,7 +189,6 @@ void spool_codec(benchmark::State &state) {
         spool::Header header{.cluster = x::uuid::create()};
         for (size_t c = 0; c < channels; c++) {
             header.channels.push_back(static_cast<std::uint32_t>(c + 1));
-            header.indexes.push_back(0);
             header.data_types.push_back(x::telem::FLOAT32_T);
         }
         auto start = std::chrono::steady_clock::now();
@@ -227,7 +225,6 @@ void offset_commit(benchmark::State &state) {
         auto [writer, w_err] = sp->open_writer(
             {.cluster = x::uuid::create(),
              .channels = {1},
-             .indexes = {0},
              .data_types = {x::telem::FLOAT32_T}},
             true
         );
@@ -255,7 +252,6 @@ void claim(benchmark::State &state) {
     const spool::Header header{
         .cluster = x::uuid::create(),
         .channels = {1},
-        .indexes = {0},
         .data_types = {x::telem::FLOAT32_T},
         .task = x::uuid::create(),
     };
@@ -286,7 +282,6 @@ void open(benchmark::State &state) {
         const spool::Header header{
             .cluster = x::uuid::create(),
             .channels = {1},
-            .indexes = {0},
             .data_types = {x::telem::FLOAT32_T},
             .task = x::uuid::create(),
         };
@@ -359,7 +354,6 @@ void live_latency(benchmark::State &state) {
     spool::Header header{.cluster = x::uuid::create()};
     for (size_t c = 0; c < channels; c++) {
         header.channels.push_back(static_cast<std::uint32_t>(c + 1));
-        header.indexes.push_back(0);
         header.data_types.push_back(x::telem::FLOAT32_T);
     }
     const auto server = std::make_shared<LatencyFactory>();
@@ -493,7 +487,6 @@ void first_live(benchmark::State &state) {
         spool::Header header{.cluster = x::uuid::create(), .task = x::uuid::create()};
         for (size_t c = 0; c < channels; c++) {
             header.channels.push_back(static_cast<std::uint32_t>(c + 1));
-            header.indexes.push_back(0);
             header.data_types.push_back(x::telem::FLOAT32_T);
         }
         const auto server = std::make_shared<OutageFactory>();

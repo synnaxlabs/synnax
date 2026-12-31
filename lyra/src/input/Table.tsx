@@ -113,7 +113,7 @@ export type TableColumnProps<V = unknown> =
  * Declares one column of a {@link Table}. It renders nothing itself: the table reads
  * its props to build the header and every row's cell.
  *
- * @example <Input.TableColumn name="Pre-scaled" />
+ * @example <Input.TableColumn name="Raw" />
  * @example <Input.TableColumn name="Label" type="string" />
  * @example <Input.TableColumn name="Enabled" type="boolean" />
  */
@@ -192,6 +192,8 @@ const parseCell = (text: string, column: TableColumnProps): TableCell | null => 
       return null;
     case "number":
     case undefined: {
+      // Number reads blank text as 0.
+      if (text.trim() === "") return null;
       const value = Number(text);
       return isFinite(value) ? value : null;
     }
@@ -205,12 +207,16 @@ interface PastedCell {
 }
 
 /**
- * A spreadsheet selection often carries a heading row: one with number or boolean
- * cells, none of which parse.
+ * A spreadsheet selection often carries a heading row: one with words in its number or
+ * boolean cells, and none that parse. Blank cells alone do not make a heading, since a
+ * data row can miss its values.
  */
 const isHeading = (row: PastedCell[], columns: TableColumnProps[]): boolean => {
   const typed = row.filter((_, j) => refusesWords(columns[j]));
-  return typed.length > 0 && typed.every(({ value }) => value === null);
+  return (
+    typed.some(({ text }) => text.trim() !== "") &&
+    typed.every(({ value }) => value === null)
+  );
 };
 
 /**
@@ -435,7 +441,7 @@ const useLatest = <Args extends unknown[]>(
  *
  * @example
  * <Input.Table value={rows} onChange={setRows}>
- *   <Input.TableColumn name="Pre-scaled" />
+ *   <Input.TableColumn name="Raw" />
  *   <Input.TableColumn name="Scaled" />
  * </Input.Table>
  */
@@ -568,7 +574,10 @@ export const Table = ({
     const column = columns[at.x].name ?? "this column";
     return {
       variant: "error",
-      message: `"${rejection.text}" is not a valid value for ${column}`,
+      message:
+        rejection.text.trim() === ""
+          ? `A blank cell is not a valid value for ${column}`
+          : `"${rejection.text}" is not a valid value for ${column}`,
     };
   };
 
@@ -697,6 +706,9 @@ export const Table = ({
     if (to != null) cellAt(to)?.focus();
   };
 
+  const lastClass = (column: number): string | undefined =>
+    column === columns.length - 1 ? CSS.BE("input", "table-last") : undefined;
+
   return (
     <div className={CSS.BE("input", "table-scroll")}>
       <table
@@ -728,7 +740,7 @@ export const Table = ({
             <tr>
               {hasGutter && <th className={CSS.BE("input", "table-gutter")} />}
               {columns.map(({ name }, i) => (
-                <th key={i} scope="col">
+                <th key={i} scope="col" className={lastClass(i)}>
                   <Text.Text level="small" weight={450} color={9}>
                     {name}
                   </Text.Text>
@@ -778,6 +790,7 @@ export const Table = ({
                   return (
                     <td
                       key={j}
+                      className={lastClass(j)}
                       onFocus={(e) => handleCellFocus(e, { x: j, y: i })}
                       onBlur={handleCellBlur}
                     >

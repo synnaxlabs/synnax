@@ -12,7 +12,8 @@
 package v0
 
 import (
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"uuid"
@@ -21,6 +22,7 @@ import (
 // EncodeOrc writes the value to w in the Orc binary format.
 func (mv Master) EncodeOrc(w *orc.Writer) error {
 	w.Write(mv.Key[:])
+	w.String(mv.Handle)
 	w.Uint32(uint32(mv.Rack))
 	w.String(mv.Name)
 	w.String(mv.Interface)
@@ -38,6 +40,12 @@ func (mv Master) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if mv.Project != nil {
+		w.Bool(true)
+		w.Write((*mv.Project)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -45,6 +53,9 @@ func (mv Master) EncodeOrc(w *orc.Writer) error {
 func (mv *Master) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(mv.Key[:]); err != nil {
+		return err
+	}
+	if mv.Handle, err = r.String(); err != nil {
 		return err
 	}
 	{
@@ -92,6 +103,19 @@ func (mv *Master) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			mv.Group = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			mv.Project = &hv
 		}
 	}
 	return nil

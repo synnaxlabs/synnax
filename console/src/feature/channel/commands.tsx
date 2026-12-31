@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { channel } from "@synnaxlabs/client";
-import { Access, Channel as PChannel } from "@synnaxlabs/pluto";
+import { Access, Channel } from "@synnaxlabs/pluto";
 
 import { Explorer } from "@/feature/channel/explorer";
 import { Channel as PlatformChannel } from "@/platform/channel";
@@ -19,7 +19,8 @@ const useVisible = () => Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
 const CreateCommand = Command.create({
   key: "channel_create",
   name: "Create channel",
-  icon: <PChannel.CreateIcon />,
+  aliases: ["new", "tag", "signal"],
+  icon: <Channel.CreateIcon />,
   useOnSelect: PlatformChannel.useCreateModal,
   useVisible,
 });
@@ -27,7 +28,8 @@ const CreateCommand = Command.create({
 const CreateCalculatedCommand = Command.create({
   key: "channel_create_calculated",
   name: "Create calculated channel",
-  icon: <PChannel.CreateCalculatedIcon />,
+  aliases: ["new", "formula", "derived"],
+  icon: <Channel.CreateCalculatedIcon />,
   useOnSelect: PlatformChannel.useCalculatedModal,
   useVisible,
 });
@@ -35,7 +37,8 @@ const CreateCalculatedCommand = Command.create({
 const OpenExplorerCommand = Command.create({
   key: "channel_explorer_open",
   name: "Open channel explorer",
-  icon: <PChannel.ExplorerIcon />,
+  aliases: ["browse", "manage", "tags"],
+  icon: <Channel.ExplorerIcon />,
   useOnSelect: Explorer.useOpenTab,
   useVisible: () => Access.useRetrieveGranted(channel.TYPE_RESOURCE_ID),
 });

@@ -20,6 +20,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	xdiagnostics "github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -89,11 +90,72 @@ var _ = Describe("CheckChannel", func() {
 		func(ctx SpecContext, kind symbol.Kind, t types.Type) {
 			ok, aCtx := check(ctx, kind, t)
 			Expect(ok).To(BeTrue())
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 		},
 		Entry("a numeric channel", symbol.KindChannel, types.Chan(types.F32())),
 		Entry("a value of no type", symbol.KindVariable, types.Type{}),
 	)
+})
+
+var _ = Describe("CheckWritable", func() {
+	check := func(ctx SpecContext, t types.Type, alias bool) (
+		bool,
+		acontext.Context[parser.IExpressionContext],
+	) {
+		GinkgoHelper()
+		channel := symbol.Symbol{
+			Name: "clock", Kind: symbol.KindChannel, Type: t, ID: 8,
+		}
+		aCtx := acontext.NewRoot(
+			ctx,
+			MustSucceed(parser.ParseExpression("x")),
+			NewRoot(nil, channel),
+		)
+		sym := &channel
+		if alias {
+			sym = &symbol.Symbol{
+				Name:     "x",
+				Kind:     symbol.KindVariable,
+				Type:     types.Chan(types.TimeStamp()),
+				SourceID: new(channel.ID),
+			}
+		}
+		return atypes.CheckWritable(aCtx, sym), aCtx
+	}
+
+	DescribeTable("Should refuse a channel that Arc can only read",
+		func(ctx SpecContext, alias bool) {
+			ok, aCtx := check(ctx, types.ReadChan(types.TimeStamp()), alias)
+			Expect(ok).To(BeFalse())
+			Expect(*aCtx.Diagnostics).To(HaveLen(1))
+			d := (*aCtx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.ReadOnlyWrite.Code))
+			Expect(d.Message).To(ContainSubstring(
+				"cannot write to channel 'clock': it is read-only",
+			))
+		},
+		Entry("by its name", false),
+		Entry("by a variable that holds it", true),
+	)
+
+	It("Should accept a variable that holds an input", func(ctx SpecContext) {
+		_, aCtx := check(ctx, types.ReadChan(types.TimeStamp()), false)
+		*aCtx.Diagnostics = nil
+		sym := &symbol.Symbol{
+			Name:     "x",
+			Kind:     symbol.KindVariable,
+			Type:     types.Chan(types.TimeStamp()),
+			SourceID: new(0),
+		}
+		Expect(atypes.CheckWritable(aCtx, sym)).To(BeTrue())
+		Expect(*aCtx.Diagnostics).To(BeEmpty())
+	})
+
+	It("Should accept any other channel", func(ctx SpecContext) {
+		ok, aCtx := check(ctx, types.Chan(types.TimeStamp()), false)
+		Expect(ok).To(BeTrue())
+		Expect(*aCtx.Diagnostics).To(BeEmpty())
+	})
 })
 
 var _ = Describe("KeyOnly", func() {

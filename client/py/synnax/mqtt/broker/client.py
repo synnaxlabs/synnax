@@ -24,7 +24,7 @@ from synnax.mqtt.broker.types_gen import (
     RetrieveResponse,
     Where,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x.lists import normalize
 
 SET_CHANNEL = "sy_mqtt_broker_set"
@@ -33,20 +33,11 @@ DELETE_CHANNEL = "sy_mqtt_broker_delete"
 
 class _CreateRequest(BaseModel):
     brokers: list[Broker]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
     brokers: list[Broker] = Field(default_factory=list)
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -58,22 +49,29 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, brokers: Broker) -> Broker: ...
+    def create(self, brokers: Broker, *, rename_if_taken: bool = ...) -> Broker: ...
 
     @overload
-    def create(self, brokers: list[Broker]) -> list[Broker]: ...
+    def create(
+        self, brokers: list[Broker], *, rename_if_taken: bool = ...
+    ) -> list[Broker]: ...
 
-    def create(self, brokers: Broker | list[Broker]) -> Broker | list[Broker]:
+    def create(
+        self, brokers: Broker | list[Broker], *, rename_if_taken: bool = False
+    ) -> Broker | list[Broker]:
         """Creates MQTT brokers. Use ``dispatch`` to edit a broker that exists.
 
         :param brokers: The broker to create, or a list of brokers.
+        :param rename_if_taken: Whether a broker whose name is taken gets the first free
+            number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created broker, or the list of created brokers.
         :raises ValidationError: If a broker is invalid, its key exists, or it names a
             rack, secret, or certificate that does not exist.
         """
         res = self._client.send(
             "/mqtt/broker/create",
-            _CreateRequest(brokers=normalize(brokers)),
+            _CreateRequest(brokers=normalize(brokers), rename_if_taken=rename_if_taken),
             _CreateResponse,
         )
         return res.brokers[0] if isinstance(brokers, Broker) else res.brokers
@@ -86,6 +84,17 @@ class Client:
         self,
         *,
         name: str,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        **fields: Any,
+    ) -> Broker: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        handle: str,
         where: Where | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
@@ -132,8 +141,8 @@ class Client:
     ) -> Broker | list[Broker]:
         """Retrieves MQTT brokers. With no arguments, retrieves every broker.
 
-        Each filter field (``key``, ``name``, and ``rack``) takes a value, a list of
-        values, or an operator, and a broker must match every field.
+        Each filter field (``key``, ``handle``, ``name``, and ``rack``) takes a value, a
+        list of values, or an operator, and a broker must match every field.
 
         :param key: Retrieves the one broker with this key.
         :param where: A filter tree that the brokers must also match.
@@ -143,8 +152,8 @@ class Client:
         :param after: Retrieves the brokers strictly past this position in their order.
         :param include_status: Whether to populate the status of each broker.
         :param one: Returns one broker for any filter.
-        :returns: One broker for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of brokers.
+        :returns: One broker for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of brokers.
         :raises NotFoundError: If one broker is wanted and none matches.
         :raises MultipleFoundError: If one broker is wanted and more than one matches.
         """
@@ -173,7 +182,9 @@ class Client:
         :raises NotFoundError: If no broker has the given key.
         :raises ValidationError: If an action fails or the result is invalid.
         """
-        req = _DispatchRequest(key=key, actions=normalize(actions))
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/mqtt/broker/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -181,7 +192,7 @@ class Client:
 
         :param keys: The key of the broker to delete, or a list of keys.
         """
-        req = _DeleteRequest(keys=normalize(keys))
+        req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/mqtt/broker/delete", req, Empty)
 
     def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:

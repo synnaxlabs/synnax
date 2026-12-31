@@ -29,10 +29,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await capture.openToolbar(session, "arc");
     // A running sequence program shows "Idle" or the stage that runs.
     await session.waitFor(controls(page).getByText(/^(Idle|Running .+)$/));
-    await session.moveTo(capture.NAV_PARK);
-    await session.settleWall(1500);
-    await session.settle(1200);
-    await session.still("window");
+    await capture.stillWindow(session);
   } finally {
     await world.stop();
   }

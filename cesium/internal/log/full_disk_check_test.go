@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	. "github.com/synnaxlabs/x/testutil"
@@ -39,12 +40,16 @@ var _ = Describe("Full disk check", func() {
 			"every acked entry through a crash, run key %d", k), func() {
 			fs := MustSucceed(fault.New(fault.Config{RunKey: k, Capacity: logSize}))
 			Expect(log.Prepare(fs, generation, logSize)).To(Succeed())
-			l := MustSucceed(log.Start(log.Config{
-				FS:            fs,
-				Executor:      goExec,
-				OnDurable:     noDurable,
-				OnRefused:     func([]log.Record, error) {},
-				Prepare:       func(uint64) {},
+			// The disk has no room for the next log file, so each Prepare fails.
+			var l *log.Log
+			l = MustSucceed(log.Start(log.Config{
+				FS:        fs,
+				Executor:  goExec,
+				OnDurable: noDurable,
+				OnRefused: func([]log.Record, error) {},
+				Prepare: func(next uint64) {
+					go l.Prepared(next, errors.New("no space for the next log"))
+				},
 				OnSwitched:    func(uint64) {},
 				DB:            db,
 				Generation:    generation,

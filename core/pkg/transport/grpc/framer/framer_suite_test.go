@@ -25,6 +25,7 @@ import (
 	grpcframer "github.com/synnaxlabs/synnax/pkg/transport/grpc/framer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
+	"google.golang.org/grpc"
 )
 
 var (
@@ -33,8 +34,11 @@ var (
 	apiChannelSvc *channel.Service
 	transport     api.Transport
 	bindable      fgrpc.BindableTransport
-	conn          *fgrpc.ClientConn
+	conn          *grpc.ClientConn
 )
+
+// decodeLimit is the decode limit of the frame codecs that the suite binds.
+const decodeLimit = 1 << 20
 
 func TestFramer(t *testing.T) {
 	RegisterFailHandler(Fail)
@@ -54,10 +58,16 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Channel:     svc.Channel,
 		Calculation: svc.Calculation,
 		Holders:     svc.TaskHolders,
+		TaskPoints:  svc.TaskPoints,
 		Impact:      svc.Impact,
 		Tree:        svc.Tree,
 	}))
-	bindable = grpcframer.New(&transport, apiChannelSvc, api.NewErrorCodec())
+	bindable = grpcframer.New(
+		&transport,
+		apiChannelSvc,
+		decodeLimit,
+		api.NewErrorCodec(),
+	)
 	conn = Connect(bindable.BindTo)
 })
 

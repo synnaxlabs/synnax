@@ -57,6 +57,11 @@ const std::string RSA_SIGNED_ML_DSA_LEAF_KEY_PATH = "freighter/cpp/grpc/testutil
                                                     "test_rsa_signed_ml_dsa_leaf_key"
                                                     ".pem";
 
+/// A self-signed certificate whose common name is a UTF8String that holds invalid
+/// UTF-8, made with Go's crypto/x509.
+const std::string INVALID_UTF8_CERT_PATH = "freighter/cpp/grpc/testutil/"
+                                           "test_invalid_utf8_cert.pem";
+
 test::Message message() {
     test::Message m;
     m.set_payload("Sending to Server");
@@ -140,7 +145,7 @@ TEST(testTLS, secureClientNegotiatesMLKEM1024) {
     ASSERT_EQ(auth_property(*auth, TLS_VERSION_PROPERTY), "TLSv1.3");
     ASSERT_EQ(
         auth_property(*auth, GRPC_SSL_NEGOTIATED_KEY_EXCHANGE_GROUP_PROPERTY_NAME),
-        "id-alg-ml-kem-1024"
+        "MLKEM1024"
     );
 }
 
@@ -264,6 +269,28 @@ TEST(testTLS, caCertWinsOverRootsFileVariable) {
     ASSERT_EQ(res.payload(), EXPECTED);
 }
 
+/// @brief it should return the error of a file that the gRPC variable names and that is
+/// too large, not use the system trust store.
+TEST(testTLS, unreadableRootsFileVariableIsError) {
+    const auto path = (std::filesystem::temp_directory_path() / "large.pem").string();
+    std::ofstream(path) << 'a';
+    std::filesystem::resize_file(path, x::fs::MAX_READ_SIZE + 1);
+    x::env::set(priv::ROOTS_FILE_ENV, path);
+    auto res = ssl_credentials("");
+    x::env::unset(priv::ROOTS_FILE_ENV);
+    std::filesystem::remove(path);
+    EXPECT_EQ(ASSERT_OCCURRED_AS_P(std::move(res), x::fs::READ_ERROR), nullptr);
+}
+
+/// @brief it should use the system trust store when the gRPC variable names a file that
+/// does not exist.
+TEST(testTLS, missingRootsFileVariableIsNotAnError) {
+    x::env::set(priv::ROOTS_FILE_ENV, "freighter/cpp/grpc/testutil/missing.pem");
+    auto res = ssl_credentials("");
+    x::env::unset(priv::ROOTS_FILE_ENV);
+    EXPECT_NE(ASSERT_NIL_P(std::move(res)), nullptr);
+}
+
 /// @brief a CA file that does not exist is an error.
 TEST(testTLS, missingCACertIsError) {
     ASSERT_OCCURRED_AS_P(
@@ -286,6 +313,15 @@ TEST(testTLS, emptyCACertIsError) {
         EXPECT_NE(err.data().find(path), std::string::npos);
         EXPECT_EQ(creds, nullptr);
     }
+}
+
+/// @brief it should return an error that names the cause when a trust anchor's name
+/// holds invalid UTF-8.
+TEST(testTLS, invalidUTF8NameInTrustAnchorIsError) {
+    const auto [creds, err] = ssl_credentials(INVALID_UTF8_CERT_PATH);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(err.data().find("invalid utf8string"), std::string::npos) << err.data();
+    EXPECT_EQ(creds, nullptr);
 }
 
 /// @brief trust anchors that are not valid PEM are an error, from the CA file or from

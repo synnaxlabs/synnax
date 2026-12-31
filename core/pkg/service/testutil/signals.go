@@ -45,10 +45,14 @@ type Signals struct {
 	Node disttestutil.Node
 	// Status stores the statuses of the service under test.
 	Status *status.Service
+	// Group stores the groups of the service under test.
+	Group *group.Service
 	// Rack holds the embedded rack, where test records can sit.
 	Rack *rack.Service
 	// Channel holds the change channels that the Provider declares.
 	Channel *channel.Service
+	// Calculation stores the calculations of the service under test.
+	Calculation *calculation.Service
 	// Framer streams the change channels.
 	Framer *framer.Service
 	// Provider publishes the changes of the service under test. It writes nothing until
@@ -69,15 +73,7 @@ func OpenSignals(ctx context.Context) *Signals {
 	stat := testutil.MustOpen(
 		status.OpenService(ctx, status.ServiceConfig{DB: node.DB}),
 	)
-	roleSvc := testutil.MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
-	rackSvc := testutil.MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-		DB:      node.DB,
-		HostKey: node.Identity.HostKey,
-		Status:  stat,
-		DriverRole: testutil.MustSucceed(
-			racktestutil.CreateDriverRole(ctx, node.DB, roleSvc),
-		),
-	}))
+	rackSvc := openRacks(ctx, node, stat)
 	channelSvc := testutil.MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
@@ -93,7 +89,6 @@ func OpenSignals(ctx context.Context) *Signals {
 		calculation.ServiceConfig{
 			DB:      node.DB,
 			Channel: channelSvc,
-			Framer:  node.Framer,
 		},
 	))
 	graph := testutil.MustOpen(calcgraph.Open(ctx, calcgraph.Config{
@@ -116,13 +111,33 @@ func OpenSignals(ctx context.Context) *Signals {
 		Framer:  node.Framer,
 	}))
 	return &Signals{
-		Node:     node,
-		Status:   stat,
-		Rack:     rackSvc,
-		Channel:  channelSvc,
-		Framer:   framerSvc,
-		Provider: provider,
+		Node:        node,
+		Status:      stat,
+		Group:       groups,
+		Rack:        rackSvc,
+		Channel:     channelSvc,
+		Calculation: calcSvc,
+		Framer:      framerSvc,
+		Provider:    provider,
 	}
+}
+
+// openRacks opens the rack service of node, with a role for its Drivers.
+func openRacks(
+	ctx context.Context,
+	node disttestutil.Node,
+	stat *status.Service,
+) *rack.Service {
+	ginkgo.GinkgoHelper()
+	roleSvc := testutil.MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
+	return testutil.MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+		DB:      node.DB,
+		HostKey: node.Identity.HostKey,
+		Status:  stat,
+		DriverRole: testutil.MustSucceed(
+			racktestutil.CreateDriverRole(ctx, node.DB, roleSvc),
+		),
+	}))
 }
 
 // Run starts the Provider and returns once it writes.
@@ -144,8 +159,19 @@ func (s *Signals) OpenStreamer(
 		Where(channel.MatchNames(name)).
 		Entry(&ch).
 		Exec(ctx, s.Node.DB)).To(gomega.Succeed())
-	streamer := testutil.MustSucceed(s.Framer.NewStreamer(ctx, framer.StreamerConfig{
-		Keys:        channel.Keys{ch.Key()},
+	return OpenStreamer(ctx, s.Framer, ch.Key())
+}
+
+// OpenStreamer streams keys from f until the spec ends. It returns once the streamer is
+// open.
+func OpenStreamer(
+	ctx context.Context,
+	f *framer.Service,
+	keys ...channel.Key,
+) confluence.Outlet[framer.StreamerResponse] {
+	ginkgo.GinkgoHelper()
+	streamer := testutil.MustSucceed(f.NewStreamer(ctx, framer.StreamerConfig{
+		Keys:        keys,
 		SendOpenAck: true,
 	}))
 	requests, responses := confluencetestutil.Attach(streamer, 2)
@@ -174,8 +200,8 @@ func ReceiveJSON[T any](responses confluence.Outlet[framer.StreamerResponse]) T 
 	return v
 }
 
-// ReceiveSetKey waits for the next frame on the set channel that responses streams and
-// returns the key of the record it sets.
+// ReceiveSetKey waits for the next frame on the set or action channel that responses
+// streams and returns the key of its record.
 func ReceiveSetKey(responses confluence.Outlet[framer.StreamerResponse]) uuid.UUID {
 	ginkgo.GinkgoHelper()
 	return ReceiveJSON[struct {

@@ -11,7 +11,7 @@ import type { APIRoute } from "astro";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { POST as banRoute } from "@/pages/api/users/[id]/ban";
+import { POST } from "@/pages/api/users/[id]/ban";
 import { POST as channelsRoute } from "@/pages/api/users/[id]/channels";
 import { POST as deleteRoute } from "@/pages/api/users/[id]/delete";
 import { POST as unbanRoute } from "@/pages/api/users/[id]/unban";
@@ -20,9 +20,7 @@ import { useMemory } from "@/server/db/testutil";
 import { ADMIN_ROLE, type Team } from "@/server/directory";
 import { HASH_B, NOW } from "@/server/license/testutil";
 import {
-  type ContextArgs,
   createActivation,
-  createAPIContext,
   createDesktop,
   createHarness,
   createInvitation,
@@ -54,23 +52,15 @@ describe("user routes", () => {
   beforeEach(async () => {
     h = createHarness(store);
     h.directory.organizations.push({ clerkOrgID: ACME, name: "Acme" });
-    addPerson(ADA, "Ada", [ACME_ADMIN]);
-    addPerson(BOB, "Bob", [ACME_ADMIN]);
-    addPerson(STAFF, "Sam", [STAFF_TEAM]);
+    h.addPerson(ADA, [ACME_ADMIN], "Ada");
+    h.addPerson(BOB, [ACME_ADMIN], "Bob");
+    h.addPerson(STAFF, [STAFF_TEAM], "Sam");
     acme = await createOrganization(store, { kind: "team", clerkOrgID: ACME });
   });
 
-  const addPerson = (userID: string, name: string, teams: Team[]): void => {
-    h.directory.people[userID] = { email: `${userID}@example.com`, name };
-    h.directory.members[userID] = teams;
-  };
-
-  const call = async (route: APIRoute, args: ContextArgs = {}): Promise<Response> =>
-    await route(createAPIContext(h.portal, args));
-
   describe("POST /api/users/[id]/delete", () => {
     const remove = async (id = ADA) =>
-      await call(deleteRoute, { params: { id }, path: `/api/users/${id}/delete` });
+      await h.call(deleteRoute, { params: { id }, path: `/api/users/${id}/delete` });
 
     const owned = async (org: schema.Organization) => ({
       organizations: await store.query
@@ -177,7 +167,7 @@ describe("user routes", () => {
     });
 
     it("should refuse a member of the staff team", async () => {
-      addPerson(ADA, "Ada", [STAFF_TEAM]);
+      h.addPerson(ADA, [STAFF_TEAM], "Ada");
       h.signIn(STAFF);
       await expectError(
         await remove(),
@@ -206,7 +196,7 @@ describe("user routes", () => {
 
   describe("POST /api/users/[id]/channels", () => {
     const setChannels = async (channels: string, id = ADA) =>
-      await call(channelsRoute, {
+      await h.call(channelsRoute, {
         params: { id },
         path: `/api/users/${id}/channels`,
         body: { channels },
@@ -271,8 +261,8 @@ describe("user routes", () => {
 
   describe("POST /api/users/[id]/ban and unban", () => {
     const post = async (route: APIRoute, action: string, id = ADA) =>
-      await call(route, { params: { id }, path: `/api/users/${id}/${action}` });
-    const ban = async (id = ADA) => await post(banRoute, "ban", id);
+      await h.call(route, { params: { id }, path: `/api/users/${id}/${action}` });
+    const ban = async (id = ADA) => await post(POST, "ban", id);
     const unban = async (id = ADA) => await post(unbanRoute, "unban", id);
 
     const bannedAt = async (org: schema.Organization) =>

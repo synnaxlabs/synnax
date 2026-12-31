@@ -18,14 +18,28 @@ namespace {
 std::string unique_interface() {
     return "e" + x::uuid::create().to_string().substr(0, 8);
 }
+
+class ClientTest : public ::testing::Test {
+protected:
+    Synnax client = new_test_client();
+    rack::Rack rack{.name = "ethercat_master_rack"};
+
+    void SetUp() override { ASSERT_NIL(this->client.racks.create(this->rack)); }
+
+    /// @returns a master on the rack with a unique name and interface.
+    [[nodiscard]] Master master(const std::string &name = "Bus") const {
+        return Master{
+            .rack = this->rack.key,
+            .name = make_unique_name(name),
+            .interface = unique_interface(),
+        };
+    }
+};
 }
 
 /// @brief it should create, retrieve, and delete a master.
-TEST(Client, CreatesRetrievesAndDeletes) {
-    const auto client = new_test_client();
-    auto r = rack::Rack{.name = "ethercat_master_rack"};
-    ASSERT_NIL(client.racks.create(r));
-    auto m = Master{.rack = r.key, .name = "Bus", .interface = unique_interface()};
+TEST_F(ClientTest, CreatesRetrievesAndDeletes) {
+    auto m = master();
     ASSERT_NIL(client.ethercat.masters.create(m));
     const auto got = ASSERT_NIL_P(client.ethercat.masters.retrieve(m.key));
     ASSERT_EQ(got.interface, m.interface);
@@ -35,11 +49,8 @@ TEST(Client, CreatesRetrievesAndDeletes) {
 }
 
 /// @brief it should retrieve masters by a filter.
-TEST(Client, RetrievesByFilter) {
-    const auto client = new_test_client();
-    auto r = rack::Rack{.name = "ethercat_master_rack"};
-    ASSERT_NIL(client.racks.create(r));
-    auto m = Master{.rack = r.key, .name = "Bus", .interface = unique_interface()};
+TEST_F(ClientTest, RetrievesByFilter) {
+    auto m = master();
     ASSERT_NIL(client.ethercat.masters.create(m));
     const auto list = ASSERT_NIL_P(
         client.ethercat.masters.retrieve(Where{.interface = m.interface})
@@ -62,11 +73,8 @@ TEST(Client, RejectsLimitOnRetrieveOne) {
 }
 
 /// @brief it should write the bus order of a master through a dispatch.
-TEST(Client, DispatchesTheBusOrder) {
-    const auto client = new_test_client();
-    auto r = rack::Rack{.name = "ethercat_master_rack"};
-    ASSERT_NIL(client.racks.create(r));
-    auto m = Master{.rack = r.key, .name = "Bus", .interface = unique_interface()};
+TEST_F(ClientTest, DispatchesTheBusOrder) {
+    auto m = master();
     ASSERT_NIL(client.ethercat.masters.create(m));
     const std::vector order{x::uuid::create(), x::uuid::create()};
     ASSERT_NIL(client.ethercat.masters.dispatch(
@@ -80,17 +88,14 @@ TEST(Client, DispatchesTheBusOrder) {
     ));
     const auto got = ASSERT_NIL_P(client.ethercat.masters.retrieve(m.key));
     ASSERT_EQ(got.slaves, order);
-    ASSERT_EQ(got.name, "Bus");
+    ASSERT_EQ(got.name, m.name);
 }
 
 /// @brief it should create a batch of masters and set the key of each.
-TEST(Client, CreatesABatch) {
-    const auto client = new_test_client();
-    auto r = rack::Rack{.name = "ethercat_master_rack"};
-    ASSERT_NIL(client.racks.create(r));
+TEST_F(ClientTest, CreatesABatch) {
     std::vector masters{
-        Master{.rack = r.key, .name = "A", .interface = unique_interface()},
-        Master{.rack = r.key, .name = "B", .interface = unique_interface()},
+        master("A"),
+        master("B"),
     };
     ASSERT_NIL(client.ethercat.masters.create(masters));
     for (const auto &m: masters) {
@@ -100,12 +105,24 @@ TEST(Client, CreatesABatch) {
     }
 }
 
+/// @brief it should refuse a master whose name is taken, or number the name when the
+/// options ask for a free one.
+TEST_F(ClientTest, CreatesWithATakenName) {
+    auto first = master();
+    ASSERT_NIL(client.ethercat.masters.create(first));
+    auto again = first;
+    again.key = x::uuid::UUID();
+    again.interface = unique_interface();
+    ASSERT_OCCURRED_AS(client.ethercat.masters.create(again), x::errors::VALIDATION);
+    ASSERT_NIL(client.ethercat.masters.create(again, {.rename_if_taken = true}));
+    ASSERT_EQ(again.name, first.name + " (1)");
+    const auto got = ASSERT_NIL_P(client.ethercat.masters.retrieve(again.key));
+    ASSERT_EQ(got.name, again.name);
+}
+
 /// @brief it should retrieve the one master that a filter selects.
-TEST(Client, RetrievesOneByFilter) {
-    const auto client = new_test_client();
-    auto r = rack::Rack{.name = "ethercat_master_rack"};
-    ASSERT_NIL(client.racks.create(r));
-    auto m = Master{.rack = r.key, .name = "Bus", .interface = unique_interface()};
+TEST_F(ClientTest, RetrievesOneByFilter) {
+    auto m = master();
     ASSERT_NIL(client.ethercat.masters.create(m));
     const auto got = ASSERT_NIL_P(client.ethercat.masters.retrieve(
         Where{.interface = m.interface},
@@ -127,16 +144,25 @@ TEST(Client, DispatchToMissingKeyIsNotFound) {
 }
 
 /// @brief it should return VALIDATION for an action that the master cannot hold.
-TEST(Client, DispatchOfInvalidActionIsValidation) {
-    const auto client = new_test_client();
-    auto r = rack::Rack{.name = "ethercat_master_rack"};
-    ASSERT_NIL(client.racks.create(r));
-    auto m = Master{.rack = r.key, .name = "Bus", .interface = unique_interface()};
+TEST_F(ClientTest, DispatchOfInvalidActionIsValidation) {
+    auto m = master();
     ASSERT_NIL(client.ethercat.masters.create(m));
     ASSERT_OCCURRED_AS(
         client.ethercat.masters.dispatch(
             m.key,
             {set(SetPayload{.path = {"slaves"}, .value = "not a list"})}
+        ),
+        x::errors::VALIDATION
+    );
+}
+
+/// @brief it should refuse an action with text that is not valid UTF-8.
+TEST(Client, RefusesInvalidUTF8) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS(
+        client.ethercat.masters.dispatch(
+            x::uuid::create(),
+            {set(SetPayload{.path = {"name"}, .value = "\xFF"})}
         ),
         x::errors::VALIDATION
     );

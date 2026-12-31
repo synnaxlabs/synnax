@@ -20,19 +20,10 @@ from x.codec import JSONCodec
 from .interface import (
     Message,
     create_async_ws_client,
-    create_http_client,
     create_ws_client,
+    echo,
+    open_stream,
 )
-
-
-def _send(url: URL, ctx: ssl.SSLContext) -> Message:
-    client = create_http_client(url, ssl_context=ctx)
-    return client.send("/echo", Message(id=1, message="hi"), Message)
-
-
-def _stream(url: URL, ctx: ssl.SSLContext) -> None:
-    client = create_ws_client(url, ssl_context=ctx)
-    client.stream("/stream", Message, Message).close_send()
 
 
 async def _stream_async(url: URL, ctx: ssl.SSLContext) -> None:
@@ -46,17 +37,17 @@ class TestHTTP:
     def test_untrusted(self, http_url: URL) -> None:
         """Should reject a certificate that no trusted CA signs."""
         with pytest.raises(Unreachable):
-            _send(http_url, ssl.create_default_context())
+            echo(http_url, ssl.create_default_context())
 
     def test_trusted(self, http_url: URL, trusted_ctx: ssl.SSLContext) -> None:
         """Should accept a certificate that the given CA signs."""
-        assert _send(http_url, trusted_ctx) == Message(id=1, message="hi")
+        assert echo(http_url, trusted_ctx) == Message(id=1, message="hi")
 
     @pytest.mark.parametrize("cert_host", ["example.com"])
     def test_hostname(self, http_url: URL, trusted_ctx: ssl.SSLContext) -> None:
         """Should reject a trusted certificate issued for a different host."""
         with pytest.raises(Unreachable):
-            _send(http_url, trusted_ctx)
+            echo(http_url, trusted_ctx)
 
 
 class TestWebsocket:
@@ -65,17 +56,17 @@ class TestWebsocket:
     def test_untrusted(self, ws_url: URL) -> None:
         """Should reject a certificate that no trusted CA signs."""
         with pytest.raises(ssl.SSLCertVerificationError):
-            _stream(ws_url, ssl.create_default_context())
+            open_stream(ws_url, ssl.create_default_context())
 
     def test_trusted(self, ws_url: URL, trusted_ctx: ssl.SSLContext) -> None:
         """Should accept a certificate that the given CA signs."""
-        _stream(ws_url, trusted_ctx)
+        open_stream(ws_url, trusted_ctx)
 
     @pytest.mark.parametrize("cert_host", ["example.com"])
     def test_hostname(self, ws_url: URL, trusted_ctx: ssl.SSLContext) -> None:
         """Should reject a trusted certificate issued for a different host."""
         with pytest.raises(ssl.SSLCertVerificationError):
-            _stream(ws_url, trusted_ctx)
+            open_stream(ws_url, trusted_ctx)
 
     def test_session_tickets(
         self, ws_url: URL, server_ctx: ssl.SSLContext, trusted_ctx: ssl.SSLContext

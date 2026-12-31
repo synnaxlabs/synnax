@@ -42,6 +42,7 @@ class Kind(IntEnum):
     stage = 21
     var_ref = 22
     bool = 23
+    struct = 24
 
 
 class ChanDirection(IntEnum):
@@ -96,7 +97,8 @@ class Unit(BaseModel):
 
     Attributes:
         dimensions: Contains physical dimension exponents.
-        scale: Is the scale factor relative to SI base units.
+        scale: Is the scale factor relative to SI base units, or zero for a unit that
+            converts to no other, such as °C.
         name: Is the unit name (e.g., 'psi', 'ns', 'm/s').
     """
 

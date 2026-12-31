@@ -18,12 +18,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	v10 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v10"
 	v11 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v11"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/patch"
+	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -56,22 +58,29 @@ func (p MovePayload) Handle(state LinePlot) (LinePlot, error) {
 
 // document is the part of a line plot that path actions edit.
 type document struct {
-	Name    string       `json:"name"`
-	Group   *group.Key   `json:"group,omitzero"`
-	Project *project.Key `json:"project,omitzero"`
+	Handle  handle.Handle `json:"handle"`
+	Name    string        `json:"name"`
+	Group   *group.Key    `json:"group,omitzero"`
+	Project *project.Key  `json:"project,omitzero"`
 }
 
 // edit applies a path action to a copy of the line plot's document. An action outside
 // the document is rejected.
 func edit(state LinePlot, a patch.Action) (LinePlot, error) {
 	d, err := patch.Edit(
-		document{Name: state.Name, Group: state.Group, Project: state.Project},
+		document{
+			Handle:  state.Handle,
+			Name:    state.Name,
+			Group:   state.Group,
+			Project: state.Project,
+		},
 		a,
 	)
 	if err != nil {
 		return LinePlot{}, err
 	}
-	state.Name, state.Group, state.Project = d.Name, d.Group, d.Project
+	state.Handle, state.Name = d.Handle, d.Name
+	state.Group, state.Project = d.Group, d.Project
 	return state, nil
 }
 
@@ -85,9 +94,15 @@ func (p SetTitleVisiblePayload) Handle(state LinePlot) (LinePlot, error) {
 	return state, nil
 }
 
-// Handle sets the typography level of the plot title.
-func (p SetTitleLevelPayload) Handle(state LinePlot) (LinePlot, error) {
-	state.Title.Level = p.Level
+// Handle sets the size and weight of the plot title.
+func (p SetTitleStylePayload) Handle(state LinePlot) (LinePlot, error) {
+	state.Title.TextStyle = p.TextStyle
+	return state, nil
+}
+
+// Handle sets the color of the plot title. A nil color resets it.
+func (p SetTitleColorPayload) Handle(state LinePlot) (LinePlot, error) {
+	state.Title.TextColor = p.TextColor
 	return state, nil
 }
 
@@ -121,7 +136,7 @@ func (p AddChannelPayload) Handle(state LinePlot) (LinePlot, error) {
 		return state, nil
 	}
 	*slice = append(*slice, p.Channel)
-	state.Lines = v10.ReconcileLines(state.Key, state.Channels, state.Lines)
+	state.Lines = v11.ReconcileLines(state.Key, state.Channels, state.Lines)
 	return state, nil
 }
 
@@ -141,7 +156,7 @@ func (p RemoveChannelPayload) Handle(state LinePlot) (LinePlot, error) {
 		*slice,
 		func(c channel.Key) bool { return c == p.Channel },
 	)
-	state.Lines = v10.ReconcileLines(state.Key, state.Channels, state.Lines)
+	state.Lines = v11.ReconcileLines(state.Key, state.Channels, state.Lines)
 	return state, nil
 }
 
@@ -159,25 +174,23 @@ func (p SetChannelsPayload) Handle(state LinePlot) (LinePlot, error) {
 	}
 	slice := yAxisSlice(&state.Channels, p.AxisKey)
 	*slice = slices.Clone(p.Channels)
-	state.Lines = v10.ReconcileLines(state.Key, state.Channels, state.Lines)
+	state.Lines = v11.ReconcileLines(state.Key, state.Channels, state.Lines)
 	return state, nil
 }
 
-// Handle replaces the single channel bound to the x-axis named by AxisKey.
+// Handle sets the x1 channel and kind. A change of either resets the x1 bounds to auto,
+// as they mean nothing for another channel or kind. The Core writer checks that the
+// kind matches the channel.
 func (p SetXChannelPayload) Handle(state LinePlot) (LinePlot, error) {
-	switch p.AxisKey {
-	case XAxisKeyX1:
-		state.Channels.X1 = p.Channel
-	case XAxisKeyX2:
-		state.Channels.X2 = p.Channel
-	default:
-		return LinePlot{}, errors.Wrapf(
-			validate.ErrValidation,
-			"unknown x-axis %q",
-			p.AxisKey,
-		)
+	x := &state.Axes.X1
+	if !reflect.DeepEqual(state.Channels.X1, p.Channel) ||
+		!reflect.DeepEqual(x.Kind, p.Kind) {
+		x.Bounds = nil
+		x.ManualBounds = ManualBounds{}
 	}
-	state.Lines = v10.ReconcileLines(state.Key, state.Channels, state.Lines)
+	state.Channels.X1 = p.Channel
+	x.Kind = p.Kind
+	state.Lines = v11.ReconcileLines(state.Key, state.Channels, state.Lines)
 	return state, nil
 }
 
@@ -263,16 +276,22 @@ func hasZero(r ranger.Ref) bool {
 	return false
 }
 
+// absoluteTime returns the kind of an x axis that plots against absolute time.
+func absoluteTime() XAxisKind {
+	return XAxisKind{Variant: TimeXAxisKind{Mode: TimeModeAbsolute}}
+}
+
 // absoluteWithoutZero sets each relative x axis of state to absolute time when no range
 // of the plot has a zero, as a relative axis would draw nothing.
 func absoluteWithoutZero(state LinePlot) LinePlot {
 	if slices.ContainsFunc(state.Ranges, hasZero) {
 		return state
 	}
-	for _, axis := range []*Axis{&state.Axes.X1, &state.Axes.X2} {
-		if isRelative(axis.TimeMode) {
-			setTimeMode(axis, nil)
-		}
+	x := &state.Axes.X1
+	if t, ok := x.Kind.Variant.(TimeXAxisKind); ok && t.Mode == TimeModeRelative {
+		x.Kind = absoluteTime()
+		x.Bounds = nil
+		x.ManualBounds = ManualBounds{}
 	}
 	return state
 }
@@ -338,39 +357,59 @@ func (p SetRangeColorPayload) Handle(state LinePlot) (LinePlot, error) {
 
 // Handle sets the label rendered along the axis named by key.
 func (p SetAxisLabelPayload) Handle(state LinePlot) (LinePlot, error) {
-	axis := axisPointer(&state.Axes, p.Key)
-	if axis == nil {
+	axis, ok := axisPointer(&state.Axes, p.Key)
+	if !ok {
 		return LinePlot{}, unknownAxisKey(p.Key)
 	}
-	axis.Label = p.Label
+	*axis.label = p.Label
+	return state, nil
+}
+
+// Handle sets the unit that the axis identified by key draws in.
+func (p SetAxisUnitsPayload) Handle(state LinePlot) (LinePlot, error) {
+	axis, ok := axisPointer(&state.Axes, p.Key)
+	if !ok {
+		return LinePlot{}, unknownAxisKey(p.Key)
+	}
+	*axis.units = p.Units
 	return state, nil
 }
 
 // Handle sets the orientation in which the axis label is laid out.
 func (p SetAxisLabelDirectionPayload) Handle(state LinePlot) (LinePlot, error) {
-	axis := axisPointer(&state.Axes, p.Key)
-	if axis == nil {
+	axis, ok := axisPointer(&state.Axes, p.Key)
+	if !ok {
 		return LinePlot{}, unknownAxisKey(p.Key)
 	}
-	axis.LabelDirection = p.LabelDirection
+	*axis.labelDirection = p.LabelDirection
 	return state, nil
 }
 
-// Handle sets the typography level of the axis label.
-func (p SetAxisLabelLevelPayload) Handle(state LinePlot) (LinePlot, error) {
-	axis := axisPointer(&state.Axes, p.Key)
-	if axis == nil {
+// Handle sets the size and weight of the axis label.
+func (p SetAxisLabelStylePayload) Handle(state LinePlot) (LinePlot, error) {
+	axis, ok := axisPointer(&state.Axes, p.Key)
+	if !ok {
 		return LinePlot{}, unknownAxisKey(p.Key)
 	}
-	axis.LabelLevel = p.LabelLevel
+	*axis.labelStyle = p.LabelStyle
+	return state, nil
+}
+
+// Handle sets the color of the axis label. A nil color resets it.
+func (p SetAxisLabelColorPayload) Handle(state LinePlot) (LinePlot, error) {
+	axis, ok := axisPointer(&state.Axes, p.Key)
+	if !ok {
+		return LinePlot{}, unknownAxisKey(p.Key)
+	}
+	*axis.labelColor = p.LabelColor
 	return state, nil
 }
 
 // Handle sets the axis value-space window together with its per-edge auto flags. A
 // manual edge without bounds is invalid, since absent bounds mean both edges are auto.
 func (p SetAxisBoundsPayload) Handle(state LinePlot) (LinePlot, error) {
-	axis := axisPointer(&state.Axes, p.Key)
-	if axis == nil {
+	axis, ok := axisPointer(&state.Axes, p.Key)
+	if !ok {
 		return LinePlot{}, unknownAxisKey(p.Key)
 	}
 	if p.Bounds == nil && (p.ManualBounds.Lower || p.ManualBounds.Upper) {
@@ -379,86 +418,63 @@ func (p SetAxisBoundsPayload) Handle(state LinePlot) (LinePlot, error) {
 			"a manual edge needs bounds",
 		)
 	}
-	axis.Bounds = p.Bounds
-	axis.ManualBounds = p.ManualBounds
+	*axis.bounds = p.Bounds
+	*axis.manualBounds = p.ManualBounds
 	return state, nil
 }
 
 // Handle sets the target pixel distance between adjacent tick marks.
 func (p SetAxisTickSpacingPayload) Handle(state LinePlot) (LinePlot, error) {
-	axis := axisPointer(&state.Axes, p.Key)
-	if axis == nil {
+	axis, ok := axisPointer(&state.Axes, p.Key)
+	if !ok {
 		return LinePlot{}, unknownAxisKey(p.Key)
 	}
-	axis.TickSpacing = p.TickSpacing
+	*axis.tickSpacing = p.TickSpacing
 	return state, nil
-}
-
-// Handle sets the axis tick label style. A nil type resets it to the default.
-func (p SetAxisTypePayload) Handle(state LinePlot) (LinePlot, error) {
-	axis := axisPointer(&state.Axes, p.Key)
-	if axis == nil {
-		return LinePlot{}, unknownAxisKey(p.Key)
-	}
-	axis.Type = p.Type
-	return state, nil
-}
-
-// Handle sets where the x axis named by Key draws the ranges. A nil mode is absolute. A
-// change of mode resets the axis bounds to auto, as they mean nothing in another mode.
-func (p SetAxisTimeModePayload) Handle(state LinePlot) (LinePlot, error) {
-	var axis *Axis
-	switch p.Key {
-	case XAxisKeyX1:
-		axis = &state.Axes.X1
-	case XAxisKeyX2:
-		axis = &state.Axes.X2
-	default:
-		return LinePlot{}, errors.Wrapf(
-			validate.ErrValidation,
-			"unknown x-axis %q",
-			p.Key,
-		)
-	}
-	setTimeMode(axis, p.TimeMode)
-	return state, nil
-}
-
-func isRelative(m *TimeMode) bool { return m != nil && *m == TimeModeRelative }
-
-// setTimeMode sets the time mode of axis. A change of mode resets its bounds to auto,
-// as they mean nothing in another mode.
-func setTimeMode(axis *Axis, mode *TimeMode) {
-	if isRelative(axis.TimeMode) != isRelative(mode) {
-		axis.Bounds = nil
-		axis.ManualBounds = ManualBounds{}
-	}
-	axis.TimeMode = mode
 }
 
 func unknownAxisKey(k AxisKey) error {
 	return errors.Wrapf(validate.ErrValidation, "unknown axis_key %q", k)
 }
 
-// axisPointer returns a pointer to the axis configuration for the given key so
-// handlers can set into it in place, or nil if the key is not a valid axis.
-func axisPointer(a *Axes, k AxisKey) *Axis {
+// axisFields points at the fields that every axis has.
+type axisFields struct {
+	label          *string
+	labelDirection *spatial.Direction
+	labelStyle     *text.Ref
+	labelColor     **color.Ref
+	bounds         **spatial.ClosedBounds
+	manualBounds   *ManualBounds
+	tickSpacing    *float64
+	units          *string
+}
+
+// axisPointer returns pointers to the fields of the axis with the given key so
+// handlers can set into it in place, or false if the key is not a valid axis.
+func axisPointer(a *Axes, k AxisKey) (axisFields, bool) {
+	var y *YAxis
 	switch k {
 	case AxisKeyX1:
-		return &a.X1
-	case AxisKeyX2:
-		return &a.X2
+		x := &a.X1
+		return axisFields{
+			&x.Label, &x.LabelDirection, &x.LabelStyle, &x.LabelColor,
+			&x.Bounds, &x.ManualBounds, &x.TickSpacing, &x.Units,
+		}, true
 	case AxisKeyY1:
-		return &a.Y1
+		y = &a.Y1
 	case AxisKeyY2:
-		return &a.Y2
+		y = &a.Y2
 	case AxisKeyY3:
-		return &a.Y3
+		y = &a.Y3
 	case AxisKeyY4:
-		return &a.Y4
+		y = &a.Y4
 	default:
-		return nil
+		return axisFields{}, false
 	}
+	return axisFields{
+		&y.Label, &y.LabelDirection, &y.LabelStyle, &y.LabelColor,
+		&y.Bounds, &y.ManualBounds, &y.TickSpacing, &y.Units,
+	}, true
 }
 
 // Handle sets the label of the line identified by key. A nil label resets it.
@@ -527,11 +543,9 @@ func (p SetLinePayload) Handle(state LinePlot) (LinePlot, error) {
 // Handle inserts the rule if no rule with the same key exists, otherwise
 // replaces the existing entry in place.
 func (p SetRulePayload) Handle(state LinePlot) (LinePlot, error) {
-	for i := range state.Rules {
-		if state.Rules[i].Key == p.Rule.Key {
-			state.Rules[i] = p.Rule
-			return state, nil
-		}
+	if r := rulePointer(&state, p.Rule.Key); r != nil {
+		*r = p.Rule
+		return state, nil
 	}
 	state.Rules = append(state.Rules, p.Rule)
 	return state, nil

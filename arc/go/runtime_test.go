@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/runtime/scheduler"
@@ -37,6 +38,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/tetratelabs/wazero"
@@ -94,6 +96,12 @@ func compileWithModules(
 	channelSyms []symbol.Symbol,
 ) arc.Program {
 	GinkgoHelper()
+	root := moduleRoot(modules, channelSyms)
+	return MustSucceed(arc.CompileText(ctx, arc.Text{Raw: source}, root))
+}
+
+// moduleRoot returns a root with the STL, channelSyms, and the user modules in modules.
+func moduleRoot(modules map[string]string, channelSyms []symbol.Symbol) *symbol.Symbol {
 	ambient := func() []*symbol.Symbol {
 		stlSyms := stl.NewSymbols()
 		syms := make([]*symbol.Symbol, 0, len(stlSyms)+len(channelSyms))
@@ -105,17 +113,16 @@ func compileWithModules(
 		return syms
 	}
 	loader := text.NewLoader(text.LoaderConfig{
-		Source: func(_ context.Context, path string) (text.Text, error) {
+		Source: func(_ context.Context, path string) (text.Module, error) {
 			src, ok := modules[path]
 			if !ok {
-				return text.Text{}, errors.Wrapf(symbol.ErrModuleNotFound, "%q", path)
+				return text.Module{}, errors.Wrapf(symbol.ErrModuleNotFound, "%q", path)
 			}
-			return text.Text{Raw: src}, nil
+			return text.Module{Text: text.Text{Raw: src}}, nil
 		},
 		Ambient: ambient,
 	})
-	root := symbol.NewRoot(nil, ambient(), symbol.WithModules(loader))
-	return MustSucceed(arc.CompileText(ctx, arc.Text{Raw: source}, root))
+	return symbol.NewRoot(nil, ambient(), symbol.WithModules(loader))
 }
 
 func createNodes(
@@ -149,40 +156,74 @@ func newModuleRuntimeHarness(
 	return newProgramHarness(ctx, prog, channelDigests...)
 }
 
-// newProgramHarness runs prog.
+// newProgramHarness runs prog, with each channel of channelDigests as an output.
 func newProgramHarness(
 	ctx context.Context,
 	prog arc.Program,
 	channelDigests ...channels.Digest,
 ) *runtimeHarness {
 	GinkgoHelper()
-	nodeState := MustSucceed(node.New(prog.IR))
-	channelState := channels.NewProgramState(channelDigests)
-	seriesState := series.NewProgramState()
-	stringsState := stlstrings.NewProgramState()
-	authorityState := &control.ProgramState{}
-	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
+	return newGroupsHarness(
+		ctx,
+		prog,
+		outputGroups(prog, channelDigests),
+		channelDigests...,
+	)
+}
 
-	timeMod := MustSucceed(time.NewHost(ctx, wasmRT, stringsState, discardReport))
-	channelMod := MustSucceed(channels.NewHost(ctx, wasmRT, channelState, stringsState))
-	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
-	MustSucceed(series.NewHost(ctx, wasmRT, seriesState))
-	stringsMod := MustSucceed(stlstrings.NewHost(ctx, wasmRT, stringsState, nil))
-	mathMod := MustSucceed(stlmath.NewHost(ctx, wasmRT))
-	errorsMod := MustSucceed(stlerrors.NewHost(ctx, wasmRT, nil))
+// outputGroups returns the groups of prog with each channel of channelDigests as an
+// output.
+func outputGroups(prog arc.Program, channelDigests []channels.Digest) []channels.Group {
+	outputs := set.New(lo.Map(channelDigests, func(d channels.Digest, _ int) uint32 {
+		return d.Key
+	})...)
+	return channels.NewGroups(channelDigests, outputs, prog.TimeGroups)
+}
 
-	factory := node.CompoundFactory{
-		channelMod,
-		statefulMod,
-		timeMod,
+// statelessHosts returns the hosts that need neither the runtime nor a program state.
+func statelessHosts() node.CompoundFactory {
+	return node.CompoundFactory{
 		selector.NewHost(),
 		constant.NewHost(),
 		variable.NewHost(),
 		stlop.NewHost(),
 		stable.NewHost(),
-		control.NewHost(authorityState),
-		mathMod,
 	}
+}
+
+// newGroupsHarness runs prog with the outputs in groups.
+func newGroupsHarness(
+	ctx context.Context,
+	prog arc.Program,
+	groups []channels.Group,
+	channelDigests ...channels.Digest,
+) *runtimeHarness {
+	GinkgoHelper()
+	nodeState := MustSucceed(node.New(prog.IR))
+	channelState := channels.NewProgramState(channelDigests, groups)
+	seriesState := series.NewProgramState()
+	stringsState := stlstrings.NewProgramState()
+	authorityState := &control.ProgramState{}
+	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
+
+	timeMod := MustSucceed(time.NewHost(
+		ctx,
+		wasmRT,
+		stringsState,
+		channelState,
+		discardReport,
+	))
+	channelMod := MustSucceed(channels.NewHost(ctx, wasmRT, channelState, stringsState))
+	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
+	MustSucceed(series.NewHost(ctx, wasmRT, seriesState, stringsState))
+	stringsMod := MustSucceed(stlstrings.NewHost(ctx, wasmRT, stringsState, nil))
+	mathMod := MustSucceed(stlmath.NewHost(ctx, wasmRT))
+	errorsMod := MustSucceed(stlerrors.NewHost(ctx, wasmRT, nil))
+
+	factory := append(
+		statelessHosts(),
+		channelMod, statefulMod, timeMod, control.NewHost(authorityState), mathMod,
+	)
 
 	h := &runtimeHarness{
 		channelState:   channelState,
@@ -198,6 +239,7 @@ func newProgramHarness(
 			Module:        guest,
 			Memory:        guest.Memory(),
 			Strings:       stringsState,
+			Series:        seriesState,
 			Channels:      channelState,
 			NodeKeySetter: statefulMod,
 			BatchCapacity: wasm.DefaultBatchCapacity,
@@ -240,7 +282,9 @@ func (h *runtimeHarness) Tick(ctx context.Context, elapsed telem.TimeSpan) {
 	}
 	h.cycleNow = cycle.Now
 	h.timeMod.SetNow(cycle.Now)
-	h.clock.Advance(h.scheduler.Next(ctx, cycle))
+	reserved := h.scheduler.Next(ctx, cycle)
+	h.clock.Advance(reserved)
+	h.channelState.SetReserved(reserved)
 }
 
 func (h *runtimeHarness) Ingest(channelKey uint32, data telem.Series) {
@@ -265,8 +309,8 @@ func (h *runtimeHarness) IngestIndexed(
 	dataKey uint32,
 	data telem.Series,
 ) {
-	timestamps.Alignment = h.alignment
-	data.Alignment = h.alignment
+	timestamps.Alignment, timestamps.Clock = h.alignment, indexKey
+	data.Alignment, data.Clock = h.alignment, indexKey
 	h.alignment += telem.Alignment(data.Len())
 	fr := telem.Frame[uint32]{}
 	fr = fr.Append(indexKey, timestamps)

@@ -20,6 +20,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
@@ -41,12 +42,18 @@ var _ = Describe("Apply", func() {
 			b.MultiplexValues = []int32{}
 		})
 	}
+	// message returns a CAN message in the form a JSON round trip leaves it.
+	message := func(name string, id uint32, fields ...icd.BinaryField) icd.Message {
+		m := canMessage(name, id, fields...)
+		m.Replies = []icd.MessageKey{}
+		return m
+	}
 	BeforeEach(func(ctx SpecContext) {
 		editDB = openDB()
 		editSvc, _ = openService(ctx, editDB, imex.NewService())
 		bus = icd.ICD{Name: "Bus", Messages: []icd.Message{
-			canMessage("Engine", 0x100, field("rpm", 0), field("temp", 8)),
-			canMessage("Brakes", 0x101, field("pressure", 0)),
+			message("Engine", 0x100, field("rpm", 0), field("temp", 8)),
+			message("Brakes", 0x101, field("pressure", 0)),
 		}}
 		Expect(editDB.WithTx(ctx, func(tx gorp.Tx) error {
 			return editSvc.NewWriter(tx).Create(ctx, &bus)
@@ -86,21 +93,23 @@ var _ = Describe("Apply", func() {
 	messagePath := func(i int, segments ...string) []string {
 		return append([]string{"messages", bus.Messages[i].Key.String()}, segments...)
 	}
-	fieldPath := func(i, j int, segments ...string) []string {
-		key := binaryFieldOf(bus.Messages[i], j).Base().Key.String()
-		return append(messagePath(i, "payload", "fields", key), segments...)
+	// fieldPath returns the path of field j of the first message.
+	fieldPath := func(j int, segments ...string) []string {
+		key := binaryFieldOf(bus.Messages[0], j).Base().Key.String()
+		return append(messagePath(0, "payload", "fields", key), segments...)
 	}
-	formatGuard := func(i int, format payload.Format) patch.Guard {
+	// formatGuard requires the payload format of the first message to be format.
+	formatGuard := func(format payload.Format) patch.Guard {
 		return patch.Guard{
-			Path:  messagePath(i, "payload", "format"),
+			Path:  messagePath(0, "payload", "format"),
 			Value: string(format),
 		}
 	}
-	// withScale returns bus with the scale of field j of message i set.
-	withScale := func(i, j int, scale float64) icd.ICD {
+	// withScale returns bus with the scale of field j of the first message set.
+	withScale := func(j int, scale float64) icd.ICD {
 		next := bus
 		next.Messages = append([]icd.Message(nil), bus.Messages...)
-		next.Messages[i] = updateBinary(next.Messages[i], func(p *icd.BinaryPayload) {
+		next.Messages[0] = updateBinary(next.Messages[0], func(p *icd.BinaryPayload) {
 			p.Fields = append([]icd.BinaryField(nil), p.Fields...)
 			p.Fields[j] = updateBase(p.Fields[j], func(b *icd.BinaryBaseField) {
 				b.Scale = scale
@@ -117,7 +126,7 @@ var _ = Describe("Apply", func() {
 	})
 
 	It("Should insert a message after another", func(ctx SpecContext) {
-		doors := canMessage("Doors", 0x102, field("open", 0))
+		doors := message("Doors", 0x102, field("open", 0))
 		doors.Key = uuid.New()
 		after := bus.Messages[0].Key.String()
 		Expect(dispatch(ctx, icd.NewInsertAction(icd.InsertPayload{
@@ -150,11 +159,11 @@ var _ = Describe("Apply", func() {
 
 	It("Should set a value of a field in a binary payload", func(ctx SpecContext) {
 		Expect(dispatch(ctx, set(
-			fieldPath(0, 1, "scale"),
+			fieldPath(1, "scale"),
 			0.5,
-			formatGuard(0, payload.FormatBinary),
+			formatGuard(payload.FormatBinary),
 		))).To(Succeed())
-		Expect(retrieve(ctx)).To(Equal(withScale(0, 1, 0.5)))
+		Expect(retrieve(ctx)).To(Equal(withScale(1, 0.5)))
 	})
 
 	It("Should remove a message", func(ctx SpecContext) {
@@ -180,9 +189,9 @@ var _ = Describe("Apply", func() {
 		ctx SpecContext,
 	) {
 		Expect(dispatch(ctx, set(
-			fieldPath(0, 1, "scale"),
+			fieldPath(1, "scale"),
 			0.5,
-			formatGuard(0, payload.FormatText),
+			formatGuard(payload.FormatText),
 		))).To(Succeed())
 		Expect(retrieve(ctx)).To(Equal(bus))
 	})
@@ -209,7 +218,7 @@ var _ = Describe("Apply", func() {
 			return set([]string{"name"}, "")
 		}, "name: required"),
 		Entry("a field with no bits", func() icd.Action {
-			return set(fieldPath(0, 0, "bit_length"), 0)
+			return set(fieldPath(0, "bit_length"), 0)
 		}, "messages.0.payload.fields.0.bit_length: "+
 			"must be greater than or equal to 1"),
 		Entry("a message with no key", func() icd.Action {
@@ -227,10 +236,20 @@ var _ = Describe("Apply", func() {
 				Value: f,
 			})
 		}, "messages.0.payload.fields.0.key: required"),
+		Entry("an HTTP parameter with no key", func() icd.Action {
+			return set(messagePath(0, "http"), icd.HTTPRequest{
+				Method: xhttp.MethodGet,
+				Path:   "/status",
+				Parameters: []icd.HTTPParameter{{
+					Name:     "units",
+					Location: icd.HTTPParameterLocationQuery,
+				}},
+			})
+		}, "messages.0.http.parameters.0.key: required"),
 	)
 
 	It("Should reject a value the ICD cannot hold", func(ctx SpecContext) {
-		Expect(dispatch(ctx, set(fieldPath(0, 0, "bit_length"), "wide"))).
+		Expect(dispatch(ctx, set(fieldPath(0, "bit_length"), "wide"))).
 			To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("decoding document")),

@@ -201,8 +201,9 @@ public:
     /// @brief resets the master when the latest check() found a slave with its AL error
     /// flag set, since IgH configures such a slave again only after a reset. It brings
     /// the other slaves back to OP by itself. The resets back off until a check() finds
-    /// every slave in OP.
-    void recover(const x::breaker::Breaker &breaker) override;
+    /// every slave in OP. Does not block.
+    /// @returns false.
+    bool recover(const x::breaker::Breaker &breaker) override;
 
     /// @brief does what master::Master::write does. On a running bus, it writes only
     /// the parameters that the slave does not hold, and adds each parameter to the

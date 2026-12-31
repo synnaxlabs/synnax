@@ -43,7 +43,7 @@ var _ = Describe("Migration", func() {
 		Expect(got.Identifier).To(BeNil())
 	})
 
-	It("Should leave unset channels absent and drop commandless lines", func(
+	It("Should drop the channels of the ports and keep the rest", func(
 		ctx SpecContext,
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
@@ -97,22 +97,6 @@ var _ = Describe("Migration", func() {
 		Expect(got.Name).To(Equal("NI 9205"))
 		Expect(got.Identifier).To(Equal(new("dev1")))
 		Expect(got.ResourceName).To(Equal("{GUID}"))
-		Expect(got.AnalogInput.Channels).To(Equal(map[uint16]channel.Key{0: 2}))
-		Expect(got.AnalogInput.Index).To(Equal(new(channel.Key(1))))
-		Expect(got.AnalogInput.Temperature).To(BeNil())
-		Expect(got.CounterInput[1].Index).To(BeNil())
-		Expect(got.CounterInput[1].Channel).To(Equal(new(channel.Key(3))))
-		Expect(got.AnalogOutput[0]).To(Equal(v2.AnalogOutputChannels{
-			StateIndex: new(channel.Key(4)),
-			Command:    new(channel.Key(5)),
-		}))
-		Expect(got.DigitalInput[0].Index).To(BeNil())
-		Expect(got.DigitalInput[0].Lines).To(Equal(map[uint8]channel.Key{1: 6}))
-		Expect(got.DigitalOutput[0].StateIndex).To(Equal(new(channel.Key(7))))
-		Expect(got.DigitalOutput[0].Lines).To(Equal(map[uint8]channel.CommandStatePair{
-			2: {Command: 8},
-			5: {Command: 10, State: new(channel.Key(11))},
-		}))
 	})
 
 	It("Should leave the identifier of an unconfigured device absent", func(

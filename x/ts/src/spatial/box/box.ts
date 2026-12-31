@@ -40,8 +40,8 @@ export const ZERO: Box = Object.freeze({
 });
 
 /**
- * A box centered at (0,0) with a width and height of 1, and rooted in the bottom left.
- * Pixel space is typically rooted in the top left.
+ * A box from (0,0) to (1,1), rooted in the bottom left. Pixel space is typically rooted
+ * in the top left.
  */
 export const DECIMAL: Box = Object.freeze({
   one: xy.ZERO,
@@ -49,11 +49,10 @@ export const DECIMAL: Box = Object.freeze({
   root: location.BOTTOM_LEFT,
 });
 
-export const copy = (b: Box, root?: location.Corner): Box => ({
-  one: b.one,
-  two: b.two,
-  root: root ?? b.root,
-});
+export const copy = (b: Crude, root?: location.Corner): Box => {
+  const b_ = asBox(b);
+  return { one: b_.one, two: b_.two, root: root ?? b_.root };
+};
 
 const isBox = (value: unknown): value is Box => {
   if (typeof value !== "object" || value == null) return false;
@@ -179,32 +178,35 @@ export const contains = (
 };
 
 /** @returns true if the two boxes describe the same region. */
-export const equals = (a: Box, b: Box): boolean =>
-  xy.equals(a.one, b.one) &&
-  xy.equals(a.two, b.two) &&
-  location.xyEquals(a.root, b.root);
+export const equals = (a: Crude, b: Crude): boolean => {
+  const a_ = asBox(a);
+  const b_ = asBox(b);
+  return (
+    xy.equals(a_.one, b_.one) &&
+    xy.equals(a_.two, b_.two) &&
+    location.xyEquals(a_.root, b_.root)
+  );
+};
 
 /** @returns the box's always-positive dimensions. See {@link signedDims} for signed. */
-export const dims = (b: Box): dimensions.Dimensions => ({
-  width: width(b),
-  height: height(b),
-});
+export const dims = (b: Crude): dimensions.Dimensions => {
+  const b_ = asBox(b);
+  return { width: width(b_), height: height(b_) };
+};
 
 /** @returns the box's possibly-negative dimensions. See {@link dims} for unsigned. */
-export const signedDims = (b: Box): dimensions.Signed => ({
-  signedWidth: signedWidth(b),
-  signedHeight: signedHeight(b),
-});
+export const signedDims = (b: Crude): dimensions.Signed => {
+  const b_ = asBox(b);
+  return { signedWidth: signedWidth(b_), signedHeight: signedHeight(b_) };
+};
 
 /** @returns the box as CSS top/left/width/height. */
 export const css = (
-  b: Box,
-): { top: number; left: number; width: number; height: number } => ({
-  top: top(b),
-  left: left(b),
-  width: width(b),
-  height: height(b),
-});
+  b: Crude,
+): { top: number; left: number; width: number; height: number } => {
+  const b_ = asBox(b);
+  return { top: top(b_), left: left(b_), width: width(b_), height: height(b_) };
+};
 
 export const dim = (
   b: Crude,
@@ -216,7 +218,7 @@ export const dim = (
   return signed ? dim : Math.abs(dim);
 };
 
-/** @returns the pont corresponding to the given corner of the box. */
+/** @returns the point at the given location of the box. */
 export const xyLoc = (b: Crude, l: location.XY): xy.XY => {
   const b_ = asBox(b);
   return {
@@ -239,7 +241,7 @@ export const loc = (b: Crude, loc: location.Outer): number => {
 };
 
 /** @returns true if the area of the box is 0 and false otherwise. */
-export const areaIsZero = (b: Box): boolean => area(b) === 0;
+export const areaIsZero = (b: Crude): boolean => area(b) === 0;
 
 /** @returns the width of the box. */
 export const width = (b: Crude): number => dim(b, "x");
@@ -248,8 +250,8 @@ export const width = (b: Crude): number => dim(b, "x");
 export const height = (b: Crude): number => dim(b, "y");
 
 /**
- * @returns the signed width of the box, which will be negative if the x value of the
- * first coordinate is less than the x value of the second coordinate.
+ * @returns the signed width of the box, which is negative if the x value of the first
+ * coordinate is greater than the x value of the second coordinate.
  */
 export const signedWidth = (b: Crude): number => {
   const b_ = asBox(b);
@@ -257,8 +259,8 @@ export const signedWidth = (b: Crude): number => {
 };
 
 /**
- * @returns the signed height of the box, which will be negative if the y value of the
- * first coordinate is less than the y value of the second coordinate.
+ * @returns the signed height of the box, which is negative if the y value of the first
+ * coordinate is greater than the y value of the second coordinate.
  */
 export const signedHeight = (b: Crude): number => {
   const b_ = asBox(b);
@@ -299,9 +301,8 @@ const y = (b: Crude): number => {
 export const root = (b: Crude): xy.XY => ({ x: x(b), y: y(b) });
 
 /**
- * @returns the bounds of the box along the x axis i.e. if the box root is top left,
- * the lower bound is the x coordinate of the left side of the box and the upper bound
- * is the x coordinate of the right side of the box.
+ * @returns the x coordinates of the box, whatever corner it roots in: the lower bound
+ * is the x coordinate of its first point, and the upper bound is that of its second.
  * @param b - The box to get the bounds of.
  */
 export const xBounds = (b: Crude): bounds.Bounds => {
@@ -310,9 +311,8 @@ export const xBounds = (b: Crude): bounds.Bounds => {
 };
 
 /**
- * @returns the bounds of the box along the y axis i.e. if the box root is top left,
- * the lower bound is the y coordinate of the top side of the box and the upper bound
- * is the y coordinate of the bottom side of the box.
+ * @returns the y coordinates of the box, whatever corner it roots in: the lower bound
+ * is the y coordinate of its first point, and the upper bound is that of its second.
  * @param b - The box to get the bounds of.
  */
 export const yBounds = (b: Crude): bounds.Bounds => {
@@ -320,7 +320,7 @@ export const yBounds = (b: Crude): bounds.Bounds => {
   return { lower: b_.one.y, upper: b_.two.y };
 };
 
-export const reRoot = (b: Box, corner: location.Corner): Box => copy(b, corner);
+export const reRoot = (b: Crude, corner: location.Corner): Box => copy(b, corner);
 
 export const edgePoints = (b: Crude, loc: location.Outer): [xy.XY, xy.XY] => {
   const b_ = asBox(b);
@@ -348,7 +348,10 @@ export const positionInCenter = (target_: Crude, bound_: Crude): Box => {
   return construct({ x: x_, y: y_ }, dims(target));
 };
 
-export const aspect = (b: Box): number => width(b) / height(b);
+export const aspect = (b: Crude): number => {
+  const b_ = asBox(b);
+  return width(b_) / height(b_);
+};
 
 interface Translate {
   /** @returns the box translated by the given coordinates. */
@@ -378,10 +381,12 @@ export const translate: Translate = (
 };
 
 /** @returns a box representing the intersection of the two given boxes. */
-export const intersection = (a: Box, b: Box): Box => {
+export const intersection = (a: Crude, b: Crude): Box => {
+  const a_ = asBox(a);
+  const b_ = asBox(b);
   const overlap = (dir: direction.Direction): bounds.Bounds => {
-    const sa = span(a, dir);
-    const sb = span(b, dir);
+    const sa = span(a_, dir);
+    const sb = span(b_, dir);
     return {
       lower: Math.max(sa.lower, sb.lower),
       upper: Math.min(sa.upper, sb.upper),
@@ -395,11 +400,14 @@ export const intersection = (a: Box, b: Box): Box => {
     { x: x.upper, y: y.upper },
     undefined,
     undefined,
-    a.root,
+    a_.root,
   );
 };
 
-export const area = (b: Box): number => width(b) * height(b);
+export const area = (b: Crude): number => {
+  const b_ = asBox(b);
+  return width(b_) * height(b_);
+};
 
 /**
  * @returns the smallest box that contains all the given boxes and points. The box is
@@ -448,9 +456,11 @@ export const truncate = (b: Crude, precision: number): Box => {
  * to define it from a different corner.
  *
  * @example
- * const b = box.construct(0, 0, 10, 10, location.BOTTOM_LEFT, location.TOP_LEFT);
- * // b is now a box rooted in the top left corner with it's first coordinate at
- * // (0, 10) and it's second coordinate at (10, 0).
+ * const b = box.constructWithAlternateRoot(
+ *   0, 0, 10, 10, location.BOTTOM_LEFT, location.TOP_LEFT,
+ * );
+ * // b is now a box rooted in the top left corner with its first coordinate at
+ * // (0, -10) and its second coordinate at (10, 0).
  *
  * @param x - The x coordinate of the first point.
  * @param y - The y coordinate of the first point.

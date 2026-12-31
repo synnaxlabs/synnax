@@ -10,6 +10,8 @@
 import {
   channel,
   framer,
+  NotFoundError,
+  query,
   status as cstatus,
   UnexpectedError,
 } from "@synnaxlabs/client";
@@ -18,6 +20,7 @@ import {
   bounds,
   type breaker,
   DataType,
+  type destructor,
   map,
   math,
   type Series,
@@ -58,6 +61,8 @@ export type StreamMultiChannelLogProps = z.input<typeof streamMultiChannelLogPro
 // A sample that waits for its time.
 interface Sample {
   alignment: bigint;
+  // The clock of the sample's series.
+  clock: number;
   value: string;
   text: boolean;
   receivedAt: TimeStamp;
@@ -77,7 +82,7 @@ interface Page {
   samples: Array<Omit<Sample, "receivedAt" | "streamed"> & { time: TimeStamp }>;
   // full is true when the read reached its count, so more samples can exist.
   full: boolean;
-  // missed is true when the index read left out samples of the page.
+  // missed is true when the read brought no time for some samples of the page.
   missed: boolean;
   status: cstatus.Status;
 }
@@ -100,12 +105,14 @@ interface Failure {
   definitive: boolean;
 }
 
+const DELETED: Failure = { status: telem.DELETED_STATUS, definitive: true };
+
 interface Meta {
   name: string;
   // The snapshot and the count of appended samples that entries were last read up to.
   snapshot?: framer.Snapshot;
   appended: number;
-  // The appended count that streamedLines already holds the samples before.
+  // The appended count that streamedIn already took the samples before.
   counted: number;
   // Whether the channel's first read has ended, so later samples streamed in.
   read: boolean;
@@ -122,6 +129,8 @@ interface Meta {
   // The count of the next older page. It grows while pages hold only samples at the
   // oldest time, which the entries already hold.
   pageSize: number;
+  // Stops the watch for the channel's delete.
+  unwatch: destructor.Destructor;
 }
 
 /**
@@ -177,7 +186,7 @@ export class StreamMultiChannelLog
   private readonly startBreaker: breaker.Breaker;
   private pageFailure?: cstatus.Status;
   private _channels: channel.Key[] = [];
-  private _streamedLines = 0;
+  private streamedIn = false;
 
   constructor(
     client: telem.Client | null,
@@ -217,23 +226,39 @@ export class StreamMultiChannelLog
   setChannels(channels: channel.Key[]): void {
     if (array.equal(this._channels, channels)) return;
     this._channels = channels;
-    this.start = null;
-    this.startRead++;
-    this.startPending = false;
-    this.endPaging();
-    const kept = new Set(channels);
-    this.entries = this.entries.filter((e) => kept.has(e.channelKey));
-    for (const key of [...this.metas.keys(), ...this.unresolved.keys()])
-      if (!kept.has(key)) {
-        this.metas.delete(key);
-        this.unresolved.delete(key);
-      }
+    this.drop(
+      [...this.metas.keys(), ...this.unresolved.keys()].filter(
+        (key) => !channels.includes(key),
+      ),
+    );
     if (channels.length === 0) this.reset();
     else {
       this.resume();
       if (this.valid) void this.resolve();
     }
     this.observer.notify();
+  }
+
+  // Drops all that the log holds of the channels, and what it read across channels.
+  private drop(channels: channel.Key[]): void {
+    this.start = null;
+    this.startRead++;
+    this.startPending = false;
+    this.endPaging();
+    this.entries = this.entries.filter((e) => !channels.includes(e.channelKey));
+    for (const key of channels) {
+      this.metas.get(key)?.unwatch();
+      this.metas.delete(key);
+      this.unresolved.delete(key);
+    }
+  }
+
+  // A read of a deleted channel fails, which would stop the pages of the others.
+  private handleDeleted(key: channel.Key): void {
+    this.drop([key]);
+    this.unresolved.set(key, DELETED);
+    this.resume();
+    void this.resolve();
   }
 
   /** The times the channels store, or null until the oldest is known. */
@@ -253,9 +278,12 @@ export class StreamMultiChannelLog
     );
   }
 
-  /** The count of lines streamed in after the first read of their channel. */
-  get streamedLines(): number {
-    return this._streamedLines;
+  /** Returns whether samples streamed in after the first read of their channel since
+   * the last call. */
+  arrived(): boolean {
+    const { streamedIn } = this;
+    this.streamedIn = false;
+    return streamedIn;
   }
 
   /** Whether the entries end at the newest samples, so that new samples join them. */
@@ -529,8 +557,8 @@ export class StreamMultiChannelLog
         meta.oldest = { time: time.valueOf(), alignment };
       }
       meta.exhausted = !full && !missed && own.length === samples.length;
-      // A full page of samples the entries hold, or a page whose index read missed
-      // samples, reads more next time, up to maxEntries.
+      // A full page of samples the entries hold, or a page whose read missed the time
+      // of samples, reads more next time, up to maxEntries.
       if ((!full && !missed) || samples.length > 0) meta.pageSize = OLDER_PAGE_SIZE;
       else if (meta.pageSize >= this.maxEntries) meta.exhausted = true;
       else meta.pageSize *= 2;
@@ -580,8 +608,24 @@ export class StreamMultiChannelLog
       results.forEach((r, i) => {
         const key = missing[i];
         if (r.status === "fulfilled") {
-          this.metas.set(key, toMeta(r.value));
+          const live = client.channels.watch(key);
+          // The watch can report a delete before onChange returns, when no meta exists.
+          const unwatch = live.onChange((res) => {
+            if (query.Deleted.matches(res) && this.metas.has(key))
+              this.handleDeleted(key);
+          });
+          // The delete can come while the other channels still resolve.
+          if (query.Deleted.matches(live.getCached())) {
+            unwatch();
+            this.unresolved.set(key, DELETED);
+            return;
+          }
+          this.metas.set(key, toMeta(r.value, unwatch));
           this.unresolved.delete(key);
+          return;
+        }
+        if (NotFoundError.matches(r.reason)) {
+          this.unresolved.set(key, DELETED);
           return;
         }
         const definitive = framer.retry.isDefinitive(r.reason);
@@ -650,8 +694,6 @@ export class StreamMultiChannelLog
     this.metas.forEach((meta, key) => {
       const snapshot = subscription.value(key);
       worst = cstatus.worst(worst, snapshot.status)!;
-      // Asking opens the stream of the channel's index before its first live sample.
-      subscription.timeAt(key, 0n);
       if (snapshot.status.variant === "loading") return;
       this.append(key, meta, snapshot, receivedAt);
       this.drain(key, meta, subscription, groups, receivedAt);
@@ -754,6 +796,7 @@ export class StreamMultiChannelLog
       for (let i = skip; i < s.length; i++, position++)
         meta.pending.push({
           alignment: alignmentOf(s, i),
+          clock: s.clock,
           value: s.asString(i, true),
           text: s.dataType.equals(DataType.STRING),
           receivedAt,
@@ -779,9 +822,8 @@ export class StreamMultiChannelLog
     meta.pending = meta.pending.filter((sample) => {
       const time = subscription.timeAt(key, sample.alignment);
       if (time != null) {
-        const group = toEntries(key, sample, time);
-        if (sample.streamed) this._streamedLines += group.length;
-        groups.push(group);
+        if (sample.streamed) this.streamedIn = true;
+        groups.push(toEntries(key, sample, time));
         if (meta.stored) meta.oldest = older(meta.oldest, sample, time);
         return false;
       }
@@ -801,7 +843,7 @@ export class StreamMultiChannelLog
       message: "Dropped log samples with no time",
       description:
         "The times of these samples did not arrive. Check that what writes to this " +
-        "channel also writes to its index channel.",
+        "channel also writes their times.",
     });
   }
 
@@ -906,6 +948,7 @@ export class StreamMultiChannelLog
     this.stopRecheck();
     this.subscription?.close();
     this.subscription = null;
+    this.metas.forEach(({ unwatch }) => unwatch());
     this.metas.clear();
     this.unresolved.clear();
     this.unread = [];
@@ -926,8 +969,10 @@ export class StreamMultiChannelLog
 }
 
 // Returns the older of the oldest sample held and the sample at time.
-const toMeta = (ch: channel.Channel): Meta => {
-  const stored = ch.isIndex || (ch.index !== 0 && (!ch.virtual || ch.calculated));
+const toMeta = (ch: channel.Channel, unwatch: destructor.Destructor): Meta => {
+  // The Core reads the history of a calculated channel at the times that the samples of
+  // its inputs give.
+  const stored = ch.calculated || !ch.virtual;
   return {
     name: ch.name,
     stored,
@@ -938,6 +983,7 @@ const toMeta = (ch: channel.Channel): Meta => {
     dropWarned: false,
     exhausted: !stored,
     pageSize: OLDER_PAGE_SIZE,
+    unwatch,
   };
 };
 
@@ -955,11 +1001,16 @@ const older = (
 
 const domainOf = (alignment: bigint): bigint => alignment >> 32n;
 
-// Returns whether sample p is older than the oldest sample held.
-const before = (p: { time: TimeStamp; alignment: bigint }, oldest: Oldest): boolean => {
+// Returns whether sample p is older than the oldest sample held. The clock of a
+// calculation gives each stamp one sample, which two reads can number differently.
+const before = (
+  p: Pick<Sample, "alignment" | "clock"> & { time: TimeStamp },
+  oldest: Oldest,
+): boolean => {
   const t = p.time.valueOf();
   if (t !== oldest.time) return t < oldest.time;
   return (
+    !channel.isCalculationClock(p.clock) &&
     oldest.alignment != null &&
     domainOf(p.alignment) === domainOf(oldest.alignment) &&
     p.alignment < oldest.alignment
@@ -1022,7 +1073,7 @@ const readPage = async (
   key: channel.Key,
   range: TimeRange,
   count: number,
-  keep: (sample: { time: TimeStamp; alignment: bigint }) => boolean,
+  keep: (sample: Page["samples"][number]) => boolean,
   signal: AbortSignal,
   recheckInterval: TimeSpan,
 ): Promise<Page> => {
@@ -1042,6 +1093,7 @@ const readPage = async (
     for (let i = 0; i < s.length; i++)
       read.push({
         alignment: alignmentOf(s, i),
+        clock: s.clock,
         value: s.asString(i, true),
         text: s.dataType.equals(DataType.STRING),
       });

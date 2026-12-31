@@ -10,12 +10,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
+import { Button } from "@/button";
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
 import { Haul } from "@/haul";
-import { dropHighlight, renderThemed, treatment } from "@/styletest";
+import { computed, dropHighlight, renderThemed, resolve, treatment } from "@/styletest";
 import { mockBoundingClientRect } from "@/testutil";
 
 const ITEMS: Haul.Item[] = [{ type: "cat", key: "whiskers" }];
@@ -275,6 +276,67 @@ describe("Haul.useDropTarget", () => {
     fireEvent.dragEnter(target, DRAG);
     expect(dropHighlight(target)).toBe("strong");
     fireEvent.dragLeave(target, DRAG);
+    expect(dropHighlight(target)).toBe("light");
+  });
+});
+
+describe("Haul.useDropTarget on a button", () => {
+  const CatSource = (): ReactElement => {
+    const { startDrag } = Haul.useDrag({ type: "test-source", key: "source" });
+    return (
+      <button
+        data-testid="source"
+        onDragStart={(event) => startDrag({ event, items: ITEMS, preview: null })}
+      />
+    );
+  };
+
+  const Target = (props: Button.ButtonProps): ReactElement => {
+    const dropProps = Haul.useDropTarget({
+      type: "test-target",
+      canDrop: Haul.canDropOfType("cat"),
+      onDrop: ({ items }) => items,
+    });
+    return <Button.Button {...props} {...dropProps} />;
+  };
+
+  const ring = (el: Element): string => computed(el, "box-shadow");
+
+  it("should tint a button over its own fill and ring it", async () => {
+    await renderThemed(
+      <Haul.Provider>
+        <CatSource />
+        <Target variant="outlined">Target</Target>
+      </Haul.Provider>,
+    );
+    const target = screen.getByText("Target");
+    const fill = computed(target, "background-color");
+    fireEvent.dragStart(screen.getByTestId("source"), DRAG);
+    expect(dropHighlight(target)).toBe("light");
+    expect(computed(target, "background-color")).toBe(fill);
+    expect(ring(target)).toContain(resolve("var(--haul-border-color)"));
+    expect(computed(target, "outline-style")).toBe("none");
+    fireEvent.dragEnter(target, DRAG);
+    expect(dropHighlight(target)).toBe("strong");
+    expect(computed(target, "background-color")).toBe(fill);
+    expect(ring(target)).toContain(resolve("var(--haul-over-border-color)"));
+    expect(computed(target, "outline-color")).toBe(resolve("var(--pluto-primary-z)"));
+    expect(computed(target, "outline-width")).toBe("1px");
+    expect(computed(target, "outline-offset")).toBe("0px");
+  });
+
+  it("should keep the tint over the fill of a hovered button", async () => {
+    await renderThemed(
+      <Haul.Provider>
+        <CatSource />
+        <Target variant="outlined">Target</Target>
+      </Haul.Provider>,
+    );
+    const target = screen.getByText("Target");
+    await userEvent.hover(target);
+    const hovered = computed(target, "background-color");
+    fireEvent.dragStart(screen.getByTestId("source"), DRAG);
+    expect(computed(target, "background-color")).toBe(hovered);
     expect(dropHighlight(target)).toBe("light");
   });
 });

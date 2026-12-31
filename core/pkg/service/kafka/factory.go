@@ -70,7 +70,8 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	ICD *icd.Service
-	// PingTimeout bounds a connection test or health check ping.
+	// PingTimeout bounds a connection test or health check ping, and the retries of
+	// each request of a read task.
 	//
 	// [OPTIONAL] - Defaults to 10 seconds.
 	PingTimeout telem.TimeSpan
@@ -99,6 +100,9 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 3 seconds.
 	FetchTimeout telem.TimeSpan
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -243,7 +247,7 @@ func (f *factory) ConfigureTask(
 	// A successful configure writes no status: the start that follows it answers the
 	// command, and a "configured" status would answer it first with running false.
 	if autoStart && cmdKey == driver.NoCommand {
-		if err = configured.Start(ctx, cmdKey); err != nil {
+		if err := configured.Start(ctx, cmdKey); err != nil {
 			return nil, err
 		}
 	}

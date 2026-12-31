@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 #include "x/cpp/breaker/breaker.h"
-#include "x/cpp/json/json.h"
 
 #include "driver/common/factory.h"
 #include "driver/common/scan_task.h"
@@ -63,7 +62,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     result.task = std::make_unique<common::WriteTask>(
         task,
         ctx,
-        common::unlimited_retry_config(task.name),
+        common::write_retry_config(task.name),
         std::make_unique<WriteTaskSink>(devs, std::move(cfg))
     );
     return {std::move(result), x::errors::NIL};

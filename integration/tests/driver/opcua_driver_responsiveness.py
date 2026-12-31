@@ -28,29 +28,11 @@ import synnax as sy
 from framework.utils import hold
 from synnax import modbus
 from tests.driver.modbus_read import ModbusReadInputRegister
-from tests.driver.opcua_task import OPCUAReadTaskCase
-from tests.driver.task import create_channel, create_index
+from tests.driver.opcua_task import FLOAT_NODE, OPCUAReadTaskCase, read_channels
 
 DEADLOCK_DURATION = 1 * sy.TimeSpan.SECOND
 HEALTH_TIMEOUT = 30 * sy.TimeSpan.SECOND
 STOP_TIMEOUT = 10 * sy.TimeSpan.SECOND
-
-
-def _create_read_channels(client: sy.Synnax, prefix: str) -> list[sy.opcua.ReadChannel]:
-    idx = create_index(client, f"{prefix}_index")
-    return [
-        sy.opcua.ReadChannel(
-            channel=create_channel(
-                client,
-                name=f"{prefix}_float_{i}",
-                data_type=sy.DataType.FLOAT32,
-                index=idx.key,
-            ),
-            node_id=f"NS=2;I={8 + i}",
-            data_type=sy.DataType.FLOAT32,
-        )
-        for i in range(2)
-    ]
 
 
 class OPCUADriverResponsiveness(OPCUAReadTaskCase):
@@ -75,7 +57,7 @@ class OPCUADriverResponsiveness(OPCUAReadTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.opcua.ReadChannel]:
-        return _create_read_channels(client, "concurrent_ss_0")
+        return read_channels(client, "concurrent_ss_0_float", FLOAT_NODE)
 
     def setup(self) -> None:
         self.extra_tasks: list[sy.opcua.ReadTask] = []
@@ -84,7 +66,9 @@ class OPCUADriverResponsiveness(OPCUAReadTaskCase):
         super().setup()
         server = self.client.opcua.servers.retrieve(name=self.device_name)
         for i in range(1, self.NUM_TASKS):
-            channels = _create_read_channels(self.client, f"concurrent_ss_{i}")
+            channels = read_channels(
+                self.client, f"concurrent_ss_{i}_float", FLOAT_NODE
+            )
             task = sy.opcua.ReadTask(
                 name=f"OPCUA Driver Responsiveness {i}",
                 device=server.key,

@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/invite"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -63,7 +64,8 @@ func (s *Service) CreateInvite(
 		if held {
 			return CreateInviteResponse{}, errors.Wrapf(
 				validate.ErrValidation,
-				"%s already has a password, and the Core accepts no other login",
+				"subject %s already has a password, and the Core accepts no other "+
+					"login",
 				subject,
 			)
 		}
@@ -154,11 +156,15 @@ func (s *Service) RedeemInvite(
 		return session.CreateResponse{}, err
 	}
 	var (
+		link  oidc.Link
 		ses   auth.Session
 		token string
 	)
-	if err = s.invite.Redeem(ctx, req.Token, func(tx gorp.Tx, i invite.Invite) error {
-		link, err := s.oidc.NewWriter(tx).Create(ctx, i.User, account)
+	if err = s.invite.Redeem(ctx, req.Token, func(
+		tx gorp.Tx,
+		i invite.Invite,
+	) (err error) {
+		link, err = s.oidc.NewWriter(tx).Create(ctx, i.User, account)
 		if err != nil {
 			return err
 		}
@@ -168,6 +174,7 @@ func (s *Service) RedeemInvite(
 	}); err != nil {
 		return session.CreateResponse{}, err
 	}
+	s.oidc.CopyPicture(link, account)
 	return s.session.Respond(ctx, ses, token, req.Cookie)
 }
 
@@ -185,10 +192,11 @@ type RedeemInviteWithPasswordRequest struct {
 // RedeemInviteWithPassword gives the invited user its first username and password and
 // opens a session, in the transaction that consumes the invite. It returns
 // auth.ErrInvalidCredentials for an unknown, used, or expired token,
-// auth.ErrRepeatedUsername for a taken username or the root username,
-// auth.ErrPasswordExists when the user has a password, and a validation error when the
-// Core does not accept passwords or a credential is empty. A refused request keeps the
-// invite.
+// auth.ErrRepeatedUsername for a taken username or the root username in any letter
+// case, auth.ErrPasswordExists when the user has a password, and a validation error
+// when the Core does not accept passwords, a credential is empty, or the username or
+// password breaks its rule. It returns auth.ErrBusy when too many hashes run at once. A
+// refused request keeps the invite.
 func (s *Service) RedeemInviteWithPassword(
 	ctx context.Context,
 	req RedeemInviteWithPasswordRequest,
@@ -203,7 +211,7 @@ func (s *Service) RedeemInviteWithPassword(
 	if err := s.invite.Check(ctx, req.Token); err != nil {
 		return session.CreateResponse{}, err
 	}
-	hash, err := s.password.Hash(req.Credentials.Password)
+	hash, err := s.password.Hash(ctx, req.Credentials.Password)
 	if err != nil {
 		return session.CreateResponse{}, err
 	}
@@ -220,9 +228,10 @@ func (s *Service) RedeemInviteWithPassword(
 			return err
 		}
 		if exists {
-			return errors.Wrapf(auth.ErrPasswordExists, "%s", subject)
+			return errors.Wrapf(auth.ErrPasswordExists, "subject %s", subject)
 		}
-		if s.rootUsername != "" && req.Credentials.Username == s.rootUsername {
+		if s.rootUsername != "" &&
+			password.SameUsername(req.Credentials.Username, s.rootUsername) {
 			return auth.ErrRepeatedUsername
 		}
 		if err = s.password.NewWriter(tx).

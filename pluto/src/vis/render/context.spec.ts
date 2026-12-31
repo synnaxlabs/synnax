@@ -18,13 +18,17 @@ import { canvasTest } from "@/vis/render/testutil";
 
 const { GL_ENUMS } = canvasTest;
 
-const mount = (os: runtime.OS = "macOS") => {
+const mount = (
+  os: runtime.OS = "macOS",
+  returns?: Record<string, (...args: unknown[]) => unknown>,
+) => {
   const m = mountCanvas({
     os,
+    returns,
     registry: { [aetherTest.Leaf.TYPE]: aetherTest.Leaf },
   });
   const { renderCtx } = m.canvas;
-  assert(renderCtx != null);
+  assert(renderCtx instanceof render.GLContext);
   const count = (op: string) => m.calls.filter((c) => c.op === op).length;
   const lose = (): Event => {
     const event = new Event("webglcontextlost", { cancelable: true });
@@ -38,14 +42,11 @@ const mount = (os: runtime.OS = "macOS") => {
 
 const teardowns: (() => void)[] = [];
 
-const mountBitmap = () => {
+const openBitmap = (webgl: boolean) => {
   const { gl, calls } = canvasTest.createGL();
   const recorder = canvasTest.record();
-  const ports = canvasTest.stubHandoff([
-    gl,
-    recorder.lower2d.raw,
-    recorder.upper2d.raw,
-  ]);
+  const surfaces2D = [recorder.lower2d.raw, recorder.upper2d.raw];
+  const ports = canvasTest.stubHandoff(webgl ? [gl, ...surfaces2D] : surfaces2D);
   const { port1, port2 } = new MessageChannel();
   const frames: render.Frame[] = [];
   let acking = true;
@@ -62,6 +63,7 @@ const mountBitmap = () => {
   const path = [...stack.basePath, "canvas"];
   stack.driver.update(path, canvas.Canvas.TYPE, {
     bootstrap: true,
+    webgl,
     framePort: port2,
     region: box.construct(0, 0, 100, 100),
     dpr: 1,
@@ -73,11 +75,17 @@ const mountBitmap = () => {
     vi.advanceTimersToNextFrame();
     return frames.map((f) => Object.keys(f).sort());
   };
-  const glCanvas = renderCtx.glCanvas;
+  const remove = () => stack.driver.delete(path);
+  return { renderCtx, calls, ports, posted, stall, ack, remove, frames };
+};
+
+const mountBitmap = () => {
+  const { renderCtx, ...rest } = openBitmap(true);
+  assert(renderCtx instanceof render.GLContext);
+  const { glCanvas } = renderCtx;
   const lose = () => glCanvas.dispatchEvent(new Event("webglcontextlost"));
   const restore = () => glCanvas.dispatchEvent(new Event("webglcontextrestored"));
-  const remove = () => stack.driver.delete(path);
-  return { renderCtx, calls, ports, posted, lose, restore, stall, ack, remove, frames };
+  return { ...rest, renderCtx, lose, restore };
 };
 
 const ALL = ["gl", "lower2d", "upper2d"];
@@ -217,6 +225,22 @@ describe("render.Context", () => {
       expect(posted().at(-1)).toEqual(ALL);
       expect(calls.filter((c) => c.op === "createFramebuffer")).toHaveLength(2);
     });
+
+    it("should post both canvases of a context with no WebGL", () => {
+      const { calls, posted } = openBitmap(false);
+      expect(posted()).toEqual([["lower2d", "upper2d"]]);
+      expect(calls).toEqual([]);
+    });
+
+    it("should post both canvases of a context with no WebGL after a restore", () => {
+      const { renderCtx, posted } = openBitmap(false);
+      posted();
+      renderCtx.restore2D();
+      expect(posted()).toEqual([
+        ["lower2d", "upper2d"],
+        ["lower2d", "upper2d"],
+      ]);
+    });
   });
 
   describe("clear", () => {
@@ -275,6 +299,83 @@ describe("render.Context", () => {
       m.renderCtx.loop.set(req);
       vi.advanceTimersToNextFrame();
       expect(req.render).not.toHaveBeenCalled();
+    });
+  });
+
+  describe.each([
+    ["handles", canvasTest.LOST],
+    ["no handles", canvasTest.LOST_NO_HANDLES],
+  ])("when the canvas mounts on a lost WebGL context that gives %s", (_, lost) => {
+    // Clearing the overrides brings the context back, as the browser does before it
+    // sends the restore event.
+    const mountLost = (os?: runtime.OS) => {
+      const m = mount(os, { ...lost });
+      const restore = () => {
+        Object.keys(m.returns).forEach((name) => delete m.returns[name]);
+        m.restore();
+      };
+      return { ...m, restore };
+    };
+
+    it.each<runtime.OS>(["macOS", "Windows"])("should bootstrap on %s", (os) => {
+      const m = mountLost(os);
+      expect(m.canvas.state).toMatchObject({ bootstrapped: true, gpuMissing: false });
+    });
+
+    it("should hold back GL renders before the loss event arrives", () => {
+      const m = mountLost();
+      const req = glRequest();
+      m.renderCtx.loop.set(req);
+      vi.advanceTimersToNextFrame();
+      expect(req.render).not.toHaveBeenCalled();
+    });
+
+    it("should compile the line programs and draw the held renders on a restore", () => {
+      const m = mountLost();
+      const req = glRequest();
+      m.renderCtx.loop.set(req);
+      m.lose();
+      const compiled = m.count("createProgram");
+      m.restore();
+      vi.advanceTimersToNextFrame();
+      expect(m.count("createProgram")).toBe(compiled + 2);
+      expect(req.render).toHaveBeenCalledOnce();
+    });
+
+    it.each<runtime.OS>(["macOS", "Windows"])(
+      "should wait for the next restore when a restore loses it again on %s",
+      (os) => {
+        const m = mount(os);
+        m.lose();
+        const lostStatuses = m.statuses();
+        Object.assign(m.returns, lost);
+        m.restore();
+        const req = glRequest();
+        m.renderCtx.loop.set(req);
+        vi.advanceTimersToNextFrame();
+        expect(req.render).not.toHaveBeenCalled();
+        expect(m.statuses()).toEqual(lostStatuses);
+        Object.keys(lost).forEach((name) => delete m.returns[name]);
+        m.lose();
+        m.restore();
+        vi.advanceTimersToNextFrame();
+        expect(req.render).toHaveBeenCalledOnce();
+        expect(m.statuses()).toEqual([
+          expect.objectContaining({ message: "WebGL context restored" }),
+        ]);
+      },
+    );
+  });
+
+  describe("when a shader does not compile at the mount", () => {
+    it("should throw the shader log", () => {
+      const returns = {
+        getShaderParameter: () => false,
+        getShaderInfoLog: () => "syntax error",
+      };
+      expect(() => mount("macOS", returns)).toThrow(
+        "failed to compile webgl program: syntax error",
+      );
     });
   });
 

@@ -126,6 +126,10 @@ describe("smartRound", () => {
     it("Infinity with bounds", () =>
       expect(math.smartRound(Infinity, { lower: 0, upper: 100 })).toBe(Infinity));
     it("zero", () => expect(math.smartRound(0)).toBe(0));
+    it("crude bounds", () =>
+      expect(math.smartRound(999.9999, [0, 1500])).toBe(
+        math.smartRound(999.9999, { lower: 0, upper: 1500 }),
+      ));
     it("zero with bounds", () =>
       expect(math.smartRound(0, { lower: -10, upper: 10 })).toBe(0));
     it("very small value", () => expect(math.smartRound(1e-15)).toBeCloseTo(1e-15, 17));

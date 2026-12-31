@@ -217,7 +217,7 @@ var _ = Describe("Group", Ordered, func() {
 					svc.CreateOrRetrieve(ctx, "Twice", resource.TypeDevice),
 				)
 				b := MustSucceed(
-					svc.CreateOrRetrieve(ctx, "Twice", resource.TypeProject),
+					svc.CreateOrRetrieve(ctx, "Twice", resource.TypeColor),
 				)
 				Expect(b.Key).ToNot(Equal(a.Key))
 			},

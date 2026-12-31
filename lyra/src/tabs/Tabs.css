@@ -39,9 +39,9 @@
 
     /* The scrollport clips an outset halo, so rings in the strip draw inset. */
     --pluto-focus-ring-offset: -2px;
-    --pluto-tabs-tab-width: 25rem;
+    --pluto-tabs-tab-width: 30rem;
     --pluto-tabs-tab-min-width: 11rem;
-    --pluto-tabs-selected-min-width: var(--pluto-tabs-tab-min-width);
+    --pluto-tabs-name-max-width: none;
 
     &::-webkit-scrollbar {
         display: none;
@@ -148,12 +148,27 @@
     text-align: left;
 }
 
-.lyra-tabs__selector--sizing-elastic
-    .lyra-tabs__tab:not(:has([contenteditable="true"])) {
-    flex: 1 1 auto;
+/* Each tab grows from its smallest width until it fits its name, so a full strip cuts
+   the longest names first. */
+.lyra-tabs__selector--sizing-elastic .lyra-tabs__tab {
+    flex: 1 1 var(--pluto-tabs-tab-min-width);
+    min-width: var(--pluto-tabs-tab-min-width);
     max-width: fit-content;
     overflow: hidden;
-    min-width: var(--pluto-tabs-tab-min-width);
+
+    .lyra-text {
+        max-width: var(--pluto-tabs-name-max-width);
+    }
+}
+
+/* A wrapping strip breaks its rows by the full names. */
+.lyra-tabs__selector--sizing-elastic.lyra--wrap .lyra-tabs__tab {
+    flex-basis: auto;
+}
+
+/* Wide enough for the icon and the start of the name. */
+.lyra-tabs__selector--sizing-fixed {
+    --pluto-tabs-tab-min-width: 20rem;
 }
 
 .lyra-tabs__selector--sizing-fixed .lyra-tabs__tab {
@@ -166,13 +181,6 @@
 
 .lyra-tabs__selector--sizing-content .lyra-tabs__tab {
     flex: 0 0 auto;
-}
-
-/* The floor keeps a compacting strip's selected tab readable. Content-sized tabs
-   never compact, so it would only pad a short label. */
-.lyra-tabs__selector:not(.lyra-tabs__selector--sizing-content)
-    .lyra-tabs__tab.lyra--selected:not(:has([contenteditable="true"])) {
-    min-width: var(--pluto-tabs-selected-min-width);
 }
 
 /* A vertical strip is a rail: it scrolls down, and each tab fills its width. It sits
@@ -255,13 +263,8 @@
         &.lyra--alt-color {
             --pluto-tabs-selected-text-color: var(--pluto-primary-z);
 
-            .lyra-text {
-                font-weight: 500;
-            }
-
             > .lyra-icon {
                 color: var(--pluto-primary-z);
-                font-weight: 500;
             }
         }
     }
@@ -283,11 +286,6 @@
         .lyra-text {
             margin: 0 2rem;
             padding: 0 0.25rem;
-        }
-
-        /* The parts of a name sit close. Only the last one keeps the margin. */
-        .lyra-text:has(+ .lyra-text:not(.lyra-tabs__close)) {
-            margin-right: 0;
         }
 
         > .lyra-icon {
@@ -404,11 +402,6 @@
             box-shadow: inset 0 0 0 var(--pluto-border-width) var(--pluto-gray-l6);
         }
     }
-}
-
-/* Pills rest at a fixed width, so a wider selected floor never pads a short label. */
-.lyra-tabs__selector--pill {
-    --pluto-tabs-selected-min-width: 20rem;
 }
 
 :is(.lyra-tabs__selector--pill, .lyra-tabs__selector--chip) .lyra-tabs__tab {

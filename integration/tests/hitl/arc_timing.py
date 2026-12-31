@@ -13,16 +13,18 @@ import contextlib
 import os
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import partial
 
 import numpy as np
 
 import synnax as sy
-from framework.utils import create_indexed_pair
+from framework.utils import create_channel
 from synnax.arc.task import Performance
 from tests.arc.arc import ArcCase
 from tests.arc.wait_accuracy_samples import _WaitSamples
+from tests.hitl.host_load import HostLoad
 from tests.hitl.sched_trace import SchedTrace
 from tests.hitl.server2_case import Server2Case
 
@@ -45,6 +47,13 @@ _DURATION = 15 * sy.TimeSpan.SECOND
 # The first fires after a start come while the runtime settles.
 _WARMUP = sy.TimeSpan.SECOND
 _STREAM_TIMEOUT = 30 * sy.TimeSpan.SECOND
+# MSR 0x34 of an Intel CPU counts the system management interrupts since boot.
+_COUNT_PAUSES = (
+    "sudo -n modprobe msr && sudo -n dd if=/dev/cpu/0/msr bs=8 count=1 skip=52 "
+    "iflag=skip_bytes status=none | od -An -tu8"
+)
+MAX_LISTED_FIRES = 20
+"""The most late fires that a report lists one by one."""
 _LOG_WARNINGS = ("Failed to set SCHED_FIFO", "failed to keep cores out of deep idle")
 
 
@@ -62,7 +71,9 @@ class Bound:
 
     def strays(self, spacing_us: np.ndarray) -> np.ndarray:
         """Returns how far each spacing is from the period."""
-        return np.abs(spacing_us - float(self.rate.period / sy.TimeSpan.MICROSECOND))
+        period_us = float(self.rate.period / sy.TimeSpan.MICROSECOND)
+        strays: np.ndarray = np.abs(spacing_us - period_us)
+        return strays
 
     def late(self, spacing_us: np.ndarray, seen: int, warmup: int, count: int) -> bool:
         """Returns whether a fire of spacing_us strays over the worst limit. The seen
@@ -83,6 +94,52 @@ class Bound:
         return f"{self.performance} at {int(self.rate)} Hz strayed {' and '.join(over)}"
 
 
+def describe_late_fires(
+    bound: Bound, judged_us: np.ndarray, stored_us: np.ndarray, times: np.ndarray
+) -> str | None:
+    """Describes the fires whose spacing strays over the worst limit of bound, or
+    returns None if there are none. A late fire makes a long spacing, and often a short
+    one next.
+
+    :param judged_us: The spacings that the bound applies to.
+    :param stored_us: The spacings that the Core stored, which hold judged_us.
+    :param times: The time of each of stored_us, in nanoseconds.
+    """
+    late = judged_us[bound.strays(judged_us) > bound.max_us]
+    if len(late) == 0:
+        return None
+    period_us = float(bound.rate.period / sy.TimeSpan.MICROSECOND)
+    found = np.flatnonzero(np.isin(stored_us, late))
+    listed = ", ".join(
+        f"{str(np.datetime64(int(times[i]), 'ns'))[11:26]} "
+        f"({stored_us[i] - period_us:+.1f} µs)"
+        for i in found[:MAX_LISTED_FIRES]
+    )
+    if len(found) > MAX_LISTED_FIRES:
+        listed += f", and {len(found) - MAX_LISTED_FIRES} more"
+    return (
+        f"{len(late)} spacings strayed over {bound.max_us:g} µs. The fires that end "
+        f"them (UTC, stray): {listed or 'not in the stored data'}."
+    )
+
+
+def measure_past_pause(
+    measure: Callable[[], str | None], pauses: Callable[[], int | None]
+) -> str | None:
+    """Returns the failure of measure, or None if it passes. Measures once more when the
+    first try fails and the count of firmware pauses rose during it. A pause stops every
+    CPU at once, so no thread can be on time. A count of None is unknown, and never
+    counts as a rise."""
+    before = pauses()
+    failure = measure()
+    if failure is None or before is None:
+        return failure
+    after = pauses()
+    if after is None or after <= before:
+        return failure
+    return measure()
+
+
 class _TimerSpacing(ArcCase):
     """Runs a timer at each level and rate of bounds, and fails if the time between
     fires strays from the period by more than the bound. The times come from the
@@ -93,9 +150,11 @@ class _TimerSpacing(ArcCase):
     arc_name_prefix = "HITLArcTimer"
     start_cmd_channel = "hitl_arc_timer_start_cmd"
     subscribe_channels: list[str] = []
+    driver_is_local = False
+    """Whether the Driver runs on the machine that runs the test."""
 
     def setup(self) -> None:
-        create_indexed_pair(self.client, SPACING, data_type=sy.DataType.FLOAT64)
+        create_channel(self.client, SPACING, data_type=sy.DataType.FLOAT64)
         super().setup()
         self.set_manual_timeout(len(self.bounds) * 60 + 120)
 
@@ -110,7 +169,10 @@ class _TimerSpacing(ArcCase):
     def verify_sequence_execution(self) -> None:
         self.log(f"{'level':<7} {'rate':>9} {'p99':>8} {'p99.9':>8} {'max':>8} (µs)")
         with self.background_load():
-            results = [self._measure(bound) for bound in self.bounds]
+            results = [
+                measure_past_pause(partial(self._measure, bound), self.pauses)
+                for bound in self.bounds
+            ]
         failures = [f for f in results if f is not None] + self.driver_warnings()
         if failures:
             self.fail("; ".join(failures))
@@ -118,6 +180,11 @@ class _TimerSpacing(ArcCase):
     def driver_warnings(self) -> list[str]:
         """Returns the lines of the Driver log that say a level could not take hold."""
         return []
+
+    def pauses(self) -> int | None:
+        """Returns how many times the firmware has stopped the machine since boot, or
+        None when the case cannot tell."""
+        return None
 
     def on_late_fire(self) -> None:
         """Runs as soon as the test sees the first fire of a measurement that strays
@@ -128,6 +195,8 @@ class _TimerSpacing(ArcCase):
 
     def _measure(self, bound: Bound) -> str | None:
         period_us = int(bound.rate.period / sy.TimeSpan.MICROSECOND)
+        load = HostLoad() if self.driver_is_local else None
+        since = sy.Timestamp.now()
         name = self.load_arc(
             _SOURCE.format(period_us=period_us, channel=SPACING),
             name_prefix=f"{self.arc_name_prefix}_{bound.performance}",
@@ -137,7 +206,9 @@ class _TimerSpacing(ArcCase):
         count = warmup + int(bound.rate * _DURATION.seconds)
         spacing = self._collect(bound, warmup, count)
         self.stop_arc_task(self._arc(name).task)
-        strays = bound.strays(spacing[warmup:count])
+        busy = load.report() if load is not None else None
+        judged = spacing[warmup:count]
+        strays = bound.strays(judged)
         p99, p999 = np.percentile(strays, [99, 99.9])
         worst = strays.max()
         key = f"{bound.performance}_{int(bound.rate)}hz"
@@ -151,7 +222,29 @@ class _TimerSpacing(ArcCase):
             f"{bound.performance:<7} {rate:>9} {p99:>8.1f} {p999:>8.1f} {worst:>8.1f}"
             + ("  over the bound" if failure else "")
         )
+        if worst > bound.max_us:
+            self._log_late_fires(bound, judged, since)
+        if busy is not None:
+            self.log(busy)
         return failure
+
+    def _log_late_fires(
+        self, bound: Bound, judged_us: np.ndarray, since: sy.Timestamp
+    ) -> None:
+        try:
+            frame = self.client.read(sy.TimeRange(since, sy.Timestamp.MAX), [SPACING])
+            report = describe_late_fires(
+                bound,
+                judged_us,
+                frame[SPACING].to_numpy(),
+                frame.time(SPACING).to_numpy().astype(np.int64),
+            )
+        except Exception as e:
+            # Only the bounds decide the result, so this must not fail the test.
+            self.log(f"Could not read the times of the late fires: {e}")
+            return
+        if report is not None:
+            self.log(report)
 
     def _collect(self, bound: Bound, warmup: int, count: int) -> np.ndarray:
         values: list[np.ndarray] = []
@@ -220,6 +313,13 @@ class _OnServer2(Server2Case):
         lines = self.driver.ssh(f"grep -E '{pattern}' $HOME/hitl/driver.log; true")
         return [line for line in lines.splitlines() if line]
 
+    def pauses(self) -> int | None:
+        try:
+            return int(self.driver.ssh(_COUNT_PAUSES))
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
+            self.log(f"Could not read the count of firmware pauses: {e}")
+            return None
+
 
 class Server2ArcTimer(_OnServer2, _TimerSpacing):
     """An Arc timer at 100 Hz on the idle real-time kernel of server-2."""
@@ -282,8 +382,10 @@ class Server2WaitSamples(Server2Case, _WaitSamples):
 
 
 class _OnEmbeddedDriver(ArcCase):
+    driver_is_local = True
+
     def _retrieve_rack(self) -> None:
-        self.rack = self.client.racks.retrieve_embedded_rack()
+        self.rack = self.client.racks.retrieve_embedded()
         self.log(f"Selecting rack: {self.rack.name} (key: {self.rack.key})")
 
 

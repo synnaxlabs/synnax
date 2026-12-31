@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
-	"github.com/synnaxlabs/arc/analyzer/codes"
 	analyzerContext "github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/testutil"
 	"github.com/synnaxlabs/arc/parser"
@@ -24,7 +23,6 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.lsp.dev/protocol"
 )
 
 var _ = Describe("Context", func() {
@@ -79,57 +77,44 @@ var _ = Describe("Context", func() {
 			))
 		})
 
-		Describe("Namesakes", func() {
-			// newContext returns a context whose scope holds the channel pt and the
-			// channel at the readable path plant.pt, each with namesakes.
-			newContext := func(
-				specCtx SpecContext,
-				namesakes ...string,
-			) analyzerContext.Context[*testutil.MockAST] {
-				ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
-				for i, name := range []string{"pt", "plant.pt"} {
-					ctx.Scope.AddChild(&symbol.Symbol{
-						Name:      name,
-						Kind:      symbol.KindChannel,
-						Type:      types.Chan(types.F64()),
-						ID:        i + 1,
-						Namesakes: namesakes,
-					})
-				}
-				return ctx
-			}
-			It("Should warn at a bare name that reads a channel with a namesake whose "+
-				"path the scope cannot read", func(specCtx SpecContext) {
-				ctx := newContext(specCtx, "plant.pt", "Stand A.pt")
-				Expect(ctx.ResolveName(parser.Name{Head: "pt"})).To(HaveField("ID", 1))
-				Expect(*ctx.Diagnostics).To(ConsistOf(SatisfyAll(
-					HaveField("Code", codes.UnreadableNamesake.Code),
-					HaveField("Severity", protocol.DiagnosticSeverityWarning),
-					HaveField("Message", "a channel of the same name cannot be "+
-						`read: 'pt' reads the channel that is not in a folder, `+
-						`not "Stand A.pt"`),
-					HaveField("Notes", ConsistOf(HaveField(
-						"Message",
-						`folder "Stand A" cannot be read in Arc yet. rename the `+
-							"folder, then write the path to read it",
-					))),
-				)))
-			})
-
-			It("Should not warn at a dotted name", func(specCtx SpecContext) {
-				ctx := newContext(specCtx, "Stand A.pt")
-				Expect(ctx.ResolveName(parser.Name{Head: "plant", Tail: "pt"})).
-					To(HaveField("ID", 2))
-				Expect(*ctx.Diagnostics).To(BeEmpty())
-			})
-		})
-
 		It("Should return no symbol for a name that does not resolve", func(
 			specCtx SpecContext,
 		) {
 			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
 			Expect(ctx.ResolveName(parser.Name{Head: "missing"})).Error().
 				To(MatchError(ContainSubstring("undefined symbol: missing")))
+			Expect(*ctx.Diagnostics).To(BeEmpty())
+		})
+	})
+
+	Describe("RejectStruct", func() {
+		It("Should reject a struct and a variable that holds one", func(
+			specCtx SpecContext,
+		) {
+			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
+			decl := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
+				Name: "tank", Kind: symbol.KindStruct,
+			}))
+			variable := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
+				Name: "tank_a", Kind: symbol.KindVariable, Struct: decl,
+			}))
+			Expect(ctx.RejectStruct(decl, "tank")).To(BeTrue())
+			Expect(ctx.RejectStruct(variable, "tank_a")).To(BeTrue())
+			Expect(*ctx.Diagnostics).To(HaveLen(2))
+			Expect((*ctx.Diagnostics)[0].Message).To(Equal(
+				"invalid struct: 'tank' is a struct, and a struct is not a value",
+			))
+			Expect((*ctx.Diagnostics)[1].Message).To(Equal(
+				"invalid struct: 'tank_a' holds a struct, use one of its fields",
+			))
+		})
+
+		It("Should accept a variable that holds no struct", func(specCtx SpecContext) {
+			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
+			x := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
+				Name: "x", Kind: symbol.KindVariable, Type: types.I64(),
+			}))
+			Expect(ctx.RejectStruct(x, "x")).To(BeFalse())
 			Expect(*ctx.Diagnostics).To(BeEmpty())
 		})
 	})
@@ -197,7 +182,7 @@ var _ = Describe("Context", func() {
 		DescribeTable("Should return the value",
 			func(specCtx SpecContext, code string, expected float64) {
 				ctx := newContext(specCtx, code)
-				Expect(MustBeOk(ctx.FloatConstant(ctx.AST))).To(Equal(expected))
+				Expect(MustBeOK(ctx.FloatConstant(ctx.AST))).To(Equal(expected))
 			},
 			Entry("a constant", "math.inf", math.Inf(1)),
 			Entry("a negated constant", "-math.inf", math.Inf(-1)),
@@ -209,7 +194,7 @@ var _ = Describe("Context", func() {
 
 		It("Should return NaN for math.nan", func(specCtx SpecContext) {
 			ctx := newContext(specCtx, "-(math.nan)")
-			Expect(math.IsNaN(MustBeOk(ctx.FloatConstant(ctx.AST)))).To(BeTrue())
+			Expect(math.IsNaN(MustBeOK(ctx.FloatConstant(ctx.AST)))).To(BeTrue())
 		})
 
 		DescribeTable("Should return false",
@@ -475,15 +460,14 @@ var _ = Describe("Context", func() {
 			func(specCtx SpecContext) {
 				ast := MustSucceed(parser.Parse(`
 				sequence main() {
-					inline stage {}
+					stage {}
 				}
 			`))
 				ctx := analyzerContext.NewRoot(specCtx, ast, nil)
 				analyzer.AnalyzeProgram(ctx)
 				seqDecl := ast.AllTopLevelItem()[0].SequenceDeclaration()
 				seqScope := MustSucceed(ctx.Scope.Resolve(ctx, "main"))
-				stageDecl := seqDecl.Body().AllBodyItem()[0].InlineBody().
-					StageDeclaration()
+				stageDecl := seqDecl.Body().AllBodyItem()[0].StageDeclaration()
 				scope := MustSucceed(analyzerContext.ResolveOwnScope(
 					ctx.Child(stageDecl).WithScope(seqScope),
 				))

@@ -117,8 +117,8 @@ type AuthBasicPayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// username is the user name to authenticate with.
 	Username string `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
-	// password is the secret that holds the password.
-	Password      string `protobuf:"bytes,2,opt,name=password,proto3" json:"password,omitempty"`
+	// password is the secret that holds the password. Absent for no password.
+	Password      *string `protobuf:"bytes,2,opt,name=password,proto3,oneof" json:"password,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -161,8 +161,8 @@ func (x *AuthBasicPayload) GetUsername() string {
 }
 
 func (x *AuthBasicPayload) GetPassword() string {
-	if x != nil {
-		return x.Password
+	if x != nil && x.Password != nil {
+		return *x.Password
 	}
 	return ""
 }
@@ -413,10 +413,11 @@ const file_core_pkg_service_http_auth_pb_http_auth_proto_rawDesc = "" +
 	"-core/pkg/service/http/auth/pb/http_auth.proto\x12\x14service.http_auth.pb\"\x11\n" +
 	"\x0fAuthNonePayload\")\n" +
 	"\x11AuthBearerPayload\x12\x14\n" +
-	"\x05token\x18\x01 \x01(\tR\x05token\"J\n" +
+	"\x05token\x18\x01 \x01(\tR\x05token\"\\\n" +
 	"\x10AuthBasicPayload\x12\x1a\n" +
-	"\busername\x18\x01 \x01(\tR\busername\x12\x1a\n" +
-	"\bpassword\x18\x02 \x01(\tR\bpassword\"C\n" +
+	"\busername\x18\x01 \x01(\tR\busername\x12\x1f\n" +
+	"\bpassword\x18\x02 \x01(\tH\x00R\bpassword\x88\x01\x01B\v\n" +
+	"\t_password\"C\n" +
 	"\x17AuthApiKeyHeaderPayload\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
 	"\x06header\x18\x02 \x01(\tR\x06header\"M\n" +
@@ -471,6 +472,7 @@ func file_core_pkg_service_http_auth_pb_http_auth_proto_init() {
 	if File_core_pkg_service_http_auth_pb_http_auth_proto != nil {
 		return
 	}
+	file_core_pkg_service_http_auth_pb_http_auth_proto_msgTypes[2].OneofWrappers = []any{}
 	file_core_pkg_service_http_auth_pb_http_auth_proto_msgTypes[5].OneofWrappers = []any{
 		(*Auth_None)(nil),
 		(*Auth_Bearer)(nil),

@@ -39,8 +39,22 @@ describe("Rename", () => {
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
   });
 
-  it("should refuse to save an empty name until one is entered", async () => {
-    const handle = await openRename({ allowEmpty: false });
+  it.each(["  renamed ", "\trenamed", "renamed\u00A0"])(
+    "should resolve with %j without the spaces at its ends",
+    async (value) => {
+      const handle = await openRename({ initialValue: "original" });
+      fireEvent.change(await screen.findByRole("textbox"), { target: { value } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await expect(handle.result()).resolves.toEqual("renamed");
+    },
+  );
+
+  it.each([
+    ["an empty name", ""],
+    ["a name of only spaces", "   "],
+    ["a name of only a next line character", "\u0085"],
+  ])("should refuse to save %s until a name is entered", async (_, initialValue) => {
+    const handle = await openRename({ allowEmpty: false, initialValue });
     const save = await screen.findByRole("button", { name: "Save" });
     expect(save.className).toContain("lyra--disabled");
     const settled = vi.fn();
@@ -54,6 +68,31 @@ describe("Rename", () => {
     await expect(handle.result()).resolves.toEqual("channel_1");
   });
 
+  it("should show why a name is invalid and stay open until it is valid", async () => {
+    const validate = (name: string) =>
+      name.includes(" ") ? "Name cannot have spaces" : undefined;
+    const handle = await openRename({ initialValue: "bad name", validate });
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    await screen.findByText("Name cannot have spaces");
+    expect(getInput().value).toEqual("bad name");
+    fireEvent.change(getInput(), { target: { value: "good_name" } });
+    await waitFor(() =>
+      expect(screen.queryByText("Name cannot have spaces")).toBeNull(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await expect(handle.result()).resolves.toEqual("good_name");
+  });
+
+  it("should validate the text that it saves", async () => {
+    const validate = vi.fn((name: string) =>
+      name.includes(" ") ? "Identifier cannot have spaces" : undefined,
+    );
+    const handle = await openRename({ initialValue: " dev_1 ", validate });
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    await expect(handle.result()).resolves.toEqual("dev_1");
+    expect(validate).toHaveBeenCalledWith("dev_1");
+  });
+
   it("should resolve null when empty values are allowed and saved empty", async () => {
     const handle = await openRename({ allowEmpty: true });
     fireEvent.click(await screen.findByRole("button", { name: "Save" }));
@@ -65,6 +104,15 @@ describe("Rename", () => {
     await screen.findByRole("textbox");
     fireEvent.click(findDismissButton());
     await expect(handle.result()).resolves.toBeNull();
+  });
+
+  it("should close with no name and run the alternative on a click of it", async () => {
+    const onClick = vi.fn();
+    const handle = await openRename({ alternative: { label: "Import", onClick } });
+    fireEvent.click(await screen.findByRole("button", { name: "Import" }));
+    await expect(handle.result()).resolves.toBeNull();
+    expect(onClick).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
   });
 
   it("should commit the name with a custom action", async () => {

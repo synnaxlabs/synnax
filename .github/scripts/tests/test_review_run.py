@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from scripts_common import write_stub
 
 from review import (
     Config,
@@ -353,6 +354,11 @@ class TestPrompt:
         numbered = "    10  keep\n       -old\n    11 +new\n    12 +-- not a header"
         assert numbered in stdin
         assert "    13  tail" in stdin
+
+    def test_should_count_a_line_with_a_form_feed_once(self) -> None:
+        diff = "diff --git a/a b/a\n@@ -1 +1,2 @@\n+one\f two\u2028 three\n+four\n"
+        stdin = review(pr=pull(diff=diff)).system
+        assert "     1 +one\f two\u2028 three\n     2 +four\n" in stdin
 
     def test_should_name_the_pull_request_and_its_checkout(self) -> None:
         stdin = review().system
@@ -889,21 +895,14 @@ class TestLaunch:
     def test_should_pass_claude_only_its_token(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        bindir = tmp_path / "bin"
-        bindir.mkdir()
-        fake = bindir / "claude"
-        fake.write_text(
-            "#!/usr/bin/env python3\n"
-            "import json, os, sys\n"
+        self.claude(
+            tmp_path,
+            monkeypatch,
+            "import os\n"
             "print(json.dumps({'args': sys.argv[1:], 'stdin': sys.stdin.read(),"
             " 'cwd': os.getcwd(), 'env': dict(os.environ),"
-            " 'mcp': open(sys.argv[3]).read()}))\n"
+            " 'mcp': open(sys.argv[3]).read()}))\n",
         )
-        fake.chmod(0o755)
-        monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
-        monkeypatch.setenv("GH_TOKEN", "app-token")
-        monkeypatch.setenv("GITHUB_REPOSITORY", "synnaxlabs/synnax")
-        monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "claude-token")
         work = tmp_path / "work"
         work.mkdir()
         out = json.loads("".join(launch(["claude", "--print"], "Review it.", work)))
@@ -930,20 +929,11 @@ class TestLaunch:
     ) -> None:
         """Should log the number of calls the server recorded, or 0 when it made
         none."""
-        bindir = tmp_path / "bin"
-        bindir.mkdir()
         write = (
             "mcp = json.load(open(sys.argv[2]))['mcpServers']['actions']\n"
             f"open(mcp['env']['ACTIONS_RECORD'], 'w').write('{server}')\n"
         )
-        executable(
-            bindir / "claude",
-            write if server is not None else "",
-        )
-        monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
-        monkeypatch.setenv("GH_TOKEN", "app-token")
-        monkeypatch.setenv("GITHUB_REPOSITORY", "synnaxlabs/synnax")
-        monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "claude-token")
+        self.claude(tmp_path, monkeypatch, write if server is not None else "")
         list(launch(["claude"], "Review it.", tmp_path))
         assert (
             f"The actions MCP server made {calls} gh calls." in capsys.readouterr().err
@@ -952,21 +942,32 @@ class TestLaunch:
     def test_should_raise_the_exit_code_when_claude_exits_before_it_reads(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        bindir = tmp_path / "bin"
-        bindir.mkdir()
-        executable(bindir / "claude", "sys.exit(3)\n")
-        monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
-        monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "claude-token")
-        monkeypatch.setenv("GH_TOKEN", "read-token")
-        monkeypatch.setenv("GITHUB_REPOSITORY", "synnaxlabs/synnax")
+        self.claude(tmp_path, monkeypatch, "sys.exit(3)\n", gh_token="read-token")
         with pytest.raises(subprocess.CalledProcessError) as e:
             list(launch(["claude"], "x" * 1_000_000, tmp_path))
         assert e.value.returncode == 3
 
+    @staticmethod
+    def claude(
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        body: str,
+        *,
+        gh_token: str = "app-token",
+    ) -> None:
+        """Puts a fake `claude` that runs body first on PATH, and sets the tokens and
+        the repository of a review."""
+        bindir = tmp_path / "bin"
+        bindir.mkdir()
+        executable(bindir / "claude", body)
+        monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+        monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "claude-token")
+        monkeypatch.setenv("GH_TOKEN", gh_token)
+        monkeypatch.setenv("GITHUB_REPOSITORY", "synnaxlabs/synnax")
+
 
 def executable(path: Path, body: str) -> None:
-    path.write_text(f"#!/usr/bin/env python3\nimport json, sys\n{body}")
-    path.chmod(0o755)
+    write_stub(path, f"#!/usr/bin/env python3\nimport json, sys\n{body}")
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -1018,8 +1019,10 @@ class TestMain:
         executable(
             bindir / "claude",
             "i = sys.argv.index('--append-system-prompt-file')\n"
-            "system = open(sys.argv[i + 1]).read()\n"
-            f"open({str(prompt)!r}, 'w').write(system + '\\n\\n' + sys.stdin.read())\n"
+            "system = open(sys.argv[i + 1], newline='').read()\n"
+            f"out = open({str(prompt)!r}, 'w', newline='')\n"
+            "out.write(system + '\\n\\n' + sys.stdin.read())\n"
+            "out.close()\n"
             "print(json.dumps({'type': 'result', 'is_error': False,"
             " 'total_cost_usd': 0.5, 'duration_ms': 1, 'num_turns': 2,"
             " 'usage': {'input_tokens': 3,"
@@ -1093,7 +1096,7 @@ class TestMain:
             "review.__main__.claude",
             lambda args, stdin, cwd: iter(json.dumps(m) for m in stream),
         )
-        with pytest.raises(ExceptionGroup):
+        with pytest.RaisesGroup(UsageLimit):
             main(["run", str(tmp_path / "review.json")])
         assert output.read_text() == "limited-until=1795266000\n"
 
@@ -1275,6 +1278,47 @@ class TestMain:
         monkeypatch.setenv("HEAD_SHA", git(head, "rev-parse", "HEAD"))
         new = self.prompt_after_reviews_of(tmp_path, dropped)
         assert "diff --git a/c.bin b/c.bin" in new
+        assert "a.go" not in new
+
+    @staticmethod
+    def commit_key(env: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+        """Commits a.pub, whose bytes are not UTF-8, as the head. It has no NUL byte, so
+        Git shows it as text."""
+        head = Path(env["HEAD_DIR"])
+        (head / "a.pub").write_bytes(b"\xc2\t\x0b \x89\r \r\nend \xc3\xa9\n")
+        git(head, "add", ".")
+        git(head, "commit", "-qm", "key")
+        monkeypatch.setenv("HEAD_SHA", git(head, "rev-parse", "HEAD"))
+
+    def test_should_show_the_bytes_that_are_not_utf_8(
+        self, tmp_path: Path, env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.commit_key(env, monkeypatch)
+        main(["run", str(tmp_path / "review.json")])
+        text = (tmp_path / "prompt.txt").read_text(newline="")
+        assert "     1 +\\xc2\t\x0b \\x89\r \r\n" in text
+        assert "     2 +end é\n" in text
+
+    def test_should_show_a_new_commit_with_bytes_that_are_not_utf_8(
+        self, tmp_path: Path, env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.commit_key(env, monkeypatch)
+        new = self.prompt_after_reviews_of(tmp_path, env["HEAD_SHA"])
+        assert "+\\xc2\t" in new
+
+    def test_should_show_a_change_of_a_byte_that_is_not_utf_8(
+        self, tmp_path: Path, env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        head = Path(env["HEAD_DIR"])
+        git(head, "checkout", "-qb", "old")
+        (head / "a.pub").write_bytes(b"\xc3\t\x0b \x89\r \r\nend \xc3\xa9\n")
+        git(head, "add", ".")
+        git(head, "commit", "-qm", "old key")
+        dropped = git(head, "rev-parse", "HEAD")
+        git(head, "checkout", "-q", "-")
+        self.commit_key(env, monkeypatch)
+        new = self.prompt_after_reviews_of(tmp_path, dropped)
+        assert "+\\xc2\t" in new
         assert "a.go" not in new
 
     def test_should_show_the_whole_diff_when_a_force_push_lost_the_commit(

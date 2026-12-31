@@ -71,3 +71,30 @@ var _ = Describe("SeriesAt", func() {
 		Entry("before the start of a filtered frame", filtered, -3),
 	)
 })
+
+var _ = Describe("TimeRangeOf", func() {
+	It("Should return the range from the first series to the last", func() {
+		first, last := telem.NewSeriesV[uint8](1), telem.NewSeriesV[uint8](2)
+		first.TimeRange = (1 * telem.SecondTS).Range(2 * telem.SecondTS)
+		last.TimeRange = (5 * telem.SecondTS).Range(6 * telem.SecondTS)
+		Expect(TimeRangeOf(telem.NewMultiSeriesV(first, last))).
+			To(Equal((1 * telem.SecondTS).Range(6 * telem.SecondTS)))
+	})
+
+	It("Should return a zero range for no series", func() {
+		Expect(TimeRangeOf(telem.MultiSeries{})).To(BeZero())
+	})
+})
+
+var _ = Describe("DataOf", func() {
+	It("Should return the data of each series in order", func() {
+		Expect(DataOf(telem.NewMultiSeriesV(
+			telem.NewSeriesV[uint8](1, 2, 3),
+			telem.NewSeriesV[uint8](4, 5),
+		))).To(Equal([]byte{1, 2, 3, 4, 5}))
+	})
+
+	It("Should return no data for no series", func() {
+		Expect(DataOf(telem.MultiSeries{})).To(BeEmpty())
+	})
+})

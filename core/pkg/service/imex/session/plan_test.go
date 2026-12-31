@@ -133,7 +133,6 @@ var _ = Describe("Import plans", func() {
 				Serial:     470010001,
 				Connection: ljdevice.ConnectionUSB,
 				Model:      ljdevice.ModelT7,
-				Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
 			}
 			return l.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)
 		})).To(Succeed())
@@ -218,7 +217,7 @@ var _ = Describe("Import plans", func() {
 			) (resource.ID, error) {
 				sch := schematic.Schematic{Name: "Pressures", Project: &proj.Key}
 				for i, k := range keys {
-					var value schematic.ValueNodeConfig
+					var value schematic.ReadoutNodeConfig
 					value.SetDefaults()
 					value.Channel = k
 					sch.Nodes = append(sch.Nodes, schematic.Node{
@@ -238,7 +237,7 @@ var _ = Describe("Import plans", func() {
 					Exec(ctx, db)).To(Succeed())
 				keys := make([]channel.Key, 0, len(sch.Nodes))
 				for _, n := range sch.Nodes {
-					cfg, ok := n.Config.Variant.(schematic.ValueNodeConfig)
+					cfg, ok := n.Config.Variant.(schematic.ReadoutNodeConfig)
 					Expect(ok).To(BeTrue())
 					keys = append(keys, cfg.Channel)
 				}
@@ -255,10 +254,10 @@ var _ = Describe("Import plans", func() {
 				tx gorp.Tx,
 				keys []channel.Key,
 			) (resource.ID, error) {
-				t := table.Table{Name: "Pressures", Project: &proj.Key}
+				t := defaults.Fill(table.Table{Name: "Pressures", Project: &proj.Key})
 				t.Columns = []table.Column{{Key: "column", Size: 72}}
 				for i, k := range keys {
-					var cell table.ValueCellConfig
+					var cell table.ReadoutCellConfig
 					cell.SetDefaults()
 					cell.Channel = k
 					t.Rows = append(t.Rows, table.Row{
@@ -283,7 +282,7 @@ var _ = Describe("Import plans", func() {
 				var keys []channel.Key
 				for _, r := range t.Rows {
 					for _, c := range r.Cells {
-						cfg, ok := c.Config.Variant.(table.ValueCellConfig)
+						cfg, ok := c.Config.Variant.(table.ReadoutCellConfig)
 						Expect(ok).To(BeTrue())
 						keys = append(keys, cfg.Channel)
 					}
@@ -353,7 +352,7 @@ var _ = Describe("Import plans", func() {
 					}
 				}
 				t := task.Task{
-					Rack: dev.Rack,
+					Rack: new(dev.Rack),
 					Name: "Read",
 					Type: "labjack_read",
 					Config: msgpack.EncodedJSON{
@@ -436,6 +435,7 @@ var _ = Describe("Import plans", func() {
 			ctx,
 			l.ImEx,
 			l.Channel,
+			l.Resource,
 			db,
 			f,
 			impact.PlanOptions{Picks: picks},
@@ -449,7 +449,15 @@ var _ = Describe("Import plans", func() {
 	) (p impact.Plan, err error) {
 		GinkgoHelper()
 		err = db.WithTx(ctx, func(tx gorp.Tx) error {
-			p, err = session.ApplyImport(ctx, l.ImEx, l.Channel, tx, f, opts)
+			p, err = session.ApplyImport(
+				ctx,
+				l.ImEx,
+				l.Channel,
+				l.Resource,
+				tx,
+				f,
+				opts,
+			)
 			return err
 		})
 		return p, err
@@ -536,6 +544,7 @@ var _ = Describe("Import plans", func() {
 				ctx,
 				l.ImEx,
 				l.Channel,
+				l.Resource,
 				db,
 				f,
 				impact.PlanOptions{Picks: map[resource.ID]impact.Effect{
@@ -572,7 +581,7 @@ var _ = Describe("Import plans", func() {
 			k := kinds["schematic"]
 			var env imex.Envelope
 			Expect(json.Unmarshal([]byte(exportRaw(ctx, k)), &env)).To(Succeed())
-			imp := session.NewImport(ctx, l.ImEx, l.Channel, db, readAll)
+			imp := session.NewImport(ctx, l.ImEx, l.Channel, db, uuid.Nil(), readAll)
 			write := MustSucceed(imp.Decode(env, "Pressures.json"))
 			Expect(imp.Err()).To(Succeed())
 			var id resource.ID
@@ -616,6 +625,7 @@ var _ = Describe("Import plans", func() {
 			ctx,
 			l.ImEx,
 			l.Channel,
+			l.Resource,
 			db,
 			fileOf(k, text, readAll),
 			impact.PlanOptions{},
@@ -630,6 +640,7 @@ var _ = Describe("Import plans", func() {
 			ctx,
 			l.ImEx,
 			l.Channel,
+			l.Resource,
 			db,
 			fileOf(kinds["log"], "{", readAll),
 			impact.PlanOptions{},
@@ -657,6 +668,7 @@ var _ = Describe("Import plans", func() {
 			ctx,
 			l.ImEx,
 			l.Channel,
+			l.Resource,
 			db,
 			fileOf(k, exportRaw(ctx, k), readAll),
 			impact.PlanOptions{Picks: map[resource.ID]impact.Effect{

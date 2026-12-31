@@ -144,6 +144,7 @@ func (x *Input) GetRack() uint32 {
 type CreateRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Certificates  []*Input               `protobuf:"bytes,1,rep,name=certificates,proto3" json:"certificates,omitempty"`
+	RenameIfTaken bool                   `protobuf:"varint,2,opt,name=rename_if_taken,json=renameIfTaken,proto3" json:"rename_if_taken,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -183,6 +184,13 @@ func (x *CreateRequest) GetCertificates() []*Input {
 		return x.Certificates
 	}
 	return nil
+}
+
+func (x *CreateRequest) GetRenameIfTaken() bool {
+	if x != nil {
+		return x.RenameIfTaken
+	}
+	return false
 }
 
 type CreateResponse struct {
@@ -405,9 +413,10 @@ const file_core_pkg_transport_grpc_certificate_certificate_proto_rawDesc = "" +
 	"\x04rack\x18\t \x01(\rR\x04rackB\x13\n" +
 	"\x11_private_key_fileB\n" +
 	"\n" +
-	"\b_details\"L\n" +
+	"\b_details\"t\n" +
 	"\rCreateRequest\x12;\n" +
-	"\fcertificates\x18\x01 \x03(\v2\x17.grpc.certificate.InputR\fcertificates\"Y\n" +
+	"\fcertificates\x18\x01 \x03(\v2\x17.grpc.certificate.InputR\fcertificates\x12&\n" +
+	"\x0frename_if_taken\x18\x02 \x01(\bR\rrenameIfTaken\"Y\n" +
 	"\x0eCreateResponse\x12G\n" +
 	"\fcertificates\x18\x01 \x03(\v2#.service.certificate.pb.CertificateR\fcertificates\"]\n" +
 	"\x0eRefreshRequest\x12\x10\n" +

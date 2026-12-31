@@ -18,59 +18,39 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Service", func() {
 	var (
-		stat       *status.Service
-		channelSvc *channel.Service
-		ch         channel.Keys
-		rackSvc    *rack.Service
-		svc        *server.Service
-		tx         gorp.Tx
+		stat    *status.Service
+		rackSvc *rack.Service
+		svc     *server.Service
+		tx      gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
-		groups := channeltestutil.OpenGroups(ctx, db)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    node.Identity.HostKey,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
-		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
+		env := racktestutil.OpenServicesOn(ctx, db, node.Identity.HostKey)
+		stat = env.Status
+		rackSvc = env.Rack
+		svc = MustOpen(server.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
 		}))
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-			Group:   groups,
-		}))
 		tx = DeferClose(db.OpenTx())
-		ch = createChannels(ctx, channelSvc, tx, 6)
 	})
 
 	newServer := func() server.Server {
@@ -106,20 +86,62 @@ var _ = Describe("Service", func() {
 		return s
 	}
 
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[server.Key, *server.Server] {
+		return svctestutil.Handles[server.Key, *server.Server]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *server.Server {
+				r := newServer()
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *server.Server) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *server.Server, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
+			},
+			CreateLater: func(ctx context.Context, r *server.Server) error {
+				return svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key server.Key,
+				h handle.Handle,
+			) error {
+				return svc.NewWriter(tx).Apply(ctx, key, server.NewSetAction(
+					server.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*server.Server, error) {
+				match, err := server.MatchWhere(server.Where{Handle: &where})
+				if err != nil {
+					return nil, err
+				}
+				var es []server.Server
+				err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+				return lo.ToSlicePtr(es), err
+			},
+			FillHandles: svc.FillHandles,
+		}
+	})
+
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
-			func(ctx SpecContext, field string, unset func(*server.ServiceConfig)) {
-				cfg := server.ServiceConfig{DB: db, Status: stat}
+			func(ctx SpecContext, field string, unset func(*hardware.Config)) {
+				cfg := hardware.Config{DB: db, Status: stat}
 				unset(&cfg)
 				Expect(server.OpenService(ctx, cfg)).Error().
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
 			},
-			Entry("db", "db", func(c *server.ServiceConfig) { c.DB = nil }),
-			Entry("status", "status", func(c *server.ServiceConfig) { c.Status = nil }),
+			Entry("db", "db", func(c *hardware.Config) { c.DB = nil }),
+			Entry("status", "status", func(c *hardware.Config) { c.Status = nil }),
 		)
 
 		It("Should let a later config override an earlier one", func() {
-			cfg := server.ServiceConfig{DB: db}.Override(server.ServiceConfig{
+			cfg := hardware.Config{DB: db}.Override(hardware.Config{
 				Status: stat,
 			})
 			Expect(cfg.DB).To(BeIdenticalTo(db))
@@ -152,12 +174,6 @@ var _ = Describe("Service", func() {
 			Expect(st.Name).To(Equal(s.Name))
 			Expect(st.Details.Server).To(Equal(s.Key))
 			Expect(st.Details.Rack).To(Equal(s.Rack))
-		})
-
-		It("Should accept one register read into two indexes", func(ctx SpecContext) {
-			s := newServer()
-			s.Reads = []server.Read{read(5, ch[1], ch[2]), read(5, ch[3], ch[4])}
-			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 		})
 
 		It("Should keep a caller-set key", func(ctx SpecContext) {
@@ -194,14 +210,11 @@ var _ = Describe("Service", func() {
 				s.Connection = rtu(14400)
 			}),
 			Entry("a missing rack", func(s *server.Server) { s.Rack = 999 }),
-			Entry("two reads of one register into one index", func(s *server.Server) {
-				s.Reads = []server.Read{read(5, ch[1], ch[2]), read(5, ch[1], ch[3])}
-			}),
-			Entry("two writes of one coil", func(s *server.Server) {
-				s.Writes = []server.Write{write(1, ch[2]), write(1, ch[3])}
-			}),
 			Entry("a host with a path", func(s *server.Server) {
 				s.Connection = tcp("plc/1")
+			}),
+			Entry("a host that ends in a number and a dot", func(s *server.Server) {
+				s.Connection = tcp("300.1.1.1.")
 			}),
 			Entry("a host that ends in a number", func(s *server.Server) {
 				s.Connection = tcp("10.0.0.256")
@@ -216,94 +229,6 @@ var _ = Describe("Service", func() {
 			))
 		})
 
-		DescribeTable("Should reject writes that set one register twice",
-			func(ctx SpecContext, a, b server.WriteValueVariant, offset uint16) {
-				s := newServer()
-				s.Writes = []server.Write{
-					holdingWrite(5, a, ch[2]),
-					holdingWrite(5+offset, b, ch[3]),
-				}
-				Expect(svc.NewWriter(tx).Create(ctx, &s)).
-					To(MatchError(ContainSubstring("another write sets")))
-			},
-			Entry("two data types at one address",
-				whole(telem.NumericDataTypeFloat32),
-				whole(telem.NumericDataTypeUint16), uint16(0)),
-			Entry("a float32 and the next register",
-				whole(telem.NumericDataTypeFloat32),
-				whole(telem.NumericDataTypeUint16), uint16(1)),
-			Entry("a whole value and one of its bits",
-				whole(telem.NumericDataTypeUint16),
-				bit(3), uint16(0)),
-			Entry("one bit twice",
-				bit(3), bit(3), uint16(0)),
-		)
-
-		It("Should accept writes of two bits of one register", func(ctx SpecContext) {
-			s := newServer()
-			s.Writes = []server.Write{
-				holdingWrite(5, bit(1), ch[2]),
-				holdingWrite(5, bit(2), ch[3]),
-				holdingWrite(6, whole(telem.NumericDataTypeInt16), ch[4]),
-			}
-			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-		})
-
-		holdingRead := func(address uint16, value server.ValueVariant) server.Read {
-			return server.Read{
-				Key: ch[1].String(),
-				Location: server.Location{Variant: server.HoldingRegisterLocation{
-					Address: address,
-					Value:   server.Value{Variant: value},
-				}},
-				Index:   ch[0],
-				Channel: ch[1],
-			}
-		}
-
-		It("Should accept a value that ends at address 65535", func(ctx SpecContext) {
-			s := newServer()
-			s.Reads = []server.Read{holdingRead(
-				65534,
-				server.WholeValue{DataType: telem.NumericDataTypeFloat32},
-			)}
-			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-		})
-
-		DescribeTable(
-			"Should reject a value that runs past address 65535",
-			func(ctx SpecContext, value server.ValueVariant) {
-				s := newServer()
-				s.Reads = []server.Read{holdingRead(65535, value)}
-				Expect(svc.NewWriter(tx).Create(ctx, &s)).
-					To(MatchError(ContainSubstring("address 65535")))
-			},
-			Entry(
-				"a float32",
-				server.WholeValue{DataType: telem.NumericDataTypeFloat32},
-			),
-			Entry("a string", server.StringValue{Length: 3}),
-		)
-
-		It("Should reject a write that runs past address 65535", func(ctx SpecContext) {
-			s := newServer()
-			s.Writes = []server.Write{
-				holdingWrite(65533, whole(telem.NumericDataTypeFloat64), ch[1]),
-			}
-			Expect(svc.NewWriter(tx).Create(ctx, &s)).
-				To(MatchError(ContainSubstring("address 65535")))
-		})
-
-		It("Should keep a channel that a server binds from being deleted", func(
-			ctx SpecContext,
-		) {
-			s := newServer()
-			s.Reads = []server.Read{read(5, ch[1], ch[2])}
-			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-			Expect(channelSvc.NewWriter(tx).Delete(ctx, ch[2], false)).
-				To(MatchError(validate.ErrValidation))
-		})
-
 		DescribeTable("Should accept a host",
 			func(ctx SpecContext, host string) {
 				s := newServer()
@@ -314,19 +239,8 @@ var _ = Describe("Service", func() {
 			Entry("hostname with an underscore", "modbus_sim"),
 			Entry("IPv4", "10.0.0.5"),
 			Entry("IPv6", "fe80::1"),
-		)
-
-		It("Should accept two reads of one address as different values",
-			func(ctx SpecContext) {
-				s := newServer()
-				bit := read(5, ch[1], ch[3])
-				bit.Location = server.Location{Variant: server.HoldingRegisterLocation{
-					Address: 5,
-					Value:   server.Value{Variant: server.BitValue{Bit: 2}},
-				}}
-				s.Reads = []server.Read{read(5, ch[1], ch[2]), bit}
-				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-			},
+			Entry("IPv6 with a zone", "fe80::1%eth0"),
+			Entry("hostname with a final dot", "plc.local."),
 		)
 	})
 
@@ -374,76 +288,12 @@ var _ = Describe("Service", func() {
 			Expect(w.Apply(
 				ctx,
 				s.Key,
-				set([]string{"reads"}, []server.Read{read(1, ch[1], ch[2])}),
+				set([]string{"request_policy", "max_gap"}, 3),
 			)).To(Succeed())
 			got := retrieve(ctx, s.Key)
 			Expect(got.Name).To(Equal("Mixer"))
-			Expect(got.Reads).To(Equal([]server.Read{read(1, ch[1], ch[2])}))
+			Expect(got.RequestPolicy.MaxGap).To(BeEquivalentTo(3))
 			Expect(got.Connection).To(Equal(s.Connection))
-		})
-
-		insert := func(list string, binding any) server.Action {
-			return server.NewInsertAction(server.InsertPayload{
-				Path:  []string{list},
-				Value: binding,
-				After: new(""),
-			})
-		}
-
-		It("Should keep the bindings that separate dispatches insert", func(
-			ctx SpecContext,
-		) {
-			s := create(ctx)
-			w := svc.NewWriter(tx)
-			firstRead, secondRead := read(1, ch[0], ch[1]), read(5, ch[0], ch[2])
-			firstWrite, secondWrite := write(1, ch[3]), write(2, ch[4])
-			Expect(w.Apply(
-				ctx,
-				s.Key,
-				insert("reads", firstRead),
-				insert("writes", firstWrite),
-			)).To(Succeed())
-			Expect(w.Apply(
-				ctx,
-				s.Key,
-				insert("reads", secondRead),
-				insert("writes", secondWrite),
-			)).To(Succeed())
-			got := retrieve(ctx, s.Key)
-			Expect(got.Reads).To(Equal([]server.Read{firstRead, secondRead}))
-			Expect(got.Writes).To(Equal([]server.Write{firstWrite, secondWrite}))
-		})
-
-		It("Should refuse an insert of a read that another channel holds", func(
-			ctx SpecContext,
-		) {
-			s := create(ctx)
-			w := svc.NewWriter(tx)
-			first := read(1, ch[0], ch[1])
-			Expect(w.Apply(ctx, s.Key, insert("reads", first))).To(Succeed())
-			Expect(w.Apply(ctx, s.Key, insert("reads", read(1, ch[0], ch[2])))).
-				To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(
-						"repeats the location and index of another read",
-					)),
-				))
-			Expect(retrieve(ctx, s.Key).Reads).To(Equal([]server.Read{first}))
-		})
-
-		It("Should refuse an insert of a write that overlaps another", func(
-			ctx SpecContext,
-		) {
-			s := create(ctx)
-			w := svc.NewWriter(tx)
-			first := holdingWrite(5, whole(telem.NumericDataTypeFloat32), ch[1])
-			second := holdingWrite(6, whole(telem.NumericDataTypeUint16), ch[2])
-			Expect(w.Apply(ctx, s.Key, insert("writes", first))).To(Succeed())
-			Expect(w.Apply(ctx, s.Key, insert("writes", second))).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("sets an address that another write sets")),
-			))
-			Expect(retrieve(ctx, s.Key).Writes).To(Equal([]server.Write{first}))
 		})
 
 		It("Should do nothing for an empty action list", func(ctx SpecContext) {
@@ -493,6 +343,69 @@ var _ = Describe("Service", func() {
 
 		It("Should be idempotent", func(ctx SpecContext) {
 			Expect(svc.NewWriter(tx).Delete(ctx, uuid.New())).To(Succeed())
+		})
+	})
+
+	Describe("Hash", func() {
+		hash := func(ctx context.Context, key *server.Key) string {
+			GinkgoHelper()
+			h := content.NewHash()
+			Expect(svc.Hash(ctx, tx, &h, key)).To(Succeed())
+			return h.Sum()
+		}
+		apply := func(ctx context.Context, key server.Key, path []string, value any) {
+			GinkgoHelper()
+			a := server.NewSetAction(server.SetPayload{Path: path, Value: value})
+			Expect(svc.NewWriter(tx).Apply(ctx, key, a)).To(Succeed())
+		}
+
+		It("Should read the server table", func() {
+			Expect(server.HashedTables()).To(ConsistOf("modbus_server"))
+		})
+
+		DescribeTable(
+			"Should change with an edit to the connection or the request policy",
+			func(ctx SpecContext, path []string, value any) {
+				s := create(ctx)
+				before := hash(ctx, &s.Key)
+				apply(ctx, s.Key, path, value)
+				Expect(hash(ctx, &s.Key)).ToNot(Equal(before))
+			},
+			Entry("host", []string{"connection", "address", "host"}, "10.0.0.6"),
+			Entry("unit", []string{"connection", "unit_id"}, 3),
+			Entry("word order", []string{"connection", "words_swapped"}, true),
+			Entry("transport", []string{"connection"}, rtu(19200)),
+			Entry("gap", []string{"request_policy", "max_gap"}, 0),
+		)
+
+		It("Should not change with a rename", func(ctx SpecContext) {
+			s := create(ctx)
+			before := hash(ctx, &s.Key)
+			apply(ctx, s.Key, []string{"name"}, "Renamed")
+			Expect(hash(ctx, &s.Key)).To(Equal(before))
+		})
+
+		It("Should not change when the server moves to a group", func(ctx SpecContext) {
+			s := create(ctx)
+			before := hash(ctx, &s.Key)
+			g := group.Group{
+				Key:    uuid.New(),
+				Name:   "Pumps",
+				Parent: new(s.Rack.ResourceID()),
+				Scope:  resource.TypeDevice,
+			}
+			Expect(gorp.NewCreate[group.Key, *group.Group]().
+				Entry(&g).
+				Exec(ctx, tx)).To(Succeed())
+			apply(ctx, s.Key, []string{"group"}, g.Key)
+			Expect(hash(ctx, &s.Key)).To(Equal(before))
+		})
+
+		It("Should hash no server and a missing server alike", func(ctx SpecContext) {
+			s := create(ctx)
+			missing := hash(ctx, new(uuid.New()))
+			Expect(missing).To(Equal(hash(ctx, nil)))
+			Expect(missing).ToNot(Equal(hash(ctx, &s.Key)))
 		})
 	})
 

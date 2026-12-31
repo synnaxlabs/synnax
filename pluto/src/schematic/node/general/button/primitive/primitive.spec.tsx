@@ -10,7 +10,7 @@
 import { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
-import { color, deep, TimeSpan } from "@synnaxlabs/x";
+import { color, deep, id, TimeSpan } from "@synnaxlabs/x";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -55,7 +55,10 @@ describe("button symbol", () => {
   it("should paint the preview with a named color from the library", async () => {
     const client = createTestClient();
     const wrapper = await createAsyncSynnaxWrapper({ client });
-    const named = await client.colors.create({ name: "Fuel", light: "#00ff00" });
+    const named = await client.colors.create({
+      name: `Fuel ${id.create()}`,
+      light: "#00ff00",
+    });
     const { container } = render(
       <Button.spec.Preview
         {...schematic.buttonNodeConfigZ.parse({
@@ -84,9 +87,7 @@ describe("button symbol", () => {
       schematic.labelConfigZ.parse(label);
 
     it("should keep newlines in the text", () => {
-      const { container } = render(
-        <Primitive.Button label={parseLabel({ label: "LAUNCH\nPUMP VC" })} />,
-      );
+      const { container } = render(<Primitive.Button text={"LAUNCH\nPUMP VC"} />);
       expect(getButton(container).textContent).toBe("LAUNCH\nPUMP VC");
     });
 
@@ -372,10 +373,7 @@ describe("button symbol", () => {
 
 const CONFIG_Z = schematic.buttonNodeConfigZ;
 
-const CONFIG = CONFIG_Z.parse({
-  variant: "button",
-  label: { label: "Button" },
-});
+const CONFIG = CONFIG_Z.parse({ variant: "button" });
 
 const SynnaxWrapper = createSynnaxWrapper({ client: null });
 

@@ -17,13 +17,13 @@
 package patch
 
 import (
-	"bytes"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"text/template"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/omit"
 	"github.com/synnaxlabs/oracle/domain/validation"
 	"github.com/synnaxlabs/oracle/internal/casing"
@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/versioning"
+	"github.com/synnaxlabs/oracle/plugin/go/keywords"
 	gotypes "github.com/synnaxlabs/oracle/plugin/go/types"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
@@ -235,17 +236,27 @@ func (c *collector) reachPatch(owner resolution.Type, f resolution.Field) error 
 			owner.QualifiedName, f.Name,
 		)
 	}
-	if t, ok := patchable(f.Type, c.table); ok {
-		if !document(t) && len(markedFields(t, c.table)) > 0 {
-			return errors.Newf(
-				"%s.%s: a struct with @patch fields must be a list entry",
-				owner.QualifiedName, f.Name,
-			)
-		}
-		c.queue = append(c.queue, demand{typ: t, patched: true})
-	} else if t, ok := keyedList(f.Type, c.table); ok {
-		c.queue = append(c.queue, demand{typ: t, patched: true, keyed: true})
+	t, held := patchable(f.Type, c.table)
+	var keyed bool
+	if !held {
+		t, keyed = keyedList(f.Type, c.table)
 	}
+	if !held && !keyed {
+		return nil
+	}
+	if len(resolution.NonDefaultedTypeParams(resolution.TypeParams(t.Form))) > 0 {
+		return errors.Newf(
+			"%s.%s: path actions do not support a generic struct",
+			owner.QualifiedName, f.Name,
+		)
+	}
+	if held && !document(t) && len(markedFields(t, c.table)) > 0 {
+		return errors.Newf(
+			"%s.%s: a struct with @patch fields must be a list entry",
+			owner.QualifiedName, f.Name,
+		)
+	}
+	c.queue = append(c.queue, demand{typ: t, patched: true, keyed: keyed})
 	return nil
 }
 
@@ -329,10 +340,8 @@ func patchable(
 	if !ok || omit.IsSkipped(typ, "go") || handJSON(typ) {
 		return resolution.Type{}, false
 	}
-	switch form := typ.Form.(type) {
-	case resolution.StructForm:
-		return typ, !form.IsGeneric()
-	case resolution.UnionForm:
+	switch typ.Form.(type) {
+	case resolution.StructForm, resolution.UnionForm:
 		return typ, true
 	default:
 		return resolution.Type{}, false
@@ -383,8 +392,8 @@ func keyField(
 // keyName names the field that identifies a list entry. HashContent leaves it out.
 const keyName = "key"
 
-// handJSON reports whether t has a hand-written Go JSON decoder. Only a whole set runs
-// the decoder, so a path cannot go into t.
+// handJSON reports whether Go writes t to JSON by hand and not as its fields. Only a
+// whole set runs the decoder, so a path cannot go into t.
 func handJSON(t resolution.Type) bool {
 	return domain.GetStringFromType(t, "go", "json") == "hand"
 }
@@ -535,7 +544,8 @@ var hashable = set.New(
 var native = set.New("string", "bool", "int64", "uint64", "float64", "bytes", "any")
 
 // definerPath returns the @go output path of the package that declares t: the version
-// that defines it for a type in a version chain, or its own output path otherwise.
+// that defines it for a member of a version chain's current surface, or its own output
+// path otherwise.
 func definerPath(req *plugin.Request, t resolution.Type) (string, error) {
 	root := output.GetPath(t, "go")
 	if root == "" {
@@ -559,7 +569,7 @@ func definerPath(req *plugin.Request, t resolution.Type) (string, error) {
 	if def, ok := surface[t.Name]; ok {
 		return versioning.VersionedPath(root, def.Version), nil
 	}
-	return versioning.VersionedPath(root, chain.Current()), nil
+	return root, nil
 }
 
 // stale returns every package path that could hold a patch file from an earlier run and
@@ -643,6 +653,36 @@ type fieldData struct {
 	// Defaulted reports that a decode may set the field to a value other than its zero
 	// value, so a removal leaves that value.
 	Defaulted bool
+	// Fit is the call that fits the default to an lte rule with another field, such as
+	// "min(%s, rc.SampleRate)", or empty.
+	Fit string
+}
+
+// Default returns the Go expression of the value that a removal leaves in a defaulted
+// field.
+func (f fieldData) Default() string {
+	if f.Fit == "" {
+		return "def." + f.Selector
+	}
+	return fmt.Sprintf(f.Fit, "def."+f.Selector)
+}
+
+// fits returns the Fit of each field of typ that an lte rule relates to another field,
+// by name. selector returns the Go selector of a field from receiver.
+func fits(
+	typ resolution.Type,
+	fields []resolution.Field,
+	receiver string,
+	selector func(resolution.Field) string,
+	table *resolution.Table,
+) map[string]string {
+	byName := lo.KeyBy(fields, func(f resolution.Field) string { return f.Name })
+	out := make(map[string]string)
+	for _, rule := range validation.AtMosts(typ, table) {
+		out[rule.Field] = "min(%s, " + receiver + "." + selector(byName[rule.Max]) + ")"
+		out[rule.Max] = "max(%s, " + receiver + "." + selector(byName[rule.Field]) + ")"
+	}
+	return out
 }
 
 // kind is how a Patch method applies an action to a field.
@@ -690,11 +730,7 @@ func render(pkg string, nodes []*node, table *resolution.Table) ([]byte, error) 
 			data.Structs = append(data.Structs, sd)
 		}
 	}
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 func structView(
@@ -714,12 +750,14 @@ func structView(
 		Hashed:   n.hashed,
 	}
 	if n.patched {
+		fit := fits(n.typ, fields, sd.Receiver, selector, table)
 		for _, f := range edited {
 			sd.Fields = append(sd.Fields, fieldData{
 				JSONName:  casing.FieldSnake(f.Name),
 				Selector:  selector(f),
 				Kind:      fieldKind(f, table),
 				Defaulted: defaulted(f, table, make(set.Set[string])),
+				Fit:       fit[f.Name],
 			})
 		}
 	}
@@ -987,9 +1025,15 @@ func hashValue(sel string, ptr bool, sh shape, depth int) []string {
 		)
 		return append(lines, "}")
 	case shapePrimitive:
+		return hashPrimitive(value, addressable, sh)
 	default:
 		panic(fmt.Sprintf("unknown shape kind %d", sh.kind))
 	}
+}
+
+// hashPrimitive returns the statement that writes the primitive value to h. addressable
+// is value in a form that can be sliced.
+func hashPrimitive(value, addressable string, sh shape) []string {
 	call := func(method, goType string) []string {
 		if sh.converted {
 			return []string{"h." + method + "(" + goType + "(" + value + "))"}
@@ -1130,16 +1174,17 @@ func typeParams(typ resolution.Type) string {
 	return "[" + strings.Join(names, ", ") + "]"
 }
 
-// receiver returns the initials of goName, with a "v" suffix when they would shadow a
-// name that a generated method uses.
+// receiver returns the initials of goName, with a "Val" suffix when they form a Go
+// keyword or builtin, and a "v" suffix when they would shadow a name that a generated
+// method uses.
 func receiver(goName string) string {
 	var initials []byte
 	for i, c := range goName {
 		if i == 0 || (c >= 'A' && c <= 'Z') {
-			initials = append(initials, byte((c|0x20)&0xff))
+			initials = append(initials, byte(c|0x20))
 		}
 	}
-	name := string(initials)
+	name := keywords.Escape(string(initials))
 	if reserved.Contains(name) {
 		return name + "v"
 	}
@@ -1286,7 +1331,7 @@ func ({{$r}} *{{$t}}) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&{{$r}}.{{.Selector}}, c.Next())
 {{- else if .Defaulted}}
 		return patch.Defaulted(&{{$r}}.{{.Selector}}, c.Next(), func(def *{{$t}}) {
-			{{$r}}.{{.Selector}} = def.{{.Selector}}
+			{{$r}}.{{.Selector}} = {{.Default}}
 		})
 {{- else}}
 		return patch.Value(&{{$r}}.{{.Selector}}, c.Next())

@@ -24,8 +24,11 @@ import (
 
 type calculationUpdaterTransform struct {
 	confluence.LinearTransform[Request, framer.StreamerRequest]
-	channelSvc  *channel.Service
 	calcManager *calculation.RequestManager
+	// validate checks the keys of a request.
+	validate func(context.Context, channel.Keys) error
+	// stage takes the keys of each request before the distribution streamer does.
+	stage func(channel.Keys)
 	alamos.Instrumentation
 }
 
@@ -37,16 +40,22 @@ func (t *calculationUpdaterTransform) transform(
 ) (framer.StreamerRequest, bool, error) {
 	v := validate.New()
 	validateUntimed(v, req.Keys, req.UntimedKeys)
+	v.Exec(req.Units.Validate)
 	if err := v.Error(); err != nil {
+		return framer.StreamerRequest{}, false, err
+	}
+	if err := t.validate(ctx, req.Keys); err != nil {
 		return framer.StreamerRequest{}, false, err
 	}
 	if err := t.calcManager.Set(ctx, req.Keys); err != nil {
 		t.L.Error("failed to update calculated channels", zap.Error(err))
 	}
+	t.stage(req.Keys)
 	return framer.StreamerRequest{
 		Keys:         req.Keys,
 		UntimedKeys:  req.UntimedKeys,
 		AckRequested: req.AckRequested,
+		Units:        req.Units,
 	}, true, nil
 }
 

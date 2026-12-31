@@ -8,12 +8,11 @@
 #  included in the file licenses/APL.txt.
 
 import json
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "sync_runner_group.sh"
 WORKFLOWS = "synnaxlabs/synnax/.github/workflows"
@@ -36,12 +35,11 @@ class Harness:
 
     def __init__(self, path: Path) -> None:
         self.gh = FakeGH(path)
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GH_API_RETRY_DELAY": "0",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-        }
+        self.env = stub_env(
+            self.gh.bin_dir,
+            GH_API_RETRY_DELAY="0",
+            GITHUB_REPOSITORY="synnaxlabs/synnax",
+        )
 
     def group(
         self, workflows: list[str], *, restricted: bool = True, repositories: int = 1

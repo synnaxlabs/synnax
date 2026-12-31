@@ -21,7 +21,7 @@ RuleTester.it = it;
 RuleTester.itOnly = it.only;
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "barrel-imports-")));
-[
+for (const file of [
   "package.json",
   "src/a/index.ts",
   "src/a/external.ts",
@@ -36,11 +36,11 @@ const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "barrel-impor
   "src/loose/w.ts",
   "src/pages/api/index.ts",
   "src/pages/api/route.ts",
-].forEach((file) => {
+]) {
   const full = path.join(root, file);
   fs.mkdirSync(path.dirname(full), { recursive: true });
   fs.writeFileSync(full, "");
-});
+}
 
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 

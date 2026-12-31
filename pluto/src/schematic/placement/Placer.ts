@@ -7,31 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type actions, query, schematic } from "@synnaxlabs/client";
+import { type actions, schematic } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { box, xy } from "@synnaxlabs/x";
 import { type InternalNode, useReactFlowStoreApi } from "@xyflow/react";
-import { type Ref, useEffect, useImperativeHandle, useRef } from "react";
+import { useEffect, useRef } from "react";
 
-import { placement } from "@/schematic/assembly/actions";
+import { Assembly } from "@/schematic/assembly";
 import { Group } from "@/schematic/group";
 import { Order } from "@/schematic/order";
 import { type Land, useRegistry } from "@/schematic/placement/placement";
-import { useDispatch } from "@/schematic/queries";
+import { useDispatch, useRead } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
-import { Synnax } from "@/synnax";
 import { Diagram } from "@/vis/diagram";
 
 /** GAP is the space between a node and one placed beside it. */
 const GAP = Diagram.snap.MAJOR_GRID;
 
-export interface PlacerHandle {
-  /** @returns the shift that puts a copy of the nodes to their right, on the grid. */
-  besideOf: (keys: string[]) => xy.XY;
-}
-
 export interface PlacerProps {
-  ref?: Ref<PlacerHandle>;
   /** Called with the key of each node the placer lands, on the next frame. */
   onLand: (key: string) => void;
 }
@@ -59,28 +52,16 @@ interface Landed {
  * under the first node of the row. Else it lands at the center of the view. It snaps as
  * a drag does. The add and the move are one undo step. Render it inside the diagram.
  */
-export const Placer = ({ ref, onLand }: PlacerProps): null => {
+export const Placer = ({ onLand }: PlacerProps): null => {
   const key = Scope.use();
   const registry = useRegistry();
   const { nodesStore, viewportStore } = useReactFlowStoreApi();
   const { beginTransaction } = useDispatch();
-  const client = Synnax.use();
+  const read = useRead();
   const { snap } = Diagram.useContext();
   const snapRef = useSyncedRef(snap);
   const onLandRef = useSyncedRef(onLand);
   const landedRef = useRef<Landed | null>(null);
-
-  const besideOf = (keys: string[]): xy.XY => {
-    const { nodeLookup } = nodesStore.getState();
-    const boxes = keys.flatMap((k) => {
-      const node = nodeLookup.get(k);
-      return node == null ? [] : [Diagram.internalNodeBox(node)];
-    });
-    const width = boxes.length === 0 ? 0 : box.width(box.bound(boxes));
-    const { GRID } = Diagram.snap;
-    return { x: Math.ceil((width + GAP) / GRID) * GRID, y: 0 };
-  };
-  useImperativeHandle(ref, () => ({ besideOf }));
 
   useEffect(() => {
     if (registry == null) return;
@@ -155,8 +136,8 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
           schematic.setNodePosition({ key: nodeKey, position }),
         ];
         if (findParent) {
-          const current = client?.schematics.watch({ key }).getCached();
-          if (query.isLive(current)) {
+          const current = read();
+          if (current != null) {
             const { width = 0, height = 0 } = node.measured;
             const center = box.center(box.construct(position, { width, height }));
             moves.push(
@@ -168,16 +149,14 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
             );
           }
         }
-        if (members.length > 0) {
-          const delta = xy.sub(position, node.position);
-          for (const m of members)
-            moves.push(
-              schematic.setNodePosition({
-                key: m.key,
-                position: xy.translate(m.position, delta),
-              }),
-            );
-        }
+        const delta = xy.sub(position, node.position);
+        for (const m of members)
+          moves.push(
+            schematic.setNodePosition({
+              key: m.key,
+              position: xy.translate(m.position, delta),
+            }),
+          );
         tx.add(moves);
         void tx.commit();
         landedRef.current = { key: nodeKey, position, row };
@@ -192,11 +171,13 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
     };
 
     const land: Land = (node) => {
-      if (client == null) return;
-      const current = client.schematics.watch({ key }).getCached();
-      if (!query.isLive(current)) return;
+      const current = read();
+      if (current == null) return;
       const position = box.center(view());
-      const actions = Order.stackNew(current, placement({ ...node, position }));
+      const actions = Order.stackNew(
+        current,
+        Assembly.placement({ ...node, position }),
+      );
       const members = actions.flatMap((a) =>
         a.type === "set_node" && a.setNode.node.parent === node.key
           ? [a.setNode.node]
@@ -218,7 +199,7 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
   }, [
     registry,
     key,
-    client,
+    read,
     nodesStore,
     viewportStore,
     beginTransaction,

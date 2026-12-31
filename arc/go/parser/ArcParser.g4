@@ -17,7 +17,8 @@ options {
 // and the fast parse shows a '[' after a postfix expression to prediction as the other.
 tokens {
     CALL_LPAREN,
-    INDEX_LBRACKET
+    INDEX_LBRACKET,
+    STRUCT_LBRACE
 }
 
 // =============================================================================
@@ -32,12 +33,12 @@ topLevelItem
     : importStatement
     | authorityBlock
     | EXPORT? functionDeclaration
+    | structDeclaration
     | flowStatement
     | EXPORT? sequenceDeclaration
     | EXPORT? stageDeclaration
     | EXPORT? variableDeclaration
     | assignment
-    | inlineBody
     ;
 
 // =============================================================================
@@ -77,6 +78,7 @@ authorityEntry
     : INTEGER_LITERAL
     | IDENTIFIER INTEGER_LITERAL
     | qualifiedIdentifier INTEGER_LITERAL
+    | CHANNEL_PATH INTEGER_LITERAL
     ;
 
 // =============================================================================
@@ -100,6 +102,7 @@ trigger
 
 outputType
     : type                                          // Unnamed single output: f64
+    | structType                                    // A struct, which the analyzer rejects
     | IDENTIFIER type                               // Named single output without parens: result f64
     | multiOutputBlock                              // Multiple or single named outputs with parens
     ;
@@ -117,7 +120,49 @@ inputList
     ;
 
 input
-    : IDENTIFIER type (ASSIGN literal)?
+    : IDENTIFIER (type | bodyType | structType) (ASSIGN literal)?
+    ;
+
+// The type of a parameter that takes a struct, such as tank or lib.tank.
+structType
+    : identifier
+    ;
+
+// The type of a parameter that takes a stage or a sequence.
+bodyType
+    : STAGE
+    | SEQUENCE
+    ;
+
+// =============================================================================
+// Struct Declarations
+// =============================================================================
+
+// A struct does not have these yet. Each one can come later with no break.
+//   1. A default for a field. A value must give each field.
+//   2. A struct as a field.
+//   3. A channel folder as the value of a struct.
+//   4. A struct variable below the top level, where a variable can change.
+
+// struct tank { pt chan f32, limit f32 }
+structDeclaration
+    : EXPORT? STRUCT name=IDENTIFIER
+      LBRACE (structField (COMMA structField)* COMMA?)? RBRACE
+    ;
+
+// The analyzer rejects a field that is a struct.
+structField
+    : IDENTIFIER (type | structType)
+    ;
+
+// tank{pt = a_pt, limit = 300}
+structValue
+    : identifier STRUCT_LBRACE
+      (structFieldValue (COMMA structFieldValue)* COMMA?)? RBRACE
+    ;
+
+structFieldValue
+    : IDENTIFIER ASSIGN expression
     ;
 
 // =============================================================================
@@ -148,20 +193,7 @@ bodyItem
     | variableDeclaration
     | assignment
     | flowStatement
-    | inlineBody
     | singleInvocation
-    ;
-
-// inline stage { items... }
-// inline abort
-// inline watch(500)
-inlineBody
-    : INLINE
-      ( stageDeclaration
-      | sequenceDeclaration
-      | function
-      | {!p.CalleeTouchesParen()}? identifier
-      )
     ;
 
 singleInvocation
@@ -209,13 +241,13 @@ flowNode
     | expression
     | stageDeclaration      // Anonymous stage body as a routing target
     | sequenceDeclaration   // Anonymous sequence body as a routing target
-    | inlineBody            // A copy of a stage or sequence that runs in place
     | NEXT              // Continue to next stage
     ;
 
 identifier
     : IDENTIFIER
     | qualifiedIdentifier
+    | CHANNEL_PATH
     ;
 
 function
@@ -307,6 +339,10 @@ assignment
     | IDENTIFIER indexOrSlice compoundOp expression
     | qualifiedIdentifier ASSIGN expression
     | qualifiedIdentifier compoundOp expression
+    | CHANNEL_PATH ASSIGN expression
+    | CHANNEL_PATH indexOrSlice ASSIGN expression
+    | CHANNEL_PATH compoundOp expression
+    | CHANNEL_PATH indexOrSlice compoundOp expression
     ;
 
 compoundOp
@@ -453,8 +489,10 @@ functionCallSuffix
 
 primaryExpression
     : literal
+    | structValue
     | qualifiedIdentifier
     | IDENTIFIER
+    | CHANNEL_PATH
     | LPAREN expression RPAREN
     | typeCast
     ;

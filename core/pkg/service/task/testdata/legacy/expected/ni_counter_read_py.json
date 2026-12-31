@@ -3,9 +3,6 @@
   "channels": [
     {
       "channel": 3110,
-      "custom_scale": {
-        "type": "none"
-      },
       "device": "8de90c1a-790e-5034-a502-033802fe4e19",
       "disabled": false,
       "divisor": 8,
@@ -25,9 +22,6 @@
     },
     {
       "channel": 3111,
-      "custom_scale": {
-        "type": "none"
-      },
       "device": "8de90c1a-790e-5034-a502-033802fe4e19",
       "disabled": true,
       "divisor": 16,

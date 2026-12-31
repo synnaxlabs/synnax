@@ -45,7 +45,7 @@ Config::load_config_file(x::args::Parser &args, x::breaker::Breaker &breaker) {
     this->integrations = check_integrations(
         p,
         "integrations",
-        p.field("integrations", this->integrations),
+        this->integrations,
         true,
         breaker.retry_count() == 0
     );

@@ -12,11 +12,12 @@ import "schemas/synnax/color"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/ranger"
+import "schemas/synnax/text"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 import "schemas/x/spatial"
 import "schemas/x/telem"
-import "schemas/x/text"
 
 @go output "core/pkg/service/lineplot"
 @py output "client/py/synnax/lineplot"
@@ -26,26 +27,12 @@ Key = uuid {
     @doc value "is a unique identifier for a line plot, represented as a UUID."
 }
 
-TickType enum {
-    linear = "linear" {
-        @doc value "labels ticks with numeric values."
-    }
-    time   = "time" {
-        @doc value "labels ticks with timestamps."
-    }
-
-    @doc value "selects how an axis renders its tick labels."
-}
-
 XAxisKey enum {
     x1 = "x1" {
         @doc value "is the x-axis at the bottom of the plot."
     }
-    x2 = "x2" {
-        @doc value "is the x-axis at the top of the plot."
-    }
 
-    @doc value "names one of the two x-axes. X-axes carry a single channel each."
+    @doc value "names the x-axis. The x-axis carries a single channel."
 }
 
 YAxisKey enum {
@@ -66,14 +53,23 @@ YAxisKey enum {
 }
 
 AxisKey enum extends XAxisKey, YAxisKey {
-    @doc value "names one of the six fixed plot axes."
+    @doc value "names one of the five fixed plot axes."
 }
 
 Title struct {
-    level   text.Level = text.LevelH4 {
-        @doc value "is the typography level of the title text."
+    text_style text.Ref = {
+        type = "named",
+        key = "d0db7361-03b0-458d-9949-a09db6eee12a"
+    } {
+        @doc value "is the size and weight of the title text."
     }
-    visible bool = false {
+    text_color color.Ref? {
+        @doc value """
+            is the color of the title text, a named color or a fixed color. Absent uses
+            the color of the text style, or else the text color of the theme.
+        """
+    }
+    visible    bool = false {
         @doc value "is whether the title is shown above the plot."
     }
 
@@ -102,11 +98,11 @@ Legend struct {
 }
 
 Channels struct {
-    x1 channel.Key = 0 {
-        @doc value "is the channel rendered on the x1 axis."
-    }
-    x2 channel.Key = 0 {
-        @doc value "is the channel rendered on the x2 axis."
+    x1 channel.Key?  {
+        @doc value """
+            is the channel rendered on the x1 axis. Absent to plot the lines against
+            time.
+        """
     }
     y1 channel.Key[] {
         @doc value "are the channels rendered on the y1 axis."
@@ -122,8 +118,8 @@ Channels struct {
     }
 
     @doc value  """
-        binds channel keys to each axis. x1 and x2 are single-channel; y1 through y4
-        carry zero or more channels each.
+        binds channel keys to each axis. x1 holds a single channel; y1 through y4 carry
+        zero or more channels each.
     """
     @go marshal
 }
@@ -149,67 +145,24 @@ ManualBounds struct {
     @go marshal
 }
 
-Axis struct {
-    key             AxisKey               {
-        @doc value "identifies which of the six axes this configuration applies to."
-    }
-    label           string = "" {
-        @doc value "is the human-readable label rendered along the axis."
-    }
-    label_direction spatial.Direction = spatial.DirectionX {
-        @doc value "is the orientation in which the label text is laid out."
-    }
-    label_level     text.Level = text.LevelSmall {
-        @doc value "is the typography level of the label."
-    }
-    bounds          spatial.ClosedBounds? {
-        @doc value """
-            is the value-space window of the axis. Absent while both edges are auto. An
-            edge whose matching entry in manual_bounds is false is overwritten locally
-            on every render; a manual edge is the user-set bound.
-        """
-    }
-    manual_bounds   ManualBounds = {} {
-        @doc value "controls per-edge manual bound override."
-    }
-    tick_spacing    float64 = 75 {
-        @doc value "is the target pixel distance between adjacent tick marks."
-    }
-    type            TickType?             {
-        @doc value """
-            selects the tick label style. Null means default (linear). X-axes typically
-            carry "time" when bound to a timestamp channel.
-        """
-    }
-    time_mode       TimeMode?             {
-        @doc value "selects where an x axis draws the ranges. Null is absolute."
-    }
-
-    @doc value  "is the configuration for a single plot axis."
-    @go marshal
-}
-
 Axes struct {
-    x1 Axis = { key = AxisKeyX1 } {
+    x1 XAxis = { key = XAxisKeyX1 } {
         @doc value "is the x1 axis configuration."
     }
-    x2 Axis = { key = AxisKeyX2 } {
-        @doc value "is the x2 axis configuration."
-    }
-    y1 Axis = { key = AxisKeyY1, label_direction = spatial.DirectionY } {
+    y1 YAxis = { key = YAxisKeyY1 } {
         @doc value "is the y1 axis configuration."
     }
-    y2 Axis = { key = AxisKeyY2, label_direction = spatial.DirectionY } {
+    y2 YAxis = { key = YAxisKeyY2 } {
         @doc value "is the y2 axis configuration."
     }
-    y3 Axis = { key = AxisKeyY3, label_direction = spatial.DirectionY } {
+    y3 YAxis = { key = YAxisKeyY3 } {
         @doc value "is the y3 axis configuration."
     }
-    y4 Axis = { key = AxisKeyY4, label_direction = spatial.DirectionY } {
+    y4 YAxis = { key = YAxisKeyY4 } {
         @doc value "is the y4 axis configuration."
     }
 
-    @doc value  "bundles configuration for all six fixed plot axes."
+    @doc value  "bundles configuration for all five fixed plot axes."
     @go marshal
 }
 
@@ -217,8 +170,8 @@ Line struct {
     key          string      {
         @doc value """
             is the line's stable identity, a UUID string. It is a function of the plot's
-            key and the line's y-axis, y-channel, and x-channel, so the Core and the
-            Console derive the same key for the same line.
+            key, the line's y-axis and y-channel, and the x1 channel, so the Core and
+            the Console derive the same key for the same line.
         """
     }
     y_axis       YAxisKey    {
@@ -226,9 +179,6 @@ Line struct {
     }
     y_channel    channel.Key {
         @doc value "is the channel plotted on the y-axis."
-    }
-    x_channel    channel.Key = 0 {
-        @doc value "is the channel plotted on the x-axis, or 0 to plot against time."
     }
     label        string?     {
         @doc value """
@@ -287,7 +237,7 @@ Rule struct {
         @doc value "is the value-space position of the rule along its anchored axis."
     }
 
-    @doc value  "is a horizontal or vertical annotation line drawn over the plot."
+    @doc value  "is a horizontal or vertical line drawn over the plot."
     @go marshal
 }
 
@@ -296,8 +246,17 @@ LinePlot struct {
         @doc value "is the unique identifier for this line plot."
         @key
     }
-    name     string       {
+    handle   handle.Handle = "" {
+        @doc value     """
+            names the line plot in files, links, and scripts. It is unique in its
+            folder.
+        """
+        @index sibling group project
+        @search
+    }
+    name     string        {
         @doc value         "is a human-readable name for the line plot."
+        @index sibling     group project
         @index sorted
         @search
         @validate required
@@ -315,29 +274,31 @@ LinePlot struct {
         @doc value """
             are the ranges the plot shows: ranges saved in the Core, or inline windows.
         """
+        @go imex   omit
     }
     axes     Axes = {} {
         @doc value "bundles per-axis configuration."
     }
-    lines    Line[]       {
+    lines    Line[]        {
         @doc value """
             holds per-line styling and reduction configuration. Each entry styles one
             y-channel across every range the plot shows.
         """
     }
-    rules    Rule[]       {
-        @doc value "holds annotation rules drawn over the plot."
+    rules    Rule[]        {
+        @doc value "holds the rules drawn over the plot."
     }
-    group    group.Key?   {
+    group    group.Key?    {
         @doc value     "is the group the line plot sits in, if any."
         @group scope   project
         @ref kind      place
         @ref on_delete detach
     }
-    project  project.Key? {
+    project  project.Key?  {
         @doc value     "is the project that holds the line plot."
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     action Create {
@@ -355,10 +316,19 @@ LinePlot struct {
         @doc value "sets whether the plot title is shown above the plot."
     }
 
-    action SetTitleLevel {
-        level text.Level
+    action SetTitleStyle {
+        text_style text.Ref
 
-        @doc value "sets the typography level of the plot title."
+        @doc value "sets the size and weight of the plot title."
+    }
+
+    action SetTitleColor {
+        text_color color.Ref?
+
+        @doc value """
+            sets the color of the plot title to a named or a fixed color. Null gives the
+            title the color of its text style, or else the text color of the theme.
+        """
     }
 
     action SetLegendHidden {
@@ -406,10 +376,15 @@ LinePlot struct {
     }
 
     action SetXChannel {
-        axis_key XAxisKey
-        channel  channel.Key
+        channel channel.Key?
+        kind    XAxisKind
 
-        @doc value "replaces the single channel bound to the x-axis named by axis_key."
+        @doc value """
+            sets the x-axis channel, absent to plot against time, and what the axis
+            plots against. The kind is time for no channel or a timestamp channel, and
+            value for any other channel. A change of channel or kind returns the axis
+            bounds to auto.
+        """
     }
 
     action AddRange {
@@ -463,16 +438,6 @@ LinePlot struct {
         """
     }
 
-    action SetAxisTimeMode {
-        key       XAxisKey
-        time_mode TimeMode?
-
-        @doc value """
-            sets where the x axis named by key draws the ranges. A change of mode
-            returns the axis bounds to auto.
-        """
-    }
-
     action SetAxisLabel {
         key   AxisKey
         label string
@@ -487,11 +452,31 @@ LinePlot struct {
         @doc value "sets the orientation in which the axis label is laid out."
     }
 
-    action SetAxisLabelLevel {
+    action SetAxisLabelStyle {
         key         AxisKey
-        label_level text.Level
+        label_style text.Ref
 
-        @doc value "sets the typography level of the axis label."
+        @doc value "sets the size and weight of the axis label."
+    }
+
+    action SetAxisLabelColor {
+        key         AxisKey
+        label_color color.Ref?
+
+        @doc value """
+            sets the color of the axis label to a named or a fixed color. Null gives the
+            label the color of its text style, or else the text color of the theme.
+        """
+    }
+
+    action SetAxisUnits {
+        key   AxisKey
+        units string
+
+        @doc value """
+            sets the unit that the axis identified by key draws in. It changes no bound
+            and no rule, so send their values in the new unit in the same write.
+        """
     }
 
     action SetAxisBounds {
@@ -511,17 +496,6 @@ LinePlot struct {
         tick_spacing float64
 
         @doc value "sets the target pixel distance between adjacent tick marks."
-    }
-
-    action SetAxisType {
-        key  AxisKey
-        type TickType?
-
-        @doc value """
-            sets the axis tick label style. Null resets it to the default, which the
-            Console derives (linear, or time for a timestamp-bound x-axis) at render
-            time.
-        """
     }
 
     action SetLineLabel {
@@ -678,6 +652,7 @@ LinePlot struct {
 
 Where filter LinePlot {
     key
+    handle
     groups   group.Key[]   {
         @doc value "matches the line plots in any of the given groups."
     }
@@ -731,5 +706,127 @@ TimeMode enum {
         @doc value "draws each range from its zero, its start or a custom T0."
     }
 
-    @doc value "selects where an x axis draws the ranges of a line plot."
+    @doc value "selects where a time x-axis draws the ranges of a line plot."
+}
+
+XAxisKind union on type {
+    time {
+        mode TimeMode = absolute {
+            @doc value "selects where the axis draws the ranges."
+        }
+
+        @doc value """
+            plots the lines against time. The x channel is absent or a timestamp
+            channel.
+        """
+    }
+    value {
+        @doc value """
+            plots the lines against the values of the x channel, which is not a
+            timestamp channel.
+        """
+    }
+
+    @doc value  """
+        is what the x-axis plots against. The Core keeps it in step with the data type
+        of the x channel.
+    """
+    @go marshal
+}
+
+XAxis struct {
+    key             XAxisKey              {
+        @doc value "identifies the x-axis."
+    }
+    label           string = "" {
+        @doc value "is the human-readable label rendered along the axis."
+    }
+    label_direction spatial.Direction = spatial.DirectionX {
+        @doc value "is the orientation in which the label text is laid out."
+    }
+    label_style     text.Ref = {
+        type = "named",
+        key = "6e63e43e-025b-432c-97ff-b6c4ec14578a"
+    } {
+        @doc value "is the size and weight of the label."
+    }
+    label_color     color.Ref?            {
+        @doc value """
+            is the color of the label, a named color or a fixed color. Absent uses the
+            color of the text style, or else the text color of the theme.
+        """
+    }
+    bounds          spatial.ClosedBounds? {
+        @doc value """
+            is the value-space window of the axis. Absent while both edges are auto. An
+            edge whose matching entry in manual_bounds is false is overwritten locally
+            on every render; a manual edge is the user-set bound.
+        """
+    }
+    manual_bounds   ManualBounds = {} {
+        @doc value "controls per-edge manual bound override."
+    }
+    tick_spacing    float64 = 75 {
+        @doc value "is the target pixel distance between adjacent tick marks."
+    }
+    units           string = "" {
+        @doc value """
+            is the unit that the axis draws in, such as psi. The bounds of the axis and
+            the positions of its rules are in it. Empty follows the first channel of the
+            axis.
+        """
+    }
+    kind            XAxisKind = time {
+        @doc value "is what the axis plots against."
+    }
+
+    @doc value  "is the configuration of the x-axis."
+    @go marshal
+}
+
+YAxis struct {
+    key             YAxisKey              {
+        @doc value "identifies which of the four y-axes this configuration applies to."
+    }
+    label           string = "" {
+        @doc value "is the human-readable label rendered along the axis."
+    }
+    label_direction spatial.Direction = spatial.DirectionY {
+        @doc value "is the orientation in which the label text is laid out."
+    }
+    label_style     text.Ref = {
+        type = "named",
+        key = "6e63e43e-025b-432c-97ff-b6c4ec14578a"
+    } {
+        @doc value "is the size and weight of the label."
+    }
+    label_color     color.Ref?            {
+        @doc value """
+            is the color of the label, a named color or a fixed color. Absent uses the
+            color of the text style, or else the text color of the theme.
+        """
+    }
+    bounds          spatial.ClosedBounds? {
+        @doc value """
+            is the value-space window of the axis. Absent while both edges are auto. An
+            edge whose matching entry in manual_bounds is false is overwritten locally
+            on every render; a manual edge is the user-set bound.
+        """
+    }
+    manual_bounds   ManualBounds = {} {
+        @doc value "controls per-edge manual bound override."
+    }
+    tick_spacing    float64 = 75 {
+        @doc value "is the target pixel distance between adjacent tick marks."
+    }
+    units           string = "" {
+        @doc value """
+            is the unit that the axis draws in, such as psi. The bounds of the axis and
+            the positions of its rules are in it. Empty follows the first channel of the
+            axis.
+        """
+    }
+
+    @doc value  "is the configuration of one y-axis."
+    @go marshal
 }

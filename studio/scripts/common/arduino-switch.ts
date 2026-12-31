@@ -89,7 +89,7 @@ export const arduinoSwitchScript =
       await session.hold(600);
 
       await session.click(capture.control(page, "circle"), { zoom: false });
-      await session.waitFor(page.locator(".pluto-legend-entry").first());
+      await session.waitFor(page.locator(".pluto-control-legend__entry").first());
       await session.hold(1000);
 
       const aside = await frameLegend(session, symbol);

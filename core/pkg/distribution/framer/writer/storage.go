@@ -10,279 +10,375 @@
 package writer
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
 )
 
 // leasedChannels are the leased virtual channels of a writer.
 type leasedChannels struct {
-	keys     channel.Keys
-	channels []cesium.Channel
+	keys     set.Set[channel.Key]
+	channels []channel.Channel
 	aligner  *aligner
 	// release releases the hold of the writer on the channels.
 	release func()
 }
 
-// newStorage opens the session that writes the stored channels of cfg, whose Cesium
-// records are channels, and the channels of leased. gated holds both, in the order of
-// the writer, which is the order the session opens their gates in. The session
-// releases the hold of leased when it closes, but not when newStorage fails.
+// newStorage opens the session that writes the stored channels of cfg and the channels
+// of leased. gated holds both, in the order of the writer, which is the order the
+// session opens their gates in. The session releases the hold of leased when it closes,
+// but not when newStorage fails. It also returns the clock that storage picked for each
+// channel.
 func (s *Service) newStorage(
 	ctx context.Context,
 	cfg Config,
 	gated Config,
-	channels []cesium.Channel,
 	leased leasedChannels,
-) (StreamWriter, error) {
-	indexes := channel.StampedIndexes(channels)
-	var (
-		autoIndex *indexStamper
-		err       error
-	)
-	if *cfg.AutoIndex {
-		cfg = withIndexes(cfg, indexes)
-		gated = withIndexes(gated, indexes)
-		autoIndex = newIndexStamper(cfg.Keys.Uint32(), indexes, cfg.Start)
-	}
-	releaseStored, err := s.claims.hold(ctx, cfg.Keys)
+) (StreamWriter, PickedClocks, error) {
+	releaseStored, err := s.claims.hold(ctx, holdOf(cfg))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	// The hold waits out a delete claim, so the channels are read again once held: a
-	// channel that a delete removed fails as not found. The session also gates the
-	// indexes that withIndexes adds.
-	channels, err = s.cfg.TS.RetrieveChannels(ctx, cfg.Keys.Uint32()...)
+	// The hold waits out a claim, so the channels are read once held: a channel that a
+	// delete removed fails as not found, and a changed unit is the new one.
+	channels, err := s.storedRecords(ctx, cfg.Keys)
 	if err != nil {
 		releaseStored()
-		return nil, err
+		return nil, nil, err
 	}
-	ws, err := s.clockWriters(ctx, cfg, channels)
+	cfg.DataTypes = dataTypes(cfg, channels)
+	if err = nameUnits(cfg, channels); err != nil {
+		releaseStored()
+		return nil, nil, err
+	}
+	source, err := s.timeSource(ctx, cfg.TimeOf)
 	if err != nil {
 		releaseStored()
-		return nil, err
+		return nil, nil, err
 	}
-	// The gates open after the own Cesium writers, which can block, so that no other
+	ws := s.clockWriters(cfg, channels, source)
+	// The gates open after the Cesium writer, which can block, so that no other
 	// session's transfer or write waits on them.
-	if err = s.openOwn(ctx, cfg, ws); err != nil {
-		err = errors.Combine(s.controls.nameHolder(err), closeOwn(ctx, ws, nil))
-		s.controls.releaseClocks(ws)
+	w, picked, err := s.openWriter(ctx, cfg, ws)
+	if err != nil {
+		s.controls.releaseGroups(ws)
 		releaseStored()
-		return nil, err
+		return nil, nil, err
 	}
-	// A shared writer opens for the session that leads its clock, so it opens in join,
-	// after the gates, under the locks of the clocks.
+	if cfg.Mode != ModeStreamOnly {
+		s.controls.storeGroups(ws, w)
+	}
+	stamper := newTimeStamper(cfg, picked)
 	unlock := lockEntries(ws)
 	g, transfers, err := s.controls.openGates(
 		gated,
 		slices.Concat(channels, leased.channels),
 	)
-	if err == nil {
-		if err = join(ctx, s.cfg.TS, ws); err != nil {
-			transfers = append(transfers, g.release()...)
-			err = errors.Join(s.controls.nameHolder(err), leaveClocks(ctx, ws))
-			followAll(ctx, s.cfg.TS, ws)
-		}
+	if err != nil {
+		err = errors.Join(err, s.controls.closeWriter(ctx, ws, w))
 	}
 	unlock()
 	s.controls.notify(transfers)
 	if err != nil {
-		err = errors.Combine(err, closeOwn(ctx, ws, nil))
-		s.controls.releaseClocks(ws)
+		s.controls.releaseGroups(ws)
 		releaseStored()
+		return nil, nil, err
+	}
+	return s.newSession(
+		ws,
+		w,
+		cfg,
+		stamper,
+		g,
+		leased,
+		releaseStored,
+	), picked, nil
+}
+
+// timeSource returns the record of key, the time_of source of a session, or nil when
+// key is zero.
+func (s *Service) timeSource(
+	ctx context.Context,
+	key channel.Key,
+) (*channel.Channel, error) {
+	if key == 0 {
+		return nil, nil
+	}
+	sources, err := s.storedRecords(ctx, channel.Keys{key})
+	if err != nil {
 		return nil, err
 	}
-	return s.newSession(ws, cfg, autoIndex, g, leased, releaseStored), nil
+	return &sources[0], nil
 }
 
-// join adds each sharing handle of ws to the entry of its clock, and moves the writer
-// of each clock to its leader. It returns the error of a writer that a handle of ws
-// needed and that failed to open. The caller holds the entries' locks.
-func join(ctx context.Context, ts *cesium.DB, ws []*clockWriter) error {
-	for _, c := range ws {
-		if c.shares {
-			c.entry.members[c.member.subject.Key] = c.member
-		}
-		if c.synced {
-			c.entry.own[c.member] = c.own
-		}
-	}
-	followAll(ctx, ts, ws)
-	for _, c := range ws {
-		if c.shares && c.member.err != nil {
-			return c.member.err
-		}
-	}
-	return nil
-}
-
-// clockWriters returns the handle of the session of cfg on each clock of channels,
-// which are the stored channels of cfg, in rising order of clock. A write calls the
-// clocks in that order, so all writes wait for their clocks in one order. A handle
-// whose session holds gates follows the entry of its clock, so that a call of the
-// session reads control of the clock's channels at one state. On the pointer log, a
-// session that persists and streams, and that writes the index of a clock, shares the
-// clock's writer with the other sessions on it. The other handles hold their own
-// writer, which openOwn opens. On the pointer log, a handle of a session that only
-// persists takes the entry of its clock for syncs alone, and its own writer of the
-// clock joins the entry's own.
-func (s *Service) clockWriters(
+// openWriter opens the Cesium writer of the session of cfg, with one group for each
+// handle of ws, and returns it with the clock that storage picked for each channel. A
+// session that takes keys joins the entry of each group first, so a write that the open
+// refuses finds the session. On a failure, it leaves the entries.
+func (s *Service) openWriter(
 	ctx context.Context,
 	cfg Config,
-	channels []cesium.Channel,
-) ([]*clockWriter, error) {
-	var (
-		clocks    []cesium.ChannelKey
-		unwritten []cesium.ChannelKey
-		keys      = make(map[cesium.ChannelKey][]cesium.ChannelKey, 1)
-		byKey     = make(map[cesium.ChannelKey]cesium.Channel, len(channels))
-		ws        = make([]*clockWriter, 0, 1)
-		sharing   = cfg.Mode == ModePersistStream && *s.cfg.PointerLogEnabled
-		gated     = cfg.Mode != ModePersistOnly
-		// Writers of data against a clock's stamps sync the clock's writers through its
-		// entry before they wait for the stamps.
-		syncs = gated || *s.cfg.PointerLogEnabled
-	)
-	for _, ch := range channels {
-		clock := ch.Clock()
-		if _, ok := keys[clock]; !ok {
-			clocks = append(clocks, clock)
-		}
-		keys[clock] = append(keys[clock], ch.Key)
-		byKey[ch.Key] = ch
-	}
-	slices.Sort(clocks)
-	for _, clock := range clocks {
-		if _, ok := byKey[clock]; !ok && syncs {
-			unwritten = append(unwritten, clock)
+	ws []*clockWriter,
+) (*cesium.Writer, PickedClocks, error) {
+	if cfg.Mode.takes() {
+		for _, c := range ws {
+			c.entry.join(c.member)
 		}
 	}
-	if len(unwritten) > 0 {
-		indexes, err := s.cfg.TS.RetrieveChannels(ctx, unwritten...)
+	w, err := s.openCesium(ctx, cfg, ws)
+	if err != nil {
+		s.controls.left.Add(1)
+	}
+	for _, c := range ws {
+		c.entry.mu.Lock()
+		c.member.w = w
 		if err != nil {
-			return nil, err
+			c.entry.leave(c.member)
 		}
-		for _, ch := range indexes {
-			byKey[ch.Key] = ch
-		}
+		close(c.member.ready)
+		c.entry.mu.Unlock()
 	}
-	for _, clock := range clocks {
+	if err != nil {
+		return nil, nil, s.controls.nameHolder(err)
+	}
+	picked, err := pickClocks(ws, w)
+	if err != nil {
+		unlock := lockEntries(ws)
+		defer unlock()
+		return nil, nil, errors.Join(err, s.controls.closeWriter(ctx, ws, w))
+	}
+	return w, picked, nil
+}
+
+// clockWriters returns the handle of the session of cfg on each group of channels,
+// which are the stored channels of cfg, in rising order of the first channel of the
+// group. A write calls the groups in that order, so all writes wait for their groups in
+// one order. A handle follows the entry of its group, so that a call of the session
+// reads control of the group's channels at one state. A session that only persists
+// holds no control, so its handles have entries that no other session locks. source is
+// the time_of source of cfg, or nil.
+func (s *Service) clockWriters(
+	cfg Config,
+	channels []channel.Channel,
+	source *channel.Channel,
+) []*clockWriter {
+	var (
+		firsts []cesium.ChannelKey
+		keys   = make(map[cesium.ChannelKey][]cesium.ChannelKey, 1)
+		byKey  = make(map[cesium.ChannelKey]channel.Channel, len(channels))
+		ws     = make([]*clockWriter, 0, 1)
+	)
+	groupOf := groupsOf(cfg.TimeGroups, channels)
+	for _, ch := range channels {
+		first, key := cesium.ChannelKey(groupOf[ch.Key()]), cesium.ChannelKey(ch.Key())
+		if _, ok := keys[first]; !ok {
+			firsts = append(firsts, first)
+		}
+		keys[first] = append(keys[first], key)
+		byKey[key] = ch
+	}
+	slices.Sort(firsts)
+	for _, first := range firsts {
+		// The handle has no clock until storage picks one at the open.
 		c := &clockWriter{
-			clock: clock,
-			ts:    s.cfg.TS,
-			member: &clockMember{
+			member: &groupMember{
 				subject: cfg.ControlSubject,
-				keys:    keys[clock],
-				end:     cfg.Start,
+				keys:    keys[first],
+				ready:   make(chan struct{}),
 			},
+			group:  &group{entry: s.controls.groupEntry(byKey[first]), source: source},
+			units:  unitsOf(keys[first], byKey),
+			lacked: make([]cesium.ChannelKey, 0, len(keys[first])),
 		}
-		if syncs {
-			entry, err := s.controls.clockEntry(byKey[clock])
-			if err != nil {
-				s.controls.releaseClocks(ws)
-				return nil, err
-			}
-			c.entry = entry
+		c.entry = c.group.entry
+		if cfg.Mode == ModePersistOnly {
+			c.entry = &groupEntry{first: first}
 		}
-		if *s.cfg.PointerLogEnabled && !slices.Contains(keys[clock], clock) {
-			index := byKey[clock]
-			c.deferred = &index
-		}
-		if !gated {
-			c.synced = syncs && slices.Contains(keys[clock], clock)
-		} else {
-			c.shares = sharing && slices.Contains(keys[clock], clock)
-			c.lacked = make([]cesium.ChannelKey, 0, len(c.member.keys))
-			c.skipLacked = c.lackedAtRead
-		}
+		s.controls.joinGroup(c.group, c.member.keys)
 		ws = append(ws, c)
 	}
-	return ws, nil
+	return ws
 }
 
-// openOwn opens the writer of each handle of ws that does not share its clock's writer.
-// A failed open returns its error, and the caller closes the writers that opened.
-func (s *Service) openOwn(ctx context.Context, cfg Config, ws []*clockWriter) error {
-	for _, c := range ws {
-		if c.shares {
-			continue
-		}
-		wCfg := cesium.WriterConfig{
-			Channels:         c.member.keys,
-			Clock:            c.clock,
-			Start:            cfg.Start,
-			Bounded:          cfg.Mode == ModePersistOnly,
-			Unstored:         cfg.Mode == ModeStreamOnly,
-			EnableAutoCommit: cfg.EnableAutoCommit,
-			Holder:           cfg.ControlSubject,
-		}
-		if c.entry != nil && !slices.Contains(c.member.keys, c.clock) {
-			wCfg.SyncClock = c.syncClock
-		}
-		w, err := s.cfg.TS.OpenWriter(ctx, wCfg)
-		if err != nil {
-			return err
-		}
-		c.own = w
+// dataTypes returns the data type that the writer of cfg writes for each of channels:
+// the type that cfg.DataTypes names, or else the type of the channel.
+func dataTypes(
+	cfg Config,
+	channels []channel.Channel,
+) map[channel.Key]telem.DataType {
+	types := make(map[channel.Key]telem.DataType, len(channels))
+	for _, ch := range channels {
+		types[ch.Key()] = cmp.Or(cfg.DataTypes[ch.Key()], ch.DataType)
 	}
-	return nil
+	return types
 }
 
-// leaveClocks leaves each shared clock of ws. The caller holds the entries' locks.
-func leaveClocks(ctx context.Context, ws []*clockWriter) error {
-	var err error
-	for _, c := range ws {
-		if c.shares {
-			err = errors.Join(err, c.entry.leave(ctx, c.member))
+// unitsOf returns the unit of each of keys that has one, from their records in byKey.
+func unitsOf(
+	keys []cesium.ChannelKey,
+	byKey map[cesium.ChannelKey]channel.Channel,
+) map[cesium.ChannelKey]uint16 {
+	var units map[cesium.ChannelKey]uint16
+	for _, k := range keys {
+		if unit := byKey[k].Unit; unit != 0 {
+			if units == nil {
+				units = make(map[cesium.ChannelKey]uint16, len(keys))
+			}
+			units[k] = unit
 		}
 	}
-	return err
+	return units
 }
 
-// closeOwn closes the own writer of each handle of ws. First it commits, with no skip,
-// the samples of the keys that lost holds at the handle's position, which the session
-// lacks control of. lost is nil for a writer that did not finish its open. A writer of
-// the clock in its entry's own commits and closes under the entry's read lock, as it
-// writes, and leaves the entry only once closed, so a sync of the clock for a writer of
-// data waits for its close. The caller holds no lock of the entries.
-func closeOwn(
+// storedRecords returns the record of each of keys, which holds no free key, in the
+// order of keys. A key with no record, or with the record of a virtual channel, fails
+// as not found.
+func (s *Service) storedRecords(
+	ctx context.Context,
+	keys channel.Keys,
+) ([]channel.Channel, error) {
+	r, err := s.resolve(ctx, keys)
+	if err != nil {
+		return nil, err
+	}
+	if len(r.virtual) > 0 {
+		return nil, channel.Error{
+			Key: r.virtual[0].Key(),
+			Err: cesium.ErrChannelNotFound,
+		}
+	}
+	return r.stored, nil
+}
+
+// groupsOf maps each of channels to the first channel of its group. Each time group of
+// groups is one group, and with no time groups all channels form one group.
+func groupsOf(
+	groups []channel.Keys,
+	channels []channel.Channel,
+) map[channel.Key]channel.Key {
+	var (
+		groupOf = make(map[channel.Key]channel.Key, len(channels))
+		at      = make(map[channel.Key]int)
+		first   = make(map[int]channel.Key)
+	)
+	for i, group := range groups {
+		for _, key := range group {
+			at[key] = i
+		}
+	}
+	for _, ch := range channels {
+		key := ch.Key()
+		pos, ok := at[key]
+		if !ok {
+			pos = -1
+		}
+		if _, ok := first[pos]; !ok {
+			first[pos] = key
+		}
+		groupOf[key] = first[pos]
+	}
+	return groupOf
+}
+
+// pickClocks sets the clock of each handle of ws to the clock that storage picked for
+// its group of w, and returns the picked clock of each of their keys.
+func pickClocks(ws []*clockWriter, w *cesium.Writer) (PickedClocks, error) {
+	picked, clocks := make(PickedClocks), w.Clocks()
+	for i, c := range ws {
+		if i >= len(clocks) || clocks[i] == 0 {
+			return nil, errors.Newf(
+				"writer: storage picked no clock for the group of channel %d",
+				c.member.keys[0],
+			)
+		}
+		c.clock = clocks[i]
+		for _, key := range c.member.keys {
+			picked[channel.Key(key)] = channel.Key(c.clock)
+		}
+	}
+	return picked, nil
+}
+
+// storageGroup returns the storage group of c, a handle of the session of cfg. A group
+// is adaptive when cfg has no time groups and no source, so a frame can hold some of
+// its channels. A handle whose stored writer picked a clock streams over that clock.
+func (cs *controls) storageGroup(cfg Config, c *clockWriter) cesium.Group {
+	g := cesium.Group{
+		Keys:     c.member.keys,
+		TimeOf:   uint32(cfg.TimeOf),
+		Adaptive: cfg.TimeOf == 0 && len(cfg.TimeGroups) == 0,
+	}
+	if cfg.Mode == ModeStreamOnly {
+		g.Clock = c.clock
+	}
+	if c.group.source != nil {
+		source := *c.group.source
+		g.SyncClock = func(ctx context.Context) error {
+			return cs.syncStamps(ctx, source)
+		}
+	}
+	return g
+}
+
+// openCesium opens a Cesium writer in the mode of cfg, with one group for each of ws.
+func (s *Service) openCesium(
+	ctx context.Context,
+	cfg Config,
+	ws []*clockWriter,
+) (*cesium.Writer, error) {
+	var (
+		groups = make([]cesium.Group, len(ws))
+		types  = make(map[cesium.ChannelKey]telem.DataType, len(cfg.DataTypes))
+		units  = make(map[cesium.ChannelKey]uint16)
+	)
+	for i, c := range ws {
+		groups[i] = s.controls.storageGroup(cfg, c)
+		maps.Copy(units, c.units)
+	}
+	for key, dataType := range cfg.DataTypes {
+		types[cesium.ChannelKey(key)] = dataType
+	}
+	return s.cfg.TS.OpenWriter(ctx, cesium.WriterConfig{
+		Groups:     groups,
+		Start:      cfg.Start,
+		Bounded:    cfg.Mode == ModePersistOnly,
+		Inheriting: cfg.Mode.takes(),
+		Unstored:   cfg.Mode == ModeStreamOnly,
+		Streamed:   cfg.Mode.stream(),
+		SkipsLate:  *cfg.SkipsLate,
+		Holder:     cfg.ControlSubject,
+		Types:      types,
+		Units:      units,
+	})
+}
+
+// closeWriter closes w, the Cesium writer of the session of ws, which drops its
+// uncommitted samples, and leaves the entry of each group. The caller holds the
+// entries' locks, so the claims of w are free once the session leaves.
+func (cs *controls) closeWriter(
 	ctx context.Context,
 	ws []*clockWriter,
-	lost [][]cesium.ChannelKey,
+	w *cesium.Writer,
 ) error {
-	var err error
-	for i, c := range ws {
-		if c.own == nil {
-			continue
-		}
-		c.lock()
-		var held error
-		if lost != nil && len(lost[i]) > 0 {
-			held = c.own.CommitHeld(ctx, lost[i])
-		}
-		// Close returns the error of a commit that broke the writer.
-		err = errors.Join(err, errors.Combine(c.own.Close(ctx), held))
-		if c.synced {
-			c.member.closed = true
-		}
-		c.unlock()
-		if c.synced {
-			c.entry.mu.Lock()
-			delete(c.entry.own, c.member)
-			c.entry.mu.Unlock()
-		}
+	err := w.Close(ctx)
+	for _, c := range ws {
+		c.entry.leave(c.member)
 	}
+	cs.left.Add(1)
 	return err
 }
 
-// unindexedStamper times each sample of a channel with no index 1ns after the one
-// before it in the frame, from the host's clock. It is not safe for concurrent use.
-type unindexedStamper[K types.SizedNumeric] struct {
+// virtualStamper times each sample of a virtual channel 1ns after the one before it in
+// the frame, from the host's clock. It is not safe for concurrent use.
+type virtualStamper[K types.SizedNumeric] struct {
 	slots map[K]*stampSlot
 	frame uint64
 }
@@ -293,15 +389,15 @@ type stampSlot struct {
 	end   telem.TimeStamp
 }
 
-func newUnindexedStamper[K types.SizedNumeric](keys []K) *unindexedStamper[K] {
+func newVirtualStamper[K types.SizedNumeric](keys []K) *virtualStamper[K] {
 	slots := make(map[K]*stampSlot, len(keys))
 	for _, k := range keys {
 		slots[k] = &stampSlot{}
 	}
-	return &unindexedStamper[K]{slots: slots}
+	return &virtualStamper[K]{slots: slots}
 }
 
-func (st *unindexedStamper[K]) stamp(fr telem.Frame[K]) {
+func (st *virtualStamper[K]) stamp(fr telem.Frame[K]) {
 	if len(st.slots) == 0 {
 		return
 	}

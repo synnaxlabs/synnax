@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { opcuaServer } from "@/opcua/server";
+import { scale } from "@/scale";
 import { task } from "@/task";
 const baseChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
@@ -26,14 +27,34 @@ const baseChannelZSchema = z.object({
   nodeId: z.string().default(""),
   /** nodeName is the browse name of the OPC UA node. */
   nodeName: z.string().default(""),
-  /** dataType is the data type of the Synnax channel. */
-  dataType: z.string().default("float32"),
+  /**
+   * dataType is the data type of the values of the node. Absent takes the type of the
+   * channel that the entry holds, or float32 for a new channel. With a scale, a new
+   * channel is a float64.
+   */
+  dataType: zod.nullToUndefined(z.string()),
 });
 type BaseChannelZSchema = typeof baseChannelZSchema;
 export interface BaseChannelZ extends BaseChannelZSchema {}
 /** BaseChannel carries the fields every OPC UA channel shares. */
 export const baseChannelZ: BaseChannelZ = baseChannelZSchema;
 export interface BaseChannel extends z.infer<typeof baseChannelZ> {}
+const timeNodeZSchema = z.object({
+  /** nodeId is the OPC UA node ID of the node that gives the time. */
+  nodeId: z.string().default(""),
+  /** nodeName is the browse name of the node. */
+  nodeName: z.string().default(""),
+  /**
+   * field is the path to a member of the node's structure value. Names join with '.',
+   * and '&' escapes the next character. Empty reads the whole value.
+   */
+  field: z.string().default(""),
+});
+type TimeNodeZSchema = typeof timeNodeZSchema;
+export interface TimeNodeZ extends TimeNodeZSchema {}
+/** TimeNode is the OPC UA node that gives the time of each read of a task. */
+export const timeNodeZ: TimeNodeZ = timeNodeZSchema;
+export interface TimeNode extends z.infer<typeof timeNodeZ> {}
 
 const scanConfigZSchema = task.scanConfigZ;
 type ScanConfigZSchema = typeof scanConfigZSchema;
@@ -84,8 +105,9 @@ export const SAMPLING_SCHEMAS: {
 
 const readChannelZSchema = baseChannelZ.extend({
   channel: channel.keyZ.default(0),
-  isIndex: z.boolean().default(false),
   field: z.string().default(""),
+  scale: zod.nullToUndefined(scale.keyZ),
+  raw: zod.nullToUndefined(scale.rawReadingsZ),
 });
 type ReadChannelZSchema = typeof readChannelZSchema;
 export interface ReadChannelZ extends ReadChannelZSchema {}
@@ -101,13 +123,13 @@ export const writeChannelZ: WriteChannelZ = writeChannelZSchema;
 export interface WriteChannel extends z.infer<typeof writeChannelZ> {}
 
 const readConfigZSchema = task.readConfigZ
-  .omit({ sampleRate: true, streamRate: true })
-  .extend({
+  .safeExtend({
     sampleRate: z.number().gt(0).max(1000000000).default(50),
     streamRate: z.number().min(0).max(1000000000).default(25),
     device: zod.nullToUndefined(opcuaServer.keyZ),
     sampling: samplingZ.prefault({ type: "unary" }),
     channels: readChannelZ.array().default(() => []),
+    time: zod.nullToUndefined(timeNodeZ),
     nanFillEnabled: z.boolean().default(false),
   })
   .refine(
@@ -118,7 +140,7 @@ const readConfigZSchema = task.readConfigZ
         100000000,
     {
       path: ["sampleRate"],
-      message:
+      error:
         "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
     },
   );

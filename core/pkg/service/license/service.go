@@ -57,6 +57,10 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to the production keys.
 	Anchors Anchors
+	// Fingerprint identifies the machine to the license keys that are bound to one.
+	//
+	// [OPTIONAL] - Defaults to the hashes of the hardware addresses of this machine.
+	Fingerprint Fingerprint
 	// Version is this Core's version, checked against a license's version ceiling. An
 	// empty version passes every ceiling.
 	//
@@ -113,6 +117,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.Key = override.String(c.Key, other.Key)
 	c.Anchors = override.Nil(c.Anchors, other.Anchors)
+	c.Fingerprint = override.Slice(c.Fingerprint, other.Fingerprint)
 	c.Version = override.String(c.Version, other.Version)
 	c.Now = override.Nil(c.Now, other.Now)
 	c.CheckInterval = override.Numeric(c.CheckInterval, other.CheckInterval)
@@ -160,9 +165,8 @@ func entryKey(jti uuid.UUID) []byte {
 
 // Service verifies the license a Core runs under.
 type Service struct {
-	cfg         ServiceConfig
-	fingerprint Fingerprint
-	changes     observe.Observer[string]
+	cfg     ServiceConfig
+	changes observe.Observer[string]
 	// guard orders Run against Close.
 	guard lifetime.Guard
 	// clockBehind is set while the clock is more than Rollback behind the recorded
@@ -187,18 +191,20 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.Fingerprint == nil {
+		if cfg.Fingerprint, err = readFingerprint(); err != nil {
+			return nil, errors.Wrap(err, "failed to read the machine fingerprint")
+		}
+	}
 	s := &Service{cfg: cfg, changes: observe.New[string]()}
-	if s.fingerprint, err = readFingerprint(); err != nil {
-		return nil, errors.Wrap(err, "failed to read the machine fingerprint")
-	}
-	s.mu.info = Info{State: StateMissing, Fingerprint: s.fingerprint}
-	if err = s.syncClock(ctx); err != nil {
+	s.mu.info = Info{State: StateMissing, Fingerprint: s.cfg.Fingerprint}
+	if err := s.syncClock(ctx); err != nil {
 		return nil, err
 	}
-	if err = s.removeNumeric(ctx); err != nil {
+	if err := s.removeNumeric(ctx); err != nil {
 		return nil, err
 	}
-	if err = s.load(ctx); err != nil {
+	if err := s.load(ctx); err != nil {
 		return nil, err
 	}
 	if cfg.Key == "" {
@@ -271,7 +277,7 @@ func (i Info) err() error {
 // checkFit returns ErrFingerprint when lic is bound to other machines, and ErrEdition
 // when it is a Desktop license and this Core is not loopback.
 func (s *Service) checkFit(lic License) error {
-	if !s.fingerprint.Covers(lic.FingerprintScheme, lic.Fingerprints) {
+	if !s.cfg.Fingerprint.Covers(lic.FingerprintScheme, lic.Fingerprints) {
 		return ErrFingerprint
 	}
 	if lic.Edition == EditionDesktop && !*s.cfg.Loopback {
@@ -289,17 +295,17 @@ func (s *Service) Activate(ctx context.Context, key string) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
-	if err = s.checkFit(lic); err != nil {
+	if err := s.checkFit(lic); err != nil {
 		return Info{}, err
 	}
 	info := s.evaluate(lic, s.cfg.Version)
 	if info.State != StateOk {
 		return Info{}, info.err()
 	}
-	if err = s.cfg.Set(ctx, entryKey(lic.Jti), []byte(key)); err != nil {
+	if err := s.cfg.Set(ctx, entryKey(lic.Jti), []byte(key)); err != nil {
 		return Info{}, err
 	}
-	if err = s.load(ctx); err != nil {
+	if err := s.load(ctx); err != nil {
 		return Info{}, err
 	}
 	s.logState()
@@ -353,7 +359,7 @@ func (s *Service) syncClock(ctx context.Context) error {
 		)
 	}
 	mark := time.Unix(0, int64(binary.LittleEndian.Uint64(raw)))
-	if err = closer.Close(); err != nil {
+	if err := closer.Close(); err != nil {
 		return err
 	}
 	behind := mark.Sub(now) > s.cfg.Rollback
@@ -390,7 +396,7 @@ func (s *Service) removeNumeric(ctx context.Context) error {
 	var keys [][]byte
 	_, closer, err := s.cfg.Get(legacyKey)
 	if err == nil {
-		if err = closer.Close(); err != nil {
+		if err := closer.Close(); err != nil {
 			return err
 		}
 		keys = append(keys, legacyKey)
@@ -406,11 +412,11 @@ func (s *Service) removeNumeric(ctx context.Context) error {
 			keys = append(keys, bytes.Clone(iter.Key()))
 		}
 	}
-	if err = iter.Close(); err != nil {
+	if err := iter.Close(); err != nil {
 		return err
 	}
 	for _, key := range keys {
-		if err = s.cfg.Delete(ctx, key); err != nil {
+		if err := s.cfg.Delete(ctx, key); err != nil {
 			return err
 		}
 	}
@@ -487,11 +493,11 @@ func (s *Service) pick(version string) (Info, error) {
 			chosen = &info
 		}
 	}
-	if err = iter.Close(); err != nil {
+	if err := iter.Close(); err != nil {
 		return Info{}, err
 	}
 	if chosen == nil {
-		return Info{State: StateMissing, Fingerprint: s.fingerprint}, nil
+		return Info{State: StateMissing, Fingerprint: s.cfg.Fingerprint}, nil
 	}
 	return *chosen, nil
 }
@@ -513,7 +519,7 @@ const clockTemplate = "system clock is more than %s behind the last recorded tim
 // evaluate decides the state a license puts a Core of the given version in at the
 // current time.
 func (s *Service) evaluate(lic License, version string) Info {
-	info := Info{State: StateOk, Fingerprint: s.fingerprint, License: &lic}
+	info := Info{State: StateOk, Fingerprint: s.cfg.Fingerprint, License: &lic}
 	termUnknown := lic.Exp != nil && s.clockBehind.Load()
 	if lic.Exp != nil && !termUnknown {
 		now, exp := s.cfg.Now(), time.Unix(int64(*lic.Exp), 0)
@@ -560,7 +566,7 @@ func (s *Service) evaluate(lic License, version string) Info {
 }
 
 // versionCovered reports whether version's major and minor are at most ceiling's. An
-// unparseable version, such as an empty one, passes every ceiling.
+// unparsable version, such as an empty one, passes every ceiling.
 func versionCovered(version, ceiling string) bool {
 	maj, minor, ok := parseMinor(version)
 	if !ok {

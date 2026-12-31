@@ -61,15 +61,9 @@ const mulberry32 = (seed: number): (() => number) => {
  * small leak, sensor noise, and one-sample spikes, and a range over all of it.
  */
 const writeSoakTest = async (client: Synnax): Promise<void> => {
-  const time = await client.channels.create({
-    name: "tank_time",
-    isIndex: true,
-    dataType: "timestamp",
-  });
   const pressure = await client.channels.create({
     name: PRESSURE,
     dataType: "float32",
-    index: time.key,
   });
   const spikes = new Map(SPIKES.map(([h, psi]) => [spikeIndex(h), psi]));
   const random = mulberry32(7);
@@ -77,7 +71,7 @@ const writeSoakTest = async (client: Synnax): Promise<void> => {
     Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
   const writer = await client.openWriter({
     start: START,
-    channels: [time.key, pressure.key],
+    channels: [pressure.key],
   });
   try {
     const start = BigInt(START.valueOf());
@@ -98,7 +92,7 @@ const writeSoakTest = async (client: Synnax): Promise<void> => {
           1.1 * gaussian() +
           (spikes.get(i) ?? 0);
       }
-      await writer.write({ [time.key]: times, [pressure.key]: values });
+      await writer.write({ time: times, [pressure.key]: values });
     }
   } finally {
     await writer.close();

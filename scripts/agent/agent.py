@@ -12,9 +12,10 @@
 Usage: scripts/agent/run (--prompt TEXT | --prompt-file PATH) [--agent claude|codex]
     [--model MODEL] [--max-turns N] [--timeout-minutes N]
     [--output pr|comment|report] [--pr NUMBER] [--title TITLE] [--labels a,b]
-    [--image PATH]... [--draft] [--dry-run] [--recipient KEY] [--sandbox]
-    [--add-dir DIR]... [--app CLIENT_ID --app-key-fd FD] [--resume-minutes N]
-    [--transcript PATH --transcript-key KEY] [--patch DIR --patch-key KEY]
+    [--image PATH]... [--draft] [--dry-run] [--bin PATH] [--recipient KEY]
+    [--sandbox] [--add-dir DIR]... [--app CLIENT_ID --app-key-fd FD]
+    [--resume-minutes N] [--transcript PATH --transcript-key KEY]
+    [--patch DIR --patch-key KEY]
 
 Outputs:
     pr       Commit the agent's work and open a PR from `agent/<agent>/<slug>`. With
@@ -146,6 +147,7 @@ CI_PATHS = (
     ".github/actions/",
     ".github/scripts/",
     ".github/agents/",
+    "infra/agent-cli/",
     "scripts/agent/",
 )
 # GitHub runs a workflow from any pushed branch with the secrets of the repository, so
@@ -738,10 +740,10 @@ def run_summary(
             turns += event.get("num_turns", 0)
             ms += event.get("duration_ms", 0)
             usage = event.get("usage")
-            for key in TOKENS:
-                n = usage.get(key) if isinstance(usage, dict) else None
-                if type(n) is int:
-                    tokens[key] += n
+            if isinstance(usage, dict):
+                for key in TOKENS:
+                    if type(n := usage.get(key)) is int:
+                        tokens[key] += n
         elif kind == "assistant" and event.get("error"):
             errors.append(event["error"] if event["error"] in API_ERRORS else "other")
         if kind not in ("assistant", "user"):
@@ -938,15 +940,17 @@ def private_env(env: dict[str, str], *, out: Path) -> dict[str, str]:
     }
 
 
-def encrypt(text: str, *, recipient: Path) -> str:
-    """Encrypts text to the GPG public key file recipient, as ASCII armor."""
+def encrypt(data: str | bytes, *, recipient: Path) -> str:
+    """Encrypts data to the GPG public key file recipient, as ASCII armor."""
     with tempfile.TemporaryDirectory() as home:
         cmd = ["gpg", "--homedir", home, "--batch", "--armor", "--trust-model"]
         cmd += ["always", "--recipient-file", str(recipient), "--encrypt"]
-        done = subprocess.run(cmd, input=text, capture_output=True, text=True)
+        raw = data.encode() if isinstance(data, str) else data
+        done = subprocess.run(cmd, input=raw, capture_output=True)
     if done.returncode != 0:
-        raise RuntimeError(f"gpg failed: {done.stderr.strip()}")
-    return done.stdout
+        error = done.stderr.decode(errors="replace").strip()
+        raise RuntimeError(f"gpg failed: {error}")
+    return done.stdout.decode()
 
 
 def upload(
@@ -1362,8 +1366,8 @@ def deliver(argv: Sequence[str]) -> int:
         ).stdout
         opts.patch.mkdir(parents=True, exist_ok=True)
         try:
-            armor = encrypt(patch.decode(), recipient=opts.patch_key)
-        except (UnicodeDecodeError, RuntimeError) as e:
+            armor = encrypt(patch, recipient=opts.patch_key)
+        except RuntimeError as e:
             print(f"The change was not saved: {e!r}", file=sys.stderr)
         else:
             (opts.patch / "change.patch.asc").write_text(armor)
@@ -1378,7 +1382,6 @@ def deliver(argv: Sequence[str]) -> int:
             check_run_id=env.get("CHECK_RUN_ID"),
             saved=saved,
         )
-    if held:
         # One commit without the held files, since GitHub refuses a push whose commits
         # change a workflow.
         r.run(["git", "reset", "--quiet", "--soft", start])
@@ -1444,7 +1447,7 @@ def deliver(argv: Sequence[str]) -> int:
             "--body-file",
             str(body_file),
         ]
-        cmd += [arg for label in dict.fromkeys(labels) for arg in ("--label", label)]
+        cmd += [arg for label in labels for arg in ("--label", label)]
         if opts.draft:
             cmd.append("--draft")
         url = r.run(cmd, writes=True)

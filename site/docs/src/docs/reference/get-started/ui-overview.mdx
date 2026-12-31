@@ -10,7 +10,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import ConsoleTour from "@/components/console/tour/Tour.astro";
 import Step from "@/components/console/tour/Step.astro";
 import { Edition } from "@/components/edition";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The Synnax Console is where you set up hardware, see your data, and control your system.
@@ -21,9 +21,10 @@ below to walk through each part in order, or select any part to jump to it.
 
 <Step step="mosaic">
 
-The mosaic shows your line plots, schematics, tables, logs, and Arc editors in tabs. To
-add one, press **Ctrl+T** (**Cmd+T** on macOS) to open a **Create component** tab, then
-select a component. To split the mosaic, drag a tab to an edge of another tab.
+The mosaic shows your line plots, schematics, tables, logs, video views, and Arc editors
+in tabs. To add one, press **Ctrl+T** (**Cmd+T** on macOS) to open a **Create
+component** tab, then select a component. To split the mosaic, drag a tab to an edge of
+another tab.
 
 </Step>
 
@@ -63,7 +64,8 @@ The search and command palette finds resources, such as channels and ranges, and
 commands.
 
 Press **Ctrl+P** (**Cmd+P** on macOS) to search for resources, or **Ctrl+Shift+P**
-(**Cmd+Shift+P** on macOS) to search for commands.
+(**Cmd+Shift+P** on macOS) to search for commands. You can also find many commands by
+another word. For example, **preferences** finds **Open settings**.
 
 The palette shows the details of the highlighted resource. Its action bar shows what you
 can do with the resource and the key of each action. Click **More** or press **Ctrl+K**
@@ -75,7 +77,7 @@ can do with the resource and the key of each action. Click **More** or press **C
 
 <Step step="toolbars">
 
-Select a toolbar icon in the left bar, or press its key, to open the toolbar. In a
+Select a toolbar icon in the left bar, or press its keys, to open the toolbar. In a
 toolbar, use the arrow keys to move between items and **Enter** to open one.
 
 </Step>
@@ -83,8 +85,8 @@ toolbar, use the arrow keys to move between items and **Enter** to open one.
 <Step step="channel">
 
 The [channels toolbar](/reference/channels#channels-in-the-console) lets you create,
-search, view, and open the channels you want to visualize. You can also open the channel
-explorer from it.
+search, view, and open the channels of the open project and the global channels, which
+every project can use. You can also open the channel explorer from it.
 
 </Step>
 
@@ -97,8 +99,8 @@ favorites. You can also create ranges and open the range explorer from it.
 
 <Step step="workspace">
 
-The [projects toolbar](/reference/visualize/projects) lets you create, open, and export
-projects.
+The [visualizations toolbar](/reference/visualize/projects#find-a-visualization) lists
+the line plots, schematics, tables, logs, and video views of the open project.
 
 </Step>
 
@@ -134,7 +136,8 @@ favorites. You can also create statuses and open the status explorer from it.
 
 The component toolbar edits the properties of the selected
 [line plot](/reference/visualize/line-plots), [log](/reference/visualize/logs),
-[schematic](/reference/visualize/schematics), or [table](/reference/visualize/tables).
+[schematic](/reference/visualize/schematics), [table](/reference/visualize/tables), or
+[video view](/reference/visualize/video).
 
 </Step>
 
@@ -152,7 +155,7 @@ The <Icon.QuestionMark /> icon on the right of the top bar opens the Synnax
 documentation. When a new version is ready, the top bar shows **Update available**.
 
 The <Icon.Library /> icon next to it opens the Library, which holds the labels, colors,
-enumerations, and ICDs that you make to use again.
+text styles, enumerations, scales, and ICDs that you make to use again.
 
 The <Icon.Settings /> icon after the Library opens Settings, which holds your
 preferences and the settings of the Core.

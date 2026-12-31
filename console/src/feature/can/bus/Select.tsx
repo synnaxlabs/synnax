@@ -10,90 +10,29 @@
 import "@/feature/can/bus/Select.css";
 
 import { can } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
-import { List } from "@synnaxlabs/lyra/list";
-import { Select as LSelect } from "@synnaxlabs/lyra/select";
-import { Text } from "@synnaxlabs/lyra/text";
-import { Flux, Location } from "@synnaxlabs/pluto";
-import type { ReactElement } from "react";
+import { Location } from "@synnaxlabs/pluto";
 
+import { nameAdapter } from "@/feature/can/bus/adapter";
 import { NETWORK, useConnectModal } from "@/feature/can/bus/Connect";
 import { use, useMultiple } from "@/feature/can/bus/queries";
-import { CSS } from "@/platform/css";
 import { Device } from "@/platform/device";
 
 const EMPTY_CONTENT = "No CAN buses connected";
 
-// CAN is connectionless: nothing checks that the Driver reaches a bus, so the select
-// shows no status.
-const ListItem = (props: List.ItemRenderProps<can.bus.Key>) => {
-  const { itemKey } = props;
-  const item = List.useItem<can.bus.Key, can.bus.Bus>(itemKey);
-  if (item == null) return null;
-  const { name, adapter } = item;
-  return (
-    <LSelect.Item
-      {...props}
-      className={CSS.BE("can-bus-select", "item")}
-      align="center"
-    >
-      <Flex.Box y grow className={CSS.BE("can-bus-select", "item-text")}>
-        <Text.Text
-          el="span"
-          overflow="fade"
-          className={CSS.BE("can-bus-select", "item-name")}
-        >
-          {name}
-        </Text.Text>
-        <Location.Location
-          value={adapter.interface}
-          format={NETWORK.location}
-          className={CSS.BE("can-bus-select", "item-location")}
-        />
-      </Flex.Box>
-    </LSelect.Item>
-  );
-};
-
-const ITEM_HEIGHT = 48;
-
-const DIALOG_PROPS = { className: CSS.BE("can-bus-select", "dialog") };
-
-const SelectList = ({
-  value,
-  onChange,
-  triggerProps,
-  resourceName = "device",
-  ...rest
-}: Device.SelectListProps): ReactElement => {
-  const { data, getItem, subscribe, status, more, search } = Flux.useList<
-    can.bus.RetrieveRequest,
-    can.bus.Bus,
-    can.bus.RetrieveSingleParams
-  >((client) => client.can.buses, {
-    name: "CAN buses",
-    itemQuery: (key: can.bus.Key) => ({ key }),
-  });
-  return (
-    <LSelect.Single<can.bus.Key, can.bus.Bus | undefined>
-      {...rest}
-      resourceName={resourceName}
-      value={value}
-      onChange={onChange}
-      data={data}
-      getItem={getItem}
-      subscribe={subscribe}
-      onFetchMore={more}
-      onSearch={search}
-      status={status}
-      itemHeight={ITEM_HEIGHT}
-      dialogProps={DIALOG_PROPS}
-      triggerProps={triggerProps}
-    >
-      {({ key, ...p }) => <ListItem key={key} {...p} />}
-    </LSelect.Single>
-  );
-};
+const SelectList = Device.createTypedList<
+  can.bus.RetrieveRequest,
+  can.bus.Bus,
+  can.bus.RetrieveSingleParams
+>({
+  source: (client) => client.can.buses,
+  name: "CAN buses",
+  resourceName: "device",
+  schema: can.bus.busZ,
+  block: "can-bus-select",
+  detail: ({ adapter }) => (
+    <Location.Location value={nameAdapter(adapter)} format={NETWORK.location} />
+  ),
+});
 
 // A bus holds its interface, so it is always configured.
 const SOURCE: Device.SelectSource = {

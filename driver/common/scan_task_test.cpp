@@ -187,7 +187,10 @@ public:
 
     void close_send() override { this->queue->close(); }
 
-    x::errors::Error set_channels(const std::vector<synnax::channel::Key> &) override {
+    x::errors::Error set_channels(
+        const std::vector<synnax::channel::Key> &,
+        const synnax::framer::Units &
+    ) override {
         return x::errors::NIL;
     }
 };
@@ -376,6 +379,22 @@ TEST(TestScanTask, testRunningTransitions) {
     ASSERT_EQ(ctx->snapshot().size(), 2);
     EXPECT_FALSE(ctx->snapshot()[1].details.running);
     EXPECT_EQ(ctx->snapshot()[1].message, "Stopped scan task");
+}
+
+/// @brief it should send no status on a stop before a reconfigure, as the task can be
+/// deleted, and a later status would bring back the status of a deleted task.
+TEST(TestScanTask, testStopBeforeReconfigureSendsNoStatus) {
+    const auto ctx = create_context();
+    const auto task = new_test_task_record();
+    const auto scan_task = new_test_task(ctx, task);
+
+    scan_task->start();
+    x::defer::defer stop([&] { scan_task->stop(true); });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Started scan task");
+
+    scan_task->stop(true);
+    ASSERT_EQ(ctx->snapshot().size(), 1);
 }
 
 /// @brief it should refuse a start while disabled, and answer it with a status that
@@ -712,7 +731,11 @@ struct SignalScan {
     }
 };
 
-const synnax::channel::Channel THING_SET{.key = 100, .name = "sy_thing_set"};
+const synnax::channel::Channel THING_SET{
+    .key = 100,
+    .name = "sy_thing_set",
+    .data_type = x::telem::STRING_T
+};
 
 /// @brief it should pass the frames of a channel that the scanner names to on_signal.
 TEST(TestScanTask, PassesScannerSignalsToScanner) {
@@ -756,7 +779,11 @@ TEST(TestScanTask, OpensNoStreamWithoutSignals) {
 /// @brief it should pass each series of a frame to the scanner with the channel that
 /// carries it.
 TEST(TestScanTask, RoutesEachSignalByChannel) {
-    const synnax::channel::Channel thing_delete{.key = 101, .name = "sy_thing_delete"};
+    const synnax::channel::Channel thing_delete{
+        .key = 101,
+        .name = "sy_thing_delete",
+        .data_type = x::telem::STRING_T
+    };
     SignalScan scan({THING_SET, thing_delete});
     scan.task->start();
     x::defer::defer stop([&] { scan.task->stop(); });
@@ -773,6 +800,24 @@ TEST(TestScanTask, RoutesEachSignalByChannel) {
     EXPECT_EQ(scan.scanner->received[1].second, std::vector<std::string>{"a"});
 }
 
+/// @brief it should skip a series that does not hold the data type of its signal
+/// channel, and pass the next one.
+TEST(TestScanTask, SkipsSignalOfAnotherDataType) {
+    SignalScan scan({THING_SET});
+    scan.task->start();
+    x::defer::defer stop([&] { scan.task->stop(); });
+    scan.cluster_api->signals->send(
+        x::telem::Frame(THING_SET.key, x::telem::Series(1.0))
+    );
+    scan.cluster_api->signals->send(
+        x::telem::Frame(THING_SET.key, x::telem::Series(std::string("a")))
+    );
+    scan.task->stop();
+    std::lock_guard lock(scan.scanner->mu);
+    ASSERT_EQ(scan.scanner->received.size(), 1);
+    EXPECT_EQ(scan.scanner->received[0].second, std::vector<std::string>{"a"});
+}
+
 /// @brief it should stop the signal stream when a scan throws, so that the task can
 /// start again.
 TEST(TestScanTask, StopsSignalsWhenAScanThrows) {
@@ -786,5 +831,23 @@ TEST(TestScanTask, StopsSignalsWhenAScanThrows) {
     scan.cluster_api->signals = std::make_shared<SignalQueue>();
     ASSERT_TRUE(scan.task->start());
     ASSERT_EVENTUALLY_GE(scan.scanner->scans.load(), 3);
+}
+
+/// @brief it should refuse to configure a scan task that is not on a rack, and build no
+/// scanner.
+TEST(TestScanTask, ConfigureRefusesTaskWithoutRack) {
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    bool built = false;
+    auto [res, err] = configure_scan<ScanTaskConfig>(
+        ctx,
+        new_test_task_record(),
+        [&](const auto &) {
+            built = true;
+            return std::make_unique<MockScanner>();
+        }
+    );
+    ASSERT_MATCHES(err, NO_RACK);
+    EXPECT_EQ(res.task, nullptr);
+    EXPECT_FALSE(built);
 }
 }

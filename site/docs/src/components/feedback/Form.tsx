@@ -82,7 +82,7 @@ export const Form = (): ReactElement => {
   };
 
   const submit = () => {
-    void (async () => {
+    const post = async (): Promise<void> => {
       if (!methods.validate()) return;
       const data = new FormData();
       const value = methods.value();
@@ -105,7 +105,8 @@ export const Form = (): ReactElement => {
       setLoading(false);
       if (ok) setSuccess(true);
       else window.alert("Something went wrong. Please try again later");
-    })();
+    };
+    post().catch(console.error);
   };
 
   return (

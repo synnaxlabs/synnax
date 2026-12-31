@@ -13,8 +13,8 @@ import { useState } from "react";
 
 import { Session } from "@/session";
 
-/** The address of a Core, which may name the CNSA 2.0 proxy or ask for it. */
-type Target = auth.TokenlessParams & { cnsa2?: boolean };
+/** The address of a Core, which may name its TLS proxy or say which one it needs. */
+type Target = auth.TokenlessParams & Session.Core.Trust;
 
 export interface AcceptedMethods {
   /** Whether the Core accepts a username and password. */
@@ -41,7 +41,7 @@ export const useAcceptedMethods = (core?: Target): AcceptedMethods => {
   const host = core?.host;
   const port = core?.port;
   const insecure = core?.insecure;
-  const tlsProxy = core?.tlsProxy ?? Session.Core.tlsProxyOf(core?.cnsa2);
+  const tlsProxy = core?.tlsProxy ?? Session.Core.tlsProxyOf(core);
   const address = `${host}:${port}:${insecure}:${tlsProxy}`;
   const [read, setRead] = useState<Read | null>(null);
   useAsyncEffect(

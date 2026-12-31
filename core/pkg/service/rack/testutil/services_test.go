@@ -12,8 +12,14 @@ package testutil_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 var _ = Describe("Services", func() {
@@ -30,5 +36,30 @@ var _ = Describe("Services", func() {
 			HaveField("Key", keys[0]),
 			HaveField("Key", keys[1]),
 		))
+	})
+
+	Describe("OpenServicesOn", func() {
+		var db *gorp.DB
+		BeforeEach(func() {
+			db = DeferClose(gorp.Wrap(memkv.New()))
+			StartRun(db.Run)
+		})
+
+		It("Should open the services on the given database", func(ctx SpecContext) {
+			r := testutil.OpenServicesOn(ctx, db, 1)
+			Expect(r.DB).To(BeIdenticalTo(db))
+			g := MustSucceed(
+				r.Group.CreateOrRetrieve(ctx, "plant", resource.TypeChannel),
+			)
+			Expect(r.Group.NewRetrieve().
+				Where(group.MatchKeys(g.Key)).
+				Exists(ctx, db)).To(BeTrue())
+		})
+
+		It("Should run the rack service on the given host", func(ctx SpecContext) {
+			r := testutil.OpenServicesOn(ctx, db, node.Key(3))
+			Expect(r.Rack.HostKey).To(Equal(node.Key(3)))
+			Expect(r.Rack.EmbeddedKey.Node()).To(Equal(node.Key(3)))
+		})
 	})
 })

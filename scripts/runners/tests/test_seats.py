@@ -13,9 +13,8 @@ import pytest
 import synnax as sy
 from mypy_boto3_ec2.type_defs import TagTypeDef
 
-from common import RECOMMAND_DELAY, Channels
-from conftest import Client, Secrets
-from log import Log
+from common import RECOMMAND_DELAY
+from conftest import Client, Secrets, disabled_log
 from logins import MAX_HOLDERS, PREFIX, Logins
 from seats import FULL_AFTER, Seats, seat_labels
 
@@ -108,11 +107,7 @@ def secrets(
 
 
 def seats(client: Client, aws: Instances, store: Secrets | None = None) -> Seats:
-    log = Log(
-        client=client,
-        channels=Channels(client=client, enabled=False),
-        channel="log",
-    )
+    log = disabled_log(client)
     store = store or secrets("login-ada", "login-bo")
     logins = Logins(secrets=store, role=ROLE)
     return Seats(aws=aws, logins=logins, log=log)

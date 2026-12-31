@@ -20,28 +20,32 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// detach removes from wm, which sends a message of ic, each binding of a field that the
-// message lacks. It leaves wm as it is when ic lacks the message, and a binding that
-// names no field, for the checks to report. detach reports whether it changed wm.
+// detach removes from wm, which sends a message of ic, each binding of a field or an
+// HTTP parameter that the message lacks. It leaves wm as it is when ic lacks the
+// message, and a binding that names no field, for the checks to report. detach reports
+// whether it changed wm.
 func detach(ic icd.ICD, wm *icd.WriteMessage) bool {
-	i := slices.IndexFunc(ic.Messages, func(m icd.Message) bool {
-		return m.Key == wm.Message
-	})
-	if i < 0 {
+	msg, ok := ic.Message(wm.Message)
+	if !ok {
 		return false
 	}
 	fields := set.New(lo.Map(
-		ic.Messages[i].Payload.FieldBases(),
+		msg.Payload.FieldBases(),
 		func(b icd.BaseField, _ int) icd.FieldKey { return b.Key },
 	)...)
-	bound := lo.Filter(wm.Bindings, func(b icd.WriteBinding, _ int) bool {
+	for key := range parametersOf(msg) {
+		fields.Add(key)
+	}
+	held := func(b icd.WriteBinding, _ int) bool {
 		f := b.Base().Field
 		return f == uuid.Nil() || fields.Contains(f)
-	})
-	if len(bound) == len(wm.Bindings) {
+	}
+	bound := lo.Filter(wm.Bindings, held)
+	disabled := lo.Filter(wm.DisabledBindings, held)
+	if len(bound) == len(wm.Bindings) && len(disabled) == len(wm.DisabledBindings) {
 		return false
 	}
-	wm.Bindings = bound
+	wm.Bindings, wm.DisabledBindings = bound, disabled
 	return true
 }
 

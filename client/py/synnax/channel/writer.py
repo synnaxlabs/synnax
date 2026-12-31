@@ -7,17 +7,16 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Literal
-
 from pydantic import BaseModel
 
 from alamos import Instrumentation, trace
 from freighter import Empty, UnaryClient
-from synnax import group as group_
+from synnax import group as group_, project as project_
+from synnax.channel import actions
 from synnax.channel.payload import Key, Params, Payload, lookups
 from synnax.channel.types_gen import New
 from synnax.transport import send_batch
-from synnax.util import DispatchRequest, SetAction
+from synnax.util import DispatchRequest
 from x import patch
 
 
@@ -33,18 +32,10 @@ class _Response(BaseModel):
 class _DeleteRequest(BaseModel):
     keys: list[Key] | tuple[Key, ...] | None = None
     names: list[str] | tuple[str, ...] | None = None
+    project: project_.Key | None = None
 
 
-class _RenamePayload(BaseModel):
-    name: str
-
-
-class _RenameAction(BaseModel):
-    type: Literal["rename"] = "rename"
-    rename: _RenamePayload
-
-
-_DispatchRequest = DispatchRequest[Key, _RenameAction | SetAction]
+_DispatchRequest = DispatchRequest[Key, actions.Action]
 
 
 class Writer:
@@ -72,11 +63,17 @@ class Writer:
         return self._client.send("/channel/create", req, _Response).channels
 
     @trace("debug")
-    def delete(self, channels: Params) -> None:
+    def delete(self, channels: Params, project: project_.Lookup | None = None) -> None:
         refs = lookups(channels)
+        names = [r for r in refs if isinstance(r, str)]
         req = _DeleteRequest(
             keys=[r for r in refs if not isinstance(r, str)],
-            names=[r for r in refs if isinstance(r, str)],
+            names=names,
+            project=(
+                None
+                if project is None or len(names) == 0
+                else project_.look_up_key(self._client, project)
+            ),
         )
         self._client.send("/channel/delete", req, Empty)
 
@@ -86,7 +83,7 @@ class Writer:
     ) -> None:
         reqs = [
             _DispatchRequest(
-                key=k, actions=[_RenameAction(rename=_RenamePayload(name=n))]
+                key=k, actions=[actions.rename(actions.RenamePayload(name=n))]
             )
             for k, n in zip(keys, names, strict=True)
         ]
@@ -95,6 +92,6 @@ class Writer:
     @trace("debug")
     def set_group(self, keys: list[Key], group: group_.Key | None) -> None:
         value = None if group is None else str(group)
-        action = SetAction(set=patch.Set(path=["group"], value=value))
+        action = actions.set(patch.Set(path=["group"], value=value))
         reqs = [_DispatchRequest(key=k, actions=[action]) for k in keys]
         send_batch(self._client, "/channel/dispatch", reqs)

@@ -13,6 +13,15 @@
 
 #include <cstdint>
 #include <string>
+// GCC 13 reports a false maybe-uninitialized warning in <regex>.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+#include <regex>
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 #include <variant>
 #include <vector>
 
@@ -20,6 +29,7 @@
 #include "client/cpp/rack/key.h"
 #include "client/cpp/status/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 
 namespace synnax::can::bus {
@@ -44,6 +54,13 @@ inline StatusDetails StatusDetails::parse(x::json::Parser parser) {
         .rack = parser.field<::synnax::rack::Key>("rack"),
         .bus = parser.field<Key>("bus"),
         .connected = parser.field<bool>("connected", false),
+        .state = parser.field<std::string>("state", "closed"),
+        .tx_errors = parser.field<std::optional<std::uint16_t>>("tx_errors"),
+        .rx_errors = parser.field<std::optional<std::uint16_t>>("rx_errors"),
+        .error_frames = parser.field<std::uint64_t>("error_frames", 0),
+        .dropped = parser.field<std::uint64_t>("dropped", 0),
+        .overruns = parser.field<std::uint64_t>("overruns", 0),
+        .bus_load = parser.field<std::optional<std::uint8_t>>("bus_load"),
     };
 }
 
@@ -52,12 +69,20 @@ inline x::json::json StatusDetails::to_json() const {
     j["rack"] = this->rack;
     j["bus"] = this->bus.to_json();
     j["connected"] = this->connected;
+    j["state"] = this->state;
+    if (this->tx_errors.has_value()) j["tx_errors"] = *this->tx_errors;
+    if (this->rx_errors.has_value()) j["rx_errors"] = *this->rx_errors;
+    j["error_frames"] = this->error_frames;
+    j["dropped"] = this->dropped;
+    j["overruns"] = this->overruns;
+    if (this->bus_load.has_value()) j["bus_load"] = *this->bus_load;
     return j;
 }
 
 inline Bus Bus::parse(x::json::Parser parser) {
     Bus result{
         .key = parser.field<Key>("key", x::uuid::create()),
+        .handle = parser.field<::x::handle::Handle>("handle", ""),
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
         .adapter = parse_adapter(parser.child("adapter")),
@@ -66,14 +91,24 @@ inline Bus Bus::parse(x::json::Parser parser) {
         .listen_only = parser.field<bool>("listen_only", false),
         .status = parser.field<std::optional<Status>>("status"),
     };
+    static const std::regex handle_pattern(R"re(^([a-z_][a-z0-9_]*)?$)re");
+    if (!parser.field_has_err("handle") &&
+        !std::regex_search(result.handle, handle_pattern))
+        parser.field_err(
+            "handle",
+            "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit"
+        );
     if (!parser.field_has_err("bitrate") && result.bitrate <= 0)
         parser.field_err("bitrate", "must be greater than 0");
+    if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 63)
+        parser.field_err("handle", "must be at most 63 characters long");
     return result;
 }
 
 inline x::json::json Bus::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
+    j["handle"] = this->handle;
     j["rack"] = this->rack;
     j["name"] = this->name;
     j["adapter"] = ::synnax::can::bus::to_json(this->adapter);
@@ -90,6 +125,7 @@ inline Where Where::parse(x::json::Parser parser) {
         .or_ = parser.field<std::optional<std::vector<Where>>>("or"),
         .not_ = parser.field<x::mem::indirect<Where>>("not"),
         .key = parser.field<std::optional<::x::filter::Set<Key>>>("key"),
+        .handle = parser.field<std::optional<::x::filter::String>>("handle"),
         .name = parser.field<std::optional<::x::filter::String>>("name"),
         .rack = parser.field<std::optional<::x::filter::Set<::synnax::rack::Key>>>(
             "rack"
@@ -103,6 +139,7 @@ inline x::json::json Where::to_json() const {
     if (this->or_.has_value()) j["or"] = x::json::to_array(*this->or_);
     if (this->not_.has_value()) j["not"] = this->not_->to_json();
     if (this->key.has_value()) j["key"] = this->key->to_json();
+    if (this->handle.has_value()) j["handle"] = this->handle->to_json();
     if (this->name.has_value()) j["name"] = this->name->to_json();
     if (this->rack.has_value()) j["rack"] = this->rack->to_json();
     return j;
@@ -188,9 +225,52 @@ inline x::json::json SocketcanAdapter::to_json() const {
     return j;
 }
 
+inline KvaserAdapter KvaserAdapter::parse(x::json::Parser parser) {
+    KvaserAdapter result;
+    result.ean = parser.field<std::string>("ean");
+    result.serial = parser.field<std::uint64_t>("serial");
+    result.interface = parser.field<std::uint8_t>("interface");
+    result.backend = parser.field<std::string>("backend");
+    static const std::regex ean_pattern(R"re(^[0-9]{2}-[0-9]{5}-[0-9]{5}-[0-9]$)re");
+    if (!parser.field_has_err("ean") && !std::regex_search(result.ean, ean_pattern))
+        parser.field_err("ean", "EAN must be in the form 73-30130-01424-4");
+    if (!parser.field_has_err("serial") && result.serial > 9007199254740991)
+        parser.field_err("serial", "must be less than or equal to 9007199254740991");
+    return result;
+}
+
+inline x::json::json KvaserAdapter::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["ean"] = this->ean;
+    j["serial"] = this->serial;
+    j["interface"] = this->interface;
+    j["backend"] = this->backend;
+    return j;
+}
+
+inline GsUSBAdapter GsUSBAdapter::parse(x::json::Parser parser) {
+    GsUSBAdapter result;
+    result.serial = parser.field<std::string>("serial");
+    result.interface = parser.field<std::uint8_t>("interface");
+    result.backend = parser.field<std::string>("backend");
+    if (!parser.field_has_err("serial") && result.serial.empty())
+        parser.field_err("serial", "This field is required");
+    return result;
+}
+
+inline x::json::json GsUSBAdapter::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["serial"] = this->serial;
+    j["interface"] = this->interface;
+    j["backend"] = this->backend;
+    return j;
+}
+
 inline Adapter parse_adapter(x::json::Parser parser) {
     const auto discriminator = parser.field<std::string>("backend");
     if (discriminator == "socketcan") return SocketcanAdapter::parse(parser);
+    if (discriminator == "kvaser") return KvaserAdapter::parse(parser);
+    if (discriminator == "gs_usb") return GsUSBAdapter::parse(parser);
     parser.field_err("backend", "unknown Adapter backend: " + discriminator);
     return {};
 }

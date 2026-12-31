@@ -441,7 +441,7 @@ var _ = Describe("FilterReferenced", func() {
 			Expect(channels.NewRetrieve().
 				Where(used(false)).
 				Entries(&[]*usedChannel{}).
-				Exec(ctx, db)).To(MatchError(gorp.ErrIndexInvalid))
+				Exec(ctx, db)).To(matchIndexInvalid())
 		})
 
 		DescribeTable("Should fail a single key query that needs the index",
@@ -449,7 +449,7 @@ var _ = Describe("FilterReferenced", func() {
 				Expect(channels.NewRetrieve().
 					Where(gorp.And(key(k), used(true))).
 					Entries(&[]*usedChannel{}).
-					Exec(ctx, db)).To(MatchError(gorp.ErrIndexInvalid))
+					Exec(ctx, db)).To(matchIndexInvalid())
 			},
 			Entry("key 1 has a write", uint32(1)),
 			Entry("key 2 has no write", uint32(2)),

@@ -89,6 +89,8 @@ func NewCodec[K primitive](prefix []byte) Codec[K] {
 	var zero K
 	if reflect.TypeOf(zero).Kind() == reflect.String {
 		c.kind = kindString
+		// Callers read a nil key as no key, so the empty key must not be nil.
+		c.buf = []byte{}
 		return c
 	}
 	c.kind = kindFixed

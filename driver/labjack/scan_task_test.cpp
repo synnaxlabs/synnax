@@ -97,7 +97,6 @@ TEST_F(ScannerTest, CreatesSupportedModels) {
     this->scan();
     const auto t4 = this->stored(this->serial);
     EXPECT_EQ(t4.model, lj::MODEL_T_4);
-    EXPECT_TRUE(std::holds_alternative<lj::T4Ports>(t4.ports));
     EXPECT_EQ(t4.rack, this->rack.key);
     EXPECT_EQ(t4.connection, lj::CONNECTION_USB);
     EXPECT_EQ(t4.status.value().message, "Device present");
@@ -105,7 +104,8 @@ TEST_F(ScannerTest, CreatesSupportedModels) {
                                .substr(std::to_string(this->serial + 2).size() - 4);
     const auto t8 = this->stored(this->serial + 2);
     EXPECT_EQ(t8.model, lj::MODEL_T_8);
-    EXPECT_EQ(t8.name, "T8-" + last_four);
+    // The Core numbers the name when another device has it.
+    EXPECT_TRUE(t8.name.starts_with("T8-" + last_four));
     EXPECT_TRUE(t8.identifier.empty());
     EXPECT_EQ(this->stored(this->serial + 1).model, lj::MODEL_T_7);
 }
@@ -163,12 +163,11 @@ TEST_F(ScannerTest, KeepsTheNameAUserSets) {
     };
     this->scan();
     const auto dev = this->stored(this->serial);
-    ASSERT_NIL(this->client->labjack.devices.dispatch(
-        dev.key,
-        {lj::set({.path = {"name"}, .value = "Bench T7"})}
-    ));
+    const auto name = make_unique_name("Bench T7");
+    ASSERT_NIL(this->client->labjack.devices
+                   .dispatch(dev.key, {lj::set({.path = {"name"}, .value = name})}));
     this->scan(1);
-    EXPECT_EQ(this->stored(this->serial).name, "Bench T7");
+    EXPECT_EQ(this->stored(this->serial).name, name);
 }
 
 /// @brief it should parse set and delete signals, skip a set sample that does not

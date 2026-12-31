@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
@@ -59,6 +60,7 @@ func openDirLayer(
 		Version:         "0.0.0",
 		KVFS:            pebblefs.New(fs),
 		TSFS:            fs,
+		LogFileSize:     LogFileSize,
 	})
 }
 

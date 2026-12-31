@@ -25,7 +25,6 @@ import (
 
 	paho "github.com/eclipse/paho.mqtt.golang"
 	"github.com/eclipse/paho.mqtt.golang/packets"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -33,6 +32,7 @@ import (
 	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/net/proxy"
@@ -85,17 +85,15 @@ func dialBroker(
 // connect dials the broker of cfg, as a connection test does, and then opens a client
 // with opts. It returns a driver.Failure when the broker is not reachable or refuses
 // the client, and the error of ctx when ctx ends first.
-func connect(
+func (s *scanner) connect(
 	ctx context.Context,
-	ins alamos.Instrumentation,
 	cfg clientConfig,
 	opts *paho.ClientOptions,
-	operationTimeout time.Duration,
 ) (*session, func(), error) {
-	err := dialBroker(ctx, cfg, operationTimeout)
+	err := dialBroker(ctx, cfg, s.operationTimeout)
 	if err == nil {
 		client, disconnect, oErr := open(
-			ctx, ins, paho.NewClient, opts, operationTimeout,
+			ctx, s.ins, s.newClient, opts, s.operationTimeout,
 		)
 		if oErr == nil {
 			return client, disconnect, nil
@@ -118,31 +116,29 @@ func settingsFailure(err error) error {
 }
 
 func connectFailure(err error) error {
+	reason := stringer.Sentence(err.Error())
 	switch {
 	case errors.Is(err, packets.ErrorRefusedNotAuthorised),
 		errors.Is(err, packets.ErrorRefusedBadUsernameOrPassword):
 		return driver.Failure{
 			Message:     "Authentication failed",
-			Description: fmt.Sprintf("%s. Check the username and the password.", err),
+			Description: reason + " Check the username and the password.",
 		}
 	case errors.Is(err, packets.ErrorRefusedIDRejected):
 		return driver.Failure{
-			Message: "Client ID rejected",
-			Description: fmt.Sprintf(
-				"%s. Set a client ID that the broker accepts.", err,
-			),
+			Message:     "Client ID rejected",
+			Description: reason + " Set a client ID that the broker accepts.",
 		}
 	case errors.Is(err, packets.ErrorRefusedServerUnavailable):
 		return driver.Failure{
 			Message:     "Broker not available",
-			Description: fmt.Sprintf("%s. Try again later.", err),
+			Description: reason + " Try again later.",
 		}
 	default:
 		return driver.Failure{
 			Message: "Failed to connect",
-			Description: fmt.Sprintf(
-				"%s. Check that the TLS setting matches the port of the broker.", err,
-			),
+			Description: reason +
+				" Check that the TLS setting matches the port of the broker.",
 		}
 	}
 }
@@ -194,103 +190,126 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 		args.Limit = defaultBrowseLimit
 	}
 	args.Limit = min(args.Limit, maxBrowseLimit)
-	var (
-		mu  sync.Mutex
-		res heard
-		by  = make(map[string]*heardTopic)
-		// changed holds the topics that a message changed since the last check.
-		changed = make(set.Set[*heardTopic])
-		// encoded holds the answer of each topic as of the last check.
-		encoded = make(map[*heardTopic]jsontext.Value)
-	)
-	// full reports whether the answer is full. It encodes only the topics that changed
-	// since the last check, and fits their encodings outside the lock.
-	full := func() (bool, error) {
-		mu.Lock()
-		if res.truncated {
-			mu.Unlock()
-			return true, nil
-		}
-		if len(changed) == 0 {
-			mu.Unlock()
-			return false, nil
-		}
-		for t := range changed {
-			t.infer()
-			b, err := json.Marshal(t.browsedTopic)
-			if err != nil {
-				mu.Unlock()
-				return false, err
-			}
-			encoded[t] = b
-		}
-		clear(changed)
-		answers := slices.Collect(maps.Values(encoded))
-		mu.Unlock()
-		_, cut, err := driver.Fit(browseResult{}, [][]jsontext.Value{answers})
-		if cut {
-			// A message can shrink the answer before the browse fits it again, and
-			// the browse must still say that it ended early.
-			mu.Lock()
-			res.truncated = true
-			mu.Unlock()
-		}
-		return cut, err
+	b := browse{
+		limit:   args.Limit,
+		topics:  make(map[string]*heardTopic),
+		changed: make(set.Set[*heardTopic]),
+		encoded: make(map[*heardTopic]jsontext.Value),
 	}
 	listened, err := s.listen(
 		ctx,
 		args.Broker,
 		[]string{args.Filter},
 		browseDuration(args.Duration),
-		func(m paho.Message) bool {
-			mu.Lock()
-			defer mu.Unlock()
-			t, seen := by[m.Topic()]
-			if !seen {
-				if len(by) >= args.Limit {
-					res.truncated = true
-					return false
-				}
-				t = &heardTopic{Topic: m.Topic(), inferrer: xjson.NewInferrer()}
-				by[m.Topic()] = t
-			}
-			t.Count++
-			if m.Retained() {
-				t.retained++
-				// The retained message was written before each live message of the
-				// subscription, but a broker can send it after one. It is then older
-				// than the last message, so the inferrer must not read it out of order.
-				if t.Count > t.retained {
-					return false
-				}
-			}
-			p := m.Payload()
-			t.LastSeen, t.Retained = telem.Now(), m.Retained()
-			t.Format, t.Payload = payload.FormatJSON, ""
-			if !t.inferrer.Add(p, t.LastSeen) {
-				t.Format = driver.FormatOf(p)
-			}
-			if t.Format != payload.FormatBinary {
-				t.Payload = driver.CutText(p, browsePayloadLimit)
-			}
-			changed.Add(t)
-			return false
-		},
-		full,
+		b.add,
+		b.full,
 	)
 	if err != nil {
 		return heard{}, err
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	res.listened = listened
-	for _, t := range by {
-		res.topics = append(res.topics, t)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.ended = true
+	return heard{
+		listened:  listened,
+		truncated: b.truncated,
+		topics: slices.SortedFunc(maps.Values(b.topics), func(a, b *heardTopic) int {
+			return strings.Compare(a.Topic, b.Topic)
+		}),
+	}, nil
+}
+
+// browse gathers the messages that hear receives.
+type browse struct {
+	// limit is the largest number of topics.
+	limit int
+	// mu guards topics, changed, encoded, truncated, and ended.
+	mu     sync.Mutex
+	topics map[string]*heardTopic
+	// changed holds the topics that a message changed since the last check.
+	changed set.Set[*heardTopic]
+	// encoded holds the answer of each topic as of the last check.
+	encoded map[*heardTopic]jsontext.Value
+	// truncated reports whether the answer leaves out a topic.
+	truncated bool
+	// ended is true once hear has its topics. The client can still deliver a
+	// message after its disconnect returns, and it must not change them.
+	ended bool
+}
+
+// full reports whether the answer is full. It encodes only the topics that changed
+// since the last check, and fits their encodings outside the lock.
+func (b *browse) full() (bool, error) {
+	b.mu.Lock()
+	if b.truncated {
+		b.mu.Unlock()
+		return true, nil
 	}
-	slices.SortFunc(res.topics, func(a, b *heardTopic) int {
-		return strings.Compare(a.Topic, b.Topic)
-	})
-	return res, nil
+	if len(b.changed) == 0 {
+		b.mu.Unlock()
+		return false, nil
+	}
+	for t := range b.changed {
+		t.infer()
+		enc, err := json.Marshal(t.browsedTopic)
+		if err != nil {
+			b.mu.Unlock()
+			return false, err
+		}
+		b.encoded[t] = enc
+	}
+	clear(b.changed)
+	answers := slices.Collect(maps.Values(b.encoded))
+	b.mu.Unlock()
+	_, cut, err := driver.Fit(browseResult{}, [][]jsontext.Value{answers})
+	if cut {
+		// A message can shrink the answer before the browse fits it again, and the
+		// browse must still say that it ended early.
+		b.mu.Lock()
+		b.truncated = true
+		b.mu.Unlock()
+	}
+	return cut, err
+}
+
+// add keeps what the answer shows of m, unless the browse ended. It always returns
+// false, as only full ends the listen early.
+func (b *browse) add(m paho.Message) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.ended {
+		return false
+	}
+	t, seen := b.topics[m.Topic()]
+	if !seen {
+		if len(b.topics) >= b.limit {
+			b.truncated = true
+			return false
+		}
+		t = &heardTopic{Topic: m.Topic(), inferrer: xjson.NewInferrer()}
+		b.topics[m.Topic()] = t
+	}
+	t.Count++
+	if m.Retained() {
+		t.retained++
+		// The retained message was written before each live message of the
+		// subscription, but a broker can send it after one. It is then older than the
+		// last message, so the inferrer must not read it out of order.
+		if t.Count > t.retained {
+			return false
+		}
+	}
+	p := m.Payload()
+	t.LastSeen, t.Retained = telem.Now(), m.Retained()
+	t.Format, t.Payload = payload.FormatJSON, ""
+	if !t.inferrer.Add(p, t.LastSeen) {
+		t.Format = driver.FormatOf(p)
+	}
+	if t.Format != payload.FormatBinary {
+		t.Payload = driver.CutText(p, browsePayloadLimit)
+	}
+	b.changed.Add(t)
+	return false
 }
 
 // sampleArgs select the messages that a sample reads.
@@ -379,8 +398,7 @@ func (s *scanner) sample(ctx context.Context, args sampleArgs) (sampleResult, er
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	by, truncated := h.by, h.truncated
-	res, sampled := newSampleResult(by)
+	res, sampled := newSampleResult(h.by)
 	kept, cut, err := driver.Fit(res, sampled)
 	if err != nil {
 		return sampleResult{}, err
@@ -388,7 +406,7 @@ func (s *scanner) sample(ctx context.Context, args sampleArgs) (sampleResult, er
 	for i := range res.Topics {
 		res.Topics[i].Messages = kept[i]
 	}
-	res.Truncated = truncated || cut
+	res.Truncated = h.truncated || cut
 	return res, nil
 }
 
@@ -506,17 +524,15 @@ func (s *scanner) listen(
 	if err != nil {
 		return 0, err
 	}
-	var (
-		stopped = make(chan struct{})
-		once    sync.Once
-	)
+	stopped := make(chan struct{})
+	stop := sync.OnceFunc(func() { close(stopped) })
 	opts := newClientOptions(cfg, s.operationTimeout)
 	opts.SetDefaultPublishHandler(func(_ paho.Client, m paho.Message) {
 		if handle(m) {
-			once.Do(func() { close(stopped) })
+			stop()
 		}
 	})
-	client, disconnect, err := connect(ctx, s.ins, cfg, opts, s.operationTimeout)
+	client, disconnect, err := s.connect(ctx, cfg, opts)
 	if err != nil {
 		return 0, err
 	}
@@ -527,7 +543,7 @@ func (s *scanner) listen(
 	}
 	start := time.Now()
 	token := client.SubscribeMultiple(subs, nil)
-	if err = waitSubscribe(ctx, token, s.operationTimeout); err != nil {
+	if err := waitSubscribe(ctx, token, s.operationTimeout); err != nil {
 		return 0, err
 	}
 	subscribed := time.Now()

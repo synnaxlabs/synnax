@@ -1,0 +1,108 @@
+{
+  "description": "Frames that contiguous reads bring into one frame. Each lookup cuts the values of a frame at [start, end) and gives the times of the cut, missing when no time belongs to it, or conflict when two times differ. The keys below 1048576 are own clocks of calculations.",
+  "cases": [
+    {
+      "name": "two reads in a row",
+      "frames": [
+        {
+          "clock": 1,
+          "alignment": 100,
+          "values": [0, 1, 2, 3, 4],
+          "times": [0, 1, 2, 3, 4]
+        },
+        {
+          "clock": 1,
+          "alignment": 110,
+          "values": [5, 6, 7, 8, 9],
+          "times": [5, 6, 7, 8, 9]
+        }
+      ],
+      "lookups": [
+        { "frame": 0, "start": 0, "end": 5, "times": [0, 1, 2, 3, 4] },
+        { "frame": 0, "start": 3, "end": 5, "times": [3, 4] },
+        { "frame": 1, "start": 0, "end": 5, "times": [5, 6, 7, 8, 9] },
+        { "frame": 1, "start": 1, "end": 2, "times": [6] }
+      ]
+    },
+    {
+      "name": "two reads that overlap",
+      "frames": [
+        {
+          "clock": 1,
+          "alignment": 100,
+          "values": [0, 1, 2, 3, 4],
+          "times": [0, 1, 2, 3, 4]
+        },
+        {
+          "clock": 1,
+          "alignment": 102,
+          "values": [1, 2, 3, 4, 5],
+          "times": [1, 2, 3, 4, 5]
+        }
+      ],
+      "lookups": [
+        { "frame": 0, "start": 0, "end": 5, "times": [0, 1, 2, 3, 4] },
+        { "frame": 0, "start": 2, "end": 5, "times": [2, 3, 4] },
+        { "frame": 1, "start": 0, "end": 5, "times": [1, 2, 3, 4, 5] },
+        { "frame": 1, "start": 1, "end": 4, "times": [2, 3, 4] }
+      ]
+    },
+    {
+      "name": "a cut with the bounds of another read",
+      "frames": [
+        {
+          "clock": 1,
+          "alignment": 100,
+          "values": [0, 1, 2, 3, 4],
+          "times": [0, 1, 2, 3, 4]
+        },
+        { "clock": 1, "alignment": 102, "values": [1, 2, 3], "times": [1, 2, 3] }
+      ],
+      "lookups": [
+        { "frame": 0, "start": 2, "end": 5, "times": [2, 3, 4] },
+        { "frame": 1, "start": 0, "end": 3, "times": [1, 2, 3] }
+      ]
+    },
+    {
+      "name": "samples with no time beside a read with time",
+      "frames": [
+        { "clock": 1, "alignment": 100, "values": [0, 1, 2, 3, 4], "times": null },
+        { "clock": 1, "alignment": 102, "values": [1, 2, 3], "times": [1, 2, 3] }
+      ],
+      "lookups": [
+        { "frame": 0, "start": 0, "end": 5, "times": "missing" },
+        { "frame": 0, "start": 2, "end": 5, "times": "missing" },
+        { "frame": 1, "start": 0, "end": 3, "times": [1, 2, 3] }
+      ]
+    },
+    {
+      "name": "a stored channel and its time from another read",
+      "frames": [
+        { "clock": 1048576, "alignment": 7, "values": [1, 2], "times": null },
+        { "clock": 1048576, "alignment": 7, "values": null, "times": [1, 2] }
+      ],
+      "lookups": [
+        { "frame": 0, "start": 0, "end": 2, "times": [1, 2] },
+        { "frame": 0, "start": 1, "end": 2, "times": [2] }
+      ]
+    },
+    {
+      "name": "a stored channel whose time two reads brought",
+      "frames": [
+        { "clock": 1048576, "alignment": 1, "values": [1, 2], "times": null },
+        { "clock": 1048576, "alignment": 0, "values": null, "times": [0, 1, 2] },
+        { "clock": 1048576, "alignment": 1, "values": null, "times": [1, 2, 3] }
+      ],
+      "lookups": [{ "frame": 0, "start": 0, "end": 2, "times": [1, 2] }]
+    },
+    {
+      "name": "a stored channel with two times for one sample",
+      "frames": [
+        { "clock": 1048576, "alignment": 1, "values": [1, 2], "times": null },
+        { "clock": 1048576, "alignment": 0, "values": null, "times": [0, 1, 2] },
+        { "clock": 1048576, "alignment": 1, "values": null, "times": [7, 8, 9] }
+      ],
+      "lookups": [{ "frame": 0, "start": 0, "end": 2, "times": "conflict" }]
+    }
+  ]
+}

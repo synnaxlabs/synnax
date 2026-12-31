@@ -21,5 +21,6 @@ export {
   type Request,
   route,
   simplify,
+  SNAP,
   TUCK,
 } from "@/schematic/edge/common/route/route";

@@ -12,6 +12,7 @@ package fake_test
 import (
 	"context"
 	"net"
+	"strconv"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -118,9 +119,7 @@ var _ = Describe("Server", func() {
 		})
 
 		It("Should return the address of the config", func() {
-			lis := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
-			address := lis.Addr().String()
-			Expect(lis.Close()).To(Succeed())
+			address := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(FreePort())))
 			open(fake.Config{Address: address})
 			Expect(server.Address()).To(Equal(address))
 		})
@@ -285,6 +284,32 @@ var _ = Describe("Server", func() {
 				createConfig(ctx, "key")
 				Expect(server.IngestionConfigs()).To(HaveLen(1))
 			})
+	})
+
+	Describe("FlowNames", func() {
+		It("Should return the flows of each config on the asset", func(
+			ctx SpecContext,
+		) {
+			open(fake.Config{})
+			create := func(asset string, flows ...string) {
+				GinkgoHelper()
+				req := &ingestionconfigsv2.CreateIngestionConfigRequest{
+					AssetName: asset,
+				}
+				for _, name := range flows {
+					req.Flows = append(
+						req.Flows,
+						&ingestionconfigsv2.FlowConfig{Name: name},
+					)
+				}
+				MustSucceed(configs.CreateIngestionConfig(ctx, req))
+			}
+			create("stand", "b", "c")
+			create("stand", "a")
+			create("other", "d")
+			Expect(server.FlowNames("stand")).To(HaveExactElements("a", "b", "c"))
+			Expect(server.FlowNames("missing")).To(BeEmpty())
+		})
 	})
 
 	Describe("ListIngestionConfigs", func() {

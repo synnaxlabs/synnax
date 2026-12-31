@@ -15,8 +15,8 @@ const NAME = "start_cmd";
 
 /**
  * Docs `client/channels/create-virtual`: click the "+" action in the Channels toolbar,
- * name the channel start_cmd, select Virtual so the Index field hides, and select the
- * Boolean data type. Create puts start_cmd in the toolbar.
+ * name the channel start_cmd, select Virtual, and select the Boolean data type. Create
+ * puts start_cmd in the toolbar.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
@@ -26,8 +26,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await session.type(NAME);
   await session.hold(400);
   await session.click(kindButton(modal, "Virtual"));
-  // Long enough for the reader to see the Index field hide.
-  await session.hold(1200);
+  await session.hold(600);
   await session.click(
     modal.locator(".lyra-dialog__trigger").filter({ hasText: "float32" }).first(),
   );

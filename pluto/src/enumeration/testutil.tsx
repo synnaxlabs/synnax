@@ -75,3 +75,10 @@ export const renderTable = (
   props: RenderTableProps,
   wrapper: FC<PropsWithChildren> = NO_CLIENT_WRAPPER,
 ): RenderResult => render(<TableHarness {...props} />, { wrapper });
+
+/** Gives the forms below it a create prompt that never opens. */
+export const CreatePromptStub = ({ children }: PropsWithChildren): ReactElement => (
+  <Enumeration.CreatePromptProvider value={vi.fn()}>
+    {children}
+  </Enumeration.CreatePromptProvider>
+);

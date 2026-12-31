@@ -298,7 +298,8 @@ var _ = Describe("Checks", func() {
 		data.Looks[0].Part = new("lid")
 		Expect(svc.NewWriter(tx).Apply(ctx, sym.Key, symbol.NewSetAction(
 			symbol.SetPayload{Path: []string{"data"}, Value: data},
-		))).To(MatchError(ContainSubstring(`data.looks.0.part: "lid" names no part`)))
+		))).Error().
+			To(MatchError(ContainSubstring(`data.looks.0.part: "lid" names no part`)))
 	})
 })
 

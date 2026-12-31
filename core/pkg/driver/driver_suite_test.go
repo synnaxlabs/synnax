@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -29,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
 const maxKeyLifetime = 365 * telem.Day
@@ -37,7 +39,9 @@ var (
 	db     *gorp.DB
 	mockFS fs.FS
 	keys   *apikey.Service
-	signer svctestutil.Signer
+	// keyClock is the clock of keys. It does not move, so specs know key expiries.
+	keyClock = timetestutil.NewClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	signer   svctestutil.Signer
 	// licenses covers the Core, so the mock Driver registers its rack.
 	licenses *license.Service
 )
@@ -87,6 +91,7 @@ var _ = SynchronizedBeforeSuite(func() []byte {
 	keys = MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{
 		DB:          db,
 		MaxLifetime: maxKeyLifetime,
+		Clock:       keyClock,
 	}))
 	signer = svctestutil.NewSigner()
 	licenses = MustOpen(license.OpenService(ctx, license.ServiceConfig{

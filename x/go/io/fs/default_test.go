@@ -34,6 +34,14 @@ var _ = Describe("Default", func() {
 			Expect(infos[0].Name()).To(Equal("kept"))
 		})
 	})
+	Describe("Sync", func() {
+		It("Should return ErrClosed for a closed file", func() {
+			fs := MustSucceed(xfs.Default.Sub(GinkgoT().TempDir()))
+			f := MustSucceed(fs.Open("file", os.O_CREATE|os.O_RDWR))
+			Expect(f.Close()).To(Succeed())
+			Expect(f.Sync()).To(MatchError(os.ErrClosed))
+		})
+	})
 	Describe("NewDefault", func() {
 		It("Should create directories and files with the given modes", func() {
 			if runtime.GOOS == "windows" {

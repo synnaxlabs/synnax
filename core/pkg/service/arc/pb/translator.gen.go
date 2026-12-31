@@ -20,6 +20,7 @@ import (
 	textpb "github.com/synnaxlabs/arc/text/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelpb "github.com/synnaxlabs/synnax/pkg/service/channel/pb"
 	statuspb "github.com/synnaxlabs/synnax/pkg/service/status/pb"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
@@ -35,16 +36,21 @@ func BaseToPB(r arc.Base) (*Base, error) {
 	if err != nil {
 		return nil, err
 	}
+	unitsVal, err := channelpb.UnitUsesToPB(r.Units)
+	if err != nil {
+		return nil, err
+	}
 	pb := &Base{
 		Name:   r.Name,
 		Reads:  lo.Map(r.Reads, func(v channel.Key, _ int) uint32 { return uint32(v) }),
 		Writes: lo.Map(r.Writes, func(v channel.Key, _ int) uint32 { return uint32(v) }),
 		Key:    r.Key.String(),
 		Source: sourceVal,
+		Units:  unitsVal,
 	}
-	if r.Directory != nil {
-		v := r.Directory.String()
-		pb.Directory = &v
+	if r.Folder != nil {
+		v := r.Folder.String()
+		pb.Folder = &v
 	}
 	return pb, nil
 }
@@ -70,15 +76,19 @@ func BaseFromPB(pb *Base) (arc.Base, error) {
 			return arc.Base{}, err
 		}
 	}
+	r.Units, err = channelpb.UnitUsesFromPB(pb.Units)
+	if err != nil {
+		return arc.Base{}, err
+	}
 	r.Name = pb.Name
 	r.Reads = lo.Map(pb.Reads, func(v uint32, _ int) channel.Key { return channel.Key(v) })
 	r.Writes = lo.Map(pb.Writes, func(v uint32, _ int) channel.Key { return channel.Key(v) })
-	if pb.Directory != nil {
-		v, err := uuid.Parse(*pb.Directory)
+	if pb.Folder != nil {
+		v, err := uuid.Parse(*pb.Folder)
 		if err != nil {
 			return arc.Base{}, err
 		}
-		r.Directory = &v
+		r.Folder = &v
 	}
 	defaults.FillGroups(&r)
 	return r, nil
@@ -288,8 +298,8 @@ func WhereToPB(r arc.Where) (*Where, error) {
 			return nil, err
 		}
 	}
-	if r.Directories != nil {
-		pb.Directories = &UuidList{Values: lo.Map(r.Directories, func(u uuid.UUID, _ int) string { return uuid.UUID(u).String() })}
+	if r.Folders != nil {
+		pb.Folders = &UuidList{Values: lo.Map(r.Folders, func(u uuid.UUID, _ int) string { return uuid.UUID(u).String() })}
 	}
 	return pb, nil
 }
@@ -335,10 +345,10 @@ func WhereFromPB(pb *Where) (arc.Where, error) {
 		}
 		r.Name = &val
 	}
-	if pb.Directories != nil {
+	if pb.Folders != nil {
 		vals, err := func() ([]uuid.UUID, error) {
-			result := make([]uuid.UUID, len(pb.Directories.Values))
-			for i, s := range pb.Directories.Values {
+			result := make([]uuid.UUID, len(pb.Folders.Values))
+			for i, s := range pb.Folders.Values {
 				parsed, err := uuid.Parse(s)
 				if err != nil {
 					return nil, err
@@ -350,7 +360,7 @@ func WhereFromPB(pb *Where) (arc.Where, error) {
 		if err != nil {
 			return arc.Where{}, err
 		}
-		r.Directories = xpb.ListValues(vals)
+		r.Folders = xpb.ListValues(vals)
 	}
 	return r, nil
 }
@@ -387,25 +397,45 @@ func CalculationToPB(r arc.Calculation) (*Calculation, error) {
 	if err != nil {
 		return nil, err
 	}
+	programUnitsVal, err := channelpb.UnitUsesToPB(r.ProgramUnits)
+	if err != nil {
+		return nil, err
+	}
 	pb := &Calculation{
-		Channel: uint32(r.Channel),
-		Program: programVal,
+		Channel:      uint32(r.Channel),
+		Primary:      uint32(r.Primary),
+		Cumulative:   r.Cumulative,
+		Program:      programVal,
+		ProgramUnits: programUnitsVal,
 	}
 	return pb, nil
 }
 
 // CalculationFromPB converts Calculation to Calculation.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func CalculationFromPB(pb *Calculation) (arc.Calculation, error) {
 	var r arc.Calculation
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
-	r.Program, err = programpb.ProgramFromPB(pb.Program)
+	if pb.Program != nil {
+		r.Program, err = programpb.ProgramFromPB(pb.Program)
+		if err != nil {
+			return arc.Calculation{}, err
+		}
+	}
+	r.ProgramUnits, err = channelpb.UnitUsesFromPB(pb.ProgramUnits)
 	if err != nil {
 		return arc.Calculation{}, err
 	}
 	r.Channel = channel.Key(pb.Channel)
+	r.Primary = channel.Key(pb.Primary)
+	r.Cumulative = pb.Cumulative
+	defaults.FillGroups(&r)
 	return r, nil
 }
 
@@ -555,12 +585,17 @@ func GraphSourcesFromPB(pbs []*SourceGraphPayload) ([]arc.GraphSource, error) {
 
 // AutomationArcToPB converts AutomationArc to ArcAutomationPayload.
 func AutomationArcToPB(r arc.AutomationArc) (*ArcAutomationPayload, error) {
+	programUnitsVal, err := channelpb.UnitUsesToPB(r.ProgramUnits)
+	if err != nil {
+		return nil, err
+	}
 	changesVal, err := ChangesToPB(r.Changes)
 	if err != nil {
 		return nil, err
 	}
 	pb := &ArcAutomationPayload{
-		Changes: changesVal,
+		ProgramUnits: programUnitsVal,
+		Changes:      changesVal,
 	}
 	if r.Program != nil {
 		var err error
@@ -579,6 +614,10 @@ func AutomationArcFromPB(pb *ArcAutomationPayload) (arc.AutomationArc, error) {
 		return r, nil
 	}
 	var err error
+	r.ProgramUnits, err = channelpb.UnitUsesFromPB(pb.ProgramUnits)
+	if err != nil {
+		return arc.AutomationArc{}, err
+	}
 	r.Changes, err = ChangesFromPB(pb.Changes)
 	if err != nil {
 		return arc.AutomationArc{}, err

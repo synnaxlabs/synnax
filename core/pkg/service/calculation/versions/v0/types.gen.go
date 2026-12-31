@@ -17,7 +17,7 @@ import (
 	"strconv"
 	"uuid"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -32,8 +32,19 @@ type Window struct {
 	// Reset is the channel whose samples reset the window. When absent, only the
 	// duration resets it.
 	Reset *channel.Key `json:"reset,omitzero" msgpack:"reset,omitempty"`
-	// Duration is the interval at which the window resets. Zero resets it on no timer.
-	Duration telem.TimeSpan `json:"duration" msgpack:"duration"`
+	// Duration is the interval at which the window resets. Absent when no timer resets
+	// it.
+	Duration *telem.TimeSpan `json:"duration,omitzero" msgpack:"duration,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (w Window) Validate() error {
+	v := validate.New()
+	if w.Duration != nil {
+		v.GreaterThan("duration", *w.Duration, 0)
+	}
+	return v.Error()
 }
 
 // OperationType is the "type" value that selects a variant of Operation.
@@ -62,6 +73,14 @@ type MinOperation struct {
 
 func (MinOperation) isOperationVariant() {}
 
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (m MinOperation) Validate() error {
+	v := validate.New()
+	v.Exec(m.Window.Validate)
+	return v.Error()
+}
+
 // MaxOperation keeps the highest sample of the window.
 type MaxOperation struct {
 	Window
@@ -69,12 +88,28 @@ type MaxOperation struct {
 
 func (MaxOperation) isOperationVariant() {}
 
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (m MaxOperation) Validate() error {
+	v := validate.New()
+	v.Exec(m.Window.Validate)
+	return v.Error()
+}
+
 // AvgOperation keeps the mean of the samples of the window.
 type AvgOperation struct {
 	Window
 }
 
 func (AvgOperation) isOperationVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (a AvgOperation) Validate() error {
+	v := validate.New()
+	v.Exec(a.Window.Validate)
+	return v.Error()
+}
 
 // DerivativeOperation computes the rate of change of the samples.
 type DerivativeOperation struct {
@@ -203,6 +238,14 @@ func (u Operation) Type() OperationType {
 func (u Operation) Validate() error {
 	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
+	switch variant := u.Variant.(type) {
+	case MinOperation:
+		v.Exec(variant.Validate)
+	case MaxOperation:
+		v.Exec(variant.Validate)
+	case AvgOperation:
+		v.Exec(variant.Validate)
+	}
 	return v.Error()
 }
 
@@ -227,6 +270,11 @@ type Calculation struct {
 	// succeeded found them, or as the upgrade from v0.62 set them. A compile refuses a
 	// bare name that reads a channel in a folder of reads.
 	Reads []channel.Key `json:"reads" msgpack:"reads"`
+	// Units are the units that the numbers of the expression are in, at most one for
+	// each channel. 65535 is no unit: the numbers are from before the channel had one.
+	// A channel of reads with none here has the unit of its new samples. The result
+	// converts to the unit of the output, except with 65535 for the output.
+	Units []channel.UnitUse `json:"units" msgpack:"units"`
 	// Status is the status of the calculation, joined on retrieve.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 }

@@ -137,45 +137,24 @@ public:
     }
 
     std::pair<telem::TimeSpan, bool> wait() {
-        const auto now = this->clock_now();
-        const auto elapsed = this->elapsed(now);
-        if (elapsed > interval) {
-            last = now;
-            return {telem::TimeSpan(elapsed), false};
-        }
-        const auto remaining = interval - elapsed;
-        const auto deadline = now + remaining.chrono();
-        if (this->clock)
-            this->clock->sleep(remaining);
-        else if (this->precise || this->high_rate())
-            this->precise_sleep(remaining);
-        else
-            this->step(remaining);
-        // Anchor to the deadline so a late wake shortens the next sleep instead of
-        // stretching every period. An early wake keeps the wake time.
-        last = std::min(deadline, this->clock_now());
-        return {telem::TimeSpan(elapsed), true};
+        return this->wait_until_deadline([this](const telem::TimeSpan &remaining) {
+            if (this->precise || this->high_rate())
+                this->precise_sleep(remaining);
+            else
+                this->step(remaining);
+        });
     }
 
     std::pair<telem::TimeSpan, bool> wait(breaker::Breaker &breaker) {
-        const auto now = this->clock_now();
-        const auto elapsed = this->elapsed(now);
-        if (elapsed > interval) {
-            last = now;
-            return {telem::TimeSpan(elapsed), false};
-        }
-        const auto remaining = interval - elapsed;
-        const auto deadline = now + remaining.chrono();
-        if (this->clock)
-            this->clock->sleep(remaining);
-        else if (this->precise || this->high_rate())
-            this->precise_sleep(remaining, breaker);
-        else if (this->medium_rate())
-            this->step(remaining);
-        else
-            breaker.wait_for(remaining);
-        last = std::min(deadline, this->clock_now());
-        return {telem::TimeSpan(elapsed), true};
+        return this->wait_until_deadline([this,
+                                          &breaker](const telem::TimeSpan &remaining) {
+            if (this->precise || this->high_rate())
+                this->precise_sleep(remaining, breaker);
+            else if (this->medium_rate())
+                this->step(remaining);
+            else
+                breaker.wait_for(remaining);
+        });
     }
 
     /// @brief moves the end of the next wait by offset. A positive offset delays it.
@@ -199,6 +178,28 @@ public:
     }
 
 private:
+    /// @brief waits out the rest of the interval with sleep_for, or with the clock when
+    /// the timer has one.
+    template<typename Sleep>
+    std::pair<telem::TimeSpan, bool> wait_until_deadline(const Sleep &sleep_for) {
+        const auto now = this->clock_now();
+        const auto elapsed = this->elapsed(now);
+        if (elapsed > interval) {
+            last = now;
+            return {telem::TimeSpan(elapsed), false};
+        }
+        const auto remaining = interval - elapsed;
+        const auto deadline = now + remaining.chrono();
+        if (this->clock)
+            this->clock->sleep(remaining);
+        else
+            sleep_for(remaining);
+        // Anchor to the deadline so a late wake shortens the next sleep instead of
+        // stretching every period. An early wake keeps the wake time.
+        last = std::min(deadline, this->clock_now());
+        return {telem::TimeSpan(elapsed), true};
+    }
+
     /// @brief Fine-grained sleep calibrated by a StepEstimator.
     void precise_sleep(const telem::TimeSpan &dur) {
         this->sleep_while(dur, [] { return true; });

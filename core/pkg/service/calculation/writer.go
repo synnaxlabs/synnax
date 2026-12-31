@@ -19,17 +19,16 @@ import (
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -75,7 +74,8 @@ func (w Writer) channelWriter() channel.Writer {
 // query.ErrNotFound when the output does not exist. It fails as compile does, and sets
 // the data type of the output to the type of the expression. The commit broadcasts a
 // create action that holds the stored calculation, and to every reader of the output a
-// set of its calculated flag to true.
+// set of its calculated flag to true. It keeps the units of c for the channels that the
+// expression reads, so the numbers of a copy mean what they meant.
 func (w Writer) Create(ctx context.Context, c *Calculation) error {
 	if err := c.Validate(); err != nil {
 		return err
@@ -101,6 +101,7 @@ func (w Writer) create(ctx context.Context, c *Calculation) error {
 	w.svc.moveStamps(w.tx, c.Key)
 	w.attach(*c, NewCreateAction(CreatePayload{Calculation: *c}))
 	w.svc.announce(w.tx, w.channelWriter(), *c, true)
+	w.svc.recomputed.Add(w.tx, c.Output)
 	return nil
 }
 
@@ -114,10 +115,11 @@ func (w Writer) attach(c Calculation, acts ...Action) {
 	})
 }
 
-// CreateOutput creates c with a new output: a virtual channel with the name, group, and
-// description of output, at the root when output has no group, typed by the expression
-// of c, with a free index that timestamps it. It sets every other field of output. It
-// returns the output, then its index. It returns an error wrapping
+// CreateOutput creates c with a new output: a virtual channel with the name, group,
+// description, and project of output, at the top of the project when output has no
+// group, and typed by the expression of c, which reads paths in that project. The
+// output has no index: Service.Clocks returns its clock. It sets every other field of
+// output, and returns the output alone. It returns an error wrapping
 // validate.ErrValidation when c names an output or the output is not valid, with the
 // path of the field at fault, and fails as Create does.
 func (w Writer) CreateOutput(
@@ -135,32 +137,42 @@ func (w Writer) CreateOutput(
 		return nil, err
 	}
 	output = channel.Channel{
+		RawKey:      channel.FreeKey,
 		Name:        output.Name,
 		Group:       output.Group,
 		Description: output.Description,
 		Virtual:     true,
-		Leaseholder: node.KeyFree,
+		Project:     output.Project,
+	}
+	placed := output
+	if output.Group != nil {
+		p, err := project.GroupProject(
+			ctx, w.tx, output.Group, resource.TypeChannel,
+		)
+		if err != nil {
+			return nil, err
+		}
+		placed.Project = p
 	}
 	result, err := w.newAnalyzer().AnalyzeExpression(
 		ctx,
-		output,
+		placed,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Units,
 	)
 	if err != nil {
 		return nil, validate.PathedError(err, "expression")
 	}
 	output.DataType = result.ChanDataType
-	created := []channel.Channel{output}
-	if err = w.channelWriter().
-		CreateMany(ctx, &created, channel.FreeIndex()); err != nil {
+	if err = w.channelWriter().Create(ctx, &output); err != nil {
 		return nil, withoutPosition(err)
 	}
-	c.Output = created[0].Key()
+	c.Output = output.Key()
 	if err = w.create(ctx, c); err != nil {
 		return nil, err
 	}
-	return created, nil
+	return []channel.Channel{output}, nil
 }
 
 // withoutPosition returns err, an error of a channel create of one output, without the
@@ -177,8 +189,7 @@ func withoutPosition(err error) error {
 }
 
 // checkOutput returns the channel with key. It fails when the channel does not exist,
-// stores its samples, is an index or a built-in channel, or has a record that writes
-// it.
+// stores its samples, is a built-in channel, or has a record that writes it.
 func (w Writer) checkOutput(
 	ctx context.Context,
 	key channel.Key,
@@ -194,11 +205,6 @@ func (w Writer) checkOutput(
 	case !ch.Virtual:
 		return channel.Channel{}, outputError(
 			"channel %s stores its samples, so no calculation writes it",
-			ch,
-		)
-	case ch.IsIndex:
-		return channel.Channel{}, outputError(
-			"channel %s is an index, so no calculation writes it",
 			ch,
 		)
 	case w.channels.IsBuiltin(key):
@@ -237,12 +243,10 @@ func outputError(format string, ch channel.Channel) error {
 // action is a create or the result is not valid, and an error wrapping
 // query.ErrNotFound when no calculation has the key. It fails as compile does, and sets
 // the data type of the output to the type of the expression. It returns the actions it
-// adds to acts: a set of the reads that the new expression changed, and a set of the
-// primary that it picks when that is not the primary that acts leave, or a remove when
-// it picks none. A primary that an action sets is named, and the save fails on it as
-// compile does, even when it is the stored primary. Otherwise it picks when acts leave
-// no primary, one that the new expression no longer reads, or one with no clock beside
-// a read with one, and it attaches a Repick when the pick replaces a primary.
+// adds to acts: a set of the reads that the new expression changed, and a remove of the
+// stored primary when the new expression no longer reads it, or when it has no clock
+// beside a read with one. A primary that an action sets is named, and the save fails on
+// it as compile does, even when it is the stored primary.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var c Calculation
 	if err := gorp.BindValue(w.table.NewRetrieve().
@@ -254,6 +258,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err != nil {
 		return nil, err
 	}
+	next.Units = c.Units
 	if err = next.Validate(); err != nil {
 		return nil, err
 	}
@@ -287,21 +292,24 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			Value: next.Reads,
 		}))
 	}
+	if len(next.Units) != len(c.Units) {
+		computed = append(computed, NewSetAction(SetPayload{
+			Path:  []string{"units"},
+			Value: next.Units,
+		}))
+	}
 	if !samePrimary(next.Primary, reduced) {
 		computed = append(computed, primaryAction(next.Primary))
-		if reduced != nil {
-			w.svc.repicks.Add(w.tx, Repick{
-				Output: next.Output,
-				From:   *reduced,
-				To:     next.Primary,
-			})
-		}
 	}
 	// The broadcast holds the fields that acts changed, then computed, as the sender
-	// applies them. The primary that the save picks is in computed, not in changes.
+	// applies them. The remove of a primary by the save is in computed, not in changes.
 	sent := next
 	sent.Primary = reduced
-	w.attach(next, slices.Concat(changes(c, sent), computed)...)
+	changed := slices.Concat(changes(c, sent), computed)
+	w.attach(next, changed...)
+	if len(changed) > 0 {
+		w.svc.recomputed.Add(w.tx, next.Output)
+	}
 	if !slices.Equal(w.svc.Channels(next), w.svc.Channels(c)) {
 		w.svc.announceKey(w.tx, w.channelWriter(), next, true)
 	}
@@ -357,6 +365,7 @@ func (w Writer) compile(
 		output,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Units,
 		c.Reads...,
 	)
 	if err != nil {
@@ -374,7 +383,7 @@ func (w Writer) compileAnalyzed(
 	result compiler.AnalysisResult,
 	named bool,
 ) error {
-	reads := slices.Concat(result.Deps, resets(c.Operations))
+	reads := slices.Concat(result.Deps, Resets(c.Operations))
 	if err := w.checkCycle(ctx, analyzer, output, reads); err != nil {
 		return err
 	}
@@ -385,49 +394,92 @@ func (w Writer) compileAnalyzed(
 		}
 		output.DataType = result.ChanDataType
 	}
-	unclocked, err := w.svc.Unclocked(ctx, w.tx, result.TextOrder)
+	clocks, err := w.svc.Clocks(ctx, w.tx, result.TextOrder)
 	if err != nil {
 		return err
 	}
-	if err = w.setPrimary(ctx, c, result, named, unclocked); err != nil {
+	if err = w.setPrimary(ctx, c, result, named, clocks); err != nil {
 		return err
+	}
+	// With no operations, only the result of the expression can fail, as when its unit
+	// does not convert to the one of output.
+	field := "expression"
+	if len(c.Operations) > 0 {
+		field = "operations"
 	}
 	if err = validate.PathedError(compiler.Check(ctx, w.tx, result, compiler.Config{
 		ChannelService: w.channels,
 		Channel:        output,
 		Calculation:    *c,
-		Unclocked:      unclocked,
-	}), "operations"); err != nil {
+		Clocks:         clocks,
+	}), field); err != nil {
 		return err
 	}
 	c.Reads = result.Deps
-	return nil
+	c.Units = channel.KeepUnits(c.Units, channelsOf(*c))
+	c.Units, err = w.settleUnits(ctx, output, *c)
+	return err
+}
+
+// settleUnits returns the units of c, which writes output. It leaves out the entries
+// that ignore the unit of a channel when c computes the same values without all of
+// them.
+func (w Writer) settleUnits(
+	ctx context.Context,
+	output channel.Channel,
+	c Calculation,
+) ([]channel.UnitUse, error) {
+	ignoring, following := c, c
+	following.Units = channel.FollowUnits(c.Units)
+	if len(following.Units) == len(c.Units) {
+		return c.Units, nil
+	}
+	clocks, err := w.svc.Clocks(ctx, w.tx, c.Reads)
+	if err != nil {
+		return nil, err
+	}
+	var mods [2]compiler.Module
+	for i, calc := range [2]Calculation{ignoring, following} {
+		mods[i], err = compiler.CompileIn(ctx, w.tx, compiler.Config{
+			ChannelService: w.channels,
+			Channel:        output,
+			Calculation:    calc,
+			Clocks:         clocks,
+		})
+		switch {
+		case refusesCalculation(err):
+			return c.Units, nil
+		case err != nil:
+			return nil, err
+		}
+	}
+	if !mods[0].SameCode(mods[1]) {
+		return c.Units, nil
+	}
+	return following.Units, nil
 }
 
 // rewrite compiles c, which a heal of a channel path or EditText rewrote in the
 // transaction of w, as a save does, stores it with the reads that the compile finds,
-// and sends it as a create. When the expression of c does not analyze, c keeps its
-// reads, and only the cycle check runs. Any other failure refuses the write with an
-// error that names no channel, since the subject of the request may not see the
+// sends it as a create, and returns it. When the expression of c does not analyze, c
+// keeps its reads, and only the cycle check runs. Any other failure refuses the write
+// with an error that names no channel, since the subject of the request may not see the
 // channels of c.
-func (w Writer) rewrite(ctx context.Context, c Calculation) error {
-	var output channel.Channel
-	if err := w.channels.NewRetrieve().
-		Where(channel.MatchKeys(c.Output)).
-		Entry(&output).
-		Exec(ctx, w.tx); err != nil {
-		return err
+func (w Writer) rewrite(ctx context.Context, c Calculation) (Calculation, error) {
+	output, err := w.svc.output(ctx, w.tx, c)
+	if err != nil {
+		return Calculation{}, err
 	}
 	if err := w.recompile(ctx, output, &c); err != nil {
-		return unnamed(err)
+		return Calculation{}, unnamed(err)
 	}
 	if err := w.table.NewCreate().Entry(&c).Exec(ctx, w.tx); err != nil {
-		return err
+		return Calculation{}, err
 	}
 	w.svc.moveStamps(w.tx, c.Key)
 	w.attach(c, NewCreateAction(CreatePayload{Calculation: c}))
 	w.svc.announceKey(w.tx, w.channelWriter(), c, true)
-	return nil
+	return c, nil
 }
 
 // recompile compiles c, which writes output, for rewrite.
@@ -442,12 +494,13 @@ func (w Writer) recompile(
 		output,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Units,
 		c.Reads...,
 	)
 	_, unanalyzed := errors.AsType[*diagnostics.Diagnostics](err)
 	switch {
 	case unanalyzed:
-		reads := slices.Concat(c.Reads, resets(c.Operations))
+		reads := slices.Concat(c.Reads, Resets(c.Operations))
 		return w.checkCycle(ctx, analyzer, output, reads)
 	case err != nil:
 		return validate.PathedError(err, "expression")
@@ -474,16 +527,21 @@ var (
 // unnamed returns err, an error of recompile, as an error that names no channel. An
 // error that names none, such as one of storage or of the context, passes unchanged.
 func unnamed(err error) error {
-	_, diagnosed := errors.AsType[*diagnostics.Diagnostics](err)
 	switch {
 	case errors.Is(err, errCycle):
 		return errRewriteCycle
-	case diagnosed,
-		errors.Is(err, validate.ErrValidation),
-		errors.Is(err, query.ErrNotFound):
+	case refusesCalculation(err):
 		return errRewriteCompile
 	}
 	return err
+}
+
+// refusesCalculation reports whether err says that a calculation does not compile. It
+// is false for an error of storage or of the context.
+func refusesCalculation(err error) bool {
+	_, diagnosed := errors.AsType[*diagnostics.Diagnostics](err)
+	return diagnosed || errors.Is(err, validate.ErrValidation) ||
+		errors.Is(err, query.ErrNotFound)
 }
 
 // checkCycle returns the error of cycleError when a calculation among the channels with
@@ -494,43 +552,36 @@ func (w Writer) checkCycle(
 	output channel.Channel,
 	deps channel.Keys,
 ) error {
-	type step struct {
-		key  channel.Key
-		path channel.Keys
-	}
-	queue := make([]step, 0, len(deps))
-	for _, d := range deps {
-		queue = append(queue, step{key: d, path: channel.Keys{output.Key(), d}})
-	}
-	visited := set.New[channel.Key]()
-	for len(queue) > 0 {
-		s := queue[0]
-		queue = queue[1:]
-		if s.key == output.Key() {
-			return w.cycleError(ctx, s.path)
+	// readers holds the calculation that first reads each channel.
+	readers := make(map[channel.Key]channel.Key)
+	read := func(reader channel.Key, keys channel.Keys) {
+		for _, k := range keys {
+			if _, ok := readers[k]; !ok {
+				readers[k] = reader
+			}
 		}
-		if visited.Contains(s.key) {
-			continue
+	}
+	read(output.Key(), deps)
+	for r, err := range w.svc.walk(ctx, w.tx, analyzer, deps) {
+		if _, cycle := readers[output.Key()]; cycle {
+			break
 		}
-		visited.Add(s.key)
-		calcs, err := w.svc.Outputs(ctx, w.tx, s.key)
 		if err != nil {
 			return err
 		}
-		for _, c := range calcs {
-			reads, err := calculationReads(ctx, analyzer, c, true)
-			if err != nil {
-				return err
-			}
-			for _, r := range reads {
-				queue = append(
-					queue,
-					step{key: r, path: append(slices.Clone(s.path), r)},
-				)
-			}
-		}
+		read(r.Output, r.reads)
 	}
-	return nil
+	reader, cycle := readers[output.Key()]
+	if !cycle {
+		return nil
+	}
+	path := channel.Keys{output.Key()}
+	for ; reader != output.Key(); reader = readers[reader] {
+		path = append(path, reader)
+	}
+	path = append(path, output.Key())
+	slices.Reverse(path)
+	return w.cycleError(ctx, path)
 }
 
 // cycleError returns an error wrapping validate.ErrValidation that names the channels
@@ -573,19 +624,24 @@ func (w Writer) cycleError(ctx context.Context, path channel.Keys) error {
 // allowed, the analyzer names only a channel that a subject with allowed sees, and
 // otherwise none that the expression does not.
 func (w Writer) newAnalyzer() *compiler.Analyzer {
-	symbols := resolver.New(w.channels, w.tx)
+	symbols := resolver.ByReader(w.channels, w.tx)
 	if w.allowed == nil {
 		return w.svc.newAnalyzer(w.tx, symbols, nil)
 	}
-	symbols = suggesting{
-		SymbolResolver: symbols,
-		search: resolver.NewSubject(w.channels, w.tx, func(
-			context.Context,
-		) (func(resource.ID) bool, error) {
-			return w.allowed, nil
-		}),
+	suggest := func(
+		reader *project.Key,
+		units ...channel.UnitUse,
+	) arc.SymbolResolver {
+		return suggesting{
+			SymbolResolver: symbols(reader, units...),
+			search: resolver.NewSubject(w.channels, w.tx, reader, func(
+				context.Context,
+			) (func(resource.ID) bool, error) {
+				return w.allowed, nil
+			}),
+		}
 	}
-	return w.svc.newAnalyzer(w.tx, symbols, nil).WithAllowed(w.allowed)
+	return w.svc.newAnalyzer(w.tx, suggest, nil).WithAllowed(w.allowed)
 }
 
 // suggesting resolves as its SymbolResolver does and searches as search does, so a "did
@@ -623,6 +679,7 @@ func (w Writer) SetReads(
 		return err
 	}
 	w.attach(next, NewSetAction(SetPayload{Path: []string{"reads"}, Value: reads}))
+	w.svc.recomputed.Add(w.tx, next.Output)
 	return nil
 }
 
@@ -645,6 +702,7 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	w.svc.moveStamps(w.tx, keys...)
 	for _, c := range deleted {
 		w.svc.announce(w.tx, w.channelWriter(), c, false)
+		w.svc.recomputed.Add(w.tx, c.Output)
 	}
 	return nil
 }

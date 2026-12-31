@@ -9,7 +9,7 @@
 
 // @vitest-environment node
 
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import { experimental_AstroContainer } from "astro/container";
 import { JSDOM } from "jsdom";
 import { describe, expect, it, vi } from "vitest";
 
@@ -29,7 +29,7 @@ interface Rendered {
 }
 
 const render = async (props: Record<string, unknown> = {}): Promise<Rendered> => {
-  const container = await AstroContainer.create();
+  const container = await experimental_AstroContainer.create();
   const html = await container.renderToString(CdnPicture, {
     props: { src: SRC, alt: "Hero", sizes: "100vw", ...props },
   });
@@ -97,6 +97,15 @@ describe("CdnPicture", () => {
       ]);
       expect(new Set(hrefs(sources[0].srcset))).toEqual(new Set([DARK]));
       expect(new Set(hrefs(img.srcset))).toEqual(new Set([SRC]));
+    });
+
+    it("should ship only the dark version on a dark site", async () => {
+      vi.stubEnv("COLOR_SCHEME", "dark");
+      stubImageSize(1600, 900);
+      const { sources, img } = await render({ dark: DARK });
+      vi.unstubAllEnvs();
+      expect(sources.map((s) => [s.media, s.type])).toEqual([["", "image/avif"]]);
+      expect(new Set(hrefs(img.srcset))).toEqual(new Set([DARK]));
     });
 
     it("should offer no dark sources without a dark version", async () => {

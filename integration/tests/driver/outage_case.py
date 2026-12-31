@@ -16,16 +16,16 @@ through a stall.
 
 import dataclasses
 import re
-import socket
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
 import numpy as np
+from examples.modbus import ModbusSim
 
 import synnax as sy
-from framework import cores, drivers, wait
+from framework import cores, drivers, resources, wait
 from framework.proxy import SeverableProxy
 from framework.test_case import TestCase
 from framework.utils import hold
@@ -35,6 +35,9 @@ _START_TIMEOUT = 60 * sy.TimeSpan.SECOND
 # the ping goes unanswered for the timeout. These are the Driver defaults.
 KEEPALIVE_TIME = 10 * sy.TimeSpan.SECOND
 KEEPALIVE_TIMEOUT = 20 * sy.TimeSpan.SECOND
+_LOST_SPOOLED = re.compile(
+    rb"^.*(?:Dropped spooled frames|Set aside \d+ spool segments)\. .*$", re.MULTILINE
+)
 # Covers the time to fail the writes of a dropped connection.
 GAP_MARGIN = 5 * sy.TimeSpan.SECOND
 
@@ -80,12 +83,6 @@ class Outage:
     start: sy.Timestamp
     cut: sy.Timestamp
     end: sy.Timestamp
-
-
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("localhost", 0))
-        return int(s.getsockname()[1])
 
 
 def at_start(at: sy.Timestamp, outage: Outage, spacing: sy.TimeSpan) -> bool:
@@ -165,7 +162,11 @@ def check_gap(
     return length
 
 
-def eventually(check: Callable[[], None], timeout: sy.TimeSpan) -> None:
+def eventually(
+    check: Callable[[], None],
+    timeout: sy.TimeSpan,
+    interval: sy.CrudeTimeSpan = 1 * sy.TimeSpan.SECOND,
+) -> None:
     """Runs check until it passes, as the Driver delivers the outage data to the Core.
 
     :raises AssertionError: The last failure of check, if it does not pass within
@@ -182,7 +183,7 @@ def eventually(check: Callable[[], None], timeout: sy.TimeSpan) -> None:
             return None
         return True
 
-    if sy.poll(passed, timeout=timeout, interval=1) is None:
+    if sy.poll(passed, timeout=timeout, interval=interval) is None:
         assert last is not None
         raise last
 
@@ -192,6 +193,11 @@ def dropped(status: sy.task.Status | None) -> int:
     if status is None or status.message != "Dropped frames":
         return 0
     return sum(int(n) for n in re.findall(r"Dropped (\d+) frame", status.description))
+
+
+def lost_spooled(log: bytes) -> list[str]:
+    """Returns the lines of a Driver log that report spooled frames as lost."""
+    return [line.decode(errors="replace") for line in _LOST_SPOOLED.findall(log)]
 
 
 def hold_outage(
@@ -244,33 +250,28 @@ class OutageCase(TestCase):
         """Returns the Driver binary that setup starts."""
         return self.options.driver_binary
 
+    def samples_dir(self) -> Path | None:
+        """Returns the folder that takes the samples of the Core, or None for its data
+        directory. Setup calls it once, before it starts the Core."""
+        return None
+
     def prepare_link(self, proxy: SeverableProxy) -> None:
         """Runs before the Driver first dials the Core through proxy."""
 
     def setup(self) -> None:
+        self.set_manual_timeout(300)
         core_binary = self.options.core_binary
         driver_binary = self.first_driver()
         if core_binary is None or driver_binary is None:
             self.skip("needs --core-binary and --driver-binary")
-        connection = dataclasses.replace(
-            self.synnax_connection,
-            server_address="localhost",
-            port=_free_port(),
-            secure=False,
-            ca_cert=None,
-        )
-        self._core = cores.Process(
+        self._core = cores.start_isolated(
             binary=core_binary,
-            core=cores.Core(
-                connection=connection, log_path=self.results_dir / "core.log"
-            ),
-            persisted=True,
-            driver_disabled=True,
+            login=self.synnax_connection,
+            log_path=self.results_dir / "core.log",
+            samples=self.samples_dir(),
         )
-        self._core.wait_ready()
-        self._proxy = SeverableProxy(
-            target_host="localhost", target_port=connection.port
-        )
+        connection = self._core.core.connection
+        self._proxy = SeverableProxy(target_port=connection.port)
         self.prepare_link(self._proxy)
         self._driver = drivers.Process(
             binary=driver_binary,
@@ -325,6 +326,21 @@ class OutageCase(TestCase):
         self.log("The Driver reconnected")
         return outage
 
+    def check_spool_delivered(self) -> None:
+        """Stops the Driver, then checks that it exited cleanly and reported no spooled
+        frame as lost since its last restart. The Driver reports the result of a drain
+        before a clean exit, but after the spool is empty. Call it once the Core has the
+        samples of the spool."""
+        assert self._driver is not None
+        code = self._driver.stop()
+        if code is None:
+            self.fail("The Driver did not stop in time")
+        if code != 0:
+            self.fail(f"The Driver exited with code {code}")
+        lines = lost_spooled(self._driver.log())
+        if lines:
+            self.fail(f"The Driver reported spooled frames as lost: {lines[-1]}")
+
     def teardown(self) -> None:
         try:
             if self._driver is not None:
@@ -336,5 +352,28 @@ class OutageCase(TestCase):
             if self._core is not None:
                 with self._try_to("stop the Core"):
                     cores.stop([self._core])
+        finally:
+            super().teardown()
+
+
+class ModbusOutageCase(OutageCase):
+    """An OutageCase that also runs the Modbus simulator, started after the Core."""
+
+    _sim: ModbusSim | None = None
+
+    @classmethod
+    def resources(cls) -> frozenset[str]:
+        return super().resources() | {resources.simulator(ModbusSim.device_name)}
+
+    def setup(self) -> None:
+        super().setup()
+        self._sim = ModbusSim()
+        self._sim.start()
+
+    def teardown(self) -> None:
+        try:
+            if self._sim is not None:
+                with self._try_to("stop the Modbus simulator"):
+                    self._sim.stop()
         finally:
             super().teardown()

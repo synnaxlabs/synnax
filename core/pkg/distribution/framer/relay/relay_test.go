@@ -57,7 +57,7 @@ var _ = Describe("Relay", func() {
 				s = DeferClose(sF(ctx))
 			})
 			Specify(fmt.Sprintf("Scenario: %v - Happy Path", i), func(ctx SpecContext) {
-				keys := channel.KeysFromChannels(s.channels)
+				keys := testutil.ChannelKeys(s.channels)
 				reader := MustSucceed(s.dist.Framer.NewStreamer(relay.StreamerConfig{
 					Keys:        keys,
 					SendOpenAck: new(true),
@@ -140,10 +140,9 @@ var _ = Describe("Relay", func() {
 		It("Should fail the streamers when Run returns", func(ctx SpecContext) {
 			n := testutil.OpenNode(GinkgoT().Context())
 			stored := MustSucceed(n.CreateChannels(ctx, []channel.Channel{{
-				Name:        "run_stored",
-				Virtual:     true,
-				Leaseholder: node.KeyBootstrapper,
-				DataType:    telem.Float32T,
+				Name:     "run_stored",
+				Virtual:  true,
+				DataType: telem.Float32T,
 			}}))[0]
 			Expect(stored.Key().Free()).To(BeFalse())
 			sCtx, res := flow(ctx, n.Framer.NewStreamer, channel.Keys{stored.Key()})
@@ -154,10 +153,6 @@ var _ = Describe("Relay", func() {
 		})
 
 		freeKey := channel.NewKey(node.KeyFree, 1)
-		openRelay := func(cfg relay.Config) *relay.Relay {
-			GinkgoHelper()
-			return MustSucceed(relay.Open(cfg))
-		}
 		relayFlow := func(
 			ctx context.Context,
 			r *relay.Relay,
@@ -252,6 +247,35 @@ var _ = Describe("Relay", func() {
 			Expect(sCtx.Wait()).To(MatchError(ContainSubstring("relay stopped")))
 		})
 
+		It("Should end each streamer that connects as Run returns", func(
+			ctx SpecContext,
+		) {
+			for round := range 150 {
+				r := openRelay(relay.Config{
+					Writes: confluence.NewStream[relay.Response](1),
+				})
+				runCtx, end := context.WithCancel(ctx)
+				defer end()
+				stop := StartRun(func(context.Context) error { return r.Run(runCtx) })
+				streamers := make([]signal.Context, 96)
+				for i := range streamers {
+					reader := MustSucceed(r.NewStreamer(relay.StreamerConfig{}))
+					confluencetestutil.Attach(reader, 1)
+					sCtx, cancel := signal.WithCancel(ctx)
+					defer cancel()
+					streamers[i] = sCtx
+					if i == round%len(streamers) {
+						end()
+					}
+					reader.Flow(sCtx)
+				}
+				stop()
+				for _, sCtx := range streamers {
+					Expect(sCtx.Wait()).To(MatchError(ContainSubstring("relay")))
+				}
+			}
+		}, SpecTimeout(20*time.Second))
+
 		It("Should stop a streamer whose context ends before Run starts", func(
 			ctx SpecContext,
 		) {
@@ -263,27 +287,6 @@ var _ = Describe("Relay", func() {
 			cancel()
 			Expect(sCtx.Wait()).To(MatchError(context.Canceled))
 		})
-
-		It(
-			"Should stop a streamer whose context ends before Run with full demands",
-			func(
-				ctx SpecContext,
-			) {
-				r := openRelay(relay.Config{
-					Writes:           confluence.NewStream[relay.Response](1),
-					DemandBufferSize: 2,
-				})
-				streamerCtx, cancel := context.WithCancel(ctx)
-				sCtx, _ := relayFlow(streamerCtx, r)
-				relayFlow(ctx, r)
-				DeferCleanup(func() { Expect(r.Close()).To(Succeed()) })
-				Consistently(sCtx.Stopped(), 50*time.Millisecond).ShouldNot(BeClosed())
-				cancel()
-				errs := make(chan error, 1)
-				go func() { errs <- sCtx.Wait() }()
-				Eventually(errs).Should(Receive(MatchError(context.Canceled)))
-			},
-		)
 
 		It("Should start a streamer opened before Run once Run starts", func(
 			ctx SpecContext,
@@ -301,17 +304,12 @@ var _ = Describe("Relay", func() {
 				To(Equal(telem.NewSeriesV[int64](7).Data))
 		})
 
-		It("Should return when its context ends while the taps hold full buffers", func(
+		It("Should return when its context ends while writes wait", func(
 			ctx SpecContext,
 		) {
-			// The delta stops reading before the free-write tap stops, so each run
-			// has a chance to leave the tap sending into a full buffer.
 			for range 20 {
 				freeWrites := confluence.NewStream[relay.Response](100)
-				r := MustSucceed(relay.Open(relay.Config{
-					Writes:             freeWrites,
-					ResponseBufferSize: 1,
-				}))
+				r := openRelay(relay.Config{Writes: freeWrites})
 				stop := StartRun(r.Run)
 				_, res := relayFlow(ctx, r)
 				Eventually(res.Outlet()).Should(Receive())
@@ -323,24 +321,115 @@ var _ = Describe("Relay", func() {
 		})
 	})
 
+	Describe("Changes between frames", func() {
+		var (
+			first  = channel.NewKey(node.KeyFree, 1)
+			second = channel.NewKey(node.KeyFree, 2)
+			third  = channel.NewKey(node.KeyFree, 3)
+		)
+		open := func(r *relay.Relay, key channel.Key) (
+			confluence.Inlet[relay.Request],
+			confluence.Outlet[relay.Response],
+			signal.Context,
+		) {
+			GinkgoHelper()
+			s := MustSucceed(r.NewStreamer(relay.StreamerConfig{
+				Keys:        channel.Keys{key},
+				SendOpenAck: new(true),
+			}))
+			sCtx, cancel := signal.Isolated()
+			req, res := confluencetestutil.Attach(s, 10)
+			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			DeferCleanup(func() {
+				req.Close()
+				cancel()
+				confluence.Drain(res)
+			})
+			Eventually(res.Outlet()).Should(Receive())
+			return req, res, sCtx
+		}
+		write := func(writes *confluence.Stream[relay.Response], key channel.Key) {
+			writes.Inlet() <- relay.Response{
+				Frame: frame.NewUnary(key, telem.NewSeriesV[int64](1)),
+			}
+		}
+		expect := func(res confluence.Outlet[relay.Response], key channel.Key) {
+			GinkgoHelper()
+			var got relay.Response
+			Eventually(res.Outlet()).Should(Receive(&got))
+			Expect(got.Frame.KeysSlice()).To(Equal([]channel.Key{key}))
+		}
+
+		It("Should send the channels of a streamer that opens or changes its keys "+
+			"after other frames", func() {
+			writes := confluence.NewStream[relay.Response](1)
+			r := openRelay(relay.Config{Writes: writes})
+			StartRun(r.Run)
+			req, early, _ := open(r, first)
+			write(writes, first)
+			expect(early, first)
+			_, late, _ := open(r, second)
+			write(writes, second)
+			expect(late, second)
+			req.Inlet() <- relay.Request{Keys: channel.Keys{third}, AckRequested: true}
+			Eventually(early.Outlet()).Should(Receive(HaveField("Ack", BeTrue())))
+			write(writes, third)
+			expect(early, third)
+		})
+
+		It("Should buffer no frames for a streamer that ended", func() {
+			ins, logs := alamostestutil.ObservedInstrumentation(zapcore.WarnLevel)
+			writes := confluence.NewStream[relay.Response](1)
+			r := openRelay(relay.Config{
+				Instrumentation:    ins,
+				Writes:             writes,
+				StreamerBufferSize: 1,
+			})
+			StartRun(r.Run)
+			req, ended, sCtx := open(r, first)
+			_, live, _ := open(r, first)
+			req.Close()
+			Expect(sCtx.Wait()).To(Succeed())
+			Eventually(ended.Outlet()).Should(BeClosed())
+			for range 3 {
+				write(writes, first)
+				expect(live, first)
+			}
+			Expect(logs.FilterMessageSnippet("dropping frames").Len()).To(BeZero())
+		})
+
+		It("Should drop the streamers at a panic, and then go on", func() {
+			writes := confluence.NewStream[relay.Response](1)
+			r := openRelay(relay.Config{
+				Writes:          writes,
+				RestartInterval: telem.Millisecond,
+			})
+			StartRun(r.Run)
+			_, _, sCtx := open(r, first)
+			// The relay panics in the middle of the frame, since a series with no data
+			// type has no length.
+			writes.Inlet() <- relay.Response{Frame: frame.NewUnary(
+				first,
+				telem.Series{Data: []byte{1}, Clock: uint32(first)},
+			)}
+			Expect(sCtx.Wait()).
+				To(MatchError(ContainSubstring("relay dropped the streamer")))
+			_, res, _ := open(r, first)
+			write(writes, first)
+			expect(res, first)
+		})
+	})
+
 	Describe("Time Range Stamping", func() {
 		It(
-			"Should deliver series stamped with the index's time range",
+			"Should deliver series stamped with the time range of their stamps",
 			func(ctx SpecContext) {
 				node := testutil.NewNode(ctx)
-				idx := channel.Channel{
-					Name:     "stamp_time",
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				}
-				idx = MustSucceed(node.CreateChannels(ctx, []channel.Channel{idx}))[0]
-				data := channel.Channel{
-					Name:       "stamp_data",
-					DataType:   telem.Float32T,
-					LocalIndex: idx.LocalKey,
-				}
-				data = MustSucceed(node.CreateChannels(ctx, []channel.Channel{data}))[0]
-				keys := channel.KeysFromChannels([]channel.Channel{idx, data})
+				data := MustSucceed(node.CreateChannels(ctx, []channel.Channel{{
+					Name:     "stamp_data",
+					DataType: telem.Float32T,
+				}}))[0].Key()
+				keys := channel.Keys{data}
 
 				reader := MustSucceed(node.Framer.NewStreamer(relay.StreamerConfig{
 					Keys:        keys,
@@ -360,7 +449,7 @@ var _ = Describe("Relay", func() {
 					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(
-					keys,
+					channel.Keys{w.Clocks()[data], data},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(10, 11, 12),
 						telem.NewSeriesV[float32](1, 2, 3),
@@ -383,7 +472,7 @@ var _ = Describe("Relay", func() {
 		It("Should not delay other streamers", func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
 			channels := MustSucceed(node.CreateChannels(ctx, newChannelSet()))
-			keys := channel.KeysFromChannels(channels)
+			keys := testutil.ChannelKeys(channels)
 			openStreamer := func() confluence.Outlet[relay.Response] {
 				GinkgoHelper()
 				reader := MustSucceed(node.Framer.NewStreamer(relay.StreamerConfig{
@@ -439,7 +528,7 @@ var _ = Describe("Relay", func() {
 			func(ctx SpecContext) {
 				node := testutil.NewNode(ctx)
 				channels := MustSucceed(node.CreateChannels(ctx, newChannelSet()))
-				keys := channel.KeysFromChannels(channels)
+				keys := testutil.ChannelKeys(channels)
 				quietKey, busyKeys := keys[0], keys[1:]
 				busyFrames := 3 * relay.DefaultConfig.StreamerBufferSize
 				openStreamer := func(
@@ -519,11 +608,11 @@ var _ = Describe("Relay", func() {
 			func(ctx SpecContext) {
 				ins, logs := alamostestutil.ObservedInstrumentation(zapcore.WarnLevel)
 				writes := confluence.NewStream[relay.Response](10)
-				r := MustSucceed(relay.Open(relay.Config{
+				r := openRelay(relay.Config{
 					Instrumentation:    ins,
 					Writes:             writes,
 					StreamerBufferSize: 4,
-				}))
+				})
 				StartRun(r.Run)
 				key := channel.NewKey(node.KeyFree, 1)
 				openStreamer := func(buffer int) confluence.Outlet[relay.Response] {
@@ -545,8 +634,8 @@ var _ = Describe("Relay", func() {
 				}
 				stalled := openStreamer(0)
 				live := openStreamer(10)
-				// The delta serves streamers in connection order, so a frame on live
-				// means the delta is done with stalled.
+				// The relay serves streamers in connection order, so a frame on live
+				// means the relay is done with stalled.
 				send := func(n int) {
 					GinkgoHelper()
 					for v := range int64(n) {
@@ -584,10 +673,10 @@ var _ = Describe("Relay", func() {
 			"Should send one missed marker per drop episode after the buffered frames",
 			func(ctx SpecContext) {
 				freeWrites := confluence.NewStream[relay.Response](10)
-				r := MustSucceed(relay.Open(relay.Config{
+				r := openRelay(relay.Config{
 					Writes:             freeWrites,
 					StreamerBufferSize: 4,
-				}))
+				})
 				StartRun(r.Run)
 				key := channel.NewKey(node.KeyFree, 1)
 				openStreamer := func(
@@ -705,10 +794,10 @@ var _ = Describe("Relay", func() {
 			"Should send the time range of each channel's dropped samples",
 			func(ctx SpecContext) {
 				freeWrites := confluence.NewStream[relay.Response](10)
-				r := MustSucceed(relay.Open(relay.Config{
+				r := openRelay(relay.Config{
 					Writes:             freeWrites,
 					StreamerBufferSize: 4,
-				}))
+				})
 				StartRun(r.Run)
 				var (
 					ranged   = channel.NewKey(node.KeyFree, 1)
@@ -737,7 +826,8 @@ var _ = Describe("Relay", func() {
 					return res
 				}
 				stalled := open(channel.Keys{ranged, unranged}, 0)
-				live := open(channel.Keys{ranged}, 10)
+				// live keeps other in the frames of the relay, so stalled drops it too.
+				live := open(channel.Keys{ranged, other}, 10)
 				series := func(start int64, hasRange bool) telem.Series {
 					s := telem.NewSeriesV(start)
 					if hasRange {
@@ -797,10 +887,10 @@ var _ = Describe("Relay", func() {
 			"Should never send a missed marker before a frame buffered before its drop",
 			func(ctx SpecContext) {
 				freeWrites := confluence.NewStream[relay.Response](1000)
-				r := MustSucceed(relay.Open(relay.Config{
+				r := openRelay(relay.Config{
 					Writes:             freeWrites,
 					StreamerBufferSize: 1,
-				}))
+				})
 				StartRun(r.Run)
 				key := channel.NewKey(node.KeyFree, 1)
 				reader := MustSucceed(r.NewStreamer(relay.StreamerConfig{
@@ -905,10 +995,10 @@ var _ = Describe("Relay", func() {
 			// responses, so each run has a chance to drop the marker.
 			for range 30 {
 				freeWrites := confluence.NewStream[relay.Response](10)
-				r := MustSucceed(relay.Open(relay.Config{
+				r := openRelay(relay.Config{
 					Writes:             freeWrites,
 					StreamerBufferSize: 1,
-				}))
+				})
 				stop := StartRun(r.Run)
 				_, live := open(r, 10, false)
 				sCtx, stalled := open(r, 0, true)
@@ -934,10 +1024,10 @@ var _ = Describe("Relay", func() {
 			"Should fail a stalled streamer that asked for missed markers when Run returns",
 			func(ctx SpecContext) {
 				freeWrites := confluence.NewStream[relay.Response](10)
-				r := MustSucceed(relay.Open(relay.Config{
+				r := openRelay(relay.Config{
 					Writes:             freeWrites,
 					StreamerBufferSize: 4,
-				}))
+				})
 				stop := StartRun(r.Run)
 				key := channel.NewKey(node.KeyFree, 1)
 				reader := MustSucceed(r.NewStreamer(relay.StreamerConfig{
@@ -973,7 +1063,7 @@ var _ = Describe("Relay", func() {
 				channels := newChannelSet()
 				node := testutil.NewNode(ctx)
 				channels = MustSucceed(node.CreateChannels(ctx, channels))
-				keys := channel.KeysFromChannels(channels)
+				keys := testutil.ChannelKeys(channels)
 
 				reader := MustSucceed(node.Framer.NewStreamer(relay.StreamerConfig{
 					Keys:          keys,
@@ -1019,7 +1109,7 @@ var _ = Describe("Relay", func() {
 			channels := newChannelSet()
 			node := testutil.NewNode(ctx)
 			channels = MustSucceed(node.CreateChannels(ctx, channels))
-			keys := channel.KeysFromChannels(channels)
+			keys := testutil.ChannelKeys(channels)
 
 			reader := MustSucceed(node.Framer.NewStreamer(relay.StreamerConfig{
 				Keys:          keys,
@@ -1066,7 +1156,7 @@ var _ = Describe("Relay", func() {
 				channels := newChannelSet()
 				node := testutil.NewNode(ctx)
 				channels = MustSucceed(node.CreateChannels(ctx, channels))
-				keys := channel.KeysFromChannels(channels)
+				keys := testutil.ChannelKeys(channels)
 
 				reader := MustSucceed(node.Framer.NewStreamer(relay.StreamerConfig{
 					Keys:          keys,
@@ -1109,12 +1199,12 @@ var _ = Describe("Relay", func() {
 				channels := newChannelSet()
 				svc := testutil.NewNode(ctx)
 				for i, ch := range channels {
-					ch.Leaseholder = node.KeyFree
+					ch.RawKey = channel.FreeKey
 					ch.Virtual = true
 					channels[i] = ch
 				}
 				channels = MustSucceed(svc.CreateChannels(ctx, channels))
-				keys := channel.KeysFromChannels(channels)
+				keys := testutil.ChannelKeys(channels)
 
 				reader := MustSucceed(svc.Framer.NewStreamer(relay.StreamerConfig{
 					Keys:          keys,
@@ -1158,11 +1248,9 @@ var _ = Describe("Relay", func() {
 		)
 	})
 	// These tests cover the SendOpenAck happens-before guarantee: once a caller sees
-	// the open ack, a subsequent write must be observable on the streamer. The relay
-	// implements this by waiting for the tapper to install the streamer's keys into the
-	// storage tap before sending the ack. The cases below also exercise the edge cases
-	// that could deadlock the synchronous wait — empty initial keys, non-free leases,
-	// context cancellation mid-wait, and concurrent streamers.
+	// the open ack, a subsequent write must be observable on the streamer. The cases
+	// below also cover empty initial keys, non-free leases, a context that ends before
+	// the ack, and concurrent streamers.
 	Describe("SendOpenAck", Ordered, func() {
 		var svc testutil.Node
 		BeforeAll(func(ctx SpecContext) {
@@ -1173,31 +1261,31 @@ var _ = Describe("Relay", func() {
 		newChannels := func(
 			ctx context.Context,
 			n int,
-			leaseholder node.Key,
+			key channel.Key,
 		) []channel.Channel {
 			GinkgoHelper()
 			chs := make([]channel.Channel, n)
 			ts := time.Now().UnixNano()
 			for i := range chs {
 				chs[i] = channel.Channel{
-					Name:        fmt.Sprintf("ch_%d_%d", ts, i),
-					Virtual:     true,
-					DataType:    telem.Int64T,
-					Leaseholder: leaseholder,
+					Name:     fmt.Sprintf("ch_%d_%d", ts, i),
+					Virtual:  true,
+					DataType: telem.Int64T,
+					RawKey:   key,
 				}
 			}
 			return MustSucceed(svc.CreateChannels(ctx, chs))
 		}
 		newFreeChannels := func(ctx context.Context, n int) []channel.Channel {
 			GinkgoHelper()
-			return newChannels(ctx, n, node.KeyFree)
+			return newChannels(ctx, n, channel.FreeKey)
 		}
 
 		It(
 			"Should deliver a write issued immediately after the open ack on a free channel",
 			func(ctx SpecContext) {
 				chs := newFreeChannels(ctx, 1)
-				keys := channel.KeysFromChannels(chs)
+				keys := testutil.ChannelKeys(chs)
 
 				reader := MustSucceed(svc.Framer.NewStreamer(relay.StreamerConfig{
 					Keys:        keys,
@@ -1253,11 +1341,8 @@ var _ = Describe("Relay", func() {
 		It(
 			"Should deliver the open ack when the streamer subscribes only to stored channels",
 			func(ctx SpecContext) {
-				// Channels with no explicit leaseholder are assigned to the host node
-				// and are served by the storage tap. This exercises the ack path for a
-				// demand whose keys are all stored.
 				chs := MustSucceed(svc.CreateChannels(ctx, newChannelSet()))
-				keys := channel.KeysFromChannels(chs)
+				keys := testutil.ChannelKeys(chs)
 
 				reader := MustSucceed(svc.Framer.NewStreamer(relay.StreamerConfig{
 					Keys:        keys,
@@ -1281,7 +1366,7 @@ var _ = Describe("Relay", func() {
 			"Should not leak when the streamer's context is canceled before the open ack is delivered",
 			func(ctx SpecContext) {
 				chs := newFreeChannels(ctx, 1)
-				keys := channel.KeysFromChannels(chs)
+				keys := testutil.ChannelKeys(chs)
 
 				reader := MustSucceed(svc.Framer.NewStreamer(relay.StreamerConfig{
 					Keys:        keys,
@@ -1302,7 +1387,7 @@ var _ = Describe("Relay", func() {
 			func(ctx SpecContext) {
 				chs := newFreeChannels(ctx, 1)
 				reader := MustSucceed(svc.Framer.NewStreamer(relay.StreamerConfig{
-					Keys:        channel.KeysFromChannels(chs),
+					Keys:        testutil.ChannelKeys(chs),
 					SendOpenAck: new(true),
 				}))
 				sCtx, cancel := signal.Isolated()
@@ -1318,7 +1403,7 @@ var _ = Describe("Relay", func() {
 			"Should serve concurrent streamers on overlapping free channels without deadlocking",
 			func(ctx SpecContext) {
 				chs := newFreeChannels(ctx, 2)
-				keys := channel.KeysFromChannels(chs)
+				keys := testutil.ChannelKeys(chs)
 
 				const streamerCount = 4
 				readers := make([]relay.Streamer, streamerCount)
@@ -1371,7 +1456,7 @@ var _ = Describe("Relay", func() {
 			"Should apply a dynamic key update before subsequent writes are dropped",
 			func(ctx SpecContext) {
 				chs := newFreeChannels(ctx, 1)
-				keys := channel.KeysFromChannels(chs)
+				keys := testutil.ChannelKeys(chs)
 
 				reader := MustSucceed(svc.Framer.NewStreamer(relay.StreamerConfig{
 					SendOpenAck: new(true),
@@ -1434,8 +1519,8 @@ var _ = Describe("Relay", func() {
 
 			DescribeTable(
 				"Should deliver a write issued immediately after a key update ack",
-				func(ctx SpecContext, leaseholder node.Key) {
-					keys := channel.KeysFromChannels(newChannels(ctx, 1, leaseholder))
+				func(ctx SpecContext, key channel.Key) {
+					keys := testutil.ChannelKeys(newChannels(ctx, 1, key))
 					req, res := openStreamer()
 					req.Inlet() <- relay.Request{Keys: keys, AckRequested: true}
 					var ack relay.Response
@@ -1457,14 +1542,14 @@ var _ = Describe("Relay", func() {
 					Expect(got.Ack).To(BeFalse())
 					Expect(got.Frame.Count()).To(Equal(1))
 				},
-				Entry("on a free channel", node.KeyFree),
-				Entry("on a channel leased to this node", node.KeyBootstrapper),
+				Entry("on a free channel", channel.FreeKey),
+				Entry("on a channel leased to this node", channel.Key(0)),
 			)
 
 			It(
 				"Should not ack a key update that does not request one",
 				func(ctx SpecContext) {
-					keys := channel.KeysFromChannels(newFreeChannels(ctx, 1))
+					keys := testutil.ChannelKeys(newFreeChannels(ctx, 1))
 					req, res := openStreamer()
 					req.Inlet() <- relay.Request{Keys: keys}
 					Consistently(
@@ -1477,7 +1562,7 @@ var _ = Describe("Relay", func() {
 			It(
 				"Should ack each update that requests one exactly once",
 				func(ctx SpecContext) {
-					keys := channel.KeysFromChannels(newFreeChannels(ctx, 2))
+					keys := testutil.ChannelKeys(newFreeChannels(ctx, 2))
 					req, res := openStreamer()
 					req.Inlet() <- relay.Request{Keys: keys[:1], AckRequested: true}
 					req.Inlet() <- relay.Request{Keys: keys}
@@ -1550,9 +1635,8 @@ var _ = Describe("Relay", func() {
 	})
 	// The relay does not validate streamer keys against storage: the service layer
 	// validates at open time, but a channel can be deleted between that check and the
-	// demand reaching the tapper, and mid-stream key updates are never validated. The
-	// storage tap must drop keys that don't resolve in storage instead of failing
-	// outright, since a failed tap starves every streamer demanding stored channels.
+	// connection of the streamer, and mid-stream key updates are never validated. A key
+	// with no channel must not starve the streamers of the others.
 	Describe("Unknown Keys", Ordered, func() {
 		var svc testutil.Node
 		BeforeAll(func(ctx SpecContext) {
@@ -1578,7 +1662,7 @@ var _ = Describe("Relay", func() {
 			"Should deliver frames for valid keys when the streamer also demands an unknown host-leased key",
 			func(ctx SpecContext) {
 				chs := newUniqueChannels(ctx, 3)
-				keys := channel.KeysFromChannels(chs)
+				keys := testutil.ChannelKeys(chs)
 				unknown := channel.NewKey(node.KeyBootstrapper, 0xFFFFF)
 
 				reader := MustSucceed(svc.Framer.NewStreamer(relay.StreamerConfig{
@@ -1618,11 +1702,10 @@ var _ = Describe("Relay", func() {
 			"Should not starve a concurrent streamer with valid keys when another streamer demands an unknown key",
 			func(ctx SpecContext) {
 				chs := newUniqueChannels(ctx, 2)
-				keys := channel.KeysFromChannels(chs)
+				keys := testutil.ChannelKeys(chs)
 				unknown := channel.NewKey(node.KeyBootstrapper, 0xFFFFE)
 
-				// The streamer with the unknown key opens first, so its demand is the
-				// one that opens the shared storage tap.
+				// The streamer with the unknown key opens first.
 				mixed := MustSucceed(svc.Framer.NewStreamer(relay.StreamerConfig{
 					Keys:        append(channel.Keys{unknown}, keys...),
 					SendOpenAck: new(true),
@@ -1670,7 +1753,7 @@ var _ = Describe("Relay", func() {
 		It(
 			"Should deliver frames for valid keys after a key update adds an unknown key",
 			func(ctx SpecContext) {
-				keys := channel.KeysFromChannels(newUniqueChannels(ctx, 1))
+				keys := testutil.ChannelKeys(newUniqueChannels(ctx, 1))
 				unknown := channel.NewKey(node.KeyBootstrapper, 0xFFFFD)
 
 				reader := MustSucceed(svc.Framer.NewStreamer(relay.StreamerConfig{
@@ -1748,7 +1831,7 @@ func freeScenario(ctx context.Context) scenario {
 	channels := newChannelSet()
 	dist := testutil.OpenNode(GinkgoT().Context())
 	for i, ch := range channels {
-		ch.Leaseholder = node.KeyFree
+		ch.RawKey = channel.FreeKey
 		ch.Virtual = true
 		channels[i] = ch
 	}

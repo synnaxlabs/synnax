@@ -40,7 +40,8 @@ func (n Numeric[F]) For(dt telem.DataType) (f F, ok bool) {
 		return n.U16, true
 	case telem.Uint8T:
 		return n.U8, true
-	case telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT, telem.BooleanT:
+	case telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT, telem.BooleanT,
+		telem.VideoT:
 		fallthrough
 	default:
 		return f, false

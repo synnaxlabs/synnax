@@ -12,7 +12,7 @@
 package v0
 
 import (
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -43,6 +43,15 @@ func (c Calculation) EncodeOrc(w *orc.Writer) error {
 		w.Uint32(uint32(len(c.Reads)))
 		for i := range c.Reads {
 			w.Uint32(uint32(c.Reads[i]))
+		}
+	}
+	w.Bool(c.Units != nil)
+	if c.Units != nil {
+		w.Uint32(uint32(len(c.Units)))
+		for i := range c.Units {
+			if err := c.Units[i].EncodeOrc(w); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -121,6 +130,24 @@ func (c *Calculation) DecodeOrc(r *orc.Reader) error {
 			}
 		}
 	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			c.Units = make([]channel.UnitUse, n)
+			for i := range c.Units {
+				if err = c.Units[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	return nil
 }
 
@@ -192,7 +219,12 @@ func (wv Window) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	w.Int64(int64(wv.Duration))
+	if wv.Duration != nil {
+		w.Bool(true)
+		w.Int64(int64(*wv.Duration))
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -216,11 +248,21 @@ func (wv *Window) DecodeOrc(r *orc.Reader) error {
 		}
 	}
 	{
-		rawV, err := r.Int64()
+		present, err := r.Bool()
 		if err != nil {
 			return err
 		}
-		wv.Duration = telem.TimeSpan(rawV)
+		if present {
+			var hv telem.TimeSpan
+			{
+				rawV, err := r.Int64()
+				if err != nil {
+					return err
+				}
+				hv = telem.TimeSpan(rawV)
+			}
+			wv.Duration = &hv
+		}
 	}
 	return nil
 }

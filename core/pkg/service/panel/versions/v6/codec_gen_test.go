@@ -17,8 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/panel/versions/v6"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
@@ -41,29 +40,29 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v6.Panel{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Name: "test_2",
+				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Handle: "test_2",
+				Name:   "test_3",
 				Root: v6.Node{Variant: v6.LeafNode{
 					Tabs: []v6.Tab{
 						{Variant: v6.ResourceTab{
-							TabBase:  v6.TabBase{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805")},
-							Resource: resource.ID{Type: resource.Type("arc"), Key: "test_8"},
+							TabBase:  v6.TabBase{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")},
+							Resource: resource.ID{Type: resource.Type("arc"), Key: "test_9"},
 						}},
 					},
 				}},
-				Icon:    new(string("test_9")),
-				Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b")}}),
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+				Icon:    new(string("test_10")),
+				Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c")}}),
 				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
 				Owner:   new(user.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 			}),
 			Entry("zero values", v6.Panel{
 				Key:     uuid.Nil(),
+				Handle:  "",
 				Name:    "",
 				Root:    v6.Node{Variant: v6.LeafNode{Tabs: []v6.Tab{}}},
 				Icon:    nil,
 				Color:   nil,
-				Group:   nil,
 				Project: nil,
 				Owner:   nil,
 			}),
@@ -77,19 +76,19 @@ var _ = Describe("Codec", func() {
 
 func BenchmarkEncodeDecodePanel(b *testing.B) {
 	seed := v6.Panel{
-		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Name: "test_2",
+		Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Handle: "test_2",
+		Name:   "test_3",
 		Root: v6.Node{Variant: v6.LeafNode{
 			Tabs: []v6.Tab{
 				{Variant: v6.ResourceTab{
-					TabBase:  v6.TabBase{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805")},
-					Resource: resource.ID{Type: resource.Type("arc"), Key: "test_8"},
+					TabBase:  v6.TabBase{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")},
+					Resource: resource.ID{Type: resource.Type("arc"), Key: "test_9"},
 				}},
 			},
 		}},
-		Icon:    new(string("test_9")),
-		Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b")}}),
-		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+		Icon:    new(string("test_10")),
+		Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c")}}),
 		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
 		Owner:   new(user.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 	}
@@ -111,19 +110,19 @@ func BenchmarkEncodeDecodePanel(b *testing.B) {
 func FuzzDecodePanel(f *testing.F) {
 	{
 		seed := v6.Panel{
-			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Name: "test_2",
+			Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Handle: "test_2",
+			Name:   "test_3",
 			Root: v6.Node{Variant: v6.LeafNode{
 				Tabs: []v6.Tab{
 					{Variant: v6.ResourceTab{
-						TabBase:  v6.TabBase{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805")},
-						Resource: resource.ID{Type: resource.Type("arc"), Key: "test_8"},
+						TabBase:  v6.TabBase{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806")},
+						Resource: resource.ID{Type: resource.Type("arc"), Key: "test_9"},
 					}},
 				},
 			}},
-			Icon:    new(string("test_9")),
-			Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b")}}),
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+			Icon:    new(string("test_10")),
+			Color:   new(color.Ref{Variant: color.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c")}}),
 			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
 			Owner:   new(user.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 		}
@@ -136,11 +135,11 @@ func FuzzDecodePanel(f *testing.F) {
 	{
 		seed := v6.Panel{
 			Key:     uuid.Nil(),
+			Handle:  "",
 			Name:    "",
 			Root:    v6.Node{Variant: v6.LeafNode{Tabs: []v6.Tab{}}},
 			Icon:    nil,
 			Color:   nil,
-			Group:   nil,
 			Project: nil,
 			Owner:   nil,
 		}

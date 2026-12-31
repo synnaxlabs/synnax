@@ -30,19 +30,12 @@ var _ = Describe("Go Filter Plugin", func() {
 		p = filter.New(filter.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(p.Name()).To(Equal("go/filter"))
-		})
-
-		It("Should filter on go domain", func() {
-			Expect(p.Domains()).To(Equal([]string{"go"}))
-		})
-
-		It("Should require go/types and go/query", func() {
-			Expect(p.Requires()).To(Equal([]string{"go/types", "go/query"}))
-		})
-	})
+	DescribePlugin(
+		filter.New(filter.DefaultOptions()),
+		"go/filter",
+		[]string{"go"},
+		[]string{"go/types", "go/query"},
+	)
 
 	Describe("Generate", func() {
 		const thing = `
@@ -594,6 +587,43 @@ var _ = Describe("Go Filter Plugin", func() {
 					ToNotContain("errors.New(", ") order(")
 			},
 		)
+
+		It("Should resume an order of an enum from its member and text", func() {
+			resp := MustGenerate(`
+				import "schemas/x/filter"
+
+				@go output "core/pkg/service/thing"
+
+				Level enum {
+					low  = "low"
+					high = "high"
+				}
+				Thing struct {
+					key   uuid   { @key }
+					level Level  {
+						@index {
+							sorted high low
+							then name
+						}
+					}
+					name  string { @index sorted }
+					@retrieve
+				}
+				Where filter Thing {
+					key
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "request.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"case OrderFieldLevel:",
+					"if r.After.Level == nil {",
+					"if err := r.After.Validate(); err != nil {",
+					`"is required to resume an order by level",`,
+					"return OrderByLevelAfter(\n\t\t\tdir,\n\t\t\t*r.After.Level,\n"+
+						"\t\t\t*r.After.Name,\n\t\t\tr.After.Key,\n\t\t), nil",
+				)
+		})
 
 		It("Should keep the decode doc for a request with no orders", func() {
 			resp := MustGenerate(thing+`

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -28,7 +29,8 @@ import (
 )
 
 // openAuthBench opens a session service over a new database with a user whose password
-// is "secret" and username is "bench", and returns the service and the user's API key.
+// is "synnax-password" and username is "bench", and returns the service and the user's
+// API key.
 func openAuthBench(b *testing.B) (*auth.Service, string) {
 	b.Helper()
 	msgpack.RegisterUUID()
@@ -54,6 +56,7 @@ func openAuthBench(b *testing.B) (*auth.Service, string) {
 	}
 	closers = append(closers, users.Close)
 	pw, err := password.OpenService(ctx, password.ServiceConfig{
+		Cipher:     secrettestutil.NewCipher(),
 		DB:         db,
 		WeakHashes: new(true),
 	})
@@ -82,8 +85,8 @@ func openAuthBench(b *testing.B) (*auth.Service, string) {
 	return svc, createBenchCredentials(b, db, pw, keys, u.ResourceID())
 }
 
-// createBenchCredentials gives subject the password "secret" with the username "bench",
-// and returns a new API key of subject.
+// createBenchCredentials gives subject the password "synnax-password" with the username
+// "bench", and returns a new API key of subject.
 func createBenchCredentials(
 	b *testing.B,
 	db *gorp.DB,
@@ -93,7 +96,7 @@ func createBenchCredentials(
 ) string {
 	b.Helper()
 	ctx := b.Context()
-	h, err := pw.Hash("secret")
+	h, err := pw.Hash(ctx, "synnax-password")
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -102,7 +105,8 @@ func createBenchCredentials(
 		if err = pw.NewWriter(tx).Set(ctx, subject, "bench", h); err != nil {
 			return err
 		}
-		_, token, err = keys.NewWriter(tx).Create(ctx, subject, "bench", 0)
+		_, token, err = keys.NewWriter(tx).
+			Create(ctx, subject, "bench", apikey.Expiry{})
 		return err
 	}); err != nil {
 		b.Fatal(err)
@@ -115,7 +119,7 @@ func BenchmarkAuthenticate(b *testing.B) {
 	svc, _ := openAuthBench(b)
 	ctx := b.Context()
 	_, token, err := svc.LogIn(ctx, auth.Proof{Variant: auth.PasswordProof{
-		Credentials: auth.Credentials{Username: "bench", Password: "secret"},
+		Credentials: auth.Credentials{Username: "bench", Password: "synnax-password"},
 	}})
 	if err != nil {
 		b.Fatal(err)
@@ -136,7 +140,7 @@ func BenchmarkLogIn(b *testing.B) {
 		proof auth.Proof
 	}{
 		{"password", auth.Proof{Variant: auth.PasswordProof{
-			Credentials: auth.Credentials{Username: "bench", Password: "secret"},
+			Credentials: auth.Credentials{Username: "bench", Password: "synnax-password"},
 		}}},
 		{"api_key", auth.Proof{Variant: auth.APIKeyProof{
 			APIKeyCredentials: auth.APIKeyCredentials{Key: key},

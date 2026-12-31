@@ -10,6 +10,7 @@
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import {
   array,
+  caseconv,
   deep,
   destructor,
   errors,
@@ -17,20 +18,26 @@ import {
   map,
   narrow,
   type record,
+  scheduler,
   TimeSpan,
   TimeStamp,
   zod,
 } from "@synnaxlabs/x";
 import type { z } from "zod";
 
-import type { DispatchPayload } from "@/actions/actions";
+import { type DispatchPayload, isPathAction } from "@/actions/actions";
 import type { batch } from "@/batch";
 import {
+  asTooLarge,
   AuthError,
   InternalError,
   isConnectionError,
+  isRefusal,
   NotCachedError,
   NotFoundError,
+  ReversalTooLargeError,
+  sizeChecked,
+  TooLargeError,
 } from "@/errors";
 import { query } from "@/query";
 
@@ -38,6 +45,9 @@ const DEFAULT_COALESCE_WINDOW = TimeSpan.milliseconds(500);
 const DEFAULT_STACK_CAP = 200;
 const STALE_AUTO_ADVANCE_CAP = 10;
 const ECHO_DEADLINE = TimeSpan.seconds(10);
+// A frame with more actions than this applies in slices, which start at this size.
+const SLICE_ACTIONS = 16;
+const SLICE_MS = 10;
 
 export interface StackEntry<Action> {
   /** Stays the same when the entry coalesces or is made again after a failed send. */
@@ -47,40 +57,51 @@ export interface StackEntry<Action> {
   kind: string;
   /** Wall-clock push time, used only for coalescing. */
   ts: TimeStamp;
-  /** Tick of the earliest push, used to order the entry against remote touches. */
+  /** Tick of the earliest push, used to order the entry against transactions. */
   tick: number;
   targets: readonly string[];
 }
 
-interface UndoState<Action> {
-  undo: StackEntry<Action>[];
-  redo: StackEntry<Action>[];
-  remoteTouched: Record<string, number>;
+interface Entry<Action> extends StackEntry<Action> {
+  /** Tick at which the inverse was made. A later remote touch makes the entry stale. */
+  madeAt: number;
 }
+
+interface UndoState<Action> {
+  undo: Entry<Action>[];
+  redo: Entry<Action>[];
+  /** The ticks of the remote touches of each target, in order. */
+  remoteTouched: Record<string, number[]>;
+}
+
+// isStale reports whether another writer touched a target after the entry was made.
+const isStale = <A>(state: UndoState<A>, { targets, madeAt }: Entry<A>): boolean =>
+  targets.some((t) => (state.remoteTouched[t]?.at(-1) ?? 0) > madeAt);
 
 const ZERO_UNDO = <A>(): UndoState<A> => ({ undo: [], redo: [], remoteTouched: {} });
 
-const join = <A>(top: StackEntry<A>, next: StackEntry<A>): StackEntry<A> => ({
+const join = <A>(top: Entry<A>, next: Entry<A>): Entry<A> => ({
   key: top.key,
   forward: [...top.forward, ...next.forward],
   inverse: [...next.inverse, ...top.inverse],
   kind: next.kind,
   ts: next.ts,
   tick: top.tick,
+  madeAt: top.madeAt,
   targets: [...new Set([...top.targets, ...next.targets])],
 });
 
-const capped = <A>(stack: StackEntry<A>[], cap: number): StackEntry<A>[] =>
+const capped = <A>(stack: Entry<A>[], cap: number): Entry<A>[] =>
   stack.length > cap ? stack.slice(stack.length - cap) : stack;
 
 // A remade entry merges only into the entry it merged into the first time.
 const pushOnto = <A>(
-  stack: StackEntry<A>[],
-  next: StackEntry<A>,
+  stack: Entry<A>[],
+  next: Entry<A>,
   window: TimeSpan,
   cap: number,
   remade: boolean,
-): StackEntry<A>[] => {
+): Entry<A>[] => {
   const top = stack.at(-1);
   const mergeable =
     top != null &&
@@ -95,12 +116,17 @@ const pushOnto = <A>(
   );
 };
 
+/** The first push of an entry, which a failed send makes again. */
+type Pushed = Pick<Entry<unknown>, "key" | "ts" | "tick">;
+
 /** Opened is the undo stack as a transaction that gathers found it when it began. */
 interface Opened<A> {
   /** tick is the last tick before the transaction began. */
   tick: number;
   /** below is the top entry of the stack when the transaction began. */
-  below?: StackEntry<A>;
+  below?: Entry<A>;
+  /** A queued undo still names this group if its last edit fails. */
+  groupKey?: string;
 }
 
 // Joins every entry pushed since the transaction opened, and next when there is one,
@@ -108,11 +134,11 @@ interface Opened<A> {
 // back out of it with a new key and the first tick after the open, so a transaction
 // that opened at the same tick or before also gathers it.
 const gatherOnto = <A>(
-  stack: StackEntry<A>[],
-  next: StackEntry<A> | null,
-  { tick, below }: Opened<A>,
+  stack: Entry<A>[],
+  next: Entry<A> | null,
+  { tick, below, groupKey }: Opened<A>,
   cap: number,
-): StackEntry<A>[] => {
+): Entry<A>[] => {
   let start = stack.length;
   while (start > 0 && stack[start - 1].tick > tick) start--;
   const rest = stack.slice(0, start);
@@ -135,15 +161,32 @@ const gatherOnto = <A>(
   const gathered = next == null ? since : [...since, next];
   const last = gathered.at(-1);
   if (last == null) return stack;
-  return capped([...rest, { ...gathered.reduce(join), key: last.key }], cap);
+  return capped(
+    [...rest, { ...gathered.reduce(join), key: groupKey ?? last.key }],
+    cap,
+  );
 };
 
 export interface Reducer<State extends query.Data, Action> {
   (
     state: State,
     actions: Action[],
-  ): { next: State; inverse: Action[]; targets: readonly string[] };
+  ): {
+    next: State;
+    inverse: Action[];
+    targets: readonly string[];
+    touches?: readonly string[];
+  };
 }
+
+// Lists every target that an edit makes stale in the entries of other edits.
+const touchedBy = ({
+  targets,
+  touches = [],
+}: {
+  targets: readonly string[];
+  touches?: readonly string[];
+}): readonly string[] => [...targets, ...touches];
 
 /** Result of preparing to undo or redo. The caller applies `actions` and runs
  *  `commit` on success (which itself returns a destructor for failure-rollback). */
@@ -170,12 +213,17 @@ export interface CommitOptions {
  * staged state and rethrows.
  */
 export interface Transaction<Action> {
+  /** Returns the original error if a rollback invalidated a staged edit. */
+  error?: () => Error | undefined;
   /**
+   * @throws {Error} if a rollback invalidated a staged edit. Throws the stored error.
    * @throws {NotCachedError} if the doc is no longer cached, after it aborts the
    * transaction.
    */
   add: (actions: Action | Action[]) => void;
   /**
+   * @throws {Error} if a rollback invalidated a staged edit. Rejects with the stored
+   * error before any send.
    * @throws {NotCachedError} if the doc is no longer cached, before any send.
    * @throws {Error} if the doc without the open transactions cannot hold the actions,
    * before any send.
@@ -197,24 +245,59 @@ export interface Transaction<Action> {
  * Sends a document's processed actions to the Core. Receives the controller-generated
  * dispatch key, held as pending before the call, so the broadcast echo is recognized as
  * own. Resolves to the actions the Core added to the dispatch, which its echo carries
- * after the sent actions.
+ * after the sent actions. Reports only errors decoded from this dispatch's response
+ * to onResponseError. A send without that evidence never retries a batch.
  */
-export type SendDispatch<Key, Action> = (
-  key: Key,
-  actions: Action[],
-  dispatchKey: string,
-) => Promise<Action[]>;
+export interface SendDispatch<Key, Action> {
+  (
+    key: Key,
+    actions: Action[],
+    dispatchKey: string,
+    onResponseError?: (error: Error) => void,
+  ): Promise<Action[]>;
+  /**
+   * Checks an edit before the cached doc takes it.
+   * @throws {TooLargeError} if the edit is too large to send.
+   */
+  check?: (key: Key, actions: Action[]) => void;
+}
 
 /** Builds the send for a domain's dispatch endpoint, which posts to the target. */
-export const sender =
-  <Key, Action>(
-    unary: UnaryClient,
-    target: string,
-    reqZ: z.ZodType<{ key: Key; dispatchKey: string; actions: Action[] }>,
-    resZ: z.ZodType<{ actions: Action[] }>,
-  ): SendDispatch<Key, Action> =>
-  async (key, actions, dispatchKey) =>
-    (await unary.send(target, { key, dispatchKey, actions }, reqZ, resZ)).actions;
+export const sender = <Key, Action>(
+  unary: UnaryClient,
+  target: string,
+  reqZ: z.ZodType<{ key: Key; dispatchKey: string; actions: Action[] }>,
+  resZ: z.ZodType<{ actions: Action[] }>,
+): SendDispatch<Key, Action> => {
+  const send: SendDispatch<Key, Action> = async (
+    key,
+    actions,
+    dispatchKey,
+    onResponseError,
+  ) =>
+    (
+      await sizeChecked(
+        async () =>
+          await unary.send(
+            target,
+            { key, dispatchKey, actions },
+            reqZ,
+            resZ,
+            undefined,
+            onResponseError,
+          ),
+        "change",
+      )
+    ).actions;
+  send.check = (key, actions) => {
+    try {
+      unary.checkSize?.(target, { key, dispatchKey: id.create(), actions }, reqZ);
+    } catch (e) {
+      throw asTooLarge(e, "change");
+    }
+  };
+  return send;
+};
 
 /** Rewrites an action batch against the current document before replay. */
 export type Preprocess<State, Action> = (state: State, actions: Action[]) => Action[];
@@ -266,6 +349,32 @@ export interface Frame<Key, Action> {
   actions: Action[];
 }
 
+type AppliedActions<State extends query.Data, Action> = ReturnType<
+  Reducer<State, Action>
+>;
+
+/** Parse a sample into a frame at once, or with pauses between its actions. */
+interface Parsers<Key, Action> {
+  parse: (sample: unknown) => Frame<Key, Action>;
+  parseSliced: (
+    sample: unknown,
+    slicer: scheduler.Slicer,
+  ) => Promise<Frame<Key, Action>>;
+}
+
+/** The result of actions on a base, made in slices before the frame applies. */
+interface Slices<State extends query.Data, Action> {
+  base: State;
+  actions: Action[];
+  /** Applies the actions, or throws what they threw. */
+  result: () => AppliedActions<State, Action>;
+}
+
+/** A frame without its actions, and the sample that holds them. */
+interface SkimmedFrame<Key, Action> extends Frame<Key, Action> {
+  sample: unknown;
+}
+
 export interface ControllerParams<
   Key extends record.Key,
   State extends query.Data,
@@ -295,27 +404,39 @@ export interface ControllerParams<
    * received so far, to every document.
    */
   applied: () => Promise<void>;
+  /**
+   * Replaces each named reference to a deleted record in the actions of an undo or a
+   * redo. The Core refuses a reference to a record that it does not hold. Defaults to
+   * no change.
+   */
+  inlineDeleted?: <T>(actions: T) => T;
   reduce: Reducer<State, Action>;
   /** Sends dispatches to the Core. Supplied by the caller so the controller stays free
    *  of network concerns. Omit it for documents that take no dispatches. */
   send?: SendDispatch<Key, Action>;
   /**
-   * Converts an action that a caller dispatches or adds to a transaction into the form
-   * the Core stores, against the cached doc that the actions before it produce. Undo
-   * and redo send actions that are already in that form.
+   * Converts the actions that a caller dispatches or adds to a transaction into the
+   * form the Core stores, against the cached doc. Undo and redo send actions that are
+   * already in that form. Defaults to no change.
    */
-  encode?: (state: State, action: Action) => Action;
+  encode?: (state: State, actions: Action[]) => Action[];
   isUndoable?: (action: Action) => boolean;
   kindOf?: (actions: Action[]) => string;
   /**
-   * Returns the document carried by a create action, undefined otherwise.
+   * Drops the actions of an undo or a redo that later ones replace. The entry of a drag
+   * holds the actions of every frame, too many for one request.
+   */
+  compact?: (actions: Action[]) => Action[];
+  /**
+   * Returns the document carried by an action of type "create", undefined otherwise.
    * Lets remote frames for never-cached documents ingest instead of drop.
    */
   createOf?: (action: Action) => State | undefined;
   /**
    * Returns whether an action changes a field that a list reads. A remote frame with
    * such an action fetches a document the store does not hold, since a list may now
-   * admit it.
+   * admit it. It also gets actions in the form that the Core sent, so it can read only
+   * the type and the path.
    */
   listed?: (action: Action) => boolean;
   coalesceWindow?: TimeSpan;
@@ -326,7 +447,7 @@ export interface ControllerParams<
 
 type CacheHooks = Pick<
   ControllerParams<record.Key, query.Data, unknown>,
-  "onError" | "onEpoch" | "onStreamDown" | "onMissed" | "applied"
+  "onError" | "onEpoch" | "onStreamDown" | "onMissed" | "applied" | "inlineDeleted"
 >;
 
 /** The hooks of a controller whose store the cache owns. */
@@ -336,6 +457,7 @@ export const cacheHooks = (cache: query.Cache): CacheHooks => ({
   onStreamDown: (callback) => cache.onStreamDown(callback),
   onMissed: (callback) => cache.onMissed(callback),
   applied: async () => await cache.applied(),
+  inlineDeleted: (actions) => cache.inlineDeleted(actions),
 });
 
 /** A read that wrote a doc, with the seq of the Core read and the tick of the write. */
@@ -367,6 +489,8 @@ interface Pending<Action> {
  */
 interface Open<Action> {
   entry: Pending<Action>;
+  /** A failed edit removed a prerequisite of the staged actions. */
+  error?: Error;
   /** Resolves when the transaction commits or aborts. */
   closed: Promise<void>;
   resolve: () => void;
@@ -383,6 +507,7 @@ interface Applied<Action> {
   processed: Action[];
   inverse: Action[];
   targets: readonly string[];
+  touches?: readonly string[];
 }
 
 /** A queued edit and the actions it sends. */
@@ -394,6 +519,11 @@ interface Queued<State, Action> {
   rollback: destructor.Destructor;
   /** Makes the edit again on the current document. Null when nothing is left to do. */
   remake: () => Made<State, Action> | null;
+  /**
+   * Runs when the edit is refused as too large on its own, after its rollback. Returns
+   * the error for the caller.
+   */
+  tooLarge?: (refusal: Error) => Error;
 }
 
 /** An edit to queue, and the cached doc before and after it. */
@@ -406,6 +536,8 @@ interface Made<State, Action> {
 /** A queued edit, and the result that its caller awaits. */
 interface Member<State, Action> {
   edit: Queued<State, Action>;
+  /** Undo stack snapshots and gathers at this point in the queue, in order. */
+  after?: Array<() => void>;
   /**
    * Resolves to the dispatch key of the entry that sent the edit, or null when nothing
    * was sent.
@@ -415,18 +547,17 @@ interface Member<State, Action> {
 
 /** Dispatches sent together as one, held as one pending entry. */
 interface Batch<State, Action> {
+  confirmed?: boolean;
   entry: Pending<Action>;
   members: Array<Member<State, Action>>;
+  /** The original refusal for an edit that must send alone. */
+  refusal?: Error;
 }
 
 interface Queue<State, Action> {
-  next: Batch<State, Action> | null;
-}
-
-/** A dispatch queue that a create holds, so that dispatches to its key wait. */
-interface Held<Key, State, Action> {
-  key: Key;
-  queue: Queue<State, Action>;
+  sending?: Batch<State, Action>;
+  /** Refused edits send alone before the batch that accepts new edits. */
+  waiting: Array<Batch<State, Action>>;
 }
 
 const revert = (batch: Batch<unknown, unknown>): void =>
@@ -435,7 +566,23 @@ const revert = (batch: Batch<unknown, unknown>): void =>
 /** A prepared edit's actions and the undo stack mutation that records them. */
 interface Prepared<Action> {
   actions: Action[];
-  commitStack: (applied: Applied<Action>) => destructor.Destructor;
+  commit: (applied: Applied<Action>) => destructor.Destructor;
+  /**
+   * Runs when the actions are refused as too large on their own. Returns the error for
+   * the caller.
+   */
+  tooLarge?: (refusal: Error) => Error;
+}
+
+/** The channel listener of a controller. */
+export interface Listener<Key extends record.Key, Action> extends query.Listener<
+  z.ZodType<Frame<Key, Action>>
+> {
+  /**
+   * Applies frames. A caller must await the promise that a large frame gives before it
+   * passes the next frames.
+   */
+  onChange: (this: void, frames: Frame<Key, Action>[]) => void | Promise<void>;
 }
 
 /**
@@ -451,13 +598,15 @@ interface Prepared<Action> {
 export class Controller<Key extends record.Key, State extends query.Data, Action> {
   private readonly docs: query.Table<Key, State>;
   private readonly undos: query.Table<Key, UndoState<Action>>;
+  /** What the frames that apply next reduce to. */
+  private slices: Array<Slices<State, Action>> = [];
   private readonly params: Required<
     Omit<
       ControllerParams<Key, State, Action>,
-      "store" | "onEpoch" | "onStreamDown" | "onMissed" | "encode" | "send"
+      "store" | "onEpoch" | "onStreamDown" | "onMissed" | "send"
     >
   > &
-    Pick<ControllerParams<Key, State, Action>, "encode" | "send">;
+    Pick<ControllerParams<Key, State, Action>, "send">;
   /** By doc, the reads that wrote it, oldest first, each at a higher seq. */
   private readonly reads = new Map<Key, Read[]>();
   /**
@@ -493,7 +642,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private tick = 0;
   // The Core applies dispatches in arrival order, so each document has at most one send
   // in flight. A key is present while its send or create is in flight, and holds the
-  // batch queued behind it.
+  // batches queued behind it.
   private readonly queues = new Map<Key, Queue<State, Action>>();
   // Documents with a fetch in flight, each with whether a frame or a write for it came
   // during the fetch.
@@ -505,11 +654,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     this.params = {
       onError: opts.onError,
       applied: opts.applied,
+      inlineDeleted: opts.inlineDeleted ?? ((actions) => actions),
       reduce: opts.reduce,
       send: opts.send,
-      encode: opts.encode,
+      encode: opts.encode ?? ((_, actions) => actions),
       isUndoable: opts.isUndoable ?? (() => true),
       kindOf: opts.kindOf ?? (() => "default"),
+      compact: opts.compact ?? ((actions) => actions),
       createOf: opts.createOf ?? (() => undefined),
       listed: opts.listed ?? (() => false),
       coalesceWindow: opts.coalesceWindow ?? DEFAULT_COALESCE_WINDOW,
@@ -617,13 +768,18 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * the cached doc until their echo arrives. Unlike dispatch, it sends when the doc is
    * not cached and records no undo entry. When nothing is in flight for the document,
    * the actions go out at once. Otherwise they join the batch that goes out as one
-   * dispatch when the in-flight send settles. When the send resolves, the cached doc
+   * dispatch after the in-flight send settles. If the Core refuses a batch of two or
+   * more edits, the client retries each one alone, in order. Each lands or fails on its
+   * own. A transaction keeps its edits together. When the send resolves, the cached doc
    * also holds the actions that the Core added. Sends nothing for no actions.
    * @throws {Error} if the cached doc cannot hold an action, before any send.
+   * @throws {TooLargeError} if the actions are too large to send, before any change. A
+   * batch that is too large only with the edits it joined fails after they roll back.
    * @throws {Error} if the send fails, after the actions roll back.
    */
   async send(key: Key, actions: Action[]): Promise<void> {
     if (actions.length === 0) return;
+    this.params.send?.check?.(key, actions);
     const made = (): Made<State, Action> => {
       const current = this.docs.get(key);
       return {
@@ -634,68 +790,49 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
             : { current, next: this.params.reduce(current, actions).next },
       };
     };
-    const first = made();
-    await this.enqueue(key, (queue, result) => this.join(key, queue, first, result));
+    await this.enqueue(key, made());
   }
 
   /**
-   * Adds an edit to the batch that sends next, and sends it at once when nothing is in
+   * Adds an edit to the queue of the document, and sends it at once when nothing is in
    * flight for the document.
    * @throws {Error} if the send fails.
    */
   private async enqueue(
     key: Key,
-    add: (
-      queue: Queue<State, Action>,
-      result: PromiseWithResolvers<string | null>,
-    ) => void,
+    made: Made<State, Action> & { pending?: Pending<Action> },
   ): Promise<string | null> {
-    let queue = this.queues.get(key);
-    const inFlight = queue != null;
-    if (queue == null) {
-      queue = { next: null };
-      this.queues.set(key, queue);
-    }
+    const inFlight = this.queues.has(key);
+    const queue = map.getOrInsert(this.queues, key, () => ({ waiting: [] }));
     const result = Promise.withResolvers<string | null>();
-    add(queue, result);
+    this.join(key, queue, made, result);
     if (!inFlight) void this.drain(key, queue);
     return await result.promise;
   }
 
-  private nextBatch(queue: Queue<State, Action>): Batch<State, Action> {
-    queue.next ??= { entry: this.createPending(id.create()), members: [] };
-    return queue.next;
-  }
-
-  /** Adds the edit to the batch that sends next and applies it to the cached doc. */
+  // A rollback can queue a new edit. Keep each retry ahead of that batch.
   private join(
     key: Key,
-    queue: Queue<State, Action>,
-    { edit, doc }: Made<State, Action>,
+    { waiting }: Queue<State, Action>,
+    { edit, doc, pending }: Made<State, Action> & { pending?: Pending<Action> },
     result: PromiseWithResolvers<string | null>,
+    refusal?: Error,
   ): void {
-    const batch = this.nextBatch(queue);
+    const tail = waiting.at(-1);
+    let batch = tail?.refusal == null ? tail : undefined;
+    if (batch == null || refusal != null) {
+      const at = batch == null ? waiting.length : -1;
+      batch = {
+        entry: pending ?? this.createPending(),
+        members: [],
+        refusal,
+      };
+      waiting.splice(at, 0, batch);
+    } else if (pending != null) this.merge(key, pending, batch.entry);
     batch.members.push({ edit, result });
+    if (pending != null) return;
     batch.entry.actions.push(...edit.actions);
     if (doc != null) this.track(key, doc.current, batch.entry, doc.next);
-  }
-
-  /**
-   * Adds the edit of a pending entry that the cached doc already holds to the batch
-   * that sends next. With no batch waiting, the entry becomes the batch's entry.
-   */
-  private adopt(
-    key: Key,
-    queue: Queue<State, Action>,
-    entry: Pending<Action>,
-    member: Member<State, Action>,
-  ): void {
-    let batch = queue.next;
-    if (batch == null) {
-      batch = { entry, members: [] };
-      queue.next = batch;
-    } else this.merge(key, entry, batch.entry);
-    batch.members.push(member);
   }
 
   /** Moves the actions of a pending entry to the end of another. */
@@ -709,70 +846,111 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   private async drain(key: Key, queue: Queue<State, Action>): Promise<void> {
-    while (queue.next != null) {
-      const batch = queue.next;
-      queue.next = null;
-      const { entry } = batch;
+    while ((queue.sending = queue.waiting.shift()) != null) {
+      const batch = queue.sending;
+      const { entry, members } = batch;
+      const { actions, dispatchKey } = entry;
+      let sent: string | null = null;
+      let responseError: Error | undefined;
       try {
-        let sent: string | null = null;
         // A remake after a failed send can leave a batch with nothing to send.
-        if (entry.actions.length > 0) {
+        if (actions.length > 0) {
           entry.epoch = this.epoch;
           entry.misses = this.misses;
           const { send } = this.params;
           if (send == null) throw new Error("these documents take no dispatches");
-          const added = await send(key, entry.actions, entry.dispatchKey);
-          this.accept(key, entry.dispatchKey, added);
-          sent = entry.dispatchKey;
+          const added =
+            members.length === 1
+              ? await send(key, actions, dispatchKey)
+              : await send(key, actions, dispatchKey, (err) => {
+                  responseError = err;
+                });
+          sent = dispatchKey;
+          this.accept(key, sent, added);
         }
-        batch.members.forEach(({ result }) => result.resolve(sent));
+        members.forEach(({ result }) => result.resolve(sent));
       } catch (e) {
-        this.fail(key, batch, queue);
         const error = errors.fromUnknown(e);
-        batch.members.forEach(({ result }) => result.reject(error));
+        // Middleware can fail a different request after this dispatch committed.
+        const canSplit =
+          sent == null &&
+          !batch.confirmed &&
+          error === responseError &&
+          isRefusal(error);
+        this.fail(key, batch, queue, error, canSplit);
       }
     }
     this.queues.delete(key);
   }
 
-  // Rolls back a failed batch. Rollbacks restore what came before their edit, so they
-  // run newest first, the queued batch's before the failed one's. The queued batch has
-  // not been sent, so its edits are then made again on the doc without the failed one.
-  // An edit that cannot be made again rejects its caller and leaves the batch.
+  // A rollback restores the state before its edit, so the newest goes first. Keep the
+  // doc pending until the remade edits have entries so settled waits for them.
   private fail(
     key: Key,
     failed: Batch<State, Action>,
     queue: Queue<State, Action>,
+    error: Error,
+    canSplit: boolean,
   ): void {
-    const queued = queue.next;
-    if (queued != null) revert(queued);
-    revert(failed);
-    if (queued == null) {
-      this.discard(key, failed.entry.dispatchKey);
-      return;
-    }
-    this.discard(key, failed.entry.dispatchKey, queued.entry.dispatchKey);
-    const { members } = queued;
-    queued.members = [];
-    queued.entry.actions = [];
-    for (const { edit, result } of members) {
-      let made: Made<State, Action> | null;
-      try {
-        made = edit.remake();
-      } catch (e) {
-        result.reject(errors.fromUnknown(e));
-        continue;
-      }
-      if (made == null) result.resolve(null);
-      else this.join(key, queue, made, result);
-    }
+    const batches = [failed, ...queue.waiting];
+    queue.sending = undefined;
+    queue.waiting = [];
+    batches.toReversed().forEach(revert);
+    const keys = batches.map(({ entry }) => entry.dispatchKey);
+    this.discard(key, keys, () => {
+      let refusal = error;
+      // A batch of more edits can be too large when none of them is.
+      if (failed.members.length === 1 && TooLargeError.matches(error))
+        refusal = failed.members[0].edit.tooLarge?.(error) ?? error;
+      for (const batch of batches)
+        for (const member of batch.members) {
+          if (batch === failed && !canSplit) member.result.reject(refusal);
+          else
+            this.remake(key, queue, member, batch === failed ? error : batch.refusal);
+          member.after?.forEach((apply) => this.atBoundary(key, apply));
+        }
+    });
   }
 
+  // Makes a queued edit again on the cached doc. With a refusal, the edit goes into a
+  // split batch of its own, and rejects with the refusal when nothing is left to make,
+  // as it did not land. Without one, it joins next, and resolves when nothing is left
+  // to make. An edit that cannot be made again rejects its caller.
+  private remake(
+    key: Key,
+    queue: Queue<State, Action>,
+    { edit, result }: Member<State, Action>,
+    refusal?: Error,
+  ): void {
+    let made: Made<State, Action> | null;
+    try {
+      made = edit.remake();
+    } catch (e) {
+      result.reject(errors.fromUnknown(e));
+      return;
+    }
+    if (made != null) this.join(key, queue, made, result, refusal);
+    else if (refusal != null) result.reject(refusal);
+    else result.resolve(null);
+  }
+
+  // The rollback restores the stacks, and keeps the remote touches marked since the
+  // update.
   private updateUndo(
     key: Key,
     fn: (s: UndoState<Action>) => UndoState<Action>,
   ): destructor.Destructor {
-    return this.undos.set(key, (prev) => fn(prev ?? ZERO_UNDO<Action>()));
+    const prev = this.undos.get(key);
+    this.undos.set(key, (s) => fn(s ?? ZERO_UNDO<Action>()));
+    return () => {
+      const current = this.undos.get(key);
+      if (prev == null) this.undos.delete(key);
+      else
+        this.undos.set(key, {
+          ...prev,
+          remoteTouched: current?.remoteTouched ?? prev.remoteTouched,
+        });
+    };
   }
 
   /**
@@ -852,7 +1030,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * Applies actions that the Core applied to the base, and removes the pending entry
    * with the dispatch key. When the base cannot hold the actions, it reports the error,
    * keeps the base, and fetches the doc again. Returns whether an entry had the key,
-   * and the targets.
+   * and the targets that the actions touched.
    */
   private settle(
     key: Key,
@@ -862,11 +1040,11 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     // Applies to a foreign frame. The echo of an entry of this client is local.
     origin: query.SetOrigin = "local",
     seq?: number,
-  ): { own: boolean; targets: readonly string[] } {
+  ): { own: boolean; touched: readonly string[] } {
     const i = r.pending.findIndex((p) => p.dispatchKey === dispatchKey);
     let applied: ReturnType<Reducer<State, Action>> | null = null;
     try {
-      applied = this.params.reduce(r.base, actions);
+      applied = this.reduceFrame(r.base, actions);
     } catch (exc) {
       this.params.onError(
         new InternalError("documentChange", { cause: exc, records: this.docs.name }),
@@ -878,7 +1056,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const held =
       applied != null && i === 0 && deep.equal(r.pending[0].actions, actions);
     if (applied != null) r.base = applied.next;
-    if (i !== -1) this.leave(...r.pending.splice(i, 1));
+    if (i !== -1) this.leave(r.pending.splice(i, 1));
     if (held) {
       this.markFetch(key);
       this.docs.stampWrite(key, seq);
@@ -886,21 +1064,49 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       this.docs.renotify(key);
     } else this.write(key, r, i === -1 ? origin : "local", seq);
     if (r.pending.length === 0) this.release(key);
-    return { own: i !== -1, targets: applied?.targets ?? [] };
+    return { own: i !== -1, touched: applied == null ? [] : touchedBy(applied) };
   }
 
-  /**
-   * Removes the pending entries with the dispatch keys, which the Core did not apply.
-   */
-  private discard(key: Key, ...dispatchKeys: string[]): void {
+  // Keep staged edits off the document while the queue is rebuilt. An early echo
+  // can leave nothing to remove, in which case the document still holds the edits.
+  private discard(key: Key, dispatchKeys: string[], remake?: () => void): void {
     const r = this.rebases.get(key);
-    if (r == null) return;
-    const kept = r.pending.filter((p) => !dispatchKeys.includes(p.dispatchKey));
-    if (kept.length === r.pending.length) return;
-    this.leave(...r.pending.filter((p) => !kept.includes(p)));
-    r.pending = kept;
-    this.write(key, r);
-    if (r.pending.length === 0) this.release(key);
+    const staged: Array<Open<Action>> = [];
+    if (r != null) {
+      const keys = new Set(dispatchKeys);
+      const open = this.transactions.get(key);
+      const kept: Array<Pending<Action>> = [];
+      const removed: Array<Pending<Action>> = [];
+      for (const entry of r.pending)
+        if (keys.has(entry.dispatchKey)) removed.push(entry);
+        else {
+          const tx = open?.find((t) => t.entry === entry);
+          if (tx == null) kept.push(entry);
+          else staged.push(tx);
+        }
+
+      if (removed.length === 0) staged.length = 0;
+      else {
+        this.leave(removed);
+        r.pending = kept;
+        this.write(key, r);
+      }
+    }
+    remake?.();
+    for (const tx of staged) {
+      if (!this.isOpen(key, tx.entry)) continue;
+      let current: State, next: State;
+      try {
+        current = this.cached(key);
+        next = this.params.reduce(current, tx.entry.actions).next;
+      } catch (exc) {
+        tx.error = errors.fromUnknown(exc);
+        this.close(key, tx);
+        continue;
+      }
+      this.track(key, current, tx.entry, next);
+    }
+    if (this.rebases.get(key)?.pending.length === 0) this.release(key);
   }
 
   /**
@@ -961,7 +1167,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     else void this.fetch(key);
   }
 
-  private createPending(dispatchKey: string, actions: Action[] = []): Pending<Action> {
+  private createPending(
+    dispatchKey = id.create(),
+    actions: Action[] = [],
+  ): Pending<Action> {
     return { dispatchKey, actions, epoch: this.epoch, misses: this.misses };
   }
 
@@ -977,125 +1186,107 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     targets: readonly string[],
     kindOverride?: string,
   ): destructor.Destructor {
-    return this.record(key, forward, inverse, targets, kindOverride).rollback;
+    return this.stackRecorder(
+      key,
+      kindOverride,
+    )({ processed: forward, inverse, targets });
   }
 
-  // Pushes an entry as recordEntry does. With remakeOf, makes the entry with that key
-  // again after a failed send. Returns the key of the entry that holds the push.
-  private record(
-    key: Key,
-    forward: Action[],
-    inverse: Action[],
-    targets: readonly string[],
-    kindOverride?: string,
-    remakeOf?: string,
-    opened?: Opened<Action>,
-  ): { rollback: destructor.Destructor; entryKey?: string } {
-    if (targets.length === 0) return { rollback: destructor.NOOP };
-    const undoableForward = forward.filter(this.params.isUndoable);
-    if (undoableForward.length === 0) return { rollback: destructor.NOOP };
-    const entry: StackEntry<Action> = {
-      key: remakeOf ?? id.create(),
-      forward: undoableForward,
-      inverse,
-      kind: kindOverride ?? this.params.kindOf(forward),
-      ts: this.params.now(),
-      tick: ++this.tick,
-      targets,
-    };
-    const rollback = this.updateUndo(key, (s) => ({
-      ...s,
-      undo:
-        opened == null
-          ? pushOnto(
-              s.undo,
-              entry,
-              this.params.coalesceWindow,
-              this.params.stackCap,
-              remakeOf != null,
-            )
-          : gatherOnto(s.undo, entry, opened, this.params.stackCap),
-      redo: [],
-    }));
-    return { rollback, entryKey: this.undos.get(key)?.undo.at(-1)?.key };
-  }
-
-  // Records the entry for a dispatch or transaction, and records it again under the
-  // same key when a failed send makes the edit again.
+  // A remake keeps the time and tick of the first push and the key that holds it. Its
+  // inverse comes from the current doc, so only a touch after the remake makes it
+  // stale.
   private stackRecorder(
     key: Key,
     kind?: string,
     opened?: Opened<Action>,
   ): (applied: Applied<Action>) => destructor.Destructor {
-    let entryKey: string | undefined;
+    let pushed: Pushed | undefined;
     return ({ processed, inverse, targets }) => {
-      const recorded = this.record(
-        key,
-        processed,
+      if (targets.length === 0) return destructor.NOOP;
+      const forward = processed.filter(this.params.isUndoable);
+      if (forward.length === 0) return destructor.NOOP;
+      const madeAt = ++this.tick;
+      const entry: Entry<Action> = {
+        key: pushed?.key ?? id.create(),
+        forward,
         inverse,
+        kind: kind ?? this.params.kindOf(processed),
+        ts: pushed?.ts ?? this.params.now(),
+        tick: pushed?.tick ?? madeAt,
+        madeAt,
         targets,
-        kind,
-        entryKey,
-        opened,
-      );
-      entryKey ??= recorded.entryKey;
-      return recorded.rollback;
+      };
+      const rollback = this.updateUndo(key, (s) => ({
+        ...s,
+        undo:
+          opened == null
+            ? pushOnto(
+                s.undo,
+                entry,
+                this.params.coalesceWindow,
+                this.params.stackCap,
+                pushed != null,
+              )
+            : gatherOnto(s.undo, entry, opened, this.params.stackCap),
+        redo: [],
+      }));
+      pushed ??= {
+        key: this.undos.get(key)?.undo.at(-1)?.key ?? entry.key,
+        ts: entry.ts,
+        tick: entry.tick,
+      };
+      return rollback;
     };
   }
 
-  // Walks the chosen stack from the top, skipping entries whose targets were
-  // remote-touched after the entry was pushed. Caps the walk at
-  // STALE_AUTO_ADVANCE_CAP and drops a fully stale tail. On hit, returns the
-  // entry's reversal actions (inverse for undo, forward for redo) and a
-  // commit that moves the entry to the opposite stack.
+  // A remake reverses the original entry or nothing. Only a new reversal skips
+  // entries touched by another writer.
   private prepareReversal(
     key: Key,
     side: "undo" | "redo",
+    entryKey?: string,
   ): (Reversal<Action> & { entryKey: string }) | null {
     const state = this.undos.get(key);
     if (state == null) return null;
     const stack = state[side];
-    if (stack.length === 0) return null;
-    let stale = 0;
-    let idx = -1;
-    for (let i = stack.length - 1; i >= 0; i--) {
-      const e = stack[i];
-      if (e.targets.some((t) => (state.remoteTouched[t] ?? 0) > e.tick)) {
-        stale++;
-        if (stale >= STALE_AUTO_ADVANCE_CAP) break;
-      } else {
-        idx = i;
-        break;
+    let idx = stack.length - 1;
+    if (entryKey != null) idx = stack.findLastIndex((e) => e.key === entryKey);
+    else {
+      const limit = Math.max(0, stack.length - STALE_AUTO_ADVANCE_CAP);
+      while (idx >= limit && isStale(state, stack[idx])) idx--;
+      if (idx < limit && stack.length > 0) {
+        this.updateUndo(key, (s) => ({ ...s, [side]: s[side].slice(0, limit) }));
+        return null;
       }
     }
-    if (idx === -1) {
-      if (stale > 0)
-        this.updateUndo(key, (s) => ({
-          ...s,
-          [side]: s[side].slice(0, s[side].length - stale),
-        }));
-      return null;
-    }
-    return this.reversal(key, side, stack, idx);
-  }
-
-  private reversal(
-    key: Key,
-    side: "undo" | "redo",
-    stack: StackEntry<Action>[],
-    idx: number,
-  ): Reversal<Action> & { entryKey: string } {
+    if (idx < 0) return null;
     const entry = stack[idx];
     const other = side === "undo" ? "redo" : "undo";
     return {
       entryKey: entry.key,
-      actions: side === "undo" ? entry.inverse : entry.forward,
-      commit: () =>
-        this.updateUndo(key, (s) => ({
+      actions: this.params.inlineDeleted(
+        this.params.compact(side === "undo" ? entry.inverse : entry.forward),
+      ),
+      commit: (applied?: Applied<Action>) => {
+        let moved = entry;
+        // The undo can remove what another writer put inside the value, such as the
+        // channel that a deploy gave an entry, so the redo of path actions brings back
+        // what the undo removed.
+        if (side === "undo" && applied != null && entry.forward.every(isPathAction))
+          moved = { ...entry, forward: applied.inverse };
+        if (side === "redo" && applied != null) {
+          // The doc can have changed since the edit, so an undo reverses the redo, and
+          // only a change after the redo makes it stale.
+          const { inverse, targets } = applied;
+          const tick = ++this.tick;
+          moved = { ...entry, inverse, targets, tick, madeAt: tick };
+        }
+        return this.updateUndo(key, (s) => ({
           ...s,
           [side]: s[side].slice(0, idx),
-          [other]: [...s[other], entry],
-        })),
+          [other]: [...s[other], moved],
+        }));
+      },
     };
   }
 
@@ -1110,7 +1301,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     // A no-op has nothing for the server. The stack mutation still runs so undo/redo
     // consume their entry instead of pinning it.
     if (made.doc.next === made.doc.current) return true;
-    await this.enqueue(key, (queue, result) => this.join(key, queue, made, result));
+    await this.enqueue(key, made);
     return true;
   }
 
@@ -1125,33 +1316,59 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const prepared = prepare(current);
     if (prepared == null) return null;
     const { actions } = prepared;
-    const { next, inverse, targets } = this.params.reduce(current, actions);
-    const rollback = prepared.commitStack({ processed: actions, inverse, targets });
+    try {
+      this.params.send?.check?.(key, actions);
+    } catch (e) {
+      const error = errors.fromUnknown(e);
+      throw TooLargeError.matches(e) ? (prepared.tooLarge?.(error) ?? error) : error;
+    }
+    const { next, ...applied } = this.params.reduce(current, actions);
+    const rollback = prepared.commit({ processed: actions, ...applied });
     return {
-      edit: { actions, rollback, remake: () => this.make(key, prepare) },
+      edit: {
+        actions,
+        rollback,
+        remake: () => this.make(key, prepare),
+        tooLarge: prepared.tooLarge,
+      },
       doc: { current, next },
     };
   }
 
-  // Prepares an undo or redo. Made again after a failed send, it reverses the same
-  // entry, or nothing when that entry is gone.
-  private reversalPreparer(
+  // A queued reversal must still target the same entry after a failed send.
+  private reverse(key: Key, side: "undo" | "redo"): Promise<boolean> {
+    let entryKey: string | undefined;
+    return this.applySend(key, () => {
+      const prepared = this.prepareReversal(key, side, entryKey);
+      if (prepared == null) return null;
+      const dropped = (entryKey = prepared.entryKey);
+      return {
+        ...prepared,
+        tooLarge: (refusal) => this.dropEntry(key, side, dropped, refusal),
+      };
+    });
+  }
+
+  // Drops an entry that can never be sent, so that it does not block the others. The
+  // entries below it that share a target need it reversed first, so they go too.
+  private dropEntry(
     key: Key,
     side: "undo" | "redo",
-  ): () => Prepared<Action> | null {
-    let entryKey: string | undefined;
-    return () => {
-      let prepared: (Reversal<Action> & { entryKey: string }) | null = null;
-      if (entryKey == null) prepared = this.prepareReversal(key, side);
-      else {
-        const stack = this.undos.get(key)?.[side] ?? [];
-        const idx = stack.findLastIndex((e) => e.key === entryKey);
-        if (idx !== -1) prepared = this.reversal(key, side, stack, idx);
-      }
-      if (prepared == null) return null;
-      entryKey = prepared.entryKey;
-      return { actions: prepared.actions, commitStack: prepared.commit };
-    };
+    entryKey: string,
+    refusal: Error,
+  ): Error {
+    const state = this.undos.get(key);
+    const stack = state?.[side] ?? [];
+    const idx = stack.findLastIndex((e) => e.key === entryKey);
+    if (state == null || idx === -1) return refusal;
+    const targets = new Set(stack[idx].targets);
+    const below = stack.slice(0, idx);
+    const kept = below.filter((e) => !e.targets.some((t) => targets.has(t)));
+    this.updateUndo(key, (s) => ({ ...s, [side]: kept }));
+    // An undo or redo skips a stale entry, so it counts neither as lost nor as left.
+    const live = (entries: typeof stack) =>
+      entries.filter((e) => !isStale(state, e)).length;
+    return new ReversalTooLargeError(refusal, live(below) > live(kept), live(kept) > 0);
   }
 
   /**
@@ -1160,6 +1377,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * rethrows on send failure.
    * @returns true.
    * @throws {NotCachedError} if the doc isn't cached, before any change.
+   * @throws {TooLargeError} if the actions are too large to send, before any change. A
+   * batch that is too large only with the edits it joined fails after they roll back.
    */
   async dispatch(
     key: Key,
@@ -1169,15 +1388,15 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     this.cached(key);
     if (actions.length === 0) return true;
     const { preprocess, unrecorded = false } = opts;
-    const commitStack: Prepared<Action>["commitStack"] = unrecorded
-      ? ({ targets }) => this.markRemoteTouched(key, targets)
+    const commit: Prepared<Action>["commit"] = unrecorded
+      ? (applied) => this.touchRemote(key, touchedBy(applied), ++this.tick)
       : this.stackRecorder(key);
     return await this.applySend(key, (current) => ({
-      actions: this.encodeOn(
+      actions: this.params.encode(
         current,
         preprocess == null ? actions : preprocess(current, actions),
       ),
-      commitStack,
+      commit,
     }));
   }
 
@@ -1197,58 +1416,37 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * @throws {NotCachedError} if the doc isn't cached.
    */
   encode(key: Key, actions: Action[]): Action[] {
-    return this.encodeOn(this.cached(key), actions);
-  }
-
-  /** Encodes each action against the doc that the actions before it produce. */
-  private encodeOn(state: State, actions: Action[]): Action[] {
-    const { encode, reduce } = this.params;
-    if (encode == null) return actions;
-    let doc = state;
-    return actions.map((action, i) => {
-      const encoded = encode(doc, action);
-      if (i < actions.length - 1) doc = reduce(doc, [encoded]).next;
-      return encoded;
-    });
+    return this.params.encode(this.cached(key), actions);
   }
 
   /**
    * Apply and send the top live undo entry, moving it to the redo stack. Returns false
    * when nothing is undoable. Rolls back and rethrows on send failure.
+   * @throws {ReversalTooLargeError} if the entry is too large to send. The doc keeps
+   * the change, and the next undo skips the entry and those that touch the same parts.
+   * @throws {TooLargeError} if the entry is too large only with the edits it joined. It
+   * stays on the stack.
    */
   async undo(key: Key): Promise<boolean> {
-    return await this.applySend(key, this.reversalPreparer(key, "undo"));
+    return await this.reverse(key, "undo");
   }
 
   /** Mirror of {@link undo} for the redo stack. */
   async redo(key: Key): Promise<boolean> {
-    return await this.applySend(key, this.reversalPreparer(key, "redo"));
+    return await this.reverse(key, "redo");
   }
 
-  /**
-   * Holds an empty dispatch queue for each key that has none, so that dispatches to the
-   * key wait until {@link drainAll} sends them.
-   */
-  private hold(keys: Key[]): Held<Key, State, Action>[] {
-    return [...new Set(keys)]
-      .filter((key) => !this.queues.has(key))
-      .map((key) => {
-        const queue: Queue<State, Action> = { next: null };
-        this.queues.set(key, queue);
-        return { key, queue };
-      });
-  }
-
-  private drainAll(held: Held<Key, State, Action>[]): void {
-    held.forEach(({ key, queue }) => void this.drain(key, queue));
-  }
-
-  /**
-   * Holds the create of each cached doc among the keys as pending.
-   * @returns the keys of the cached docs.
-   */
-  private trackCreate(keys: Key[], dispatchKey: string): Key[] {
-    return keys.filter((key) => {
+  // Dispatches to these keys wait for the create. Even if it fails, the Core can
+  // accept the waiting edits when the document already exists.
+  private holdCreate(keys: Key[], dispatchKey: string): (accepted: boolean) => void {
+    const held: Array<() => void> = [];
+    for (const key of keys) {
+      if (this.queues.has(key)) continue;
+      const queue: Queue<State, Action> = { waiting: [] };
+      this.queues.set(key, queue);
+      held.push(() => void this.drain(key, queue));
+    }
+    const tracked = keys.filter((key) => {
       const current = this.docs.get(key);
       if (current == null) return false;
       this.track(
@@ -1259,6 +1457,12 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       );
       return true;
     });
+    return (accepted) => {
+      for (const key of tracked)
+        if (accepted) this.accept(key, dispatchKey, []);
+        else this.discard(key, [dispatchKey]);
+      held.forEach((drain) => drain());
+    };
   }
 
   /** Returns the keys of the cached docs whose create the Core has not answered. */
@@ -1277,22 +1481,42 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    */
   async create<T>(keys: Key[], send: (dispatchKey: string) => Promise<T>): Promise<T> {
     const dispatchKey = id.create();
-    const held = this.hold(keys);
-    const tracked = this.trackCreate(keys, dispatchKey);
+    const finish = this.holdCreate(keys, dispatchKey);
     let res: T;
     try {
       res = await send(dispatchKey);
     } catch (e) {
-      tracked.forEach((key) => this.discard(key, dispatchKey));
-      // A create can fail on a doc that exists, such as an import of a bad file. The
-      // Core decides whether each held dispatch applies, and the drain rolls back what
-      // it refuses.
-      this.drainAll(held);
+      finish(false);
       throw errors.fromUnknown(e);
     }
-    tracked.forEach((key) => this.accept(key, dispatchKey, []));
-    this.drainAll(held);
+    finish(true);
     return res;
+  }
+
+  /**
+   * Creates the docs, as {@link create} sends a create. The store holds the docs before
+   * the send and drops them when it fails, then holds the docs that the Core returns.
+   * @param send - Sends the create with the dispatch key, and returns the created docs.
+   * @param rollbacks - Undo other changes made for the create when the send fails.
+   * @returns the docs that the Core returns.
+   */
+  async createDocs(
+    docs: Array<query.Keyed<Key, State>>,
+    { onOptimistic }: query.WriteOptions<State[]>,
+    send: (dispatchKey: string) => Promise<Array<query.Keyed<Key, State>>>,
+    rollbacks: destructor.Destructor[] = [],
+  ): Promise<Array<query.Keyed<Key, State>>> {
+    const created = await query.optimistic({
+      rollbacks: [...rollbacks, this.docs.set(docs)],
+      onOptimistic: () => onOptimistic?.(docs),
+      commit: async () =>
+        await this.create(
+          docs.map(({ key }) => key),
+          send,
+        ),
+    });
+    this.docs.set(created);
+    return created;
   }
 
   /**
@@ -1308,8 +1532,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   ): Required<batch.Request<P>> {
     const dispatchKey = id.create();
     let applied = false;
-    let held: Held<Key, State, Action>[] = [];
-    let tracked: Key[] = [];
+    let finish: (accepted: boolean) => void = destructor.NOOP;
     return {
       endpoint,
       payload: payload(dispatchKey),
@@ -1317,18 +1540,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         // The batch applies again when it commits. Only the first apply holds.
         if (applied) return destructor.NOOP;
         applied = true;
-        held = this.hold(keys);
-        tracked = this.trackCreate(keys, dispatchKey);
+        finish = this.holdCreate(keys, dispatchKey);
         return () => {
           applied = false;
-          tracked.forEach((key) => this.discard(key, dispatchKey));
-          this.drainAll(held);
+          finish(false);
         };
       },
-      applyResponse: () => {
-        tracked.forEach((key) => this.accept(key, dispatchKey, []));
-        this.drainAll(held);
-      },
+      applyResponse: () => finish(true),
     };
   }
 
@@ -1363,7 +1581,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         this.track(key, current, entry, this.params.reduce(current, actions).next);
         return () => {
           applied = false;
-          this.discard(key, entry.dispatchKey);
+          this.discard(key, [entry.dispatchKey]);
         };
       },
       applyResponse: (res) => {
@@ -1380,11 +1598,11 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    */
   transaction(key: Key, kind?: string): Transaction<Action> {
     this.cached(key);
-    const entry = this.createPending(id.create());
-    const opened: Opened<Action> = {
-      tick: this.tick,
-      below: this.undos.get(key)?.undo.at(-1),
-    };
+    const entry = this.createPending();
+    const opened: Opened<Action> = { tick: this.tick };
+    this.atBoundary(key, () => {
+      opened.below = this.undos.get(key)?.undo.at(-1);
+    });
     const { promise: closed, resolve } = Promise.withResolvers<void>();
     const tx: Open<Action> = { entry, closed, resolve };
     map.getOrInsert(this.transactions, key, () => []).push(tx);
@@ -1396,17 +1614,19 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       if (finalized) return;
       finalized = true;
       this.close(key, tx);
-      this.discard(key, entry.dispatchKey);
+      this.discard(key, [entry.dispatchKey]);
     };
     return {
+      error: () => tx.error,
       add: (actions) => {
         if (finalized) throw new Error("transaction finalized");
+        if (tx.error != null) throw tx.error;
         const current = this.docs.get(key);
         if (current == null) {
           abort();
           throw this.notCached(key);
         }
-        const arr = this.encodeOn(current, array.toArray(actions));
+        const arr = this.params.encode(current, array.toArray(actions));
         if (arr.length === 0) return;
         const { next } = this.params.reduce(current, arr);
         entry.actions.push(...arr);
@@ -1419,14 +1639,18 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         // for the transactions that opened after it.
         const later = gathers ? this.openedAfter(key, tx) : [];
         if (later.length > 0) await Promise.all(later.map((t) => t.closed));
+        if (tx.error != null) throw tx.error;
         this.close(key, tx);
         if (entry.actions.length === 0) {
-          // A state written for a doc with no undo stack would pin the doc.
-          if (gathers && this.undos.has(key))
-            this.updateUndo(key, (s) => ({
-              ...s,
-              undo: gatherOnto(s.undo, null, opened, this.params.stackCap),
-            }));
+          if (gathers)
+            this.atBoundary(key, () => {
+              const state = this.undos.get(key);
+              if (state == null) return;
+              const undo = gatherOnto(state.undo, null, opened, this.params.stackCap);
+              if (undo === state.undo) return;
+              opened.groupKey ??= undo.at(-1)?.key;
+              this.undos.set(key, { ...state, undo });
+            });
           return false;
         }
         // The batch that adopts the entry adds to its actions.
@@ -1447,18 +1671,16 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           applied = this.params.reduce(before, actions);
         } finally {
           // The commit fails before it sends, so the entry must not stay pending.
-          if (applied == null) this.discard(key, entry.dispatchKey);
+          if (applied == null) this.discard(key, [entry.dispatchKey]);
         }
         const { inverse, targets } = applied;
-        const commitStack = this.stackRecorder(key, kind, gathers ? opened : undefined);
+        const commit = this.stackRecorder(key, kind, gathers ? opened : undefined);
         const edit: Queued<State, Action> = {
           actions,
-          rollback: commitStack({ processed: actions, inverse, targets }),
-          remake: () => this.make(key, () => ({ actions, commitStack })),
+          rollback: commit({ processed: actions, inverse, targets }),
+          remake: () => this.make(key, () => ({ actions, commit })),
         };
-        sent = await this.enqueue(key, (queue, result) =>
-          this.adopt(key, queue, entry, { edit, result }),
-        );
+        sent = await this.enqueue(key, { edit, pending: entry });
         return true;
       },
       abort,
@@ -1467,6 +1689,16 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         await this.params.applied();
       },
     };
+  }
+
+  // A rollback can change the entry below a gesture and the edits it gathers. Repeat
+  // both operations at their original positions, even if the preceding edit failed.
+  private atBoundary(key: Key, apply: () => void): void {
+    const queue = this.queues.get(key);
+    const batch = queue?.waiting.at(-1) ?? queue?.sending;
+    const last = batch?.members.at(-1);
+    if (last != null) (last.after ??= []).push(apply);
+    apply();
   }
 
   private isOpen(key: Key, entry: Pending<Action>): boolean {
@@ -1497,23 +1729,38 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   markRemoteTouched(key: Key, targets: readonly string[]): destructor.Destructor {
-    // A touch matters only to existing entries, and writing a state would pin the doc.
-    if (targets.length === 0 || !this.undos.has(key)) return destructor.NOOP;
     return this.touchRemote(key, targets, ++this.tick);
   }
 
-  // Marks the targets as touched by another writer at the tick, unless a later touch
-  // marked them.
+  // Marks the targets as touched by another writer at the tick. The rollback takes back
+  // only this mark.
   private touchRemote(
     key: Key,
     targets: readonly string[],
     tick: number,
   ): destructor.Destructor {
-    return this.updateUndo(key, (s) => {
+    // A touch matters only to existing entries, and writing a state would pin the doc.
+    if (targets.length === 0 || !this.undos.has(key)) return destructor.NOOP;
+    // Only a failed send takes a mark back. With none in flight, the last is enough.
+    const inFlight = this.queues.has(key);
+    this.updateUndo(key, (s) => {
       const remoteTouched = { ...s.remoteTouched };
-      for (const t of targets) remoteTouched[t] = Math.max(remoteTouched[t] ?? 0, tick);
+      for (const t of new Set(targets)) {
+        const ticks = remoteTouched[t] ?? [];
+        remoteTouched[t] = [...(inFlight ? ticks : ticks.slice(-1)), tick].sort(
+          (a, b) => a - b,
+        );
+      }
       return { ...s, remoteTouched };
     });
+    return () => {
+      const s = this.undos.get(key);
+      if (s == null) return;
+      const remoteTouched = { ...s.remoteTouched };
+      for (const t of targets)
+        remoteTouched[t] = (remoteTouched[t] ?? []).filter((v) => v !== tick);
+      this.undos.set(key, { ...s, remoteTouched });
+    };
   }
 
   /**
@@ -1542,7 +1789,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   /** Ends the echo wait of each entry, which left the pending entries. */
-  private leave(...entries: Array<Pending<Action>>): void {
+  private leave(entries: Array<Pending<Action>>): void {
     for (const { dispatchKey, deadline } of entries) {
       clearTimeout(deadline);
       this.echoing.get(dispatchKey)?.forEach((resolve) => resolve());
@@ -1560,7 +1807,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   private release(key: Key): void {
-    this.leave(...(this.rebases.get(key)?.pending ?? []));
+    this.leave(this.rebases.get(key)?.pending ?? []);
     this.rebases.delete(key);
     if (this.stale.delete(key)) void this.fetch(key);
     const waiting = this.settling.get(key);
@@ -1582,6 +1829,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * fails to apply reports the error and fetches the doc again.
    */
   applyRemote(key: Key, seq: number, dispatchKey: string, actions: Action[]): void {
+    this.confirm(key, dispatchKey);
     this.markFetch(key);
     // Until the fetch caches the doc, there is nothing to apply the frame to.
     if (this.fetching.has(key) && this.docs.get(key) == null) return;
@@ -1594,11 +1842,172 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       // A frame from a Core that predates seqs has seq 0.
       this.applyFrame(key, seq === 0 ? undefined : seq, dispatchKey, actions);
     } catch (exc) {
-      this.params.onError(
-        new InternalError("remoteChange", { cause: exc, records: this.docs.name }),
-      );
-      this.refetch(key);
+      this.failRemote(key, exc);
     }
+  }
+
+  private confirm(key: Key, dispatchKey: string): void {
+    const sending = this.queues.get(key)?.sending;
+    if (sending?.entry.dispatchKey === dispatchKey) sending.confirmed = true;
+  }
+
+  private findSlices(
+    base: State,
+    actions: Action[],
+  ): Slices<State, Action> | undefined {
+    return this.slices.find((s) => s.base === base && s.actions === actions);
+  }
+
+  private reduceFrame(
+    base: State,
+    actions: Action[],
+  ): ReturnType<Reducer<State, Action>> {
+    return (
+      this.findSlices(base, actions)?.result() ?? this.params.reduce(base, actions)
+    );
+  }
+
+  // Reduces the actions a few at a time. The doc shows none of them until the frame
+  // applies.
+  private async reduceSliced(
+    base: State,
+    actions: Action[],
+    slicer: scheduler.Slicer,
+  ): Promise<Slices<State, Action>> {
+    let next = base;
+    const inverse: Action[][] = [];
+    const targets = new Set<string>();
+    const touches = new Set<string>();
+    let size = SLICE_ACTIONS;
+    try {
+      for (let start = 0; start < actions.length;) {
+        const begun = performance.now();
+        const applied = this.params.reduce(next, actions.slice(start, start + size));
+        next = applied.next;
+        inverse.push(applied.inverse);
+        applied.targets.forEach((t) => targets.add(t));
+        applied.touches?.forEach((t) => touches.add(t));
+        start += size;
+        // Each call copies the changed parts of the doc, so few large slices cost less.
+        const took = performance.now() - begun;
+        if (took < SLICE_MS / 2) size *= 2;
+        else if (took > SLICE_MS) size = Math.max(1, Math.floor(size / 2));
+        await slicer.pause();
+      }
+    } catch (exc) {
+      const error = errors.fromUnknown(exc);
+      const result = (): never => {
+        throw error;
+      };
+      return { base, actions, result };
+    }
+    const applied = {
+      next,
+      inverse: inverse.reverse().flat(),
+      targets: [...targets],
+      touches: [...touches],
+    };
+    return { base, actions, result: () => applied };
+  }
+
+  /**
+   * Applies frames as {@link applyFrames} does, after slices that reduce the actions of
+   * each one. A local edit during the slices keeps the base of the doc. A fetch or a
+   * write with no seq replaces it, and then the frames reduce again.
+   */
+  private async applySliced(
+    received: Array<Frame<Key, Action>>,
+    { parse, parseSliced }: Parsers<Key, Action>,
+  ): Promise<void> {
+    const { epoch } = this;
+    const slicer = new scheduler.Slicer();
+    const frames = [...received];
+    try {
+      for (let done = false; !done;) {
+        done = true;
+        const bases = new Map<Key, State>();
+        for (const [i, frame] of frames.entries()) {
+          const { key, seq } = frame;
+          if (!this.docs.has(key)) continue;
+          if ("sample" in frame) {
+            done = false;
+            try {
+              frames[i] = await parseSliced(frame.sample, slicer);
+            } catch (exc) {
+              this.failRemote(key, exc);
+              frames.splice(i, 1);
+            }
+            break;
+          }
+          if (seq !== 0 && seq <= this.docs.seqOf(key)) continue;
+          const base =
+            bases.get(key) ?? this.rebases.get(key)?.base ?? this.docs.get(key);
+          if (base == null) continue;
+          let slices = this.findSlices(base, frame.actions);
+          if (slices == null) {
+            done = false;
+            slices = await this.reduceSliced(base, frame.actions, slicer);
+            this.slices.push(slices);
+          }
+          try {
+            bases.set(key, slices.result().next);
+          } catch {
+            // The frame reports the error when it applies.
+          }
+        }
+      }
+      // A new epoch fetches every cached doc, and can number its frames from the start.
+      if (this.epoch === epoch) this.applyFrames(frames, parse);
+      else
+        frames.forEach(({ key, dispatchKey }) => {
+          this.confirm(key, dispatchKey);
+          this.markFetch(key);
+          if (this.docs.has(key)) this.refetch(key);
+        });
+    } finally {
+      this.slices = [];
+    }
+  }
+
+  private applyFrames(
+    frames: Array<Frame<Key, Action>>,
+    parse: Parsers<Key, Action>["parse"],
+  ): void {
+    this.docs.batch(() =>
+      frames.forEach((frame) => {
+        const { key, seq, dispatchKey } = frame;
+        let { actions } = frame;
+        // An earlier frame can create the doc after the skim.
+        if ("sample" in frame && this.docs.has(key))
+          try {
+            ({ actions } = parse(frame.sample));
+          } catch (exc) {
+            this.failRemote(key, exc);
+            return;
+          }
+        this.applyRemote(key, seq, dispatchKey, actions);
+      }),
+    );
+  }
+
+  private failRemote(key: Key, exc: unknown): void {
+    this.params.onError(
+      new InternalError("remoteChange", { cause: exc, records: this.docs.name }),
+    );
+    this.refetch(key);
+  }
+
+  // Returns whether a sample, as the Core sent it, edits a doc that the store does not
+  // hold and that no list needs.
+  private canSkim(sample: unknown): sample is record.Unknown {
+    if (!narrow.isObject(sample)) return false;
+    const { key, actions } = sample as Partial<Frame<Key, Action>>;
+    if (key == null || this.docs.has(key) || !Array.isArray(actions)) return false;
+    return !actions.some(
+      (action, i) =>
+        (i === 0 && (action as { type?: string }).type === "create") ||
+        this.params.listed(action),
+    );
   }
 
   private skipFrame(
@@ -1613,7 +2022,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (r != null && i !== -1) {
       // The read replaced the base, so the base holds the entry.
       const shown = this.docs.get(key);
-      this.leave(...r.pending.splice(i, 1));
+      this.leave(r.pending.splice(i, 1));
       this.write(key, r, "local", seq);
       // The doc already showed the entry, so the write told no one. A read that the
       // Core answered before it applied the entry must learn of it, as in settle.
@@ -1631,7 +2040,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (at == null || !this.undos.has(key)) return;
     let targets: readonly string[];
     try {
-      targets = this.params.reduce(doc, actions).targets;
+      targets = touchedBy(this.params.reduce(doc, actions));
     } catch {
       // A later change in the doc can remove what the frame edited.
       return;
@@ -1687,13 +2096,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     }
     const r = this.rebases.get(key);
     if (r == null) {
-      const { next, targets } = this.params.reduce(doc, actions);
-      this.docs.mirrorSet(key, next, seq);
-      this.markRemoteTouched(key, targets);
+      const applied = this.reduceFrame(doc, actions);
+      this.docs.mirrorSet(key, applied.next, seq);
+      this.markRemoteTouched(key, touchedBy(applied));
       return;
     }
-    const { own, targets } = this.settle(key, r, dispatchKey, actions, "stream", seq);
-    if (!own) this.markRemoteTouched(key, targets);
+    const { own, touched } = this.settle(key, r, dispatchKey, actions, "stream", seq);
+    if (!own) this.markRemoteTouched(key, touched);
   }
 
   // A fetch in flight may answer from before a frame or a write, so it runs again.
@@ -1760,22 +2169,51 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
 
   /**
    * Builds a channel listener that applies broadcast action frames from the
-   * given channel to this controller. Registered via {@link query.Cache.listen}.
+   * given channel to this controller. Registered via {@link query.Cache.listen}. For a
+   * doc that the store does not hold, onChange gets a frame with no actions, unless
+   * they create the doc or change a listed field.
    */
   listener(
     channel: string,
     schema: z.ZodType<Frame<Key, Action>>,
-  ): query.Listener<z.ZodType<Frame<Key, Action>>> {
+  ): Listener<Key, Action> {
+    const parse = (sample: unknown): Frame<Key, Action> =>
+      zod.parse(schema, caseconv.snakeToCamel(sample, { schema }));
+    const parseSliced = async (
+      sample: unknown,
+      slicer: scheduler.Slicer,
+    ): Promise<Frame<Key, Action>> => {
+      if (!narrow.isObject(sample) || !("actions" in sample)) return parse(sample);
+      const { actions } = sample;
+      if (!Array.isArray(actions)) return parse(sample);
+      const frame = parse({ ...sample, actions: [] });
+      for (const action of actions) {
+        frame.actions.push(...parse({ ...sample, actions: [action] }).actions);
+        await slicer.pause();
+      }
+      return frame;
+    };
     return {
       channel,
       records: this.docs.name,
       schema,
+      skim: (sample): SkimmedFrame<Key, Action> | undefined => {
+        if (!this.canSkim(sample)) return undefined;
+        const frame = parse({ ...sample, actions: [] });
+        // The schema can give the key another form.
+        if (this.docs.has(frame.key)) return undefined;
+        return { ...frame, sample };
+      },
+      parseSliced,
       onChange: (frames) => {
-        this.docs.batch(() =>
-          frames.forEach(({ key, seq, dispatchKey, actions }) =>
-            this.applyRemote(key, seq, dispatchKey, actions),
-          ),
+        const small = frames.every(
+          (frame) =>
+            frame.actions.length <= SLICE_ACTIONS &&
+            // A fetch can cache the doc after the skim.
+            !("sample" in frame && this.docs.has(frame.key)),
         );
+        if (small) return this.applyFrames(frames, parse);
+        return this.applySliced(frames, { parse, parseSliced });
       },
       onInvalid: (raw) => {
         const keyed = query.keyedZ.safeParse(raw);

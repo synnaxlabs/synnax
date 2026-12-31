@@ -185,4 +185,20 @@ describe("Button", () => {
     await userEvent.hover(getByTestId("host"));
     expect(computed(el, "opacity")).toBe("1");
   });
+
+  it("should not stay pressed when its Enter moves focus away", async () => {
+    const { getByRole } = await renderThemed(
+      <Flex.Box>
+        <Button.Button onClick={() => document.getElementById("next")?.focus()}>
+          Open
+        </Button.Button>
+        <input id="next" aria-label="Next" />
+      </Flex.Box>,
+    );
+    const el = getByRole("button").element();
+    (el as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(document.activeElement?.id).toBe("next");
+    expect(el.classList.contains(CSS.M("pressed"))).toBe(false);
+  });
 });

@@ -33,6 +33,12 @@ enum class DataTypeCode : std::uint8_t {
     Bytes = 14,
     Json = 15,
     Boolean = 16,
+    Video = 17,
+};
+
+enum class VideoCodec : std::uint8_t {
+    H264 = 1,
+    H265 = 2,
 };
 
 constexpr const char *DATA_TYPE_NAME_FLOAT_64 = "float64";
@@ -51,6 +57,7 @@ constexpr const char *DATA_TYPE_NAME_BOOLEAN = "boolean";
 constexpr const char *DATA_TYPE_NAME_STRING = "string";
 constexpr const char *DATA_TYPE_NAME_JSON = "json";
 constexpr const char *DATA_TYPE_NAME_BYTES = "bytes";
+constexpr const char *DATA_TYPE_NAME_VIDEO = "video";
 
 constexpr const char *FIXED_WIDTH_DATA_TYPE_FLOAT_64 = "float64";
 constexpr const char *FIXED_WIDTH_DATA_TYPE_FLOAT_32 = "float32";

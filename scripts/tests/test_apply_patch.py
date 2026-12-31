@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from scripts_common import git
+from scripts_common import git, write_stubs
 
 from agent.agent import encrypt, main as deliver
 from agent.apply_patch import main
@@ -109,10 +109,7 @@ def setup(
     git(checkout, "add", "--all")
     git(checkout, *IDENTITY, "commit", "-qm", "start")
     git(checkout, "push", "--quiet", "origin", "HEAD:refs/heads/main")
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "gh").write_text(FAKE_GH)
-    (bin_dir / "gh").chmod(0o755)
+    bin_dir = write_stubs(tmp_path / "bin", {"gh": FAKE_GH})
     artifact = tmp_path / "artifacts"
     artifact.mkdir()
     monkeypatch.setenv(
@@ -250,9 +247,7 @@ class TestDeliverThenApply:
         script: str,
         *flags: str,
     ) -> dict[str, object]:
-        agent = tmp_path / "agent"
-        agent.write_text(AGENT.format(script=script))
-        agent.chmod(0o755)
+        agent = write_stubs(tmp_path, {"agent": AGENT.format(script=script)}) / "agent"
         monkeypatch.setenv("AGENT_GIT_NAME", "Agent[bot]")
         monkeypatch.setenv("AGENT_GIT_EMAIL", "1+agent@users.noreply.github.com")
         monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "token")
@@ -306,6 +301,20 @@ class TestDeliverThenApply:
         assert "scripts/x.sh" not in applied
         moved = git(setup.origin, "show", f"{branch}:.github/workflows/x.yaml")
         assert moved == LONG.replace("line", "step").strip()
+
+    def test_should_keep_bytes_that_are_not_utf8(
+        self,
+        setup: Setup,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        gpg_home: tuple[Path, Path],
+    ) -> None:
+        script = "printf '# \\302\\t\\211\\n' > .github/workflows/ci.yaml"
+        self.deliver(setup, tmp_path, monkeypatch, gpg_home[1], script)
+        assert main(["77", "5", "--yes"]) == 0
+        path = "agent/held-77:.github/workflows/ci.yaml"
+        blob = subprocess.check_output(["git", "show", path], cwd=setup.origin)
+        assert blob == b"# \xc2\t\x89\n"
 
     def test_should_push_the_held_files_to_the_branch_of_the_pr(
         self,

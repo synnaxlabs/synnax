@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { Color } from "@/color";
-import { createAsyncSynnaxWrapper, renderForm } from "@/testutil";
+import { createAsyncSynnaxWrapper, createSynnaxWrapper, renderForm } from "@/testutil";
 import { Value } from "@/vis/value";
 
 const client = createTestClient();
@@ -40,5 +40,20 @@ describe("Value.RedlineForm", () => {
       expect(bands).toHaveLength(3);
       expect(color.equals(bands[2].color, result.current[0])).toBe(true);
     });
+  });
+
+  it("should mark a band as normal", () => {
+    const { value } = renderForm(
+      <Value.RedlineForm path={path.redline} />,
+      { redline: { bands: [], smooth: false } },
+      schema,
+      createSynnaxWrapper({ client: null }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add band" }));
+    const [added] = color.scaleZ.shape.bands.parse(value(path.redline.bands));
+    expect(added.normal).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Normal" }));
+    const [marked] = color.scaleZ.shape.bands.parse(value(path.redline.bands));
+    expect(marked).toEqual({ ...added, normal: true });
   });
 });

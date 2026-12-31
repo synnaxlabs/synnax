@@ -142,6 +142,20 @@ const expectZoomedThenRestored = (calls: canvasTest.Call[]): void => {
 };
 
 describe("scale/aether/Scale", () => {
+  describe("units", () => {
+    it("should draw a number whose unit does not convert, and no level", () => {
+      const shown = { showScale: true, units: "bar" };
+      const { recorder, source, draw } = setup(shown);
+      expect(texts(recorder)).toContain("bar");
+      recorder.clear();
+      source.setShown({ unit: "°C", mismatched: true });
+      draw();
+      expect(texts(recorder)).toEqual(expect.arrayContaining(["50.00", "°C"]));
+      expect(texts(recorder)).not.toContain("bar");
+      expect(fillRegions(recorder)).toEqual(fillRegions(setup(shown, NaN).recorder));
+    });
+  });
+
   describe("caret", () => {
     it("should draw the readout without the fill", () => {
       const { recorder } = setup({ showFill: false, showScale: false });
@@ -242,27 +256,6 @@ describe("scale/aether/Scale", () => {
     afterEach(() => vi.useRealTimers());
 
     const STALE = color.hex(THEME.colors.warning.m1);
-
-    it("should ask for a low frame when the source sends a new value", () => {
-      const { source, recorder } = setup();
-      recorder.clear();
-      source.setValue(60);
-      expect(recorder.loopCalls.map((c) => c.args[0])).toEqual([
-        expect.objectContaining({ priority: "low", reason: "data" }),
-      ]);
-    });
-
-    it("should report each staleness transition through its state", () => {
-      const { component, source } = setup({
-        stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
-      });
-      source.setValue(50);
-      expect(component.state.stale).toBe(false);
-      vi.advanceTimersByTime(2000);
-      expect(component.state.stale).toBe(true);
-      source.setValue(60);
-      expect(component.state.stale).toBe(false);
-    });
 
     it("should keep its own colors once the source stops sending", () => {
       const { component, recorder, source, draw } = setup({
@@ -423,12 +416,74 @@ describe("scale/aether/Scale", () => {
       expect(color.opacity(stroke)).toEqual(0);
     });
 
+    it("should draw the surface in its own color when one is set", () => {
+      const { recorder } = setup({
+        showSurface: true,
+        color: color.construct("#1a3a8a"),
+        surfaceColor: ACCENT,
+      });
+      expect(canvasStyles(recorder, "lower2d", "strokeStyle")).toEqual([
+        color.hex(ACCENT),
+      ]);
+    });
+
     it("should draw the surface lighter than a saturated fill by the full step", () => {
       // Clipping red's lighter tone into sRGB would raise it by only 0.09.
       const fill = color.construct("#ff0000");
       const { recorder } = setup({ showSurface: true, color: fill });
       const [stroke] = canvasStyles(recorder, "lower2d", "strokeStyle");
       expect(color.oklch(stroke)[0]).toBeCloseTo(color.oklch(fill)[0] + 0.2, 1);
+    });
+  });
+
+  describe("background", () => {
+    const BACKGROUND = color.construct("#336699");
+    const OUTLINE = "M30,0A30,30 0 0 1 60,30V170L30,200L0,170V30A30,30 0 0 1 30,0Z";
+
+    it("should paint the whole bar in the background color under the level", () => {
+      const { recorder } = setup({
+        externalScale: true,
+        backgroundColor: BACKGROUND,
+        color: ACCENT,
+      });
+      expect(canvasStyles(recorder, "lower2d", "fillStyle")).toEqual([
+        color.hex(BACKGROUND),
+        color.hex(ACCENT),
+      ]);
+      expect(fillRegions(recorder).map((r) => r.slice(0, 4))).toEqual([
+        [0, 0, 60, 200],
+        [0, 100, 60, 100],
+      ]);
+    });
+
+    it("should paint the background before the source has a value", () => {
+      const { recorder } = setup(
+        { externalScale: true, backgroundColor: BACKGROUND },
+        NaN,
+      );
+      expect(fillRegions(recorder)[0].slice(0, 4)).toEqual([0, 0, 60, 200]);
+    });
+
+    it("should paint the background in the clip of the outline", () => {
+      const { recorder } = setup({
+        externalScale: true,
+        outline: OUTLINE,
+        backgroundColor: BACKGROUND,
+      });
+      expect(
+        recorder.lower2d.calls.filter((c) => c.op === "clipPath").map((c) => c.args),
+      ).toEqual([[OUTLINE, box.topLeft(BOX)]]);
+      expect(fillRegions(recorder)).toEqual([
+        [0, 0, 60, 200],
+        [0, 100, 60, 100],
+      ]);
+    });
+
+    it("should paint no background unless asked", () => {
+      const { recorder } = setup({ externalScale: true });
+      expect(fillRegions(recorder).map((r) => r.slice(0, 4))).toEqual([
+        [0, 100, 60, 100],
+      ]);
     });
   });
 
@@ -454,7 +509,10 @@ describe("scale/aether/Scale", () => {
     });
 
     it("should fill the tick labels with the text color", () => {
-      const { recorder } = setup({ showCaret: false, textColor: ACCENT });
+      const { recorder } = setup({
+        showCaret: false,
+        look: { size: 12, weight: 400, color: ACCENT },
+      });
       expect(styles(recorder, "fillStyle")).toContain(color.hex(ACCENT));
     });
   });

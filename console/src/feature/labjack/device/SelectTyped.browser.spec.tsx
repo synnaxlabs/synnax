@@ -15,22 +15,19 @@ import { describe, expect, it, vi } from "vitest";
 
 import { LabJack } from "@/feature/labjack";
 import { Device } from "@/platform/device";
-import { RackProbe, renderWithDeviceForm } from "@/platform/device/testutil";
+import { renderSelectInForm, renderWithDeviceForm } from "@/platform/device/testutil";
 import { findDialogTrigger } from "@/testutil";
 
 const client = createTestClient();
 
 const renderSelect = async (onConfigure: (key: string) => void) =>
-  await renderWithDeviceForm(
-    <>
-      <Device.Select
-        icon={LabJack.Device.HARDWARE.icon}
-        onConfigure={onConfigure}
-        source={LabJack.Device.TYPED_SOURCE}
-      />
-      <RackProbe />
-    </>,
-    { deviceKey: "", client },
+  await renderSelectInForm(
+    {
+      icon: LabJack.Device.HARDWARE.icon,
+      onConfigure,
+      source: LabJack.Device.TYPED_SOURCE,
+    },
+    { client },
   );
 
 // Other specs share the Core, so the first page of the list can leave the device out.
@@ -56,7 +53,6 @@ describe("LabJack.Device.TYPED_SOURCE", async () => {
       serial: Math.floor(Math.random() * 400_000) * 10_000 + 3,
       connection: "LJM_ctUSB",
       model: "t7",
-      ports: { model: "t7" },
       identifier,
     });
   // The first page then holds a device that no search matches, so search can tell the

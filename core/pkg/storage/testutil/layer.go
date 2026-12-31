@@ -16,8 +16,14 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/testutil"
 )
+
+// LogFileSize is the log file size for specs that open a storage layer. An open writes
+// and reads back a whole log file, so the 64 MiB default makes each open slow. It is
+// the smallest size that the default delete reserve allows.
+const LogFileSize telem.Size = 8 << 20
 
 // Layer is an in-memory storage layer that runs until it closes.
 type Layer struct {
@@ -26,10 +32,16 @@ type Layer struct {
 }
 
 // OpenLayer opens an in-memory storage layer with overrides and runs it until Close or
-// until ctx ends. ctx must outlive the Layer. The caller must call Close.
+// until ctx ends. ctx must outlive the Layer. The caller must call Close. Its part size
+// of 1 byte makes each switch of the pointer log move the sealed segment records of its
+// head to a part.
 func OpenLayer(ctx context.Context, overrides ...storage.LayerConfig) Layer {
 	cfgs := append(
-		[]storage.LayerConfig{{InMemory: new(true), LogFileSize: 8 << 20}},
+		[]storage.LayerConfig{{
+			InMemory:    new(true),
+			LogFileSize: LogFileSize,
+			PartSize:    telem.Byte,
+		}},
 		overrides...,
 	)
 	l := lo.Must(storage.OpenLayer(ctx, cfgs...))

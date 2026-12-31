@@ -17,22 +17,18 @@ from tests.driver.task import WriteTaskCase
 
 
 class Channels:
-    """The channels of a Core that holds an index and a data channel for each of a
-    command and a state."""
+    """The channels of a Core that holds a command and a state channel, and one more."""
 
     def __init__(self) -> None:
-        self.keys = {1: 0, 2: 1, 3: 0, 4: 3}
-        """The index of each channel, or 0 for an index channel."""
+        self.keys = {1, 2, 4}
 
     def retrieve(self, key: int) -> Any:
         if key not in self.keys:
             raise sy.NotFoundError(f"no channel {key}")
-        index = self.keys[key]
-        return SimpleNamespace(key=key, index=index or key, is_index=index == 0)
+        return SimpleNamespace(key=key)
 
     def delete(self, keys: list[int]) -> None:
-        for key in keys:
-            del self.keys[key]
+        self.keys.difference_update(keys)
 
 
 class Case(WriteTaskCase[Any]):
@@ -61,9 +57,9 @@ class Case(WriteTaskCase[Any]):
 
 
 class TestTeardown:
-    def test_should_delete_the_command_and_state_channels_and_indexes(self) -> None:
+    def test_should_delete_the_command_and_state_channels_and_no_other(self) -> None:
         channels = Channels()
         case = Case(channels)
         case.teardown()
         assert case._error_message is None
-        assert channels.keys == {}
+        assert channels.keys == {1}

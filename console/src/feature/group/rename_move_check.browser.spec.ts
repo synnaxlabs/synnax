@@ -25,7 +25,11 @@ import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
 import { Group } from "@/feature/group";
-import { findLastButton, findLastEnabledButton } from "@/platform/modals/testutil";
+import {
+  findLastButton,
+  findLastEnabledButton,
+  findModalWithText,
+} from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createResource,
@@ -115,7 +119,7 @@ const createDeleted = async (
     rows: [
       {
         key: "r",
-        cells: [{ key: "a", config: { variant: "value", channel: deleted.key } }],
+        cells: [{ key: "a", config: { variant: "readout", channel: deleted.key } }],
       },
     ],
   });
@@ -129,7 +133,7 @@ const createDeleted = async (
 const shownBy = async (holder: table.Table): Promise<channel.Key | undefined> => {
   const { rows } = await createTestClient().tables.retrieve(holder.key);
   const config = rows[0]?.cells[0]?.config;
-  return config?.variant === "value" ? config.channel : undefined;
+  return config?.variant === "readout" ? config.channel : undefined;
 };
 
 const nameOf = async (g: group.Group, from = client): Promise<string> =>
@@ -185,7 +189,7 @@ const STALE = "These records changed. Check them again.";
 
 const nodeKey = (g: group.Group) => resource.idToString(group.resourceID(g.key));
 
-/** Opens the menu of folder, under parent, and presses Ungroup. */
+/** Opens the menu of folder, under parent, and presses Delete folder only. */
 const pressUngroup = async (folder: group.Group, parent: group.Group) => {
   const nodes: PTree.Node<string>[] = [
     { key: nodeKey(parent), children: [{ key: nodeKey(folder), children: undefined }] },
@@ -201,7 +205,7 @@ const pressUngroup = async (folder: group.Group, parent: group.Group) => {
     parentID: group.resourceID(parent.key),
     stateOverrides: { nodes, expanded: [nodeKey(parent)] },
   });
-  fireEvent.click(await screen.findByText("Ungroup"));
+  fireEvent.click(await screen.findByText("Delete folder only"));
 };
 
 describe("channel folder rename and move checks", () => {
@@ -212,10 +216,11 @@ describe("channel folder rename and move checks", () => {
     await createChannel(folder);
     await renderChannelTree(top);
     await renameRow(folder.name, sibling.name);
-    await screen.findByRole("dialog");
-    await screen.findByText("Failed to rename group");
+    await findModalWithText("Failed to rename folder");
     fireEvent.click(findLastButton("Cancel"));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
+    );
     await findTreeRow(folder.name);
     expect(countRows(sibling.name)).toBe(1);
     expect(await nameOf(folder, createTestClient())).toBe(folder.name);
@@ -230,7 +235,7 @@ describe("channel folder rename and move checks", () => {
     const mine = uniqueName("mine");
     const theirs = uniqueName("theirs");
     await renameRow(folder.name, mine);
-    await findDialog(`Rename group ${folder.name} to ${mine}`);
+    await findDialog(`Rename folder ${folder.name} to ${mine}`);
     await findLastEnabledButton("Rename");
     await renameFromOther(folder, theirs);
     fireEvent.click(findLastButton("Cancel"));
@@ -250,7 +255,7 @@ describe("channel folder rename and move checks", () => {
     const mine = uniqueName("mine");
     const theirs = uniqueName("theirs");
     await renameRow(folder.name, mine);
-    await findDialog(`Rename group ${folder.name} to ${mine}`);
+    await findDialog(`Rename folder ${folder.name} to ${mine}`);
     await findLastEnabledButton("Rename");
     await renameFromOther(folder, theirs);
     await waitFor(async () =>
@@ -287,7 +292,7 @@ describe("channel folder rename and move checks", () => {
     fireEvent.click(getTreeRow(folder.name));
     fireEvent.click(getTreeRow(ch.name), { ctrlKey: true });
     dragOnto(getTreeRow(ch.name), getTreeRow(to.name));
-    await findDialog(`Move group ${folder.name} to ${pathOf(top.name, to.name)}`);
+    await findDialog(`Move folder ${folder.name} to ${pathOf(top.name, to.name)}`);
     fireEvent.click(await findLastEnabledButton("Move"));
     await findDialog(`Move channel ${ch.name} to ${pathOf(top.name, to.name)}`);
     fireEvent.click(await findLastEnabledButton("Move"));
@@ -321,12 +326,12 @@ describe("channel folder rename and move checks", () => {
       pathOf(parent.name, folder.name, sub.name, ch.name),
     );
     await pressUngroup(folder, parent);
-    await findDialog(`Ungroup ${folder.name}`);
+    await findDialog(`Delete folder ${folder.name}`);
     const edited = await screen.findByRole("region", {
       name: "Text edited to the new paths",
     });
     await within(edited).findByText(program.name);
-    fireEvent.click(await findLastEnabledButton("Ungroup"));
+    fireEvent.click(await findLastEnabledButton("Delete"));
     await waitFor(async () =>
       expect(await textOf(program)).toBe(
         programText(pathOf(parent.name, sub.name, ch.name)),
@@ -360,25 +365,27 @@ describe("channel folder rename and move checks", () => {
     await waitFor(() => expect(countRows(ch.name)).toBe(0));
   });
 
-  it("should edit a kept bare name to the path that the ungroup gives its channel", async () => {
+  it("should edit a quoted path to the path that the ungroup gives its channel", async () => {
     const parent = await createFolder();
     const folder = await createFolder(parent, `rig ${uniqueName("folder")}`);
     const ch = await createChannel();
     const program = await createProgram(ch.name);
     await awaitReads(program, ch);
-    // Arc cannot read the path of folder, so the move keeps the bare name.
     await moveInto(ch, folder);
-    expect(await textOf(program, createTestClient())).toBe(programText(ch.name));
+    expect(await textOf(program, createTestClient())).toBe(
+      programText(`'${pathOf(parent.name, folder.name, ch.name)}'`),
+    );
     await pressUngroup(folder, parent);
-    await findDialog(`Ungroup ${folder.name}`);
+    await findDialog(`Delete folder ${folder.name}`);
     const edited = await screen.findByRole("region", {
       name: "Text edited to the new paths",
     });
     await within(edited).findByText(program.name);
-    expect(within(edited).queryByText("Bare name")).toBeNull();
-    fireEvent.click(await findLastEnabledButton("Ungroup"));
+    fireEvent.click(await findLastEnabledButton("Delete"));
     await waitFor(async () =>
-      expect(await textOf(program)).toBe(programText(pathOf(parent.name, ch.name))),
+      expect(await textOf(program)).toBe(
+        programText(`'${pathOf(parent.name, ch.name)}'`),
+      ),
     );
     await waitFor(async () =>
       expect((await client.channels.retrieve(ch.key)).group).toBe(parent.key),

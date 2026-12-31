@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, icd } from "@synnaxlabs/client";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import type { icd } from "@synnaxlabs/client";
+import { Form } from "@synnaxlabs/lyra/form";
 import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree } from "@synnaxlabs/lyra/tree";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { ICD } from "@synnaxlabs/pluto";
 import { deep, type record, unique, uuid } from "@synnaxlabs/x";
 import {
   type Dispatch,
@@ -34,11 +34,7 @@ import {
 import { type Field, fieldsPath, jsonFields, writeFields } from "@/platform/icd/read";
 import { Tree as ICDTree } from "@/platform/icd/tree";
 import { FieldDetails } from "@/platform/icd/write/Details";
-import {
-  type ChannelNaming,
-  propertiesKey,
-  unselected,
-} from "@/platform/icd/write/write";
+import { unselected, withChannel, withoutField } from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
 
 /** A target of a write task, in the task's form. */
@@ -52,8 +48,6 @@ export interface TargetMessage {
   message: icd.MessageKey;
   /** The path of the target's message in the task's form. */
   path: deep.Path<icd.WriteMessage>;
-  /** Keys and names the command channels of the fields, as deploying does. */
-  naming: ChannelNaming;
 }
 
 /** The details of the selected item, as Task.Views.Panes shows them. */
@@ -107,8 +101,6 @@ export interface UseTreeArgs<T extends Target> {
   targetPane: (target: T, onAddField: () => void) => Pane;
   /** @returns a copy of a target with a new key. Omitted, the menu has no Duplicate. */
   duplicate?: (target: T) => T;
-  /** The plan of each command channel, as Task.useCommandChannelPlans gives it. */
-  plans: ReadonlyMap<string, Task.CommandChannelPlan>;
   /** The key of each selected tree item. */
   selected: string[];
   onSelect: Dispatch<SetStateAction<string[]>>;
@@ -148,21 +140,6 @@ export const expandedOf = <T extends Target>(
 /** Each target key, the name of its group, and its message and fields, or null. */
 type Structure = [string, string | null, [icd.MessageKey, TreeField[]] | null][];
 
-/**
- * @returns the stored channel that deploying keeps for a field with no channel, or 0,
- * and the name of the channel that it creates.
- */
-const plannedOf = (
-  plans: ReadonlyMap<string, Task.CommandChannelPlan>,
-  { naming }: TargetMessage,
-  field: TreeField,
-): { stored: channel.Key; name: string } => {
-  const plan = plans.get(propertiesKey(naming, field));
-  if (plan == null || "keeps" in plan)
-    return { stored: plan?.keeps ?? 0, name: naming.name(field) };
-  return { stored: 0, name: plan.creates };
-};
-
 interface FieldItemProps extends Tree.ItemRenderProps<string> {
   bindingsPath: deep.Path<icd.WriteBinding[]>;
   disabledPath: deep.Path<boolean>;
@@ -170,7 +147,6 @@ interface FieldItemProps extends Tree.ItemRenderProps<string> {
   format: FormatForm;
   message: icd.MessageKey;
   field: TreeField;
-  stored: channel.Key;
 }
 
 const FieldItem = ({
@@ -179,12 +155,11 @@ const FieldItem = ({
   format,
   message,
   field,
-  stored,
   ...props
 }: FieldItemProps) => {
-  const bindings = PForm.useFieldValue(path);
-  const skipped = PForm.useFieldValue(disabledPath);
-  const payload = PForm.useFieldValue(PICD.formPath.messages[message].payload, {
+  const bindings = Form.useFieldValue(path);
+  const skipped = Form.useFieldValue(disabledPath);
+  const payload = Form.useFieldValue(ICD.formPath.messages[message].payload, {
     ctx: format,
   });
   const unsent =
@@ -204,7 +179,6 @@ const FieldItem = ({
       channel={onChannel ? deep.variant(path[i], "type", "channel").channel : null}
       off={false}
       skipped={skipped}
-      stored={stored}
     >
       {!onChannel && (
         // The Core refuses a channel on a field that the task never sends, and a sent
@@ -239,16 +213,15 @@ export const useTree = <T extends Target>({
   TargetItem,
   targetPane,
   duplicate,
-  plans,
   selected,
   onSelect,
   expanded,
   onExpand,
 }: UseTreeArgs<T>): UseTreeReturn => {
-  const ctx = PForm.useContext();
+  const ctx = Form.useContext();
   const formats = useFormats();
   const deleteItem = ICDTree.useDeleteItem();
-  const all = PForm.useFieldValue(path);
+  const all = Form.useFieldValue(path);
   const [added, setAdded] = useState<icd.FieldKey>();
   const [created, setCreated] = useState<icd.FieldKey[]>([]);
   const structure = ICDTree.useStructure(formats, (): Structure =>
@@ -364,11 +337,7 @@ export const useTree = <T extends Target>({
       for (const t of targets()) {
         const other = messageOf(t);
         if (other?.message !== sent.message) continue;
-        const bindings = ctx.get(other.path.bindings).value;
-        ctx.set(other.path.bindings, [
-          ...bindings,
-          { type: "channel", field: field.key, channel: 0 },
-        ]);
+        ctx.set(other.path, withChannel(ctx.get(other.path).value, field.key));
       }
     });
     setAdded(field.key);
@@ -399,7 +368,7 @@ export const useTree = <T extends Target>({
     );
   };
   const removeTargets = (keys: string[]) => {
-    PForm.fieldListUtils(ctx, path).remove(keys);
+    Form.fieldListUtils(ctx, path).remove(keys);
     onSelect([]);
   };
   const setEnabled = (keys: string[], enabled: boolean) =>
@@ -413,7 +382,7 @@ export const useTree = <T extends Target>({
           const copies = targets()
             .filter(({ key }) => keys.includes(key))
             .map(duplicate);
-          PForm.fieldListUtils(ctx, path).push(copies);
+          Form.fieldListUtils(ctx, path).push(copies);
           onExpand((prev) => unique.unique([...prev, ...expandedOf(copies, groups)]));
           onSelect([copies[0].key]);
         };
@@ -429,11 +398,7 @@ export const useTree = <T extends Target>({
         for (const t of targets()) {
           const sent = messageOf(t);
           if (sent?.message !== message) continue;
-          const bindings = ctx.get(sent.path.bindings).value;
-          ctx.set(
-            sent.path.bindings,
-            bindings.filter((b) => b.field !== field.key),
-          );
+          ctx.set(sent.path, withoutField(ctx.get(sent.path).value, field.key));
         }
       }
     });
@@ -550,7 +515,6 @@ export const useTree = <T extends Target>({
           format={formatOf(formats, sent.icd)}
           message={sent.message}
           field={node.field}
-          stored={plannedOf(plans, sent, node.field).stored}
         />
       );
     }
@@ -561,7 +525,6 @@ export const useTree = <T extends Target>({
   const paneOf = (node: Node, target: T): Pane => {
     if (node.kind === "target") return targetPane(target, () => addField(target.key));
     const sent = sending(node.target);
-    const planned = plannedOf(plans, sent, node.field);
     const i = ctx
       .get(sent.path.bindings)
       .value.findIndex(({ field }) => field === node.field.key);
@@ -575,12 +538,10 @@ export const useTree = <T extends Target>({
       details: (
         <FieldDetails
           key={first}
-          path={sent.path.bindings}
+          path={sent.path}
           icdKey={sent.icd}
           message={sent.message}
           field={node.field.key}
-          channelName={planned.name}
-          stored={planned.stored}
           skipped={target.disabled}
           autoFocus={node.field.key === added}
           created={created.includes(node.field.key)}

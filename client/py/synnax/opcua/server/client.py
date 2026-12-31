@@ -33,6 +33,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     servers: list[Server]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -44,10 +45,6 @@ class _DispatchRequest(BaseModel):
     actions: list[actions_gen.Action]
 
 
-class _DispatchResponse(BaseModel):
-    actions: list[actions_gen.Action] | None = None
-
-
 class Client:
     """Creates, retrieves, dispatches to, and deletes OPC UA servers."""
 
@@ -57,21 +54,30 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, servers: Server) -> Server: ...
+    def create(self, servers: Server, *, rename_if_taken: bool = ...) -> Server: ...
 
     @overload
-    def create(self, servers: list[Server]) -> list[Server]: ...
+    def create(
+        self, servers: list[Server], *, rename_if_taken: bool = ...
+    ) -> list[Server]: ...
 
-    def create(self, servers: Server | list[Server]) -> Server | list[Server]:
+    def create(
+        self, servers: Server | list[Server], *, rename_if_taken: bool = False
+    ) -> Server | list[Server]:
         """Creates servers. The Core gives each one a pending status.
 
         :param servers: The servers to create.
+        :param rename_if_taken: Whether a server whose name is taken gets the first free
+            number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The stored servers, without their statuses.
         :raises ValidationError: If a server is invalid or its key exists, or if its
             rack, password, or certificates do not exist.
         """
         is_single = not isinstance(servers, list)
-        req = _CreateRequest(servers=normalize(servers))
+        req = _CreateRequest(
+            servers=normalize(servers), rename_if_taken=rename_if_taken
+        )
         res = self._client.send("/opcua/server/create", req, _CreateResponse)
         return res.servers[0] if is_single else res.servers
 
@@ -89,7 +95,7 @@ class Client:
             server.
         """
         req = _DispatchRequest(key=key, actions=normalize(actions))
-        self._client.send("/opcua/server/dispatch", req, _DispatchResponse)
+        self._client.send("/opcua/server/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes servers with their statuses. Deleting a missing server succeeds.
@@ -117,6 +123,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         rack: filter.SetInput[RackKey] = ...,
         and_: list[WhereInput] = ...,
@@ -133,6 +140,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         rack: filter.SetInput[RackKey] = ...,
         and_: list[WhereInput] = ...,
@@ -149,6 +157,24 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        rack: filter.SetInput[RackKey] = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_status: bool = ...,
+        one: bool = ...,
+    ) -> Server: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         rack: filter.SetInput[RackKey] = ...,
         and_: list[WhereInput] = ...,
@@ -166,6 +192,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         rack: filter.SetInput[RackKey] = ...,
         and_: list[WhereInput] = ...,
@@ -197,10 +224,12 @@ class Client:
     ) -> Server | list[Server]:
         """Retrieves servers. With no arguments, retrieves every server.
 
-        Each filter field takes a value, a list of values, or an operator, and a
-        server must match every field. A plain ``key`` or ``name`` returns one server.
+        Each filter field takes a value, a list of values, or an operator, and a server
+        must match every field. A plain ``key``, ``handle``, or ``name`` returns one
+        server.
 
         :param key: Keeps servers with this key.
+        :param handle: Keeps servers with this handle.
         :param name: Keeps servers with this name.
         :param rack: Keeps servers on this rack.
         :param where: A filter tree that the servers must also match.
@@ -211,8 +240,8 @@ class Client:
         :param after: Retrieves the servers strictly past this position in their order.
         :param include_status: Whether to fill the status of each server.
         :param one: Returns one server for any filter.
-        :returns: One server for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of servers.
+        :returns: One server for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of servers.
         :raises NotFoundError: If one server is wanted and none matches.
         :raises MultipleFoundError: If one server is wanted and more than one matches.
         :raises ValidationError: If one server is wanted beside a limit or a cursor.

@@ -14,7 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
@@ -29,34 +29,12 @@ var _ = Describe("Signals", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		env = svctestutil.OpenSignals(ctx)
-		svc = MustOpen(master.OpenService(ctx, master.ServiceConfig{
+		svc = MustOpen(master.OpenService(ctx, hardware.Config{
 			DB:      env.Node.DB,
 			Status:  env.Status,
 			Signals: env.Provider,
 		}))
 		env.Run()
-	})
-
-	It("Should publish master sets and deletes", func(ctx SpecContext) {
-		sets := env.OpenStreamer(ctx, "sy_ethercat_master_set")
-		deletes := env.OpenStreamer(ctx, "sy_ethercat_master_delete")
-		d := master.Master{
-			Key:       uuid.New(),
-			Rack:      env.Rack.EmbeddedKey,
-			Name:      "Bus",
-			Interface: "e" + uuid.New().String()[:8],
-		}
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[master.Key, *master.Master]().Entry(&d).Exec(ctx, tx)
-		})).To(Succeed())
-		Expect(svctestutil.ReceiveSetKey(sets)).To(Equal(d.Key))
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewDelete[master.Key, *master.Master]().
-				Where(gorp.MatchKeys[master.Key, *master.Master](d.Key)).
-				Exec(ctx, tx)
-		})).To(Succeed())
-		Expect(svctestutil.ReceiveDeletedKeys(deletes)).
-			To(ContainElement(d.Key))
 	})
 
 	It("Should name masters by their key and resource type", func() {
@@ -75,30 +53,20 @@ var _ = Describe("Signals", Ordered, func() {
 		}
 	}
 
-	It("Should publish create and dispatched actions with their dispatch key", func(
-		ctx SpecContext,
-	) {
-		m := newMaster()
-		acts := env.OpenStreamer(ctx, "sy_ethercat_master_action_set")
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &m)
-		})).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, m.Key)
-			})).To(Succeed())
-		})
-		svctestutil.ExpectDispatchedActions(acts, m.Key, func(name string) error {
-			return env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).WithDispatchKey("dk-1").Apply(
-					ctx,
-					m.Key,
-					master.NewSetAction(master.SetPayload{
-						Path:  []string{"name"},
-						Value: name,
-					}),
-				)
-			})
-		})
-	})
+	svctestutil.ItPublishesEntries(
+		"master",
+		func() svctestutil.Entries[master.Master, master.Action, master.Writer] {
+			return svctestutil.Entries[master.Master, master.Action, master.Writer]{
+				Signals:   env,
+				Channel:   "sy_ethercat_master",
+				NewWriter: svc.NewWriter,
+				New:       newMaster,
+				SetName: func(name string) master.Action {
+					return master.NewSetAction(
+						master.SetPayload{Path: []string{"name"}, Value: name},
+					)
+				},
+			}
+		},
+	)
 })

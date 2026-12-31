@@ -10,11 +10,8 @@
 package oldlayout_test
 
 import (
-	"context"
 	"path"
-	"slices"
 	"strconv"
-	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -32,6 +29,7 @@ func files(fs xfs.FS) map[string][]byte {
 	out := make(map[string][]byte)
 	var walk func(dir string)
 	walk = func(dir string) {
+		GinkgoHelper()
 		for _, info := range MustSucceed(fs.List(dir)) {
 			name := path.Join(dir, info.Name())
 			if info.IsDir() {
@@ -55,90 +53,6 @@ func files(fs xfs.FS) map[string][]byte {
 func fixture(name string) xfs.FS {
 	GinkgoHelper()
 	return MustSucceed(xfs.Default.Sub(path.Join("testdata/v0.62.0", name)))
-}
-
-// open opens a DB on the old layout in fs.
-func open(ctx context.Context, fs xfs.FS, opts ...cesium.Option) *cesium.DB {
-	GinkgoHelper()
-	return MustSucceed(cesium.Open(ctx, "", append(opts, cesium.WithFS(fs))...))
-}
-
-// writeOneWriter writes the samples of one-writer through the old open path of Cesium
-// to fs.
-func writeOneWriter(ctx context.Context, fs xfs.FS) {
-	GinkgoHelper()
-	db := open(ctx, fs, cesium.WithFileSizeCap(48*telem.Byte))
-	Expect(db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: 2, Index: 1, DataType: telem.Int32T},
-		cesium.Channel{Key: 3, Index: 1, DataType: telem.StringT},
-	)).To(Succeed())
-	const n = 40
-	var (
-		stamps = make([]telem.TimeStamp, n)
-		ints   = make([]int32, n)
-		strs   = make([]string, n)
-	)
-	for i := range n {
-		stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
-		ints[i] = int32(i + 1)
-		strs[i] = strings.Repeat("x", i%7+1)
-	}
-	keys := []cesium.ChannelKey{1, 2, 3}
-	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: keys,
-		Clock:    keys[0],
-		Start:    stamps[0],
-	}))
-	for c := 0; c < n; c += 5 {
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeries(stamps[c : c+5]),
-			telem.NewSeries(ints[c : c+5]),
-			telem.NewSeries(strs[c : c+5]),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-	}
-	Expect(w.Close(ctx)).To(Succeed())
-	Expect(db.Close(ctx)).To(Succeed())
-}
-
-// writeNoSamples writes the channels of no-samples that Cesium still creates, all but
-// the virtual key, through the old open path of Cesium to fs.
-func writeNoSamples(ctx context.Context, fs xfs.FS) {
-	GinkgoHelper()
-	db := open(ctx, fs)
-	Expect(db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: 2, Index: 1, DataType: telem.Float64T},
-	)).To(Succeed())
-	Expect(db.Close(ctx)).To(Succeed())
-}
-
-// writeThreeSamples writes the samples of three-samples through the old open path of
-// Cesium to fs.
-func writeThreeSamples(ctx context.Context, fs xfs.FS) {
-	GinkgoHelper()
-	db := open(ctx, fs)
-	Expect(db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: 2, Index: 1, DataType: telem.Float64T},
-	)).To(Succeed())
-	keys := []cesium.ChannelKey{1, 2}
-	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: keys,
-		Clock:    keys[0],
-		Start:    telem.SecondTS,
-	}))
-	MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-		telem.NewSeriesSecondsTSV(1, 2, 3),
-		telem.NewSeriesV(1.0, 2.0, 3.0),
-	}), nil))
-	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close(ctx)).To(Succeed())
-	Expect(db.Close(ctx)).To(Succeed())
 }
 
 var _ = Describe("Old layout", func() {
@@ -224,43 +138,6 @@ var _ = Describe("Old layout", func() {
 		Entry("one writer", "one-writer"),
 		Entry("three samples", "three-samples"),
 		Entry("no samples", "no-samples"),
-	)
-
-	DescribeTable("Should write the root of the old open path byte for byte, which "+
-		"differs from v0.62.0 only in its names and delete-intents", func(
-		ctx SpecContext,
-		name string,
-		write func(context.Context, xfs.FS),
-	) {
-		old := xfs.NewMem()
-		write(ctx, old)
-		got := files(old)
-		// The old open path also writes delete-intents, which v0.62 lacks.
-		Expect(got).To(HaveKey("delete-intents"))
-		delete(got, "delete-intents")
-		// Cesium no longer stores the name of a channel, so the old open path writes
-		// meta.json with no name. The writer writes the same root once the names of
-		// the fixture are cleared.
-		keys := MustSucceed(oldlayout.Read(fixture(name)))
-		for i := range keys {
-			keys[i].Channel.Name = ""
-		}
-		// Cesium no longer creates a virtual channel, so the old open path writes none.
-		keys = slices.DeleteFunc(keys, func(k oldlayout.Key) bool {
-			return k.Channel.Virtual
-		})
-		mem := xfs.NewMem()
-		Expect(oldlayout.Write(mem, keys...)).To(Succeed())
-		Expect(got).To(Equal(files(mem)))
-		for file, b := range files(fixture(name)) {
-			if path.Base(file) != "meta.json" {
-				Expect(got).To(HaveKeyWithValue(file, b))
-			}
-		}
-	},
-		Entry("one writer", "one-writer", writeOneWriter),
-		Entry("three samples", "three-samples", writeThreeSamples),
-		Entry("no samples", "no-samples", writeNoSamples),
 	)
 
 	It("Should write meta.json with no name when the channel has none", func() {

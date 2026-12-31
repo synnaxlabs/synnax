@@ -16,7 +16,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	slave "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions/v0"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v2"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 )
 
 // ResolveReadConfig addresses each unresolved channel in cfg to the input entry its
@@ -51,7 +50,6 @@ func ResolveReadConfig(
 				Index:           e.Index,
 				SubIndex:        e.SubIndex,
 				DataType:        lo.EmptyableToPtr(e.DataType),
-				Scale:           task.Scale{Variant: task.NoneScale{}},
 			}
 		}
 	}

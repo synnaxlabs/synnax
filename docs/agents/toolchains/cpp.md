@@ -57,10 +57,13 @@ doc-comment rules in the root AGENTS.md apply.
 ## Linting
 
 clang-tidy (repo-root `.clang-tidy`) runs as a Bazel aspect. Each source and header is
-one cached action, and any finding fails the build. CI lints each component on Ubuntu.
-Bazel fetches the clang-tidy that `MODULE.bazel` pins, so linting needs no install. Pin
-clang-tidy and clang-format (`scripts/install_clang_format.sh`) to one LLVM version, and
-change both in one pull request that fixes the new findings.
+one cached action, and any finding fails the build. CI lints on Ubuntu. A pull request
+lints the targets that own its changed files, or every target when it changes a lint
+input such as `.clang-tidy`. Nightly lints every target, so a finding that a header
+causes in an unchanged file shows there. Bazel fetches the clang-tidy that
+`MODULE.bazel` pins, so linting needs no install. Pin clang-tidy and clang-format
+(`scripts/install_clang_format.sh`) to one LLVM version, and change both in one pull
+request that fixes the new findings.
 
 ```bash
 bazel build --config=clang-tidy //driver/... # lint
@@ -121,6 +124,6 @@ mock via interface implementations. Utilities from `x/cpp/testutil/testutil.h`:
 - Include paths differ per platform — conditional includes where unavoidable.
 - Check leaks with valgrind/ASAN. `#pragma once` or traditional guards.
 - Target platforms: Windows, macOS, Linux, NI Linux Real-Time.
-- Linux Drivers run on glibc 2.35 and later (NI Linux Real-Time 23.8 and later). CI
+- Linux Drivers run on glibc 2.39 and later (NI Linux Real-Time 25.0 and later). CI
   builds them in `driver/linux.Dockerfile`, and `check_glibc_floor.py` fails a binary
   that needs a newer `GLIBC_` symbol or a shared libstdc++.

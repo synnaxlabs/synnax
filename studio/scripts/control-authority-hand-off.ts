@@ -37,9 +37,9 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const { page } = session;
     const symbol = await createValveSchematic(session, valve, { authority: 200 });
     const entry = (name: string) =>
-      page.locator(".pluto-legend-entry").filter({ hasText: name }).first();
+      page.locator(".pluto-control-legend__entry").filter({ hasText: name }).first();
     await session.waitFor(entry(AUTOMATION));
-    await session.waitFor(symbol.locator(".pluto-control-chip svg.lyra-icon--square"));
+    await session.waitFor(symbol.locator(".pluto-control-icon svg.lyra-icon--code"));
     const toggle = symbol.locator("button.pluto-symbol-primitive-toggle").first();
     // The valve shows its echoed state channel, so it reads open only once the echo
     // lands, and closed again once the Arc's next write does.
@@ -53,7 +53,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.waitFor(page.getByText("Acquire control", { exact: true }).first());
     await session.hold(900);
     await session.click(control, { zoom: false });
-    await session.waitFor(entry("Schematic"));
+    await session.waitFor(entry("You"));
     await session.hold(1200);
 
     // The valve's rect alone would zoom past the render's resolution.

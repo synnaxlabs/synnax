@@ -10,12 +10,9 @@
 package cluster_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -56,35 +53,6 @@ var _ = Describe("Signals", Ordered, func() {
 			Signals: env.Provider,
 		}))
 		env.Run()
-	})
-
-	It("Should publish cluster sets and deletes", func(ctx SpecContext) {
-		sets := env.OpenStreamer(ctx, "sy_kafka_cluster_set")
-		deletes := env.OpenStreamer(ctx, "sy_kafka_cluster_delete")
-		s := cluster.Cluster{
-			Key:       uuid.New(),
-			Rack:      env.Rack.EmbeddedKey,
-			Name:      "Boiler Cluster",
-			Transport: cluster.Transport{Variant: cluster.PlaintextTransport{}},
-			Brokers:   []net.Address{{Host: "boiler.example.com"}},
-			Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
-		}
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[cluster.Key, *cluster.Cluster]().Entry(&s).
-				Exec(ctx, tx)
-		})).To(Succeed())
-		Expect(svctestutil.ReceiveSetKey(sets)).To(Equal(s.Key))
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewDelete[cluster.Key, *cluster.Cluster]().
-				Where(gorp.MatchKeys[cluster.Key, *cluster.Cluster](s.Key)).
-				Exec(ctx, tx)
-		})).To(Succeed())
-		Expect(svctestutil.ReceiveDeletedKeys(deletes)).
-			To(ContainElement(s.Key))
-	})
-
-	It("Should broadcast the create action and each dispatch", func(ctx SpecContext) {
-		acts := env.OpenStreamer(ctx, "sy_kafka_cluster_action_set")
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return env.Rack.NewWriter(tx).Apply(
 				ctx,
@@ -95,35 +63,31 @@ var _ = Describe("Signals", Ordered, func() {
 				}),
 			)
 		})).To(Succeed())
+	})
+
+	newCluster := func() cluster.Cluster {
 		var c cluster.Cluster
 		c.SetDefaults()
 		c.Rack = env.Rack.EmbeddedKey
 		c.Name = "Plant Cluster"
 		c.Brokers = []net.Address{{Host: "kafka.example.com"}}
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &c)
-		})).To(Succeed())
-		next := func() actions.Scoped[cluster.Key, cluster.Action] {
-			GinkgoHelper()
-			return svctestutil.ReceiveJSON[actions.Scoped[cluster.Key, cluster.Action]](
-				acts,
-			)
-		}
-		created := next()
-		Expect(created.Key).To(Equal(c.Key))
-		Expect(created.Actions).To(HaveLen(1))
-		Expect(created.Actions[0].Create.Cluster.Name).To(Equal("Plant Cluster"))
-		rename := cluster.NewSetAction(cluster.SetPayload{
-			Path:  []string{"name"},
-			Value: "Mixer Cluster",
-		})
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).WithDispatchKey("dk").Apply(ctx, c.Key, rename)
-		})).To(Succeed())
-		dispatched := next()
-		Expect(dispatched.Key).To(Equal(c.Key))
-		Expect(dispatched.DispatchKey).To(Equal("dk"))
-		Expect(dispatched.Actions).To(HaveLen(1))
-		Expect(dispatched.Actions[0].Set.Path).To(Equal([]string{"name"}))
-	})
+		return c
+	}
+
+	svctestutil.ItPublishesEntries(
+		"cluster",
+		func() svctestutil.Entries[cluster.Cluster, cluster.Action, cluster.Writer] {
+			return svctestutil.Entries[cluster.Cluster, cluster.Action, cluster.Writer]{
+				Signals:   env,
+				Channel:   "sy_kafka_cluster",
+				NewWriter: svc.NewWriter,
+				New:       newCluster,
+				SetName: func(name string) cluster.Action {
+					return cluster.NewSetAction(
+						cluster.SetPayload{Path: []string{"name"}, Value: name},
+					)
+				},
+			}
+		},
+	)
 })

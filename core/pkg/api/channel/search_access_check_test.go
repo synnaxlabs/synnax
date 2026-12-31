@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -29,34 +30,51 @@ import (
 
 var _ = Describe("Check: a search that a channel the subject cannot read matches",
 	func() {
-		It("Should keep the channels the subject can read", func(ctx SpecContext) {
-			u := MustSucceed(rbactestutil.CreateUser(
-				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
-			))
-			first := fmt.Sprintf("kw%016x", rand.Uint64())
-			second := fmt.Sprintf("kw%016x", rand.Uint64())
-			channels := []channel.Channel{
-				{Name: first, DataType: telem.Float32T, Virtual: true},
-				{Name: first + "_" + second, DataType: telem.Float32T, Virtual: true},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
-			})).To(Succeed())
-			grantOn(
-				ctx,
-				u.ResourceID(),
-				[]access.Action{access.ActionRetrieve},
-				channels[0].ResourceID(),
-			)
-			search := func(term string) []apichannel.Channel {
-				GinkgoHelper()
-				return MustSucceed(retrieveChannels(
-					AuthedCtx(ctx, u),
-					apichannel.RetrieveRequest{SearchTerm: term},
-				)).Channels
-			}
-			readable := HaveExactElements(HaveField("Key", channels[0].Key()))
-			Expect(search(first)).To(readable)
-			Expect(search(first + " " + second)).To(readable)
-		})
+		DescribeTable("Should keep the channels the subject can read",
+			func(ctx SpecContext, hidden func(first, second string) channel.Channel) {
+				u := MustSucceed(rbactestutil.CreateUser(
+					ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
+				))
+				first := fmt.Sprintf("kw%016x", rand.Uint64())
+				second := fmt.Sprintf("kw%016x", rand.Uint64())
+				channels := []channel.Channel{
+					{Name: first, DataType: telem.Float32T, Virtual: true},
+					hidden(first, second),
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
+				})).To(Succeed())
+				grantOn(
+					ctx,
+					u.ResourceID(),
+					[]access.Action{access.ActionRetrieve},
+					channels[0].ResourceID(),
+				)
+				search := func(term string) []apichannel.Channel {
+					GinkgoHelper()
+					return MustSucceed(retrieveChannels(
+						AuthedCtx(ctx, u),
+						apichannel.RetrieveRequest{SearchTerm: term},
+					)).Channels
+				}
+				readable := HaveExactElements(HaveField("Key", channels[0].Key()))
+				Expect(search(first)).To(readable)
+				Expect(search(first + " " + second)).To(readable)
+			},
+			Entry("by its name", func(first, second string) channel.Channel {
+				return channel.Channel{
+					Name:     first + "_" + second,
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+			}),
+			Entry("by its description", func(first, second string) channel.Channel {
+				return channel.Channel{
+					Name:        channeltestutil.UniqueChannelName(),
+					DataType:    telem.Float32T,
+					Virtual:     true,
+					Description: second + " " + first,
+				}
+			}),
+		)
 	})

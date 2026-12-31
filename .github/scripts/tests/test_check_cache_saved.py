@@ -7,14 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 GITHUB = Path(__file__).resolve().parents[2]
 SCRIPT = GITHUB / "scripts" / "check_cache_saved.sh"
@@ -30,12 +29,9 @@ def caches(*keys: str) -> dict[str, Any]:
 class Harness:
     def __init__(self, path: Path) -> None:
         self.gh = FakeGH(path)
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GH_REPO": "synnaxlabs/synnax",
-            "CACHE_CHECK_WAIT": "0",
-        }
+        self.env = stub_env(
+            self.gh.bin_dir, GH_REPO="synnaxlabs/synnax", CACHE_CHECK_WAIT="0"
+        )
         self.store(used_gb=40, limit_gb=100)
 
     def store(self, *, used_gb: float, limit_gb: int) -> None:
