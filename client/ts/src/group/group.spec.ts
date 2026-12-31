@@ -56,6 +56,7 @@ describe("Group", () => {
       const key = uuid.create();
       const { apply } = client.groups.createRequest({
         key,
+        handle: "pumps",
         name: "Pumps",
         scope: "device",
         parent: RACK,
@@ -63,6 +64,7 @@ describe("Group", () => {
       const rollback = apply?.();
       expect(client.groups.watch(key).getCached()).toEqual({
         key,
+        handle: "pumps",
         name: "Pumps",
         scope: "device",
         parent: RACK,
@@ -308,8 +310,20 @@ describe("Group", () => {
       const [a, b] = [uuid.create(), uuid.create()];
       const other = createTestClient();
       other.groups.store.ingest([
-        { key: a, name: "a", scope: "channel", parent: group.resourceID(b) },
-        { key: b, name: "b", scope: "channel", parent: group.resourceID(a) },
+        {
+          key: a,
+          handle: "a",
+          name: "a",
+          scope: "channel",
+          parent: group.resourceID(b),
+        },
+        {
+          key: b,
+          handle: "b",
+          name: "b",
+          scope: "channel",
+          parent: group.resourceID(a),
+        },
       ]);
       expect(other.groups.getCachedPath(a)).toBeUndefined();
     });
