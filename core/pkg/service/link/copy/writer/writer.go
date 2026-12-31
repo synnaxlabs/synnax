@@ -43,6 +43,9 @@ type Copy struct {
 	Key channel.Key
 	// DataType is the data type of the samples of the channel here.
 	DataType telem.DataType
+	// Unit is the key of the unit of the samples of the channel here. The channel on
+	// the other Core must have it, or it must be telem.UnknownUnit.
+	Unit uint16
 	// Every keeps the samples whose alignment here is a multiple of it. It must be
 	// above zero.
 	Every uint32
@@ -119,8 +122,10 @@ type Writer struct {
 	from map[channel.Key]telem.TimeStamp
 	// next holds, for each clock here, the alignment that goes on with what the Writer
 	// wrote.
-	next   map[uint32]telem.Alignment
+	next map[uint32]telem.Alignment
+	// types and units hold what the open writer stores for each channel here.
 	types  map[channel.Key]telem.DataType
+	units  map[channel.Key]uint16
 	groups []group
 	stream freighter.ClientStream[Request, Response]
 	// answers closes after the last answer. failed then holds what ended the stream.
@@ -168,10 +173,11 @@ func Open(
 		from:    maps.Clone(from),
 		next:    make(map[uint32]telem.Alignment),
 		types:   make(map[channel.Key]telem.DataType, len(cfg.Copies)),
+		units:   make(map[channel.Key]uint16, len(cfg.Copies)),
 		written: make(map[channel.Key]telem.TimeRange),
 	}
 	for key, c := range cfg.Copies {
-		w.types[key] = c.DataType
+		w.types[key], w.units[key] = c.DataType, c.Unit
 	}
 	if err := w.reopen(ctx, w.splitByEvery(cfg.Groups)); err != nil {
 		return nil, err
@@ -196,6 +202,7 @@ func (w *Writer) reopen(ctx context.Context, groups []channel.Keys) error {
 		ControlSubject: control.WriterSubject{Name: w.cfg.Name},
 		TimeGroups:     make([]channel.Keys, len(groups)),
 		DataTypes:      make(map[channel.Key]telem.DataType, len(w.cfg.Copies)),
+		UnitKeys:       make(map[channel.Key]uint16, len(w.cfg.Copies)),
 		Mode:           w.cfg.Mode,
 	}
 	var types []telem.DataType
@@ -203,7 +210,7 @@ func (w *Writer) reopen(ctx context.Context, groups []channel.Keys) error {
 		for _, key := range keys {
 			copied := w.cfg.Copies[key].Key
 			cfg.TimeGroups[i] = append(cfg.TimeGroups[i], copied)
-			cfg.DataTypes[copied] = w.types[key]
+			cfg.DataTypes[copied], cfg.UnitKeys[copied] = w.types[key], w.units[key]
 			types = append(types, w.types[key])
 		}
 		cfg.Keys = append(cfg.Keys, cfg.TimeGroups[i]...)
@@ -426,12 +433,13 @@ func (w *Writer) writePiece(p *piece, breaks bool) error {
 }
 
 // fit opens the writer of w again when it cannot take p: when p holds some of the
-// channels of a time group, which it then splits, or a series of another data type.
+// channels of a time group, which it then splits, or a series of another data type or
+// unit.
 func (w *Writer) fit(ctx context.Context, p *piece) error {
 	fits := true
 	for key, s := range p.series {
-		if w.types[key] != s.DataType {
-			w.types[key], fits = s.DataType, false
+		if w.types[key] != s.DataType || w.units[key] != s.Unit {
+			w.types[key], w.units[key], fits = s.DataType, s.Unit, false
 		}
 	}
 	groups := make([]channel.Keys, 0, len(w.groups))

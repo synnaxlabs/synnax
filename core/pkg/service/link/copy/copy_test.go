@@ -914,6 +914,91 @@ var _ = Describe("Copy", func() {
 		here.arrive(ctx, other, keys, 1)
 	})
 
+	Describe("Units", func() {
+		type units = map[channel.UnitKey]string
+		var (
+			keys   channel.Keys
+			setPSI = channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"})
+			// labelBar gives the samples from before setPSI the unit that they had.
+			labelBar = channel.NewLabelUnitAction(channel.LabelUnitPayload{
+				Key: channel.UnlabeledUnit, Unit: "bar",
+			})
+		)
+		BeforeEach(func(ctx SpecContext) {
+			keys = here.channels(ctx, nil, "p_01")
+		})
+		// unitsOf returns the units of what the copy of keys[0] stores in the time from
+		// second start to second end.
+		unitsOf := func(ctx context.Context, start, end int64) []channel.UnitKey {
+			GinkgoHelper()
+			held := MustSucceed(here.copyOf(ctx, other, keys[0]))
+			return MustSucceed(
+				other.Channel.StoredUnits(ctx, held.Key(), telem.TimeRange{
+					Start: telem.TimeStamp(start) * telem.SecondTS,
+					End:   telem.TimeStamp(end) * telem.SecondTS,
+				}),
+			)
+		}
+
+		It("Should give a copy the units that its channel gets while it copies", func(
+			ctx SpecContext,
+		) {
+			here.store(ctx, keys, 1)
+			DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", everything())))
+			here.arrive(ctx, other, keys, 1)
+			here.ApplyTo(ctx, keys[0], setPSI)
+			here.store(ctx, keys, 5)
+			here.arrive(ctx, other, keys, 1, 5)
+			Expect(here.copyOf(ctx, other, keys[0])).To(SatisfyAll(
+				HaveField("Unit", channel.UnitKey(1)),
+				HaveField("Units", units{1: "psi"}),
+			))
+			Expect(unitsOf(ctx, 0, 3)).To(Equal([]channel.UnitKey{0}))
+			Expect(unitsOf(ctx, 3, 9)).To(Equal([]channel.UnitKey{1}))
+			here.ApplyTo(ctx, keys[0], labelBar)
+			Eventually(here.copyOf).WithArguments(ctx, other, keys[0]).
+				WithTimeout(10 * time.Second).
+				Should(HaveField("Units", units{0: "bar", 1: "psi"}))
+		})
+
+		It("Should send each sample in the unit that this Core stores it in", func(
+			ctx SpecContext,
+		) {
+			here.store(ctx, keys, 1, 2)
+			here.ApplyTo(ctx, keys[0], setPSI, labelBar)
+			here.store(ctx, keys, 5, 6)
+			DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", everything())))
+			here.arrive(ctx, other, keys, 1, 2, 5, 6)
+			Expect(unitsOf(ctx, 0, 4)).To(Equal([]channel.UnitKey{0}))
+			Expect(unitsOf(ctx, 4, 9)).To(Equal([]channel.UnitKey{1}))
+
+			By("Taking late samples of the old unit")
+			w := MustOpen(here.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Keys: keys, Mode: framer.WriterModePersistOnly,
+				ControlSubject: control.Subject{Name: "Import"},
+				UnitKeys:       map[channel.Key]uint16{keys[0]: 0},
+			}))
+			MustSucceed(w.Write(secondsFrame(w, keys, 4)))
+			Expect(w.Close()).To(Succeed())
+			here.arrive(ctx, other, keys, 1, 2, 4, 5, 6)
+			Expect(unitsOf(ctx, 4, 5)).To(Equal([]channel.UnitKey{0}))
+		})
+
+		It("Should send averages in the unit of their samples", func(ctx SpecContext) {
+			here.store(ctx, keys, 1, 3)
+			here.ApplyTo(ctx, keys[0], setPSI, labelBar)
+			// Sample 9 starts the third group, so the second one goes out.
+			here.store(ctx, keys, 5, 7, 9)
+			cfg := everything()
+			cfg.Sources[0].Every = 2
+			cfg.Sources[0].Aggregation = telem.AggregationAverage
+			DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", cfg)))
+			here.arrive(ctx, other, keys, 2, 6)
+			Expect(unitsOf(ctx, 0, 4)).To(Equal([]channel.UnitKey{0}))
+			Expect(unitsOf(ctx, 4, 9)).To(Equal([]channel.UnitKey{1}))
+		})
+	})
+
 	Describe("A channel that was deleted there", func() {
 		var (
 			keys channel.Keys

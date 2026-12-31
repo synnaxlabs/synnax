@@ -23,9 +23,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/engine"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/ranges"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/remote"
+	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -387,8 +389,9 @@ func (t target) held(
 	return copies, nil
 }
 
-// copiesOf returns the copies that the Core of to holds now. It returns errChanged when
-// the link leads to another Core, or that Core was rebuilt.
+// copiesOf returns the copies that the Core of to holds now, and gives them the units
+// of their channels. It returns errChanged when the link leads to another Core, or that
+// Core was rebuilt.
 func (t *copyTask) copiesOf(
 	ctx context.Context,
 	there *there,
@@ -399,11 +402,30 @@ func (t *copyTask) copiesOf(
 		return nil, err
 	}
 	to.progress.findDeleted(held)
+	// The samples of a unit from after the start can come before follow sees the unit.
+	var stored []channel.Channel
+	if err = t.factoryCfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(lo.Map(
+			to.here, func(c copied, _ int) channel.Key { return c.Key() },
+		)...)).
+		Entries(&stored).
+		Exec(ctx, t.factoryCfg.DB); err != nil && !errors.Is(err, query.ErrNotFound) {
+		return nil, err
+	}
+	if err = there.mirrorUnits(ctx, stored, held); err != nil {
+		return nil, err
+	}
+	units := lo.SliceToMap(stored, func(c channel.Channel) (channel.Key, uint16) {
+		return c.Key(), uint16(c.Unit)
+	})
 	copies := make(map[channel.Key]engine.Copy, len(to.here))
 	for _, c := range to.here {
 		if there, ok := held[c.Key()]; ok {
 			copies[c.Key()] = engine.Copy{
-				Key: there.Key, DataType: c.DataType, Every: c.every,
+				Copy: writer.Copy{
+					Key: there.Key, DataType: c.DataType, Unit: units[c.Key()],
+					Every: c.every,
+				},
 				Aggregation: c.aggregation,
 			}
 		}
@@ -426,7 +448,7 @@ func (t *copyTask) reportFailure(ctx context.Context, name string, err error) {
 }
 
 // follow takes over what changed in the channels of the sources, and returns true when
-// the copy must start again for it. A new name or description needs no start.
+// the copy must start again for it. A new name, description, or unit needs no start.
 func (t *copyTask) follow(ctx context.Context, there *there, to *target) bool {
 	p, err := t.factoryCfg.newPlacement(ctx, t.cfg, to.name)
 	if err != nil || !p.isSame(to.placement) {
@@ -448,6 +470,15 @@ func (t *copyTask) follow(ctx context.Context, there *there, to *target) bool {
 		return true
 	}
 	if err = there.update(ctx, p, held.copies); err != nil {
+		return true
+	}
+	if err = there.mirrorUnits(
+		ctx,
+		lo.Map(p.here, func(c copied, _ int) channel.Channel {
+			return c.Channel
+		}),
+		held.copies,
+	); err != nil {
 		return true
 	}
 	p.unlicensed, p.layout = to.unlicensed, nil

@@ -137,6 +137,33 @@ describe("unit", () => {
     ]);
   });
 
+  it("should reduce the units of an origin as the Core does", async () => {
+    const ch = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      origin: { core: crypto.randomUUID(), channel: 7 },
+    });
+    await client.channels.dispatch(ch.key, [
+      channel.mirrorUnits({ unit: 2, units: { 1: "V", 2: "bar" } }),
+      channel.mirrorUnits({ unit: 1, units: { 1: "psi" } }),
+    ]);
+    const expected = { unit: "psi", unitKey: 1, units: { 1: "psi", 2: "bar" } };
+    expect(client.channels.store.get(ch.key)).toMatchObject(expected);
+    const reader = createTestClient({ cache: false });
+    expect(await reader.channels.retrieve(ch.key)).toMatchObject(expected);
+  });
+
+  it("should refuse the units of an origin for a channel that is no copy", async () => {
+    const ch = await create();
+    await expect(
+      client.channels.dispatch(
+        ch.key,
+        channel.mirrorUnits({ unit: 0, units: { 0: "psi" } }),
+      ),
+    ).rejects.toThrow("is no copy");
+  });
+
   it("should learn a unit that a writer adds", async () => {
     const live = createTestClient();
     await waitForCacheCurrent(live);

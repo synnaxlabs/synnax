@@ -225,7 +225,8 @@ func (c FactoryConfig) newPlacement(
 }
 
 // isSame reports whether the copy that before started goes on with the channels of p,
-// apart from their names and descriptions. A copy keeps its place, so another path here
+// apart from their names, descriptions, and units. A copy keeps its place, so another
+// path here
 // only matters while a path there is taken: it can free that one.
 func (p *placement) isSame(before *placement) bool {
 	return slices.EqualFunc(p.here, before.here, func(a, b copied) bool {
@@ -234,11 +235,12 @@ func (p *placement) isSame(before *placement) bool {
 	}) && (len(before.taken) == 0 || slices.Equal(p.paths(), before.paths()))
 }
 
-// isNamed reports whether each channel of p has the name and the description that it
-// has in before, which holds the same channels.
+// isNamed reports whether each channel of p has the name, the description, and the
+// units that it has in before, which holds the same channels.
 func (p *placement) isNamed(before *placement) bool {
 	return slices.EqualFunc(p.here, before.here, func(a, b copied) bool {
-		return a.Name == b.Name && a.Description == b.Description
+		return a.Name == b.Name && a.Description == b.Description &&
+			a.Unit == b.Unit && maps.Equal(a.Units, b.Units)
 	})
 }
 
@@ -323,6 +325,8 @@ func (p *placement) place(c copied) {
 		Description: c.Description,
 		Origin:      &channel.Origin{Core: p.core, Channel: c.Key()},
 		Reduced:     c.isReduced(),
+		UnitKey:     c.Unit,
+		Units:       c.Units,
 	}
 	if at.Parent != (group.Key{}) {
 		made.Group = &at.Parent

@@ -72,6 +72,8 @@ type Copy struct {
 	Key channel.Key
 	// DataType is its data type on the other Core.
 	DataType telem.DataType
+	// Unit is the key of the unit of the channel here.
+	Unit uint16
 }
 
 // Config is the configuration of Run.
@@ -207,7 +209,9 @@ func Run(ctx context.Context, cfgs ...Config) (Refused, error) {
 		refused: make(set.Set[channel.Key]),
 	}
 	for key, c := range cfg.Copies {
-		r.here[c.Key] = writer.Copy{Key: key, DataType: c.DataType, Every: 1}
+		r.here[c.Key] = writer.Copy{
+			Key: key, DataType: c.DataType, Unit: c.Unit, Every: 1,
+		}
 	}
 	if err = r.find(ctx); err != nil {
 		return Refused{}, err
@@ -544,6 +548,7 @@ func (r *run) download(
 ) (err error) {
 	body, err := r.cfg.Remote.Download(ctx, readPath, frameContentType, ReadRequest{
 		Keys: copies, TimeRanges: []telem.TimeRange{tr},
+		Units: framer.UnitSelection{Stored: true},
 	})
 	if err != nil {
 		return err

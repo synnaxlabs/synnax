@@ -166,6 +166,37 @@ var _ = Describe("Read back", func() {
 		rebuilt.arrive(ctx, other, keys, 1, 2, 5)
 	})
 
+	It("Should bring back each sample in the unit that it had", func(
+		ctx SpecContext,
+	) {
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1, 2)
+		here.ApplyTo(ctx, keys[0],
+			channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"}),
+			channel.NewLabelUnitAction(channel.LabelUnitPayload{
+				Key: channel.UnlabeledUnit, Unit: "bar",
+			}),
+		)
+		here.store(ctx, keys, 5, 6)
+		to := here.LinkTo(ctx, other, "Lab")
+		t := here.createTask(ctx, wholeCore(to))
+		stop := here.start(ctx, t)
+		here.arrive(ctx, other, keys, 1, 2, 5, 6)
+		stop()
+
+		rebuilt := here.rebuild(ctx, here.Backup(ctx), t, to)
+		running, stop := rebuilt.open(ctx, t)
+		defer stop()
+		rebuilt.readBack(ctx, running, t, all)
+		rebuilt.regain(ctx, keys, 1, 2, 5, 6)
+		Expect(rebuilt.Channel.StoredUnits(
+			ctx, keys[0], telem.TimeStamp(0).Range(4*telem.SecondTS),
+		)).To(Equal([]channel.UnitKey{0}))
+		Expect(rebuilt.Channel.StoredUnits(
+			ctx, keys[0], (4 * telem.SecondTS).Range(9*telem.SecondTS),
+		)).To(Equal([]channel.UnitKey{1}))
+	})
+
 	It("Should go on after a cut and a restart", func(ctx SpecContext) {
 		through, proxy := here.LinkThrough(ctx, other, "Lab")
 		keys := here.channels(ctx, nil, "p_01")

@@ -59,6 +59,9 @@ type (
 		Project     *project.Key    `json:"project,omitempty"`
 		Origin      *channel.Origin `json:"origin,omitempty"`
 		Reduced     bool            `json:"reduced"`
+		// UnitKey and Units are the unit and the units of the channel, by key.
+		UnitKey channel.UnitKey            `json:"unit_key"`
+		Units   map[channel.UnitKey]string `json:"units,omitzero"`
 	}
 	channelRetrieveRequest struct {
 		Where      *channel.Where `json:"where,omitempty"`
@@ -92,6 +95,16 @@ type (
 		Bounds telem.TimeRange `json:"bounds"`
 	}
 )
+
+// mirrors reports whether ch has the unit and every entry of the units of here.
+func (ch thereChannel) mirrors(here channel.Channel) bool {
+	for key, text := range here.Units {
+		if held, ok := ch.Units[key]; !ok || held != text {
+			return false
+		}
+	}
+	return ch.UnitKey == here.Unit
+}
 
 // place returns the place of ch.
 func (ch thereChannel) place() group.Sibling {
@@ -450,6 +463,28 @@ func (t *there) update(
 		if err != nil {
 			refusal := p.refusal(p.layout.path(held.place()), err)
 			p.take(refusal.Path, ch.Key(), refusal.Reason)
+		}
+	}
+	return nil
+}
+
+// mirrorUnits gives the copy of each of channels its units, so that it can hold samples
+// in each of them. A copy that has them gets no call. An error says that a copy cannot
+// hold the samples.
+func (t *there) mirrorUnits(
+	ctx context.Context,
+	channels []channel.Channel,
+	copies map[channel.Key]thereChannel,
+) error {
+	for _, ch := range channels {
+		held, ok := copies[ch.Key()]
+		if !ok || held.mirrors(ch) {
+			continue
+		}
+		if err := t.edit(ctx, held.Key, channel.NewMirrorUnitsAction(
+			channel.MirrorUnitsPayload{Unit: ch.Unit, Units: ch.Units},
+		)); err != nil {
+			return err
 		}
 	}
 	return nil

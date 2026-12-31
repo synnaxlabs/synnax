@@ -14,6 +14,7 @@ import { actions } from "@/actions";
 import {
   type Action,
   labelUnit,
+  mirrorUnits,
   rename,
   setUnit,
   type Stored,
@@ -116,6 +117,17 @@ export const reduceAll = actions.createReduceAll<Payload, Action>((state, action
       if (key === unitKey) state.unit = unit;
       state.units = { ...units, [key]: unit };
       return { inverse: [labelUnit({ key, unit: prev })], targets: ["unit"] };
+    }
+    case "mirror_units": {
+      const { unitKey = 0, units = {} } = state;
+      const { unit, units: origin } = action.mirrorUnits;
+      state.unitKey = unit;
+      state.units = { ...units, ...origin };
+      state.unit = state.units[unit] ?? "";
+      return {
+        inverse: [mirrorUnits({ unit: unitKey, units })],
+        targets: ["unit"],
+      };
     }
     default:
       return actions.applyField(state, action, documentZ);

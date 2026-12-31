@@ -13,6 +13,7 @@ import (
 	"context"
 	"math"
 	"strings"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -111,6 +112,64 @@ var _ = Describe("Unit", func() {
 		)
 	})
 
+	Describe("Mirror", func() {
+		copied := channel.Channel{
+			Name: "pt_1", DataType: telem.Float32T,
+			Origin: &channel.Origin{Core: uuid.New(), Channel: 7},
+		}
+		DescribeTable(
+			"Should give a copy the units of its origin with their keys",
+			func(
+				before units,
+				unit channel.UnitKey,
+				origin, expected units,
+			) {
+				ch := copied
+				ch.Units = before
+				next := MustSucceed(channel.MirrorUnits(ch, unit, origin))
+				Expect(next.Unit).To(Equal(unit))
+				Expect(next.Units).To(Equal(expected))
+				Expect(ch.Units).To(Equal(before))
+			},
+			Entry("a unit that came after its first samples", nil,
+				channel.UnitKey(1), units{1: " PSI"}, units{1: "psi"}),
+			Entry("a corrected label", units{0: "V", 1: "psi"},
+				channel.UnitKey(1), units{0: "", 1: "bar"}, units{0: "", 1: "bar"}),
+			Entry("an entry that only the copy has", units{1: "psi", 2: "bar"},
+				channel.UnitKey(1), units{1: "psi"}, units{1: "psi", 2: "bar"}),
+			Entry("no unit", units{1: "psi"},
+				channel.UnitKey(0), nil, units{1: "psi"}),
+		)
+
+		DescribeTable(
+			"Should refuse",
+			func(
+				origin *channel.Origin,
+				unit channel.UnitKey,
+				given units,
+				field, message string,
+			) {
+				ch := copied
+				ch.Origin = origin
+				Expect(channel.MirrorUnits(ch, unit, given)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+					WithTransform(func(err error) string {
+						return MustBeOK(errors.AsType[validate.PathError](err)).Path[0]
+					}, Equal(field)),
+				))
+			},
+			Entry("a channel that is no copy", nil, channel.UnitKey(0),
+				units{0: "psi"}, "units", `channel "pt_1" is no copy`),
+			Entry("a unit with no entry", copied.Origin, channel.UnitKey(2),
+				units{1: "psi"}, "unit", `the origin of "pt_1" has no unit 2`),
+			Entry("a key that no entry can have", copied.Origin, channel.UnitKey(0),
+				units{math.MaxUint16: "psi"}, "units", "must not have the key 65535"),
+			Entry("text that is not one short line", copied.Origin, channel.UnitKey(0),
+				units{0: "psi\nbar"}, "units", "must be one line of text"),
+		)
+	})
+
 	DescribeTable(
 		"Should refuse text that is not one short line",
 		func(text, message string) {
@@ -205,6 +264,28 @@ var _ = Describe("Unit", func() {
 			Expect(stored.UnitText()).To(Equal("psi"))
 			Expect(stored.Units).To(Equal(units{1: "psi"}))
 			Expect(last()).To(Equal([]channel.Action{set("psi")}))
+		})
+
+		It("Should mirror the units of an origin and send their symbols", func(
+			ctx SpecContext,
+		) {
+			ch := channel.Channel{
+				Name: UniqueChannelName(), DataType: telem.Float32T,
+				Origin: &channel.Origin{Core: uuid.New(), Channel: 7},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			mirror := func(units units) channel.Action {
+				return channel.NewMirrorUnitsAction(
+					channel.MirrorUnitsPayload{Unit: 1, Units: units},
+				)
+			}
+			Expect(apply(ctx, ch.Key(), mirror(units{0: "V", 1: " PSI"}))).To(BeEmpty())
+			stored := retrieveChannel(ctx, svc, db, ch.Key())
+			Expect(stored.Unit).To(Equal(channel.UnitKey(1)))
+			Expect(stored.Units).To(Equal(units{0: "V", 1: "psi"}))
+			Expect(last()).To(Equal([]channel.Action{mirror(units{0: "V", 1: "psi"})}))
 		})
 
 		It("Should refuse another unit until its numbers can keep theirs", func(

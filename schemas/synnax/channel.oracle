@@ -217,6 +217,20 @@ Channel struct {
         """
     }
 
+    action MirrorUnits {
+        unit  UnitKey              {
+            @doc value "is the entry of units that new samples of the origin are in."
+        }
+        units map<UnitKey, string> {
+            @doc value "is the text of each unit that the origin has had."
+        }
+
+        @doc value """
+            gives a copy the units of its origin, with the same keys, since its samples
+            hold the keys that they have there. An entry that only the copy has stays.
+        """
+    }
+
     @cpp hand
     @doc value       """
         is a channel as the Core stores it. This type is used internally by the server;

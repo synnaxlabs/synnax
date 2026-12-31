@@ -226,6 +226,23 @@ var _ = Describe("Reducer", func() {
 		Expect(times).To(Equal([]telem.TimeStamp{at(0)}))
 	})
 
+	It("Should leave out the old unit when the unit changes inside a group", func() {
+		r := reduce.New(telem.AggregationAverage, 4)
+		psi := place(telem.NewSeriesV[int64](2, 4), 1, 2)
+		psi.Unit = 1
+		fr := reduced(r,
+			timed(0, 2, map[channel.Key]telem.Series{
+				first: place(telem.NewSeriesV[int64](100, 100), 1, 0),
+			}),
+			timed(2, 4, map[channel.Key]telem.Series{first: psi}),
+		)
+		averages := fr.Get(first).Series
+		Expect(averages).To(HaveLen(1))
+		Expect(averages[0].Unit).To(Equal(uint16(1)))
+		all, _ := values[float64](fr, first)
+		Expect(all).To(Equal([]float64{3}))
+	})
+
 	It("Should give one point for extremes of one sample", func() {
 		r := reduce.New(telem.AggregationMinMax, 4)
 		fr := reduced(r,

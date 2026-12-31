@@ -169,7 +169,9 @@ func (t *copyTask) tryReadBack(
 		case there.Reduced:
 			reduced++
 		default:
-			copies[c.Key()] = readback.Copy{Key: there.Key, DataType: there.DataType}
+			copies[c.Key()] = readback.Copy{
+				Key: there.Key, DataType: there.DataType, Unit: uint16(c.Unit),
+			}
 		}
 	}
 	refused, err = readback.Run(ctx, readback.Config{

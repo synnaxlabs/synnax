@@ -200,6 +200,29 @@ var _ = Describe("Run", func() {
 		}
 	})
 
+	It("Should bring back each sample in the unit that it had", func(ctx SpecContext) {
+		acts := []channel.Action{
+			channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"}),
+			channel.NewLabelUnitAction(channel.LabelUnitPayload{
+				Key: channel.UnlabeledUnit, Unit: "bar",
+			}),
+		}
+		store(ctx, other, copies, 1, 1, 2)
+		other.ApplyTo(ctx, copies[0], acts...)
+		here.ApplyTo(ctx, keys[0], acts...)
+		store(ctx, other, copies, 5, 5, 6)
+		Expect(readback.Run(ctx, cfg)).To(BeZero())
+		Expect(here.Stored(ctx, keys[0])).To(HaveExactElements(
+			int64(1), int64(2), int64(5), int64(6),
+		))
+		Expect(here.Channel.StoredUnits(
+			ctx, keys[0], telem.TimeStamp(0).Range(4*telem.SecondTS),
+		)).To(Equal([]channel.UnitKey{0}))
+		Expect(here.Channel.StoredUnits(
+			ctx, keys[0], (4 * telem.SecondTS).Range(9*telem.SecondTS),
+		)).To(Equal([]channel.UnitKey{1}))
+	})
+
 	// storeInOnePart stores samples from 1 to 3 and from 40 to 42 on other, which one
 	// part takes in two downloads: here holds 20. The newer samples make that part
 	// long.

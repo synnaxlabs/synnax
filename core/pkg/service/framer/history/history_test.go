@@ -15,6 +15,7 @@ import (
 	"maps"
 	"slices"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -686,7 +687,16 @@ var _ = Describe("History", func() {
 				ctx SpecContext,
 				act channel.Action,
 			) {
-				key := createChannel(ctx)
+				// Only a copy takes the units of its origin.
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Origin:   &channel.Origin{Core: uuid.New(), Channel: 7},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				key := ch.Key()
 				next := openStreamer(ctx, key, clock)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					_, err := channelSvc.NewWriter(tx).Apply(ctx, key, act)
@@ -702,6 +712,11 @@ var _ = Describe("History", func() {
 			),
 			Entry("a label of its samples", channel.NewLabelUnitAction(
 				channel.LabelUnitPayload{Key: channel.UnlabeledUnit, Unit: "psi"},
+			)),
+			Entry("the units of its origin", channel.NewMirrorUnitsAction(
+				channel.MirrorUnitsPayload{
+					Unit: 1, Units: map[channel.UnitKey]string{1: "psi"},
+				},
 			)),
 		)
 

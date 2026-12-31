@@ -138,7 +138,8 @@ type Config struct {
 	Units map[channel.Key]string
 	// UnitKeys names the unit as Units does, by its key in the units of the channel. A
 	// label that is corrected keeps its key, so a writer that opens again with a key
-	// writes the unit that it wrote before.
+	// writes the unit that it wrote before. telem.UnknownUnit is for samples whose
+	// unit is lost, and any channel can have it.
 	//
 	// [OPTIONAL] - Defaults to the unit of each channel at the open.
 	UnitKeys map[channel.Key]uint16
@@ -740,7 +741,8 @@ func nameUnits(cfg Config, channels ...[]channel.Channel) error {
 	for _, group := range channels {
 		for i, ch := range group {
 			if key, ok := cfg.UnitKeys[ch.Key()]; ok {
-				if _, had := ch.Units[key]; !had && key != 0 {
+				_, had := ch.Units[key]
+				if !had && key != 0 && key != telem.UnknownUnit {
 					return validate.PathedError(
 						channelInvalid(
 							ch.Key(),

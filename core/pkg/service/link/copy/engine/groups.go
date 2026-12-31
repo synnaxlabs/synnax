@@ -445,6 +445,7 @@ func (s *groupSender) values(
 			Start: b.held[0].Start, End: b.held[len(b.held)-1].End,
 		},
 		ChunkSize: chunkSize,
+		Units:     framer.UnitSelection{Stored: true},
 	})
 	if err != nil {
 		return err

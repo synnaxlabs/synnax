@@ -409,6 +409,36 @@ var _ = Describe("Writer", func() {
 		))).To(Equal([]telem.DataType{telem.Int64T, telem.Float32T}))
 	})
 
+	It("Should store each sample in the unit that it has here", func(ctx SpecContext) {
+		other.ApplyTo(ctx, copies[0], channel.NewSetUnitAction(
+			channel.SetUnitPayload{Unit: "psi"},
+		))
+		w := open(ctx, 10)
+		for i, unit := range []uint16{0, 1, telem.UnknownUnit} {
+			at := telem.NewAlignment(4, uint32(i))
+			stamps := telem.NewSeriesSecondsTSV(telem.TimeStamp(10 + i))
+			stamps.Clock, stamps.Alignment = clock, at
+			value := telem.NewSeriesV(int64(i))
+			value.Clock, value.Alignment, value.Unit = clock, at, unit
+			Expect(w.Write(ctx, framer.Frame{}.
+				Append(channel.Key(clock), stamps).Append(1, value))).To(Succeed())
+		}
+		Expect(w.Close()).To(Succeed())
+		Expect(other.Stored(ctx, copies[0])).To(HaveLen(3))
+		Expect(other.Channel.StoredUnits(ctx, copies[0], telem.TimeRangeMax)).
+			To(Equal([]channel.UnitKey{0, 1, channel.UnitKey(telem.UnknownUnit)}))
+	})
+
+	It("Should let the other Core give a channel a unit while it is open", func(
+		ctx SpecContext,
+	) {
+		w := open(ctx, 10)
+		other.ApplyTo(ctx, copies[0], channel.NewSetUnitAction(
+			channel.SetUnitPayload{Unit: "psi"},
+		))
+		Expect(w.Close()).To(Succeed())
+	})
+
 	It("Should give the spans that another writer kept out, and leave them free", func(
 		ctx SpecContext,
 	) {

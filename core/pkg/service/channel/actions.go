@@ -12,6 +12,7 @@ package channel
 import (
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -67,6 +68,11 @@ func (p LabelUnitPayload) Handle(c Channel) (Channel, error) {
 	return LabelUnit(c, p.Key, p.Unit)
 }
 
+// Handle gives the channel, which must be a copy, the units of its origin in p.
+func (p MirrorUnitsPayload) Handle(c Channel) (Channel, error) {
+	return MirrorUnits(c, p.Unit, p.Units)
+}
+
 // document is the part of a channel that path actions edit.
 type document struct {
 	Group       *group.Key     `json:"group,omitzero"`
@@ -114,6 +120,17 @@ func normalizeActions(acts []Action) []Action {
 			out[i].LabelUnit = &LabelUnitPayload{
 				Key:  a.LabelUnit.Key,
 				Unit: unit.Normalize(a.LabelUnit.Unit),
+			}
+		}
+		if a.MirrorUnits != nil {
+			out[i].MirrorUnits = &MirrorUnitsPayload{
+				Unit: a.MirrorUnits.Unit,
+				Units: lo.MapValues(
+					a.MirrorUnits.Units,
+					func(text string, _ UnitKey) string {
+						return unit.Normalize(text)
+					},
+				),
 			}
 		}
 	}
