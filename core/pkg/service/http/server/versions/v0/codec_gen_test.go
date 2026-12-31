@@ -17,7 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	auth "github.com/synnaxlabs/synnax/pkg/service/http/auth/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
@@ -130,31 +130,33 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v0.Server{
 				Key:                   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack:                  rack.Key(3),
-				Name:                  "test_3",
+				Handle:                "test_2",
+				Rack:                  rack.Key(4),
+				Name:                  "test_4",
 				Transport:             tls.Transport{Variant: tls.PlaintextTransport{}},
-				Address:               net.Address{Host: "test_6", Port: new(uint16(8))},
-				BasePath:              "test_8",
-				Timeout:               telem.TimeSpan(10),
-				ConnectTimeout:        telem.TimeSpan(11),
-				MaxConcurrentRequests: 12,
+				Address:               net.Address{Host: "test_7", Port: new(uint16(9))},
+				BasePath:              "test_9",
+				Timeout:               telem.TimeSpan(11),
+				ConnectTimeout:        telem.TimeSpan(12),
+				MaxConcurrentRequests: 13,
 				Auth:                  auth.Auth{Variant: auth.NoneAuth{}},
 				HealthCheck: v0.HealthCheck{
 					Method:      http.Method("GET"),
-					Path:        "test_15",
-					Headers:     []http.Header{{Name: "test_17", Value: "test_18"}},
-					QueryParams: []http.QueryParam{{Parameter: "test_20", Value: "test_21"}},
-					Body:        "test_22",
+					Path:        "test_16",
+					Headers:     []http.Header{{Name: "test_18", Value: "test_19"}},
+					QueryParams: []http.QueryParam{{Parameter: "test_21", Value: "test_22"}},
+					Body:        "test_23",
 					Response: new(v0.Response{Variant: v0.StringResponse{
 						BaseResponse:  fullyPopulatedBaseResponse,
-						ExpectedValue: "test_24",
+						ExpectedValue: "test_25",
 					}}),
 				},
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
 			}),
 			Entry("zero values", v0.Server{
 				Key:                   uuid.Nil(),
+				Handle:                "",
 				Rack:                  rack.Key(0),
 				Name:                  "",
 				Transport:             tls.Transport{Variant: tls.PlaintextTransport{}},
@@ -250,28 +252,29 @@ func BenchmarkEncodeDecodeResponse(b *testing.B) {
 func BenchmarkEncodeDecodeServer(b *testing.B) {
 	seed := v0.Server{
 		Key:                   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Rack:                  rack.Key(3),
-		Name:                  "test_3",
+		Handle:                "test_2",
+		Rack:                  rack.Key(4),
+		Name:                  "test_4",
 		Transport:             tls.Transport{Variant: tls.PlaintextTransport{}},
-		Address:               net.Address{Host: "test_6", Port: new(uint16(8))},
-		BasePath:              "test_8",
-		Timeout:               telem.TimeSpan(10),
-		ConnectTimeout:        telem.TimeSpan(11),
-		MaxConcurrentRequests: 12,
+		Address:               net.Address{Host: "test_7", Port: new(uint16(9))},
+		BasePath:              "test_9",
+		Timeout:               telem.TimeSpan(11),
+		ConnectTimeout:        telem.TimeSpan(12),
+		MaxConcurrentRequests: 13,
 		Auth:                  auth.Auth{Variant: auth.NoneAuth{}},
 		HealthCheck: v0.HealthCheck{
 			Method:      http.Method("GET"),
-			Path:        "test_15",
-			Headers:     []http.Header{{Name: "test_17", Value: "test_18"}},
-			QueryParams: []http.QueryParam{{Parameter: "test_20", Value: "test_21"}},
-			Body:        "test_22",
+			Path:        "test_16",
+			Headers:     []http.Header{{Name: "test_18", Value: "test_19"}},
+			QueryParams: []http.QueryParam{{Parameter: "test_21", Value: "test_22"}},
+			Body:        "test_23",
 			Response: new(v0.Response{Variant: v0.StringResponse{
 				BaseResponse:  fullyPopulatedBaseResponse,
-				ExpectedValue: "test_24",
+				ExpectedValue: "test_25",
 			}}),
 		},
-		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -466,28 +469,29 @@ func FuzzDecodeServer(f *testing.F) {
 	{
 		seed := v0.Server{
 			Key:                   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack:                  rack.Key(3),
-			Name:                  "test_3",
+			Handle:                "test_2",
+			Rack:                  rack.Key(4),
+			Name:                  "test_4",
 			Transport:             tls.Transport{Variant: tls.PlaintextTransport{}},
-			Address:               net.Address{Host: "test_6", Port: new(uint16(8))},
-			BasePath:              "test_8",
-			Timeout:               telem.TimeSpan(10),
-			ConnectTimeout:        telem.TimeSpan(11),
-			MaxConcurrentRequests: 12,
+			Address:               net.Address{Host: "test_7", Port: new(uint16(9))},
+			BasePath:              "test_9",
+			Timeout:               telem.TimeSpan(11),
+			ConnectTimeout:        telem.TimeSpan(12),
+			MaxConcurrentRequests: 13,
 			Auth:                  auth.Auth{Variant: auth.NoneAuth{}},
 			HealthCheck: v0.HealthCheck{
 				Method:      http.Method("GET"),
-				Path:        "test_15",
-				Headers:     []http.Header{{Name: "test_17", Value: "test_18"}},
-				QueryParams: []http.QueryParam{{Parameter: "test_20", Value: "test_21"}},
-				Body:        "test_22",
+				Path:        "test_16",
+				Headers:     []http.Header{{Name: "test_18", Value: "test_19"}},
+				QueryParams: []http.QueryParam{{Parameter: "test_21", Value: "test_22"}},
+				Body:        "test_23",
 				Response: new(v0.Response{Variant: v0.StringResponse{
 					BaseResponse:  fullyPopulatedBaseResponse,
-					ExpectedValue: "test_24",
+					ExpectedValue: "test_25",
 				}}),
 			},
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -498,6 +502,7 @@ func FuzzDecodeServer(f *testing.F) {
 	{
 		seed := v0.Server{
 			Key:                   uuid.Nil(),
+			Handle:                "",
 			Rack:                  rack.Key(0),
 			Name:                  "",
 			Transport:             tls.Transport{Variant: tls.PlaintextTransport{}},

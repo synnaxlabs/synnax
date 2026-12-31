@@ -182,6 +182,25 @@ var _ = Describe("DeviceMigration", func() {
 		),
 	)
 
+	It("Should keep the connect timeout when the server gets its handle", func(
+		ctx SpecContext,
+	) {
+		dev := create(ctx, "http", "10.0.0.5", map[string]any{
+			"version": 1, "timeout_ms": 30_000,
+		})
+		run(ctx)
+		moved := MustSucceed(retrieve(ctx, dev))
+		Expect(moved.Handle).To(BeEmpty())
+		Expect(moved.ConnectTimeout).To(Equal(30 * telem.Second))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Servers.FillHandles(ctx, tx)
+		})).To(Succeed())
+		filled := MustSucceed(retrieve(ctx, dev))
+		Expect(filled.Handle).ToNot(BeEmpty())
+		moved.Handle = filled.Handle
+		Expect(filled).To(Equal(moved))
+	})
+
 	It("Should cap the concurrent requests at 64", func(ctx SpecContext) {
 		s := move(ctx, "10.0.0.5", map[string]any{"max_concurrent_requests": 500})
 		Expect(s.MaxConcurrentRequests).To(Equal(uint32(64)))
