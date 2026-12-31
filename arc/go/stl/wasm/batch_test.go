@@ -224,6 +224,25 @@ var _ = Describe("Batched execution", func() {
 			telem.NewSeriesV[int64](1, 1, 1, 0)),
 	)
 
+	It("Should not give a reader the slices before a trap", func(ctx SpecContext) {
+		h := newHarness(ctx, divGraph, nil)
+		DeferCleanup(h.Close)
+		// Each slice holds one sample: a result and two inputs of 8 bytes.
+		h.module.BatchCapacity = 24
+		n := h.CreateNode(ctx, "div")
+		h.SetInput("num", 0, telem.NewSeriesV[int64](10, 20, 30), stamps(3))
+		h.SetInput("den", 0, telem.NewSeriesV[int64](1, 1, 1), stamps(3))
+		Expect(h.NextChanged(ctx, n, "div")).To(HaveLen(1))
+		held, heldTime := h.Output("div", 0), h.OutputTime("div", 0)
+		h.SetInput("den", 0, telem.NewSeriesV[int64](5, 5, 0), stamps(3))
+		Expect(h.NextChanged(ctx, n, "div")).To(BeEmpty())
+		Expect(h.Errors()).To(HaveLen(1))
+		Expect(held).To(MatchSeriesDataV[int64](10, 20, 30))
+		Expect(heldTime).To(MatchSeries(stamps(3)))
+		Expect(h.Output("div", 0).Len()).To(BeZero())
+		Expect(h.OutputTime("div", 0).Len()).To(BeZero())
+	})
+
 	It("Should stamp each output sample with its input time", func(ctx SpecContext) {
 		h := newHarness(ctx, binaryOpGraph(
 			"add", "lhs", "rhs", types.I64(), types.I64(), `{ return lhs + rhs }`,
