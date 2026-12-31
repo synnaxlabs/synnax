@@ -35,19 +35,12 @@ var _ = Describe("TS Actions Plugin", func() {
 		p = actions.New(actions.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(p.Name()).To(Equal("ts/actions"))
-		})
-
-		It("Should filter on ts domain", func() {
-			Expect(p.Domains()).To(Equal([]string{"ts"}))
-		})
-
-		It("Should require ts/types", func() {
-			Expect(p.Requires()).To(Equal([]string{"ts/types"}))
-		})
-	})
+	DescribePlugin(
+		actions.New(actions.DefaultOptions()),
+		"ts/actions",
+		[]string{"ts"},
+		[]string{"ts/types"},
+	)
 
 	Describe("Generate", func() {
 		Context("structs without actions", func() {
