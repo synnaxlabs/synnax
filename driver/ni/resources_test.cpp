@@ -183,6 +183,29 @@ TEST(Resources, StoresRenamedAlias) {
     ASSERT_EQ(stored.alias, dev.alias);
 }
 
+/// @brief it should store the alias of a chassis, and its new alias after a rename in
+/// NI MAX.
+TEST(Resources, StoresChassisAlias) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    synnax::rack::Rack rack{.name = "ni_resources_rack"};
+    ASSERT_NIL(client->racks.create(rack));
+    auto chassis = scanned(rack.key, false);
+    chassis.is_chassis = true;
+    const auto resources = create_resources(client, rack.key);
+    const auto stored_alias = [&] {
+        return ASSERT_NIL_P(client->ni.chassis.retrieve(
+                                synnax::ni::chassis::Where{.serial = chassis.key},
+                                x::filter::one
+                            ))
+            .alias;
+    };
+    ASSERT_NIL(resources->sync({chassis}));
+    ASSERT_EQ(stored_alias(), chassis.alias);
+    chassis.alias = "Renamed" + chassis.resource_name.substr(0, 4);
+    ASSERT_NIL(resources->sync({chassis}));
+    ASSERT_EQ(stored_alias(), chassis.alias);
+}
+
 /// @brief it should track a device that a set signal carries.
 TEST(Resources, TracksSetSignal) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());

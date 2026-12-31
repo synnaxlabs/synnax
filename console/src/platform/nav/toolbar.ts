@@ -53,4 +53,5 @@ export const createCommand = ({ key, icon, name, keys }: Toolbar): Command.Comma
     aliases: ["show", "hide", "sidebar"],
     icon,
     keys,
+    job: "Toolbars",
   });

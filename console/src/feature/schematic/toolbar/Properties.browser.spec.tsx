@@ -46,13 +46,19 @@ import {
   TabToolbar,
 } from "@/feature/schematic/testutil";
 import { getSwitch } from "@/platform/modals/testutil";
-import { getHexInput, getSwatches } from "@/platform/multiedit/testutil";
+import {
+  getHexInput,
+  getSwatches,
+  openTextStyle,
+  pickTextStyle,
+} from "@/platform/multiedit/testutil";
 import { Session } from "@/session";
 import {
   CaptureStatuses,
   dragHandle,
   getIconButton,
   getInputByItemLabel,
+  pickOption,
 } from "@/testutil";
 
 const createValveConfig = (): schematic.SymbolNodeConfig =>
@@ -223,19 +229,6 @@ const createTextStyle = async (style: Partial<text.New> = {}): Promise<text.Styl
     weight: 600,
     ...style,
   });
-
-// Opens the text style picker that shows the given value.
-const openTextStyle = async (shown: string): Promise<HTMLElement> => {
-  const trigger = await screen.findByRole("button", { name: `Style ${shown}` });
-  await waitFor(() => expect(trigger).toBeEnabled());
-  fireEvent.click(trigger);
-  return await screen.findByRole("dialog");
-};
-
-const pickStyle = async ({ name }: text.Style, shown: string): Promise<void> => {
-  const dialog = await openTextStyle(shown);
-  fireEvent.click(await within(dialog).findByRole("option", { name }));
-};
 
 await preloadTab();
 
@@ -1114,6 +1107,20 @@ describe("Schematic toolbar Properties", () => {
         ]);
     });
 
+    it("lists no color of another project", async () => {
+      const other = await client.projects.create({ name: uniqueName("project") });
+      const [shared, foreign] = await client.colors.create([
+        { name: uniqueName("color"), light: GREEN },
+        { name: uniqueName("color"), light: BLUE, project: other.key },
+      ]);
+      await renderProperties({ nodeKeys: ["n1", "n2"], createConfig: createBoxConfig });
+      await openTab("Style");
+      await screen.findByText("Colors");
+      fireEvent.click(getSwatches("Fill")[0]);
+      expect(await screen.findByRole("button", { name: shared.name })).toBeDefined();
+      expect(screen.queryByRole("button", { name: foreign.name })).toBeNull();
+    });
+
     it("hides the roles that no selected symbol has", async () => {
       await renderProperties({ nodeKeys: ["n1", "n2"] });
       await openTab("Style");
@@ -1800,10 +1807,7 @@ describe("Schematic toolbar Properties", () => {
       fireEvent.click(await screen.findByText("Custom symbol"));
       fireEvent.click(await screen.findByText("Select symbol"));
       // Other specs leave symbols on the Core, so the picker searches for this one.
-      fireEvent.change(await screen.findByPlaceholderText(/Search symbols/i), {
-        target: { value: symbol.name },
-      });
-      fireEvent.click(await screen.findByText(symbol.name));
+      await pickOption(symbol.name, "Search symbols...");
       await expect
         .poll(async () => (await wallOf(key))?.outline)
         .toEqual({ type: "custom", key: symbol.key });
@@ -2423,6 +2427,38 @@ describe("Schematic toolbar Properties", () => {
         .toEqual([[flow], [{ key: "flow", bounds: { lower: 0, upper: 20 } }]]);
     });
 
+    it("gives lines in two units a nominal rate each", async () => {
+      const flowIn = async (unit: string) => {
+        const { key } = await client.channels.create({
+          name: uniqueName("flow"),
+          dataType: DataType.FLOAT32,
+          virtual: true,
+          unit,
+        });
+        return schematic.stateBindingZ.parse({
+          key: "flow",
+          source: { type: "channel", key },
+        });
+      };
+      const [slow, fast] = [await flowIn("g/s"), await flowIn("kg/s")];
+      const { key } = await renderLines({
+        selected: ["e1", "e2"],
+        e1: { states: [slow] },
+        e2: { states: [fast] },
+      });
+      await openTab("Telemetry");
+      const section = (await screen.findByText("kg/s")).closest<HTMLElement>(
+        ".lyra-form-section",
+      );
+      assertDefined(section);
+      const input = getInputByItemLabel(section, "Nominal");
+      fireEvent.change(input, { target: { value: "20" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => await linesOf(key, "states"))
+        .toEqual([[slow], [{ ...fast, bounds: { lower: 0, upper: 20 } }]]);
+    });
+
     it("keeps the nominal rates of a pump and a pipe apart", async () => {
       const { key } = await renderLines({
         selected: ["n1", "e1"],
@@ -2551,7 +2587,7 @@ describe("Schematic toolbar Properties", () => {
       });
       await openTab("Label");
       await screen.findByText("Line label");
-      await pickStyle(style, "Mixed");
+      await pickTextStyle("Mixed", style.name);
       const textStyle = { type: "named", key: style.key };
       await expect
         .poll(async () => await linesOf(key, "label"))
@@ -2684,14 +2720,14 @@ describe("Schematic toolbar Properties", () => {
         });
         const [button] = await labelsOf(key);
         await openTab("Label");
-        await pickStyle(style, "Label");
+        await pickTextStyle("Label", style.name);
         await expect
           .poll(async () => await labelsOf(key))
           .toMatchObject([button, { textStyle: { type: "named", key: style.key } }]);
       });
 
       it.each([
-        { reads: "on the page", key: "", shown: LIGHT.colors.gray.l11 },
+        { reads: "on the page", key: "", shown: LIGHT.colors.text },
         { reads: "on the fill", key: uuid.create(), shown: LIGHT.colors.gray.l0 },
       ])("shows an Auto color for page references that reads $reads", async (page) => {
         await renderProperties({
@@ -2707,6 +2743,18 @@ describe("Schematic toolbar Properties", () => {
         await screen.findByText("Wrap width");
         await waitFor(() =>
           expect(shownColor("Color")).toBe(color.cssString(page.shown)),
+        );
+      });
+
+      it("shows the color that labels draw in while their color is Auto", async () => {
+        await renderProperties({
+          nodeKeys: ["n1", "n2"],
+          createConfig: () => Schematic.Node.createConfig({ variant: "tank" }),
+        });
+        await openTab("Label");
+        await screen.findByText("Wrap width");
+        await waitFor(() =>
+          expect(shownColor("Color")).toBe(color.cssString(LIGHT.colors.text)),
         );
       });
 
@@ -2754,7 +2802,7 @@ describe("Schematic toolbar Properties", () => {
         });
         const before = await configsOf(key);
         await openTab("Style");
-        await pickStyle(style, "Readout");
+        await pickTextStyle("Readout", style.name);
         const textStyle = { type: "named", key: style.key };
         await expect
           .poll(async () => await configsOf(key))

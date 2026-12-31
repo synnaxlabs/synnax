@@ -26,8 +26,8 @@ export const keychainAccount = ({ host, port, key, username }: Core): string =>
   `http://${encodeURIComponent(username)}@${host}:${port}#${key}`;
 
 /**
- * A Core that has already connected, so it caches a cluster key and links to it can be
- * copied. Pass `clusterKey: undefined` for one that never has.
+ * A Core that has already connected, so it caches a cluster key. Pass
+ * `clusterKey: undefined` for one that never has.
  */
 export const createCore = (name: string, overrides: Partial<Core> = {}): Core => ({
   key: uuid.create(),

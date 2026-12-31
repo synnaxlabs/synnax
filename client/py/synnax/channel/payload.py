@@ -15,7 +15,10 @@ from typing import TypeAlias
 from synnax.channel.types_gen import (
     Key as Key,
     Payload as Payload,
+    UnitKey as UnitKey,
+    UnitSelection as UnitSelection,
 )
+from synnax.util import key_of
 
 Params: TypeAlias = Key | str | Payload | Sequence[Key | str | Payload]
 """One channel or a list of channels, each named by a key, a path, or a payload."""
@@ -27,9 +30,11 @@ Lookup: TypeAlias = Key | str
 def lookups(channels: Params) -> list[Lookup]:
     """Returns the lookup of each channel of channels, in order. A payload gives its
     key, and a string stays a string for the Core to read.
+
+    :raises ValidationError: If a payload has no key.
     """
     items = [channels] if isinstance(channels, (int, str, Payload)) else channels
-    return [c.key if isinstance(c, Payload) else c for c in items]
+    return [key_of("channel", c) if isinstance(c, Payload) else c for c in items]
 
 
 _MAX_KEY = 2**32 - 1

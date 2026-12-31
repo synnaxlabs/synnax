@@ -10,6 +10,7 @@
 package alamos
 
 import (
+	"reflect"
 	"slices"
 
 	"github.com/synnaxlabs/x/config"
@@ -40,7 +41,11 @@ func (c LoggerConfig) Validate() error { return nil }
 
 // Override implements config.Config.
 func (c LoggerConfig) Override(other LoggerConfig) LoggerConfig {
-	c.ZapConfig = other.ZapConfig
+	c.ZapConfig = override.If(
+		c.ZapConfig,
+		other.ZapConfig,
+		!reflect.ValueOf(other.ZapConfig).IsZero(),
+	)
 	c.ZapLogger = override.Nil(c.ZapLogger, other.ZapLogger)
 	return c
 }

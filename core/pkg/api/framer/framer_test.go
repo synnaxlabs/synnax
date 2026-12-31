@@ -142,7 +142,7 @@ var _ = Describe("Framer", func() {
 		return SatisfyAll(
 			MatchError(access.ErrDenied),
 			MatchError(fmt.Sprintf(
-				"%s cannot retrieve a record that it cannot retrieve: %s",
+				"subject %s cannot retrieve a record that it cannot retrieve: %s",
 				subject,
 				access.ErrDenied,
 			)),
@@ -1084,7 +1084,7 @@ var _ = Describe("Framer", func() {
 			Expect(res.Err.Type).To(Equal("sy.validation"))
 			Expect(res.Err.Data).To(Equal(fmt.Sprintf(
 				`channel %q: has no time in the write. Add "time", or open the writer `+
-					`with arrival_timed`,
+					`with arrival_timed.`,
 				data.Name,
 			)))
 			Expect(client.CloseSend()).To(Succeed())
@@ -1930,6 +1930,106 @@ var _ = Describe("Framer", func() {
 			Expect(types(telem.TimeRange{
 				Start: 5 * telem.SecondTS, End: 6 * telem.SecondTS,
 			})).To(BeEmpty())
+		})
+
+		It("Should give the samples in the unit that the request names", func(
+			ctx SpecContext,
+		) {
+			pressure := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float64T,
+				Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "MPa"},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &pressure)
+			})).To(Succeed())
+			w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
+				Start:          telem.SecondTS,
+				Keys:           channel.Keys{pressure.Key()},
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks()[pressure.Key()], pressure.Key()},
+				[]telem.Series{telem.NewSeriesSecondsTSV(1), telem.NewSeriesV(2.5)},
+			))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			in := func(text string) apiframer.ReadRequest {
+				return apiframer.ReadRequest{
+					Keys:       channel.Keys{pressure.Key()},
+					TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
+					Units: svcframer.UnitSelection{
+						Texts: map[channel.Key]string{pressure.Key(): text},
+					},
+				}
+			}
+			fr := read(rootCtx(ctx), in("kPa"))
+			Expect(fr.Get(pressure.Key()).Series[0].Unmarshal[float64]()).
+				To(Equal([]float64{2500}))
+			req := in("V")
+			res := MustSucceed(apiSvc.Read(rootCtx(ctx), req))
+			Expect(res.MixedUnits(ctx, pressure, res.TimeRanges)).
+				To(HaveExactElements("V", "MPa"))
+			Expect(res.Units).To(BeNil())
+			req.UnitsRequested = true
+			Expect(MustSucceed(apiSvc.Read(rootCtx(ctx), req)).Units.Texts).
+				To(Equal(map[channel.Key]string{pressure.Key(): "V"}))
+			Expect(apiSvc.Read(rootCtx(ctx), in(" "))).Error().
+				To(MatchError(validate.ErrValidation))
+		})
+
+		It(
+			"Should give an iterator the unit that it names, and send it with the open ack",
+			func(ctx SpecContext) {
+				reqCtx := rootCtx(ctx)
+				client, server := freightertestutil.NewStreams[
+					apiframer.IteratorRequest,
+					apiframer.IteratorResponse,
+				](reqCtx)
+				done := make(chan error, 1)
+				go func() { done <- apiSvc.Iterate(reqCtx, server) }()
+				named := map[channel.Key]string{data.Key(): "psi"}
+				Expect(client.Send(apiframer.IteratorRequest{
+					Keys:   channel.Keys{data.Key()},
+					Bounds: telem.TimeRangeMax,
+					Units:  apiframer.UnitSelection{Texts: named},
+				})).To(Succeed())
+				Expect(MustSucceed(client.Receive()).Units.Texts).To(Equal(named))
+				Expect(client.CloseSend()).To(Succeed())
+				Eventually(done).WithTimeout(5 * time.Second).
+					Should(Receive(BeNil()))
+			},
+		)
+
+		It("Should add a unit that a client writer names to its channel", func(
+			ctx SpecContext,
+		) {
+			reqCtx := rootCtx(ctx)
+			client, server := freightertestutil.NewStreams[
+				apiframer.WriterRequest,
+				apiframer.WriterResponse,
+			](reqCtx)
+			done := make(chan error, 1)
+			go func() { done <- apiSvc.Write(reqCtx, server) }()
+			Expect(client.Send(apiframer.WriterRequest{
+				Config: apiframer.WriterConfig{
+					Start:          telem.SecondTS,
+					Keys:           channel.Keys{data.Key()},
+					ControlSubject: testWriter,
+					Units:          map[channel.Key]string{data.Key(): "psi"},
+				},
+			})).To(Succeed())
+			Expect(client.Receive()).
+				To(HaveField("Command", svcframer.WriterCommandOpen))
+			Expect(client.CloseSend()).To(Succeed())
+			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
+			var res channel.Channel
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchKeys(data.Key())).
+				Entry(&res).
+				Exec(ctx, db)).To(Succeed())
+			Expect(res.Units).To(HaveLen(1))
+			Expect(res.Units).To(ContainElement("psi"))
+			Expect(res.Unit).To(Equal(channel.UnlabeledUnit))
 		})
 
 		It("Should iterate the time of a channel for a subject that may read only the "+

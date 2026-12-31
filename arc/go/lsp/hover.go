@@ -88,12 +88,8 @@ func (s *Server) Hover(
 	if d.inText(at) {
 		return nil, nil
 	}
-	if decl, field := d.valueField(ctx, at); decl != nil {
-		param, _ := decl.Type.Inputs.Get(field)
-		return markdownHover(doc.New(
-			doc.TitleWithKind(field, "Field"),
-			doc.Detail("Type", param.Type.String(), true),
-		).Render()), nil
+	if h := d.valueFieldHover(ctx, at); h != nil {
+		return h, nil
 	}
 	if p, ok := d.pathAt(at); ok {
 		scope, err := s.hoverScope(ctx, d, at)
@@ -105,12 +101,8 @@ func (s *Server) Hover(
 		}
 	}
 
-	operator := s.getOperatorAtPosition(d.Content, params.Position)
-	if operator != "" {
-		contents := operatorDocs[operator]
-		if contents != "" {
-			return markdownHover(contents), nil
-		}
+	if h := s.operatorHover(d.Content, params.Position); h != nil {
+		return h, nil
 	}
 
 	if param, argument := d.argumentAt(ctx, at); argument {
@@ -135,6 +127,36 @@ func (s *Server) Hover(
 		return nil, err
 	}
 	return markdownHover(contents), nil
+}
+
+// valueFieldHover returns the hover of the field name at pos in a struct value, or nil
+// when pos is on no such name.
+func (d *document) valueFieldHover(
+	ctx context.Context,
+	pos protocol.Position,
+) *protocol.Hover {
+	decl, field := d.valueField(ctx, pos)
+	if decl == nil {
+		return nil
+	}
+	param, _ := decl.Type.Inputs.Get(field)
+	return markdownHover(doc.New(
+		doc.TitleWithKind(field, "Field"),
+		doc.Detail("Type", param.Type.String(), true),
+	).Render())
+}
+
+// operatorHover returns the hover of the operator at pos of content, or nil when there
+// is none.
+func (s *Server) operatorHover(
+	content string,
+	pos protocol.Position,
+) *protocol.Hover {
+	contents := operatorDocs[s.getOperatorAtPosition(content, pos)]
+	if contents == "" {
+		return nil
+	}
+	return markdownHover(contents)
 }
 
 // markdownHover returns the hover that shows contents, which is Markdown.
@@ -701,14 +723,7 @@ func (s *Server) symbolHover(sym *symbol.Symbol, name string) string {
 func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 	var d doc.Doc
 	if sym.HoldsStruct() {
-		kind := "Struct Variable"
-		if sym.Kind == symbol.KindInput {
-			kind = "Struct Parameter"
-		}
-		return doc.New(
-			doc.TitleWithKind(displayName, kind),
-			doc.Code("arc", structSource(sym.Struct)),
-		)
+		return structVariableDoc(sym, displayName)
 	}
 	if sym.IsField() {
 		return doc.New(
@@ -720,10 +735,7 @@ func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 	case symbol.KindFunction:
 		d = functionDoc(sym, displayName)
 	case symbol.KindModule, symbol.KindModuleAlias:
-		d = doc.New(doc.TitleWithKind(displayName, "Module"))
-		if members := formatModuleMembersList(sym); len(members) > 0 {
-			d = d.With(doc.Paragraph("Members: " + strings.Join(members, ", ")))
-		}
+		d = moduleDoc(sym, displayName)
 	case symbol.KindConstant:
 		d = doc.New(doc.TitleWithKind(displayName, "Constant"))
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
@@ -755,6 +767,28 @@ func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
 	default:
 		panic("unknown symbol kind " + sym.Kind.String())
+	}
+	return d
+}
+
+// structVariableDoc returns the hover of sym, a variable or parameter that holds a
+// struct, titled displayName.
+func structVariableDoc(sym *symbol.Symbol, displayName string) doc.Doc {
+	kind := "Struct Variable"
+	if sym.Kind == symbol.KindInput {
+		kind = "Struct Parameter"
+	}
+	return doc.New(
+		doc.TitleWithKind(displayName, kind),
+		doc.Code("arc", structSource(sym.Struct)),
+	)
+}
+
+// moduleDoc returns the hover of the module sym, titled displayName.
+func moduleDoc(sym *symbol.Symbol, displayName string) doc.Doc {
+	d := doc.New(doc.TitleWithKind(displayName, "Module"))
+	if members := formatModuleMembersList(sym); len(members) > 0 {
+		d = d.With(doc.Paragraph("Members: " + strings.Join(members, ", ")))
 	}
 	return d
 }

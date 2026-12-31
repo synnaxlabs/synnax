@@ -114,7 +114,7 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_mqtt_typed_brokers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			rows, err := legacyBrokers(ctx, tx, legacy)
+			rows, err := legacy.RetrieveMake(ctx, tx, legacyMake)
 			if err != nil {
 				return err
 			}
@@ -141,26 +141,6 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 			return s.clearMissingBrokers(ctx, tx, ins)
 		},
 	)
-}
-
-// legacyBrokers returns the devices of legacy that are MQTT brokers.
-func legacyBrokers(
-	ctx context.Context,
-	tx gorp.Tx,
-	legacy *device.Service,
-) ([]device.Device, error) {
-	var rows []device.Device
-	err := gorp.BindValues(
-		legacy.NewRetrieve().
-			Where(gorp.Match[device.Key, *device.Device](func(
-				_ gorp.Context,
-				d *device.Device,
-			) (bool, error) {
-				return strings.EqualFold(d.Make, legacyMake), nil
-			})),
-		&rows,
-	).Exec(ctx, tx)
-	return rows, err
 }
 
 // retrieveAll returns the stored entries of type E.
@@ -280,6 +260,7 @@ func (m *move) run(ctx context.Context) error {
 		if next.Auth, err = m.auth(ctx, p); err == nil {
 			err = m.svc.Brokers.NewWriter(m.tx).
 				WithRenameIfTaken(true).
+				WithHandlesLater().
 				Create(ctx, &next)
 		}
 	}
@@ -341,7 +322,7 @@ func (m *move) discard(ctx context.Context, err error) error {
 }
 
 func (m *move) dropDevice(ctx context.Context, reason error) error {
-	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason.Error())
+	return device.Drop(ctx, m.tx, m.ins, m.svc.cfg.Status, m.d, reason)
 }
 
 // reportClientCertificate reports that b has no client certificate when p names one.

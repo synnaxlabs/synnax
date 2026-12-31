@@ -35,19 +35,12 @@ var _ = Describe("C++ JSON Plugin", func() {
 		})
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(jsonPlugin.Name()).To(Equal("cpp/json"))
-		})
-
-		It("Should filter on cpp domain", func() {
-			Expect(jsonPlugin.Domains()).To(Equal([]string{"cpp"}))
-		})
-
-		It("Should require cpp/types", func() {
-			Expect(jsonPlugin.Requires()).To(Equal([]string{"cpp/types"}))
-		})
-	})
+	DescribePlugin(
+		json.New(json.DefaultOptions()),
+		"cpp/json",
+		[]string{"cpp"},
+		[]string{"cpp/types"},
+	)
 
 	Describe("Generate", func() {
 		It("Should generate the recursive Where of a filter", func() {
@@ -2016,6 +2009,47 @@ x::json::json Gen<T>::to_json() const {
 					`x::json::check_increasing(parser, "steps", "channel", result.steps, [](const auto &item) { return item.channel; });`,
 				)
 			})
+
+			It(
+				"Should fit absent defaults to an lte rule in each struct and check a save once",
+				func() {
+					source := `
+					@cpp output "out"
+
+					Base struct {
+						sample_rate float64 = 10
+						stream_rate float64 = 5 { @validate lte sample_rate }
+					}
+
+					Child struct extends Base {
+						sample_rate float64 = 50
+						stream_rate float64 = 25
+					}
+				`
+					resp := MustGenerate(source, "config", loader, jsonPlugin)
+					const guard = `!parser.field_has_err("stream_rate") && ` +
+						`!parser.field_has_err("sample_rate") && ` +
+						`result.stream_rate > result.sample_rate)
+        `
+					const fit = `
+    if (!parser.has("stream_rate") && ` + guard +
+						`result.stream_rate = result.sample_rate;
+    if (!parser.has("sample_rate") && ` + guard +
+						`result.sample_rate = result.stream_rate;
+    return result;`
+					ExpectContent(resp, "out/json.gen.h").ToContain(
+						`.stream_rate = parser.field<double>("stream_rate", 5),
+    };`+fit,
+						`result.stream_rate = parser.field<double>("stream_rate", 25);`+fit,
+						`inline void Base::validate_save(x::json::Parser &parser) const {
+    if (this->stream_rate > this->sample_rate) `+
+							`parser.field_err("stream_rate", `+
+							`"must be less than or equal to the sample rate");
+}`,
+					).
+						ToNotContain("Child::validate_save")
+				},
+			)
 
 			It("Should check the max_samples_per_read rule of a struct", func() {
 				source := `

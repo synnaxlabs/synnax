@@ -38,12 +38,23 @@ func (*Service) Match(body map[string]any) bool {
 // and lines.
 func (*Service) RequiresLinks() bool { return false }
 
+// Format implements imex.Importer.
+func (*Service) Format(string) imex.Format {
+	return imex.Format{
+		Type:    resource.TypeLineplot,
+		Version: versions.Latest,
+		Links:   versions.Links,
+		Updates: true,
+	}
+}
+
 // Decode decodes env into a LinePlot that its Write creates under opts.Parent, which
 // must be a project. A group must be in the parent project. The key on the wire is
-// discarded so every import mints a new resource. The plot drops each channel the Core
-// never issued. A file older than the current version holds no x1 kind, so its plot
-// takes the kind of its x1 channel. A current file must hold the kind that matches the
-// channel. An unknown envelope version is a path-scoped validation error.
+// discarded: a new record gets a new key, and opts.Record keeps its own. The plot drops
+// each channel the Core never issued. A file older than the current version holds no x1
+// kind, so its plot takes the kind of its x1 channel. A current file must hold the kind
+// that matches the channel. An unknown envelope version is a path-scoped validation
+// error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	lp, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -85,7 +96,12 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 				return resource.ID{}, err
 			}
 		}
-		if err := w.Create(ctx, &lp); err != nil {
+		if opts.Record != nil {
+			err = w.replace(ctx, *opts.Record, &lp)
+		} else {
+			err = w.Create(ctx, &lp)
+		}
+		if err != nil {
 			return resource.ID{}, err
 		}
 		return ResourceID(lp.Key), nil

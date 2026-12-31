@@ -214,9 +214,12 @@ func (s *Service) readServiceConfig(
 ) config.ServiceConfig[ReadConfig, *ReadConfig] {
 	slaves := slavesOf(s.Slaves)
 	return config.ServiceConfig[ReadConfig, *ReadConfig]{
-		DB:              cfg.DB,
-		References:      readConfigReferences(),
-		Points:          readPoints,
+		DB:         cfg.DB,
+		References: readConfigReferences(),
+		Points:     readPoints,
+		Placement: &config.Placement[*ReadConfig]{
+			Place: placer{s}.read, Beside: placer{s}.beside,
+		},
 		Slots:           s.readSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ethercat_read",
@@ -249,6 +252,7 @@ func (s *Service) readServiceConfig(
 			return s.liftScales(ctx, snap, cfg.Instrumentation, name, c)
 		},
 		UpgradeEntry: fitRead,
+		ValidateSave: (*ReadConfig).ValidateSave,
 		ValidateEntry: func(c *ReadConfig) error {
 			v := validate.New()
 			v.Exec(c.Validate)
@@ -263,9 +267,14 @@ func (s *Service) writeServiceConfig(
 ) config.ServiceConfig[WriteConfig, *WriteConfig] {
 	slaves := slavesOf(s.Slaves)
 	return config.ServiceConfig[WriteConfig, *WriteConfig]{
-		DB:              cfg.DB,
-		References:      writeConfigReferences(),
-		Points:          writePoints,
+		DB:         cfg.DB,
+		References: writeConfigReferences(),
+		Points:     writePoints,
+		Placement: &config.Placement[*WriteConfig]{
+			Place:   placer{s}.write,
+			Beside:  placer{s}.beside,
+			Sharing: config.NotShared,
+		},
 		Slots:           s.writeSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "ethercat_write",
