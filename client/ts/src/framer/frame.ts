@@ -299,6 +299,7 @@ export class Frame {
     // The Core sends the group of a channel even when it hides the path.
     const path = ch.path ?? (ch.group == null ? ch.name : undefined);
     if (path != null) {
+      if (this.names.includes(path)) return path;
       // A read keeps the text that the caller gave, in any Unicode form.
       const nfc = path.normalize("NFC");
       return this.names.find((name) => name.normalize("NFC") === nfc) ?? path;
