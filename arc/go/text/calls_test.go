@@ -153,11 +153,11 @@ var _ = Describe("Stored calls", func() {
 				Counts: []string{"y"},
 			}),
 		Entry("a write before a transition",
-			"sequence run {\n\tstage {\n\t\tx -> write(channel=y) => next\n\t}\n"+
-				"\tstage {\n\t\t1 -> u\n\t}\n}\nu => run\n", text.StoredCalls{
-				Raw: "sequence run {\n\tstage {\n\t\tx -> pass_f64() -> {value: y, " +
+			"sequence run() {\n\tstage {\n\t\tx -> write(channel=y) => next\n\t}\n"+
+				"\tstage {\n\t\t1 -> u\n\t}\n}\nu => run()\n", text.StoredCalls{
+				Raw: "sequence run() {\n\tstage {\n\t\tx -> pass_f64() -> {value: y, " +
 					"value: one_f64() => next}\n\t}\n\tstage {\n\t\t1 -> u\n\t}\n}\n" +
-					"u => run" + passF64 + oneF64,
+					"u => run()" + passF64 + oneF64,
 				Counts: []string{"y"},
 			}),
 		Entry("a read in a program that imports time by another name",

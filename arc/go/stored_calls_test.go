@@ -101,8 +101,9 @@ func runCalls(
 	h := newProgramHarness(ctx, prog, callDigests...)
 	defer h.Close(ctx)
 	// An output has times only under a clock.
-	for _, key := range []uint32{callYKey, callKKey, callUKey} {
-		h.channelState.SetClock(key, key+100)
+	clocks := map[uint32]uint32{callYKey: 101, callKKey: 102, callUKey: 103}
+	for key, clock := range clocks {
+		h.channelState.SetClock(key, clock)
 	}
 	if len(arrivals) == 0 {
 		arrivals = []arrival{
@@ -124,12 +125,16 @@ func runCalls(
 		h.Tick(ctx, telem.Millisecond)
 		h.channelState.ClearReads()
 		fr, _ := h.Flush()
-		times := fr.Times()
 		var step []written
-		i := 0
 		for key, s := range fr.Entries() {
-			step = append(step, written{Key: key, Data: s.Data, Times: times[i].Data})
-			i++
+			if clock, ok := clocks[key]; ok {
+				times := fr.Get(clock).Series
+				Expect(times).To(HaveLen(1))
+				step = append(
+					step,
+					written{Key: key, Data: s.Data, Times: times[0].Data},
+				)
+			}
 		}
 		out = append(out, step)
 	}
