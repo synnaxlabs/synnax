@@ -225,9 +225,10 @@ func NewProgramState(digests []Digest, groups []Group) *ProgramState {
 // Ingest adds external channel data to the read buffer. It records a Truncation for the
 // first float series of each channel that the program reads as an integer.
 func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
+	series := fr.RawSeries()
 	for rawI, key := range fr.RawKeys() {
 		if !fr.ShouldExcludeRaw(rawI) {
-			ps.ingestSeries(key, fr.RawSeriesAt(rawI))
+			ps.ingestSeries(key, &series[rawI])
 		}
 	}
 	ps.findTimes()
@@ -253,7 +254,7 @@ func (ps *ProgramState) IngestHeld() bool {
 		return false
 	}
 	for _, rawI := range a.cycles[0] {
-		ps.ingestSeries(a.frame.RawKeyAt(rawI), a.frame.RawSeriesAt(rawI))
+		ps.ingestSeries(a.frame.RawKeyAt(rawI), &a.frame.RawSeries()[rawI])
 	}
 	if a.cycles = a.cycles[1:]; len(a.cycles) == 0 {
 		*a = arrival{}
@@ -316,13 +317,13 @@ func (ps *ProgramState) splitArrival(fr telem.Frame[uint32]) [][]int {
 
 // ingestSeries adds ser to the read buffer of the channel key. Call findTimes after the
 // last series of a cycle.
-func (ps *ProgramState) ingestSeries(key uint32, ser telem.Series) {
+func (ps *ProgramState) ingestSeries(key uint32, ser *telem.Series) {
 	b := ps.reads[key]
 	if b == nil {
 		b = &buffer{}
 		ps.reads[key] = b
 	}
-	b.MultiSeries = b.Append(ser)
+	b.MultiSeries = b.Append(*ser)
 	if b.arrival != nil {
 		b.arrival = append(b.arrival, telem.Series{})
 	}
