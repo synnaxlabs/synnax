@@ -26,6 +26,7 @@ import { tls } from "@/tls";
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
+  handle: z.string(),
   transport: tls.transportZ,
   address: net.addressZ.extend({ port: zod.nullToUndefined(zod.uint16.min(1)) }),
   basePath: z.string(),

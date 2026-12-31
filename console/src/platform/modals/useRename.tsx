@@ -64,11 +64,11 @@ const Rename = ({
   const trimmed = strings.trimSpace(name);
   const blank = trimmed === "";
   const [saving, setSaving] = useState(false);
-  const handleSave = async () => {
+  const handleSave = async (save: (value: string) => Promise<void>) => {
     setSaving(true);
     let reason: string | undefined;
     try {
-      await save?.(trimmed);
+      await save(trimmed);
     } catch (e) {
       reason = errors.fromUnknown(e).message;
     }
@@ -81,7 +81,7 @@ const Rename = ({
       const reason = validate?.(trimmed);
       if (reason != null) return setError(reason);
       if (save == null) return close(trimmed);
-      return void handleSave();
+      return void handleSave(save);
     }
     if (allowEmpty) return close();
     setError(`${label} is required`);

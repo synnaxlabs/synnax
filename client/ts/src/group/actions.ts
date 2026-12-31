@@ -20,7 +20,7 @@ import {
 } from "@/group/actions.gen";
 import type { Group } from "@/group/types.gen";
 
-const documentZ = z.object({ name: z.string() });
+const documentZ = z.object({ name: z.string(), handle: z.string() });
 
 const applyPath = (state: Draft<Group>, action: patch.Action): HandlerResult =>
   actions.applyField(state, action, documentZ);
@@ -36,7 +36,8 @@ const handlers: Handlers = {
 };
 
 /**
- * Applies actions to a group in order. Path actions edit only the group's name.
+ * Applies actions to a group in order. Path actions edit only the group's name
+ * and handle.
  * @throws {Error} if the group cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

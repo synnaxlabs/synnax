@@ -23,6 +23,7 @@ import { project } from "@/project";
 
 const documentZ = z.object({
   name: z.string(),
+  handle: z.string(),
   entries: entryZ.extend({ key: z.string() }).array(),
   project: zod.nullToUndefined(project.keyZ),
 });
@@ -37,7 +38,7 @@ const handlers: Handlers = {
 
 /**
  * Applies actions to an enumeration in order. Path actions edit only its name, its
- * entries, and its project.
+ * handle, its entries, and its project.
  * @throws {Error} if the enumeration cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

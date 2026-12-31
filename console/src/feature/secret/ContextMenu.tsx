@@ -17,6 +17,7 @@ import { Access, Certificate, Secret } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { ContextMenu } from "@/platform/context-menu";
+import { Handle } from "@/platform/handle";
 import { Modals } from "@/platform/modals";
 import { Secret as PlatformSecret } from "@/platform/secret";
 import { UsedBy } from "@/platform/used-by";
@@ -51,7 +52,7 @@ export const SecretsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement =
       {single != null && canUpdate && (
         <>
           <ContextMenu.RenameItem onClick={() => rename(single.key)} />
-          <ContextMenu.ChangeHandleItem id={secret.resourceID(single.key)} />
+          <Handle.ChangeMenuItem id={secret.resourceID(single.key)} />
         </>
       )}
       <Menu.Divider />
@@ -94,7 +95,7 @@ export const CertificatesMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElem
       {single != null && canUpdate && (
         <>
           <ContextMenu.RenameItem onClick={() => rename(single.key)} />
-          <ContextMenu.ChangeHandleItem id={certificate.resourceID(single.key)} />
+          <Handle.ChangeMenuItem id={certificate.resourceID(single.key)} />
         </>
       )}
       <Menu.Divider />

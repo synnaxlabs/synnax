@@ -91,8 +91,9 @@ export const changeHandle = async (
   id: resource.ID,
   handle: string,
 ): Promise<void> => {
+  const records = clientOf(client, id);
   try {
-    await clientOf(client, id).dispatch(
+    await records.dispatch(
       id.key,
       { type: "set", set: { path: ["handle"], value: handle, guards: [] } },
       { unrecorded: true },

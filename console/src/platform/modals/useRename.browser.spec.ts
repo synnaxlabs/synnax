@@ -92,6 +92,7 @@ describe("Rename", () => {
     expect(save).toHaveBeenCalledOnce();
     expect(screen.getByRole("textbox")).toBeTruthy();
     finish();
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
     await expect(handle.result()).resolves.toEqual("tank");
   });
 
@@ -105,6 +106,7 @@ describe("Rename", () => {
     await screen.findByText("Name is taken");
     fireEvent.change(getInput(), { target: { value: "tank_2" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
     await expect(handle.result()).resolves.toEqual("tank_2");
   });
 

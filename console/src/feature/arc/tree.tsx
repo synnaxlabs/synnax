@@ -17,6 +17,7 @@ import type { ReactElement } from "react";
 import { Arc as PlatformArc } from "@/platform/arc";
 import { ContextMenu } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
+import { Handle } from "@/platform/handle";
 import { Link } from "@/platform/link";
 import { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
@@ -140,7 +141,7 @@ const DirectoryContextMenu: Tree.ContextMenu = (props) => {
             onClick={() => rename(resources[0])}
             shortcut={ContextMenu.RENAME_COMMAND}
           />
-          <ContextMenu.ChangeHandleItem id={firstID} />
+          <Handle.ChangeMenuItem id={firstID} />
         </>
       )}
       <Menu.Divider />

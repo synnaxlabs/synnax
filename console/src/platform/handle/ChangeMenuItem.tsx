@@ -10,12 +10,13 @@
 import type { resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Resource, Status, Synnax } from "@synnaxlabs/pluto";
+import { Status } from "@synnaxlabs/lyra/status";
+import { Resource, Synnax } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Modals } from "@/platform/modals";
 
-export interface ChangeHandleItemProps {
+export interface ChangeMenuItemProps {
   id: resource.ID;
 }
 
@@ -23,7 +24,7 @@ export interface ChangeHandleItemProps {
  * Changes the handle of a record. Render it under the Rename item, under the same
  * condition.
  */
-export const ChangeHandleItem = ({ id }: ChangeHandleItemProps): ReactElement => {
+export const ChangeMenuItem = ({ id }: ChangeMenuItemProps): ReactElement => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   const prompt = Modals.useRename();

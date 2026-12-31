@@ -20,7 +20,11 @@ import {
 import type { Role } from "@/access/role/types.gen";
 import { actions } from "@/actions";
 
-const documentZ = z.object({ name: z.string(), description: z.string() });
+const documentZ = z.object({
+  name: z.string(),
+  handle: z.string(),
+  description: z.string(),
+});
 
 const applyPath = (state: Draft<Role>, action: patch.Action): HandlerResult =>
   actions.applyField(state, action, documentZ);
@@ -31,8 +35,8 @@ const handlers: Handlers = {
 };
 
 /**
- * Applies actions to a role in order. Path actions edit only the role's name and
- * description.
+ * Applies actions to a role in order. Path actions edit only the role's name,
+ * handle, and description.
  * @throws {Error} if the role cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

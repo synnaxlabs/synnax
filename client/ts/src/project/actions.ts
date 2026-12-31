@@ -20,7 +20,7 @@ import {
 } from "@/project/actions.gen";
 import type { Project } from "@/project/types.gen";
 
-const documentZ = z.object({ name: z.string() });
+const documentZ = z.object({ name: z.string(), handle: z.string() });
 
 const applyPath = (state: Draft<Project>, action: patch.Action): HandlerResult =>
   actions.applyField(state, action, documentZ);
@@ -31,7 +31,8 @@ const handlers: Handlers = {
 };
 
 /**
- * Applies actions to a project in order. Path actions edit only the project's name.
+ * Applies actions to a project in order. Path actions edit only the project's
+ * name and handle.
  * @throws {Error} if the project cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

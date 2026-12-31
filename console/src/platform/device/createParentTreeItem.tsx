@@ -15,6 +15,7 @@ import type { record } from "@synnaxlabs/x";
 
 import { ContextMenu } from "@/platform/context-menu";
 import { Group } from "@/platform/group";
+import { Handle } from "@/platform/handle";
 import { Tree } from "@/platform/tree";
 
 interface StatusRecord {
@@ -82,7 +83,7 @@ export const createParentTreeItem = <R extends StatusRecord>({
               onClick={() => rename(resources[0])}
               shortcut={ContextMenu.RENAME_COMMAND}
             />
-            <ContextMenu.ChangeHandleItem id={ids[0]} />
+            <Handle.ChangeMenuItem id={ids[0]} />
           </>
         )}
         {hasUpdatePermission && <Group.CreateFromSelectionItem {...props} />}

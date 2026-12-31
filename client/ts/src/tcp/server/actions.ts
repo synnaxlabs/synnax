@@ -24,6 +24,7 @@ import type { Server } from "@/tcp/server/types.gen";
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
+  handle: z.string(),
   address: net.endpointZ,
   group: zod.nullToUndefined(z.string()),
   project: zod.nullToUndefined(z.string()),

@@ -19,6 +19,7 @@ import type { TaskContextMenuItem } from "@/platform/device/TaskContextMenuItems
 import { TreeItemContent } from "@/platform/device/TreeItemContent";
 import type { ConnectParams } from "@/platform/device/types";
 import { Group } from "@/platform/group";
+import { Handle } from "@/platform/handle";
 import { Link } from "@/platform/link";
 import type { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
@@ -115,7 +116,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
               onClick={() => rename(resources[0])}
               shortcut={ContextMenu.RENAME_COMMAND}
             />
-            <ContextMenu.ChangeHandleItem id={ids[0]} />
+            <Handle.ChangeMenuItem id={ids[0]} />
           </>
         )}
         {connect != null && ids.length === 1 && hasUpdatePermission && (

@@ -18,6 +18,7 @@ import { ADAPTER } from "@/feature/ethercat/slave/hardware";
 import { useDelete, useRename, useRetrieve } from "@/feature/ethercat/slave/queries";
 import { ContextMenu } from "@/platform/context-menu";
 import { Device } from "@/platform/device";
+import { Handle } from "@/platform/handle";
 import { Tree } from "@/platform/tree";
 
 const useDeleteSlave = Tree.createUseDelete({
@@ -74,7 +75,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
             onClick={() => rename(resources[0])}
             shortcut={ContextMenu.RENAME_COMMAND}
           />
-          <ContextMenu.ChangeHandleItem id={ids[0]} />
+          <Handle.ChangeMenuItem id={ids[0]} />
         </>
       )}
       <Menu.Divider />

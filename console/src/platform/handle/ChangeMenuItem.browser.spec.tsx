@@ -13,27 +13,26 @@ import { id } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { ContextMenu } from "@/platform/context-menu";
 import { renderMenuItem } from "@/platform/device/testutil";
+import { Handle } from "@/platform/handle";
 
 const client = createTestClient();
 
 const randomHandle = (): string => `h_${id.create().toLowerCase()}`;
 
-describe("ContextMenu.ChangeHandleItem", () => {
+describe("Handle.ChangeMenuItem", () => {
   let project: string;
   beforeAll(async () => {
-    project = (await client.projects.create({ name: "Fridge" })).key;
+    project = (await client.projects.create({ name: `Fridge ${id.create()}` })).key;
   });
 
   const createPlot = async (handle: string): Promise<lineplot.Key> =>
-    (await client.linePlots.create({ project, name: "Temps", handle })).key;
+    (await client.linePlots.create({ project, name: `Temps ${handle}`, handle })).key;
 
   const open = async (key: lineplot.Key): Promise<HTMLInputElement> => {
-    await renderMenuItem(
-      <ContextMenu.ChangeHandleItem id={lineplot.resourceID(key)} />,
-      { client },
-    );
+    await renderMenuItem(<Handle.ChangeMenuItem id={lineplot.resourceID(key)} />, {
+      client,
+    });
     fireEvent.click(await screen.findByText("Change handle"));
     return await screen.findByRole("textbox");
   };
@@ -61,7 +60,7 @@ describe("ContextMenu.ChangeHandleItem", () => {
     const key = await createPlot(randomHandle());
     const input = await open(key);
     save(input, taken);
-    await screen.findByText(new RegExp(`${taken}.*taken|taken.*${taken}`));
+    await screen.findByText(new RegExp(`with the handle ${taken} already exists`));
     expect(input.value).toEqual(taken);
     const next = randomHandle();
     save(input, next);

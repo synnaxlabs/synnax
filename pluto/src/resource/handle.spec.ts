@@ -13,7 +13,7 @@ import {
   lineplot,
   NotFoundError,
   project,
-  resource,
+  type resource,
   UnexpectedError,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
@@ -29,13 +29,18 @@ const randomHandle = (): string => `h_${id.create().toLowerCase()}`;
 describe("Resource handles", () => {
   let parent: project.Project;
   beforeAll(async () => {
-    parent = await client.projects.create({ name: "Fridge" });
+    parent = await client.projects.create({ name: `Fridge ${id.create()}` });
   });
 
   const createPlot = async (handle: string): Promise<resource.ID> =>
     lineplot.resourceID(
-      (await client.linePlots.create({ project: parent.key, name: "Temps", handle }))
-        .key,
+      (
+        await client.linePlots.create({
+          project: parent.key,
+          name: `Temps ${handle}`,
+          handle,
+        })
+      ).key,
     );
 
   it("should retrieve the handle of a record", async () => {
@@ -57,7 +62,10 @@ describe("Resource handles", () => {
     [
       "arc",
       async () => {
-        const created = await client.arcs.create({ name: randomHandle() });
+        const created = await client.arcs.create({
+          name: randomHandle(),
+          type: "module",
+        });
         return arc.resourceID(created.key);
       },
     ],
@@ -83,7 +91,7 @@ describe("Resource handles", () => {
     const before = randomHandle();
     const plot = await createPlot(before);
     await expect(Resource.changeHandle(client, plot, taken)).rejects.toThrow(
-      new RegExp(`^[A-Z"].*${taken}.*Temps`),
+      new RegExp(`^A line plot with the handle ${taken} already exists`),
     );
     await expect(Resource.retrieveHandle(client, plot)).resolves.toEqual(before);
   });

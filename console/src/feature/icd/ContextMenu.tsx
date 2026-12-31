@@ -18,6 +18,7 @@ import { useImport } from "@/feature/icd/useImport";
 import { useOpen } from "@/feature/icd/useOpen";
 import { ContextMenu as Base } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
+import { Handle } from "@/platform/handle";
 import { Link } from "@/platform/link";
 
 /** An item of the ICD menu that a surface can replace with its own. */
@@ -77,7 +78,7 @@ export const ContextMenu = ({
           {single != null && onRename != null && (
             <>
               <Base.RenameItem onClick={() => onRename(single)} />
-              <Base.ChangeHandleItem id={icd.resourceID(single.key)} />
+              <Handle.ChangeMenuItem id={icd.resourceID(single.key)} />
             </>
           )}
           {single != null && (
