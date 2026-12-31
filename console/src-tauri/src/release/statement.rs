@@ -7,25 +7,53 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//! The ML-DSA half of a release signature: statements in the compact form
-//! `<header>.<payload>.<signature>`, three base64url parts with no padding.
-
-use std::fmt;
+//! The two halves of a release signature, Ed25519 and ML-DSA-87: statements in the
+//! compact form `<header>.<payload>.<signature>`, three base64url parts with no
+//! padding.
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use desktop::crypto::verify_ml_dsa;
+use desktop::crypto;
 use openssl::hash::{MessageDigest, hash};
 use openssl::pkey::KeyType;
 use serde::Deserialize;
 
-/// The ML-DSA-87 public keys that sign releases, by key id.
-pub const KEYS: &[(&str, &[u8])] = &[("1", include_bytes!("ml_dsa_87.pub"))];
+/// One half of a release signature.
+pub struct Half<'a> {
+    pub algorithm: &'a str,
+    /// The field of the manifest that holds the statements.
+    pub field: &'a str,
+    key_type: KeyType,
+    /// The raw public keys that sign releases, by key id.
+    keys: &'a [(&'a str, &'a [u8])],
+}
 
-const ALGORITHM: &str = "ML-DSA-87";
+const ED25519_KEY: [u8; 32] = [
+    0xc2, 0x09, 0x03, 0x89, 0x11, 0x9a, 0xe0, 0x3d, 0x27, 0x92, 0x17, 0x05, 0x04, 0xbf, 0x35, 0x94,
+    0xae, 0xc4, 0x3c, 0x25, 0x33, 0x5c, 0xb4, 0x99, 0x06, 0xb9, 0xfb, 0x77, 0x0b, 0x52, 0x6e, 0x95,
+];
+
+const ED25519: Half = Half {
+    algorithm: "Ed25519",
+    field: "ed25519_signature",
+    key_type: KeyType::ED25519,
+    keys: &[("1", &ED25519_KEY)],
+};
+
+const ML_DSA: Half = Half {
+    algorithm: "ML-DSA-87",
+    field: "ml_dsa_signature",
+    key_type: KeyType::ML_DSA_87,
+    keys: &[("1", include_bytes!("ml_dsa_87.pub"))],
+};
+
+/// An update needs a valid statement of each half.
+pub const HALVES: [Half; 2] = [ED25519, ML_DSA];
+
 const TYPE: &str = "synnax-release";
 
-/// Why a release file has no valid ML-DSA signature. A later variant is a closer miss.
+/// Why a release file has no valid statement of one half. A later variant is a closer
+/// miss.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Error {
     /// The manifest has no statement for the file.
@@ -38,17 +66,22 @@ pub enum Error {
     Mismatch,
 }
 
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Missing => {
-                "The update has no ML-DSA signature. The release can be older than \
-                 ML-DSA signatures. Install it by hand."
+impl Error {
+    /// Describes the error for a person. The algorithm is that of the half.
+    pub fn describe(&self, algorithm: &str) -> String {
+        match self {
+            Self::Missing => format!(
+                "The update has no {algorithm} signature. The release can be older than \
+                 {algorithm} signatures. Install it by hand."
+            ),
+            Self::Untrusted => {
+                format!("The {algorithm} signature of the update uses an unknown key.")
             }
-            Self::Untrusted => "The ML-DSA signature of the update uses an unknown key.",
-            Self::Invalid => "The ML-DSA signature of the update is not valid.",
-            Self::Mismatch => "The ML-DSA signature of the update is for another file or version.",
-        })
+            Self::Invalid => format!("The {algorithm} signature of the update is not valid."),
+            Self::Mismatch => {
+                format!("The {algorithm} signature of the update is for another file or version.")
+            }
+        }
     }
 }
 
@@ -74,13 +107,13 @@ struct Payload {
 }
 
 /// Passes when one statement in statements, one per line, is validly signed with a key
-/// in keys and names the file, its version, and its SHA-512 hash. Statements with an
-/// unknown key id are skipped.
-pub fn verify(statements: &str, keys: &[(&str, &[u8])], file: &File) -> Result<(), Error> {
+/// of the half and names the file, its version, and its SHA-512 hash. Statements with
+/// an unknown key id are skipped.
+pub fn verify(statements: &str, half: &Half, file: &File) -> Result<(), Error> {
     let sha512 = hash(MessageDigest::sha512(), file.bytes).expect("OpenSSL has SHA-512");
     let mut closest = Error::Missing;
     for statement in statements.lines().map(str::trim).filter(|s| !s.is_empty()) {
-        match check(statement, keys, file, &sha512) {
+        match check(statement, half, file, &sha512) {
             Ok(()) => return Ok(()),
             Err(err) => closest = closest.max(err),
         }
@@ -88,7 +121,7 @@ pub fn verify(statements: &str, keys: &[(&str, &[u8])], file: &File) -> Result<(
     Err(closest)
 }
 
-fn check(statement: &str, keys: &[(&str, &[u8])], file: &File, sha512: &[u8]) -> Result<(), Error> {
+fn check(statement: &str, half: &Half, file: &File, sha512: &[u8]) -> Result<(), Error> {
     let mut parts = statement.split('.');
     let (Some(header), Some(payload), Some(signature), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())
@@ -96,17 +129,17 @@ fn check(statement: &str, keys: &[(&str, &[u8])], file: &File, sha512: &[u8]) ->
         return Err(Error::Untrusted);
     };
     let header: Header = decode_json(header).ok_or(Error::Untrusted)?;
-    let Some((_, key)) = keys.iter().find(|(kid, _)| *kid == header.kid) else {
+    let Some((_, key)) = half.keys.iter().find(|(kid, _)| *kid == header.kid) else {
         return Err(Error::Untrusted);
     };
-    if header.alg != ALGORITHM || header.typ != TYPE {
+    if header.alg != half.algorithm || header.typ != TYPE {
         return Err(Error::Invalid);
     }
     let signed = &statement[..statement.len() - signature.len() - 1];
     let signature = URL_SAFE_NO_PAD
         .decode(signature)
         .map_err(|_| Error::Invalid)?;
-    if !verify_ml_dsa(KeyType::ML_DSA_87, key, signed.as_bytes(), &signature)
+    if !crypto::verify(half.key_type, key, signed.as_bytes(), &signature)
         .map_err(|_| Error::Invalid)?
     {
         return Err(Error::Invalid);
@@ -126,10 +159,11 @@ fn decode_json<T: for<'de> Deserialize<'de>>(part: &str) -> Option<T> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     // Another library than the one that checks makes the signatures.
     use aws_lc_rs::digest::{SHA512, digest};
-    use aws_lc_rs::signature::{KeyPair, ML_DSA_87_SIGNING, PqdsaKeyPair};
+    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair, ML_DSA_87_SIGNING, PqdsaKeyPair};
+    use base64::engine::general_purpose::STANDARD;
     use serde_json::json;
 
     use super::*;
@@ -146,7 +180,7 @@ mod tests {
     }
 
     fn header(kid: &str) -> serde_json::Value {
-        json!({"alg": ALGORITHM, "kid": kid, "typ": TYPE})
+        json!({"alg": ML_DSA.algorithm, "kid": kid, "typ": TYPE})
     }
 
     fn payload(file: &str, version: &str, bytes: &[u8]) -> serde_json::Value {
@@ -154,36 +188,122 @@ mod tests {
         json!({"file": file, "version": version, "sha512": sha512})
     }
 
-    fn sign(
-        pair: &PqdsaKeyPair,
-        header: &serde_json::Value,
-        payload: &serde_json::Value,
-    ) -> String {
-        let input = format!("{}.{}", encode(header), encode(payload));
-        let mut signature = vec![0; ML_DSA_87_SIGNING.signature_len()];
-        let len = pair.sign(input.as_bytes(), &mut signature).unwrap();
-        format!("{input}.{}", URL_SAFE_NO_PAD.encode(&signature[..len]))
+    enum Pair {
+        Ed25519(Ed25519KeyPair),
+        MlDsa(PqdsaKeyPair),
     }
 
-    fn valid(pair: &PqdsaKeyPair, kid: &str) -> String {
+    fn sign(pair: &Pair, header: &serde_json::Value, payload: &serde_json::Value) -> String {
+        let input = format!("{}.{}", encode(header), encode(payload));
+        let signature = match pair {
+            Pair::Ed25519(pair) => pair.sign(input.as_bytes()).as_ref().to_vec(),
+            Pair::MlDsa(pair) => {
+                let mut signature = vec![0; ML_DSA_87_SIGNING.signature_len()];
+                pair.sign(input.as_bytes(), &mut signature).unwrap();
+                signature
+            }
+        };
+        format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature))
+    }
+
+    fn valid(pair: &Pair, kid: &str) -> String {
         sign(pair, &header(kid), &payload(FILE.name, FILE.version, BYTES))
     }
 
-    struct Keys {
-        pair: PqdsaKeyPair,
+    /// The keys of one half, which this repository does not trust.
+    pub struct Keys {
+        half: Half<'static>,
+        pair: Pair,
         public: Vec<u8>,
     }
 
     impl Keys {
         fn new() -> Self {
-            let pair = PqdsaKeyPair::generate(&ML_DSA_87_SIGNING).unwrap();
-            let public = pair.public_key().as_ref().to_vec();
-            Self { pair, public }
+            Self::ml_dsa()
         }
 
-        fn trusted(&self, kid: &'static str) -> Vec<(&'static str, &[u8])> {
+        pub fn ml_dsa() -> Self {
+            let pair = PqdsaKeyPair::generate(&ML_DSA_87_SIGNING).unwrap();
+            let public = pair.public_key().as_ref().to_vec();
+            Self {
+                half: ML_DSA,
+                pair: Pair::MlDsa(pair),
+                public,
+            }
+        }
+
+        pub fn ed25519() -> Self {
+            let pair = Ed25519KeyPair::generate().unwrap();
+            let public = pair.public_key().as_ref().to_vec();
+            Self {
+                half: ED25519,
+                pair: Pair::Ed25519(pair),
+                public,
+            }
+        }
+
+        pub fn trusted(&self, kid: &'static str) -> Vec<(&'static str, &[u8])> {
             vec![(kid, self.public.as_slice())]
         }
+
+        /// Returns the half with trusted in place of the keys of the releases.
+        pub fn half<'a>(&self, trusted: &'a [(&'a str, &'a [u8])]) -> Half<'a> {
+            Half {
+                keys: trusted,
+                ..self.half
+            }
+        }
+
+        /// Returns a valid statement of the file with key id 1.
+        pub fn statement(&self, file: &File) -> String {
+            let header = json!({"alg": self.half.algorithm, "kid": "1", "typ": TYPE});
+            let payload = payload(file.name, file.version, file.bytes);
+            sign(&self.pair, &header, &payload)
+        }
+    }
+
+    fn verify(statements: &str, keys: &[(&str, &[u8])], file: &File) -> Result<(), Error> {
+        super::verify(statements, &Half { keys, ..ML_DSA }, file)
+    }
+
+    #[test]
+    fn trusts_the_ed25519_key_of_the_core() {
+        let key = "wgkDiRGa4D0nkhcFBL81lK7EPCUzXLSZBrn7dwtSbpU=";
+        assert_eq!(ED25519.keys, [("1", &*STANDARD.decode(key).unwrap())]);
+    }
+
+    #[test]
+    fn checks_the_statement_of_each_half_with_its_own_algorithm() {
+        let halves = [Keys::ed25519(), Keys::ml_dsa()];
+        for signer in &halves {
+            let statement = signer.statement(&FILE);
+            for checker in &halves {
+                let trusted = checker.trusted("1");
+                let result = super::verify(&statement, &checker.half(&trusted), &FILE);
+                let same = signer.half.algorithm == checker.half.algorithm;
+                let want = if same { Ok(()) } else { Err(Error::Invalid) };
+                assert_eq!(result, want, "{}", checker.half.algorithm);
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_a_changed_or_foreign_ed25519_statement() {
+        let (keys, other) = (Keys::ed25519(), Keys::ed25519());
+        let trusted = keys.trusted("1");
+        let half = keys.half(&trusted);
+        let statement = keys.statement(&FILE);
+        let (signed, signature) = statement.rsplit_once('.').unwrap();
+        let mut signature = URL_SAFE_NO_PAD.decode(signature).unwrap();
+        signature[0] ^= 1;
+        let changed = format!("{signed}.{}", URL_SAFE_NO_PAD.encode(signature));
+        for statement in [changed, format!("{signed}."), other.statement(&FILE)] {
+            let result = super::verify(&statement, &half, &FILE);
+            assert_eq!(result, Err(Error::Invalid), "{statement}");
+        }
+        let bytes = b"another bundle";
+        let result = super::verify(&statement, &half, &File { bytes, ..FILE });
+        assert_eq!(result, Err(Error::Mismatch));
     }
 
     #[test]
@@ -257,7 +377,7 @@ mod tests {
         let body = payload(FILE.name, FILE.version, BYTES);
         for header in [
             json!({"alg": "ML-DSA-44", "kid": "1", "typ": TYPE}),
-            json!({"alg": ALGORITHM, "kid": "1", "typ": "JWT"}),
+            json!({"alg": ML_DSA.algorithm, "kid": "1", "typ": "JWT"}),
         ] {
             let statement = sign(&keys.pair, &header, &body);
             assert_eq!(
@@ -366,10 +486,11 @@ mod tests {
             Error::Invalid,
             Error::Mismatch,
         ];
-        let messages: Vec<String> = errors.iter().map(ToString::to_string).collect();
+        let messages: Vec<String> = errors.iter().map(|e| e.describe("Ed25519")).collect();
         assert!(messages[0].contains("Install it by hand"));
         for (i, message) in messages.iter().enumerate() {
             assert!(message.starts_with("The "), "{message}");
+            assert!(message.contains("Ed25519"), "{message}");
             assert!(!messages[..i].contains(message), "{message}");
         }
     }
@@ -402,7 +523,7 @@ mod tests {
     fn trusts_only_the_release_keys() {
         let keys = Keys::new();
         assert_eq!(
-            verify(&valid(&keys.pair, "1"), KEYS, &FILE),
+            verify(&valid(&keys.pair, "1"), ML_DSA.keys, &FILE),
             Err(Error::Invalid)
         );
     }

@@ -10,7 +10,7 @@ import { Fragment } from "react";
 import { Client } from "@/components/client";
 import Platforms from "@/components/hardware/Platforms.astro";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The RTSP integration reads live video from an IP camera into a channel. Most IP cameras
@@ -52,13 +52,13 @@ Set these options on the web page of the camera before you connect it:
    <Icon.Add /> (**Connect device**), then select **RTSP camera**. You can also run the
    "Connect RTSP camera" command.
 2. Enter a name for the camera.
-3. In **Host**, enter the address without `rtsp://`, such as `192.168.1.64`. Enter the
-   port in **Port**. An empty port is 554 for plain text and 322 for TLS.
-4. In **Connect from**, select the Core that connects to the camera.
-5. In **Transport**, keep **Plaintext** for a URL that starts with `rtsp://`. For a URL
-   that starts with `rtsps://`, select **TLS**.
-6. If the camera needs a login, set **Authentication** to **Username**. Enter the
+3. In **Connect from**, select the Core that connects to the camera.
+4. In **Host**, enter the address without `rtsp://`, such as `192.168.1.64`. Enter the
+   port in **Port**. An empty port is 554, or 322 with TLS.
+5. If the camera needs a login, set **Authentication** to **Username**. Enter the
    **Username**, and select or create a secret for the **Password**.
+6. In **Encryption**, keep **None** for a URL that starts with `rtsp://`. For a URL that
+   starts with `rtsps://`, select **TLS**.
 7. Click **Connect**.
 
   </Fragment>
@@ -136,7 +136,7 @@ The camera does not answer at its address.
 1. Make sure that the camera has power and that the Core can reach it on the network.
 2. Right-click the camera and select **Edit connection**.
 3. Make sure that **Host** has no `rtsp://` and no path, and that **Port** and
-   **Transport** match the camera.
+   **Encryption** match the camera.
 
 </Problem.Fix>
 </Problem.Item>
