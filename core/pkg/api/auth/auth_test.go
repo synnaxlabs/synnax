@@ -104,7 +104,7 @@ var _ = Describe("MirrorTables", func() {
 	) {
 		session, _ := MustSucceed2(authSvc.LogIn(ctx, auth.Proof{
 			Variant: auth.PasswordProof{Credentials: creds},
-		}))
+		}, nil))
 		tx := DeferClose(db.OpenTx())
 		Expect(authSvc.NewWriter(tx).
 			Revoke(ctx, auth.EndReasonRevoked, session.Key)).To(Succeed())
