@@ -110,6 +110,7 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
   const result = useConnectForm(props);
   return (
     <Device.ConnectForm
+      fullHeight={FULL_HEIGHT}
       {...result}
       icon={<Icon.Video />}
       header={HEADER}
@@ -121,6 +122,9 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
     </Device.ConnectForm>
   );
 };
+
+/** The height with every choice shown, in pixels. */
+const FULL_HEIGHT = 569;
 
 const HEADER = ["Device", "Connect", TITLE];
 

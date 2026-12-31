@@ -20,7 +20,7 @@ import {
   reconnectEdge,
   removeEdge,
   removeNode,
-  setDirectory,
+  setFolder,
   setNode,
   setNodeInputs,
   setNodePosition,
@@ -208,11 +208,11 @@ const handlers: Handlers = {
     text.doc.deletes = text.doc.deletes.filter((d) => !forget.has(idToString(d.id)));
     return { inverse: [], targets: [] };
   },
-  setDirectory: (state, payload) => {
-    const oldDirectory = state.directory;
-    state.directory = payload.directory;
+  setFolder: (state, payload) => {
+    const oldFolder = state.folder;
+    state.folder = payload.folder;
     return {
-      inverse: oldDirectory == null ? [] : [setDirectory({ directory: oldDirectory })],
+      inverse: oldFolder == null ? [] : [setFolder({ folder: oldFolder })],
       targets: [state.key],
     };
   },

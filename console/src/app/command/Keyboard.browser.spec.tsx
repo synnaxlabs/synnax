@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { Command } from "@/app/command";
 import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
-import { createConsoleWrapper, type TestStore } from "@/testutil";
+import { createConsoleWrapper, type TestStore, textLeftOf } from "@/testutil";
 
 const renderKeyboard = async (
   shortcut: Partial<Session.Shortcut.SliceState> = {},
@@ -68,6 +68,14 @@ describe("Command.Keyboard", () => {
     const undo = screen.getByRole("button", { name: "Change the keys of Undo" });
     expect(within(undo).getByText("Ctrl")).toBeTruthy();
     expect(within(undo).getByText("Z")).toBeTruthy();
+  });
+
+  it("should line up the commands with the title of their group", async () => {
+    await renderKeyboard();
+    const [heading] = screen.getAllByRole("button", { expanded: true });
+    expect(
+      Math.abs(textLeftOf(heading) - textLeftOf(screen.getByText("Undo"))),
+    ).toBeLessThan(1);
   });
 
   it("should give a command the keys a person presses", async () => {
@@ -348,6 +356,20 @@ describe("Command.Keyboard", () => {
     expect(
       screen.queryByRole("button", { name: "Change the keys of Undo" }),
     ).toBeNull();
+  });
+
+  it.each([
+    ["cut", "Cut", "Show keyboard shortcuts"],
+    ["bradley", "Connect Allen-Bradley controller", "Cut"],
+  ])("should match %s with the start of a word", async (term, found, other) => {
+    await renderKeyboard();
+    fireEvent.change(screen.getByPlaceholderText("Search shortcuts"), {
+      target: { value: term },
+    });
+    const button = (name: string) =>
+      screen.queryByRole("button", { name: `Change the keys of ${name}` });
+    expect(button(found)).toBeTruthy();
+    expect(button(other)).toBeNull();
   });
 
   it("should center the message when no command matches", async () => {

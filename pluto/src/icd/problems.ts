@@ -9,7 +9,7 @@
 
 import type { PathError } from "@synnaxlabs/client";
 import type { Form } from "@synnaxlabs/lyra/form";
-import { deep } from "@synnaxlabs/x";
+import { deep, strings } from "@synnaxlabs/x";
 
 /**
  * Rewrites a problem path, such as ["messages", "2", "bitLength"], into the form path
@@ -32,7 +32,7 @@ export const markProblems = (
     setStatus(formPath, {
       key: String(formPath),
       variant: "error",
-      message: error.message,
+      message: strings.startSentence(error.message),
     });
     return formPath;
   });
