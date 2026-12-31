@@ -302,7 +302,7 @@ describe("lineplot/toolbar/Data", () => {
         fireEvent.keyUp(input, { key: "Enter" });
       };
       enter(`failing${uniqueToken()}`);
-      await screen.findByText("no answer");
+      await screen.findByText("No answer");
       await expectRanges(key, []);
       fails = false;
       enter(name);

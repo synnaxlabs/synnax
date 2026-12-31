@@ -388,7 +388,7 @@ describe("connection", () => {
       const tls = { insecure: true, secure: true };
       const status = await connection.check({ host, port, ...tls });
       expect(status.variant).toEqual("error");
-      expect(status.description).toContain("insecure and secure disagree");
+      expect(status.description).toContain("Insecure and secure disagree");
       expect(ValidationError.matches(status.details.error)).toBe(true);
     });
   });
@@ -704,7 +704,7 @@ describe("connection", () => {
       const exhausted = lifecycle.reduce(failed, { type: "retry.exhausted" }, config);
       expect(exhausted.variant).toEqual("error");
       expect(exhausted.message).toEqual("Cannot reach Core");
-      expect(exhausted.description).toEqual("server down");
+      expect(exhausted.description).toEqual("Server down");
       expect(reasonOf(exhausted)).toEqual("unreachable");
       expect(exhausted.details.retry).toBeNull();
     });
@@ -848,7 +848,7 @@ describe("connection", () => {
       });
       expect(rejected.variant).toEqual("error");
       expect(rejected.message).toEqual("Failed to authenticate");
-      expect(rejected.description).toEqual("invalid credentials");
+      expect(rejected.description).toEqual("Invalid credentials");
       expect(reasonOf(rejected)).toEqual("auth");
       expect(rejected.details.authenticated).toBe(false);
       const retrying = lifecycle.reduce(rejected, { type: "retry.requested" }, config);
@@ -882,7 +882,7 @@ describe("connection", () => {
         { type: "auth.failure", error: new APIKeyUnavailableError("not running") },
       );
       expect(reasonOf(status)).toEqual("auth");
-      expect(status.description).toEqual("not running");
+      expect(status.description).toEqual("Not running");
     });
 
     it("should keep checking when the Core is too busy to log in", () => {
@@ -938,7 +938,7 @@ describe("connection", () => {
       );
       expect(reasonOf(down)).toEqual("unreachable");
       expect(down.message).toEqual("Cannot reach Core");
-      expect(down.description).toEqual("server down");
+      expect(down.description).toEqual("Server down");
       expect(down.details.error).toBe(error);
     });
 
@@ -1058,7 +1058,7 @@ describe("connection", () => {
       );
       expect(reasonOf(twice)).toEqual("unreachable");
       expect(twice.message).toEqual("Cannot reach Core");
-      expect(twice.description).toEqual("server down");
+      expect(twice.description).toEqual("Server down");
       expect(twice.details.error).toBe(error);
     });
 

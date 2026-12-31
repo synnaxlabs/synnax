@@ -254,7 +254,7 @@ export class AccessDeniedError extends /* @__PURE__ */ AuthError.sub("access_den
   toStatus() {
     return {
       message: "You do not have permission to do that",
-      description: this.message,
+      description: strings.startSentence(this.message),
     };
   }
 }
