@@ -352,8 +352,8 @@ const listWhere = (lookups: Lookup[]): Where => {
 
 /**
  * @returns the payload that each of lookups finds, each payload once, at the first
- * lookup that finds it. A string prefers a payload that no key of lookups names, since a
- * key can name a channel of another project at that path.
+ * lookup that finds it. A string prefers a payload that no key of lookups names, since
+ * a key can name a channel of another project at that path.
  */
 const inLookupOrder = (lookups: Lookup[], payloads: Payload[]): Payload[] => {
   const byKey = new Map(payloads.map((p) => [p.key, p]));
