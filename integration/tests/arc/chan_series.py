@@ -114,9 +114,9 @@ class ChanSeries(ArcCase):
     no two batches of ``cs_in`` wait at once.
 
     1. Each batch gives one run of ``batch``, with the last sample and the length.
-    2. Readers at an interval, at each tick, and at a rare trigger all get every sample, and
-       so do a struct field and a variable. A read with no new sample is empty, and a
-       write of it writes nothing.
+    2. Readers at an interval, at each tick, and at a rare trigger all get every sample,
+       and so do a struct field and a variable. A read with no new sample is empty, and
+       a write of it writes nothing.
     3. A write to a stored channel stamps its samples 1 ns apart.
     4. A stage that starts again gets no sample from before its first run.
     """
