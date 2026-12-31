@@ -12,7 +12,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Direction, LinePlot, Properties, Text } from "@synnaxlabs/pluto";
+import { Direction, LinePlot, Properties, Text, Unit } from "@synnaxlabs/pluto";
 import type { closedBounds } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
@@ -144,6 +144,8 @@ const BoundInput = ({
 const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElement => {
   const dispatch = LinePlot.useSingleDispatch();
   const axis = LinePlot.useAxis({ axisKey });
+  const { units } = LinePlot.useAxisUnits({ axisKey });
+  const unitsSelect = LinePlot.useAxisUnitsSelect({ axisKey });
   const textColor = Theming.use().colors.text;
   const [refused, setRefused] = useState<Edge | null>(null);
 
@@ -156,13 +158,14 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
       const bounds = setManualEdge(axis, edge, value);
       if (bounds == null) return setRefused(edge);
       setRefused(null);
-      dispatch(
+      dispatch([
+        ...LinePlot.pinAxisUnits(axisKey, units),
         lineplot.setAxisBounds({
           key: axisKey,
           bounds,
           manualBounds: { ...axis.manualBounds, [edge]: true },
         }),
-      );
+      ]);
     };
 
   const handleAutoBoundEnable = (edge: Edge) => (): void => {
@@ -221,6 +224,14 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
             onChange={handleLabelChange}
           />
         </Input.Item>
+        {units !== "" && (
+          <Input.Item
+            label="Units"
+            className={CSS.BE("line-plot", "toolbar", "axes-units")}
+          >
+            <Unit.Select {...unitsSelect} />
+          </Input.Item>
+        )}
         {axis.key.startsWith("y") && (
           <Input.Item
             label="Label direction"

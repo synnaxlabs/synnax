@@ -26,7 +26,13 @@ import {
 } from "react";
 
 import { pressMatches, Search, useSearch } from "@/app/command/Search";
-import { collect, type Entry, matches, type Section } from "@/app/command/sections";
+import {
+  collect,
+  collectUnavailable,
+  type Entry,
+  matches,
+  type Section,
+} from "@/app/command/sections";
 import { Settings } from "@/app/settings";
 import { Command } from "@/feature/command";
 import { CSS } from "@/platform/css";
@@ -121,8 +127,37 @@ const textsOf = ({ bindings }: Entry): string[] =>
 
 const MATCH_SELECTOR = `.${CSS.BE("shortcut-sheet", "entry")}:not([aria-hidden=true])`;
 
+interface UnavailableProps {
+  sections: Section[];
+}
+
+/** The keys that do not work now, each under what a person does first to use it. */
+const Unavailable = ({ sections }: UnavailableProps): ReactElement => (
+  <div
+    className={CSS.cls(
+      CSS.BE("shortcut-sheet", "body"),
+      CSS.BEM("shortcut-sheet", "body", "unavailable"),
+    )}
+  >
+    <div className={CSS.BE("shortcut-sheet", "columns")}>
+      {sections.map(({ name, entries }) => (
+        <Flex.Box key={name} y empty className={CSS.BE("shortcut-sheet", "section")}>
+          <Text.Text color={11} className={CSS.BE("shortcut-sheet", "requirement")}>
+            {name}
+          </Text.Text>
+          {entries.map((entry) => (
+            <EntryRow key={entry.key} entry={entry} faded={false} />
+          ))}
+        </Flex.Box>
+      ))}
+    </div>
+  </div>
+);
+
 interface ListProps {
   sections: Section[];
+  /** The keys that do not work now, which show when a search finds only them. */
+  unavailable: Section[];
   term: string;
   /** The text of each chord of the pressed keys, which replace the term. */
   keys: string[] | null;
@@ -132,12 +167,19 @@ interface ListProps {
  * The sections in columns. A search fades each entry that does not match in its place,
  * so nothing moves while a person types.
  */
-const List = ({ sections, term, keys }: ListProps): ReactElement => {
+const List = ({ sections, unavailable, term, keys }: ListProps): ReactElement => {
   const ref = useRef<HTMLDivElement>(null);
   const isMatch = (entry: Entry): boolean =>
-    keys != null ? pressMatches(textsOf(entry), keys) : matches(entry.name, term);
+    keys != null
+      ? pressMatches(textsOf(entry), keys)
+      : matches([entry.name, ...(entry.aliases ?? [])], term);
   const searching = keys != null || term.trim().length > 0;
   const none = !sections.some(({ entries }) => entries.some(isMatch));
+  const found = none
+    ? unavailable
+        .map(({ name, entries }) => ({ name, entries: entries.filter(isMatch) }))
+        .filter(({ entries }) => entries.length > 0)
+    : [];
   // In a window too short for the whole list, the first match can be out of view.
   useEffect(() => {
     if (!searching) return;
@@ -157,7 +199,8 @@ const List = ({ sections, term, keys }: ListProps): ReactElement => {
           ))}
         </div>
       </div>
-      {none && (
+      {found.length > 0 && <Unavailable sections={found} />}
+      {none && found.length === 0 && (
         <Empty.Action
           level="small"
           message="No shortcuts match"
@@ -170,12 +213,15 @@ const List = ({ sections, term, keys }: ListProps): ReactElement => {
 
 /**
  * Shows the keys that run a command now, grouped by what the commands are for, and the
- * mouse gestures of the focused tab in its current mode. Mod+/ shows and hides it.
+ * mouse gestures of the focused tab in its current mode. A search that finds none of
+ * them says how to use the keys that match. Mod+/ shows and hides it.
  */
 export const Sheet = (): ReactElement => {
   const ctx = Shortcut.useContext();
+  const [opening, setOpening] = useState(false);
   const [visible, setVisible] = useState(false);
   const [sections, setSections] = useState<Section[]>([]);
+  const [unavailable, setUnavailable] = useState<Section[]>([]);
   const [editable, setEditable] = useState(false);
   const search = useSearch();
   const getGestures = Panel.useGetFocusedGestures();
@@ -187,16 +233,21 @@ export const Sheet = (): ReactElement => {
     close();
     ctx.run(Settings.OPEN_KEYBOARD_COMMAND);
   };
-  // The sheet reads the keys at the moment it opens, before it takes the focus.
   Shortcut.useCommand(Command.SHEET_COMMAND, () => {
-    if (visible) {
-      close();
-      return;
-    }
+    if (visible) close();
+    else setOpening(true);
+  });
+  // The command palette still holds the focus when it runs the command. By this effect,
+  // it has given the focus back, and the sheet has not taken it yet. A layout effect is
+  // too early: the keys of the palette still count there.
+  useEffect(() => {
+    if (!opening) return;
+    setOpening(false);
     setEditable(ctx.available(Settings.OPEN_KEYBOARD_COMMAND));
     setSections(collect(ctx, getGestures()));
+    setUnavailable(collectUnavailable(ctx));
     setVisible(true);
-  });
+  }, [opening]);
   const { term, keys } = search.props;
   return (
     <Dialog.Frame
@@ -221,19 +272,22 @@ export const Sheet = (): ReactElement => {
           gap="medium"
           className={CSS.BE("shortcut-sheet", "bar")}
         >
-          <Search
-            {...search.props}
-            className={CSS.BE("shortcut-sheet", "search")}
-            bindings={sections.flatMap(({ entries }) => entries.flatMap(textsOf))}
-            autoFocus
-          />
+          <Flex.Box x className={CSS.BE("shortcut-sheet", "search")}>
+            <Search
+              {...search.props}
+              bindings={[...sections, ...unavailable].flatMap(({ entries }) =>
+                entries.flatMap(textsOf),
+              )}
+              autoFocus
+            />
+          </Flex.Box>
           {editable && (
             <Button.Button variant="outlined" onClick={handleEdit}>
               Edit shortcuts
             </Button.Button>
           )}
         </Flex.Box>
-        <List sections={sections} term={term} keys={keys} />
+        <List sections={sections} unavailable={unavailable} term={term} keys={keys} />
       </Modal.Frame>
     </Dialog.Frame>
   );
