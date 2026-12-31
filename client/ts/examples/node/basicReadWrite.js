@@ -38,9 +38,9 @@ const N_SAMPLES = 5000;
 // instead. Writing over stored data fails.
 const PERIOD = TimeSpan.milliseconds(1);
 let start = TimeStamp.now();
-const stored = (await client.readLatest([dataChannel.name], 1)).time(dataChannel.name);
-if (stored.length > 0)
-  start = TimeStamp.max(start, new TimeStamp(stored.at(-1)).add(PERIOD));
+const stored = await client.readLatest([dataChannel.name], 1);
+const lastTime = stored.time(dataChannel.name).as("bigint").at(-1);
+if (lastTime != null) start = TimeStamp.max(start, new TimeStamp(lastTime).add(PERIOD));
 
 // Space the N_SAMPLES timestamps one period apart.
 const time = BigInt64Array.from({ length: N_SAMPLES }, (_, i) =>

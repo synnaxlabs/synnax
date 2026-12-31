@@ -42,9 +42,9 @@ const dataChannel = await client.channels.create(
 // instead. Writing over stored data fails.
 const PERIOD = TimeSpan.milliseconds(10);
 let start = TimeStamp.now();
-const stored = (await client.readLatest([dataChannel.name], 1)).time(dataChannel.name);
-if (stored.length > 0)
-  start = TimeStamp.max(start, new TimeStamp(stored.at(-1)).add(PERIOD));
+const stored = await client.readLatest([dataChannel.name], 1);
+const lastTime = stored.time(dataChannel.name).as("bigint").at(-1);
+if (lastTime != null) start = TimeStamp.max(start, new TimeStamp(lastTime).add(PERIOD));
 
 // Define the data. The end of the range is one period after the last sample.
 const SAMPLE_COUNT = 1000;
