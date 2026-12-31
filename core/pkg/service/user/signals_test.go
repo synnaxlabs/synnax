@@ -176,6 +176,13 @@ var _ = Describe("Signals", func() {
 		)
 	})
 
+	It("Should fail to open when it cannot publish", func(ctx SpecContext) {
+		Expect(user.OpenService(ctx, user.ServiceConfig{
+			DB:      env.Node.DB,
+			Signals: env.Provider,
+		})).Error().To(MatchError(ContainSubstring("after Run")))
+	})
+
 	DescribeTable("Should publish nothing for a refused change", func(
 		ctx SpecContext,
 		r refusal,

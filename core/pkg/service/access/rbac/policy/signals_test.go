@@ -109,17 +109,30 @@ var _ = Describe("Signals", Ordered, func() {
 		))
 	})
 
+	It("Should fail to open when it cannot publish", func(ctx SpecContext) {
+		Expect(policy.OpenService(ctx, policy.ServiceConfig{
+			DB:      env.Node.DB,
+			Role:    env.Role,
+			Signals: env.Provider,
+		})).Error().To(MatchError(ContainSubstring("after Run")))
+	})
+
 	DescribeTable("Should publish nothing for a refused change", func(
 		ctx SpecContext,
 		r refusal,
 	) {
 		type batch = actions.Scoped[policy.Key, policy.Action]
+		// The entries share the database, and a policy name is unique in its role.
+		owner := role.Role{Name: r.name}
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return env.Role.NewWriter(tx, false).Create(ctx, &owner)
+		})).To(Succeed())
 		acts := env.OpenStreamer(ctx, "sy_policy_action_set")
 		p := policy.Policy{
 			Name:    "read channels",
 			Objects: []resource.ID{{Type: resource.TypeChannel}},
 			Actions: []access.Action{access.ActionRetrieve},
-			Role:    holder.Key,
+			Role:    owner.Key,
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx, false).Create(ctx, &p)

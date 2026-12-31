@@ -46,4 +46,13 @@ var _ = Describe("Signals", func() {
 		})).To(Succeed())
 		Expect(svctestutil.ReceiveDeletedKeys(deletes)).To(Equal([]uuid.UUID{r.Key}))
 	})
+
+	It("Should fail to open when it cannot publish", func(ctx SpecContext) {
+		env := svctestutil.OpenSignals(ctx)
+		env.Run()
+		Expect(role.OpenService(ctx, role.ServiceConfig{
+			DB:      env.Node.DB,
+			Signals: env.Provider,
+		})).Error().To(MatchError(ContainSubstring("after Run")))
+	})
 })
