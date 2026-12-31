@@ -14,7 +14,7 @@ import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { box, id, location, xy } from "@synnaxlabs/x";
 import { act, fireEvent } from "@testing-library/react";
 import { type ReactElement, Suspense, useState } from "react";
-import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Table } from "@/table";
@@ -118,6 +118,8 @@ const setup = async ({
     frozenRow,
     frozenColumn,
   });
+  const { factory } = TelemTest.createChannels(values, texts);
+  const createTelem = vi.spyOn(factory, "create");
   const Synnax = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: {
@@ -127,7 +129,7 @@ const setup = async ({
       ...value.REGISTRY,
       ...bandStrip.REGISTRY,
     },
-    telemFactories: [TelemTest.createChannels(values, texts).factory],
+    telemFactories: [factory],
     controlled: true,
     renderContext: canvasTest.record(),
   });
@@ -169,7 +171,7 @@ const setup = async ({
   const view = document.querySelector(".pluto-table-surface__scroll")!;
   // Without an id, a click finds the view by the texts in it, which change in a scroll.
   view.setAttribute("data-testid", "view");
-  return { key, view };
+  return { key, view, createTelem };
 };
 
 interface Line {
@@ -713,6 +715,27 @@ describe("Table window", () => {
         await expect
           .poll(() => gridOf(take("copy"))[50].slice(10, 17))
           .toEqual(["12.5", "1.25E1", "Armed", "Open", "12.50", "", "12.50"]);
+      });
+
+      it("should read a value in the unit of its cell, and a name in none", async () => {
+        const [number, state] = await Promise.all([
+          createChannel(),
+          createChannel(DataType.UINT8),
+        ]);
+        const { key: enumeration } = await client.enumerations.create({
+          name: id.create(),
+          entries: [{ key: id.create(), name: "Open", value: 1 }],
+        });
+        const { createTelem } = await setup({
+          configs: {
+            [cellKey(10, 50)]: readoutOf({ channel: number, units: "kPa" }),
+            [cellKey(11, 50)]: readoutOf({ channel: state, enumeration, units: "kPa" }),
+          },
+        });
+        await selectAll();
+        const props = () => createTelem.mock.calls.map(([spec]) => spec.props);
+        await expect.poll(props).toContainEqual({ channel: number, units: "kPa" });
+        await expect.poll(props).toContainEqual({ channel: state, units: "" });
       });
 
       it("should copy every value of a selection that outlives the edit", async () => {
