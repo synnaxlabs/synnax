@@ -120,7 +120,8 @@
 /* The editor takes the box and the text position of the code that it replaces, so the
    text stays where it is when the edit mode opens. */
 .console-channel-overview__code .console-calculated-editor {
-    height: calc(var(--console-lines) * 3rem + 2 * 1.333rem);
+    /* The lines, the padding, and the border. */
+    height: calc(var(--console-lines) * 3.2rem + 2 * 1.333rem + 2px);
 }
 
 /* The fields hold inputs with a border, so they need more room than plain values. */

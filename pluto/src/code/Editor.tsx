@@ -73,6 +73,8 @@ const PLAIN_OPTIONS: Monaco.editor.IEditorConstructionOptions = {
   overviewRulerLanes: 0,
   overviewRulerBorder: false,
   hideCursorInOverviewRuler: true,
+  // The line height of a code preview, as a multiple of the font size.
+  lineHeight: 1.6,
 };
 
 // applyMinimalEdit reflects next into the model as the single contiguous edit that
