@@ -225,11 +225,14 @@ struct ScriptedRead {
     ScriptedSource *source;
     std::unique_ptr<ReadTask> task;
 
-    explicit ScriptedRead(std::vector<ReadResult> script) {
+    explicit ScriptedRead(
+        std::vector<ReadResult> script,
+        const x::telem::TimeSpan retry = 10 * x::telem::MILLISECOND
+    ) {
         auto scripted = std::make_unique<ScriptedSource>(std::move(script));
         this->source = scripted.get();
         auto breaker_config = x::breaker::default_config("cat");
-        breaker_config.base_interval = 10 * x::telem::MILLISECOND;
+        breaker_config.base_interval = retry;
         this->task = std::make_unique<ReadTask>(
             synnax::task::Task{.key = x::uuid::create()},
             this->ctx,
@@ -1457,6 +1460,33 @@ TEST(TestCommonReadTask, testShowsNoteOfRead) {
     ASSERT_EVENTUALLY_EQ(read.ctx->last_status().description, "No value yet");
     EXPECT_EQ(read.ctx->last_status().variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(sink.count("No value yet"), 0);
+}
+
+/// @brief it should never show the note of an earlier read when a warning clears. The
+/// retry comes after the status window, so the cleared status goes out at once.
+TEST(TestCommonReadTask, testClearsWarningWithNewNote) {
+    const ScriptedRead read(
+        {{.note = "old"}, {.error = errors::TEMPORARY_HARDWARE_ERROR}, {.note = "new"}},
+        2500 * x::telem::MILLISECOND
+    );
+    x::breaker::Breaker cancel;
+    read.task->start("start_cmd", cancel);
+    x::defer::defer stop([&] { read.task->stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        read.ctx->last_status().description,
+        "new",
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(5)
+    );
+    const auto statuses = read.ctx->snapshot();
+    EXPECT_EQ(
+        std::ranges::count(
+            statuses,
+            "old",
+            [](const synnax::task::Status &s) { return s.description; }
+        ),
+        1
+    );
 }
 
 /// @brief it should parse valid base read task configuration.

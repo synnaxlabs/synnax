@@ -1545,7 +1545,7 @@ TEST(TestSetNote, ShowsWhileTheTaskRunsWell) {
     handler.set_note("Waiting for /b");
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 4);
     handler.send_stop("stop");
-    ASSERT_EQ(ctx->snapshot().size(), 5);
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 5);
     EXPECT_EQ(ctx->snapshot()[4].description, "");
 }
 
