@@ -281,8 +281,8 @@ const pressures = await client.channels.retrieve({
 
 ### By search term
 
-Both clients search the names and the handles of channels. You can also filter channels
-by their properties.
+Both clients search the names, handles, and descriptions of channels. A match in the
+description ranks last. You can also filter channels by their properties.
 
 <Client.Tabs
   unavailable={{
@@ -344,13 +344,13 @@ const floats = await client.channels.retrieve({
 const calculated = await client.channels.retrieve({ calculated: true });
 ```
 
-| Filter       | Returns channels that                     |
-| ------------ | ----------------------------------------- |
-| `searchTerm` | Match the term in the name or the handle. |
-| `where`      | Match the filter.                         |
-| `limit`      | Are in the first `limit` results.         |
-| `order`      | Sort by this field.                       |
-| `after`      | Come after this position in the order.    |
+| Filter       | Returns channels that                               |
+| ------------ | --------------------------------------------------- |
+| `searchTerm` | Match the term in the name, handle, or description. |
+| `where`      | Match the filter.                                   |
+| `limit`      | Are in the first `limit` results.                   |
+| `order`      | Sort by this field.                                 |
+| `after`      | Come after this position in the order.              |
 
 A `where` filter can match `key`, `handle`, `dataType`, `virtual`, `calculated`,
 `builtin`, `used`, `leaseholder`, `path`, `groups`, `within`, `grouped`, and `projects`.

@@ -70,10 +70,11 @@ output values.
 2. Enter the **Channel name**.
 3. To put the channel in a folder, select it under **Folder**. To keep it at the top
    level of the open project, select **No folder**.
-4. Write the [expression](#write-an-expression).
-5. To apply an [operation](#operations), select it under **Operation**. For **Min**,
+4. Add a **Description** if you want one.
+5. Write the [expression](#write-an-expression).
+6. To apply an [operation](#operations), select it under **Operation**. For **Min**,
    **Max**, and **Average**, you can also set a **Window** and a **Reset channel**.
-6. Click **Create**.
+7. Click **Create**.
 
 <Video
   id="client/calculated-channels/create"
@@ -92,7 +93,8 @@ import synnax as sy
 
 pressure_drop = client.calculations.create(
     handle="filter_pressure_drop",
-    name="Pressure difference across the filter",
+    name="Filter pressure drop",
+    description="Pressure difference across the filter",
     expression="return inlet_pressure - outlet_pressure",
 )
 
@@ -104,8 +106,8 @@ avg_pressure = client.calculations.create(
 ```
 
 Pass a `name`, a `handle`, or both. With no `handle`, the Core makes one from the name.
-You can also pass a folder key as `group` and a project key as `project`. These
-properties belong to the output channel.
+You can also pass a folder key as `group`, a project key as `project`, and text as
+`description`. These properties belong to the output channel.
 
   </Fragment>
 
@@ -119,7 +121,8 @@ import { TimeSpan } from "@synnaxlabs/client";
 
 const pressureDrop = await client.calculations.create({
   handle: "filter_pressure_drop",
-  name: "Pressure difference across the filter",
+  name: "Filter pressure drop",
+  description: "Pressure difference across the filter",
   expression: "return inlet_pressure - outlet_pressure",
 });
 
@@ -131,8 +134,8 @@ const avgPressure = await client.calculations.create({
 ```
 
 Pass a `name`, a `handle`, or both. With no `handle`, the Core makes one from the name.
-You can also pass a folder key as `group` and a project key as `project`. These
-properties belong to the output channel.
+You can also pass a folder key as `group`, a project key as `project`, and text as
+`description`. These properties belong to the output channel.
 
   </Fragment>
 
@@ -143,7 +146,8 @@ properties belong to the output channel.
 In Python and TypeScript, a calculation can also write a virtual channel that exists,
 such as one that plots and schematics already show. Pass the key of the channel as
 `output`, in place of `name` and `handle`. The channel must be virtual, and it cannot
-have another writer. Synnax keeps the channel's handle, name, folder, and project.
+have another writer. Synnax keeps the channel's handle, name, description, folder, and
+project.
 
 <Client.Tabs
   unavailable={{
@@ -184,7 +188,7 @@ const rps = await client.calculations.create({
   <Fragment slot="console">
 
 Right-click the channel in the channels toolbar and select **Edit calculation**. Change
-the **Channel name**, expression, or **Operation**. Click **Save**.
+the **Channel name**, **Description**, expression, or **Operation**. Click **Save**.
 
 <Video
   id="client/calculated-channels/edit"

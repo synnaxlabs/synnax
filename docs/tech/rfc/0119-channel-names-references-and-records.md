@@ -74,8 +74,8 @@ Channel v1 shipped in `core/v0.61.0` and is still the version of `core/v0.62.0`.
 mints the next version with the same lines if one does. Phase 17 added a `rewires` list
 to v2 and to the tombstone, and Phase 43 takes it out of both, in place while no stable
 release holds v2 (§6.14). RFC 0120 Phase 50 builds v3, after index channels stop being
-channels. _(Amended by RFC 0135 §4.2: `name` becomes `handle`, and `description` becomes
-`name`. The stored bytes keep their order and types.)_
+channels. _(Amended by RFC 0135 §4.2: `name` becomes `handle`, a new free text `name`
+comes after it, and `description` stays.)_
 
 | Field         | Bytes         | v1  | v2, Phase 1 | v2, Phase 3 | v2, Phase 10 | v3  |
 | ------------- | ------------- | --- | ----------- | ----------- | ------------ | --- |

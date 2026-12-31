@@ -38,6 +38,19 @@ return.
 </Field.Item>
 
 <Field.Item
+  label="Description"
+  field="description"
+  type="string"
+  default='""'
+  changeable
+>
+  Free text that says what the channel holds, at most 1,024 characters. A channel search
+  also finds the channel by the words of its description, but a match in the name or the
+  handle ranks first. To change it in the Console, right-click the channel, select
+  **Open**, and click the text below the name.
+</Field.Item>
+
+<Field.Item
   label="Data type"
   field={{ py: "data_type", ts: "dataType" }}
   type="DataType"

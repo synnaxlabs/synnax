@@ -138,8 +138,8 @@ handle no longer finds the channel. Update it to the new handle.
 
 To make more than one change to a channel, send actions to `dispatch`. The Core applies
 the actions in order, in one transaction. If the Core refuses one action, it applies
-none of them. A `set` action can change only the handle, the name, the folder (`group`),
-and the data type (`data_type`) of a channel.
+none of them. A `set` action can change only the handle, the name, the description, the
+folder (`group`), and the data type (`data_type`) of a channel.
 
 <Client.Tabs exclude={["console"]}>
 
@@ -151,7 +151,9 @@ client.channels.dispatch(
     [
         sy.channel.rename(sy.channel.RenamePayload(name="Ox tank pressure")),
         sy.channel.set(
-            sy.channel.SetPayload(path=["handle"], value="ox_tank_pressure")
+            sy.channel.SetPayload(
+                path=["description"], value="Pressure at the top of the ox tank"
+            )
         ),
     ],
 )
@@ -166,7 +168,10 @@ import { channel } from "@synnaxlabs/client";
 
 await client.channels.dispatch(tankPressure.key, [
   channel.rename({ name: "Ox tank pressure" }),
-  channel.set({ path: ["handle"], value: "ox_tank_pressure" }),
+  channel.set({
+    path: ["description"],
+    value: "Pressure at the top of the ox tank",
+  }),
 ]);
 ```
 
