@@ -685,13 +685,13 @@ var _ = Describe("History", func() {
 			"Should publish the whole history of a channel that gets",
 			func(
 				ctx SpecContext,
+				origin *channel.Origin,
 				act channel.Action,
 			) {
-				// Only a copy takes the units of its origin.
 				ch := channel.Channel{
 					Name:     UniqueChannelName(),
 					DataType: telem.Float32T,
-					Origin:   &channel.Origin{Core: uuid.New(), Channel: 7},
+					Origin:   origin,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, &ch)
@@ -708,16 +708,19 @@ var _ = Describe("History", func() {
 			},
 			Entry(
 				"a unit",
+				nil,
 				channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"}),
 			),
-			Entry("a label of its samples", channel.NewLabelUnitAction(
+			Entry("a label of its samples", nil, channel.NewLabelUnitAction(
 				channel.LabelUnitPayload{Key: channel.UnlabeledUnit, Unit: "psi"},
 			)),
-			Entry("the units of its origin", channel.NewMirrorUnitsAction(
-				channel.MirrorUnitsPayload{
+			Entry(
+				"the units of its origin",
+				&channel.Origin{Core: uuid.New(), Channel: 7},
+				channel.NewMirrorUnitsAction(channel.MirrorUnitsPayload{
 					Unit: 1, Units: map[channel.UnitKey]string{1: "psi"},
-				},
-			)),
+				}),
+			),
 		)
 
 		It("Should not publish a rename of a calculation", func(ctx SpecContext) {
