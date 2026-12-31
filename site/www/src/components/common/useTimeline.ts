@@ -36,7 +36,7 @@ interface Timeline<S extends Step> {
     onMouseEnter: () => void;
     onMouseLeave: () => void;
     onFocus: (e: FocusEvent) => void;
-    onBlur: () => void;
+    onBlur: (e: FocusEvent) => void;
   };
 }
 
@@ -78,17 +78,22 @@ export const useTimeline = <S extends Step>(examples: Example<S>[]): Timeline<S>
   const onMouseEnter = useCallback(() => setHovered(true), []);
   const onMouseLeave = useCallback(() => {
     setHovered(false);
-    setTick((t) => t + 1);
-  }, []);
+    if (!focused) setTick((t) => t + 1);
+  }, [focused]);
   // A click also leaves focus on a tab, which must not hold the example.
   const onFocus = useCallback(
     ({ target }: FocusEvent) => setFocused(target.matches(":focus-visible")),
     [],
   );
-  const onBlur = useCallback(() => {
-    setFocused(false);
-    setTick((t) => t + 1);
-  }, []);
+  const onBlur = useCallback(
+    ({ currentTarget, relatedTarget }: FocusEvent) => {
+      // The focus only moves on to another tab.
+      if (currentTarget.contains(relatedTarget as Node | null)) return;
+      setFocused(false);
+      if (focused && !hovered) setTick((t) => t + 1);
+    },
+    [focused, hovered],
+  );
 
   return {
     activeTab,
