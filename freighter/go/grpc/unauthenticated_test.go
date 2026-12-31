@@ -185,7 +185,10 @@ var _ = Describe("UnauthenticatedLimits", func() {
 			u.BindTo(reg)
 			s := newStreamServer()
 			s.Use(authenticate)
-			s.BindHandler(func(ctx context.Context, _ serverStream) error {
+			s.BindHandler(func(
+				ctx context.Context,
+				_ freighter.ServerStream[testutil.Request, testutil.Response],
+			) error {
 				return hold(ctx)
 			})
 			s.BindTo(reg)
