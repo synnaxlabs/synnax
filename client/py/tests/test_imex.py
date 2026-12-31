@@ -90,7 +90,7 @@ class TestImex:
         self, client: sy.Synnax, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Should report a 413 without guessing the limit."""
-        size = freighter.REQUEST_SIZE_LIMIT + 1
+        size = 32 * 1024 * 1024 + 1
         monkeypatch.setattr(freighter_http, "REQUEST_SIZE_LIMIT", size)
         path = tmp_path / "log.json"
         path.write_bytes(b" " * size)
