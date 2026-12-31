@@ -8,7 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { context } from "@synnaxlabs/lyra/context";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Status } from "@synnaxlabs/lyra/status";
+import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Panel } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
@@ -55,12 +57,19 @@ export const AwayPane = (): ReactElement => {
   const core = Panel.useTabCore();
   const away = useAway().find((a) => a.core === core);
   return (
-    <Status.Summary
-      variant="warning"
-      message="Out of reach"
-      description={[away?.reason, away?.next].filter((s) => s != null).join(" ")}
-      center
-    />
+    <Flex.Box y center gap="small">
+      <Status.Summary
+        variant="warning"
+        message="Out of reach"
+        description={away?.reason}
+        grow={false}
+      />
+      {away?.next != null && (
+        <Text.Text level="small" color={9}>
+          {away.next}
+        </Text.Text>
+      )}
+    </Flex.Box>
   );
 };
 
