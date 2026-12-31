@@ -243,6 +243,21 @@ describe("table/Toolbar", () => {
     );
   });
 
+  it("lists no color of another project", async () => {
+    const other = await client.projects.create({ name: uniqueName("project") });
+    const [shared, foreign] = await client.colors.create([
+      { name: uniqueName("color"), light: "#00FF00" },
+      { name: uniqueName("color"), light: "#0000FF", project: other.key },
+    ]);
+    await renderToolbar({
+      tableState: { selectedCells: ["a", "b"], propertiesTab: "style" },
+    });
+    await screen.findByText("Colors");
+    fireEvent.click(getSwatches("Fill")[0]);
+    expect(await screen.findByRole("button", { name: shared.name })).toBeDefined();
+    expect(screen.queryByRole("button", { name: foreign.name })).toBeNull();
+  });
+
   it("sets a named fill on every selected cell and shows its name", async () => {
     const palette = await client.groups.create({
       scope: "color",

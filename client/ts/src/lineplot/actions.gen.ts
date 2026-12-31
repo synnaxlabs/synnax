@@ -221,6 +221,17 @@ export const setAxisLabelColorPayloadZ = z.object({
 export type SetAxisLabelColorPayload = z.infer<typeof setAxisLabelColorPayloadZ>;
 
 /**
+ * SetAxisUnits sets the unit that the axis identified by key draws in. It changes no
+ * bound and no rule, so send their values in the new unit in the same write.
+ */
+export const setAxisUnitsPayloadZ = z.object({
+  key: axisKeyZ,
+  units: z.string(),
+});
+
+export type SetAxisUnitsPayload = z.infer<typeof setAxisUnitsPayloadZ>;
+
+/**
  * SetAxisBounds sets the axis value-space window together with its per-edge manual
  * override flags. The two travel together: fixing a bound enables the manual override
  * for that edge, so callers set both at once.
@@ -421,6 +432,7 @@ export type Action =
     }
   | { type: "set_axis_label_style"; setAxisLabelStyle: SetAxisLabelStylePayload }
   | { type: "set_axis_label_color"; setAxisLabelColor: SetAxisLabelColorPayload }
+  | { type: "set_axis_units"; setAxisUnits: SetAxisUnitsPayload }
   | { type: "set_axis_bounds"; setAxisBounds: SetAxisBoundsPayload }
   | { type: "set_axis_tick_spacing"; setAxisTickSpacing: SetAxisTickSpacingPayload }
   | { type: "set_line_label"; setLineLabel: SetLineLabelPayload }
@@ -490,6 +502,7 @@ export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
     type: z.literal("set_axis_label_color"),
     setAxisLabelColor: setAxisLabelColorPayloadZ,
   }),
+  z.object({ type: z.literal("set_axis_units"), setAxisUnits: setAxisUnitsPayloadZ }),
   z.object({
     type: z.literal("set_axis_bounds"),
     setAxisBounds: setAxisBoundsPayloadZ,
@@ -604,6 +617,9 @@ export const setAxisLabelStyle: (
 export const setAxisLabelColor: (
   payload: z.input<typeof setAxisLabelColorPayloadZ>,
 ) => Action = /* @__PURE__ */ build("set_axis_label_color", "setAxisLabelColor");
+
+export const setAxisUnits: (payload: z.input<typeof setAxisUnitsPayloadZ>) => Action =
+  /* @__PURE__ */ build("set_axis_units", "setAxisUnits");
 
 export const setAxisBounds: (payload: z.input<typeof setAxisBoundsPayloadZ>) => Action =
   /* @__PURE__ */ build("set_axis_bounds", "setAxisBounds");
@@ -728,6 +744,7 @@ export interface Handlers {
     state: Draft<LinePlot>,
     payload: SetAxisLabelColorPayload,
   ) => HandlerResult;
+  setAxisUnits: (state: Draft<LinePlot>, payload: SetAxisUnitsPayload) => HandlerResult;
   setAxisBounds: (
     state: Draft<LinePlot>,
     payload: SetAxisBoundsPayload,
@@ -816,6 +833,8 @@ export const createReduceAll = (handlers: Handlers) =>
         return handlers.setAxisLabelStyle(state, action.setAxisLabelStyle);
       case "set_axis_label_color":
         return handlers.setAxisLabelColor(state, action.setAxisLabelColor);
+      case "set_axis_units":
+        return handlers.setAxisUnits(state, action.setAxisUnits);
       case "set_axis_bounds":
         return handlers.setAxisBounds(state, action.setAxisBounds);
       case "set_axis_tick_spacing":

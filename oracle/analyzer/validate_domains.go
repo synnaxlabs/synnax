@@ -72,6 +72,12 @@ func validateOmitRefs(
 			if form.BorrowsEnum() {
 				check(form.Enum, "its discriminator enum")
 			}
+			// An inline payload is a type of the table, so the loop checks it.
+			for _, v := range form.Variants {
+				if !v.Inline {
+					check(v.Type, "variant "+v.Name)
+				}
+			}
 		case resolution.AliasForm:
 			check(form.Target, "its alias target")
 		case resolution.DistinctForm:

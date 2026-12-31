@@ -85,8 +85,8 @@ machine. It advises and gates nothing.
   WebKit. Do not compare the two engines. WebKit needs macOS.
 - `--engine webkit` takes one engine, and `--rounds 20` narrows a wide range.
 - `--base-dir` and `--head-dir` name builds you already have.
-- To measure another screen, add a `Scenario` beside `console/bench/forms.ts` and select
-  it with `--scenario`.
+- `--scenario modals` measures connect forms instead of the largest property forms. To
+  measure another screen, add a `Scenario` beside `console/bench/forms.ts`.
 
 ## Integration testing (`/integration/`)
 

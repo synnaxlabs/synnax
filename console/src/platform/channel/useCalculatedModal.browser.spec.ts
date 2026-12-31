@@ -47,7 +47,7 @@ import {
   getInputItem,
   MONACO_TIMEOUT,
   pickOption,
-  setViewport,
+  resizePage,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -196,7 +196,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
     [900, 700],
     [480, 800],
   ])("should show every field with no scroll at %i x %i", async (width, height) => {
-    await setViewport(width, height);
+    await resizePage(width, height);
     await openModal();
     const body = getBySelector(document, ".lyra-modal__body");
     expect(body.scrollHeight).toBe(body.clientHeight);

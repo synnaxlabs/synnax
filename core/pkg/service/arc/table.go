@@ -18,9 +18,9 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
 	driftv1 "github.com/synnaxlabs/synnax/pkg/service/arc/drift/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
@@ -29,7 +29,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// rootName is the name of the directory that holds every Arc.
+// rootName is the name of the folder that holds every Arc.
 const rootName = "Arcs"
 
 // DriftTable is the name of the table of drift records. A record holds the channels of
@@ -64,19 +64,21 @@ func (c TableConfig) Validate() error {
 	return v.Error()
 }
 
-// Table stores Arcs, their directories, and their drift records. Open it before the
+// Table stores Arcs, their folders, and their drift records. Open it before the
 // tables that reference Arcs, so their migrations can check that an Arc exists.
 type Table struct {
-	table       *gorp.Table[Key, *Arc]
-	indexes     indexes
-	directories *directory.Table
-	root        directory.Key
-	drifts      *gorp.Table[drift.Key, *drift.Record]
-	state       *actions.State[Key, Action]
-	resyncs     *gorp.Attachment[Key]
+	table   *gorp.Table[Key, *Arc]
+	indexes indexes
+	folders *folder.Table
+	root    folder.Key
+	drifts  *gorp.Table[drift.Key, *drift.Record]
+	state   *actions.State[Key, Action]
+	resyncs *gorp.Attachment[Key]
 	// params returns the channel params of each standard flow function, built at its
 	// first call, since only a graph Arc reads them.
 	params func() channelParams
+	// channelRefs are the references from the Arcs to the channels they use.
+	channelRefs channelReferences
 }
 
 // OpenTable opens the Arc table and migrates the stored Arcs. Close the table after the
@@ -94,23 +96,24 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 			return newChannelParams(standardSymbols())
 		}),
 	}
-	if t.directories, err = directory.OpenTable(ctx, directory.TableConfig{
+	t.channelRefs = newChannelReferences(t.params)
+	if t.folders, err = folder.OpenTable(ctx, folder.TableConfig{
 		DB:              cfg.DB,
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, err
 	}
-	if t.root, err = openRoot(ctx, cfg.DB, t.directories); err != nil {
-		return nil, errors.Combine(err, t.directories.Close())
+	if t.root, err = openRoot(ctx, cfg.DB, t.folders); err != nil {
+		return nil, errors.Combine(err, t.folders.Close())
 	}
 	if t.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Arc]{
 		DB:      cfg.DB,
 		Name:    tableName,
 		Indexes: t.indexes.all(),
 		References: slices.Concat(
-			[]gorp.Reference[Key, *Arc]{newDirectoryReference()},
+			[]gorp.Reference[Key, *Arc]{newFolderReference()},
 			t.indexes.references(),
-			newChannelReferences(t.params),
+			t.channelRefs.all(),
 		),
 		Migrations:      versions.NewMigrations(t.root),
 		Instrumentation: cfg.Instrumentation,
@@ -135,12 +138,12 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 			},
 		},
 	}); err != nil {
-		return nil, errors.Combine(err, t.directories.Close())
+		return nil, errors.Combine(err, t.folders.Close())
 	}
 	if t.drifts, err = openDrifts(ctx, cfg); err != nil {
 		return nil, errors.Combine(
 			err,
-			errors.Combine(t.table.Close(), t.directories.Close()),
+			errors.Combine(t.table.Close(), t.folders.Close()),
 		)
 	}
 	return t, nil
@@ -180,17 +183,17 @@ func newTaskReference() *gorp.KeyReference[drift.Key, *drift.Record, drift.Key] 
 	)
 }
 
-// openRoot returns the key of the directory that no directory holds, creating it when
+// openRoot returns the key of the folder that no folder holds, creating it when
 // it does not exist.
 func openRoot(
 	ctx context.Context,
 	db *gorp.DB,
-	dirs *directory.Table,
-) (directory.Key, error) {
-	var roots []directory.Directory
+	folders *folder.Table,
+) (folder.Key, error) {
+	var roots []folder.Folder
 	if err := db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return dirs.NewRetrieve().
-			Where(directory.MatchNested(false)).
+		return folders.NewRetrieve().
+			Where(folder.MatchNested(false)).
 			Entries(&roots).
 			Exec(ctx, snap)
 	}); err != nil {
@@ -199,26 +202,26 @@ func openRoot(
 	if len(roots) > 0 {
 		return roots[0].Key, nil
 	}
-	root := directory.Directory{Name: rootName}
+	root := folder.Folder{Name: rootName}
 	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
-		return dirs.NewWriter(tx).Create(ctx, &root)
+		return folders.NewWriter(tx).Create(ctx, &root)
 	}); err != nil {
 		return uuid.Nil(), err
 	}
 	return root.Key, nil
 }
 
-// newDirectoryReference returns the reference from each Arc to the directory that
+// newFolderReference returns the reference from each Arc to the folder that
 // holds it.
-func newDirectoryReference() *gorp.KeyReference[Key, *Arc, directory.Key] {
-	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Arc, directory.Key]{
-		Name:     "directory",
-		Table:    string(resource.TypeArcDirectory),
+func newFolderReference() *gorp.KeyReference[Key, *Arc, folder.Key] {
+	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Arc, folder.Key]{
+		Name:     "folder",
+		Table:    string(resource.TypeArcFolder),
 		OnDelete: gorp.Restrict,
 		Kind:     gorp.Place,
-		Targets: func(a *Arc) []directory.Key {
-			if d := a.Base().Directory; d != nil {
-				return []directory.Key{*d}
+		Targets: func(a *Arc) []folder.Key {
+			if d := a.Base().Folder; d != nil {
+				return []folder.Key{*d}
 			}
 			return nil
 		},
@@ -229,6 +232,6 @@ func newDirectoryReference() *gorp.KeyReference[Key, *Arc, directory.Key] {
 func (t *Table) Close() error {
 	return errors.Combine(
 		t.drifts.Close(),
-		errors.Combine(t.table.Close(), t.directories.Close()),
+		errors.Combine(t.table.Close(), t.folders.Close()),
 	)
 }
