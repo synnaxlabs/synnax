@@ -262,6 +262,100 @@ describe("wrapForm", () => {
     await waitFor(async () => expect(await stored()).toBe(name));
   });
 
+  describe("save rule", () => {
+    const ratesZ = {
+      ...schemas,
+      config: z.object({
+        sampleRate: z.number(),
+        streamRate: z.number(),
+        dataSavingDisabled: z.boolean(),
+      }),
+    };
+    const rates = deep.path<Task.Values<typeof ratesZ>>();
+    const RULE_ERROR =
+      "stream-rate:Stream rate must be less than or equal to the sample rate";
+
+    const RatesProbe: FC = () => {
+      const { status } = PForm.useField(rates.config.streamRate);
+      const { onChange: setSampleRate } = PForm.useField(rates.config.sampleRate);
+      const { onChange: setDisabled } = PForm.useField(rates.config.dataSavingDisabled);
+      return (
+        <>
+          <span>{`stream-rate:${status.message}`}</span>
+          <button onClick={() => setSampleRate(2)}>Lower sample rate</button>
+          <button onClick={() => setDisabled(true)}>Disable data saving</button>
+        </>
+      );
+    };
+    RatesProbe.displayName = "RatesProbe";
+
+    const renderRates = async (config: Record<string, unknown>) => {
+      const client = createTestClient();
+      const { key } = await client.tasks.create({
+        name: uniqueName("New Test Task"),
+        type: "opc_read",
+        config,
+      });
+      const onConfigure = vi.fn<Task.OnConfigure<(typeof ratesZ)["config"]>>(
+        async (_client, values) => [values, 0],
+      );
+      const Renderer = Task.wrapForm<typeof ratesZ>({
+        Form: RatesProbe,
+        schemas: ratesZ,
+        deployConfigZ: ratesZ.config,
+        saveRule: Task.READ_RATES,
+        type: "opc_read",
+        onConfigure,
+      });
+      const { container } = await renderTaskFormTab(Renderer, {
+        client,
+        taskKey: key,
+      });
+      // The form's client caches an edit before it sends, so another client reads.
+      const stored = async () => (await createTestClient().tasks.retrieve(key)).config;
+      return { container, onConfigure, stored };
+    };
+
+    // The Core stores a pair that breaks the rule only under array sampling, which the
+    // rule of this form does not know. So the form opens on a stored break.
+    const BROKEN = {
+      sampleRate: 2,
+      streamRate: 25,
+      sampling: { type: "array", size: 1 },
+    };
+
+    it("should show its error on the field and hold the edit", async () => {
+      const { stored } = await renderRates({ sampleRate: 50, streamRate: 25 });
+      await screen.findByText("stream-rate:");
+      await act(async () => screen.getByText("Lower sample rate").click());
+      expect(screen.getByText(RULE_ERROR)).toBeTruthy();
+      expect(await stored()).toMatchObject({ sampleRate: 50, streamRate: 25 });
+    });
+
+    it("should save an edit of another field of a task that breaks it", async () => {
+      const { stored } = await renderRates(BROKEN);
+      await screen.findByText(RULE_ERROR);
+      await act(async () => screen.getByText("Disable data saving").click());
+      await waitFor(async () =>
+        expect(await stored()).toMatchObject({
+          sampleRate: 2,
+          streamRate: 25,
+          dataSavingDisabled: true,
+        }),
+      );
+      expect(screen.getByText(RULE_ERROR)).toBeTruthy();
+    });
+
+    it("should not deploy a task that breaks it", async () => {
+      const { container, onConfigure } = await renderRates(BROKEN);
+      await screen.findByText(RULE_ERROR);
+      await clickDeploy(container);
+      await act(async () => {});
+      expect(onConfigure).not.toHaveBeenCalled();
+      expect(screen.getByText(RULE_ERROR)).toBeTruthy();
+    });
+  });
+
   describe("rack", () => {
     it("should load it from the retrieved task", async () => {
       const client = createTestClient();
@@ -1452,7 +1546,8 @@ describe("deploy with the form closed", () => {
   // Renders the form beside a button that deploys its task as a list does.
   const renderBesideList = async (deploy: () => Promise<void>) => {
     const client = createTestClient();
-    const draft = await client.tasks.create(INITIAL_VALUES, undefined, {
+    const { values } = await createHTTPServer(client);
+    const draft = await client.tasks.create(values, undefined, {
       renameIfTaken: true,
     });
     const Form = createRenderer({ Form: DeviceStatusProbe });
@@ -1491,7 +1586,8 @@ describe("deploy with the form closed", () => {
     await screen.findByText("Failed to start task");
     await screen.findByText("device-status:Device is required");
     await clickDeploy(container);
-    await waitFor(() => expect(screen.queryByText("Failed to start task")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Configuring task")).toBeNull());
+    expect(screen.queryByText("Failed to start task")).toBeNull();
     expect(screen.queryByText("device-status:Device is required")).toBeNull();
   });
 });

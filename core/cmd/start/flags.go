@@ -43,10 +43,11 @@ const (
 	FlagSessionIdleTimeout  = "session-idle-timeout"
 	FlagIdempotencyTTL      = "idempotency-ttl"
 	FlagKeyMaxLifetime      = "api-key-max-lifetime"
+	FlagHSTSMaxAge          = "hsts-max-age"
 	FlagAuthMethods         = "auth-methods"
 	// FlagOIDCProviders is read from the config file only. It holds a list of
 	// providers, each with a name, issuer, client-id, optional client-secret, optional
-	// user-creation-disabled, and optional pictures-disabled.
+	// user-creation-enabled, and optional pictures-disabled.
 	FlagOIDCProviders = "oidc-providers"
 	// FlagConfigVersion is read from the config file only. It is the format of a
 	// service config file. A file with no version comes from an install that wrote
@@ -69,6 +70,7 @@ const (
 	FlagDiskReserve                  = "disk-reserve"
 	FlagNoCompression                = "no-compression"
 	FlagBackgroundDiskRate           = "background-disk-rate"
+	FlagProfilerPort                 = "profiler-port"
 )
 
 const (
@@ -105,7 +107,7 @@ func AddFlags(cmd *cobra.Command) {
 		FlagInsecure,
 		"i",
 		false,
-		"Disable encryption, authentication, and authorization",
+		"Turn off TLS. Users still log in. Do not use it in production",
 	)
 	cmd.Flags().Bool(
 		FlagFIPS,
@@ -168,6 +170,12 @@ func AddFlags(cmd *cobra.Command) {
 			"the compression, and the copies that free the space of deleted "+
 			"telemetry. It writes no more than it reads",
 	)
+	cmd.Flags().Uint16(
+		FlagProfilerPort,
+		0,
+		"Port on 127.0.0.1 that serves Go profiles to programs on this computer, "+
+			"with no login. Zero serves none",
+	)
 	cmd.Flags().Bool(
 		FlagStopOnStdinClose,
 		false,
@@ -191,6 +199,14 @@ func AddFlags(cmd *cobra.Command) {
 		FlagKeyMaxLifetime,
 		0,
 		"Longest lifetime of a new API key. Zero means no limit",
+	)
+	duration.AddFlag(
+		cmd.Flags(),
+		FlagHSTSMaxAge,
+		0,
+		"Tell browsers to refuse a connection to the host of the Core without TLS, or "+
+			"with a certificate they do not trust, for this long. Zero tells them "+
+			"nothing. A lost or replaced certificate can then lock users out",
 	)
 	cmd.Flags().StringSlice(
 		FlagAuthMethods,

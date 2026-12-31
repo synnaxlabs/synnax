@@ -15,6 +15,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
+import { findOption } from "@/platform/picker/testutil";
 import { Task } from "@/platform/task";
 import { renderInTaskFormWithClient } from "@/platform/task/testutil";
 import { formPath } from "@/platform/task/types";
@@ -46,13 +47,7 @@ const openFolders = async (values: Record<string, unknown>) => {
     { client, values, schema: formZ },
   );
   fireEvent.click(await findDialogTriggerByText("No folder"));
-  const search = await screen.findByPlaceholderText("Search folders...");
-  const find = async ({ name }: group.Group): Promise<HTMLElement> => {
-    fireEvent.change(search, { target: { value: name } });
-    // The option that creates a folder with the searched name comes before the answer.
-    return await screen.findByRole("option", { name: new RegExp(`^${name}`) });
-  };
-  return { ...rendered, find };
+  return rendered;
 };
 
 describe("FolderField", () => {
@@ -66,22 +61,22 @@ describe("FolderField", () => {
       await createFolder(),
       await createFolder(other),
     ];
-    const { find } = await openFolders({ project: home.key });
-    const ownOption = await find(own);
+    await openFolders({ project: home.key });
+    const ownOption = await findOption("folder", own.name);
     expect(ownOption.textContent).toBe(own.name);
     expect(ownOption.getAttribute("aria-disabled")).not.toBe("true");
-    const sharedOption = await find(shared);
+    const sharedOption = await findOption("folder", shared.name);
     await waitFor(() => expect(sharedOption.textContent).toContain("Global"));
     expect(sharedOption.getAttribute("aria-disabled")).not.toBe("true");
-    const foreignOption = await find(foreign);
+    const foreignOption = await findOption("folder", foreign.name);
     await waitFor(() => expect(foreignOption.textContent).toContain(other.name));
     expect(foreignOption.getAttribute("aria-disabled")).toBe("true");
   });
 
   it("should set the folder of new channels, and clear it on No folder", async () => {
     const folder = await createFolder();
-    const { find, form } = await openFolders({});
-    fireEvent.click(await find(folder));
+    const { form } = await openFolders({});
+    fireEvent.click(await findOption("folder", folder.name));
     const chosen = () =>
       form.current?.get(formPath.channelGroup, { optional: true })?.value;
     await waitFor(() => expect(chosen()).toBe(folder.key));
@@ -92,11 +87,11 @@ describe("FolderField", () => {
 
   it("should keep its width with a long folder name", async () => {
     const folder = await createFolder(undefined, uniqueName("folder".repeat(8)));
-    const { find } = await openFolders({});
+    await openFolders({});
     const widthOf = async (name: string): Promise<number> =>
       (await findDialogTriggerByText(name)).getBoundingClientRect().width;
     const empty = await widthOf("No folder");
-    fireEvent.click(await find(folder));
+    fireEvent.click(await findOption("folder", folder.name));
     expect(await widthOf(folder.name)).toBe(empty);
   });
 });

@@ -142,7 +142,7 @@ var _ = Describe("Paths", func() {
 		ctx SpecContext,
 	) {
 		Expect(resolve(ctx, parser.Name{Head: "stand", Tail: "pt_02"})).Error().
-			To(MatchError("stand.pt_02 does not exist"))
+			To(MatchError("channel stand.pt_02 does not exist"))
 	})
 
 	It("Should keep the import hint for a module that is not imported", func(
@@ -321,7 +321,7 @@ var _ = Describe("Paths", func() {
 		DescribeTable("Should report a path that names no stage or sequence",
 			func(ctx SpecContext, tail string) {
 				Expect(resolve(ctx, parser.Name{Head: "a", Tail: tail})).Error().
-					To(MatchError("a." + tail + " does not exist"))
+					To(MatchError("channel a." + tail + " does not exist"))
 			},
 			Entry("a missing member", "nope"),
 			Entry("a variable of the body", "count"),
@@ -659,7 +659,7 @@ var _ = Describe("Paths", func() {
 		DescribeTable("Should fail when no channel is at its path",
 			func(ctx SpecContext, path string) {
 				_, err := resolve(ctx, quoted(path))
-				Expect(err).To(MatchError(path + " does not exist"))
+				Expect(err).To(MatchError("channel " + path + " does not exist"))
 				Expect(diagnostics.Error(err, nil).Code).
 					To(Equal(codes.ChannelUndefined.Code))
 			},
@@ -738,7 +738,7 @@ var _ = Describe("Paths", func() {
 		) {
 			MustSucceed(resolve(ctx, parser.Name{Head: "valves", Tail: "limit"}))
 			Expect(resolve(ctx, parser.Name{Head: "stand", Tail: "pt_02"})).Error().
-				To(MatchError("stand.pt_02 does not exist"))
+				To(MatchError("channel stand.pt_02 does not exist"))
 			Expect(root.ResolvedChannels()).To(BeEmpty())
 		})
 

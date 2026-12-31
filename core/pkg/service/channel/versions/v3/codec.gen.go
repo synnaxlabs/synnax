@@ -144,6 +144,32 @@ func (c *Channel) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (uu UnitUse) EncodeOrc(w *orc.Writer) error {
+	w.Uint32(uint32(uu.Channel))
+	w.Uint16(uint16(uu.Unit))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (uu *UnitUse) DecodeOrc(r *orc.Reader) error {
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		uu.Channel = Key(rawV)
+	}
+	{
+		rawV, err := r.Uint16()
+		if err != nil {
+			return err
+		}
+		uu.Unit = UnitKey(rawV)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (wv Where) EncodeOrc(w *orc.Writer) error {
 	if wv.And != nil {
 		w.Bool(true)
@@ -284,6 +310,12 @@ func (wv Where) EncodeOrc(w *orc.Writer) error {
 				return err
 			}
 		}
+	} else {
+		w.Bool(false)
+	}
+	if wv.Global != nil {
+		w.Bool(true)
+		w.Bool(*wv.Global)
 	} else {
 		w.Bool(false)
 	}
@@ -545,6 +577,19 @@ func (wv *Where) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv bool
+			if hv, err = r.Bool(); err != nil {
+				return err
+			}
+			wv.Global = &hv
 		}
 	}
 	return nil

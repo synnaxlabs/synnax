@@ -14,6 +14,7 @@ package device
 
 import (
 	"context"
+	"strings"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -95,6 +96,25 @@ func (s *Service) Close() error { return s.table.Close() }
 // NewRetrieve opens a query that reads legacy devices.
 func (s *Service) NewRetrieve() gorp.Retrieve[Key, *Device] {
 	return s.table.NewRetrieve()
+}
+
+// RetrieveMake returns the devices whose make is mk in any case, read through tx.
+func (s *Service) RetrieveMake(
+	ctx context.Context,
+	tx gorp.Tx,
+	mk string,
+) ([]Device, error) {
+	var devices []Device
+	err := gorp.BindValues(
+		s.NewRetrieve().Where(gorp.Match[Key, *Device](func(
+			_ gorp.Context,
+			d *Device,
+		) (bool, error) {
+			return strings.EqualFold(d.Make, mk), nil
+		})),
+		&devices,
+	).Exec(ctx, tx)
+	return devices, err
 }
 
 // Delete deletes the devices with keys from tx, with every device they hold and the
