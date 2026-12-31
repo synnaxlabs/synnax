@@ -29,7 +29,7 @@ import {
   testClientParams,
 } from "@synnaxlabs/client/testutil";
 import { EOF, StreamClosed, Unreachable } from "@synnaxlabs/freighter";
-import { DataType, id, TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
+import { DataType, id, TimeRange, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assert, describe, expect, it, type Mock, vi } from "vitest";
 import type { z } from "zod";
 
@@ -76,6 +76,7 @@ const setup = async (
   channels: channel.Key[],
   openWriter?: control.OpenWriter,
   props: Partial<ReturnType<typeof testClientParams>> | null = {},
+  startWait?: control.StartWait,
 ) => {
   const handle = renderAether(control.Colors, {
     state: {},
@@ -83,7 +84,7 @@ const setup = async (
     registry: {
       [control.Controller.TYPE]: class extends control.Controller {
         constructor(props: aether.ComponentConstructorProps) {
-          super(props, openWriter);
+          super(props, openWriter, startWait);
         }
       },
     },
@@ -1163,7 +1164,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
 
   describe("channels that the user may not write", () => {
     /** Mounts commands for a channel the user may write, and for one it may not. */
-    const setupRole = async () => {
+    const setupRole = async (startWait?: control.StartWait) => {
       const [ch, other] = [await createStored(), await createStored()];
       const role = await createEmptyRole(client);
       const grant = async (action: access.Action, objects: resource.ID[]) =>
@@ -1180,13 +1181,17 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       ]);
       await grant("create", [framer.resourceID(ch.key.toString())]);
       const { username, password } = await createTestUser(client, { role: role.key });
-      const mounted = await setup([ch.key], undefined, { username, password });
+      const openWriter = vi.fn<control.OpenWriter>(
+        async (c, config) => await c.openWriter(config),
+      );
+      const login = { username, password };
+      const mounted = await setup([ch.key], openWriter, login, startWait);
       const { controller, setState } = mounted;
       const command = commandOn(controller, ch.key);
       const deniedCommand = commandOn(controller, other.key);
       await expect.poll(() => controller.state.needsControlOf).toHaveLength(2);
       setState({ rights: { granted: [ch.key], denied: [other.key] } });
-      return { ...mounted, ch, other, command, deniedCommand };
+      return { ...mounted, ch, other, command, deniedCommand, openWriter };
     };
 
     it("should send a command to the one channel of a role", async () => {
@@ -1228,12 +1233,129 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       expect(status()).toEqual("failed");
     });
 
-    it("should stop waiting for the rights when it is deleted", async () => {
-      const { ch, other, command, handle, setState } = await setupRole();
-      setState({ rights: { granted: [], denied: [other.key] } });
-      command.set(1);
-      handle.deleteChild(CONTROLLER_KEY);
-      await expect.poll(async () => await valuesOf(ch.key)).toEqual([1]);
+    describe("before the view knows the rights", () => {
+      const NOT_SENT = "Command not sent";
+      const RELEASED = expect.stringContaining("Control was released");
+
+      /** Mounts the commands with no answer for the writable channel. */
+      const setupUnknown = async () => {
+        let now = TimeSpan.ZERO;
+        const mounted = await setupRole(() => {
+          const start = now;
+          return () => now.sub(start);
+        });
+        const { ch, other, setState } = mounted;
+        setState({ rights: { granted: [], denied: [other.key] } });
+        return {
+          ...mounted,
+          advance: (by: TimeSpan) => {
+            now = now.add(by);
+          },
+          answer: () =>
+            setState({ rights: { granted: [ch.key], denied: [other.key] } }),
+          stored: async () => await valuesOf(ch.key),
+        };
+      };
+
+      it("should send a command when the answer comes in time", async () => {
+        const { advance, answer, command, statuses, stored } = await setupUnknown();
+        command.set(1);
+        advance(TimeSpan.seconds(5));
+        answer();
+        await expect.poll(stored).toEqual([1]);
+        expect(statuses()).toEqual([]);
+      });
+
+      it("should drop a command when the answer comes after 5 seconds", async () => {
+        const { advance, answer, ch, command, openWriter, statuses, stored } =
+          await setupUnknown();
+        command.set(1);
+        advance(TimeSpan.milliseconds(5001));
+        answer();
+        await expect
+          .poll(statuses)
+          .toEqual([text(NOT_SENT, expect.stringContaining(ch.name))]);
+        expect(openWriter).not.toHaveBeenCalled();
+        command.set(2);
+        await expect.poll(stored).toEqual([2]);
+      });
+
+      it("should drop a command after 5 seconds with no answer", async () => {
+        const { answer, ch, command, openWriter, statuses, stored } =
+          await setupUnknown();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+          command.set(1);
+          await vi.advanceTimersByTimeAsync(5000);
+        } finally {
+          vi.useRealTimers();
+        }
+        await expect
+          .poll(statuses)
+          .toEqual([text(NOT_SENT, expect.stringContaining(ch.name))]);
+        answer();
+        expect(openWriter).not.toHaveBeenCalled();
+        command.set(2);
+        await expect.poll(stored).toEqual([2]);
+      });
+
+      it("should send the end of a hold however late the answer comes", async () => {
+        const { advance, answer, command, statuses, stored } = await setupUnknown();
+        command.endHold(0);
+        advance(TimeSpan.minutes(1));
+        answer();
+        await expect.poll(stored).toEqual([0]);
+        expect(statuses()).toEqual([]);
+      });
+
+      it.each<[string, (c: control.Controller, key: channel.Key) => void]>([
+        ["all control", (c) => c.release()],
+        ["its channel", (c, key) => c.returnChannels([key])],
+      ])("should end a command on a release of %s", async (_, release) => {
+        const { answer, ch, command, controller, openWriter, statuses } =
+          await setupUnknown();
+        command.set(1);
+        release(controller, ch.key);
+        await expect.poll(statuses).toEqual([text(NOT_SENT, RELEASED)]);
+        answer();
+        // The requests go in order, so this one ends after the release.
+        controller.acquire();
+        await expect.poll(() => controller.state.status).toEqual("acquired");
+        expect(openWriter).toHaveBeenCalledOnce();
+        expect(await valuesOf(ch.key)).toEqual([]);
+      });
+
+      it("should end a command when the last held channel is returned", async () => {
+        const { answer, ch, controller, deniedCommand, setState, status, statuses } =
+          await setupUnknown();
+        answer();
+        controller.takeChannels({ channels: [ch.key] });
+        await expect.poll(status).toEqual("acquired");
+        setState({ rights: { granted: [ch.key], denied: [] } });
+        deniedCommand.set(1);
+        controller.returnChannels([ch.key]);
+        await expect.poll(status).toEqual("released");
+        expect(statuses()).toEqual([text(NOT_SENT, RELEASED)]);
+      });
+
+      it("should let a release end an acquire", async () => {
+        const { answer, controller, openWriter, status, statuses } =
+          await setupUnknown();
+        controller.acquire();
+        controller.release();
+        await expect.poll(status).toEqual("released");
+        expect(statuses()).toEqual([text("Failed to acquire control", RELEASED)]);
+        answer();
+        expect(openWriter).not.toHaveBeenCalled();
+      });
+
+      it("should end a command when it is deleted", async () => {
+        const { ch, command, handle, statuses } = await setupUnknown();
+        command.set(1);
+        handle.deleteChild(CONTROLLER_KEY);
+        await expect.poll(statuses).toEqual([text(NOT_SENT, RELEASED)]);
+        expect(await valuesOf(ch.key)).toEqual([]);
+      });
     });
 
     it("should close the writer with the last channel that the user may write", async () => {

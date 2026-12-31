@@ -62,11 +62,11 @@ export class Button
     if (this.internal.held != null) return this.endHold();
     const { mode } = this.state;
     if (mode === "fire") this.internal.sink.set(1);
-    else if (mode === "momentary") this.internal.sink.set(0);
+    else if (mode === "momentary") this.internal.sink.endHold(0);
   }
 
   private endHold(): void {
-    this.internal.held?.set(0);
+    this.internal.held?.endHold(0);
     this.internal.held = undefined;
   }
 

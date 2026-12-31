@@ -14,8 +14,8 @@ import {
   createTestClient,
   createTestUser,
   newStoredChannel,
-  type TestUser,
   testClientParams,
+  type TestUser,
 } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
 import { DataType, TimeRange, uuid } from "@synnaxlabs/x";
@@ -178,7 +178,20 @@ describe("the rights of a view", { timeout: 30_000 }, () => {
     expect(result.current.statuses).toEqual([]);
   });
 
-  it("should send a command given before the answer, with no status", async () => {
+  it("should end a command given before the answer when control is released", async () => {
+    const { ch, command, controller, hold, openWriter, result } = await mountHeld();
+    command.set(1);
+    act(() => result.current.context.release());
+    await expect
+      .poll(() => result.current.statuses)
+      .toMatchObject([{ message: "Command not sent" }]);
+    await expect.poll(() => controller.state.status).toEqual("released");
+    hold.release();
+    await expect.poll(() => controller.state.rights?.granted).toEqual([ch.key]);
+    expect(openWriter).not.toHaveBeenCalled();
+  });
+
+  it("should send a command when the answer comes in less than 5 seconds", async () => {
     const { ch, command, hold, openWriter, result } = await mountHeld();
     command.set(1);
     await client.channels.retrieve(ch.key);

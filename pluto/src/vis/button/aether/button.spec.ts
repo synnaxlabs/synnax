@@ -78,6 +78,14 @@ describe("button/aether/Button", () => {
       h.component.onMouseUp();
       expect(sink.values).toEqual([1, 0]);
     });
+
+    it("should mark only the release as the end of a hold", () => {
+      const { h, sink } = setup("momentary");
+      h.component.onMouseDown();
+      expect(sink.ends).toEqual([]);
+      h.component.onMouseUp();
+      expect(sink.ends).toEqual([0]);
+    });
   });
 
   describe("when a momentary press ends with no mouse up", () => {

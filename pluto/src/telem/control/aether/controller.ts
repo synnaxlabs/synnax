@@ -30,6 +30,8 @@ import {
   id,
   observe,
   sync,
+  TimeSpan,
+  TimeStamp,
   unit,
 } from "@synnaxlabs/x";
 import * as z from "zod";
@@ -83,6 +85,9 @@ const RELEASE_FAILED = "Failed to release control";
 const TAKE_FAILED = "Failed to take control";
 const RETURN_FAILED = "Failed to return control";
 
+/** Says why a request that waited for the rights of the user ends with a release. */
+const RELEASED = "Control was released before the Core said what your role can write.";
+
 /** Why a request for a channel that the user may not write fails. */
 export const DENIED =
   "Your role cannot write to this channel. Ask an admin for access.";
@@ -108,6 +113,43 @@ export type OpenWriter = (
 
 const defaultOpenWriter: OpenWriter = async (client, config) =>
   await client.openWriter(config);
+
+/**
+ * How long a command can wait to be sent. A device can have changed since, so an older
+ * command is dropped, as the Driver does with one that its hardware does not take.
+ */
+const MAX_COMMAND_AGE = TimeSpan.seconds(5);
+
+/** Starts to time a wait. The function it returns gives the time since the start. */
+export type StartWait = () => () => TimeSpan;
+
+/**
+ * Takes the longer of two clocks: the monotonic one can stop while the computer sleeps,
+ * and the wall clock can be set back.
+ */
+const defaultStartWait: StartWait = () => {
+  const wall = TimeStamp.now();
+  const monotonic = performance.now();
+  return () => {
+    // Not TimeStamp.span, which has no sign: a clock set back would age a new command.
+    const onWall = new TimeSpan(TimeStamp.now().valueOf() - wall.valueOf());
+    return TimeSpan.milliseconds(
+      Math.max(performance.now() - monotonic, onWall.milliseconds),
+    );
+  };
+};
+
+export interface CommandOptions {
+  /**
+   * The unit of the values. Empty, or text that names no unit, writes them as they are.
+   */
+  units?: string;
+  /** Sends the command however long it waited. */
+  anyAge?: boolean;
+}
+
+/** How a wait for the rights of the user ended. */
+type WaitEnd = "done" | "released" | "late";
 
 const CONTEXT_KEY = aether.createContextKey<Controller>("control-controller");
 
@@ -148,6 +190,7 @@ export class Controller
   private readonly registry = new Set<AetherControllerTelem>();
   private needsScheduled = false;
   private readonly openWriter: OpenWriter;
+  private readonly startWait: StartWait;
   private writer?: framer.Writer;
   /**
    * The key of the control subject of the newest writer. It outlives the writer, whose
@@ -184,15 +227,21 @@ export class Controller
   private readonly holdsObs = new observe.Observer<void>();
   /** Notifies when the rights can have changed. */
   private readonly rightsObs = new observe.Observer<void>();
+  /** How many releases of all control are not done yet. */
+  private releases = 0;
+  /** Notifies of the released channels, or with null when all control goes. */
+  private readonly releasesObs = new observe.Observer<channel.Key[] | null>();
   /** Failed channel lookups share one status, so a burst of failures shows once. */
   private readonly lookupStatusKey = id.create();
 
   constructor(
     props: aether.ComponentConstructorProps,
     openWriter: OpenWriter = defaultOpenWriter,
+    startWait: StartWait = defaultStartWait,
   ) {
     super(props);
     this.openWriter = openWriter;
+    this.startWait = startWait;
   }
 
   /**
@@ -296,38 +345,93 @@ export class Controller
   }
 
   /**
-   * Waits until the view answers whether the user may write the channels. No answer
-   * comes for a channel that the controller does not need, or after it is deleted.
+   * @returns whether the view still has to answer if the user may write the channels.
+   * No answer comes for a channel that the controller does not need, or after it is
+   * deleted.
    */
+  private lacksRights(keys: channel.Key[]): boolean {
+    const { rights, needsControlOf } = this.state;
+    if (rights == null || this.deleted) return false;
+    return keys.some(
+      (key) =>
+        needsControlOf.includes(key) &&
+        !rights.granted.includes(key) &&
+        !rights.denied.includes(key),
+    );
+  }
+
   private async awaitRights(keys: channel.Key[]): Promise<void> {
-    const isUnknown = (): boolean => {
-      const { rights, needsControlOf } = this.state;
-      if (rights == null || this.deleted) return false;
-      return keys.some(
-        (key) =>
-          needsControlOf.includes(key) &&
-          !rights.granted.includes(key) &&
-          !rights.denied.includes(key),
-      );
-    };
-    if (!isUnknown()) return;
+    if (!this.lacksRights(keys)) return;
     await new Promise<void>((resolve) => {
       const stop = this.rightsObs.onChange(() => {
-        if (isUnknown()) return;
+        if (this.lacksRights(keys)) return;
         stop();
         resolve();
       });
     });
   }
 
-  /** @throws {ValidationError} if the user may not write the channel. */
-  private async checkRight(key: channel.Key): Promise<void> {
-    const { rights, needsControlOf } = this.state;
+  /**
+   * Waits for the work, but not past a release of all control.
+   * @param key - A channel whose own release ends the wait too.
+   * @param limit - The longest wait.
+   */
+  private async untilReleased(
+    work: Promise<void>,
+    { key, limit }: { key?: channel.Key; limit?: TimeSpan } = {},
+  ): Promise<WaitEnd> {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let stop: destructor.Destructor | undefined;
+    const end = new Promise<WaitEnd>((resolve) => {
+      if (this.releases > 0) resolve("released");
+      stop = this.releasesObs.onChange((keys) => {
+        if (keys == null || (key != null && keys.includes(key))) resolve("released");
+      });
+      if (limit != null)
+        timeout = setTimeout(() => resolve("late"), limit.milliseconds);
+    });
+    try {
+      return await Promise.race([end, work.then<WaitEnd>(() => "done")]);
+    } finally {
+      stop?.();
+      clearTimeout(timeout);
+    }
+  }
+
+  /** Waits for the rights to take control of the channels, until a release ends it. */
+  private async awaitRightsToTake(keys: channel.Key[]): Promise<void> {
+    if (!this.lacksRights(keys)) return;
+    if ((await this.untilReleased(this.awaitRights(keys))) === "released")
+      throw new ValidationError(RELEASED);
+  }
+
+  /**
+   * Waits for the right to command the channel.
+   * @param limit - The longest wait.
+   * @throws {ValidationError} if the user may not write the channel.
+   */
+  private async awaitRightToCommand(
+    key: channel.Key,
+    limit?: TimeSpan,
+  ): Promise<WaitEnd> {
+    if (this.state.disabled) return "done";
+    // A command that opens the writer opens it on every channel.
+    const needed = (): channel.Key[] =>
+      this.writer == null ? [key, ...this.state.needsControlOf] : [key];
     // A command can come before the lookup that asks the view for the right.
-    if (rights != null && !needsControlOf.includes(key))
-      await this.doUpdateNeedsControlOf();
-    await this.awaitRights([key]);
-    if (this.isDenied(key)) throw new ValidationError(DENIED);
+    const isAsked =
+      this.state.rights == null || this.state.needsControlOf.includes(key);
+    let end: WaitEnd = "done";
+    // A release waits for a command that needs no answer, so that one never waits here.
+    if (!isAsked || this.lacksRights(needed())) {
+      const answer = async (): Promise<void> => {
+        if (!isAsked) await this.doUpdateNeedsControlOf();
+        await this.awaitRights(needed());
+      };
+      end = await this.untilReleased(answer(), { key, limit });
+    }
+    if (end === "done" && this.isDenied(key)) throw new ValidationError(DENIED);
+    return end;
   }
 
   /** Takes every channel that no writer holds with more authority. */
@@ -341,10 +445,13 @@ export class Controller
   }
 
   release(): void {
-    this.internal.runAsync(() => this.request(() => this.doRelease()), {
-      message: RELEASE_FAILED,
-      name: this.state.name,
-    });
+    this.internal.runAsync(
+      () => this.whileReleasing(() => this.request(() => this.doRelease())),
+      {
+        message: RELEASE_FAILED,
+        name: this.state.name,
+      },
+    );
   }
 
   /**
@@ -360,10 +467,22 @@ export class Controller
 
   /** Returns control of some channels, and closes the writer with the last one. */
   returnChannels(channels: channel.Key[]): void {
+    this.releasesObs.notify(channels);
     this.internal.runAsync(() => this.request(() => this.doReturnChannels(channels)), {
       message: RETURN_FAILED,
       name: this.state.name,
     });
+  }
+
+  /** Ends each wait for rights before and during a release, so none holds it up. */
+  private async whileReleasing(fn: () => Promise<void>): Promise<void> {
+    this.releases++;
+    this.releasesObs.notify(null);
+    try {
+      await fn();
+    } finally {
+      this.releases--;
+    }
   }
 
   /** Carries out what a person asks for after all they asked for before. */
@@ -428,7 +547,7 @@ export class Controller
     if (this.state.disabled) return;
     if (this.acquirePromise != null) await this.acquirePromise;
     const existing = await existingKeys(client, channels);
-    await this.awaitRights(existing);
+    await this.awaitRightsToTake(existing);
     const keys = existing.filter((key) => !this.isDenied(key));
     if (keys.length === 0) throw new ValidationError(DENIED);
     const [top] = (await this.othersOn(client, keys)).sort(
@@ -494,29 +613,69 @@ export class Controller
   }
 
   /**
-   * Writes values to a channel, and takes the channel back first if it is free.
-   * @param units - The unit of the values. Empty, or text that names no unit, writes
-   * them as they are.
+   * Writes values to a channel, and takes the channel back first if it is free. Drops
+   * the values with a status when they waited too long, such as for a lost connection.
    * @throws ValidationError when the values do not convert to the unit of the writer.
    */
   async command(
     key: channel.Key,
     values: CommandValue[],
-    units: string = "",
+    { units = "", anyAge = false }: CommandOptions = {},
   ): Promise<void> {
-    const command = this.claim(key).then(
-      async () =>
-        await this.withRetry(
-          async () =>
-            await this.writer?.write(key, await this.convert(key, values, units)),
-        ),
-    );
+    const waited = this.startWait();
+    let dropped = false;
+    const dropOld = (): boolean => {
+      dropped = !anyAge && waited().greaterThan(MAX_COMMAND_AGE);
+      return dropped;
+    };
+    const send = async (): Promise<void> => {
+      const { writer } = this;
+      if (writer == null || dropOld()) return;
+      const converted = await this.convert(key, values, units);
+      // The conversion can wait for the Core too.
+      if (!dropOld()) await writer.write(key, converted);
+    };
+    let released = false;
+    const command = this.awaitRightToCommand(
+      key,
+      anyAge ? undefined : MAX_COMMAND_AGE,
+    ).then(async (end) => {
+      released = end === "released";
+      if (end === "late") dropped = true;
+      if (end !== "done" || dropOld()) return;
+      await this.claim(key);
+      await this.withRetry(send);
+    });
     this.commands.add(command);
     try {
       await command;
     } finally {
       this.commands.delete(command);
     }
+    if (dropped) await this.reportDropped(key);
+    if (released)
+      this.internal.addStatus({
+        variant: "error",
+        name: this.state.name,
+        message: "Command not sent",
+        description: `${RELEASED} Take control, then send the command again.`,
+      });
+  }
+
+  private async reportDropped(key: channel.Key): Promise<void> {
+    const { client, addStatus } = this.internal;
+    let name = key.toString();
+    try {
+      name = (await client?.channels.retrieve(key))?.name ?? name;
+    } catch {
+      // The link can drop again here. The key still names the channel.
+    }
+    addStatus({
+      variant: "error",
+      name: this.state.name,
+      message: "Command not sent",
+      description: `The command to ${name} waited more than ${MAX_COMMAND_AGE.seconds} seconds for the Core, so it was dropped. Check the state of the device, then send the command again.`,
+    });
   }
 
   /**
@@ -525,7 +684,6 @@ export class Controller
    */
   private async claim(key: channel.Key): Promise<void> {
     const { client } = this.internal;
-    if (!this.state.disabled) await this.checkRight(key);
     if (client == null || this.writer == null) return;
     if (this.authorityOf(key) >= this.state.authority) return;
     if ((await this.othersOn(client, [key])).length > 0) return;
@@ -613,7 +771,7 @@ export class Controller
             ...missing.map((e) => e.message),
           ].join("\n"),
         });
-      await this.awaitRights(this.state.needsControlOf);
+      await this.awaitRightsToTake(this.state.needsControlOf);
       const { writable } = this;
       if (writable.length === 0 && this.state.needsControlOf.length > 0)
         throw new ValidationError(DENIED);
@@ -677,10 +835,12 @@ export class Controller
   }
 
   private async doRelease(message?: string): Promise<void> {
-    await Promise.allSettled(this.commands);
-    // A writer still opening would otherwise outlive the release.
-    if (this.acquirePromise != null) await this.acquirePromise;
-    await this.closeAndRelease(message);
+    await this.whileReleasing(async () => {
+      await Promise.allSettled(this.commands);
+      // A writer still opening would otherwise outlive the release.
+      if (this.acquirePromise != null) await this.acquirePromise;
+      await this.closeAndRelease(message);
+    });
   }
 
   private async closeAndRelease(message: string = RELEASE_FAILED): Promise<void> {
@@ -826,12 +986,23 @@ export class SetChannelValue
   }
 
   set(...values: CommandValue[]): void {
+    this.command(values);
+  }
+
+  endHold(value: CommandValue): void {
+    this.command([value], true);
+  }
+
+  private command(values: CommandValue[], anyAge: boolean = false): void {
     this.runAsync(async () => {
       const { client } = this.controller.internal;
       if (client == null) throw new DisconnectedError("No Core connected");
       if (this.channel === 0)
         throw new ValidationError("No command channel specified for actuator");
-      await this.controller.command(this.channel, values, this.props.units);
+      await this.controller.command(this.channel, values, {
+        units: this.props.units,
+        anyAge,
+      });
     }, "Failed to command channel");
   }
 }
