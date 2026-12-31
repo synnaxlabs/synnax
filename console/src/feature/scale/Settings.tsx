@@ -44,7 +44,7 @@ interface MissingProps {
 }
 
 const Missing = ({ name }: MissingProps): ReactElement => (
-  <Text.Text level="small" color={9} title={`No ${name}`}>
+  <Text.Text level="small" color={9} square={false} title={`No ${name}`}>
     -
   </Text.Text>
 );
