@@ -1996,7 +1996,7 @@ const Dialog = ({
             </Status.Summary>
           )}
         </Nav.Bar.Start>
-        <Nav.Bar.End x align="center">
+        <Nav.Bar.End x align="center" className={CSS.BE("impact", "actions")}>
           <Button.Button
             variant="outlined"
             shortcut={Shortcut.CANCEL_COMMAND}
