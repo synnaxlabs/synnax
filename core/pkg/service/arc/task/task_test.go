@@ -7006,6 +7006,21 @@ var _ = Describe("Task", func() {
 				Expect(res.Frame.Get(output.Key()).Series[0].ValueAt[float64](0)).
 					To(BeNumerically("~", 3.44738, 1e-5))
 			})
+
+			It("Should write whole numbers in the unit of the program", func(
+				ctx SpecContext,
+			) {
+				input := createVirtualCh(ctx, "whole_input", telem.Float64T)
+				output := openMoved(ctx, telem.Int16T)
+				startKept(ctx, input.Name+" -> "+output.Name, output)
+				responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 10)
+				defer stop()
+				writeBar(ctx, input, telem.NewSeriesV(50.0))
+				var res framer.StreamerResponse
+				Eventually(responses).Should(Receive(&res))
+				Expect(res.Frame.Get(output.Key()).Series[0].ValueAt[float64](0)).
+					To(BeNumerically("~", 3.44738, 1e-5))
+			})
 		})
 
 		It("Should keep its data types and warn again after a stop and a start", func(
