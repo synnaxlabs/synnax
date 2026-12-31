@@ -15,40 +15,28 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/handle"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = svctestutil.DescribeHandles(func(
 	_ SpecContext,
 ) svctestutil.Handles[role.Key, *role.Role] {
+	tx := DeferClose(db.OpenTx())
 	return svctestutil.Handles[role.Key, *role.Role]{
-		DB: db,
+		Tx: tx,
 		New: func(name string, h handle.Handle) *role.Role {
 			return &role.Role{Key: uuid.New(), Name: name, Handle: h}
 		},
 		Handle: func(e *role.Role) handle.Handle { return e.Handle },
-		Create: func(ctx context.Context, tx gorp.Tx, e *role.Role) error {
-			return svc.NewWriter(tx, false).Create(ctx, e)
-		},
-		Stored: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			key role.Key,
-		) (*role.Role, error) {
-			var e role.Role
-			err := svc.NewRetrieve().
-				Where(role.MatchKeys(key)).
-				Entry(&e).
-				Exec(ctx, tx)
-			return &e, err
+		Create: func(ctx context.Context, e *role.Role, rename bool) error {
+			return svc.NewWriter(tx, false).WithRenameIfTaken(rename).Create(ctx, e)
 		},
 		Matched: func(
 			ctx context.Context,
-			tx gorp.Tx,
 			where filter.String,
 		) ([]*role.Role, error) {
 			match, err := role.MatchWhere(role.Where{Handle: &where})
