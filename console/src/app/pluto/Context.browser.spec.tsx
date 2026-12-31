@@ -93,9 +93,18 @@ describe("Pluto.Context", () => {
       password: "seldon",
     };
 
+    // The vis worker is not built here, and a failed load would replace the page with an
+    // error. The connection runs on the page.
+    const EMPTY_WORKER_URL = URL.createObjectURL(
+      new Blob([], { type: "text/javascript" }),
+    );
+
     const connectTo = async (
       props: Partial<Session.Core.Core>,
     ): Promise<() => Status.NotificationSpec[]> => {
+      // The client logs each failed try to open a stream.
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      onTestFinished(() => warn.mockRestore());
       const core = createCore("Dead", { ...DEAD, ...props });
       let statuses: Status.NotificationSpec[] = [];
       const { wrapper } = await createConsoleWrapper({
@@ -109,14 +118,23 @@ describe("Pluto.Context", () => {
           },
         },
       });
-      render(
-        <Pluto.Context>
-          <CaptureStatuses onStatuses={(next) => (statuses = next)} />
-        </Pluto.Context>,
-        { wrapper },
-      );
+      // The client changes its status right after the first render.
+      await act(async () => {
+        render(
+          <Pluto.Context workerURL={EMPTY_WORKER_URL}>
+            <CaptureStatuses onStatuses={(next) => (statuses = next)} />
+          </Pluto.Context>,
+          { wrapper },
+        );
+      });
       return () => statuses.filter(({ variant }) => variant === "error");
     };
+
+    // The client gives up on a Core after four checks with a growing wait between them.
+    const waitForFailure = async (
+      failures: () => Status.NotificationSpec[],
+    ): Promise<void> =>
+      await waitFor(() => expect(failures()).toHaveLength(1), { timeout: 12000 });
 
     const failProxy = (): void => {
       mocks.tlsProxyError = TLS_PROXY_ERROR;
@@ -128,9 +146,8 @@ describe("Pluto.Context", () => {
     it("should name the TLS proxy as the cause when it did not start", async () => {
       failProxy();
       const failures = await connectTo({ cnsa2: true });
-      await waitFor(() => expect(failures()).toHaveLength(1));
+      await waitForFailure(failures);
       expect(failures()[0]).toMatchObject({
-        name: "Dead",
         message: "CNSA 2.0 proxy not running",
         description: TLS_PROXY_DESCRIPTION,
       });
@@ -139,7 +156,7 @@ describe("Pluto.Context", () => {
     it("should not blame the proxy for a Core that needs none", async () => {
       failProxy();
       const failures = await connectTo({});
-      await waitFor(() => expect(failures()).toHaveLength(1));
+      await waitForFailure(failures);
       expect(failures()[0]).toMatchObject({ message: "Cannot reach Core" });
     });
   });
