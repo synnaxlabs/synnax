@@ -201,11 +201,20 @@ describe("Button.Symbol confirm", () => {
     const el = getByRole("button", { name: "Start" });
     await act(async () => void fireEvent.click(el));
     expect(dialog()).toBeNull();
-    await act(async () => await userEvent.click(el, { delay: 400 }));
-    await expectAsked();
+    const hold = async (): Promise<void> => {
+      await act(async () => await userEvent.click(el, { delay: 400 }));
+      // The timer of the hold opens the dialog as this act ends, and the browser places
+      // it in the next frame.
+      await act(async () => await new Promise((r) => requestAnimationFrame(() => r())));
+      await expectAsked();
+    };
+    await hold();
     expect(sent()).toEqual([]);
     await press("Send");
-    await expect.poll(sent).toEqual([1]);
+    // The next command arrives second, so the first hold sent only one.
+    await hold();
+    await press("Send");
+    await expect.poll(sent).toEqual([1, 1]);
   });
 
   it("should not ask while another has control", async () => {
