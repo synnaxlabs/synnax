@@ -25,7 +25,7 @@ const FILES = ["alpha.ts", "bravo.ts", "charlie.ts"].map(
 // Lists the files under the typed path.
 const Files = (): ReactElement => {
   const [path, setPath] = useState("");
-  const [file, setFile] = useState<string | null>(mustAt(FILES, 0));
+  const [file, setFile] = useState<string | null>(() => mustAt(FILES, 0));
   return (
     <>
       <input aria-label="Path" value={path} onChange={(e) => setPath(e.target.value)} />
