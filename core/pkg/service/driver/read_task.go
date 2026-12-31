@@ -229,8 +229,8 @@ func (t *ReadTask) run(
 	ending <-chan struct{},
 ) (err error) {
 	// A failed write cancels readCtx, so that a source that waits for its next frame
-	// does not hide the failure. A stop cancels it too, so that the run writes no
-	// status after the stop.
+	// does not hide the failure. A stop cancels it too, and leaves ctx live for the
+	// writer.
 	readCtx, fail := context.WithCancelCause(ctx)
 	var (
 		w  *frameWriter
