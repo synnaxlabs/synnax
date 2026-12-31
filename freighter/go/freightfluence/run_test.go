@@ -20,13 +20,20 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
+var errFailed = errors.New("failed")
+
 // recordingSender keeps the values that it sends, and counts the calls to CloseSend.
+// When sendErr is not nil, each Send fails with it.
 type recordingSender struct {
-	sent   []int
-	closes int
+	sent    []int
+	closes  int
+	sendErr error
 }
 
 func (r *recordingSender) Send(v int) error {
+	if r.sendErr != nil {
+		return r.sendErr
+	}
 	r.sent = append(r.sent, v)
 	return nil
 }
@@ -46,6 +53,8 @@ type (
 		confluence.Runner
 	}
 )
+
+func fail(context.Context, int) (int, bool, error) { return 0, false, errFailed }
 
 func double(_ context.Context, v int) (int, bool, error) { return v * 2, v != 3, nil }
 
@@ -85,21 +94,76 @@ var _ = Describe("Run", func() {
 		Entry("Receiver", newReceiver, []int{1, 2, 3, 4}),
 		Entry("TransformReceiver", newTransformReceiver, []int{2, 4, 8}),
 	)
-	DescribeTable("Should close its output when the stream fails",
+	DescribeTable(
+		"Should close its output when the stream fails",
+		func(
+			ctx SpecContext,
+			newSource func(freighter.StreamReceiver[int]) sourceRunner,
+			streamErr error,
+			expected error,
+		) {
+			source := newSource(&errReceiver{recvErr: streamErr})
+			output := confluence.NewStream[int]()
+			source.OutTo(output)
+			Expect(source.Run(ctx)).To(MatchError(expected))
+			Expect(output.Outlet()).To(BeClosed())
+		},
+		Entry("Receiver, any error", newReceiver, errFailed, errFailed),
+		Entry(
+			"Receiver, closed stream",
+			newReceiver,
+			freighter.ErrStreamClosed,
+			context.Canceled,
+		),
+		Entry(
+			"TransformReceiver, any error",
+			newTransformReceiver,
+			errFailed,
+			errFailed,
+		),
+		Entry(
+			"TransformReceiver, closed stream",
+			newTransformReceiver,
+			freighter.ErrStreamClosed,
+			context.Canceled,
+		),
+	)
+	DescribeTable("Should close its output when its context ends during a receive",
 		func(
 			ctx SpecContext,
 			newSource func(freighter.StreamReceiver[int]) sourceRunner,
 		) {
-			failed := errors.New("failed")
-			source := newSource(&errReceiver{recvErr: failed})
+			stream := &blockingReceiver{
+				entered: make(chan struct{}),
+				release: make(chan struct{}),
+			}
+			defer close(stream.release)
+			source := newSource(stream)
 			output := confluence.NewStream[int]()
 			source.OutTo(output)
-			Expect(source.Run(ctx)).To(MatchError(failed))
+			canceled, cancel := context.WithCancel(ctx)
+			defer cancel()
+			ended := make(chan error, 1)
+			go func() { ended <- source.Run(canceled) }()
+			Eventually(stream.entered).Should(BeClosed())
+			cancel()
+			Eventually(ended).Should(Receive(MatchError(context.Canceled)))
 			Expect(output.Outlet()).To(BeClosed())
 		},
 		Entry("Receiver", newReceiver),
 		Entry("TransformReceiver", newTransformReceiver),
 	)
+	It("Should close the output of a TransformReceiver when its transform fails",
+		func(ctx SpecContext) {
+			source := &freightfluence.TransformReceiver[int, int]{
+				Receiver:  &sliceReceiver{values: []int{1}},
+				Transform: fail,
+			}
+			output := confluence.NewStream[int]()
+			source.OutTo(output)
+			Expect(source.Run(ctx)).To(MatchError(errFailed))
+			Expect(output.Outlet()).To(BeClosed())
+		})
 	DescribeTable("Should send until its input closes, then close the sending side",
 		func(
 			ctx SpecContext,
@@ -121,6 +185,50 @@ var _ = Describe("Run", func() {
 		Entry("Sender", newSender, []int{1, 2, 3, 4}),
 		Entry("TransformSender", newTransformSender, []int{2, 4, 8}),
 	)
+	DescribeTable("Should close the sending side when a send fails",
+		func(
+			ctx SpecContext,
+			newSink func(freighter.StreamSenderCloser[int]) sinkRunner,
+			streamErr error,
+			expected error,
+		) {
+			stream := &recordingSender{sendErr: streamErr}
+			sink := newSink(stream)
+			input := confluence.NewStream[int](1)
+			sink.InFrom(input)
+			input.Inlet() <- 1
+			Expect(sink.Run(ctx)).To(MatchError(expected))
+			Expect(stream.closes).To(Equal(1))
+		},
+		Entry("Sender, any error", newSender, errFailed, errFailed),
+		Entry(
+			"Sender, closed stream",
+			newSender,
+			freighter.ErrStreamClosed,
+			context.Canceled,
+		),
+		Entry("TransformSender, any error", newTransformSender, errFailed, errFailed),
+		Entry(
+			"TransformSender, closed stream",
+			newTransformSender,
+			freighter.ErrStreamClosed,
+			context.Canceled,
+		),
+	)
+	It("Should close the sending side of a TransformSender when its transform fails",
+		func(ctx SpecContext) {
+			stream := &recordingSender{}
+			sink := &freightfluence.TransformSender[int, int]{
+				Sender:    stream,
+				Transform: fail,
+			}
+			input := confluence.NewStream[int](1)
+			sink.InFrom(input)
+			input.Inlet() <- 1
+			Expect(sink.Run(ctx)).To(MatchError(errFailed))
+			Expect(stream.sent).To(BeEmpty())
+			Expect(stream.closes).To(Equal(1))
+		})
 	DescribeTable("Should close the sending side when its context ends",
 		func(
 			ctx SpecContext,
