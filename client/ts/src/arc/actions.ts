@@ -44,7 +44,7 @@ const sameEndpoints = (a: ir.Edge, source: ir.Handle, target: ir.Handle): boolea
 
 const wrongMode = (state: Draft<Arc>, edit: string): Error =>
   new Error(
-    `${state.name} is a ${state.source.mode} Arc and cannot take a ${edit} edit`,
+    `"${state.name}" is a ${state.source.mode} Arc and cannot take a ${edit} edit`,
   );
 
 // graphSourceOf returns the source of a graph-mode Arc, throwing for a text-mode one.

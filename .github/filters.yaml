@@ -322,6 +322,8 @@ docs:
   - *x_ts
   - .github/workflows/test.docs.yaml
   - site/docs/**
+  # The link check reads the links of the posts.
+  - site/www/src/blog/**
 
 www:
   - *arc_ts

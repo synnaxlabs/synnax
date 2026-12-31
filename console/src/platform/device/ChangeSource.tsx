@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/platform/device/ChangeSource.css";
-
 import {
   type channel,
   PathError,
@@ -33,7 +31,8 @@ import {
   useState,
 } from "react";
 
-import { CSS } from "@/platform/css";
+import { AddressSelect } from "@/platform/device/AddressSelect";
+import { ChannelLines } from "@/platform/device/ChannelLines";
 import type {
   DeviceAddress,
   SourceConfig,
@@ -221,55 +220,6 @@ const useChangeableLines = (keys: channel.Key[]): SourceLine[] => {
 export const useChangeSource = (): ((params: ChangeSourceParams) => void) =>
   useContext().open;
 
-interface AddressSelectProps {
-  /** What the task form calls an address, such as "Port". */
-  label: string;
-  name: string;
-  value?: string;
-  onChange: (address: string) => void;
-  addresses: DeviceAddress[];
-  holders: Record<string, string>;
-  terminals: Record<string, string>;
-}
-
-const AddressSelect = ({
-  label: noun,
-  name,
-  value,
-  onChange,
-  addresses,
-  holders,
-  terminals,
-}: AddressSelectProps): ReactElement => (
-  <Select.Simple
-    resourceName={noun.toLowerCase()}
-    value={value}
-    onChange={onChange}
-    triggerProps={{
-      "aria-label": `${noun} of ${name}`,
-      className: CSS.BE("change-source", "address"),
-    }}
-  >
-    {addresses.map(({ address, terminal, label = address, connector }) => (
-      <Select.Item
-        key={address}
-        itemKey={address}
-        label={label}
-        justify="between"
-        gap="large"
-      >
-        <Flex.Box x gap="small">
-          {label}
-          {terminal !== address && <Text.Text color={9}>{terminal}</Text.Text>}
-        </Flex.Box>
-        <Text.Text color={9} overflow="fade">
-          {holders[address] ?? terminals[terminal] ?? connector}
-        </Text.Text>
-      </Select.Item>
-    ))}
-  </Select.Simple>
-);
-
 /**
  * Creates the provider of the dialog that changes the source of channels, or the output
  * of commands, given the configs of all devices whose channels can change it.
@@ -390,7 +340,6 @@ export const createChangeSourceProvider = (
             picked,
             nameAt,
             labelAt,
-            tared: new Set(tasks?.flatMap(({ tares }) => tares.map((t) => t.channel))),
           });
     const ready = !busy && plan?.changes != null;
     const swap = swapsOf(plan?.changes?.moved ?? [], picked).length > 0;
@@ -444,7 +393,7 @@ export const createChangeSourceProvider = (
             }}
           />
         </Input.Item>
-        <Flex.Box y className={CSS.BE("change-source", "lines")}>
+        <ChannelLines>
           {lines.map((line) => {
             const lineName = nameOfLine(line);
             const address = addressOf(line);
@@ -461,8 +410,9 @@ export const createChangeSourceProvider = (
               options.length > 0
                 ? `No free ${label.toLowerCase()}. Pick one to swap.`
                 : `This device has no ${label.toLowerCase()} for this channel.`;
-            const handleChange = (next: string): void =>
-              setPicks((prev) => ({ ...prev, [line.key]: next }));
+            const handleChange = (next?: string): void => {
+              if (next != null) setPicks((prev) => ({ ...prev, [line.key]: next }));
+            };
             return (
               <Input.Item
                 key={line.key}
@@ -493,7 +443,7 @@ export const createChangeSourceProvider = (
               </Input.Item>
             );
           })}
-        </Flex.Box>
+        </ChannelLines>
         {askedTypes.map((asked) => (
           <Input.Item
             key={asked}
