@@ -16,7 +16,7 @@ import {
 import { CSS } from "@synnaxlabs/lyra/css";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { dropHighlight } from "@synnaxlabs/lyra/styletest";
+import { dropHighlight, resolve } from "@synnaxlabs/lyra/styletest";
 import { fireDragEvent } from "@synnaxlabs/lyra/testutil";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Mosaic, Panel as PPanel } from "@synnaxlabs/pluto";
@@ -679,10 +679,27 @@ describe("Panel.Selector", () => {
       expect(screen.getByRole("tab", { name: SHORT_NAME })).toBeTruthy();
     });
 
-    const getBorder = (pan: panel.Panel): string => {
+    const getTabStyle = (pan: panel.Panel): CSSStyleDeclaration => {
       const tab = screen.getByText(pan.name).closest("[role=tab]");
       if (tab == null) throw new Error(`no tab named ${pan.name}`);
-      return getComputedStyle(tab).borderStyle;
+      return getComputedStyle(tab);
+    };
+
+    const renderDraftAndShared = async (width: number) => {
+      const { key } = await client.projects.create({ name: uniqueName("project") });
+      const owner = (await client.users.current.retrieve()).key;
+      const draft = await createProjectPanel(key, { name: "draft", owner });
+      const shared = await createProjectPanel(key, { name: "shared" });
+      const { store } = await renderStrip([draft, shared], key, { width });
+      const select = (pan: panel.Panel): void => {
+        act(() => {
+          store.dispatch(Session.Panel.select({ key: pan.key }));
+        });
+        expect(screen.getByRole("tab", { selected: true }).textContent).toContain(
+          pan.name,
+        );
+      };
+      return { draft, shared, select };
     };
 
     it.each([
@@ -691,24 +708,39 @@ describe("Panel.Selector", () => {
     ])(
       "should dash the border of a draft only, selected or not, in a %s tab",
       async (_, width, badge) => {
-        const { key } = await client.projects.create({ name: uniqueName("project") });
-        const owner = (await client.users.current.retrieve()).key;
-        const draft = await createProjectPanel(key, { name: "draft", owner });
-        const shared = await createProjectPanel(key, { name: "shared" });
-        const { store } = await renderStrip([draft, shared], key, { width });
+        const { draft, shared, select } = await renderDraftAndShared(width);
         expect(screen.getByText("Draft").checkVisibility()).toBe(badge);
         for (const selected of [draft, shared]) {
-          act(() => {
-            store.dispatch(Session.Panel.select({ key: selected.key }));
-          });
-          expect(screen.getByRole("tab", { selected: true }).textContent).toContain(
-            selected.name,
-          );
-          expect(getBorder(draft)).toBe("dashed");
-          expect(getBorder(shared)).toBe("solid");
+          select(selected);
+          expect(getTabStyle(draft).borderStyle).toBe("dashed");
+          expect(getTabStyle(shared).borderStyle).toBe("solid");
         }
       },
     );
+
+    it("should draw the border of a selected draft in the gray of any selected tab", async () => {
+      const { draft, shared, select } = await renderDraftAndShared(FULL_WIDTH);
+      select(shared);
+      const { borderColor } = getTabStyle(shared);
+      select(draft);
+      expect(getTabStyle(draft).borderColor).toBe(borderColor);
+    });
+
+    it("should draw the border of an unselected draft in a quiet border gray", async () => {
+      const { draft, shared, select } = await renderDraftAndShared(FULL_WIDTH);
+      select(shared);
+      expect(getTabStyle(draft).borderColor).toBe(resolve("var(--pluto-gray-l6)"));
+    });
+
+    it("should keep the thickness of the dashes when the other borders change theirs", async () => {
+      const { draft, shared } = await renderDraftAndShared(FULL_WIDTH);
+      const { borderWidth } = getTabStyle(draft);
+      const root = document.documentElement;
+      root.style.setProperty("--pluto-border-width", `calc(2 * ${borderWidth})`);
+      onTestFinished(() => void root.style.removeProperty("--pluto-border-width"));
+      expect(getTabStyle(shared).borderWidth).not.toBe(borderWidth);
+      expect(getTabStyle(draft).borderWidth).toBe(borderWidth);
+    });
   });
 
   describe("rename", () => {
