@@ -130,6 +130,11 @@ const labeled = html
             animation-timing-function: linear;
             animation-fill-mode: both;
             animation-timeline: --table-scroll;
+
+            /* The fade is a mask, which would also hide the focus ring. */
+            &:focus-visible {
+                animation-name: none;
+            }
         }
 
         .table-wrapper :global(:is(td, th):first-child) {
