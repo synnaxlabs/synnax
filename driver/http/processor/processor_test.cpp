@@ -199,6 +199,46 @@ TEST(ProcessorTest, UnreachableError) {
     ASSERT_OCCURRED_AS_P(proc.execute(req), errors::UNREACHABLE_ERROR);
 }
 
+/// @returns the URL of server for a TLS connection, whose handshake it never answers.
+std::string silent_tls_url(const testutil::HangupServer &server) {
+    return "https" + server.base_url().substr(std::string("http").size());
+}
+
+/// @brief it should fail a request that gets no connection within the connect timeout,
+/// long before the timeout of the request.
+TEST(ProcessorTest, ConnectTimeoutEndsLongRequest) {
+    testutil::HangupServer server(testutil::Hangup::CLOSE);
+    ASSERT_NIL(server.start());
+    auto req = make_request(silent_tls_url(server));
+    req.timeout = 60 * x::telem::SECOND;
+    const auto connect_timeout = 100 * x::telem::MILLISECOND;
+
+    Processor proc(DEFAULT_ACTIVE_POLL_TIMEOUT, connect_timeout);
+    const auto [resp, err] = proc.execute(req);
+    ASSERT_OCCURRED_AS(err, errors::UNREACHABLE_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "no connection to the server within " + connect_timeout.to_string()
+    );
+    EXPECT_FALSE(resp.sent);
+    EXPECT_LT(resp.time_range.end - resp.time_range.start, req.timeout);
+}
+
+/// @brief it should end a connect at the timeout of the request when that is shorter
+/// than the connect timeout.
+TEST(ProcessorTest, RequestTimeoutEndsConnect) {
+    testutil::HangupServer server(testutil::Hangup::CLOSE);
+    ASSERT_NIL(server.start());
+    auto req = make_request(silent_tls_url(server));
+    req.timeout = 100 * x::telem::MILLISECOND;
+
+    Processor proc(DEFAULT_ACTIVE_POLL_TIMEOUT, 60 * x::telem::SECOND);
+    const auto [resp, err] = proc.execute(req);
+    ASSERT_OCCURRED_AS(err, errors::UNREACHABLE_ERROR);
+    EXPECT_EQ(err.data(), curl_easy_strerror(CURLE_OPERATION_TIMEDOUT));
+    EXPECT_FALSE(resp.sent);
+}
+
 /// @brief it should fail a sent request that gets an empty reply as temporary, not as
 /// unreachable.
 TEST(ProcessorTest, EmptyReplyIsTemporary) {

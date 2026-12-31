@@ -161,7 +161,7 @@ int Processor::prereq_callback(void *data, char *, char *, int, int) {
 }
 
 std::pair<Response, x::errors::Error>
-Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
+Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) const {
     long status_code = 0;
     curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &status_code);
     double total_secs = 0;
@@ -187,6 +187,16 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
             "the device moved the endpoint to " + t.moved_to +
                 " (301 Moved Permanently). Set the endpoint path to it."
         );
+    else if (
+        result_code == CURLE_OPERATION_TIMEDOUT && request_size == 0 &&
+        t.timeout > this->connect_timeout
+    )
+        err = x::errors::Error(
+            http::errors::UNREACHABLE_ERROR.sub(
+                std::to_string(static_cast<int>(result_code))
+            ),
+            "no connection to the server within " + this->connect_timeout.to_string()
+        );
     else if (result_code != CURLE_OK)
         err = parse_curl_error(result_code, tls);
     return {
@@ -200,7 +210,7 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
     };
 }
 
-CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
+CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) const {
     CURL *handle = curl_easy_init();
     if (handle == nullptr) return nullptr;
 
@@ -228,6 +238,13 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
         CURLOPT_TIMEOUT_MS,
         static_cast<long>(req.timeout.milliseconds())
     );
+    // curl ends the connect at the shorter of the two timeouts.
+    curl_easy_setopt(
+        handle,
+        CURLOPT_CONNECTTIMEOUT_MS,
+        static_cast<long>(this->connect_timeout.milliseconds())
+    );
+    t.timeout = req.timeout;
 
     // The callback data is set after the transfer is in its final location (see
     // dispatch()) to avoid a dangling pointer from std::move.
@@ -270,8 +287,12 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
     return handle;
 }
 
-Processor::Processor(const x::telem::TimeSpan active_poll_timeout):
-    active_poll_timeout_ms(static_cast<int>(active_poll_timeout.milliseconds())) {
+Processor::Processor(
+    const x::telem::TimeSpan active_poll_timeout,
+    const x::telem::TimeSpan connect_timeout
+):
+    active_poll_timeout_ms(static_cast<int>(active_poll_timeout.milliseconds())),
+    connect_timeout(connect_timeout) {
     curl::init();
     // NOLINTNEXTLINE(cppcoreguidelines-prefer-member-initializer): curl inits first.
     this->multi = curl_multi_init();
