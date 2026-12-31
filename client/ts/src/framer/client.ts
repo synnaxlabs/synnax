@@ -431,7 +431,8 @@ export class Client {
    * It is empty when the channel stores nothing in tr.
    * @throws {NotFoundError} if the channel does not exist.
    * @throws {AccessDeniedError} if the caller may not read the channel.
-   * @throws {ValidationError} if the channel is calculated, since it stores no samples.
+   * @throws {ValidationError} if a channel object has no key, or if the channel is
+   * calculated, since it stores no samples.
    */
   async timesWithData(
     tr: CrudeTimeRange,

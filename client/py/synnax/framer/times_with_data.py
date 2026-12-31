@@ -28,7 +28,7 @@ def times_with_data(
     client: UnaryClient,
     retriever: Retriever,
     tr: CrudeTimeRange,
-    ch: channel.Key | str,
+    ch: channel.Key | str | channel.Payload,
 ) -> list[TimeRange]:
     """Reads the time ranges in tr that a channel holds stored samples for."""
     req = _Request(key=retriever.look_up(ch)[0].key, bounds=TimeRange(tr))
