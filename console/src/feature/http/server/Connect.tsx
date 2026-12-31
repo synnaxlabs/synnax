@@ -158,10 +158,8 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
         summarize={summarizeTiming}
         defaults={INITIAL_VALUES}
       >
-        <Form.Pair>
-          <TimeoutField path={formPath.timeout} label="Timeout" />
-          <TimeoutField path={formPath.connectTimeout} label="Connect timeout" />
-        </Form.Pair>
+        <TimeoutField path={formPath.timeout} label="Timeout" />
+        <TimeoutField path={formPath.connectTimeout} label="Connect timeout" />
       </Form.OptionalSection>
       <Form.OptionalSection
         title="Requests"

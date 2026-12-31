@@ -83,6 +83,22 @@ describe("the layout of the connect forms", () => {
     });
   });
 
+  it.each(FORMS)("should cover no label of %s with its control", async (key) => {
+    await resizePage(1280, 800);
+    const body = await open(key);
+    openSections(body);
+    body.querySelectorAll(".lyra-input-label").forEach((label) => {
+      const control = label.nextElementSibling;
+      if (control == null) return;
+      const text = document.createRange();
+      text.selectNodeContents(label);
+      expect(
+        overlap(text.getBoundingClientRect(), control.getBoundingClientRect()),
+        label.textContent,
+      ).toBe(false);
+    });
+  });
+
   it.each(FORMS)("should order the shared fields of %s", async (integration) => {
     const body = await open(integration);
     const labels = [...body.querySelectorAll(".lyra-input-label")].map(
