@@ -171,6 +171,7 @@ diskutil
 disps
 distincts
 dlistt
+dlpi
 docstrings
 docversions
 domutils
@@ -416,6 +417,7 @@ mebibyte
 megasecond
 memkv
 memprofilerate
+memsz
 memtable
 millihertz
 millikelvins
@@ -508,6 +510,7 @@ omittable
 omitzero
 omron
 ondequeue
+onfault
 onln
 opcua
 opcuatls
@@ -539,6 +542,7 @@ pems
 persistable
 pform
 pglite
+phnum
 picd
 pickable
 pico
