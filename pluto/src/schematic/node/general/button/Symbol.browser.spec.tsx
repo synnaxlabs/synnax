@@ -19,6 +19,7 @@ import { userEvent } from "vitest/browser";
 import { TestProvider } from "@/schematic/control/testutil";
 import { renderNode } from "@/schematic/node/fieldtest";
 import { Button } from "@/schematic/node/general/button";
+import { Tooltip } from "@/schematic/tooltip";
 import { createControl, SELF } from "@/telem/control/parts/testutil";
 import { TelemTest } from "@/telem/testutil";
 import { createSynnaxWrapper } from "@/testutil";
@@ -32,6 +33,10 @@ interface RenderOptions {
   /** holder is who has control of the command channel. */
   holder?: string;
 }
+
+const TooltipProbe = (): ReactElement => (
+  <span>{Tooltip.useIsHidden() ? "Tooltip hidden" : "Tooltip shown"}</span>
+);
 
 const renderButton = async (
   config: Partial<schematic.ButtonNodeConfig>,
@@ -50,7 +55,10 @@ const renderButton = async (
       <Theming.Provider theme={Theming.SYNNAX_LIGHT}>
         <Shortcut.Provider>
           <TestProvider editable={editable}>
-            <div style={{ padding: 200 }}>{children}</div>
+            <Tooltip.Provider>
+              <div style={{ padding: 200 }}>{children}</div>
+              <TooltipProbe />
+            </Tooltip.Provider>
             <span>Elsewhere</span>
           </TestProvider>
         </Shortcut.Provider>
@@ -149,6 +157,18 @@ describe("Button.Symbol confirm", () => {
     await act(async () => await userEvent.keyboard("{Enter}{Enter}"));
     await expectAsked();
     expect(sent()).toEqual([]);
+  });
+
+  it("should hide the tooltip of the symbol while the confirm is open", async () => {
+    const { press, expectAsked, getByText } = await renderButton({
+      confirmRequired: true,
+    });
+    expect(getByText("Tooltip shown")).toBeDefined();
+    await press("Start");
+    await expectAsked();
+    expect(getByText("Tooltip hidden")).toBeDefined();
+    await press("Cancel");
+    expect(getByText("Tooltip shown")).toBeDefined();
   });
 
   it("should send once on a double click on Send", async () => {

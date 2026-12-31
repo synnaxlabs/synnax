@@ -22,7 +22,7 @@ import { Button as BaseButton } from "@/vis/button";
 
 interface ButtonProps
   extends
-    Pick<BaseButton.ButtonProps, "canAsk">,
+    Pick<BaseButton.ButtonProps, "canAsk" | "onAskingChange">,
     Partial<
       Pick<
         schematic.ButtonNodeConfig,
@@ -53,6 +53,7 @@ export const Button = ({
   onClickDelay,
   confirmRequired,
   canAsk,
+  onAskingChange,
   disabled,
 }: ButtonProps): ReactElement => {
   const style: CSSProperties = {
@@ -70,6 +71,7 @@ export const Button = ({
         confirmRequired={confirmRequired}
         name={text}
         canAsk={canAsk}
+        onAskingChange={onAskingChange}
         onClick={onClick}
         onMouseDown={onMouseDown}
         onMouseUp={onMouseUp}
