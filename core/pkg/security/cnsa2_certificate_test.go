@@ -58,7 +58,7 @@ var _ = Describe("CNSA 2.0 certificate warning", func() {
 		return MustSucceed(factory(node).SignNodeCert([]string{"localhost"}))
 	}
 
-	// serve returns the TLS config of a listener in mode that serves src.
+	// serve starts a listener in mode that serves src, and returns its TLS config.
 	serve := func(mode security.KeyExchange, src cert.Source) *tls.Config {
 		GinkgoHelper()
 		if mode == security.KeyExchangeCNSA2 {
@@ -69,18 +69,21 @@ var _ = Describe("CNSA 2.0 certificate warning", func() {
 		}
 		ins, observed := ObservedInstrumentation(zapcore.DebugLevel)
 		logs = observed
-		return MustSucceed(security.NewProvider(security.ProviderConfig{
+		prov := MustSucceed(security.NewProvider(security.ProviderConfig{
 			FS:              xfs.NewMem(),
 			Instrumentation: ins,
 			Insecure:        new(false),
 			KeyExchange:     mode,
-		})).TLSConfigFor(src)
+		}))
+		prov.WarnCertificate(src)
+		return prov.TLSConfigFor(src)
 	}
 
 	warnings := func() []string {
-		var messages []string
-		for _, e := range logs.FilterLevelExact(zapcore.WarnLevel).All() {
-			messages = append(messages, e.Message)
+		entries := logs.FilterLevelExact(zapcore.WarnLevel).All()
+		messages := make([]string, len(entries))
+		for i, e := range entries {
+			messages[i] = e.Message
 		}
 		return messages
 	}
@@ -166,13 +169,29 @@ var _ = Describe("CNSA 2.0 certificate warning", func() {
 		Expect(warnings()).To(HaveLen(2))
 	})
 
-	It("Should start when the source has no certificate", func() {
-		cfg := serve(security.KeyExchangeCNSA2, &certificateSource{
-			err: errors.New("no certificate"),
-		})
+	It("Should say when it cannot read a certificate at start", func() {
+		src := &certificateSource{err: errors.New("no certificate")}
+		cfg := serve(security.KeyExchangeCNSA2, src)
+		Expect(warnings()).To(ConsistOf(
+			ContainSubstring("failed to read the certificate of a listener"),
+		))
+		Expect(
+			logs.All()[0].ContextMap(),
+		).To(HaveKeyWithValue("error", "no certificate"))
 		Expect(cfg.GetCertificate(&tls.ClientHelloInfo{})).Error().
 			To(MatchError("no certificate"))
-		Expect(warnings()).To(BeEmpty())
+		src.served, src.err = sign(cert.KeyAlgorithmRSA, cert.KeyAlgorithmRSA), nil
+		MustSucceed(cfg.GetCertificate(&tls.ClientHelloInfo{}))
+		Expect(warnings()).To(HaveLen(2))
+	})
+
+	It("Should name a certificate of the chain that it cannot read", func() {
+		c := sign(cert.KeyAlgorithmMLDSA87, cert.KeyAlgorithmMLDSA87)
+		c.Certificate[1] = []byte("damaged")
+		serve(security.KeyExchangeCNSA2, &certificateSource{served: c})
+		Expect(warnings()).To(ConsistOf(
+			ContainSubstring("but the Core cannot read certificate 2 of the chain"),
+		))
 	})
 
 	DescribeTable("Should not warn in another mode",

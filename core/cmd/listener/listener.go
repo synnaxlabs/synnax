@@ -328,6 +328,11 @@ func (cs Configs) Resolve(
 				}
 			}
 		}
+		// tailscaled can wait for its certificate, so the first client gets the
+		// warning.
+		if c.Cert.Source != tailscale.SourceType {
+			p.WarnCertificate(src)
+		}
 		out[i] = Listener{
 			Address:       c.Address,
 			TLS:           p.TLSConfigFor(src),

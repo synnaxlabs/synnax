@@ -37,6 +37,12 @@ type Provider interface {
 	// Core's trust anchors, the list the embedded Driver verifies against. No-op in
 	// insecure mode.
 	VerifyCertTrustAnchors(src cert.Source) error
+	// WarnCertificate logs a warning when the mode is KeyExchangeCNSA2 and src serves a
+	// chain that does not use only ML-DSA-87, or serves none. A handshake with the
+	// config of TLSConfigFor gives the same warning, once for each chain, so call
+	// WarnCertificate only to warn before the first client. It reads src, and waits
+	// for it. No-op in insecure mode.
+	WarnCertificate(src cert.Source)
 }
 
 // ProviderConfig is the configuration for creating a new Provider.
