@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
+	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
@@ -180,7 +181,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should not pass an import", func(ctx SpecContext) {
-			decoded := MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(), pair))
+			decoded := MustSucceed(svc.Read.Decode(ctx, versions.Latest, pair))
 			data := MustSucceed(decoded.Import(ctx, db, "", imex.ImportOptions{}))
 			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", data)).Error().
 				To(MatchError(message))
