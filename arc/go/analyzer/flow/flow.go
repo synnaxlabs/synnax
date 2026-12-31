@@ -663,10 +663,9 @@ func checkFlowTarget(
 	return true
 }
 
-// checkFlowUnits checks the unit of source, the type of the value flowing from
-// prevNode,
-// against the unit of sym. converts is true when the write converts the value. ok is
-// false when it reports an error.
+// checkFlowUnits checks the unit of source, the type of the value that flows from
+// prevNode, against the unit of sym. converts is true when the write converts the
+// value. ok is false when it reports an error.
 func checkFlowUnits(
 	ctx context.Context[parser.IIdentifierContext],
 	prevNode parser.IFlowNodeContext,
