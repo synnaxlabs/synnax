@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type Synnax, TimeSpan } from "@synnaxlabs/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import { SCAN_TYPE } from "@/feature/http/device/scan";
 import type { FormValues } from "@/feature/http/server/queries";
