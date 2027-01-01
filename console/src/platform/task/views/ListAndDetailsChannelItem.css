@@ -47,6 +47,11 @@
     }
 }
 
+/* The folder of a new channel comes right after its name. */
+.console-channel-item__name:has(+ .console-task__channel-folder) {
+    flex-grow: 0;
+}
+
 .console-channel-item__icon {
     height: var(--pluto-p-size);
     font-size: var(--pluto-p-size);

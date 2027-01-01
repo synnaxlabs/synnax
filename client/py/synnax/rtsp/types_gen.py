@@ -36,11 +36,15 @@ class ReadConfig(task.PersistConfig):
         path: Is the path of one stream of the camera, with its query, such as
             /Streaming/Channels/101.
         channel: Is the channel that holds the frames of the stream.
+        channel_name: Is the path of the channel that a deploy creates, such as
+            pad.camera_1: its folders, then its name. Empty, or a path that ends in a
+            dot, gives the channel its default name.
     """
 
     device: camera.Key | None = None
     path: str = Field(pattern="^(/[!$-~]*)?$", default="")
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    channel_name: str = ""
 
     @_override
     def __hash__(self) -> int:

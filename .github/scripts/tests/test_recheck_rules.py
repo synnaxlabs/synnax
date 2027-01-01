@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -26,6 +26,10 @@ FORBIDDEN = "gh: Resource not accessible by integration (HTTP 403)\n"
 
 def job(id: int, *, conclusion: str | None, status: str = "completed") -> Any:
     return {"id": id, "name": JOB, "status": status, "conclusion": conclusion}
+
+
+RERUN = f"repos/{REPO}/actions/jobs/6/rerun"
+"""The rerun path of the rules job of failed_child."""
 
 
 class Fake:
@@ -74,6 +78,11 @@ class Fake:
         return ""
 
 
+def failed_child() -> Fake:
+    """Returns a parent with child 12, whose rules job 6 failed."""
+    return Fake([{"number": 12, "sha": "a"}], {"a": [[job(6, conclusion="failure")]]})
+
+
 class TestRecheck:
     """Tests the rerun of the rules check of each child of a parent."""
 
@@ -83,7 +92,7 @@ class TestRecheck:
             {"a": [[job(7, conclusion="skipped")], [job(6, conclusion="failure")]]},
         )
         assert recheck(fake.api, fake.write, REPO, 3, fake.sleep) == ([12], [])
-        assert fake.writes == [f"repos/{REPO}/actions/jobs/6/rerun"]
+        assert fake.writes == [RERUN]
 
     def test_reruns_the_job_of_the_newest_run(self) -> None:
         fake = Fake(
@@ -119,17 +128,15 @@ class TestRecheck:
         )
         fake.waits.append(lambda: fake.runs.update(a=[[job(6, conclusion="success")]]))
         assert recheck(fake.api, fake.write, REPO, 3, fake.sleep) == ([12], [])
-        assert fake.writes == [f"repos/{REPO}/actions/jobs/6/rerun"]
+        assert fake.writes == [RERUN]
         assert fake.slept == 1
 
     def test_reruns_a_completed_job_after_its_run_ends(self) -> None:
-        fake = Fake(
-            [{"number": 12, "sha": "a"}], {"a": [[job(6, conclusion="failure")]]}
-        )
-        fake.fail[f"repos/{REPO}/actions/jobs/6/rerun"] = ACTIVE
+        fake = failed_child()
+        fake.fail[RERUN] = ACTIVE
         fake.waits.append(fake.fail.clear)
         assert recheck(fake.api, fake.write, REPO, 3, fake.sleep) == ([12], [])
-        assert fake.writes == [f"repos/{REPO}/actions/jobs/6/rerun"]
+        assert fake.writes == [RERUN]
         assert fake.slept == 1
 
     def test_leaves_the_old_head_after_a_push_during_the_wait(self) -> None:
@@ -140,7 +147,7 @@ class TestRecheck:
                 "b": [[job(9, conclusion=None, status="queued")]],
             },
         )
-        fake.fail[f"repos/{REPO}/actions/jobs/6/rerun"] = ACTIVE
+        fake.fail[RERUN] = ACTIVE
 
         def push() -> None:
             fake.fail.clear()
@@ -151,26 +158,20 @@ class TestRecheck:
         assert fake.writes == []
 
     def test_leaves_a_child_that_gets_a_new_base_during_the_wait(self) -> None:
-        fake = Fake(
-            [{"number": 12, "sha": "a"}], {"a": [[job(6, conclusion="failure")]]}
-        )
-        fake.fail[f"repos/{REPO}/actions/jobs/6/rerun"] = ACTIVE
+        fake = failed_child()
+        fake.fail[RERUN] = ACTIVE
         fake.waits.append(fake.children.clear)
         assert recheck(fake.api, fake.write, REPO, 3, fake.sleep) == ([], [])
 
     def test_fails_when_the_run_does_not_end(self) -> None:
-        fake = Fake(
-            [{"number": 12, "sha": "a"}], {"a": [[job(6, conclusion="failure")]]}
-        )
-        fake.fail[f"repos/{REPO}/actions/jobs/6/rerun"] = ACTIVE
+        fake = failed_child()
+        fake.fail[RERUN] = ACTIVE
         assert recheck(fake.api, fake.write, REPO, 3, fake.sleep) == ([], [12])
         assert fake.slept == POLLS
 
     def test_does_not_wait_after_another_403(self) -> None:
-        fake = Fake(
-            [{"number": 12, "sha": "a"}], {"a": [[job(6, conclusion="failure")]]}
-        )
-        fake.fail[f"repos/{REPO}/actions/jobs/6/rerun"] = FORBIDDEN
+        fake = failed_child()
+        fake.fail[RERUN] = FORBIDDEN
         assert recheck(fake.api, fake.write, REPO, 3, fake.sleep) == ([], [12])
         assert fake.slept == 0
 
@@ -190,7 +191,7 @@ class TestRecheck:
                 "b": [[job(8, conclusion="success")]],
             },
         )
-        fake.fail[f"repos/{REPO}/actions/jobs/6/rerun"] = FORBIDDEN
+        fake.fail[RERUN] = FORBIDDEN
         assert recheck(fake.api, fake.write, REPO, 3, fake.sleep) == ([13], [12])
         assert fake.writes == [f"repos/{REPO}/actions/jobs/8/rerun"]
 
@@ -214,32 +215,26 @@ class TestMain:
         recheck_rules.main()
 
     def test_reruns_without_a_retry(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        fake = Fake(
-            [{"number": 12, "sha": "a"}], {"a": [[job(6, conclusion="failure")]]}
-        )
+        fake = failed_child()
         self.run(monkeypatch, fake)
-        assert fake.writes == [f"repos/{REPO}/actions/jobs/6/rerun"]
+        assert fake.writes == [RERUN]
 
     def test_waits_when_github_says_that_the_run_is_active(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        fake = Fake(
-            [{"number": 12, "sha": "a"}], {"a": [[job(6, conclusion="failure")]]}
-        )
-        fake.fail[f"repos/{REPO}/actions/jobs/6/rerun"] = ACTIVE
+        fake = failed_child()
+        fake.fail[RERUN] = ACTIVE
         fake.waits.append(fake.fail.clear)
         monkeypatch.setattr(recheck_rules.recheck, "__defaults__", (fake.sleep,))
         self.run(monkeypatch, fake)
-        assert fake.writes == [f"repos/{REPO}/actions/jobs/6/rerun"]
+        assert fake.writes == [RERUN]
         assert ACTIVE in capsys.readouterr().err
 
     def test_exits_1_after_a_failed_rerun(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        fake = Fake(
-            [{"number": 12, "sha": "a"}], {"a": [[job(6, conclusion="failure")]]}
-        )
-        fake.fail[f"repos/{REPO}/actions/jobs/6/rerun"] = FORBIDDEN
+        fake = failed_child()
+        fake.fail[RERUN] = FORBIDDEN
         with pytest.raises(SystemExit) as exit:
             self.run(monkeypatch, fake)
         assert exit.value.code == 1

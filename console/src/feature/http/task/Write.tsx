@@ -112,7 +112,6 @@ const useGiveRequest = (): ((icdKey: icd.Key, message: icd.Message) => void) => 
 const duplicate = (ep: WriteEndpoint): WriteEndpoint => ({
   ...ep,
   key: id.create(),
-  message: ep.message == null ? undefined : ICD.Write.unbind(ep.message),
 });
 
 interface DetailsProps {

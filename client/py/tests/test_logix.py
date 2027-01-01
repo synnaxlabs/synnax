@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -95,11 +95,7 @@ class TestLogixTasks:
                 sy.logix.ReadChannel(tag="Program:Main.Speed", channel=ch.key),
             ],
         )
-        stored = sy.logix.ReadTask(task_targets.create(task, "logix-read"))
-        assert stored.config.device == logix_controller
-        assert stored.config.sample_rate == sy.Rate(20)
-        assert stored.config.nan_fill_enabled is True
-        assert stored.config.channels == task.config.channels
+        task_targets.assert_round_trip(task, "logix-read")
 
     def test_create_and_retrieve_write_task(
         self,
@@ -117,9 +113,7 @@ class TestLogixTasks:
                 ),
             ],
         )
-        stored = sy.logix.WriteTask(task_targets.create(task, "logix-write"))
-        assert stored.config.device == logix_controller
-        assert stored.config.channels == task.config.channels
+        task_targets.assert_round_trip(task, "logix-write")
 
     @pytest.mark.parametrize("data_type", [sy.DataType.BOOLEAN, sy.DataType.INT32])
     def test_configure_a_read_with_no_data_type(

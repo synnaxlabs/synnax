@@ -14,7 +14,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { deep, http as xhttp } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import type { ReactElement } from "react";
 
 import { formPath, INITIAL_VALUES } from "@/feature/http/server/queries";
 import { CSS } from "@/platform/css";
@@ -155,39 +155,43 @@ const RequestFields = (): ReactElement => {
   );
 };
 
-type Check = "default" | "custom";
+const PATHS = [
+  path.method,
+  path.path,
+  path.headers,
+  path.queryParams,
+  path.body,
+  path.response,
+];
+
+const summarize: Form.OptionalSectionProps["summarize"] = (get) => {
+  const { method, path: target, response: expected } = get(path).value;
+  const request = `${method} ${target === "" ? "base path" : target}`;
+  return expected == null ? request : `${request}, expects a value`;
+};
+
+export interface HealthCheckSectionProps {
+  /** Whether the last test got past the login, but failed the health check. */
+  failed: boolean;
+}
 
 /**
  * The request that tells whether the server is up. The Driver sends it when a person
  * connects, and needs a success reply.
  */
-export const HealthCheckFields = (): ReactElement => {
-  const { set } = Form.useContext();
-  const value = Form.useFieldValue(path);
-  const [custom, setCustom] = useState(false);
-  const [draft, setDraft] = useState(value);
-  // Stays custom while a person clears the last value that differs from the default.
-  if (!custom && !deep.equal(value, INITIAL_VALUES.healthCheck)) setCustom(true);
-  const handleChange = (next: Check) => {
-    setCustom(next === "custom");
-    if (next === "default") setDraft(value);
-    set(path, next === "custom" ? draft : INITIAL_VALUES.healthCheck);
-  };
-  return (
-    <>
-      <Input.Item label="Health check" padHelpText={false}>
-        <Select.Buttons<Check>
-          value={custom ? "custom" : "default"}
-          onChange={handleChange}
-        >
-          <Select.Item<Check> itemKey="default">GET base path</Select.Item>
-          <Select.Item<Check> itemKey="custom">Custom</Select.Item>
-        </Select.Buttons>
-      </Input.Item>
-      {custom && <RequestFields />}
-    </>
-  );
-};
+export const HealthCheckSection = ({
+  failed,
+}: HealthCheckSectionProps): ReactElement => (
+  <Form.OptionalSection
+    title="Health check"
+    paths={PATHS}
+    summarize={summarize}
+    defaults={INITIAL_VALUES}
+    failed={failed}
+  >
+    <RequestFields />
+  </Form.OptionalSection>
+);
 
 const NONE_INPUT_PROPS = { placeholder: "None" } as const;
 

@@ -59,6 +59,7 @@ const createStreamedClient = async (recordCap?: number) => {
     framer: frames,
     cache,
     channels: cache.createTable({ name: "channels" }),
+    groups: cache.createTable({ name: "folders" }),
     statuses,
     lookUpChannels: async () => [],
   });
@@ -230,6 +231,7 @@ describe("task.Client", () => {
         framer: {} as framer.Client,
         cache,
         channels,
+        groups: cache.createTable({ name: "folders" }),
         statuses: new status.Client({ unary, cache }),
         lookUpChannels: async () => [],
       });

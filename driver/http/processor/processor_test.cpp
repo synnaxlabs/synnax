@@ -275,6 +275,95 @@ TEST(ProcessorTest, ConnectionResetDoesNotSkipQueue) {
     EXPECT_EQ(server.requests(), 2);
 }
 
+/// @brief it should fail a request whose response ends early as temporary, not as
+/// unreachable, and send it only once.
+TEST(ProcessorTest, CutResponseIsTemporary) {
+    for (const std::string cut:
+         {"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc",
+          "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n",
+          "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n",
+          "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 10\r\n\r\nabc"}) {
+        SCOPED_TRACE(cut);
+        testutil::HangupServer server(testutil::Hangup::CLOSE, {.cut_answer = cut});
+        ASSERT_NIL(server.start());
+        Processor proc;
+        const auto req = make_request(server.base_url(), "/", Method::POST);
+        const auto [resp, err] = proc.execute(req);
+        ASSERT_OCCURRED_AS(err, errors::TEMPORARY_ERROR);
+        EXPECT_FALSE(err.matches(errors::UNREACHABLE_ERROR));
+        EXPECT_TRUE(resp.sent);
+        EXPECT_EQ(server.requests(), 1);
+    }
+}
+
+/// @brief parts of a 200 response, one of a known length and one in chunks.
+const std::vector<std::string> CUT_ANSWERS{
+    "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc",
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n",
+};
+
+/// @returns the result of a request to an HTTPS server that sends cut and then ends the
+/// connection, with a TLS close when tls_close is true.
+std::pair<Response, x::errors::Error>
+execute_cut_over_tls(const std::string &cut, const bool tls_close) {
+    testutil::HangupServer server(
+        testutil::Hangup::CLOSE,
+        {
+            .cut_answer = cut,
+            .cert_path = CERT_PATH,
+            .key_path = KEY_PATH,
+            .tls_close = tls_close,
+        }
+    );
+    EXPECT_NIL(server.start());
+    auto req = make_request(server.base_url(), "/", Method::POST);
+    req.tls.verification_disabled = true;
+    Processor proc;
+    auto result = proc.execute(req);
+    EXPECT_EQ(server.requests(), 1);
+    return result;
+}
+
+/// @brief it should fail a request over TLS whose response ends early with a TLS close
+/// as temporary.
+TEST(ProcessorTest, CutResponseWithTLSCloseIsTemporary) {
+    for (const auto &cut: CUT_ANSWERS) {
+        SCOPED_TRACE(cut);
+        const auto [resp, err] = execute_cut_over_tls(cut, true);
+        ASSERT_OCCURRED_AS(err, errors::TEMPORARY_ERROR);
+        EXPECT_FALSE(err.matches(errors::UNREACHABLE_ERROR));
+        EXPECT_TRUE(resp.sent);
+    }
+}
+
+/// @brief it should fail a request over TLS whose response ends early with no TLS close
+/// as critical, since a refused client certificate can give the same error.
+TEST(ProcessorTest, CutResponseWithNoTLSCloseIsCritical) {
+    for (const auto &cut: CUT_ANSWERS) {
+        SCOPED_TRACE(cut);
+        const auto resp = ASSERT_OCCURRED_AS_P(
+            execute_cut_over_tls(cut, false),
+            errors::CRITICAL_ERROR
+        );
+        EXPECT_TRUE(resp.sent);
+    }
+}
+
+/// @brief it should keep the error class and name the status code of a refusal whose
+/// response ends early.
+TEST(ProcessorTest, CutRefusalKeepsItsErrorClass) {
+    testutil::HangupServer server(
+        testutil::Hangup::CLOSE,
+        {.cut_answer = "HTTP/1.1 400 Bad Request\r\nContent-Length: 10\r\n\r\nabc"}
+    );
+    ASSERT_NIL(server.start());
+    Processor proc;
+    const auto [resp, err] = proc.execute(make_request(server.base_url(), "/"));
+    ASSERT_OCCURRED_AS(err, errors::CRITICAL_ERROR);
+    EXPECT_EQ(err.data(), "returned 400, and the connection closed mid-response");
+    EXPECT_EQ(resp.status_code, 400);
+}
+
 struct ReusedHangupCase {
     testutil::Hangup hangup;
     bool secure;

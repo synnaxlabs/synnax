@@ -353,7 +353,7 @@ var _ = Describe("Service", func() {
 			types := config.SwitchTypes()
 			Expect(svc.Read.Slots(ctx, db, key)).To(Equal([]config.Slot{
 				{
-					Name:         "Main_Speed",
+					Default:      "Main_Speed",
 					Entry:        "program:Main.Speed",
 					DataType:     telem.BooleanT,
 					Accepts:      types,
@@ -373,6 +373,7 @@ var _ = Describe("Service", func() {
 				},
 				{
 					Name:         "tank_level",
+					Default:      "Level",
 					Entry:        "Level",
 					DataType:     telem.Int16T,
 					Accepts:      types,
@@ -471,7 +472,7 @@ var _ = Describe("Service", func() {
 				}},
 			}))
 			Expect(svc.Write.Slots(ctx, db, key)).To(Equal([]config.Slot{{
-				Name:         "Valves_3__Open_cmd",
+				Default:      "Valves_3__Open_cmd",
 				Entry:        "Valves[3].Open",
 				DataType:     telem.Int32T,
 				Accepts:      config.SwitchTypes(),
@@ -510,10 +511,10 @@ var _ = Describe("Service", func() {
 				}))
 				found := MustSucceed(store.Slots(ctx, db, key))
 				Expect(found).To(HaveExactElements(
-					HaveField("Name", BeEmpty()),
-					HaveField("Name", BeEmpty()),
+					HaveField("Default", BeEmpty()),
+					HaveField("Default", BeEmpty()),
 					HaveField("Name", "level"),
-					HaveField("Name", "Speed"+suffix),
+					HaveField("Default", "Speed"+suffix),
 				))
 				Expect(found[0].NotReady).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
