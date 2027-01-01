@@ -35,6 +35,7 @@ import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, type RenderOptions, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { createBusSlave, createMaster } from "@/feature/ethercat/testutil";
 import { Group } from "@/feature/group";
 import { Logix } from "@/feature/logix";
 import { createController } from "@/feature/logix/testutil";
@@ -251,6 +252,52 @@ describe("rack tree item", () => {
       await openDelete(r);
       await screen.findByText(`${r.name} is in use`);
       for (const { name } of [device, grouped, scanTask]) await screen.findByText(name);
+      expectDeleteDisabled();
+    });
+
+    const createModules = async (r: rack.Rack) => {
+      const chassis = await client.ni.chassis.create({
+        rack: r.key,
+        name: uniqueName("chassis"),
+        resourceName: uniqueName("res"),
+        model: "cDAQ-9178",
+      });
+      const module = await client.ni.devices.create({
+        rack: r.key,
+        chassis: chassis.key,
+        name: uniqueName("module"),
+        resourceName: uniqueName("res"),
+        model: "NI 9205",
+      });
+      const master = await createMaster(client, r.key);
+      const slave = await createBusSlave(client, master);
+      return { chassis, module, master, slave };
+    };
+
+    it("should name a chassis and a master without their modules", async () => {
+      const r = await createRack();
+      const { chassis, module, master, slave } = await createModules(r);
+      await openDelete(r);
+      for (const { name } of [chassis, master]) await screen.findByText(name);
+      for (const { name } of [module, slave])
+        expect(screen.queryByText(name)).toBeNull();
+    });
+
+    it("should name the modules that a moved chassis or master left behind", async () => {
+      const r = await createRack();
+      const { key: value } = await createRack();
+      const { chassis, module, master, slave } = await createModules(r);
+      await client.ni.chassis.dispatch(
+        chassis.key,
+        ni.chassis.set({ path: ["rack"], value }),
+      );
+      await client.ethercat.masters.dispatch(
+        master.key,
+        ethercat.master.set({ path: ["rack"], value }),
+      );
+      await expect(client.racks.delete(r.key)).rejects.toThrow("cannot delete rack");
+      await openDelete(r);
+      for (const { name } of [module, slave]) await screen.findByText(name);
       expectDeleteDisabled();
     });
 

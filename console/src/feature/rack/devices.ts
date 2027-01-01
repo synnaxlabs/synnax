@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type rack, resource, type Synnax } from "@synnaxlabs/client";
+import { ethercat, ni, type rack, resource, type Synnax } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
+import { deep, destructor } from "@synnaxlabs/x";
 
 import { Tree } from "@/platform/tree";
 
@@ -19,8 +20,8 @@ export interface DeviceWhere {
 }
 
 /**
- * Returns the live lists that together hold the devices of the racks. A module shows
- * through its chassis or master, which a delete takes along with it.
+ * Returns the live lists that together hold the devices on the racks. No list holds a
+ * module, which sits in its chassis or master.
  */
 export const listDevices = (client: Synnax, where: DeviceWhere): Tree.Source[] => [
   Tree.createSource(client.ni.chassis, { where }, Tree.toResource("ni_chassis")),
@@ -72,38 +73,80 @@ export const listDevices = (client: Synnax, where: DeviceWhere): Tree.Source[] =
 
 type RetrieveDevicesQuery = { racks: rack.Key[] };
 
-const toIDs = (windows: Tree.Window[]): resource.ID[] =>
-  windows.flatMap(({ resources }) => resources.map(({ id }) => id));
-
-const getCachedIDs = (sources: Tree.Source[]): resource.ID[] | undefined => {
-  const windows = sources.map((source) => source.getCached());
-  return windows.every((window) => window != null) ? toIDs(windows) : undefined;
+const watchDevices = ({
+  client,
+  query: { racks },
+}: Flux.RetrieveParams<RetrieveDevicesQuery>) => {
+  const where: DeviceWhere = { rack: { in: racks } };
+  return {
+    devices: listDevices(client, where),
+    modules: client.ni.devices.watch({ where: { ...where, nested: true } }),
+    slaves: client.ethercat.slaves.watch({ where }),
+  };
 };
 
-/** The IDs of the devices on the racks. */
+// A chassis or master can move to another rack and leave modules behind, which no
+// delete of a listed device removes.
+const toIDs = (
+  devices: Tree.Window[],
+  modules: ni.device.Device[],
+  slaves: ethercat.slave.Slave[],
+): resource.ID[] => {
+  const ids = devices.flatMap(({ resources }) => resources.map(({ id }) => id));
+  const listed = new Set(ids.map((id) => resource.idToString(id)));
+  const isListed = (id: resource.ID) => listed.has(resource.idToString(id));
+  return [
+    ...ids,
+    ...modules
+      .filter(
+        ({ chassis }) => chassis == null || !isListed(ni.chassis.resourceID(chassis)),
+      )
+      .map(({ key }) => ni.device.resourceID(key)),
+    ...slaves
+      .filter(({ master }) => !isListed(ethercat.master.resourceID(master)))
+      .map(({ key }) => ethercat.slave.resourceID(key)),
+  ];
+};
+
+const getCachedIDs = ({
+  devices,
+  modules,
+  slaves,
+}: ReturnType<typeof watchDevices>): resource.ID[] | undefined => {
+  const windows = devices.map((list) => list.getCached());
+  const moduleWindow = modules.getCached();
+  const slaveWindow = slaves.getCached();
+  if (moduleWindow == null || slaveWindow == null) return undefined;
+  if (!windows.every((window) => window != null)) return undefined;
+  return toIDs(windows, moduleWindow.records, slaveWindow.records);
+};
+
+/**
+ * The IDs of the devices on the racks. A module counts only when its chassis or master
+ * is not on them.
+ */
 export const { useResult: useDevices } = Flux.createRetrieve<
   RetrieveDevicesQuery,
   resource.ID[]
 >({
   name: "devices",
-  equal: (prev, next) =>
-    prev.length === next.length &&
-    prev.every((id, i) => resource.idsEqual(id, next[i])),
-  retrieve: async ({ client, query: { racks } }) =>
-    toIDs(
-      await Promise.all(
-        listDevices(client, { rack: { in: racks } }).map(
-          async (source) => await source.retrieve(),
-        ),
-      ),
-    ),
-  onChange: ({ client, query: { racks } }, handler) => {
-    const sources = listDevices(client, { rack: { in: racks } });
-    const releases = sources.map((source) =>
-      source.onChange(() => handler(getCachedIDs(sources))),
-    );
-    return () => releases.forEach((release) => release());
+  equal: deep.equal,
+  retrieve: async (params) => {
+    const { devices, modules, slaves } = watchDevices(params);
+    const [moduleWindow, slaveWindow, ...windows] = await Promise.all([
+      modules.retrieve(),
+      slaves.retrieve(),
+      ...devices.map(async (list) => await list.retrieve()),
+    ]);
+    return toIDs(windows, moduleWindow.records, slaveWindow.records);
   },
-  getCached: ({ client, query: { racks } }) =>
-    getCachedIDs(listDevices(client, { rack: { in: racks } })),
+  onChange: (params, handler) => {
+    const lists = watchDevices(params);
+    const notify = () => handler(getCachedIDs(lists));
+    const releases = [...lists.devices, lists.modules, lists.slaves].map((list) =>
+      list.onChange(notify),
+    );
+    return () => destructor.unwind(...releases);
+  },
+  getCached: (params) => getCachedIDs(watchDevices(params)),
 });
