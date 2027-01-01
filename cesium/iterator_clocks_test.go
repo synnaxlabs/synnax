@@ -313,7 +313,9 @@ var _ = Describe("A chunk read of a channel whose new part does not read", func(
 		ctx SpecContext,
 	) {
 		disk := &unreadFS{FS: xfs.NewMem()}
-		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock := timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		watch, taken := watchHeads()
 		db := mustOpenDBOnFS(
 			ctx,

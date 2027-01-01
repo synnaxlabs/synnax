@@ -32,5 +32,6 @@ var Migrations = slices.Concat(
 		v3.MembersMigration,
 		v3.NameMigration,
 		v4.Migration,
+		v4.NameMigration,
 	},
 )

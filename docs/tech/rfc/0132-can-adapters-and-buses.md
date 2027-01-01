@@ -356,14 +356,14 @@ minutes, and the backend extends it. The status description names the clock sour
 
 The connect form asks the rack's Driver for the interfaces each backend finds, through a
 command to a CAN scan task that Phase 4 adds, as the OPC UA browser does with
-`BROWSE_COMMAND_TYPE` (`console/src/feature/opcua/device/scan.ts:130`). The CAN
-integration has no scan task today. The form lists each interface with its backend,
-adapter name, and serial number. Picking one fills the adapter. A user can still type a
-SocketCAN interface name. A host can have several backends, so a backend that fails to
-list its interfaces is reported beside the interfaces of the others, and never hides
-them. The Driver never creates a bus on its own, because a bus opened at the wrong
-bitrate puts error frames on a live bus. The Console says that CAN needs a Driver on
-Linux or Windows, the platforms that have a backend.
+`BROWSE_COMMAND_TYPE` (`client/ts/src/opcua/server/browse.ts`). The CAN integration has
+no scan task today. The form lists each interface with its backend, adapter name, and
+serial number. Picking one fills the adapter. A user can still type a SocketCAN
+interface name. A host can have several backends, so a backend that fails to list its
+interfaces is reported beside the interfaces of the others, and never hides them. The
+Driver never creates a bus on its own, because a bus opened at the wrong bitrate puts
+error frames on a live bus. The Console says that CAN needs a Driver on Linux or
+Windows, the platforms that have a backend.
 
 ### 4.7 Linux interface setup
 

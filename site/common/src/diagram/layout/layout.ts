@@ -177,7 +177,7 @@ const placeRight = (columns: Node[][]): Placement => {
   const contentHeight = Math.max(...columnHeights);
   const nodes = new Map<string, PlacedNode>();
   let x = PADDING;
-  columns.forEach((col, i) => {
+  for (const [i, col] of columns.entries()) {
     let y = PADDING + (contentHeight - columnHeights[i]) / 2;
     for (const node of col) {
       const height = nodeHeight(node);
@@ -186,7 +186,7 @@ const placeRight = (columns: Node[][]): Placement => {
       y += height + ROW_GAP;
     }
     x += columnWidths[i] + COLUMN_GAP;
-  });
+  }
   return {
     width: x - COLUMN_GAP + PADDING,
     height: contentHeight + 2 * PADDING,
@@ -217,7 +217,7 @@ const placeDown = (columns: Node[][]): Placement => {
   const nodes = new Map<string, PlacedNode>();
   const rankTops: number[] = [];
   let y = PADDING;
-  ranks.forEach((rank, i) => {
+  for (const [i, rank] of ranks.entries()) {
     rankTops.push(y);
     let x = PADDING + (contentWidth - rankWidths[i]) / 2;
     for (const node of rank) {
@@ -233,7 +233,7 @@ const placeDown = (columns: Node[][]): Placement => {
       x += width + SIBLING_GAP;
     }
     y += rankHeights[i] + RANK_GAP;
-  });
+  }
   return {
     width: contentWidth + 2 * PADDING,
     height: y - RANK_GAP + PADDING,

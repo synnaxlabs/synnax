@@ -13,7 +13,7 @@
 #include "driver/ni/daqmx/nidaqmx.h"
 
 namespace driver::ni::daqmx {
-const LibraryInfo LIBRARY_INFO = {
+inline const LibraryInfo LIBRARY_INFO = {
     .name = "National Instruments NI-DAQmx shared",
     .url = "https://www.ni.com/en/support/downloads/drivers/download.ni-daq-mx.html",
     .lazy = true,

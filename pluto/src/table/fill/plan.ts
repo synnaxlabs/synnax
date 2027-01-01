@@ -225,8 +225,8 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
         options,
       );
       const { labels } = continued;
-      continued.names.forEach((name) => names.add(name));
-      continued.missing.forEach((fits) => missing.set(fits.join(), fits));
+      for (const name of continued.names) names.add(name);
+      for (const fits of continued.missing) missing.set(fits.join(), fits);
       const text = textAfter(texts, from, cycle);
       const config = Cell.setText(continued.config, text);
       if (labels.length === 0 && text !== "") labels.push({ text });

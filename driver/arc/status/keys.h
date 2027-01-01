@@ -35,7 +35,7 @@ constexpr std::uint8_t CLUSTER_TYPE = 2;
 /// @brief the default number of names whose key the Driver keeps.
 constexpr std::size_t DEFAULT_MAX_KEYS = 1024;
 /// @brief the file in the data directory that holds the status keys.
-const std::string KEYS_FILE = "status_keys";
+inline const std::string KEYS_FILE = "status_keys";
 
 /// @returns the error that tells the user why the keys at path did not load and what to
 /// do. It matches err.

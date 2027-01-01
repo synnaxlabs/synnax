@@ -29,18 +29,18 @@ class Synnax;
 
 namespace driver::tcp {
 /// @brief INTEGRATION_NAME is the name of the TCP integration.
-const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_TCP;
+inline const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_TCP;
 
 /// @brief READ_TASK_TYPE is the type of the task that reads ICD messages from a TCP
 /// device.
-const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
+inline const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
 
 /// @brief WRITE_TASK_TYPE is the type of the task that sends ICD messages to a TCP
 /// device.
-const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
+inline const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
 
 /// @brief CONNECT_TIMEOUT bounds the resolve and the connect of each open of a device.
-const x::telem::TimeSpan CONNECT_TIMEOUT = 2 * x::telem::SECOND;
+inline constexpr x::telem::TimeSpan CONNECT_TIMEOUT = 2 * x::telem::SECOND;
 
 /// @brief Device is a TCP server that tasks run on. Its key is the key of the server,
 /// and its properties are the address of the server.

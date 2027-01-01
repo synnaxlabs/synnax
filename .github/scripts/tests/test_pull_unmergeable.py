@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from scripts_common import FakeGH, stub_env, write_stubs
 
 import pull_unmergeable
@@ -28,6 +29,7 @@ from pull_unmergeable import (
     reason,
     sweep,
 )
+from stable_checks import Check
 
 REPO = "synnaxlabs/synnax"
 NOW = datetime(2026, 12, 7, 7, 0, tzinfo=UTC)
@@ -73,6 +75,10 @@ def no_gates(_: str) -> list[str]:
     return []
 
 
+def no_jobs(_: int) -> list[dict[str, Any]]:
+    return []
+
+
 RUN_URL = "https://github.com/synnaxlabs/synnax/actions/runs/"
 
 
@@ -101,12 +107,12 @@ class TestChoose:
 
     def test_should_pick_nothing_when_every_entry_can_merge(self) -> None:
         entries = [entry(1, "AWAITING_CHECKS"), entry(2, "MERGEABLE")]
-        assert choose(entries, lambda _: run(), no_gates, NOW) is None
+        assert choose(entries, lambda _: run(), no_gates, no_jobs, NOW) is None
 
     def test_should_pick_a_conflicting_entry_without_a_run(self) -> None:
         conflict = entry(2, "UNMERGEABLE", mergeable="CONFLICTING")
         assert choose(
-            [entry(1, "MERGEABLE"), conflict], lambda _: None, no_gates, NOW
+            [entry(1, "MERGEABLE"), conflict], lambda _: None, no_gates, no_jobs, NOW
         ) == (
             conflict,
             None,
@@ -114,16 +120,19 @@ class TestChoose:
 
     def test_should_pick_an_entry_with_no_merge_group(self) -> None:
         orphan = {**entry(1, "UNMERGEABLE"), "headCommit": None}
-        assert choose([orphan], lambda _: None, no_gates, NOW) == (orphan, None)
+        assert choose([orphan], lambda _: None, no_gates, no_jobs, NOW) == (
+            orphan,
+            None,
+        )
 
     def test_should_leave_a_stacked_entry_and_the_entries_behind_it(self) -> None:
         child = {**entry(2, "UNMERGEABLE", base="parent"), "headCommit": None}
         entries = [entry(1, "MERGEABLE"), child, entry(3, "UNMERGEABLE")]
-        assert choose(entries, lambda _: run(), no_gates, NOW) is None
+        assert choose(entries, lambda _: run(), no_gates, no_jobs, NOW) is None
 
     def test_should_pick_the_lowest_position_first(self) -> None:
         first, second = entry(3, "UNMERGEABLE"), entry(5, "UNMERGEABLE")
-        chosen = choose([second, first], lambda _: run(), no_gates, NOW)
+        chosen = choose([second, first], lambda _: run(), no_gates, no_jobs, NOW)
         assert chosen is not None
         assert chosen[0] is first
 
@@ -131,39 +140,42 @@ class TestChoose:
         behind = entry(5, "UNMERGEABLE")
         runs = {"sha3": run(status="in_progress"), "sha5": run()}
         assert (
-            choose([entry(3, "UNMERGEABLE"), behind], runs.get, no_gates, NOW) is None
+            choose([entry(3, "UNMERGEABLE"), behind], runs.get, no_gates, no_jobs, NOW)
+            is None
         )
 
     def test_should_wait_for_a_rerun_of_a_recent_first_attempt(self) -> None:
         recent = run(attempt=1, updated_at=RECENT)
         assert (
-            choose([entry(1, "UNMERGEABLE")], lambda _: recent, no_gates, NOW) is None
+            choose([entry(1, "UNMERGEABLE")], lambda _: recent, no_gates, no_jobs, NOW)
+            is None
         )
 
     def test_should_pick_a_first_attempt_that_was_not_rerun(self) -> None:
         stale = run(attempt=1, updated_at=OLD)
         assert (
-            choose([entry(1, "UNMERGEABLE")], lambda _: stale, no_gates, NOW)
+            choose([entry(1, "UNMERGEABLE")], lambda _: stale, no_gates, no_jobs, NOW)
             is not None
         )
 
     def test_should_pick_an_entry_whose_run_passed_long_ago(self) -> None:
         passed = run(conclusion="success", attempt=1, updated_at=OLD)
         assert (
-            choose([entry(1, "UNMERGEABLE")], lambda _: passed, no_gates, NOW)
+            choose([entry(1, "UNMERGEABLE")], lambda _: passed, no_gates, no_jobs, NOW)
             is not None
         )
 
     def test_should_wait_after_a_rerun_that_just_passed(self) -> None:
         passed = run(conclusion="success", attempt=2, updated_at=RECENT)
         assert (
-            choose([entry(1, "UNMERGEABLE")], lambda _: passed, no_gates, NOW) is None
+            choose([entry(1, "UNMERGEABLE")], lambda _: passed, no_gates, no_jobs, NOW)
+            is None
         )
 
     def test_should_pick_a_recent_failed_rerun(self) -> None:
         failed = run(attempt=2, updated_at=RECENT)
         assert (
-            choose([entry(1, "UNMERGEABLE")], lambda _: failed, no_gates, NOW)
+            choose([entry(1, "UNMERGEABLE")], lambda _: failed, no_gates, no_jobs, NOW)
             is not None
         )
 
@@ -171,7 +183,7 @@ class TestChoose:
         held = entry(1, "UNMERGEABLE")
         running = run(status="in_progress")
         gates = {"sha1": ["CodeQL gate"]}.__getitem__
-        assert choose([held], lambda _: running, gates, NOW) == (held, None)
+        assert choose([held], lambda _: running, gates, no_jobs, NOW) == (held, None)
 
     def test_should_read_the_gates_of_only_the_first_unmergeable_entry(self) -> None:
         read: list[str] = []
@@ -181,7 +193,7 @@ class TestChoose:
             return []
 
         entries = [entry(i, "MERGEABLE" if i < 3 else "UNMERGEABLE") for i in range(9)]
-        choose(entries, lambda _: run(status="in_progress"), gates_of, NOW)
+        choose(entries, lambda _: run(status="in_progress"), gates_of, no_jobs, NOW)
         assert read == ["sha3"]
 
 
@@ -206,48 +218,64 @@ class TestChooseRun:
     """Tests the choice of an entry by the CI run of its merge group."""
 
     def test_should_wait_for_an_entry_without_a_run(self) -> None:
-        assert choose([entry(1, "UNMERGEABLE")], lambda _: None, no_gates, NOW) is None
+        assert (
+            choose([entry(1, "UNMERGEABLE")], lambda _: None, no_gates, no_jobs, NOW)
+            is None
+        )
 
 
 class TestReason:
     """Tests the reason the line and the comment give."""
 
     def test_should_name_a_conflict(self) -> None:
-        text = reason(None, [], [])
+        text = reason(None, [], [], [])
         assert text == "conflicts with main or an entry ahead"
 
     def test_should_name_a_failed_gate(self) -> None:
-        assert reason(None, ["CodeQL gate"], []) == "`CodeQL gate` failed"
+        assert reason(None, ["CodeQL gate"], [], []) == "`CodeQL gate` failed"
 
     def test_should_name_one_failed_job(self) -> None:
-        text = reason(run(), [], ["Console / Test (1/3)"])
+        text = reason(run(), [], ["Console / Test (1/3)"], [])
         assert text == "`Console / Test (1/3)` failed"
 
     def test_should_count_the_other_failed_jobs(self) -> None:
-        text = reason(run(), [], ["A", "B", "C"])
+        text = reason(run(), [], ["A", "B", "C"], [])
         assert text == "`A` failed (+2 more)"
 
     def test_should_name_the_job_of_a_run_cancelled_after_it_failed(self) -> None:
-        text = reason(run(conclusion="cancelled"), [], ["A"])
+        text = reason(run(conclusion="cancelled"), [], ["A"], [])
         assert text == "`A` failed"
 
     def test_should_give_the_real_conclusion_without_failed_jobs(self) -> None:
-        text = reason(run(conclusion="startup_failure"), [], [])
+        text = reason(run(conclusion="startup_failure"), [], [], [])
         assert text == "CI ended `startup_failure`"
 
+    def test_should_name_the_check_that_a_rerun_cannot_fix(self) -> None:
+        checks = [Check("Console / Test (1/3)", "Check types")]
+        text = reason(run(), [], ["Core / Test", "Console / Test (1/3)"], checks)
+        assert text == (
+            "`Console / Test (1/3)` failed (+1 more) at `Check types`, which a rerun "
+            "cannot fix"
+        )
+
     def test_should_name_another_check_when_ci_passed(self) -> None:
-        text = reason(run(conclusion="success"), [], [])
+        text = reason(run(conclusion="success"), [], [], [])
         assert "another required check" in text
 
 
 def job(
-    name: str, conclusion: str | None, at: str | None, runner: int | None = 7
+    name: str,
+    conclusion: str | None,
+    at: str | None,
+    runner: int | None = 7,
+    steps: list[tuple[str, str | None]] | None = None,
 ) -> dict[str, Any]:
     return {
         "name": name,
         "conclusion": conclusion,
         "runner_id": runner,
         "completed_at": at,
+        "steps": [{"name": n, "conclusion": c} for n, c in steps or []],
     }
 
 
@@ -727,6 +755,101 @@ class TestSweep:
         assert api.writes == []
 
 
+SPELLING = "Spelling"
+STEP = "Check spelling"
+
+
+def spelling(conclusion: str | None) -> list[dict[str, Any]]:
+    return [job(SPELLING, conclusion, OLD, steps=[(STEP, conclusion)])]
+
+
+class TestStableFailure:
+    """Tests the removal of an entry whose merge group failed a check that no rerun
+    fixes. The run of the last entry just failed its first attempt."""
+
+    def api(self, *ahead: tuple[dict[str, Any], list[dict[str, Any]]]) -> FakeAPI:
+        """Returns a queue of the run and jobs of each entry in ahead, and a last entry
+        that failed the spelling check."""
+        failed = run(attempt=1, updated_at=RECENT, conclusion="cancelled")
+        groups = [*ahead, (failed, spelling("failure"))]
+        last = len(groups)
+        return FakeAPI(
+            [
+                entry(i, "UNMERGEABLE" if i == last else "AWAITING_CHECKS")
+                for i in range(1, last + 1)
+            ],
+            {f"sha{i}": {**r, "id": i} for i, (r, _) in enumerate(groups, 1)},
+            {i: jobs for i, (_, jobs) in enumerate(groups, 1)},
+        )
+
+    def sweep(self, api: FakeAPI) -> Line | None:
+        return sweep(api.read, api.write, api.write, REPO, NOW)
+
+    building = run(status="in_progress", conclusion="", attempt=1)
+
+    def test_should_remove_the_first_entry_at_once_and_name_the_check(self) -> None:
+        api = self.api()
+        assert self.sweep(api) is not None
+        dequeue, comment = api.writes
+        assert dequeue[-1] == "id=PR_1"
+        assert comment[-1] == (
+            "body=<!-- queue:pull -->\nRemoved from the merge queue at position 1: "
+            f"`Spelling` failed at `Check spelling`, which a rerun cannot fix. See "
+            f"[run 1]({RUN_URL}43090120253). Fix it, then add the pull request to the "
+            "queue again."
+        )
+
+    def test_should_remove_when_the_group_ahead_passed_the_check(self) -> None:
+        api = self.api((self.building, spelling("success")))
+        assert self.sweep(api) is not None
+        assert api.writes[0][-1] == "id=PR_2"
+
+    @pytest.mark.parametrize("ahead", ["failure", None])
+    def test_should_wait_while_the_group_ahead_can_be_the_cause(
+        self, ahead: str | None
+    ) -> None:
+        api = self.api((self.building, spelling(ahead)))
+        assert self.sweep(api) is None
+        assert api.writes == []
+
+    def test_should_wait_for_the_group_ahead_past_the_rerun_wait(self) -> None:
+        api = self.api((self.building, spelling(None)))
+        api.runs["sha2"]["updated_at"] = OLD
+        assert self.sweep(api) is None
+
+    def test_should_wait_when_the_group_ahead_failed_another_stable_check(self) -> None:
+        lint = job("Knip", "failure", OLD, steps=[("Check unused code", "failure")])
+        api = self.api((self.building, [*spelling("success"), lint]))
+        assert self.sweep(api) is None
+
+    def test_should_wait_when_the_group_ahead_has_no_run(self) -> None:
+        api = self.api((self.building, []))
+        api.runs["sha1"] = None
+        assert self.sweep(api) is None
+
+    def test_should_look_past_a_group_that_skipped_the_check(self) -> None:
+        skipped = [job(SPELLING, "skipped", OLD)]
+        api = self.api((self.building, spelling("failure")), (self.building, skipped))
+        assert self.sweep(api) is None
+
+    def test_should_remove_when_every_group_ahead_skipped_the_check(self) -> None:
+        api = self.api((self.building, [job(SPELLING, "skipped", OLD)]))
+        assert self.sweep(api) is not None
+        assert api.writes[0][-1] == "id=PR_2"
+
+    def test_should_remove_the_entry_at_fault_when_two_groups_fail(self) -> None:
+        api = self.api((run(attempt=1, updated_at=RECENT), spelling("failure")))
+        api.entries[0]["state"] = "UNMERGEABLE"
+        assert self.sweep(api) is not None
+        assert api.writes[0][-1] == "id=PR_1"
+
+    def test_should_keep_the_wait_for_a_failure_in_a_setup_step(self) -> None:
+        api = self.api()
+        steps: list[tuple[str, str | None]] = [("Checkout repository", "failure")]
+        api.jobs[1] = [job(SPELLING, "failure", OLD, steps=steps)]
+        assert self.sweep(api) is None
+
+
 class TestMain:
     """Tests the entry point, which reads with retries and writes once."""
 
@@ -833,3 +956,12 @@ def test_queue_query_should_read_no_checks_of_each_entry() -> None:
     assert "checkSuites" not in QUERY
     assert "checkRuns" not in QUERY
     assert "status" not in QUERY
+
+
+def test_relay_queue_should_post_the_lines_of_every_run() -> None:
+    """Merge - Rerun dispatches the workflow, and no later run prints the lines of that
+    run again."""
+    path = Path(__file__).parents[2] / "workflows" / "relay.queue.yaml"
+    steps = yaml.safe_load(path.read_text())["jobs"]["requeue"]["steps"]
+    post = next(s for s in steps if s["name"] == "Post the lines to Slack")
+    assert post["if"] == "${{ always() }}"
