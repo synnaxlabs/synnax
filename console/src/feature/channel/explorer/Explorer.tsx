@@ -44,6 +44,7 @@ import {
   Pinned,
 } from "@/feature/channel/explorer/Heading";
 import { Line } from "@/feature/channel/explorer/Line";
+import { NoChannels } from "@/feature/channel/NoChannels";
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
@@ -64,9 +65,7 @@ const WHERE_PATH = deep.path<{ where?: channel.Where }>().where;
  * The empty state. A filter offers to clear it. Otherwise, it offers to
  * create a channel.
  */
-const NoChannels = (): ReactElement => {
-  const openCreate = Channel.useCreateModal();
-  const canCreate = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
+const EmptyContent = (): ReactElement => {
   const { editable } = View.useContext();
   const { term } = View.useSearch();
   const where = Form.useFieldValue<channel.Where | undefined>(WHERE_PATH, {
@@ -81,16 +80,10 @@ const NoChannels = (): ReactElement => {
         onClick={() => set(WHERE_PATH, undefined)}
       />
     );
-  return (
-    <Empty.Action
-      message={term === "" ? "No channels" : "No channels match"}
-      action={canCreate && term === "" ? "Create channel" : undefined}
-      onClick={() => openCreate()}
-    />
-  );
+  return term === "" ? <NoChannels /> : <Empty.Action message="No channels match" />;
 };
 
-const NO_CHANNELS = <NoChannels />;
+const EMPTY_CONTENT = <EmptyContent />;
 
 interface ListMenuProps
   extends Menu.ContextMenuMenuProps, Pick<HeadingMenuProps, "onOpenAll"> {}
@@ -232,7 +225,7 @@ const Lines = ({ grouping, onOpenChange, onOpenAll }: LinesProps): ReactElement 
       <View.Items<EntryKey>
         ref={ref}
         contextMenu={(props) => <ListMenu {...props} onOpenAll={onOpenAll} />}
-        emptyContent={NO_CHANNELS}
+        emptyContent={EMPTY_CONTENT}
         className={CSS.BE(B, "list")}
         role="list"
         aria-label="Channels"

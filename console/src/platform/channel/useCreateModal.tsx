@@ -63,8 +63,8 @@ interface KindFieldProps extends Input.Control<Kind> {}
 
 const KindField = ({ value, onChange }: KindFieldProps): ReactElement => (
   <Input.Item label="Kind">
-    {/* Tab reaches each kind and Enter picks it, so the row takes no keys of its own,
-        and the keys of an open picker stay with the picker. */}
+    {/* Tab reaches each kind and Enter picks it, so the buttons take no keys of their
+        own, and the keys of an open picker stay with the picker. */}
     <Select.Buttons<Kind> value={value} onChange={onChange} keysActive={false}>
       <Select.Item itemKey="data">
         <Icon.Channel />
@@ -103,7 +103,7 @@ const CalculationFields = ({ open }: CalculationFieldsProps): ReactElement => {
   const resource = editorResource(folder, open);
   return (
     <>
-      <Form.Field path={calculatedPath.expression} grow>
+      <Form.Field path={calculatedPath.expression}>
         {({ value, onChange }) => (
           <ExpressionEditor
             // The editor reads its resource only on mount.
@@ -238,13 +238,7 @@ const Create = ({
     </Form.Field>
   );
   return (
-    <Modal.Frame
-      className={CSS.cls(
-        CSS.B("channel", "create"),
-        isCalculated && CSS.M("calculated"),
-      )}
-      fullHeight={FULL_HEIGHT}
-    >
+    <Modal.Frame className={CSS.B("channel", "create")} fullHeight={FULL_HEIGHT}>
       <Modal.Header icon={<Icon.Channel />}>Channel.Create</Modal.Header>
       <Modal.Body justify="start">
         {isCalculated ? (

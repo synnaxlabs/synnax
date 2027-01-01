@@ -21,12 +21,26 @@ const useCreateCalculated = () => {
   return () => openCreate({ kind: "calculated" });
 };
 
+const useCreateVirtual = () => {
+  const openCreate = PlatformChannel.useCreateModal();
+  return () => openCreate({ kind: "virtual" });
+};
+
 const CreateCommand = Command.create({
   key: "channel_create",
   name: "Create channel",
   aliases: ["new", "tag", "signal"],
   icon: <Channel.CreateIcon />,
   useOnSelect: PlatformChannel.useCreateModal,
+  useVisible,
+});
+
+const CreateVirtualCommand = Command.create({
+  key: "channel_create_virtual",
+  name: "Create virtual channel",
+  aliases: ["new", "live", "unsaved"],
+  icon: <Channel.CreateVirtualIcon />,
+  useOnSelect: useCreateVirtual,
   useVisible,
 });
 
@@ -48,4 +62,9 @@ const OpenExplorerCommand = Command.create({
   useVisible: () => Access.useRetrieveGranted(channel.TYPE_RESOURCE_ID),
 });
 
-export const COMMANDS = [CreateCommand, CreateCalculatedCommand, OpenExplorerCommand];
+export const COMMANDS = [
+  CreateCommand,
+  CreateVirtualCommand,
+  CreateCalculatedCommand,
+  OpenExplorerCommand,
+];
