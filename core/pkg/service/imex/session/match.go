@@ -42,7 +42,7 @@ type unitRecord struct {
 	// path is filePath, and for a record in a list also "#" and the name of the record.
 	path string
 	// content is what the record holds, without its name and folder.
-	content content
+	content fileContent
 	// origin is the dotted path of the record in its own tree. A plan moves the record
 	// to the folder that its folder became.
 	origin string
@@ -70,8 +70,8 @@ func newUnitRecord(unit unitFiles, rec fileRecord) (*unitRecord, error) {
 	return r, nil
 }
 
-// content is what two files of one record are compared by.
-type content struct {
+// fileContent is what two files of one record are compared by.
+type fileContent struct {
 	// fields is the canonical form of the file without its name and its units.
 	fields string
 	// beside is the text beside the file.
@@ -82,21 +82,21 @@ type content struct {
 
 // contentOf returns the content of a record of type t whose file holds text, with the
 // text beside the file.
-func contentOf(t resource.Type, text string, beside *string) (content, error) {
+func contentOf(t resource.Type, text string, beside *string) (fileContent, error) {
 	var fields map[string]jsontext.Value
 	if err := json.Unmarshal([]byte(text), &fields); err != nil {
-		return content{}, err
+		return fileContent{}, err
 	}
 	delete(fields, "name")
 	units, err := takeUnits(t, fields)
 	if err != nil {
-		return content{}, err
+		return fileContent{}, err
 	}
 	canonical, err := canonicalOf(fields)
 	if err != nil {
-		return content{}, err
+		return fileContent{}, err
 	}
-	c := content{fields: canonical, units: units}
+	c := fileContent{fields: canonical, units: units}
 	if beside != nil {
 		// The files of a copy can have the line breaks of Windows.
 		c.beside = strings.ReplaceAll(*beside, "\r\n", "\n")
@@ -170,7 +170,7 @@ func (r *unitRecord) same(other *unitRecord) bool {
 
 // same reports whether c and other hold the same. A channel that only one of them names
 // a unit for does not differ: an apply keeps the unit that it has.
-func (c content) same(other content) bool {
+func (c fileContent) same(other fileContent) bool {
 	for channel, unit := range c.units {
 		if text, ok := other.units[channel]; ok && text != unit {
 			return false
@@ -182,7 +182,7 @@ func (c content) same(other content) bool {
 
 // trait returns a text that is equal for contents that are equal apart from their
 // units.
-func (c content) trait() string { return c.fields + "\n" + c.beside }
+func (c fileContent) trait() string { return c.fields + "\n" + c.beside }
 
 // sameValue reports whether the canonical JSON values a and b are equal, except that
 // an item of a list can lack the key that the other one has.
