@@ -137,6 +137,7 @@ SecuredChannel struct {
     }
     server_trust       Trust = first_use {
         @doc value "is which server certificates the Driver trusts."
+        @go imex   omit
     }
 
     @doc value  "holds the settings of a signed or encrypted connection."
@@ -332,6 +333,7 @@ Server struct {
     @create
     @doc value     "is an OPC UA server that a rack's Driver connects to."
     @go entry      "opcua_server"
+    @go imex
     @go marshal
     @go migrate
     @resource type "opcua_server"

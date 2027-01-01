@@ -34,6 +34,8 @@ type unitLine struct {
 	impact.UnitLine
 	// match is nil for the line of a folder.
 	*match
+	// rule is what the line does to a retention rule, or nil for any other line.
+	rule *ruleChange
 	// id is the record that the apply wrote.
 	id resource.ID
 	// rack is the rack of a new record that needs one, or the zero ID.
@@ -46,16 +48,22 @@ func (l *unitLine) applies() bool {
 
 // checkPicks returns a validation error for each second pick for one path, and for each
 // pick for a path that no record and no folder of trees has.
-func (w *unitApply) checkPicks(trees ...[]*unitRecord) error {
+func (w *unitApply) checkPicks(trees ...unitRecords) error {
 	if len(w.request.Picks) == 0 {
 		return nil
 	}
 	known, picked := make(set.Set[string]), make(set.Set[string])
-	for _, recs := range trees {
-		for _, r := range recs {
+	for _, tree := range trees {
+		for _, r := range tree.records {
+			known.Add(r.path)
+			if r.rule != nil {
+				known.Add(r.rule.path)
+			}
+		}
+		for _, r := range tree.rules {
 			known.Add(r.path)
 		}
-		for _, f := range foldersOf(recs) {
+		for _, f := range foldersOf(tree.records) {
 			known.Add(f.dirs.Slice()...)
 		}
 	}
@@ -102,13 +110,22 @@ func (w *unitApply) pair(m *matcher) error {
 	return errors.Join(wrong...)
 }
 
-// plan makes a line for each change of m that is one.
-func (w *unitApply) plan(m *matcher) error {
-	var wrong []error
-	for _, c := range slices.Concat(m.matches, m.deleted()) {
+// plan makes a line for each change of m and of rules, the retention rules, that is
+// one.
+func (w *unitApply) plan(m *matcher, rules []*match) error {
+	var (
+		wrong []error
+		made  = make(map[*match]*unitLine)
+	)
+	for _, c := range slices.Concat(m.matches, m.deleted(), rules) {
 		l, ok := lineOf(c)
 		if !ok {
 			continue
+		}
+		made[c] = l
+		if of := made[c.of]; of != nil && of.core == nil {
+			// A new channel or project brings its retention rule.
+			l.Choice = of.Choice
 		}
 		if pick := w.picks[l.Path].Choice; pick != nil {
 			l.Choice = pick
@@ -125,7 +142,7 @@ func (w *unitApply) plan(m *matcher) error {
 			continue
 		}
 		if w.strict && l.Choice == nil {
-			wrong = append(wrong, noChoiceError(c))
+			wrong = append(wrong, noChoiceError(l))
 		}
 		if l.Path == projectFilename && l.Change == impact.UnitChangeCreate &&
 			!l.applies() {
@@ -147,6 +164,9 @@ func (w *unitApply) plan(m *matcher) error {
 // the Core hold the same, or neither holds the record.
 func lineOf(c *match) (l *unitLine, ok bool) {
 	t, b, s := c.target, c.base, c.core
+	if t == nil && (b == nil || s == nil) {
+		return nil, false
+	}
 	l = &unitLine{match: c}
 	l.Side, l.Choice = impact.UnitSideFiles, new(impact.UnitChoiceApply)
 	if s != nil {
@@ -186,15 +206,24 @@ func lineOf(c *match) (l *unitLine, ok bool) {
 	return l, true
 }
 
-// noChoiceError returns the validation error for the line of c, which needs a pick.
-func noChoiceError(c *match) error {
-	if c.target == nil {
-		return c.base.at(errors.Wrap(
+// noChoiceError returns the validation error for l, which needs a pick. l can be the
+// line of a folder only when it shortens the time that the Core keeps data.
+func noChoiceError(l *unitLine) error {
+	if l.Shortened > 0 {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"%s: the Core would keep recorded data for less time, so a person must "+
+				"pick it",
+			l.Path,
+		)
+	}
+	if l.target == nil {
+		return l.base.at(errors.Wrap(
 			validate.ErrValidation,
 			"holds recorded data, so a person must pick its delete",
 		))
 	}
-	return c.target.at(errors.Wrap(
+	return l.target.at(errors.Wrap(
 		validate.ErrValidation, "needs a rack, and more than one fits",
 	))
 }
@@ -365,7 +394,12 @@ func after(
 		if err != nil {
 			return nil, nil, err
 		}
-		text, err := encode(header.Envelope)
+		// The retention rule of the project has a line of its own.
+		env, err := projectFile(header.Envelope.Name)
+		if err != nil {
+			return nil, nil, err
+		}
+		text, err := encode(env)
 		return &text, nil, err
 	}
 	env, format, _, err := now.file(id)

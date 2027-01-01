@@ -690,6 +690,187 @@
       },
       "additionalProperties": false
     },
+    "can_bus.Adapter": {
+      "description": "Adapter is the CAN adapter that the Driver opens to reach a bus.",
+      "type": "object",
+      "properties": {
+        "backend": {
+          "enum": [
+            "socketcan",
+            "kvaser",
+            "gs_usb"
+          ]
+        }
+      },
+      "required": [
+        "backend"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "backend": {
+                "const": "socketcan"
+              }
+            },
+            "required": [
+              "backend"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/can_bus.Adapter.socketcan"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "backend": {
+                "const": "kvaser"
+              }
+            },
+            "required": [
+              "backend"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/can_bus.Adapter.kvaser"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "backend": {
+                "const": "gs_usb"
+              }
+            },
+            "required": [
+              "backend"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/can_bus.Adapter.gs_usb"
+          }
+        }
+      ]
+    },
+    "can_bus.Adapter.gs_usb": {
+      "description": "gs_usb reaches the bus through a USB adapter with candleLight firmware, such as the CANable 2, on Windows.",
+      "type": "object",
+      "properties": {
+        "backend": {
+          "const": "gs_usb"
+        },
+        "interface": {
+          "description": "interface is the number of the CAN interface on the adapter. The first interface is 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "serial": {
+          "description": "serial is the serial number that the adapter reports over USB.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "backend"
+      ],
+      "additionalProperties": false
+    },
+    "can_bus.Adapter.kvaser": {
+      "description": "kvaser reaches the bus through Kvaser's CANlib library on Windows.",
+      "type": "object",
+      "properties": {
+        "backend": {
+          "const": "kvaser"
+        },
+        "ean": {
+          "description": "ean is the product number of the adapter, as its label shows it, such as 73-30130-01424-4.",
+          "type": "string",
+          "pattern": "^[0-9]{2}-[0-9]{5}-[0-9]{5}-[0-9]$"
+        },
+        "interface": {
+          "description": "interface is the number of the CAN interface on the adapter. The first interface is 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "serial": {
+          "description": "serial is the serial number of the adapter. 0 when the adapter has none, as a virtual adapter. At most 2^53 - 1, so that TypeScript reads it exactly.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "backend"
+      ],
+      "additionalProperties": false
+    },
+    "can_bus.Adapter.socketcan": {
+      "description": "socketcan reaches the bus through a Linux SocketCAN network interface.",
+      "type": "object",
+      "properties": {
+        "backend": {
+          "const": "socketcan"
+        },
+        "interface": {
+          "description": "interface is the name of the network interface that the Driver opens, such as can0.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "backend"
+      ],
+      "additionalProperties": false
+    },
+    "can_bus.Bus": {
+      "description": "Bus is a CAN bus that a rack's Driver reaches through a CAN adapter.",
+      "type": "object",
+      "properties": {
+        "adapter": {
+          "$ref": "#/$defs/can_bus.Adapter",
+          "description": "adapter is the CAN adapter that the Driver opens to reach the bus."
+        },
+        "bitrate": {
+          "description": "bitrate is the nominal bitrate of the bus, in bits/s.",
+          "type": "integer",
+          "default": 500000,
+          "exclusiveMinimum": 0,
+          "maximum": 4294967295
+        },
+        "fd": {
+          "$ref": "#/$defs/can_bus.FD",
+          "description": "fd configures CAN FD. Absent when the bus carries only classic frames."
+        },
+        "listen_only": {
+          "description": "listen_only is true when the Driver never sends or acknowledges a frame on the bus. Only read tasks that send no requests can use the bus.",
+          "type": "boolean",
+          "default": false
+        },
+        "name": {
+          "description": "name is a human-readable name for the bus.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "can_bus.FD": {
+      "description": "FD configures the CAN FD data phase of a bus.",
+      "type": "object",
+      "properties": {
+        "data_bitrate": {
+          "description": "data_bitrate is the bitrate of the data phase of a CAN FD frame, in bits/s.",
+          "type": "integer",
+          "default": 2000000,
+          "exclusiveMinimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "additionalProperties": false
+    },
     "certificate.Certificate": {
       "description": "Certificate is a public certificate that a device uses to secure a connection, with the private key that proves it when there is one.",
       "type": "object",
@@ -1790,6 +1971,617 @@
       },
       "additionalProperties": false
     },
+    "ethercat_master.Master": {
+      "description": "Master is an EtherCAT master: one network interface and the bus behind it.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "name is a human-readable name for the master.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "ethercat_slave.OpModeChoice": {
+      "description": "OpModeChoice is the synchronization mode that the user chose for a slave.",
+      "type": "object",
+      "properties": {
+        "assign_activate": {
+          "description": "assign_activate is the AssignActivate of the mode, which shows that index is stale when the slave lists other modes.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "index": {
+          "description": "index is the index of the mode in the op_modes of the slave.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "sync0_cycle": {
+          "description": "sync0_cycle replaces the SYNC0 cycle of the mode when present.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "sync1_cycle": {
+          "description": "sync1_cycle replaces the SYNC1 cycle of the mode when present.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      },
+      "additionalProperties": false
+    },
+    "ethercat_slave.Slave": {
+      "description": "Slave is an EtherCAT slave: one module on the bus of a master.",
+      "type": "object",
+      "properties": {
+        "disabled": {
+          "description": "disabled is whether the Driver leaves the slave out of the tasks it runs.",
+          "type": "boolean",
+          "default": false
+        },
+        "identifier": {
+          "description": "identifier is the prefix of the slave's channel names. The slave is unconfigured while it is empty.",
+          "type": "string",
+          "default": ""
+        },
+        "name": {
+          "description": "name is a human-readable name for the slave.",
+          "type": "string",
+          "minLength": 1
+        },
+        "op_mode": {
+          "$ref": "#/$defs/ethercat_slave.OpModeChoice",
+          "description": "op_mode is the synchronization mode the Driver sets up. Absent lets the Driver pick it."
+        },
+        "startup_parameters": {
+          "description": "startup_parameters are the CoE objects the Driver writes to the slave in PRE-OP.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ethercat_slave.StartupParameter"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ethercat_slave.StartupParameter": {
+      "description": "StartupParameter is a CoE object that the Driver writes to a slave in PRE-OP, before the slave moves to SAFE-OP. Its data type sets the size of the write and the type of its value.",
+      "type": "object",
+      "properties": {
+        "data_type": {
+          "enum": [
+            "int8",
+            "int16",
+            "int32",
+            "int64",
+            "uint8",
+            "uint16",
+            "uint32",
+            "uint64",
+            "float32",
+            "float64"
+          ]
+        }
+      },
+      "required": [
+        "data_type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "data_type": {
+                "const": "int8"
+              }
+            },
+            "required": [
+              "data_type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/ethercat_slave.StartupParameter.int8"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "data_type": {
+                "const": "int16"
+              }
+            },
+            "required": [
+              "data_type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/ethercat_slave.StartupParameter.int16"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "data_type": {
+                "const": "int32"
+              }
+            },
+            "required": [
+              "data_type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/ethercat_slave.StartupParameter.int32"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "data_type": {
+                "const": "int64"
+              }
+            },
+            "required": [
+              "data_type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/ethercat_slave.StartupParameter.int64"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "data_type": {
+                "const": "uint8"
+              }
+            },
+            "required": [
+              "data_type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/ethercat_slave.StartupParameter.uint8"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "data_type": {
+                "const": "uint16"
+              }
+            },
+            "required": [
+              "data_type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/ethercat_slave.StartupParameter.uint16"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "data_type": {
+                "const": "uint32"
+              }
+            },
+            "required": [
+              "data_type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/ethercat_slave.StartupParameter.uint32"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "data_type": {
+                "const": "uint64"
+              }
+            },
+            "required": [
+              "data_type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/ethercat_slave.StartupParameter.uint64"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "data_type": {
+                "const": "float32"
+              }
+            },
+            "required": [
+              "data_type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/ethercat_slave.StartupParameter.float32"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "data_type": {
+                "const": "float64"
+              }
+            },
+            "required": [
+              "data_type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/ethercat_slave.StartupParameter.float64"
+          }
+        }
+      ]
+    },
+    "ethercat_slave.StartupParameter.float32": {
+      "description": "float32 writes a float32 value.",
+      "type": "object",
+      "properties": {
+        "data_type": {
+          "const": "float32"
+        },
+        "index": {
+          "description": "index is the CoE object dictionary index of the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "name": {
+          "description": "name is what the parameter sets, for display.",
+          "type": "string",
+          "default": ""
+        },
+        "sub_index": {
+          "description": "sub_index is the CoE object dictionary sub-index of the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "value": {
+          "description": "value is the value written to the object.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "data_type"
+      ],
+      "additionalProperties": false
+    },
+    "ethercat_slave.StartupParameter.float64": {
+      "description": "float64 writes a float64 value.",
+      "type": "object",
+      "properties": {
+        "data_type": {
+          "const": "float64"
+        },
+        "index": {
+          "description": "index is the CoE object dictionary index of the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "name": {
+          "description": "name is what the parameter sets, for display.",
+          "type": "string",
+          "default": ""
+        },
+        "sub_index": {
+          "description": "sub_index is the CoE object dictionary sub-index of the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "value": {
+          "description": "value is the value written to the object.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "data_type"
+      ],
+      "additionalProperties": false
+    },
+    "ethercat_slave.StartupParameter.int16": {
+      "description": "int16 writes a int16 value.",
+      "type": "object",
+      "properties": {
+        "data_type": {
+          "const": "int16"
+        },
+        "index": {
+          "description": "index is the CoE object dictionary index of the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "name": {
+          "description": "name is what the parameter sets, for display.",
+          "type": "string",
+          "default": ""
+        },
+        "sub_index": {
+          "description": "sub_index is the CoE object dictionary sub-index of the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "value": {
+          "description": "value is the value written to the object.",
+          "type": "integer",
+          "minimum": -32768,
+          "maximum": 32767
+        }
+      },
+      "required": [
+        "data_type"
+      ],
+      "additionalProperties": false
+    },
+    "ethercat_slave.StartupParameter.int32": {
+      "description": "int32 writes a int32 value.",
+      "type": "object",
+      "properties": {
+        "data_type": {
+          "const": "int32"
+        },
+        "index": {
+          "description": "index is the CoE object dictionary index of the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "name": {
+          "description": "name is what the parameter sets, for display.",
+          "type": "string",
+          "default": ""
+        },
+        "sub_index": {
+          "description": "sub_index is the CoE object dictionary sub-index of the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "value": {
+          "description": "value is the value written to the object.",
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        }
+      },
+      "required": [
+        "data_type"
+      ],
+      "additionalProperties": false
+    },
+    "ethercat_slave.StartupParameter.int64": {
+      "description": "int64 writes a int64 value.",
+      "type": "object",
+      "properties": {
+        "data_type": {
+          "const": "int64"
+        },
+        "index": {
+          "description": "index is the CoE object dictionary index of the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "name": {
+          "description": "name is what the parameter sets, for display.",
+          "type": "string",
+          "default": ""
+        },
+        "sub_index": {
+          "description": "sub_index is the CoE object dictionary sub-index of the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "value": {
+          "description": "value is the value written to the object.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "data_type"
+      ],
+      "additionalProperties": false
+    },
+    "ethercat_slave.StartupParameter.int8": {
+      "description": "int8 writes a int8 value.",
+      "type": "object",
+      "properties": {
+        "data_type": {
+          "const": "int8"
+        },
+        "index": {
+          "description": "index is the CoE object dictionary index of the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "name": {
+          "description": "name is what the parameter sets, for display.",
+          "type": "string",
+          "default": ""
+        },
+        "sub_index": {
+          "description": "sub_index is the CoE object dictionary sub-index of the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "value": {
+          "description": "value is the value written to the object.",
+          "type": "integer",
+          "minimum": -128,
+          "maximum": 127
+        }
+      },
+      "required": [
+        "data_type"
+      ],
+      "additionalProperties": false
+    },
+    "ethercat_slave.StartupParameter.uint16": {
+      "description": "uint16 writes a uint16 value.",
+      "type": "object",
+      "properties": {
+        "data_type": {
+          "const": "uint16"
+        },
+        "index": {
+          "description": "index is the CoE object dictionary index of the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "name": {
+          "description": "name is what the parameter sets, for display.",
+          "type": "string",
+          "default": ""
+        },
+        "sub_index": {
+          "description": "sub_index is the CoE object dictionary sub-index of the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "value": {
+          "description": "value is the value written to the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      },
+      "required": [
+        "data_type"
+      ],
+      "additionalProperties": false
+    },
+    "ethercat_slave.StartupParameter.uint32": {
+      "description": "uint32 writes a uint32 value.",
+      "type": "object",
+      "properties": {
+        "data_type": {
+          "const": "uint32"
+        },
+        "index": {
+          "description": "index is the CoE object dictionary index of the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "name": {
+          "description": "name is what the parameter sets, for display.",
+          "type": "string",
+          "default": ""
+        },
+        "sub_index": {
+          "description": "sub_index is the CoE object dictionary sub-index of the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "value": {
+          "description": "value is the value written to the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "required": [
+        "data_type"
+      ],
+      "additionalProperties": false
+    },
+    "ethercat_slave.StartupParameter.uint64": {
+      "description": "uint64 writes a uint64 value.",
+      "type": "object",
+      "properties": {
+        "data_type": {
+          "const": "uint64"
+        },
+        "index": {
+          "description": "index is the CoE object dictionary index of the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "name": {
+          "description": "name is what the parameter sets, for display.",
+          "type": "string",
+          "default": ""
+        },
+        "sub_index": {
+          "description": "sub_index is the CoE object dictionary sub-index of the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "value": {
+          "description": "value is the value written to the object.",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "data_type"
+      ],
+      "additionalProperties": false
+    },
+    "ethercat_slave.StartupParameter.uint8": {
+      "description": "uint8 writes a uint8 value.",
+      "type": "object",
+      "properties": {
+        "data_type": {
+          "const": "uint8"
+        },
+        "index": {
+          "description": "index is the CoE object dictionary index of the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "name": {
+          "description": "name is what the parameter sets, for display.",
+          "type": "string",
+          "default": ""
+        },
+        "sub_index": {
+          "description": "sub_index is the CoE object dictionary sub-index of the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "value": {
+          "description": "value is the value written to the object.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      },
+      "required": [
+        "data_type"
+      ],
+      "additionalProperties": false
+    },
     "file.BrowserConfig": {
       "description": "BrowserConfig configures the file browser task, which carries no settings.",
       "type": "object",
@@ -1872,6 +2664,26 @@
       },
       "additionalProperties": false
     },
+    "http.Header": {
+      "description": "Header is a single HTTP header sent with a request.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "name is the header name.",
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "description": "value is the header value.",
+          "type": "string",
+          "default": ""
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
     "http.Method": {
       "description": "Method is the HTTP method used when requesting an endpoint.",
       "type": "string",
@@ -1885,6 +2697,26 @@
         "OPTIONS",
         "QUERY"
       ]
+    },
+    "http.QueryParam": {
+      "description": "QueryParam is a single URL query parameter sent with a request.",
+      "type": "object",
+      "properties": {
+        "parameter": {
+          "description": "parameter is the parameter name.",
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "description": "value is the parameter value.",
+          "type": "string",
+          "default": ""
+        }
+      },
+      "required": [
+        "parameter"
+      ],
+      "additionalProperties": false
     },
     "http.ReadConfig": {
       "description": "ReadConfig configures an HTTP read task, which polls one or more endpoints on an HTTP server device and writes extracted JSON values to Synnax channels.",
@@ -2020,6 +2852,451 @@
         "message": {
           "$ref": "#/$defs/icd.WriteMessage",
           "description": "message is the message of the ICD that the task sends as the request, with the values of its parameters and fields. A command on any bound channel sends one request."
+        }
+      },
+      "additionalProperties": false
+    },
+    "http_auth.Auth": {
+      "description": "Auth holds the credentials that the Driver sends with each request.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "none",
+            "bearer",
+            "basic",
+            "api_key_header",
+            "api_key_query_param"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "none"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/http_auth.Auth.none"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "bearer"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/http_auth.Auth.bearer"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "basic"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/http_auth.Auth.basic"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "api_key_header"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/http_auth.Auth.api_key_header"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "api_key_query_param"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/http_auth.Auth.api_key_query_param"
+          }
+        }
+      ]
+    },
+    "http_auth.Auth.api_key_header": {
+      "description": "api_key_header sends an API key in a request header.",
+      "type": "object",
+      "properties": {
+        "header": {
+          "description": "header is the name of the header that carries the key.",
+          "type": "string",
+          "minLength": 1
+        },
+        "key": {
+          "description": "key is the secret that holds the API key.",
+          "type": "string"
+        },
+        "type": {
+          "const": "api_key_header"
+        }
+      },
+      "required": [
+        "type",
+        "header"
+      ],
+      "additionalProperties": false
+    },
+    "http_auth.Auth.api_key_query_param": {
+      "description": "api_key_query_param sends an API key in a URL query parameter.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "key is the secret that holds the API key.",
+          "type": "string"
+        },
+        "parameter": {
+          "description": "parameter is the name of the URL query parameter that carries the key.",
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "const": "api_key_query_param"
+        }
+      },
+      "required": [
+        "type",
+        "parameter"
+      ],
+      "additionalProperties": false
+    },
+    "http_auth.Auth.basic": {
+      "description": "basic sends a user name and password with HTTP basic authentication.",
+      "type": "object",
+      "properties": {
+        "password": {
+          "description": "password is the secret that holds the password. Absent for no password.",
+          "type": "string"
+        },
+        "type": {
+          "const": "basic"
+        },
+        "username": {
+          "description": "username is the user name to authenticate with.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "type",
+        "username"
+      ],
+      "additionalProperties": false
+    },
+    "http_auth.Auth.bearer": {
+      "description": "bearer sends a bearer token in the Authorization header.",
+      "type": "object",
+      "properties": {
+        "token": {
+          "description": "token is the secret that holds the bearer token.",
+          "type": "string"
+        },
+        "type": {
+          "const": "bearer"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "http_auth.Auth.none": {
+      "description": "none sends no credentials.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "none"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "http_server.HealthCheck": {
+      "description": "HealthCheck is the request that the Driver sends to check that a server answers.",
+      "type": "object",
+      "properties": {
+        "body": {
+          "description": "body is the body sent with the request. Empty sends no body.",
+          "type": "string",
+          "default": ""
+        },
+        "headers": {
+          "description": "headers are the headers sent with the request.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/http.Header"
+          }
+        },
+        "method": {
+          "$ref": "#/$defs/http.Method",
+          "description": "method is the method of the health check request.",
+          "default": "GET"
+        },
+        "path": {
+          "description": "path is the path appended to the base URL. Empty requests the base URL.",
+          "type": "string",
+          "default": ""
+        },
+        "query_params": {
+          "description": "query_params are the query parameters sent with the request.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/http.QueryParam"
+          }
+        },
+        "response": {
+          "$ref": "#/$defs/http_server.Response",
+          "description": "response is the value that the response must hold. Absent accepts any successful response."
+        }
+      },
+      "additionalProperties": false
+    },
+    "http_server.Response": {
+      "description": "Response is the value that a health check expects at a point in the response.",
+      "type": "object",
+      "properties": {
+        "expected_value_type": {
+          "enum": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "expected_value_type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "expected_value_type": {
+                "const": "string"
+              }
+            },
+            "required": [
+              "expected_value_type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/http_server.Response.string"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "expected_value_type": {
+                "const": "number"
+              }
+            },
+            "required": [
+              "expected_value_type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/http_server.Response.number"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "expected_value_type": {
+                "const": "boolean"
+              }
+            },
+            "required": [
+              "expected_value_type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/http_server.Response.boolean"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "expected_value_type": {
+                "const": "null"
+              }
+            },
+            "required": [
+              "expected_value_type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/http_server.Response.null"
+          }
+        }
+      ]
+    },
+    "http_server.Response.boolean": {
+      "description": "boolean expects a boolean.",
+      "type": "object",
+      "properties": {
+        "expected_value": {
+          "description": "expected_value is the boolean that the value must equal.",
+          "type": "boolean"
+        },
+        "expected_value_type": {
+          "const": "boolean"
+        },
+        "pointer": {
+          "description": "pointer is the JSON Pointer to the value in the response body.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_value_type"
+      ],
+      "additionalProperties": false
+    },
+    "http_server.Response.null": {
+      "description": "null expects null.",
+      "type": "object",
+      "properties": {
+        "expected_value_type": {
+          "const": "null"
+        },
+        "pointer": {
+          "description": "pointer is the JSON Pointer to the value in the response body.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_value_type"
+      ],
+      "additionalProperties": false
+    },
+    "http_server.Response.number": {
+      "description": "number expects a number.",
+      "type": "object",
+      "properties": {
+        "expected_value": {
+          "description": "expected_value is the number that the value must equal.",
+          "type": "number"
+        },
+        "expected_value_type": {
+          "const": "number"
+        },
+        "pointer": {
+          "description": "pointer is the JSON Pointer to the value in the response body.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_value_type"
+      ],
+      "additionalProperties": false
+    },
+    "http_server.Response.string": {
+      "description": "string expects a string.",
+      "type": "object",
+      "properties": {
+        "expected_value": {
+          "description": "expected_value is the string that the value must equal.",
+          "type": "string"
+        },
+        "expected_value_type": {
+          "const": "string"
+        },
+        "pointer": {
+          "description": "pointer is the JSON Pointer to the value in the response body.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_value_type"
+      ],
+      "additionalProperties": false
+    },
+    "http_server.Server": {
+      "description": "Server is an HTTP server that a rack's Driver connects to.",
+      "type": "object",
+      "properties": {
+        "address": {
+          "$ref": "#/$defs/net.Address",
+          "description": "address is the address of the server. An absent port takes 443 over TLS and 80 in plain text."
+        },
+        "auth": {
+          "$ref": "#/$defs/http_auth.Auth",
+          "description": "auth holds the credentials that the Driver sends with each request."
+        },
+        "base_path": {
+          "description": "base_path is the path that prefixes the path of every request.",
+          "type": "string",
+          "default": ""
+        },
+        "health_check": {
+          "$ref": "#/$defs/http_server.HealthCheck",
+          "description": "health_check is the request that the Driver checks the server with."
+        },
+        "max_concurrent_requests": {
+          "description": "max_concurrent_requests is the largest number of requests in flight to the server.",
+          "type": "integer",
+          "default": 6,
+          "minimum": 1,
+          "maximum": 64
+        },
+        "name": {
+          "description": "name is a human-readable name for the server.",
+          "type": "string",
+          "minLength": 1
+        },
+        "timeout": {
+          "description": "timeout is the timeout of each request.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "default": 1000000000,
+          "minimum": 10000000,
+          "maximum": 3600000000000
+        },
+        "transport": {
+          "$ref": "#/$defs/tls.Transport",
+          "description": "transport is how the Driver connects to the server: in plain text or over TLS."
         }
       },
       "additionalProperties": false
@@ -5259,6 +6536,279 @@
       },
       "additionalProperties": false
     },
+    "kafka_cluster.Auth": {
+      "description": "Auth selects the SASL mechanism and the credentials it carries.",
+      "type": "object",
+      "properties": {
+        "mechanism": {
+          "enum": [
+            "none",
+            "plain",
+            "scram_sha_256",
+            "scram_sha_512"
+          ]
+        }
+      },
+      "required": [
+        "mechanism"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mechanism": {
+                "const": "none"
+              }
+            },
+            "required": [
+              "mechanism"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/kafka_cluster.Auth.none"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mechanism": {
+                "const": "plain"
+              }
+            },
+            "required": [
+              "mechanism"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/kafka_cluster.Auth.plain"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mechanism": {
+                "const": "scram_sha_256"
+              }
+            },
+            "required": [
+              "mechanism"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/kafka_cluster.Auth.scram_sha_256"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mechanism": {
+                "const": "scram_sha_512"
+              }
+            },
+            "required": [
+              "mechanism"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/kafka_cluster.Auth.scram_sha_512"
+          }
+        }
+      ]
+    },
+    "kafka_cluster.Auth.none": {
+      "description": "none authenticates with no credentials.",
+      "type": "object",
+      "properties": {
+        "mechanism": {
+          "const": "none"
+        }
+      },
+      "required": [
+        "mechanism"
+      ],
+      "additionalProperties": false
+    },
+    "kafka_cluster.Auth.plain": {
+      "description": "plain authenticates with the SASL PLAIN mechanism.",
+      "type": "object",
+      "properties": {
+        "mechanism": {
+          "const": "plain"
+        },
+        "password": {
+          "description": "password is the secret that holds the password.",
+          "type": "string"
+        },
+        "username": {
+          "description": "username is the user name to authenticate with.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "mechanism",
+        "username"
+      ],
+      "additionalProperties": false
+    },
+    "kafka_cluster.Auth.scram_sha_256": {
+      "description": "scram_sha_256 authenticates with the SASL SCRAM-SHA-256 mechanism.",
+      "type": "object",
+      "properties": {
+        "mechanism": {
+          "const": "scram_sha_256"
+        },
+        "password": {
+          "description": "password is the secret that holds the password.",
+          "type": "string"
+        },
+        "username": {
+          "description": "username is the user name to authenticate with.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "mechanism",
+        "username"
+      ],
+      "additionalProperties": false
+    },
+    "kafka_cluster.Auth.scram_sha_512": {
+      "description": "scram_sha_512 authenticates with the SASL SCRAM-SHA-512 mechanism.",
+      "type": "object",
+      "properties": {
+        "mechanism": {
+          "const": "scram_sha_512"
+        },
+        "password": {
+          "description": "password is the secret that holds the password.",
+          "type": "string"
+        },
+        "username": {
+          "description": "username is the user name to authenticate with.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "mechanism",
+        "username"
+      ],
+      "additionalProperties": false
+    },
+    "kafka_cluster.Cluster": {
+      "description": "Cluster is a Kafka cluster that a rack connects to.",
+      "type": "object",
+      "properties": {
+        "auth": {
+          "$ref": "#/$defs/kafka_cluster.Auth",
+          "description": "auth is the authentication that the brokers require."
+        },
+        "brokers": {
+          "description": "brokers are the bootstrap brokers of the cluster. A cluster has at least one, and a broker with no port takes 9092.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/net.Address"
+          },
+          "minItems": 1
+        },
+        "name": {
+          "description": "name is a human-readable name for the cluster.",
+          "type": "string",
+          "minLength": 1
+        },
+        "transport": {
+          "$ref": "#/$defs/kafka_cluster.Transport",
+          "description": "transport is the transport that the Core connects to the brokers over."
+        }
+      },
+      "required": [
+        "brokers"
+      ],
+      "additionalProperties": false
+    },
+    "kafka_cluster.Transport": {
+      "description": "Transport is the transport that the Core connects to the brokers of a cluster over.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "plaintext",
+            "tls"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "plaintext"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/kafka_cluster.Transport.plaintext"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "tls"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/kafka_cluster.Transport.tls"
+          }
+        }
+      ]
+    },
+    "kafka_cluster.Transport.plaintext": {
+      "description": "plaintext connects over plain TCP.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "plaintext"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "kafka_cluster.Transport.tls": {
+      "description": "tls connects over TLS.",
+      "type": "object",
+      "properties": {
+        "client_certificate": {
+          "description": "client_certificate is the certificate and private key that the client presents to the server. Absent presents no certificate.",
+          "type": "string"
+        },
+        "server_trust": {
+          "$ref": "#/$defs/tls.ServerTrust",
+          "description": "server_trust is which server certificates the client trusts."
+        },
+        "type": {
+          "const": "tls"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
     "label.Label": {
       "description": "Label is a tagging and categorization entity with a name and associated color. Labels can be attached to resources like ranges for organization and filtering.",
       "type": "object",
@@ -5787,6 +7337,23 @@
           "default": 10,
           "exclusiveMinimum": 0,
           "maximum": 1000000000
+        }
+      },
+      "additionalProperties": false
+    },
+    "labjack_device.Device": {
+      "description": "Device is a LabJack T-series device.",
+      "type": "object",
+      "properties": {
+        "identifier": {
+          "description": "identifier is the prefix of the device's channel names. The device is unconfigured while it is empty.",
+          "type": "string",
+          "default": ""
+        },
+        "name": {
+          "description": "name is a human-readable name for the device.",
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false
@@ -6570,6 +8137,28 @@
         "device": {
           "description": "device is the key of the Logix controller the task writes to, if any.",
           "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "logix_controller.Controller": {
+      "description": "Controller is an Allen-Bradley ControlLogix or CompactLogix controller that a rack's Driver connects to over EtherNet/IP.",
+      "type": "object",
+      "properties": {
+        "address": {
+          "$ref": "#/$defs/net.Address",
+          "description": "address is the address of the controller, or of the Ethernet module in its chassis. An absent port takes 44818."
+        },
+        "name": {
+          "description": "name is a human-readable name for the controller.",
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "description": "path is the CIP path from the address to the controller, as pairs of a port and an address. 1,0 is the backplane and slot 0.",
+          "type": "string",
+          "default": "1,0",
+          "pattern": "^[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?(,[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?)*$"
         }
       },
       "additionalProperties": false
@@ -7411,6 +9000,294 @@
       },
       "additionalProperties": false
     },
+    "modbus_server.BaudRate": {
+      "description": "BaudRate is a serial line rate that the Driver sets on every platform.",
+      "type": "integer",
+      "enum": [
+        1200,
+        2400,
+        4800,
+        9600,
+        19200,
+        38400,
+        57600,
+        115200,
+        230400
+      ]
+    },
+    "modbus_server.Connection": {
+      "description": "Connection holds the settings that the Driver connects to a server with.",
+      "type": "object",
+      "properties": {
+        "transport": {
+          "enum": [
+            "tcp",
+            "rtu"
+          ]
+        }
+      },
+      "required": [
+        "transport"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "transport": {
+                "const": "tcp"
+              }
+            },
+            "required": [
+              "transport"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/modbus_server.Connection.tcp"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "transport": {
+                "const": "rtu"
+              }
+            },
+            "required": [
+              "transport"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/modbus_server.Connection.rtu"
+          }
+        }
+      ]
+    },
+    "modbus_server.Connection.rtu": {
+      "description": "rtu connects to a unit on a serial line over Modbus RTU.",
+      "type": "object",
+      "properties": {
+        "baud_rate": {
+          "$ref": "#/$defs/modbus_server.BaudRate",
+          "description": "baud_rate is the baud rate of the line.",
+          "default": 19200
+        },
+        "bytes_swapped": {
+          "description": "bytes_swapped is true when the bytes of each 16-bit register are swapped.",
+          "type": "boolean",
+          "default": false
+        },
+        "parity": {
+          "$ref": "#/$defs/modbus_server.Parity",
+          "description": "parity is the parity of the line.",
+          "default": "even"
+        },
+        "retries": {
+          "description": "retries is the number of immediate retries after a temporary error.",
+          "type": "integer",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 10
+        },
+        "serial_port": {
+          "description": "serial_port is the serial port of the line, such as /dev/ttyUSB0 or COM3.",
+          "type": "string",
+          "minLength": 1
+        },
+        "stop_bits": {
+          "$ref": "#/$defs/modbus_server.StopBits",
+          "description": "stop_bits is the number of stop bits of the line. Modbus asks for two with no parity, but many devices use one, so no rule ties it to parity.",
+          "default": 1
+        },
+        "timeout": {
+          "description": "timeout is the connect and response timeout.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "default": 1000000000,
+          "minimum": 1000000,
+          "maximum": 60000000000
+        },
+        "transport": {
+          "const": "rtu"
+        },
+        "unit_id": {
+          "description": "unit_id is the unit that requests address.",
+          "type": "integer",
+          "default": 1,
+          "minimum": 1,
+          "maximum": 247
+        },
+        "words_swapped": {
+          "description": "words_swapped is true when the low word of a multi-register value comes last.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "transport",
+        "serial_port"
+      ],
+      "additionalProperties": false
+    },
+    "modbus_server.Connection.tcp": {
+      "description": "tcp connects to a server over Modbus TCP.",
+      "type": "object",
+      "properties": {
+        "address": {
+          "$ref": "#/$defs/net.Address",
+          "description": "address is the address of the server. Absent port takes 502."
+        },
+        "bytes_swapped": {
+          "description": "bytes_swapped is true when the bytes of each 16-bit register are swapped.",
+          "type": "boolean",
+          "default": false
+        },
+        "retries": {
+          "description": "retries is the number of immediate retries after a temporary error.",
+          "type": "integer",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 10
+        },
+        "timeout": {
+          "description": "timeout is the connect and response timeout.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "default": 1000000000,
+          "minimum": 1000000,
+          "maximum": 60000000000
+        },
+        "transport": {
+          "const": "tcp"
+        },
+        "unit_id": {
+          "description": "unit_id is the unit that requests address.",
+          "type": "integer",
+          "default": 255,
+          "minimum": 0,
+          "maximum": 255
+        },
+        "words_swapped": {
+          "description": "words_swapped is true when the low word of a multi-register value comes last.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "transport"
+      ],
+      "additionalProperties": false
+    },
+    "modbus_server.Parity": {
+      "description": "Parity is the parity of a serial line.",
+      "type": "string",
+      "enum": [
+        "none",
+        "even",
+        "odd"
+      ]
+    },
+    "modbus_server.RequestPolicy": {
+      "description": "RequestPolicy limits and paces the requests that the Driver sends to a server.",
+      "type": "object",
+      "properties": {
+        "delay": {
+          "description": "delay is the wait between two requests.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "default": 0,
+          "minimum": 0,
+          "maximum": 5000000000
+        },
+        "mask_write_supported": {
+          "description": "mask_write_supported is true when bit writes use function code 22.",
+          "type": "boolean",
+          "default": false
+        },
+        "max_gap": {
+          "description": "max_gap is the most unbound addresses between two values that one read spans. A read still requests at most max_read_registers or max_read_bits.",
+          "type": "integer",
+          "default": 125,
+          "minimum": 0,
+          "maximum": 125
+        },
+        "max_read_bits": {
+          "description": "max_read_bits is the most coils or discrete inputs that one read requests.",
+          "type": "integer",
+          "default": 2000,
+          "minimum": 1,
+          "maximum": 2000
+        },
+        "max_read_registers": {
+          "description": "max_read_registers is the most registers that one read requests.",
+          "type": "integer",
+          "default": 125,
+          "minimum": 1,
+          "maximum": 125
+        },
+        "max_write_bits": {
+          "description": "max_write_bits is the most coils that one write sets.",
+          "type": "integer",
+          "default": 1968,
+          "minimum": 1,
+          "maximum": 1968
+        },
+        "max_write_registers": {
+          "description": "max_write_registers is the most registers that one write sets.",
+          "type": "integer",
+          "default": 123,
+          "minimum": 1,
+          "maximum": 123
+        },
+        "write_function": {
+          "$ref": "#/$defs/modbus_server.WriteFunction",
+          "description": "write_function selects the function codes that write tasks use.",
+          "default": "multiple"
+        }
+      },
+      "additionalProperties": false
+    },
+    "modbus_server.Server": {
+      "description": "Server is a Modbus server that a rack's Driver connects to.",
+      "type": "object",
+      "properties": {
+        "connection": {
+          "$ref": "#/$defs/modbus_server.Connection",
+          "description": "connection holds the settings that the Driver connects with."
+        },
+        "name": {
+          "description": "name is a human-readable name for the server.",
+          "type": "string",
+          "minLength": 1
+        },
+        "request_policy": {
+          "$ref": "#/$defs/modbus_server.RequestPolicy",
+          "description": "request_policy limits and paces the requests that the Driver sends."
+        }
+      },
+      "additionalProperties": false
+    },
+    "modbus_server.StopBits": {
+      "description": "StopBits is the number of stop bits of a serial line.",
+      "type": "integer",
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "modbus_server.WriteFunction": {
+      "description": "WriteFunction selects the function codes that write tasks use.",
+      "type": "string",
+      "enum": [
+        "multiple",
+        "single"
+      ]
+    },
     "mqtt.EdgeCommand": {
       "description": "EdgeCommand is how an edge tag takes values written to it.",
       "type": "object",
@@ -8118,6 +9995,294 @@
       },
       "required": [
         "type"
+      ],
+      "additionalProperties": false
+    },
+    "mqtt_broker.Auth": {
+      "description": "Auth holds the credentials that the Core connects to a broker with.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "none",
+            "username"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "none"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/mqtt_broker.Auth.none"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "username"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/mqtt_broker.Auth.username"
+          }
+        }
+      ]
+    },
+    "mqtt_broker.Auth.none": {
+      "description": "none sends no credentials.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "none"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "mqtt_broker.Auth.username": {
+      "description": "username sends a user name and an optional password.",
+      "type": "object",
+      "properties": {
+        "password": {
+          "description": "password is the secret that holds the password. Absent sends no password.",
+          "type": "string"
+        },
+        "type": {
+          "const": "username"
+        },
+        "username": {
+          "description": "username is the user name to authenticate with.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "type",
+        "username"
+      ],
+      "additionalProperties": false
+    },
+    "mqtt_broker.Broker": {
+      "description": "Broker is an MQTT broker that a rack connects to.",
+      "type": "object",
+      "properties": {
+        "address": {
+          "$ref": "#/$defs/net.Address",
+          "description": "address is the address of the broker. An address with no port takes 1883, or 8883 when the transport is TLS."
+        },
+        "auth": {
+          "$ref": "#/$defs/mqtt_broker.Auth",
+          "description": "auth holds the credentials that the Core connects to the broker with."
+        },
+        "client_id": {
+          "description": "client_id is the MQTT client ID. Absent derives one from the key of the broker. A broker only has to accept IDs of 1 to 23 bytes.",
+          "type": "string",
+          "minLength": 1
+        },
+        "keep_alive": {
+          "description": "keep_alive is the keep alive interval, in whole seconds.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "default": 30000000000,
+          "minimum": 1000000000,
+          "maximum": 65535000000000
+        },
+        "name": {
+          "description": "name is a human-readable name for the broker.",
+          "type": "string",
+          "minLength": 1
+        },
+        "sparkplug": {
+          "$ref": "#/$defs/mqtt_broker.Sparkplug",
+          "description": "sparkplug configures how the Core takes part in a Sparkplug B system."
+        },
+        "transport": {
+          "$ref": "#/$defs/tls.Transport",
+          "description": "transport is the transport that the Core connects to the broker over."
+        }
+      },
+      "additionalProperties": false
+    },
+    "mqtt_broker.Sparkplug": {
+      "description": "Sparkplug configures how the Core takes part in a Sparkplug B system.",
+      "type": "object",
+      "properties": {
+        "groups": {
+          "description": "groups are the Sparkplug group IDs that a browse lists. Empty lists all.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "mode": {
+          "$ref": "#/$defs/mqtt_broker.SparkplugMode",
+          "description": "mode is the role that the Core takes in the Sparkplug B system."
+        }
+      },
+      "additionalProperties": false
+    },
+    "mqtt_broker.SparkplugMode": {
+      "description": "SparkplugMode is the role that the Core takes in a Sparkplug B system.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "passive",
+            "primary"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "passive"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/mqtt_broker.SparkplugMode.passive"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "primary"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/mqtt_broker.SparkplugMode.primary"
+          }
+        }
+      ]
+    },
+    "mqtt_broker.SparkplugMode.passive": {
+      "description": "passive subscribes to Sparkplug B topics as an observer.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "passive"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "mqtt_broker.SparkplugMode.primary": {
+      "description": "primary publishes the state of a primary host application.",
+      "type": "object",
+      "properties": {
+        "host_id": {
+          "description": "host_id is the ID that the Core publishes its host application state as.",
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "const": "primary"
+        }
+      },
+      "required": [
+        "type",
+        "host_id"
+      ],
+      "additionalProperties": false
+    },
+    "net.Address": {
+      "description": "Address is a host and an optional TCP port that a client connects to.",
+      "type": "object",
+      "properties": {
+        "host": {
+          "description": "host is the hostname or IP address.",
+          "type": "string",
+          "pattern": "^((?:(((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|(([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:){1,7}:|([0-9A-Fa-f]{1,4}:){1,6}:[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:){1,5}(:[0-9A-Fa-f]{1,4}){1,2}|([0-9A-Fa-f]{1,4}:){1,4}(:[0-9A-Fa-f]{1,4}){1,3}|([0-9A-Fa-f]{1,4}:){1,3}(:[0-9A-Fa-f]{1,4}){1,4}|([0-9A-Fa-f]{1,4}:){1,2}(:[0-9A-Fa-f]{1,4}){1,5}|[0-9A-Fa-f]{1,4}:(:[0-9A-Fa-f]{1,4}){1,6}|:((:[0-9A-Fa-f]{1,4}){1,7}|:)|([0-9A-Fa-f]{1,4}:){6}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|::([0-9A-Fa-f]{1,4}:){0,5}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|([0-9A-Fa-f]{1,4}:){1}:([0-9A-Fa-f]{1,4}:){0,4}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|([0-9A-Fa-f]{1,4}:){2}:([0-9A-Fa-f]{1,4}:){0,3}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|([0-9A-Fa-f]{1,4}:){3}:([0-9A-Fa-f]{1,4}:){0,2}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|([0-9A-Fa-f]{1,4}:){4}:([0-9A-Fa-f]{1,4}:){0,1}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|([0-9A-Fa-f]{1,4}:){5}:([0-9A-Fa-f]{1,4}:){0,0}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]))(%[0-9A-Za-z_.~-]+)?))|([A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?[.])*([A-Za-z_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?|[0-9]{1,62}([A-Za-z_]|-+[A-Za-z0-9_])([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?)[.]?)$",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "port": {
+          "description": "port is the TCP port. Absent takes the default port of the owner.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      },
+      "required": [
+        "host"
+      ],
+      "additionalProperties": false
+    },
+    "net.BindAddress": {
+      "description": "BindAddress is the local IP address and port that a socket binds.",
+      "type": "object",
+      "properties": {
+        "host": {
+          "description": "host is the IP address of the local interface to bind. Absent binds every interface.",
+          "type": "string",
+          "pattern": "^(((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|(([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:){1,7}:|([0-9A-Fa-f]{1,4}:){1,6}:[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:){1,5}(:[0-9A-Fa-f]{1,4}){1,2}|([0-9A-Fa-f]{1,4}:){1,4}(:[0-9A-Fa-f]{1,4}){1,3}|([0-9A-Fa-f]{1,4}:){1,3}(:[0-9A-Fa-f]{1,4}){1,4}|([0-9A-Fa-f]{1,4}:){1,2}(:[0-9A-Fa-f]{1,4}){1,5}|[0-9A-Fa-f]{1,4}:(:[0-9A-Fa-f]{1,4}){1,6}|:((:[0-9A-Fa-f]{1,4}){1,7}|:)|([0-9A-Fa-f]{1,4}:){6}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|::([0-9A-Fa-f]{1,4}:){0,5}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|([0-9A-Fa-f]{1,4}:){1}:([0-9A-Fa-f]{1,4}:){0,4}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|([0-9A-Fa-f]{1,4}:){2}:([0-9A-Fa-f]{1,4}:){0,3}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|([0-9A-Fa-f]{1,4}:){3}:([0-9A-Fa-f]{1,4}:){0,2}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|([0-9A-Fa-f]{1,4}:){4}:([0-9A-Fa-f]{1,4}:){0,1}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|([0-9A-Fa-f]{1,4}:){5}:([0-9A-Fa-f]{1,4}:){0,0}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]))(%[0-9A-Za-z_.~-]+)?)$"
+        },
+        "port": {
+          "description": "port is the local port to bind. Absent lets the operating system pick one.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      },
+      "additionalProperties": false
+    },
+    "net.Endpoint": {
+      "description": "Endpoint is a host and a port that a client connects to, for a protocol with no default port.",
+      "type": "object",
+      "properties": {
+        "host": {
+          "description": "host is the hostname or IP address.",
+          "type": "string",
+          "pattern": "^((?:(((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|(([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:){1,7}:|([0-9A-Fa-f]{1,4}:){1,6}:[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:){1,5}(:[0-9A-Fa-f]{1,4}){1,2}|([0-9A-Fa-f]{1,4}:){1,4}(:[0-9A-Fa-f]{1,4}){1,3}|([0-9A-Fa-f]{1,4}:){1,3}(:[0-9A-Fa-f]{1,4}){1,4}|([0-9A-Fa-f]{1,4}:){1,2}(:[0-9A-Fa-f]{1,4}){1,5}|[0-9A-Fa-f]{1,4}:(:[0-9A-Fa-f]{1,4}){1,6}|:((:[0-9A-Fa-f]{1,4}){1,7}|:)|([0-9A-Fa-f]{1,4}:){6}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|::([0-9A-Fa-f]{1,4}:){0,5}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|([0-9A-Fa-f]{1,4}:){1}:([0-9A-Fa-f]{1,4}:){0,4}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|([0-9A-Fa-f]{1,4}:){2}:([0-9A-Fa-f]{1,4}:){0,3}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|([0-9A-Fa-f]{1,4}:){3}:([0-9A-Fa-f]{1,4}:){0,2}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|([0-9A-Fa-f]{1,4}:){4}:([0-9A-Fa-f]{1,4}:){0,1}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|([0-9A-Fa-f]{1,4}:){5}:([0-9A-Fa-f]{1,4}:){0,0}((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]))(%[0-9A-Za-z_.~-]+)?))|([A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?[.])*([A-Za-z_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?|[0-9]{1,62}([A-Za-z_]|-+[A-Za-z0-9_])([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?)[.]?)$",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "port": {
+          "description": "port is the TCP or UDP port.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      },
+      "required": [
+        "host"
       ],
       "additionalProperties": false
     },
@@ -12170,6 +14335,34 @@
         "ALowBLow"
       ]
     },
+    "ni_chassis.Chassis": {
+      "description": "Chassis is an NI chassis that holds device modules.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "name is a human-readable name for the chassis.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "ni_device.Device": {
+      "description": "Device is an NI module in a chassis, or a standalone USB or PCIe device.",
+      "type": "object",
+      "properties": {
+        "identifier": {
+          "description": "identifier is the prefix of the device's channel names. Absent while the device is unconfigured.",
+          "type": "string"
+        },
+        "name": {
+          "description": "name is a human-readable name for the device.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
     "ni_device.TerminalConfig": {
       "description": "TerminalConfig selects the terminal configuration for an analog input channel.",
       "type": "string",
@@ -12482,6 +14675,327 @@
         "device": {
           "description": "device is the key of the OPC UA server the task writes to, if any.",
           "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "opcua_server.Auth": {
+      "description": "Auth is how the Driver logs in to the server.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "anonymous",
+            "username",
+            "certificate"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "anonymous"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/opcua_server.Auth.anonymous"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "username"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/opcua_server.Auth.username"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "certificate"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/opcua_server.Auth.certificate"
+          }
+        }
+      ]
+    },
+    "opcua_server.Auth.anonymous": {
+      "description": "anonymous logs in with no credentials.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "anonymous"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "opcua_server.Auth.certificate": {
+      "description": "certificate logs in with a user certificate.",
+      "type": "object",
+      "properties": {
+        "certificate": {
+          "description": "certificate is the user certificate to log in with. It holds a private key and is not the certificate that secures the channel.",
+          "type": "string"
+        },
+        "type": {
+          "const": "certificate"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "opcua_server.Auth.username": {
+      "description": "username logs in with a user name and password.",
+      "type": "object",
+      "properties": {
+        "password": {
+          "description": "password is the secret that holds the password. Absent for no password.",
+          "type": "string"
+        },
+        "type": {
+          "const": "username"
+        },
+        "username": {
+          "description": "username is the user name to log in with.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "type",
+        "username"
+      ],
+      "additionalProperties": false
+    },
+    "opcua_server.Connection": {
+      "description": "Connection holds the settings that the Driver connects to a server with.",
+      "type": "object",
+      "properties": {
+        "auth": {
+          "$ref": "#/$defs/opcua_server.Auth",
+          "description": "auth is how the Driver logs in."
+        },
+        "client_timeout": {
+          "description": "client_timeout is the timeout of each request and connection attempt.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "default": 5000000000,
+          "minimum": 100000000
+        },
+        "endpoint": {
+          "description": "endpoint is the endpoint URL of the server.",
+          "type": "string",
+          "minLength": 1
+        },
+        "read_node_timeout": {
+          "description": "read_node_timeout is the longest time that reading the details of one node may take.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "default": 20000000000,
+          "exclusiveMinimum": 0
+        },
+        "secure_channel_lifetime": {
+          "description": "secure_channel_lifetime is the lifetime of the secure channel.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "default": 600000000000,
+          "minimum": 1000000000,
+          "multipleOf": 1000000
+        },
+        "security": {
+          "$ref": "#/$defs/opcua_server.Security",
+          "description": "security is the message security of the connection."
+        },
+        "session_timeout": {
+          "description": "session_timeout is the timeout of the session.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "default": 1200000000000,
+          "minimum": 1000000000
+        }
+      },
+      "required": [
+        "endpoint"
+      ],
+      "additionalProperties": false
+    },
+    "opcua_server.Security": {
+      "description": "Security is the message security of a connection.",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": [
+            "none",
+            "sign",
+            "sign_and_encrypt"
+          ]
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "none"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/opcua_server.Security.none"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "sign"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/opcua_server.Security.sign"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "sign_and_encrypt"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/opcua_server.Security.sign_and_encrypt"
+          }
+        }
+      ]
+    },
+    "opcua_server.Security.none": {
+      "description": "none signs and encrypts no messages.",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "const": "none"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "additionalProperties": false
+    },
+    "opcua_server.Security.sign": {
+      "description": "sign signs every message.",
+      "type": "object",
+      "properties": {
+        "client_certificate": {
+          "description": "client_certificate is the certificate that the Driver presents. Absent for the Driver certificate.",
+          "type": "string"
+        },
+        "mode": {
+          "const": "sign"
+        },
+        "policy": {
+          "$ref": "#/$defs/opcua_server.SecurityPolicy",
+          "description": "policy is the security policy."
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "additionalProperties": false
+    },
+    "opcua_server.Security.sign_and_encrypt": {
+      "description": "sign_and_encrypt signs and encrypts every message.",
+      "type": "object",
+      "properties": {
+        "client_certificate": {
+          "description": "client_certificate is the certificate that the Driver presents. Absent for the Driver certificate.",
+          "type": "string"
+        },
+        "mode": {
+          "const": "sign_and_encrypt"
+        },
+        "policy": {
+          "$ref": "#/$defs/opcua_server.SecurityPolicy",
+          "description": "policy is the security policy."
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "additionalProperties": false
+    },
+    "opcua_server.SecurityPolicy": {
+      "description": "SecurityPolicy is the OPC UA security policy of a secured connection.",
+      "type": "string",
+      "enum": [
+        "Basic128Rsa15",
+        "Basic256",
+        "Basic256Sha256",
+        "Aes128_Sha256_RsaOaep",
+        "Aes256_Sha256_RsaPss"
+      ]
+    },
+    "opcua_server.Server": {
+      "description": "Server is an OPC UA server that a rack's Driver connects to.",
+      "type": "object",
+      "properties": {
+        "connection": {
+          "$ref": "#/$defs/opcua_server.Connection",
+          "description": "connection holds the settings that the Driver connects with."
+        },
+        "name": {
+          "description": "name is a human-readable name for the server.",
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false
@@ -12908,6 +15422,47 @@
         "arc_folder"
       ]
     },
+    "retention.Protection": {
+      "description": "Protection keeps the data inside ranges longer than the base time of a rule.",
+      "type": "object",
+      "properties": {
+        "keep": {
+          "description": "keep is how long the entry keeps the data, at least one hour. Absent keeps it forever.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "minimum": 3600000000000
+        },
+        "label": {
+          "description": "label is the label of the ranges whose data the entry keeps. Absent for the data inside any range.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "retention.Rule": {
+      "description": "Rule tells the Core how long to keep the telemetry of its target.",
+      "type": "object",
+      "properties": {
+        "keep": {
+          "description": "keep is how long the rule keeps data, at least one hour. Absent keeps it forever.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "minimum": 3600000000000
+        },
+        "keep_longer": {
+          "description": "keep_longer is the data that the rule keeps longer than its base time. When several entries cover the same data, the longest time applies.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/retention.Protection"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "role.Role": {
       "description": "Role is a named collection of policies that can be assigned to users, enabling group-based permission management. Roles define what actions users can perform on resources.",
       "type": "object",
@@ -12979,6 +15534,113 @@
           "default": 0.2,
           "exclusiveMinimum": 0,
           "maximum": 1000000000
+        }
+      },
+      "additionalProperties": false
+    },
+    "rtsp_camera.Auth": {
+      "description": "Auth holds the credentials that the Core connects to a camera with.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "none",
+            "username"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "none"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/rtsp_camera.Auth.none"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "username"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/rtsp_camera.Auth.username"
+          }
+        }
+      ]
+    },
+    "rtsp_camera.Auth.none": {
+      "description": "none sends no credentials.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "none"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "rtsp_camera.Auth.username": {
+      "description": "username sends a user name and an optional password.",
+      "type": "object",
+      "properties": {
+        "password": {
+          "description": "password is the secret that holds the password. Absent sends an empty password.",
+          "type": "string"
+        },
+        "type": {
+          "const": "username"
+        },
+        "username": {
+          "description": "username is the user name to authenticate with.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "type",
+        "username"
+      ],
+      "additionalProperties": false
+    },
+    "rtsp_camera.Camera": {
+      "description": "Camera is an RTSP camera that a rack connects to.",
+      "type": "object",
+      "properties": {
+        "address": {
+          "$ref": "#/$defs/net.Address",
+          "description": "address is the address of the camera. An address with no port takes 554, or 322 when the transport is TLS."
+        },
+        "auth": {
+          "$ref": "#/$defs/rtsp_camera.Auth",
+          "description": "auth holds the credentials that the Core connects to the camera with."
+        },
+        "name": {
+          "description": "name is a human-readable name for the camera.",
+          "type": "string",
+          "minLength": 1
+        },
+        "transport": {
+          "$ref": "#/$defs/tls.Transport",
+          "description": "transport is the transport that the Core connects to the camera over."
         }
       },
       "additionalProperties": false
@@ -16548,6 +19210,92 @@
       },
       "additionalProperties": false
     },
+    "serial_port.FlowControl": {
+      "description": "FlowControl is how a serial port stops a sender that is too fast.",
+      "type": "string",
+      "enum": [
+        "none",
+        "hardware",
+        "software"
+      ]
+    },
+    "serial_port.Line": {
+      "description": "Line is the framing and speed of the characters on a serial port.",
+      "type": "object",
+      "properties": {
+        "baud_rate": {
+          "description": "baud_rate is the speed of the port, in bits per second.",
+          "type": "integer",
+          "default": 9600,
+          "exclusiveMinimum": 0,
+          "maximum": 4294967295
+        },
+        "data_bits": {
+          "description": "data_bits is the number of data bits in each character, from 5 to 8.",
+          "type": "integer",
+          "default": 8,
+          "minimum": 5,
+          "maximum": 8
+        },
+        "flow_control": {
+          "$ref": "#/$defs/serial_port.FlowControl",
+          "description": "flow_control is how the port stops a sender that is too fast.",
+          "default": "none"
+        },
+        "parity": {
+          "$ref": "#/$defs/serial_port.Parity",
+          "description": "parity is the parity bit of each character.",
+          "default": "none"
+        },
+        "stop_bits": {
+          "$ref": "#/$defs/serial_port.StopBits",
+          "description": "stop_bits is the number of stop bits that end each character.",
+          "default": "1"
+        }
+      },
+      "additionalProperties": false
+    },
+    "serial_port.Parity": {
+      "description": "Parity is the parity bit of each character on a serial port.",
+      "type": "string",
+      "enum": [
+        "none",
+        "even",
+        "odd",
+        "mark",
+        "space"
+      ]
+    },
+    "serial_port.Port": {
+      "description": "Port is a serial port that a rack's Driver opens.",
+      "type": "object",
+      "properties": {
+        "line": {
+          "$ref": "#/$defs/serial_port.Line",
+          "description": "line is the framing and speed of the characters on the port."
+        },
+        "name": {
+          "description": "name is a human-readable name for the port.",
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "description": "path is the path that opens the port, such as /dev/ttyUSB0 or COM3.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "serial_port.StopBits": {
+      "description": "StopBits is the number of stop bits that end each character on a serial port.",
+      "type": "string",
+      "enum": [
+        "1",
+        "1.5",
+        "2"
+      ]
+    },
     "sift.ScanConfig": {
       "description": "ScanConfig configures a Sift scan task.",
       "type": "object",
@@ -16603,6 +19351,111 @@
           }
         }
       },
+      "additionalProperties": false
+    },
+    "sift_environment.Environment": {
+      "description": "Environment is a Sift environment that a rack sends data to.",
+      "type": "object",
+      "properties": {
+        "address": {
+          "$ref": "#/$defs/net.Address",
+          "description": "address is the address of the Sift gRPC API. Absent port takes 443."
+        },
+        "api_key": {
+          "description": "api_key is the secret that holds the Sift API key, if any.",
+          "type": "string"
+        },
+        "name": {
+          "description": "name is a human-readable name for the environment.",
+          "type": "string",
+          "minLength": 1
+        },
+        "transport": {
+          "$ref": "#/$defs/sift_environment.Transport",
+          "description": "transport is the transport that the Core connects to the Sift API over."
+        }
+      },
+      "additionalProperties": false
+    },
+    "sift_environment.Transport": {
+      "description": "Transport is the transport that the Core connects to the Sift API over.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "plaintext",
+            "tls"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "plaintext"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/sift_environment.Transport.plaintext"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "tls"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/sift_environment.Transport.tls"
+          }
+        }
+      ]
+    },
+    "sift_environment.Transport.plaintext": {
+      "description": "plaintext connects over plain TCP.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "plaintext"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "sift_environment.Transport.tls": {
+      "description": "tls connects over TLS.",
+      "type": "object",
+      "properties": {
+        "client_certificate": {
+          "description": "client_certificate is the certificate and private key that the client presents to the server. Absent presents no certificate.",
+          "type": "string"
+        },
+        "server_trust": {
+          "$ref": "#/$defs/tls.ServerTrust",
+          "description": "server_trust is which server certificates the client trusts."
+        },
+        "type": {
+          "const": "tls"
+        }
+      },
+      "required": [
+        "type"
+      ],
       "additionalProperties": false
     },
     "spatial.Bounds": {
@@ -18768,6 +21621,22 @@
       },
       "additionalProperties": false
     },
+    "tcp_server.Server": {
+      "description": "Server is a TCP server that a rack's Driver connects to.",
+      "type": "object",
+      "properties": {
+        "address": {
+          "$ref": "#/$defs/net.Endpoint",
+          "description": "address is the host and port of the server."
+        },
+        "name": {
+          "description": "name is a human-readable name for the server.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
     "telem.TimeZone": {
       "description": "TimeZone is the time zone used when rendering timestamps.",
       "type": "string",
@@ -18938,6 +21807,193 @@
         "E",
         "C"
       ]
+    },
+    "tls.ServerTrust": {
+      "description": "ServerTrust is which server certificates the client trusts. A certificate authority replaces the system roots.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "system_roots",
+            "certificate_authority",
+            "validation_disabled"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "system_roots"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/tls.ServerTrust.system_roots"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "certificate_authority"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/tls.ServerTrust.certificate_authority"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "validation_disabled"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/tls.ServerTrust.validation_disabled"
+          }
+        }
+      ]
+    },
+    "tls.ServerTrust.certificate_authority": {
+      "description": "certificate_authority trusts only the server certificates that one authority signs.",
+      "type": "object",
+      "properties": {
+        "certificate": {
+          "description": "certificate is the certificate authority that signs the server certificate.",
+          "type": "string"
+        },
+        "type": {
+          "const": "certificate_authority"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "tls.ServerTrust.system_roots": {
+      "description": "system_roots trusts the server certificates that the system roots sign.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "system_roots"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "tls.ServerTrust.validation_disabled": {
+      "description": "validation_disabled accepts any server certificate.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "validation_disabled"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "tls.Transport": {
+      "description": "Transport is how a client connects to a server: in plain text or over TLS.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "plaintext",
+            "tls"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "plaintext"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/tls.Transport.plaintext"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "tls"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/tls.Transport.tls"
+          }
+        }
+      ]
+    },
+    "tls.Transport.plaintext": {
+      "description": "plaintext connects over plain TCP, with no encryption.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "plaintext"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "tls.Transport.tls": {
+      "description": "tls connects over TLS.",
+      "type": "object",
+      "properties": {
+        "client_certificate": {
+          "description": "client_certificate is the certificate and private key that the client presents to the server. Absent presents no certificate.",
+          "type": "string"
+        },
+        "server_trust": {
+          "$ref": "#/$defs/tls.ServerTrust",
+          "description": "server_trust is which server certificates the client trusts."
+        },
+        "type": {
+          "const": "tls"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
     },
     "types.ChanDirection": {
       "description": "ChanDirection indicates read/write direction for channel-typed parameters.",
@@ -19197,6 +22253,26 @@
       },
       "additionalProperties": false
     },
+    "udp_socket.Socket": {
+      "description": "Socket is a UDP socket that a rack's Driver opens.",
+      "type": "object",
+      "properties": {
+        "local": {
+          "$ref": "#/$defs/net.BindAddress",
+          "description": "local is the local address and port to bind. An absent port is valid only on a socket with a remote."
+        },
+        "name": {
+          "description": "name is a human-readable name for the socket.",
+          "type": "string",
+          "minLength": 1
+        },
+        "remote": {
+          "$ref": "#/$defs/net.Endpoint",
+          "description": "remote is where the socket sends datagrams, and the only host it receives from. Absent when the socket only receives."
+        }
+      },
+      "additionalProperties": false
+    },
     "video.Video": {
       "description": "Video is a visualization that shows the video of one channel.",
       "type": "object",
@@ -19278,6 +22354,58 @@
           "items": {
             "$ref": "#/$defs/bus.WriteTarget"
           }
+        }
+      },
+      "additionalProperties": false
+    },
+    "websocket_server.Server": {
+      "description": "Server is a WebSocket server that a rack's Driver connects to.",
+      "type": "object",
+      "properties": {
+        "address": {
+          "$ref": "#/$defs/net.Address",
+          "description": "address is the address of the server. An absent port takes 443 over TLS and 80 in plain text."
+        },
+        "auth": {
+          "$ref": "#/$defs/http_auth.Auth",
+          "description": "auth holds the credentials that the Driver sends when it connects."
+        },
+        "headers": {
+          "description": "headers are the headers that the Driver sends when it connects, such as Sec-WebSocket-Protocol for a subprotocol.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/http.Header"
+          }
+        },
+        "max_message_size": {
+          "description": "max_message_size is the largest message, in bytes, that the Driver reads from the server. It also bounds the messages that wait to be read. The Driver drops a larger message and warns.",
+          "type": "integer",
+          "default": 16777216,
+          "minimum": 1,
+          "maximum": 268435456
+        },
+        "name": {
+          "description": "name is a human-readable name for the server.",
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "description": "path is the path of the URL that the Driver connects to. Empty requests /.",
+          "type": "string",
+          "default": ""
+        },
+        "query": {
+          "description": "query are the query parameters of the URL that the Driver connects to.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/http.QueryParam"
+          }
+        },
+        "transport": {
+          "$ref": "#/$defs/tls.Transport",
+          "description": "transport is how the Driver connects to the server: over TLS with wss://, or in plain text with ws://."
         }
       },
       "additionalProperties": false

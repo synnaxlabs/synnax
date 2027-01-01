@@ -1587,6 +1587,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		l.Secret,
 		l.Certificate,
 		l.Panel,
+		l.Retention,
 	} {
 		if err = l.ImEx.RegisterImportExporter(ie); !ok(err, nil) {
 			return nil, err
@@ -1857,6 +1858,30 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	// When a Driver stops reporting, each device of its rack gets the outage.
 	ok(nil, xio.NoFailCloserFunc(l.Rack.CopyOutages(resource.DeviceTypes()...)))
+	for _, ie := range []imex.ImportExporter{
+		l.CAN.Buses,
+		l.EtherCAT.Masters,
+		l.EtherCAT.Slaves,
+		l.HTTP.Servers,
+		l.Kafka.Clusters,
+		l.LabJack.Devices,
+		l.Logix.Controllers,
+		l.Modbus.Servers,
+		l.MQTT.Brokers,
+		l.NI.Chassis,
+		l.NI.Devices,
+		l.OPCUA.Servers,
+		l.RTSP.Cameras,
+		l.Serial.Ports,
+		l.Sift.Environments,
+		l.TCP.Servers,
+		l.UDP.Sockets,
+		l.WebSocket.Servers,
+	} {
+		if err = l.ImEx.RegisterImportExporter(ie); !ok(err, nil) {
+			return nil, err
+		}
+	}
 	if l.File, err = file.OpenService(ctx, file.ServiceConfig{
 		Instrumentation: cfg.Child("file"),
 		DB:              cfg.Distribution.DB,
@@ -2026,6 +2051,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.Bundle, err = bundle.NewService(bundle.Config{
+		Retention:   l.Retention,
 		Resource:    l.Resource,
 		Project:     l.Project,
 		Group:       l.Group,
@@ -2397,19 +2423,21 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.Applier, err = session.NewApplier(session.ApplierConfig{
-		ImEx:        l.ImEx,
-		Channel:     l.Channel,
-		Calculation: l.Calculation,
-		Resource:    l.Resource,
-		Project:     l.Project,
-		Group:       l.Group,
-		Arc:         l.Arc,
-		Task:        l.Task,
-		ChannelTree: l.Tree,
-		Impact:      l.Impact,
-		Commit:      l.Commit,
-		Rack:        l.Rack,
-		Status:      l.Status,
+		ImEx:             l.ImEx,
+		Retention:        l.Retention,
+		Channel:          l.Channel,
+		Calculation:      l.Calculation,
+		Resource:         l.Resource,
+		Project:          l.Project,
+		Group:            l.Group,
+		Arc:              l.Arc,
+		Task:             l.Task,
+		RetentionRuntime: l.RetentionRuntime,
+		ChannelTree:      l.Tree,
+		Impact:           l.Impact,
+		Commit:           l.Commit,
+		Rack:             l.Rack,
+		Status:           l.Status,
 	}); !ok(err, nil) {
 		return nil, err
 	}
