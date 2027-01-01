@@ -49,7 +49,7 @@ export const flatten = <K extends record.Key = string>({
   const flattened: Shape<K> = { keys: [], nodes: [] };
   const seen = new Set<K>();
   const visit = (level: Node<K>[], depth: number): void => {
-    (sort == null ? level : level.toSorted(sort)).forEach((node) => {
+    for (const node of sort == null ? level : level.toSorted(sort)) {
       if (seen.has(node.key))
         throw new Error(`tree has two nodes with key ${node.key}`);
       seen.add(node.key);
@@ -61,7 +61,7 @@ export const flatten = <K extends record.Key = string>({
         hasChildren: node.children != null,
       });
       if (expand && node.children != null) visit(node.children, depth + 1);
-    });
+    }
   };
   visit(nodes, 0);
   return flattened;
@@ -130,11 +130,13 @@ export const filterShape = <K extends record.Key = string>(
   match: (key: K, depth: number) => boolean,
 ): Shape<K> => {
   const filtered: Shape<K> = { keys: [], nodes: [] };
-  shape.keys.forEach((key, index) => {
-    if (!match(key, shape.nodes[index].depth)) return;
+  let index = 0;
+  for (const key of shape.keys) {
+    const node = shape.nodes[index++];
+    if (!match(key, node.depth)) continue;
     filtered.keys.push(key);
-    filtered.nodes.push(shape.nodes[index]);
-  });
+    filtered.nodes.push(node);
+  }
   return filtered;
 };
 

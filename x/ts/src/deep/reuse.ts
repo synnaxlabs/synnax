@@ -24,7 +24,7 @@ const reuseList = (prev: unknown[], next: unknown[]): unknown[] => {
 const reuseObject = (prev: record.Unknown, next: record.Unknown): record.Unknown => {
   const keys = Object.keys(next);
   const out: record.Unknown = {};
-  keys.forEach((key) => (out[key] = reuse(prev[key], next[key])));
+  for (const key of keys) out[key] = reuse(prev[key], next[key]);
   const same =
     keys.length === Object.keys(prev).length &&
     keys.every((key) => key in prev && out[key] === prev[key]);

@@ -57,7 +57,7 @@ describe("List", () => {
     { name: "non-virtual", virtual: false },
     { name: "virtual", virtual: true },
   ];
-  CONTEXTS.forEach((context) => {
+  for (const context of CONTEXTS) {
     beforeAll(() => mockGeometry(100, 100));
     describe(context.name, () => {
       describe("basic item rendering", () => {
@@ -311,7 +311,7 @@ describe("List", () => {
         });
       });
     });
-  });
+  }
 
   describe("windowing", () => {
     const ITEM_HEIGHT = 27;
@@ -340,9 +340,8 @@ describe("List", () => {
 
     it("should offset each row by its index", () => {
       const rendered = rows(renderWindowed());
-      rendered.forEach((row, index) =>
-        expect(row.style.top).toBe(`${index * ITEM_HEIGHT}px`),
-      );
+      for (const [index, row] of rendered.entries())
+        expect(row.style.top).toBe(`${index * ITEM_HEIGHT}px`);
     });
 
     it("should render more rows when overscan grows", () => {
@@ -724,9 +723,8 @@ describe("List", () => {
         );
         // A 100px window with 50px of content above the items fits two 27px rows.
         expect(rows).toHaveLength(2);
-        rows.forEach((row, index) =>
-          expect(row.style.top).toBe(`${index * ITEM_HEIGHT}px`),
-        );
+        for (const [index, row] of rows.entries())
+          expect(row.style.top).toBe(`${index * ITEM_HEIGHT}px`);
         const virtualizer = result.container.querySelector<HTMLElement>(
           ".lyra-list__virtualizer",
         );
@@ -797,7 +795,9 @@ describe("List", () => {
         const rows = () => result.container.querySelectorAll(".lyra-list__item");
         expect(rows()).toHaveLength(4);
         act(() => open(false));
-        act(() => removalObservers.forEach((observer) => observer.notifyRemoved()));
+        act(() => {
+          for (const observer of removalObservers) observer.notifyRemoved();
+        });
         act(() => open(true));
         expect(rows()).toHaveLength(4);
       } finally {

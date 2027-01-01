@@ -148,11 +148,10 @@ describe("sticky", () => {
         expected: { right: "10%", bottom: "90%" },
       },
     ];
-    SPECS.forEach(({ pos, expected }, i) => {
+    for (const [i, { pos, expected }] of SPECS.entries())
       test(`toCSS ${i}`, () => {
         expect(sticky.toCSS(pos)).toEqual(expected);
       });
-    });
   });
   describe("xy schema", () => {
     interface Spec {
@@ -192,11 +191,10 @@ describe("sticky", () => {
       { value: { x: 10, y: 20, units: { x: "invalid", y: "px" } }, valid: false },
       { value: { x: 10, y: 20, units: { x: "px", y: "invalid" } }, valid: false },
     ];
-    SPECS.forEach(({ value, valid }, i) => {
+    for (const [i, { value, valid }] of SPECS.entries())
       test(`xy schema ${i}`, () => {
         expect(sticky.xyZ.validate(value)).toBe(valid);
       });
-    });
   });
   describe("toDecimal", () => {
     interface Spec {
@@ -306,13 +304,12 @@ describe("sticky", () => {
         expected: { x: 0.675, y: 0.25 },
       },
     ];
-    SPECS.forEach(({ position, element, container, expected }, i) => {
+    for (const [i, { position, element, container, expected }] of SPECS.entries())
       test(`toDecimal ${i}`, () => {
         const result = sticky.toDecimal({ position, element, container });
         expect(result.x).toBeCloseTo(expected.x, 4);
         expect(result.y).toBeCloseTo(expected.y, 4);
       });
-    });
   });
   describe("calculate", () => {
     const SPECS: CalculateSpec[] = [
@@ -427,7 +424,8 @@ describe("sticky", () => {
         },
       },
     ];
-    SPECS.forEach((spec, i) => test(`calculate ${i}`, () => expectCalculated(spec)));
+    for (const [i, spec] of SPECS.entries())
+      test(`calculate ${i}`, () => expectCalculated(spec));
   });
   describe("calculate with custom thresholds", () => {
     const SPECS: CalculateSpec[] = [
@@ -536,8 +534,7 @@ describe("sticky", () => {
         },
       },
     ];
-    SPECS.forEach((spec, i) =>
-      test(`calculate with custom thresholds ${i}`, () => expectCalculated(spec)),
-    );
+    for (const [i, spec] of SPECS.entries())
+      test(`calculate with custom thresholds ${i}`, () => expectCalculated(spec));
   });
 });
