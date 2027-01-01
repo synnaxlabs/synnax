@@ -49,6 +49,6 @@ export class Notifier {
       return;
     }
     // wake mutates the set, so iterate a copy
-    [...this.waiters].forEach((wake) => wake());
+    for (const wake of [...this.waiters]) wake();
   }
 }

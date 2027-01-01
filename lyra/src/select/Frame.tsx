@@ -167,16 +167,16 @@ const useSelectedFirst = <K extends record.Key, E extends record.Keyed<K> | unde
       selected.keys.map((key) => [key, subscribe(() => read(key), key)]),
     );
     const stopWaiting = (): void => {
-      waiting.forEach((key) => {
+      for (const key of waiting) {
         stops.get(key)?.();
         stops.delete(key);
-      });
+      }
       waiting.clear();
     };
     const stopInput = onFirstInput(registry, stopWaiting);
     return () => {
       stopInput();
-      stops.forEach((stop) => stop());
+      for (const stop of stops.values()) stop();
     };
   }, [selected, readRef, registry]);
   const isSearching = (): boolean => registry.getTerm() !== "";

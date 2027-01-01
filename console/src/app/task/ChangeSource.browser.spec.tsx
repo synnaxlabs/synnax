@@ -441,6 +441,31 @@ describe("ChangeSource", () => {
     ]);
   });
 
+  it("should say why the Core refuses to deploy the task", async () => {
+    const on = await createRack();
+    const [ch] = await createChannels(1);
+    const text = await client.channels.create({
+      name: uniqueName("text").replaceAll("-", "_"),
+      dataType: DataType.STRING,
+      virtual: true,
+    });
+    const ports = { AIN0: ch, AIN1: text };
+    const read = await createRead(on, await createLabJack(on), ports);
+    await setRunning(read);
+    const { dialog, pickPort, press, notices } = await openDialog(ch);
+    await pickPort(ch.name, /^AIN3$/);
+    await press(/^Change and deploy$/);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    const reason = `again. Channel ${text.name} holds string`;
+    expect(notices()).toMatchObject([
+      {
+        variant: "error",
+        message: "Failed to deploy the new source",
+        description: expect.stringContaining(reason),
+      },
+    ]);
+  });
+
   it("should take a typed address, and show why the Core refuses one", async () => {
     const on = await createRack();
     const [ch] = await createChannels(1);

@@ -220,12 +220,11 @@ describe("Grid place drag", () => {
         }
         // Every item stays, and none covers another or the body.
         const all = ["body", ...KEYS].map(boxOf);
-        all.forEach((a, i) =>
-          all.slice(i + 1).forEach((b) => {
+        for (const [i, a] of all.entries())
+          for (const b of all.slice(i + 1)) {
             const over = box.intersection(a, b);
             expect(Math.min(box.width(over), box.height(over))).toBeLessThan(0.5);
-          }),
-        );
+          }
         await unmount();
       });
     });

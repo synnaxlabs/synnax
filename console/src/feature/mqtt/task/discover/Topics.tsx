@@ -81,7 +81,7 @@ const buildFolders = (topics: ListedTopic[]): Folder[] => {
   for (const t of topics) {
     let node = root;
     const levels = t.topic.split("/");
-    levels.forEach((name, i) => {
+    for (const [i, name] of levels.entries()) {
       const path = levels.slice(0, i + 1).join("/");
       let child = node.children.find((c) => c.path === path);
       if (child == null) {
@@ -89,7 +89,7 @@ const buildFolders = (topics: ListedTopic[]): Folder[] => {
         node.children.push(child);
       }
       node = child;
-    });
+    }
     node.topic = t;
   }
   const finish = (nodes: Folder[]) => {
@@ -536,7 +536,7 @@ const TopicValues = ({
   const handleChange = (keys: string[]) => {
     const keyed = new Set(keys);
     const next: TopicPick = new Map();
-    shapes.forEach((shape, i) => {
+    for (const [i, shape] of shapes.entries()) {
       const pointers = new Set(
         shape.leaves.map((l) => l.pointer).filter((p) => keyed.has(keyOf(i, p))),
       );
@@ -544,7 +544,7 @@ const TopicValues = ({
       const index = indexOf(shape, own, indexed);
       if (pointers.size > 0)
         next.set(shape.key, { shape, pointers, index, read: own?.read });
-    });
+    }
     onChange(next);
   };
   // The tree alone picks a whole topic.

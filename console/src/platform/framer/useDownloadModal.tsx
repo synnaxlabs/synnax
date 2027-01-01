@@ -191,7 +191,9 @@ const Download = ({
   else if (failed.length > 0)
     failure = {
       message: "Failed to read the saved data",
-      retry: () => failed.forEach(({ retry }) => retry()),
+      retry: () => {
+        for (const { retry } of failed) retry();
+      },
     };
   const several = timeRanges.length > 1;
   const inRange = time.kind === "range";
