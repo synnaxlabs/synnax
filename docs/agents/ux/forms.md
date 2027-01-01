@@ -90,7 +90,9 @@ keeps the select.
 - A checkbox in a form has its label above it or in the label column, like every other
   field. Its box starts at the edge of the label.
 - When flags pick one of a few kinds, show one button selector with an icon per kind,
-  never a checkbox per flag. The Create channel dialog uses Data and Virtual.
+  never a checkbox per flag and never one dialog per kind. The Create channel dialog has
+  Data, Virtual, and Calculated. One button opens it, a change of kind keeps what the
+  user typed, and each kind has its own search command that opens the dialog on it.
 - Flags that depend on each other, such as TLS and CNSA 2.0, are one select of the modes
   they make, never a checkbox that shows another. The Connect a Core dialog has
   Security: None, TLS, and TLS (CNSA 2.0). A select of a few modes hides its search, and
