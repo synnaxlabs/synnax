@@ -540,19 +540,15 @@ var _ = Describe("SemanticTokensFull", func() {
 		Expect(tokenTypeAt(ctx, data, 0, 0)).To(Equal("comment"))
 	})
 
-	It("should split a block comment into one token per line", func(ctx SpecContext) {
-		openDoc(ctx, "file:///block.oracle", "/* ab\nc */\nUser struct {}\n")
-		data := tokensFor(ctx, "file:///block.oracle").Data
-		Expect(data[:10]).To(Equal([]uint32{0, 0, 5, 7, 0, 1, 0, 4, 7, 0}))
-	})
-
-	It(
-		"should leave the carriage return out of a block comment line",
-		func(ctx SpecContext) {
-			openDoc(ctx, "file:///crlf.oracle", "/* ab\r\nc */\r\nUser struct {}\r\n")
-			data := tokensFor(ctx, "file:///crlf.oracle").Data
+	DescribeTable(
+		"should split a block comment into one token per line",
+		func(ctx SpecContext, text string) {
+			openDoc(ctx, "file:///block.oracle", text)
+			data := tokensFor(ctx, "file:///block.oracle").Data
 			Expect(data[:10]).To(Equal([]uint32{0, 0, 5, 7, 0, 1, 0, 4, 7, 0}))
 		},
+		Entry("LF line endings", "/* ab\nc */\nUser struct {}\n"),
+		Entry("CRLF line endings", "/* ab\r\nc */\r\nUser struct {}\r\n"),
 	)
 
 	It("should tokenize string literals", func(ctx SpecContext) {
