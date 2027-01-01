@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -64,10 +64,6 @@
 
     height: var(--pluto-table-field-height);
     min-height: var(--pluto-table-field-height);
-}
-
-.pluto-table__control--switch {
-    position: relative;
 }
 
 /* On the track of the switch, which is in the middle of the control. */

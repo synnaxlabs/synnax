@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -50,8 +50,8 @@ export const agree = <V extends number | string>(
 
 /**
  * @returns whether a device that reported from when it was asked has moved toward what
- * it was asked for: a number by more than 5% of the change, and the key of an entry or a
- * text by any change.
+ * it was asked for: a number by more than 5% of the change, and the key of an entry or
+ * a text by any change.
  */
 export const approaches = <V extends number | string>(
   asked: V,

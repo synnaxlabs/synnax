@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -28,7 +28,10 @@ const setup = (initialProps: Partial<Command.UseWaitProps<string>> = {}) => {
       props = { ...props, ...next } as typeof props;
       rerender(props);
     },
-    advance: (ms: number) => act(() => vi.advanceTimersByTime(ms)),
+    advance: (ms: number): void =>
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      }),
   };
 };
 

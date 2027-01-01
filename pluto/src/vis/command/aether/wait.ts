@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -47,9 +47,9 @@ interface Open<V> {
 }
 
 /**
- * Wait follows a value that a person sent until the device reports it. It starts to show
- * after 0.2 seconds and stops after 5. The value is unapplied when the device did not
- * move toward it by then, until the device reports it or the person sends again.
+ * Wait follows a value that a person sent until the device reports it. It starts to
+ * show after 0.2 seconds and stops after 5. The value is unapplied when the device did
+ * not move toward it by then, until the device reports it or the person sends again.
  */
 export class Wait<V extends number | string> {
   private readonly onChange: () => void;

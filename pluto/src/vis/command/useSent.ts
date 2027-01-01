@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,8 +27,8 @@ interface Last<V> {
 }
 
 // follow returns what a new report of the command channel makes of the last value sent.
-// The report of a send can be another value than the one sent, such as a rounded number.
-// A report that no send explains is another command.
+// The report of a send can be another value than the one sent, such as a rounded
+// number. A report that no send explains is another command.
 const follow = <V>(last: Last<V>, reported: V | null): Last<V> => {
   const next = { ...last, reported };
   if (reported == null) return next;
@@ -56,8 +56,8 @@ export interface UseSentReturn<V> {
 }
 
 /**
- * useSent returns the last value that a control sent, and whether it is still the newest
- * command on its channel. Only then can a device answer it.
+ * useSent returns the last value that a control sent, and whether it is still the
+ * newest command on its channel. Only then can a device answer it.
  */
 export const useSent = <V>({ reported, lost }: UseSentProps<V>): UseSentReturn<V> => {
   const [stored, setLast] = useState<Last<V> | null>(null);

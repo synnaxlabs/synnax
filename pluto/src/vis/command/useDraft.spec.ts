@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,10 +12,17 @@ import { describe, expect, it } from "vitest";
 
 import { Command } from "@/vis/command";
 
-const setup = (target: number | null) =>
-  renderHook(({ target, lost }) => Command.useDraft(target, lost), {
-    initialProps: { target } as { target: number | null; lost?: boolean },
+interface DraftProps {
+  target: number | null;
+  lost?: boolean;
+}
+
+const setup = (target: number | null) => {
+  const initialProps: DraftProps = { target };
+  return renderHook(({ target, lost }) => Command.useDraft(target, lost), {
+    initialProps,
   });
+};
 
 const sendFive = (target: number | null) => {
   const h = setup(target);

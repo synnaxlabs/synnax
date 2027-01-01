@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -47,8 +47,8 @@ export const DeletedBadge = (): ReactElement => (
 );
 
 /**
- * Marks a control whose device did not respond to what a person sent from it. No data is
- * lost, so a report of lost data leaves it out.
+ * Marks a control whose device did not respond to what a person sent from it. No data
+ * is lost, so a report of lost data leaves it out.
  */
 export const UnappliedBadge = (): ReactElement => (
   <Warning
