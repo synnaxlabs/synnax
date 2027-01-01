@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,7 +19,7 @@ import {
   type Stored,
 } from "@/channel/actions";
 import { type Key, type Payload, payloadZ } from "@/channel/types.gen";
-import { findUnit, nextUnit } from "@/channel/unit";
+import { findUnits, nextUnit } from "@/channel/unit";
 import { group } from "@/group";
 import type { node } from "@/node";
 import { project } from "@/project";
@@ -100,8 +100,8 @@ export const reduceAll = actions.createReduceAll<Payload, Action>((state, action
       const unit = xUnit.normalize(action.setUnit.unit);
       if (prev === unit) return actions.NO_OP_RESULT;
       // Each stretch of samples with no unit has an entry, so a person can label it.
-      const found = unit === "" ? undefined : findUnit(units, unit);
-      const key = found ?? nextUnit(units, unit);
+      const found = unit === "" ? [] : findUnits(units, unit);
+      const key = found.length === 0 ? nextUnit(units, unit) : Math.max(...found);
       state.unit = unit;
       state.unitKey = key;
       state.units = { ...units, [key]: unit };

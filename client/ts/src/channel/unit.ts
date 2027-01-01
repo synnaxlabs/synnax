@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,19 +25,6 @@ const keysOf = (units: Record<UnitKey, string>): UnitKey[] =>
  */
 export const findUnits = (units: Record<UnitKey, string>, unit: string): UnitKey[] =>
   keysOf(units).filter((key) => (units[key] ?? "") === unit);
-
-/**
- * @param units - The units that a channel has had.
- * @returns the entry with the unit that new samples of the channel take, or null when
- * no entry has it.
- */
-export const findUnit = (
-  units: Record<UnitKey, string>,
-  unit: string,
-): UnitKey | null => {
-  const keys = findUnits(units, unit);
-  return keys.length === 0 ? null : Math.max(...keys);
-};
 
 // The first unit of a channel gets a key up to this one, and each later one a key above
 // it.
