@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1863,6 +1863,48 @@ var _ = Describe("Read", func() {
 				[]state.Pointer{ptr(5, 5, 1, 0, 0, 12, 1)},
 			))
 		})
+
+		It(
+			"Should give a variable-type piece only the bytes of its timed samples, where "+
+				"a lost block took the last stamps of a group of equal stamps",
+			func() {
+				root.channel(idx(1))
+				root.file(1, 1, stamps(7, 7, 0, 0))
+				root.pointers(1, old{7, 8, 1, 0, 32})
+				root.channel(data(telem.StringT))
+				root.file(2, 1, strs("a", "b", "c", "d"))
+				root.pointers(2, old{7, 8, 1, 0, 20})
+				s, _ := read()
+				Expect(pointersOf(s.Channels[1], 0)).To(Equal(
+					[]state.Pointer{ptr(7, 7, 1, 0, 0, 10, 2)},
+				))
+				Expect(warned(noStamps)).To(ConsistOf(SatisfyAll(
+					HaveKeyWithValue("offset", uint32(10)),
+					HaveKeyWithValue("bytes", uint32(10)),
+				)))
+			},
+		)
+
+		It(
+			"Should give a variable-type piece only the bytes of its timed samples, where "+
+				"the index lost an uncounted number of stamps after its last good one",
+			func() {
+				root.channel(idx(1))
+				root.file(1, 1, stamps(7, 7, 9))
+				root.pointers(1, old{7, 8, 1, 0, 24})
+				root.channel(data(telem.StringT))
+				root.file(2, 1, strs("a", "b", "c"))
+				root.pointers(2, old{7, 8, 1, 0, 15})
+				s, _ := read()
+				Expect(pointersOf(s.Channels[1], 0)).To(Equal(
+					[]state.Pointer{ptr(7, 7, 1, 0, 0, 10, 2)},
+				))
+				Expect(warned(noStamps)).To(ConsistOf(SatisfyAll(
+					HaveKeyWithValue("offset", uint32(10)),
+					HaveKeyWithValue("bytes", uint32(5)),
+				)))
+			},
+		)
 
 		It(
 			"Should count the samples of a variable-type pointer whose bytes are too few "+
