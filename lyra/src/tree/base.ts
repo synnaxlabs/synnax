@@ -114,8 +114,7 @@ export const findNode = <K extends record.Key = string>({
   key,
   depth = 0,
 }: FindNodeProps<K>): Node<K> | null => {
-  for (let i = 0; i < tree.length; i++) {
-    const node = tree[i];
+  for (const node of tree) {
     if (node.key === key) return node;
     if (node.children != null) {
       const found = findNode({ tree: node.children, key, depth: depth + 1 });
@@ -144,5 +143,5 @@ export const getAllNodesOfMinDepth = <K extends record.Key = string>(
   data: Shape<K>,
 ): K[] => {
   const minDepth = array.minBy(data.nodes, (node) => node.depth)?.depth;
-  return data.keys.filter((_, index) => data.nodes[index].depth === minDepth);
+  return data.keys.filter((_, index) => data.nodes[index]?.depth === minDepth);
 };
