@@ -9,7 +9,7 @@
 
 import "@/feature/ni/task/PortsView.css";
 
-import type { ni, rack } from "@synnaxlabs/client";
+import { ni, type rack } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -30,6 +30,7 @@ import {
 import type { DigitalChannel } from "@/feature/ni/task/types";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
+import { Device as PlatformDevice } from "@/platform/device";
 import { Task } from "@/platform/task";
 
 const DEVICE_MENU_KEY = "device";
@@ -194,23 +195,28 @@ interface AddDeviceProps {
   onAdd: (key: ni.device.Key) => void;
 }
 
-const AddDevice = ({ rack, exclude, onAdd }: AddDeviceProps): ReactElement => (
-  <Device.SelectSingle
-    value={undefined}
-    onChange={onAdd}
-    rack={rack}
-    filter={(d) => d.identifier != null && !exclude.includes(d.key)}
-    emptyContent="No other NI devices on this Driver"
-    className={CSS.BE("ni-ports", "add")}
-    triggerProps={{
-      placeholder: "Add device",
-      variant: "text",
-      icon: <Icon.Add />,
-      hideCaret: true,
-      className: CSS.BE("ni-ports", "trigger"),
-    }}
-  />
-);
+const AddDevice = ({ rack, exclude, onAdd }: AddDeviceProps): ReactElement => {
+  const menu = PlatformDevice.useSelectMenu(ni.device.resourceID);
+  return (
+    <Device.SelectSingle
+      value={undefined}
+      onChange={onAdd}
+      rack={rack}
+      filter={(d) => d.identifier != null && !exclude.includes(d.key)}
+      emptyContent="No other NI devices on this Driver"
+      className={CSS.BE("ni-ports", "add")}
+      menu={menu}
+      closeOnMenuItem
+      triggerProps={{
+        placeholder: "Add device",
+        variant: "text",
+        icon: <Icon.Add />,
+        hideCaret: true,
+        className: CSS.BE("ni-ports", "trigger"),
+      }}
+    />
+  );
+};
 
 export interface PortsViewProps<C extends Task.Channel> extends Task.Views
   .PortsProps<C> {

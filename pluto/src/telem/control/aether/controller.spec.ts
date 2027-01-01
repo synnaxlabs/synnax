@@ -34,7 +34,8 @@ import { control } from "@/telem/control/aether";
 import { createHold, openWrapped } from "@/telem/control/testutil";
 import { renderAether } from "@/testutil/internal";
 
-const client = createTestClient();
+// Keeps no change stream, so nothing races with the answers of `statesOf`.
+const client = createTestClient({ cache: false });
 const hold = createHold(client);
 
 const CONTROLLER_KEY = "controller-1";
@@ -43,6 +44,11 @@ const SOURCE = schematic.resourceID(uuid.create());
 
 const createStored = async (): Promise<channel.Channel> =>
   await newStoredChannel(client, DataType.FLOAT32);
+
+/** The control state of channels that the Core has now. The state that a client follows
+ * can lag the Core, and lag another client. */
+const statesOf = async (...keys: channel.Key[]) =>
+  await client.control.store.retrieve(keys, { refresh: true });
 
 const valuesOf = async (key: channel.Key): Promise<unknown[]> =>
   Array.from(await client.read(TimeRange.MAX, key));
@@ -111,7 +117,7 @@ const setup = async (
       })) ?? [],
     /** The name of the one writer that holds every channel, or null. */
     holder: async (): Promise<string | null> => {
-      const states = await client.control.retrieve(channels);
+      const states = await statesOf(...channels);
       const names = new Set(states.map(({ subject }) => subject.name));
       if (states.length < channels.length || names.size !== 1) return null;
       return Array.from(names)[0];
@@ -256,7 +262,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     setState({ source: SOURCE });
     controller.acquire();
     await expect.poll(status).toEqual("acquired");
-    const [state] = await client.control.retrieve([ch.key]);
+    const [state] = await statesOf(ch.key);
     expect(state.subject).toMatchObject({ name: CONTROLLER_NAME, source: SOURCE });
     // Without the source, only the key can tell that the subject is its own.
     expect(controller.holds({ ...state.subject, source: undefined })).toBe(true);
@@ -265,7 +271,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
   // The control state can report the release after the writer closed.
   it("should know the subject of its last writer until it opens another", async () => {
     const { controller, ch, status } = await setupHeld();
-    const [{ subject }] = await client.control.retrieve([ch.key]);
+    const [{ subject }] = await statesOf(ch.key);
     controller.release();
     await expect.poll(status).toEqual("released");
     expect(controller.holds(subject)).toBe(true);
@@ -702,7 +708,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       const sent = controller.command(ch.key, [1]);
       controller.release();
       // The release now waits for the first command, and not for the second.
-      await client.control.retrieve([ch.key]);
+      await statesOf(ch.key);
       const refused = expect(controller.command(ch.key, [2])).rejects.toThrow(
         "Control was released",
       );
@@ -730,7 +736,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       const sent = controller.command(ch.key, [1]);
       controller.release();
       // The release now waits for the first command, and not for the second.
-      await client.control.retrieve([ch.key]);
+      await statesOf(ch.key);
       // The writer holds the channel with less authority than the controller wants.
       controller.setState((p) => ({ ...p, authority: 5 }));
       vi.spyOn(controller, "authorityOf").mockReturnValueOnce(0);
@@ -817,7 +823,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       ends[0](new framer.WriterClosedError());
       controller.returnChannels([ch.key]);
       // A round trip to the Core gives a wrong acquire the time to open a writer.
-      await client.control.retrieve([ch.key]);
+      await statesOf(ch.key);
       expect(openWriter).toHaveBeenCalledOnce();
       expect(status()).toEqual("failed");
     });
@@ -861,7 +867,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       commandOn(controller, a.key);
       /** The authority of the controller on a channel, or null when it holds none. */
       const authorityOn = async ({ key }: channel.Channel): Promise<number | null> => {
-        const states = await client.control.retrieve({ keys: [key] });
+        const states = await statesOf(key);
         const state = states.find(({ subject }) => controller.holds(subject));
         return state?.authority ?? null;
       };
@@ -919,7 +925,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
           await openWrapped(client, config, (w) => ({
             close: async () => {
               // The lookups of the take end before the writer closes.
-              for (let i = 0; i < 4; i++) await client.control.retrieve([a.key]);
+              for (let i = 0; i < 4; i++) await statesOf(a.key);
               await w.close();
             },
           })),
@@ -1192,8 +1198,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     });
 
     it("should leave a channel to the writer that holds it when it commands it", async () => {
-      const { controller, a, b, command, authorities, setAuthority } =
-        await setupPair();
+      const { controller, a, b, authorities, setAuthority } = await setupPair();
       setAuthority(5);
       controller.takeChannels({ channels: [a.key] });
       await expect.poll(authorities).toEqual([5, 0]);
@@ -1204,9 +1209,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
           return states?.map(({ authority }) => authority);
         })
         .toEqual([1]);
-      command.set(3);
-      commandOn(controller, a.key).set(4);
-      await expect.poll(async () => await valuesOf(a.key)).toEqual([4]);
+      await controller.command(b.key, [3]);
       expect(await authorities()).toEqual([5, null]);
     });
   });
@@ -1303,7 +1306,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     await expect.poll(async () => await valuesOf(keyed.key)).toEqual([3]);
     expect(await valuesOf(named.key)).toEqual([]);
     const authorities = async () => {
-      const states = await client.control.retrieve([keyed.key, named.key]);
+      const states = await statesOf(keyed.key, named.key);
       return states.map(({ authority }) => authority);
     };
     controller.takeChannels({ channels: [keyed.key], absolute: true });

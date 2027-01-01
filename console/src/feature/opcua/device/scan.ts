@@ -7,8 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { opcua, rack, Synnax, task } from "@synnaxlabs/client";
-import { record } from "@synnaxlabs/x";
+import type { opcua, rack, Synnax } from "@synnaxlabs/client";
 import * as z from "zod";
 
 /**
@@ -117,8 +116,6 @@ export interface Endpoint extends z.infer<typeof endpointZ> {}
 
 export const endpointsResponseZ = z.object({ endpoints: z.array(endpointZ) });
 
-export const TEST_CONNECTION_COMMAND_TYPE = "test_connection";
-
 export const READ_NODE_COMMAND_TYPE = "read_node";
 
 export const GET_ENDPOINTS_COMMAND_TYPE = "get_endpoints";
@@ -126,9 +123,3 @@ export const GET_ENDPOINTS_COMMAND_TYPE = "get_endpoints";
 export const GET_CERTIFICATE_COMMAND_TYPE = "get_certificate";
 
 export const REGENERATE_CERTIFICATE_COMMAND_TYPE = "regenerate_certificate";
-
-export const SCAN_SCHEMAS = {
-  type: z.literal(SCAN_TYPE),
-  config: record.nullishToEmpty(),
-  statusData: z.unknown().optional(),
-} as const satisfies task.Schemas;

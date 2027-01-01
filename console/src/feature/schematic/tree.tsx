@@ -12,6 +12,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Schematic } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/feature/schematic/ContextMenu";
+import { Fields } from "@/feature/schematic/search";
 import { Group } from "@/platform/group";
 import type { Tree } from "@/platform/tree";
 
@@ -23,6 +24,7 @@ const tree = Group.createPanelTree({
   useUpdate: Schematic.useRename,
   ContextMenu,
   retriever: (client) => client.schematics,
+  Fields,
 });
 
 export const GROUP_MEMBER = tree.GROUP_MEMBER;

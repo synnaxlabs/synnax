@@ -249,7 +249,7 @@ class Client:
         :param key: The key of the label to rename.
         :param name: The new name for the label.
         :raises NotFoundError: If no label has the key.
-        :raises ValidationError: If the name is empty.
+        :raises ValidationError: If the name is empty or has whitespace at an end.
         """
         payload = actions_gen.SetPayload(path=["name"], value=name)
         self.dispatch(key, actions_gen.set(payload))

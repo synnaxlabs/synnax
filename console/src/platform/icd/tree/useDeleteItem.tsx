@@ -43,19 +43,17 @@ export const useDeleteItem = (): ((
     const { name } = formatOf(formats, key).value();
     const held =
       messages.length === 1 ? heldMessage(formats, key, messages[0]) : undefined;
-    const from =
-      held == null ? blank(name, "this ICD") : blank(held.name, "this message");
+    const from = held == null ? name : blank(held.name, "this message");
     const [first] = names.values();
     const one = names.size === 1;
     const what = one ? blank(first.name, "this field") : `${names.size} fields`;
     const [it, those] = one ? ["it", "that channel"] : ["them", "those channels"];
-    const theICD = name.trim() === "" ? "this ICD" : `the ICD ${name}`;
     const loss = `Tasks that bind ${it} lose ${those}.`;
     const confirmed = await confirm({
       icd: { key, name },
       title: one ? "ICD.Delete field" : "ICD.Delete fields",
       message: `Delete ${what} from ${from}?`,
-      description: `This deletes ${it} from ${theICD}. ${loss}`,
+      description: `This deletes ${it} from the ICD ${name}. ${loss}`,
       confirm: { label: "Delete" },
     });
     if (confirmed === true) onDelete();

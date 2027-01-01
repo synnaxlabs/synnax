@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -57,6 +57,20 @@ describe("Breadcrumb", () => {
         </Breadcrumb.Breadcrumb>,
       );
       expect(c.container.querySelectorAll(".lyra-icon--caret-right")).toHaveLength(1);
+    });
+    it("should keep its own classes when given a class name", () => {
+      const c = render(
+        <Breadcrumb.Breadcrumb className="custom" highlightVariant="last">
+          <Breadcrumb.Segment className="segment-custom">Home</Breadcrumb.Segment>
+        </Breadcrumb.Breadcrumb>,
+      );
+      const root = c.container.firstElementChild as HTMLElement;
+      expect(root.classList).toContain("custom");
+      expect(root.classList).toContain("lyra-breadcrumb");
+      expect(root.classList).toContain("lyra-breadcrumb--highlight-last");
+      const segment = c.getByText("Home");
+      expect(segment.classList).toContain("segment-custom");
+      expect(segment.classList).toContain("lyra-breadcrumb__segment");
     });
   });
   describe("mapURLSegments", () => {

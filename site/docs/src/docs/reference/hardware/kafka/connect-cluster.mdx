@@ -54,8 +54,9 @@ Kafka tasks run inside the Synnax Core, not in a Driver. The Core uses the rack 
    [encryption](#tls) that the brokers use.
 6. Click **Connect**.
 
-The Console saves the cluster. The Core checks the connection within 5 seconds, and the
-status of the cluster shows the result.
+Before it saves, the Console has the Core connect to the cluster. If the test fails, the
+dialog shows the reason and keeps your entries. To save a cluster that is off, click
+**Save anyway**.
 
 <Video
   id="hardware/kafka/connect-cluster"

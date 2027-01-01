@@ -40,12 +40,6 @@ export const Preview = ({
   fillColor,
   ...rest
 }: schematic.CircleNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
-  return (
-    <Circle
-      {...rest}
-      strokeColor={resolve(strokeColor)}
-      fillColor={resolve(fillColor)}
-    />
-  );
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
+  return <Circle {...rest} strokeColor={stroke} fillColor={fill} />;
 };
