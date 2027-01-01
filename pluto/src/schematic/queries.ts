@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -114,6 +114,12 @@ export const useCoilHosts = createSelector<Node.Coil.Hosts>(({ nodes }) => {
 // Value equality keeps the set's reference stable across edits that lock nothing.
 export const useLocked = Scope.bindHook(
   createSelector<ReadonlySet<string>>(({ nodes }) => Group.lockedOf(nodes), deep.equal),
+);
+
+/** useSeen returns, for each group that fits its parts, whether it draws something of
+ * its own. */
+export const useSeen = Scope.bindHook(
+  createSelector(({ nodes }) => Group.seenOf(nodes), map.equal),
 );
 
 /** usePinned returns the keys of the pinned items. See {@link Group.pinnedOf}. */

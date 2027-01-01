@@ -179,7 +179,9 @@ schematic show the same names and colors.
 3. On the **Properties** tab, open **Control** and select the **Channel** under
    **Command**. The Console writes the command to this channel.
 4. To show the state of the device, select the **Channel** under **State**. A bar under
-   a button has the color of the state.
+   a button has the color of the state. After you press a control, a light goes round it
+   until the device
+   [responds](/reference/control/manual#wait-for-the-device-to-respond).
 5. For a select, pick an **Enumeration**. Its states are the options.
 
 To send commands, turn off editing and click the cell. The table takes control first, as
@@ -448,10 +450,11 @@ What each cell writes is on the [manual control](/reference/control/manual) page
 | Style   | Appearance | Color       | All                      | The color of the control.                                                                             |
 
 A setpoint and a select show the last command in the field, and the state that the
-device reports beside it, with a check while the two agree. A cell that is too narrow
-for the state or the step buttons leaves them out, so widen the column to show them. A
-button with a state channel, and a select whose enumeration has colors, show the color
-of the state in a bar.
+device reports beside it, with a check while the two agree. When you set a step or a
+larger size, a column that is too narrow for it gets wider. If you make the column too
+narrow for the state or the step buttons, the cell leaves them out. A button with a
+state channel, and a select whose enumeration has colors, show the color of the state in
+a bar.
 
 ### Keyboard shortcuts
 

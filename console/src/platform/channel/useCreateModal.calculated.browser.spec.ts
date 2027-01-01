@@ -8,10 +8,17 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, DataType, type group, type project } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createChannelGroup, createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -54,16 +61,20 @@ interface OpenModalOptions {
 }
 
 const openModal = async (
-  params?: Channel.CalculatedModalParams,
+  params?: Channel.CreateParams,
   { analytics, onStatuses, open }: OpenModalOptions = {},
 ): Promise<ModalOpenerHandle<void>> => {
-  const handle = await renderModalOpener(Channel.useCalculatedModal, [params ?? {}], {
-    client,
-    analytics,
-    preloadedState: open == null ? undefined : { project: createActiveState(open) },
-    extra:
-      onStatuses == null ? undefined : createElement(CaptureStatuses, { onStatuses }),
-  });
+  const handle = await renderModalOpener(
+    Channel.useCreateModal,
+    [{ kind: "calculated", ...params }],
+    {
+      client,
+      analytics,
+      preloadedState: open == null ? undefined : { project: createActiveState(open) },
+      extra:
+        onStatuses == null ? undefined : createElement(CaptureStatuses, { onStatuses }),
+    },
+  );
   await screen.findByPlaceholderText("Channel name");
   // The expression editor suspends until Monaco loads, and Monaco draws its text layer
   // after the editor mounts. A suspension during the synchronous act of a later
@@ -110,7 +121,7 @@ const pressCreate = async (): Promise<void> => {
   });
 };
 
-describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
+describe("useCreateModal calculated", { timeout: MONACO_TIMEOUT }, () => {
   it.each([
     [1280, 800],
     [900, 700],
@@ -121,6 +132,106 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
     const body = getBySelector(document, ".lyra-modal__body");
     expect(body.scrollHeight).toBe(body.clientHeight);
     expect(body.scrollWidth).toBe(body.clientWidth);
+  });
+
+  describe("kind", () => {
+    const KINDS = ["Data", "Virtual", "Calculated"];
+
+    const selectKind = async (name: string): Promise<void> => {
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name }));
+      });
+      await waitFor(() => expect(getKind()).toEqual([name]));
+    };
+
+    const getKind = (): string[] =>
+      KINDS.filter(
+        (name) =>
+          screen.getByRole("button", { name }).getAttribute("aria-pressed") === "true",
+      );
+
+    it("should open as a calculated channel", async () => {
+      await openModal();
+      expect(getKind()).toEqual(["Calculated"]);
+    });
+
+    it("should keep the name, the folder, and the description in each kind", async () => {
+      const folder = await createChannelGroup(client);
+      await openModal({ group: folder.key });
+      typeName("tank_dp");
+      fireEvent.change(screen.getByRole("textbox", { name: "Description" }), {
+        target: { value: "Across the filter" },
+      });
+      for (const name of [...KINDS, ...KINDS]) {
+        await selectKind(name);
+        expect(nameInput().value).toBe("tank_dp");
+        expect(screen.getByDisplayValue("Across the filter")).toBeTruthy();
+        expect(await screen.findByText(folder.name)).toBeTruthy();
+      }
+    });
+
+    it("should keep the other fields mounted when the kind changes", async () => {
+      await openModal();
+      const fields = [
+        nameInput(),
+        screen.getByRole("textbox", { name: "Description" }),
+      ];
+      for (const name of KINDS) {
+        await selectKind(name);
+        for (const field of fields) expect(field.isConnected).toBe(true);
+      }
+    });
+
+    it("should keep the expression while another kind is picked", async () => {
+      await openModal();
+      await typeExpression("return 42");
+      await selectKind("Data");
+      expect(document.querySelector(".pluto-editor")).toBeNull();
+      await selectKind("Calculated");
+      await waitFor(() => expect(expressionText()).toBe("return 42"), {
+        timeout: MONACO_TIMEOUT,
+      });
+    });
+
+    it("should show no error when the kind of an empty dialog changes", async () => {
+      await openModal();
+      for (const name of KINDS) {
+        await selectKind(name);
+        expect(screen.queryByText("Name is required")).toBeNull();
+      }
+    });
+
+    it("should give each line its full height in a dialog that is still growing", async () => {
+      await openModal();
+      const lines = ["Expression", "Operation"].map((label) => getInputItem(label));
+      const heights = lines.map((line) => line.offsetHeight);
+      const body = document.querySelector<HTMLElement>(".lyra-modal__body");
+      assertDefined(body);
+      body.style.height = "200px";
+      body.style.flex = "none";
+      expect(lines.map((line) => line.offsetHeight)).toEqual(heights);
+    });
+
+    it("should open at one place for every kind", async () => {
+      await resizePage(1280, 800);
+      const tops: string[] = [];
+      for (const kind of ["data", "calculated"] as const) {
+        await renderModalOpener(Channel.useCreateModal, [{ kind }], { client });
+        await screen.findByPlaceholderText("Channel name");
+        tops.push(getComputedStyle(getBySelector(document, ".lyra-modal")).top);
+        cleanup();
+      }
+      expect(tops[1]).toBe(tops[0]);
+    });
+
+    it("should give the editor the height of its line", async () => {
+      await openModal();
+      const box = editor().closest<HTMLElement>(".pluto-editor");
+      assertDefined(box);
+      expect(box.offsetHeight).toBeGreaterThan(
+        getInputItem("Expression").offsetHeight / 2,
+      );
+    });
   });
 
   describe("operation selection", () => {

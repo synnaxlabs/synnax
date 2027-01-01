@@ -167,6 +167,28 @@ To send the last value again, type it or select it again, then click **Set**.
 
 <Divider.Divider x />
 
+## Wait for the device to respond
+
+When a control has a state channel, it shows you whether the device did what you asked.
+This works for valves and other symbols that you click, and for buttons, setpoints, text
+inputs, and selects, on a schematic and in a table.
+
+1. Press the control. When the device does not respond within 0.2 seconds, a light goes
+   round the control.
+2. Wait for the light to stop. It stops when the device responds: a valve reports its
+   new state, a button reports that it is on, or a number is within 5% of the change
+   that you asked for. It stops after 5 seconds at the latest.
+
+If the value did not start to move by then, the control shows the **Not applied**
+indicator. The indicator goes away when the value arrives or when you send another
+command.
+
+The light shows only for your own commands on this Console. A command from a sequence or
+from another person shows only the state that the device reports. The light also stops
+when another writer takes control or sends a different command.
+
+<Divider.Divider x />
+
 ## What each symbol writes
 
 | Symbol                                       | Writes                                                       | When                   |

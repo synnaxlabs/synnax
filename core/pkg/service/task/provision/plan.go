@@ -486,11 +486,8 @@ func (p planner) create(
 	}
 	f, err := p.folderFor(ctx, snap, prefix, input)
 	if errors.Is(err, validate.ErrValidation) {
-		if prefix != "" {
-			err = nameError(err, st.slot)
-		}
 		if st.err == nil {
-			st.err = err
+			st.err = nameError(err, st.slot)
 		}
 		return nil
 	}
@@ -542,8 +539,8 @@ func (p planner) folderFor(
 	}
 }
 
-// folderAt returns the folder that prefix names, or for an empty prefix, the channel
-// folder of the task.
+// folderAt returns the folder that prefix names, or for an empty prefix, the Core-wide
+// top level.
 func (p planner) folderAt(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -552,35 +549,47 @@ func (p planner) folderAt(
 	if f, ok := p.folders[prefix]; ok {
 		return f, nil
 	}
-	var (
-		f   = folder{prefix: prefix}
-		at  channel.Place
-		err error
-	)
-	if prefix == "" {
-		f.group = p.task.ChannelGroup
-		f.project, err = task.ChannelProject(ctx, snap, p.task)
-	} else if at, err = p.svc.cfg.Channel.PlaceAt(
-		ctx, snap, lo.FromPtr(p.task.Project), prefix,
-	); err == nil {
-		f.group, f.missing, f.project = at.Group, at.Missing, p.task.Project
-		if f.group != nil {
-			f.project, err = project.GroupProject(
-				ctx,
-				snap,
-				f.group,
-				resource.TypeChannel,
-			)
+	f := folder{}
+	if prefix != "" {
+		var err error
+		if f, err = p.namedFolder(ctx, snap, prefix); err != nil {
+			return folder{}, err
 		}
-	}
-	if err == nil && prefix != "" {
-		f.path, err = pathOf(ctx, snap, f)
-	}
-	if err != nil {
-		return folder{}, err
 	}
 	f = p.sharing(f)
 	p.folders[prefix] = f
+	return f, nil
+}
+
+// namedFolder returns the folder that prefix, which is not empty, names.
+func (p planner) namedFolder(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	prefix string,
+) (folder, error) {
+	at, err := p.svc.cfg.Channel.PlaceAt(
+		ctx, snap, lo.FromPtr(p.task.Project), prefix,
+	)
+	if err != nil {
+		return folder{}, err
+	}
+	f := folder{
+		prefix:  prefix,
+		group:   at.Group,
+		missing: at.Missing,
+		project: p.task.Project,
+	}
+	if f.group != nil {
+		f.project, err = project.GroupProject(
+			ctx, snap, f.group, resource.TypeChannel,
+		)
+		if err != nil {
+			return folder{}, err
+		}
+	}
+	if f.path, err = pathOf(ctx, snap, f); err != nil {
+		return folder{}, err
+	}
 	return f, nil
 }
 

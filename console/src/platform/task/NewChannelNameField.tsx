@@ -11,7 +11,7 @@ import type { channel } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import type { deep } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 
 import { Channel } from "@/platform/channel";
 import {
@@ -35,7 +35,11 @@ const useProps = ({ path, namePath }: Paths, name: string) => {
   const planned = usePlannedChannelName(path);
   const saved = useSavedChannelName(path, namePath, name);
   const project = Form.useFieldValue(formPath.project, { optional: true });
-  const folders = Channel.useFolders(project ?? undefined);
+  const [isEdited, setIsEdited] = useState(false);
+  const folders = Channel.useFolders(
+    isEdited || Channel.splitPath(name).folder !== "",
+    project ?? undefined,
+  );
   const created = Channel.newFolder(folders, name, saved);
   // A path that ends at a folder leaves the name to the Core, which the input shows.
   const isOther =
@@ -46,7 +50,12 @@ const useProps = ({ path, namePath }: Paths, name: string) => {
   return {
     item: { ...LABEL_PROPS, ...(helpText != null && { helpText }) },
     // The task has a Name field too.
-    input: { folders, planned, "aria-label": "Channel name" },
+    input: {
+      folders,
+      planned,
+      onFocus: () => setIsEdited(true),
+      "aria-label": "Channel name",
+    },
   };
 };
 

@@ -361,9 +361,11 @@ unique in its folder, or in its unit when the type has no folder. Labels, roles,
 policies, secrets, certificates, and projects have a handle that is unique in the Core.
 A name is unique nowhere. A migration at Core start gives each stored record a handle:
 
-1. A channel, an Arc module, or an Arc folder whose name fits the rule, or is a keyword,
-   takes it as its handle, in the case that it has. The channel has no name until a
-   person writes one, and it shows its handle.
+1. A channel, an Arc module, or an Arc folder whose name fits the rule takes it as its
+   handle, in the case that it has. A channel takes a keyword too, and an Arc module or
+   folder takes it with `_` in front. When the names of two Arc modules or folders in
+   one folder differ only in case, one of them gets a number. The channel has no name
+   until a person writes one, and it shows its handle.
 2. Every other record takes the handle that a create makes from its name, and keeps the
    name.
 3. When two records want one handle, a built-in takes it first, then a global record,
@@ -374,7 +376,8 @@ A name is unique nowhere. A migration at Core start gives each stored record a h
 4. A device that a scan found takes the handle of "A found device" above, and the lowest
    rack chooses first. An NI device that a person renamed follows step 2.
 5. A channel that gets a handle other than its old name goes through the text pass of
-   RFC 0119 §4.9, so stored Arc text and calculations follow.
+   RFC 0119 §4.9, so stored Arc text and calculations follow. When an Arc module or
+   folder gets a handle other than its name, each import of it follows.
 
 Channels and channel folders get their handles in the migrations of the channel table,
 before the step that writes paths into Arc text. So that step writes handles, and each
@@ -445,14 +448,14 @@ Driver writes two fields of an OPC UA server:
   config keeps that copy until a follow-up to RFC 0120 Phase 54 removes it.
 - **Missing channels**: Wiring that names a path that no channel file and no record
   defines creates the channel at that path on apply. The create step that RFC 0120 Phase
-  54 adds at task save gives its data type, and the path takes the place of the name and
-  folder that the step proposes. A task entry for a port with no wiring gets a channel
-  from the same step, in a folder at the root of the device's owner (RFC 0120 §4.9 item
-  3). The next export writes each one into its folder file and into the device's wiring.
-  The plan lists each new channel, so a typing mistake shows before the apply.
-  Stored-data principle 11.3 fails on an unknown path instead. This is a departure, so
-  that a person can wire new hardware in one file. When the device is global, its new
-  channel and wiring are global changes, so a project apply names them and stops (§4.4).
+  54 adds at task save gives its data type, and the path takes the place of the name
+  that the step proposes. A task entry for a port with no wiring gets a channel from the
+  same step, at the path that its name gives (RFC 0120 §4.9 item 3). The next export
+  writes each one into its folder file and into the device's wiring. The plan lists each
+  new channel, so a typing mistake shows before the apply. Stored-data principle 11.3
+  fails on an unknown path instead. This is a departure, so that a person can wire new
+  hardware in one file. When the device is global, its new channel and wiring are global
+  changes, so a project apply names them and stops (§4.4).
 - **A found device with no record**: The Core never creates one from a file. An NI
   device, for example, requires a rack, a model, and a resource name
   (`schemas/synnax/ni_device.oracle:31`), and only a scan knows them. On a rebuilt Core
@@ -689,9 +692,9 @@ Phases 29 to 36 give each record a handle (§4.2), and they land before 0.63, so
 stable release holds a tree of names. Phase 37 can land later. Phase 13 can land before
 or after Phase 33. The later one of the two writes device files by handle.
 
-Phase 13 also needs RFC 0120 Phase 54, which makes a task's channels in a folder at the
-root of the device's owner (RFC 0120 §4.9 item 3). If Phase 54 lands first, Phase 7 here
-passes the device's project to it. If Phase 7 lands first, Phase 54 does.
+Phase 13 also needs RFC 0120 Phase 54, which makes a task's channels at the paths that
+their names give (RFC 0120 §4.9 item 3). If Phase 54 lands first, Phase 7 here passes
+the device's project to it. If Phase 7 lands first, Phase 54 does.
 
 Compatibility: the new `project` fields are optional, so stored records upgrade as
 global records. Phases 8 and 10 migrate the names that break the first form of the rules

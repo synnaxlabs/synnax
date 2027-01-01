@@ -11,6 +11,8 @@ import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
 
+import { kindButton } from "./channel-dialog";
+
 /** NAME is the calculated channel the shots create and edit. */
 const NAME = "cpu_calc";
 
@@ -83,7 +85,7 @@ export const setup = async (session: capture.CaptureSession): Promise<Modal> => 
 };
 
 /**
- * create clicks the create calculated channel button in the Channels toolbar, enters
+ * create clicks the create button in the Channels toolbar, picks Calculated, enters
  * NAME and an expression, and clicks Create. It returns the new channel's toolbar item.
  */
 export const create = async (
@@ -91,13 +93,12 @@ export const create = async (
   m: Modal,
 ): Promise<Locator> => {
   const { page } = session;
-  // The calculated action sits between the search and create actions of the toolbar.
-  const action = page.locator(".console-nav__drawer .console-toolbar__action").nth(1);
-  await session.moveTo(action);
-  await session.hold(300);
-  await session.click(action);
+  await capture.clickToolbarCreate(session);
   const name = m.modal.getByPlaceholder("Name").first();
   await session.waitFor(name);
+  await session.hold(300);
+  await session.click(kindButton(m.modal.first(), "Calculated"));
+  await session.waitFor(m.editor);
   await m.zoom();
   await session.hold(300);
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -128,6 +128,12 @@ func (w Writer) ApplyFolder(
 	}
 	w.pathChanges.Add(w.tx, struct{}{})
 	return gorp.Derive(w.tx, func() error {
+		if w.holdImports {
+			if moved {
+				return w.moveChildren(ctx, key, proj)
+			}
+			return nil
+		}
 		move, err := w.importMoveOf(ctx, folderEntry(prev), folderEntry(final))
 		if err != nil {
 			return err

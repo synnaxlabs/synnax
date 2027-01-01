@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -59,13 +59,16 @@ type Writer struct {
 	sweeper    textSweeper
 	written    *stamp.Set[Key]
 	held       heldChannels
-	resyncs    *gorp.Attachment[Key]
+	resyncs    *unsynced
 	deletes    *gorp.Attachment[Key]
 	// folderDispatcher attaches the actions that change folders.
 	folderDispatcher actions.Dispatcher[folder.Key, folder.Action]
-	editedModules    *gorp.Attachment[Key]
+	editedModules    *unsynced
 	pathChanges      *gorp.Attachment[struct{}]
-	rebuild          func(
+	// holdImports leaves the imports of a changed path to the caller, which changes
+	// more than one path.
+	holdImports bool
+	rebuild     func(
 		context.Context, gorp.Snapshot, *resolver.Lookups, Key,
 	) (Build, error)
 	hashModules func(
@@ -132,7 +135,7 @@ func (w Writer) Create(ctx context.Context, a *Arc) error {
 	if module {
 		w.pathChanges.Add(w.tx, struct{}{})
 	}
-	w.resyncs.Add(w.tx, b.Key)
+	w.resyncs.add(w.tx, b.Key)
 	w.dispatcher.Attach(
 		w.tx,
 		b.Key,
@@ -383,7 +386,7 @@ func (w Writer) current(ctx context.Context, b Build, key Key) (Build, error) {
 	// A compile here would hold the write lock. A write of a channel that the stored
 	// lists do not hold schedules no resync of its own.
 	if !same {
-		w.resyncs.Add(w.tx, key)
+		w.resyncs.add(w.tx, key)
 	}
 	return b, nil
 }

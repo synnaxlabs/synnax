@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package arc_test
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/filter"
 	. "github.com/synnaxlabs/x/testutil"
@@ -403,6 +405,45 @@ var _ = Describe("Handles", func() {
 				Expect(source(ctx, pump)).To(Equal("import own.lib.valve\n"))
 			},
 		)
+
+		DescribeTable("Should follow modules that move to a project with the importer",
+			func(ctx SpecContext, importerFirst bool) {
+				module(ctx, "Valve", arc.Base{Folder: &lib.Key})
+				pump := module(ctx, "Pump", arc.Base{})
+				user := program(
+					ctx,
+					"import (\n    pump\n    lib.valve\n)\n",
+					arc.Base{},
+				)
+				own := folder.Folder{
+					Name: "own", Project: createProject(ctx, "handle_stand_3"),
+				}
+				Expect(w.CreateFolder(ctx, &own, root)).To(Succeed())
+				ids := []resource.ID{
+					folder.ResourceID(lib.Key), pump.ResourceID(), user.ResourceID(),
+				}
+				if importerFirst {
+					slices.Reverse(ids)
+				}
+				Expect(w.Move(ctx, root, own.Key, ids...)).To(Succeed())
+				Expect(source(ctx, user)).
+					To(Equal("import (\n    own.pump\n    own.lib.valve\n)\n"))
+			},
+			Entry("when the modules come first", false),
+			Entry("when the importer comes first", true),
+		)
+
+		It("Should follow modules that leave a project with the importer", func(
+			ctx SpecContext,
+		) {
+			three := createProject(ctx, "handle_stand_3")
+			pump := module(ctx, "Pump", arc.Base{Project: three})
+			user := program(ctx, "import pump\n", arc.Base{Project: three})
+			Expect(w.Move(
+				ctx, root, lib.Key, user.ResourceID(), pump.ResourceID(),
+			)).To(Succeed())
+			Expect(source(ctx, user)).To(Equal("import lib.pump\n"))
+		})
 	})
 
 	DescribeTable("Should retrieve by handle", func(
@@ -549,6 +590,18 @@ var _ = Describe("Handles", func() {
 			Expect(storedArc(ctx, valve).Handle).To(Equal("_class"))
 			Expect(storedSource(ctx, user)).
 				To(Equal("import _lambda._class as class\n"))
+		})
+
+		It("Should let a handle that it took from the name follow the next name", func(
+			ctx SpecContext,
+		) {
+			lib := storeFolder(ctx, folder.Folder{Key: key(1), Name: "Sequence"})
+			fill(ctx)
+			Expect(storedFolder(ctx, lib).Handle).To(Equal("Sequence"))
+			Expect(w.ApplyFolder(ctx, lib, folder.NewSetAction(
+				folder.SetPayload{Path: []string{"name"}, Value: "Ignition"},
+			))).To(Succeed())
+			Expect(storedFolder(ctx, lib).Handle).To(Equal("ignition"))
 		})
 
 		It("Should let the global entries choose first", func(ctx SpecContext) {

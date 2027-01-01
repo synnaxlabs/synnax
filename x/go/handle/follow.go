@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,12 +16,13 @@ import (
 
 // Followed returns the handle that a rename from prev to next gives a record with the
 // handle h, or an empty one when h stays. A handle follows the name for as long as it
-// is one that prev gives, in any case, or that handle with a number, as a create gives
-// it when another record has the handle. The handle of a record with no name always
-// follows. word is the handle of a name that gives none, or empty.
+// is prev itself, as an upgrade can leave it, or the one that prev gives, in any case
+// and with or without a number, as a create adds it when another record has the handle.
+// The handle of a record with no name always follows. word is the handle of a name that
+// gives none, or empty.
 func Followed(h Handle, prev, next, word string) Handle {
 	if h == "" || next == prev ||
-		(prev != "" && !comesFrom(h, From(prev, word))) {
+		(prev != "" && !comesFrom(h, From(prev, word)) && !comesFrom(h, prev)) {
 		return ""
 	}
 	to := From(next, "")

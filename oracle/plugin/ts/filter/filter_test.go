@@ -189,6 +189,60 @@ var _ = Describe("TS Filter Plugin", func() {
 			).ToNotContain("spansZ")
 		})
 
+		Describe("two modules with one name", func() {
+			BeforeEach(func() {
+				add := func(path, output, typ string) {
+					loader.Add(path, `
+						@ts output "`+output+`"
+						@py output "client/py/`+typ+`"
+
+						`+typ+` struct {
+							name string
+						}
+					`)
+				}
+				add("schemas/x/color", "x/ts/src/color", "Shade")
+				add("schemas/synnax/color", "client/ts/src/color", "Kind")
+				add("schemas/synnax/compare", "client/ts/src/compare", "Kind")
+			})
+
+			It("Should import each under its own name", func() {
+				resp := MustGenerate(`
+					import "schemas/x/color"
+					import "schemas/synnax/color"
+				`+thing+`
+					Where filter Thing {
+						key
+						fill  color.Kind
+						shade color.Shade
+					}
+				`, "thing", loader, p)
+				ExpectContent(resp, "where.gen.ts").ToContain(
+					"color as xcolor",
+					`import { color } from "@/color";`,
+					"fill: color.kindZ.exactOptional(),",
+					"shade: xcolor.shadeZ.exactOptional(),",
+				)
+			})
+
+			It("Should keep the name of the module that the template uses", func() {
+				resp := MustGenerate(`
+					import "schemas/synnax/compare"
+				`+thing+`
+					Where filter Thing {
+						key
+						kind compare.Kind
+					}
+				`, "thing", loader, p)
+				ExpectContent(resp, "where.gen.ts").ToContain(
+					`import { compare, filter } from "@synnaxlabs/x";`,
+					`import { compare as compareModule } from "@/compare";`,
+					"kind: compareModule.kindZ.exactOptional(),",
+					"compare.uuids(a.key, b.key)",
+				)
+			})
+		})
+
 		Describe("@ts type", func() {
 			const counter = `
 				import "schemas/x/filter"

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,6 +20,11 @@ const { createConfig } = Node.GroupBox;
 const RED = { type: "fixed", value: color.construct("#ff0000") } as const;
 const ROW = schematic.groupLayoutZ.parse({ type: "row", gap: 10 });
 const COLUMN = schematic.groupLayoutZ.parse({ type: "column", gap: 10 });
+
+const TEE = {
+  variant: "symbol",
+  spec: { type: "builtin", name: "t_junction" },
+} as const;
 
 type NodeInput = z.input<typeof schematic.nodeZ>;
 type Extra = Partial<Pick<NodeInput, "parent" | "config" | "name">>;
@@ -48,11 +53,13 @@ const doc = (...nodes: NodeInput[]): schematic.Schematic =>
 
 const SQUARE: dimensions.Dimensions = { width: 40, height: 40 };
 
+const REST: Group.Drawn = { size: SQUARE, above: 0, below: 0, left: 0, right: 0 };
+
 // drawn draws each node as a square, but for the ones given.
 const drawn =
   (others: Record<string, Partial<Group.Drawn> | null> = {}): Group.DrawnOf =>
   (key) =>
-    others[key] === null ? null : { size: SQUARE, above: 0, below: 0, ...others[key] };
+    others[key] === null ? null : { ...REST, ...others[key] };
 
 const at = (key: string, x: number, y: number): schematic.Action =>
   schematic.setNodePosition({ key, position: { x, y } });
@@ -214,13 +221,24 @@ describe("Group.layOut", () => {
     expect(run(s, [at("g", 0, 0)])).toMatchObject({ b: [0, 40 + 24 + 10] });
   });
 
-  it("should count the name of a part at the top of a row", () => {
+  it("should line up the bodies of a row under the name of one of them", () => {
     const drawnOf = drawn({ b: { above: 18 } });
     expect(run(row(), [at("g", 0, 0)], { drawnOf })).toMatchObject({
       g: [0, 0],
-      a: [0, 0],
+      a: [0, 18],
       b: [50, 18],
-      c: [100, 0],
+      c: [100, 18],
+    });
+  });
+
+  it("should keep the wide names of a row apart", () => {
+    const wide = { left: 20, right: 20 };
+    const drawnOf = drawn({ a: wide, b: wide });
+    expect(run(row(), [at("g", 0, 0)], { drawnOf })).toMatchObject({
+      g: [0, 0],
+      a: [20, 0],
+      b: [110, 0],
+      c: [180, 0],
     });
   });
 
@@ -291,7 +309,95 @@ describe("Group.layOut", () => {
     expect(run(s, [at("outer", 0, 0)])).toMatchObject({
       inner: [0, 0],
       a: [10, 10],
-      c: [70, 0],
+      c: [70, 10],
+    });
+  });
+
+  describe("a group inside a row", () => {
+    const named = drawn({ a: { above: 18 } });
+    const nested = (fields: Parameters<typeof createConfig>[0], name?: string) =>
+      doc(
+        group("outer", 0, 0, { layout: ROW }),
+        part("c", 0, 0, { parent: "outer" }),
+        { ...group("inner", 50, 0, { layout: COLUMN, ...fields }, "outer"), name },
+        part("a", 50, 18, { parent: "inner" }),
+        part("b", 50, 68, { parent: "inner" }),
+      );
+
+    it("should line up by its parts when it draws nothing of its own", () => {
+      expect(run(nested({}), [at("outer", 0, 0)], { drawnOf: named })).toEqual({
+        outer: [0, 0],
+        c: [0, 18],
+        inner: [50, 0],
+        a: [50, 18],
+        b: [50, 68],
+      });
+    });
+
+    it("should line up by the parts of a group inside it that draws nothing", () => {
+      const s = doc(
+        group("outer", 0, 0, { layout: ROW }),
+        part("c", 0, 0, { parent: "outer" }),
+        group("middle", 50, 0, { layout: COLUMN }, "outer"),
+        group("inner", 50, 0, { layout: COLUMN }, "middle"),
+        part("a", 50, 18, { parent: "inner" }),
+      );
+      expect(run(s, [at("outer", 0, 0)], { drawnOf: named })).toMatchObject({
+        c: [0, 18],
+        a: [50, 18],
+      });
+    });
+
+    it("should not line up by a tee in it", () => {
+      const s = doc(
+        group("outer", 0, 0, { layout: ROW }),
+        part("c", 0, 0, { parent: "outer" }),
+        group("inner", 50, 0, {}, "outer"),
+        part("tee", 50, 0, { parent: "inner", config: TEE }),
+        part("a", 50, 60, { parent: "inner" }),
+      );
+      expect(run(s, [at("outer", 0, 0)])).toMatchObject({ c: [0, 60], a: [50, 60] });
+    });
+
+    it.each([
+      ["b", 70, 50],
+      ["b", 30, 62],
+      ["a", 50, 32],
+    ])("should hold still while a person drags %s in it to (%d, %d)", (key, x, y) => {
+      const s = doc(
+        group("outer", 0, 0, { layout: ROW }),
+        part("c", 0, 18, { parent: "outer" }),
+        group("inner", 50, 0, { layout: COLUMN }, "outer"),
+        part("a", 50, 18, { parent: "inner" }),
+        part("b", 50, 68, { parent: "inner" }),
+        part("d", 100, 18, { parent: "outer" }),
+      );
+      expect(run(s, [at(key, x, y)], { drawnOf: named, held: true })).toMatchObject({
+        c: [0, 18],
+        d: [100, 18],
+        [key]: [x, y],
+      });
+    });
+
+    it.each([
+      ["a fill", nested({ fillColor: RED, padding: Node.GroupBox.evenly(0) })],
+      ["a border", nested({ strokeColor: RED, padding: Node.GroupBox.evenly(0) })],
+    ])("should line up by its frame when it has %s", (_, s) => {
+      expect(run(s, [at("outer", 0, 0)], { drawnOf: named })).toMatchObject({
+        c: [0, 0],
+        a: [50, 18],
+      });
+    });
+
+    it("should line up by its frame when it has a label", () => {
+      const drawnOf = drawn({
+        a: { above: 18 },
+        inner: { label: { width: 30, height: 20 } },
+      });
+      expect(run(nested({}, "Pumps"), [at("outer", 0, 0)], { drawnOf })).toMatchObject({
+        c: [0, 0],
+        a: [50, 18 + 26],
+      });
     });
   });
 
@@ -312,10 +418,7 @@ describe("Group.layOut", () => {
   });
 
   it("should not place the tees of the lines in a group", () => {
-    const spec = { type: "builtin", name: "t_junction" } as const;
-    const s = row(
-      part("tee", 70, 90, { parent: "g", config: { variant: "symbol", spec } }),
-    );
+    const s = row(part("tee", 70, 90, { parent: "g", config: TEE }));
     expect(run(s, [at("a", 60, 30)])).toMatchObject({ tee: [70, 90], a: [50, 0] });
   });
 

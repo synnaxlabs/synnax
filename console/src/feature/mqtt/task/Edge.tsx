@@ -49,7 +49,6 @@ const Properties = () => (
         inputProps={AUTHORITY_INPUT_PROPS}
       />
     </Flex.Box>
-    <Task.FolderField />
   </>
 );
 
