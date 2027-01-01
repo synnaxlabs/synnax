@@ -300,8 +300,9 @@ converts it. With `volts` in V, `amps` in A, and `p_psi` in psi:
 A force times a distance goes to a channel in N·m and to one in J. In a product, a gauge
 or absolute pressure counts from its own zero: `p_gauge * area` is the net force.
 
-A channel in °C or °F in a product with another unit does not compile, because its zero
-is not absolute zero. Use a difference: `(temp - 0degC) / 10s`.
+A channel in °C or °F does not compile in math that gives another unit, such as
+`temp / 10s` or `temp ^ 4`, because its zero is not absolute zero. Use a difference:
+`(temp - 0degC) / 10s`.
 
 A channel can have a unit that Synnax does not know, such as `widgets`. It takes part in
 the math, and converts to no other unit.

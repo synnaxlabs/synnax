@@ -441,34 +441,33 @@ func analyzeMultiplicative(
 		numericOperand,
 	)
 	checkMixedModulo(ctx, unaries)
-	checkReadings(ctx, unaries)
+	result := types.InferMultiplicative(ctx).Unwrap().Unit
+	for _, unary := range unaries {
+		checkReading(ctx, unary, types.InferFromUnaryExpression(ctx.Child(unary)), result)
+	}
 }
 
-// checkReadings reports a channel in °C or °F that a product multiplies or divides by a
-// value in another unit, because such a unit does not count from absolute zero.
-func checkReadings(
-	ctx context.Context[parser.IMultiplicativeExpressionContext],
-	unaries []parser.IUnaryExpressionContext,
+// checkReading reports operand, of type t, when it is a channel in °C or °F in a product
+// or a power in the unit result. Such a unit does not count from absolute zero, so only
+// a result in the same unit or in none is right.
+func checkReading[N, O antlr.ParserRuleContext](
+	ctx context.Context[N],
+	operand O,
+	t basetypes.Type,
+	result *basetypes.Unit,
 ) {
-	for _, unary := range unaries {
-		t := types.InferFromUnaryExpression(ctx.Child(unary))
-		unit := t.Unwrap().Unit
-		if t.Kind != basetypes.KindChan || unit == nil || unit.Scale != 0 ||
-			!unit.Dimensions.Equal(basetypes.DimTemperature) ||
-			lo.NoneBy(unaries, func(other parser.IUnaryExpressionContext) bool {
-				o := types.InferFromUnaryExpression(ctx.Child(other)).Unwrap()
-				return basetypes.UnitsIncompatible(unit, o.Unit)
-			}) {
-			continue
-		}
-		name := sourceText(unary)
-		ctx.Diagnostics.Add(codes.DimensionMismatch.Atf(
-			unary,
-			"%s is a reading in %s, and a product needs a difference, such as "+
-				"(%s - 0%s), or an absolute temperature",
-			name, unit.Name, name, basetypes.SourceUnit(unit).Name,
-		))
+	unit := t.Unwrap().Unit
+	if t.Kind != basetypes.KindChan || !basetypes.UnitsIncompatible(unit, result) ||
+		unit.Scale != 0 || !unit.Dimensions.Equal(basetypes.DimTemperature) {
+		return
 	}
+	name := sourceText(operand)
+	ctx.Diagnostics.Add(codes.DimensionMismatch.Atf(
+		operand,
+		"%s is a reading in %s, and a product or a power needs a difference, such as "+
+			"(%s - 0%s), or an absolute temperature",
+		name, unit.Name, name, basetypes.SourceUnit(unit).Name,
+	))
 }
 
 // checkMixedModulo checks the dimensions of each '%' in a chain that also has '*' or
@@ -512,9 +511,9 @@ func analyzePower(ctx context.Context[parser.IPowerExpressionContext]) {
 	if ctx.AST.CARET() == nil || exponent == nil {
 		return
 	}
-	base := types.InferPostfix(ctx.Child(ctx.AST.PostfixExpression())).UnwrapChan()
+	base := types.InferPostfix(ctx.Child(ctx.AST.PostfixExpression()))
 	exp := types.InferFromUnaryExpression(ctx.Child(exponent)).UnwrapChan()
-	for _, t := range []basetypes.Type{base, exp} {
+	for _, t := range []basetypes.Type{base.UnwrapChan(), exp} {
 		invalid := t.Unwrap()
 		// The runtimes have no element-wise power.
 		if invalid.IsNumeric() && t.Kind == basetypes.KindSeries {
@@ -532,6 +531,7 @@ func analyzePower(ctx context.Context[parser.IPowerExpressionContext]) {
 	if err := units.ValidatePowerOp(exp.Unwrap()); err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 	}
+	checkReading(ctx, ctx.AST.PostfixExpression(), base, types.InferPower(ctx).Unit)
 }
 
 func analyzeUnary(ctx context.Context[parser.IUnaryExpressionContext]) {

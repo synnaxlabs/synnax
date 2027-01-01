@@ -233,7 +233,7 @@ func multiplicativeOperators(ast parser.IMultiplicativeExpressionContext) []stri
 	return operators
 }
 
-func inferPower(ctx context.Context[parser.IPowerExpressionContext]) types.Type {
+func InferPower(ctx context.Context[parser.IPowerExpressionContext]) types.Type {
 	if postfix := ctx.AST.PostfixExpression(); postfix != nil {
 		baseType := InferPostfix(ctx.Child(postfix))
 
@@ -271,7 +271,7 @@ func InferFromUnaryExpression(
 		// Unwrap channels but keep series: not/- on a series stays a series.
 		t = InferFromUnaryExpression(ctx.Child(ctx.AST.UnaryExpression())).UnwrapChan()
 	} else if power := ctx.AST.PowerExpression(); power != nil {
-		t = inferPower(ctx.Child(power))
+		t = InferPower(ctx.Child(power))
 	}
 	ctx.TypeMap[ctx.AST] = t
 	return t
