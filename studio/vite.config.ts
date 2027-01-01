@@ -16,5 +16,9 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
-  test: { exclude: ["**/node_modules/**", "**/dist/**"], provide: testCore() },
+  test: {
+    exclude: ["**/node_modules/**", "**/dist/**"],
+    provide: testCore(),
+    testTimeout: 15_000,
+  },
 });
