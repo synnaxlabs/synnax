@@ -647,7 +647,7 @@ func (w *worker) isCurrent(ctx context.Context, to target) bool {
 		return true
 	}
 	p, err := w.cfg.newPlacement(ctx, w.link)
-	return err == nil && p.isSame(to.placement)
+	return err == nil && p == nil
 }
 
 // retryUnits tries again to give their units to the copies that refused them, and
