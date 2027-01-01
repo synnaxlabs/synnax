@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,7 @@
 import { type color, table } from "@synnaxlabs/client";
 import { Table } from "@synnaxlabs/pluto";
 import { color as xColor, TimeSpan } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Category } from "@/feature/table/category";
 
@@ -33,6 +33,14 @@ const UNITS = new Map([
   [CELSIUS, "°C"],
   [FAHRENHEIT, "°F"],
 ]);
+
+const createWithRedline = (fields: Fields<"readout"> = {}) =>
+  create("readout", {
+    redline: xColor.scaleZ.parse({
+      bands: [{ key: "high", threshold: 800, color: "#FF0000" }],
+    }),
+    ...fields,
+  });
 
 const paste = (
   source: Table.Cell.Config,
@@ -79,13 +87,10 @@ describe("Category", () => {
     });
 
     describe("a redline", () => {
-      const at = (threshold: number) => ({
-        bands: [{ key: "high", threshold, color: "#FF0000" }],
-      });
-      const create800 = (fields: Fields<"readout">) =>
-        create("readout", { redline: xColor.scaleZ.parse(at(800)), ...fields });
       const pasted = (source: Fields<"readout">, target: Fields<"readout">) => {
-        const next = paste(create800(source), create("readout", target), ["redline"]);
+        const next = paste(createWithRedline(source), create("readout", target), [
+          "redline",
+        ]);
         return (next as Table.Cell.ConfigOf<"readout">).redline.bands[0].threshold;
       };
 
@@ -105,7 +110,7 @@ describe("Category", () => {
 
       it("should not change the units of the target", () => {
         const next = paste(
-          create800({ channel: PSI, units: "bar" }),
+          createWithRedline({ channel: PSI, units: "bar" }),
           create("readout", { channel: BAR, units: "kPa" }),
           ["redline", "telemetry"],
         );
@@ -127,6 +132,17 @@ describe("Category", () => {
         const next = pasted({}, { step: 5 }) as Table.Cell.ConfigOf<"setpoint">;
         expect(next.step).toBeUndefined();
       });
+    });
+
+    it.each<[string, Table.Cell.Config, Category.Key]>([
+      ["a redline that is not pasted", createWithRedline(), "style"],
+      ["an empty redline", create("readout"), "redline"],
+      ["a step that is not pasted", create("setpoint", { step: 5 }), "style"],
+      ["no step", create("setpoint"), "control"],
+    ])("should not read the unit of a channel for %s", (_, source, category) => {
+      const unitOf = vi.fn(() => "");
+      Category.paste(source, create(source.variant), [category], unitOf);
+      expect(unitOf).not.toHaveBeenCalled();
     });
 
     it("should paste a sparkline and keep the channels of the target", () => {

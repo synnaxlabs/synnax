@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -102,12 +102,18 @@ export const paste = (
       ...source.sparkline,
       channels: target.sparkline.channels,
     };
-    from.redline = Unit.carry(source, unitOf(source.channel), {
-      recorded: unitOf(target.channel),
-      units: target.units,
-    }).redline;
+    if (categories.includes("redline") && source.redline.bands.length > 0)
+      from.redline = Unit.carry(source, unitOf(source.channel), {
+        recorded: unitOf(target.channel),
+        units: target.units,
+      }).redline;
   }
-  if (source.variant === "setpoint" && target.variant === "setpoint")
+  if (
+    source.variant === "setpoint" &&
+    target.variant === "setpoint" &&
+    categories.includes("control") &&
+    source.step != null
+  )
     from.step = Unit.carry(source, unitOf(source.commandChannel), {
       recorded: unitOf(target.commandChannel),
       units: target.units,

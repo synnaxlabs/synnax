@@ -401,10 +401,11 @@ describe("queries", () => {
       expect(Channel.cachedUnit(client, key)).toBe("");
     });
 
-    it("should be empty for a channel that the client does not hold", async () => {
+    it("should refuse a channel that the client does not hold", async () => {
       const other = createTestClient();
       const { key } = await createIn(DataType.FLOAT32, "psi");
-      expect(Channel.cachedUnit(other, key)).toBe("");
+      expect(() => Channel.cachedUnit(other, key)).toThrow("its channel is deleted");
+      expect(Channel.cachedUnit(other, 0)).toBe("");
     });
   });
 
