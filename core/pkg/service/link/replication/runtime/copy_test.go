@@ -1339,10 +1339,10 @@ var _ = Describe("Copy", func() {
 		DescribeTable("Should put averages in place of the samples there",
 			func(ctx SpecContext, cuts, reopens bool) {
 				keys := here.channels(ctx, nil, "p_01")
-				here.store(ctx, keys, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+				here.store(ctx, keys, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
 				here.apply(ctx, everything())
-				here.arrive(ctx, other, keys, 1, 2, 3, 4, 5, 6, 7, 8, 9)
-				here.settle(ctx, keys, 9)
+				here.arrive(ctx, other, keys, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+				here.settle(ctx, keys, 10)
 				here.apply(
 					ctx, wholeCoreAs(line, reduced(4, telem.AggregationAverage)),
 				)
@@ -1359,7 +1359,10 @@ var _ = Describe("Copy", func() {
 				if cuts {
 					here.restore(line)
 				}
-				here.arrive(ctx, other, keys, 2, 6)
+				// The group of 9 and 10 has not ended, so both stay there.
+				here.arrive(ctx, other, keys, 2, 6, 9, 10)
+				here.store(ctx, keys, 11, 12, 13, 14, 15)
+				here.arrive(ctx, other, keys, 2, 6, 9, 12)
 			},
 			Entry("with the link up", false, false),
 			Entry("while the link is down", true, false),
@@ -1420,6 +1423,7 @@ var _ = Describe("Copy", func() {
 				func(context.Context, gorp.Commit) {
 					defer GinkgoRecover()
 					isLost := func() bool {
+						GinkgoHelper()
 						return len(MustSucceed(here.memoryOf(ctx, other)).Lost) > 0
 					}
 					if !isLost() {
