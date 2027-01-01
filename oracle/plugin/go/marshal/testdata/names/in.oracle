@@ -1,0 +1,97 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/ir"
+import "schemas/color"
+import "schemas/theme"
+
+@go output "core/pkg/service/names"
+@go marshal
+
+Zulu uint64 {
+	@go marshal flex
+}
+
+DataEntryCount uint32 {
+	@go marshal flex
+}
+
+Renamed struct {
+	key    Zulu
+	count  DataEntryCount
+	doc    record
+	a_1    string
+	string string
+
+	@go name "Part"
+}
+
+HighVoltage struct {
+	level float64?
+}
+
+KeyEntryYear struct {
+	labels map<string, string>
+}
+
+ValueAccumulatorList struct {
+	labels map<string, string>
+}
+
+PeakRateEstimateSampleEntryNumberTotal struct {
+	level float64?
+}
+
+OrderedReadChain struct {
+	children OrderedReadChain[]
+}
+
+GraphOverlay struct {
+	name string
+}
+
+LabelEntryName struct {
+	labels string[]
+}
+
+JustSomeOtherNode struct {
+	data any
+}
+
+UserUnitIndexDescriptor struct {
+	ids uuid[]
+}
+
+EventRouteRuleOutputRuleSet union on variant {
+	overlay GraphOverlay
+}
+
+InputRef struct {
+	nodes ir.Node[]
+}
+
+ItemRow struct<T?> {
+	value T?
+	nodes ir.Node[]
+}
+
+Node struct {
+	node ir.Node
+}
+
+InputRoute union on variant {
+	graph {
+		nodes ir.Node[]
+	}
+}
+
+Palette struct {
+	colors color.Color[]
+	themes theme.Theme[]
+}

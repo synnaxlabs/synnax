@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,12 +14,14 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -79,4 +81,44 @@ func openCalculations(
 		DB:      node.DB,
 		Channel: channels,
 	}))
+}
+
+// createVirtual creates a virtual channel of dataType with no calculation.
+func createVirtual(
+	ctx SpecContext,
+	db *gorp.DB,
+	channels *channel.Service,
+	dataType telem.DataType,
+) channel.Channel {
+	GinkgoHelper()
+	ch := channel.Channel{
+		Handle:   channeltestutil.UniqueChannelName(),
+		DataType: dataType,
+		Virtual:  true,
+	}
+	channeltestutil.Create(ctx, db, channels, &ch)
+	return ch
+}
+
+// createOutput creates the output of a calculation of expression and ops through svc.
+func createOutput(
+	ctx SpecContext,
+	db *gorp.DB,
+	svc *calculation.Service,
+	expression string,
+	ops ...calculation.Operation,
+) channel.Channel {
+	GinkgoHelper()
+	var out channel.Channel
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		c := calculation.Calculation{Expression: expression, Operations: ops}
+		handle := channeltestutil.UniqueChannelName()
+		created, err := svc.NewWriter(tx).
+			CreateOutput(ctx, &c, channel.Channel{Handle: handle})
+		if err == nil {
+			out = created[0]
+		}
+		return err
+	})).To(Succeed())
+	return out
 }
