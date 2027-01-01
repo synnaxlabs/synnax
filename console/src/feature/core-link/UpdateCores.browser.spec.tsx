@@ -35,8 +35,10 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
+import { page as browserPage } from "vitest/browser";
 
 import { CoreLink } from "@/feature/core-link";
 import { hideOtherProblems, showOwnLinks } from "@/feature/core-link/testutil";
@@ -106,6 +108,8 @@ interface Scripted {
   hangs?: boolean;
   /** Whether its links cannot be read, as over a link between two minor releases. */
   hidesLinks?: boolean;
+  /** What its answers about its service wait for. */
+  wait?: Promise<void>;
   update?: object;
   /** The releases that it was asked for. */
   asked: string[];
@@ -249,7 +253,10 @@ const renderCores = async (
       isHeld = true;
       return await new Promise<Response>(() => {});
     }
-    if (path.endsWith("/installation/retrieve")) return answerInfo(core);
+    if (path.endsWith("/installation/retrieve")) {
+      await core.wait;
+      return answerInfo(core);
+    }
     if (/\/(rack|task)\//.test(path)) {
       const body = await new Request(input, init).clone().text();
       const answer = answerDriver(core, path, body);
@@ -399,6 +406,36 @@ describe("the update of every Core", () => {
     const details = within(await screen.findByLabelText(`${name} details`));
     fireEvent.click(await details.findByRole("button", { name: "Update Cores" }));
     await screen.findByText(`Update your Cores to v${NEW}?`);
+  });
+
+  it("should draw as high with a plan that comes late as with one at once", async () => {
+    const { innerWidth, innerHeight } = window;
+    await browserPage.viewport(1440, 900);
+    onTestFinished(async () => await browserPage.viewport(innerWidth, innerHeight));
+    const here = createScripted();
+    await renderCores(here, createScripted());
+    // The element with the role fills the window, and the modal draws in it.
+    const measureTop = (dialog: HTMLElement): number => {
+      const modal = within(dialog)
+        .getByText(/^Update your Cores/)
+        .closest(".lyra--modal");
+      assert(modal != null);
+      return modal.getBoundingClientRect().top;
+    };
+    const atOnce = await openUpdate();
+    // At rest a modal draws at 15% of the window, where a long plan does not fit.
+    await waitFor(() => expect(measureTop(atOnce)).toBeLessThan(90));
+    const top = measureTop(atOnce);
+    fireEvent.click(screen.getByRole("button", { name: /^Cancel/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    let answer: () => void = () => {};
+    here.wait = new Promise((resolve) => (answer = resolve));
+    fireEvent.click(screen.getByRole("button", { name: "Update Cores" }));
+    const late = await screen.findByRole("dialog");
+    within(late).getByText("Reading each Core");
+    answer();
+    await within(late).findByRole("group", { name: "Cores to update" });
+    await waitFor(() => expect(measureTop(late)).toBeCloseTo(top, 0));
   });
 
   it("should list this Core last, with what the update interrupts", async () => {

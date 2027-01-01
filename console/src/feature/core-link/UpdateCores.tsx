@@ -125,6 +125,9 @@ export interface UpdateModalParams {
 
 type Phase = "plan" | "update" | "end";
 
+/** The height with a plan for six Cores, in pixels. */
+const FULL_HEIGHT = 790;
+
 const Update = ({
   close,
   version,
@@ -236,7 +239,7 @@ const Update = ({
   }
 
   return (
-    <Modal.Frame className={CSS.B("update-cores")}>
+    <Modal.Frame className={CSS.B("update-cores")} fullHeight={FULL_HEIGHT}>
       <Modal.Header icon={<Icon.Download />}>Update Cores</Modal.Header>
       <Modal.Body gap="medium">
         <Text.Text level="h3" weight={450}>
