@@ -1757,6 +1757,9 @@ var _ = Describe("Copy", func() {
 				HaveField("Message", "Another link already copies to the same Core"),
 				HaveField("Description", ContainSubstring("Core B leads to")),
 			))
+		Consistently(here.statusOf).WithArguments(ctx, second).
+			WithTimeout(time.Second).
+			Should(HaveField("Variant", status.VariantError))
 		here.store(ctx, keys, 2)
 		here.arrive(ctx, other, keys, 1, 2)
 
@@ -1952,6 +1955,10 @@ var _ = Describe("Copy", func() {
 		Eventually(here.statusOf).WithArguments(ctx, through).
 			WithTimeout(10 * time.Second).
 			Should(HaveField("Message", "Nothing waits to be copied"))
+		here.channels(ctx, nil, "p_03")
+		Consistently(here.statusOf).WithArguments(ctx, through).
+			WithTimeout(2500 * time.Millisecond).
+			Should(HaveField("Message", "Nothing waits to be copied"))
 		here.apply(ctx, wholeCore(through))
 		Eventually(here.statusOf).WithArguments(ctx, through).
 			WithTimeout(5 * time.Second).
@@ -1985,25 +1992,23 @@ var _ = Describe("Copy", func() {
 		says("Nothing waits to be copied")
 	})
 
-	It("Should keep showing a problem while this Core starts again", func(
-		ctx SpecContext,
-	) {
+	It("Should stop asking for what a person just did", func(ctx SpecContext) {
 		keys := here.channels(ctx, nil, "p_01")
 		here.store(ctx, keys, 1)
 		here.apply(ctx, everything())
 		here.arrive(ctx, other, keys, 1)
-		second := here.linkTo(ctx, other, "Core B again")
-		here.apply(ctx, wholeCore(second))
-		refused := HaveField("Message", "Another link already copies to the same Core")
-		Eventually(here.statusOf).WithArguments(ctx, second).
+		here.cut(line)
+		deleteChannel(
+			ctx, other, MustSucceed(here.copyOf(ctx, other, keys[0])).Key(),
+		)
+		here.restore(line)
+		Eventually(here.statusOf).WithArguments(ctx, line).
 			WithTimeout(20 * time.Second).
-			Should(refused)
-		asked, _ := other.HoldAnswers("/api/v1/connectivity/check")
-		here.reopen(ctx)
-		Eventually(asked).WithTimeout(10 * time.Second).Should(BeClosed())
-		Consistently(here.statusOf).WithArguments(ctx, second).
-			WithTimeout(2 * time.Second).
-			Should(refused)
+			Should(HaveField("Description", ContainSubstring(`choose "Copy again"`)))
+		other.HoldAnswers("/api/v1/connectivity/check")
+		Expect(here.runtime.CopyAgain(ctx, line)).To(Succeed())
+		Expect(here.statusOf(ctx, line)).
+			To(HaveField("Message", "Comparing with the other Core"))
 	})
 
 	It("Should show the time of the newest copied sample once there is one", func(

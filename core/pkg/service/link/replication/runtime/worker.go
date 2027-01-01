@@ -355,8 +355,6 @@ func (w *worker) reach(
 		if first && from != nil {
 			to, err = w.adopt(ctx, from)
 		} else {
-			// This start reads each change until now.
-			w.changed.Store(false)
 			to, err = w.prepare(ctx, there)
 		}
 		if err == nil || errors.As(err, new(failure)) {
@@ -641,6 +639,17 @@ func (w *worker) follow(ctx context.Context, there *there, to *target) bool {
 	return false
 }
 
+// isCurrent reports whether to has what the policies cover now. It reads them only
+// while
+// a change waits for follow.
+func (w *worker) isCurrent(ctx context.Context, to target) bool {
+	if !w.changed.Load() {
+		return true
+	}
+	p, err := w.cfg.newPlacement(ctx, w.link)
+	return err == nil && p.isSame(to.placement)
+}
+
 // retryUnits tries again to give their units to the copies that refused them, and
 // returns true when one took them. The copy must then start again to send its samples.
 func (w *worker) retryUnits(ctx context.Context, there *there, to target) bool {
@@ -746,7 +755,7 @@ func (w *worker) report(
 				to.progress.save(ctx)
 			}
 			w.reporter.show(
-				ctx, to, s, w.ranges.State(to.id.ClusterKey), w.changed.Load(),
+				ctx, to, s, w.ranges.State(to.id.ClusterKey), w.isCurrent(ctx, to),
 			)
 		}
 	}

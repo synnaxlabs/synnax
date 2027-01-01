@@ -645,8 +645,8 @@ func (r *Runtime) CopyAgain(ctx context.Context, key link.Key) error {
 		return err
 	}
 	if w, ok := r.closeWorker(key); ok {
-		// The next worker starts later, and the status must not wait for it.
-		w.reporter.compare(ctx)
+		// The next worker starts later, and a warning can ask for what was just done.
+		w.reporter.stop(ctx, status.VariantSuccess, comparing)
 	}
 	return r.progress.forget(ctx, there)
 }
