@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,6 +24,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 )
@@ -89,7 +90,7 @@ var _ = Describe("CheckUnits", func() {
 			})
 			Expect(ok).To(BeTrue())
 			Expect(got).To(Equal(converts))
-			Expect(*diag).To(BeEmpty())
+			Expect(diag).To(HaveNoDiagnostics())
 		},
 		Entry("a variable", "x", i64(unitNS), true),
 		Entry("a variable with a period that is not whole", "x", i64(unitMin), true),
@@ -202,7 +203,7 @@ var _ = Describe("CheckUnits", func() {
 		})
 		Expect(ok).To(BeTrue())
 		Expect(converts).To(BeTrue())
-		Expect(*diag).To(BeEmpty())
+		Expect(diag).To(HaveNoDiagnostics())
 	})
 
 	It("Should leave the truncation warning to the lowering", func(bCtx SpecContext) {
@@ -213,7 +214,7 @@ var _ = Describe("CheckUnits", func() {
 		})
 		Expect(ok).To(BeTrue())
 		Expect(converts).To(BeTrue())
-		Expect(*diag).To(BeEmpty())
+		Expect(diag).To(HaveNoDiagnostics())
 	})
 })
 
