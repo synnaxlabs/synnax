@@ -310,6 +310,55 @@ var _ = Describe("Links", func() {
 		})
 	})
 
+	Describe("WithoutNewKeys", func() {
+		const (
+			old  = "11111111-1111-4111-8111-111111111111"
+			made = "22222222-2222-4222-8222-222222222222"
+			used = "33333333-3333-4333-8333-333333333333"
+			none = "00000000-0000-0000-0000-000000000000"
+		)
+		It("Should leave out each key that only the new text holds, once", func() {
+			env := encoded(linked{
+				Name:  "Feed",
+				Color: used,
+				Parts: []part{
+					{Key: old},
+					{Key: made},
+					{Key: used},
+					{Key: "p1"},
+					{Key: none},
+					{Key: none},
+					{Note: "no key"},
+				},
+				Named: map[string]part{"left": {Key: made[:35] + "3"}},
+			})
+			frozen := MustSucceed(env.Freeze())
+			got := MustSucceed(
+				frozen.WithoutNewKeys(`{"parts":[{"key":"`+old+`"}]}`, links),
+			)
+			Expect(string(MustSucceed(json.Marshal(got)))).To(SatisfyAll(
+				ContainSubstring(`"key":"`+old+`"`),
+				ContainSubstring(`"key":"`+used+`"`),
+				ContainSubstring(`"key":"p1"`),
+				Not(ContainSubstring(made[:35])),
+				Not(ContainSubstring(none)),
+				Not(ContainSubstring(`"key":""`)),
+			))
+			Expect(string(MustSucceed(json.Marshal(frozen)))).
+				To(ContainSubstring(made))
+		})
+
+		It("Should keep the key of a link", func() {
+			env := encoded(linked{Name: "Feed", Parts: []part{{}, {Key: made}}})
+			frozen := MustSucceed(env.Freeze())
+			got := MustSucceed(frozen.WithoutNewKeys("", []imex.Link{
+				{Path: "parts.*", ID: true},
+			}))
+			Expect(string(MustSucceed(json.Marshal(got)))).
+				To(ContainSubstring(`"parts":[{"key":""},{"key":"` + made + `"}]`))
+		})
+	})
+
 	Describe("Field", func() {
 		It("Should return the text of a field, and false for any other", func() {
 			file := read(`{"version":1,"type":"linked","name":"Feed","color":"red",

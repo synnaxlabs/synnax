@@ -72,31 +72,21 @@ func (v *Version) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
-// NewErrTooOld reports that a tree cannot hold a file of typ at version given. The
-// oldest version that it can hold is oldest. The error is path-scoped to the "version"
-// field.
-func NewErrTooOld(typ string, given, oldest Version) error {
-	return validate.PathedError(
-		errors.Wrapf(
-			validate.ErrValidation,
-			"%s version %d is too old for a tree (oldest: %d)",
-			typ, given, oldest,
-		),
-		"version",
-	)
-}
-
-// NewErrUnsupportedVersion reports that given exceeds the highest version this Core
-// supports for typ. The error is path-scoped to the "version" field.
+// NewErrUnsupportedVersion reports that this Core cannot read version given of typ,
+// whose highest version is supported. The error is path-scoped to the "version" field.
 func NewErrUnsupportedVersion(typ string, given, supported Version) error {
-	return validate.PathedError(
-		errors.Wrapf(
-			validate.ErrValidation,
-			"this Core supports %q up to version %d, and the file has version %d",
-			typ, supported, given,
-		),
-		"version",
+	err := errors.Wrapf(
+		validate.ErrValidation,
+		"this Core supports %q up to version %d, and the file has version %d",
+		typ, supported, given,
 	)
+	if given < supported {
+		err = errors.Wrapf(
+			validate.ErrValidation,
+			"no export wrote %q at version %d, which the file has", typ, given,
+		)
+	}
+	return validate.PathedError(err, "version")
 }
 
 // Ladder lifts a body stamped at any version a type has exported to the type's current
@@ -659,6 +649,11 @@ type Importer interface {
 	// resource. The registry resolves the envelope's Name before Decode, so importers
 	// treat it as the resource's name rather than re-deriving one from the body.
 	Decode(ctx context.Context, env Envelope) (Write, error)
+	// Lift returns env, a file of any version that a tree has held, with the body that
+	// an export of its record has today. The returned envelope is in the form that
+	// Encode leaves it in, and it holds each link as the decode options of env read it.
+	// Lift reads no stored data, so no format after the first tree can need some.
+	Lift(ctx context.Context, env Envelope) (Envelope, error)
 	// Match reports whether the envelope body, decoded as a flat map, is this
 	// importer's resource. It routes envelopes carrying no `type` header: some legacy
 	// Console state files never carried one, so Service.ResolveType offers the body to

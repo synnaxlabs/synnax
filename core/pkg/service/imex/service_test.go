@@ -154,6 +154,23 @@ func (s *testService) Decode(
 	}, nil
 }
 
+func (*testService) Lift(
+	_ context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	r, err := env.Decode[testResource]()
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	out := imex.Envelope{
+		Version: testVersion, Type: string(resource.TypeChannel), Name: env.Name,
+	}
+	if err = out.Encode(r); err != nil {
+		return imex.Envelope{}, err
+	}
+	return out, nil
+}
+
 func (*testService) Match(map[string]any) bool { return false }
 
 func (*testService) RequiresLinks() bool { return false }
@@ -213,6 +230,10 @@ func (errorService) Decode(context.Context, imex.Envelope) (imex.Write, error) {
 	return nil, errors.New("importer error: forced failure")
 }
 
+func (errorService) Lift(context.Context, imex.Envelope) (imex.Envelope, error) {
+	return imex.Envelope{}, errors.New("importer error: forced failure")
+}
+
 func (errorService) Export(
 	context.Context,
 	gorp.Snapshot,
@@ -236,6 +257,13 @@ func (n noopImporter) Decode(context.Context, imex.Envelope) (imex.Write, error)
 	return func(context.Context, gorp.Tx, imex.ImportOptions) (resource.ID, error) {
 		return resource.ID{Type: n.typ, Key: "noop-key"}, nil
 	}, nil
+}
+
+func (noopImporter) Lift(
+	_ context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	return env, nil
 }
 
 // writeErrorImporter decodes every envelope but fails its Write.
@@ -295,6 +323,13 @@ func (*moveImporter) Match(map[string]any) bool { return false }
 func (*moveImporter) RequiresLinks() bool { return false }
 
 func (*moveImporter) Format(string) imex.Format { return imex.Format{} }
+
+func (*moveImporter) Lift(
+	_ context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	return env, nil
+}
 
 func (m *moveImporter) Decode(context.Context, imex.Envelope) (imex.Write, error) {
 	return func(
@@ -710,6 +745,28 @@ var _ = Describe("Service", func() {
 				),
 				MatchError(validate.ErrValidation),
 			))
+		})
+	})
+
+	Describe("Lift", func() {
+		It("Should return the file that the importer of the type gives", func(
+			ctx SpecContext,
+		) {
+			env := sampleEnvelope("Lifted", resource.TypeChannel)
+			env.Version = 1
+			lifted := MustSucceed(svc.Lift(ctx, env))
+			Expect(lifted.Version).To(Equal(testVersion))
+			Expect(lifted.Name).To(Equal("Lifted"))
+			Expect(ts.Retrieve(ctx, "Lifted")).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should refuse a type with no importer", func(ctx SpecContext) {
+			Expect(svc.Lift(ctx, imex.Envelope{Type: "nonexistent"})).Error().To(
+				SatisfyAll(
+					MatchError(ContainSubstring("no importer registered")),
+					MatchError(validate.ErrValidation),
+				),
+			)
 		})
 	})
 

@@ -262,7 +262,7 @@ func (s *Service) Decode(
 	readable func(resource.ID) bool,
 	allows func(access.Action, resource.ID) bool,
 ) (Bundle, error) {
-	b, err := s.read(files, file)
+	b, err := s.read(ctx, files, file)
 	if err != nil {
 		return Bundle{}, err
 	}
@@ -277,14 +277,18 @@ func (s *Service) Decode(
 
 // read reads the manifest or the legacy layout of the bundle in files, and the envelope
 // of each member, with no read of the DB.
-func (s *Service) read(files zip.Files, file string) (Bundle, error) {
+func (s *Service) read(
+	ctx context.Context,
+	files zip.Files,
+	file string,
+) (Bundle, error) {
 	manifestFilename := imex.ManifestBaseName + json.Codec.Extension()
 	manifestData, ok := files[manifestFilename]
 	if !ok {
 		layout, ok := files[legacy.LayoutFilename]
 		// A member of an older format can have the name "synnax" and take this path.
 		if _, isTree := files[imex.FormatFilename]; isTree && !ok {
-			return s.readTree(files)
+			return s.readTree(ctx, files)
 		}
 		if !ok {
 			return Bundle{}, errors.Wrapf(

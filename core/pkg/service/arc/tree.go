@@ -72,6 +72,15 @@ type treeFields struct {
 	units []channelversions.FileUnit
 }
 
+// setText gives b the text of the file as the file holds it, when b holds a text.
+func (f treeFields) setText(b *Base) {
+	if b.Source.Mode() == ModeText {
+		b.Source.Variant = TextSource{
+			Text: arctext.Text{Raw: f.Source.Text.Raw},
+		}
+	}
+}
+
 // validate returns a path-scoped validation error for a setting that no task of an Arc
 // of type t can hold.
 func (f treeFields) validate(t Type) error {
@@ -112,6 +121,30 @@ func (s *Service) settingsOf(
 	return &taskSettings{AutoStart: cfg.AutoStart, Performance: cfg.Performance}, nil
 }
 
+// writeOldTree is writeTree for a, the converted Arc of a file older than
+// versions.PathVersion. An Arc that opts.Record names keeps its task.
+func (s *Service) writeOldTree(
+	ctx context.Context,
+	tx gorp.Tx,
+	a Arc,
+	opts imex.ImportOptions,
+) (resource.ID, error) {
+	var fields treeFields
+	if b := a.Base(); b.Source.Mode() == ModeText {
+		fields.Source.Text.Raw = Texts(a.Type(), b.Source)[0].Text
+	}
+	if opts.Record != nil {
+		key, err := resource.ParseUUIDKey(*opts.Record)
+		if err != nil {
+			return resource.ID{}, err
+		}
+		if fields.Task, err = s.settingsOf(ctx, tx, key); err != nil {
+			return resource.ID{}, err
+		}
+	}
+	return s.writeTree(ctx, tx, a, fields, opts)
+}
+
 // writeTree writes a, the Arc of a file of a tree with fields. It makes a new Arc in
 // the project and the directory of opts, or changes the Arc opts.Record and moves it
 // to that directory. The text of the Arc becomes the text of the file with no change,
@@ -124,11 +157,7 @@ func (s *Service) writeTree(
 	opts imex.ImportOptions,
 ) (resource.ID, error) {
 	b := a.Base()
-	if b.Source.Mode() == ModeText {
-		b.Source.Variant = TextSource{
-			Text: arctext.Text{Raw: fields.Source.Text.Raw},
-		}
-	}
+	fields.setText(&b)
 	var err error
 	if b.Project, err = project.SharedOwner(opts.Parent, opts.Tree); err != nil {
 		return resource.ID{}, err

@@ -205,6 +205,9 @@ var _ = Describe("Go ImEx Plugin", func() {
 					"Where(MatchKeys(key))",
 					"Version: versions.Latest, Type: string(s.Type()), Name: v.Name,",
 					"env.Encode(v)",
+					"func (s *Service) Lift(\n\tctx context.Context,\n"+
+						"\tenv imex.Envelope,\n) (imex.Envelope, error)",
+					"versions.DecodeImExEnvelope(ctx, env)",
 				).ToBeValidGoSource()
 			},
 		)

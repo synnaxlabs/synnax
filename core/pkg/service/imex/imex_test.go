@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -490,6 +491,18 @@ var _ = Describe("ImEx", func() {
 				Expect(env.Decode[wirePayload]()).Error().To(
 					MatchError(ContainSubstring("decode envelope body")),
 				)
+			})
+
+			It("Should keep the cause of an error of a decode option", func() {
+				var env imex.Envelope
+				Expect(json.Unmarshal(
+					[]byte(`{"version":1,"type":"log","name":"n"}`), &env,
+				)).To(Succeed())
+				cause := errors.New("the Core is closed")
+				env = env.WithDecodeOptions(json.WithUnmarshalers(json.UnmarshalFunc(
+					func([]byte, *string) error { return cause },
+				)))
+				Expect(env.Decode[wirePayload]()).Error().To(MatchError(cause))
 			})
 		})
 
@@ -1119,17 +1132,6 @@ var _ = Describe("ImEx", func() {
 		})
 	})
 
-	Describe("NewErrTooOld", func() {
-		It("Should name the type, the version, and the oldest one", func() {
-			Expect(imex.NewErrTooOld("icd", 0, 1)).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"version: icd version 0 is too old for a tree (oldest: 1)",
-				)),
-			))
-		})
-	})
-
 	Describe("NewErrUnsupportedVersion", func() {
 		It(
 			"Should produce a message naming the resource type, given, and supported versions",
@@ -1143,6 +1145,14 @@ var _ = Describe("ImEx", func() {
 				))
 			},
 		)
+
+		It("Should name an older version that no export wrote", func() {
+			Expect(imex.NewErrUnsupportedVersion("color", 0, 1)).To(MatchError(
+				ContainSubstring(
+					`no export wrote "color" at version 0, which the file has`,
+				),
+			))
+		})
 
 		It("Should mention validation in the error message", func() {
 			Expect(imex.NewErrUnsupportedVersion("log", 5, 1)).

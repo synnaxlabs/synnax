@@ -106,7 +106,7 @@ var _ = Describe("Copier", func() {
 	) (session.Copy, error) {
 		GinkgoHelper()
 		copier := copierOf(to)
-		read := MustSucceed(copier.ReadProject(files))
+		read := MustSucceed(copier.ReadProject(ctx, files))
 		var out session.Copy
 		err := to.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			out, err = copier.CreateProject(ctx, tx, read, opts)
@@ -1212,17 +1212,17 @@ var _ = Describe("Copier", func() {
 			root = "projects/stand 3/"
 		)
 
-		It("Should pass over a file that is no part of a tree", func() {
+		It("Should pass over a file that is no part of a tree", func(ctx SpecContext) {
 			files["README.md"] = "# Stand 3"
 			files["projects/stand 3/arc/NOTES.md"] = "Notes"
 			files[".github/workflows/plan.json"] = "{"
-			Expect(copierOf(c).ReadProject(files)).ToNot(BeZero())
+			Expect(copierOf(c).ReadProject(ctx, files)).ToNot(BeZero())
 		})
 
 		DescribeTable("Should refuse",
-			func(change func(), message string) {
+			func(ctx SpecContext, change func(), message string) {
 				change()
-				Expect(copierOf(c).ReadProject(files)).Error().To(SatisfyAll(
+				Expect(copierOf(c).ReadProject(ctx, files)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(message)),
 				))
@@ -1249,9 +1249,9 @@ var _ = Describe("Copier", func() {
 			Entry("a project file of another type", func() {
 				files[root+"project.json"] = `{"version":4,"type":"log","name":"A"}`
 			}, `project.json: type: must be "project"`),
-			Entry("a project file at another version", func() {
-				files[root+"project.json"] = `{"version":3,"type":"project","name":"A"}`
-			}, "the file is at version 3"),
+			Entry("a project file at a newer version", func() {
+				files[root+"project.json"] = `{"version":99,"type":"project","name":"A"}`
+			}, "and the file has version 99"),
 			Entry("a project with no name", func() {
 				files[root+"project.json"] = `{"version":4,"type":"project"}`
 			}, "project.json: name: required"),
@@ -1280,17 +1280,17 @@ var _ = Describe("Copier", func() {
 				files[root+"lineplots/feed system/other.json"] = files[plot]
 			}, `holds a lineplot with the name "Pressure" too`),
 			Entry("a global record that no copy brings", func() {
-				files["labels/hot.json"] = `{"version":1,"type":"label","name":"A"}`
+				files["labels/hot.json"] = `{"version":2,"type":"label","name":"A"}`
 			}, "labels/hot.json: a copy holds no label outside the project"),
 			Entry("a record of a type that no project holds", func() {
-				files[root+"labels/hot.json"] = `{"version":1,"type":"label","name":"A"}`
+				files[root+"labels/hot.json"] = `{"version":2,"type":"label","name":"A"}`
 			}, "labels/hot.json: a project holds no label"),
 		)
 
-		It("Should name each wrong file", func() {
+		It("Should name each wrong file", func(ctx SpecContext) {
 			files[plot] = "{"
 			files[root+"panels/operations.json"] = "{"
-			Expect(copierOf(c).ReadProject(files)).Error().To(SatisfyAll(
+			Expect(copierOf(c).ReadProject(ctx, files)).Error().To(SatisfyAll(
 				MatchError(ContainSubstring(plot)),
 				MatchError(ContainSubstring("panels/operations.json")),
 			))

@@ -64,6 +64,22 @@ func (s *Service) Export(
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
+	return s.envelopeOf(p)
+}
+
+// Lift implements imex.Importer.
+func (s *Service) Lift(
+	ctx context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	p, err := versions.DecodeImExEnvelope(ctx, env)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	return s.envelopeOf(p)
+}
+
+func (s *Service) envelopeOf(p Policy) (imex.Envelope, error) {
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: p.Name,
 	}

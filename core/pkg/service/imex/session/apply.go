@@ -165,11 +165,14 @@ func (a *Applier) apply(
 	if err != nil {
 		return UnitResult{}, err
 	}
-	if err = w.checkPicks(base, unit.files, core); err != nil {
+	if err = w.nameDefaults(&base, &w.unit.files); err != nil {
 		return UnitResult{}, err
 	}
-	moves := moveFolders(base, unit.files, core)
-	m, err := newMatcher(w.cfg.ImEx, base, unit.files, core)
+	if err = w.checkPicks(base, w.unit.files, core); err != nil {
+		return UnitResult{}, err
+	}
+	moves := moveFolders(base, w.unit.files, core)
+	m, err := newMatcher(w.cfg.ImEx, base, w.unit.files, core)
 	if err != nil {
 		return UnitResult{}, err
 	}
@@ -185,7 +188,7 @@ func (a *Applier) apply(
 	if err = w.writeAll(m, moves); err != nil {
 		return UnitResult{}, err
 	}
-	if err = w.removeFolders(base, unit.files); err != nil {
+	if err = w.removeFolders(base, w.unit.files); err != nil {
 		return UnitResult{}, err
 	}
 	if err = w.show(m); err != nil {

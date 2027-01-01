@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"uuid"
 
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -174,6 +175,59 @@ func (e *Envelope) editFields(change func([]child) []child) (Envelope, error) {
 // isHeader reports whether name is one of the fields that every file starts with.
 func isHeader(name string) bool {
 	return name == "version" || name == "type" || name == "name"
+}
+
+// WithoutNewKeys returns e without the key of each part that holds a UUID which is not
+// in old, the text that e was lifted from. A lift makes up such a key for a part of a
+// version that had none, and the next lift makes up another one. A key that another
+// field of e names stays, and so does each field of links. A part whose key is empty or
+// the nil UUID has none. e must have been returned by Freeze.
+func (e *Envelope) WithoutNewKeys(old string, links []Link) (Envelope, error) {
+	return e.edit(func(body jsontext.Value) (jsontext.Value, error) {
+		return withoutKeys(body, links, func(key string) bool {
+			k, err := uuid.Parse(key)
+			return key == "" || err == nil && !strings.Contains(old, key) &&
+				(k == uuid.Nil() || bytes.Count(body, []byte(key)) == 1)
+		})
+	})
+}
+
+// withoutKeys returns v without each field "key" at any depth that holds a text for
+// which drop returns true. It changes no field of links.
+func withoutKeys(
+	v jsontext.Value,
+	links []Link,
+	drop func(key string) bool,
+) (jsontext.Value, error) {
+	children, err := childrenOf(v)
+	if err != nil || children == nil {
+		return v, err
+	}
+	if links, err = held(links, children); err != nil {
+		return nil, err
+	}
+	kept := children[:0]
+	for _, c := range children {
+		rest, _, linked := follow(links, c.name)
+		if linked {
+			kept = append(kept, c)
+			continue
+		}
+		if c.name == "key" && c.value.Kind() == '"' {
+			key, err := c.text()
+			if err != nil {
+				return nil, err
+			}
+			if drop(key) {
+				continue
+			}
+		}
+		if c.value, err = withoutKeys(c.value, rest, drop); err != nil {
+			return nil, err
+		}
+		kept = append(kept, c)
+	}
+	return joined(v.Kind(), kept)
 }
 
 // setRaw replaces the body of an unmarshaled envelope.

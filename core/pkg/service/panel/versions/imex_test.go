@@ -1,4 +1,4 @@
-// Copyright 2027 Synnax Labs, Inc.
+// Copyright 2026 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -59,7 +59,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		},
 		Entry("a newer version", 99, root, "and the file has version 99"),
 		Entry("a version before the first file of a panel alone", 5, root,
-			"and the file has version 5"),
+			`no export wrote "panel" at version 5`),
 		Entry("a file with no root", int(versions.Latest), "",
 			`root: file is not a panel: no "root" field`),
 	)

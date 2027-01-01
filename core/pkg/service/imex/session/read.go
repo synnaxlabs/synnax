@@ -38,9 +38,10 @@ type unitFiles struct {
 	records []fileRecord
 }
 
-// fileRecord is one record that a file of a tree holds.
+// fileRecord is one record that a file of a tree holds, as an export writes it today.
 type fileRecord struct {
-	// text is the text of the file of the record alone.
+	// text is the text of the file of the record alone. It can lack the key of a part
+	// that env holds (liftedFile).
 	text string
 	// file is the path of the file from the root of the tree.
 	file string
@@ -123,10 +124,17 @@ func (r fileRecord) place() string {
 // with slashes. It returns the units by folder, sorted. It passes over each file whose
 // name or folder starts with a dot, and each file that is not JSON and not the text of
 // a record, such as a README. The error names every file that it cannot read. readFiles
-// does not look at the links or the fields of a record.
-func readFiles(registry *imex.Service, files map[string]string) ([]unitFiles, error) {
+// does not look for the records that the links name. lift brings each record to the
+// form that an export writes today. A nil lift means that an export of this Core wrote
+// files.
+func readFiles(
+	registry *imex.Service,
+	files map[string]string,
+	lift *lifter,
+) ([]unitFiles, error) {
 	r := fileReader{
 		registry: registry,
+		lift:     lift,
 		files:    files,
 		units:    map[string]*unitFiles{"": {}},
 		folders:  make(map[string]string),
@@ -155,6 +163,7 @@ func isHidden(p string) bool {
 
 type fileReader struct {
 	registry *imex.Service
+	lift     *lifter
 	files    map[string]string
 	units    map[string]*unitFiles
 	// folders holds the true name of each folder that has a file with one.
@@ -220,8 +229,10 @@ func (r *fileReader) readProject(unit, p string) error {
 			validate.ErrValidation, "must be %q", resource.TypeProject,
 		), "type")
 	}
-	if env.Version != projectversions.Latest {
-		return checkVersion(env, imex.Format{Version: projectversions.Latest})
+	if env.Version > projectversions.Latest {
+		return imex.NewErrUnsupportedVersion(
+			env.Type, env.Version, projectversions.Latest,
+		)
 	}
 	if env.Name == "" {
 		return validate.PathedError(validate.ErrRequired, "name")
@@ -257,6 +268,9 @@ func (r *fileReader) readRecords(p string) error {
 	if err != nil {
 		return err
 	}
+	if env, err = identify(r.registry, env, p); err != nil {
+		return err
+	}
 	format, err := r.registry.Format(env)
 	if err != nil {
 		return err
@@ -284,8 +298,25 @@ func (r *fileReader) readRecords(p string) error {
 			rec.beside = &text
 		}
 	}
+	if rec, err = r.lifted(rec); err != nil {
+		return err
+	}
 	unit.records = append(unit.records, rec)
 	return nil
+}
+
+// lifted returns rec in the form that lifter.lift gives its file. It returns rec as it
+// is beside an error.
+func (r *fileReader) lifted(rec fileRecord) (fileRecord, error) {
+	if r.lift == nil {
+		return rec, nil
+	}
+	to, err := r.lift.lift(rec.env, rec.text, rec.beside)
+	if err != nil {
+		return rec, err
+	}
+	rec.env, rec.text, rec.beside = to.env, to.text, to.beside
+	return rec, nil
 }
 
 // folderNames returns the names of the folders between the folder top of the unit at
@@ -323,14 +354,20 @@ func (r *fileReader) addList(
 		if next.env, err = decodeText(File{Text: text}); err != nil {
 			return validate.PathedError(err, next.entry...)
 		}
+		var whole *fileRecord
 		if format.Part != nil && next.env.Type == string(format.Part.Type) {
-			whole := &recs[len(recs)-1]
+			whole = &recs[len(recs)-1]
 			next.typ, next.in, next.entry = format.Part.Type, format.Part, whole.entry
-			whole.part = &next
-			continue
 		}
 		if next.env.Name == "" {
 			return next.pathed(validate.PathedError(validate.ErrRequired, "name"))
+		}
+		if next, err = r.lifted(next); err != nil {
+			return next.pathed(err)
+		}
+		if whole != nil {
+			whole.part = &next
+			continue
 		}
 		recs = append(recs, next)
 	}

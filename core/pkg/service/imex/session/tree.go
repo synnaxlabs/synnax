@@ -26,8 +26,8 @@ import (
 // env with the key of the record that each link names, and the record that the file
 // updates, or nil for a new record. For an update, env also holds what an export of the
 // record leaves out: each marked field, and each link that no path can name. The
-// channel links stay as paths, which the Import reads. An error names every link that
-// names no record.
+// channel links stay as paths, which the Import reads. A file from before trees keeps
+// its links, which hold keys. An error names every link that names no record.
 func readTree(
 	ctx context.Context,
 	registry *imex.Service,
@@ -38,17 +38,27 @@ func readTree(
 	env imex.Envelope,
 ) (imex.Envelope, *resource.ID, error) {
 	opts := f.Options
+	env, err := identify(registry, env, opts.Filename)
+	if err != nil {
+		return imex.Envelope{}, nil, err
+	}
+	lifted, err := newLifter(ctx, registry).lift(env, f.Text, f.Beside)
+	if err != nil {
+		return imex.Envelope{}, nil, err
+	}
 	format, err := registry.Format(env)
 	if err != nil {
 		return imex.Envelope{}, nil, err
 	}
-	if env, err = openFile(env, format, f.Beside); err != nil {
+	if env, err = putText(lifted.env, format, lifted.beside); err != nil {
 		return imex.Envelope{}, nil, err
 	}
-	links := recordLinks(format)
 	recs := newRecords(ctx, snap, resources, opts.Retrievable, opts.Parent)
-	if env, err = resolveLinks(env, links, recs, nil); err != nil {
-		return imex.Envelope{}, nil, err
+	if !beforeTrees(env) {
+		env, err = resolveLinks(env, recordLinks(format), recs, nil)
+		if err != nil {
+			return imex.Envelope{}, nil, err
+		}
 	}
 	id, ok, err := recordOf(env, format, opts, recs)
 	if err != nil {
@@ -73,7 +83,8 @@ func readTree(
 
 // keepLeftOut returns env, the file of the stored record id with a key in each link,
 // with what an export of the record leaves out: each marked field, and each link that
-// no path of recs can name.
+// no path of recs can name. A file from before trees holds them itself, so keepLeftOut
+// only checks its type.
 func keepLeftOut(
 	ctx context.Context,
 	registry *imex.Service,
@@ -86,6 +97,9 @@ func keepLeftOut(
 	stored, err := exportFor(ctx, registry, snap, id, env)
 	if err != nil {
 		return imex.Envelope{}, err
+	}
+	if beforeTrees(env) {
+		return env, nil
 	}
 	format, err := registry.Format(env)
 	if err != nil {
@@ -101,27 +115,6 @@ func keepLeftOut(
 		}
 		return name == imex.Name{}, nil
 	}, channels.LinkWriter(ctx, snap, recs.readable))
-}
-
-// openFile returns env, a file of a tree, as its importer takes it: with beside, the
-// text of the file beside it, and without copies of other records. It returns a
-// validation error when env has no name or is not at the version of format.
-func openFile(
-	env imex.Envelope,
-	format imex.Format,
-	beside *string,
-) (imex.Envelope, error) {
-	if env.Name == "" {
-		return imex.Envelope{}, validate.PathedError(validate.ErrRequired, "name")
-	}
-	if err := checkVersion(env, format); err != nil {
-		return imex.Envelope{}, err
-	}
-	env, err := env.WithoutFields(format.Carried...)
-	if err != nil || format.Text == (imex.TextFile{}) {
-		return env, err
-	}
-	return env.PutText(format.Text, beside)
 }
 
 // recordLinks returns the links of format that readTree and Tree resolve. The channel
@@ -173,7 +166,8 @@ func exportFor(
 	if err != nil {
 		return imex.Envelope{}, err
 	}
-	if stored.Type != env.Type {
+	// The type "arc" of an old Arc file names no kind of Arc.
+	if stored.Type != env.Type && env.Type != string(id.Type) {
 		return imex.Envelope{}, validate.PathedError(errors.Wrapf(
 			validate.ErrValidation,
 			"%q is a %s, and the file holds a %s",
@@ -183,20 +177,6 @@ func exportFor(
 		), "type")
 	}
 	return stored, nil
-}
-
-// checkVersion returns an error when env is not at the version that an export of its
-// type stamps today.
-func checkVersion(env imex.Envelope, format imex.Format) error {
-	if env.Version == format.Version {
-		return nil
-	}
-	return validate.PathedError(errors.Wrapf(
-		validate.ErrValidation,
-		"the file is at version %d, and this Core reads a tree at version %d",
-		env.Version,
-		format.Version,
-	), "version")
 }
 
 // resolveLinks returns env with the key of the record in place of the path of each of

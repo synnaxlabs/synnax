@@ -22,3 +22,6 @@ __snapshots__/
 
 # Written by Cesium at core/v0.62.0. Specs compare them byte for byte.
 cesium/testutil/oldlayout/testdata/
+
+# Trees that a release exported. They stay as the export wrote them.
+core/pkg/service/imex/session/testdata/

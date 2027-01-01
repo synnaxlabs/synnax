@@ -76,6 +76,32 @@ func (s *Service) Export(
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
+	return s.envelopeOf(c)
+}
+
+// Lift implements imex.Importer.
+func (s *Service) Lift(
+	ctx context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	c, err := decode(ctx, env)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	return s.envelopeOf(c)
+}
+
+// decode decodes env into a Channel that has the unit of the file as the Core stores
+// it.
+func decode(ctx context.Context, env imex.Envelope) (Channel, error) {
+	c, err := versions.DecodeImExEnvelope(ctx, env)
+	if err != nil {
+		return Channel{}, err
+	}
+	return LabelUnit(c, UnlabeledUnit, c.UnitText())
+}
+
+func (s *Service) envelopeOf(c Channel) (imex.Envelope, error) {
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: c.Name,
 	}
@@ -93,11 +119,8 @@ func (s *Service) Export(
 // opts.Record virtual or stored. It changes the data type of a calculated channel too,
 // so the caller checks it against the calculation.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
-	c, err := versions.DecodeImExEnvelope(ctx, env)
+	c, err := decode(ctx, env)
 	if err != nil {
-		return nil, err
-	}
-	if c, err = LabelUnit(c, UnlabeledUnit, c.UnitText()); err != nil {
 		return nil, err
 	}
 	return func(

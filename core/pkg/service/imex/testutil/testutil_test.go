@@ -55,6 +55,21 @@ var _ = Describe("WireRoundTrip", func() {
 	})
 })
 
+var _ = Describe("ExpectLifts", func() {
+	It("Should pass for an importer that gives the same file", func(ctx SpecContext) {
+		env := imex.Envelope{Version: 1, Type: "test", Name: "lifted"}
+		Expect(env.Encode(struct{}{})).To(Succeed())
+		ExpectLifts(ctx, records{}, env)
+	})
+	It("Should fail for an importer that gives another file", func(ctx SpecContext) {
+		env := imex.Envelope{Version: 1, Type: "test", Name: "lifted"}
+		Expect(env.Encode(body{Name: env.Name, Field: "value"})).To(Succeed())
+		Expect(InterceptGomegaFailures(func() {
+			ExpectLifts(ctx, records{}, env)
+		})).To(HaveLen(1))
+	})
+})
+
 var _ = Describe("LoadBundle", func() {
 	It("Should read every file in the tree keyed by path from the root", func() {
 		Expect(LoadBundle("testdata/bundle")).To(SatisfyAll(
@@ -107,7 +122,19 @@ func (r records) Export(
 	_ gorp.Snapshot,
 	id resource.ID,
 ) (imex.Envelope, error) {
-	return imex.Envelope{Version: 1, Type: "test", Name: r[id]}, nil
+	env := imex.Envelope{Version: 1, Type: "test", Name: r[id]}
+	return env, env.Encode(struct{}{})
+}
+
+func (records) Lift(
+	_ context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	if env.Version > 1 {
+		return imex.Envelope{}, imex.NewErrUnsupportedVersion(env.Type, env.Version, 1)
+	}
+	out := imex.Envelope{Version: 1, Type: "test", Name: env.Name}
+	return out, out.Encode(struct{}{})
 }
 
 func (records) Type() resource.Type { return "test" }

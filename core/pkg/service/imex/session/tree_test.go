@@ -835,9 +835,9 @@ var _ = Describe("Tree files", func() {
 				MatchError(ContainSubstring(msg)),
 			))
 		},
-		Entry("at an older version",
-			func(b map[string]any) { b["version"] = 5 },
-			"version", "the file is at version 5"),
+		Entry("at a newer version",
+			func(b map[string]any) { b["version"] = 99 },
+			"version", "and the file has version 99"),
 		Entry("with no name",
 			func(b map[string]any) { delete(b, "name") },
 			"name", "required"),

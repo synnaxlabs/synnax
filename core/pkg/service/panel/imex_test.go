@@ -74,6 +74,20 @@ var _ = Describe("ImEx", func() {
 		Expect(string(MustSucceed(json.Marshal(env)))).To(Equal(file))
 	})
 
+	It("Should lift an exported file to the same file", func(ctx SpecContext) {
+		var env imex.Envelope
+		Expect(json.Unmarshal([]byte(file), &env)).To(Succeed())
+		lifted := MustSucceed(svc.Lift(ctx, env))
+		Expect(string(MustSucceed(json.Marshal(lifted)))).To(Equal(file))
+	})
+
+	It("Should refuse to lift a version that the Core does not read", func(
+		ctx SpecContext,
+	) {
+		Expect(svc.Lift(ctx, imex.Envelope{Version: 7, Type: "panel"})).Error().
+			To(MatchError(ContainSubstring("and the file has version")))
+	})
+
 	It("Should return not found for the export of no panel", func(ctx SpecContext) {
 		Expect(svc.Export(ctx, tx, panel.ResourceID(uuid.New()))).Error().
 			To(MatchError(query.ErrNotFound))

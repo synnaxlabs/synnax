@@ -1,4 +1,4 @@
-// Copyright 2027 Synnax Labs, Inc.
+// Copyright 2026 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -64,6 +64,25 @@ const (
 	standFolder  = "projects/stand 3"
 )
 
+func (c core) applier() *session.Applier {
+	GinkgoHelper()
+	return MustSucceed(session.NewApplier(session.ApplierConfig{
+		ImEx:        c.ImEx,
+		Channel:     c.Channel,
+		Calculation: c.Calculation,
+		Resource:    c.Resource,
+		Project:     c.Project,
+		Group:       c.Group,
+		Arc:         c.Arc,
+		Task:        c.Task,
+		ChannelTree: c.Tree,
+		Impact:      c.Impact,
+		Commit:      c.Commit,
+		Rack:        c.Rack,
+		Status:      c.Status,
+	}))
+}
+
 var _ = Describe("Applier", func() {
 	var (
 		c       core
@@ -71,21 +90,7 @@ var _ = Describe("Applier", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		c = openCore(ctx)
-		applier = MustSucceed(session.NewApplier(session.ApplierConfig{
-			ImEx:        c.ImEx,
-			Channel:     c.Channel,
-			Calculation: c.Calculation,
-			Resource:    c.Resource,
-			Project:     c.Project,
-			Group:       c.Group,
-			Arc:         c.Arc,
-			Task:        c.Task,
-			ChannelTree: c.Tree,
-			Impact:      c.Impact,
-			Commit:      c.Commit,
-			Rack:        c.Rack,
-			Status:      c.Status,
-		}))
+		applier = c.applier()
 	})
 
 	// filesOf returns the files of the unit of p as the Core holds them now.
@@ -1336,7 +1341,7 @@ var _ = Describe("Applier", func() {
 				u.Files = nil
 			}, "has no project.json"),
 			Entry("a file of another unit", func(u *session.Unit) {
-				u.Files["colors/colors.json"] = `{"type":"color","version":0,"colors":[` +
+				u.Files["colors/colors.json"] = `{"type":"color","version":1,"colors":[` +
 					`{"name":"Alarm","light":"#ff0000"}]}`
 			}, "is outside the folder"),
 			Entry("a file of a project for the global records", func(u *session.Unit) {
@@ -1542,6 +1547,7 @@ var _ = Describe("Applier", func() {
 					unit.Files[file], `, "units": "psi"`,
 				)
 				Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("channels.1.calculation: ")),
 					MatchError(ContainSubstring(`field "units" expects`)),
 				))

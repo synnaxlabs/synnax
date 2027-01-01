@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -113,31 +114,11 @@ func (s *Service) Format(typ string) imex.Format {
 // as a global task from any other file. It takes no group from its options, because a
 // task has none.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
-	store, ok := s.cfg.Configs.Store(env.Type)
-	if !ok {
-		if retiredTypes.Contains(env.Type) {
-			return nil, errors.Wrapf(
-				validate.ErrValidation,
-				"task type %q was removed and can no longer be imported", env.Type,
-			)
-		}
-		return nil, errors.Wrapf(
-			validate.ErrValidation, "unknown task type %q", env.Type,
-		)
-	}
-	body, err := env.Decode[map[string]any]()
+	store, body, err := s.openFile(env)
 	if err != nil {
 		return nil, err
 	}
-	delete(body, "version")
-	delete(body, "type")
-	delete(body, "name")
-	decoded, err := store.Decode(
-		ctx,
-		env.Version,
-		msgpack.EncodedJSON(body),
-		env.DecodeOptions()...,
-	)
+	decoded, err := store.Decode(ctx, env.Version, body, env.DecodeOptions()...)
 	if err != nil {
 		return nil, err
 	}
@@ -176,6 +157,54 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		}
 		return ResourceID(t.Key), nil
 	}, nil
+}
+
+// Lift implements imex.Importer.
+func (s *Service) Lift(
+	ctx context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	store, body, err := s.openFile(env)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	decoded, err := store.Decode(ctx, env.Version, body, env.DecodeOptions()...)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	lifted := imex.Envelope{
+		Version: store.Format().Version, Type: env.Type, Name: env.Name,
+	}
+	if err = decoded.Encode(&lifted); err != nil {
+		return imex.Envelope{}, err
+	}
+	return lifted, nil
+}
+
+// openFile returns the config of the task of env, and the store of its type.
+func (s *Service) openFile(
+	env imex.Envelope,
+) (config.Store, msgpack.EncodedJSON, error) {
+	store, ok := s.cfg.Configs.Store(env.Type)
+	if !ok {
+		if retiredTypes.Contains(env.Type) {
+			return nil, nil, errors.Wrapf(
+				validate.ErrValidation,
+				"task type %q was removed and can no longer be imported", env.Type,
+			)
+		}
+		return nil, nil, errors.Wrapf(
+			validate.ErrValidation, "unknown task type %q", env.Type,
+		)
+	}
+	body, err := env.Decode[map[string]any]()
+	if err != nil {
+		return nil, nil, err
+	}
+	delete(body, "version")
+	delete(body, "type")
+	delete(body, "name")
+	return store, body, nil
 }
 
 // fileError roots each path error of a task created from a file at the file, which

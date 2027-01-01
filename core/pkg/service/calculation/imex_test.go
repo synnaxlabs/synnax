@@ -158,6 +158,24 @@ var _ = Describe("ImEx", func() {
 		})
 	})
 
+	Describe("Lift", func() {
+		It("Should return what an export of the calculation has", func(
+			ctx SpecContext,
+		) {
+			Expect(json.Marshal(MustSucceed(svc.Lift(ctx, read(double))))).
+				To(MatchJSON(double))
+		})
+
+		It("Should refuse a file with no expression", func(ctx SpecContext) {
+			Expect(svc.Lift(ctx, read(`{
+				"version": 0,
+				"type": "calculation",
+				"name": "double",
+				"data_type": "float32"
+			}`))).Error().To(refused("expression"))
+		})
+	})
+
 	Describe("Create", func() {
 		DescribeTable("Should put the calculation on the channel of its folder",
 			func(ctx SpecContext, place func() (channel.Channel, imex.ImportOptions)) {

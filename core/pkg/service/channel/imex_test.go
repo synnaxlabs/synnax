@@ -201,6 +201,39 @@ var _ = Describe("ImEx", func() {
 		})
 	})
 
+	Describe("Lift", func() {
+		It("Should return what an export of the channel has", func(ctx SpecContext) {
+			Expect(json.Marshal(MustSucceed(svc.Lift(ctx, read(`{
+				"version": 3,
+				"type": "channel",
+				"name": "pt_1",
+				"data_type": "float32",
+				"virtual": true,
+				"description": "Helium supply pressure",
+				"group": "`+pressure.Key.String()+`"
+			}`))))).To(MatchJSON(pt1))
+		})
+
+		It("Should write the symbol of a unit that Synnax knows", func(
+			ctx SpecContext,
+		) {
+			env := read(strings.Replace(inPsi, "psi", " PSI", 1))
+			Expect(json.Marshal(MustSucceed(svc.Lift(ctx, env)))).To(MatchJSON(inPsi))
+		})
+
+		It("Should refuse a version that no export wrote", func(ctx SpecContext) {
+			Expect(svc.Lift(ctx, read(`{
+				"version": 99,
+				"type": "channel",
+				"name": "pt_1",
+				"data_type": "float32"
+			}`))).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				WithTransform(pathOf, Equal([]string{"version"})),
+			))
+		})
+	})
+
 	Describe("Create", func() {
 		It("Should create the channel of an export under a new key", func(
 			ctx SpecContext,

@@ -89,17 +89,47 @@ func (s *Service) Export(
 	if err != nil {
 		return imex.Envelope{}, err
 	}
-	env := imex.Envelope{
-		Version: versions.Latest, Type: string(s.Type()), Name: output.Name,
+	return s.envelopeOf(output.Name, file{
+		DataType: output.DataType, Calculation: c, Units: units,
+	})
+}
+
+// Lift implements imex.Importer.
+func (s *Service) Lift(
+	ctx context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	f, err := decodeFile(ctx, env)
+	if err != nil {
+		return imex.Envelope{}, err
 	}
-	if err := env.Encode(
-		file{
-			DataType: output.DataType, Calculation: c, Units: units,
-		}, "output", "reads",
-	); err != nil {
+	return s.envelopeOf(env.Name, f)
+}
+
+func (s *Service) envelopeOf(name string, f file) (imex.Envelope, error) {
+	env := imex.Envelope{
+		Version: versions.Latest, Type: string(s.Type()), Name: name,
+	}
+	if err := env.Encode(f, "output", "reads"); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
+}
+
+// decodeFile returns the file that env holds.
+func decodeFile(ctx context.Context, env imex.Envelope) (file, error) {
+	c, err := versions.DecodeImExEnvelope(ctx, env)
+	if err != nil {
+		return file{}, err
+	}
+	units, err := versions.DecodeUnits(env)
+	if err != nil {
+		return file{}, err
+	}
+	f, err := env.Decode[struct {
+		DataType telem.DataType `json:"data_type"`
+	}]()
+	return file{DataType: f.DataType, Calculation: c, Units: units}, err
 }
 
 // Decode decodes env into a Calculation that its Write persists on the channel with the
@@ -110,17 +140,7 @@ func (s *Service) Export(
 // no such channel, and when the expression does not give the data type of the file. It
 // fails as Writer.Create and Writer.Apply do.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
-	c, err := versions.DecodeImExEnvelope(ctx, env)
-	if err != nil {
-		return nil, err
-	}
-	units, err := versions.DecodeUnits(env)
-	if err != nil {
-		return nil, err
-	}
-	f, err := env.Decode[struct {
-		DataType telem.DataType `json:"data_type"`
-	}]()
+	f, err := decodeFile(ctx, env)
 	if err != nil {
 		return nil, err
 	}
@@ -136,13 +156,13 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if err != nil {
 			return resource.ID{}, err
 		}
-		c := c
+		c := f.Calculation
 		c.Output = output.Key()
 		w := s.importWriter(tx, opts)
 		if opts.Record != nil {
-			err = w.update(ctx, *opts.Record, output, &c, units)
+			err = w.update(ctx, *opts.Record, output, &c, f.Units)
 		} else {
-			c.Units, err = w.unitsOfFile(ctx, output, c, units, Calculation{})
+			c.Units, err = w.unitsOfFile(ctx, output, c, f.Units, Calculation{})
 			if err != nil {
 				return resource.ID{}, err
 			}

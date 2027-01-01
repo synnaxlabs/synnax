@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "type": "icd",
+  "name": "kafka read",
+  "messages": [
+    {
+      "key": "47d3aab3-c22a-46c0-ba35-a1e8ff7c879d",
+      "name": "Any key",
+      "payload": {
+        "format": "json",
+        "fields": [
+          {
+            "type": "timestamp",
+            "key": "a6541744-80a0-42e8-b019-958c356bf453",
+            "name": "kafka_timed_time",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/timestamp",
+            "time_format": "unix_ns"
+          },
+          {
+            "type": "float",
+            "key": "b12b880d-be8c-4589-a06f-c6597a184275",
+            "name": "kafka_timed_value",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/value"
+          }
+        ]
+      },
+      "replies": []
+    }
+  ]
+}
