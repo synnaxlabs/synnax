@@ -55,6 +55,7 @@ cc_test(
     deps = [
         ":processor",
         "//driver/curl",
+        "//driver/http/device",
         "//driver/http/errors",
         "//driver/http/testutil",
         "//driver/http/types",

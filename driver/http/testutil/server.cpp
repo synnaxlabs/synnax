@@ -243,6 +243,7 @@ struct Server::Impl {
         this->requests.push_back({
             .method = parse_httplib_method(req.method),
             .path = req.path,
+            .target = req.target,
             .body = req.body,
             .headers = std::move(headers),
             .query_params = std::move(params),
