@@ -272,16 +272,21 @@ describe("channel/Toolbar lines", () => {
     onTestFinished(() => send.mockRestore());
     await openFolder(folder);
     for (const [port, ch] of ports) await expectLine(ch, `${device.name}${port}`);
-    const keys = new Set(ports.map(([, { key }]) => key));
-    const reads = requestsTo(send, "/channel/retrieve").filter((req) => {
-      const text = JSON.stringify(req, (_, v: unknown) =>
-        typeof v === "bigint" ? v.toString() : v,
-      );
-      return (
-        text.includes(folder.key) || [...keys].some((key) => text.includes(`${key}`))
-      );
+    const keys = ports.map(([, { key }]) => key);
+    const reads = (
+      requestsTo(send, "/channel/retrieve") as channel.RetrieveRequest[]
+    ).map(({ where, includeUses }) => ({
+      text: JSON.stringify(where) ?? "",
+      includeUses,
+    }));
+    const listings = reads.filter(({ text }) => text.includes(folder.key));
+    expect(listings).toEqual([expect.objectContaining({ includeUses: true })]);
+    // A late signal of the task can make the client ask again, for all lines at once.
+    const perLine = reads.filter(({ text }) => {
+      const count = keys.filter((key) => text.includes(`${key}`)).length;
+      return count > 0 && count < keys.length;
     });
-    expect(reads).toHaveLength(1);
+    expect(perLine).toHaveLength(0);
   });
 });
 
