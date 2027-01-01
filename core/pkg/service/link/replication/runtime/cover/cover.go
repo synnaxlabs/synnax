@@ -139,7 +139,7 @@ func (c *Coverage) Set(p Policies) (crosses bool) {
 // can hide in the policies. c.mu must be held.
 func (c *Coverage) decide() (crosses bool) {
 	p := c.policies
-	if len(c.undecided) == 0 || !c.isRead || c.delivered < p.Seq ||
+	if len(c.undecided) == 0 || !c.isRead ||
 		p.Seq < c.undecided[0].from {
 		return false
 	}
