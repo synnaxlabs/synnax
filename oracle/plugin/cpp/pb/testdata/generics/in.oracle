@@ -1,0 +1,68 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/set"
+
+@cpp output "client/cpp/generics"
+@go output  "core/pkg/service/generics"
+@pb
+
+Kind enum {
+    a = "a"
+}
+
+Level enum {
+    low = 1
+}
+
+Valve struct {
+    open bool
+}
+
+Box struct<T> {
+    item T
+}
+
+Pair struct<A, B> {
+    first  A
+    second B
+}
+
+Gen struct<T> extends Valve {
+    value T
+}
+
+Status struct<Details> {
+    key     string
+    details Details?
+}
+
+First struct<T> {
+    value  T
+    second Second<T>?
+}
+
+Second struct<T> {
+    value T
+    first First<T>?
+}
+
+Use struct {
+    name    set.Set<string>
+    key     set.Set<uuid>
+    kind    set.Set<Kind>?
+    level   set.Set<Level>?
+    sets    set.Set<uuid>[]
+    maybe   set.Set<uuid>[]?
+    by_name map<string, set.Set<uuid>>
+    first   First<string>
+    box     Box<map<string, Valve>>
+    valves  Box<Valve>
+    status  Status<Valve>
+}

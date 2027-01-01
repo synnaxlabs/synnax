@@ -9,7 +9,7 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
-import { dropHighlight, withMotion } from "@synnaxlabs/lyra/styletest";
+import { dropHighlight, resolve, withMotion } from "@synnaxlabs/lyra/styletest";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { scheduler } from "@synnaxlabs/x";
@@ -174,6 +174,25 @@ describe("Layers.Panel", () => {
       );
       expect(isOpen("g")).toBe(true);
       expect(isSelected("g")).toBe(true);
+    });
+
+    it("should show what a selected group holds fainter than the group", async () => {
+      const { key, store } = await renderLayers();
+      fireEvent.click(getLayer("g"));
+      await waitFor(() => expect(isOpen("g")).toBe(true));
+      const backgroundOf = (k: string): string =>
+        getComputedStyle(getLayer(k)).backgroundColor;
+      const whole = resolve("var(--pluto-selected-list-bg)", "background-color");
+      const part = resolve(
+        "color-mix(in srgb, var(--pluto-selected-list-bg) 35%, transparent)",
+        "background-color",
+      );
+      await waitFor(() => expect(backgroundOf("g")).toBe(whole));
+      expect(backgroundOf("a")).toBe(part);
+      act(() => {
+        store.dispatch(Session.Schematic.setSelected({ key, selected: ["a"] }));
+      });
+      await waitFor(() => expect(backgroundOf("a")).toBe(whole));
     });
 
     it("should only open and close a group on a click on its caret", async () => {

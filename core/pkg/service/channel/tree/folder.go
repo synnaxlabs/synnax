@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -63,12 +63,14 @@ func (s *Service) PrepareDispatchGroup(
 		Where(group.MatchKeys(key)).
 		Entry(&g).
 		Exec(ctx, s.cfg.DB)
-	if errors.Is(err, query.ErrNotFound) ||
-		(err == nil && g.Scope != resource.TypeChannel) {
+	if errors.Is(err, query.ErrNotFound) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	if g.Scope != resource.TypeChannel {
+		return nil, nil
 	}
 	return s.prepare(ctx, func(snap gorp.Snapshot) (*changes, error) {
 		return s.dispatchPaths(ctx, snap, key, acts)

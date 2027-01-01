@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -670,6 +671,51 @@ var _ = Describe("Tree files", func() {
 				)
 			},
 		)
+
+		It("Should find the enumeration and the channels that a button names", func(
+			ctx SpecContext,
+		) {
+			modes := []enumeration.Enumeration{{Name: "Modes", Project: &proj.Key}}
+			write(ctx, func(tx gorp.Tx) error {
+				return l.Enumeration.NewWriter(tx).CreateMany(ctx, modes)
+			})
+			sch := schematic.Schematic{
+				Name:    "Pressures",
+				Project: &proj.Key,
+				Nodes: []schematic.Node{{
+					Key: "start",
+					Config: defaults.Fill(schematic.NodeConfig{
+						Variant: schematic.ButtonNodeConfig{
+							CommandChannel: ch.Key(),
+							StateChannel:   ch.Key(),
+							Enumeration:    &modes[0].Key,
+						},
+					}),
+				}},
+			}
+			write(ctx, func(tx gorp.Tx) error {
+				return l.Schematic.NewWriter(tx).Create(ctx, &sch)
+			})
+			f := fileIn(nil, strings.ReplaceAll(
+				treeText(ctx, sch.ResourceID(), nil), modes[0].Key.String(), "Modes",
+			))
+			Expect(f.Text).To(SatisfyAll(
+				ContainSubstring(`"enumeration":"Modes"`),
+				ContainSubstring(`"command_channel":"`+ch.Name+`"`),
+				ContainSubstring(`"state_channel":"`+ch.Name+`"`),
+			))
+			Expect(MustSucceed(apply(ctx, f, "")).Records).
+				To(Equal([]resource.ID{sch.ResourceID()}))
+			var got schematic.Schematic
+			Expect(l.Schematic.NewRetrieve().Where(schematic.MatchKeys(sch.Key)).
+				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(got.Nodes).To(HaveLen(1))
+			Expect(got.Nodes[0].Config.Variant).To(SatisfyAll(
+				HaveField("CommandChannel", ch.Key()),
+				HaveField("StateChannel", ch.Key()),
+				HaveField("Enumeration", HaveValue(Equal(modes[0].Key))),
+			))
+		})
 
 		It("Should keep a link of the record that no path can name", func(
 			ctx SpecContext,

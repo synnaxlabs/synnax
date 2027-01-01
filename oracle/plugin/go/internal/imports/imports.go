@@ -160,8 +160,8 @@ func (m *Manager) StdImports() []string {
 }
 
 // NonStdImports returns every non-standard-library import — plain external paths and
-// aliased internal ones alike — sorted by path. An external import whose package name
-// is claimed by an internal alias is dropped, and Conflicts reports it.
+// aliased internal ones alike — sorted by path, then by alias. An external import whose
+// package name is claimed by an internal alias is dropped, and Conflicts reports it.
 func (m *Manager) NonStdImports() []InternalImportData {
 	result := make([]InternalImportData, 0, len(m.external)+len(m.internal))
 	for imp := range m.external {
@@ -179,7 +179,7 @@ func (m *Manager) NonStdImports() []InternalImportData {
 		result = append(result, InternalImportData{Path: imp.Path, Alias: imp.Alias})
 	}
 	slices.SortFunc(result, func(a, b InternalImportData) int {
-		return cmp.Compare(a.Path, b.Path)
+		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Alias, b.Alias))
 	})
 	return result
 }

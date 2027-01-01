@@ -21,6 +21,7 @@ import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
@@ -37,6 +38,8 @@ var validatePattern0 = regexp.MustCompile("^[^\x00]+$")
 var validatePattern1 = regexp.MustCompile("^[^/+#\x00]+$")
 
 var validatePattern2 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern3 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key uniquely identifies an MQTT broker.
 type Key = uuid.UUID
@@ -378,7 +381,7 @@ type Broker struct {
 	// Rack is the key of the rack that connects to the broker.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the broker.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Address is the address of the broker. An address with no port takes 1883, or 8883
 	// when the transport is TLS.
 	Address net.Address `json:"address" msgpack:"address"`
@@ -435,6 +438,9 @@ func (b Broker) Validate() error {
 	v.MaxLength("handle", b.Handle, 63)
 	v.Ternary("handle", !validatePattern2.MatchString(string(b.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", b.Name)
+	if b.Name != "" {
+		v.Ternary("name", !validatePattern3.MatchString(string(b.Name)), "Name must contain text and must not start or end with a space")
+	}
 	if b.ClientID != nil {
 		v.NotEmptyString("client_id", *b.ClientID)
 	}

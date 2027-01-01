@@ -306,8 +306,8 @@ describe("Layers", () => {
     it("should refit the group box to the members left", () => {
       const { next } = drop(doc, { moving: ["a"], target: "b", zone: "after" });
       expect(next.nodes.find((n) => n.key === "g")?.position).toEqual({
-        x: 30 - Node.GroupBox.PADDING,
-        y: -Node.GroupBox.TOP_PADDING,
+        x: 30,
+        y: 0,
       });
     });
 

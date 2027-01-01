@@ -134,6 +134,17 @@ var _ = Describe("Manager", func() {
 			}))
 		})
 
+		It("should sort the aliases of one path", func() {
+			for _, alias := range []string{"f", "e", "d", "c", "b", "a"} {
+				mgr.AddInternal(alias, "core/pkg/user")
+			}
+			aliases := make([]string, 0, len(mgr.NonStdImports()))
+			for _, imp := range mgr.NonStdImports() {
+				aliases = append(aliases, imp.Alias)
+			}
+			Expect(aliases).To(Equal([]string{"a", "b", "c", "d", "e", "f"}))
+		})
+
 		It("should merge non-std external and internal imports sorted by path",
 			func() {
 				mgr.AddExternal("fmt")

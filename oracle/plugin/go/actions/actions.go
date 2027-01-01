@@ -16,7 +16,6 @@
 package actions
 
 import (
-	"bytes"
 	"strings"
 	"text/template"
 
@@ -135,11 +134,8 @@ func render(
 
 	mgr.AddExternal("github.com/synnaxlabs/x/union")
 
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, &data); err != nil {
-		return nil, nil, err
-	}
-	return buf.Bytes(), mgr.Conflicts(), nil
+	content, err := plugin.Render(fileTemplate, &data)
+	return content, mgr.Conflicts(), err
 }
 
 // targetType returns the Go type that Reduce takes. Go keeps only the type parameters

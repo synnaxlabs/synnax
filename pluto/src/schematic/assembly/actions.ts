@@ -69,7 +69,7 @@ const boxOf = (key: string, tank: Host, part: schematic.Node) => ({
   parent: tank.parent,
   name: "Tank assembly",
   zIndex: -1,
-  config: { variant: Node.GroupBox.VARIANT, assembly: true },
+  config: Node.GroupBox.createConfig({ assembly: true }),
   position: {
     x: Math.min(tank.position.x, part.position.x) - Node.GroupBox.PADDING,
     y: Math.min(tank.position.y, part.position.y) - Node.GroupBox.TOP_PADDING,

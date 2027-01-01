@@ -44,6 +44,9 @@ const CONFIGS: Record<Cell.Variant, table.CellConfig> = {
   button: parse({
     variant: "button",
     commandChannel: 6,
+    stateChannel: 5,
+    enumeration: KEY,
+    stalenessTimeout: 7_000_000_000,
     label: "Vent",
     onClickDelay: 9,
     fillColor: RED,
@@ -61,6 +64,7 @@ const CONFIGS: Record<Cell.Variant, table.CellConfig> = {
     commandChannel: 6,
     stateChannel: 5,
     units: "psi",
+    step: 5,
     level: "h3",
     stalenessTimeout: 7_000_000_000,
     onClickDelay: 9,
@@ -184,9 +188,11 @@ describe("Cell.lossesOf", () => {
     ["text", "readout", ["text"]],
     ["readout", "text", ["channel", "enumeration", "units"]],
     ["readout", "select", ["units"]],
-    ["button", "switch", ["label"]],
-    ["setpoint", "readout", ["command channel"]],
-    ["setpoint", "button", ["state channel", "units"]],
+    ["button", "switch", ["label", "enumeration"]],
+    ["button", "select", ["label"]],
+    ["setpoint", "readout", ["command channel", "step"]],
+    ["setpoint", "switch", ["units", "step"]],
+    ["setpoint", "text", ["state channel", "command channel", "units", "step"]],
     ["select", "setpoint", ["enumeration"]],
   ] as const)("should name what a %s loses as a %s", (from, to, losses) => {
     expect(Cell.lossesOf(CONFIGS[from], to)).toEqual(losses);
@@ -216,6 +222,7 @@ describe("Cell.clearContent", () => {
     expect(Cell.clearContent(CONFIGS.button)).toEqual({
       ...CONFIGS.button,
       commandChannel: 0,
+      stateChannel: 0,
       label: "",
     });
   });
@@ -251,12 +258,20 @@ describe("Cell.clearChannelFacts", () => {
     });
   });
 
+  it("should clear the units and the step of a setpoint", () => {
+    expect(Cell.clearChannelFacts(CONFIGS.setpoint)).toEqual({
+      ...CONFIGS.setpoint,
+      units: "",
+      step: undefined,
+    });
+  });
+
   it.each(VARIANTS)("should keep the other settings of a %s", (variant) => {
     const cleared: Record<string, unknown> = {
       ...Cell.clearChannelFacts(CONFIGS[variant]),
     };
     for (const [field, value] of Object.entries(CONFIGS[variant]))
-      if (!["units", "redline", "enumeration"].includes(field))
+      if (!["units", "redline", "enumeration", "step"].includes(field))
         expect(cleared[field]).toEqual(value);
   });
 
