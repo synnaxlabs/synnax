@@ -350,7 +350,7 @@ func (r *routine) zapFields() []zap.Field {
 
 func (r *routine) path() string {
 	insP := r.ctx.Meta.Path
-	if len(insP) > 0 {
+	if insP != "" {
 		return insP + "." + r.key
 	}
 	return r.key

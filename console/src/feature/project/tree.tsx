@@ -39,12 +39,11 @@ const children: Tree.Children = ({ client, id }) => [
 const drop: Tree.Drop = async ({ client, destination, items }) => {
   const groups: resource.ID[] = [];
   const byType = new Map<Project.VisualizationType, string[]>();
-  items.forEach(({ id }) => {
+  for (const { id } of items)
     if (id.type === "group") groups.push(id);
     else if (Project.isVisualizationType(id.type))
       map.getOrInsert(byType, id.type, () => []).push(id.key);
     else throw new UnexpectedError(`a ${id.type} does not belong to a project`);
-  });
   await client.batch.send([
     ...client.groups.moveRequests(groups, destination.id),
     ...[...byType].flatMap(([type, keys]) =>

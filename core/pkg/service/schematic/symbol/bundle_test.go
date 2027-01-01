@@ -168,7 +168,7 @@ var _ = Describe("ExportGroup", func() {
 			Expect(exportFiles(ctx, g.Key)).To(HaveKey("_.json"))
 		},
 		Entry("dots alone", "..."),
-		Entry("spaces alone", "   "),
+		Entry("dots around a space", ". ."),
 	)
 	It("Should push a symbol off a Windows device name", func(ctx SpecContext) {
 		g := createRoot(ctx, "Valves")
@@ -209,7 +209,7 @@ var _ = Describe("ExportGroup", func() {
 			"inlet.json", "inlet (1).json"),
 		Entry("sanitized to the same name", "in/let", `in\let`,
 			"in_let.json", "in_let (1).json"),
-		Entry("sanitized to nothing", "...", "   ", "_.json", "_ (1).json"),
+		Entry("sanitized to nothing", "...", ". .", "_.json", "_ (1).json"),
 	)
 	DescribeTable("Should suffix a symbol taking a reserved filename",
 		func(ctx SpecContext, name, file string) {

@@ -87,10 +87,9 @@ export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => 
   const batchRef = useRef<Change[] | null>(null);
 
   const finish = (changes: Change[], prevHasTouched: boolean, valid: boolean) => {
-    changes.forEach(({ path, prev, silent }) => {
+    for (const { path, prev, silent } of changes)
       if (!silent)
         onChangeRef.current?.({ values: ref.current.values, path, prev, valid });
-    });
     ref.current.notify();
     const hasTouched = ref.current.hasBeenTouched;
     if (hasTouched !== prevHasTouched) onHasTouchedRef.current?.(hasTouched);

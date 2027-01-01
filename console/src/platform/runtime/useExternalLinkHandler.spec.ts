@@ -29,8 +29,11 @@ import { Runtime } from "@/platform/runtime";
 
 const openMock = vi.mocked(open);
 
-const dispatchClick = (el: Element, type: "click" | "auxclick" = "click") =>
-  el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
+const dispatchClick = (el: Element) =>
+  el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+
+const createAuxClick = (button: number) =>
+  new MouseEvent("auxclick", { button, bubbles: true, cancelable: true });
 
 const createAnchor = (attrs: Record<string, string>): HTMLAnchorElement => {
   const a = document.createElement("a");
@@ -91,11 +94,22 @@ describe("Runtime.useExternalLinkHandler", () => {
       expect(openMock).toHaveBeenCalledWith(a.href);
     });
 
-    it("should intercept auxclick events", () => {
+    it("should open a link on a middle-click", () => {
       renderHook(() => Runtime.useExternalLinkHandler());
       const a = createAnchor({ target: "_blank", href: "https://example.com" });
-      dispatchClick(a, "auxclick");
+      const event = createAuxClick(1);
+      a.dispatchEvent(event);
       expect(openMock).toHaveBeenCalledWith(a.href);
+      expect(event.defaultPrevented).toBe(true);
+    });
+
+    it("should not open a link on a right-click", () => {
+      renderHook(() => Runtime.useExternalLinkHandler());
+      const a = createAnchor({ target: "_blank", href: "https://example.com" });
+      const event = createAuxClick(2);
+      a.dispatchEvent(event);
+      expect(openMock).not.toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(false);
     });
 
     it("should ignore anchors without target=_blank", () => {

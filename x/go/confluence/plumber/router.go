@@ -140,6 +140,10 @@ func (p *Pipeline) route[V cfs.Value](
 		p.sources[stream] = set.New[address.Address]()
 	}
 	p.sources[stream].Add(sourceTarget)
+	if p.feeders[sinkTarget] == nil {
+		p.feeders[sinkTarget] = set.New[address.Address]()
+	}
+	p.feeders[sinkTarget].Add(sourceTarget)
 	stream.SetOutletAddress(sourceTarget)
 	sink.InFrom(stream)
 	return nil
