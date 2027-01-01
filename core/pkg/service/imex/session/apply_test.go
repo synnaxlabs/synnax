@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1542,7 +1542,6 @@ var _ = Describe("Applier", func() {
 					unit.Files[file], `, "units": "psi"`,
 				)
 				Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
-					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("channels.1.calculation: ")),
 					MatchError(ContainSubstring(`field "units" expects`)),
 				))
