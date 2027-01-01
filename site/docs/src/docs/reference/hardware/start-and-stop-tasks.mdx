@@ -140,6 +140,10 @@ the edits, click **Redeploy** in the task tab, or right-click the task in the ta
 toolbar and select **Redeploy**. Both create the new channels when you can edit the
 task. Changing data saving from the tasks toolbar restarts the task by itself.
 
+A new data type of a channel that the task reads or writes also needs a redeploy, and
+the task tab then shows **Redeploy**. A stopped task takes the new type when you start
+it.
+
 An edit to the connection of an Allen-Bradley controller, a CAN bus, a serial port, a
 UDP socket, an RTSP camera, or an HTTP, Modbus, TCP, or WebSocket server also needs a
 redeploy. So does a new value of a secret or certificate that the connection uses, a new

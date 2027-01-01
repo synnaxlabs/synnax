@@ -34,6 +34,11 @@
   folder, as in the channel explorer.
 - A box on a page, such as Child ranges, has a border.
 
+## Tree items
+
+- A tree item is one line. More facts go in a hover card beside the item
+  (`Toolbar.Card`), which the arrow keys open too. Two-line items were rejected.
+
 ## Guide lines
 
 - Items inside an item step in, with one line under the caret of each parent

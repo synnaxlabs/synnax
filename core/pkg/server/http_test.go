@@ -204,7 +204,7 @@ var _ = Describe("HTTP", func() {
 				sent := make(chan error, 1)
 				go func() {
 					req, err := http.NewRequestWithContext(
-						ctx, http.MethodGet, base+"/stuck", nil,
+						ctx, http.MethodGet, base+"/stuck", http.NoBody,
 					)
 					if err == nil {
 						_, err = httptestutil.Send(http.DefaultClient.Do, req)
@@ -315,7 +315,7 @@ var _ = Describe("HTTP", func() {
 				ctx,
 				http.MethodGet,
 				"http://"+xnet.HostPort(s.Addresses()[0], 0)+"/wait",
-				nil,
+				http.NoBody,
 			)
 			if err == nil {
 				_, err = httptestutil.Send(http.DefaultClient.Do, req)

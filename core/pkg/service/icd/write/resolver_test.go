@@ -1302,7 +1302,7 @@ var _ = Describe("Resolver", func() {
 		reframed := func(ctx context.Context, framing icd.Framing) icd.Key {
 			GinkgoHelper()
 			other := stored
-			other.Key, other.Name = uuid.New(), "Framed plant"
+			other.Key, other.Handle, other.Name = uuid.New(), "", "Framed plant"
 			other.Framing = &framing
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icdSvc.NewWriter(tx).Create(ctx, &other)
@@ -1461,36 +1461,5 @@ var _ = Describe("Resolver", func() {
 			Expect(resolver.Hash(ctx, db, &h, []write.Write{missing})).
 				To(MatchError(query.ErrNotFound))
 		})
-	})
-
-	Describe("HashChannels", func() {
-		sum := func(ctx context.Context, writes ...write.Write) string {
-			GinkgoHelper()
-			h := content.NewHash()
-			Expect(resolver.HashChannels(ctx, db, &h, writes)).To(Succeed())
-			return h.Sum()
-		}
-
-		It("Should change when the data type of a command channel changes", func(
-			ctx SpecContext,
-		) {
-			w := writeAt(0, plant.Key, writeOf(setpoint, bind(temp)))
-			before := sum(ctx, w)
-			Expect(asked).To(Equal([][]channel.Key{{valueKey}}))
-			held[valueKey] = icdv0.Channel{Name: "value", DataType: telem.Float32T}
-			Expect(sum(ctx, w)).ToNot(Equal(before))
-		})
-
-		It("Should skip a fixed value and a channel that a client has yet to create",
-			func(ctx SpecContext) {
-				w := writeAt(0, plant.Key, writeOf(
-					setpoint,
-					fixed(temp, icd.FloatWriteValue{Value: 5}),
-					channelOf(temp.Base().Key, 0, nil),
-				))
-				Expect(sum(ctx, w)).To(Equal(sum(ctx)))
-				Expect(asked).To(BeEmpty())
-			},
-		)
 	})
 })

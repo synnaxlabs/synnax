@@ -42,6 +42,7 @@ found_chassis(const std::vector<Device> &scanned) {
                 .name = dev.name,
                 .serial = serial(dev).value_or(""),
                 .resource_name = dev.resource_name,
+                .alias = dev.alias,
                 .model = dev.model,
             });
     return found;

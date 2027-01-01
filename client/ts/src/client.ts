@@ -785,6 +785,7 @@ export default class Synnax extends framer.Client {
       framer: this,
       cache,
       channels: this.channels.store,
+      groups: this.groups.store,
       statuses: this.statuses,
       lookUpChannels: async (lookups, project) =>
         await this.channels.lookUp(lookups, { project }),
@@ -840,7 +841,12 @@ export default class Synnax extends framer.Client {
     });
     this.logix = new logix.Client({ unary, cache, statuses: this.statuses });
     this.modbus = new modbus.Client({ unary, cache, statuses: this.statuses });
-    this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
+    this.opcua = new opcua.Client({
+      unary,
+      cache,
+      statuses: this.statuses,
+      tasks: this.tasks,
+    });
     this.rtsp = new rtsp.Client({ unary, cache, statuses: this.statuses });
     this.serial = new serial.Client({
       unary,

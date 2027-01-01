@@ -48,6 +48,8 @@ class TestError:
             "sy.auth",
             "sy.auth.invalid-credentials",
             "sy.auth.invalid_token",
+            "sy.auth.invalid_token.session_revoked",
+            "sy.auth.invalid_token.password_changed",
             "sy.auth.expired_token",
             "sy.auth.session_ended",
             "sy.auth.access_denied",

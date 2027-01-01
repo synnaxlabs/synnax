@@ -207,7 +207,7 @@ export class NodeLayout {
     this.key = key;
     this.box = box;
     this.handles = handles;
-    handles.forEach((h) => (h.node = this));
+    for (const h of handles) h.node = this;
   }
 
   /** @returns a copy whose box and handles change apart from this layout's. */

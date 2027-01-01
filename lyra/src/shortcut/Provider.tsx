@@ -329,11 +329,11 @@ export const Provider = ({
         ...(handlers.current.get(command) ?? []),
         handler,
       ]);
-      listeners.current.forEach((l) => l());
+      for (const l of listeners.current) l();
       return () => {
         const rest = (handlers.current.get(command) ?? []).filter((h) => h !== handler);
         handlers.current.set(command, rest);
-        listeners.current.forEach((l) => l());
+        for (const l of listeners.current) l();
       };
     },
   }));

@@ -40,8 +40,8 @@
 /* The border of the node moves the origin of what sits in it. */
 .pluto-symbol-control-icon--floating {
     position: absolute;
-    margin: calc(-1 * var(--pluto-border-width)) 0 0
-        calc(-1 * var(--pluto-border-width));
+    margin: calc(-1 * var(--pluto-schematic-node-border)) 0 0
+        calc(-1 * var(--pluto-schematic-node-border));
 
     &.pluto-symbol-control-icon {
         transform-origin: top left;
@@ -51,7 +51,7 @@
 /* Where a floating icon draws until its diagram places it. */
 .pluto-symbol-control-icon--below {
     position: absolute;
-    top: calc(100% + 3px);
+    top: calc(100% + 4px);
     left: calc(50% - 10px);
 }
 

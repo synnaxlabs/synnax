@@ -17,6 +17,7 @@ import {
   id,
   map,
   narrow,
+  observe,
   type record,
   scheduler,
   TimeSpan,
@@ -598,6 +599,7 @@ export interface Listener<Key extends record.Key, Action> extends query.Listener
 export class Controller<Key extends record.Key, State extends query.Data, Action> {
   private readonly docs: query.Table<Key, State>;
   private readonly undos: query.Table<Key, UndoState<Action>>;
+  private readonly edits = new observe.Observer<{ key: Key; actions: Action[] }>();
   /** What the frames that apply next reduce to. */
   private slices: Array<Slices<State, Action>> = [];
   private readonly params: Required<
@@ -1391,13 +1393,19 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const commit: Prepared<Action>["commit"] = unrecorded
       ? (applied) => this.touchRemote(key, touchedBy(applied), ++this.tick)
       : this.stackRecorder(key);
-    return await this.applySend(key, (current) => ({
+    let made: Action[] = [];
+    const sent = this.applySend(key, (current) => ({
       actions: this.params.encode(
         current,
         preprocess == null ? actions : preprocess(current, actions),
       ),
-      commit,
+      commit: (applied) => {
+        made = applied.processed;
+        return commit(applied);
+      },
     }));
+    if (!unrecorded && made.length > 0) this.edits.notify({ key, actions: made });
+    return await sent;
   }
 
   private cached(key: Key): State {
@@ -1477,6 +1485,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * pending, so its echo does not revert edits made before the echo arrives. Dispatches
    * to the keys during the send wait for it, then go out in order.
    * @returns what the send returns.
+   * @throws {TooLargeError} if the client, the Core or a proxy refuses the create
+   * because of its size.
    * @throws {Error} if the send fails. The waiting dispatches still go out after it.
    */
   async create<T>(keys: Key[], send: (dispatchKey: string) => Promise<T>): Promise<T> {
@@ -1487,7 +1497,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       res = await send(dispatchKey);
     } catch (e) {
       finish(false);
-      throw errors.fromUnknown(e);
+      throw asTooLarge(e, "change");
     }
     finish(true);
     return res;
@@ -1631,6 +1641,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         const { next } = this.params.reduce(current, arr);
         entry.actions.push(...arr);
         this.track(key, current, entry, next);
+        this.edits.notify({ key, actions: arr });
       },
       commit: async ({ gathers = false } = {}) => {
         if (finalized) return false;
@@ -1913,7 +1924,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   /**
    * Applies frames as {@link applyFrames} does, after slices that reduce the actions of
    * each one. A local edit during the slices keeps the base of the doc. A fetch or a
-   * write with no seq replaces it, and then the frames reduce again.
+   * write with no seq replaces it, and then the frames reduce again. The change of the
+   * store redraws what shows the doc, so it gets a task of its own.
    */
   private async applySliced(
     received: Array<Frame<Key, Action>>,
@@ -1922,6 +1934,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const { epoch } = this;
     const slicer = new scheduler.Slicer();
     const frames = [...received];
+    let paused = false;
     try {
       for (let done = false; !done;) {
         done = true;
@@ -1954,6 +1967,12 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           } catch {
             // The frame reports the error when it applies.
           }
+        }
+        // Once only, so changes of the base cannot hold the frames back.
+        if (done && !paused) {
+          paused = true;
+          done = false;
+          await new scheduler.Slicer(0).pause();
         }
       }
       // A new epoch fetches every cached doc, and can number its frames from the start.
@@ -2165,6 +2184,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
 
   onUndoStateChange(callback: () => void, key?: Key): destructor.Destructor {
     return this.undos.subscribe(() => callback(), key);
+  }
+
+  /** See {@link Retriever.onEdit}. */
+  onEdit(callback: (actions: Action[]) => void, key: Key): destructor.Destructor {
+    return this.edits.onChange((edit) => {
+      if (edit.key === key) callback(edit.actions);
+    });
   }
 
   /**

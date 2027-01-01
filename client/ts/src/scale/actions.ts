@@ -20,6 +20,7 @@ import { type Scale, scaleZ } from "@/scale/types.gen";
 const documentZ = scaleZ
   .pick({
     name: true,
+    handle: true,
     rawUnit: true,
     scaledUnit: true,
     serialNumber: true,

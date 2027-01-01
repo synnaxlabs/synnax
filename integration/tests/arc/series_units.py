@@ -1,0 +1,191 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+from dataclasses import dataclass
+
+import synnax as sy
+from framework.utils import create_virtual_channels
+from tests.arc.arc import ArcCase
+
+
+@dataclass
+class Case:
+    """One function that writes the i64 or f64 value of expr to its own channel."""
+
+    name: str
+    body: str
+    expr: str
+    expected: int | float
+
+    @property
+    def channel(self) -> str:
+        return f"series_unit_{self.name}"
+
+    @property
+    def data_type(self) -> sy.DataType:
+        if isinstance(self.expected, float):
+            return sy.DataType.FLOAT64
+        return sy.DataType.INT64
+
+    @property
+    def source(self) -> str:
+        cast = "f64" if isinstance(self.expected, float) else "i64"
+        lines = "\n    ".join(
+            ["a := [1s, 2s]", "m := [1ms, 2ms]", *self.body.split("\n")]
+        )
+        return (
+            f"func check_{self.name}() {{\n    {lines}\n"
+            f"    {self.channel} = {cast}({self.expr})\n}}\n"
+            f"start_series_units_cmd -> check_{self.name}()\n"
+        )
+
+
+WRITE_CASES = [
+    Case("literal", "s series i64 ms := [1s, 2s]", "s[1]", 2000),
+    Case("variable", "s series i64 ms := a", "s[1]", 2000),
+    Case("product", "s series i64 ms := a * 2", "s[1]", 4000),
+    Case("slice", "s series i64 ms := a[1:]", "s[0]", 2000),
+    Case("empty", "b := a[2:]\ns series i64 ms := b", "len(s)", 0),
+    Case("stateful", "s series i64 ms $= a", "s[1]", 2000),
+    Case("assigned", "m = a", "m[1]", 2000),
+    Case("argument", "", "second(a)", 2000),
+    Case("returned", "s := made()", "s[1]", 2000),
+    Case("copy", "s series i64 ms := a\ns[1] = 7ms", "a[1]", 2),
+    Case("truncated", "b := [1500ms, 2999ms]\ns series i64 s := b", "s[1]", 2),
+    Case("truncated_neg", "b := [1500ms, -2999ms]\ns series i64 s := b", "s[1]", -2),
+]
+
+CALCULATION_CASES = [
+    Case("sum", "s := a + m", "s[1]", 2002),
+    Case("sum_swapped", "s := m + a", "s[1]", 2002),
+    Case("difference", "s := a - m", "s[1]", 1998),
+    Case("remainder", "s := a % [300ms, 300ms]", "s[1]", 200),
+    Case("quotient", "s := a / [500ms, 500ms]", "s[1]", 4),
+    Case("scalar", "s := a + 5ms", "s[1]", 2005),
+    Case("scalar_first", "s := 5ms + a", "s[1]", 2005),
+    Case("third_unit", "s series i64 us := a + m", "s[1]", 2_002_000),
+    Case("scaled_sum", "s := [1psi, 5psi] + 1Pa", "s[1]", 34_474),
+    Case("compound", "m += a", "m[1]", 2002),
+    Case("compound_scalar", "m += 1s", "m[1]", 1002),
+    Case("compound_larger", "a += [1500ms, 1500ms]", "a[1]", 3),
+    Case(
+        "compare",
+        "s := a > [2500ms, 1500ms]\nn := 0\nif s[1] and not s[0] { n = 1 }",
+        "n",
+        1,
+    ),
+    Case(
+        "compare_scalar",
+        "s := a > 1500ms\nn := 0\nif s[1] and not s[0] { n = 1 }",
+        "n",
+        1,
+    ),
+    Case(
+        "compare_first",
+        "s := 1500ms < a\nn := 0\nif s[1] and not s[0] { n = 1 }",
+        "n",
+        1,
+    ),
+    Case(
+        "compare_equal",
+        "s := a == [1000ms, 2001ms]\nn := 0\nif s[0] and not s[1] { n = 1 }",
+        "n",
+        1,
+    ),
+]
+
+
+def element(
+    name: str, kind: str, value: str, units: str, expected: int | float
+) -> Case:
+    """The value of one element of kind that goes from the first to the second unit."""
+    source, target = units.split()
+    return Case(
+        name,
+        f"b series {kind} {source} := [{value}]\ns series {kind} {target} := b",
+        "s[0]",
+        expected,
+    )
+
+
+# The conversion of each number type: by a whole factor, by a whole divisor, and by a
+# factor that is not whole. An element that does not fit wraps, but a 64-bit element
+# stops at the bounds of its type for a factor that is not whole.
+TYPE_CASES = [
+    element("i8_wraps", "i8", "3", "min s", -76),
+    element("i8_scaled", "i8", "100", "psi kPa", -79),
+    element("i8_scaled_neg", "i8", "-100", "psi kPa", 79),
+    element("i8_divisor", "i8", "-128", "ms s", 0),
+    element("i16_wraps", "i16", "3", "min ns", 2048),
+    element("i16_scaled", "i16", "5", "psi Pa", -31_063),
+    element("i32_wraps", "i32", "3000000", "s ms", -1_294_967_296),
+    element("i32_scaled", "i32", "-5", "psi Pa", -34_473),
+    element("i32_divisor", "i32", "2147483647", "ns s", 2),
+    element("i64_wraps", "i64", "9223372036854775807", "s ms", -1000),
+    element("i64_scaled", "i64", "-5", "psi Pa", -34_473),
+    element("u8_wraps", "u8", "5", "min s", 44),
+    element("u8_scaled", "u8", "100", "psi kPa", 177),
+    element("u16_factor", "u16", "2", "s ms", 2000),
+    element("u16_scaled", "u16", "10", "psi Pa", 3411),
+    element("u32_wraps", "u32", "3", "min ns", 3_906_340_864),
+    element("u32_scaled", "u32", "5", "psi Pa", 34_473),
+    element("u32_divisor", "u32", "4000000000", "um km", 4),
+    element("u64_scaled", "u64", "5", "psi Pa", 34_473),
+    element("f32_smaller", "f32", "1.5", "s ms", 1500.0),
+    element("f32_larger", "f32", "1500.0", "ms s", 1.5000001192092896),
+    element("f64_smaller", "f64", "1.5", "s ms", 1500.0),
+    element("f64_larger", "f64", "1500.0", "ms s", 1.5),
+    element("f64_psi", "f64", "1.0", "psi kPa", 6.894757293168362),
+    Case(
+        "i64_saturates",
+        "b series i64 psi := [9223372036854775807]\ns series i64 Pa := b\nn := 0\n"
+        "if i64(s[0]) == 9223372036854775807 { n = 1 }",
+        "n",
+        1,
+    ),
+    Case(
+        "u64_saturates",
+        "b series u64 psi := [18446744073709551615]\ns series u64 Pa := b\nn := 0\n"
+        "if u64(s[0]) == 18446744073709551615 { n = 1 }",
+        "n",
+        1,
+    ),
+]
+
+CASES = WRITE_CASES + CALCULATION_CASES + TYPE_CASES
+
+
+class SeriesUnits(ArcCase):
+    """Check that a series converts between two units, element by element, in each kind
+    of write and calculation, and for each number type.
+    """
+
+    arc_source = """
+func second(s series i64 ms) i64 {
+    return i64(s[1])
+}
+func made() series i64 ms {
+    s := [1s, 2s]
+    return s
+}
+""" + "".join(case.source for case in CASES)
+    arc_name_prefix = "ArcSeriesUnits"
+    start_cmd_channel = "start_series_units_cmd"
+    subscribe_channels = [case.channel for case in CASES]
+
+    def setup(self) -> None:
+        create_virtual_channels(
+            self.client, [(case.channel, case.data_type) for case in CASES]
+        )
+        super().setup()
+
+    def verify_sequence_execution(self) -> None:
+        for case in CASES:
+            self.log(f"[{case.name}] Expecting {case.expected}")
+            self.wait_for_eq(case.channel, case.expected)

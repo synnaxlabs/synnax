@@ -19,12 +19,14 @@ import (
 	"uuid"
 
 	certificate "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
@@ -33,6 +35,10 @@ import (
 var validatePattern0 = regexp.MustCompile("[^[:space:]]")
 
 var validatePattern1 = regexp.MustCompile("^opc[.]tcp://([^][/:[:space:]]+|[[][0-9A-Fa-f:.]+[]])(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(/[^[:space:]]*)?$")
+
+var validatePattern2 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern3 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key uniquely identifies an OPC UA server.
 type Key = uuid.UUID
@@ -689,10 +695,13 @@ type Status = status.Status[StatusDetails]
 type Server struct {
 	// Key uniquely identifies the server.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the server in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack whose Driver connects to the server.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the server.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Connection holds the settings that the Driver connects with.
 	Connection Connection `json:"connection" msgpack:"connection"`
 	// Status is the current connection status of the server.
@@ -731,10 +740,12 @@ func (s *Server) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (s Server) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", s.Handle, 63)
+	v.Ternary("handle", !validatePattern2.MatchString(string(s.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NonZero("rack", s.Rack)
 	v.NotEmptyString("name", s.Name)
 	if s.Name != "" {
-		v.Ternary("name", !validatePattern0.MatchString(string(s.Name)), "Name must contain a character that is not a space")
+		v.Ternary("name", !validatePattern3.MatchString(string(s.Name)), "Name must contain text and must not start or end with a space")
 	}
 	v.Exec(func() error { return validate.PathedError(s.Connection.Validate(), "connection") })
 	return v.Error()

@@ -20,6 +20,7 @@ import type { Style } from "@/text/types.gen";
 // Core validates, and a form holds an invalid value unsent while the cache shows it.
 const documentZ = z.object({
   name: z.string(),
+  handle: z.string(),
   size: z.number(),
   weight: z.number(),
   color: zod.nullToUndefined(color.refZ),
@@ -32,8 +33,8 @@ const handlers: Handlers = {
 };
 
 /**
- * Applies actions to a text style in order. Path actions edit only its name, size,
- * weight, color, and project.
+ * Applies actions to a text style in order. Path actions edit only its name,
+ * handle, size, weight, color, and project.
  * @throws {Error} if the text style cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

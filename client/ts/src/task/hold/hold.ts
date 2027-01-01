@@ -118,9 +118,8 @@ export class StartHolds {
       const error = new DisconnectedError(
         "The client closed before the Driver started, so the start was not sent.",
       );
-      this.unsent.forEach((start) => {
+      for (const start of this.unsent)
         if (start.waits !== false) this.drop(start, error);
-      });
     });
   }
 
@@ -131,7 +130,8 @@ export class StartHolds {
    * @param timeout - Ends a hold when it is shorter than 5 seconds.
    */
   begin(commands: CallCommand[], rackOf: RackOf, timeout?: TimeSpan): StartCall {
-    commands.filter(replacesAtOnce).forEach(({ task }) => this.supersede(task));
+    for (const command of commands)
+      if (replacesAtOnce(command)) this.supersede(command.task);
     const call = ++this.calls;
     // Only the last command of a task can wait, since the ones after a start do not.
     const last = new Map(commands.map((c) => [c.task, c]));
@@ -144,7 +144,7 @@ export class StartHolds {
           return { key, task, call, rack: undefined, waits: false };
         return { key, task, call, rack: r };
       });
-    starts.forEach((start) => this.unsent.add(start));
+    for (const start of starts) this.unsent.add(start);
     return new StartCall(this, call, starts, timeout);
   }
 
@@ -159,11 +159,10 @@ export class StartHolds {
    * calls, and nothing drops the starts of this call now.
    */
   onWrite(commands: CallCommand[], call: number, starts: Start[]): void {
-    if (this.cfg.isLive()) commands.forEach(({ key }) => this.written.add(key));
-    commands.forEach(({ task }) =>
-      this.supersede(task, (s) => s.waits === true && s.call < call),
-    );
-    starts.forEach((start) => this.release(start));
+    if (this.cfg.isLive()) for (const { key } of commands) this.written.add(key);
+    for (const { task } of commands)
+      this.supersede(task, (s) => s.waits === true && s.call < call);
+    for (const start of starts) this.release(start);
   }
 
   /** Lets go of a start, which nothing drops from then on. */
@@ -172,15 +171,15 @@ export class StartHolds {
   }
 
   private supersede(task: Key, applies: (start: Start) => boolean = () => true): void {
-    this.unsent.forEach((start) => {
-      if (start.task !== task || !applies(start)) return;
+    for (const start of this.unsent) {
+      if (start.task !== task || !applies(start)) continue;
       this.drop(
         start,
         new StartSupersededError(
           "A newer command for the task replaced the start, so the start was not sent.",
         ),
       );
-    });
+    }
   }
 
   private drop(start: Start, error: Error): void {
@@ -233,10 +232,10 @@ export class StartCall {
       },
     );
     const owners = new Set(statuses.filter(isStarting).map(ownerOf));
-    this.starts.forEach((s) => {
+    for (const s of this.starts) {
       s.waits = s.dropped == null && s.rack != null && owners.has(ownerKey(s.rack));
       if (s.waits) s.hide = show(s.task);
-    });
+    }
     return racks.filter((r) => this.starts.some((s) => s.waits && s.rack === r));
   }
 
@@ -263,9 +262,7 @@ export class StartCall {
     const onDrop = () => {
       if (waiting.every((s) => s.dropped != null)) resolve();
     };
-    waiting.forEach((s) => {
-      s.onDrop = onDrop;
-    });
+    for (const s of waiting) s.onDrop = onDrop;
     onDrop();
     const left = this.limit.sub(this.elapsed);
     const expiry = timer(left.lessThan(TimeSpan.ZERO) ? TimeSpan.ZERO : left);
@@ -283,7 +280,7 @@ export class StartCall {
     // The Driver can start before the statuses open.
     const look = async (): Promise<void> => {
       await opening;
-      (await retrieveOwned([rack.resourceID(key)])).forEach(onStatus);
+      for (const s of await retrieveOwned([rack.resourceID(key)])) onStatus(s);
     };
     look().catch((e: unknown) => reject(errors.fromUnknown(e)));
     try {
@@ -313,10 +310,10 @@ export class StartCall {
 
   /** Leaves the shown wait of each written start for the status of its command. */
   onWritten(commands: CallCommand[]): void {
-    commands.forEach((c) => {
+    for (const c of commands) {
       const start = this.startOf(c);
       if (start != null) start.hide = undefined;
-    });
+    }
   }
 
   /** @throws if a start of the call was dropped. */
@@ -327,10 +324,10 @@ export class StartCall {
 
   /** Ends the call. A start that was not sent no longer shows that it waits. */
   end(): void {
-    this.starts.forEach((s) => {
+    for (const s of this.starts) {
       this.holds.release(s);
       if (s.dropped == null) s.hide?.();
-    });
+    }
   }
 
   private createLimitError(): Error {

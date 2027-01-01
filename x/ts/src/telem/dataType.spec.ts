@@ -31,7 +31,7 @@ describe("DataType", () => {
       cases: Array<{ a: string; b: string; widened?: string; error?: boolean }>;
     };
     it("should hold every pair of data types", () => expect(cases).toHaveLength(289));
-    cases.forEach(({ a, b, widened, error }) =>
+    for (const { a, b, widened, error } of cases)
       it(`should widen ${a} and ${b}`, () => {
         const [da, db] = [new DataType(a), new DataType(b)];
         if (error === true)
@@ -39,8 +39,7 @@ describe("DataType", () => {
             `cannot widen ${a} and ${b} into one data type`,
           );
         else expect(da.widen(db).toString()).toEqual(widened);
-      }),
-    );
+      });
     it("should widen a crude data type", () => {
       expect(DataType.INT8.widen("float32")).toEqual(DataType.FLOAT32);
       expect(DataType.INT8.widen(new Int16Array())).toEqual(DataType.INT16);
@@ -70,14 +69,13 @@ describe("DataType", () => {
       [DataType.BOOLEAN, 16],
       [DataType.VIDEO, 17],
     ];
-    CODES.forEach(([dt, code]) =>
+    for (const [dt, code] of CODES)
       it(`should map ${dt.toString()} to code ${code} and back`, () => {
         expect(dt.code).toEqual(code);
         expect(DataType.fromCode(code)?.equals(dt)).toBe(true);
-      }),
-    );
+      });
     it("should give no data type to a code with no data type", () => {
-      [0, 18, 255].forEach((code) => expect(DataType.fromCode(code)).toBeUndefined());
+      for (const code of [0, 18, 255]) expect(DataType.fromCode(code)).toBeUndefined();
     });
   });
 
@@ -121,12 +119,11 @@ describe("DataType", () => {
       [new BigInt64Array(), DataType.INT64],
       [new BigUint64Array(), DataType.UINT64],
     ];
-    tests.forEach(([array, expected]) => {
+    for (const [array, expected] of tests)
       test(`construct from ${array.constructor.name} to ${expected.toString()}`, () => {
         const dt = new DataType(array);
         expect(dt.toString()).toBe(expected.toString());
       });
-    });
 
     test("from a subclass of a typed array", () => {
       class Samples extends Float32Array {}
@@ -171,11 +168,10 @@ describe("DataType", () => {
       ["{ value: int32 }", { value: "int32" }, true],
       ["{ value: int64 }", { value: "int64" }, false],
     ];
-    TESTS.forEach(([name, other, expected]) =>
+    for (const [name, other, expected] of TESTS)
       it(`should return ${expected} when comparing int32 to ${name}`, () => {
         expect(DataType.INT32.equals(other)).toBe(expected);
-      }),
-    );
+      });
   });
 
   describe("matches", () => {
@@ -238,14 +234,13 @@ describe("DataType", () => {
       { input: "video", expected: "video", short: "video" },
     ];
 
-    testCases.forEach(({ input, expected, short }) => {
+    for (const { input, expected, short } of testCases)
       it(`should parse "${input}" to DataType with value "${expected}"`, () => {
         const dt = DataType.z.parse(input);
         expect(dt).toBeInstanceOf(DataType);
         expect(dt.toString()).toBe(expected);
         expect(dt.toString(true)).toBe(short);
       });
-    });
   });
 
   describe("hash", () => {

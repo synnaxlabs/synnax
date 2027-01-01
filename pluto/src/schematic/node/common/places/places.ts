@@ -163,12 +163,12 @@ export const arrange = <I extends Placeable>(
     listed.add(item);
     sides[loc].items.push({ item, nudge: turnNudge(nudge, frame) });
   }
-  items.forEach((item, i) => {
-    if (listed.has(item) || item.floating === true) return;
+  for (const [i, item] of items.entries()) {
+    if (listed.has(item) || item.floating === true) continue;
     const on = sides[item.location].items;
     const next = on.findIndex((o) => listed.has(o.item) && items.indexOf(o.item) > i);
     on.splice(next === -1 ? on.length : next, 0, { item, nudge: xy.ZERO });
-  });
+  }
   return sides;
 };
 
@@ -252,7 +252,7 @@ export const write = (
   const drawn = new Set<string>(
     sides.flatMap((s) => s.items.map(({ item }) => item.itemKey)),
   );
-  sides.forEach((s) => {
+  for (const s of sides) {
     const side = unturn(s.side, frame);
     const next = s.items.flatMap(({ item, nudge }): schematic.PlacedItem[] => {
       const kind = schematic.itemKindZ.safeParse(item.itemKey);
@@ -261,12 +261,12 @@ export const write = (
     });
     // An item with no drawing goes after the closest item before it that stays.
     let after = -1;
-    items.forEach((item) => {
-      if (item.side !== side) return;
+    for (const item of items) {
+      if (item.side !== side) continue;
       const at = next.findIndex((n) => n.item === item.item);
       if (at !== -1) after = at;
       else if (!drawn.has(item.item)) next.splice(++after, 0, item);
-    });
+    }
     items = [
       ...items.filter((i) => i.side !== side && !next.some((n) => n.item === i.item)),
       ...next,
@@ -276,7 +276,7 @@ export const write = (
       const { direction, align } = s;
       layouts = [...layouts, { side, direction, align: turnAlign(align, side, frame) }];
     }
-  });
+  }
   return { items, sides: layouts };
 };
 

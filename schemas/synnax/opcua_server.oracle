@@ -11,9 +11,11 @@ import "schemas/synnax/certificate"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/secret"
 import "schemas/synnax/status"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 import "schemas/x/telem"
 
@@ -219,34 +221,42 @@ Server struct {
         @doc value "uniquely identifies the server."
         @key
     }
-    rack       rack.Key     {
+    handle     handle.Handle = "" {
+        @doc value     """
+            names the server in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
+    rack       rack.Key      {
         @doc value         "is the key of the rack whose Driver connects to the server."
         @patch
         @ref kind          place
         @ref on_delete     restrict
         @validate required
     }
-    name       string       {
-        @doc value         "is a human-readable name for the server."
+    name       resource.Name {
+        @doc value     "is a human-readable name for the server."
         @filter
-        @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
-        @index sibling     project
+        @index sibling project
         @index sorted
-        @index space       "device"
+        @index space   "device"
         @patch
         @search
-        @validate required
     }
-    connection Connection   {
+    connection Connection    {
         @doc value "holds the settings that the Driver connects with."
         @patch
     }
-    status     Status?      {
+    status     Status?       {
         @doc value  "is the current connection status of the server."
         @go marshal omit
         @include
     }
-    group      group.Key?   {
+    group      group.Key?    {
         @cpp omit
         @doc value     "is the group the server sits in, if any."
         @group pinned
@@ -255,7 +265,7 @@ Server struct {
         @ref kind      place
         @ref on_delete detach
     }
-    project    project.Key? {
+    project    project.Key?  {
         @cpp omit
         @doc value     """
             is the project that holds the server. Absent when the server is global.
@@ -329,6 +339,7 @@ Server struct {
 
 Where filter Server {
     key
+    handle
     name
     rack
     groups   group.Key[]   {

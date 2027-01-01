@@ -18,4 +18,5 @@ export {
   useTree,
 } from "@/platform/retention/tree";
 export * from "@/platform/retention/trend";
+export { useApplied } from "@/platform/retention/useApplied";
 export { useRuleModal } from "@/platform/retention/useRuleModal";

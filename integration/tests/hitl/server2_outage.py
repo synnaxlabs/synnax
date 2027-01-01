@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -23,6 +23,7 @@ import synnax as sy
 from framework import wait
 from framework.utils import create_channel
 from synnax import serial
+from tests.driver.bus_task import create_read_entry
 from tests.driver.outage_case import Fault, Outage, check_gap, eventually, gap_bound
 from tests.driver.outage_counter import (
     SPACING,
@@ -175,19 +176,7 @@ class _Server2OutageCase(RemoteOutageCase[_Server2Outage]):
         tsk = serial.ReadTask(
             name="HITL Server-2 Outage Arduino",
             device=device.key,
-            entries=[
-                sy.bus.ReadEntry(
-                    icd=ic.key,
-                    messages=[
-                        sy.icd.ReadMessage(
-                            message=message.key,
-                            bindings=[
-                                sy.icd.ReadBinding(field=field.key, channel=count)
-                            ],
-                        )
-                    ],
-                )
-            ],
+            entries=[create_read_entry(ic.key, message.key, {field.key: count})],
         )
         self.client.tasks.configure(tsk)
         return tsk

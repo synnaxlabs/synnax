@@ -236,7 +236,7 @@ func (r *Runner) claim(ctx context.Context) (*activeRun, context.Context) {
 // execute runs a on ctx and records its error. A run that ctx cancels returns no
 // error.
 func (r *Runner) execute(ctx context.Context, a *activeRun) {
-	err := r.runRecovered(ctx, a.run)
+	err := r.RunRecovered(ctx, a.run)
 	if ctx.Err() != nil {
 		err = errors.Skip(err, context.Canceled)
 	}
@@ -397,11 +397,12 @@ func (r *Runner) start(ctx context.Context, cmdKey string) (err, answerErr error
 func (r *Runner) runEnded(ctx context.Context, run func(context.Context) error) error {
 	runCtx, cancel := context.WithCancelCause(ctx)
 	cancel(errRunStopped)
-	return errors.Skip(r.runRecovered(runCtx, run), context.Canceled)
+	return errors.Skip(r.RunRecovered(runCtx, run), context.Canceled)
 }
 
-// runRecovered returns the error of run, or an error for its panic.
-func (r *Runner) runRecovered(
+// RunRecovered returns the error of run, or an error for its panic. Use it for each
+// goroutine that a run starts, since only the goroutine of the run itself recovers.
+func (r *Runner) RunRecovered(
 	ctx context.Context,
 	run func(context.Context) error,
 ) (err error) {
