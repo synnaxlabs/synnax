@@ -12,6 +12,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Table } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/feature/table/ContextMenu";
+import { Fields } from "@/feature/table/search";
 import { Group } from "@/platform/group";
 import type { Tree } from "@/platform/tree";
 
@@ -23,6 +24,7 @@ const tree = Group.createPanelTree({
   useUpdate: Table.useRename,
   ContextMenu,
   retriever: (client) => client.tables,
+  Fields,
 });
 
 export const GROUP_MEMBER = tree.GROUP_MEMBER;

@@ -13,6 +13,7 @@ import {
   type channel,
   DisconnectedError,
   type ranger,
+  resource,
   retention,
   type Synnax as Client,
 } from "@synnaxlabs/client";
@@ -192,10 +193,14 @@ const usePieces = (
 
 const NO_RANGES: SavedData.LabeledRange[] = [];
 
-const RetentionRule = ({
-  close,
-  ...target
-}: Modals.ContentProps<Target, void>): ReactElement => {
+interface EditorProps {
+  target: Target;
+  close: () => void;
+  /** Shows the rule of another target in place of this one. */
+  onGo: (target: Target) => void;
+}
+
+const Editor = ({ target, close, onGo }: EditorProps): ReactElement => {
   const client = Synnax.use();
   const clock = useClock();
   const addStatus = Status.useAdder();
@@ -309,6 +314,11 @@ const RetentionRule = ({
               onLight={setLit}
               onChange={change}
               onFollow={handleFollow}
+              onGoAbove={
+                above == null || !follows || changed
+                  ? undefined
+                  : () => onGo({ id: above.rule.target ?? null, name: above.name })
+              }
             />
           )
         }
@@ -392,6 +402,15 @@ const RetentionRule = ({
       </Modal.Footer>
     </SavedData.Frame>
   );
+};
+
+const RetentionRule = ({
+  close,
+  ...opened
+}: Modals.ContentProps<Target, void>): ReactElement => {
+  const [target, setTarget] = useState<Target>(opened);
+  const key = target.id == null ? "" : resource.idToString(target.id);
+  return <Editor key={key} target={target} close={close} onGo={setTarget} />;
 };
 
 /** Opens the retention rule of a channel, a folder, a project, or every channel. */

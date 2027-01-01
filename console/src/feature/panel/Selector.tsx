@@ -232,6 +232,8 @@ interface TabProps {
   tabKey: panel.Key;
   dwell: Dwell;
   onAnchorChange: Appearance.SetAnchor;
+  /** Whether the pill shows the mark of a resource the user points at. */
+  marked: boolean;
 }
 
 // A pill whose panel vanished between the list answer and the retrieve
@@ -244,7 +246,12 @@ const Tab = (props: TabProps): ReactElement => (
   </Errors.SuspenseBoundary>
 );
 
-const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement => {
+const TabContent = ({
+  tabKey,
+  dwell,
+  onAnchorChange,
+  marked,
+}: TabProps): ReactElement => {
   Panel.useEnsure({ key: tabKey });
   const name = Panel.useName({ key: tabKey });
   const icon = Panel.useIcon({ key: tabKey });
@@ -321,6 +328,7 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
           disabled={!canEdit}
         />
         {draft && <Badge.Badge className={DRAFT_CLASS}>Draft</Badge.Badge>}
+        {marked && <span className={CSS.BE("panel-selector", "mark")} />}
       </Tabs.Tab>
       {pill != null && refusal != null && (
         <Refusal anchor={pill} message={refusal} onClose={() => setRefusal(null)} />
@@ -350,6 +358,9 @@ const Internal = (): ReactElement => {
   const dispatch = useDispatch();
   const selected = Session.Panel.useSelectSelected();
   const ordered = Session.Panel.useSelectOrderedKeys();
+  // The mosaic marks the tabs of the selected panel, so its pill needs no mark.
+  const marked = Session.Panel.useSelectMarked() ?? null;
+  const holding = Session.Panel.useKeysHolding(marked);
   const dwell = useDwell();
 
   const handleSelect = (key: string) => dispatch(Session.Panel.select({ key }));
@@ -384,7 +395,13 @@ const Internal = (): ReactElement => {
             onContextMenu={menuProps.open}
           >
             {ordered.map((key) => (
-              <Tab key={key} tabKey={key} dwell={dwell} onAnchorChange={setAnchor} />
+              <Tab
+                key={key}
+                tabKey={key}
+                dwell={dwell}
+                onAnchorChange={setAnchor}
+                marked={key !== selected && holding.includes(key)}
+              />
             ))}
           </Tabs.Selector>
           <CreateButton />

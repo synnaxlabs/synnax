@@ -16,6 +16,7 @@ import type { Flux } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { SCHEMES } from "@/feature/rtsp/camera/location";
 import {
   formPath,
   type formSchema,
@@ -25,28 +26,15 @@ import {
 } from "@/feature/rtsp/camera/queries";
 import { SCANNER } from "@/feature/rtsp/camera/scan";
 import { PREFIX } from "@/feature/rtsp/types";
-import { Address } from "@/platform/address";
 import { Device } from "@/platform/device";
 import { Secret } from "@/platform/secret";
 import { TLS } from "@/platform/tls";
 
 const TITLE = "RTSP camera";
 
-const PLAINTEXT_PORT = 554;
-
-const TLS_PORT = 322;
+const PORTS = { plaintext: 554, tls: 322 } as const;
 
 const credentials = deep.variant(formPath.auth, "type", "username");
-
-const AddressField = (): ReactElement => {
-  const transport = Form.useFieldValue(formPath.transport.type);
-  return (
-    <Address.Field
-      path={formPath.address}
-      defaultPort={transport === "tls" ? TLS_PORT : PLAINTEXT_PORT}
-    />
-  );
-};
 
 /** How the Driver logs in to the camera, and whether the connection is encrypted. */
 const SecurityFields = (): ReactElement => {
@@ -108,7 +96,12 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
     >
       <Form.Section title="Connection">
         <Device.RackField integration={PREFIX} />
-        <AddressField />
+        <TLS.AddressField
+          path={formPath.address}
+          transport={formPath.transport}
+          ports={PORTS}
+          schemes={SCHEMES}
+        />
       </Form.Section>
       <Form.Section title="Security">
         <SecurityFields />

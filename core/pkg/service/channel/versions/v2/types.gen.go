@@ -32,6 +32,9 @@ type Key = v1.Key
 // it is the number of the channel on the node in the first 12 bits.
 type LocalKey = v1.LocalKey
 
+// UnitKey is the number of a unit in the units of its channel.
+type UnitKey uint16
+
 // Channel is an internal representation of a channel containing all storage and
 // cluster-routing metadata. This type is used internally by the server; clients should
 // use APIChannel instead.
@@ -128,9 +131,10 @@ type Tombstone struct {
 	// Project is the project of a channel deleted from the top of the project. Absent
 	// for a channel deleted from a group or from the top of the Global tier.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
-	// Labeled is true when the deleted channel had a unit. The unit on a display that
-	// holds the channel is then a real one, not only text.
-	Labeled bool `json:"labeled" msgpack:"labeled"`
+	// Unit is the unit that the new samples of the deleted channel were in.
+	Unit UnitKey `json:"unit" msgpack:"unit"`
+	// Units is the text of each unit that the deleted channel had, by key.
+	Units map[UnitKey]string `json:"units" msgpack:"units"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
