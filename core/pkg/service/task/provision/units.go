@@ -112,17 +112,30 @@ func (s *Service) StatedUnit(
 	return held.Unit, err
 }
 
-// AffectedBy returns the tasks that send commands in other numbers after changes, or
-// skip them. A task converts each command from the unit of its channel to the one that
-// it states, so the first unit of the channel or a corrected one changes what it sends.
-// A later unit changes nothing, since the commands convert.
+// TakesUnit reports whether an output that states a unit, or an empty string, takes the
+// commands of its channel after the unit of the channel becomes text. Commands with no
+// unit are numbers that it sends as they are. moved reports whether the commands leave
+// a
+// unit, so that their numbers change. The Core refuses a unit that an output does not
+// take.
+func TakesUnit(stated, text string, moved bool) bool {
+	if stated == "" {
+		return !moved
+	}
+	return text == "" || unit.Converts(text, stated)
+}
+
+// AffectedBy returns the tasks that send commands in other numbers after changes, and
+// those that make the Core refuse them. A task converts each command from the unit of
+// its channel to the one that it states, so the first unit of the channel or a
+// corrected one changes what it sends. A later unit that converts changes nothing.
 func (s *Service) AffectedBy(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	changes channel.Changes,
 ) ([]channel.AffectedProgram, error) {
 	changes = lo.Filter(changes, func(c channel.Change, _ int) bool {
-		return !c.Moves() && c.Prev.UnitText() != c.Next.UnitText()
+		return c.Moves() || c.Prev.UnitText() != c.Next.UnitText()
 	})
 	uses, err := s.cfg.Channel.Uses(ctx, snap, changes.Keys())
 	if err != nil {
@@ -148,12 +161,19 @@ func (s *Service) AffectedBy(
 		var found []channel.ProgramChange
 		for _, slot := range slots {
 			c, ok := changes.Of(slot.Channel)
-			if !ok || !slot.Command || slot.Disabled {
+			if !ok || !slot.Command {
+				continue
+			}
+			if !TakesUnit(slot.Unit, c.Next.UnitText(), c.Moves()) {
+				found = append(found, channel.ProgramChange{
+					Message: describeRefusal(c.Prev.UnitText(), slot.Unit),
+					Refused: true,
+				})
 				continue
 			}
 			before := describeCommands(c.Prev.UnitText(), slot.Unit)
 			message := describeCommands(c.Next.UnitText(), slot.Unit)
-			if message == before {
+			if c.Moves() || message == before {
 				continue
 			}
 			if message == "" {
@@ -168,6 +188,18 @@ func (s *Service) AffectedBy(
 		}
 	}
 	return affected, nil
+}
+
+// describeRefusal returns why an output that states a unit, or an empty string, does
+// not take the commands of a channel that leaves the unit has.
+func describeRefusal(has, stated string) string {
+	if stated == "" {
+		return "sends the numbers as they are, so its channel must stay in " + has
+	}
+	return fmt.Sprintf(
+		"takes commands in %s, so its channel needs a unit that converts to %s",
+		stated, stated,
+	)
 }
 
 // describeCommands returns what a task that states a unit does with commands in has, or

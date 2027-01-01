@@ -24,8 +24,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/synnax/pkg/service/vis"
-	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -147,10 +147,10 @@ type unitCheck struct {
 //   - The new samples of c, which is stored, get another unit while a task that states
 //     none runs and writes it. The task goes on when c has no unit any more, since that
 //     converts no sample.
-//   - c left a unit, which moved reports, and a task that sends its values out states no
-//     unit that the new one converts to.
-//   - c got a first unit or another label, and a task that sends its values out states a
-//     unit that it does not convert to. The task would skip every later command.
+//   - c left a unit, which moved reports, and a task that sends its values out states
+//     no unit that the new one converts to.
+//   - c got a first unit or another label, and a task that sends its values out states
+//     a unit that it does not convert to. The task would skip every later command.
 //
 // deploys is the task whose deploy gives c the unit that it states, or zero.
 func (u unitCheck) check(
@@ -190,9 +190,7 @@ func (u unitCheck) check(
 		}
 		switch {
 		case reads:
-			takes := stated != "" && unit.Converts(c.UnitText(), stated)
-			skips := stated != "" && c.UnitText() != ""
-			if !takes && (moved || skips) {
+			if !provision.TakesUnit(stated, c.UnitText(), moved) {
 				refused.Outputs = append(refused.Outputs, id)
 			}
 		case stated != "":

@@ -100,7 +100,7 @@ describe("useConfirmDeploy", () => {
       await expect(result()).resolves.toEqual({ correctUnits: entry.correctUnits });
     });
 
-    it("should name the output that skips commands in a first unit", async () => {
+    it("should not deploy a first unit that an output does not take", async () => {
       const ch = await createChannel("");
       const { key: scale } = await createScale(client);
       const output = await createTask("labjack_write", {
@@ -109,12 +109,30 @@ describe("useConfirmDeploy", () => {
         scale,
       });
       const tsk = await createRead(ch);
-      const { result } = await ask(tsk);
-      expect(await screen.findByText("Set the units of channels?")).toBeTruthy();
+      await ask(tsk);
+      expect(await screen.findByText("Cannot deploy with these units")).toBeTruthy();
       expect(screen.getByText(output.name)).toBeTruthy();
-      screen.getByText("skips each command, since V does not convert to psi");
+      screen.getByText(
+        "takes commands in psi, so its channel needs a unit that converts to psi",
+      );
+      expect(findButton("Deploy")).toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("should deploy only the choice that each output takes", async () => {
+      const ch = await createChannel("psi");
+      await createTask("labjack_write", {
+        type: "digital",
+        port: "DIO4",
+        cmdChannel: ch.key,
+      });
+      const { result } = await ask(await createRead(ch));
+      await screen.findByText(
+        "sends the numbers as they are, so its channel must stay in psi",
+      );
+      expect(findButton("Deploy")).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(screen.getByText("It was always V"));
       fireEvent.click(findButton("Deploy"));
-      await expect(result()).resolves.toEqual({});
+      await expect(result()).resolves.toEqual({ correctUnits: true });
     });
 
     /** The entry of a read that gives a channel decimals in psi. */
@@ -134,7 +152,7 @@ describe("useConfirmDeploy", () => {
     it("should say that only some of the records stop", async () => {
       const { arc, input } = await createIntegerCopier();
       const ch = await createChannel("");
-      const { key: scale } = await createScale(client);
+      const { key: scale } = await createScale(client, { scaledUnit: "mV" });
       const output = await createTask("labjack_write", {
         port: "DAC0",
         cmdChannel: ch.key,

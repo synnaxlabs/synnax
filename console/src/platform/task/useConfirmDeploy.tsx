@@ -39,11 +39,26 @@ const FIRST_UNITS = {
   description: Channel.UNIT_CHOICE_TITLES.new,
 };
 
-const isStopped = ({ changes }: arc.AffectedPrograms["programs"][number]): boolean =>
+type Programs = arc.AffectedPrograms["programs"];
+
+const isRefused = ({ changes }: Programs[number]): boolean =>
   changes.some(({ refused }) => refused);
 
+const isStopped = (program: Programs[number]): boolean =>
+  program.record.type !== "task" && isRefused(program);
+
+const BLOCKED = {
+  message: "Cannot deploy with these units",
+  description:
+    "Synnax refuses this deploy, because an output does not take the new unit of its channel.",
+};
+
+/** @returns whether an output of a task makes the Core refuse the deploy. */
+const isBlocked = (programs: Programs): boolean =>
+  programs.some((program) => program.record.type === "task" && isRefused(program));
+
 /** @returns a note on the programs that will not start again, or null when all will. */
-const describeStops = (programs: arc.AffectedPrograms["programs"]): string | null => {
+const describeStops = (programs: Programs): string | null => {
   if (!programs.some(isStopped)) return null;
   const which = programs.every(isStopped)
     ? "These automations and calculations"
@@ -57,6 +72,7 @@ const wordingOf = ({
   failure,
 }: Check): Pick<Modals.ConfirmParams, "message" | "description"> => {
   if (failure != null) return FAILED;
+  if (isBlocked(programs)) return BLOCKED;
   const stops = describeStops(programs);
   // A hidden program can be one that will not start again.
   if (stops == null && hidden === 0) return FIRST_UNITS;
@@ -74,7 +90,11 @@ const ConfirmPrograms = ({ close, ...check }: ConfirmProps): ReactElement => (
   <Modals.ConfirmLayout
     {...LAYOUT}
     {...wordingOf(check)}
-    confirm={{ label: "Deploy", variant: "warning" }}
+    confirm={{
+      label: "Deploy",
+      variant: "warning",
+      disabled: isBlocked(check.programs),
+    }}
     onConfirm={() => close({})}
     onCancel={() => close()}
   >
@@ -142,7 +162,8 @@ const ConfirmUnits = ({ close, corrected, ...changed }: ConfirmProps): ReactElem
   const { unitMoves } = changed;
   const choices = describeChoices(unitMoves);
   const { programs, hidden } = picked === "all" ? (corrected ?? changed) : changed;
-  const stops = describeStops(programs);
+  const blocked = isBlocked(programs);
+  const stops = blocked ? BLOCKED.description : describeStops(programs);
   return (
     <Modals.ConfirmLayout
       {...LAYOUT}
@@ -152,7 +173,7 @@ const ConfirmUnits = ({ close, corrected, ...changed }: ConfirmProps): ReactElem
           : `Change the units of ${unitMoves.length} channels?`
       }
       description={describeMoves(unitMoves)}
-      confirm={{ label: "Deploy", variant: "warning" }}
+      confirm={{ label: "Deploy", variant: "warning", disabled: blocked }}
       onConfirm={() => close({ correctUnits: picked === "all" })}
       onCancel={() => close()}
     >

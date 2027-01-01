@@ -311,7 +311,7 @@ with its own data type.
   program stays the same. It leaves out symbols, cells, and axes: each shows its new
   unit itself. A fix back is one more fix, so it also changes a symbol that named the
   other unit on purpose. It lists each output task whose commands now convert in another
-  way, or no longer convert.
+  way, and each one that does not take the unit, for which the Core refuses the change.
 
 **Open writers**: A person who sets a new unit says what the next samples are in. A
 writer that named no unit would store them under the old one, so the Core refuses the
