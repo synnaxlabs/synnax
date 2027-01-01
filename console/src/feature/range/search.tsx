@@ -86,10 +86,10 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
   );
 };
 
-const REPLACED_ITEMS: readonly Range.MenuItemKey[] = ["open", "plot"];
+const REPLACED_ITEMS: readonly Range.MenuItemKey[] = ["open", "plot", "rename"];
 
 // The Plot item stays when Alt+Enter adds to the focused plot instead.
-const REPLACED_OVER_PLOT: readonly Range.MenuItemKey[] = ["open"];
+const REPLACED_OVER_PLOT: readonly Range.MenuItemKey[] = ["open", "rename"];
 
 const ContextMenu = ({ item }: Search.PartProps): ReactElement => {
   const actions = useActions(item);

@@ -158,6 +158,7 @@ export const useSelect = ({
   // The caller owns the selection and can change it, so a block with an end that is no
   // longer selected gives way to one from the first to the last selected cell.
   const currentBlock = (): Ends | null => {
+    if (selectedRef.current.length === 0) return null;
     const keys = new Set(selectedRef.current);
     const cells = rowsRef.current.flatMap((r) => r.cells.filter((c) => keys.has(c)));
     const block = blockRef.current;

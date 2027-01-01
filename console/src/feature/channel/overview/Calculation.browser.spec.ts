@@ -481,6 +481,31 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
     });
   });
 
+  describe("an input with a new unit", () => {
+    it("should take the numbers to be in the new unit only on Save", async () => {
+      const input = await client.channels.create({
+        name: uniqueName("pressure"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        unit: "psi",
+      });
+      const ch = await createCalculated(`return ${input.name} + 50`);
+      const before = await stored(ch);
+      await client.channels.dispatch(input.key, [channel.setUnit({ unit: "bar" })]);
+      await waitFor(async () => expect((await stored(ch)).units).toHaveLength(1));
+      await renderEdit(ch);
+      await screen.findByText(
+        `Numbers for ${input.name} are in psi. The channel is in bar now.`,
+      );
+      await press("Use bar");
+      await waitFor(() => expect(screen.queryByText(/^Numbers for/)).toBeNull());
+      expect((await stored(ch)).units).toHaveLength(1);
+      await press("Save");
+      await waitForShown(before.expression);
+      expect((await stored(ch)).units).toEqual([]);
+    });
+  });
+
   describe("access", () => {
     /** @returns a client whose user may open the page, and update the objects. */
     const createUser = async (...update: resource.ID[]): Promise<Synnax> =>

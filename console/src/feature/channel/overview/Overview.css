@@ -105,11 +105,15 @@
     padding-left: calc(2rem - var(--pluto-border-width));
 }
 
+.console-channel-overview__choices {
+    margin: 0.5rem 0 0.5rem 2rem;
+}
+
 .console-channel-overview__note {
     padding: 0.5rem 2rem 1rem;
 }
 
-.console-channel-overview__effects {
+.console-channel-overview__programs {
     padding: 0 2rem 1rem;
 }
 
@@ -122,6 +126,12 @@
 .console-channel-overview__code .console-calculated-editor {
     /* Three lines, the padding, and the border. */
     min-height: calc(3 * 3.2rem + 2 * 1.333rem + 2px);
+}
+
+/* The text starts where the names of the lines do, and a button ends on the edge of the
+   code. */
+.console-channel-overview__units {
+    padding: 0 1.5rem 1rem 2.5rem;
 }
 
 /* The lines hold no action that a hover could show. */

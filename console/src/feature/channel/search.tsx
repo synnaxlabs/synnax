@@ -181,7 +181,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
   );
 };
 
-const ADD_REPLACED_ITEMS: MenuItemKey[] = ["plot"];
+const ADD_REPLACED_ITEMS: MenuItemKey[] = ["plot", "rename"];
 const OPEN_REPLACED_ITEMS: MenuItemKey[] = [...ADD_REPLACED_ITEMS, "open"];
 
 const ContextMenu = ({ item }: Search.PartProps): ReactElement => {

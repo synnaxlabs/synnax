@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/platform/channel/AffectedPrograms";
 export { CalculatedForm } from "@/platform/channel/CalculatedForm";
 export {
   type Branch,
@@ -24,6 +25,7 @@ export { isLongAddress } from "@/platform/channel/isLongAddress";
 export { MoveToFolder } from "@/platform/channel/MoveToFolder";
 export * from "@/platform/channel/OperationFields";
 export { PRIMARY_HELP, SelectPrimary } from "@/platform/channel/SelectPrimary";
+export { UnitUses } from "@/platform/channel/UnitUses";
 export * from "@/platform/channel/useCreateModal";
 export { useMoveToFolder } from "@/platform/channel/useMoveToFolder";
 export { Value, Values } from "@/platform/channel/Values";

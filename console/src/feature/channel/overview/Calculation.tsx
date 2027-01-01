@@ -145,6 +145,24 @@ const EditedLines = (): ReactElement => {
   );
 };
 
+/** The inputs whose unit changed since the numbers of the expression were written. */
+const Units = (): ReactElement => {
+  const { set } = Form.useContext();
+  const uses = Form.useFieldValue<channel.UnitUse[]>(path.units);
+  return (
+    <Channel.UnitUses
+      uses={uses}
+      onFollow={(key) =>
+        set(
+          path.units,
+          uses.filter((u) => u.channel !== key),
+        )
+      }
+      className={CSS.BE("channel-overview", "units")}
+    />
+  );
+};
+
 interface EditorProps {
   channelKey: channel.Key;
   onClose: () => void;
@@ -166,6 +184,7 @@ const Editor = ({ channelKey, onClose }: EditorProps): ReactElement => {
             {(p) => <Channel.ExpressionEditor {...p} autoFocus plain />}
           </Form.Field>
         </div>
+        <Units />
         <div
           className={CSS.cls(
             CSS.BE("channel-overview", "lines"),
