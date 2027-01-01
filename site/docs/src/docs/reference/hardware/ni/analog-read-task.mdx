@@ -11,10 +11,10 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Fragment } from "react";
 import { Channel } from "@/components/channel";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
-import { Note } from "@/components/note";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Note } from "@synnaxlabs/site-common/note";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An NI analog read task reads the analog inputs of NI devices into channels. Each channel
@@ -56,7 +56,7 @@ module fails to start with an NI-DAQmx error that says the resource is reserved.
    the types that the port takes. See the [channel reference](#channel-reference).
 6. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates the channels. For a device with the identifier `dev1`, port 0 gives
+The Core creates the channels. For a device with the identifier `dev1`, port 0 gives
 `dev1_ai_0`, and the built-in temperature sensor gives `dev1_ai_temp`.
 
 <Video
@@ -67,7 +67,8 @@ The Console creates the channels. For a device with the identifier `dev1`, port 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
 
 ```python
 import synnax as sy
@@ -95,13 +96,13 @@ task.start()
 ```
 
 Python puts the task on the Driver of the devices that its channels use. All the devices
-must be on the same Driver. If you open the task in the Console and click **Start**, the
-Console replaces your channels with its own.
+must be on the same Driver.
 
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
 
 ```typescript
 import { ni } from "@synnaxlabs/client";
@@ -112,7 +113,7 @@ const pressure = await client.channels.create({
   dataType: "float32",
 });
 
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Tank sensors",
   rack: dev.rack,
   type: "ni_analog_read",
@@ -133,9 +134,6 @@ const task = await client.tasks.create({
 await task.start();
 ```
 
-If you open the task in the Console and click **Start**, the Console replaces your
-channels with its own.
-
   </Fragment>
 </Client.Tabs>
 
@@ -148,6 +146,9 @@ Tare sets the current value of a channel to zero. The task must be running.
 1. In the channel list, click **Tare** on a channel. To tare several channels, select
    them, right-click, and select **Tare**.
 2. The values of those channels start from zero.
+
+The tare stays, also after a restart, until you clear it or change how the task reads
+the channel. See [tares](/reference/hardware/scales#tare-an-input).
 
 <Divider.Divider x />
 
@@ -167,7 +168,7 @@ Tare sets the current value of a channel to zero. The task must be running.
 ### Range
 
 NI-DAQmx uses **Range** to select the smallest input range of the device that holds it.
-The range is in the unit of the reading, such as volts, also when the channel has a
+The range is in the unit of the raw reading, such as volts, also when the channel has a
 [scale](#scale). The Console checks the range of **Voltage** channels, and of
 **Current** channels whose shunt is not **External**, against the input ranges that the
 device reports.
@@ -677,11 +678,11 @@ Reads sound pressure from a microphone.
 
 ### Scale
 
-A [scale](/reference/hardware/scales) turns the reading of a channel into a value, such
-as volts into psi. In the Console, pick it in the **Scaling** section of the channel. In
-code, set `scale` to its key.
+A [scale](/reference/hardware/scales) turns the raw reading of a channel into a scaled
+value, such as volts into psi. In the Console, pick it in the **Scaling** section of the
+channel. In code, set `scale` to its key.
 
-Every channel type can have a scale. It takes the reading in the unit of the channel
+Every channel type can have a scale. It takes the raw reading in the unit of the channel
 type. For example, the scale of a **Voltage** channel takes volts, and the scale of a
 **Thermocouple** channel takes the temperature in its `units`. A channel can also
 [save its raw readings](/reference/hardware/scales#save-raw-readings).

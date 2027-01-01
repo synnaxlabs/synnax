@@ -36,6 +36,7 @@ type Writer struct {
 	racks      *rack.Service
 	table      *gorp.Table[Key, *Camera]
 	named      group.NamedTable[Key, *Camera]
+	handled    group.HandledTable[Key, *Camera]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -56,7 +57,7 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 // prepare validates c and refuses a rack that does not run RTSP and a client
 // certificate with no private key.
 func (w Writer) prepare(ctx context.Context, c Camera) error {
-	if err := validateFields(c); err != nil {
+	if err := c.Validate(); err != nil {
 		return err
 	}
 	if err := hardware.CheckRack(
@@ -107,6 +108,9 @@ func (w Writer) Create(ctx context.Context, c *Camera) error {
 	if err := w.checkGroup(ctx, *c); err != nil {
 		return err
 	}
+	if err := w.handled.Take(ctx, w.tx, c, w.named.RenameIfTaken); err != nil {
+		return err
+	}
 	if err := w.named.Create(ctx, w.tx, c); err != nil {
 		return err
 	}
@@ -152,6 +156,9 @@ func (w Writer) update(
 			prev = *c
 			updated, err := change(*c)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(c, &updated); err != nil {
 				return nil, err
 			}
 			if group.KeptOnMove(

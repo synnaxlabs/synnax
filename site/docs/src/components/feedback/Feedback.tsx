@@ -30,7 +30,7 @@ export const Button = (): ReactElement => (
         <Icon.Feedback />
         Stuck? Let us know!
       </Dialog.Trigger>
-      <Dialog.Dialog>
+      <Dialog.Dialog aria-label="Feedback">
         <Form />
       </Dialog.Dialog>
     </Dialog.Frame>

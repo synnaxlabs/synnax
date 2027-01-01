@@ -48,8 +48,8 @@ func (s *Service) models(snap gorp.Snapshot) v4.Models {
 	}
 }
 
-// validateRanges rejects an analog channel whose range is above the largest range of
-// model.
+// validateRanges rejects an enabled analog channel whose range is above the largest
+// range of model.
 func validateRanges(model device.Model, c ReadConfig) error {
 	ranges, ok := v4.Ranges[model]
 	if !ok {
@@ -59,7 +59,7 @@ func validateRanges(model device.Model, c ReadConfig) error {
 	v := validate.New()
 	for i, ch := range c.Channels {
 		a, ok := ch.Variant.(AnalogReadChannel)
-		if !ok || a.Range <= limit {
+		if !ok || a.Disabled || a.Range <= limit {
 			continue
 		}
 		v.Exec(func() error {

@@ -35,15 +35,15 @@ const BLOCKS: Record<installation.UpdateBlock, string> = {
   no_service:
     "The Console can update only a Core that runs as a service on Windows or macOS. Follow the update guide for this one.",
   setting_off:
-    "Updates from the Console are off. On the computer of the Core, open the Synnax Core tool. Update there, or turn on Allow updates from the Console.",
+    "Updates from the Console are off. On the computer of the Core, open Synnax Core Manager. Update there, or turn them on in its settings.",
   not_encrypted:
-    "The connection of this Console is not encrypted. Connect with TLS, or update in the Synnax Core tool on the computer of the Core.",
+    "The connection of this Console is not encrypted. Connect with TLS, or update in Synnax Core Manager on the computer of the Core.",
 };
 
 const describeRefused = (hasTool: boolean): string =>
   `The Core went back from this version, and does not install it again until an administrator of its computer allows it. Fix the cause, then ${
     hasTool
-      ? "allow the version again in the Synnax Core tool"
+      ? "allow the version again in Synnax Core Manager"
       : "run `synnax update retry`"
   } on the computer of the Core.`;
 
@@ -111,7 +111,7 @@ const GoingOn = ({ update }: GoingOnProps): ReactElement => {
       description={
         connected
           ? label
-          : "The Core stops while it updates, and this page connects again by itself. If that takes more than a few minutes, open the Synnax Core tool on the computer of the Core."
+          : "The Core stops while it updates, and this page connects again by itself. If that takes more than a few minutes, open Synnax Core Manager on the computer of the Core."
       }
     >
       <Progress.Progress
@@ -195,7 +195,7 @@ const NoCheck = ({ blocks, onCheck }: NoCheckProps): ReactElement => {
       description={`This Console can't reach docs.synnaxlabs.com. ${
         guide
           ? "Without internet access, follow the update guide."
-          : "Without internet access, open the Synnax Core tool on the computer of the Core, and select Update from a file."
+          : "Without internet access, open Synnax Core Manager on the computer of the Core, and select Update from a file."
       }`}
     >
       <Flex.Box x gap="small">

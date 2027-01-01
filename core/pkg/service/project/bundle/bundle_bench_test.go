@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -231,7 +231,6 @@ func (w benchWorkspace) createPanel(
 			Serial:     470010001,
 			Connection: ljdevice.ConnectionUSB,
 			Model:      ljdevice.ModelT7,
-			Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
 		}
 		if err := w.layer.LabJack.Devices.NewWriter(tx).
 			Create(ctx, &dev); err != nil {

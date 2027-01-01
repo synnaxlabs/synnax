@@ -28,13 +28,12 @@ describe("slaveZ", () => {
     expect(slave.identifier).toEqual("");
     expect(slave.disabled).toBe(false);
     expect(slave.pdos).toEqual({ inputs: [], outputs: [] });
-    expect(slave.readBindings).toEqual([]);
     expect(slave.opModes).toEqual([]);
     expect(slave.opMode).toBeUndefined();
     expect(slave.switchedAt).toBeUndefined();
   });
 
-  it("should parse the PDO entries and channel bindings", () => {
+  it("should parse the PDO entries", () => {
     const slave = ethercat.slave.slaveZ.parse({
       ...SLAVE,
       pdos: {
@@ -49,8 +48,6 @@ describe("slaveZ", () => {
           },
         ],
       },
-      readBindings: [{ index: 0x6000, subIndex: 0x11, channel: 7 }],
-      writeBindings: [{ index: 0x7000, subIndex: 1, command: 8 }],
       startupParameters: [
         { index: 0x8000, subIndex: 1, dataType: "uint16", value: 500 },
       ],
@@ -58,8 +55,6 @@ describe("slaveZ", () => {
       switchedAt: 5,
     });
     expect(slave.pdos.inputs[0].pdoName).toBeUndefined();
-    expect(slave.readBindings[0].samples).toEqual("raw");
-    expect(slave.writeBindings[0].state).toBeUndefined();
     expect(slave.startupParameters[0]).toMatchObject({
       dataType: "uint16",
       value: 500,
@@ -94,10 +89,6 @@ describe("slaveZ", () => {
     ["no master", { master: undefined }],
     ["no vendor ID", { vendorId: undefined }],
     ["no revision", { revision: undefined }],
-    [
-      "a write binding without a command",
-      { writeBindings: [{ index: 0x7000, subIndex: 1 }] },
-    ],
     [
       "a startup value that the data type cannot hold",
       {

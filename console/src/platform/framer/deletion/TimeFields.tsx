@@ -8,18 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import type { ranger } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
-import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Text } from "@synnaxlabs/lyra/text";
-import { Ranger } from "@synnaxlabs/pluto";
 import { type StringTimeStamp, TimeRange, TimeStamp } from "@synnaxlabs/x";
-import type { PropsWithChildren, ReactElement } from "react";
+import type { ReactElement } from "react";
 
-import { CSS } from "@/platform/css";
-import type { Edge } from "@/platform/framer/deletion/layout";
-
-const B = "delete-data";
+import { MARKS } from "@/platform/framer/deletion/marks";
+import type { Edge } from "@/platform/framer/time/edges";
+import { EdgeField, Fields, RangeField } from "@/platform/framer/time/Fields";
 
 type Kind = "all" | "before" | "range" | "between";
 
@@ -61,8 +56,6 @@ export const withTimeRange = (
   return { ...time, kind: "between", start: format(start), end: format(end) };
 };
 
-const RANGE_DIALOG = {};
-
 export interface TimeFieldsProps {
   value: Time;
   onChange: (value: Time) => void;
@@ -79,11 +72,9 @@ export const TimeFields = ({
 }: TimeFieldsProps): ReactElement => {
   const { kind, before, range, start, end } = value;
   const set = (next: Partial<Time>): void => onChange({ ...value, ...next });
+  const edge = { color: MARKS.chosen.color, onLight };
   return (
-    <Flex.Box x align="center" className={CSS.BE(B, "bar")}>
-      <Text.Text color={9} className={CSS.BE(B, "label")}>
-        Time
-      </Text.Text>
+    <Fields>
       <Select.Buttons<Kind>
         value={kind}
         onChange={(next: Kind) => set({ kind: next })}
@@ -95,67 +86,37 @@ export const TimeFields = ({
         <Select.Item<Kind> itemKey="between">Between</Select.Item>
       </Select.Buttons>
       {kind === "before" && (
-        <EdgeField edge="end" onLight={onLight}>
-          <Input.DateTime
-            value={before}
-            onChange={(next) => set({ before: next })}
-            bound="end"
-            placeholder="Set a date"
-            className={CSS.BE(B, "field")}
-          />
-        </EdgeField>
+        <EdgeField
+          edge="end"
+          value={before}
+          onChange={(next) => set({ before: next })}
+          placeholder="Set a date"
+          {...edge}
+        />
       )}
       {kind === "range" && (
-        <Ranger.Select
-          variant="connected"
-          dialogProps={RANGE_DIALOG}
-          value={range}
-          onChange={(next: ranger.Key) => set({ range: next })}
-          className={CSS.BE(B, "picker")}
-        />
+        <RangeField value={range} onChange={(next) => set({ range: next })} />
       )}
       {kind === "between" && (
         <>
-          <EdgeField edge="start" onLight={onLight}>
-            <Input.DateTime
-              value={start}
-              onChange={(next) => set({ start: next })}
-              bound="start"
-              anchors={{ end }}
-              placeholder="Set a start time"
-              className={CSS.BE(B, "field")}
-            />
-          </EdgeField>
-          <EdgeField edge="end" onLight={onLight}>
-            <Input.DateTime
-              value={end}
-              onChange={(next) => set({ end: next })}
-              bound="end"
-              anchors={{ start }}
-              placeholder="Set an end time"
-              className={CSS.BE(B, "field")}
-            />
-          </EdgeField>
+          <EdgeField
+            edge="start"
+            value={start}
+            onChange={(next) => set({ start: next })}
+            other={end}
+            placeholder="Set a start time"
+            {...edge}
+          />
+          <EdgeField
+            edge="end"
+            value={end}
+            onChange={(next) => set({ end: next })}
+            other={start}
+            placeholder="Set an end time"
+            {...edge}
+          />
         </>
       )}
-    </Flex.Box>
+    </Fields>
   );
 };
-
-interface EdgeFieldProps extends PropsWithChildren {
-  edge: Edge;
-  onLight: (edge?: Edge) => void;
-}
-
-/** A field with the mark of the handle that it moves on the timeline. */
-const EdgeField = ({ edge, onLight, children }: EdgeFieldProps): ReactElement => (
-  <div
-    className={CSS.BE(B, "edge")}
-    onPointerEnter={() => onLight(edge)}
-    onPointerLeave={() => onLight(undefined)}
-    onFocus={() => onLight(edge)}
-    onBlur={() => onLight(undefined)}
-  >
-    {children}
-  </div>
-);

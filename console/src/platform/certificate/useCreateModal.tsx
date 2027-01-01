@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type certificate, type rack, type secret, status } from "@synnaxlabs/client";
+import { type certificate, rack, type secret, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -19,10 +19,9 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Certificate, Synnax } from "@synnaxlabs/pluto";
-import { deep, primitive, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
-import * as z from "zod";
+import { Access, Certificate, Synnax } from "@synnaxlabs/pluto";
+import { primitive, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
 import { readCertificate, readPrivateKey } from "@/platform/certificate/pem";
 import { PEMInput } from "@/platform/certificate/PEMInput";
@@ -30,39 +29,7 @@ import { FileBrowser } from "@/platform/file-browser";
 import { Modals } from "@/platform/modals";
 import { Validity } from "@/platform/secret/validity";
 
-// The form holds the fields of both sources, so a switch keeps what was entered.
-const fieldsZ = z.object({
-  name: z.string().trim().min(1, "Name is required"),
-  pem: z.string(),
-  privateKeyPem: z.string(),
-  certificatePath: z.string(),
-  privateKeyFile: z.string(),
-});
-
-const storedZ = fieldsZ.extend({
-  source: z.literal("stored"),
-  pem: z.string().trim().min(1, "Certificate is required"),
-});
-
-const fileZ = fieldsZ.extend({
-  source: z.literal("file"),
-  certificatePath: z.string().trim().min(1, "Certificate file is required"),
-});
-
-const formZ = z.discriminatedUnion("source", [storedZ, fileZ]);
-
-const keyedFormZ = z.discriminatedUnion("source", [
-  storedZ.extend({
-    privateKeyPem: z.string().trim().min(1, "Private key is required"),
-  }),
-  fileZ.extend({
-    privateKeyFile: z.string().min(1, "Private key file is required"),
-  }),
-]);
-
-type FormValues = z.infer<typeof formZ>;
-
-const path = deep.path<FormValues>();
+const path = Certificate.createFormPath;
 
 const CERTIFICATE_EXTENSIONS = ["pem", "crt", "cer", "der"];
 
@@ -121,35 +88,30 @@ const StoredFields = ({
 
 interface FileFieldsProps {
   rack: rack.Key;
-  picked: FileBrowser.Entry | null;
-  onPick: (entry: FileBrowser.Entry) => void;
   privateKeyRequired: boolean;
 }
 
 const FileFields = ({
-  rack,
-  picked,
-  onPick,
+  rack: rackKey,
   privateKeyRequired,
 }: FileFieldsProps): ReactElement => {
   const browse = FileBrowser.useModal();
+  const canBrowse = Access.useUpdateGranted(rack.resourceID(rackKey));
   const now = useNow(nextMinute);
+  const { set } = Form.useContext();
+  const picked = Form.useFieldValue(path.picked);
   return (
     <>
-      <Form.Field<string>
-        path={path.certificatePath}
-        label="Certificate file"
-        emptiable
-      >
+      <Form.Field<string> path={path.path} label="Certificate file" emptiable>
         {({ value, onChange }) => {
           // A path typed by hand gets its details at the first connect.
-          const details = picked?.path === value ? picked.certificate : undefined;
+          const details = picked?.path === value ? picked.details : undefined;
           const validity =
             details == null ? null : Validity.describeDetails(details, now);
           const handleBrowse = async () => {
-            const entry = await browse({ rack, path: value });
+            const entry = await browse({ rack: rackKey, path: value });
             if (entry == null) return;
-            onPick(entry);
+            set(path.picked, { path: entry.path, details: entry.certificate });
             onChange(entry.path);
           };
           return (
@@ -162,13 +124,15 @@ const FileFields = ({
                   autoComplete="off"
                   grow
                 />
-                <Button.Button
-                  variant="outlined"
-                  tooltip="Browse"
-                  onClick={() => void handleBrowse()}
-                >
-                  <Icon.Folder />
-                </Button.Button>
+                {canBrowse && (
+                  <Button.Button
+                    variant="outlined"
+                    tooltip="Browse"
+                    onClick={() => void handleBrowse()}
+                  >
+                    <Icon.Folder />
+                  </Button.Button>
+                )}
               </Flex.Box>
               {details != null && validity != null && (
                 <Text.Text level="small" color={9} status={validity.status}>
@@ -182,7 +146,7 @@ const FileFields = ({
       <Form.Field<string> path={path.privateKeyFile} label="Private key file" emptiable>
         {({ value, onChange }) => (
           <FileBrowser.SelectSecretFile
-            rack={rack}
+            rack={rackKey}
             value={value}
             onChange={onChange}
             allowNone={!privateKeyRequired}
@@ -202,14 +166,6 @@ export interface CreateModalParams {
   privateKeyRequired?: boolean;
 }
 
-const INITIAL_VALUES: Omit<FormValues, "name"> = {
-  source: "stored",
-  pem: "",
-  privateKeyPem: "",
-  certificatePath: "",
-  privateKeyFile: "",
-};
-
 const Create = ({
   close,
   name: initialName = "",
@@ -217,48 +173,26 @@ const Create = ({
   privateKeyRequired = false,
 }: Modals.ContentProps<CreateModalParams, certificate.Key>): ReactElement => {
   const client = Synnax.use();
-  const form = Form.use({
-    values: { name: initialName, ...INITIAL_VALUES },
-    schema: privateKeyRequired ? keyedFormZ : formZ,
+  const { form, save, variant } = Certificate.useCreateForm({
+    query: null,
+    initialValues: {
+      ...Certificate.ZERO_CREATE_FORM_VALUES,
+      name: initialName,
+      rack,
+      privateKeyRequired,
+    },
+    afterSave: ({ value }) => close(value().key),
   });
   const source = Form.useFieldValue<secret.Source>(path.source, { ctx: form });
-  const [picked, setPicked] = useState<FileBrowser.Entry | null>(null);
-  const { update, variant } = Certificate.useCreate({
-    afterSuccess: ({ data }) => close(data.key),
-  });
   const busy = variant === "loading";
   Modals.useBusy(busy);
   // A given name moves focus to the certificate.
   const named = initialName.length > 0;
-  const handleSave = () => {
-    if (!form.validate()) return;
-    const values = form.value();
-    const name = values.name.trim();
-    if (values.source === "stored") {
-      const { pem, privateKeyPem } = values;
-      update({
-        name,
-        source: "stored",
-        pem,
-        privateKeyPem: privateKeyPem.trim() === "" ? undefined : privateKeyPem,
-      });
-      return;
-    }
-    const certificatePath = values.certificatePath.trim();
-    update({
-      name,
-      source: "file",
-      path: certificatePath,
-      privateKeyFile: values.privateKeyFile === "" ? undefined : values.privateKeyFile,
-      details: picked?.path === certificatePath ? picked.certificate : undefined,
-      rack,
-    });
-  };
   return (
     <Modal.Frame>
       <Modal.Header icon={<Icon.Certificate />}>Certificate.Create</Modal.Header>
       <Modal.Body>
-        <Form.Form<typeof formZ> {...form}>
+        <Form.Form<typeof Certificate.createFormSchema> {...form}>
           <Form.TextField
             path={path.name}
             showLabel={false}
@@ -284,12 +218,7 @@ const Create = ({
             </Form.Field>
           )}
           {source === "file" ? (
-            <FileFields
-              rack={rack}
-              picked={picked}
-              onPick={setPicked}
-              privateKeyRequired={privateKeyRequired}
-            />
+            <FileFields rack={rack} privateKeyRequired={privateKeyRequired} />
           ) : (
             <StoredFields named={named} privateKeyRequired={privateKeyRequired} />
           )}
@@ -309,7 +238,7 @@ const Create = ({
             variant="filled"
             status={status.keepVariants(variant, "loading")}
             disabled={client == null}
-            onClick={handleSave}
+            onClick={() => save()}
             command={Shortcut.SUBMIT_COMMAND}
             shortcut
           >

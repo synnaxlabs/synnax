@@ -19,15 +19,16 @@ export type Draft = Omit<scale.Scale, "key" | "uses">;
  */
 export const createDraft = (
   name: string,
-  inputUnit: string,
+  rawUnit: string,
   { lower, upper }: closedBounds.ClosedBounds,
 ): Draft => ({
+  handle: "",
   name,
-  inputUnit,
-  outputUnit: "",
+  rawUnit,
+  scaledUnit: "",
   curve: {
     type: "map",
-    preScaled: { lower, upper },
+    raw: { lower, upper },
     scaled: { lower, upper },
   },
   serialNumber: "",

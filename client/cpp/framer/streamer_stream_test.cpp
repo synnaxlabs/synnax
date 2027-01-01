@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <deque>
 #include <future>
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -70,11 +71,17 @@ Response encoded(const std::vector<std::uint8_t> &bytes) {
     return res;
 }
 
-/// @returns a response that holds fr in its proto form.
-Response proto_frame(const x::telem::Frame &fr) {
-    Response res;
-    *res.mutable_frame() = fr.to_proto();
-    return res;
+/// @returns the responses that hold the frames of a stream of channel 1, whose times
+/// are on clock 9.
+std::deque<Response> clocked(const std::vector<x::telem::Frame> &frames) {
+    Codec codec({1}, {x::telem::FLOAT32_T});
+    std::deque<Response> responses;
+    for (const auto &fr: frames) {
+        std::vector<std::uint8_t> bytes;
+        EXPECT_NIL(codec.encode(fr, bytes, {9}));
+        responses.push_back(encoded(bytes));
+    }
+    return responses;
 }
 
 /// @brief the first frame of the second state of a codec, as the Core sends it after a
@@ -132,17 +139,91 @@ TEST(StreamerStream, DecodesFirstFrameAfterMissedMarker) {
 }
 
 /// @brief it should retrieve no channels at the open, since it only decodes, and
-/// retrieve the channels of each set_channels call.
+/// retrieve and request the channels of each set_channels call.
 TEST(StreamerStream, RetrievesChannelsOnlyOnSetChannels) {
     const auto retrieve = channel_retrieve({CHANNEL});
-    const auto client = scripted_client(
-        script_of({}),
-        channel::Client(retrieve, nullptr)
-    );
-    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
+    const auto script = script_of({});
+    const auto client = scripted_client(script, channel::Client(retrieve, nullptr));
+    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {2}}));
     ASSERT_EQ(retrieve->requests.size(), 0);
     ASSERT_NIL(streamer.set_channels({1}));
     ASSERT_EQ(retrieve->requests.size(), 1);
+    ASSERT_EQ(script->requests.size(), 2);
+    const auto &keys = script->requests.at(1).keys();
+    EXPECT_EQ(std::vector(keys.begin(), keys.end()), (std::vector<std::uint32_t>{1}));
+}
+
+/// @returns the unit key that request names for each channel.
+std::map<std::uint32_t, std::uint32_t>
+unit_keys_of(const grpc::framer::StreamerRequest &request) {
+    const auto &keys = request.units().keys();
+    return {keys.begin(), keys.end()};
+}
+
+/// @brief it should ask the Core for the unit of each channel that the config names, by
+/// its key, key 0 included, or by its text when it has no key.
+TEST(StreamerStream, RequestsTheUnitsOfTheConfig) {
+    const auto script = script_of({});
+    const auto client = scripted_client(script);
+    auto streamer = ASSERT_NIL_P(client.open_streamer(
+        StreamerConfig{
+            .channels = {1, 2, 3},
+            .units = {
+                {1, {.key = 4, .text = "psi"}},
+                {2, {.key = 0, .text = "V"}},
+                {3, {.key = x::unit::NAMED_KEY, .text = "bar"}},
+            },
+        }
+    ));
+    EXPECT_EQ(
+        unit_keys_of(script->requests.at(0)),
+        (std::map<std::uint32_t, std::uint32_t>{{1, 4}, {2, 0}})
+    );
+    const auto &texts = script->requests.at(0).units().texts();
+    EXPECT_EQ(
+        (std::map<std::uint32_t, std::string>{texts.begin(), texts.end()}),
+        (std::map<std::uint32_t, std::string>{{3, "bar"}})
+    );
+}
+
+/// @brief it should ask for no unit when the config names none, so the Core gives each
+/// channel in the unit it has now.
+TEST(StreamerStream, RequestsNoUnitsWhenTheConfigNamesNone) {
+    const auto script = script_of({});
+    const auto client = scripted_client(script);
+    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
+    EXPECT_FALSE(script->requests.at(0).has_units());
+}
+
+/// @brief it should keep the unit of a channel that stays, take the unit that
+/// set_channels names, and drop the unit of a channel that goes.
+TEST(StreamerStream, SetChannelsKeepsTheUnitOfAChannelThatStays) {
+    const auto keys_after = [](const Units &units) {
+        const auto script = script_of({});
+        const auto client = scripted_client(
+            script,
+            channel::Client(channel_retrieve({CHANNEL}), nullptr)
+        );
+        auto streamer = ASSERT_NIL_P(client.open_streamer(
+            StreamerConfig{
+                .channels = {1, 2},
+                .units = {{1, {.key = 4, .text = "psi"}}, {2, {.key = 5, .text = "V"}}},
+            }
+        ));
+        EXPECT_NIL(streamer.set_channels({1}, units));
+        return unit_keys_of(script->requests.at(1));
+    };
+    using Keys = std::map<std::uint32_t, std::uint32_t>;
+    EXPECT_EQ(keys_after({}), (Keys{{1, 4}}));
+    EXPECT_EQ(keys_after({{1, {.key = 6, .text = "bar"}}}), (Keys{{1, 6}}));
+}
+
+/// @brief it should ignore the unit of a channel that is not in the set.
+TEST(StreamerConfigTest, SetChannelsIgnoresTheUnitOfAnotherChannel) {
+    StreamerConfig config{.channels = {1}};
+    config.set_channels({2}, {{3, {.key = 1, .text = "psi"}}});
+    EXPECT_EQ(config.channels, (std::vector<channel::Key>{2}));
+    EXPECT_TRUE(config.units.empty());
 }
 
 /// @brief it should return the error that the stream ends with after the frames in
@@ -159,9 +240,10 @@ TEST(StreamerStream, CloseReturnsErrorAfterInFlightFrames) {
     ASSERT_NIL(close_with(freighter::ERR_EOF));
 }
 
-/// @brief it should call on_missed for a missed marker and return an empty frame.
+/// @brief it should call on_missed only for a missed marker, return an empty frame for
+/// it, and then return the error that ended the stream.
 TEST(StreamerStream, ReadCallsOnMissed) {
-    const auto script = script_of({missed_marker()});
+    const auto script = script_of({missed_marker(), Response()});
     const auto client = scripted_client(script);
     int missed = 0;
     auto streamer = ASSERT_NIL_P(
@@ -170,6 +252,9 @@ TEST(StreamerStream, ReadCallsOnMissed) {
     const auto frame = ASSERT_NIL_P(streamer.read());
     ASSERT_TRUE(script->requests.at(0).missed_requested());
     ASSERT_TRUE(frame.empty());
+    ASSERT_EQ(missed, 1);
+    ASSERT_NIL_P(streamer.read());
+    ASSERT_OCCURRED_AS_P(streamer.read(), freighter::ERR_EOF);
     ASSERT_EQ(missed, 1);
 }
 
@@ -243,13 +328,12 @@ TEST(StreamerStream, ReadAddsVersionsToAFrameThatDoesNotDecode) {
     ASSERT_TRUE(err.data().ends_with(std::string(SKEW) + ")")) << err.data();
 }
 
-/// @brief it should keep only the channels that the streamer names from a proto frame,
-/// and keep the time of a clock that it does not name.
+/// @brief it should keep the time of a clock that the streamer does not name.
 TEST(StreamerStream, KeepsTheTimeOfAClockThatItDoesNotName) {
-    x::telem::Frame fr(2);
-    fr.emplace(1, samples(0, 5, 1));
-    fr.emplace(9, stamps(0, 5, 1));
-    const auto client = scripted_client(script_of({proto_frame(fr)}));
+    std::vector<x::telem::Frame> frames(1);
+    frames[0].emplace(1, samples(0, 5, 1));
+    frames[0].emplace_time(0, stamps(0, 5, 1));
+    const auto client = scripted_client(script_of(clocked(frames)));
     auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
     const auto frame = ASSERT_NIL_P(streamer.read());
     EXPECT_EQ(*frame.channels, (std::vector<std::uint32_t>{1}));
@@ -264,14 +348,12 @@ TEST(StreamerStream, KeepsTheTimeOfAClockThatItDoesNotName) {
 TEST(StreamerStream, GivesNoSampleForStampsWithNoSample) {
     std::vector<x::telem::Frame> frames(3);
     frames[0].emplace(1, samples(1, 4));
-    frames[0].emplace(9, stamps(1, 4));
+    frames[0].emplace_time(0, stamps(1, 4));
     // The Core can owe stamps for samples that the streamer never got.
-    frames[1].emplace(9, stamps(1, 0));
+    frames[1].emplace_time(0, stamps(1, 0));
     frames[2].emplace(1, samples(1, 6));
-    frames[2].emplace(9, stamps(1, 6));
-    const auto client = scripted_client(script_of(
-        {proto_frame(frames[0]), proto_frame(frames[1]), proto_frame(frames[2])}
-    ));
+    frames[2].emplace_time(0, stamps(1, 6));
+    const auto client = scripted_client(script_of(clocked(frames)));
     auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
     ASSERT_NIL_P(streamer.read());
     const auto lone = ASSERT_NIL_P(streamer.read());

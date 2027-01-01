@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/versions/channel/v1"
 import "schemas/synnax/versions/ethercat_master/v0"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
+import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/telem/v0"
 
 Key = uuid {
@@ -159,42 +160,6 @@ PDOs struct {
     @go marshal
 }
 
-Samples enum {
-    raw               = "raw" {
-        @doc value "are the samples that the slave sends."
-    }
-    calibrated        = "calibrated" {
-        @doc value "are the raw samples after the gain and offset of the slave."
-    }
-    scaled            = "scaled" {
-        @doc value "are the raw samples after the scale of the task."
-    }
-    calibrated_scaled = "calibrated_scaled" {
-        @doc value "are the calibrated samples after the scale of the task."
-    }
-
-    @doc value "is which samples of an input entry a channel holds."
-}
-
-ReadBinding struct {
-    index     uint16      {
-        @doc value "is the CoE object dictionary index of the input entry."
-    }
-    sub_index uint8       {
-        @doc value "is the CoE object dictionary sub-index of the input entry."
-    }
-    samples   Samples = raw {
-        @doc value "is which samples of the entry the channel holds."
-    }
-    channel   channel.Key {
-        @doc value         "is the channel that holds the samples of the entry."
-        @validate required
-    }
-
-    @doc value  "is the channel that a slave maps for one input entry."
-    @go marshal
-}
-
 StartupParameterBase struct {
     index     uint16 {
         @doc value "is the CoE object dictionary index of the object."
@@ -287,25 +252,6 @@ StartupParameter union on data_type extends StartupParameterBase {
         moves to SAFE-OP. Its data type sets the size of the write and the type of its
         value.
     """
-    @go marshal
-}
-
-WriteBinding struct {
-    index     uint16       {
-        @doc value "is the CoE object dictionary index of the output entry."
-    }
-    sub_index uint8        {
-        @doc value "is the CoE object dictionary sub-index of the output entry."
-    }
-    command   channel.Key  {
-        @doc value         "is the channel that commands the entry."
-        @validate required
-    }
-    state     channel.Key? {
-        @doc value "is the channel that holds the state of the entry."
-    }
-
-    @doc value  "is the pair of channels that a slave maps for one output entry."
     @go marshal
 }
 
@@ -503,12 +449,18 @@ Slave struct {
         @doc value "uniquely identifies the slave."
         @key
     }
+    handle             handle.Handle = "" {
+        @doc value """
+            names the slave in files, links, and scripts. It is unique among the devices
+            of its project.
+        """
+    }
     rack               rack.Key            {
         @doc value "is the key of the rack the slave is connected to."
     }
-    name               string              {
-        @doc value         "is a human-readable name for the slave."
-        @validate required
+    name               resource.Name       {
+        @doc value           "is a human-readable name for the slave."
+        @validate min_length 1
     }
     serial             uint64 = 0 {
         @doc value    """
@@ -562,12 +514,6 @@ Slave struct {
     }
     startup_parameters StartupParameter[] = [] {
         @doc value "are the CoE objects the Driver writes to the slave in PRE-OP."
-    }
-    read_bindings      ReadBinding[] = [] {
-        @doc value "are the channels of the input entries."
-    }
-    write_bindings     WriteBinding[] = [] {
-        @doc value "are the channels of the output entries."
     }
     status             Status?             {
         @doc value  "is the current operational status of the slave."

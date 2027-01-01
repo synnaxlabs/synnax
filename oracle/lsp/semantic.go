@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -97,7 +97,8 @@ func extractSemanticTokens(content string) []uint32 {
 		)
 		// A field typed by the filter schema, such as `name filter.String`, also puts
 		// filter after a name.
-		if prevName && typ == parser.OracleLexerIDENT && t.GetText() == "filter" &&
+		soft := t.GetText() == "filter" || t.GetText() == "const"
+		if prevName && typ == parser.OracleLexerIDENT && soft &&
 			!followedBy(allTokens, i, parser.OracleLexerDOT) {
 			keyword := uint32(semanticTokenTypeKeyword)
 			tokenType = &keyword
@@ -110,12 +111,24 @@ func extractSemanticTokens(content string) []uint32 {
 		if tokenType == nil {
 			continue
 		}
-		tokens = append(tokens, lsp.Token{
-			Line:      xmath.MustNarrow[uint32](t.GetLine() - 1),
-			StartChar: utf16Len(string([]rune(lines[t.GetLine()-1])[:t.GetColumn()])),
-			Length:    utf16Len(t.GetText()),
-			TokenType: *tokenType,
-		})
+		line := t.GetLine() - 1
+		startChar := utf16Len(string([]rune(lines[line])[:t.GetColumn()]))
+		// A client may not support a token that spans lines, so a block comment
+		// gives one token per line.
+		for i, text := range strings.Split(t.GetText(), "\n") {
+			text = strings.TrimSuffix(text, "\r")
+			if i > 0 {
+				startChar = 0
+			}
+			if text != "" {
+				tokens = append(tokens, lsp.Token{
+					Line:      xmath.MustNarrow[uint32](line + i),
+					StartChar: startChar,
+					Length:    utf16Len(text),
+					TokenType: *tokenType,
+				})
+			}
+		}
 	}
 	return lsp.EncodeSemanticTokens(tokens)
 }

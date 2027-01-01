@@ -86,14 +86,11 @@ func (r RetrieveRequest) Named() []resource.ID { return framer.ResourceIDs(r.Key
 // Retrieve returns the control state of the requested channels. It leaves out each
 // channel whose data the subject cannot retrieve.
 func (s *Service) Retrieve(
-	ctx context.Context,
+	_ context.Context,
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	states, err := s.internal.Retrieve(ctx, req.Keys...)
-	if err != nil {
-		return RetrieveResponse{}, err
-	}
+	states := s.internal.Retrieve(req.Keys...)
 	ids := framer.ResourceIDs(lo.Map(states, func(st State, _ int) channel.Key {
 		return st.Resource
 	}))

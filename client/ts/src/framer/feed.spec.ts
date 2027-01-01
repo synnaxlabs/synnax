@@ -22,11 +22,10 @@ import {
 } from "@synnaxlabs/x";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
-import type { channel } from "@/channel";
+import { channel } from "@/channel";
 import type { framer } from "@/framer";
-import { block as cacheBlock } from "@/framer/cache/block";
+import { block } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
-import { reader as cacheReader } from "@/framer/cache/reader";
 import { AccessDeniedError, UnexpectedError, UnsupportedError } from "@/index";
 import {
   createTestClient,
@@ -479,8 +478,8 @@ describe("Feed", () => {
     // before each output. The boundary is one block back, so no stamp is in the future.
     // A window no wider than two raw blocks draws only raw samples.
     const boundary = grid.tileRange({
-      level: cacheBlock.RAW_LEVEL,
-      tile: cacheBlock.rawTile(TimeStamp.now()) - 1,
+      level: block.RAW_LEVEL,
+      tile: block.rawTile(TimeStamp.now()) - 1,
     }).start;
     const clock = new ManualClock(boundary.add(TimeSpan.SECOND));
     await using fresh = client.openFeed({ now: clock.now });
@@ -520,6 +519,9 @@ describe("Feed", () => {
       await expect
         .poll(() => valuesOf(sub, calc.key), POLL)
         .toEqual([101, 102, 103, 104, 105, 106, 107, 108, 109, 110]);
+      // The pause lets the catch-up read go first. A read after the write would bring
+      // history's values itself, and hide a block that does not yield.
+      await sleep.sleep(TimeSpan.milliseconds(300));
       // b's sample at -1500 ms arrives after a passed its stamp, so the live values of
       // the stamps from it on hold b's sample at -2000 ms.
       await write(b, [-1500, -1000, -500, 0, 500], [200, 200, 200, 200, 200]);
@@ -529,7 +531,8 @@ describe("Feed", () => {
       expect(history).toEqual([101, 102, 103, 104, 105, 206, 207, 208, 209, 210]);
       expect(valuesOf(sub, calc.key).slice(0, 5)).toEqual(history.slice(0, 5));
       await write(a, [100, 200], [11, 12]);
-      clock.advance(cacheReader.CALCULATION_COMMIT_MARGIN);
+      // Longer than a feed waits for a late output of a calculation.
+      clock.advance(TimeSpan.seconds(10));
       await expect
         .poll(() => valuesOf(sub, calc.key).slice(0, 10), POLL)
         .toEqual(history);
@@ -538,7 +541,7 @@ describe("Feed", () => {
     }
   });
 
-  describe("calculation change", () => {
+  describe("change of a calculation or its input", () => {
     const remote = createTestClient();
     const start = TimeStamp.seconds(1000);
     const window = staticWindow(start.spanRange(TimeSpan.seconds(10)));
@@ -639,6 +642,101 @@ describe("Feed", () => {
       }
     });
 
+    it("should give the readers of a changed input their new values", async () => {
+      await historyStreamed();
+      const data = await newInput();
+      const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
+      const reader = await newCalculatedChannel(client, `return ${calc.name} + 1`);
+      const early = start.sub(TimeSpan.seconds(5));
+      const sub = feed.subscribe(
+        raw(
+          [calc.key, reader.key],
+          staticWindow(early.spanRange(TimeSpan.seconds(15))),
+        ),
+      );
+      try {
+        await expect.poll(() => valuesOf(sub, calc.key), POLL).toEqual([2, 4, 6]);
+        await expect.poll(() => valuesOf(sub, reader.key), POLL).toEqual([3, 5, 7]);
+        await remote.write(early, { time: [early], [data.key]: [10] });
+        await expect.poll(() => valuesOf(sub, calc.key), POLL).toEqual([20, 2, 4, 6]);
+        await expect.poll(() => valuesOf(sub, reader.key), POLL).toEqual([21, 3, 5, 7]);
+        await remote.delete(
+          data.key,
+          start.add(TimeSpan.SECOND).spanRange(TimeSpan.SECOND),
+        );
+        await expect.poll(() => valuesOf(sub, calc.key), POLL).toEqual([20, 2, 6]);
+        await expect.poll(() => valuesOf(sub, reader.key), POLL).toEqual([21, 3, 7]);
+      } finally {
+        sub.close();
+      }
+    });
+
+    it("should give open points the outputs that hold a changed input", async () => {
+      await historyStreamed();
+      const seconds = (...s: number[]): TimeStamp[] =>
+        s.map((v) => start.add(TimeSpan.seconds(v)));
+      const primary = await newInput();
+      const slow = await newStoredChannel(client, DataType.FLOAT32);
+      const write = async (at: TimeStamp[], values: number[]): Promise<void> =>
+        await remote.write(at[0], { time: at, [slow.key]: values });
+      await write(seconds(-3), [100]);
+      await write(seconds(9), [900]);
+      const { output } = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${primary.name} + ${slow.name}`,
+        primary: primary.key,
+      });
+      const sub = feed.subscribe({
+        keys: [output],
+        window,
+        limit: { variant: "points", count: 1000, aggregation: "min_max" },
+      });
+      // A point of min_max gives its one sample twice.
+      const distinct = (): number[] => [...new Set(valuesOf(sub, output))];
+      try {
+        await expect.poll(distinct, POLL).toEqual([101, 102, 103]);
+        await write(seconds(-2, -1), [200, 300]);
+        await expect.poll(distinct, POLL).toEqual([301, 302, 303]);
+      } finally {
+        sub.close();
+      }
+    });
+
+    it("should give a window that crosses into the next tile its new values", async () => {
+      await historyStreamed();
+      const edge = grid.tileRange({
+        level: block.RAW_LEVEL,
+        tile: block.rawTile(start),
+      }).end;
+      const after = edge.add(TimeSpan.SECOND);
+      const before = edge.sub(TimeSpan.SECOND);
+      const data = await newStoredChannel(client, DataType.FLOAT32);
+      await client.write(after, { time: [after], [data.key]: [1] });
+      const { output } = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${data.name}`,
+        operations: [{ type: "max", duration: TimeSpan.HOUR }],
+      });
+      const sub = feed.subscribe(
+        raw(
+          [output],
+          staticWindow(
+            new TimeRange(
+              edge.sub(TimeSpan.seconds(10)),
+              edge.add(TimeSpan.seconds(10)),
+            ),
+          ),
+        ),
+      );
+      try {
+        await expect.poll(() => valuesOf(sub, output), POLL).toEqual([1]);
+        await remote.write(before, { time: [before], [data.key]: [9] });
+        await expect.poll(() => valuesOf(sub, output), POLL).toEqual([9, 9]);
+      } finally {
+        sub.close();
+      }
+    });
+
     it("should stream the new values after the old history", async () => {
       await historyStreamed();
       const data = await newStoredChannel(client, DataType.FLOAT32);
@@ -662,6 +760,76 @@ describe("Feed", () => {
             return values.length > 0 && values.every((v) => v === 1001);
           }, POLL)
           .toBe(true);
+      } finally {
+        await writer.close();
+        sub.close();
+      }
+    });
+  });
+
+  describe("new label of a unit", () => {
+    // One bar in the first label of the channel, psi, and in its new one, kPa.
+    const PSI = 14.503774;
+    const KPA = 100;
+
+    const createPressure = async (): Promise<channel.Channel> =>
+      await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT64,
+        unit: "psi",
+      });
+
+    const relabel = async (key: channel.Key): Promise<void> =>
+      await client.channels.dispatch(
+        key,
+        channel.labelUnit({ key: channel.UNLABELED_UNIT, unit: "kPa" }),
+      );
+
+    /** The value and unit of the last sample. */
+    const last = (sub: framer.Subscription, key: channel.Key): [number?, string?] => {
+      const series = sub.value(key).series.series.at(-1);
+      if (series == null) return [];
+      return [Number(Number(series.at(-1)).toFixed(6)), series.unit];
+    };
+
+    it("should read the history in the new unit", async () => {
+      const { key } = await createPressure();
+      const start = TimeStamp.seconds(1000);
+      await client.write(start, { time: [start], [key]: [1] }, { unit: "bar" });
+      const window = staticWindow(start.spanRange(TimeSpan.seconds(10)));
+      const sub = feed.subscribe(raw([key], window));
+      try {
+        await expect.poll(() => last(sub, key), POLL).toEqual([PSI, "psi"]);
+        await relabel(key);
+        await expect.poll(() => last(sub, key), POLL).toEqual([KPA, "kPa"]);
+      } finally {
+        sub.close();
+      }
+    });
+
+    it("should stream in the new unit", async () => {
+      const { key } = await createPressure();
+      const sub = feed.subscribe(raw([key], dynamicWindow(TimeSpan.minutes(1))));
+      const next = createClock();
+      const writer = await client.openWriter({
+        start: TimeStamp.now(),
+        channels: key,
+        unit: "bar",
+      });
+      let written = 0;
+      const write = async (): Promise<[number?, string?]> => {
+        await writer.write({ time: [next()], [key]: [1] });
+        written++;
+        return last(sub, key);
+      };
+      try {
+        await expect.poll(write, POLL).toEqual([PSI, "psi"]);
+        await relabel(key);
+        await expect.poll(write, POLL).toEqual([KPA, "kPa"]);
+        // No sample is lost, and none keeps the old unit.
+        await expect
+          .poll(() => valuesOf(sub, key), POLL)
+          .toEqual(Array.from({ length: written }, () => KPA));
       } finally {
         await writer.close();
         sub.close();
@@ -900,7 +1068,7 @@ describe("Feed", () => {
       subs.forEach((sub, i) =>
         expect(sub.value(keys[i]).status).toMatchObject({
           message: "Failed to read channel data",
-          description: "iterator exploded",
+          description: "Iterator exploded",
         }),
       );
     });
@@ -946,6 +1114,50 @@ describe("Feed", () => {
       expect(onA).toHaveBeenCalledOnce();
     });
 
+    it("should not read a channel again when only its samples changed", async () => {
+      const core = createCore();
+      const lookup = vi.fn(core.retrieveChannels);
+      await using direct = core.openFeed({ ...OPTIONS, retrieveChannels: lookup });
+      const { key } = core.data[0];
+      const sub = direct.subscribe(raw([key], dynamicWindow(TimeSpan.minutes(1))));
+      const handler = vi.fn();
+      direct.onHistoryChange(key, handler);
+      try {
+        await streaming(core);
+        // An edited calculation changes its whole history, and keeps its unit.
+        core.rewrite(key, TimeRange.MAX, 1);
+        await expect.poll(() => handler.mock.calls.length, POLL).toBe(1);
+        expect(lookup.mock.calls.some(([, options]) => options?.refresh === true)).toBe(
+          false,
+        );
+      } finally {
+        sub.close();
+      }
+    });
+
+    it("should read a channel again when its unit changed", async () => {
+      const core = createCore();
+      const lookup = vi.fn(core.retrieveChannels);
+      await using direct = core.openFeed({ ...OPTIONS, retrieveChannels: lookup });
+      const { key } = core.data[0];
+      const sub = direct.subscribe(raw([key], dynamicWindow(TimeSpan.minutes(1))));
+      const handler = vi.fn();
+      direct.onHistoryChange(key, handler);
+      try {
+        await streaming(core);
+        core.changeUnit(key);
+        await expect.poll(() => handler.mock.calls.length, POLL).toBe(1);
+        expect(lookup).toHaveBeenCalledWith(
+          [key],
+          expect.objectContaining({
+            refresh: true,
+          }),
+        );
+      } finally {
+        sub.close();
+      }
+    });
+
     it("should call the handler after a reconnect", async () => {
       const core = createCore();
       await using direct = core.openFeed(OPTIONS);
@@ -955,6 +1167,26 @@ describe("Feed", () => {
       expect(handler).not.toHaveBeenCalled();
       core.restart();
       await expect.poll(() => handler.mock.calls.length, POLL).toBeGreaterThan(0);
+    });
+
+    it("should read its channels again before it streams them after a reconnect", async () => {
+      const core = createCore();
+      const lookup = vi.fn(core.retrieveChannels);
+      await using direct = core.openFeed({ ...OPTIONS, retrieveChannels: lookup });
+      const { key } = core.data[0];
+      const sub = direct.subscribe(raw([key], dynamicWindow(TimeSpan.minutes(1))));
+      try {
+        await streaming(core);
+        const refreshed = (): boolean =>
+          lookup.mock.calls.some(
+            ([keys, options]) => keys.includes(key) && options?.refresh === true,
+          );
+        expect(refreshed()).toBe(false);
+        core.restart();
+        await expect.poll(refreshed, POLL).toBe(true);
+      } finally {
+        sub.close();
+      }
     });
 
     it("should report changes once a failed lookup of their channel lands", async () => {

@@ -220,12 +220,11 @@ describe("Grid place drag", () => {
         }
         // Every item stays, and none covers another or the body.
         const all = ["body", ...KEYS].map(boxOf);
-        all.forEach((a, i) =>
-          all.slice(i + 1).forEach((b) => {
+        for (const [i, a] of all.entries())
+          for (const b of all.slice(i + 1)) {
             const over = box.intersection(a, b);
             expect(Math.min(box.width(over), box.height(over))).toBeLessThan(0.5);
-          }),
-        );
+          }
         await unmount();
       });
     });
@@ -236,9 +235,11 @@ describe("Grid place drag", () => {
     const label = elementOf("label");
     expect(getComputedStyle(label).userSelect).toBe("none");
     expect(getComputedStyle(label).cursor).toBe("grab");
-    label.setAttribute("contenteditable", "true");
-    expect(getComputedStyle(label).userSelect).toBe("text");
-    expect(getComputedStyle(label).cursor).toBe("text");
+    const text = label.appendChild(document.createElement("p"));
+    expect(getComputedStyle(text).cursor).toBe("grab");
+    text.setAttribute("contenteditable", "true");
+    expect(getComputedStyle(text).userSelect).toBe("text");
+    expect(getComputedStyle(text).cursor).toBe("text");
   });
 
   it("should follow the pointer and show each free place", async () => {

@@ -12,11 +12,20 @@
           "bindings": [
             {
               "channel": 10010,
-              "field": "fixture_http_timestamp"
+              "field": "fixture_http_timestamp",
+              "name": ""
             },
             {
               "channel": 10020,
-              "field": "fixture_http_mode"
+              "field": "fixture_http_mode",
+              "name": ""
+            }
+          ],
+          "disabled_bindings": [
+            {
+              "channel": 10030,
+              "field": "fixture_http_pressure",
+              "name": ""
             }
           ],
           "message": "GET /api/v1/fixtureTelemetry response"
@@ -49,6 +58,7 @@
             }
           }
         ],
+        "disabled_bindings": [],
         "http": {
           "idempotent": true,
           "method": "GET",
@@ -89,9 +99,11 @@
           "bindings": [
             {
               "channel": 10040,
-              "field": "fixture_http_temperature"
+              "field": "fixture_http_temperature",
+              "name": ""
             }
           ],
+          "disabled_bindings": [],
           "message": "POST /api/v1/fixtureQuery response"
         }
       ],
@@ -114,6 +126,7 @@
             }
           }
         ],
+        "disabled_bindings": [],
         "http": {
           "idempotent": true,
           "method": "POST",

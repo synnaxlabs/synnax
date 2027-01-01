@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { runtime } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { type ReactElement, Suspense, use, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { type Locator, page, server, userEvent } from "vitest/browser";
@@ -234,13 +236,38 @@ describe("Menu", () => {
         el.getAttribute("role") !== "menuitem" && computed(el, "display") !== "none",
     );
     expect(shown).toHaveLength(1);
-    expect(shown[0].previousElementSibling?.textContent).toBe("Copy");
+    expect(mustAt(shown, 0).previousElementSibling?.textContent).toBe("Copy");
   });
 
   it("should stretch items to the width of the menu", async () => {
     const { getByRole } = await renderThemed(<div style={{ width: 300 }}>{ITEMS}</div>);
     const item = getByRole("menuitem", { name: "Rename" }).element();
     expect(item.getBoundingClientRect().width).toBe(300);
+  });
+
+  describe("shortcut keys", () => {
+    const keyGap = async (os: runtime.OS): Promise<string> => {
+      await renderThemed(
+        <Shortcut.Provider bindings={{ save: ["Alt+S"] }} os={os}>
+          <Menu.Menu>
+            <Menu.Item itemKey="save" shortcut="save">
+              Save
+            </Menu.Item>
+          </Menu.Menu>
+        </Shortcut.Provider>,
+      );
+      const keys = document.querySelector(".lyra-shortcut__keys");
+      if (keys == null) throw new Error("the item shows no keys");
+      return computed(keys, "column-gap");
+    };
+
+    it("should keep spelled out keys apart on Windows", async () => {
+      expect(await keyGap("Windows")).toBe(resolve("0.5rem", "column-gap"));
+    });
+
+    it("should show glyphs as one unit on macOS", async () => {
+      expect(await keyGap("macOS")).toBe("0px");
+    });
   });
 
   describe("context menu", () => {
@@ -413,7 +440,7 @@ describe("Menu", () => {
       await expect
         .poll(() => document.activeElement?.getAttribute("role"))
         .toBe("menu");
-      return { target, found: onOpen.mock.calls[0][0], getByText };
+      return { target, found: mustAt(onOpen.mock.calls, 0)[0], getByText };
     };
 
     it("should focus the right-clicked target before an item acts", async () => {
@@ -489,7 +516,10 @@ describe("Menu", () => {
         );
         const target = getByText("Target").element();
         await userEvent.click(target, { button: "right" });
-        await clickItem(getByText(name));
+        // The hover before a click can open the submenu first. The click would then
+        // move the focus back to the item, so only the hover opens it.
+        await userEvent.hover(getByText(name), { force: true });
+        await expect.element(page.getByRole("dialog", { name })).toBeVisible();
         return { target, onChoose, onCreate, getByText };
       };
 
@@ -510,7 +540,7 @@ describe("Menu", () => {
 
       it("should run a create option of a selection in a submenu", async () => {
         const { onCreate, getByText } = await openSub("Labels");
-        await userEvent.click(getByText("New label"));
+        await userEvent.click(getByText("Create label"));
         await expect.poll(() => document.querySelector('[role="menu"]')).toBeNull();
         expect(onCreate).toHaveBeenCalledExactlyOnceWith("");
       });

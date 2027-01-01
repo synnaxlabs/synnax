@@ -12,14 +12,12 @@ import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement } from "react";
 
 export interface UnitsProps {
-  scale: Pick<scale.Scale, "inputUnit" | "outputUnit">;
+  scale: Pick<scale.Scale, "rawUnit" | "scaledUnit">;
 }
 
 /** The units that a scale turns into each other, as "V → psi", or the one it has. */
-export const Units = ({
-  scale: { inputUnit, outputUnit },
-}: UnitsProps): ReactElement => (
+export const Units = ({ scale: { rawUnit, scaledUnit } }: UnitsProps): ReactElement => (
   <Text.Text el="span" level="small" color={9} overflow="nowrap">
-    {[inputUnit, outputUnit].filter((unit) => unit !== "").join(" → ")}
+    {[rawUnit, scaledUnit].filter((unit) => unit !== "").join(" → ")}
   </Text.Text>
 );

@@ -16,6 +16,9 @@ export const Parents = Store.createEntries<string>("GroupBox.Parents");
  * calls its onItem with the key of the box. */
 export const Locked = Store.createMembership("GroupBox.Locked");
 
+/** Held holds the keys of the nodes that a person drags. */
+export const Held = Store.createMembership("GroupBox.Held");
+
 /** useMembers returns the keys of the nodes that the group box holds. */
 export const useMembers = (key: string): string[] =>
   [...Parents.useEntries()].flatMap(([k, parent]) => (parent === key ? [k] : []));

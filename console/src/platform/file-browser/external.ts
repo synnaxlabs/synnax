@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export { COMMANDS } from "@/platform/file-browser/commands";
-export { type Entry, TASK_TYPE } from "@/platform/file-browser/list";
+export { TASK_TYPE } from "@/platform/file-browser/list";
 export * from "@/platform/file-browser/Modal";
 export { Provider } from "@/platform/file-browser/Provider";
 export * from "@/platform/file-browser/SelectSecretFile";

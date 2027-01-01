@@ -391,6 +391,21 @@ Config struct {
 		},
 	)
 
+	It("Should leave out the key and the handle of a record", func() {
+		text := MustContentOf(MustGenerate(`
+Log struct {
+	key    uuid @key
+	handle string
+	name   string
+	@go imex
+}
+`, "log", loader, p), outputPath)
+		var s xjsonschema.Schema
+		Expect(json.Unmarshal([]byte(text), &s)).To(Succeed())
+		Expect(s.Defs["log.Log"].Properties).
+			To(And(HaveKey("name"), Not(HaveKey("key")), Not(HaveKey("handle"))))
+	})
+
 	It("Should give a page of a schematic the project of its record", func() {
 		text := MustContentOf(MustGenerate(`
 Page struct {

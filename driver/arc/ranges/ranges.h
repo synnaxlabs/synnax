@@ -10,7 +10,6 @@
 #pragma once
 
 #include <algorithm>
-#include <cctype>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -25,6 +24,7 @@
 #include "client/cpp/ranger/ranger.h"
 #include "x/cpp/color/color.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/mono_clock.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
@@ -41,8 +41,8 @@
 
 namespace driver::arc::ranges {
 // Reporter text. Keep in sync with core/pkg/service/arc/ranges/ranges.go.
-const std::string CREATE_FAILURE_MSG = "Failed to create range";
-const std::string END_FAILURE_MSG = "Failed to end range";
+inline const std::string CREATE_FAILURE_MSG = "Failed to create range";
+inline const std::string END_FAILURE_MSG = "Failed to end range";
 
 /// @brief the shared state of the ranges module. The outbox holds it only weakly, so
 /// reports stop once the module closes it. Safe for concurrent use.
@@ -136,14 +136,13 @@ inline void refuse(
 inline std::string queue_create(
     ::driver::outbox::Outbox &outbox,
     const std::shared_ptr<Calls> &calls,
-    const std::string &name,
+    const std::string &raw_name,
     const std::string &parent,
     const std::string &color_hex,
     const x::telem::Timestamp start
 ) {
-    if (std::ranges::all_of(name, [](const unsigned char ch) {
-            return std::isspace(ch) != 0;
-        })) {
+    const std::string name(x::strings::trim_unicode(raw_name));
+    if (name.empty()) {
         refuse(outbox, calls, CREATE_FAILURE_MSG, "The range name is empty.");
         return "";
     }

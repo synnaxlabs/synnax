@@ -18,7 +18,9 @@ import { box, direction, xy } from "@synnaxlabs/x";
 import { type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
+import type { Frozen } from "@/table/frozen";
 import { transform } from "@/table/shift";
+import type { Lane } from "@/table/window";
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
@@ -49,6 +51,10 @@ export interface ColumnsProps extends Pick<
   onSelectAll: () => void;
   /** How far each column slides while a move previews where it lands. */
   shifts?: number[];
+  /** The columns that are on the page. All of them when absent. */
+  lanes?: Lane[];
+  /** Where each column stays in view, if it does. */
+  lefts?: Frozen.Places;
 }
 
 export const Columns = ({
@@ -62,14 +68,12 @@ export const Columns = ({
   onFit,
   onMovePress,
   shifts,
-}: ColumnsProps): ReactElement => (
-  <tr className={CSS.cls(CSS.BE("table", "row"), CSS.BE("table", "col-resizer"))}>
-    <td
-      className={CSS.cls(CSS.BE("table", "select-all"), CSS.selected(allSelected))}
-      onClick={onSelectAll}
-      onContextMenu={onSelectAll}
-    />
-    {columns.map((col, i) => (
+  lanes,
+  lefts,
+}: ColumnsProps): ReactElement => {
+  const renderItem = (i: number): ReactElement => {
+    const col = columns[i];
+    return (
       <Item
         key={col.key}
         direction="x"
@@ -83,11 +87,31 @@ export const Columns = ({
         onSelect={onSelect}
         onMovePress={onMovePress}
         shift={shifts?.[i]}
+        stay={lefts?.[i]}
       />
-    ))}
-  </tr>
-);
+    );
+  };
+  return (
+    <tr className={CSS.cls(CSS.BE("table", "row"), CSS.BE("table", "col-resizer"))}>
+      <td
+        className={CSS.cls(CSS.BE("table", "select-all"), CSS.selected(allSelected))}
+        onClick={onSelectAll}
+        onContextMenu={onSelectAll}
+      />
+      {lanes == null
+        ? columns.map((_, i) => renderItem(i))
+        : lanes.map(({ kind, index }, at) =>
+            kind === "shown" ? renderItem(index) : <Gap key={`gap-${at}`} />,
+          )}
+    </tr>
+  );
+};
 Columns.displayName = "Indicator.Columns";
+
+/** Fills the place of rows or columns that are not on the page. */
+export const Gap = ({ span }: { span?: number }): ReactElement => (
+  <td className={CSS.BE("table", "gap")} colSpan={span} aria-hidden />
+);
 
 /** A drag of the edge of a row or column. */
 export interface Resize {
@@ -98,6 +122,10 @@ export interface Resize {
   /** Goes back to the sizes from before the drag. */
   cancel: () => void;
 }
+
+/** @returns the DOM id of the letter of a column or the number of a row. */
+export const idOf = (dir: direction.Direction, key: string): string =>
+  `resizer-${dir}-${key}`;
 
 export interface ItemProps {
   direction: direction.Direction;
@@ -119,6 +147,8 @@ export interface ItemProps {
   onMovePress?: (key: string, ev: React.PointerEvent) => void;
   /** How far the row or column slides while a move previews where it lands. */
   shift?: number;
+  /** Where the row or column stays in view, in px from the edge of the view. */
+  stay?: number;
 }
 
 export const Item = ({
@@ -133,6 +163,7 @@ export const Item = ({
   onSelect,
   onMovePress,
   shift = 0,
+  stay,
 }: ItemProps): ReactElement => {
   const resizeRef = useRef<Resize | null>(null);
   const onDragStart = Cursor.useDrag({
@@ -144,14 +175,20 @@ export const Item = ({
     onCancel: () => resizeRef.current?.cancel(),
   });
   const dim = direction.dimension(dir);
-  const style = { [dim]: value, transform: transform(xy.construct(dir, shift)) };
+  const edge = direction.location(dir);
+  const style = {
+    [dim]: value,
+    transform: transform(xy.construct(dir, shift)),
+    [edge]: stay,
+  };
   const label = dir === "x" ? getCellColumn(index) : index + 1;
   return (
     <td
-      id={`resizer-${dir}-${itemKey}`}
+      id={idOf(dir, itemKey)}
       className={CSS.cls(
         CSS.BE("table", "resizer"),
         CSS.dir(dir),
+        stay != null && CSS.BEM("table", "resizer", "frozen"),
         CSS.selected(selected),
         Menu.CONTEXT_TARGET,
         selected && Menu.CONTEXT_SELECTED,

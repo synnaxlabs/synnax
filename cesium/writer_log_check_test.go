@@ -67,14 +67,7 @@ var _ = Describe("Pointer log writer check", func() {
 	// frame holds the stamps of seconds on the clock, and each second as an int64 on
 	// the data channel.
 	frame := func(seconds ...telem.TimeStamp) cesium.Frame {
-		values := make([]int64, len(seconds))
-		for i, s := range seconds {
-			values[i] = int64(s)
-		}
-		return telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(seconds...),
-			telem.NewSeries(values),
-		})
+		return secondsFrame(keys, seconds...)
 	}
 	types := func() map[cesium.ChannelKey]telem.DataType {
 		return testutil.Types(

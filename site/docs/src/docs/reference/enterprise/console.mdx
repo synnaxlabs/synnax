@@ -7,8 +7,8 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { Console } from "@/components/console";
-import { mdxOverrides } from "@/components/mdxOverrides";
-import { Video } from "@/components/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 
 export const components = mdxOverrides;
 
@@ -38,9 +38,11 @@ If your Core runs on this computer on port 9090, skip to [log in](#log-in).
 1. In the **Cores** list, click **Add a Core**.
 2. Enter a name for the Core.
 3. Enter the **Host** and the **Port** of the Core. The default port is 9090.
-4. Set **Security** to the TLS of the Core: **None** for a Core that runs with
-   `--insecure`, **TLS** for a Core with TLS, or **TLS (CNSA 2.0)** in the desktop
-   Console for a Core that runs with `--key-exchange=cnsa2`.
+4. Set **Security** to the TLS of the Core. It starts at **TLS**. Select **None** for a
+   Core that runs with `--insecure`, or **TLS (CNSA 2.0)** in the desktop Console for a
+   Core that runs with `--key-exchange=cnsa2`. With **None**, others on the network can
+   read your password, and the Console warns you about it. A Core on your own computer
+   shows no warning.
 5. Click **Connect**.
 
 For a Core with a self-signed certificate, the desktop Console asks you to
@@ -66,11 +68,11 @@ When the desktop Console reaches a Core with a self-signed certificate for the f
 time, it shows a **Certificate code** in place of the login. The code proves that you
 reached your Core, and not another computer that answers in its place:
 
-1. Get the code on the computer of the Core. It is in the
-   [Synnax Core](/reference/enterprise/service#control-the-core-with-no-terminal)
-   window, or run [`synnax cert code`](/reference/enterprise/cli-reference#cert-code) in
-   a terminal. For a Core that runs as a service, run the command as an administrator,
-   or with `sudo` on Linux and macOS.
+1. Get the code on the computer of the Core. It is in
+   [Synnax Core Manager](/reference/enterprise/service#control-the-core-with-no-terminal),
+   or run [`synnax cert code`](/reference/enterprise/cli-reference#cert-code) in a
+   terminal. For a Core that runs as a service, run the command as an administrator, or
+   with `sudo` on Linux and macOS.
 2. When both codes are the same, click **The codes match**. The login shows.
 
 When the codes differ, do not click it, and find out what answers at the address.
@@ -99,9 +101,9 @@ credentials or an invite from the person who
 To use an invite, click **I have an invite code** and enter the code. An invite link
 opens the browser Console with the code filled in. Then click **Log in with** _provider_
 to log in through the provider. On a Core that accepts passwords, you can instead choose
-a username and password and click **Redeem invite**. An invite works one time and
-expires 24 hours after it is made. A new invite replaces the old one. To make an invite,
-see [invite a user](/reference/enterprise/users#invite-a-user).
+a username and a password of 15 to 256 characters and click **Redeem invite**. An invite
+works one time and expires 24 hours after it is made. A new invite replaces the old one.
+To make an invite, see [invite a user](/reference/enterprise/users#invite-a-user).
 
 The Console uses your password once to log in and does not store it. It keeps the
 session in the operating system keychain, so it connects again without the password
@@ -130,6 +132,9 @@ port on the host, so give a Core that serves the browser Console a hostname it d
 share with untrusted services. Another web page cannot show the browser Console in a
 frame.
 
+A [link that a colleague sends](/reference/visualize/share#send-a-link) opens in the
+browser Console after you log in.
+
 The browser Console connects to the Core that serves it. For a Core with a self-signed
 certificate, the browser warns about the certificate until you
 [install the certificate](/reference/enterprise/certificates) on your computer.
@@ -146,7 +151,6 @@ The browser Console does not do these things that the Console app does:
 - Open a panel in a new window, or move a tab out of its window.
 - Update itself. When the Core changes to a different minor version, the page loads
   again to match the Core.
-- Open `synnax://` links.
 - Write a large download directly to a file in Firefox or Safari. These browsers keep
   the full file in memory until the download completes. Chrome and Edge write it
   directly to a file.

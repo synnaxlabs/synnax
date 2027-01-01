@@ -19,7 +19,11 @@ import { task } from "@/task";
 const baseChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
   key: z.string().default(id.create),
-  /** name is the human-readable channel name. */
+  /**
+   * name is the path of the channel that a deploy creates, such as
+   * engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a
+   * dot, gives the channel its default name.
+   */
   name: z.string().default(""),
   /** disabled is true when the channel is excluded from the task. */
   disabled: z.boolean().default(false),
@@ -27,8 +31,12 @@ const baseChannelZSchema = z.object({
   nodeId: z.string().default(""),
   /** nodeName is the browse name of the OPC UA node. */
   nodeName: z.string().default(""),
-  /** dataType is the data type of the Synnax channel. */
-  dataType: z.string().default("float32"),
+  /**
+   * dataType is the data type of the values of the node. Absent takes the type of the
+   * channel that the entry holds, or float32 for a new channel. With a scale, a new
+   * channel is a float64.
+   */
+  dataType: zod.nullToUndefined(z.string()),
 });
 type BaseChannelZSchema = typeof baseChannelZSchema;
 export interface BaseChannelZ extends BaseChannelZSchema {}
@@ -119,8 +127,7 @@ export const writeChannelZ: WriteChannelZ = writeChannelZSchema;
 export interface WriteChannel extends z.infer<typeof writeChannelZ> {}
 
 const readConfigZSchema = task.readConfigZ
-  .omit({ sampleRate: true, streamRate: true })
-  .extend({
+  .safeExtend({
     sampleRate: z.number().gt(0).max(1000000000).default(50),
     streamRate: z.number().min(0).max(1000000000).default(25),
     device: zod.nullToUndefined(opcuaServer.keyZ),

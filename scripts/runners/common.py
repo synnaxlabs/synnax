@@ -14,7 +14,7 @@ import argparse
 import os
 import re
 import signal
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any, Protocol
 
 import boto3
@@ -54,6 +54,8 @@ COMMAND_AUTHORITY = sy.Authority(254)
 RELEASED_AUTHORITY = sy.Authority(0)
 # After commanding a runner, wait this long before commanding it again.
 RECOMMAND_DELAY = 1 * sy.TimeSpan.MINUTE
+# The EC2 states of an instance that never runs again.
+GONE = {"shutting-down", "terminated"}
 
 
 class Closeable(Protocol):
@@ -144,14 +146,41 @@ def instance_prefix(runner: str) -> str | None:
     return m.group(1) if m else None
 
 
-def instance_for(runner: str, *, found: dict[str, dict]) -> str | None:
+def claim(runners: Iterable[str], *, found: dict[str, dict]) -> None:
+    """Marks the instances whose full ID is in a runner name, so that no short name
+    matches them."""
+    for r in runners:
+        if (iid := instance_prefix(r)) in found:
+            found[iid]["claimed"] = True
+
+
+def matching_instances(runner: str, *, found: dict[str, dict]) -> list[str]:
+    """The instances a runner can be on. A name ends with the full instance ID, or with
+    the first 6 characters of it on a runner from before full IDs. More than one
+    instance can match a short name."""
     prefix = instance_prefix(runner)
     if prefix is None:
-        return None
-    matches = [iid for iid in found if iid.startswith(prefix)]
-    if len(matches) > 1:
-        raise LookupError(f"multiple EC2 instances match {runner}")
-    return matches[0] if matches else None
+        return []
+    if prefix in found:
+        return [prefix]
+    matches = [
+        iid
+        for iid, info in found.items()
+        if iid.startswith(prefix) and not info.get("claimed")
+    ]
+    if len(matches) < 2:
+        return matches
+    return [
+        iid
+        for iid in matches
+        if found[iid]["state"] not in GONE and "RunnerOS" in found[iid]["tags"]
+    ]
+
+
+def instance_for(runner: str, *, found: dict[str, dict]) -> str | None:
+    """The instance of a runner, or None when no instance or more than one matches."""
+    matches = matching_instances(runner, found=found)
+    return matches[0] if len(matches) == 1 else None
 
 
 def instance_status(runners: set[str], *, found: dict[str, dict]) -> dict[str, bool]:

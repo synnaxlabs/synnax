@@ -50,13 +50,13 @@ var _ = Describe("DecodeImExEnvelope", func() {
 	) {
 		got := MustSucceed(versions.DecodeImExEnvelope(ctx, read(
 			0,
-			`"key":"`+uuid.New().String()+`","input_unit":"V","due":"2026-11-03",`+line,
+			`"key":"`+uuid.New().String()+`","raw_unit":"V","due":"2026-11-03",`+line,
 		)))
 		Expect(got).To(Equal(versions.Scale{
-			Name:      "PT-104",
-			InputUnit: "V",
-			Curve:     curve.Curve{Variant: curve.LinearCurve{Slope: 125}},
-			Due:       new(telem.TimeStamp(20760 * telem.Day)),
+			Name:    "PT-104",
+			RawUnit: "V",
+			Curve:   curve.Curve{Variant: curve.LinearCurve{Slope: 125}},
+			Due:     new(telem.TimeStamp(20760 * telem.Day)),
 		}))
 	})
 
@@ -85,12 +85,12 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(versions.DecodeImExEnvelope(ctx, env)).Error().
 			To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("scale version 99")),
+				MatchError(ContainSubstring("and the file has version 99")),
 			))
 	})
 
 	It("Should refuse a file with no curve", func(ctx SpecContext) {
-		Expect(versions.DecodeImExEnvelope(ctx, read(0, `"input_unit":"V"`))).Error().
+		Expect(versions.DecodeImExEnvelope(ctx, read(0, `"raw_unit":"V"`))).Error().
 			To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(`file is not a scale: no "curve" field`)),

@@ -37,7 +37,7 @@ var _ = Describe("Picks", func() {
 				Picks: map[resource.ID]impact.Effect{seen: impact.EffectRestrict},
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("restrict is not a choice")),
+				MatchError(ContainSubstring("\"restrict\" is not a choice")),
 			))
 		})
 	})

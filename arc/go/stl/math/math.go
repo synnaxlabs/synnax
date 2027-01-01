@@ -374,6 +374,14 @@ func NewHost(ctx context.Context, rt wazero.Runtime, opts ...Option) (*Host, err
 		WithFunc(func(_ context.Context, base, exp float64) float64 {
 			return math.Pow(base, exp)
 		}).Export("pow_f64")
+	builder = builder.NewFunctionBuilder().
+		WithFunc(func(_ context.Context, a, b float32) float32 {
+			return float32(math.Mod(float64(a), float64(b)))
+		}).Export("mod_f32")
+	builder = builder.NewFunctionBuilder().
+		WithFunc(func(_ context.Context, a, b float64) float64 {
+			return math.Mod(a, b)
+		}).Export("mod_f64")
 
 	builder = bindI32Unary(builder, "neg", "i8", func(a int8) int8 { return -a })
 	builder = bindI32Unary(builder, "neg", "i16", func(a int16) int16 { return -a })
@@ -422,7 +430,9 @@ func (h *Host) Create(nodeCfg node.Config) (node.Node, error) {
 		reductionFn, ok = ops[nodeType].For(dataType)
 	}
 	if !ok {
-		return nil, errors.Newf("%s does not support data type %s", nodeType, dataType)
+		return nil, errors.Newf(
+			"the function %s does not support data type %s", nodeType, dataType,
+		)
 	}
 	resetIdx := -1
 	if _, found := nodeCfg.Program.Edges.FindByTarget(ir.Handle{
@@ -489,6 +499,15 @@ type avgNode struct {
 	windows telem.Series
 	ends    []windowEnd
 	emitted int
+}
+
+// windowBoundary returns start + duration, or telem.TimeStampMax when the sum
+// overflows.
+func windowBoundary(start telem.TimeStamp, duration telem.TimeSpan) telem.TimeStamp {
+	if start > 0 && telem.TimeStamp(duration) > telem.TimeStampMax-start {
+		return telem.TimeStampMax
+	}
+	return start + telem.TimeStamp(duration)
 }
 
 // windowEnd is the last sample of the input that an absolute window value reduces.
@@ -592,7 +611,7 @@ func (r *avgNode) reduceRunning(
 		}
 		end := r.partEnd(stamps, first, n, count)
 		if duration > 0 && timed {
-			boundary := r.startTime + telem.TimeStamp(duration)
+			boundary := windowBoundary(r.startTime, duration)
 			end = first + sort.Search(end-first, func(i int) bool {
 				return stamps.ValueAt[telem.TimeStamp](first+i) >= boundary
 			})
@@ -624,7 +643,7 @@ func (r *avgNode) reduceWindows(ctx node.Context, duration telem.TimeSpan) {
 		if r.sampleCount == 0 {
 			r.firstStamp = stamp
 		}
-		boundary := r.startTime + telem.TimeStamp(duration)
+		boundary := windowBoundary(r.startTime, duration)
 		end := first + sort.Search(n-first, func(i int) bool {
 			return stamps.ValueAt[telem.TimeStamp](first+i) >= boundary
 		})

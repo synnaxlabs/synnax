@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,6 +25,10 @@ export interface State
 export const optionName = ({ name, value }: Pick<State, "name" | "value">): string =>
   name || `Option ${value}`;
 
+/** @returns whether any state has a color. With none, no strip shows the state. */
+export const hasColors = (states: Pick<State, "color">[]): boolean =>
+  states.some(({ color }) => color != null);
+
 export interface UseReturn {
   /** The entries of the enumeration. Empty with no enumeration. */
   states: State[];
@@ -34,14 +38,15 @@ export interface UseReturn {
 
 /** Returns the states of an enumeration: its entries, with their colors resolved. */
 export const use = (key: enumeration.Key | undefined): UseReturn => {
-  const resolve = Color.useResolve();
   const { data, variant } = Enumeration.useResult(key == null ? null : { key });
-  const states = (data?.entries ?? []).map(({ key, name, value, abnormal, color }) => ({
+  const entries = data?.entries ?? [];
+  const colors = Color.useValues(entries.map((e) => e.color));
+  const states = entries.map(({ key, name, value, abnormal }, i) => ({
     key,
     name,
     value,
     abnormal,
-    color: color == null ? undefined : resolve(color),
+    color: colors[i],
   }));
   return { states, loading: variant === "loading" };
 };

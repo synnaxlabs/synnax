@@ -227,8 +227,7 @@ Connection::to_proto() const {
     pb.set_client_timeout(this->client_timeout.to_proto());
     pb.set_secure_channel_lifetime(this->secure_channel_lifetime.to_proto());
     pb.set_session_timeout(this->session_timeout.to_proto());
-    if (this->read_node_timeout.has_value())
-        pb.set_read_node_timeout(this->read_node_timeout->to_proto());
+    pb.set_read_node_timeout(this->read_node_timeout.to_proto());
     return {pb, x::errors::NIL};
 }
 
@@ -251,48 +250,7 @@ Connection::from_proto(const ::service::opcua_server::pb::Connection &pb) {
         pb.secure_channel_lifetime()
     );
     cpp.session_timeout = ::x::telem::TimeSpan::from_proto(pb.session_timeout());
-    if (pb.has_read_node_timeout())
-        cpp.read_node_timeout = ::x::telem::TimeSpan::from_proto(
-            pb.read_node_timeout()
-        );
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::opcua_server::pb::Read, x::errors::Error>
-Read::to_proto() const {
-    ::service::opcua_server::pb::Read pb;
-    pb.set_key(this->key);
-    pb.set_node(this->node);
-    pb.set_field(this->field);
-    pb.set_channel(this->channel);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<Read, x::errors::Error>
-Read::from_proto(const ::service::opcua_server::pb::Read &pb) {
-    Read cpp;
-    cpp.key = pb.key();
-    cpp.node = pb.node();
-    cpp.field = pb.field();
-    cpp.channel = pb.channel();
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::opcua_server::pb::Write, x::errors::Error>
-Write::to_proto() const {
-    ::service::opcua_server::pb::Write pb;
-    pb.set_key(this->key);
-    pb.set_node(this->node);
-    pb.set_channel(this->channel);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<Write, x::errors::Error>
-Write::from_proto(const ::service::opcua_server::pb::Write &pb) {
-    Write cpp;
-    cpp.key = pb.key();
-    cpp.node = pb.node();
-    cpp.channel = pb.channel();
+    cpp.read_node_timeout = ::x::telem::TimeSpan::from_proto(pb.read_node_timeout());
     return {cpp, x::errors::NIL};
 }
 
@@ -322,27 +280,13 @@ inline std::pair<::service::opcua_server::pb::Server, x::errors::Error>
 Server::to_proto() const {
     ::service::opcua_server::pb::Server pb;
     pb.set_key(this->key.to_string());
+    pb.set_handle(this->handle);
     pb.set_rack(this->rack);
     pb.set_name(this->name);
     {
         auto [v, err] = this->connection.to_proto();
         if (err) return {{}, err};
         *pb.mutable_connection() = v;
-    }
-    for (const auto &item: this->reads) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_reads() = v;
-    }
-    for (const auto &item: this->writes) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_writes() = v;
-    }
-    for (const auto &item: this->unresolved) {
-        auto [v, err] = ::synnax::opcua::server::to_proto(item);
-        if (err) return {{}, err};
-        *pb.add_unresolved() = v;
     }
     if (this->status.has_value()) {
         auto [v, err] = this->status->to_proto();
@@ -360,21 +304,13 @@ Server::from_proto(const ::service::opcua_server::pb::Server &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
+    cpp.handle = pb.handle();
     cpp.rack = pb.rack();
     cpp.name = pb.name();
     {
         auto [v, err] = Connection::from_proto(pb.connection());
         if (err) return {{}, err};
         cpp.connection = v;
-    }
-    if (auto err = x::pb::from_proto_repeated<Read>(cpp.reads, pb.reads()))
-        return {{}, err};
-    if (auto err = x::pb::from_proto_repeated<Write>(cpp.writes, pb.writes()))
-        return {{}, err};
-    for (const auto &item: pb.unresolved()) {
-        auto [v, err] = ::synnax::opcua::server::unresolved_from_proto(item);
-        if (err) return {{}, err};
-        cpp.unresolved.push_back(v);
     }
     if (pb.has_status()) {
         auto [v, err] = Status::from_proto(pb.status());
@@ -413,6 +349,11 @@ Where::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_key() = v;
     }
+    if (this->handle.has_value()) {
+        auto [v, err] = this->handle->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_handle() = v;
+    }
     if (this->name.has_value()) {
         auto [v, err] = this->name->to_proto();
         if (err) return {{}, err};
@@ -448,6 +389,11 @@ Where::from_proto(const ::service::opcua_server::pb::Where &pb) {
         auto [v, err] = uuid_set_from_proto(pb.key());
         if (err) return {{}, err};
         cpp.key = v;
+    }
+    if (pb.has_handle()) {
+        auto [v, err] = ::x::filter::String::from_proto(pb.handle());
+        if (err) return {{}, err};
+        cpp.handle = v;
     }
     if (pb.has_name()) {
         auto [v, err] = ::x::filter::String::from_proto(pb.name());
@@ -642,6 +588,7 @@ inline std::pair<::service::opcua_server::pb::TrustPinnedPayload, x::errors::Err
 PinnedTrust::to_proto() const {
     ::service::opcua_server::pb::TrustPinnedPayload pb;
     pb.set_certificate(this->certificate.to_string());
+    pb.set_unconfirmed(this->unconfirmed);
     return {pb, x::errors::NIL};
 }
 
@@ -653,6 +600,7 @@ PinnedTrust::from_proto(const ::service::opcua_server::pb::TrustPinnedPayload &p
         if (err) return {{}, err};
         cpp.certificate = v;
     }
+    cpp.unconfirmed = pb.unconfirmed();
     return {cpp, x::errors::NIL};
 }
 
@@ -761,46 +709,6 @@ SignAndEncryptSecurity::from_proto(
         if (err) return {{}, err};
         cpp.server_trust = v;
     }
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::opcua_server::pb::UnresolvedReadPayload, x::errors::Error>
-ReadUnresolved::to_proto() const {
-    ::service::opcua_server::pb::UnresolvedReadPayload pb;
-    pb.set_key(this->key);
-    pb.set_node(this->node);
-    pb.set_field(this->field);
-    pb.set_channel(this->channel);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<ReadUnresolved, x::errors::Error> ReadUnresolved::from_proto(
-    const ::service::opcua_server::pb::UnresolvedReadPayload &pb
-) {
-    ReadUnresolved cpp;
-    cpp.key = pb.key();
-    cpp.node = pb.node();
-    cpp.field = pb.field();
-    cpp.channel = pb.channel();
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::opcua_server::pb::UnresolvedWritePayload, x::errors::Error>
-WriteUnresolved::to_proto() const {
-    ::service::opcua_server::pb::UnresolvedWritePayload pb;
-    pb.set_key(this->key);
-    pb.set_node(this->node);
-    pb.set_channel(this->channel);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<WriteUnresolved, x::errors::Error> WriteUnresolved::from_proto(
-    const ::service::opcua_server::pb::UnresolvedWritePayload &pb
-) {
-    WriteUnresolved cpp;
-    cpp.key = pb.key();
-    cpp.node = pb.node();
-    cpp.channel = pb.channel();
     return {cpp, x::errors::NIL};
 }
 
@@ -937,46 +845,6 @@ security_from_proto(const ::service::opcua_server::pb::Security &pb) {
             return {
                 {},
                 x::errors::Error(x::errors::DECODE, "Security: no variant set")
-            };
-    }
-}
-
-inline std::pair<::service::opcua_server::pb::Unresolved, x::errors::Error>
-to_proto(const Unresolved &value) {
-    ::service::opcua_server::pb::Unresolved pb;
-    const auto visit_err = std::visit(
-        [&pb](const auto &v) -> x::errors::Error {
-            using V = std::decay_t<decltype(v)>;
-            auto [inner, err] = v.to_proto();
-            if (err) return err;
-            if constexpr (std::is_same_v<V, ReadUnresolved>)
-                *pb.mutable_read() = inner;
-            else if constexpr (std::is_same_v<V, WriteUnresolved>)
-                *pb.mutable_write() = inner;
-            return x::errors::NIL;
-        },
-        value
-    );
-    return {pb, visit_err};
-}
-
-inline std::pair<Unresolved, x::errors::Error>
-unresolved_from_proto(const ::service::opcua_server::pb::Unresolved &pb) {
-    switch (pb.variant_case()) {
-        case ::service::opcua_server::pb::Unresolved::kRead: {
-            auto [v, err] = ReadUnresolved::from_proto(pb.read());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        case ::service::opcua_server::pb::Unresolved::kWrite: {
-            auto [v, err] = WriteUnresolved::from_proto(pb.write());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        default:
-            return {
-                {},
-                x::errors::Error(x::errors::DECODE, "Unresolved: no variant set")
             };
     }
 }

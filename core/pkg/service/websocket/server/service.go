@@ -50,8 +50,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
 		References: s.indexes.references(),
-		// A channel delete rewrites the server outside any server write, so the service
-		// sends it as a create.
+		// The delete of a folder rewrites the server outside any server write, so the
+		// service sends it as a create.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, srv *Server) error {
 			s.state.Dispatcher().
 				Attach(tx, srv.Key, NewCreateAction(CreatePayload{Server: *srv}))
@@ -85,8 +85,14 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		statuses:   s.cfg.Status,
 		table:      s.table,
 		named:      s.indexes.named(s.table),
+		handled:    s.indexes.handled(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// FillHandles gives each stored server with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.indexes.handled(s.table).Fill(ctx, tx, nil)
 }
 
 // Idempotency returns the idempotency index of WebSocket servers.

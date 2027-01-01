@@ -53,9 +53,7 @@ var _ = Describe(
 				Name:     channeltestutil.UniqueChannelName(),
 				DataType: dt,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channels, &ch)
 			return ch
 		}
 		seconds := func(first, last int) []telem.TimeStamp {

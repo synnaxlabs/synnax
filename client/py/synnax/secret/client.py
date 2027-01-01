@@ -179,7 +179,7 @@ class Client:
 
         :param key: The key of the secret to rename.
         :param name: The new name for the secret.
-        :raises PathError: If the name is empty.
+        :raises PathError: If the name is empty or has whitespace at an end.
         :raises NotFoundError: If no secret has the given key.
         :raises AccessDenied: If the caller cannot update the secret.
         """
@@ -256,6 +256,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -271,6 +272,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -286,6 +288,23 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        include_uses: bool = ...,
+        one: bool = ...,
+    ) -> Secret: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -302,6 +321,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -335,9 +355,10 @@ class Client:
 
         Each filter field takes a value, a list of values, or an operator, and a secret
         must match every field. A plain ``key``, by position or by keyword, or a plain
-        ``name`` returns one secret.
+        ``handle`` or ``name`` returns one secret.
 
         :param key: Keeps secrets with this key.
+        :param handle: Keeps secrets with this handle.
         :param name: Keeps secrets with this name.
         :param and_: Keeps secrets that match every filter in the list.
         :param or_: Keeps secrets that match any filter in the list.
@@ -353,8 +374,9 @@ class Client:
             the resources that use it and that the caller can read. Secrets come back
             with no uses when false.
         :param one: Returns one secret for any filter.
-        :returns: One secret for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of secrets. The list leaves out keys that no secret has.
+        :returns: One secret for a plain ``key``, ``handle``, or ``name`` or when
+            ``one`` is set, otherwise a list of secrets. The list leaves out keys that
+            no secret has.
         :raises NotFoundError: If one secret is wanted and none matches.
         :raises MultipleFoundError: If one secret is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one secret is wanted

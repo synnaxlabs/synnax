@@ -21,6 +21,7 @@ import {
 import { group } from "@/group";
 import { node } from "@/node";
 import { project } from "@/project";
+import { resource } from "@/resource";
 
 /**
  * Lines checks the typed lines of a Where against a record. A null entry marks a line
@@ -39,6 +40,8 @@ export type Lines = filter.Lines<
   | "calculated"
   | "used"
   | "projects"
+  | "devices"
+  | "global"
 >;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
@@ -106,6 +109,16 @@ const inputsShape = {
   used: filter.boolInputZ.exactOptional(),
   /** projects matches the channels in any of the given projects. */
   projects: filter.listInputZ(project.keyZ).exactOptional(),
+  /**
+   * devices matches the channels that tasks read or write on any of the given devices.
+   * Tasks the caller cannot retrieve count. A device the caller cannot retrieve matches
+   * no channel.
+   */
+  devices: filter.listInputZ(resource.idZ).exactOptional(),
+  /**
+   * global matches the channels in no project, or the channels in a project when false.
+   */
+  global: z.boolean().exactOptional(),
 };
 type InputsShape = typeof inputsShape;
 interface Inputs extends InputsShape {}
@@ -125,38 +138,43 @@ const whereInputZ: z.ZodType<Where, WhereInput> = /* @__PURE__ */ filter.whereIn
 
 type TreeInputShape = ReturnType<typeof filter.treeInputShape<Where, WhereInput>>;
 
+/** RetrieveInputZ is the schema that {@link retrieveInputZ} returns. */
+export interface RetrieveInputZ<O extends z.core.$ZodShape> extends filter.FieldsInputZ<
+  TreeInputShape & Inputs & O,
+  keyof (TreeInputShape & Inputs)
+> {}
+
 /**
  * retrieveInputZ reads the fields of a WhereInput and the given options, side by side,
  * into a request whose where holds the fields. A field set to undefined throws, since
  * dropping it would select every record.
  */
-export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
-  z
-    .strictObject<TreeInputShape & Inputs & O>({
-      ...filter.treeInputShape(whereInputZ),
-      ...inputs,
-      ...options,
-    })
-    .transform((input) =>
-      filter.split(input, [
-        "and",
-        "or",
-        "not",
-        "key",
-        "name",
-        "leaseholder",
-        "dataType",
-        "builtin",
-        "virtual",
-        "path",
-        "groups",
-        "within",
-        "grouped",
-        "calculated",
-        "used",
-        "projects",
-      ]),
-    );
+export const retrieveInputZ = <O extends z.core.$ZodShape>(
+  options: O,
+): RetrieveInputZ<O> =>
+  filter.fieldsInputZ(
+    { ...filter.treeInputShape(whereInputZ), ...inputs, ...options },
+    [
+      "and",
+      "or",
+      "not",
+      "key",
+      "name",
+      "leaseholder",
+      "dataType",
+      "builtin",
+      "virtual",
+      "path",
+      "groups",
+      "within",
+      "grouped",
+      "calculated",
+      "used",
+      "projects",
+      "devices",
+      "global",
+    ],
+  );
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
 export const LIST_FIELDS: readonly string[] = [

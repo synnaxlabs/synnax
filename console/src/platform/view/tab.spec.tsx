@@ -14,11 +14,15 @@ import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { assert, describe, expect, it, onTestFinished } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { Panel } from "@/platform/panel";
 import { View } from "@/platform/view";
-import { createTabWrapper, type TabWrapper } from "@/platform/view/testutil";
+import {
+  createTabWrapper,
+  createTestView,
+  type TabWrapper,
+} from "@/platform/view/testutil";
 import { Session } from "@/session";
 import { awaitTextEditing, commitTextEdit, renderSuspended } from "@/testutil";
 
@@ -45,11 +49,8 @@ const TAB = View.createTab({
   },
 });
 
-const createView = async (type: view.Type = "range"): Promise<view.View> => {
-  const created = await client.views.create({ name: uniqueName("view"), type });
-  onTestFinished(async () => await client.views.delete(created.key));
-  return created;
-};
+const createView = async (type: view.Type = "range"): Promise<view.View> =>
+  await createTestView(client, { name: uniqueName("view"), type });
 
 /** @returns a tab that shows the saved view. */
 const showing = (saved: view.View): panel.NewTab => ({
@@ -73,11 +74,16 @@ describe("View.createTab", () => {
     expect(await screen.findByText("status explorer")).toBeTruthy();
   });
 
-  it("names the tab after the type and the name of its view", async () => {
+  it("names the tab after its view alone", async () => {
     const saved = await createView("status");
-    await renderShowing(saved, <TAB.Name />);
-    expect(await screen.findByText(saved.name)).toBeTruthy();
-    expect(screen.getByText("Statuses ›")).toBeTruthy();
+    await renderShowing(
+      saved,
+      <div data-testid="name">
+        <TAB.Name />
+      </div>,
+    );
+    await screen.findByText(saved.name);
+    expect(screen.getByTestId("name").textContent).toBe(saved.name);
   });
 
   it("follows a rename of its view", async () => {

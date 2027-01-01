@@ -45,6 +45,19 @@
       "package": "github.com/synnaxlabs/x/analyzers/configmarker",
       "name": "Analyzer",
       "caller": "golangci-lint custom build (.custom-gcl.yaml)"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/pb",
+      "name": "Enum",
+      "caller": "translators that Oracle writes for a map with enum keys (oracle/plugin/go/pb)"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/validate",
+      "receiver": "Validator",
+      "name": "MaxBytes",
+      "caller": "validators that Oracle writes for a max_bytes rule (oracle/plugin/go/types)"
     }
   ]
 }

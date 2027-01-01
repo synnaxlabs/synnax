@@ -36,9 +36,13 @@ describe("config", () => {
       "& > :not(:last-of-type)",
       "& > :is(th, td):nth-last-child(2)",
       "& > .b, :nth-last-child(2)",
+      "& > * + *",
+      "& > * + *:not(.b)",
+      "& > * + *, .b",
     ])("should reject %s", async (selector) => {
       expect(await lint(selector)).toEqual([
-        `Name an element or a class before this pseudo-class, not :is() (${RULE})`,
+        "Name an element or a class before this pseudo-class, not :is(), and write " +
+          `* + * as :where(:not(:first-child)) (${RULE})`,
       ]);
     });
 
@@ -49,6 +53,8 @@ describe("config", () => {
       "& > :last-child",
       "& > :only-child",
       "& > :nth-child(2)",
+      "& > :where(:not(:first-child))",
+      "& > .b + *",
     ])("should accept %s", async (selector) => {
       expect(await lint(selector)).toEqual([]);
     });

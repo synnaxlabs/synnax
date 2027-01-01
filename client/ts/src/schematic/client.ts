@@ -119,7 +119,7 @@ export class Client extends actions.Retriever<
         dispatchReqZ,
         dispatchResZ,
       ),
-      encode,
+      encode: actions.createEncodeAll(reduceAll, encode),
       kindOf,
       compact,
       createOf,
@@ -193,27 +193,24 @@ export class Client extends actions.Retriever<
     const optimistic = array
       .toArray(schematics)
       .map((s) => zod.parse(schematicZ, s, { label: "schematic" }));
-    const res = await query.optimistic({
-      rollbacks: [this.store.set(optimistic)],
-      onOptimistic: () => opts.onOptimistic?.(optimistic),
-      commit: async () =>
-        await this.dispatcher.create(
-          optimistic.map(({ key }) => key),
-          async (dispatchKey) =>
-            await this.cfg.unary.send(
-              "/schematic/create",
-              {
-                dispatchKey,
-                schematics: optimistic,
-                renameIfTaken: opts.renameIfTaken,
-              },
-              createReqZ,
-              createResZ,
-            ),
-        ),
-    });
-    this.store.set(res.schematics);
-    return isMany ? res.schematics : res.schematics[0];
+    const created = await this.dispatcher.createDocs(
+      optimistic,
+      opts,
+      async (dispatchKey) =>
+        (
+          await this.cfg.unary.send(
+            "/schematic/create",
+            {
+              dispatchKey,
+              schematics: optimistic,
+              renameIfTaken: opts.renameIfTaken,
+            },
+            createReqZ,
+            createResZ,
+          )
+        ).schematics,
+    );
+    return isMany ? created : created[0];
   }
 
   async rename(key: Key, name: string): Promise<void> {

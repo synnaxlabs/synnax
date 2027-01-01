@@ -11,6 +11,7 @@ import { DataType } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
+import { ValidationError } from "@/index";
 
 describe("nameZ", () => {
   describe("valid names", () => {
@@ -130,6 +131,12 @@ describe("lookups", () => {
   it("should read a payload as its key", () => {
     expect(channel.lookups([{ key: 7 } as channel.Payload])).toEqual([7]);
   });
+
+  it("should refuse a channel that was not created", () => {
+    const ch = new channel.Channel({ name: "pressure", dataType: DataType.FLOAT32 });
+    expect(() => channel.lookups(ch)).toThrow(ValidationError);
+    expect(() => channel.lookups(ch)).toThrow('channel "pressure" has no key');
+  });
 });
 
 describe("paramsZ", () => {
@@ -148,6 +155,13 @@ describe("paramsZ", () => {
       dataType: DataType.FLOAT32,
     });
     expect(channel.paramsZ.parse(["time", payload, 12])).toEqual(["time", 7, 12]);
+  });
+
+  it("should refuse a payload with no key", () => {
+    const payload = { name: "pressure", dataType: DataType.FLOAT32 };
+    expect(() => channel.paramsZ.parse(["time", payload])).toThrow(
+      'channel "pressure" has no key',
+    );
   });
 });
 

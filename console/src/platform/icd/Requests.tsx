@@ -16,6 +16,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Status } from "@synnaxlabs/lyra/status";
 import { ICD } from "@synnaxlabs/pluto";
 import { deep, type payload } from "@synnaxlabs/x";
 import type { ReactElement, RefObject } from "react";
@@ -163,7 +164,7 @@ const RequestRow = ({
   return (
     <>
       <Input.Item label={label} padHelpText={false}>
-        <Flex.Box x align="center">
+        <Flex.Box x align="start">
           <Select.Simple<icd.MessageKey>
             resourceName="message"
             value={value?.message}
@@ -183,12 +184,19 @@ const RequestRow = ({
             ))}
           </Select.Simple>
           {message != null && (
-            <OpenInEditor icdKey={icdKey} message={message.key} iconOnly />
+            <OpenInEditor
+              icdKey={icdKey}
+              message={message.key}
+              iconOnly
+              className={CSS.BE("request", "button")}
+            />
           )}
           {(message == null || typed != null) && (
             <FormattedInput<icd.Payload>
               label={`${label} bytes`}
+              className={CSS.BE("request", "bytes")}
               showLabel={false}
+              padHelpText={false}
               value={message?.payload}
               onChange={handleType}
               placeholder="None"
@@ -205,6 +213,7 @@ const RequestRow = ({
             <Button.Button
               variant="text"
               size="small"
+              className={CSS.BE("request", "button")}
               tooltip={`Remove ${label.toLowerCase()}`}
               aria-label={`Remove ${label.toLowerCase()}`}
               onClick={() => set(undefined)}
@@ -221,6 +230,31 @@ const RequestRow = ({
         <RepliesField message={message.key} ctx={form} />
       )}
     </>
+  );
+};
+
+interface RateProps {
+  path: deep.Path<bus.ReadEntry>["requests"][string]["rate"];
+  label: string;
+}
+
+const Rate = ({ path, label }: RateProps): ReactElement => {
+  const { status } = Form.useFieldState(path);
+  return (
+    <div className={CSS.BE("request", "rate")}>
+      <Form.NumericField
+        path={path}
+        label="Rate"
+        showLabel={false}
+        padHelpText={false}
+        inputProps={{
+          endContent: "Hz",
+          "aria-label": label,
+          className: CSS.BE("request", "rate-input"),
+          status: Status.removeVariants(status.variant, "success"),
+        }}
+      />
+    </div>
   );
 };
 
@@ -277,21 +311,7 @@ export const Requests = ({
               if (write == null) list.remove(key);
               else ctx.set(path.requests[key].message, write);
             }}
-            rate={
-              <div className={CSS.BE("request", "rate")}>
-                <Form.NumericField
-                  path={path.requests[key].rate}
-                  label="Rate"
-                  showLabel={false}
-                  showHelpText={false}
-                  inputProps={{
-                    endContent: "Hz",
-                    "aria-label": `${label} rate`,
-                    className: CSS.BE("request", "rate-input"),
-                  }}
-                />
-              </div>
-            }
+            rate={<Rate path={path.requests[key].rate} label={`${label} rate`} />}
           />
         );
       })}

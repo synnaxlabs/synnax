@@ -89,7 +89,7 @@ describe("Embedded.Guard", () => {
     mockSupervisor(() => live);
     const { store } = await renderGuard();
     await waitFor(() =>
-      expect(Session.Core.selectSelectedKey(store.getState())).toBe(
+      expect(Session.Core.selectSelected(store.getState())?.key).toBe(
         Session.Core.EMBEDDED_KEY,
       ),
     );

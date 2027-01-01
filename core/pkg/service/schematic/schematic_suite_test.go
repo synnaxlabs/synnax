@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -45,6 +46,7 @@ var (
 	enumSvc    *enumeration.Service
 	groupSvc   *group.Service
 	colorSvc   *color.Service
+	textSvc    *text.Service
 	proj       project.Project
 	projectSvc *project.Service
 	svc        *schematic.Service
@@ -70,6 +72,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:    db,
 		Group: groupSvc,
 	}))
+	textSvc = MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 	imexSvc = imex.NewService()
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: db,
@@ -79,6 +82,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Group:       groupSvc,
 		ImEx:        imexSvc,
 		Enumeration: enumSvc,
+		Units:       channelSvc,
 	}))
 })
 

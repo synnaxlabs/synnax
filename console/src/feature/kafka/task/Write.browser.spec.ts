@@ -12,6 +12,7 @@ import {
   createTestClient,
   createTestClientWithRole,
   holdChanges,
+  newStoredChannel,
   trackRequests,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
@@ -671,6 +672,62 @@ describe("Kafka Write form", () => {
     );
   });
 
+  it("should keep the command channels of the same pointers under another message format", async () => {
+    const [speed, spare, mode] = [
+      createField("speed", "integer"),
+      icd.jsonFieldZ.parse({
+        name: "spare",
+        pointer: "/spare",
+        type: "float",
+        default: 0,
+      }),
+      createField("mode", "string"),
+    ];
+    const [speedChannel, spareChannel] = await Promise.all([
+      newStoredChannel(client),
+      newStoredChannel(client),
+    ]);
+    const { message, target } = await createTarget([speed, spare, mode]);
+    const next = [
+      createField("speed", "integer"),
+      createField("spare", "float"),
+      createField("mode", "string"),
+    ];
+    const other = await createTarget(next);
+    const { draft } = await renderWrite([
+      {
+        ...target,
+        message: icd.writeMessageZ.parse({
+          message: message.key,
+          bindings: [
+            { type: "channel", field: speed.key, channel: speedChannel.key },
+            { type: "value", field: mode.key, value: { type: "string", value: "on" } },
+          ],
+          disabledBindings: [
+            { type: "channel", field: spare.key, channel: spareChannel.key },
+          ],
+        }),
+      },
+    ]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*No key/ }));
+    await pickMessageFormat(message.name, other.message.name, other.ic.name);
+    await waitFor(async () =>
+      expect(await retrieveTargets(draft.key)).toMatchObject([
+        {
+          icd: other.ic.key,
+          message: {
+            message: other.message.key,
+            bindings: [
+              { type: "channel", field: next[0].key, channel: speedChannel.key },
+              { type: "channel", field: next[1].key, channel: spareChannel.key },
+              { type: "channel", field: next[2].key, channel: 0 },
+            ],
+          },
+        },
+      ]),
+    );
+  });
+
   it("should show the shapes of the records again after the message format is cleared", async () => {
     const { ic, message } = await createTarget([createField("speed", "float")]);
     const { dev } = await renderWrite();
@@ -760,16 +817,16 @@ describe("Kafka Write form", () => {
     const name = `${channel.escapeInvalidName(dev.name)}_plant_pumps_pump_1_speed_cmd`;
     const [first, second] = await screen.findAllByRole("treeitem", { name: /^speed/ });
     fireEvent.click(second);
-    expect(await screen.findByDisplayValue(`${name}_2`)).toBeTruthy();
+    expect(await screen.findByPlaceholderText(`${name}_2`)).toBeTruthy();
     fireEvent.click(first);
-    expect(await screen.findByDisplayValue(name)).toBeTruthy();
+    expect(await screen.findByPlaceholderText(name)).toBeTruthy();
   });
 
   it.each([
     ["topic", "plant.pumps", "plant.valves"],
     ["record key", "pump-1", "pump-2"],
   ])(
-    "should give a deployed target new command channels when its %s changes",
+    "should keep the command channels of a deployed target when its %s changes",
     async (_, from, to) => {
       const speed = createField("speed", "float");
       const { target } = await createTarget([speed], { recordKey: "pump-1" });
@@ -788,8 +845,7 @@ describe("Kafka Write form", () => {
         target: { value: to },
       });
       const [next] = boundChannels((await deployWrite(container, first.draft.key))[0]);
-      expect(next).not.toBe(0);
-      expect(next).not.toBe(stored);
+      expect(next).toBe(stored);
     },
   );
 
@@ -804,9 +860,9 @@ describe("Kafka Write form", () => {
     const prefix = `${channel.escapeInvalidName(dev.name)}_plant_pumps_pump_1`;
     const [, second] = await screen.findAllByRole("treeitem", { name: /^speed/ });
     fireEvent.click(second);
-    await screen.findByDisplayValue(`${prefix}_speed_cmd_2`);
+    await screen.findByPlaceholderText(`${prefix}_speed_cmd_2`);
     fireEvent.change(screen.getByDisplayValue("speed"), { target: { value: "rate" } });
-    expect(await screen.findByDisplayValue(`${prefix}_rate_cmd_2`)).toBeTruthy();
+    expect(await screen.findByPlaceholderText(`${prefix}_rate_cmd_2`)).toBeTruthy();
   });
 
   it("should name the topic in the details header when a topic is selected", async () => {
@@ -829,7 +885,7 @@ describe("Kafka Write form", () => {
     const { dev } = await renderWrite([target]);
     fireEvent.click(await screen.findByRole("treeitem", { name: /^speed/ }));
     const name = `${channel.escapeInvalidName(dev.name)}_plant_pumps_pump_1_speed_cmd`;
-    expect(await screen.findByDisplayValue(name)).toBeTruthy();
+    expect(await screen.findByPlaceholderText(name)).toBeTruthy();
   });
 
   it("should duplicate a target with its message and bindings, but no command channels", async () => {
@@ -844,7 +900,7 @@ describe("Kafka Write form", () => {
       ...target,
       message: {
         ...target.message,
-        bindings: [{ type: "channel", field, channel: cmd.key }],
+        bindings: [{ type: "channel", field, channel: cmd.key, name: "" }],
       },
     };
     const { draft } = await renderWrite([bound]);
@@ -929,8 +985,8 @@ describe("Kafka Write form", () => {
       ]);
       expect(added.message.message).toBe(message.key);
       expect(added.message.bindings).toEqual([
-        { type: "channel", field: speed.key, channel: 0 },
-        { type: "channel", field: fields[1].key, channel: 0 },
+        { type: "channel", field: speed.key, channel: 0, name: "" },
+        { type: "channel", field: fields[1].key, channel: 0, name: "" },
       ]);
       expect(first.message.bindings).toEqual(target.message.bindings);
     });
@@ -959,7 +1015,7 @@ describe("Kafka Write form", () => {
       expect(dialog.getByText("Sends the write time")).toBeTruthy();
       const [first, added] = await pickAndAdd(dialog, draft.key, 2);
       expect(added.message.bindings).toEqual([
-        { type: "channel", field: speed.key, channel: 0 },
+        { type: "channel", field: speed.key, channel: 0, name: "" },
       ]);
       expect(first.message.bindings).toEqual(target.message.bindings);
       await waitFor(async () => {
@@ -997,8 +1053,8 @@ describe("Kafka Write form", () => {
       expect(dialog.queryByText("Sends the write time")).toBeNull();
       const [, added] = await pickAndAdd(dialog, draft.key, 2);
       expect(added.message.bindings).toEqual([
-        { type: "channel", field: speed.key, channel: 0 },
-        { type: "channel", field: time.key, channel: 0 },
+        { type: "channel", field: speed.key, channel: 0, name: "" },
+        { type: "channel", field: time.key, channel: 0, name: "" },
       ]);
       const [saved] = await client.icds.retrieve([ic.key]);
       expect(ICD.jsonFields(saved.messages[0])[1].default).toBeUndefined();
@@ -1017,7 +1073,7 @@ describe("Kafka Write form", () => {
       expect(dialog.queryByText(/^Adds to /)).toBeNull();
     });
 
-    it("should keep the add on for a held message that fits, and turn it off for New message, when the user cannot update its ICD", async () => {
+    it("should keep the add on for a held message that fits, and turn it off for Create message, when the user cannot update its ICD", async () => {
       const { ic, target } = await createTarget([createField("speed", "float")]);
       const { dev } = await renderWrite([target], {
         as: await createICDReaderClient(client),
@@ -1030,7 +1086,7 @@ describe("Kafka Write form", () => {
       const add = () => dialog.getByRole("button", { name: "Add 1 target" });
       expect(add().getAttribute("aria-disabled")).toBeNull();
       fireEvent.click(getMessageSelect());
-      fireEvent.click(await screen.findByRole("option", { name: "New message" }));
+      fireEvent.click(await screen.findByRole("option", { name: "Create message" }));
       await waitFor(() => expect(add().getAttribute("aria-disabled")).toBe("true"));
       fireEvent.pointerOver(add(), { pointerType: "mouse" });
       expect((await screen.findByRole("tooltip")).textContent).toBe(
@@ -1063,7 +1119,7 @@ describe("Kafka Write form", () => {
       expect(saved.messages.map(({ key }) => key)).toEqual([message.key]);
     });
 
-    it("should make a new message for a topic when the user picks New message", async () => {
+    it("should make a new message for a topic when the user picks Create message", async () => {
       const { ic, message, target } = await createTarget([
         createField("speed", "float"),
       ]);
@@ -1073,7 +1129,7 @@ describe("Kafka Write form", () => {
         createShape(["pump-1"], 2, "/speed"),
       ]);
       fireEvent.click(getMessageSelect());
-      fireEvent.click(await screen.findByRole("option", { name: "New message" }));
+      fireEvent.click(await screen.findByRole("option", { name: "Create message" }));
       await waitFor(() => expect(getMessageSelect().textContent).toBe("New message"));
       const [, added] = await pickAndAdd(dialog, draft.key, 2);
       expect(added.icd).toBe(ic.key);

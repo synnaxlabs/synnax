@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type ReactElement, useState } from "react";
+import { type ReactElement, Suspense, use, useState } from "react";
 import { describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -24,12 +24,23 @@ const Counter = (): ReactElement => {
 const Modal = ({ children }: { children?: ReactElement }): ReactElement => (
   <Dialog.Frame variant="modal">
     <Dialog.Trigger>Open</Dialog.Trigger>
-    <Dialog.Dialog>
-      <p>Modal</p>
-      {children}
-    </Dialog.Dialog>
+    <Suspense>
+      <Dialog.Dialog>
+        <p>Modal</p>
+        {children}
+      </Dialog.Dialog>
+    </Suspense>
   </Dialog.Frame>
 );
+
+const NEVER = new Promise<never>(() => {});
+
+/** A button that suspends the modal around it. */
+const Waiting = (): ReactElement => {
+  const [waits, setWaits] = useState(false);
+  if (waits) use(NEVER);
+  return <button onClick={() => setWaits(true)}>Wait</button>;
+};
 
 const renderAbove = async (modal: ReactElement): Promise<HTMLElement> => {
   const host = document.createElement("div");
@@ -70,6 +81,26 @@ describe("Portal.Above", () => {
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByText("Modal")).not.toBeInTheDocument();
     expect(host.contains(page.getByText("count:1").element())).toBe(true);
+  });
+
+  it("should stay last in its element while a modal holds its content", async () => {
+    const host = await renderAbove(<Modal />);
+    const added = host.appendChild(document.createElement("p"));
+    await userEvent.click(page.getByRole("button", { name: "Open" }));
+    expect(host.contains(counter())).toBe(false);
+    expect(host.lastElementChild).not.toBe(added);
+  });
+
+  it("should go back to its element while the modal suspends", async () => {
+    const host = await renderAbove(
+      <Modal>
+        <Waiting />
+      </Modal>,
+    );
+    await userEvent.click(page.getByRole("button", { name: "Open" }));
+    expect(host.contains(counter())).toBe(false);
+    await userEvent.click(page.getByRole("button", { name: "Wait" }));
+    await expect.poll(() => host.contains(counter())).toBe(true);
   });
 
   it("should move into a modal opened from another modal", async () => {

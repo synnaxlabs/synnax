@@ -64,13 +64,17 @@ BaseReadChannel struct {
         @key
     }
     name     string = "" {
-        @doc value "is the human-readable channel name."
+        @doc value """
+            is the path of the channel that a deploy creates, such as
+            engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
+            in a dot, gives the channel its default name.
+        """
     }
     disabled bool = false {
         @doc value "is true when the channel is excluded from acquisition."
     }
     channel  channel.Key = 0 {
-        @doc value "is the Synnax channel that raw samples are written to."
+        @doc value "is the Synnax channel that samples are written to."
     }
     port     string = "" {
         @doc value "is the physical port the channel reads from (e.g. 'AIN0', 'DIO4')."
@@ -165,10 +169,18 @@ BaseWriteChannel struct {
         @doc value "is the Synnax channel the output state is written to."
     }
     cmd_channel_name   string = "" {
-        @doc value "is the human-readable name of the command channel."
+        @doc value """
+            is the path of the command channel that a deploy creates, such as
+            engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that
+            ends in a dot, gives the channel its default name.
+        """
     }
     state_channel_name string = "" {
-        @doc value "is the human-readable name of the state channel."
+        @doc value """
+            is the path of the state channel that a deploy creates, such as
+            engine.fuel.valve_state: its folders, then its name. Empty, or a path that
+            ends in a dot, gives the channel its default name.
+        """
     }
     port               string = "" {
         @doc value "is the physical port the channel writes to (e.g. 'DAC0', 'DIO4')."

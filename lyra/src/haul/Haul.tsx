@@ -255,7 +255,7 @@ export const Provider = memo(
     const resolve = (key: string, landed: boolean) => {
       if (resolvedKey.current === key) return;
       resolvedKey.current = key;
-      watchers.current.forEach((watcher) => watcher(landed));
+      for (const watcher of watchers.current) watcher(landed);
     };
 
     const start: ContextValue["start"] = (source, items, onSuccessfulDrop) => {
@@ -420,10 +420,12 @@ const dimSources = (pressed: Element): void => {
     tree != null && pressed.getAttribute("aria-selected") === "true"
       ? [...tree.querySelectorAll('[role="treeitem"][aria-selected="true"]')]
       : [pressed];
-  sources.forEach((el) => el.setAttribute(SOURCE_ATTRIBUTE, ""));
+  for (const el of sources) el.setAttribute(SOURCE_ATTRIBUTE, "");
   pressed.addEventListener(
     "dragend",
-    () => sources.forEach((el) => el.removeAttribute(SOURCE_ATTRIBUTE)),
+    () => {
+      for (const el of sources) el.removeAttribute(SOURCE_ATTRIBUTE);
+    },
     { once: true },
   );
 };

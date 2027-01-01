@@ -16,6 +16,8 @@ import "github.com/synnaxlabs/x/patch"
 // Patch applies the path action at c, which is not done, to the value.
 func (d *Device) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "handle":
+		return patch.Value(&d.Handle, c.Next())
 	case "rack":
 		return patch.Value(&d.Rack, c.Next())
 	case "name":
@@ -28,136 +30,10 @@ func (d *Device) Patch(c patch.Cursor) error {
 		return patch.Value(&d.Identifier, c.Next())
 	case "model":
 		return patch.Value(&d.Model, c.Next())
-	case "ports":
-		if c = c.Next(); c.Done() {
-			return patch.Value(&d.Ports, c)
-		}
-		return d.Ports.Patch(c)
 	case "group":
 		return patch.OptionalValue(&d.Group, c.Next())
 	case "project":
 		return patch.OptionalValue(&d.Project, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (p *Ports) Patch(c patch.Cursor) error {
-	switch v := p.Variant.(type) {
-	case T4Ports:
-		c, ok := c.Guard("model", "t4")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "model" {
-			return patch.Discriminator(p, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		p.Variant = v
-		return nil
-	case T7Ports:
-		c, ok := c.Guard("model", "t7")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "model" {
-			return patch.Discriminator(p, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		p.Variant = v
-		return nil
-	case T8Ports:
-		c, ok := c.Guard("model", "t8")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "model" {
-			return patch.Discriminator(p, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		p.Variant = v
-		return nil
-	default:
-		return patch.Absent(p, c, "model")
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (tp *T4Ports) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "analog_input":
-		return patch.Defaulted(&tp.AnalogInput, c.Next(), func(def *T4Ports) {
-			tp.AnalogInput = def.AnalogInput
-		})
-	case "analog_output":
-		return patch.Defaulted(&tp.AnalogOutput, c.Next(), func(def *T4Ports) {
-			tp.AnalogOutput = def.AnalogOutput
-		})
-	case "digital_input":
-		return patch.Defaulted(&tp.DigitalInput, c.Next(), func(def *T4Ports) {
-			tp.DigitalInput = def.DigitalInput
-		})
-	case "digital_output":
-		return patch.Defaulted(&tp.DigitalOutput, c.Next(), func(def *T4Ports) {
-			tp.DigitalOutput = def.DigitalOutput
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (tp *T7Ports) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "mux80_attached":
-		return patch.Value(&tp.Mux80Attached, c.Next())
-	case "analog_input":
-		return patch.Defaulted(&tp.AnalogInput, c.Next(), func(def *T7Ports) {
-			tp.AnalogInput = def.AnalogInput
-		})
-	case "analog_output":
-		return patch.Defaulted(&tp.AnalogOutput, c.Next(), func(def *T7Ports) {
-			tp.AnalogOutput = def.AnalogOutput
-		})
-	case "digital_input":
-		return patch.Defaulted(&tp.DigitalInput, c.Next(), func(def *T7Ports) {
-			tp.DigitalInput = def.DigitalInput
-		})
-	case "digital_output":
-		return patch.Defaulted(&tp.DigitalOutput, c.Next(), func(def *T7Ports) {
-			tp.DigitalOutput = def.DigitalOutput
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (tp *T8Ports) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "analog_input":
-		return patch.Defaulted(&tp.AnalogInput, c.Next(), func(def *T8Ports) {
-			tp.AnalogInput = def.AnalogInput
-		})
-	case "analog_output":
-		return patch.Defaulted(&tp.AnalogOutput, c.Next(), func(def *T8Ports) {
-			tp.AnalogOutput = def.AnalogOutput
-		})
-	case "digital_input":
-		return patch.Defaulted(&tp.DigitalInput, c.Next(), func(def *T8Ports) {
-			tp.DigitalInput = def.DigitalInput
-		})
-	case "digital_output":
-		return patch.Defaulted(&tp.DigitalOutput, c.Next(), func(def *T8Ports) {
-			tp.DigitalOutput = def.DigitalOutput
-		})
 	default:
 		return c.UnknownField()
 	}

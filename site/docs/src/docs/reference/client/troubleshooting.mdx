@@ -10,7 +10,7 @@ import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Problem } from "@/components/problem";
 import { Releases } from "@/components/releases";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Find the error or the symptom that you see, then follow the fix.
@@ -533,15 +533,62 @@ session ended: invalid token: auth error
 <Problem.Body>
 <Problem.Cause>
 
-The session of an open streamer, writer, or iterator ended. Someone reset or deleted the
-API key, or the session timed out.
+The session of an open streamer, writer, or iterator ended. Someone ended the session,
+changed the password, or reset or deleted the API key, or the session timed out.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Open the streamer, writer, or iterator again. The client logs in again by itself. When
+Open the streamer, writer, or iterator again. The client logs in again by itself after a
+timeout, and always when it uses a valid API key. If the new request fails, see
+[Session revoked](#session-revoked) or [Password changed](#password-changed). When
 someone reset the key, give the client the new key. For Synnax Desktop, see
 [Connect to Synnax Desktop](/reference/client/connect#connect-to-synnax-desktop).
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Session revoked
+
+```
+session revoked: invalid token: auth error
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+Someone ended the session of a client that logged in with a username and password. The
+client does not log in again by itself, so each request fails.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Create a new client. For a script that must keep its access, use an API key. A client
+with an API key logs in again until someone deletes the key. See
+[Connect with an API key](/reference/client/connect#connect-with-an-api-key).
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Password changed
+
+```
+password changed: invalid token: auth error
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+The password that the client logged in with changed, so its session ended.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Create a new client with the new password.
 
 </Problem.Fix>
 </Problem.Body>
@@ -551,7 +598,7 @@ someone reset the key, give the client the new key. For Synnax Desktop, see
 ## Access denied
 
 ```
-user:7f3c3e2a-0d4e-4b8e-9a1e-2c6f5b9d8e10 cannot delete channel:1048577: access denied: auth error
+subject user:7f3c3e2a-0d4e-4b8e-9a1e-2c6f5b9d8e10 cannot delete channel:1048577: access denied: auth error
 ```
 
 <Problem.Body>
@@ -705,7 +752,7 @@ session with no keychain, set `SYNNAX_CLIENT_HOST` and `SYNNAX_CLIENT_API_KEY` i
   <Fragment slot="python">
 
 ```
-NotFoundError: tank_pressure does not exist
+NotFoundError: channel tank_pressure does not exist
 ```
 
 ```
@@ -721,7 +768,7 @@ NotFoundError: Found no channel where key = 1234
   <Fragment slot="typescript">
 
 ```
-tank_pressure does not exist
+channel tank_pressure does not exist
 ```
 
 ```
@@ -800,7 +847,7 @@ Give `time` and each channel the same number of samples. See
 ## Has no time in the write
 
 ```
-channel "temperature": has no time in the write. Add "time", or open the writer with arrival_timed
+channel "temperature": has no time in the write. Add "time", or open the writer with arrival_timed.
 ```
 
 <Problem.Body>
@@ -857,18 +904,15 @@ The client keeps in memory the data that your code has not read, and closes the 
 when that data passes 256 MB.
 
 - In TypeScript, a streamer got frames faster than your code read them.
-- In Python, one chunk of an iterator or one `read_latest` call was larger than 256 MB.
-  At the default `chunk_size`, this takes more than about 335 channels with 8-byte
-  samples.
+- In Python, one `next` or `prev` call with a span of time read more than 256 MB.
 
 </Problem.Cause>
 <Problem.Fix>
 
 - For a streamer, read frames faster, or send fewer of them. See
   [Slow the stream](/reference/client/stream-data#slow-the-stream).
-- For a Python iterator, set a smaller
-  [`chunk_size`](/reference/client/read-data#python-chunk-size).
-- For `read_latest`, set a smaller `n`, or read fewer channels in each call.
+- For a Python iterator, use a shorter span, or loop over the iterator, which reads
+  smaller chunks.
 
 </Problem.Fix>
 </Problem.Body>

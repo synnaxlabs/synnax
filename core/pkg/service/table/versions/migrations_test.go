@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v2"
+	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -78,11 +79,15 @@ var _ = Describe("Migrations", func() {
 			Expect(gorp.BindValue(gorp.NewRetrieve[versions.Key, *versions.Table]().
 				Where(gorp.MatchKeys[versions.Key, *versions.Table](stored.Key)),
 				&got).Exec(ctx, db)).To(Succeed())
-			text := func(key, value string) versions.Cell {
+			style := text.Ref{Variant: text.FixedRef{Size: 14, Weight: 400}}
+			cell := func(key, value string) versions.Cell {
 				c := versions.Cell{
 					Key: key,
 					Config: versions.CellConfig{
-						Variant: versions.TextCellConfig{Value: value},
+						Variant: versions.TextCellConfig{
+							Value:     value,
+							TextStyle: style,
+						},
 					},
 				}
 				c.Config = defaults.Fill(c.Config)
@@ -92,12 +97,12 @@ var _ = Describe("Migrations", func() {
 				{
 					Key:   "row-0",
 					Size:  36,
-					Cells: []versions.Cell{text("a", "A"), text("b", "")},
+					Cells: []versions.Cell{cell("a", "A"), cell("b", "")},
 				},
 				{
 					Key:   "row-1",
 					Size:  40,
-					Cells: []versions.Cell{text("c", ""), text("d", "")},
+					Cells: []versions.Cell{cell("c", ""), cell("d", "")},
 				},
 			}))
 			Expect(got.Columns).To(Equal([]versions.Column{
@@ -129,6 +134,7 @@ var _ = Describe("Migrations", func() {
 			"v62_color_bytes_cells_in_rows",
 			"v62_require_name",
 			"v63_color_ref",
+			"v63_trim_names",
 		}))
 	})
 })

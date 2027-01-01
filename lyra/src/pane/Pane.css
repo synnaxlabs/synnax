@@ -77,19 +77,11 @@
     }
 }
 
-.lyra-pane__indicator {
-    flex-shrink: 0;
-    width: 2.5rem;
-    height: 2.5rem;
-    color: var(--pluto-gray-l8);
-    transition: transform 0.2s;
-}
-
 .lyra-pane--disclosure[open] > .lyra-pane__summary {
     border-bottom: var(--pluto-border);
 
     & > .lyra-pane__indicator {
-        transform: rotate(90deg);
+        transform: rotate(180deg) scale(0.8);
     }
 }
 

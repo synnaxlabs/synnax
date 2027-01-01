@@ -180,7 +180,9 @@ var _ = Describe("Record", func() {
 	It("Should decode every record that an entry holds, in order", func() {
 		records := []log.Record{
 			&log.Reserve{Segments: 17, Alignments: 1 << 20},
-			&log.Create{Segment: 2, Key: 4, Clock: 4, Version: 1, DataType: 6},
+			&log.Create{
+				Segment: 2, Key: 4, Clock: 4, Version: 1, DataType: 6, Unit: 0x0708,
+			},
 			&commit,
 			&log.Seal{Segment: 2, Length: 24, TailCRC: 0xAABBCCDD},
 			&tombstone,
@@ -195,7 +197,9 @@ var _ = Describe("Record", func() {
 		}
 		Expect(decodeAll(entryOf(records...))).To(Equal([]any{
 			log.Reserve{Segments: 17, Alignments: 1 << 20},
-			log.Create{Segment: 2, Key: 4, Clock: 4, Version: 1, DataType: 6},
+			log.Create{
+				Segment: 2, Key: 4, Clock: 4, Version: 1, DataType: 6, Unit: 0x0708,
+			},
 			commit,
 			log.Seal{Segment: 2, Length: 24, TailCRC: 0xAABBCCDD},
 			tombstone,
@@ -229,6 +233,19 @@ var _ = Describe("Record", func() {
 				le64(2),
 				le32(4, 5),
 				[]byte{1, 0, 6, 0, 0, 0, 0, 0},
+			),
+		),
+		Entry(
+			"create with a unit",
+			&log.Create{
+				Segment: 2, Key: 4, Clock: 5, Version: 1, DataType: 6, Unit: 0x0708,
+			},
+			concat(
+				[]byte{2, 0, 0, 0},
+				le32(24),
+				le64(2),
+				le32(4, 5),
+				[]byte{1, 0, 6, 8, 7, 0, 0, 0},
 			),
 		),
 		Entry(
@@ -551,4 +568,15 @@ var _ = Describe("Record", func() {
 		Expect(n).To(Equal(202))
 		Expect(allocs).To(BeZero())
 	})
+
+	It("Should refuse a skippable record whose body is not a multiple of 8 bytes",
+		func() {
+			var d log.Decoder
+			_, err := d.Reset(rawEntry(raw{1<<15 | 40, []byte{1, 2, 3}}))
+			if err == nil {
+				_, _, err = d.Next()
+			}
+			Expect(err).To(MatchError(place.ErrCorrupt))
+		},
+	)
 })

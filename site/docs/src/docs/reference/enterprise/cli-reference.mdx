@@ -9,7 +9,7 @@ import { Tabs } from "@/components/tabs/Tabs";
 import VersionOutput from "@/components/core/VersionOutput.astro";
 import { Releases } from "@/components/releases";
 import UpdateCommand from "@/components/core/UpdateCommand.astro";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The `synnax` command starts and manages a Synnax Core. This page lists its commands,
@@ -184,11 +184,13 @@ The username of the root user. The Core applies it at every start. See
 
 <Field.Item name="--password" type="string" env="SYNNAX_PASSWORD">
 
-The password of the root user. When you set it, the Core sets the root password to this
-value at every start. Without it, a new Core writes a random password to the
-`root-password` file in its data directory, and an existing Core keeps its root
-password. A Core with `--mem` prints the random password to standard error and writes no
-file. See [the root user](/reference/enterprise/users#the-root-user).
+The password of the root user, with 15 to 256 characters. When you set it, the Core sets
+the root password to this value at every start. The Core does not start with a new value
+that breaks the [password rules](/reference/enterprise/users#password-rules). Without
+it, a new Core writes a random password to the `root-password` file in its data
+directory, and an existing Core keeps its root password. A Core with `--mem` prints the
+random password to standard error and writes no file. See
+[the root user](/reference/enterprise/users#the-root-user).
 
 </Field.Item>
 
@@ -223,6 +225,18 @@ directory.
 
 </Field.Item>
 
+<Field.Item name="--reset-secrets-key" env="SYNNAX_RESET_SECRETS_KEY">
+
+Start with the given secrets key when it cannot decrypt the stored secrets and password
+hashes, such as after the old key is lost. The Core clears the value of each stored
+secret and the password of each user, and keeps their records. Then it sets the root
+password from the start settings, or generates one when they have none. When the key
+opens the stored data, the flag does nothing and the Core logs a warning. Remove the
+flag after the reset. See
+[recover from a lost secrets key](/reference/enterprise/cryptography#recover-from-a-lost-secrets-key).
+
+</Field.Item>
+
 <Field.Item name="--secrets-dir" type="path" env="SYNNAX_SECRETS_DIR">
 
 The folder that holds the file secrets of the Core and its embedded Driver.
@@ -231,8 +245,16 @@ The folder that holds the file secrets of the Core and its embedded Driver.
 
 <Field.Item name="--debug" env="SYNNAX_DEBUG">
 
-Serves a metrics page and profiling routes to every network with no login, and turns on
-development logging. Do not use it in production. For debug logs, use `--verbose`.
+Sets the log level of the Core and its embedded Driver to debug. For debug logs from the
+Core only, use `--verbose`.
+
+</Field.Item>
+
+<Field.Item name="--profiler-port" type="int" default="0" env="SYNNAX_PROFILER_PORT">
+
+The port on `127.0.0.1` where the Core serves Go profiles under `/debug/pprof/`. The
+profiler has no login, so every program on the computer of the Core can read it, and
+other computers cannot. Zero serves no profiler.
 
 </Field.Item>
 
@@ -277,6 +299,22 @@ A Driver renews a key that it saved in its state file before the key expires, an
 embedded Driver does too. A Driver that reads its key from its configuration file,
 environment, or `--api-key` cannot renew it. See
 [API key renewal](/reference/enterprise/driver/configuration#api-key-renewal).
+
+</Field.Item>
+
+<Field.Item name="--hsts-max-age" type="duration" default='"0s"' env="SYNNAX_HSTS_MAX_AGE">
+
+How long browsers refuse to connect to the host of the Core without TLS, or with a
+certificate that they do not trust. The Core sends it to browsers over TLS as the
+`Strict-Transport-Security` header (HSTS). Zero sends no header. It is not valid with
+`--insecure`.
+
+HSTS can lock users out. A browser that got the header offers no way past a certificate
+error until the time ends, so an expired certificate, or one from a CA that the computer
+does not trust, blocks the Console in that browser. It also applies to every other port
+of the same host. Do not use it with a self-signed certificate. Start with a short time,
+such as `1h`. To take it back, start the Core with `1s` and a certificate that the
+browsers trust, and open the Console in each browser.
 
 </Field.Item>
 
@@ -330,6 +368,26 @@ and control go on. Saving starts again on its own once the free space is 1.25 ti
 number. The default is 1000, or 5 % of the disk if the disk is smaller than 20 GB. `0`
 never stops saving and never warns, so the Core can fill the disk and shut down. See
 [When the disk is full](/reference/enterprise/troubleshooting#the-disk-is-full).
+
+</Field.Item>
+
+<Field.Item name="--no-compression" env="SYNNAX_NO_COMPRESSION">
+
+Leaves new telemetry uncompressed on the disk, where it takes more space. Use it only to
+work around a problem with compression. Compressed telemetry still reads, and stays
+compressed. A later start without the flag compresses what this one left. When very much
+telemetry waits, some of it stays uncompressed for good.
+
+</Field.Item>
+
+<Field.Item name="--background-disk-rate" type="int" default="64" env="SYNNAX_BACKGROUND_DISK_RATE">
+
+The most megabytes a second that the Core reads to compress telemetry, and to free the
+space of deleted telemetry. It writes no more than it reads. This work normally stays
+under 17 MB a second, and speeds up to the limit only while much telemetry waits for
+compression. Set a lower number, such as `10`, when the data is on a hard disk that
+spins. Set a higher one when the Core always stores more than 64 MB a second. The number
+is 1 or more. The limit also covers the check of data from before 0.63 after an upgrade.
 
 </Field.Item>
 
@@ -622,25 +680,37 @@ Fields of a listener:
   Default false. A Core before version 0.63 ignores this field.
 </Field.Item>
 
+<Field.Item name="networks" id="listener-networks">
+  A list of networks, such as `192.168.1.0/24`. The Core closes a connection that comes
+  in through another network. Programs on this computer can always connect. A [client
+  behind a router](/reference/enterprise/listeners#limit-a-listener-to-some-networks)
+  can connect to an address in one of the networks. Without the field, every computer
+  that reaches the port can connect. The Core does not start with an empty list, a value
+  that is no network, or `networks` beside `loopback`. A Core before version 0.63
+  ignores this field, and lets in every network.
+</Field.Item>
+
 </Field.List>
 
 ### OpenID Connect providers
 
 The `oidc-providers` key lists the OpenID Connect providers that users log in through.
 It works only in a configuration file. A change needs a restart. The Core reads the
-endpoints of each provider from its discovery document at the first login, so the Core
-must reach the provider.
+endpoints of each provider from its discovery document when it starts, so the Core must
+reach the provider. Until it has read them, clients do not offer the provider. After a
+failed read, the Core waits 30 seconds, then tries again when a client asks for the
+login methods.
 
 ```yaml
 oidc-providers:
   - name: company-sso
     issuer: https://sso.example.com
     client-id: synnax
-    client-secret: secret
+    client-secret: your-client-secret
 ```
 
-The first login of an account creates a user with the built-in Viewer role. The Core
-never links an account to an existing user because a name or email matches.
+By default, an account can log in only after a user links it, or redeems an invite with
+it. The Core never links an account to an existing user because a name or email matches.
 
 Register two redirect URIs for the client of the Core at the provider. The desktop
 Console returns to `http://127.0.0.1/callback` on a free port, so the provider must
@@ -669,9 +739,11 @@ Fields of a provider:
   The client secret of the Core. Set it only when the provider requires one.
 </Field.Item>
 
-<Field.Item name="user-creation-disabled" id="oidc-provider-user-creation-disabled">
-  Stops the first login of an account from creating a user. An account can then log in
-  only after its user links it.
+<Field.Item name="user-creation-enabled" id="oidc-provider-user-creation-enabled">
+  Lets the first login of an account create a user with the built-in Viewer role.
+  Default false. Every account that the provider accepts can then read all the data of
+  the Core. Do not set it for a public provider, such as Google, where anyone can create
+  an account.
 </Field.Item>
 
 <Field.Item name="pictures-disabled" id="oidc-provider-pictures-disabled">
@@ -843,9 +915,9 @@ The old Core can run meanwhile:
 synnax update retry
 ```
 
-On Windows and macOS, a button in the
-[Synnax Core](/reference/enterprise/service#update-the-core-with-no-terminal) tool does
-the same. See
+On Windows and macOS, a button in
+[Synnax Core Manager](/reference/enterprise/service#update-the-core-with-no-terminal)
+does the same. See
 [When an update fails](/reference/enterprise/upgrade#when-an-update-fails).
 
 <Divider.Divider x />
@@ -892,19 +964,23 @@ first. Without `--data`, the command uses the data folder of the
 what it keeps and asks before it writes.
 
 With no flag, the command finds the damage of the telemetry files, such as a bad frame
-of the storage log or a part of a checkpoint that does not read:
+of the storage log, a record that breaks a rule, or a part of a checkpoint that does not
+read:
 
 ```bash
 synnax repair
 ```
 
-It lists the data that it rebuilds, the data that it cannot place, the files that it
-sets aside, and the channels that can lack samples of a bad part, then asks. It deletes
-no file: it adds `.unrecovered` to the name of each segment file that it cannot use, and
-`.damaged` to the name of each bad log or part. The next start of the Core can delete
-the data that the repair cannot place. To keep it, copy the files that the list names
-before you answer. It also repairs a part that does not read when the Core can start,
-and it changes nothing when it finds no damage.
+It lists the data that it rebuilds, the channels with samples whose
+[unit](/reference/channels/reference#properties) is lost, the data that it cannot place,
+the records that it skips, the files that it sets aside, and the channels that can lack
+samples of a bad part, then asks. It deletes no file: it adds `.unrecovered` to the name
+of each segment file that it cannot use, and `.damaged` to the name of each bad log or
+part. The next start of the Core can delete the data that the repair cannot place. To
+keep it, copy the files that the list names before you answer. When no damage comes
+before a record that breaks a rule, it skips only a Seal, which closes a segment file
+and holds no sample, and fails on any other. It also repairs a part that does not read
+when the Core can start, and it changes nothing when it finds no damage.
 
 The command refuses while an update of the data has not finished. Start the Core to undo
 the update, then run the command again. When damaged data fails an update to a new
@@ -959,8 +1035,9 @@ synnax version
 ## Service
 
 The `service` commands run the Core as a service on Linux, Windows, and macOS. Run them
-as root or as an administrator. On Windows and macOS, every user can run `service start`
-and `service status`. For the steps, see
+as root or as an administrator. On Windows and macOS, every user can run
+`service start`, `service restart`, `service status`, `service log`, and
+`service support-file`. For the steps, see
 [Run the Core as a service](/reference/enterprise/service).
 
 On Linux, the service is the systemd unit `synnax`, and it runs as the `synnax` system
@@ -1000,14 +1077,19 @@ These flags are only for `install`:
 
 - `--encrypt` -> write the settings that the Windows and macOS installers use for a new
   Core. The Core makes its own certificate, and only programs on this computer can
-  connect. `synnax service set other-computers on` lets in the others. When the
-  certificate folder holds only one of `ca.crt` and `ca.key`, the command installs
-  nothing and says which file is missing.
+  connect. `synnax service set networks all` lets in the others. When the certificate
+  folder holds only one of `ca.crt` and `ca.key`, the command installs nothing and says
+  which file is missing.
 - `--auto-start` -> on Linux and Windows, start the service when the computer starts.
   Default true. On macOS, the service always does.
 - `--delayed-start` -> on Windows, start the service after Windows finishes starting.
   Default false. With `--delayed-start`, the service starts automatically even with
   `--auto-start=false`.
+- `--copy-data` -> on macOS, give the service a copy of the `--data` folder. The old
+  folder does not change. No Core can use the data during the install, and the folder
+  must be on the same disk as the service. `--certs-dir` then defaults to
+  `/usr/local/synnax/certs`, the folder of a Core that you start in a terminal. Set the
+  data folder with `--data`, or with a full path in the config file.
 
 On Linux, `install` also creates the `synnax` system user. On macOS, it also copies the
 Core into the folder of the service, and makes `/usr/local/bin/synnax` a link to the
@@ -1018,8 +1100,8 @@ the full path of the installed Core.
 
 On Windows and macOS, finishes the first setup of a Core. A new Core makes a random
 password for its root user and keeps it in the `root-password` file of its data folder.
-The command replaces that password with one that you choose, and deletes the file. The
-Core must run.
+The command replaces that password with one of 15 to 256 characters that you choose, and
+deletes the file. The Core must run.
 
 ```bash
 synnax service setup
@@ -1047,10 +1129,11 @@ prove who it is, so another program that answers on its port can read the passwo
 
 Removes the service. On Windows, it does not stop a running service, so run
 `synnax service stop` first. On Linux and macOS, it stops the service. On Windows and
-macOS, it also removes the
-[Synnax Core](/reference/enterprise/service#control-the-core-with-no-terminal) tool. The
-data, the logs, and the config file stay. When the command fails, fix the cause that it
-names, then use it again to finish the removal.
+macOS, it also removes
+[Synnax Core Manager](/reference/enterprise/service#control-the-core-with-no-terminal),
+and gives up a move of the data that still copies. The data, the logs, and the config
+file stay. When the command fails, fix the cause that it names, then use it again to
+finish the removal.
 
 ```bash
 synnax service uninstall
@@ -1084,8 +1167,9 @@ Stops the service and starts it again.
 
 On Windows and macOS, the command waits until the Core is ready, and it changes nothing
 while a stop with `--hold` is on. When the Core does not start again, the command prints
-the cause, and the service stays stopped until the next `synnax service start`. On
-Linux, `synnax service status` shows whether the Core started.
+the cause, and the service stays stopped until the next `synnax service start`. A user
+who is not an administrator asks the Core for the restart, which the Core refuses during
+an update. On Linux, `synnax service status` shows whether the Core started.
 
 ```bash
 synnax service restart
@@ -1093,11 +1177,11 @@ synnax service restart
 
 ### service set
 
-On Windows and macOS, changes a setting in `config.yaml`. The Core restarts with it,
-except for `console-updates`:
+On Windows and macOS, changes one or more settings in `config.yaml`. The Core restarts
+one time with all of them. A change of only `console-updates` needs no restart:
 
 ```bash
-synnax service set port 9091
+synnax service set port 9091 networks 192.168.1.0/24
 ```
 
 - `port` -> the port of the Core.
@@ -1106,18 +1190,55 @@ synnax service set port 9091
   on this computer can also connect without TLS. The command makes only the files that
   are missing in the certificate folder, and never changes one that is there. When only
   one file of a pair is there, it changes nothing and says which file is missing.
-- `other-computers` -> `on` or `off`. With `off`, only programs on this computer can
-  connect. On Windows, `on` also adds rules for the Core to Windows Firewall, and `off`
-  removes them.
+- `networks` -> the other computers that can connect: `none`, `all`, or the ones that
+  connect through one network, such as `192.168.1.0/24`. Programs on this computer can
+  always connect. On Windows, `none` also removes the rules of the Core from Windows
+  Firewall, and each other value adds them. Version 0.62 ignores a limit to one network.
+- `disk-reserve` -> the free space, in megabytes, at which the Core stops saving data.
+  With `default`, the Core picks it. See
+  [`--disk-reserve`](/reference/enterprise/cli-reference#start).
+- `compression` -> `on` or `off`. With `off`, new telemetry stays uncompressed on the
+  disk. See [`--no-compression`](/reference/enterprise/cli-reference#start).
+- `background-disk-rate` -> the most megabytes a second that the Core reads to compress
+  telemetry, and to free the space of deleted telemetry. With `default`, the Core picks
+  it. See [`--background-disk-rate`](/reference/enterprise/cli-reference#start).
+- `driver` -> `on` or `off`. With `off`, the Core does not start its built-in Driver.
+- `verbose` -> `on` or `off`. With `on`, the log has more detail.
 - `console-updates` -> `on` or `off`. With `on`, an administrator can
   [update the Core from the Console](/reference/enterprise/service#update-from-the-console)
   over a connection with TLS. Default `off`. The Core does not restart.
 
-The command refuses a value that the Core cannot use, such as the port of another
-program. When the Core does not start with the new value, the command puts the old one
-back and starts the Core with it. For a Core with more than one listener, edit
-`config.yaml` instead. When `config.yaml` names a certificate of your own in `node-cert`
-or `node-key`, the command also refuses `encryption on` and `other-computers off`.
+The command changes nothing when the Core cannot use one of the values, such as the port
+of another program. When the Core does not start with the new values, the command puts
+the old ones back and starts the Core with them. For a Core with more than one listener,
+change `port`, `encryption`, and `networks` in `config.yaml` instead. When `config.yaml`
+names a certificate of your own in `node-cert` or `node-key`, the command also refuses
+`encryption on`, `networks none`, and one network.
+
+### service move
+
+On Windows and macOS, [moves the data](/reference/enterprise/service#move-the-data) of
+the Core to a new or an empty folder, such as one on another disk:
+
+```bash
+synnax service move "D:\Synnax Core"
+```
+
+The command checks the folder and returns. The Core works on while its data is copied.
+It then stops for the last part of the copy, and starts with the new folder. A stop with
+`--hold` stays on. `synnax service status` shows the progress and the result. When the
+Core does not start with the new folder, it goes back to the old one. The old folder
+stays until you delete it.
+
+To give up a move that still copies, and remove the copy, use `--cancel`:
+
+```bash
+synnax service move --cancel
+```
+
+The command changes nothing when the folder is not empty, is on another computer, or is
+on a disk with too little space. The same holds when a user who is not an administrator
+could open the files or move the folder.
 
 ### service status
 
@@ -1126,9 +1247,8 @@ file, certificate folder, listen address, and whether it runs with `--insecure`.
 the service is stopped, it also shows the last 10 warnings and errors.
 
 On Windows and macOS, it also shows the step of a start, why the Core stopped, a stop
-with `--hold`, the addresses, the code of the CA certificate, a full disk, and the tasks
-and clients that save data now. A user who is not an administrator sees these, but not
-the settings or the last errors.
+with `--hold`, a move of the data, the addresses, the code of the CA certificate, a full
+disk, and the tasks and clients that save data now.
 
 ```bash
 synnax service status
@@ -1136,8 +1256,8 @@ synnax service status
 
 ### service log
 
-On Windows and macOS, prints the last 10 MB of the log as text, oldest entry first. On
-Linux, run `journalctl -u synnax` instead.
+On Windows and macOS, prints the last 10 MB of the log as text, oldest entry first,
+without the secrets of the config file. On Linux, run `journalctl -u synnax` instead.
 
 ```bash
 synnax service log
@@ -1147,7 +1267,8 @@ synnax service log
 
 Saves a [support file](/reference/enterprise/service#get-help-with-a-problem), with each
 secret of the config file removed. The file goes to the current folder unless you give a
-path. The command replaces no file, and it sends nothing.
+path. The command replaces no file, and it sends nothing. On Windows and macOS, only an
+administrator gets the list of the backups that updates made.
 
 ```bash
 synnax service support-file support.zip

@@ -7,7 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import http.client
+import json
+import threading
 from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import override
 from uuid import UUID, uuid4
@@ -263,6 +267,74 @@ def key_ids(client: sy.Synnax) -> set[UUID]:
     return {k.key for k in client.auth.api_keys.retrieve()}
 
 
+# What a login calls. The forwarder below sends a request only to one of these paths.
+LOGIN_PATHS = (
+    "/api/v1/connectivity/check",
+    "/api/v1/auth/session/create",
+    "/api/v1/auth/session/delete",
+    "/api/v1/auth/api-key/create",
+    "/api/v1/auth/api-key/retrieve",
+    "/api/v1/auth/api-key/delete",
+)
+
+
+class RefusingCore:
+    """Forwards each request of a login to the Core at host and port, and refuses those
+    to the endpoints in `refused`.
+    """
+
+    host = "127.0.0.1"
+    port: int
+    refused: set[str]
+
+    def __init__(self, host: str, port: int) -> None:
+        refused: set[str] = set()
+        self.refused = refused
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                [path] = [p for p in LOGIN_PATHS if p == self.path.rstrip("/")]
+                if any(path.endswith(e) for e in refused):
+                    err = {"type": sy.AccessDenied.TYPE, "data": "refused"}
+                    self._answer(400, json.dumps(err).encode())
+                    return
+                core = http.client.HTTPConnection(host, port, timeout=10)
+                core.request("POST", f"{path}/", body, dict(self.headers))
+                res = core.getresponse()
+                self._answer(res.status, res.read())
+                core.close()
+
+            def _answer(self, status: int, body: bytes) -> None:
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            @override
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        self._server = ThreadingHTTPServer((self.host, 0), Handler)
+        self.port = int(self._server.server_address[1])
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(10)
+
+
+@pytest.fixture
+def refusing_core(login_info: tuple[str, int, str, str]) -> Iterator[RefusingCore]:
+    host, port, _, _ = login_info
+    core = RefusingCore(host, port)
+    yield core
+    core.close()
+
+
 @pytest.fixture
 def before(client: sy.Synnax) -> Iterator[set[UUID]]:
     """The IDs of the API keys on the Core before the test. Deletes the keys that the
@@ -462,9 +534,10 @@ class TestLogin:
         first = clusters.get()
         assert first is not None
         other_username = f"cli-{uuid4()}"
-        other = create_user(client, other_username, "password123", empty_role.key)
+        other = create_user(client, other_username, "synnax-password", empty_role.key)
         assert connect.log_in(
-            Scripted(host, port, other_username, "password123", "y").prompt, clusters
+            Scripted(host, port, other_username, "synnax-password", "y").prompt,
+            clusters,
         )
         first_key = sy.auth.api_key_id(first.options.api_key)
         assert first_key in key_ids(client)
@@ -480,10 +553,10 @@ class TestLogin:
         """Should end the session it logged in with once the key is saved."""
         host, port, _, _ = login_info
         username = f"cli-{uuid4()}"
-        user = create_user(client, username, "password123", empty_role.key)
+        user = create_user(client, username, "synnax-password", empty_role.key)
         subject = sy.user.resource_id(user.key)
         assert connect.log_in(
-            Scripted(host, port, username, "password123", "y").prompt, clusters
+            Scripted(host, port, username, "synnax-password", "y").prompt, clusters
         )
         assert client.auth.sessions.retrieve([subject]) == []
         client.users.delete(user.key)
@@ -498,14 +571,64 @@ class TestLogin:
         """Should end the session it logged in with when the config write fails."""
         host, port, _, _ = login_info
         username = f"cli-{uuid4()}"
-        user = create_user(client, username, "password123", empty_role.key)
+        user = create_user(client, username, "synnax-password", empty_role.key)
         subject = sy.user.resource_id(user.key)
         block_config_writes(clusters)
         assert not connect.log_in(
-            Scripted(host, port, username, "password123", "y").prompt, clusters
+            Scripted(host, port, username, "synnax-password", "y").prompt, clusters
         )
         assert client.auth.sessions.retrieve([subject]) == []
         client.users.delete(user.key)
+
+    def test_warns_when_the_old_key_stays(
+        self,
+        clusters: Clusters,
+        login_info: tuple[str, int, str, str],
+        client: sy.Synnax,
+        before: set[UUID],
+        refusing_core: RefusingCore,
+    ) -> None:
+        """Should save the new key and say why the old one stays when the Core refuses
+        to delete it.
+        """
+        _, _, username, password = login_info
+        answers = (refusing_core.host, refusing_core.port, username, password, "y")
+        assert connect.log_in(Scripted(*answers).prompt, clusters)
+        first = clusters.get()
+        assert first is not None
+        refusing_core.refused.add("/auth/api-key/delete")
+        user = Scripted(*answers)
+        assert connect.log_in(user.prompt, clusters)
+        assert user.err.getvalue() == (
+            "Saved the new API key, but cannot delete the old one: refused\n"
+        )
+        second = clusters.get()
+        assert second is not None
+        assert key_ids(client) - before == {
+            sy.auth.api_key_id(first.options.api_key),
+            sy.auth.api_key_id(second.options.api_key),
+        }
+
+    @pytest.mark.usefixtures("before")
+    def test_warns_when_its_session_stays(
+        self,
+        clusters: Clusters,
+        login_info: tuple[str, int, str, str],
+        refusing_core: RefusingCore,
+    ) -> None:
+        """Should save the key and say why the session stays when the Core refuses to
+        end it.
+        """
+        _, _, username, password = login_info
+        refusing_core.refused.add("/auth/session/delete")
+        user = Scripted(refusing_core.host, refusing_core.port, username, password, "y")
+        assert connect.log_in(user.prompt, clusters)
+        assert user.err.getvalue() == (
+            "Cannot end the login session, so it stays until it idles out: refused\n"
+        )
+        saved = clusters.get()
+        assert saved is not None
+        assert saved.options.api_key.startswith("syk_")
 
     def test_rejects_invalid_credentials(
         self,

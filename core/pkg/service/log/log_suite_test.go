@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -44,6 +45,7 @@ var (
 	channelSvc *channel.Service
 	groupSvc   *group.Service
 	colorSvc   *color.Service
+	textSvc    *text.Service
 	proj       project.Project
 	projectSvc *project.Service
 	svc        *log.Service
@@ -61,6 +63,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:    db,
 		Group: groupSvc,
 	}))
+	textSvc = MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: db,
 	}))

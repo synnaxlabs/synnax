@@ -206,7 +206,7 @@ describe("Readout form", () => {
 
   it("should offer the same style for each kind", async () => {
     const { findByText } = render({}, "style");
-    for (const label of ["Stroke", "Fill", "Text", "Size", "Width"])
+    for (const label of ["Text", "Color", "Stroke", "Fill", "Width"])
       expect(await findByText(label)).not.toBeNull();
   });
 });

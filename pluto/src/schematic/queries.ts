@@ -15,8 +15,9 @@ import { Assembly } from "@/schematic/assembly";
 import { type ElementConfig, elementConfigZ } from "@/schematic/element";
 import { Group } from "@/schematic/group";
 import { Layers } from "@/schematic/layers";
+import { drawnOf } from "@/schematic/measure";
 import { Node } from "@/schematic/node";
-import { preprocess } from "@/schematic/preprocess";
+import { createPreprocess } from "@/schematic/preprocess";
 import { Scope } from "@/schematic/scope";
 import { Synnax } from "@/synnax";
 
@@ -62,6 +63,9 @@ export interface KeyParams {
 }
 
 export const useAllNodes = Scope.bindHook(createSelector(({ nodes }) => nodes));
+
+/** @returns the project of the schematic, if it has one. */
+export const useProject = Scope.bindHook(createSelector(({ project }) => project));
 
 export const useAllEdges = Scope.bindHook(createSelector(({ edges }) => edges));
 
@@ -183,6 +187,22 @@ export const useExistingKeys = Scope.bindHook(
   }, array.equal),
 );
 
+/**
+ * useWholeGroup returns the key of the one plain group that the keys select as a whole,
+ * or null when they select anything else.
+ */
+export const useWholeGroup = Scope.bindHook(
+  createSelector<string | null, KeysParams>((s, { keys }) => Group.wholeOf(keys, s)),
+);
+
+/** usePartCount returns how many parts of a group a layout places. */
+export const usePartCount = Scope.bindHook(
+  createSelector<number, ConfigParams>(
+    ({ nodes }, { elKey }) =>
+      nodes.filter((n) => n.parent === elKey && !Node.isJunction(n.config)).length,
+  ),
+);
+
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
 /** useEnds returns how pipes join a symbol or tank that sets no ends of its own. */
@@ -218,6 +238,10 @@ export const { useUpdate: useCreate } = Flux.createUpdate<
     }),
 });
 
+/** preprocess rewrites a batch of actions before it applies, for a transaction, which
+ * applies a batch as it is. A dispatch does so itself. */
+export const preprocess = createPreprocess({ drawnOf });
+
 export const {
   useDispatch,
   useUndo: useUndoBase,
@@ -229,6 +253,37 @@ export const {
 });
 
 export const useSingleDispatch = Scope.bindHook(useSingleDispatchBase);
+
+const { useSingleDispatch: useHeldDispatchBase } = Flux.createDispatch<
+  schematic.Key,
+  schematic.Schematic,
+  schematic.Action
+>({
+  domain: (client) => client.schematics,
+  preprocess: createPreprocess({ drawnOf, held: true }),
+});
+
+/**
+ * useHeldDispatch returns a dispatch for the moves of a drag. In a group with a layout,
+ * the nodes that it moves stay where the pointer holds them, and the others make room.
+ */
+export const useHeldDispatch = Scope.bindHook(useHeldDispatchBase);
+
+/**
+ * useInsert returns a dispatch for a batch that adds nodes. The places that the nodes
+ * take in a group with a layout, once the canvas draws them, undo with the add in one
+ * step.
+ */
+export const useInsert = (): ((actions: schematic.Action[]) => void) => {
+  const key = Scope.use();
+  const read = useRead();
+  const { dispatch, beginTransaction } = useDispatch();
+  return (actions) => {
+    const tx = read() == null ? null : beginTransaction({ key });
+    dispatch({ key, actions });
+    void tx?.commit({ gathers: true });
+  };
+};
 
 /**
  * useRead returns a function that reads the cached schematic when it is called, or

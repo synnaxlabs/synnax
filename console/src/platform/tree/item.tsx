@@ -21,7 +21,7 @@ import type { FC, ReactElement, ReactNode } from "react";
 import { CSS } from "@/platform/css";
 import type { Children } from "@/platform/tree/children";
 import { MatchGroup, useHighlight } from "@/platform/tree/search";
-import type { ContextMenu, Resource } from "@/platform/tree/types";
+import type { ContextMenu, EditName, Menu, Resource } from "@/platform/tree/types";
 
 // ItemProps are the props the Tree passes to a resource type's Item. The Item owns its
 // own icon and double-click behavior, so neither is threaded through here.
@@ -122,6 +122,8 @@ export interface Item extends FC<ItemProps> {
   haulItems: HaulItems;
   haulPreview: HaulPreview;
   ContextMenu?: ContextMenu;
+  /** The menu that a surface outside a tree, such as a select, opens on a record. */
+  Menu?: Menu;
   /** A deep link opens a resource of this type. */
   linkable: boolean;
   /** The name of the resource type, such as "Task", when the item gives one. */
@@ -132,9 +134,9 @@ export interface Item extends FC<ItemProps> {
   icon: (resource: Resource) => Icon.ReactElement | undefined;
   /** Renders its children with the handler that a double click on the item runs. */
   OnSelect: FC<OnSelectProps>;
-  /** Whether the item renames its resource in place. */
-  renamable: boolean;
-  /** Renders its children with the handler that renames the resource in place. */
+  /** Whether the item renames its resource. */
+  renameable: boolean;
+  /** Renders its children with the handler that renames the resource. */
   OnRename: FC<OnRenameProps>;
 }
 
@@ -147,6 +149,8 @@ export interface OnDropProps {
 }
 
 export interface OnRenameProps {
+  /** Edits the name. Defaults to an edit of the name in the tree. */
+  editName?: EditName;
   children: (onRename: (resource: Resource) => void) => ReactNode;
 }
 
@@ -182,8 +186,8 @@ const noop = (): void => {};
 export interface CreateItemParams {
   icon?: Icon.ReactElement | ((resource: Resource) => Icon.ReactElement);
   useOnSelect?: () => (resource: Resource) => void;
-  /** Returns the handler that renames in place. Cmd+E in the tree runs it. */
-  useRename?: () => (resource: Resource) => void;
+  /** Returns the handler that renames, in place by default. Cmd+E in a tree runs it. */
+  useRename?: (editName?: EditName) => (resource: Resource) => void;
   /** Lists the children of a node of this type. */
   children?: Children;
   /** Whether a node of this type expands. Defaults to whether it lists children. */
@@ -201,6 +205,8 @@ export interface CreateItemParams {
   /** Overrides the default drag preview: the icon, the name, and the type name. */
   haulPreview?: HaulPreview;
   ContextMenu?: ContextMenu;
+  /** The menu that a surface outside a tree, such as a select, opens on a record. */
+  Menu?: Menu;
   /** A deep link opens a resource of this type. */
   linkable?: boolean;
   Content?: Content;
@@ -220,6 +226,7 @@ export const createItem = ({
   typeName,
   haulPreview,
   ContextMenu,
+  Menu,
   linkable = false,
   Content: ContentComp,
 }: CreateItemParams): Item => {
@@ -252,8 +259,8 @@ export const createItem = ({
     const onSelect = useSelect();
     return children(onSelect);
   };
-  const OnRename = ({ children }: OnRenameProps): ReactNode => {
-    const onRename = useOnRename();
+  const OnRename = ({ editName, children }: OnRenameProps): ReactNode => {
+    const onRename = useOnRename(editName);
     return children(onRename);
   };
   const useItemDrop = useDrop ?? (() => drop);
@@ -262,7 +269,7 @@ export const createItem = ({
   item.icon = resolveIcon;
   item.OnSelect = OnSelect;
   item.OnRename = OnRename;
-  item.renamable = useRename != null;
+  item.renameable = useRename != null;
   item.hasChildren = hasChildren;
   item.folder = folder;
   item.children = children;
@@ -273,6 +280,7 @@ export const createItem = ({
   item.haulItems = haulItems;
   item.haulPreview = haulPreview ?? defaultHaulPreview;
   item.ContextMenu = ContextMenu;
+  item.Menu = Menu;
   item.linkable = linkable;
   item.typeName = typeName;
   item.selectable = useOnSelect != null;

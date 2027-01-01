@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/schematic/node/common/form/AutoWidth";
 export * from "@/schematic/node/common/form/Binding";
 export * from "@/schematic/node/common/form/Color";
 export * from "@/schematic/node/common/form/Command";
@@ -22,5 +23,3 @@ export * from "@/schematic/node/common/form/Scale";
 export * from "@/schematic/node/common/form/Size";
 export * from "@/schematic/node/common/form/States";
 export * from "@/schematic/node/common/form/StrokeWidth";
-export * from "@/schematic/node/common/form/Text";
-export * from "@/schematic/node/common/form/Units";

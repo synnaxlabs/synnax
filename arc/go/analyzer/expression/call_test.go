@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/ir"
@@ -80,6 +81,31 @@ var _ = Describe("AnalyzeCall", func() {
 					result := process(x)
 				}
 			`, "argument 'x' of 'process'"),
+			Entry("integer literal to a series parameter", `
+				func count(s series i64) i64 { return len(s) }
+				func main() { result := count(5) }
+			`, "type mismatch: expected series i64, got integer in argument 's' of "+
+				"'count'"),
+			Entry("float literal to a series parameter", `
+				func count(s series f64) i64 { return len(s) }
+				func main() { result := count(1.5) }
+			`, "type mismatch: expected series f64, got float in argument 's' of "+
+				"'count'"),
+		)
+
+		It(
+			"should report only the undefined name for a series parameter",
+			func(ctx SpecContext) {
+				ast := MustSucceed(parser.Parse(`
+				func count(s series i64) i64 { return len(s) }
+				func main() { result := count(missing) }
+			`))
+				aCtx := context.NewRoot(ctx, ast, NewRoot(nil))
+				analyzer.AnalyzeProgram(aCtx)
+				Expect(*aCtx.Diagnostics).To(HaveLen(1), aCtx.Diagnostics.String())
+				Expect((*aCtx.Diagnostics)[0].Message).
+					To(Equal("undefined symbol: missing"))
+			},
 		)
 
 		It(
@@ -104,6 +130,31 @@ var _ = Describe("AnalyzeCall", func() {
 				Expect(d.Notes[0].Message).To(Equal("hint: change `x` to `f32(x)`"))
 				Expect(d.Notes[1].Message).To(HavePrefix("signature: "))
 			},
+		)
+
+		DescribeTable("a value for a channel parameter",
+			func(ctx SpecContext, body string) {
+				ast := MustSucceed(parser.Parse(`
+				func set(c chan f64) { c = 5.0 }
+				func main() {
+					` + body + `
+				}
+			`))
+				aCtx := context.NewRoot(ctx, ast, NewRoot(nil))
+				analyzer.AnalyzeProgram(aCtx)
+				Expect(*aCtx.Diagnostics).To(HaveLen(1), aCtx.Diagnostics.String())
+				d := (*aCtx.Diagnostics)[0]
+				Expect(d.Code).To(Equal(codes.ChannelExpected.Code))
+				Expect(d.Message).To(ContainSubstring(
+					"argument for parameter 'c' of func 'set' must be a channel",
+				))
+				Expect(d.Notes).To(HaveLen(1))
+				Expect(d.Notes[0].Message).To(Equal(codes.ChannelNameNote))
+			},
+			Entry("a whole number", `set(100)`),
+			Entry("a float", `set(1.0)`),
+			Entry("a variable", "x f64 := 1.0\n set(x)"),
+			Entry("an expression", `set(1.0 + 2.0)`),
 		)
 
 		It("should give no fix for a mismatch that a cast does not fix",
@@ -285,9 +336,8 @@ var _ = Describe("AnalyzeCallSite", func() {
 		expr := MustSucceed(parser.ParseExpression("ch"))
 		arg.Expr, arg.AST = expr, expr
 		ctx := context.NewRoot(bCtx, expr, root).WithScope(caller)
-		expression.AnalyzeCallSite(
-			ctx, callee, "callee", callee.Type, []symbol.Argument{arg}, expr,
-		)
+		args := []symbol.Argument{arg}
+		expression.AnalyzeCallSite(ctx, callee, "callee", callee.Type, args, args, expr)
 		return ctx
 	}
 	mapping := context.ChannelMapping{ChannelID: 10, ChannelName: "ch"}

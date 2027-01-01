@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { resource } from "@synnaxlabs/client";
+import type { resource, task } from "@synnaxlabs/client";
 import type { Flux } from "@synnaxlabs/pluto";
+
+import type { Found } from "@/platform/device/integration";
 
 /** The fields of a found device that the configure form and menu items read. */
 export interface Configurable {
@@ -39,6 +41,21 @@ export interface ChangeIdentifierParams {
   identifier: string;
 }
 
+/** A replace of the hardware of a device. */
+export interface ReplaceParams {
+  /** The device that stays, with its name, tasks, and channels. */
+  key: string;
+  /** The device whose hardware the first one takes. The replace deletes it. */
+  replacement: string;
+  /** The port of each channel that does not fit the model of the replacement. */
+  ports?: task.NewPort[];
+}
+
+export interface ReplaceResult extends ReplaceParams {
+  /** Whether tasks have to start again to use the new hardware. */
+  restart: boolean;
+}
+
 /** Binds the configure form and menu items to the table that stores a device. */
 export interface Adapter {
   /** The make that analytics records when the user configures a device. */
@@ -50,4 +67,10 @@ export interface Adapter {
   useSave: Flux.UseUpdate<SaveParams>;
   /** Writes the identifier and keeps the other stored fields. */
   useChangeIdentifier: Flux.UseUpdate<ChangeIdentifierParams>;
+  /** Lists the devices of the table, or returns undefined until they load. */
+  useFound: () => Found[] | undefined;
+  /** Gives a device the hardware of another one, then deletes the other one. */
+  useReplace: Flux.UseUpdate<ReplaceParams, ReplaceResult>;
+  /** What a replace does first, such as stop the tasks of a bus. */
+  replaceNote?: string;
 }

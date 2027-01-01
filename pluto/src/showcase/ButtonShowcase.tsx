@@ -13,7 +13,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 
-import { SubcategorySection } from "@/showcase/SubcategorySection";
+import { LevelBox, LEVELS, SubcategorySection } from "@/showcase/SubcategorySection";
 
 export const ButtonShowcase = () => (
   <Flex.Box y pack empty>
@@ -225,24 +225,11 @@ export const ButtonShowcase = () => (
         description="Buttons on different background colors to test contrast adaptation"
       >
         <Flex.Box x gap="medium">
-          <Flex.Box y background={1} style={{ padding: "2rem" }} bordered rounded={1}>
-            <Text.Text level="small" weight={500} style={{ marginBottom: "1rem" }}>
-              Level 1
-            </Text.Text>
-            <Button.Button>Hello</Button.Button>
-          </Flex.Box>
-          <Flex.Box y background={2} style={{ padding: "2rem" }} bordered rounded={1}>
-            <Text.Text level="small" weight={500} style={{ marginBottom: "1rem" }}>
-              Level 2
-            </Text.Text>
-            <Button.Button>Hello</Button.Button>
-          </Flex.Box>
-          <Flex.Box y background={3} style={{ padding: "2rem" }} bordered rounded={1}>
-            <Text.Text level="small" weight={500} style={{ marginBottom: "1rem" }}>
-              Level 3
-            </Text.Text>
-            <Button.Button>Hello</Button.Button>
-          </Flex.Box>
+          {LEVELS.map((level) => (
+            <LevelBox key={level} level={level}>
+              <Button.Button>Hello</Button.Button>
+            </LevelBox>
+          ))}
         </Flex.Box>
       </SubcategorySection>
     </Flex.Box>

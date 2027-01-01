@@ -351,6 +351,16 @@ var _ = Describe("createNode.Next", func() {
 		return MustSucceed(mod.Create(cfg)), cfg.State
 	}
 
+	It("Should remove the spaces at the ends of a name", func(ctx SpecContext) {
+		name := "trimmed_" + uuid.New().String()
+		n, state := build(" "+name+" ", "", "")
+		n.Next(nodeCtx(ctx))
+		keys := state.Output(0).Unmarshal[string]()
+		Expect(keys).To(HaveLen(1))
+		Expect(MustSucceed(retrieveRange(ctx, keys[0])).Name).To(Equal(name))
+		Expect(rep.get()).To(BeEmpty())
+	})
+
 	It(
 		"Should create an open range that starts now and ends at max",
 		func(ctx SpecContext) {
@@ -421,6 +431,7 @@ var _ = Describe("createNode.Next", func() {
 			Expect(calls[0].message).To(Equal("Failed to create range"))
 			Expect(calls[0].description).To(HavePrefix("The color "))
 			Expect(calls[0].description).To(ContainSubstring(" is not valid: "))
+			Expect(calls[0].description).To(HaveSuffix(`"not-a-color"`))
 		},
 	)
 
@@ -463,6 +474,20 @@ var _ = Describe("createNode.Next", func() {
 			))
 		},
 	)
+
+	It("Should warn when the parent does not exist", func(ctx SpecContext) {
+		missing := uuid.New().String()
+		n, state := build("orphan_"+uuid.New().String(), missing, "")
+		n.Next(nodeCtx(ctx))
+
+		Expect(state.Output(0).Unmarshal[string]()).To(Equal([]string{""}))
+		calls := rep.get()
+		Expect(calls).To(HaveLen(1))
+		Expect(calls[0].message).To(Equal("Failed to create range"))
+		Expect(calls[0].description).To(Equal(
+			"parent: range " + missing + " does not exist",
+		))
+	})
 
 	It("Should read a var-bound parent at fire time", func(ctx SpecContext) {
 		// The configured "" would succeed parentless; only the live slot value
@@ -577,6 +602,7 @@ var _ = Describe("Analyzer hooks", func() {
 		for _, e := range diags.Errors() {
 			if matchesColor(e.Message) {
 				Expect(e.Code).To(Equal(codes.FuncArgValue.Code))
+				Expect(e.Message).To(HaveSuffix(`"not-a-color"`))
 				return true
 			}
 		}

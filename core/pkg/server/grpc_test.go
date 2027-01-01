@@ -17,6 +17,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -24,7 +25,9 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
+	v1 "github.com/synnaxlabs/freighter/grpc/testutil/v1"
 	"github.com/synnaxlabs/synnax/pkg/server"
+	"github.com/synnaxlabs/x/errors"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 	"golang.org/x/net/http2"
@@ -65,6 +68,22 @@ func grpcRequest() []byte {
 		EndHeaders:    true,
 	})).To(Succeed())
 	return append([]byte(http2Preface), frames.Bytes()...)
+}
+
+// requestTranslator reads the message of a request.
+type requestTranslator struct{}
+
+// Backward implements fgrpc.BackwardTranslator.
+func (requestTranslator) Backward(_ context.Context, req *v1.Request) (string, error) {
+	return req.Message, nil
+}
+
+// responseTranslator writes the message of a response.
+type responseTranslator struct{}
+
+// Forward implements fgrpc.ForwardTranslator.
+func (responseTranslator) Forward(_ context.Context, msg string) (*v1.Response, error) {
+	return &v1.Response{Message: msg}, nil
 }
 
 // healthTransport serves the gRPC health service, whose Watch stream stays open.
@@ -153,6 +172,76 @@ var _ = Describe("gRPC", func() {
 		cancelFirst()
 		Expect(watch(ctx)).To(Succeed())
 	})
+
+	DescribeTable("Should fail only a call whose message is over the size limit", func(
+		ctx SpecContext, branch server.GRPCBranch, limit int,
+	) {
+		branch.Transports = []fgrpc.BindableTransport{
+			healthTransport{Server: health.NewServer()},
+		}
+		b := run(server.Config{
+			Listeners: []server.Listener{{Address: localhost}},
+			Security:  server.SecurityConfig{Insecure: new(true)},
+			Branches:  []server.Branch{&branch},
+		})
+		conn := MustSucceed(grpc.NewClient(
+			passthrough+xnet.HostPort(b.Addresses()[0], 0),
+			grpc.WithTransportCredentials(insecure.NewCredentials()),
+		))
+		DeferCleanup(conn.Close)
+		client := healthpb.NewHealthClient(conn)
+		// The message also holds a few bytes for the tag and length of the string.
+		check := func(size int) error {
+			_, err := client.Check(ctx, &healthpb.HealthCheckRequest{
+				Service: strings.Repeat("a", size),
+			})
+			return err
+		}
+		// The health server answers a service that it does not know with NotFound.
+		Expect(check(limit - 16)).To(MatchError(ContainSubstring("code = NotFound")))
+		Expect(check(limit)).
+			To(MatchError(ContainSubstring("code = ResourceExhausted")))
+		Expect(check(1)).To(MatchError(ContainSubstring("code = NotFound")))
+	},
+		Entry("by default, at 32 MiB", server.GRPCBranch{}, 32<<20),
+		Entry("when set", server.GRPCBranch{MessageSizeLimit: 1 << 10}, 1<<10),
+	)
+
+	DescribeTable("Should limit a request below the size limit of a message", func(
+		ctx SpecContext, branch server.GRPCBranch, limit int,
+	) {
+		unary := &fgrpc.UnaryServer[string, *v1.Request, string, *v1.Response]{
+			RequestTranslator:  requestTranslator{},
+			ResponseTranslator: responseTranslator{},
+			ServiceDesc:        &v1.TestUnaryService_ServiceDesc,
+			Errors:             errors.NewCodec(),
+		}
+		unary.BindHandler(func(context.Context, string) (string, error) {
+			return "", nil
+		})
+		branch.Transports = []fgrpc.BindableTransport{unary}
+		b := run(server.Config{
+			Listeners: []server.Listener{{Address: localhost}},
+			Security:  server.SecurityConfig{Insecure: new(true)},
+			Branches:  []server.Branch{&branch},
+		})
+		conn := MustSucceed(grpc.NewClient(
+			passthrough+xnet.HostPort(b.Addresses()[0], 0),
+			grpc.WithTransportCredentials(insecure.NewCredentials()),
+		))
+		DeferCleanup(conn.Close)
+		client := v1.NewTestUnaryServiceClient(conn)
+		send := func(size int) error {
+			_, err := client.Exec(ctx, &v1.Request{Message: strings.Repeat("a", size)})
+			return err
+		}
+		Expect(send(limit - 16)).To(Succeed())
+		Expect(send(limit)).
+			To(MatchError(ContainSubstring("code = ResourceExhausted")))
+	},
+		Entry("by default, at 4 MiB", server.GRPCBranch{}, 4<<20),
+		Entry("when set", server.GRPCBranch{RequestSizeLimit: 1 << 10}, 1<<10),
+	)
 
 	Describe("Close with a call in flight", func() {
 		var transport *lingeringTransport

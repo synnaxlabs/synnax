@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { installation, Synnax as Client } from "@synnaxlabs/client";
-import { Panel, Synnax } from "@synnaxlabs/pluto";
+import { Synnax } from "@synnaxlabs/pluto";
 import { errors, TimeSpan } from "@synnaxlabs/x";
 import { useEffect, useState } from "react";
 
@@ -20,13 +20,6 @@ const INTERVAL = TimeSpan.seconds(5);
 export const useConnected = (): boolean => {
   const { variant } = Synnax.useConnectionStatus();
   return variant === "success" || variant === "warning";
-};
-
-/** @returns whether the surface shows. A confirm is in no tab, and always does. */
-const useShows = (): boolean => {
-  const inTab = Panel.useOptionalTabKey() != null;
-  const visible = Session.Panel.useSelectIsTabVisible();
-  return visible || !inTab;
 };
 
 interface Poll<Data> {
@@ -58,7 +51,7 @@ export const usePoll = <Data>(
 ): UsePollReturn<Data> => {
   const client = Synnax.use();
   const connected = useConnected();
-  const shows = useShows();
+  const shows = Session.Panel.useSelectIsSurfaceVisible();
   const [poll, setPoll] = useState<ClientPoll<Data>>({ ...EMPTY, client });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {

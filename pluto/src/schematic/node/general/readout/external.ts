@@ -9,7 +9,11 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import { NAME, ReadoutForm } from "@/schematic/node/general/readout/Form";
+import {
+  colorFallbacks,
+  NAME,
+  ReadoutForm,
+} from "@/schematic/node/general/readout/Form";
 import { Preview, Symbol } from "@/schematic/node/general/readout/Symbol";
 import type { Spec } from "@/schematic/node/spec";
 
@@ -20,6 +24,7 @@ export const spec: Spec<"readout", schematic.ReadoutNodeConfig> = {
   Form: ReadoutForm,
   Node: Symbol,
   Preview,
+  colorFallbacks,
   zIndex: 4,
   needsPosition: true,
 };

@@ -116,7 +116,7 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 1s.
 	ReconnectInterval time.Duration
-	// NewClient builds the client of each connection of a read, write, or edge task.
+	// NewClient builds the client of each connection of a task.
 	//
 	// [OPTIONAL] - Defaults to paho.NewClient.
 	NewClient func(*paho.ClientOptions) paho.Client
@@ -499,6 +499,7 @@ func (f *Factory) configureRead(
 	}); err != nil {
 		return nil, cfg.AutoStart, err
 	}
+	src.units, src.unitKeys = task.UnitsOf(t, w.keys)
 	rt, err := f.openRead(t, src, w, scaler, cfg.DataSavingDisabled)
 	return rt, cfg.AutoStart, err
 }
@@ -724,7 +725,7 @@ func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, 
 				return nil, nil, validate.PathedError(
 					validate.Errorf(
 						"target %s: command channel %s does not exist. Create it, "+
-							"then set its key",
+							"then set its key.",
 						target.Tag, c.Name,
 					),
 					"targets", strconv.Itoa(i), "command", "name",
@@ -745,7 +746,7 @@ func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, 
 		return nil, nil, validate.PathedError(
 			validate.Errorf(
 				"no enabled target of the task has a command channel. Give a "+
-					"target a command channel, or configure the task from the Console",
+					"target a command channel, or configure the task from the Console.",
 			),
 			"targets",
 		)
@@ -830,13 +831,14 @@ func (f *Factory) configureEdge(
 		task:              t,
 		authority:         cfg.Authority,
 		clock:             telem.MonoClock{Source: f.cfg.Now},
+		turn:              make(chan struct{}, 1),
 	}
 	declared, streamKeys, err := edge.addTags(node, cfg.Tags, channels)
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
 	edge.edge = sparkplug.NewEdge(node, declared)
-	edge.mu.seq = sparkplug.NewSequence(edge.edge)
+	edge.seq = sparkplug.NewSequence(edge.edge)
 	wt, err := driver.NewWriteTask(driver.WriteTaskConfig{
 		Instrumentation: edge.ins,
 		Sink:            edge,
@@ -931,6 +933,7 @@ func (f *Factory) configureScan(t task.Task) (autoStarter, bool, error) {
 			brokers:          f.brokers,
 			rack:             *t.Rack,
 			operationTimeout: f.cfg.OperationTimeout,
+			newClient:        f.cfg.NewClient,
 		},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,

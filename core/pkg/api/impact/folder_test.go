@@ -10,8 +10,6 @@
 package impact_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
@@ -27,9 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -56,43 +52,9 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 		*r = records{db: db, layer: layer, proj: proj.Key}
 	})
 
-	createFolder := func(ctx SpecContext) group.Group {
-		GinkgoHelper()
-		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Group.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
-		return g
-	}
-	// deleteShown creates a channel in folder g, shows it in a schematic, and deletes
-	// it, so a tombstone keeps its path.
 	deleteShown := func(ctx SpecContext, g group.Group) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float32T,
-			Virtual:  true,
-			Group:    &g.Key,
-		}
-		var value schematic.ReadoutNodeConfig
-		value.SetDefaults()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
-				return err
-			}
-			value.Channel = ch.Key()
-			if err := layer.Schematic.NewWriter(tx).Create(ctx, &schematic.Schematic{
-				Name:    uuid.New().String(),
-				Project: &proj.Key,
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
-			}); err != nil {
-				return err
-			}
-			return layer.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
-		})).To(Succeed())
+		ch, _ := r.deleteShown(ctx, UniqueChannelName(), g)
 		return ch
 	}
 	createUser := r.createUserWith
@@ -101,40 +63,6 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 	}
 	ungroupGroups := func(keys ...group.Key) apiimpact.Change {
 		return apiimpact.Change{Variant: apiimpact.UngroupGroupsChange{Groups: keys}}
-	}
-	createFolderIn := func(ctx SpecContext, parent group.Group) group.Group {
-		GinkgoHelper()
-		g := group.Group{
-			Name:   UniqueChannelName(),
-			Scope:  resource.TypeChannel,
-			Parent: new(parent.ResourceID()),
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Group.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
-		return g
-	}
-	createChannel := func(ctx SpecContext, g group.Group) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float32T,
-			Virtual:  true,
-			Group:    &g.Key,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
-	}
-	groupOf := func(ctx SpecContext, k channel.Key) *group.Key {
-		GinkgoHelper()
-		var ch channel.Channel
-		Expect(layer.Channel.NewRetrieve().
-			Where(channel.MatchKeys(k)).
-			Entry(&ch).
-			Exec(ctx, db)).To(Succeed())
-		return ch.Group
 	}
 	folderExists := func(ctx SpecContext, k group.Key) bool {
 		GinkgoHelper()
@@ -146,7 +74,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 	It("Should plan and apply the delete of a folder and its tombstones", func(
 		ctx SpecContext,
 	) {
-		g := createFolder(ctx)
+		g := r.createFolder(ctx, nil)
 		dead := deleteShown(ctx, g)
 		u := createUser(
 			ctx,
@@ -171,8 +99,30 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 		Expect(folderExists(ctx, g.Key)).To(BeFalse())
 	})
 
+	It("Should refuse the delete of a folder that holds a channel", func(
+		ctx SpecContext,
+	) {
+		g := r.createFolder(ctx, nil)
+		ch := r.createChannel(ctx, UniqueChannelName(), &g.Key)
+		u := createUser(
+			ctx,
+			[]access.Action{access.ActionRetrieve, access.ActionDelete},
+			g.ResourceID(),
+			channel.ResourceID(ch.Key()),
+		)
+		planned := MustSucceed(plan(
+			AuthedCtx(ctx, u),
+			apiimpact.PlanRequest{Change: deleteGroups(g.Key)},
+		))
+		Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+			Change: deleteGroups(g.Key),
+			Token:  planned.Token,
+		})).Error().To(MatchError(ContainSubstring("not empty")))
+		Expect(folderExists(ctx, g.Key)).To(BeTrue())
+	})
+
 	It("Should refuse a stale token with the new plan", func(ctx SpecContext) {
-		g := createFolder(ctx)
+		g := r.createFolder(ctx, nil)
 		dead := deleteShown(ctx, g)
 		u := createUser(
 			ctx,
@@ -212,7 +162,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 	DescribeTable(
 		"Should refuse a folder that the subject cannot retrieve",
 		func(ctx SpecContext, change func(...group.Key) apiimpact.Change) {
-			g := createFolder(ctx)
+			g := r.createFolder(ctx, nil)
 			u := createUser(ctx, []access.Action{access.ActionRetrieve})
 			Expect(plan(
 				AuthedCtx(ctx, u),
@@ -235,7 +185,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 			change func(...group.Key) apiimpact.Change,
 			picks map[string]impact.Effect,
 		) {
-			g := createFolder(ctx)
+			g := r.createFolder(ctx, nil)
 			u := createUser(
 				ctx,
 				[]access.Action{access.ActionRetrieve, access.ActionDelete},
@@ -268,9 +218,9 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 	It("Should plan and apply the ungroup of a folder, moving its channel", func(
 		ctx SpecContext,
 	) {
-		p := createFolder(ctx)
-		g := createFolderIn(ctx, p)
-		ch := createChannel(ctx, g)
+		p := r.createFolder(ctx, nil)
+		g := r.createFolder(ctx, &p)
+		ch := r.createChannel(ctx, UniqueChannelName(), &g.Key)
 		u := createUser(
 			ctx,
 			[]access.Action{
@@ -293,12 +243,12 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 			Token:  planned.Token,
 		}))
 		Expect(applied).To(Equal(planned))
-		Expect(groupOf(ctx, ch.Key())).To(Equal(&p.Key))
+		Expect(r.groupOf(ctx, ch.Key())).To(Equal(&p.Key))
 		Expect(folderExists(ctx, g.Key)).To(BeFalse())
 	})
 
 	It("Should answer an ungroup under its own type", func(ctx SpecContext) {
-		g := createFolder(ctx)
+		g := r.createFolder(ctx, nil)
 		u := createUser(ctx, []access.Action{access.ActionRetrieve}, g.ResourceID())
 		res := MustSucceed(answer(
 			AuthedCtx(ctx, u),

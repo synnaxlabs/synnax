@@ -11,7 +11,6 @@ package kafka
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -81,19 +80,14 @@ func (r writeResolver) resolve(
 }
 
 // hash writes to h the payload of the ICD message that each enabled target of cfg
-// sends, and the data type of each channel that it binds, so an edit to the format of
-// one or a change to the data type of a channel changes the config hash of the task.
+// sends, so an edit to the format of one changes the config hash of the task.
 func (r writeResolver) hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *WriteConfig,
 	h *content.Hash,
 ) error {
-	writes := writesOf(cfg)
-	if err := r.writes.Hash(ctx, snap, h, writes); err != nil {
-		return err
-	}
-	return r.writes.HashChannels(ctx, snap, h, writes)
+	return r.writes.Hash(ctx, snap, h, writesOf(cfg))
 }
 
 // checkReferences checks each enabled target of cfg against its ICD and its channels,
@@ -138,15 +132,7 @@ func writesOf(cfg *WriteConfig) []write.Write {
 	var writes []write.Write
 	for i, t := range cfg.Targets {
 		if !t.Disabled {
-			w := write.Write{
-				Path:    []string{"targets", strconv.Itoa(i), "message"},
-				ICD:     t.ICD,
-				Message: t.Message,
-			}
-			if t.Topic != "" {
-				w.Name = "target " + t.Topic
-			}
-			writes = append(writes, w)
+			writes = append(writes, write.ToTopic(i, t.Topic, t.ICD, t.Message))
 		}
 	}
 	return writes

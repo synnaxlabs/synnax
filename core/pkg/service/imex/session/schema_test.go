@@ -149,6 +149,8 @@ var _ = Describe("Schema", Ordered, func() {
 		Entry("a record that is a union", "secret", `"name":"a","source":"file"`),
 		Entry("a list with no calculation and no version for one", "channel",
 			`"channels":[{"name":"a","data_type":"float32"}]`),
+		Entry("a channel with a unit", "channel",
+			`"channels":[{"name":"a","data_type":"float32","unit":"psi"}]`),
 		Entry("a panel with a tab of another project", "panel",
 			`"name":"Operations","root":{"variant":"leaf","tabs":[{`+
 				`"variant":"resource","resource":{"type":"log","key":"Events",`+
@@ -168,6 +170,13 @@ var _ = Describe("Schema", Ordered, func() {
 				`"data_type":"float32","virtual":true,"calculation":{`+
 				`"expression":"return supply * 2","operations":[{"type":"max",`+
 				`"reset":"start"}],"primary":"supply"}}]`),
+		Entry("a calculation with numbers older than a unit", "channel",
+			`"calculation_version":0,"channels":[{"name":"double",`+
+				`"data_type":"float32","calculation":{"expression":"return supply",`+
+				`"units":[{"channel":"supply","unit":""}]}}]`),
+		Entry("an Arc module with numbers older than a unit", "arc-module",
+			`"name":"a","source":{"mode":"text"},`+
+				`"units":[{"channel":"Feed.Pressure","unit":""}]`),
 		Entry("an Arc with a task", "arc-automation",
 			`"name":"a","source":{"mode":"text"},"task":{"auto_start":true}`),
 	)
@@ -206,6 +215,15 @@ var _ = Describe("Schema", Ordered, func() {
 		Entry("a field of an Arc that no file holds", "arc-automation",
 			`"name":"a","source":{"mode":"text"},"reads":[]`,
 			"additional properties 'reads' not allowed"),
+		Entry("the key of a unit of an Arc", "arc-automation",
+			`"name":"a","source":{"mode":"text"},`+
+				`"units":[{"channel":"supply","unit":65535}]`,
+			"at '/units/0/unit'"),
+		Entry("the key of a unit of a calculation", "channel",
+			`"calculation_version":0,"channels":[{"name":"double",`+
+				`"data_type":"float32","calculation":{"expression":"return supply",`+
+				`"units":[{"channel":"supply","unit":65535}]}}]`,
+			"at '/channels/0/calculation/units/0/unit'"),
 		Entry("the text of an Arc", "arc-automation",
 			`"name":"a","source":{"mode":"text","text":{"raw":"a -> b"}}`,
 			"additional properties 'text' not allowed"),
@@ -229,6 +247,12 @@ var _ = Describe("Schema", Ordered, func() {
 				`"data_type":"float32","calculation":{"expression":"return 1",`+
 				`"output":"double"}}]`,
 			"additional properties 'output' not allowed"),
+		Entry("the number of a unit", "channel",
+			`"channels":[{"name":"a","data_type":"float32","unit":1}]`,
+			"at '/channels/0/unit'"),
+		Entry("the units that a channel has had", "channel",
+			`"channels":[{"name":"a","data_type":"float32","units":{"1":"psi"}}]`,
+			"additional properties 'units' not allowed"),
 		Entry("the data type of a calculation", "channel",
 			`"calculation_version":0,"channels":[{"name":"double",`+
 				`"data_type":"float32","calculation":{"expression":"return 1",`+

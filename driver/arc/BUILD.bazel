@@ -26,6 +26,7 @@ cc_library(
         "calculator.h",
         "late.h",
         "task.h",
+        "units.h",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -38,6 +39,7 @@ cc_library(
         "//arc/cpp/stl/join:module",
         "//client/cpp/arc",
         "//client/cpp/arc/task",
+        "//client/cpp/channel",
         "//client/cpp/errors",
         "//client/cpp/framer",
         "//client/cpp/rack",
@@ -58,6 +60,7 @@ cc_library(
         "//x/cpp/mem",
         "//x/cpp/strings",
         "//x/cpp/telem",
+        "//x/cpp/unit",
         "//x/cpp/uuid",
     ],
 )
@@ -100,6 +103,7 @@ cc_test(
         "//driver/arc",
         "//driver/bypass",
         "//driver/bypass/pipeline",
+        "//driver/common",
         "//driver/control",
         "//driver/journal",
         "//driver/outbox",
@@ -112,7 +116,25 @@ cc_test(
         "//x/cpp/sync",
         "//x/cpp/testutil",
         "//x/cpp/thread/rt",
+        "//x/cpp/unit",
         "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "units_test",
+    srcs = ["units_test.cpp"],
+    deps = [
+        "//arc/cpp/stl/channels",
+        "//arc/cpp/types",
+        "//client/cpp/arc",
+        "//client/cpp/channel",
+        "//client/cpp/framer",
+        "//driver/arc",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],
 )

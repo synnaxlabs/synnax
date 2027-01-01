@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
-	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -123,16 +122,10 @@ var _ = Describe("Check: framer denials and channels the subject cannot see", fu
 		first, secret := virtual(ctx), virtual(ctx)
 		calc := calculated(ctx, fmt.Sprintf("return %s * 2", secret.Name))
 		u := createUserGranted(ctx, data(first), data(calc))
-		client, server := freightertestutil.NewStreams[
-			apiframer.StreamerRequest,
-			apiframer.StreamerResponse,
-		](ctx)
-		done := make(chan error, 1)
-		go func() { done <- apiSvc.Stream(subjectCtx(ctx, u.ResourceID()), server) }()
-		Expect(client.Send(apiframer.StreamerRequest{
-			Keys: channel.Keys{first.Key()},
-		})).To(Succeed())
-		Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
+		client, done := serveStream(
+			subjectCtx(ctx, u.ResourceID()),
+			apiframer.StreamerRequest{Keys: channel.Keys{first.Key()}},
+		)
 		Expect(client.Send(apiframer.StreamerRequest{
 			Keys: channel.Keys{first.Key(), calc.Key()},
 		})).To(Succeed())

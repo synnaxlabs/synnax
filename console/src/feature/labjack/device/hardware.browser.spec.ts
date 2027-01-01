@@ -27,7 +27,6 @@ describe("LabJack.Device.HARDWARE.Configure", () => {
       serial: Math.floor(Math.random() * 400_000) * 10_000 + 5,
       connection: "LJM_ctETHERNET",
       model: "t7",
-      ports: { model: "t7" },
     });
     await renderModalOpener(
       Device.useConfigureModal,

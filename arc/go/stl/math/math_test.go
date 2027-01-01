@@ -291,6 +291,30 @@ var _ = Describe("Math", func() {
 			Expect(testutil.AsF64(res[0])).To(BeNumerically("~", 1.41421356, 0.0001))
 		})
 
+		DescribeTable("Should compute a float remainder", func(
+			ctx SpecContext,
+			a, b, expected float64,
+		) {
+			match := Equal(expected)
+			if math.IsNaN(expected) {
+				match = Satisfy(math.IsNaN)
+			}
+			res := rt.Call(ctx, "math", "mod_f64", testutil.F64(a), testutil.F64(b))
+			Expect(testutil.AsF64(res[0])).To(match)
+			res = rt.Call(
+				ctx, "math", "mod_f32",
+				testutil.F32(float32(a)), testutil.F32(float32(b)),
+			)
+			Expect(float64(testutil.AsF32(res[0]))).To(match)
+		},
+			Entry("of positive values", 5.5, 2.0, 1.5),
+			Entry("with the sign of a negative dividend", -5.5, 2.0, -1.5),
+			Entry("with the sign of a positive dividend", 5.5, -2.0, 1.5),
+			Entry("by zero", 5.5, 0.0, math.NaN()),
+			Entry("by infinity", 5.5, math.Inf(1), 5.5),
+			Entry("of infinity", math.Inf(1), 2.0, math.NaN()),
+		)
+
 		It("Should truncate negative integer exponents to zero", func(ctx SpecContext) {
 			negOne := int32(-1)
 			res := rt.Call(
@@ -1063,6 +1087,16 @@ var _ = Describe("Avg", func() {
 		s.inputNode.MarkFresh(0)
 		nextChanged(ctx, s.n)
 		expectOutput(s.state, 150.0)
+	})
+
+	It("Should keep one window for a duration at the maximum", func(ctx SpecContext) {
+		s, w := openMathWithVar(ctx, "avg", "duration", types.TimeSpan())
+		*w.Output(0) = telem.NewSeriesV(int64(telem.TimeSpanMax))
+		*s.inputNode.Output(0) = telem.NewSeriesV(10.0, 20.0)
+		*s.inputNode.OutputTime(0) = telem.NewSeriesSecondsTSV(1, 2)
+		s.inputNode.MarkFresh(0)
+		nextChanged(ctx, s.n)
+		expectOutput(s.state, 15.0)
 	})
 
 	It("Should reset on signal", func(ctx SpecContext) {
@@ -1953,7 +1987,9 @@ var _ = Describe("Construction validation", func() {
 				Value: "a",
 			}
 			Expect(createWith(ctx, nodeType, input)).Error().
-				To(MatchError(nodeType + " does not support data type string"))
+				To(MatchError(
+					"the function " + nodeType + " does not support data type string",
+				))
 		},
 		Entry("avg", "avg"),
 		Entry("min", "min"),

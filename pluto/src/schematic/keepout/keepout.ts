@@ -7,14 +7,36 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, observe } from "@synnaxlabs/x";
-import { createContext, type RefObject, use, useLayoutEffect } from "react";
+import { box, deep, destructor, type dimensions, observe } from "@synnaxlabs/x";
+import {
+  createContext,
+  type RefObject,
+  use,
+  useLayoutEffect,
+  useSyncExternalStore,
+} from "react";
+
+import { CSS } from "@/css";
 
 export interface Part {
   box: box.Box;
   /** A pipe can meet its own drawing but must keep clear of names and supports. */
   drawing: boolean;
 }
+
+/** Extent is what a node draws past its box, in diagram units. */
+export interface Extent {
+  /** above is how far its name, its readout, or its frame reaches above the box. */
+  above: number;
+  /** below is how far they reach below the box. */
+  below: number;
+  /** label is the size of the label that a group draws inside its frame. */
+  label?: dimensions.Dimensions;
+  /** icon is the side that the node keeps free for a control icon that floats. */
+  icon?: IconRoom;
+}
+
+export type IconRoom = "top" | "bottom";
 
 /**
  * Store holds, for each node, the boxes outside its body that lines keep clear of: its
@@ -32,6 +54,12 @@ export interface Store {
   /** icons holds the box of the control icon of each node that has it on a side, at a
    * scale of one. Lines may cross it. */
   icons: () => ReadonlyMap<string, box.Box>;
+  /** subscribeExtents notifies when the extent of a node changes. */
+  subscribeExtents: (onChange: () => void) => () => void;
+  /** extents holds the extent of each node. */
+  extents: () => ReadonlyMap<string, Extent>;
+  /** keepIcon sets the side that a node keeps free for its control icon. */
+  keepIcon: (node: string, side: IconRoom | undefined) => void;
   /** refits counts the reads that refit asked for. Each notifies the subscribers of the
    * items. */
   refits: () => number;
@@ -70,7 +98,7 @@ const DRAWING = ".pluto-custom-drawing__frame > svg";
  * clear of these only: status badges come and go with live data and control, and lines
  * must not move when they do.
  */
-const PART = `.pluto-grid__item > .pluto-symbol__label, ${DRAWING}, .pluto-tank__support`;
+const PART = `.pluto-grid__item .pluto-symbol__label, ${DRAWING}, .pluto-tank__support`;
 
 const READOUT = ".pluto-symbol__readout";
 
@@ -81,6 +109,61 @@ const READOUT = ".pluto-symbol__readout";
 const ICON =
   ".pluto-grid__item > :is(.pluto-control-icon, .pluto-control-icon__room)" +
   ":not(.pluto-symbol-control-icon--outside)";
+
+/** SLOT selects each side of a symbol that holds its name, its readout, or its placed
+ * control icon. */
+const SLOT = `.${CSS.BE("grid", "item")}`;
+
+/** FRAME_CLASS marks the frame that a group draws around its parts and its label. */
+export const FRAME_CLASS = CSS.BE("group-box", "frame");
+
+/** LABEL_CLASS marks the label inside the frame of a group. */
+export const LABEL_CLASS = CSS.BE("group-box", "label");
+
+/**
+ * reachOf reads how far the names, the readout, and the frame of a node reach above and
+ * below its box now, in diagram units.
+ * @param scale - The pixels on the screen in one diagram unit.
+ */
+export const reachOf = (
+  nodeEl: HTMLElement,
+  scale: number,
+): Pick<Extent, "above" | "below"> => {
+  const rect = nodeEl.getBoundingClientRect();
+  let { top, bottom } = rect;
+  const join = (el: Element): void => {
+    const r = el.getBoundingClientRect();
+    top = Math.min(top, r.top);
+    bottom = Math.max(bottom, r.bottom);
+  };
+  for (const slot of nodeEl.querySelectorAll(SLOT)) {
+    // A selected symbol shows empty slots, which take space but draw nothing.
+    if (slot.childElementCount === 0) continue;
+    join(slot);
+    // A nudged item leaves its slot.
+    for (const item of slot.children) join(item);
+  }
+  const frame = nodeEl.querySelector(`.${FRAME_CLASS}`);
+  if (frame != null) join(frame);
+  return { above: (rect.top - top) / scale, below: (bottom - rect.bottom) / scale };
+};
+
+/**
+ * extentOf reads what the element of a node draws past its box now, or returns null
+ * when the page does not lay the element out. Its numbers are whole pixels, so they are
+ * the same at each zoom.
+ */
+export const extentOf = (nodeEl: HTMLElement): Extent | null => {
+  const { offsetWidth } = nodeEl;
+  if (offsetWidth === 0) return null;
+  const scale = nodeEl.getBoundingClientRect().width / offsetWidth;
+  const { above, below } = reachOf(nodeEl, scale);
+  const extent: Extent = { above: Math.round(above), below: Math.round(below) };
+  const label = nodeEl.querySelector<HTMLElement>(`.${LABEL_CLASS}`);
+  if (label != null)
+    extent.label = { width: label.offsetWidth, height: label.offsetHeight };
+  return extent;
+};
 
 const nodeOf = (inner: RefObject<Element | null>): HTMLElement | null =>
   inner.current?.closest<HTMLElement>(".react-flow__node") ?? null;
@@ -108,9 +191,9 @@ const measure = (nodeEl: HTMLElement): Measured => {
   if (nodeEl.offsetWidth === 0) return { parts: [] };
   const scale = nodeRect.width / nodeEl.offsetWidth;
   const out: Measured = { parts: [] };
-  nodeEl.querySelectorAll(`${PART}, ${READOUT}, ${ICON}`).forEach((el) => {
+  for (const el of nodeEl.querySelectorAll(`${PART}, ${READOUT}, ${ICON}`)) {
     const r = el.getBoundingClientRect();
-    if (r.width === 0 || r.height === 0) return;
+    if (r.width === 0 || r.height === 0) continue;
     const b = box.construct(
       { x: (r.left - nodeRect.left) / scale, y: (r.top - nodeRect.top) / scale },
       { width: r.width / scale, height: r.height / scale },
@@ -118,7 +201,7 @@ const measure = (nodeEl: HTMLElement): Measured => {
     if (el.matches(READOUT)) out.readout = b;
     else if (el.matches(ICON)) out.icon = unscale(el as HTMLElement, b);
     else out.parts.push({ drawing: el.matches(DRAWING), box: b });
-  });
+  }
   return out;
 };
 
@@ -132,8 +215,11 @@ export const createStore = (
   let current = new Map<string, Part[]>();
   const readouts = new Map<string, box.Box>();
   const icons = new Map<string, box.Box>();
+  let extents = new Map<string, Extent>();
+  const rooms = new Map<string, IconRoom>();
   const listeners = new observe.Observer<void>();
   const itemListeners = new observe.Observer<void>();
+  const extentListeners = new observe.Observer<void>();
   const elements = new Map<string, HTMLElement>();
   const queued = new Map<string, HTMLElement>();
   let scheduled = false;
@@ -158,6 +244,7 @@ export const createStore = (
   const read = (): void => {
     scheduled = false;
     let next: Map<string, Part[]> | null = null;
+    let nextExtents: Map<string, Extent> | null = null;
     let itemChanged = refitted;
     if (refitted) refits += 1;
     refitted = false;
@@ -165,6 +252,12 @@ export const createStore = (
       const { parts, readout, icon } = measure(el);
       if (setBox(readouts, node, readout)) itemChanged = true;
       if (setBox(icons, node, icon)) itemChanged = true;
+      const extent = extentOf(el);
+      if (extent != null) {
+        extent.icon = rooms.get(node);
+        if (!deep.equal(extents.get(node), extent))
+          (nextExtents ??= new Map(extents)).set(node, extent);
+      }
       const prev = current.get(node);
       if (prev != null && sameParts(prev, parts)) continue;
       next ??= new Map(current);
@@ -173,6 +266,9 @@ export const createStore = (
     queued.clear();
     if (next != null) publish(next);
     if (itemChanged) itemListeners.notify();
+    if (nextExtents == null) return;
+    extents = nextExtents;
+    extentListeners.notify();
   };
   const report = (node: string, el: HTMLElement): void => {
     elements.set(node, el);
@@ -187,6 +283,17 @@ export const createStore = (
     subscribeItems: (onChange) => itemListeners.onChange(onChange),
     readouts: () => readouts,
     icons: () => icons,
+    subscribeExtents: (onChange) => extentListeners.onChange(onChange),
+    extents: () => extents,
+    keepIcon: (node, side) => {
+      if (rooms.get(node) === side) return;
+      if (side == null) rooms.delete(node);
+      else rooms.set(node, side);
+      const extent = extents.get(node);
+      if (extent == null) return;
+      extents = new Map(extents).set(node, { ...extent, icon: side });
+      extentListeners.notify();
+    },
     refits: () => refits,
     report,
     refit: (node) => {
@@ -200,6 +307,11 @@ export const createStore = (
       queued.delete(node);
       const [hadReadout, hadIcon] = [readouts.delete(node), icons.delete(node)];
       if (hadReadout || hadIcon) itemListeners.notify();
+      if (extents.has(node)) {
+        extents = new Map(extents);
+        extents.delete(node);
+        extentListeners.notify();
+      }
       if (!current.has(node)) return;
       const next = new Map(current);
       next.delete(node);
@@ -207,6 +319,9 @@ export const createStore = (
     },
   };
 };
+
+const NO_EXTENTS = (): null => null;
+const NO_SUBSCRIPTION = (): destructor.Destructor => destructor.NOOP;
 
 export const Context = createContext<Store | null>(null);
 Context.displayName = "Keepout.Context";
@@ -230,7 +345,7 @@ export const useReport = (
     store.report(node, el);
     const observer = new ResizeObserver(() => store.report(node, el));
     observer.observe(el);
-    el.querySelectorAll(`${PART}, ${READOUT}`).forEach((p) => observer.observe(p));
+    for (const p of el.querySelectorAll(`${PART}, ${READOUT}`)) observer.observe(p);
     return () => observer.disconnect();
   }, [store, node, inner, layout]);
   useLayoutEffect(() => {
@@ -252,6 +367,46 @@ export const useRemeasure = (inner: RefObject<Element | null>, key: unknown): vo
     if (store == null || el == null || node == null) return;
     store.report(node, el);
   }, [store, inner, key]);
+};
+
+/** useIconRoom keeps the side of the node free for its control icon. */
+export const useIconRoom = (node: string, side: IconRoom | undefined): void => {
+  const store = use(Context);
+  useLayoutEffect(() => {
+    store?.keepIcon(node, side);
+  }, [store, node, side]);
+  useLayoutEffect(() => {
+    if (store == null) return;
+    return () => store.keepIcon(node, undefined);
+  }, [store, node]);
+};
+
+/**
+ * useObserve queues a read of the node that holds ref whenever the element of ref
+ * resizes, for a part that comes and goes while its node stays.
+ */
+export const useObserve = (ref: RefObject<HTMLElement | null>): void => {
+  const store = use(Context);
+  useLayoutEffect(() => {
+    const el = nodeOf(ref);
+    const node = el?.dataset.id;
+    if (store == null || el == null || node == null || ref.current == null) return;
+    const observer = new ResizeObserver(() => store.report(node, el));
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [store, ref]);
+};
+
+/**
+ * useExtents returns the extent of each node, and draws its caller again when one
+ * changes. Outside a schematic that routes lines it returns null.
+ */
+export const useExtents = (): ReadonlyMap<string, Extent> | null => {
+  const store = use(Context);
+  return useSyncExternalStore<ReadonlyMap<string, Extent> | null>(
+    store?.subscribeExtents ?? NO_SUBSCRIPTION,
+    store?.extents ?? NO_EXTENTS,
+  );
 };
 
 /**

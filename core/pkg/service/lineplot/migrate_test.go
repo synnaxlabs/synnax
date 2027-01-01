@@ -10,8 +10,11 @@
 package lineplot_test
 
 import (
+	"encoding/hex"
 	"fmt"
+	"os"
 	"slices"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -20,15 +23,21 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot/versions"
+	v10 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v10"
+	v11 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v11"
 	v7 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v7"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
+	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -60,6 +69,7 @@ func openSynced(
 	changed ...channel.Key,
 ) {
 	GinkgoHelper()
+	MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 	svc := MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
 		DB:      db,
 		ImEx:    imex.NewService(),
@@ -139,6 +149,7 @@ var _ = Describe("Stored v7 line plots", func() {
 			Expect(gorp.NewCreate[string, *ontology.Relationship]().
 				Entry(&owner).
 				Exec(ctx, db)).To(Succeed())
+			MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 			MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
 				DB:      db,
 				ImEx:    imex.NewService(),
@@ -185,7 +196,7 @@ var _ = Describe("Stored v7 line plots", func() {
 				{YAxis: lineplot.YAxisKeyY1, YChannel: 8, StrokeWidth: 4},
 			},
 		}
-		stored.Axes.SetDefaults()
+		stored.SetDefaults()
 		stored.Axes.X1.Kind = lineplot.XAxisKind{Variant: lineplot.ValueXAxisKind{}}
 		stored.Axes.X1.Bounds = &spatial.ClosedBounds{Lower: 1, Upper: 2}
 		stored.Axes.X1.ManualBounds = lineplot.ManualBounds{Lower: true, Upper: true}
@@ -227,7 +238,7 @@ var _ = Describe("Stored v7 line plots", func() {
 			Name:     "plot",
 			Channels: lineplot.Channels{X1: &x},
 		}
-		stored.Axes.SetDefaults()
+		stored.SetDefaults()
 		stored.Axes.X1.Bounds = &spatial.ClosedBounds{Lower: 1, Upper: 2}
 		stored.Axes.X1.ManualBounds = lineplot.ManualBounds{Lower: true, Upper: true}
 		Expect(gorp.NewCreate[lineplot.Key, *lineplot.LinePlot]().
@@ -265,7 +276,7 @@ var _ = Describe("Stored v7 line plots", func() {
 				Name:     "plot",
 				Channels: lineplot.Channels{X1: &x},
 			}
-			p.Axes.SetDefaults()
+			p.SetDefaults()
 			p.Axes.X1.Bounds = &spatial.ClosedBounds{Lower: 1, Upper: 2}
 			p.Axes.X1.ManualBounds = lineplot.ManualBounds{Lower: true, Upper: true}
 			Expect(gorp.NewCreate[lineplot.Key, *lineplot.LinePlot]().
@@ -308,7 +319,7 @@ var _ = Describe("Stored v7 line plots", func() {
 			Name:     "plot",
 			Channels: lineplot.Channels{X1: &x, Y1: []channel.Key{y}},
 		}
-		stored.Axes.SetDefaults()
+		stored.SetDefaults()
 		stored.Axes.X1.Kind = lineplot.XAxisKind{Variant: lineplot.ValueXAxisKind{}}
 		Expect(gorp.NewCreate[lineplot.Key, *lineplot.LinePlot]().
 			Entry(&stored).
@@ -323,5 +334,127 @@ var _ = Describe("Stored v7 line plots", func() {
 			Exec(ctx, db)).To(Succeed())
 		Expect(got.Channels).To(Equal(stored.Channels))
 		Expect(got.Axes.X1).To(Equal(stored.Axes.X1))
+	})
+})
+
+var _ = Describe("Stored v10 line plots", func() {
+	It("Should keep a plot with a small tick spacing editable", func(ctx SpecContext) {
+		db, _, chs := openChannels(ctx, 0)
+		last := slices.IndexFunc(versions.Migrations, func(m gorp.Migration) bool {
+			return m.Key() == v11.Migration.Key()
+		})
+		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+			DB:         db,
+			Namespace:  "LinePlot",
+			Migrations: versions.Migrations[:last],
+		})).To(Succeed())
+		projects := MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
+		proj := project.Project{Name: "Project"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return projects.NewWriter(tx).Create(ctx, &proj)
+		})).To(Succeed())
+		old := defaults.Fill(v10.LinePlot{
+			Key: uuid.New(), Name: "plot", Project: &proj.Key,
+		})
+		old.Axes.X1.TickSpacing = 10
+		old.Axes.Y1.TickSpacing = 1
+		Expect(gorp.NewCreate[v10.Key, *v10.LinePlot]().
+			Entry(&old).Exec(ctx, db)).To(Succeed())
+		MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
+		svc := MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
+			DB:      db,
+			ImEx:    imex.NewService(),
+			Color:   colorSvc,
+			Ranger:  rangerSvc,
+			Channel: chs,
+		}))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := svc.NewWriter(tx).Apply(ctx, old.Key,
+				lineplot.NewSetTitleVisibleAction(
+					lineplot.SetTitleVisiblePayload{Visible: true},
+				),
+			)
+			return err
+		})).To(Succeed())
+		var got lineplot.LinePlot
+		Expect(svc.NewRetrieve().
+			Where(lineplot.MatchKeys(old.Key)).
+			Entry(&got).
+			Exec(ctx, db)).To(Succeed())
+		Expect(got.Title.Visible).To(BeTrue())
+		Expect(got.Axes.X1.TickSpacing).To(Equal(50.0))
+		Expect(got.Axes.Y1.TickSpacing).To(Equal(15.0))
+	})
+
+	It("Should keep each rule that core/v0.62.2 stored", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		db := node.DB
+		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		groups := channeltestutil.OpenGroups(ctx, db)
+		chs := channeltestutil.OpenService(ctx, node, statuses, groups)
+		colors := MustOpen(color.OpenService(ctx, color.ServiceConfig{
+			DB:    db,
+			Group: groups,
+		}))
+		last := slices.IndexFunc(versions.Migrations, func(m gorp.Migration) bool {
+			return m.Key() == v11.Migration.Key()
+		})
+		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+			DB:         db,
+			Namespace:  "LinePlot",
+			Migrations: versions.Migrations[:last],
+		})).To(Succeed())
+		raw := MustSucceed(os.ReadFile("testdata/released/v0.62.2/limits.hex"))
+		stored := MustSucceed(hex.DecodeString(
+			strings.ReplaceAll(string(raw), "\n", ""),
+		))
+		var old v10.LinePlot
+		Expect(orc.Codec.Decode(stored, &old)).To(Succeed())
+		Expect(gorp.NewCreate[v10.Key, *v10.LinePlot]().
+			Entry(&old).Exec(ctx, db)).To(Succeed())
+		MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
+		svc := MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
+			DB:      db,
+			ImEx:    imex.NewService(),
+			Color:   colors,
+			Ranger:  rangerSvc,
+			Channel: chs,
+		}))
+		var got lineplot.LinePlot
+		Expect(svc.NewRetrieve().
+			Where(lineplot.MatchKeys(old.Key)).
+			Entry(&got).
+			Exec(ctx, db)).To(Succeed())
+		series := MustSucceed(colors.Series(ctx, db))
+		Expect(got.Rules).To(Equal([]lineplot.Rule{
+			{
+				Key:       "max",
+				Label:     "Max pressure",
+				Color:     fixed("#FF3B3080"),
+				Axis:      lineplot.AxisKeyY1,
+				LineWidth: 2.5,
+				LineDash:  6,
+				Units:     "psi",
+				Position:  412.5,
+			},
+			{
+				Key:       "min",
+				Label:     "Min temperature",
+				Color:     &color.Ref{Variant: color.NamedRef{Key: series[0]}},
+				Axis:      lineplot.AxisKeyY2,
+				LineWidth: 1,
+				Units:     "°C",
+				Position:  -12.25,
+			},
+			{
+				Key:       "t0",
+				Label:     "Ignition",
+				Color:     fixed("#20A4F3"),
+				Axis:      lineplot.AxisKeyX1,
+				LineWidth: 4,
+				LineDash:  12,
+				Position:  1.7e18,
+			},
+		}))
 	})
 })

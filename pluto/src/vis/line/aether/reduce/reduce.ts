@@ -28,7 +28,7 @@ interface Points {
 }
 
 // The series a pair draws. Its span moves as a live series closes, so it never caches.
-type Drawn = Omit<DrawOperation, "span" | "clock" | "stretch">;
+type Drawn = Omit<DrawOperation, "span" | "clock" | "stretch" | "conversion">;
 
 const SAMPLE_INDEX_MASK = 0xffffffffn;
 
@@ -440,12 +440,16 @@ class Pair {
           const to = Math.min(hi - base, count);
           for (let i = Math.max(lo - base, 0); i < to; i++, k++) {
             const v = y.data[y.offset + i] + y.shift;
-            if (k === 0 || v < minY) {
+            if (Number.isNaN(minY)) {
+              if (k > 0 && Number.isNaN(v)) continue;
+              minK = maxK = k;
+              minX = maxX = x.data[x.offset + i] + x.shift;
+              minY = maxY = v;
+            } else if (v < minY) {
               minK = k;
               minX = x.data[x.offset + i] + x.shift;
               minY = v;
-            }
-            if (k === 0 || v > maxY) {
+            } else if (v > maxY) {
               maxK = k;
               maxX = x.data[x.offset + i] + x.shift;
               maxY = v;
@@ -514,11 +518,13 @@ class Pair {
 }
 
 // Returns true when b continues a: the two touch in time and hold one x and one y data
-// type, so the ops of each pair of types reduce in those types.
+// type, so the ops of each pair of types reduce in those types. The samples of a group
+// convert alike, because it reduces the recorded numbers.
 const continues = (a: DrawOperation, b: DrawOperation): boolean =>
   touching(a, b) &&
   a.x.dataType.equals(b.x.dataType) &&
-  a.y.dataType.equals(b.y.dataType);
+  a.y.dataType.equals(b.y.dataType) &&
+  a.conversion === b.conversion;
 
 // Returns the op, then the ops that continue it, until they hold groupSize samples past
 // its end. The chain stops at the first op that does not continue the one before it,
@@ -546,8 +552,9 @@ const chainOf = (
  * Groups of groupSize samples sit at sample index multiples of groupSize within each
  * alignment domain. The x and y series of an op reduce as a pair: min_max keeps the
  * samples where y is lowest and highest in a group, in time order, decimate keeps the
- * first sample of a group, and average keeps the mean of x and the mean of y. A group
- * only partly inside the ops reduces the samples it holds.
+ * first sample of a group, and average keeps the mean of x and the mean of y. min_max
+ * skips NaN, unless a group holds nothing else. A group only partly inside the ops
+ * reduces the samples it holds.
  *
  * Ops that continue one another in alignment, touch in time, and hold one x and one y
  * data type reduce as one contiguous range of alignments. The op a group starts in
@@ -617,9 +624,9 @@ export class Reducer {
       drawn.add(pair);
       const reduced = pair.update(chainOf(op, after, groupSize), preceded);
       const last = out.at(-1);
-      const { span, clock, stretch } = op;
+      const { span, clock, stretch, conversion } = op;
       if (reduced.length > 0)
-        reduced.forEach((r) => out.push({ ...r, span, clock, stretch }));
+        reduced.forEach((r) => out.push({ ...r, span, clock, stretch, conversion }));
       else if (last != null && touching(last, op))
         out[out.length - 1] = {
           ...last,

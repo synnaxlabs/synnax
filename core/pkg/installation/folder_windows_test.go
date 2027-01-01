@@ -119,6 +119,28 @@ var _ = Describe("Access to the state folder", func() {
 		expectSecure()
 	})
 
+	It("Should let users read the copies, and only administrators write", func() {
+		parent := GinkgoT().TempDir()
+		config := filepath.Join(parent, "config.yaml")
+		crash := filepath.Join(parent, installation.CrashLogFile)
+		Expect(os.WriteFile(config, []byte("listen: localhost:9090\n"), 0o600)).
+			To(Succeed())
+		Expect(os.WriteFile(crash, []byte("panic\n"), 0o600)).To(Succeed())
+		var copies installation.Copies
+		Expect(copies.Open(installation.CopiesConfig{
+			Dir:          dir,
+			ConfigPath:   config,
+			CrashLogPath: crash,
+		})).To(Succeed())
+		Expect(copies.Close()).To(Succeed())
+		paths := MustSucceed(installation.FindCopies(dir))
+		for _, path := range []string{paths.Config, paths.Log, paths.CrashLog} {
+			owner, rights := access(path)
+			Expect(owner).To(Equal(adminsSID), path)
+			Expect(rights).To(Equal(want), path)
+		}
+	})
+
 	It("Should take no access from a folder that is closed to users", func() {
 		parent := filepath.Dir(dir)
 		Expect(os.Mkdir(parent, 0o755)).To(Succeed())
@@ -164,6 +186,7 @@ var _ = Describe("Access to the state folder", func() {
 			Expect(os.WriteFile(planted, []byte("{}"), 0o644)).To(Succeed())
 			setSecurity(dir, sddl)
 			Expect(installation.ReadState(dir)).To(BeNil())
+			Expect(installation.FindCopies(dir)).To(BeZero())
 			Expect(installation.WriteHold(dir, hold)).To(Succeed())
 			expectSecure()
 			Expect(planted).ToNot(BeAnExistingFile())

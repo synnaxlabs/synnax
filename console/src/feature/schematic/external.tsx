@@ -9,7 +9,7 @@
 
 import { query, schematic } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Access, Diagram, Schematic as Base, Viewport } from "@synnaxlabs/pluto";
+import { Access, Diagram, Schematic, Viewport } from "@synnaxlabs/pluto";
 
 import { Selectable } from "@/feature/schematic/Selectable";
 import { Panel } from "@/platform/panel";
@@ -42,7 +42,11 @@ const TAB = {
   iconKey: "schematic",
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Name: Panel.createEditableTabName(
-    { useEnsure: Base.useEnsure, useName: Base.useName, useRename: Base.useRename },
+    {
+      useEnsure: Schematic.useEnsure,
+      useName: Schematic.useName,
+      useRename: Schematic.useRename,
+    },
     <Icon.Schematic />,
   ),
   restore: async ({ client, resource }) => {
@@ -58,7 +62,7 @@ const TAB = {
   retrieveProject: async ({ client, key }) =>
     (await client.schematics.retrieve({ key })).project,
   // Only these hooks, so the bundler can drop the rest of the namespace.
-  Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),
+  Guard: Panel.createGuard({ useTombstone: Schematic.useTombstone }),
   gestures: ({ state, client, key }) =>
     Diagram.describeGestures({
       gestures:

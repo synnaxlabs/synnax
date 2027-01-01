@@ -17,11 +17,10 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/units"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -40,8 +39,8 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Bounds telem.TimeRange
-	// ChunkSize sets the default number of samples to iterate over per-channel when
-	// calling Next or Prev with AutoSpan.
+	// ChunkSize sets the most samples of each channel that a Next or Prev with AutoSpan
+	// reads. A read of many channels reads fewer, so that a response stays small.
 	//
 	// [OPTIONAL]
 	ChunkSize int64
@@ -57,6 +56,10 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	UntimedKeys channel.Keys
+	// Units names the unit that the iterator sends each channel in.
+	//
+	// [OPTIONAL] - Defaults to the unit of each channel at the open.
+	Units units.Selection
 }
 
 // Validate ensures that Keys is non-empty and contains no free channels, which cannot
@@ -142,27 +145,7 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 	if err != nil {
 		return nil, err
 	}
-	sCtx, cancel := signal.WithCancel(
-		ctx,
-		signal.WithInstrumentation(s.cfg.Instrumentation),
-	)
-	req := confluence.NewStream[Request]()
-	// One slot lets the stream read its next chunk while the caller takes the last.
-	res := confluence.NewStream[Response](1)
-	stream.InFrom(req)
-	stream.OutTo(res)
-	stream.Flow(
-		sCtx,
-		confluence.CloseOutputInletsOnExit(),
-		confluence.CancelOnFail(),
-		confluence.RecoverWithErrOnPanic(),
-	)
-	return &Iterator{pipeline: Pipeline{
-		Requests:  req,
-		Responses: res,
-		Shutdown:  cancel,
-		WaitGroup: sCtx,
-	}}, nil
+	return New(ctx, stream, s.cfg.Instrumentation), nil
 }
 
 // ClockGroups returns keys in groups whose samples in tr are on the same clocks, or in

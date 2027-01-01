@@ -2,21 +2,21 @@
   "version": 0,
   "type": "scale",
   "name": "plant_4",
-  "input_unit": "A",
-  "output_unit": "amps-custom",
+  "raw_unit": "A",
+  "scaled_unit": "amps-custom",
   "curve": {
     "type": "table",
     "breakpoints": [
       {
-        "pre_scaled": 0.001,
+        "raw": 0.001,
         "scaled": 1.5
       },
       {
-        "pre_scaled": 0.002,
+        "raw": 0.002,
         "scaled": 3.5
       },
       {
-        "pre_scaled": 0.004,
+        "raw": 0.004,
         "scaled": 7.5
       }
     ]

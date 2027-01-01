@@ -9,7 +9,7 @@
 
 import { connection, UntrustedCertificate } from "@synnaxlabs/client";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
-import { url } from "@synnaxlabs/x";
+import { strings, url } from "@synnaxlabs/x";
 import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
 import * as z from "zod";
@@ -175,7 +175,9 @@ const textOf = (
     case "invalid":
       return {
         message: "The certificate of the Core is not valid",
-        description: `The Console refused the certificate of the Core at ${address}: ${certificate.error}.`,
+        description: strings.completeSentence(
+          `The Console refused the certificate of the Core at ${address}: ${certificate.error}`,
+        ),
       };
   }
 };

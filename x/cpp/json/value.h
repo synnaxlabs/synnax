@@ -31,8 +31,8 @@ from_message(const google::protobuf::Message &pb) {
         return {{}, errors::Error(errors::VALIDATION, std::string(status.message()))};
     try {
         return {nlohmann::json::parse(json_str), errors::NIL};
-    } catch (const nlohmann::json::parse_error &e) {
-        return {{}, errors::Error(errors::VALIDATION, e.what())};
+    } catch (const nlohmann::json::exception &e) {
+        return {{}, errors::Error(errors::VALIDATION, describe_parse_error(e))};
     }
 }
 

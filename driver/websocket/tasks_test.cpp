@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,10 +22,12 @@
 
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/http/auth/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/status/status.h"
 #include "client/cpp/task/types.gen.h"
 #include "client/cpp/tls/types.gen.h"
+#include "client/cpp/websocket/server/json.gen.h"
 #include "client/cpp/websocket/server/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
@@ -34,10 +36,10 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/factory.h"
-#include "driver/bus/holders.h"
 #include "driver/bus/tasks.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/common/common.h"
+#include "driver/common/holders.h"
 #include "driver/common/read_task.h"
 #include "driver/common/write_task.h"
 #include "driver/pipeline/testutil/pipeline.h"
@@ -90,14 +92,21 @@ class Feed {
     Received received;
 
 public:
+    /// @brief connections counts the upgrade requests to /feed. Each one counts before
+    /// the server answers it, so a client that connected is in the count.
     std::atomic<int> connections = 0;
     testutil::Server server;
 
     Feed() {
+        this->server.http().set_pre_request_handler(
+            [this](const httplib::Request &req, httplib::Response &) {
+                if (req.path == "/feed") this->connections++;
+                return httplib::Server::HandlerResponse::Unhandled;
+            }
+        );
         this->server.http().WebSocket(
             "/feed",
             [this](const httplib::Request &, httplib::ws::WebSocket &ws) {
-                this->connections++;
                 {
                     std::lock_guard lock(this->mu);
                     this->peer = &ws;
@@ -148,7 +157,7 @@ protected:
     Feed dev;
     std::shared_ptr<transport::Connections>
         connections = std::make_shared<transport::Connections>();
-    bus::ReadClaims claims{"WebSocket"};
+    common::ReadClaims claims{"WebSocket"};
     std::shared_ptr<pipeline::testutil::WriterFactory>
         writes = std::make_shared<pipeline::testutil::WriterFactory>();
     std::unique_ptr<common::ReadTask> reader;
@@ -338,6 +347,61 @@ TEST(Open, TellsUnreachableServerFromInvalidURL) {
         open({.url = "ws://[::1/", .connect_timeout = CONNECT_TIMEOUT}),
         transport::CONFIG_ERROR
     );
+}
+
+namespace {
+/// @returns the reply to a connection test of server through a new factory, whose
+/// reader reaches no Core.
+synnax::task::Status test_server(const synnax::websocket::server::Server &server) {
+    return bus::testutil::test_connection(
+        *create_factory(std::make_shared<secret::Reader>(offline_reader())),
+        SCAN_TASK_TYPE,
+        server.to_json()
+    );
+}
+
+/// @returns a plain text server on port of the loopback interface with path /feed.
+synnax::websocket::server::Server local_server(const std::uint16_t port) {
+    return synnax::websocket::server::Server{
+        .rack = 1,
+        .name = "feed",
+        .transport = synnax::tls::PlaintextTransport{},
+        .address = {.host = "127.0.0.1", .port = port},
+        .path = "/feed",
+    };
+}
+}
+
+/// @brief it should pass a connection test of a server that accepts the upgrade, and
+/// fail one of a path that the server does not have.
+TEST(WebSocketFactory, TestsConnection) {
+    Feed feed;
+    feed.server.start();
+    auto server = local_server(feed.server.port());
+    bus::testutil::expect_passed(test_server(server));
+    EXPECT_EQ(feed.connections, 1);
+    server.path = "/other";
+    bus::testutil::expect_failed(
+        test_server(server),
+        "failed to connect to ws://127.0.0.1:" + std::to_string(feed.server.port()) +
+            "/other: "
+    );
+}
+
+/// @brief it should refuse a connection test that names a secret or a client
+/// certificate with no grant, so a command cannot send either to any server.
+TEST(WebSocketFactory, TestOfSecretNeedsGrant) {
+    const std::string
+        refused = "The command sends a server with a secret or a client certificate, "
+                  "so it must carry a grant.";
+    auto login = local_server(1);
+    login.auth = synnax::http::auth::BearerAuth{.token = x::uuid::create()};
+    bus::testutil::expect_failed(test_server(login), refused);
+    auto certificate = local_server(1);
+    synnax::tls::TLSTransport tls;
+    tls.client_certificate = x::uuid::create();
+    certificate.transport = tls;
+    bus::testutil::expect_failed(test_server(certificate), refused);
 }
 
 /// @brief it should fail to configure a task with no device and no entry or target,

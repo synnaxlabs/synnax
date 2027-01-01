@@ -31,7 +31,7 @@ import (
 
 // validConfig starts a Core that touches no other Core on the computer.
 const validConfig = "listen: 127.0.0.1:0\ninsecure: true\nno-driver: true\nmem: true\n" +
-	"password: test-password\n"
+	"password: synnax-test-password\n"
 
 var _ = Describe("Handler", func() {
 	type result struct {
@@ -39,7 +39,7 @@ var _ = Describe("Handler", func() {
 		code     uint32
 	}
 	var (
-		handler  scm.Handler
+		cfg      session.Config
 		requests chan svc.ChangeRequest
 		changes  chan svc.Status
 		// calls is how many times the Handler called Ready.
@@ -53,7 +53,7 @@ var _ = Describe("Handler", func() {
 		DeferCleanup(viper.Reset)
 		Expect(bindDefaults()).To(Succeed())
 		dir := GinkgoT().TempDir()
-		handler = scm.Handler{Session: session.Config{
+		cfg = session.Config{
 			Starting: func() error { return nil },
 			Ready: func(context.Context) error {
 				calls++
@@ -65,16 +65,16 @@ var _ = Describe("Handler", func() {
 			Resume:   func(context.Context) error { return nil },
 			Path:     filepath.Join(dir, "config.yaml"),
 			StateDir: filepath.Join(dir, "state"),
-		}}
+		}
 		requests = make(chan svc.ChangeRequest)
 		changes = make(chan svc.Status, 100)
 	})
-	execute := func(config string) <-chan result {
+	execute := func(ctx context.Context, config string) <-chan result {
 		GinkgoHelper()
-		Expect(os.WriteFile(handler.Session.Path, []byte(config), 0o600)).To(Succeed())
+		Expect(os.WriteFile(cfg.Path, []byte(config), 0o600)).To(Succeed())
 		results := make(chan result, 1)
 		go func() {
-			specific, code := handler.Execute(nil, requests, changes)
+			specific, code := scm.NewHandler(ctx, cfg).Execute(nil, requests, changes)
 			results <- result{specific: specific, code: code}
 		}()
 		return results
@@ -90,8 +90,8 @@ var _ = Describe("Handler", func() {
 		return states
 	}
 
-	It("Should leave the report of the stop to the caller", func() {
-		results := execute(validConfig)
+	It("Should leave the report of the stop to the caller", func(ctx SpecContext) {
+		results := execute(ctx, validConfig)
 		Eventually(changes).Should(Receive(HaveField("State", svc.StartPending)))
 		Eventually(changes).WithTimeout(time.Minute).
 			Should(Receive(HaveField("State", svc.Running)))
@@ -99,31 +99,51 @@ var _ = Describe("Handler", func() {
 		Eventually(results).WithTimeout(time.Minute).Should(Receive(Equal(result{})))
 		Expect(calls).To(Equal(1))
 		Expect(states()).To(Equal([]svc.State{svc.StopPending}))
-		Expect(MustSucceed(installation.ReadState(handler.Session.StateDir)).Phase).
+		Expect(MustSucceed(installation.ReadState(cfg.StateDir)).Phase).
 			To(Equal(installation.PhaseStopped))
+	})
+
+	It("Should ask the Core for a restart for a control code", func(ctx SpecContext) {
+		restarts := make(chan struct{}, 1)
+		cfg.Restart = func() error { restarts <- struct{}{}; return nil }
+		results := execute(ctx, validConfig)
+		Eventually(changes).WithTimeout(time.Minute).
+			Should(Receive(HaveField("State", svc.Running)))
+		// Another code means nothing.
+		requests <- svc.ChangeRequest{Cmd: 129}
+		Consistently(restarts).ShouldNot(Receive())
+		requests <- svc.ChangeRequest{Cmd: 128}
+		Eventually(restarts).Should(Receive())
+		requests <- svc.ChangeRequest{Cmd: svc.Stop}
+		Eventually(results).WithTimeout(time.Minute).Should(Receive(Equal(result{})))
+		Expect(states()).To(Equal([]svc.State{svc.Running, svc.StopPending}))
 	})
 
 	It(
 		"Should return the code of an error, so that Windows starts the Core again",
-		func() {
-			dir := filepath.Join(filepath.Dir(handler.Session.Path), "file")
+		func(ctx SpecContext) {
+			dir := filepath.Join(filepath.Dir(cfg.Path), "file")
 			Expect(os.WriteFile(dir, nil, 0o600)).To(Succeed())
 			config := "listen: 127.0.0.1:0\ninsecure: true\nno-driver: true\n" +
-				"password: test-password\ndata: '" + filepath.Join(dir, "data") + "'\n"
-			Eventually(execute(config)).WithTimeout(time.Minute).
+				"password: synnax-test-password\n" +
+				"data: '" + filepath.Join(dir, "data") + "'\n"
+			Eventually(execute(ctx, config)).WithTimeout(time.Minute).
 				Should(Receive(Equal(result{specific: true, code: exit.Failure})))
 			Expect(states()).To(Equal([]svc.State{svc.StartPending}))
-			Expect(MustSucceed(installation.ReadState(handler.Session.StateDir)).Phase).
+			Expect(MustSucceed(installation.ReadState(cfg.StateDir)).Phase).
 				To(Equal(installation.PhaseFailed))
 		},
 	)
 
-	It("Should return no error for a config that a person must fix", func() {
-		Eventually(execute("listen: [\n")).WithTimeout(time.Minute).
-			Should(Receive(Equal(result{})))
-		state := MustSucceed(installation.ReadState(handler.Session.StateDir))
-		Expect(state.Phase).To(Equal(installation.PhaseFailed))
-		Expect(state.Cause.Variant).
-			To(BeAssignableToTypeOf(installation.ConfigInvalidCause{}))
-	})
+	It(
+		"Should return no error for a config that a person must fix",
+		func(ctx SpecContext) {
+			Eventually(execute(ctx, "listen: [\n")).WithTimeout(time.Minute).
+				Should(Receive(Equal(result{})))
+			state := MustSucceed(installation.ReadState(cfg.StateDir))
+			Expect(state.Phase).To(Equal(installation.PhaseFailed))
+			Expect(state.Cause.Variant).
+				To(BeAssignableToTypeOf(installation.ConfigInvalidCause{}))
+		},
+	)
 })

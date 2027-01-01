@@ -106,7 +106,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	setStatuses = bind.Write(binder, apiSvc.Set)
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
-	setByKeyOrName = bind.Write(binder, apiSvc.SetByKeyOrName)
+	setByKeyOrName = bind.WriteRights(binder, apiSvc.SetByKeyOrName)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	author = MustSucceed(
 		rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{Name: "test"}),

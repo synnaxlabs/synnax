@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { actions, query, schematic } from "@synnaxlabs/client";
+import {
+  actions,
+  query,
+  ReversalTooLargeError,
+  schematic,
+  TooLargeError,
+} from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
@@ -268,6 +274,111 @@ describe("Flux.createDispatch", () => {
             description: expect.stringContaining(key),
           }),
         ),
+      );
+    });
+
+    describe("a change that is too large to send", () => {
+      const move = schematic.setNodePosition({ key: "n1", position: { x: 4, y: 4 } });
+
+      const renderRefused = (
+        tooLarge?: { message: string; description: string },
+        error: Error = new TooLargeError("5349087 bytes"),
+      ) => {
+        const refuse = async () => {
+          throw error;
+        };
+        const { domain } = createHarness(async () => {});
+        const refused = { ...domain, dispatch: refuse, undo: refuse, redo: refuse };
+        const td = Flux.createDispatch<
+          schematic.Key,
+          schematic.Schematic,
+          schematic.Action
+        >({ domain: () => refused, tooLarge });
+        const key = uuid.create();
+        const { result } = renderHook(
+          () => ({
+            dispatch: td.useDispatch(),
+            undo: td.useUndo({ key }),
+            redo: td.useRedo({ key }),
+            statuses: Status.useNotifications().statuses,
+          }),
+          { wrapper },
+        );
+        return { result, key };
+      };
+
+      it("tells the user what to do, without the sizes", async () => {
+        const { result, key } = renderRefused();
+        act(() => result.current.dispatch.dispatch({ key, actions: move }));
+        await waitFor(() =>
+          expect(result.current.statuses).toContainEqual(
+            expect.objectContaining({
+              variant: "error",
+              message: "Change is too large to save",
+              description: "Make the change in smaller steps.",
+            }),
+          ),
+        );
+      });
+
+      it("uses the text of the document type", async () => {
+        const text = { message: "Too many nodes", description: "Move fewer nodes." };
+        const { result, key } = renderRefused(text);
+        await act(async () => {
+          await result.current.dispatch.dispatchAsync({ key, actions: move });
+        });
+        await waitFor(() =>
+          expect(result.current.statuses).toContainEqual(expect.objectContaining(text)),
+        );
+      });
+
+      const reversal = (droppedOthers: boolean, othersLeft: boolean) =>
+        new ReversalTooLargeError(
+          new TooLargeError("5349087 bytes"),
+          droppedOthers,
+          othersLeft,
+        );
+      const large = (side: string) =>
+        `The change is too large to ${side}, so the document stays as it is.`;
+      const older = "Older changes to the same parts can no longer be undone.";
+      const later = "Later changes to the same parts can no longer be redone.";
+      const others = (side: string) => `You can still ${side} other changes.`;
+
+      it.each([
+        ["undo", "nothing left", reversal(false, false), [large("undo")]],
+        ["undo", "others left", reversal(false, true), [large("undo"), others("undo")]],
+        ["undo", "older ones dropped", reversal(true, false), [large("undo"), older]],
+        [
+          "undo",
+          "older ones dropped and others left",
+          reversal(true, true),
+          [large("undo"), older, others("undo")],
+        ],
+        ["redo", "nothing left", reversal(false, false), [large("redo")]],
+        ["redo", "others left", reversal(false, true), [large("redo"), others("redo")]],
+        ["redo", "later ones dropped", reversal(true, false), [large("redo"), later]],
+        [
+          "undo",
+          "other edits in the request",
+          new TooLargeError("5349087 bytes"),
+          ["The change is too large to undo with your other edits. Try again."],
+        ],
+      ] as const)(
+        "describes a refused %s with %s",
+        async (side, _, error, sentences) => {
+          const { result } = renderRefused(undefined, error);
+          act(() =>
+            side === "undo" ? result.current.undo.undo() : result.current.redo.redo(),
+          );
+          await waitFor(() =>
+            expect(result.current.statuses).toContainEqual(
+              expect.objectContaining({
+                message: `Failed to ${side} change`,
+                description: sentences.join(" "),
+              }),
+            ),
+          );
+        },
       );
     });
 

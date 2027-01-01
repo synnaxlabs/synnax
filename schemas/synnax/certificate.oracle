@@ -11,6 +11,7 @@ import "schemas/synnax/rack"
 import "schemas/synnax/resource"
 import "schemas/synnax/secret"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 import "schemas/x/telem"
 
@@ -49,17 +50,25 @@ Details struct {
 }
 
 Base struct {
-    key  Key = create {
+    key    Key = create {
         @doc value "is the unique identifier for this certificate."
         @key
     }
-    name string         {
+    handle handle.Handle = "" {
+        @doc value     """
+            names the certificate in files, links, and scripts. It is unique in the
+            Core.
+        """
+        @index sibling
+        @search
+    }
+    name   resource.Name  {
         @doc value     "is a human-readable name for the certificate."
         @index sibling
         @index sorted
         @search
     }
-    uses resource.ID[]? {
+    uses   resource.ID[]? {
         @doc value     """
             are the resources that use the certificate and that the caller can read,
             filled only when a retrieve request asks for them.
@@ -174,6 +183,7 @@ Certificate union on source secret.Source extends Base {
 
 Where filter Certificate {
     key
+    handle
     name
     source
     racks  rack.Key[] {

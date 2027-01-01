@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -24,6 +24,7 @@ from framework import resources
 from framework.hardware_case import HardwareCase
 from framework.utils import create_channel, hold
 from synnax import can
+from tests.driver.bus_task import create_read_entry, create_write_target
 from x import payload
 
 BACKENDS: tuple[can.bus.Backend, can.bus.Backend] = ("kvaser", "gs_usb")
@@ -37,6 +38,13 @@ _RATE = 100 * sy.Rate.HZ
 _STATUSES = "sy_status_set"
 _MAX_GAPS = 100
 """The most gaps that a failed case logs."""
+_MAX_DESCRIBED_GAPS = 5
+"""The most gaps that the error of a failed case describes."""
+_STEPS_BEFORE_GAP = 5
+"""The steps between frames before a gap that its description shows. A jump can be three
+frames before the gap."""
+_STEPS_AFTER_GAP = 8
+"""The steps between frames after a gap that its description shows."""
 
 
 def find_adapters(
@@ -51,7 +59,7 @@ def find_adapters(
     def listed() -> dict[can.bus.Backend, can.bus.Adapter] | None:
         nonlocal answer
         try:
-            rack = client.racks.retrieve_embedded_rack("can").key
+            rack = client.racks.retrieve_embedded("can").key
             listing = client.can.list_interfaces(rack)
         except (sy.NotFoundError, RuntimeError, TimeoutError) as e:
             # The Driver creates its scan task some seconds after the Core starts.
@@ -82,6 +90,59 @@ def find_gaps(lost: np.ndarray) -> list[tuple[int, int]]:
     return [(int(run[0]), len(run)) for run in runs]
 
 
+def describe_gap(
+    first: int, length: int, got: np.ndarray, times: np.ndarray, sent: np.ndarray
+) -> str:
+    """Describes the gap of length values from first, to help find where the frames were
+    lost.
+
+    Look for a jump, a step long enough for the lost frames, over the gap and in the
+    steps before it. These are signs, not proof:
+
+    - A jump a few frames before the gap points to an adapter with full buffers. Its
+      receive FIFO can still hold older frames, so the step over the gap is short.
+    - A jump over the gap shows that the frames had time to cross the bus. Short steps
+      right after it point to an adapter with full buffers, and usual ones to a loss
+      after the adapter.
+    - No jump in any of these steps points to a sender that skipped the frames.
+
+    :param got: The values received.
+    :param times: The time of each of got, in nanoseconds.
+    :param sent: The commands that the Core stored. They do not prove that the frames
+        reached the bus.
+    """
+    lost = np.arange(first, first + length)
+    commands = f"The Core has {np.isin(lost, sent).sum()} of the {length} commands."
+    before = np.flatnonzero(got == first - 1)
+    after = np.flatnonzero(got == first + length)
+    if len(before) == 0 or len(after) == 0:
+        side = "before" if len(before) == 0 else "after"
+        return f"Lost {length} from {first}, with no frame just {side}. {commands}"
+    i, j = int(before[0]), int(after[0])
+    steps = np.diff(times) / 1_000
+    usual = float(np.median(steps))
+    over = (int(times[j]) - int(times[i])) / 1_000
+    steps_before = _list_steps(steps[max(i - _STEPS_BEFORE_GAP, 0) : i])
+    steps_after = _list_steps(steps[j : j + _STEPS_AFTER_GAP])
+    return (
+        f"Lost {length} from {first}: read {first - 1} at {_clock(times[i])} and "
+        f"{first + length} at {_clock(times[j])}, {over:.0f} µs apart. The usual step "
+        f"is {usual:.0f} µs, so {length + 1} steps take {usual * (length + 1):.0f} µs. "
+        f"The steps before are {steps_before}. The next steps are {steps_after}. "
+        f"{commands}"
+    )
+
+
+def _list_steps(steps: np.ndarray) -> str:
+    """Returns steps, in microseconds, as text."""
+    return f"{', '.join(f'{s:.0f}' for s in steps)} µs" if len(steps) > 0 else "none"
+
+
+def _clock(time: int) -> str:
+    """Returns the UTC time of day of time, to the microsecond."""
+    return str(np.datetime64(int(time), "ns"))[11:26]
+
+
 @dataclass(frozen=True)
 class Counter:
     """A message that carries a counter, and the channels that send and receive it."""
@@ -107,7 +168,7 @@ class StationCase(HardwareCase):
         tasks run on only one of them."""
         bus = self.client.can.buses.create(
             can.bus.Bus(
-                rack=self.client.racks.retrieve_embedded_rack("can").key,
+                rack=self.client.racks.retrieve_embedded("can").key,
                 name=f"HITL CAN {backend} {bitrate}",
                 adapter=self.adapters[backend],
                 bitrate=bitrate,
@@ -163,12 +224,11 @@ class StationCase(HardwareCase):
     def create_write(self, counter: Counter, bus: can.bus.Bus) -> can.WriteTask:
         """Creates the task that sends each command of counter on bus."""
         message = counter.icd.messages[0]
-        binding = sy.icd.ChannelWriteBinding(
-            field=message.payload.fields[0].key, channel=counter.command
-        )
-        target = sy.bus.WriteTarget(
-            icd=counter.icd.key,
-            message=sy.icd.WriteMessage(message=message.key, bindings=[binding]),
+        target = create_write_target(
+            counter.icd.key,
+            message.key,
+            message.payload.fields[0].key,
+            counter.command,
         )
         task = can.WriteTask(name=f"{bus.name} Write", device=bus.key, targets=[target])
         self.client.tasks.configure(task)
@@ -178,12 +238,10 @@ class StationCase(HardwareCase):
     def create_read(self, counter: Counter, bus: can.bus.Bus) -> can.ReadTask:
         """Creates the task that reads counter from bus."""
         message = counter.icd.messages[0]
-        binding = sy.icd.ReadBinding(
-            field=message.payload.fields[0].key, channel=counter.received
-        )
-        entry = sy.bus.ReadEntry(
-            icd=counter.icd.key,
-            messages=[sy.icd.ReadMessage(message=message.key, bindings=[binding])],
+        entry = create_read_entry(
+            counter.icd.key,
+            message.key,
+            {message.payload.fields[0].key: counter.received},
         )
         task = can.ReadTask(name=f"{bus.name} Read", device=bus.key, entries=[entry])
         self.client.tasks.configure(task)
@@ -222,7 +280,7 @@ class StationCase(HardwareCase):
     def expect(self, counter: Counter, values: np.ndarray, since: sy.Timestamp) -> None:
         """Checks that counter received each of values once, in order. Ignores smaller
         values, which an earlier send left."""
-        self.check(self.receive(counter, values, since), values)
+        self.check(counter, self.receive(counter, values, since), values, since)
 
     def receive(
         self, counter: Counter, values: np.ndarray, since: sy.Timestamp
@@ -244,18 +302,39 @@ class StationCase(HardwareCase):
             got = received()
         return got
 
-    def check(self, got: np.ndarray, values: np.ndarray) -> None:
-        """Checks that got is values, and logs the gaps in it before it fails."""
-        if not np.array_equal(got, values):
-            lost = np.setdiff1d(values, got)
-            gaps = find_gaps(lost)
-            self.log(
-                f"{len(gaps)} gaps as (first lost value, length): {gaps[:_MAX_GAPS]}"
+    def check(
+        self,
+        counter: Counter,
+        got: np.ndarray,
+        values: np.ndarray,
+        since: sy.Timestamp,
+    ) -> None:
+        """Checks that got, which counter received since then, is values. Logs the gaps
+        in it before it fails, and describes the first ones in the error."""
+        if np.array_equal(got, values):
+            return
+        lost = values[~np.isin(values, got)]
+        gaps = find_gaps(lost)
+        self.log(f"{len(gaps)} gaps as (first lost value, length): {gaps[:_MAX_GAPS]}")
+        message = (
+            f"Expected {len(values)} frames in order, but read {len(got)} and lost "
+            f"{len(lost)}, the first at {lost[:5].tolist()}"
+        )
+        if len(gaps) > 0 and len(got) > 1:
+            frame = self.client.read(
+                sy.TimeRange(since, sy.Timestamp.MAX),
+                [counter.received, counter.command],
             )
-            self.fail(
-                f"Expected {len(values)} frames in order, but read {len(got)} and lost "
-                f"{len(lost)}, the first at {lost[:5].tolist()}"
-            )
+            received = frame[counter.received].to_numpy()
+            times = frame.time(counter.received).to_numpy().astype(np.int64)
+            current = received >= values[0]
+            sent = frame[counter.command].to_numpy()
+            for first, length in gaps[:_MAX_DESCRIBED_GAPS]:
+                description = describe_gap(
+                    first, length, received[current], times[current], sent
+                )
+                message += f"\n{description}"
+        self.fail(message)
 
 
 class CANBothWays(StationCase):

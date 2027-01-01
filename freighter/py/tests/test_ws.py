@@ -10,7 +10,8 @@
 import asyncio
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from typing import Literal, override
 from uuid import uuid4
 
@@ -224,6 +225,61 @@ class TestFailedOpen:
         with pytest.raises(RuntimeError):
             client.stream("/", Empty, Empty)
         assert closed.wait(2)
+
+
+@asynccontextmanager
+async def _stalled_stream(
+    host: str,
+) -> AsyncIterator[tuple[Stream[Empty, Empty], AsyncServerConnection]]:
+    """Opens a sync stream on a server that acks the open, then stops reading, so it
+    never answers the closing handshake."""
+    accepted: asyncio.Future[AsyncServerConnection] = asyncio.Future()
+
+    async def handler(ws: AsyncServerConnection) -> None:
+        await ws.send(
+            JSONCodec().encode(WebsocketMessage[Empty](type="open", payload=Empty()))
+        )
+        ws.transport.pause_reading()
+        accepted.set_result(ws)
+        await ws.wait_closed()
+
+    async with async_serve(handler, host, 0) as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        client = create_ws_client(URL(host=host, port=port))
+        stream = await asyncio.to_thread(client.stream, "/", Empty, Empty)
+        ws = await accepted
+        try:
+            yield stream, ws
+        finally:
+            ws.transport.resume_reading()
+
+
+@pytest.mark.asyncio
+class TestSyncLocalClose:
+    async def test_no_handshake_wait(self, host: str) -> None:
+        """Should drop the connection at once when the server does not answer the
+        closing handshake."""
+        async with _stalled_stream(host) as (stream, ws):
+            # Less than the time that the closing handshake waits for the server.
+            async with asyncio.timeout(5):
+                await asyncio.to_thread(stream.close)
+            ws.transport.resume_reading()
+            async with asyncio.timeout(5):
+                await ws.wait_closed()
+
+    async def test_after_close(self, host: str) -> None:
+        """Should raise EOF on a receive and a send, and do nothing on a close send,
+        after a local close."""
+        async with _stalled_stream(host) as (stream, _):
+            async with asyncio.timeout(5):
+                await asyncio.to_thread(stream.close)
+            with pytest.raises(freighter.EOF):
+                stream.receive()
+            with pytest.raises(freighter.EOF):
+                stream.receive(timeout=0)
+            with pytest.raises(freighter.EOF):
+                stream.send(Empty())
+            stream.close_send()
 
 
 class TestWithCodec:

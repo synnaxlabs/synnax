@@ -14,7 +14,7 @@ import type { color as xcolor } from "@synnaxlabs/x";
 import { Access } from "@/access";
 import { CreatePalette, CreateSwatch, SaveToLibrary } from "@/color/Create";
 import { SwatchMenu } from "@/color/Edit";
-import { usePalettes, useResolve } from "@/color/library";
+import { usePalettes, useValues } from "@/color/library";
 import { Synnax } from "@/synnax";
 
 /** The props that bind a Lyra color control to a stored color reference. */
@@ -36,7 +36,7 @@ export const useBinding = (
   onChange: (value?: color.Ref) => void,
 ): Binding => {
   const palettes = usePalettes();
-  const resolve = useResolve();
+  const [current] = useValues([value]);
   const client = Synnax.use();
   const canCreate = Access.useCreateGranted(color.TYPE_RESOURCE_ID);
   const canCreatePalette = Access.useCreateGranted(group.TYPE_RESOURCE_ID);
@@ -45,7 +45,7 @@ export const useBinding = (
   const hasSwatchMenu = (key: color.Key): boolean =>
     Access.updateGranted({ client, id: color.resourceID(key) });
   return {
-    value: resolve(value),
+    value: current,
     onChange: (c) => onChange(c == null ? undefined : { type: "fixed", value: c }),
     library:
       palettes.length === 0

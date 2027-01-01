@@ -11,7 +11,7 @@ import { channel, type ni } from "@synnaxlabs/client";
 import { array, primitive } from "@synnaxlabs/x";
 
 import type { Device } from "@/feature/ni/device";
-import { getAIChannelSuffix } from "@/feature/ni/task/getAIChannelDeviceKey";
+import { getAIChannelSuffix } from "@/feature/ni/task/getAIChannelSuffix";
 import {
   type AIChannel,
   AO_CHANNEL_TYPE_NAMES,
@@ -105,9 +105,12 @@ export const digitalPorts = (
   direction: "input" | "output",
 ): ni.device.DigitalPort[] => hardware.digitalPorts.filter((p) => p[direction]);
 
+/** The DAQmx name of a port's lines before their number, such as "port0/line". */
+export const linePrefix = (port: number): string => `port${port}/line`;
+
 /** The DAQmx name of a digital line, such as "port0/line3". */
 export const lineName = (port: number, line: number): string =>
-  `port${port}/line${line}`;
+  `${linePrefix(port)}${line}`;
 
 /** The claims on each line of a digital task. */
 export const lineClaims = (channels: DigitalChannel[]): Claims =>
@@ -176,13 +179,13 @@ export const groups = ({
   for (let start = 0; start < positives.length; start += PAIRED_GROUP) {
     const chunk = positives.slice(start, start + PAIRED_GROUP);
     const cells: Task.Port.Cell[] = [];
-    chunk.forEach(({ port, negative }, i) => {
+    for (const [i, { port, negative }] of chunk.entries()) {
       const differential = on(port).some(({ channel }) =>
         on(negative).some((c) => c.negative && c.channel === channel),
       );
       if (differential) cells.push(cell(port, 1, i + 1, negative));
       else cells.push(cell(port, 1, i + 1), cell(negative, 2, i + 1));
-    });
+    }
     result.push({ key: `pairs-${chunk[0].port}`, columns: chunk.length, cells });
   }
   const rest = ports.filter(
@@ -279,12 +282,6 @@ export const COUNTER_INPUT: PortKind<CIChannel> = {
   name: (c, d) => named(c.name, () => `${identifierOf(d)}_ctr_${c.port}`),
 };
 
-/** The name an analog output channel's state channel shows by. */
-export const analogOutputStateName = (
-  c: Exclude<AOChannel, { type: "ao_func_gen" }>,
-  d: Device.View,
-): string => named(c.stateChannelName, () => `${identifierOf(d)}_ao_${c.port}_state`);
-
 /** The name a digital input channel shows by. */
 export const digitalInputName = (
   c: Pick<DIChannel, "name" | "port" | "line">,
@@ -297,10 +294,3 @@ export const digitalOutputName = (
   d: Device.View,
 ): string =>
   named(c.cmdChannelName, () => `${identifierOf(d)}_do_${c.port}_${c.line}_cmd`);
-
-/** The name of a digital output channel's state channel. */
-export const digitalOutputStateName = (
-  c: Pick<DOChannel, "stateChannelName" | "port" | "line">,
-  d: Device.View,
-): string =>
-  named(c.stateChannelName, () => `${identifierOf(d)}_do_${c.port}_${c.line}_state`);

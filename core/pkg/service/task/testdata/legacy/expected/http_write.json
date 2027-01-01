@@ -11,6 +11,7 @@
           {
             "channel": 10110,
             "field": "command_modeCode",
+            "name": "",
             "type": "channel"
           },
           {
@@ -30,6 +31,7 @@
             }
           }
         ],
+        "disabled_bindings": [],
         "http": {
           "idempotent": false,
           "method": "PUT",
@@ -59,6 +61,7 @@
           {
             "channel": 10120,
             "field": "value",
+            "name": "",
             "type": "channel"
           },
           {
@@ -78,6 +81,7 @@
             }
           }
         ],
+        "disabled_bindings": [],
         "http": {
           "idempotent": false,
           "method": "PATCH",

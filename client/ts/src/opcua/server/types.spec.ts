@@ -31,9 +31,7 @@ describe("serverZ", () => {
     expect(server.connection.auth).toEqual({ type: "anonymous" });
     expect(server.connection.security).toEqual({ mode: "none" });
     expect(server.connection.clientTimeout).toEqual(TimeSpan.seconds(5).nanoseconds);
-    expect(server.connection.readNodeTimeout).toBeUndefined();
-    expect(server.reads).toEqual([]);
-    expect(server.writes).toEqual([]);
+    expect(server.connection.readNodeTimeout).toEqual(TimeSpan.seconds(20).nanoseconds);
   });
 
   it("should default a secured connection to trust on first use", () => {
@@ -47,19 +45,15 @@ describe("serverZ", () => {
     });
   });
 
-  it("should parse a user name login and the bindings", () => {
+  it("should parse a user name login", () => {
     const server = opcua.server.serverZ.parse({
       ...SERVER,
       connection: {
         ...SERVER.connection,
         auth: { type: "username", username: "op" },
       },
-      reads: [{ key: "2", node: "nsu=urn:plc;s=Temp", channel: 2 }],
-      writes: [{ key: "3", node: "nsu=urn:plc;s=Valve", channel: 3 }],
     });
     expect(server.connection.auth).toEqual({ type: "username", username: "op" });
-    expect(server.reads[0].field).toEqual("");
-    expect(server.writes[0].channel).toEqual(3);
   });
 
   const INVALID: [string, Record<string, unknown>][] = [
@@ -111,7 +105,6 @@ describe("serverZ", () => {
       "a negative read node timeout",
       { connection: { ...SERVER.connection, readNodeTimeout: -1 } },
     ],
-    ["a write without a node", { writes: [{ key: "3", node: "", channel: 3 }] }],
   ];
   it.each(INVALID)("should reject %s", (_, change) => {
     expect(opcua.server.serverZ.safeParse({ ...SERVER, ...change }).success).toBe(

@@ -14,9 +14,10 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 export const createSecret = async (
   client: Synnax,
   created: secret.Key[],
+  name: string = uniqueName("secret"),
 ): Promise<secret.Secret> => {
   const s = await client.secrets.create({
-    name: uniqueName("secret"),
+    name,
     source: "stored",
     value: "hunter2",
   });

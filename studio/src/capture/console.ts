@@ -93,7 +93,7 @@ export const logIn = async (
   await page.getByRole("button", { name: "Log In" }).click();
 
   const palette = page.locator(".console-palette button");
-  const newProject = page.getByText("New project").first();
+  const newProject = page.getByText("Create project").first();
   for (let i = 0; i < 900; i++) {
     if (await palette.isVisible().catch(() => false)) break;
     if (await newProject.isVisible().catch(() => false)) break;
@@ -118,7 +118,9 @@ export const logIn = async (
       await session.waitFor(nameInput, 300);
       await nameInput.fill(project);
       await session.settle(300);
-      await page.getByRole("button", { name: "Create" }).click({ timeout: 5000 });
+      await page
+        .getByRole("button", { name: "Create", exact: true })
+        .click({ timeout: 5000 });
     }
   }
   await session.waitFor(palette, 900);

@@ -158,7 +158,7 @@ class TestPlan:
     def test_update(self, rig: Rig) -> None:
         """Should write what changed in a file since the last apply."""
         rig.apply()
-        rig.edit("events.json", timestamp_precision=3)
+        rig.edit("events.json", timestamp_precision=1)
         plan = rig.client.tree.plan(rig.folder)
         line = plan.lines[0]
         assert (line.path, line.change, line.side, line.choice) == (
@@ -167,9 +167,9 @@ class TestPlan:
             "files",
             "apply",
         )
-        assert rig.timestamp_precision == 0
-        assert rig.client.tree.apply(plan).lines == plan.lines
         assert rig.timestamp_precision == 3
+        assert rig.client.tree.apply(plan).lines == plan.lines
+        assert rig.timestamp_precision == 1
 
     def test_rename(self, rig: Rig) -> None:
         """Should rename the record of a file with a new name."""
@@ -211,7 +211,7 @@ class TestPlan:
         """
         rig.apply()
         rig.edit_in_core(timestamp_precision=2)
-        rig.edit("events.json", timestamp_precision=3)
+        rig.edit("events.json", timestamp_precision=1)
         assert [
             (line.side, line.choice) for line in rig.client.tree.plan(rig.folder).lines
         ] == [("both", "apply")]
@@ -225,7 +225,7 @@ class TestPlan:
         """Should show each difference as a conflict, and delete nothing."""
         rig.apply()
         rig.client.logs.create(sy.Log(name="Alarms", project=rig.project.key))
-        rig.edit("events.json", timestamp_precision=3)
+        rig.edit("events.json", timestamp_precision=1)
         plan = rig.client.tree.plan(rig.folder, no_base=True)
         assert plan.base_commit is None
         assert [(line.path, line.side) for line in plan.lines] == [
@@ -235,7 +235,7 @@ class TestPlan:
     def test_changed_plan(self, rig: Rig) -> None:
         """Should refuse to apply a plan that is no longer the same."""
         rig.apply()
-        rig.edit("events.json", timestamp_precision=3)
+        rig.edit("events.json", timestamp_precision=1)
         plan = rig.client.tree.plan(rig.folder)
         rig.edit_in_core(timestamp_precision=2)
         with pytest.raises(sy.impact.PlanChangedError):
@@ -310,7 +310,7 @@ class TestPlan:
         """Should name the commit of the last apply when the checkout lacks it."""
         rig.apply()
         applied = git(rig.root, "rev-parse", "HEAD")
-        rig.edit("events.json", timestamp_precision=3)
+        rig.edit("events.json", timestamp_precision=1)
         git(tmp_path, "clone", "--depth=1", rig.root.as_uri(), "shallow")
         folder = tmp_path / "shallow" / "projects" / rig.folder.name
         with pytest.raises(sy.tree.GitError, match=f"{applied}.*--unshallow"):

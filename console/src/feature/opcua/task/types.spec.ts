@@ -209,27 +209,53 @@ describe("OPC UA Read Task Config Validation", () => {
   });
 });
 
+describe("READ_RATES", () => {
+  const savedZ = OPCUA.Task.READ_SCHEMAS.config.check(OPCUA.Task.READ_RATES.check);
+
+  it("should reject a stream rate above the sample rate in unary sampling", () => {
+    expect(savedZ.safeParse({ sampleRate: 2, streamRate: 25 }).error?.issues).toEqual([
+      expect.objectContaining({ path: ["streamRate"] }),
+    ]);
+  });
+
+  it("should accept it in array sampling, which has no stream rate", () => {
+    const sampling = { type: "array", size: 2 };
+    expect(z.validate(savedZ, { sampleRate: 2, streamRate: 25, sampling })).toBe(true);
+  });
+});
+
 describe("OPC UA Write Task Config Validation", () => {
-  it("should reject the same synnax channel used on multiple write channels", () => {
-    const channel = (i: number, cmdChannel: number): unknown => ({
-      key: `k${i}`,
-      nodeId: `ns=1;s=n${i}`,
-      nodeName: `n${i}`,
-      cmdChannel,
-      disabled: false,
-      dataType: "float32",
-      name: "",
-    });
-    const result = OPCUA.Task.deployWriteConfigZ.safeParse({
-      device: uuid.create(),
-      channels: [channel(0, 55), channel(1, 55)],
-    });
-    expect(result.success).toBe(false);
-    expect(
-      result.error?.issues.some(({ message }) =>
-        message.includes("used for multiple channels"),
-      ),
-    ).toBe(true);
+  const channel = (i: number, extra: object): unknown => ({
+    key: `k${i}`,
+    nodeId: `ns=1;s=n${i}`,
+    nodeName: `n${i}`,
+    cmdChannel: 55,
+    disabled: false,
+    dataType: "float32",
+    name: "",
+    ...extra,
+  });
+  const issues = (...channels: unknown[]) =>
+    OPCUA.Task.deployWriteConfigZ.safeParse({ device: uuid.create(), channels }).error
+      ?.issues;
+  const FIX = "Give each its own channel, or switch one off, then deploy the task.";
+
+  it.each([
+    { by: "name and ID", extra: {}, nodes: "n0 (ns=1;s=n0) and n1 (ns=1;s=n1)" },
+    { by: "ID", extra: { nodeName: "" }, nodes: "ns=1;s=n0 and ns=1;s=n1" },
+  ])(
+    "should give two nodes on one command channel by their $by",
+    ({ extra, nodes }) => {
+      const message = `${nodes} both use one channel. ${FIX}`;
+      expect(issues(channel(0, extra), channel(1, extra))).toEqual([
+        expect.objectContaining({ path: ["channels", 0, "cmdChannel"], message }),
+        expect.objectContaining({ path: ["channels", 1, "cmdChannel"], message }),
+      ]);
+    },
+  );
+
+  it("should let a disabled node share a command channel", () => {
+    expect(issues(channel(0, {}), channel(1, { disabled: true }))).toBeUndefined();
   });
 });
 

@@ -88,7 +88,6 @@ describe("Core.Service", () => {
     expect(screen.getByText("test-cell-2:9090")).toBeTruthy();
     expect(screen.getByText("v0.63.0")).toBeTruthy();
     expect(screen.getByText(/, before the update from v0\.62\.1$/)).toBeTruthy();
-    expect(screen.getByText("120.5 GB")).toBeTruthy();
   });
 
   it("should name no version of a backup that no Core recorded one for", async () => {

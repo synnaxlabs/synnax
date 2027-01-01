@@ -174,17 +174,19 @@ or generator logic and schemas disagree.
   `@go imex hand` emits the same files but no `Export` or `Lift`. Use it when the file
   is more than the encoded record: it carries other records, such as the enumerations
   that an ICD links, or the record changes first, as a graph Arc sets a channel key on
-  each channel input. The service writes both by hand. `@go imex body` marks a type
-  another resource exports, such as a task config inside a task file: no `Export` or
-  `Lift`, several types may share a package, and each gets an exported `<Type>Ladder`
-  (`imex.Ladder`) over body blobs. A version that redeclares a marked type must declare
-  its exported `Migrate<Type>` step. `@go imex schema` emits no Go: the service writes
-  all the code of the file by hand, `Latest` and `Definition` included. Use it for a
-  type that reaches an enum with `@removed`. The versions root also gets `Links`, or the
-  `Links` of the ladder: the path and the resource type of each `@ref` field that the
-  file keeps, so a tree import reads a path there. A field that only some variants of a
-  union link also gets those variants. The `Links` of a resource leave out its top-level
-  places, such as its group, because its file does. A ladder keeps its places.
+  each channel input. The service writes both by hand. `@go imex prepare` emits an
+  `Export` that calls `prepareExport` of the service on the record before it encodes it.
+  `@go imex body` marks a type another resource exports, such as a task config inside a
+  task file: no `Export` or `Lift`, several types may share a package, and each gets an
+  exported `<Type>Ladder` (`imex.Ladder`) over body blobs. A version that redeclares a
+  marked type must declare its exported `Migrate<Type>` step. `@go imex schema` emits no
+  Go: the service writes all the code of the file by hand, `Latest` and `Definition`
+  included. Use it for a type that reaches an enum with `@removed`. The versions root
+  also gets `Links`, or the `Links` of the ladder: the path and the resource type of
+  each `@ref` field that the file keeps, so a tree import reads a path there. A field
+  that only some variants of a union link also gets those variants. The `Links` of a
+  resource leave out its top-level places, such as its group, because its file does. A
+  ladder keeps its places.
 - Each `@go imex` mark also puts the type, and each type that it holds, in the one JSON
   Schema document of the files (`oracle/plugin/jsonschema`), which editors use. A rule
   or a doc of a field shows there. When Go writes the JSON of a type by hand, add its
@@ -244,10 +246,13 @@ array element or a map value also detaches: the detach drops the element or the 
 When the field is in a union variant and the field that holds the union defaults to an
 empty variant (`command Command = none`), the detach resets the union to that default
 and keeps the element. An array or map between the union and the field still drops its
-own element. The same rules hold for top-level and nested fields. A nested `map<K, Key>`
-holds one target per value, and its detach drops the entry. A walk also reaches through
-the values of a map of structs. A walk skips a `@go marshal omit` field, because no
-stored entry holds it. Drop the `@ref` of a field that only such a field reaches.
+own element. An `on_delete inline` reference sits in a union, and its detach replaces
+the union: an optional one becomes absent, and a required one takes the default of its
+field. With no default, an import that misses the target is refused. The same rules hold
+for top-level and nested fields. A nested `map<K, Key>` holds one target per value, and
+its detach drops the entry. A walk also reaches through the values of a map of structs.
+A walk skips a `@go marshal omit` field, because no stored entry holds it. Drop the
+`@ref` of a field that only such a field reaches.
 
 `?` and `= value` are mutually exclusive; the analyzer rejects a field carrying both.
 
@@ -266,7 +271,7 @@ type parameters, and no two actions of a type may share one.
 
 A `telem.TimeSpan` default or `@validate` value takes Go-style units: `ns`, `us`, `ms`,
 `s`, `m`, `h`, and compounds such as `1m30s`. Write
-`staleness_timeout telem.TimeSpan = 5s`, never `= 5000000000`. A `telem.Rate` value
+`staleness_timeout telem.TimeSpan = 30s`, never `= 30000000000`. A `telem.Rate` value
 takes `Hz`, `kHz`, or `MHz`: `sample_rate telem.Rate = 1kHz`. Struct and array literals
 take no units. The analyzer stores nanoseconds and Hz, so generated code does not
 change. It rejects a unit on any other type and a duration that is not whole
@@ -359,6 +364,17 @@ check it. The analyzer requires two required number fields, a required `T[]` fie
 when a flag is named, a required bool field of that name in each struct item or in each
 variant of a union item.
 
+`@validate lte <field>` on a float field bounds it by another required float field of
+the same type in its struct, such as a stream rate by its sample rate. Both fields need
+a default. A decode never fails on the rule, so a stored value that breaks it still
+opens. When only one of the two fields is present and the default of the other breaks
+the rule, the default takes the value that is present. A number that is present never
+changes. Every struct that extends the struct takes the rule, with its own defaults. A
+separate generated check refuses the pair on a save: `ValidateSave` in Go,
+`validate_save` in Python and C++, and `validate<Struct><Field>` in TypeScript, a check
+to add to the schema. Zod cannot omit fields from a schema with a check, so a child that
+overrides a field of such a parent uses `.safeExtend`.
+
 `@validate pattern "<regex>" ["message"]` on a string field requires it to match, and an
 optional field only when present. Go, Zod, Pydantic, and C++ check it, and Zod with the
 `u` flag. The analyzer allows only syntax that RE2, JavaScript in `u` mode, the Rust
@@ -442,6 +458,13 @@ when most types need it, declare it file-level and omit the exceptions.
   holds, such as a range. It has an effect only in a type with a bare or `body`
   `@go imex`, and in the types that such a type holds. All three are version-owned.
 
+## Secrets
+
+`@sensitive` on a field keeps its value out of errors and logs. TypeScript wraps the
+schema of the field in `zod.sensitive`. Python leaves the field out of the repr and
+gives `SensitiveModel` as the base to each model that contains the field at any depth.
+Go and C++ do not read the mark. A child field drops it with `-@sensitive`.
+
 ## Protobuf field numbers
 
 A message numbers its fields by position. To change a field's wire type, give it a new
@@ -479,6 +502,28 @@ entry to its `@patch` fields. A path that ends at the list or at one entry then 
 so only a declared action adds, removes, or replaces an entry. A struct with `@patch`
 fields that a document reaches outside a list fails generation.
 
+## Constants
+
+`Units const Unit[] = [{ symbol = "psi", ... }, ...]` declares a list of values that
+every language shares, such as the units and their factors. Use it for a table that more
+than one language reads, instead of a copy in each language or a generator of its own.
+Go gets a function, `func Units() []Unit`, that returns a new list on each call, so no
+caller can change another caller's list. TypeScript gets `UNITS`, a read-only array. C++
+gets a function, `const std::vector<Unit> &units()`, that builds the list on the first
+call. Each goes in `constants.gen.*` next to the types.
+
+- The value is a list of any length. It holds text, numbers, booleans, members of a
+  string enum, or structs of these and lists of these. The types are in the same file as
+  the constant. The analyzer refuses every other type, a struct with `extends`, and an
+  optional field.
+- The analyzer checks each value against its type. A struct value names every required
+  field, and Oracle writes the default of each field it leaves out.
+- Python has no generator. In a file with a `@py` output, put `@py omit` on the
+  constant.
+- A constant is not stored, so it goes in a live schema, never in a version file.
+- A float is written so that it reads back exactly. A spec SHOULD check the values
+  against a source other than the constant.
+
 ## Filters and sorted indexes
 
 A typed line of a `filter` calls `Match<Line>` in the Go package of its target, with the
@@ -506,18 +551,30 @@ sub-field: `@index sorted start end` on `time_range` gives `OrderByTimeRangeStar
 `OrderByTimeRangeEnd`. Hand-written matchers filter each index by a range of values with
 `SortedIndex.FilterRange`.
 
-`@index sibling` on a record's `name` makes the name unique at the record's place. The
-values name the fields that hold the place: `@index sibling group project` is the group,
-or the project with no group, `@index sibling project` is the project, and a mark with
-no value is the whole Core. The name of a global record is also taken in each project.
-`@index exempt <field>` beside it leaves out each record whose `field` is set, such as
-the drafts of panels, and `@index exempt <field> "<value>"` each record whose string
-`field` has the value. One mark can name several fields. `@index space "<name>"` beside
-it shares the names with every type that has the same space: the device types share
-`"device"`, so an NI device and an OPC UA server in one project cannot have one name. Go
-gets an index and a `named` method that returns a `group.NamedTable`: the writer of the
-service creates records through it, and its service adds `NumberDuplicateNames` to the
-list in `core/pkg/service/layer.go`.
+`@index sorted` on a string enum field lists every member in order, because the
+declaration order of an enum is not a sort order. `@index then name` is then required:
+it names the `@index sorted` text field that orders records with the same member. A
+status `variant` gives `OrderByVariant`, and its cursor holds the variant and the name.
+
+`@index sibling` on a record's `name`, a `string` or an alias of it, makes the name
+unique at the record's place. The values name the fields that hold the place:
+`@index sibling group project` is the group, or the project with no group,
+`@index sibling project` is the project, and a mark with no value is the whole Core. The
+name of a global record is also taken in each project. `@index exempt <field>` beside it
+leaves out each record whose `field` is set, such as the drafts of panels, and
+`@index exempt <field> "<value>"` each record whose string `field` has the value. One
+mark can name several fields. `@index space "<name>"` beside it shares the names with
+every type that has the same space: the device types share `"device"`, so an NI device
+and an OPC UA server in one project cannot have one name. Go gets an index and a `named`
+method that returns a `group.NamedTable`: the writer of the service creates records
+through it, and its service adds `NumberDuplicateNames` to the list in
+`core/pkg/service/layer.go`.
+
+The same marks on a record's required `handle` keep its handle unique, apart from its
+name: each field has its own place, exemptions, and space. Go gets a second index and a
+`handled` method that returns a `group.HandledTable`. The writer calls its `Take` before
+`Validate`, which makes a handle from the name when a create has none, and the service
+adds `FillHandles` to the handle migration in `core/pkg/service/layer.go`.
 
 ## Owners of records
 

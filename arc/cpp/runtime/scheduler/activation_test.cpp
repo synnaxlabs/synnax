@@ -155,7 +155,7 @@ TEST_F(SchedulerTest, CascadeResetsNestedAlwaysScopeOnActivation) {
 
 // Exercises the uniform cascade rule at a non-root depth: root (Always) →
 // outer (Always) → middle (Always) → leaf node. Any break in the rule would
-// leave the leaf unactivated.
+// leave the leaf inactive.
 TEST_F(SchedulerTest, CascadeThroughNestedAlwaysScopesAtDepth) {
     auto &leaf = mock("leaf");
     auto inner = always_scope("inner", {stratum_of({ir::node_member("leaf")})});

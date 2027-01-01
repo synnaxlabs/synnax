@@ -64,7 +64,8 @@ describe("Label.Label as GridItem", () => {
         </Haul.Provider>
       </ReactFlowProvider>,
     );
-    const el = labelEl(container);
+    const el = labelEl(container)?.parentElement;
+    expect(el?.classList).toContain("pluto-symbol__label-item");
     expect(el?.classList).toContain("pluto-grid__movable");
     expect(el?.classList).toContain("nodrag");
   });

@@ -109,6 +109,9 @@ export interface Definition {
   /** flangeFaced is true when the ends of the drawing are flange faces, so a flanged
    * pipe adds only its own ring there. */
   flangeFaced?: boolean;
+  /** inline is true for a symbol with one stream and no command, such as a meter or a
+   * check valve, where a pipe runs on. A line part needs none. */
+  inline?: boolean;
   /** mounted is true for a symbol that stands on the nozzle of a vessel. Its one handle
    * joins the nozzle through a short pipe. */
   mounted?: boolean;

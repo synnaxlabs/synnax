@@ -48,23 +48,6 @@ type OutputEntry = versions.OutputEntry
 // PDOs holds the PDO entries of a slave.
 type PDOs = versions.PDOs
 
-// Samples is which samples of an input entry a channel holds.
-type Samples = versions.Samples
-
-const (
-	// SamplesRaw are the samples that the slave sends.
-	SamplesRaw Samples = versions.SamplesRaw
-	// SamplesCalibrated are the raw samples after the gain and offset of the slave.
-	SamplesCalibrated Samples = versions.SamplesCalibrated
-	// SamplesScaled are the raw samples after the scale of the task.
-	SamplesScaled Samples = versions.SamplesScaled
-	// SamplesCalibratedScaled are the calibrated samples after the scale of the task.
-	SamplesCalibratedScaled Samples = versions.SamplesCalibratedScaled
-)
-
-// ReadBinding is the channel that a slave maps for one input entry.
-type ReadBinding = versions.ReadBinding
-
 // StartupParameterBase carries the fields that every startup parameter shares.
 type StartupParameterBase = versions.StartupParameterBase
 
@@ -133,9 +116,6 @@ type Float32StartupParameter = versions.Float32StartupParameter
 // Float64StartupParameter writes a float64 value.
 type Float64StartupParameter = versions.Float64StartupParameter
 
-// WriteBinding is the pair of channels that a slave maps for one output entry.
-type WriteBinding = versions.WriteBinding
-
 // Address is the address of a CoE object of a slave.
 type Address = versions.Address
 
@@ -179,6 +159,8 @@ type Where struct {
 	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
 	// Key selects by key.
 	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Handle selects by handle.
+	Handle *filter.String `json:"handle,omitzero" msgpack:"handle,omitempty"`
 	// Name selects by name.
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Serial selects by serial.

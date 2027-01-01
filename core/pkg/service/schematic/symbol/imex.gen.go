@@ -59,7 +59,7 @@ func (s *Service) envelopeOf(v Symbol) (imex.Envelope, error) {
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: v.Name,
 	}
-	if err := env.Encode(v, "group", "project"); err != nil {
+	if err := env.Encode(v, "project", "group"); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil

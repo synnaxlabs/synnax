@@ -184,52 +184,6 @@ func (x *DispatchRequest) GetActions() [][]byte {
 	return nil
 }
 
-// DispatchResponse holds the JSON encoding of each action that the Core added to the
-// dispatch.
-type DispatchResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Actions       [][]byte               `protobuf:"bytes,1,rep,name=actions,proto3" json:"actions,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *DispatchResponse) Reset() {
-	*x = DispatchResponse{}
-	mi := &file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes[3]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *DispatchResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*DispatchResponse) ProtoMessage() {}
-
-func (x *DispatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes[3]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use DispatchResponse.ProtoReflect.Descriptor instead.
-func (*DispatchResponse) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_opcua_server_server_proto_rawDescGZIP(), []int{3}
-}
-
-func (x *DispatchResponse) GetActions() [][]byte {
-	if x != nil {
-		return x.Actions
-	}
-	return nil
-}
-
 type DeleteRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Keys          []string               `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
@@ -239,7 +193,7 @@ type DeleteRequest struct {
 
 func (x *DeleteRequest) Reset() {
 	*x = DeleteRequest{}
-	mi := &file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes[4]
+	mi := &file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -251,7 +205,7 @@ func (x *DeleteRequest) String() string {
 func (*DeleteRequest) ProtoMessage() {}
 
 func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes[4]
+	mi := &file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -264,7 +218,7 @@ func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_opcua_server_server_proto_rawDescGZIP(), []int{4}
+	return file_core_pkg_transport_grpc_opcua_server_server_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *DeleteRequest) GetKeys() []string {
@@ -286,17 +240,15 @@ const file_core_pkg_transport_grpc_opcua_server_server_proto_rawDesc = "" +
 	"\x0fDispatchRequest\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12!\n" +
 	"\fdispatch_key\x18\x02 \x01(\tR\vdispatchKey\x12\x18\n" +
-	"\aactions\x18\x03 \x03(\fR\aactions\",\n" +
-	"\x10DispatchResponse\x12\x18\n" +
-	"\aactions\x18\x01 \x03(\fR\aactions\"#\n" +
+	"\aactions\x18\x03 \x03(\fR\aactions\"#\n" +
 	"\rDeleteRequest\x12\x12\n" +
 	"\x04keys\x18\x01 \x03(\tR\x04keys2g\n" +
 	"\x18OPCUAServerCreateService\x12K\n" +
 	"\x04Exec\x12 .grpc.opcua_server.CreateRequest\x1a!.grpc.opcua_server.CreateResponse2q\n" +
 	"\x1aOPCUAServerRetrieveService\x12S\n" +
-	"\x04Exec\x12$.api.opcua_server.pb.RetrieveRequest\x1a%.api.opcua_server.pb.RetrieveResponse2m\n" +
-	"\x1aOPCUAServerDispatchService\x12O\n" +
-	"\x04Exec\x12\".grpc.opcua_server.DispatchRequest\x1a#.grpc.opcua_server.DispatchResponse2\\\n" +
+	"\x04Exec\x12$.api.opcua_server.pb.RetrieveRequest\x1a%.api.opcua_server.pb.RetrieveResponse2`\n" +
+	"\x1aOPCUAServerDispatchService\x12B\n" +
+	"\x04Exec\x12\".grpc.opcua_server.DispatchRequest\x1a\x16.google.protobuf.Empty2\\\n" +
 	"\x18OPCUAServerDeleteService\x12@\n" +
 	"\x04Exec\x12 .grpc.opcua_server.DeleteRequest\x1a\x16.google.protobuf.EmptyB\xc3\x01\n" +
 	"\x15com.grpc.opcua_serverB\vServerProtoP\x01Z<github.com/synnaxlabs/synnax/pkg/transport/grpc/opcua/server\xa2\x02\x03GOX\xaa\x02\x10Grpc.OpcuaServer\xca\x02\x10Grpc\\OpcuaServer\xe2\x02\x1cGrpc\\OpcuaServer\\GPBMetadata\xea\x02\x11Grpc::OpcuaServerb\x06proto3"
@@ -313,29 +265,28 @@ func file_core_pkg_transport_grpc_opcua_server_server_proto_rawDescGZIP() []byte
 	return file_core_pkg_transport_grpc_opcua_server_server_proto_rawDescData
 }
 
-var file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_core_pkg_transport_grpc_opcua_server_server_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_core_pkg_transport_grpc_opcua_server_server_proto_goTypes = []any{
 	(*CreateRequest)(nil),        // 0: grpc.opcua_server.CreateRequest
 	(*CreateResponse)(nil),       // 1: grpc.opcua_server.CreateResponse
 	(*DispatchRequest)(nil),      // 2: grpc.opcua_server.DispatchRequest
-	(*DispatchResponse)(nil),     // 3: grpc.opcua_server.DispatchResponse
-	(*DeleteRequest)(nil),        // 4: grpc.opcua_server.DeleteRequest
-	(*pb.Server)(nil),            // 5: service.opcua_server.pb.Server
-	(*pb1.RetrieveRequest)(nil),  // 6: api.opcua_server.pb.RetrieveRequest
-	(*pb1.RetrieveResponse)(nil), // 7: api.opcua_server.pb.RetrieveResponse
-	(*emptypb.Empty)(nil),        // 8: google.protobuf.Empty
+	(*DeleteRequest)(nil),        // 3: grpc.opcua_server.DeleteRequest
+	(*pb.Server)(nil),            // 4: service.opcua_server.pb.Server
+	(*pb1.RetrieveRequest)(nil),  // 5: api.opcua_server.pb.RetrieveRequest
+	(*pb1.RetrieveResponse)(nil), // 6: api.opcua_server.pb.RetrieveResponse
+	(*emptypb.Empty)(nil),        // 7: google.protobuf.Empty
 }
 var file_core_pkg_transport_grpc_opcua_server_server_proto_depIdxs = []int32{
-	5, // 0: grpc.opcua_server.CreateRequest.servers:type_name -> service.opcua_server.pb.Server
-	5, // 1: grpc.opcua_server.CreateResponse.servers:type_name -> service.opcua_server.pb.Server
+	4, // 0: grpc.opcua_server.CreateRequest.servers:type_name -> service.opcua_server.pb.Server
+	4, // 1: grpc.opcua_server.CreateResponse.servers:type_name -> service.opcua_server.pb.Server
 	0, // 2: grpc.opcua_server.OPCUAServerCreateService.Exec:input_type -> grpc.opcua_server.CreateRequest
-	6, // 3: grpc.opcua_server.OPCUAServerRetrieveService.Exec:input_type -> api.opcua_server.pb.RetrieveRequest
+	5, // 3: grpc.opcua_server.OPCUAServerRetrieveService.Exec:input_type -> api.opcua_server.pb.RetrieveRequest
 	2, // 4: grpc.opcua_server.OPCUAServerDispatchService.Exec:input_type -> grpc.opcua_server.DispatchRequest
-	4, // 5: grpc.opcua_server.OPCUAServerDeleteService.Exec:input_type -> grpc.opcua_server.DeleteRequest
+	3, // 5: grpc.opcua_server.OPCUAServerDeleteService.Exec:input_type -> grpc.opcua_server.DeleteRequest
 	1, // 6: grpc.opcua_server.OPCUAServerCreateService.Exec:output_type -> grpc.opcua_server.CreateResponse
-	7, // 7: grpc.opcua_server.OPCUAServerRetrieveService.Exec:output_type -> api.opcua_server.pb.RetrieveResponse
-	3, // 8: grpc.opcua_server.OPCUAServerDispatchService.Exec:output_type -> grpc.opcua_server.DispatchResponse
-	8, // 9: grpc.opcua_server.OPCUAServerDeleteService.Exec:output_type -> google.protobuf.Empty
+	6, // 7: grpc.opcua_server.OPCUAServerRetrieveService.Exec:output_type -> api.opcua_server.pb.RetrieveResponse
+	7, // 8: grpc.opcua_server.OPCUAServerDispatchService.Exec:output_type -> google.protobuf.Empty
+	7, // 9: grpc.opcua_server.OPCUAServerDeleteService.Exec:output_type -> google.protobuf.Empty
 	6, // [6:10] is the sub-list for method output_type
 	2, // [2:6] is the sub-list for method input_type
 	2, // [2:2] is the sub-list for extension type_name
@@ -354,7 +305,7 @@ func file_core_pkg_transport_grpc_opcua_server_server_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_transport_grpc_opcua_server_server_proto_rawDesc), len(file_core_pkg_transport_grpc_opcua_server_server_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   4,
 		},

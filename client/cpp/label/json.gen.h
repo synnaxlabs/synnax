@@ -11,10 +11,20 @@
 
 #pragma once
 
-#include <string>
+// GCC 13 reports a false maybe-uninitialized warning in <regex>.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+#include <regex>
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 #include "client/cpp/color/json.gen.h"
 #include "client/cpp/label/types.gen.h"
+#include "client/cpp/resource/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 
 namespace synnax::label {
@@ -22,9 +32,19 @@ namespace synnax::label {
 inline Label Label::parse(x::json::Parser parser) {
     Label result{
         .key = parser.field<Key>("key", x::uuid::create()),
-        .name = parser.field<std::string>("name"),
+        .handle = parser.field<::x::handle::Handle>("handle", ""),
+        .name = parser.field<::synnax::resource::Name>("name"),
         .color = ::synnax::color::parse_ref(parser.child("color")),
     };
+    static const std::regex handle_pattern(R"re(^([a-z_][a-z0-9_]*)?$)re");
+    if (!parser.field_has_err("handle") &&
+        !std::regex_search(result.handle, handle_pattern))
+        parser.field_err(
+            "handle",
+            "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit"
+        );
+    if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 63)
+        parser.field_err("handle", "must be at most 63 characters long");
     if (!parser.field_has_err("name") && result.name.empty())
         parser.field_err("name", "This field is required");
     return result;
@@ -33,6 +53,7 @@ inline Label Label::parse(x::json::Parser parser) {
 inline x::json::json Label::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
+    j["handle"] = this->handle;
     j["name"] = this->name;
     j["color"] = ::synnax::color::to_json(this->color);
     return j;

@@ -110,3 +110,30 @@ export const stubCopyCommand = (succeeds: boolean = true): Mock => {
   });
   return copied;
 };
+
+class TestClipboardEvent extends Event {
+  readonly clipboardData: DataTransfer | null;
+
+  constructor(type: string, init?: ClipboardEventInit) {
+    super(type, init);
+    this.clipboardData = init?.clipboardData ?? null;
+  }
+}
+
+/**
+ * Makes the browser refuse to paste for a page, as Chromium does, so a menu fires a
+ * paste event itself. The page reads `text` from the clipboard, and nothing without it.
+ * Installs ClipboardEvent too, which jsdom lacks.
+ */
+export const stubPasteRefused = (text?: string): void => {
+  Object.assign(globalThis, { ClipboardEvent: TestClipboardEvent });
+  Object.defineProperty(document, "execCommand", {
+    value: () => false,
+    configurable: true,
+  });
+  Object.defineProperty(navigator, "clipboard", {
+    value:
+      text == null ? undefined : { readText: async () => await Promise.resolve(text) },
+    configurable: true,
+  });
+};

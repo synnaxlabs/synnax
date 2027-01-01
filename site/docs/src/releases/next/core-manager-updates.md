@@ -4,7 +4,7 @@ section: feature
 
 ### Update the Core with one click, after the current recording
 
-- On Windows and macOS, the Synnax Core tool now shows when a new version of the Core is
+- On Windows and macOS, Synnax Core Manager now shows when a new version of the Core is
   out, and installs it with no terminal. You see each step, and when an update fails,
   the old Core comes back by itself.
 - An update no longer has to interrupt a recording. Choose **After recording**, and the

@@ -66,9 +66,15 @@ var _ = Describe("Create", func() {
 		grantOn(ctx, u.ResourceID(), access.ActionCreate, roleType)
 		grantOn(ctx, u.ResourceID(), access.ActionRetrieve, roleType)
 		idemKey := uuid.New().String()
-		req := apirole.CreateRequest{Roles: []role.Role{newRole()}}
-		res := MustSucceed(create(KeyedCtx(AuthedCtx(ctx, u), idemKey), req))
-		again := MustSucceed(create(KeyedCtx(AuthedCtx(ctx, u), idemKey), req))
+		r := newRole()
+		res := MustSucceed(create(
+			KeyedCtx(AuthedCtx(ctx, u), idemKey),
+			apirole.CreateRequest{Roles: []role.Role{r}},
+		))
+		again := MustSucceed(create(
+			KeyedCtx(AuthedCtx(ctx, u), idemKey),
+			apirole.CreateRequest{Roles: []role.Role{r}},
+		))
 		Expect(again.Roles).To(HaveLen(1))
 		Expect(again.Roles[0].Key).To(Equal(res.Roles[0].Key))
 		Expect(
@@ -82,12 +88,15 @@ var _ = Describe("Create", func() {
 		grantOn(ctx, u.ResourceID(), access.ActionCreate, roleType)
 		grantOn(ctx, u.ResourceID(), access.ActionRetrieve, roleType)
 		keyed := KeyedCtx(AuthedCtx(ctx, u), uuid.New().String())
-		req := apirole.CreateRequest{Roles: []role.Role{newRole()}}
-		res := MustSucceed(create(keyed, req))
+		r := newRole()
+		res := MustSucceed(
+			create(keyed, apirole.CreateRequest{Roles: []role.Role{r}}),
+		)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.RBAC.Role.NewWriter(tx, true).Delete(ctx, res.Roles[0].Key)
 		})).To(Succeed())
-		Expect(create(keyed, req)).Error().To(MatchError(query.ErrNotFound))
+		Expect(create(keyed, apirole.CreateRequest{Roles: []role.Role{r}})).
+			Error().To(MatchError(query.ErrNotFound))
 	})
 
 	It("Should refuse a subject that cannot create the role", func(ctx SpecContext) {

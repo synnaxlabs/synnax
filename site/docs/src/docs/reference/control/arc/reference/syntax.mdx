@@ -6,7 +6,7 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 This page lists the parts of an Arc program as you write them in the text editor.
@@ -18,11 +18,11 @@ This page lists the parts of an Arc program as you write them in the text editor
 `//` starts a comment that ends at the end of the line. `/* */` encloses a comment that
 can span lines.
 
-```arc channels="tank_pt, tank_pt_kpa"
-// Convert psi to kPa.
+```arc channels="tank_pt_1, tank_pt_2, tank_pt_mean"
+// Average two sensors.
 /* A block comment
    can span lines. */
-tank_pt * 6.895 -> tank_pt_kpa // A comment after code
+(tank_pt_1 + tank_pt_2) / 2 -> tank_pt_mean // A comment after code
 ```
 
 <Divider.Divider x />
@@ -43,11 +43,13 @@ A `-` is not part of an identifier, so `ox-pt-1` reads as `ox - pt - 1`.
 
 ### Keywords
 
-These words are reserved. You cannot use them as identifiers.
+These words are reserved. You cannot use them as identifiers: `struct := 5` fails with
+`'struct' is a reserved word and cannot be a name`. To name a channel that has such a
+name, write it in single quotes, such as `'struct'`.
 
 | Group       | Keywords                                                               |
 | ----------- | ---------------------------------------------------------------------- |
-| Declaration | `func` `sequence` `stage` `authority` `import` `export` `as`           |
+| Declaration | `func` `sequence` `stage` `struct` `authority` `import` `export` `as`  |
 | Control     | `if` `else` `for` `break` `continue` `return` `next`                   |
 | Operators   | `and` `or` `not`                                                       |
 | Literals    | `true` `false`                                                         |
@@ -115,7 +117,7 @@ number prints in its shortest form: `{p}` with `3.0` gives `3`. A `bool` takes n
 `{b:s}` fails with `invalid string literal: cannot format type bool`. Write `{{` for a
 literal `{` and `}}` for a literal `}`.
 
-```arc channels="tank_pt, tank_msg" bodies="describe"
+```arc channels="tank_pt, tank_msg" bodies="describe" types="tank_msg str"
 func describe() {p f64} str {
     return f"Tank at {p:.1f} psi"
 }
@@ -218,7 +220,7 @@ A program is a list of top-level items, in this order:
 2. Authority declarations, if you need them.
 3. Functions, flows, sequences, stages, and constants, in any order.
 
-```arc channels="tank_pt, high_alarm, press_vlv_cmd, start_cmd" bodies="over, press"
+```arc channels="tank_pt, high_alarm, press_vlv_cmd, start_cmd" bodies="over, press" types="high_alarm u8"
 import time
 
 authority 100

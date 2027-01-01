@@ -8,8 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { describe, expect, it } from "vitest";
+import { xy } from "@synnaxlabs/x";
+import { act, fireEvent, renderHook } from "@testing-library/react";
+import type { PointerEvent } from "react";
+import { describe, expect, it, vi } from "vitest";
 
+import { SCROLL_CLASS } from "@/table/drag";
+import { Merge } from "@/table/merge";
 import { Move } from "@/table/move";
 
 const N = 5;
@@ -18,6 +23,7 @@ const RANGE = [...Array(N).keys()];
 // Distinct sizes, so a size that fails to travel with its row or column shows.
 const createTable = (): table.Table => ({
   key: "00000000-0000-0000-0000-000000000001",
+  handle: "t",
   name: "t",
   gridlines: "always",
   rows: RANGE.map((y) => ({
@@ -43,27 +49,17 @@ const orderOf = ({ indices, to }: Move.Plan): number[] => {
   return [...rest.slice(0, to), ...indices, ...rest.slice(to)];
 };
 
-describe("Move.steps", () => {
+describe("Move.actionsOf", () => {
   it.for(MOVES)("should land rows $indices at $to, and undo", (move) => {
     const state = createTable();
-    const { next, inverse } = table.reduceAll(
-      state,
-      Move.steps(move).map(({ from, to }) =>
-        table.moveRow({ key: state.rows[from].key, to }),
-      ),
-    );
+    const { next, inverse } = table.reduceAll(state, Move.actionsOf(state, "y", move));
     expect(next.rows).toEqual(orderOf(move).map((y) => state.rows[y]));
     expect(table.reduceAll(next, inverse).next).toEqual(state);
   });
 
   it.for(MOVES)("should land columns $indices at $to, and undo", (move) => {
     const state = createTable();
-    const { next, inverse } = table.reduceAll(
-      state,
-      Move.steps(move).map(({ from, to }) =>
-        table.moveCol({ key: state.columns[from].key, to }),
-      ),
-    );
+    const { next, inverse } = table.reduceAll(state, Move.actionsOf(state, "x", move));
     const order = orderOf(move);
     expect(next.columns).toEqual(order.map((x) => state.columns[x]));
     expect(next.rows.map((r) => r.cells)).toEqual(
@@ -72,7 +68,38 @@ describe("Move.steps", () => {
     expect(table.reduceAll(next, inverse).next).toEqual(state);
   });
 
-  it("should return no Move.steps for a block already in place", () => {
-    expect(Move.steps({ indices: [1, 2], to: 1 })).toEqual([]);
+  it("should return no actions for a block already in place", () => {
+    const move = { indices: [1, 2], to: 1 };
+    expect(Move.actionsOf(createTable(), "y", move)).toEqual([]);
+  });
+});
+
+describe("Move.useDirection", () => {
+  it("should show where columns with a gap land from the start of the drag", () => {
+    const view = document.createElement("div");
+    view.className = SCROLL_CLASS;
+    const el = document.createElement("table");
+    view.append(el);
+    const landed = { to: 2, merges: Merge.NONE };
+    const land = vi.fn(() => landed);
+    const { result } = renderHook(() =>
+      Move.useDirection({
+        direction: "x",
+        items: createTable().columns,
+        selected: ["c0", "c2"],
+        ref: { current: el },
+        frozen: xy.ZERO,
+        land,
+        onMove: vi.fn(),
+      }),
+    );
+    const pointer = { pointerId: 1, button: 0, isPrimary: true, clientY: 0 };
+    act(() => {
+      const press = { ...pointer, clientX: 0, currentTarget: el };
+      result.current.press("c0", press as unknown as PointerEvent);
+      fireEvent.pointerMove(window, { ...pointer, clientX: 5 });
+    });
+    expect(land).toHaveBeenCalledWith({ indices: [0, 2], to: 0 });
+    expect(result.current.move).toMatchObject({ indices: [0, 2], ...landed });
   });
 });

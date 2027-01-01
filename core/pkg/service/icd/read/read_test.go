@@ -246,7 +246,7 @@ var _ = Describe("Read", func() {
 
 	// tagAt returns a tag with no scale, at path of a config, whose values key takes.
 	tagAt := func(path string, key channel.Key) read.Tag {
-		return read.Tag{Path: []string{path}, Channel: key}
+		return read.Tag{Path: []string{path}, Name: "tag " + path, Channel: key}
 	}
 
 	// scaledTag returns tagAt with a new scale of slope 125.
@@ -340,6 +340,45 @@ var _ = Describe("Read", func() {
 			)
 		})
 
+		DescribeTable("Should name a field that is gone when it shares a channel",
+			func(ctx SpecContext, gone icd.ReadMessage, name string) {
+				Expect(resolver.Check(ctx, db, []read.Read{
+					readAt(0, plant.Key, gone),
+					readAt(1, plant.Key, readOf(status, bind(temp, valueKey))),
+				}, icds, nil, testutil.KeepAt("reads.0."))).To(MatchError(
+					"reads.1.messages.0.bindings.0.channel: " + name +
+						" and field temp of message Status both use channel value. " +
+						"Give each its own channel.",
+				))
+			},
+			Entry("from its message", icd.ReadMessage{
+				Message:  status.Key,
+				Bindings: []icd.ReadBinding{{Field: uuid.New(), Channel: valueKey}},
+			}, "a field that message Status does not have"),
+			Entry("with its message", icd.ReadMessage{
+				Message:  uuid.New(),
+				Bindings: []icd.ReadBinding{{Field: uuid.New(), Channel: valueKey}},
+			}, "a field of a message that the ICD Plant does not have"),
+		)
+
+		It("Should refuse a used channel in a read whose message is gone", func(
+			ctx SpecContext,
+		) {
+			gone := readAt(1, plant.Key, icd.ReadMessage{
+				Message:  uuid.New(),
+				Bindings: []icd.ReadBinding{{Field: uuid.New(), Channel: valueKey}},
+			})
+			gone.Name = "topic plant/x"
+			Expect(resolver.Check(ctx, db, []read.Read{
+				readAt(0, plant.Key, readOf(status, bind(temp, valueKey))),
+				gone,
+			}, icds, nil, testutil.KeepAt("reads.1.messages.0.message"))).To(MatchError(
+				"reads.1.messages.0.bindings.0.channel: field temp of message Status " +
+					"and a field of a message that the ICD Plant does not have " +
+					"(topic plant/x) both use channel value. Give each its own channel.",
+			))
+		})
+
 		Describe("Framed reads that share one stream", func() {
 			// cobs is plant under another key, framed with COBS.
 			cobs := plant
@@ -407,8 +446,11 @@ var _ = Describe("Read", func() {
 				ctx, db, []read.Read{readAt(0, plant.Key, rm)}, icds, nil, nil,
 			)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError("reads.0.messages.0.bindings.1.channel: channel 1 is also "+
-					"written by reads.0.messages.0.bindings.0.channel"),
+				MatchError(
+					"reads.0.messages.0.bindings.1.channel: field ts of message "+
+						"Status and field sent of message Status both use channel time. "+
+						"Give each its own channel.",
+				),
 			))
 		})
 	})
@@ -468,6 +510,15 @@ var _ = Describe("Read", func() {
 				Entry("with a scale of its own on an integer channel", ticks, totalKey),
 			)
 
+			It("Should ignore the data type of a binding that holds a channel", func(
+				ctx SpecContext,
+			) {
+				b := scaled(bind(ticks, valueKey))
+				b.DataType = new(telem.Int64T)
+				Expect(check(ctx, readAt(0, plant.Key, readOf(status, b)))).
+					To(Succeed())
+			})
+
 			DescribeTable("Should accept a field that saves its raw readings",
 				func(ctx SpecContext, b icd.ReadBinding) {
 					Expect(check(ctx, readAt(0, plant.Key, readOf(status, b)))).
@@ -510,7 +561,9 @@ var _ = Describe("Read", func() {
 				Entry(
 					"the channel of the field",
 					saving(bind(temp, valueKey), valueKey),
-					"channel 2 is also written by reads.0.messages.0.bindings.0.channel",
+					"field temp of message Status and raw readings of field temp of "+
+						"message Status both use channel value. Give each its own "+
+						"channel.",
 				),
 			)
 
@@ -522,8 +575,60 @@ var _ = Describe("Read", func() {
 					saving(bind(temp, valueKey), levelKey),
 					bind(ticks, levelKey),
 				)))).To(MatchError(
-					"reads.0.messages.0.bindings.1.channel: channel 4 is also written " +
-						"by reads.0.messages.0.bindings.0.raw.channel",
+					"reads.0.messages.0.bindings.1.channel: raw readings of field temp " +
+						"of message Status and field ticks of message Status both use " +
+						"channel level. Give each its own channel.",
+				))
+			})
+
+			DescribeTable(
+				"Should let only fields share a virtual channel, and only when "+
+					"the read allows it",
+				func(ctx SpecContext, shared bool, expected OmegaMatcher, bs ...icd.ReadBinding) {
+					rd := readAt(0, plant.Key, readOf(status, bs...))
+					rd.VirtualShared = shared
+					Expect(check(ctx, rd)).To(expected)
+				},
+				Entry("two fields", true, Succeed(),
+					bind(temp, liveKey), scaled(bind(ticks, liveKey))),
+				Entry("two fields of a read that does not share", false,
+					MatchError(ContainSubstring("both use channel live")),
+					bind(temp, liveKey), scaled(bind(ticks, liveKey))),
+				Entry("two fields on a stored channel", true,
+					MatchError(ContainSubstring("both use channel value")),
+					bind(temp, valueKey), bind(ticks, valueKey)),
+				Entry("a field and its raw readings", true,
+					MatchError(ContainSubstring("both use channel live")),
+					saving(scaled(bind(temp, liveKey)), liveKey)),
+				Entry("the raw readings of a field and a later field", true,
+					MatchError(ContainSubstring("both use channel live")),
+					saving(bind(temp, valueKey), liveKey), bind(ticks, liveKey)),
+			)
+
+			It("Should name a field that reads into one channel twice", func(
+				ctx SpecContext,
+			) {
+				Expect(check(ctx, readAt(0, plant.Key, readOf(
+					status, bind(temp, valueKey), bind(temp, valueKey),
+				)))).To(MatchError(
+					"reads.0.messages.0.bindings.1.channel: Two entries for field temp " +
+						"of message Status use channel value. Give each its own channel.",
+				))
+			})
+
+			It("Should name the ICD of each read when there are several", func(
+				ctx SpecContext,
+			) {
+				other := plant
+				other.Key, other.Name = uuid.New(), "Pump"
+				both := map[icd.Key]icd.ICD{plant.Key: plant, other.Key: other}
+				Expect(resolver.Check(ctx, db, []read.Read{
+					readAt(0, plant.Key, readOf(status, bind(temp, valueKey))),
+					readAt(1, other.Key, readOf(status, bind(temp, valueKey))),
+				}, both, nil, nil)).To(MatchError(
+					"reads.1.messages.0.bindings.0.channel: field temp of message " +
+						"Status of ICD Plant and field temp of message Status of ICD " +
+						"Pump both use channel value. Give each its own channel.",
 				))
 			})
 
@@ -711,6 +816,16 @@ var _ = Describe("Read", func() {
 					"reads.0.messages.0.message",
 					"the ICD Plant does not have the message",
 				),
+				Entry("a field that is enabled and disabled",
+					func() icd.ReadMessage {
+						b := icd.ReadBinding{Field: temp.Base().Key}
+						rm := readOf(status, b)
+						rm.DisabledBindings = []icd.ReadBinding{b}
+						return rm
+					}(),
+					"reads.0.messages.0.disabled_bindings.0.field",
+					"is enabled and disabled at the same time",
+				),
 				Entry("a field that the message lacks",
 					readOf(status, icd.ReadBinding{Field: uuid.New()}),
 					"reads.0.messages.0.bindings.0.field",
@@ -801,8 +916,8 @@ var _ = Describe("Read", func() {
 				Expect(check(
 					ctx, readAt(0, plant.Key, rm), readAt(1, plant.Key, rm),
 				)).To(MatchError(
-					"reads.1.messages.0.bindings.0.channel: channel 2 is also " +
-						"written by reads.0.messages.0.bindings.0.channel",
+					"reads.1.messages.0.bindings.0.channel: Two entries for field temp " +
+						"of message Status use channel value. Give each its own channel.",
 				))
 			})
 		})
@@ -885,14 +1000,20 @@ var _ = Describe("Read", func() {
 				c := tagChecker(ctx, tagAt("a", valueKey))
 				Expect(c.Tag(tagAt("a", valueKey), takes)).To(Succeed())
 				Expect(c.Tag(tagAt("b", valueKey), takes)).To(MatchError(
-					"b.channel: channel 2 is also written by a.channel",
+					"b.channel: tag a and tag b both use channel value. Give each its " +
+						"own channel.",
 				))
 			})
 
-			It("Should take a channel that the lookup does not find", func(
+			It("Should take a channel that the lookup does not find once", func(
 				ctx SpecContext,
 			) {
-				Expect(tagChecker(ctx).Tag(tagAt("a", 99), takes)).To(Succeed())
+				c := tagChecker(ctx)
+				Expect(c.Tag(tagAt("a", 99), takes)).To(Succeed())
+				Expect(c.Tag(tagAt("b", 99), takes)).To(MatchError(
+					"b.channel: tag a and tag b both use a channel that does not " +
+						"exist. Give each its own channel.",
+				))
 			})
 
 			It("Should reject a channel that cannot take the values of the tag", func(
@@ -947,7 +1068,8 @@ var _ = Describe("Read", func() {
 						"readings, because it does not hold numbers",
 				),
 				Entry("Should not be the channel of the tag", valueKey, valueKey,
-					"a.raw.channel: channel 2 is also written by a.channel",
+					"a.raw.channel: tag a and raw readings of tag a both use channel "+
+						"value. Give each its own channel.",
 				),
 				Entry("Should be virtual when the channel of the tag is",
 					liveKey, valueKey,
@@ -962,8 +1084,8 @@ var _ = Describe("Read", func() {
 				rd := readAt(0, plant.Key, readOf(status, bind(temp, valueKey)))
 				c := MustSucceed(checker(ctx, rd))
 				Expect(c.Tag(tagAt("tag", valueKey), takes)).To(MatchError(
-					"tag.channel: channel 2 is also written by " +
-						"reads.0.messages.0.bindings.0.channel",
+					"tag.channel: field temp of message Status and tag tag both use " +
+						"channel value. Give each its own channel.",
 				))
 			})
 		})
@@ -1246,7 +1368,7 @@ var _ = Describe("Read", func() {
 		reframed := func(ctx context.Context, framing icd.Framing) icd.Key {
 			GinkgoHelper()
 			other := ic
-			other.Key, other.Name = uuid.New(), "Framed plant"
+			other.Key, other.Handle, other.Name = uuid.New(), "", "Framed plant"
 			other.Framing = &framing
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icdSvc.NewWriter(tx).Create(ctx, &other)
@@ -1297,56 +1419,5 @@ var _ = Describe("Read", func() {
 			Expect(resolver.Hash(ctx, db, &h, []read.Read{readAt(0, uuid.New())})).
 				To(MatchError(query.ErrNotFound))
 		})
-	})
-
-	Describe("HashChannels", func() {
-		sum := func(ctx context.Context, reads ...read.Read) string {
-			GinkgoHelper()
-			h := content.NewHash()
-			Expect(resolver.HashChannels(ctx, db, &h, reads)).To(Succeed())
-			return h.Sum()
-		}
-
-		It("Should look up the channel of each binding, in order", func(
-			ctx SpecContext,
-		) {
-			sum(ctx, readAt(
-				0,
-				plant.Key,
-				readOf(status, bind(temp, valueKey), bind(ts, timeKey)),
-			))
-			Expect(asked).To(Equal([][]channel.Key{{valueKey, timeKey}}))
-		})
-
-		It("Should look up the channel of the raw readings after its own", func(
-			ctx SpecContext,
-		) {
-			sum(ctx, readAt(0, plant.Key, readOf(
-				status, saving(bind(temp, valueKey), levelKey), bind(ts, timeKey),
-			)))
-			Expect(asked).To(Equal([][]channel.Key{{valueKey, levelKey, timeKey}}))
-		})
-
-		It("Should change when a binding names a channel of another data type", func(
-			ctx SpecContext,
-		) {
-			Expect(
-				sum(ctx, readAt(0, plant.Key, readOf(status, bind(temp, valueKey)))),
-			).
-				ToNot(Equal(
-					sum(
-						ctx,
-						readAt(0, plant.Key, readOf(status, bind(temp, totalKey))),
-					),
-				))
-		})
-
-		It("Should skip a binding of a channel that a client has yet to create",
-			func(ctx SpecContext) {
-				Expect(sum(ctx, readAt(0, plant.Key, readOf(status, bind(temp, 0))))).
-					To(Equal(sum(ctx)))
-				Expect(asked).To(BeEmpty())
-			},
-		)
 	})
 })

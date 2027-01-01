@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // missingSteps is how many steps must find an input missing, with no output between
@@ -114,7 +115,7 @@ func (g Group) Next(
 				Name:        m.Channel().Name,
 				Variant:     status.VariantError,
 				Message:     "Failed to run calculation",
-				Description: err.Error(),
+				Description: errors.MessageWithout(err, validate.ErrValidation),
 			})
 			continue
 		}

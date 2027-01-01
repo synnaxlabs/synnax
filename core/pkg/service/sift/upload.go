@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/ingest"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/fault"
@@ -402,6 +403,9 @@ func (u *uploader) schedule(ctx context.Context) error {
 		return cmp.Compare(a.Key, b.Key)
 	})
 	for _, s := range pending {
+		if s.Details.Ended {
+			continue
+		}
 		env := s.Details.Device
 		if _, busy := u.running[env]; busy {
 			continue
@@ -496,13 +500,15 @@ func (u *uploader) finish(
 	s *UploadStatus,
 	err error,
 ) {
-	switch {
-	case ctx.Err() != nil:
+	if ctx.Err() != nil {
 		return
+	}
+	s.Details.Ended = true
+	switch {
 	case err != nil:
 		s.Variant = status.VariantError
 		s.Message = "Failed to upload to Sift"
-		s.Description = err.Error()
+		s.Description = task.ErrorText(err)
 	default:
 		s.Variant = status.VariantSuccess
 		s.Message = "Uploaded to Sift"

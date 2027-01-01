@@ -103,7 +103,6 @@ var _ = Describe("Placement", func() {
 			Serial:     serial,
 			Connection: labjackdevice.ConnectionUSB,
 			Model:      labjackdevice.ModelT7,
-			Ports:      labjackdevice.Ports{Variant: labjackdevice.T7Ports{}},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return lj.Devices.NewWriter(tx).Create(ctx, &d)

@@ -107,7 +107,7 @@ export class Client extends actions.Retriever<
       ...actions.cacheHooks(cache),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/table/dispatch", dispatchReqZ, dispatchResZ),
-      encode,
+      encode: actions.createEncodeAll(reduceAll, encode),
       kindOf,
       createOf,
     });
@@ -142,23 +142,20 @@ export class Client extends actions.Retriever<
     const optimistic = array
       .toArray(tables)
       .map((t) => zod.parse(tableZ, t, { label: "table" }));
-    const res = await query.optimistic({
-      rollbacks: [this.store.set(optimistic)],
-      onOptimistic: () => opts.onOptimistic?.(optimistic),
-      commit: async () =>
-        await this.dispatcher.create(
-          optimistic.map(({ key }) => key),
-          async (dispatchKey) =>
-            await this.cfg.unary.send(
-              "/table/create",
-              { dispatchKey, tables: optimistic, renameIfTaken: opts.renameIfTaken },
-              createReqZ,
-              createResZ,
-            ),
-        ),
-    });
-    this.store.set(res.tables);
-    return isMany ? res.tables : res.tables[0];
+    const created = await this.dispatcher.createDocs(
+      optimistic,
+      opts,
+      async (dispatchKey) =>
+        (
+          await this.cfg.unary.send(
+            "/table/create",
+            { dispatchKey, tables: optimistic, renameIfTaken: opts.renameIfTaken },
+            createReqZ,
+            createResZ,
+          )
+        ).tables,
+    );
+    return isMany ? created : created[0];
   }
 
   async rename(key: Key, name: string): Promise<void> {

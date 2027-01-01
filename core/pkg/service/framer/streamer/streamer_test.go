@@ -19,7 +19,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
+	alamostestutil "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -42,6 +45,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Streamer", Ordered, func() {
@@ -55,10 +60,14 @@ var _ = Describe("Streamer", Ordered, func() {
 		writerSvc    *writer.Service
 		iteratorSvc  *iterator.Service
 		channelGraph *calcgraph.Graph
+		// logs holds the warnings of the distribution layer.
+		logs *observer.ObservedLogs
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node = testutil.NewNode(ctx)
+		var ins alamos.Instrumentation
+		ins, logs = alamostestutil.ObservedInstrumentation(zapcore.WarnLevel)
+		node = testutil.NewNode(ctx, distribution.LayerConfig{Instrumentation: ins})
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{
 			DB: node.DB,
 		}))
@@ -263,6 +272,72 @@ var _ = Describe("Streamer", Ordered, func() {
 			inlet.Close()
 			Eventually(outlet.Outlet()).Should(BeClosed())
 		})
+	})
+
+	Describe("Run", func() {
+		var key channel.Key
+		BeforeEach(func(ctx SpecContext) {
+			ch := &channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Create(ctx, node.DB, channelSvc, ch)
+			key = ch.Key()
+		})
+		// run runs a streamer of key until its open ack. It returns the channel with
+		// the error of the run.
+		run := func(ctx context.Context, cfg streamer.Config) (
+			confluence.Inlet[streamer.Request],
+			confluence.Outlet[streamer.Response],
+			<-chan error,
+		) {
+			GinkgoHelper()
+			cfg.Keys = channel.Keys{key}
+			cfg.SendOpenAck = true
+			s := MustSucceed(streamerSvc.New(ctx, cfg))
+			runner, ok := s.(confluence.Runner)
+			Expect(ok).To(BeTrue())
+			inlet, outlet := confluencetestutil.Attach(s)
+			ended := make(chan error, 1)
+			go func() { ended <- runner.Run(ctx) }()
+			Eventually(outlet.Outlet()).Should(Receive())
+			return inlet, outlet, ended
+		}
+		entries := []TableEntry{
+			Entry("no throttle", streamer.Config{}),
+			Entry("a throttle", streamer.Config{ThrottleRate: 100}),
+		}
+		DescribeTable("Should stream frames until its input closes",
+			func(ctx SpecContext, cfg streamer.Config) {
+				inlet, outlet, ended := run(ctx, cfg)
+				w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Start:          telem.Now(),
+					Keys:           channel.Keys{key},
+					ControlSubject: testSubject,
+				}))
+				written := frame.NewUnary(key, telem.NewSeriesV[float32](1, 2, 3))
+				Expect(w.Write(written)).To(BeTrue())
+				var res streamer.Response
+				Eventually(outlet.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Frame).To(MatchWrittenFrame(written.Frame))
+				inlet.Close()
+				Eventually(outlet.Outlet()).Should(BeClosed())
+				Eventually(ended).Should(Receive(BeNil()))
+			},
+			entries,
+		)
+		DescribeTable("Should close its output when its context ends",
+			func(ctx SpecContext, cfg streamer.Config) {
+				canceled, cancel := context.WithCancel(ctx)
+				defer cancel()
+				_, outlet, ended := run(canceled, cfg)
+				cancel()
+				Eventually(ended).Should(Receive(MatchError(context.Canceled)))
+				Expect(outlet.Outlet()).To(BeClosed())
+			},
+			entries,
+		)
 	})
 
 	Describe("Key update acks", func() {
@@ -1774,39 +1849,52 @@ var _ = Describe("Streamer", Ordered, func() {
 			s := MustSucceed(streamerSvc.New(ctx, cfg))
 			sCtx, cancel := signal.WithCancel(ctx)
 			defer cancel()
-			inlet, outlet := confluencetestutil.Attach(s)
+			_, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())
-			// Nobody reads the streamer, so its buffers fill and the relay drops
-			// frames. The pause lets the stages fill the buffers after them.
-			for batch := range 2 {
-				if batch > 0 {
-					time.Sleep(300 * time.Millisecond)
-				}
-				for range 1000 {
-					Expect(w.Write(frame.NewUnary(
-						ch.Key(),
-						telem.NewSeriesV[float32](1),
-					))).To(BeTrue())
-				}
+			write := func(value float32) {
+				GinkgoHelper()
+				Expect(w.Write(frame.NewUnary(
+					ch.Key(),
+					telem.NewSeriesV(value),
+				))).To(BeTrue())
 			}
+			// Nobody reads the streamer, so its buffers fill. The relay warns about the
+			// first frame that it drops.
+			warnings := func() int {
+				return logs.FilterMessageSnippet("dropping frames").Len()
+			}
+			before := warnings()
+			Eventually(func() int {
+				for range 100 {
+					write(1)
+				}
+				return warnings()
+			}).
+				WithContext(ctx).
+				WithTimeout(10*time.Second).
+				Should(BeNumerically(">", before), "the relay reported no drop")
+			// A frame from after the drop arrives after the marker. The relay can drop
+			// that frame too, so each turn writes another one.
 			var data, markers, firstMarker int
-			for done := false; !done; {
-				select {
-				case res := <-outlet.Outlet():
-					if !res.Missed {
-						data++
-						continue
-					}
+			for later := false; !later; {
+				write(2)
+				var res streamer.Response
+				Eventually(outlet.Outlet()).
+					WithPolling(100 * time.Microsecond).
+					Should(Receive(&res))
+				if res.Missed {
 					if markers == 0 {
 						firstMarker = data
 					}
 					markers++
-				case <-time.After(500 * time.Millisecond):
-					done = true
+					continue
+				}
+				data++
+				for _, series := range res.Frame.Get(ch.Key()).Series {
+					later = later || slices.Contains(series.Unmarshal[float32](), 2)
 				}
 			}
-			Expect(data).To(BeNumerically(">", 0))
 			if cfg.MissedRequested {
 				Expect(markers).To(BeNumerically(">", 0))
 				// The frames buffered before the drop arrive first.
@@ -1815,14 +1903,15 @@ var _ = Describe("Streamer", Ordered, func() {
 				Expect(markers).To(BeZero())
 			}
 			Expect(w.Close()).To(Succeed())
-			inlet.Close()
+			// After a close of the inlet, each stage first sends the responses it
+			// holds.
+			cancel()
 			Eventually(outlet.Outlet()).Should(BeClosed())
 		},
 		Entry("requested", streamer.Config{MissedRequested: true}),
 		Entry("requested through a throttle", streamer.Config{
 			MissedRequested: true,
-			// Fast enough to fill the streamer with responses before the writes end.
-			ThrottleRate: 100_000,
+			ThrottleRate:    100_000,
 		}),
 		Entry("not requested", streamer.Config{}),
 	)

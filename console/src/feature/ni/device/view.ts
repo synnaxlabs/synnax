@@ -23,7 +23,7 @@ export interface View extends Pick<
 }
 
 /** The view of a device from the typed device table. */
-export const fromTyped = ({
+const fromTyped = ({
   key,
   rack,
   name,
@@ -41,7 +41,8 @@ export const fromTyped = ({
   hardware,
 });
 
-const useViews = (keys: ni.device.Key[]): View[] | undefined =>
+/** The views of the devices the keys name, or undefined until they resolve. */
+export const useViews = (keys: ni.device.Key[]): View[] | undefined =>
   useTypedByKeys(keys)?.map(fromTyped);
 
 /** Retrieves the views of the devices the keys name. */

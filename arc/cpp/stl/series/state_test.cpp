@@ -8,6 +8,8 @@
 // included in the file licenses/APL.txt.
 
 #include <cstdint>
+#include <string>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -38,6 +40,38 @@ TEST(State, GetReturnsStoredSeries) {
     EXPECT_EQ(retrieved->at<int32_t>(0), 10);
     EXPECT_EQ(retrieved->at<int32_t>(1), 20);
     EXPECT_EQ(retrieved->at<int32_t>(2), 30);
+}
+
+/// @brief it should delete each handle made since the mark, and keep those before it.
+TEST(State, ReleaseDeletesHandlesSinceMark) {
+    State st;
+    const auto kept = st.store(x::telem::Series(1.0));
+    const auto mark = st.mark();
+    const auto made = st.store(x::telem::Series(2.0));
+    st.store(x::telem::Series(3.0));
+    st.release(mark);
+    EXPECT_NE(st.get(kept), nullptr);
+    EXPECT_EQ(st.get(made), nullptr);
+    EXPECT_EQ(st.store(x::telem::Series(4.0)), made);
+}
+
+/// @brief it should copy the samples of a series, also when it has none.
+TEST(Unpack, CopiesTheSamples) {
+    const std::vector<double> values{1.5, 2.5};
+    const auto numbers = unpack(
+        x::telem::FLOAT64_T,
+        {reinterpret_cast<const char *>(values.data()), values.size() * sizeof(double)}
+    );
+    EXPECT_EQ(numbers.values<double>(), values);
+    EXPECT_TRUE(unpack(x::telem::FLOAT64_T, {}).empty());
+
+    const x::telem::Series source(std::vector<std::string>{"a", "", "bc"});
+    const auto strings = unpack(
+        x::telem::STRING_T,
+        {reinterpret_cast<const char *>(source.data()), source.byte_size()}
+    );
+    EXPECT_EQ(strings.strings(), (std::vector<std::string>{"a", "", "bc"}));
+    EXPECT_TRUE(unpack(x::telem::STRING_T, {}).empty());
 }
 
 TEST(State, GetReturnsNullptrForMissingHandle) {

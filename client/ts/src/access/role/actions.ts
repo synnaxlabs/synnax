@@ -7,32 +7,26 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { patch } from "@synnaxlabs/x";
-import type { Draft } from "immer";
 import * as z from "zod";
 
-import {
-  type Action,
-  createReduceAll,
-  type HandlerResult,
-  type Handlers,
-} from "@/access/role/actions.gen";
+import { type Action, createReduceAll, type Handlers } from "@/access/role/actions.gen";
 import type { Role } from "@/access/role/types.gen";
 import { actions } from "@/actions";
 
-const documentZ = z.object({ name: z.string(), description: z.string() });
-
-const applyPath = (state: Draft<Role>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
+const documentZ = z.object({
+  name: z.string(),
+  handle: z.string(),
+  description: z.string(),
+});
 
 const handlers: Handlers = {
   create: (state, { role }) => actions.replace(state, role),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**
- * Applies actions to a role in order. Path actions edit only the role's name and
- * description.
+ * Applies actions to a role in order. Path actions edit only the role's name,
+ * handle, and description.
  * @throws {Error} if the role cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

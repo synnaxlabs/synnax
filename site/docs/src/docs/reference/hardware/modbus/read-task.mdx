@@ -8,8 +8,8 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Channel } from "@/components/channel";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A Modbus read task reads coils and registers from one Modbus server into channels. For
@@ -89,7 +89,7 @@ that a channel uses is filled. A hatched band marks an address that two channels
 Click a used address to select its channel, or right-click it to open the menu of the
 channel.
 
-The Console creates the channels. For the server `Pump skid PLC`, a `float32` holding
+The Core creates the channels. For the server `Pump skid PLC`, a `float32` holding
 register at address 0 gives `Pump_skid_PLC_holding_register_input_0_f32`, and a coil at
 address 3 gives `Pump_skid_PLC_coil_input_3`.
 
@@ -98,7 +98,8 @@ address 3 gives `Pump_skid_PLC_coil_input_3`.
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
 
 ```python
 import synnax as sy
@@ -127,7 +128,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
 
 ```typescript
 import { modbus } from "@synnaxlabs/client";
@@ -138,7 +140,7 @@ const level = await client.channels.create({
   dataType: "float32",
 });
 
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Pump skid",
   rack: dev.rack,
   type: "modbus_read",
@@ -173,6 +175,9 @@ be running.
 1. In the channel list, click **Tare** on a float channel. To tare several channels,
    select them, right-click, and select **Tare**.
 2. The values of those channels start from zero.
+
+The tare stays, also after a restart, until you clear it or change how the task reads
+the channel. See [tares](/reference/hardware/scales#tare-an-input).
 
 <Divider.Divider x />
 

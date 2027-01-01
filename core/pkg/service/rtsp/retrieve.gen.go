@@ -16,6 +16,7 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 )
 
@@ -49,6 +50,36 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
 					if t, ok := to[*e.Device]; ok {
 						*e.Device = t
 					}
+				}
+				return nil
+			},
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, channel.Key]{
+			Name:     "channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *ReadConfig) []channel.Key {
+				var targets []channel.Key
+				if e.Channel != 0 {
+					targets = append(targets, e.Channel)
+				}
+				return targets
+			},
+			Detach: func(e *ReadConfig, t channel.Key) {
+				if e.Channel == t {
+					e.Channel = 0
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
+				if t, ok := to[e.Channel]; ok {
+					e.Channel = t
 				}
 				return nil
 			},

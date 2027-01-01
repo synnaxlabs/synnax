@@ -8,9 +8,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Channel } from "@/components/channel";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An EtherCAT read task reads the input PDOs of one or more modules on one network into
@@ -79,16 +79,15 @@ in use, such as "Start creates 4 channels, 12 of 100 channels in use." When the 
 channels would pass the channel limit of your license, it asks you to delete channels
 first.
 
-The Console creates the channels and names them after the identifier of the module and
-the name of the entry, such as `ai1_Value` for a module with the identifier `ai1`. If
-the module has more than one entry with that name, the Console adds the PDO name, or the
+The Core creates the channels and names them after the identifier of the module and the
+name of the entry, such as `ai1_Value` for a module with the identifier `ai1`. If the
+module has more than one entry with that name, the Core adds the PDO name, or the
 address when the module gives no PDO name, such as `ai1_Value_3101_02`. The name of a
 [scaled](#scaled-entries) channel ends in `_scaled`.
 
-When you start the task, the Console uses channels that already exist where it can. It
-uses a channel with the default name that a deleted device left, when no other module
-records into it. Otherwise, a channel name that is in use stops the deploy with an
-[error](#troubleshooting).
+When you start the task, each entry with no channel gets a new one. If another channel
+has the name, the Core adds a number to the new name. To use a channel that exists,
+select it.
 
 Starting or stopping a task does not restart the network. The other tasks on the port
 keep running.
@@ -108,7 +107,8 @@ seconds fails.
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
 
 ```python
 import synnax as sy
@@ -152,7 +152,8 @@ entry, such as `"Channel 1"`.
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose its name, set `name` on the entry, or create the channel first.
 
 ```typescript
 import { ethercat } from "@synnaxlabs/client";
@@ -163,7 +164,7 @@ const ch1 = await client.channels.create({
   dataType: "int16",
 });
 
-const task = await client.tasks.create({
+const task = await client.tasks.configure({
   name: "Analog inputs",
   rack: module.rack,
   type: "ethercat_read",
@@ -203,6 +204,9 @@ Tare sets the current value of a `float32` or `float64` channel to zero, such as
 1. In the channel list, click **Tare** on a float channel. To tare several channels,
    select them, right-click, and select **Tare**.
 2. The values of those channels start from zero.
+
+The tare stays, also after a restart, until you clear it or change how the task reads
+the channel. See [tares](/reference/hardware/scales#tare-an-input).
 
 <Divider.Divider x />
 
@@ -252,7 +256,7 @@ A task from an earlier release can also hold an `unresolved` channel
 ### Scaled entries
 
 An entry channel can use a [scale](/reference/hardware/scales) to turn its raw value
-into engineering units. The Console creates a `float64` channel for it, apart from the
+into engineering units. The Core creates a `float64` channel for it, apart from the
 channel of the same entry with no scale, and its name ends in `_scaled`.
 
 Some Dewesoft modules send raw counts. The Driver turns them into
@@ -401,8 +405,8 @@ A calibrated channel writes float values, but its Synnax channel holds integers.
 </Problem.Cause>
 <Problem.Fix>
 
-Configure the task in the Console again. The Console creates a `float64` channel. In
-code, use a `float32` or `float64` channel.
+Configure the task in the Console again. The Core creates a `float64` channel. In code,
+use a `float32` or `float64` channel.
 
 </Problem.Fix>
 </Problem.Item>
@@ -416,50 +420,6 @@ Two channels of the task use the same entry.
 <Problem.Fix>
 
 Select a different entry for one of them.
-
-</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={["A channel named ... already exists. Give the channel another name.", "Two channels of the task use the name ..."]}>
-<Problem.Cause>
-
-The name of a new channel is in use, by a channel that the Console cannot use for this
-entry or by another channel of the task.
-
-</Problem.Cause>
-<Problem.Fix>
-
-Set another name in **Channel**.
-
-</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={"... has an identifier that gives the same channel names as ..."}>
-<Problem.Cause>
-
-Two modules have the same identifier, such as `do4`. The message names the slot of each
-module.
-
-</Problem.Cause>
-<Problem.Fix>
-
-Right-click one of the modules, select **Configure**, and change its
-[identifier](/reference/hardware/devices#identifiers).
-
-</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={"Channel ... holds ... data, not ..."}>
-<Problem.Cause>
-
-A channel that the task uses again has a different data type from the channel of the
-task.
-
-</Problem.Cause>
-<Problem.Fix>
-
-Set the data type to the one that the message names, or delete the old channel so that
-the task can create it again.
 
 </Problem.Fix>
 </Problem.Item>

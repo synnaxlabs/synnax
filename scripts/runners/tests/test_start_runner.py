@@ -12,13 +12,22 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 SCRIPT = Path(__file__).resolve().parents[1] / "start-runner.sh"
 API = "https://api.github.com/repos/synnaxlabs/synnax/actions/runners"
+INSTANCE = "i-0abcdef0123456789"
+SHORT = "ubuntu-build-bot-i-0abc"
 
 
 def run(tmp_path: Path, *, listed: int) -> list[str]:
-    """Runs start-runner.sh --labels against a fake curl whose GitHub lists the runner
-    listed times. Returns the arguments of each curl and docker call."""
+    """Runs start-runner.sh --labels from tmp_path, which also stands in for the agent
+    folder, against a fake curl whose GitHub lists the runner listed times. Returns the
+    arguments of each curl and docker call."""
+    script = tmp_path / SCRIPT.name
+    script.write_text(
+        SCRIPT.read_text().replace("/opt/runner-telemetry", str(tmp_path))
+    )
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     calls = tmp_path / "calls"
@@ -28,7 +37,7 @@ def run(tmp_path: Path, *, listed: int) -> list[str]:
         f'echo "$*" >> {calls}\n'
         'case "$*" in\n'
         "  *api/token*) echo token ;;\n"
-        "  *instance-id*) echo i-0abcdef ;;\n"
+        f"  *instance-id*) echo {INSTANCE} ;;\n"
         f'  *"?name="*) echo \'{{"total_count": {listed}, "runners": '
         '[{"id": 42}]}\' ;;\n'
         "esac\n"
@@ -39,7 +48,7 @@ def run(tmp_path: Path, *, listed: int) -> list[str]:
     docker.write_text(f"#!/bin/sh\necho docker >> {calls}\n")
     docker.chmod(0o755)
     result = subprocess.run(
-        ["bash", str(SCRIPT), "--labels"],
+        ["bash", str(script), "--labels"],
         env={
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "RUNNER_PREFIX": "ubuntu-build-bot",
@@ -72,3 +81,39 @@ class TestStartRunnerLabels:
         calls = run(tmp_path, listed=0)
         assert not [c for c in calls if "PUT" in c and "labels" in c]
         assert "docker" not in calls
+
+
+def looked_up(calls: list[str]) -> str:
+    """The runner name that the script asked GitHub for."""
+    (call,) = [c for c in calls if "?name=" in c]
+    return call.split("?name=")[1]
+
+
+class TestStartRunnerName:
+    """Tests for the name a runner registers with."""
+
+    def test_should_name_a_new_runner_after_its_full_instance_id(
+        self, tmp_path: Path
+    ) -> None:
+        assert looked_up(run(tmp_path, listed=0)) == f"ubuntu-build-bot-{INSTANCE}"
+
+    @pytest.mark.parametrize(
+        ("file", "content"),
+        [
+            (".runner", f'{{\n  "agentName": "{SHORT}",\n  "poolId": 1\n}}'),
+            (".runner_migrated", f'{{"agentName": "{SHORT}"}}'),
+            ("runner_name.txt", SHORT),
+        ],
+    )
+    def test_should_keep_the_short_name_of_an_old_runner(
+        self, tmp_path: Path, file: str, content: str
+    ) -> None:
+        (tmp_path / file).write_text(content)
+        assert looked_up(run(tmp_path, listed=1)) == SHORT
+
+    @pytest.mark.parametrize(
+        "name", ["ubuntu-build-bot-i-0fff", f"ubuntu-build-bot-{INSTANCE}"]
+    )
+    def test_should_not_shorten_any_other_name(self, tmp_path: Path, name: str) -> None:
+        (tmp_path / ".runner").write_text(f'{{"agentName": "{name}"}}')
+        assert looked_up(run(tmp_path, listed=0)) == f"ubuntu-build-bot-{INSTANCE}"

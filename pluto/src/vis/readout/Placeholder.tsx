@@ -10,22 +10,26 @@
 import { Text } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import type { color, text } from "@synnaxlabs/x";
+import type { color } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
+
+import { Text as PText } from "@/text";
+import type { text } from "@/text/aether";
 
 /** PLACEHOLDER shows in a readout while it has no data. */
 export const PLACEHOLDER = "--";
 
 export interface PlaceholderProps {
-  level: text.Level;
+  /** How the readout draws. The placeholder takes a muted color in place of its own. */
+  look: text.Look;
   /** The color behind the text. Absent, it shows on the theme's background. */
   fill?: color.Crude;
 }
 
 /** Placeholder is the {@link PLACEHOLDER} of a readout that shows on the page. */
-export const Placeholder = ({ level, fill }: PlaceholderProps): ReactElement => (
+export const Placeholder = ({ look, fill }: PlaceholderProps): ReactElement => (
   <Text.Text
-    level={level}
+    {...PText.usePageProps(look)}
     variant="numeric"
     color={theme.mutedTextOn(Theming.use(), fill)}
   >

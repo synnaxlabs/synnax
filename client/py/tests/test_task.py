@@ -10,23 +10,36 @@
 import threading
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from typing import Any, assert_type, override
+from typing import Any, assert_type
 from uuid import UUID, uuid4
 
 import pytest
 from pydantic import BaseModel, Field
 
 import synnax as sy
-from freighter import UnaryClient
 from synnax import task
 from tests.channel import create_stored
 from tests.conftest import HOST, PORT
 from tests.driver import Driver, read_command, read_commands, set_reply
 from tests.rack import create_silent_racks
+from tests.test_labjack_device import new_device
 from tests.user import create_user
 from x import filter, net
 from x.strings import random_name
 from x.testutil import assert_eventually, untyped
+
+
+def _labjack(client: sy.Synnax, rack: sy.Rack) -> UUID:
+    """Creates a configured LabJack on the rack and returns its key."""
+    device = new_device(rack)
+    device.identifier = f"lj_{uuid4().hex[:8]}"
+    return client.labjack.devices.create(device).key
+
+
+def _read_channels(tsk: sy.Task) -> list[int]:
+    """Returns the channel of each entry of a LabJack read task."""
+    config = sy.labjack.ReadConfig.model_validate(tsk.config)
+    return [c.channel for c in config.channels]
 
 
 def _tcp_server(client: sy.Synnax, rack: sy.rack.Key) -> sy.tcp.server.Server:
@@ -54,9 +67,24 @@ def _ai_channel(
     return sy.ni.AIVoltageChannel(port=port, channel=ch.key, device=device)
 
 
-def _commanding_client(client: sy.Synnax) -> sy.Synnax:
-    """Returns the client of a new user that can send task commands and stream
-    statuses, but cannot retrieve any task."""
+def _set_starting(client: sy.Synnax, rack: sy.rack.Key) -> None:
+    """Writes the status of a rack whose Driver is starting."""
+    client.statuses.set(
+        sy.rack.Status(
+            variant=sy.status.VARIANT_LOADING,
+            message="Driver is starting",
+            details=sy.rack.StatusDetails(),
+            owner=sy.rack.resource_id(rack),
+        )
+    )
+
+
+def _commanding_client(
+    client: sy.Synnax,
+    readable: sy.resource.ID = sy.status.TYPE_RESOURCE_ID,
+) -> sy.Synnax:
+    """Returns the client of a new user that can send task commands and open a stream of
+    statuses, and can retrieve only the resources that readable covers."""
     channels = client.channels.retrieve(["sy_task_cmd", "sy_status_set"])
     role = client.access.roles.create(sy.Role(name=f"command_{random_name()}"))
     client.access.policies.create(
@@ -73,16 +101,20 @@ def _commanding_client(client: sy.Synnax) -> sy.Synnax:
     # A streamer drops each status that its subject cannot retrieve.
     client.access.policies.create(
         sy.Policy(
-            name=f"statuses {uuid4()}",
-            objects=[sy.status.TYPE_RESOURCE_ID],
+            name=f"readable {uuid4()}",
+            objects=[readable],
             actions=["retrieve"],
             role=role.key,
         )
     )
     username = str(uuid4())
-    create_user(client, username, "command", role.key)
+    create_user(client, username, "synnax-password", role.key)
     return sy.Synnax(
-        host=HOST, port=PORT, username=username, password="command", insecure=True
+        host=HOST,
+        port=PORT,
+        username=username,
+        password="synnax-password",
+        insecure=True,
     )
 
 
@@ -173,6 +205,15 @@ class TestTaskClient:
         assert tasks[0].name == t1.name
         assert tasks[1].name == t2.name
 
+    def test_create_with_handle(self, client: sy.Synnax) -> None:
+        """Should create a task with the given handle, and retrieve it by it."""
+        handle = f"t_{uuid4().hex}"
+        task = client.tasks.create(
+            sy.Task(name=f"test {uuid4()}", type="pagerduty_alert", handle=handle)
+        )
+        assert task.handle == handle
+        assert client.tasks.retrieve(handle=handle).key == task.key
+
     def test_create_internal(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should keep the internal flag of a passed task."""
         task = client.tasks.create(
@@ -180,6 +221,18 @@ class TestTaskClient:
         )
         assert task.internal
         assert client.tasks.retrieve(key=task.key).internal
+
+    def test_ignore_tares(self, client: sy.Synnax) -> None:
+        """Should create a task with no tares, since only its Driver writes them."""
+        ch = create_stored(client, sy.DataType.FLOAT64)
+        tare = sy.task.Tare(
+            channel=ch.key, offset=0.4, input="in", time=sy.TimeStamp.now()
+        )
+        task = client.tasks.create(
+            sy.Task(name=f"test {uuid4()}", type="pagerduty_alert", tares=[tare])
+        )
+        assert task.tares == []
+        assert client.tasks.retrieve(key=task.key).tares == []
 
     def test_rename(
         self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
@@ -272,6 +325,24 @@ class TestTaskClient:
         create_using(create_icd())
         res = client.tasks.retrieve(icds=[used.key])
         assert {t.key for t in res} == {first.key, second.key}
+
+    def test_retrieve_by_devices(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should keep only the tasks whose config uses one of the given devices."""
+
+        def create_reading() -> tuple[sy.labjack.device.Device, sy.Task]:
+            device = client.labjack.devices.create(new_device(rack))
+            task = client.tasks.create(
+                name=f"Read {uuid4()}",
+                type="labjack_read",
+                rack=rack.key,
+                config={"device": str(device.key)},
+            )
+            return device, task
+
+        left, on_left = create_reading()
+        create_reading()
+        res = client.tasks.retrieve(devices=[sy.labjack.device.resource_id(left.key)])
+        assert [t.key for t in res] == [on_left.key]
 
     def test_retrieve_without_status(self, client: sy.Synnax) -> None:
         """Should leave the status unset when it is not asked for."""
@@ -576,6 +647,57 @@ class TestTaskClient:
         assert timer.elapsed() < 10 * sy.TimeSpan.SECOND
         t.join()
 
+    @pytest.mark.parametrize("call", ["task", "start", "stop", "batch"])
+    def test_execute_command_sync_sends_nothing_while_the_driver_starts(
+        self, client: sy.Synnax, call: str
+    ) -> None:
+        """A Driver that starts loses a command, so its status raises at once."""
+        rack = client.racks.create(name=random_name())
+        tsk = client.tasks.create(
+            name=f"test {uuid4()}", type="pagerduty_alert", rack=rack.key
+        )
+        alert = sy.pagerduty.AlertTask(tsk)
+        calls: dict[str, Callable[[], object]] = {
+            "task": lambda: tsk.execute_command_sync("test", timeout=1),
+            "start": lambda: alert.start(timeout=1),
+            "stop": lambda: alert.stop(timeout=1),
+            "batch": lambda: client.tasks.execute_commands_sync(
+                [sy.task.NewCommand(task=tsk.key, type="test")], timeout=1
+            ),
+        }
+        _set_starting(client, rack.key)
+        with client.open_streamer("sy_task_cmd") as s:
+            with pytest.raises(RuntimeError, match="Driver is starting"):
+                calls[call]()
+            # Any command of the call would come before this one.
+            last = tsk.execute_command("last")
+            keys: list[str] = []
+            while last not in keys:
+                f = s.read(timeout=5)
+                assert f is not None
+                cmds = [sy.task.Command.model_validate(c) for c in f["sy_task_cmd"]]
+                keys.extend(c.key for c in cmds if c.task == tsk.key)
+        assert keys == [last]
+
+    def test_execute_command_sync_sends_without_read_access_to_statuses(
+        self, client: sy.Synnax, silent_rack: sy.Rack
+    ) -> None:
+        """A command needs no read access to statuses. The Core withholds the reply from
+        such a caller, so the wait ends in its timeout."""
+        tsk = client.tasks.create(
+            name=f"test {uuid4()}", type="pagerduty_alert", rack=silent_rack.key
+        )
+        restricted = _commanding_client(client, sy.task.TYPE_RESOURCE_ID)
+        owner = sy.rack.resource_id(silent_rack.key)
+        assert restricted.statuses.retrieve(owners=[owner]) == []
+        sent = restricted.tasks.retrieve(key=tsk.key)
+        with client.open_streamer("sy_task_cmd") as s:
+            with pytest.raises(TimeoutError):
+                sent.execute_command_sync("test", timeout=1)
+            f = s.read(timeout=5)
+        assert f is not None
+        assert sy.task.Command.model_validate(f["sy_task_cmd"][0]).task == tsk.key
+
     def test_execute_command_sync_waits_through_a_live_rack(
         self, client: sy.Synnax
     ) -> None:
@@ -686,6 +808,57 @@ class TestTaskClient:
             _reply_to_next_command, client, sy.status.VARIANT_SUCCESS, "Done", ""
         )
         getattr(tsk, command)(timeout=5)
+        t.join()
+
+    @pytest.mark.parametrize("command", ["tare", "clear_tare"])
+    @pytest.mark.parametrize("channels", [[], [1048577, 1048578]])
+    def test_tare_sends_the_channels_and_waits_for_the_driver(
+        self,
+        client: sy.Synnax,
+        silent_rack: sy.Rack,
+        command: str,
+        channels: list[int],
+    ) -> None:
+        """tare() and clear_tare() send the keys of the channels, none for all of them,
+        and return when the driver sends a success status."""
+        tsk = sy.modbus.ReadTask(
+            client.tasks.create(
+                name=f"test {uuid4()}", type="modbus_read", rack=silent_rack.key
+            )
+        )
+        received: list[sy.task.Command] = []
+
+        def reply(ready: threading.Event) -> None:
+            received.append(read_command(client, ready))
+            set_reply(client, received[0], sy.status.VARIANT_SUCCESS, "Tared", "")
+
+        t = Driver(reply)
+        getattr(tsk, command)(channels, timeout=5)
+        t.join()
+        [cmd] = received
+        assert cmd.type == command
+        assert cmd.args == {"keys": channels}
+
+    @pytest.mark.parametrize("command", ["tare", "clear_tare"])
+    def test_tare_raises_when_the_driver_refuses_it(
+        self, client: sy.Synnax, silent_rack: sy.Rack, command: str
+    ) -> None:
+        """tare() and clear_tare() raise the error status that the driver sends."""
+        tsk = sy.modbus.ReadTask(
+            client.tasks.create(
+                name=f"test {uuid4()}", type="modbus_read", rack=silent_rack.key
+            )
+        )
+        t = Driver(
+            _reply_to_next_command,
+            client,
+            sy.status.VARIANT_ERROR,
+            "Failed to tare",
+            "The task is not running.",
+        )
+        with pytest.raises(RuntimeError) as err:
+            getattr(tsk, command)(timeout=5)
+        assert str(err.value) == "Failed to tare: The task is not running."
         t.join()
 
     def test_execute_command_sync_ends_when_no_final_status_follows_a_loading_reply(
@@ -989,6 +1162,36 @@ class TestTaskClient:
         assert sent[filled]["args"] == {"a": 1}
         assert sent[kept]["config_hash"] == "old"
 
+    def test_execute_command_sends_without_read_access_to_statuses(
+        self, client: sy.Synnax
+    ) -> None:
+        """Should send the command of a caller that cannot read the status of the
+        rack."""
+        tsk = client.tasks.create(name=f"test {uuid4()}", type="pagerduty_alert")
+        restricted = _commanding_client(client, sy.task.TYPE_RESOURCE_ID)
+        assert tsk.rack is not None
+        owner = sy.rack.resource_id(tsk.rack)
+        assert restricted.statuses.retrieve(owners=[owner]) == []
+        sent = restricted.tasks.retrieve(key=tsk.key)
+        with client.open_streamer("sy_task_cmd") as s:
+            key = sent.execute_command("test")
+            assert _sent_command(s, key)["task"] == str(tsk.key)
+
+    @pytest.mark.parametrize("config_hash", [None, "hash"])
+    def test_execute_commands_without_read_access(
+        self, client: sy.Synnax, config_hash: str | None
+    ) -> None:
+        """Should send the commands when the caller cannot retrieve the tasks, with
+        the config hash of the command or none."""
+        tsk = client.tasks.create(name=f"test {uuid4()}", type="pagerduty_alert")
+        user_client = _commanding_client(client)
+        with pytest.raises(sy.AccessDenied):
+            user_client.tasks.retrieve(keys=[tsk.key])
+        cmd = sy.task.NewCommand(task=tsk.key, type="test", config_hash=config_hash)
+        with client.open_streamer("sy_task_cmd") as s:
+            [key] = user_client.tasks.execute_commands([cmd])
+            assert _sent_command(s, key)["config_hash"] == (config_hash or "")
+
     def test_execute_command_without_args_sends_empty_object(
         self, client: sy.Synnax
     ) -> None:
@@ -1084,6 +1287,195 @@ class TestTaskClient:
         assert res.config["routing_key"] == routing_key
         assert tsk.config_hash == res.config_hash
 
+    @pytest.mark.parametrize("typed", [False, True])
+    def test_configure_changes_the_handle(
+        self, client: sy.Synnax, create_routing_key: Callable[[], UUID], typed: bool
+    ) -> None:
+        """Should set the handle that the script changed, and keep one that another user
+        set when the script did not."""
+        tsk = sy.Task(
+            name=f"test {uuid4()}",
+            type="pagerduty_alert",
+            config={"routing_key": str(create_routing_key())},
+        )
+        client.tasks.configure(tsk)
+        held = sy.pagerduty.AlertTask(internal=tsk) if typed else tsk
+        first, second = (f"t_{uuid4().hex}" for _ in range(2))
+        tsk.handle = first
+        client.tasks.configure(held)
+        assert client.tasks.retrieve(key=tsk.key).handle == first
+        other = client.tasks.retrieve(key=tsk.key)
+        other.handle = second
+        client.tasks.configure(other)
+        client.tasks.configure(held)
+        assert client.tasks.retrieve(key=tsk.key).handle == second
+
+    def test_configure_sends_the_handle_again_after_a_failure(
+        self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
+    ) -> None:
+        """Should set the handle at the retry of a configure that failed."""
+        handle = f"t_{uuid4().hex}"
+        config: dict[str, object] = {"routing_key": str(create_routing_key())}
+        tsk = sy.Task(name=f"test {uuid4()}", type="pagerduty_alert", config=config)
+        client.tasks.configure(tsk)
+        tsk.handle = handle
+        tsk.config = {**config, "not_a_field": 1}
+        with pytest.raises(sy.ValidationError, match="not_a_field"):
+            client.tasks.configure(tsk)
+        assert client.tasks.retrieve(key=tsk.key).handle != handle
+        tsk.config = config
+        client.tasks.configure(tsk)
+        assert client.tasks.retrieve(key=tsk.key).handle == handle
+
+    def test_configure_with_no_handle_keeps_the_stored_one(
+        self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
+    ) -> None:
+        """Should leave the handle of a stored task when a new task object with its key
+        gives none."""
+        handle = f"t_{uuid4().hex}"
+        stored = sy.Task(
+            name=f"test {uuid4()}",
+            type="pagerduty_alert",
+            handle=handle,
+            config={"routing_key": str(create_routing_key())},
+        )
+        client.tasks.configure(stored)
+        tsk = sy.Task(
+            key=stored.key, name=stored.name, type=stored.type, config=stored.config
+        )
+        client.tasks.configure(tsk)
+        assert tsk.handle == handle
+        assert client.tasks.retrieve(key=tsk.key).handle == handle
+
+    def test_configure_restores_a_deleted_task(
+        self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
+    ) -> None:
+        """Should create a task that was deleted since the read, with the handle that
+        the script holds."""
+        handle = f"t_{uuid4().hex}"
+        tsk = sy.Task(
+            name=f"test {uuid4()}",
+            type="pagerduty_alert",
+            config={"routing_key": str(create_routing_key())},
+        )
+        tsk.handle = handle
+        client.tasks.configure(tsk)
+        client.tasks.delete(tsk.key)
+        client.tasks.configure(tsk)
+        assert client.tasks.retrieve(key=tsk.key).handle == handle
+
+    @pytest.mark.labjack
+    def test_configure_makes_missing_channels(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        """Should make a channel for an enabled entry that has none, and keep it when
+        the task is configured again."""
+        name = f"ain_{uuid4().hex}"
+        tsk = sy.Task(
+            name=f"test {uuid4()}",
+            type="labjack_read",
+            config=sy.labjack.ReadConfig(
+                device=_labjack(client, rack),
+                channels=[
+                    sy.labjack.AnalogReadChannel(key="a", port="AIN0", name=name),
+                    sy.labjack.AnalogReadChannel(key="b", port="AIN1", disabled=True),
+                ],
+            ).model_dump(mode="json"),
+        )
+        client.tasks.configure(tsk)
+        made, skipped = _read_channels(tsk)
+        assert skipped == 0
+        assert client.channels.retrieve(made).name == name
+        client.tasks.configure(tsk)
+        assert _read_channels(tsk) == [made, 0]
+
+    @pytest.mark.labjack
+    def test_configure_gives_a_typed_task_its_new_channel(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        """Should put the new channel in the config of a typed task, so the next
+        configure keeps it, and leave a config that the Core kept as it was."""
+        tsk = sy.labjack.ReadTask(
+            name=f"test {uuid4()}",
+            device=_labjack(client, rack),
+            sample_rate=10,
+            stream_rate=5,
+            channels=[sy.labjack.AnalogReadChannel(port="AIN0")],
+        )
+        client.tasks.configure(tsk)
+        made = tsk.config
+        key = made.channels[0].channel
+        assert client.channels.retrieve(key).key == key
+        client.tasks.configure(tsk)
+        assert tsk.config is made
+        assert made.channels[0].channel == key
+
+    @pytest.mark.labjack
+    def test_configure_keeps_virtual_channels(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        """Should keep the virtual command, state, and read channels that a task
+        names."""
+        device = _labjack(client, rack)
+        cmd, state, read = (
+            client.channels.create(
+                name=f"virtual_{uuid4().hex}", data_type="float32", virtual=True
+            ).key
+            for _ in range(3)
+        )
+        write = sy.labjack.WriteTask(
+            name=f"write {uuid4()}",
+            device=device,
+            state_rate=20,
+            channels=[
+                sy.labjack.AnalogWriteChannel(
+                    port="DAC0", cmd_channel=cmd, state_channel=state
+                )
+            ],
+        )
+        client.tasks.configure(write)
+        output = write.config.channels[0]
+        assert (output.cmd_channel, output.state_channel) == (cmd, state)
+        tsk = sy.labjack.ReadTask(
+            name=f"read {uuid4()}",
+            device=device,
+            sample_rate=10,
+            stream_rate=5,
+            channels=[sy.labjack.AnalogReadChannel(port="AIN0", channel=read)],
+        )
+        client.tasks.configure(tsk)
+        assert tsk.config.channels[0].channel == read
+
+    @pytest.mark.labjack
+    def test_configure_refused_keeps_the_stored_task(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        """Should keep neither the edit nor a new channel when two enabled entries write
+        one channel."""
+        config = sy.labjack.ReadConfig(
+            device=_labjack(client, rack),
+            channels=[sy.labjack.AnalogReadChannel(key="a", port="AIN0")],
+        )
+        tsk = sy.Task(
+            name=f"test {uuid4()}",
+            type="labjack_read",
+            config=config.model_dump(mode="json"),
+        )
+        client.tasks.configure(tsk)
+        stored = client.tasks.retrieve(key=tsk.key).config
+        [bound] = _read_channels(tsk)
+        name = f"ain_{uuid4().hex}"
+        config.channels = [
+            sy.labjack.AnalogReadChannel(key="a", port="AIN0", channel=bound),
+            sy.labjack.AnalogReadChannel(key="b", port="AIN1", channel=bound),
+            sy.labjack.AnalogReadChannel(key="c", port="AIN2", name=name),
+        ]
+        tsk.config = config.model_dump(mode="json")
+        with pytest.raises(sy.ValidationError, match="both use channel"):
+            client.tasks.configure(tsk)
+        assert client.tasks.retrieve(key=tsk.key).config == stored
+        assert client.channels.retrieve(name=[name]) == []
+
     def test_configure_puts_task_on_rack_of_device(self, client: sy.Synnax) -> None:
         """Should configure a task with no rack onto the rack of its device."""
         rack = client.racks.create(name=str(uuid4()))
@@ -1174,7 +1566,7 @@ class TestTaskClient:
             config={"routing_key": str(create_routing_key())},
         )
         client.tasks.configure(tsk)
-        assert tsk.rack == client.racks.retrieve_embedded_rack("pagerduty").key
+        assert tsk.rack == client.racks.retrieve_embedded("pagerduty").key
 
     def test_configure_rejects_task_no_embedded_rack_runs(
         self, client: sy.Synnax
@@ -1234,7 +1626,7 @@ class TestTaskClient:
         created = client.tasks.create(
             name=f"test {uuid4()}",
             type="tcp_read",
-            rack=client.racks.retrieve_embedded_rack().key,
+            rack=client.racks.retrieve_embedded().key,
             config={"device": str(server.key)},
         )
         tsk = client.tasks.retrieve(key=created.key)
@@ -1273,27 +1665,6 @@ class TestTaskClient:
         client.tasks.configure(tsk)
         client.tasks.configure(tsk)
         assert client.tasks.retrieve(key=tsk.key).rack == rack.key
-
-    def test_configure_writes_bindings_before_save(
-        self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
-    ) -> None:
-        """Should run the binding hook of the task before it saves the config, on create
-        and on update."""
-        routing_keys = [str(create_routing_key()), str(create_routing_key())]
-
-        class _Bound(sy.Task):
-            @override
-            def write_bindings(self, client: UnaryClient) -> None:
-                self.config = {"routing_key": routing_keys.pop(0)}
-
-        tsk = _Bound(name="test", type="pagerduty_alert")
-        client.tasks.configure(tsk)
-        res = client.tasks.retrieve(key=tsk.key)
-        assert res.config["routing_key"] == tsk.config["routing_key"]
-        client.tasks.configure(tsk)
-        assert not routing_keys
-        res = client.tasks.retrieve(key=tsk.key)
-        assert res.config["routing_key"] == tsk.config["routing_key"]
 
     def test_configure_rejects_missing_device(self, client: sy.Synnax) -> None:
         """Should raise when the config names a device that does not exist."""

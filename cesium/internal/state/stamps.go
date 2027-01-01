@@ -223,7 +223,7 @@ func (w *Writer) askStamps(
 // that it cut.
 func (s *State) pullBack(w *Writer, taken []Taken) []Taken {
 	clock := w.cfg.Clock
-	if _, written := w.types[clock]; !written {
+	if _, written := w.keys[clock]; !written {
 		return nil
 	}
 	// A take back gives a range of the clock for each segment, with gaps between them.

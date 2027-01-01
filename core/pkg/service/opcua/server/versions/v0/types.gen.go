@@ -16,17 +16,17 @@ import (
 	"encoding/json/v2"
 	"reflect"
 	"regexp"
-	"strconv"
 	"uuid"
 
 	certificate "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v1"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
@@ -35,6 +35,10 @@ import (
 var validatePattern0 = regexp.MustCompile("[^[:space:]]")
 
 var validatePattern1 = regexp.MustCompile("^opc[.]tcp://([^][/:[:space:]]+|[[][0-9A-Fa-f:.]+[]])(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(/[^[:space:]]*)?$")
+
+var validatePattern2 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern3 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key uniquely identifies an OPC UA server.
 type Key = uuid.UUID
@@ -270,6 +274,9 @@ func (FirstUseTrust) isTrustVariant() {}
 type PinnedTrust struct {
 	// Certificate is the only server certificate that the Driver trusts.
 	Certificate certificate.Key `json:"certificate" msgpack:"certificate"`
+	// Unconfirmed is true when the Driver pinned the certificate itself and no person
+	// has confirmed it yet.
+	Unconfirmed bool `json:"unconfirmed" msgpack:"unconfirmed"`
 }
 
 func (PinnedTrust) isTrustVariant() {}
@@ -619,8 +626,8 @@ type Connection struct {
 	// SessionTimeout is the timeout of the session.
 	SessionTimeout telem.TimeSpan `json:"session_timeout" msgpack:"session_timeout"`
 	// ReadNodeTimeout is the longest time that reading the details of one node may
-	// take. Absent for the Driver default of 20 seconds.
-	ReadNodeTimeout *telem.TimeSpan `json:"read_node_timeout,omitzero" msgpack:"read_node_timeout,omitempty"`
+	// take.
+	ReadNodeTimeout telem.TimeSpan `json:"read_node_timeout" msgpack:"read_node_timeout"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -630,6 +637,7 @@ func (c *Connection) SetDefaults() {
 	c.ClientTimeout = 5000000000
 	c.SecureChannelLifetime = 600000000000
 	c.SessionTimeout = 1200000000000
+	c.ReadNodeTimeout = 20000000000
 }
 
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
@@ -664,60 +672,9 @@ func (c Connection) Validate() error {
 	v.GreaterThanEq("secure_channel_lifetime", c.SecureChannelLifetime, 1000000000)
 	v.MultipleOf("secure_channel_lifetime", c.SecureChannelLifetime, 1000000)
 	v.GreaterThanEq("session_timeout", c.SessionTimeout, 1000000000)
-	if c.ReadNodeTimeout != nil {
-		v.GreaterThan("read_node_timeout", *c.ReadNodeTimeout, 0)
-	}
+	v.GreaterThan("read_node_timeout", c.ReadNodeTimeout, 0)
 	v.Exec(func() error { return validate.PathedError(c.Auth.Validate(), "auth") })
 	v.Exec(func() error { return validate.PathedError(c.Security.Validate(), "security") })
-	return v.Error()
-}
-
-// Read binds a node, or a member of its structure value, to a channel.
-type Read struct {
-	// Key is the channel key as a string, which keys the binding in the list.
-	Key string `json:"key" msgpack:"key"`
-	// Node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
-	// identifier alone in namespace 0.
-	Node string `json:"node" msgpack:"node"`
-	// Field is the path to a member of the node's structure value. Names join with '.',
-	// and '&' escapes the next character. Empty binds the whole value.
-	Field string `json:"field" msgpack:"field"`
-	// Channel is the channel that holds the samples of the node.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (r Read) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("node", r.Node)
-	if r.Node != "" {
-		v.MaxBytes("node", r.Node, 4096)
-	}
-	v.NonZero("channel", r.Channel)
-	return v.Error()
-}
-
-// Write binds a node to the channel that commands it.
-type Write struct {
-	// Key is the channel key as a string, which keys the binding in the list.
-	Key string `json:"key" msgpack:"key"`
-	// Node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
-	// identifier alone in namespace 0.
-	Node string `json:"node" msgpack:"node"`
-	// Channel is the channel that commands the node.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (w Write) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("node", w.Node)
-	if w.Node != "" {
-		v.MaxBytes("node", w.Node, 4096)
-	}
-	v.NonZero("channel", w.Channel)
 	return v.Error()
 }
 
@@ -731,151 +688,6 @@ type StatusDetails struct {
 	Connected bool `json:"connected" msgpack:"connected"`
 }
 
-// UnresolvedType is the "kind" value that selects a variant of Unresolved.
-type UnresolvedType string
-
-const (
-	// ReadUnresolvedType is a read binding.
-	ReadUnresolvedType UnresolvedType = "read"
-	// WriteUnresolvedType is a write binding.
-	WriteUnresolvedType UnresolvedType = "write"
-)
-
-// UnresolvedVariant is implemented by every Unresolved variant.
-type UnresolvedVariant interface {
-	isUnresolvedVariant()
-}
-
-// ReadUnresolved is a read binding.
-type ReadUnresolved struct {
-	Read
-}
-
-func (ReadUnresolved) isUnresolvedVariant() {}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (r ReadUnresolved) Validate() error {
-	v := validate.New()
-	v.Exec(r.Read.Validate)
-	return v.Error()
-}
-
-// WriteUnresolved is a write binding.
-type WriteUnresolved struct {
-	Write
-}
-
-func (WriteUnresolved) isUnresolvedVariant() {}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (w WriteUnresolved) Validate() error {
-	v := validate.New()
-	v.Exec(w.Write.Validate)
-	return v.Error()
-}
-
-// Unresolved is a binding whose node ID names its namespace by index, as
-// ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
-// it connects to the server.
-type Unresolved struct {
-	Variant UnresolvedVariant
-}
-
-// MarshalJSONTo encodes the active variant with its "kind" tag injected.
-func (u Unresolved) MarshalJSONTo(enc *jsontext.Encoder) error {
-	switch v := u.Variant.(type) {
-	case nil:
-		return enc.WriteToken(jsontext.Null)
-	case ReadUnresolved:
-		return json.MarshalEncode(enc, struct {
-			Type UnresolvedType `json:"kind"`
-			ReadUnresolved
-		}{Type: ReadUnresolvedType, ReadUnresolved: v})
-	case WriteUnresolved:
-		return json.MarshalEncode(enc, struct {
-			Type UnresolvedType `json:"kind"`
-			WriteUnresolved
-		}{Type: WriteUnresolvedType, WriteUnresolved: v})
-	default:
-		return errors.Newf("Unresolved: unknown variant %T", v)
-	}
-}
-
-// UnmarshalJSONFrom decodes the variant selected by the "kind" field.
-func (u *Unresolved) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	data, err := dec.ReadValue()
-	if err != nil {
-		return err
-	}
-	if data.Kind() == 'n' {
-		u.Variant = nil
-		return nil
-	}
-	opts := dec.Options()
-	var disc struct {
-		Type UnresolvedType `json:"kind"`
-	}
-	if err := json.Unmarshal(
-		data, &disc, opts, json.RejectUnknownMembers(false),
-	); err != nil {
-		return err
-	}
-	switch disc.Type {
-	case ReadUnresolvedType:
-		var v struct {
-			Type UnresolvedType `json:"kind"`
-			ReadUnresolved
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.ReadUnresolved
-	case WriteUnresolvedType:
-		var v struct {
-			Type UnresolvedType `json:"kind"`
-			WriteUnresolved
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.WriteUnresolved
-	default:
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"Unresolved: unknown kind %q",
-			disc.Type,
-		)
-	}
-	return nil
-}
-
-// Kind returns the kind of the active variant, or an empty kind when there is none.
-func (u Unresolved) Kind() UnresolvedType {
-	switch u.Variant.(type) {
-	case ReadUnresolved:
-		return ReadUnresolvedType
-	case WriteUnresolved:
-		return WriteUnresolvedType
-	}
-	return ""
-}
-
-// Validate returns an error wrapping validate.ErrValidation if no variant is active or
-// the active variant violates its schema constraints.
-func (u Unresolved) Validate() error {
-	v := validate.New()
-	v.Ternary("kind", u.Variant == nil, "required")
-	switch variant := u.Variant.(type) {
-	case ReadUnresolved:
-		v.Exec(variant.Validate)
-	case WriteUnresolved:
-		v.Exec(variant.Validate)
-	}
-	return v.Error()
-}
-
 // Status is the connection status of a server.
 type Status = status.Status[StatusDetails]
 
@@ -883,18 +695,15 @@ type Status = status.Status[StatusDetails]
 type Server struct {
 	// Key uniquely identifies the server.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the server in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack whose Driver connects to the server.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the server.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Connection holds the settings that the Driver connects with.
 	Connection Connection `json:"connection" msgpack:"connection"`
-	// Reads bind the nodes that read tasks sample to channels.
-	Reads []Read `json:"reads" msgpack:"reads"`
-	// Writes bind the nodes that write tasks command to channels.
-	Writes []Write `json:"writes" msgpack:"writes"`
-	// Unresolved hold the bindings that wait for the scan task to resolve them.
-	Unresolved []Unresolved `json:"unresolved" msgpack:"unresolved"`
 	// Status is the current connection status of the server.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the server sits in, if any.
@@ -931,22 +740,13 @@ func (s *Server) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (s Server) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", s.Handle, 63)
+	v.Ternary("handle", !validatePattern2.MatchString(string(s.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NonZero("rack", s.Rack)
 	v.NotEmptyString("name", s.Name)
 	if s.Name != "" {
-		v.Ternary("name", !validatePattern0.MatchString(string(s.Name)), "Name must contain a character that is not a space")
+		v.Ternary("name", !validatePattern3.MatchString(string(s.Name)), "Name must contain text and must not start or end with a space")
 	}
-	v.Unique("reads", "channel", len(s.Reads), func(i int) any { return s.Reads[i].Channel })
-	v.Unique("writes", "channel", len(s.Writes), func(i int) any { return s.Writes[i].Channel })
 	v.Exec(func() error { return validate.PathedError(s.Connection.Validate(), "connection") })
-	for i := range s.Reads {
-		v.Exec(func() error { return validate.PathedError(s.Reads[i].Validate(), "reads", strconv.Itoa(i)) })
-	}
-	for i := range s.Writes {
-		v.Exec(func() error { return validate.PathedError(s.Writes[i].Validate(), "writes", strconv.Itoa(i)) })
-	}
-	for i := range s.Unresolved {
-		v.Exec(func() error { return validate.PathedError(s.Unresolved[i].Validate(), "unresolved", strconv.Itoa(i)) })
-	}
 	return v.Error()
 }

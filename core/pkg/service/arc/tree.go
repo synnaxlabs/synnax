@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,14 +15,16 @@ import (
 	"encoding/json/v2"
 	"maps"
 	"slices"
+	"strconv"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
 	arctext "github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -67,8 +69,10 @@ func taskSchema() *jsonschema.Schema {
 			"performance": {
 				Description: "performance sets how closely the runtime holds timer " +
 					"deadlines.",
-				Ref:     jsonschema.DefRef("arc_task.Performance"),
-				Default: jsontext.Value(`"auto"`),
+				Ref: jsonschema.DefRef("arc_task.Performance"),
+				Default: jsontext.Value(
+					strconv.Quote(string(taskversions.PerformanceAuto)),
+				),
 			},
 		},
 		AdditionalProperties: &jsonschema.Schema{Never: true},
@@ -92,6 +96,8 @@ type treeFields struct {
 	} `json:"source"`
 	// Task is nil for an Arc with no task.
 	Task *taskSettings `json:"task"`
+	// units are the units that the file names, or nil when it has no list of them.
+	units []channelversions.FileUnit
 }
 
 // setText gives b the text of the file as the file holds it, when b holds a text.
@@ -185,24 +191,19 @@ func (s *Service) writeTree(
 		return resource.ID{}, err
 	}
 	w := s.NewWriter(tx)
-	in, err := directoryOf(opts, w.root)
+	in, err := folderOf(opts, w.root)
 	if err != nil {
 		return resource.ID{}, err
 	}
-	if opts.Record != nil {
-		if b.Key, err = resource.ParseUUIDKey(*opts.Record); err != nil {
-			return resource.ID{}, err
-		}
-		b.Directory = &in
-		if err = s.replace(ctx, w, b); err != nil {
-			return resource.ID{}, err
-		}
-	} else {
+	b.Folder = &in
+	if opts.Record == nil {
 		a.SetBase(b)
-		if err = w.create(ctx, &a, in); err != nil {
-			return resource.ID{}, err
-		}
-		b = a.Base()
+		b.Key, err = s.createOfFile(ctx, w, a, in, fields.units)
+	} else if b.Key, err = resource.ParseUUIDKey(*opts.Record); err == nil {
+		err = s.replace(ctx, w, b, fields.units)
+	}
+	if err != nil {
+		return resource.ID{}, err
 	}
 	stored, err := s.settingsOf(ctx, tx, b.Key)
 	if err != nil {
@@ -211,14 +212,35 @@ func (s *Service) writeTree(
 	return ResourceID(b.Key), w.setTask(ctx, b.Key, stored, fields.Task, opts.Rack)
 }
 
-// directoryOf returns the key of the directory of opts, or root when they name none.
-func directoryOf(opts imex.ImportOptions, root directory.Key) (directory.Key, error) {
-	if opts.Directory.IsZero() {
+// createOfFile creates a, the Arc of a file that holds units, in the directory in, and
+// returns its key.
+func (s *Service) createOfFile(
+	ctx context.Context,
+	w Writer,
+	a Arc,
+	in folder.Key,
+	units []channelversions.FileUnit,
+) (Key, error) {
+	b := a.Base()
+	var err error
+	if b.Units, err = s.unitsOfFile(ctx, w.tx, a, units, nil); err != nil {
+		return Key{}, err
+	}
+	a.SetBase(b)
+	if err = w.create(ctx, &a, in); err != nil {
+		return Key{}, err
+	}
+	return a.Base().Key, nil
+}
+
+// folderOf returns the key of the directory of opts, or root when they name none.
+func folderOf(opts imex.ImportOptions, root folder.Key) (folder.Key, error) {
+	if opts.Folder.IsZero() {
 		return root, nil
 	}
-	key, err := directory.KeyFromResourceID(opts.Directory)
+	key, err := folder.KeyFromResourceID(opts.Folder)
 	if err != nil {
-		return directory.Key{}, validate.PathedError(err, "directory")
+		return folder.Key{}, validate.PathedError(err, "folder")
 	}
 	return key, nil
 }
@@ -257,51 +279,49 @@ func (w Writer) setTask(
 }
 
 // replace gives the stored Arc with the key of next the name, the directory, and the
-// source of next, by edits of w that each open editor applies. It returns a validation
-// error when the source of next has another mode, and query.ErrNotFound when no Arc has
-// the key.
-func (s *Service) replace(ctx context.Context, w Writer, next Base) error {
+// source of next, and units, the units of its file. All but the units change by edits
+// of w that each open editor applies. It returns a validation error when the source of
+// next has another mode, and query.ErrNotFound when no Arc has the key.
+func (s *Service) replace(
+	ctx context.Context,
+	w Writer,
+	next Base,
+	units []channelversions.FileUnit,
+) error {
 	var a Arc
 	if err := gorp.BindValue(w.table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, *Arc](next.Key)), &a).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	var (
-		prev  = a.Base()
-		acts  []Action
-		edits []arctext.Edit
-	)
+	acts, edits, err := s.sourceChanges(a, next.Source)
+	if err != nil {
+		return err
+	}
+	prev := a.Base()
 	if prev.Name != next.Name {
 		acts = append(acts, NewSetAction(SetPayload{
 			Path: []string{"name"}, Value: next.Name,
 		}))
 	}
-	if lo.FromPtr(prev.Directory) != lo.FromPtr(next.Directory) {
-		acts = append(acts, NewSetDirectoryAction(
-			SetDirectoryPayload{Directory: lo.FromPtr(next.Directory)},
+	if lo.FromPtr(prev.Folder) != lo.FromPtr(next.Folder) {
+		acts = append(acts, NewSetFolderAction(
+			SetFolderPayload{Folder: lo.FromPtr(next.Folder)},
 		))
 	}
-	switch to := next.Source.Variant.(type) {
-	case TextSource:
-		from, ok := prev.Source.Variant.(TextSource)
-		if !ok {
-			return errWrongMode(prev, ModeText)
-		}
-		edits = arctext.Diff(from.Text.Materialize().Raw, to.Text.Raw)
-	case GraphSource:
-		// Compares in the form that a file gives the graph, so that a file with no
-		// change writes nothing.
-		s.prepareExport(&a)
-		from, ok := versions.RewriteText(a).Base().Source.Variant.(GraphSource)
-		if !ok {
-			return errWrongMode(prev, ModeGraph)
-		}
-		changes, err := graphChanges(from.Graph, to.Graph)
-		if err != nil {
+	changed := a
+	changed.SetBase(next)
+	uses, err := s.unitsOfFile(ctx, w.tx, changed, units, &a)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(uses, prev.Units) {
+		if err := w.storeBase(ctx, next.Key, func(b *Base) {
+			b.Units = uses
+		}); err != nil {
 			return err
 		}
-		acts = append(acts, changes...)
+		w.resyncs.add(w.tx, next.Key)
 	}
 	if len(acts) > 0 {
 		if err := w.WithDispatchKey("").Apply(ctx, next.Key, acts...); err != nil {
@@ -312,6 +332,30 @@ func (s *Service) replace(ctx context.Context, w Writer, next Base) error {
 		return nil
 	}
 	return w.EditText(ctx, next.Key, edits)
+}
+
+// sourceChanges returns the actions and the text edits that give the stored Arc a the
+// source to. It returns a validation error when a has a source of another mode.
+func (s *Service) sourceChanges(a Arc, to Source) ([]Action, []arctext.Edit, error) {
+	switch to := to.Variant.(type) {
+	case TextSource:
+		from, ok := a.Base().Source.Variant.(TextSource)
+		if !ok {
+			return nil, nil, errWrongMode(a.Base(), ModeText)
+		}
+		return nil, arctext.Diff(from.Text.Materialize().Raw, to.Text.Raw), nil
+	case GraphSource:
+		// Compares in the form that a file gives the graph, so that a file with no
+		// change writes nothing.
+		s.prepareExport(&a)
+		from, ok := versions.RewriteText(a).Base().Source.Variant.(GraphSource)
+		if !ok {
+			return nil, nil, errWrongMode(a.Base(), ModeGraph)
+		}
+		acts, err := graphChanges(from.Graph, to.Graph)
+		return acts, nil, err
+	}
+	return nil, nil, nil
 }
 
 // graphChanges returns the actions that turn the graph from into to, with the nodes and

@@ -12,7 +12,14 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Menu as Base } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { id } from "@synnaxlabs/x";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -235,6 +242,103 @@ describe("Table.Menu", () => {
         ?.textContent;
     expect(hintOf("Erase cell")).toContain("Delete");
     expect(hintOf("Select same type")).toContain("A");
+  });
+
+  describe("FreezeItems", () => {
+    const freezeNames = (cells: string[], props: Partial<Menu.ContextValue> = {}) => {
+      render(menu(contextOf({ cells, ...props }), <Menu.FreezeItems />), { wrapper });
+      return itemNames();
+    };
+
+    const freeze = async (
+      change: Partial<Record<"frozenRow" | "frozenColumn", string>>,
+    ) => {
+      const { project, rows, columns } = await client.tables.retrieve({ key });
+      const name = `menu_table ${id.create()}`;
+      const created = await client.tables.create({
+        project,
+        name,
+        rows,
+        columns,
+        ...change,
+      });
+      key = created.key;
+      await renderResolved(() => Table.useEnsure({ key }), wrapper);
+    };
+
+    it.each([
+      ["row", ["a", "b", "c"], ["Freeze up to row 1"]],
+      ["column", ["a", "d"], ["Freeze up to column A"]],
+      ["two columns", ["a", "b", "d", "e"], ["Freeze up to column B"]],
+    ])("should freeze up to the end of a whole %s", (_, cells, expected) => {
+      expect(freezeNames(cells)).toEqual(expected);
+    });
+
+    it.each([
+      ["the last row", ["d", "e", "f"]],
+      ["the last column", ["c", "f"]],
+      ["one cell", ["a"]],
+      ["the whole table", ALL],
+      ["no cell", []],
+    ])("should offer no freeze for %s", (_, cells) => {
+      expect(freezeNames(cells)).toEqual([]);
+    });
+
+    it.each([
+      ["row of a table with one column", 3, 1, ["Freeze up to row 2"]],
+      ["column of a table with one row", 1, 3, ["Freeze up to column B"]],
+    ])("should freeze up to a %s", async (_, height, width, expected) => {
+      const { project } = await client.tables.retrieve({ key });
+      const created = await client.tables.create({
+        project,
+        name: `menu_table ${id.create()}`,
+        rows: Array.from({ length: height }, (_, y) => ({
+          key: `row-${y}`,
+          size: 36,
+          cells: Array.from({ length: width }, (_, x) => textCell(`x${x}y${y}`)),
+        })),
+        columns: Array.from({ length: width }, (_, x) => ({
+          key: `col-${x}`,
+          size: 72,
+        })),
+      });
+      key = created.key;
+      await renderResolved(() => Table.useEnsure({ key }), wrapper);
+      expect(freezeNames([width === 1 ? "x0y1" : "x1y0"])).toEqual(expected);
+    });
+
+    it("should offer nothing in view mode", () => {
+      expect(freezeNames(["a", "b", "c"], { editable: false })).toEqual([]);
+    });
+
+    it("should unfreeze from any row, and not freeze again up to the same one", async () => {
+      await freeze({ frozenRow: "row-0" });
+      expect(freezeNames(["a", "b", "c"])).toEqual(["Unfreeze rows"]);
+      cleanup();
+      expect(freezeNames(["d", "e", "f"])).toEqual(["Unfreeze rows"]);
+    });
+
+    it("should move the edge of the frozen columns", async () => {
+      await freeze({ frozenColumn: "col-0" });
+      expect(freezeNames(["b", "e"])).toEqual([
+        "Freeze up to column B",
+        "Unfreeze columns",
+      ]);
+      fireEvent.click(screen.getByText("Freeze up to column B"));
+      await waitFor(async () =>
+        expect((await client.tables.retrieve({ key })).frozenColumn).toBe("col-1"),
+      );
+    });
+
+    it("should clear the frozen rows and keep the columns", async () => {
+      await freeze({ frozenRow: "row-0", frozenColumn: "col-0" });
+      freezeNames(["a", "b", "c"]);
+      fireEvent.click(screen.getByText("Unfreeze rows"));
+      await waitFor(async () => {
+        const { frozenRow, frozenColumn } = await client.tables.retrieve({ key });
+        expect([frozenRow, frozenColumn]).toEqual([undefined, "col-0"]);
+      });
+    });
   });
 
   describe("ControlItems", () => {

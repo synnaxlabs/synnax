@@ -98,6 +98,16 @@ class TaskTargets:
             config=task.config,
         )
 
+    def assert_round_trip(self, task: sy.task.JSONConfigMixin[Any], name: str) -> None:
+        """Creates task under name, then asserts that the stored config parses back to
+        the config of task."""
+        created = self.create(task, name)
+        stored = self._client.tasks.retrieve(created.key).config
+        config = type(task.config).model_validate(stored)
+        assert config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
+
     def _channel(self, key: sy.channel.Key) -> sy.channel.Key:
         if key not in self._channels:
             self._channels[key] = self._client.channels.create(

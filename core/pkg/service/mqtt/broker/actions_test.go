@@ -34,11 +34,6 @@ var _ = Describe("Actions", func() {
 			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 			Auth:      broker.Auth{Variant: broker.NoneAuth{}},
 			KeepAlive: 30 * telem.Second,
-			Writes: []broker.Write{{Variant: broker.PlainWrite{
-				Topic:   "plant/valve",
-				Field:   uuid.New(),
-				Channel: 4,
-			}}},
 		}
 	})
 	set := func(path []string, value any) broker.Action {
@@ -61,7 +56,6 @@ var _ = Describe("Actions", func() {
 		res := MustSucceed(broker.Reduce(base, set([]string{"name"}, "Mixer Broker")))
 		Expect(res.Name).To(Equal("Mixer Broker"))
 		Expect(res.Address).To(Equal(base.Address))
-		Expect(res.Writes).To(Equal(base.Writes))
 	})
 
 	It("Should set the port and remove it again", func() {
@@ -134,37 +128,6 @@ var _ = Describe("Actions", func() {
 		Expect(res.Sparkplug.Groups).To(Equal([]string{"plant"}))
 		Expect(res.Sparkplug.Mode).To(Equal(base.Sparkplug.Mode))
 	})
-
-	It("Should replace the edge commands and keep the writes", func() {
-		res := MustSucceed(broker.Reduce(base, set(
-			[]string{"edge_commands"},
-			[]map[string]any{{
-				"group":     "plant",
-				"edge_node": "core",
-				"tag":       "valve",
-				"channel":   5,
-			}},
-		)))
-		Expect(res.EdgeCommands).To(Equal([]broker.EdgeCommand{
-			{Group: "plant", EdgeNode: "core", Tag: "valve", Channel: 5},
-		}))
-		Expect(res.Writes).To(Equal(base.Writes))
-	})
-
-	DescribeTable("Should reject a list edit of the bindings",
-		func(act broker.Action) {
-			Expect(broker.Reduce(base, act)).Error().
-				To(MatchError(validate.ErrValidation))
-		},
-		Entry("an insert into the reads", broker.NewInsertAction(broker.InsertPayload{
-			Path:  []string{"reads"},
-			Value: map[string]any{"type": "plain", "topic": "plant/temp"},
-		})),
-		Entry("a move in the writes", broker.NewMoveAction(broker.MovePayload{
-			Path: []string{"writes"},
-			Key:  "0",
-		})),
-	)
 
 	It("Should reject a path past the rack", func() {
 		Expect(broker.Reduce(base, set([]string{"rack", "key"}, 2))).Error().

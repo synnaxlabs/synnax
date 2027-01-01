@@ -148,6 +148,11 @@ export const requestsTo = (
   target: string,
 ): unknown[] => send.mock.calls.filter(([t]) => t === target).map(([, req]) => req);
 
+/** @returns whether the request reads the channel slots of a task. */
+export const readsChannelSlots = (target: string, req: unknown): boolean =>
+  target === "/task/retrieve" &&
+  (req as { includeChannelSlots?: boolean }).includeChannelSlots === true;
+
 /**
  * @returns the request bodies that send carried to target for the document with the
  * key. The client sends a document's dispatch after the Core answers the one before
@@ -362,7 +367,7 @@ export const countRequests = async (
   };
   const stops = [cache.onMissed(reconcile), cache.onStreamDown(reconcile)];
   onTestFinished(() => {
-    stops.forEach((stop) => stop());
+    for (const stop of stops) stop();
     send.mockRestore();
   });
   const clear = async (): Promise<void> => {

@@ -375,7 +375,7 @@ export class Frame {
       );
     throw new NotFoundError(
       `The frame holds no time for ${name}. The read marked it untimed, or its stamps ` +
-        "are in another frame of the read",
+        "are in another frame of the read.",
     );
   }
 
@@ -579,7 +579,8 @@ export interface CrudePayload extends z.input<typeof frameZ> {}
 
 /** Rebuilds a {@link Series} from its wire form. */
 export const seriesFromPayload = (series: SeriesPayload): Series => {
-  const { dataType, data, timeRange, alignment, alignmentMultiple, clock } = series;
+  const { dataType, data, timeRange, alignment, alignmentMultiple, clock, unitKey } =
+    series;
   return new Series({
     data,
     dataType,
@@ -587,6 +588,7 @@ export const seriesFromPayload = (series: SeriesPayload): Series => {
     alignment,
     alignmentMultiple,
     clock,
+    unitKey,
     trusted: true,
   });
 };
@@ -604,5 +606,6 @@ export const seriesToPayload = (series: Series): SeriesPayload => {
     alignment: series.alignment,
     alignmentMultiple: series.alignmentMultiple,
     clock: series.clock === 0 ? undefined : series.clock,
+    unitKey: series.unitKey === 0 ? undefined : series.unitKey,
   };
 };

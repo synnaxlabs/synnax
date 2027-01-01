@@ -38,3 +38,9 @@ const selectIsAnySelected = (state: StoreState): boolean =>
   selectOptionalSelected(state) != null;
 
 export const useSelectIsAnySelected = (): boolean => useSelector(selectIsAnySelected);
+
+/** Returns whether the Global section of the toolbar with the key is open. */
+export const useSelectGlobalOpen = (toolbar: string): boolean =>
+  useSelector((state: StoreState) =>
+    selectSliceState(state).globalOpen.includes(toolbar),
+  );

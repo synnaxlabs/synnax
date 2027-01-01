@@ -250,7 +250,7 @@ func (m importMove) replace(
 			err = m.warnShared(ctx, tx, clock, p.source)
 		} else if errors.Is(err, validate.ErrValidation) {
 			p.problem = "The import could not create the channel of its times: " +
-				err.Error()
+				errors.MessageWithout(err, validate.ErrValidation)
 			err = nil
 		}
 		if err != nil {

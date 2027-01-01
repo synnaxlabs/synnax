@@ -39,8 +39,8 @@ interface PaintContext {
   enumerations: ReadonlyMap<enumeration.Key, enumeration.Enumeration>;
   /** nodeColor is the color that `node` paint draws. */
   nodeColor?: color.Color;
-  /** defaultEntryColor is the color of an entry that has no color. */
-  defaultEntryColor: color.Color;
+  /** defaultColor is what an entry with no color draws in on a node with none. */
+  defaultColor: color.Color;
   /** gray returns the gray of the theme that `theme` paint of a role draws. */
   gray: (role: schematic.symbol.GrayRole) => color.Color;
   /** defaulted holds the keys of the states whose node sets their default. */
@@ -104,7 +104,8 @@ const entryColor = (
   ctx: PaintContext,
 ): color.Color | undefined => {
   if (state?.type !== "enumeration") return undefined;
-  if (ctx.stateless?.has(state.key) === true) return ctx.defaultEntryColor;
+  const base = ctx.nodeColor ?? ctx.defaultColor;
+  if (ctx.stateless?.has(state.key) === true) return base;
   const entries =
     state.enumeration == null
       ? []
@@ -114,7 +115,7 @@ const entryColor = (
     entries.find((e) => e.value === value) ??
     entries.find((e) => e.value === state.default);
   const own = entry?.color == null ? undefined : ctx.resolve(entry.color);
-  return own ?? ctx.defaultEntryColor;
+  return own ?? base;
 };
 
 // The detail lines of built-in symbols draw contrast at 90% opacity. The switch from
@@ -156,8 +157,11 @@ const resolvePaint = (
   if (c == null) return undefined;
   // A gray of the theme is already the gray the theme gives its role.
   if (paint.type === "theme") return c;
+  // The default is compared by identity, since a picked gray of its value still bands.
   const show = (f: Field, type: schematic.symbol.Paint["type"]): color.Color =>
-    band != null && banded(f, type, band.builtin) ? theme.legible(c, band.theme) : c;
+    band != null && c !== ctx.defaultColor && banded(f, type, band.builtin)
+      ? theme.legible(c, band.theme)
+      : c;
   // Contrast reads on the entry color as a fill of the drawing shows it.
   if (paint.type === "contrast") return contrastColor(show("fill", "entry"));
   return show(field, paint.type);
@@ -268,25 +272,41 @@ const enumerationKeys = (
     s.type === "enumeration" && s.enumeration != null ? [s.enumeration] : [],
   );
 
+// colorRefs returns each color that a look of spec or an entry of its states names.
+const colorRefs = (
+  looks: schematic.symbol.Look[],
+  enumerations: Iterable<enumeration.Enumeration>,
+): clientColor.Ref[] => [
+  ...looks.flatMap(({ stroke, fill }) =>
+    [stroke, fill].flatMap((paint) => (paint?.type === "color" ? [paint.value] : [])),
+  ),
+  ...[...enumerations].flatMap(({ entries }) =>
+    entries.flatMap(({ color }) => (color == null ? [] : [color])),
+  ),
+];
+
 /**
  * @returns the context that resolves the looks of spec, with no readings, or undefined
  * while the enumerations of its states load. An entry with no color draws nodeColor,
- * else the theme gray. An enumeration that fails to load gives its entries no color.
+ * else the default color of a symbol. An enumeration that fails to load gives its
+ * entries no color. The caller renders again only for the named colors of the looks and
+ * the entries.
  */
 const usePaintContext = (
-  spec: Pick<schematic.symbol.Spec, "states"> | undefined,
+  spec: Pick<schematic.symbol.Spec, "states" | "looks"> | undefined,
   nodeColor?: color.Crude,
 ): Omit<PaintContext, "readings"> | undefined => {
-  const resolve = Color.useResolve();
   const t = Theming.use();
   const enumerations = useEnumerations(spec);
+  const refs = colorRefs(spec?.looks ?? [], enumerations?.values() ?? []);
+  const values = Color.useValues(refs);
   if (enumerations == null) return undefined;
-  const node = nodeColor == null ? undefined : color.construct(nodeColor);
+  const colors = new Map(refs.map((ref, i) => [ref, values[i]]));
   return {
-    resolve,
+    resolve: (ref) => colors.get(ref),
     enumerations,
-    nodeColor: node,
-    defaultEntryColor: node ?? t.colors.gray.l11,
+    nodeColor: nodeColor == null ? undefined : color.construct(nodeColor),
+    defaultColor: theme.symbolColor(t),
     gray: (role) => grayOf(role, t),
   };
 };
@@ -343,7 +363,7 @@ const NO_PAINTS: Paint[] = [];
 export interface UsePaintsParams {
   /**
    * nodeColor is the color that `node` paint draws. An entry with no color draws it,
-   * else the theme gray.
+   * else the default color of a symbol.
    */
   nodeColor?: color.Crude;
   /**

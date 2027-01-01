@@ -27,7 +27,7 @@ describe("Modbus.Server commands", () => {
     });
     await openCommandPalette("Connect Modbus");
     await selectCommand("Connect Modbus server");
-    expect(await screen.findByDisplayValue("502")).toBeTruthy();
+    expect(await screen.findByPlaceholderText("502")).toBeTruthy();
   });
 
   it("should offer the connect command to an engineer", async () => {

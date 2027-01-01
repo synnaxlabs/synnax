@@ -110,15 +110,19 @@ func keepLeftOut(
 		key string,
 	) (bool, error) {
 		name, err := recs.nameOf(l, key)
-		return name == imex.Name{}, err
+		if err != nil {
+			return false, err
+		}
+		return name == imex.Name{}, nil
 	}, channels.LinkWriter(ctx, snap, recs.readable))
 }
 
 // recordLinks returns the links of format that readTree and Tree resolve. The channel
-// links go through the readers and writers of the channel service.
+// links go through the readers and writers of the channel service. A link by key to a
+// record that no file holds, such as the status of an alert, keeps its key.
 func recordLinks(format imex.Format) []imex.Link {
 	return slices.DeleteFunc(slices.Clone(format.Links), func(l imex.Link) bool {
-		return l.Type == resource.TypeChannel
+		return l.Type == resource.TypeChannel || !l.ID && outside.Contains(l.Type)
 	})
 }
 
@@ -142,7 +146,7 @@ func recordOf(
 		}
 		return resource.ID{Type: format.Type, Key: key}, true, nil
 	}
-	folder := opts.Directory
+	folder := opts.Folder
 	if opts.Group != nil {
 		folder = group.ResourceID(*opts.Group)
 	}
@@ -201,7 +205,10 @@ func resolveLinks(
 			wrong = append(wrong, validate.PathedError(err, at...))
 			return name, true, nil
 		}
-		return imex.Name{Text: id.Key}, true, err
+		if err != nil {
+			return imex.Name{}, false, err
+		}
+		return imex.Name{Text: id.Key}, true, nil
 	})
 	if err = errors.Join(append(wrong, err)...); err != nil {
 		return imex.Envelope{}, err

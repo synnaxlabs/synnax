@@ -19,3 +19,35 @@ Session struct extends v2.Session {
         @go wire   omit
     }
 }
+
+EndReason enum {
+    revoked          = "revoked"
+    password_changed = "password_changed"
+
+    @doc value "says why a session ended before it was idle."
+}
+
+EndedSession struct {
+    key    SessionKey      {
+        @doc value "is the key of the session that ended."
+        @key
+    }
+    hash   bytes           {
+        @doc value "is the hash of the secret in the session's token."
+        @go wire   omit
+    }
+    reason EndReason       {
+        @doc value "is why the session ended."
+    }
+    time   telem.TimeStamp {
+        @doc value "is when the session ended."
+    }
+
+    @doc value  """
+        records why a session ended, so the Core can tell the client that still holds
+        its token. The Core deletes it after the idle timeout.
+    """
+    @go entry
+    @go marshal
+    @go migrate
+}

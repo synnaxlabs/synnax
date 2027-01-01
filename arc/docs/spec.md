@@ -75,8 +75,12 @@ mask := data > 2.0 // [false, false, true] (series bool)
 - A slice bound can be left out: `data[:2]` starts at 0, `data[1:]` runs to the end, and
   `data[:]` copies the whole series
 - `data[-1]` is the last element. Out-of-bounds access = runtime error
-- Binary ops require equal-length series
+- Binary ops require equal-length series. When literals fix both lengths, a mismatch is
+  a compile error (`E2012`), such as `[1, 2] + [1]` or `[] + [1]`. Any other mismatch,
+  such as one with the length of a variable, a slice, or a call, is a runtime error
 - Comparisons return `series bool` elementwise
+- A `series str` has `+`, `==`, and `!=`, with a series or a `str` on either side. It
+  has no other operators
 - `and` and `or` apply elementwise to `series bool` operands. A `bool` operand on either
   side applies to each element. When any operand is a series, every operand runs: there
   is no short-circuit
@@ -146,6 +150,8 @@ TypeCast ::= Type '(' Expression ')'
 - Float → Integer truncates toward zero, saturates on overflow
 - Integer overflow uses two's-complement wrapping. An expression made only of integer
   literals that overflows its type is a compile error (`E2007`).
+- `-` on a series of an unsigned type is a compile error (`E2004`). A series has no
+  cast, so negate each element as a signed type: `-i16(x[i])`.
 - Numeric → `bool` is `x != 0`; `bool` → numeric is `1` or `0`
 - Numeric or `bool` → `str` renders text (`"3.14"`, `"true"`); no casts from `str`
 
@@ -198,14 +204,50 @@ timestamp := time.now() // i64 ns
 - **Addition/Subtraction**: Operands must have compatible dimensions
 - **Multiplication/Division**: Always valid; two values with units give no unit, and so
   does a number divided by a value with a unit
-- **Exponentiation**: If base has dimensions, exponent must be a literal integer
+- **Exponentiation**: The exponent must have no unit, and the result has none
 
 ```arc
 distance f64 m := 10.0
 time f64 s := 2.0
 speed := distance / time // f64 with no unit
-area := distance ^ 2 // f64 with no unit (literal exponent required)
+area := distance ^ 2 // f64 with no unit
 ```
+
+A number written alone takes the unit of the variable that it is written to. In a sum, a
+number with no unit takes the unit of the other operand. As a factor, it has no unit.
+The write converts the result one time:
+
+```arc
+timeout i64 ms := 5 // holds 5
+timeout = 1s * 2 // holds 2000
+timeout = 1s + 5 // holds 6000
+```
+
+A channel can have a unit too. A read gives a value in that unit. A write converts to
+it, as a write to a variable does. When the channel or the value has no unit, a write
+takes the number as it is. A `chan` parameter with no unit takes a channel in any unit,
+and its values have none in the function.
+
+An integer that converts to a unit in which it does not fit its type wraps, as integer
+math does: `s i8 s := a` with `a i8 min` of 3 holds -76, not 180. An operator on two
+units uses the values before they wrap, and its arithmetic result wraps: `a > s`
+compares 180 with `s`.
+
+A series converts as a number does, element by element, in a write and in a calculation.
+The result is a new series:
+
+```arc
+delays := [1s, 2s] // series i64 s
+limits series i64 ms := delays // [1000, 2000]
+limits += delays // [2000, 4000]
+late := delays > 1500ms // [false, true]
+```
+
+An integer that converts by a factor that is not whole, or to a larger unit, truncates
+toward zero with warning `W2002`. An element that does not fit its type wraps, with each
+factor, in a write and before an operator uses it. A 64-bit element that converts by a
+factor that is not whole stops at the bounds of the type instead. A series of time spans
+does not take a rate or a series of rates (`E2008`).
 
 ## Variables
 
@@ -245,6 +287,10 @@ A variable's kind is inferred from its initializer:
 - **Stage or sequence**: the name or a call of a top-level sequence or stage
   (`fill_a := fill(10, valve_a)`). The variable
   [names one copy of it](#members-of-a-stage-or-sequence).
+
+When more than one flow writes a variable in one cycle, the variable takes the write
+that runs last and drops the others. Items of a stage in the same stratum run in source
+order.
 
 ```arc
 count := 0 // local
@@ -293,6 +339,9 @@ LogicalOp ::= 'and' | 'or'
    runs)
 8. `or` (short-circuit on `bool` operands; with a `series bool` operand, every operand
    runs)
+
+`%` takes integers and floats, and its result has the sign of the left operand. A float
+`%` by zero is NaN. An integer `%` by zero is a runtime error.
 
 Comparisons do not chain. `1.0 < x < 3.0` and `a == 1 == 5` fail to compile: join each
 comparison with `and`, as in `1.0 < x and x < 3.0`.
@@ -450,12 +499,15 @@ another block is the trigger list: `func f() { ... }` has no triggers, and
 ```arc
 func controller(
     setpoint f64,       // literal-valued: static at instantiation
-    sensor chan f64,    // channel-reference: resolved by key
-    actuator chan f64,  // channel-reference: resolved by key
+    sensor chan f64,    // channel-reference: resolved by name
+    actuator chan f64,  // channel-reference: resolved by name
 ) {enable bool} f64 {
 // function body
 }
 ```
+
+A `chan` parameter takes a channel: its name, a variable that holds a channel, or a
+`chan` parameter of the caller. A number is an error, also the key of a channel.
 
 A function with no inputs has empty parens:
 
@@ -707,6 +759,50 @@ pressure > 500.0 -> select() -> {
 }
 ```
 
+### Series in flows
+
+An edge can carry a series of any element type. Each value of the edge is one whole
+series, so a func whose trigger input is a series runs one time for each value:
+
+```arc
+func window() {v f64} series f64 {
+    last series f64 $= [0.0, 0.0, 0.0]
+    last[0] = last[1]
+    last[1] = last[2]
+    last[2] = v
+    return last
+}
+
+func peak() {s series f64} f64 {
+    top := s[0]
+    for v := s {
+        if v > top {
+            top = v
+        }
+    }
+    return top
+}
+
+sensor -> window() -> peak() -> highest
+```
+
+- The element type and its unit must match the input. A func that takes one value does
+  not run for each element: `window() -> scale()` with `scale() {v f64}` is an error.
+- An empty series is a value. The func runs and gets `[]`.
+- An expression in a flow runs one time in each cycle, on the newest value of each
+  channel, for a series as for one value. So `sensor * [1.0, 2.0] -> f()` gives one
+  series for a cycle that brings many samples.
+- Each reader has its own series. A write to an element does not change what another
+  reader gets.
+- A channel takes a series of its value type and gets each element, 1 ns apart. The
+  times start at the time of the cycle, or 1 ns after the last write to the channel. Two
+  channels can get a different number of elements, since each has its own times. An
+  empty series writes nothing, and a step that ends with the write still completes.
+- A series is not a condition. It cannot trigger `=>`, and a step of a sequence cannot
+  end with it.
+- The series that a func gives in one cycle can pass those that it takes by at most 64
+  MiB.
+
 ### Cycle detection
 
 Flow graphs must be acyclic within each scope:
@@ -763,6 +859,63 @@ parentheses in each call. The list can be empty.
   sequence can also pass a step of that sequence. A line that names the parameter acts
   on the argument.
 - A variable can alias a `stage` or `sequence` parameter, such as `t := target`.
+
+## Structs
+
+A struct is a named group of fields. It gives a function, a stage, or a sequence the
+channels and the values of one system as one argument. A struct exists only at compile
+time, so the compiled program holds only its fields.
+
+```
+StructDeclaration ::= 'export'? 'struct' Identifier
+                      '{' StructField (',' StructField)* ','? '}'
+StructField       ::= Identifier Type
+StructValue       ::= Identifier ('.' Identifier)?
+                      '{' FieldValue (',' FieldValue)* ','? '}'
+FieldValue        ::= Identifier '=' Expression
+```
+
+```arc
+struct tank {
+    pt    chan f32,
+    vlv   chan bool,
+    limit f32,
+}
+
+tank_a := tank{pt = a_pt, vlv = a_vlv, limit = 300}
+
+func shut(t tank) {
+    t.vlv = false
+}
+
+sequence fill(t tank) {
+    stage open {
+        true -> t.vlv
+        t.pt > t.limit => next
+    }
+    stage done {
+        shut(t)
+    }
+}
+
+a_run := fill(tank_a)
+b_run := fill(tank{pt = b_pt, vlv = b_vlv, limit = 400})
+
+start_a => a_run
+start_b => b_run
+```
+
+- A struct declaration and a struct variable are valid only at the top level, and a
+  struct variable cannot be reassigned.
+- A field has a channel type or a value type, and it has no default. A `chan` field can
+  be read and written. A value field can only be read, and in a struct variable its
+  value is a constant.
+- A struct value gives each field one time, by name, and its `{` touches the struct
+  name. It is the whole value of a top-level variable or the argument for a struct
+  parameter.
+- A function, a stage, and a sequence can take a struct parameter, such as `t tank` or
+  `t lib.tank`. A struct is not a return value, a stateful variable, or a value in a
+  flow.
 
 ## Sequences
 
@@ -991,27 +1144,32 @@ These simplify implementation while maintaining expressiveness:
 - **Name resolution**: Undefined identifiers, duplicates, shadowing
 - **Structural**: Missing returns, unreachable code, wrong argument count
 - **Flow graph**: Cycles in non-transition flows, unconnected triggers, type mismatches
-- **Dimensional**: Unknown unit names (`E2002`), incompatible units in operations,
-  non-literal exponent with dimensioned base
-- **Operands**: Non-`bool` logical operands
+- **Dimensional**: Unknown unit names (`E2002`), incompatible units in operations, an
+  exponent with a unit
+- **Operands**: Non-`bool` logical operands, series literals of different lengths
+  (`E2012`)
 - **Constants**: An expression made only of integer literals that overflows its type
   (`E2007`), such as `x i8 := 100 + 100`, or that divides or takes a modulo by zero
   (`E2000`), such as `x := 1 / 0`. A negated literal is one signed value, so
   `x i8 := -128` fits. A cast passes a constant through only when the target type holds
-  it. Float arithmetic follows IEEE 754 and is never a constant error.
+  it. Each element of a series literal follows the same rules, so
+  `s series i8 := [100] + 100` is an error. Float arithmetic follows IEEE 754 and is
+  never a constant error.
 
 ### Runtime errors
 
 - **Arithmetic**: Integer division/modulo by a zero that is not constant
-- **Array/String**: Out-of-bounds access, length mismatch in series operations
+- **Array/String**: Out-of-bounds access, length mismatch in series operations that
+  literals do not show
 - **Channel**: Type mismatches (if not statically verified)
 
 A runtime error traps the node. The runtime reports the error and ends that node's
 cycle: the node emits no samples and marks no output changed, so nodes downstream of it
-do not run. A node processing a series discards the samples before the trap along with
-the rest, so output never depends on where in the series the trap occurred. Stateful
-variables keep what the body wrote before the trap, and the node runs again from that
-state on the next cycle.
+do not run. That includes a call that takes the result of the node as an argument: it
+does not run on an earlier value. A node processing a series discards the samples before
+the trap along with the rest, so output never depends on where in the series the trap
+occurred. Stateful variables keep what the body wrote before the trap, and the node runs
+again from that state on the next cycle.
 
 ## Compilation target
 

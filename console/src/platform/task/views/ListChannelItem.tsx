@@ -9,7 +9,7 @@
 
 import "@/platform/task/views/ListChannelItem.css";
 
-import type { channel } from "@synnaxlabs/client";
+import type { channel, scale } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -20,8 +20,10 @@ import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
 import { ChannelName } from "@/platform/task/ChannelName";
+import { ChannelSelectButton } from "@/platform/task/ChannelSelectButton";
 import { EnabledCheckbox } from "@/platform/task/EnabledCheckbox";
 import { getChannelNameID } from "@/platform/task/getChannelNameID";
+import type { NamedEntry } from "@/platform/task/nameFields";
 import { Port } from "@/platform/task/port";
 import { TareButton } from "@/platform/task/TareButton";
 import type { Channel } from "@/platform/task/types";
@@ -37,25 +39,26 @@ export const LIST_WRITE_CHANNEL_COLUMNS: List.Column[] = [
   { name: "State", width: "minmax(24rem, 1fr)" },
 ];
 
-interface ItemChannel extends Channel {
-  name?: string;
-  cmdChannelName?: string;
-  stateChannelName?: string;
+interface ItemChannel extends Channel, Omit<NamedEntry, "key"> {
+  raw?: scale.RawReadings;
 }
 
 export interface ListChannelItemProps extends List.ItemProps<string> {
   /** The channel's form path. */
   path: deep.Target<ItemChannel>;
+  /**
+   * The form path of the command channel, for an item of a write task with no state
+   * channels.
+   */
+  cmdPath?: deep.Target<channel.Key>;
   /** The bound channel, or 0 when none exists yet. A write task's command channel. */
   channel: channel.Key;
-  /** The name deploying the task gives a new channel. */
-  defaultName?: string;
   /** A write task's state channel, or 0 when none exists yet. */
   stateChannel?: channel.Key;
-  /** The name deploying the task gives a new state channel. */
-  stateDefaultName?: string;
   /** Deploying the task skips the channel. */
   skipped?: boolean;
+  /** Shows a select beside each name, which picks its channel. */
+  selectable?: boolean;
   /** Shows a tare button for a float read channel. */
   tareable?: boolean;
   /** One {@link List.Cell} for each of the task's own columns. */
@@ -74,6 +77,20 @@ const ChannelCell = ({ children }: PropsWithChildren) => (
   </Flex.Box>
 );
 
+/** A name with the select of its channel at the end of the cell. */
+const NameCell = ({ children }: PropsWithChildren) => (
+  <Flex.Box
+    x
+    grow
+    align="center"
+    justify="between"
+    gap="small"
+    className={CSS.BE("list-channel-item", "name")}
+  >
+    {children}
+  </Flex.Box>
+);
+
 /**
  * A channel of a task's record table: a checkbox, the task's fields, an arrow, then
  * the channel's name and enabled switch. A write channel shows its command and state
@@ -82,11 +99,11 @@ const ChannelCell = ({ children }: PropsWithChildren) => (
  */
 export const ListChannelItem = ({
   path,
+  cmdPath,
   channel,
-  defaultName,
   stateChannel,
-  stateDefaultName,
   skipped,
+  selectable = false,
   tareable = false,
   children,
   className,
@@ -102,14 +119,24 @@ export const ListChannelItem = ({
   if (stateChannel == null)
     channels = (
       <ChannelCell>
-        <ChannelName
-          channel={channel}
-          namePath={item.name}
-          defaultName={defaultName}
-          skipped={skipped}
-          id={getChannelNameID(rest.itemKey)}
-          icon={flow}
-        />
+        <NameCell>
+          <ChannelName
+            channel={channel}
+            path={cmdPath ?? deep.present(item.channel)}
+            namePath={item.name}
+            skipped={skipped}
+            id={getChannelNameID(rest.itemKey)}
+            icon={flow}
+          />
+          {selectable && (
+            <ChannelSelectButton
+              path={cmdPath ?? deep.present(item.channel)}
+              namePath={item.name}
+              rawPath={item.raw}
+              aria-label={cmdPath == null ? "Channel" : "Command channel"}
+            />
+          )}
+        </NameCell>
         <Flex.Box x align="center" gap="tiny">
           {tareable && <TareButton channel={channel} disabled={disabled ?? false} />}
           {enabled}
@@ -120,8 +147,8 @@ export const ListChannelItem = ({
     const cmd = (
       <ChannelName
         channel={channel}
+        path={deep.present(item.cmdChannel)}
         namePath={item.cmdChannelName}
-        defaultName={defaultName}
         skipped={skipped}
         id={getChannelNameID(rest.itemKey, "cmd")}
         icon={flow}
@@ -130,8 +157,8 @@ export const ListChannelItem = ({
     const state = (
       <ChannelName
         channel={stateChannel}
+        path={deep.present(item.stateChannel)}
         namePath={item.stateChannelName}
-        defaultName={stateDefaultName}
         skipped={skipped}
         id={getChannelNameID(rest.itemKey, "state")}
         icon={flow}
@@ -139,9 +166,29 @@ export const ListChannelItem = ({
     );
     channels = (
       <>
-        <ChannelCell>{cmd}</ChannelCell>
         <ChannelCell>
-          {state}
+          <NameCell>
+            {cmd}
+            {selectable && (
+              <ChannelSelectButton
+                path={deep.present(item.cmdChannel)}
+                namePath={item.cmdChannelName}
+                aria-label="Command channel"
+              />
+            )}
+          </NameCell>
+        </ChannelCell>
+        <ChannelCell>
+          <NameCell>
+            {state}
+            {selectable && (
+              <ChannelSelectButton
+                path={deep.present(item.stateChannel)}
+                namePath={item.stateChannelName}
+                aria-label="State channel"
+              />
+            )}
+          </NameCell>
           {enabled}
         </ChannelCell>
       </>

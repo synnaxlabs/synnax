@@ -118,7 +118,7 @@ const Entry = ({
             {items.length}
           </Text.Text>
         </Dialog.Trigger>
-        <Dialog.Dialog>
+        <Dialog.Dialog aria-label="Color picker">
           <Color.Picker
             value={color}
             fallback={holder.color}

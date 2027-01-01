@@ -25,14 +25,17 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	kcluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
@@ -48,6 +51,9 @@ import (
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Read task", func() {
@@ -73,12 +79,14 @@ var _ = Describe("Read task", func() {
 	configure := func(
 		ctx context.Context,
 		cfg kafka.ReadConfig,
+		slots ...task.ChannelSlot,
 	) (driver.Task, task.Task) {
 		GinkgoHelper()
 		if cfg.StartOffset == "" {
 			cfg.StartOffset = kafka.StartOffsetEarliest
 		}
 		t := newTask(ctx, kafka.ReadTaskType, cfg)
+		t.ChannelSlots = slots
 		dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
 		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 		StartRun(dt.Run)
@@ -180,12 +188,11 @@ var _ = Describe("Read task", func() {
 			Topics: oneTopic(newTopic(), stampedRecords(ctx, data)),
 		})
 		start(ctx, dt, t)
-		Eventually(func() ([]distcontrol.State, error) {
-			return controlSvc.Retrieve(ctx, data.Key())
-		}).Should(ConsistOf(HaveField("Subject", And(
-			HaveField("Name", t.Name),
-			HaveField("Source", framer.SubjectReference(t.ResourceID())),
-		))))
+		Eventually(framerSvc.ControlStates).Should(ContainElement(SatisfyAll(
+			HaveField("Resource", data.Key()),
+			HaveField("Subject.Name", t.Name),
+			HaveField("Subject.Source", framer.SubjectReference(t.ResourceID())),
+		)))
 	})
 
 	It("Should write the fields of a text record", func(ctx SpecContext) {
@@ -467,7 +474,7 @@ var _ = Describe("Read task", func() {
 		Expect(stat.Variant).To(Equal(status.VariantWarning))
 		Expect(stat.Message).To(Equal("Skipped 1 of 2 records"))
 		Expect(stat.Description).
-			To(Equal("Record value: field v: no value at /v: validation error " +
+			To(Equal("Record value: field v: no value at /v " +
 				"(topic " + topic + ", partition 0, offset 0)."))
 		Expect(stat.Details.Running).To(BeTrue())
 	})
@@ -607,6 +614,7 @@ var _ = Describe("Read task", func() {
 			task     task.Task
 			topic    string
 			group    string
+			cluster  kcluster.Key
 			data     channel.Channel
 			streamed <-chan framer.StreamerResponse
 		}
@@ -614,17 +622,22 @@ var _ = Describe("Read task", func() {
 			ctx context.Context,
 			partitions int32,
 			records func(context.Context, channel.Channel) []kafka.ReadRecord,
+			slots ...task.ChannelSlot,
 		) reading {
 			GinkgoHelper()
 			r := reading{data: createChannel(ctx, telem.Float64T), topic: uniqueTopic()}
 			Expect(cluster.CreateTopic(r.topic, partitions, nil)).To(Succeed())
 			r.group = "group-" + r.topic
 			dev := createCluster(ctx, clusterProperties())
+			r.cluster = dev.Key
+			for i := range slots {
+				slots[i].Channel = new(r.data.Key())
+			}
 			r.Task, r.task = configure(ctx, kafka.ReadConfig{
 				Device: new(dev.Key),
 				Topics: oneTopic(r.topic, records(ctx, r.data)),
 				Group:  r.group,
-			})
+			}, slots...)
 			r.streamed = openStreamer(ctx, r.data.Key())
 			return r
 		}
@@ -679,6 +692,60 @@ var _ = Describe("Read task", func() {
 			Expect(taskStatus(ctx, r.task).Details.Running).To(BeTrue())
 		})
 
+		It("Should fail only the task when the fill of its gaps panics", func(
+			ctx SpecContext,
+		) {
+			// Only the fill writes this log line, once its commit fails.
+			panicked := make(chan struct{})
+			core, _ := observer.New(zap.WarnLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core, zap.Hooks(func(e zapcore.Entry) error {
+					if e.Message == "failed to commit that a gap closed" {
+						close(panicked)
+						panic("logger broke")
+					}
+					return nil
+				})),
+			}))
+			f = newFactory(kafka.FactoryConfig{
+				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+			})
+			r := open(ctx, 1)
+			openGap(ctx, r)
+			// The fill commits the committed offsets again, so it needs one commit.
+			Eventually(commit(ctx, r.group, r.topic, 0)).
+				WithTimeout(15 * time.Second).
+				Should(haveCommit(3, "synnax1:1-3"))
+			var refused atomic.Bool
+			refused.Store(true)
+			cluster.ControlKey(
+				int16(kmsg.OffsetCommit),
+				func(req kmsg.Request) (kmsg.Response, error, bool) {
+					if !refused.Load() {
+						cluster.DropControl()
+						return nil, nil, false
+					}
+					commit, ok := req.(*kmsg.OffsetCommitRequest)
+					if !ok || commit.Group != r.group {
+						return nil, nil, false
+					}
+					cluster.KeepControl()
+					return nil, errCommit, true
+				},
+			)
+			DeferCleanup(func() { refused.Store(false) })
+			setFull(false)
+			send(ctx, r, 13)
+			Eventually(panicked).WithTimeout(15 * time.Second).Should(BeClosed())
+			refused.Store(false)
+			send(ctx, r, 14)
+			stopTask(ctx, r.Task, r.task)
+			stat := taskStatus(ctx, r.task)
+			Expect(stat.Variant).To(Equal(status.VariantError))
+			Expect(stat.Message).To(Equal("Failed to stop task"))
+			Expect(stat.Description).To(ContainSubstring("task panicked: logger broke"))
+		})
+
 		It("Should scale the records that it streams and the ones it stores later",
 			func(ctx SpecContext) {
 				r := openWith(ctx, 1, scaledRecords)
@@ -696,6 +763,33 @@ var _ = Describe("Read task", func() {
 				sendScaled(13)
 				expectValues(ctx, r, 1250, 1375, 1500, 1625)
 			},
+		)
+
+		DescribeTable("Should write every record in one unit",
+			func(ctx SpecContext, slot task.ChannelSlot) {
+				r := openWith(ctx, 1, stampedRecords, slot)
+				apply := func(act channel.Action) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						_, err := channelSvc.NewWriter(tx).Apply(ctx, r.data.Key(), act)
+						return err
+					})).To(Succeed())
+				}
+				apply(channel.NewLabelUnitAction(channel.LabelUnitPayload{Unit: "bar"}))
+				start(ctx, r.Task, r.task)
+				apply(channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "kPa"}))
+				// The stream keeps the unit that it started with.
+				send(ctx, r, 10)
+				setFull(true)
+				send(ctx, r, 11, 12)
+				setFull(false)
+				send(ctx, r, 13)
+				expectValues(ctx, r, 1000, 1100, 1200, 1300)
+			},
+			Entry("Should keep the unit that the task states",
+				task.ChannelSlot{Unit: "bar"}),
+			Entry("Should keep the unit that the channel had at the start",
+				task.ChannelSlot{UnitKey: new(channel.UnlabeledUnit)}),
 		)
 
 		It("Should store the records after a restart on the full disk", func(
@@ -1062,6 +1156,58 @@ var _ = Describe("Read task", func() {
 				Should(haveCommit(3, "synnax1:1-3"))
 			setFull(false)
 			send(ctx, r, 13)
+			expectValues(ctx, r, 10, 11, 12, 13)
+		})
+
+		It("Should warn while it cannot read the password of the cluster", func(
+			ctx SpecContext,
+		) {
+			r := open(ctx, 1)
+			openGap(ctx, r)
+			password := secret.Secret{Variant: secret.FileSecret{
+				Base:     secret.Base{Name: uuid.New().String()},
+				Filename: "password.txt",
+				Rack:     rackSvc.EmbeddedKey,
+			}}
+			setAuth := func(auth kcluster.Auth) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return kafkaSvc.Clusters.NewWriter(tx).Apply(
+						ctx,
+						r.cluster,
+						kcluster.NewSetAction(kcluster.SetPayload{
+							Path:  []string{"auth"},
+							Value: auth,
+						}),
+					)
+				})).To(Succeed())
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return secretSvc.NewWriter(tx).Create(ctx, &password, nil)
+			})).To(Succeed())
+			setAuth(kcluster.Auth{Variant: kcluster.PlainAuth{
+				Credentials: kcluster.Credentials{
+					Username: "admin",
+					Password: password.Base().Key,
+				},
+			}})
+			setFull(false)
+			// The task fills the gap once it stores a record again.
+			send(ctx, r, 13)
+			current := func() task.Status { return taskStatus(ctx, r.task) }
+			Eventually(current).WithTimeout(15 * time.Second).Should(And(
+				HaveField("Variant", status.VariantWarning),
+				HaveField(
+					"Message", "Failed to save records from the time of the full disk",
+				),
+				HaveField("Description", fmt.Sprintf(
+					"secret %q is a file, so rack %d reads it from its own secrets "+
+						"folder. The task tries again.",
+					password.Base().Name,
+					rackSvc.EmbeddedKey,
+				)),
+			))
+			setAuth(kcluster.Auth{Variant: kcluster.NoneAuth{}})
 			expectValues(ctx, r, 10, 11, 12, 13)
 		})
 
@@ -1496,7 +1642,7 @@ var _ = Describe("Read task", func() {
 					Expect(stat.Message).To(Equal("Skipped 1 of 2 records"))
 					Expect(stat.Description).To(Equal(
 						"Record value: field plain: the payload has 2 bytes and the " +
-							"field needs 3: validation error (topic " + topic +
+							"field needs 3 (topic " + topic +
 							", partition 0, offset 0).",
 					))
 				},
@@ -1861,6 +2007,73 @@ var _ = Describe("Read task", func() {
 		Entry("failed write", failWrite),
 	)
 
+	It("Should report a lost connection while the group has no coordinator",
+		func(ctx SpecContext) {
+			data := createChannel(ctx, telem.Float64T)
+			dev := createCluster(ctx, clusterProperties())
+			topic := newTopic()
+			dt, t := configure(ctx, kafka.ReadConfig{
+				Device: new(dev.Key),
+				Topics: oneTopic(topic, stampedRecords(ctx, data)),
+			})
+			start(ctx, dt, t)
+			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 1.0})
+			expectStored(ctx, data.Key(), 1)
+			fault := cluster.Fault(kfake.Fault{
+				Keys:  []kmsg.Key{kmsg.Heartbeat, kmsg.JoinGroup},
+				Group: "kafka-" + t.Key.String(),
+				Err:   kerr.CoordinatorNotAvailable,
+				Count: -1,
+			})
+			DeferCleanup(fault.Remove)
+			Eventually(func() string { return taskStatus(ctx, t).Message }).
+				WithTimeout(15 * time.Second).
+				Should(Equal("Lost connection to cluster"))
+			stat := taskStatus(ctx, t)
+			Expect(stat.Variant).To(Equal(status.VariantWarning))
+			Expect(stat.Details.Running).To(BeTrue())
+			fault.Remove()
+			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 11e9, "v": 2.0})
+			Expect(floats(expectStored(ctx, data.Key(), 2))).To(Equal([]float64{1, 2}))
+			Eventually(func() string { return taskStatus(ctx, t).Message }).
+				Should(Equal("Started task"))
+		},
+	)
+
+	It("Should stop while the cluster is lost", func(ctx SpecContext) {
+		broker := MustSucceed(newFakeCluster(kfake.NumBrokers(1)))
+		DeferCleanup(broker.Close)
+		data := createChannel(ctx, telem.Float64T)
+		dev := createCluster(ctx, kafka.Properties{Brokers: broker.ListenAddrs()})
+		topic := uniqueTopic()
+		Expect(broker.CreateTopic(topic, 1, nil)).To(Succeed())
+		dt, t := configure(ctx, kafka.ReadConfig{
+			Device: new(dev.Key),
+			Topics: oneTopic(topic, stampedRecords(ctx, data)),
+		})
+		joined := broker.Fault(kfake.Fault{
+			Keys:    []kmsg.Key{kmsg.SyncGroup},
+			Observe: true,
+			Count:   -1,
+		})
+		start(ctx, dt, t)
+		// The client reports a lost cluster only once its group session starts.
+		Eventually(joined.Hits).
+			WithTimeout(15 * time.Second).Should(BeNumerically(">", 0))
+		cutConnections(broker)
+		Eventually(func() string { return taskStatus(ctx, t).Message }).
+			WithTimeout(15 * time.Second).
+			Should(Equal("Lost connection to cluster"))
+		stopped := make(chan error, 1)
+		go func() {
+			stopped <- dt.Exec(
+				ctx, task.Command{Task: t.Key, Type: "stop", Key: "cmd-3"},
+			)
+		}()
+		Eventually(stopped).WithTimeout(15 * time.Second).Should(Receive(BeNil()))
+		Expect(taskStatus(ctx, t).Details.Running).To(BeFalse())
+	})
+
 	It("Should resume consuming without duplicates when the cluster comes back",
 		func(ctx SpecContext) {
 			broker := MustSucceed(newFakeCluster(kfake.NumBrokers(1)))
@@ -1954,7 +2167,7 @@ var _ = Describe("Read task", func() {
 			stat := taskStatus(ctx, t)
 			Expect(stat.Message).To(HavePrefix("Skipped"))
 			Expect(stat.Description).
-				To(HavePrefix("Record value: field v: no value at /v: validation error " +
+				To(HavePrefix("Record value: field v: no value at /v " +
 					"(topic " + topic + ", partition 0, offset "))
 			Expect(stat.Variant).To(Equal(status.VariantWarning))
 			Expect(stat.Details.Running).To(BeTrue())
@@ -1981,7 +2194,7 @@ var _ = Describe("Read task", func() {
 			WithTimeout(15 * time.Second).Should(Equal("Skipped 3 of 3 records"))
 		stat := taskStatus(ctx, t)
 		Expect(stat.Description).
-			To(Equal("Record value: field v: no value at /v: validation error " +
+			To(Equal("Record value: field v: no value at /v " +
 				"(topic " + topic + ", partition 0, offset 2)."))
 		Expect(stat.Details.Data).To(HaveKeyWithValue("stats", SatisfyAll(
 			HaveKeyWithValue("read", BeNumerically("==", 3)),
@@ -2188,8 +2401,8 @@ var _ = Describe("Read task", func() {
 		Expect(producer.ProduceSync(ctx, rec).FirstErr()).To(Succeed())
 		Eventually(func() string { return taskStatus(ctx, t).Description }).
 			WithTimeout(15 * time.Second).
-			Should(Equal("Record value: jsontext: unexpected EOF after offset 1: " +
-				"validation error (topic " + topic + ", partition 0, offset 0)."))
+			Should(Equal("Record value: jsontext: unexpected EOF after offset 1 " +
+				"(topic " + topic + ", partition 0, offset 0)."))
 		produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 1.0})
 		Expect(floats(expectStored(ctx, data.Key(), 1))).To(Equal([]float64{1}))
 	})
@@ -2339,7 +2552,7 @@ var _ = Describe("Read task", func() {
 			Eventually(func() string { return taskStatus(ctx, t).Description }).
 				WithTimeout(15 * time.Second).
 				Should(Equal(
-					"Record value: field v: no value at /vals/01: validation error " +
+					"Record value: field v: no value at /vals/01 " +
 						"(topic " + topic + ", partition 0, offset 0).",
 				))
 		},
@@ -2533,8 +2746,8 @@ var _ = Describe("Read task", func() {
 			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 256})
 			Eventually(func() string { return taskStatus(ctx, t).Description }).
 				WithTimeout(15 * time.Second).
-				Should(Equal("Record value: field v: 256 is out of range for uint8: " +
-					"validation error (topic " + topic + ", partition 0, offset 0)."))
+				Should(Equal("Record value: field v: 256 is out of range for uint8 " +
+					"(topic " + topic + ", partition 0, offset 0)."))
 			stat := taskStatus(ctx, t)
 			Expect(stat.Variant).To(Equal(status.VariantWarning))
 			Expect(stat.Details.Running).To(BeTrue())
@@ -2839,6 +3052,64 @@ var _ = Describe("Read task", func() {
 			),
 		)
 
+		DescribeTable("Should stream the values of all that write one virtual channel",
+			func(ctx SpecContext, records func(
+				ic icd.ICD, m icd.Message, ch channel.Channel,
+			) []kafka.ReadRecord,
+			) {
+				live := channel.Channel{
+					Name:     "live_" + uuid.New().String()[:8],
+					DataType: telem.Float64T,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &live)
+				})).To(Succeed())
+				m := jsonMessage("Reading", nil,
+					jsonField("v", "/v", icd.FloatJSONField{}),
+					jsonField("w", "/w", icd.FloatJSONField{}),
+				)
+				ic := createICD(ctx, m)
+				dev := createCluster(ctx, clusterProperties())
+				topic := newTopic()
+				dt, t := configure(ctx, kafka.ReadConfig{
+					Device: new(dev.Key),
+					Topics: oneTopic(topic, records(ic, m, live)),
+				})
+				streamed := openStreamer(ctx, live.Key())
+				start(ctx, dt, t)
+				Expect(producer.ProduceSync(ctx,
+					&kgo.Record{
+						Topic: topic, Key: []byte("a"), Value: []byte(`{"v":1,"w":2}`),
+					},
+					&kgo.Record{
+						Topic: topic, Key: []byte("b"), Value: []byte(`{"v":3,"w":4}`),
+					},
+				).FirstErr()).To(Succeed())
+				var values []float64
+				Eventually(func(g Gomega) {
+					var res framer.StreamerResponse
+					g.Expect(streamed).To(Receive(&res))
+					for _, s := range res.Frame.Get(live.Key()).Series {
+						values = append(values, floats(s)...)
+					}
+					g.Expect(values).To(ConsistOf(1.0, 2.0, 3.0, 4.0))
+				}).WithTimeout(15 * time.Second).Should(Succeed())
+			},
+			Entry("two record keys", func(
+				ic icd.ICD, m icd.Message, ch channel.Channel,
+			) []kafka.ReadRecord {
+				return []kafka.ReadRecord{
+					record("a", ic, read(m, ch, ch)), record("b", ic, read(m, ch, ch)),
+				}
+			}),
+			Entry("two fields of one record", func(
+				ic icd.ICD, m icd.Message, ch channel.Channel,
+			) []kafka.ReadRecord {
+				return []kafka.ReadRecord{record("", ic, read(m, ch, ch))}
+			}),
+		)
+
 		It("Should reject two records that write one channel", func(ctx SpecContext) {
 			data := createChannel(ctx, telem.Float64T)
 			m := stampedMessage("Reading", nil)
@@ -2859,9 +3130,10 @@ var _ = Describe("Read task", func() {
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(fmt.Sprintf(
 						"topics.0.records.1.messages.0.bindings.0.channel: "+
-							"channel %d is also written by "+
-							"topics.0.records.0.messages.0.bindings.0.channel",
-						data.Key(),
+							`field v of message Reading (topic "t": record key "a") `+
+							`and field v of message Reading (topic "t": record key `+
+							`"b") both use channel %s. Give each its own channel.`,
+						data.Name,
 					))),
 				))
 		})

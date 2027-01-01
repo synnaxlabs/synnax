@@ -32,6 +32,9 @@ var hoverDocs = map[string]string{
 		"never persisted.",
 	"filter": "**filter**\n\nDeclares the filter tree of a struct or union.\n\n" +
 		"```oracle\nWhere filter Range {\n    name\n    labels uuid[]\n}\n```",
+	"const": "**const**\n\nDeclares a list of values that every language shares." +
+		"\n\n```oracle\nUnits const Unit[] = [\n    { symbol = \"psi\", " +
+		"factor = 6894.757293168362 }\n]\n```",
 
 	"uuid":    "**uuid**\n\nUniversally unique identifier (128-bit).",
 	"string":  "**string**\n\nUTF-8 encoded text.",
@@ -69,7 +72,7 @@ var hoverDocs = map[string]string{
 	"@include": "**@include**\n\nRetrieve requests can ask the Core to fill this " +
 		"field.",
 	"@index": "**@index**\n\nIndex configuration for the field.\n\n" +
-		"Expressions: `lookup`, `sorted`, `unique`",
+		"Expressions: `lookup`, `sorted`, `then`, `unique`",
 	"@ref": "**@ref**\n\nThe field holds the keys of other resources.\n\n" +
 		"Expressions: `on_delete cascade|restrict|detach|inline|weak` (required), " +
 		"`kind place|use` (required), `types` (required for resource IDs), " +
@@ -103,6 +106,8 @@ var hoverDocs = map[string]string{
 		"items [if|unless flag]*\n\nOne read holds floor(sample_rate / stream_rate) " +
 		"samples of each item that counts, and of one item when none does. The total " +
 		"must be at most max. An item counts if its bool flag is true, or unless it is.",
+	"lte": "**lte** *field*\n\nA save refuses a number field above the named field. A " +
+		"parse with only one of the two moves the default of the other to fit.",
 	"max_bytes": "**max_bytes** *value*\n\nMaximum UTF-8 byte length of a string.",
 	"multiple_of": "**multiple_of** *value*\n\nAn integer or a telem.TimeSpan must be " +
 		"a whole multiple of this positive step. A telem.TimeSpan step may be a " +
@@ -115,7 +120,10 @@ var hoverDocs = map[string]string{
 		"generated TypeScript type.",
 	"name":   "**name** *\"TypeName\"*\n\nOverride the generated type name.",
 	"lookup": "**lookup**\n\nLookup index for exact-match queries.",
-	"sorted": "**sorted**\n\nSorted index for range queries.",
+	"sorted": "**sorted**\n\nSorted index for range queries. On a struct, list the " +
+		"sub-fields to sort by. On an enum, list the members in order.",
+	"then": "**then** *field*\n\nThe text field that orders records with the same " +
+		"enum member in a sorted index.",
 	"output": "**output** *\"path\"*\n\nOutput path for generated code.",
 	"request_output": "**request_output** *\"path\"*\n\nOutput path for a " +
 		"filter's retrieve request and response.",

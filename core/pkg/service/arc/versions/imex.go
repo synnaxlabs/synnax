@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,6 +19,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 )
@@ -67,6 +68,10 @@ func DecodeImExEnvelope(
 	if err != nil {
 		return Arc{}, err
 	}
+	// A file written before Arc reserved the word struct can use it as a name.
+	if env.Version < v5.Version {
+		a = v5.HoldStructs(a)
+	}
 	b := RewriteText(a).Base()
 	// Importing always materializes a new resource, so any key on the wire is dropped
 	// and the importer mints a fresh one.
@@ -90,8 +95,18 @@ func RewriteText(a Arc) Arc {
 	return v5.HoistArc(a)
 }
 
+// DecodeUnits returns the units that the file env names. A file from an older version
+// names none.
+func DecodeUnits(env imex.Envelope) ([]channel.FileUnit, error) {
+	if env.Version <= legacy.LastVersion {
+		return nil, nil
+	}
+	file, err := env.Decode[v5.FileUnits]()
+	return file.Units, err
+}
+
 // withVariantType replaces the file type in env's body with the Arc type it names, or
-// with automation when it names none.
+// with automation when it names none, and removes the units, which DecodeUnits reads.
 func withVariantType(env imex.Envelope) (imex.Envelope, error) {
 	t, ok := v4.TypeFromFileType(env.Type)
 	if !ok {
@@ -101,6 +116,7 @@ func withVariantType(env imex.Envelope) (imex.Envelope, error) {
 	if err != nil {
 		return imex.Envelope{}, err
 	}
+	delete(body, "units")
 	if body["type"], err = json.Marshal(t); err != nil {
 		return imex.Envelope{}, err
 	}

@@ -2,8 +2,8 @@
   "version": 0,
   "type": "scale",
   "name": "plant_6 (1)",
-  "input_unit": "s",
-  "output_unit": "sep-custom",
+  "raw_unit": "s",
+  "scaled_unit": "sep-custom",
   "curve": {
     "type": "linear",
     "slope": 1000.5,

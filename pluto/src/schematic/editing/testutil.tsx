@@ -36,6 +36,7 @@ import type { telem } from "@/telem/aether";
 import type { TestControl } from "@/telem/control/parts/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { backdrop } from "@/vis/backdrop/aether";
+import { button } from "@/vis/button/aether";
 import { Diagram } from "@/vis/diagram";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
@@ -377,13 +378,8 @@ export const viewOf = (): string =>
 // React Flow zooms ten times as far for the same pinch step on macOS.
 const PINCH = navigator.userAgent.includes("Mac") ? 1 : 10;
 
-/**
- * zoomOut zooms the view out around a point, as a pinch does. The view opens fitted, so
- * a fit after it moves the view.
- * @returns the transform of the view after the zoom.
- */
-export const zoomOut = async (at: xy.XY, deltaY = 100): Promise<string> => {
-  const before = viewOf();
+/** pinchOut sends one step of a pinch that zooms the view out around a point. */
+export const pinchOut = async (at: xy.XY, deltaY = 100): Promise<void> =>
   await act(async () => {
     (document.elementFromPoint(at.x, at.y) ?? document.body).dispatchEvent(
       new WheelEvent("wheel", {
@@ -396,6 +392,15 @@ export const zoomOut = async (at: xy.XY, deltaY = 100): Promise<string> => {
       }),
     );
   });
+
+/**
+ * zoomOut zooms the view out around a point, as a pinch does. The view opens fitted, so
+ * a fit after it moves the view.
+ * @returns the transform of the view after the zoom.
+ */
+export const zoomOut = async (at: xy.XY, deltaY = 100): Promise<string> => {
+  const before = viewOf();
+  await pinchOut(at, deltaY);
   await waitFor(() => expect(viewOf()).not.toEqual(before));
   return viewOf();
 };
@@ -469,6 +474,8 @@ export interface Rendered {
   haul: (items: Haul.Item[], at: xy.XY) => Promise<void>;
   /** Drags the channels from outside the schematic and drops them at a point. */
   drop: (channels: number[], at: xy.XY) => Promise<void>;
+  /** Starts a drag of the items from outside the schematic, with no drop. */
+  lift: (items: Haul.Item[]) => Promise<void>;
   /** Starts a drag of the channels from outside the schematic, with no drop. */
   drag: (channels: number[]) => Promise<void>;
   onSelectionChange: ReturnType<
@@ -550,6 +557,7 @@ export const renderSchematic = async (
       ...stateIndicator.REGISTRY,
       ...stringValue.REGISTRY,
       ...setpoint.REGISTRY,
+      ...button.REGISTRY,
       ...control?.registry,
       ...registry,
     },
@@ -761,6 +769,15 @@ export const renderSchematic = async (
       await frame();
     });
   };
+  const lift = async (items: Haul.Item[]): Promise<void> => {
+    hauled = items;
+    await act(async () => {
+      fireEvent.dragStart(screen.getByLabelText("Channels"), {
+        dataTransfer: new DataTransfer(),
+      });
+      await frame();
+    });
+  };
   return {
     key,
     stored: async () => await client.schematics.retrieve({ key }),
@@ -777,15 +794,9 @@ export const renderSchematic = async (
         channels.map((key) => Channel.createHaulItem(key)),
         at,
       ),
-    drag: async (channels) => {
-      hauled = channels.map((key) => Channel.createHaulItem(key));
-      await act(async () => {
-        fireEvent.dragStart(screen.getByLabelText("Channels"), {
-          dataTransfer: new DataTransfer(),
-        });
-        await frame();
-      });
-    },
+    lift,
+    drag: async (channels) =>
+      await lift(channels.map((key) => Channel.createHaulItem(key))),
     onSelectionChange,
     edit: () => fireEvent.click(screen.getByText("Edit")),
     toggleVisible: () => fireEvent.click(screen.getByText("Hide or show")),

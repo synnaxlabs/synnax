@@ -14,7 +14,7 @@ import { primitive, strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { readsOf } from "@/feature/table/channels";
-import { ContextMenu as TableContextMenu } from "@/feature/table/ContextMenu";
+import { ContextMenu } from "@/feature/table/ContextMenu";
 import { Search } from "@/platform/search";
 
 const ICON = <Icon.Table />;
@@ -23,8 +23,8 @@ const ICON = <Icon.Table />;
 const controlsOf = (config: Table.Cell.Config): channel.Key[] =>
   "commandChannel" in config ? [config.commandChannel] : [];
 
-const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
-  const { rows, columns, project } = Table.use({ key: resourceKey });
+export const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
+  const { rows, columns } = Table.use({ key: resourceKey });
   const configs = rows.flatMap(({ cells }) => cells.map(({ config }) => config));
   const controls = configs.flatMap(controlsOf).filter(primitive.isNonZero);
   const reads = configs.flatMap(readsOf).filter(primitive.isNonZero);
@@ -46,9 +46,6 @@ const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
           label: "Reads",
           value: reads.length > 0 ? <Search.ChannelList keys={reads} /> : null,
         },
-        {
-          value: project != null ? <Search.ProjectName projectKey={project} /> : null,
-        },
       ]}
     />
   );
@@ -59,7 +56,8 @@ const ListItem = Search.createPanelListItem({
   typeName: "Table",
   useRename: Table.useRename,
   Fields,
-  ContextMenu: TableContextMenu,
+  useProject: Table.useProject,
+  ContextMenu,
 });
 
 export const SEARCH_LIST_ITEMS: Search.ListItems = { table: ListItem };

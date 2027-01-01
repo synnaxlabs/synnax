@@ -221,13 +221,18 @@ describe("tour", () => {
     expect(shownStep()).toBe("schematic");
   });
 
-  it("should open a toolbar step when its key is pressed", () => {
-    expect(press({ key: "r" })).toBe(false);
+  it("should open a toolbar step when its keys are pressed", () => {
+    expect(press({ key: "®", code: "KeyR", altKey: true })).toBe(false);
     expect(shownStep()).toBe("range");
   });
 
-  it("should ignore a toolbar key pressed with a modifier", () => {
-    expect(press({ key: "r", altKey: true })).toBe(true);
+  it("should read the letter of the keyboard layout, not its position", () => {
+    expect(press({ key: "a", code: "KeyQ", altKey: true })).toBe(false);
+    expect(shownStep()).toBe("arc");
+  });
+
+  it("should ignore the letter of a toolbar pressed without Alt", () => {
+    expect(press({ key: "r", code: "KeyR" })).toBe(true);
     expect(shownStep()).toBeNull();
   });
 

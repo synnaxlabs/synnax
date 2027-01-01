@@ -161,9 +161,8 @@ func Finish(
 		return err
 	}
 	if password == string(made) {
-		return errors.Mark(
-			errors.New("Choose a password that is not the one that the Core made."),
-			validate.ErrValidation,
+		return validate.Errorf(
+			"Choose a password that is not the one that the Core made.",
 		)
 	}
 	open, err := c.replace(ctx, cfg.Username, string(made), password)
@@ -245,10 +244,7 @@ func Prompt(
 		return "", err
 	}
 	if first != second {
-		return "", errors.Mark(
-			errors.New("The two passwords are not the same. Try again."),
-			validate.ErrValidation,
-		)
+		return "", validate.Errorf("The two passwords are not the same. Try again.")
 	}
 	return ReadPassword(strings.NewReader(first))
 }

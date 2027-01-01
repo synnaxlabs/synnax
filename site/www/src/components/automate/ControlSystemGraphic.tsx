@@ -174,7 +174,7 @@ export function ControlSystemGraphic({
           textAnchor="end"
           fill="var(--pluto-gray-l6)"
           dominantBaseline="middle"
-          style={{ fontFamily: "var(--pluto-code-font-family)", fontSize: 13 }}
+          style={{ fontFamily: "var(--pluto-code-font-family)" }}
         >
           {`Auto ${i}`}
         </text>

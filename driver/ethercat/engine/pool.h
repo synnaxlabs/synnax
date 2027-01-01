@@ -23,7 +23,7 @@
 
 namespace driver::ethercat::engine {
 /// @brief library info for the packet capture dependency required by SOEM.
-const LibraryInfo PCAP_LIBRARY_INFO = {
+inline const LibraryInfo PCAP_LIBRARY_INFO = {
     "Npcap (packet capture for EtherCAT)",
     "https://npcap.com/#download"
 };
@@ -43,7 +43,16 @@ class Pool {
     SlaveConfigs slave_configs;
     x::telem::TimeSpan start_timeout;
     mutable std::mutex mu;
-    std::unordered_map<std::string, std::shared_ptr<Engine>> engines;
+    /// @brief an engine, and whether the pool keeps it when no caller holds it.
+    struct Entry {
+        std::weak_ptr<Engine> engine;
+        /// @brief holds the engine of a listed interface, so its slaves and their
+        /// restart times last between scans.
+        std::shared_ptr<Engine> kept;
+    };
+    std::unordered_map<std::string, Entry> engines;
+
+    [[nodiscard]] bool listed(const std::string &key) const;
 
 public:
     /// @brief constructs a pool with the given manager and optional RT manager. Each
@@ -63,7 +72,9 @@ public:
     /// A pool built without a manager reports the missing packet capture library.
     [[nodiscard]] x::errors::Error check_available() const;
 
-    /// @brief acquires or creates an engine for the specified master key.
+    /// @brief acquires or creates an engine for the specified master key. Callers that
+    /// hold the engine of a key share it. The pool keeps the engine for later callers
+    /// only when enumerate() lists the key.
     std::pair<std::shared_ptr<Engine>, x::errors::Error>
     acquire(const std::string &key);
 

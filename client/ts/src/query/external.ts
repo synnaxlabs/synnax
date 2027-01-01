@@ -17,6 +17,13 @@ export { Deleted } from "@/query/deleted";
 export { type DeriveTrigger, deriveTrigger } from "@/query/derived";
 export { LookupIndex } from "@/query/indexes";
 export { list } from "@/query/list";
+export {
+  type Inline,
+  type Inlines,
+  mapNamed,
+  type NamedRef,
+  type References,
+} from "@/query/named";
 export { isOffline } from "@/query/offline";
 export {
   type Cached,
@@ -48,6 +55,7 @@ export {
   createFetchListener,
   createSetListener,
   type EntryStatus,
+  fetchSurvivors,
   type HydrateMode,
   type IngestOptions,
   type Interceptor,

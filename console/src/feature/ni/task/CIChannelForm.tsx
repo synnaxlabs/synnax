@@ -597,13 +597,18 @@ export const CIChannelForm = ({ type, path, channelsPath }: CIChannelFormProps) 
         />
         <TypeFields type={type} path={path} />
       </Form.Section>
+      <Form.Section title="Channel">
+        <Task.ChannelField
+          path={path.channel}
+          namePath={path.name}
+          rawPath={path.raw}
+        />
+      </Form.Section>
       <InputScaling
         path={path}
         scalePath={path.scale}
         rawPath={path.raw}
         channelsPath={channelsPath}
-        device={device}
-        kind={COUNTER_INPUT}
         unitOf={ciReadingUnits}
         rangeOf={rangeOf}
       />

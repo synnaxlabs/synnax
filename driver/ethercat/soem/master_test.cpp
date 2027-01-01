@@ -438,6 +438,23 @@ TEST_F(SOEMMasterTest, ScanSocketCheckFails) {
     EXPECT_FALSE(this->mock->init_called);
 }
 
+/// @brief it should tell the user that the computer has no such interface, and not ask
+/// for permission to open it.
+TEST_F(SOEMMasterTest, ScanReportsAMissingInterface) {
+    this->mock->has_interface = false;
+    this->mock->check_socket_err = errors::PERMISSION_DENIED;
+    const auto err = this->master->scan().second;
+    ASSERT_OCCURRED_AS(err, errors::MASTER_INIT_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "The computer that runs the Driver has no network interface eth0. Check the "
+        "name, or connect the adapter."
+    );
+    this->mock->check_socket_err = x::errors::NIL;
+    this->mock->init_return = 0;
+    EXPECT_EQ(this->master->scan().second.data(), err.data());
+}
+
 /// @brief it should tell the user how to get raw Ethernet access when the socket fails
 /// to open, and close the socket.
 TEST_F(SOEMMasterTest, ScanInitFails) {
@@ -906,7 +923,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryFallsBackToTheSIIWhenTheSyncManagerCountFails
 
 /// @brief it should report why a CoE slave failed to give its sync manager count when
 /// its SII lists no PDOs either.
-TEST_F(SOEMMasterTest, CoEDiscoveryReportsAFailedReadWithoutSIIPDOs) {
+TEST_F(SOEMMasterTest, CoEDiscoveryReportsAFailedReadWhenTheSIIHasNoPDOs) {
     this->add_coe_slave();
     this->mock->slave_infos[0].sdo_read_aborts = {{{0x1C00, 0}, 0x06010000}};
 
@@ -922,7 +939,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryReportsAFailedReadWithoutSIIPDOs) {
 
 /// @brief it should read the PDOs in the SII of a CoE slave whose failed reads leave no
 /// CoE PDOs, as SOEM maps the slave from its SII.
-TEST_F(SOEMMasterTest, CoEDiscoveryFallsBackToTheSIIWhenItReadsNoCoEPDO) {
+TEST_F(SOEMMasterTest, CoEDiscoveryFallsBackToTheSIIWhenItReadsNoPDO) {
     this->add_coe_slave();
     this->mock->slave_infos[0].sdo_objects = {
         {{0x1C00, 0}, 4},
@@ -947,7 +964,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryFallsBackToTheSIIWhenItReadsNoCoEPDO) {
 
 /// @brief it should keep the CoE PDOs it reads around a failed read, without the PDOs
 /// in the SII, as SOEM does.
-TEST_F(SOEMMasterTest, CoEDiscoveryKeepsTheCoEPDOsAroundAFailedRead) {
+TEST_F(SOEMMasterTest, CoEDiscoveryKeepsThePDOsAroundAFailedRead) {
     this->add_coe_slave();
     this->mock->slave_infos[0].sdo_objects = {
         {{0x1C00, 0}, 4},
@@ -1002,7 +1019,7 @@ TEST_F(SOEMMasterTest, CoEDiscoveryRejectsAFixedSyncManagerNextToAnAssignedOne) 
     EXPECT_EQ(
         slaves[0].status.pdo_discovery_error,
         "SOEM cannot map this module because sync manager 2 has fixed PDOs and the "
-        "other sync managers have assigned PDOs. Use IgH for this module"
+        "other sync managers have assigned PDOs. Use IgH for this module."
     );
     EXPECT_TRUE(this->mock->eeprom_held.empty());
 }
@@ -2533,7 +2550,7 @@ TEST_F(SOEMMasterTest, ReceiveKeepsAFailedSendBehindTheFrameInFlight) {
 /// @brief it should say that a USB adapter can hold frames back when no frame comes
 /// back, but only while a frame came back less than a second before, even when the
 /// sends fail.
-TEST_F(SOEMMasterTest, ReceiveBlamesAUSBAdapterOnlyWhileFramesComeBack) {
+TEST_F(SOEMMasterTest, ReceiveBlamesTheUSBAdapterOnlyWhileFramesComeBack) {
     this->mock->usb_interfaces.insert("eth0");
     this->mock->adapter_names["eth0"] = "Ethernet 2";
     this->initialize_with_slave();
@@ -2553,7 +2570,7 @@ TEST_F(SOEMMasterTest, ReceiveBlamesAUSBAdapterOnlyWhileFramesComeBack) {
         late.data(),
         "process data receive failed. Ethernet 2 is a USB adapter, which can hold "
         "frames back. Use a PCIe or onboard Ethernet adapter, or lower the rate of the "
-        "fastest task on the network"
+        "fastest task on the network."
     );
     this->skip(x::telem::MILLISECOND);
     this->mock->send_return = 0;

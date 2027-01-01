@@ -85,6 +85,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         internal: filter.BoolInput = ...,
         and_: list[WhereInput] = ...,
@@ -100,6 +101,7 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: str,
         internal: filter.BoolInput = ...,
         and_: list[WhereInput] = ...,
@@ -115,6 +117,23 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        name: filter.StringInput = ...,
+        internal: filter.BoolInput = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        one: bool = ...,
+    ) -> Role: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         name: filter.StringInput = ...,
         internal: filter.BoolInput = ...,
         and_: list[WhereInput] = ...,
@@ -131,6 +150,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         internal: filter.BoolInput = ...,
         and_: list[WhereInput] = ...,
@@ -163,9 +183,10 @@ class Client:
 
         Each filter field takes a value, a list of values, or an operator, and a role
         must match every field. A plain ``key``, by position or by keyword, or a plain
-        ``name`` returns one role.
+        ``handle`` or ``name`` returns one role.
 
         :param key: Keeps roles with this key.
+        :param handle: Keeps roles with this handle.
         :param name: Keeps roles with this name.
         :param internal: Keeps roles with this internal flag.
         :param and_: Keeps roles that match every filter in the list.
@@ -179,8 +200,9 @@ class Client:
         :param after: Retrieves the roles past this position in the order: the key of
             the last role of the page before, and its value of the order field.
         :param one: Returns one role for any filter.
-        :returns: One role for a plain ``key`` or ``name`` or when ``one`` is set,
-            otherwise a list of roles. The list leaves out keys that do not exist.
+        :returns: One role for a plain ``key``, ``handle``, or ``name`` or when ``one``
+            is set, otherwise a list of roles. The list leaves out keys that do not
+            exist.
         :raises NotFoundError: If one role is wanted and none matches.
         :raises MultipleFoundError: If one role is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one role is wanted

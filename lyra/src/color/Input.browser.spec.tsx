@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { assert, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 
@@ -107,5 +108,28 @@ describe("Input", () => {
     assert(hex instanceof HTMLInputElement);
     expect(hex.value).toHaveLength(8);
     expect(hex.scrollWidth).toBeLessThanOrEqual(hex.clientWidth);
+  });
+
+  it("should take no change from the text or the swatch while disabled", async () => {
+    const c = await renderThemed(
+      <>
+        <Color.Input aria-label="Off" fallback={RED} onChange={() => {}} disabled />
+        <Color.Input aria-label="On" fallback={RED} onChange={() => {}} />
+      </>,
+    );
+    expect(page.getByRole("textbox", { name: "Off" }).element()).toHaveProperty(
+      "disabled",
+      true,
+    );
+    const swatches = c.container.querySelectorAll<HTMLElement>(
+      `button.${CSS.B("color-swatch")}`,
+    );
+    const off = mustAt(swatches, 0);
+    const on = mustAt(swatches, 1);
+    const pickers = () => page.getByLabelText("Hex").elements();
+    off.click();
+    await expect.poll(pickers).toHaveLength(0);
+    on.click();
+    await expect.poll(pickers).toHaveLength(1);
   });
 });

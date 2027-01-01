@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,6 +39,8 @@ export interface FrameProps {
    * Chosen by position when unset.
    */
   location?: position.LocationPreference;
+  /** The places to open at, in order. A later one wins only where it fits better. */
+  prefer?: position.LocationPreference[];
   id?: string;
   className?: string;
   /** Called when the anchor leaves the document or collapses to zero area. */
@@ -56,11 +58,12 @@ const OFFSET = 6;
 
 /**
  * The positioned tooltip box in the top layer, following its anchor and content through
- * resizes.
+ * resizes and scrolls.
  */
 export const Frame = ({
   anchor,
   location: locationProp,
+  prefer: preferProp = PREFERENCES,
   id,
   className,
   onAnchorLost,
@@ -70,6 +73,7 @@ export const Frame = ({
   const ref = useRef<HTMLDivElement | null>(null);
   const prevPlacementRef = useRef<position.Preference | null>(null);
   const locationRef = useSyncedRef(locationProp);
+  const preferRef = useSyncedRef(preferProp);
   const onAnchorLostRef = useSyncedRef(onAnchorLost);
   const reposition = (): void => {
     const el = ref.current;
@@ -77,9 +81,9 @@ export const Frame = ({
     const target = box.construct(anchor);
     if (!anchor.isConnected || box.areaIsZero(target))
       return onAnchorLostRef.current?.();
-    let prefer = PREFERENCES;
+    let prefer = preferRef.current;
     if (prevPlacementRef.current != null)
-      prefer = [prevPlacementRef.current, ...PREFERENCES];
+      prefer = [prevPlacementRef.current, ...prefer];
     const { adjustedDialog, ...placement } = position.position({
       target,
       // offset* ignores the entrance animation's scale, unlike getBoundingClientRect.
@@ -98,10 +102,15 @@ export const Frame = ({
   };
   usePopover(ref, true, portalTarget);
   useLayoutEffect(reposition);
-  const observeAnchor = useResize(reposition);
+  const observeAnchor = useResize(reposition, { deferred: true });
   useEffect(() => observeAnchor(anchor), [anchor, observeAnchor]);
-  const resizeRef = useResize(reposition);
+  const resizeRef = useResize(reposition, { deferred: true });
   useWindowResize(reposition);
+  useEffect(() => {
+    const handleScroll = (): void => reposition();
+    window.addEventListener("scroll", handleScroll, { capture: true, passive: true });
+    return () => window.removeEventListener("scroll", handleScroll, { capture: true });
+  }, [reposition]);
   const combinedRef = useCombinedRefs(ref, resizeRef);
   return createPortal(
     <div

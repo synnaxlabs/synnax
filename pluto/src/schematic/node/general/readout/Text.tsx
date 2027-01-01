@@ -27,19 +27,11 @@ import { StringValue } from "@/vis/stringValue";
 export const Text = ({ position, ...rest }: KindProps): ReactElement => {
   const {
     nodeKey,
-    config: {
-      channel,
-      stalenessTimeout,
-      level,
-      textColor,
-      strokeColor,
-      fillColor,
-      inlineSize,
-    },
+    look,
+    config: { channel, stalenessTimeout, strokeColor, fillColor, inlineSize },
   } = rest;
-  const resolve = Color.useResolve();
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
   const t = Theming.use();
-  const fill = resolve(fillColor);
   const faded = Lens.useFaded(nodeKey);
   const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
   const { stale, received } = StringValue.use({
@@ -48,8 +40,7 @@ export const Text = ({ position, ...rest }: KindProps): ReactElement => {
     box,
     justify: "center",
     telem: telem.streamChannelStringValue({ channel }),
-    level,
-    color: resolve(textColor) ?? theme.textOn(t, t.colors.gray.l11, fill),
+    look: { ...look, color: look.color ?? theme.textOn(t, t.colors.gray.l11, fill) },
     fill,
     stalenessTimeout,
     placeholder: Readout.PLACEHOLDER,
@@ -62,8 +53,9 @@ export const Text = ({ position, ...rest }: KindProps): ReactElement => {
     <Frame
       {...rest}
       stale={stale}
+      missing={!received}
       width={inlineSize ?? Primitive.DEFAULT_WIDTH}
-      strokeColor={resolve(strokeColor)}
+      strokeColor={stroke}
       fillColor={fill}
       contentRef={ref}
     />
