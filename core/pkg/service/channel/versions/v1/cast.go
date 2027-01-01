@@ -97,9 +97,8 @@ const sharedNote = "The result of the cast was the same series as its operand, s
 // number of the rate. Each Result has the casts to warn about in Casts: the ones that
 // dropped a unit, the ones whose new text makes a copy of a series that the text
 // writes, and the ones that it cannot replace, which it keeps. Before that, it writes a
-// cast around each operator that gave no unit in a v0.62 Core and can give one now,
-// such
-// as `f64(volts * amps)`. It runs after the dash pass.
+// cast around each operator that gave no unit in a v0.62 Core and can give one now, as
+// in `f64(volts * amps)`. It runs after the dash pass.
 type Casts struct {
 	// Renames binds each name of the text to one channel.
 	Renames *Renames

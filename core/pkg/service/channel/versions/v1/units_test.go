@@ -191,6 +191,9 @@ var _ = Describe("Units in Casts", func() {
 		Entry("no unit", "y := x * 2 / 3 ^ 2 // a * b\n    y *= 2\n    return y"),
 		Entry("a ratio", "return 3h / 2h"),
 		Entry("a ratio that converts", "return p / 2bar * 100"),
+		// A v0.62 Core gave 60, a wrong number that the upgrade does not keep.
+		Entry("a ratio of literals that a variable with a unit takes",
+			"ratio := 3h / 2h\n    late i64 min := ratio\n    return f64(late)"),
 		Entry("a factor", "q f64 psi := p * 2 / 3\n    return f64(q)"),
 		Entry("a cast with no unit", "return f64((p * 2s))"),
 		Entry("a series ratio", "t series f64 := s / 1psi * 2\n    return t[0]"),
