@@ -67,7 +67,6 @@ const (
 	Type_TYPE_NI_CHASSIS       Type = 29
 	Type_TYPE_NI_DEVICE        Type = 30
 	Type_TYPE_OPCUA_SERVER     Type = 31
-	Type_TYPE_ARC_DIRECTORY    Type = 32
 	Type_TYPE_SECRET           Type = 33
 	Type_TYPE_CERTIFICATE      Type = 34
 	Type_TYPE_COLOR            Type = 35
@@ -88,7 +87,9 @@ const (
 	Type_TYPE_COMMIT           Type = 50
 	Type_TYPE_SCALE            Type = 51
 	Type_TYPE_GIT_REMOTE       Type = 52
-	Type_TYPE_CLEANUP_RULE     Type = 53
+	Type_TYPE_RETENTION_RULE   Type = 53
+	Type_TYPE_TEXT_STYLE       Type = 54
+	Type_TYPE_ARC_FOLDER       Type = 55
 )
 
 // Enum value maps for Type.
@@ -125,7 +126,6 @@ var (
 		29: "TYPE_NI_CHASSIS",
 		30: "TYPE_NI_DEVICE",
 		31: "TYPE_OPCUA_SERVER",
-		32: "TYPE_ARC_DIRECTORY",
 		33: "TYPE_SECRET",
 		34: "TYPE_CERTIFICATE",
 		35: "TYPE_COLOR",
@@ -146,7 +146,9 @@ var (
 		50: "TYPE_COMMIT",
 		51: "TYPE_SCALE",
 		52: "TYPE_GIT_REMOTE",
-		53: "TYPE_CLEANUP_RULE",
+		53: "TYPE_RETENTION_RULE",
+		54: "TYPE_TEXT_STYLE",
+		55: "TYPE_ARC_FOLDER",
 	}
 	Type_value = map[string]int32{
 		"TYPE_ARC":              0,
@@ -180,7 +182,6 @@ var (
 		"TYPE_NI_CHASSIS":       29,
 		"TYPE_NI_DEVICE":        30,
 		"TYPE_OPCUA_SERVER":     31,
-		"TYPE_ARC_DIRECTORY":    32,
 		"TYPE_SECRET":           33,
 		"TYPE_CERTIFICATE":      34,
 		"TYPE_COLOR":            35,
@@ -201,7 +202,9 @@ var (
 		"TYPE_COMMIT":           50,
 		"TYPE_SCALE":            51,
 		"TYPE_GIT_REMOTE":       52,
-		"TYPE_CLEANUP_RULE":     53,
+		"TYPE_RETENTION_RULE":   53,
+		"TYPE_TEXT_STYLE":       54,
+		"TYPE_ARC_FOLDER":       55,
 	}
 )
 
@@ -302,7 +305,7 @@ const file_core_pkg_service_resource_pb_resource_proto_rawDesc = "" +
 	"+core/pkg/service/resource/pb/resource.proto\x12\x13service.resource.pb\"E\n" +
 	"\x02ID\x12-\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x19.service.resource.pb.TypeR\x04type\x12\x10\n" +
-	"\x03key\x18\x02 \x01(\tR\x03key*\x95\b\n" +
+	"\x03key\x18\x02 \x01(\tR\x03key*\xaf\b\n" +
 	"\x04Type\x12\f\n" +
 	"\bTYPE_ARC\x10\x00\x12\x10\n" +
 	"\fTYPE_BUILTIN\x10\x01\x12\x10\n" +
@@ -340,8 +343,7 @@ const file_core_pkg_service_resource_pb_resource_proto_rawDesc = "" +
 	"\x12TYPE_MODBUS_SERVER\x10\x1c\x12\x13\n" +
 	"\x0fTYPE_NI_CHASSIS\x10\x1d\x12\x12\n" +
 	"\x0eTYPE_NI_DEVICE\x10\x1e\x12\x15\n" +
-	"\x11TYPE_OPCUA_SERVER\x10\x1f\x12\x16\n" +
-	"\x12TYPE_ARC_DIRECTORY\x10 \x12\x0f\n" +
+	"\x11TYPE_OPCUA_SERVER\x10\x1f\x12\x0f\n" +
 	"\vTYPE_SECRET\x10!\x12\x14\n" +
 	"\x10TYPE_CERTIFICATE\x10\"\x12\x0e\n" +
 	"\n" +
@@ -364,8 +366,10 @@ const file_core_pkg_service_resource_pb_resource_proto_rawDesc = "" +
 	"\vTYPE_COMMIT\x102\x12\x0e\n" +
 	"\n" +
 	"TYPE_SCALE\x103\x12\x13\n" +
-	"\x0fTYPE_GIT_REMOTE\x104\x12\x15\n" +
-	"\x11TYPE_CLEANUP_RULE\x105\"\x04\b\x0f\x10\x0fB\xcc\x01\n" +
+	"\x0fTYPE_GIT_REMOTE\x104\x12\x17\n" +
+	"\x13TYPE_RETENTION_RULE\x105\x12\x13\n" +
+	"\x0fTYPE_TEXT_STYLE\x106\x12\x13\n" +
+	"\x0fTYPE_ARC_FOLDER\x107\"\x04\b\x0f\x10\x0f\"\x04\b \x10 B\xcc\x01\n" +
 	"\x17com.service.resource.pbB\rResourceProtoP\x01Z4github.com/synnaxlabs/synnax/pkg/service/resource/pb\xa2\x02\x03SRP\xaa\x02\x13Service.Resource.Pb\xca\x02\x13Service\\Resource\\Pb\xe2\x02\x1fService\\Resource\\Pb\\GPBMetadata\xea\x02\x15Service::Resource::Pbb\x06proto3"
 
 var (

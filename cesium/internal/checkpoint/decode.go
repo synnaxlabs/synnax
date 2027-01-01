@@ -409,6 +409,15 @@ func (t *keyTable) channel(key uint32) (int, bool) {
 	return slices.BinarySearch(t.keys, key)
 }
 
+// next returns the index of the channel of segment record i, given j, that of the
+// record before it, or 0 for the first record.
+func (t *keyTable) next(j int, i uint64) int {
+	if j+1 < len(t.keys) && i == uint64(t.firsts[j+1]) {
+		j++
+	}
+	return j
+}
+
 // startsKey reports whether segment record i is the first one of its key.
 func (t *keyTable) startsKey(i uint64) bool {
 	_, ok := slices.BinarySearch(t.firsts, uint32(i))
@@ -523,9 +532,9 @@ func (f *format) decodePointers(
 // parseChannel returns the channel of the channel record r of key, without its
 // segments, and with the part range, the parted size, and the last stamp in parts that
 // a head record holds. hasSegs reports whether the key has segment records. It returns
-// an error when a head record names tombstones or parts that the head lacks, or holds
-// a parted size or a last stamp in parts but names no part, or when the key has
-// neither segment records nor parts.
+// an error when a head record names parts that the head lacks, or holds a parted size
+// or a last stamp in parts but names no part, or when the key has neither segment
+// records nor parts.
 func (f *format) parseChannel(
 	key uint32,
 	r []byte,
@@ -592,12 +601,10 @@ func (f *format) decodeSegment(r []byte) (state.Segment, uint64, error) {
 		Checked:  r[27]&flagChecked != 0,
 		File:     binary.LittleEndian.Uint16(r[28:]),
 		Kept:     r[27]&flagKept != 0,
+		Unit:     binary.LittleEndian.Uint16(r[30:]),
 	}
-	if r[27]&^(flagSealed|flagChecked|flagKept) != 0 || !allZero(r[30:32]) {
-		return state.Segment{}, 0, f.corrupt(
-			"segment %d has unknown flags or a set reserved byte",
-			seg.ID,
-		)
+	if r[27]&^(flagSealed|flagChecked|flagKept) != 0 {
+		return state.Segment{}, 0, f.corrupt("segment %d has unknown flags", seg.ID)
 	}
 	return seg, uint64(binary.LittleEndian.Uint32(r[20:])), nil
 }

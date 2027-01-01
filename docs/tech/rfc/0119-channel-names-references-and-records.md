@@ -41,7 +41,9 @@ half of a delete.
 ## 2 Vocabulary
 
 - **Folder**: A group whose scope is `channel`. Folders are the namespaces.
-- **Name**: The local name of a channel or folder. It never holds `.`.
+- **Name**: The local name of a channel or folder. It never holds `.`. _(Amended by RFC
+  0135 §4.2: the text that a path holds is the handle. The name is free text for people,
+  and it can repeat.)_
 - **Path**: Folder names from the top down, then the name, joined by `.`. Computed.
 - **Link**: A stored key that Gorp tracks. A weak link survives its target's delete.
 - **Plan**: Every record that an action touches, the choices for each, and the default.
@@ -72,7 +74,8 @@ Channel v1 shipped in `core/v0.61.0` and is still the version of `core/v0.62.0`.
 mints the next version with the same lines if one does. Phase 17 added a `rewires` list
 to v2 and to the tombstone, and Phase 43 takes it out of both, in place while no stable
 release holds v2 (§6.14). RFC 0120 Phase 50 builds v3, after index channels stop being
-channels.
+channels. _(Amended by RFC 0135 §4.2: `name` becomes `handle`, and `description` becomes
+`name`. The stored bytes keep their order and types.)_
 
 | Field         | Bytes         | v1  | v2, Phase 1 | v2, Phase 3 | v2, Phase 10 | v3  |
 | ------------- | ------------- | --- | ----------- | ----------- | ------------ | --- |
@@ -187,7 +190,9 @@ Channel struct {
   scripts are out of scope. `PT-FU-01` and `Stand A` are legal. Group's folder writer
   checks the rule on each create, rename, and move of a folder of scope `channel`,
   through a check per scope that `layer.go` injects, so `group` imports nothing of
-  `channel`. Other folder types take no rule, as on `main`.
+  `channel`. Other folder types take no rule, as on `main`. _(Amended by RFC 0135 §4.2:
+  the characters of a handle replace this rule for channels and channel folders. A
+  handle is ASCII, so NFC applies only to the name.)_
 - **One form**: The Core stores a name in NFC: it normalizes a name on write and a
   lookup string on read (`x/go/go.mod:26`). Two names are the same when their bytes are.
 - **One rule for every Core**: Channel folder names take the rule from Phase 6, and
@@ -220,7 +225,8 @@ Channel struct {
   name), and one on the group table with (parent, name) for groups of that scope. One
   structure then refuses two channels, two folders, and a channel and a folder with one
   name in one parent, on every create, rename, and move. Today's move runs no name check
-  (`writer.go:96-119`). The group service gains no code.
+  (`writer.go:96-119`). The group service gains no code. _(Amended by RFC 0135 §4.2: the
+  value holds the handle.)_
 - **Before the flip**: Phase 9 registers the sibling space, and Phase 4 a hand-written
   unique index on the channel name alone, so names stay unique across the Core. Phase 31
   deletes that index. `RetrieveIfNameExists` (`writer.go:66`) with a folder matches
@@ -277,7 +283,8 @@ Channel struct {
   stand_a.pt_01?" It lists only channels that the caller can retrieve.
 - **Search**: The explorer's search filter, `names` (`MatchNames`,
   `core/pkg/service/channel/retrieve.gen.go:188`), matches the local name in any folder.
-  It returns every match and never acts.
+  It returns every match and never acts. _(Amended by RFC 0135 §4.2: search matches the
+  handle and the name. A lookup matches a path of handles only.)_
 - **Number rule**: A number is a key, and a string is a path. No string falls back to a
   key: a channel named `2024` would change what a call returns. The rule covers lookups
   only. A stored value that the schema types as a channel key still parses from text: a
@@ -578,7 +585,8 @@ type mints a version for the switch (`core/pkg/service/imex/imex.go:39-42`). Imp
 resolves each path once and fails, with every path that matches nothing, unless the file
 makes that channel. Arc and calculation text looks its paths up on the new Core at each
 compile, as on any Core. An import is an action with a plan, which names the path of
-each raw key. Tombstones never leave the Core.
+each raw key. Tombstones never leave the Core. _(Amended by RFC 0135 §4.2: an exact path
+is a path of handles.)_
 
 ### 4.7 Package boundaries
 
@@ -670,7 +678,10 @@ change:
   sibling channel, the name that a pass rewrote takes a suffix, and the folder does when
   both or neither were rewritten. A folder that the Core makes by name (`Metrics`) never
   takes the suffix; the clashing item does. Duplicates in different folders stay. Each
-  rename writes a warning status (`core/pkg/service/migrate.go:62`).
+  rename writes a warning status (`core/pkg/service/migrate.go:62`). _(Amended by RFC
+  0135 §4.2: one migration gives each channel and folder a handle, in place of the
+  renames of this pass. A name that does not fit the rule of a handle stays as the
+  name.)_
 - **Phase 7: Text.** The name pass writes each change under a staging prefix in its own
   transaction. One text pass, `channelv1.Rewriter` in
   `core/pkg/service/channel/versions/v1`, rewrites Arc text and the expressions of
@@ -731,9 +742,9 @@ the Core had name validation off.
 
 ### 4.10 Amendments to prior RFCs
 
-- **RFC 0082 §3.1, §5.6, §6**: Directory and module names stay Arc identifiers. Arcs
-  follow channel and folder renames through the plan of each rename (§4.11). Module
-  renames still break importers.
+- **RFC 0082 §3.1, §5.6, §6**: Folder and module names stay Arc identifiers. Arcs follow
+  channel and folder renames through the plan of each rename (§4.11). Module renames
+  still break importers.
 - **RFC 0039 §6.3, RFC 0052 §6.4 and §7**: Files name channels by path (§4.6).
   Tombstones never leave the Core.
 - **RFC 0100 §4.0, §4.1, §8**: `weak` and `direction` join the declaration. Schematic

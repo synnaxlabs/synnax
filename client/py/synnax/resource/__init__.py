@@ -9,6 +9,6 @@
 
 from synnax.resource.client import Client, Resource
 from synnax.resource.payload import ID, CrudeID
-from synnax.resource.types_gen import Type
+from synnax.resource.types_gen import Name, Type
 
-__all__ = ["ID", "Client", "CrudeID", "Resource", "Type"]
+__all__ = ["ID", "Client", "CrudeID", "Name", "Resource", "Type"]

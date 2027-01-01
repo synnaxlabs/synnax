@@ -9,13 +9,19 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <format>
+#include <functional>
 #include <future>
 #include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 
 #include "gtest/gtest.h"
 
@@ -39,6 +45,23 @@ std::shared_ptr<task::MockContext> create_context() {
         nullptr,
         ::driver::outbox::testutil::open({})
     );
+}
+
+/// @brief asserts that fn comes to return expected within 5 s, which outlasts the
+/// status window that a warning opens.
+#define ASSERT_SOON_EQ(fn, expected)                                                   \
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(                                               \
+        fn,                                                                            \
+        expected,                                                                      \
+        std::chrono::seconds(5),                                                       \
+        std::chrono::milliseconds(10)                                                  \
+    )
+
+/// @returns true when ctx holds a status with message.
+bool has_message(task::MockContext &ctx, const std::string &message) {
+    return std::ranges::any_of(ctx.snapshot(), [&](const auto &s) {
+        return s.message == message;
+    });
 }
 
 /// @brief returns a uint8 state channel with key 3.
@@ -106,6 +129,60 @@ public:
     }
 };
 
+namespace {
+/// @returns a sink at 10 Hz with one uint8 command channel 1 whose state goes to the
+/// channel of state_channel. It records its writes in writes.
+std::unique_ptr<MockSink> state_sink(
+    const std::shared_ptr<x::sync::List<x::telem::Frame>> &writes =
+        std::make_shared<x::sync::List<x::telem::Frame>>()
+) {
+    return std::make_unique<MockSink>(
+        x::telem::HERTZ * 10,
+        std::vector<Sink::Output>{{1, state_channel(), x::telem::UINT8_T, "cmd"}},
+        false,
+        writes
+    );
+}
+
+/// @returns a sink at 10 Hz with a uint8 valve command on channel 1, whose state goes
+/// to the channel of state_channel, and a float64 setpoint command on channel 4 with no
+/// state. It records its writes in writes.
+std::unique_ptr<MockSink>
+valve_and_setpoint_sink(const std::shared_ptr<x::sync::List<x::telem::Frame>> &writes) {
+    return std::make_unique<MockSink>(
+        x::telem::HERTZ * 10,
+        std::vector<Sink::Output>{
+            {1, state_channel(), x::telem::UINT8_T, "valve_cmd"},
+            {4, std::nullopt, x::telem::FLOAT64_T, "setpoint_cmd"},
+        },
+        false,
+        writes
+    );
+}
+}
+
+/// @brief it should read each command in the unit of its channel, and name the unit of
+/// each state channel that has one.
+TEST(TestCommonWriteTask, SinkNamesTheUnitsOfItsChannels) {
+    auto state = state_channel();
+    state.unit_key = 2;
+    state.unit = "bar";
+    const synnax::channel::Unit psi{.key = 1, .text = "psi"};
+    const MockSink sink(
+        x::telem::HERTZ * 10,
+        std::vector<Sink::Output>{
+            {1, state, x::telem::FLOAT64_T, "setpoint_cmd", psi},
+            {4, std::nullopt, x::telem::UINT8_T, "valve_cmd"},
+        },
+        false
+    );
+    EXPECT_EQ(sink.streamer_config().units, (synnax::framer::Units{{1, psi}, {4, {}}}));
+    EXPECT_EQ(
+        sink.writer_config().units,
+        (synnax::framer::Units{{state.key, {.key = 2, .text = "bar"}}})
+    );
+}
+
 /// @brief a sink that skips each command of 0 and reports a warning for it. A command
 /// of 2 also warns, but fails with a temporary error.
 class SkippingSink final : public Sink {
@@ -166,18 +243,8 @@ public:
 /// @brief set_state should use the last sample from a multi-sample series.
 TEST(TestCommonWriteTask, testSetStateUsesLastSample) {
     x::breaker::Breaker cancel;
-    const auto state = state_channel();
-
     auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
-    auto errors = std::make_shared<std::vector<x::errors::Error>>();
-
-    auto sink = std::make_unique<MockSink>(
-        x::telem::HERTZ * 10,
-        std::vector<Sink::Output>{{1, state, x::telem::UINT8_T, "cmd"}},
-        false,
-        writes,
-        errors
-    );
+    auto sink = state_sink(writes);
 
     x::telem::Frame fr(1);
     fr.emplace(1, x::telem::Series(std::vector<uint8_t>{10, 20, 30}));
@@ -421,18 +488,8 @@ TEST(TestCommonWriteTask, testBasicOperation) {
         std::vector<synnax::channel::Key>{1},
         cmd_reads
     );
-    const auto state = state_channel();
-
     auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
-    auto errors = std::make_shared<std::vector<x::errors::Error>>();
-
-    auto sink = std::make_unique<MockSink>(
-        x::telem::HERTZ * 10,
-        std::vector<Sink::Output>{{1, state, x::telem::UINT8_T, "cmd"}},
-        false,
-        writes,
-        errors
-    );
+    auto sink = state_sink(writes);
 
     const synnax::task::Task task{.key = x::uuid::create()};
 
@@ -522,16 +579,7 @@ TEST(TestCommonWriteTask, testStartWhileRunningAcks) {
         std::vector<synnax::channel::Key>{1},
         cmd_reads
     );
-    const auto state = state_channel();
-    auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
-    auto errors = std::make_shared<std::vector<x::errors::Error>>();
-    auto sink = std::make_unique<MockSink>(
-        x::telem::HERTZ * 10,
-        std::vector<Sink::Output>{{1, state, x::telem::UINT8_T, "cmd"}},
-        false,
-        writes,
-        errors
-    );
+    auto sink = state_sink();
     const synnax::task::Task task{.key = x::uuid::create()};
     auto ctx = create_context();
     WriteTask write_task(
@@ -634,25 +682,10 @@ TEST(TestCommonWriteTask, MissedCommandsWarningHolds) {
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
     x::defer::defer stop([&] { write_task->stop("", false); });
     // The start answer comes after the streamer opens, so a miss must follow it.
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] {
-            const auto statuses = ctx->snapshot();
-            return std::ranges::any_of(statuses, [](const auto &st) {
-                return st.message == "Started task";
-            });
-        },
-        true,
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
+    ASSERT_SOON_EQ([&] { return has_message(*ctx, "Started task"); }, true);
     streamer_factory->config.on_missed();
     const auto last = [&] { return ctx->last_status().message; };
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        last,
-        std::string("Missed commands"),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
+    ASSERT_SOON_EQ(last, std::string("Missed commands"));
     std::this_thread::sleep_for(std::chrono::milliseconds(1500));
     const auto statuses = ctx->snapshot();
     EXPECT_EQ(statuses.back().message, "Missed commands");
@@ -698,7 +731,10 @@ public:
         std::lock_guard lock(this->queue->mu);
         this->queue->closed = true;
     }
-    x::errors::Error set_channels(const std::vector<synnax::channel::Key> &) override {
+    x::errors::Error set_channels(
+        const std::vector<synnax::channel::Key> &,
+        const synnax::framer::Units &
+    ) override {
         return x::errors::NIL;
     }
 };
@@ -766,42 +802,17 @@ TEST(TestCommonWriteTask, WriteErrorAfterMissClearsOnACleanWrite) {
     ASSERT_TRUE(write_task.start("start", cancel));
     x::defer::defer stop([&] { write_task.stop("", false); });
     // The start answer comes after the streamer opens, so a miss must follow it.
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] {
-            const auto statuses = ctx->snapshot();
-            return std::ranges::any_of(statuses, [](const auto &st) {
-                return st.message == "Started task";
-            });
-        },
-        true,
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
+    ASSERT_SOON_EQ([&] { return has_message(*ctx, "Started task"); }, true);
     {
         std::lock_guard lock(streamer_factory->mu);
         streamer_factory->config.on_missed();
     }
     const auto last = [&] { return ctx->last_status().message; };
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        last,
-        std::string("Missed commands"),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
+    ASSERT_SOON_EQ(last, std::string("Missed commands"));
     queue->push(x::telem::Frame(1, x::telem::Series(1.0)));
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        last,
-        std::string("Failed to write commands"),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
+    ASSERT_SOON_EQ(last, std::string("Failed to write commands"));
     // The task sends the failed command again, which is the clean write.
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        last,
-        std::string("Task running"),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
+    ASSERT_SOON_EQ(last, std::string("Task running"));
     EXPECT_EQ(ctx->snapshot().back().variant, synnax::status::VARIANT_SUCCESS);
     ASSERT_TRUE(write_task.stop("stop", true));
 }
@@ -826,10 +837,12 @@ struct BusTest {
 
     /// @param failures how many writes fail with a temporary hardware error.
     /// @param wait the wait after each failure.
+    /// @param slots the channels of the task with the units that the task states.
     explicit BusTest(
         const size_t failures,
         const x::telem::TimeSpan wait,
-        const int max_retries = x::breaker::RETRY_INFINITELY
+        const int max_retries = x::breaker::RETRY_INFINITELY,
+        std::vector<synnax::task::ChannelSlot> slots = {}
     ):
         errors(
             std::make_shared<std::vector<x::errors::Error>>(
@@ -849,7 +862,10 @@ struct BusTest {
         );
         this->sink = s.get();
         this->task = std::make_unique<WriteTask>(
-            synnax::task::Task{.key = x::uuid::create()},
+            synnax::task::Task{
+                .key = x::uuid::create(),
+                .channel_slots = std::move(slots),
+            },
             this->ctx,
             x::breaker::Config{
                 .name = "test",
@@ -895,6 +911,38 @@ struct BusTest {
         );
     }
 };
+}
+
+/// @brief it should convert a command to the unit that the task states for its channel,
+/// and send no command whose unit does not convert.
+TEST(TestCommonWriteTask, TakesCommandsInTheStatedUnit) {
+    BusTest t(
+        0,
+        x::telem::MILLISECOND,
+        x::breaker::RETRY_INFINITELY,
+        {{.channel = 4, .unit = "kPa"}}
+    );
+    t.start();
+    const auto send = [&](const double value, const synnax::channel::Unit &unit) {
+        x::telem::Frame fr(1, x::telem::Series(1.0));
+        fr.emplace(4, x::telem::Series(value));
+        t.bus->publish(fr, bypass::Origin(9, {}, {{4, unit}}));
+    };
+    send(2000, {.key = 5, .text = "Pa"});
+    ASSERT_EVENTUALLY_EQ(t.writes->size(), 1);
+    EXPECT_EQ(t.writes->at(0).at<uint8_t>(4, 0), 2);
+    send(3, {.key = 6, .text = "V"});
+    t.wait_for("Skipped invalid command");
+    EXPECT_EQ(
+        t.ctx->snapshot().back().description,
+        "The unit of the last command on valve does not convert to kPa."
+    );
+    // The output that shares the frame still takes its command.
+    ASSERT_EVENTUALLY_EQ(t.writes->size(), 2);
+    EXPECT_FALSE(t.writes->at(1).contains(4));
+    EXPECT_TRUE(t.writes->at(1).contains(1));
+    send(4, {.key = 7, .text = "kPa"});
+    t.wait_for("Task running");
 }
 
 /// @brief it should send the hardware only the newest command after an outage, not
@@ -1479,11 +1527,9 @@ TEST(TestCommonWriteTask, SkippedCommandWarnsWithoutBreaker) {
         std::chrono::seconds(2),
         std::chrono::milliseconds(5)
     );
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+    ASSERT_SOON_EQ(
         [&] { return ctx->last_status().message; },
-        std::string("Task running"),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
+        std::string("Task running")
     );
     const auto statuses = ctx->snapshot();
     std::vector<synnax::task::Status> warnings;
@@ -1504,7 +1550,6 @@ TEST(TestCommonWriteTask, SkippedCommandWarnsWithoutBreaker) {
 /// value, while it writes the other commands of the frame and keeps running.
 TEST(TestCommonWriteTask, ConvertsCommandsAndSkipsOutOfRange) {
     x::breaker::Breaker cancel;
-    const auto state = state_channel();
     const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame mixed(2);
     mixed.emplace(1, x::telem::Series(300.0));
@@ -1513,16 +1558,7 @@ TEST(TestCommonWriteTask, ConvertsCommandsAndSkipsOutOfRange) {
     reads->emplace_back(4, x::telem::Series(8.0F));
     reads->emplace_back(1, x::telem::Series(static_cast<std::int64_t>(1)));
     const auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
-    auto sink = std::make_unique<MockSink>(
-        x::telem::HERTZ * 10,
-        std::vector<Sink::Output>{
-            {1, state, x::telem::UINT8_T, "valve_cmd"},
-            {4, std::nullopt, x::telem::FLOAT64_T, "setpoint_cmd"},
-        },
-        false,
-        writes,
-        std::make_shared<std::vector<x::errors::Error>>()
-    );
+    auto sink = valve_and_setpoint_sink(writes);
     auto *raw = sink.get();
     const synnax::task::Task task{.key = x::uuid::create()};
     const auto ctx = create_context();
@@ -1572,22 +1608,12 @@ TEST(TestCommonWriteTask, ConvertsCommandsAndSkipsOutOfRange) {
 /// of its output.
 TEST(TestCommonWriteTask, SkipsStateOfRefusedCommand) {
     x::breaker::Breaker cancel;
-    const auto state = state_channel();
     const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     reads->emplace_back(1, x::telem::Series(static_cast<std::int64_t>(5)));
     reads->emplace_back(1, x::telem::Series(-1.0));
     reads->emplace_back(4, x::telem::Series(1.0));
     const auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
-    auto sink = std::make_unique<MockSink>(
-        x::telem::HERTZ * 10,
-        std::vector<Sink::Output>{
-            {1, state, x::telem::UINT8_T, "valve_cmd"},
-            {4, std::nullopt, x::telem::FLOAT64_T, "setpoint_cmd"},
-        },
-        false,
-        writes,
-        std::make_shared<std::vector<x::errors::Error>>()
-    );
+    auto sink = valve_and_setpoint_sink(writes);
     auto *raw = sink.get();
     const synnax::task::Task task{.key = x::uuid::create()};
     WriteTask write_task(
@@ -1680,6 +1706,171 @@ TEST(TestCommonWriteTask, RepeatedWarningLogsOnce) {
     ASSERT_EVENTUALLY_EQ(log.count("0 is not valid"), 2);
     EXPECT_EQ(w.writes->size(), 1);
     ASSERT_TRUE(w.task->stop("stop", true));
+}
+
+namespace {
+/// @brief a write task whose sink warns about each command as warn_of says. The clock
+/// of the task moves only when a spec sets it.
+struct WarningWrite {
+    /// @brief the seconds on the clock of the task.
+    std::shared_ptr<std::atomic<std::int64_t>>
+        seconds = std::make_shared<std::atomic<std::int64_t>>(100);
+    /// @brief the commands that the sink took.
+    std::shared_ptr<std::atomic<std::size_t>>
+        taken = std::make_shared<std::atomic<std::size_t>>(0);
+    std::unique_ptr<WriteTask> task;
+
+    class CallbackSink final : public Sink {
+        std::function<Warning(double)> warn_of;
+        std::shared_ptr<std::atomic<std::size_t>> taken;
+
+    public:
+        CallbackSink(
+            std::function<Warning(double)> warn_of,
+            std::shared_ptr<std::atomic<std::size_t>> taken
+        ):
+            Sink(std::vector<synnax::channel::Key>{1}),
+            warn_of(std::move(warn_of)),
+            taken(std::move(taken)) {}
+
+        x::errors::Error write(x::telem::Frame &frame) override {
+            this->warn(this->warn_of(frame.at<double>(1, 0)));
+            ++*this->taken;
+            return x::errors::NIL;
+        }
+    };
+
+    /// @brief creates a task that takes the commands 0 to count - 1 in each of its
+    /// first two runs.
+    WarningWrite(const std::size_t count, std::function<Warning(double)> warn_of) {
+        std::vector<pipeline::testutil::StreamerConfig> runs(2);
+        for (auto &run: runs) {
+            run.reads = std::make_shared<std::vector<x::telem::Frame>>();
+            for (std::size_t i = 0; i < count; i++)
+                run.reads->emplace_back(1, x::telem::Series(static_cast<double>(i)));
+        }
+        this->task = std::make_unique<WriteTask>(
+            synnax::task::Task{.key = x::uuid::create()},
+            create_context(),
+            x::breaker::Config{.name = "test"},
+            std::make_unique<CallbackSink>(std::move(warn_of), this->taken),
+            std::make_shared<pipeline::testutil::WriterFactory>(),
+            std::make_shared<pipeline::testutil::StreamerFactory>(std::move(runs)),
+            MAX_COMMAND_AGE,
+            [seconds = this->seconds] {
+                return std::chrono::steady_clock::time_point(
+                    std::chrono::seconds(seconds->load())
+                );
+            }
+        );
+    }
+};
+
+/// @returns a warning about value, as a sink gives for a command it skips.
+Warning invalid(const double value) {
+    return {
+        .message = "Skipped invalid command",
+        .description = std::format("value {} is out of range.", value),
+    };
+}
+}
+
+/// @brief it should limit the lines of a warning whose text changes with each command,
+/// and count the lines it skips on the next line.
+TEST(TestCommonWriteTask, LimitsLinesOfAChangingWarning) {
+    x::breaker::Breaker cancel;
+    WarningSink log;
+    WarningWrite w(1001, [&](const double value) {
+        if (value == 1000) ++*w.seconds;
+        return invalid(value);
+    });
+    ASSERT_TRUE(w.task->start("start", cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
+    ASSERT_EVENTUALLY_EQ(
+        log.count("value 1000 is out of range. (990 lines skipped)"),
+        1
+    );
+    EXPECT_EQ(log.count("value 0 is out of range."), 1);
+    EXPECT_EQ(log.count("Skipped invalid command"), 11);
+}
+
+/// @brief it should limit the lines of a warning that a clean write clears each time.
+TEST(TestCommonWriteTask, LimitsLinesOfAWarningThatComesBack) {
+    x::breaker::Breaker cancel;
+    WarningSink log;
+    WarningWrite w(1000, [](const double value) {
+        return std::fmod(value, 2) == 0 ? invalid(300) : Warning{};
+    });
+    ASSERT_TRUE(w.task->start("start", cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
+    ASSERT_EVENTUALLY_EQ(w.taken->load(), 1000);
+    ASSERT_TRUE(w.task->stop("stop", true));
+    EXPECT_EQ(log.count("Skipped invalid command"), 10);
+}
+
+/// @brief it should not count the repeats of a skipped warning, which are no lines, and
+/// log that warning once the limit allows it.
+TEST(TestCommonWriteTask, CountsNoRepeatsOfASkippedWarning) {
+    x::breaker::Breaker cancel;
+    WarningSink log;
+    WarningWrite w(1001, [&](const double value) {
+        if (value == 1000) ++*w.seconds;
+        return invalid(std::min(value, 19.0));
+    });
+    ASSERT_TRUE(w.task->start("start", cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
+    ASSERT_EVENTUALLY_EQ(w.taken->load(), 1001);
+    ASSERT_TRUE(w.task->stop("stop", true));
+    EXPECT_EQ(log.count("value 19 is out of range. (9 lines skipped)"), 1);
+    EXPECT_EQ(log.count("Skipped invalid command"), 11);
+}
+
+/// @brief it should log the first warning after a restart, although the run before used
+/// up the limit in the same second.
+TEST(TestCommonWriteTask, RestartLogsItsFirstWarning) {
+    x::breaker::Breaker cancel;
+    WarningSink log;
+    WarningWrite w(100, invalid);
+    x::defer::defer stop([&] { w.task->stop("", false); });
+    ASSERT_TRUE(w.task->start("start", cancel));
+    ASSERT_EVENTUALLY_EQ(w.taken->load(), 100);
+    ASSERT_TRUE(w.task->stop("stop", true));
+    ASSERT_TRUE(w.task->start("restart", cancel));
+    ASSERT_EVENTUALLY_EQ(w.taken->load(), 200);
+    ASSERT_TRUE(w.task->stop("stop", true));
+    EXPECT_EQ(log.count("value 0 is out of range."), 2);
+}
+
+/// @brief it should not count the lines that the run before a restart skipped.
+TEST(TestCommonWriteTask, RestartForgetsTheSkippedLines) {
+    x::breaker::Breaker cancel;
+    WarningSink log;
+    WarningWrite w(100, invalid);
+    x::defer::defer stop([&] { w.task->stop("", false); });
+    ASSERT_TRUE(w.task->start("start", cancel));
+    ASSERT_EVENTUALLY_EQ(w.taken->load(), 100);
+    ASSERT_TRUE(w.task->stop("stop", true));
+    ++*w.seconds;
+    ASSERT_TRUE(w.task->start("restart", cancel));
+    ASSERT_EVENTUALLY_EQ(w.taken->load(), 200);
+    ASSERT_TRUE(w.task->stop("stop", true));
+    EXPECT_EQ(log.count("value 0 is out of range."), 2);
+    EXPECT_EQ(log.count("lines skipped"), 0);
+}
+
+/// @brief it should log a warning with a new message while it skips the lines of
+/// another one.
+TEST(TestCommonWriteTask, LogsANewMessagePastTheLimitOfAnother) {
+    x::breaker::Breaker cancel;
+    WarningSink log;
+    WarningWrite w(100, [](const double value) {
+        if (value < 99) return invalid(value);
+        return Warning{.message = "Failed to write commands", .description = "Busy."};
+    });
+    ASSERT_TRUE(w.task->start("start", cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
+    ASSERT_EVENTUALLY_EQ(log.count("Failed to write commands: Busy."), 1);
+    EXPECT_EQ(log.count("Skipped invalid command"), 10);
 }
 
 /// @brief it should log each command that the task sends, after the name of its
@@ -1970,12 +2161,7 @@ TEST(TestCommonWriteTask, HeldWarningShowsWithoutAWrite) {
     EXPECT_TRUE(warning.details.running);
     w.sink->hold({});
     // The clear waits for the status window that the warning opened.
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] { return w.message(); },
-        std::string("Task running"),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
+    ASSERT_SOON_EQ([&] { return w.message(); }, std::string("Task running"));
     EXPECT_EQ(w.ctx->snapshot().back().variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_TRUE(w.sink->writes->empty());
     ASSERT_TRUE(w.task->stop("stop", true));
@@ -1986,12 +2172,7 @@ TEST(TestCommonWriteTask, HeldWarningShowsWhenTheTaskStarts) {
     HoldingWrite w({}, {.message = "Lost device"});
     ASSERT_TRUE(w.task->start("start", w.cancel));
     x::defer::defer stop([&] { w.task->stop("", false); });
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] { return w.message(); },
-        std::string("Lost device"),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
+    ASSERT_SOON_EQ([&] { return w.message(); }, std::string("Lost device"));
     ASSERT_TRUE(w.task->stop("stop", true));
 }
 
@@ -2001,12 +2182,7 @@ TEST(TestCommonWriteTask, HeldWarningShowsWhenATaskWithNoCommandsStarts) {
     HoldingWrite w({}, {.message = "Lost device"}, false);
     ASSERT_TRUE(w.task->start("start", w.cancel));
     x::defer::defer stop([&] { w.task->stop("", false); });
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] { return w.message(); },
-        std::string("Lost device"),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
+    ASSERT_SOON_EQ([&] { return w.message(); }, std::string("Lost device"));
     ASSERT_TRUE(w.task->stop("stop", true));
 }
 
@@ -2055,11 +2231,9 @@ TEST(TestCommonWriteTask, StoppedSinkGivesNoHeldWarning) {
     w.sink->hold(
         {.message = "Lost device", .description = "Device 2 is not answering."}
     );
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+    ASSERT_SOON_EQ(
         [&] { return w.description(); },
-        std::string("Device 2 is not answering."),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
+        std::string("Device 2 is not answering.")
     );
     EXPECT_EQ(w.sink->stopped_reads, 0);
     ASSERT_TRUE(w.task->stop("stop", true));
@@ -2074,23 +2248,19 @@ const x::breaker::Config LICENSE_BREAKER{
     .scale = 1,
 };
 
-/// @brief expects ctx to show a wait for a license, then a later status that clears
-/// it. A status that answers no command goes out at most once per second.
-void expect_license_wait_shown_then_cleared(driver::task::MockContext &ctx) {
-    const auto showed = [&] {
-        return std::ranges::any_of(ctx.snapshot(), [](const auto &s) {
-            return s.message == "Waiting for a license";
-        });
-    };
+/// @brief expects ctx to show a wait for a license, ends refusing, then expects a later
+/// status that clears the wait. A status that answers no command goes out at most once
+/// per second.
+void expect_license_wait_shown_then_cleared(
+    driver::task::MockContext &ctx,
+    std::atomic<bool> &refusing
+) {
     const auto shows = [&] {
         const auto statuses = ctx.snapshot();
         return !statuses.empty() && statuses.back().message == "Waiting for a license";
     };
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        showed(),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
+    ASSERT_SOON_EQ([&] { return has_message(ctx, "Waiting for a license"); }, true);
+    refusing = false;
     ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(
         shows(),
         std::chrono::seconds(5),
@@ -2110,8 +2280,8 @@ TEST(TestCommonWriteTask, WarnsWhileStateWriterWaitsForALicense) {
         false
     );
     auto writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    // Enough failed opens that the wait outlasts the status flusher.
-    writer_factory->open_errors = std::vector(300, synnax::errors::LICENSE_MISSING);
+    writer_factory->refusal = synnax::errors::LICENSE_MISSING;
+    writer_factory->refusing = true;
     auto streamer_factory = pipeline::testutil::simple_streamer_factory(
         std::vector<synnax::channel::Key>{1},
         std::make_shared<std::vector<x::telem::Frame>>()
@@ -2129,7 +2299,9 @@ TEST(TestCommonWriteTask, WarnsWhileStateWriterWaitsForALicense) {
     );
     ASSERT_TRUE(write_task.start("cmd", cancel));
     x::defer::defer stop([&] { write_task.stop("stop", true); });
-    ASSERT_NO_FATAL_FAILURE(expect_license_wait_shown_then_cleared(*ctx));
+    ASSERT_NO_FATAL_FAILURE(
+        expect_license_wait_shown_then_cleared(*ctx, writer_factory->refusing)
+    );
 }
 
 /// @brief it should show a license warning while its command streamer reopens into a
@@ -2148,12 +2320,7 @@ TEST(TestCommonWriteTask, WarnsWhileCommandStreamerWaitsForALicense) {
     const auto lost = std::make_shared<std::vector<x::telem::Frame>>();
     lost->emplace_back();
     auto streamer_factory = std::make_shared<pipeline::testutil::StreamerFactory>(
-        // Enough failed reopens that the wait outlasts the status flusher.
-        [] {
-            std::vector<x::errors::Error> errs(301, synnax::errors::LICENSE_MISSING);
-            errs[0] = x::errors::NIL;
-            return errs;
-        }(),
+        std::vector{x::errors::NIL},
         std::make_shared<std::vector<pipeline::testutil::StreamerConfig>>(
             std::vector<pipeline::testutil::StreamerConfig>{
                 {lost,
@@ -2164,15 +2331,11 @@ TEST(TestCommonWriteTask, WarnsWhileCommandStreamerWaitsForALicense) {
                 {std::make_shared<std::vector<x::telem::Frame>>(),
                  nullptr,
                  x::errors::NIL},
-                {std::make_shared<std::vector<x::telem::Frame>>(),
-                 nullptr,
-                 x::errors::NIL},
-                {std::make_shared<std::vector<x::telem::Frame>>(),
-                 nullptr,
-                 x::errors::NIL},
             }
         )
     );
+    streamer_factory->refusal = synnax::errors::LICENSE_MISSING;
+    streamer_factory->refusing = true;
     const synnax::task::Task task{.key = x::uuid::create()};
     auto ctx = std::make_shared<task::MockContext>(nullptr);
     WriteTask write_task(
@@ -2185,7 +2348,9 @@ TEST(TestCommonWriteTask, WarnsWhileCommandStreamerWaitsForALicense) {
     );
     ASSERT_TRUE(write_task.start("cmd", cancel));
     x::defer::defer stop([&] { write_task.stop("stop", true); });
-    ASSERT_NO_FATAL_FAILURE(expect_license_wait_shown_then_cleared(*ctx));
+    ASSERT_NO_FATAL_FAILURE(
+        expect_license_wait_shown_then_cleared(*ctx, streamer_factory->refusing)
+    );
 }
 
 /// @brief it should keep the Core warning of a task with no state channels while its

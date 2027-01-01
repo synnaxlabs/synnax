@@ -8,36 +8,28 @@
 // included in the file licenses/APL.txt.
 
 import { patch, zod } from "@synnaxlabs/x";
-import type { Draft } from "immer";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import {
-  type Action,
-  createReduceAll,
-  type HandlerResult,
-  type Handlers,
-} from "@/enumeration/actions.gen";
+import { type Action, createReduceAll, type Handlers } from "@/enumeration/actions.gen";
 import { entryZ, type Enumeration } from "@/enumeration/types.gen";
 import { project } from "@/project";
 
 const documentZ = z.object({
   name: z.string(),
+  handle: z.string(),
   entries: entryZ.extend({ key: z.string() }).array(),
   project: zod.nullToUndefined(project.keyZ),
 });
 
-const applyPath = (state: Draft<Enumeration>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
-
 const handlers: Handlers = {
   create: (state, { enumeration }) => actions.replace(state, enumeration),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**
  * Applies actions to an enumeration in order. Path actions edit only its name, its
- * entries, and its project.
+ * handle, its entries, and its project.
  * @throws {Error} if the enumeration cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

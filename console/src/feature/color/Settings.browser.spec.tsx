@@ -36,6 +36,7 @@ import {
   dragOnto,
   HaulProvider,
   openContextMenu,
+  uniqueToken,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -118,7 +119,7 @@ describe("Color.Settings", () => {
   it("should create a palette and open a form for its first color", async () => {
     await renderColors();
     await clickAndSettle("Create palette");
-    const name = uniqueName("palette");
+    const name = uniqueToken();
     fireEvent.change(await screen.findByLabelText("Palette name"), {
       target: { value: name },
     });
@@ -126,7 +127,7 @@ describe("Color.Settings", () => {
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
     });
     expect(await screen.findByText(name)).toBeTruthy();
-    expect(await screen.findByPlaceholderText("Color name")).toBeTruthy();
+    expect(await screen.findByLabelText("Color name")).toBeTruthy();
     // Each color on the shared Core also shows Auto, and each treatment read restyles
     // the page, so a search hides them and leaves the Auto of the form.
     fireEvent.change(screen.getByPlaceholderText("Search colors"), {
@@ -134,6 +135,57 @@ describe("Color.Settings", () => {
     });
     await waitFor(() => expect(screen.queryAllByRole("option")).toHaveLength(0));
     expect(screen.getAllByText("Auto").map(treatment)).toEqual(["prose"]);
+  });
+
+  it("should say under the name field that a palette needs a name", async () => {
+    await renderColors();
+    await clickAndSettle("Create palette");
+    const field = await screen.findByLabelText("Palette name");
+    const top = field.getBoundingClientRect().top;
+    fireEvent.change(field, { target: { value: "  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await screen.findByText("Name is required");
+    expect(field.getBoundingClientRect().top).toBe(top);
+  });
+
+  it("should show a taken palette name under the name field until it changes", async () => {
+    const { name } = await createPalette();
+    await renderColors();
+    await clickAndSettle("Create palette");
+    const field = await screen.findByLabelText("Palette name");
+    fireEvent.change(field, { target: { value: name } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    const text = `A palette named ${name} already exists`;
+    const help = await screen.findByText(text);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toBe(help.id);
+    expect(help.closest("[aria-live=polite]")).not.toBeNull();
+    fireEvent.change(field, { target: { value: uniqueName("palette") } });
+    expect(screen.queryByText(text)).toBeNull();
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("should keep the controls of a new color in place when it needs a name", async () => {
+    const palette = await createPalette();
+    await createColor(palette, "a0");
+    await renderColors();
+    fireEvent.click(
+      await screen.findByRole("button", { name: `Create a color in ${palette.name}` }),
+    );
+    const field = await screen.findByLabelText("Color name");
+    const create = screen.getByRole("button", { name: "Create" });
+    const form = create.closest("[aria-live=polite]");
+    if (!(form instanceof HTMLElement)) throw new Error("The form is not live");
+    const controls = [field, within(form).getByText("Auto"), create];
+    const tops = (): number[] => controls.map((c) => c.getBoundingClientRect().top);
+    const before = tops();
+    fireEvent.change(field, { target: { value: "  " } });
+    fireEvent.click(create);
+    const help = await within(form).findByText("Name is required");
+    expect(field.getAttribute("aria-describedby")).toBe(help.id);
+    expect(tops()).toEqual(before);
   });
 
   it("should put new colors at the start of a palette in the order typed", async () => {
@@ -149,7 +201,7 @@ describe("Color.Settings", () => {
     const first = uniqueName("first");
     const second = uniqueName("second");
     for (const name of [first, second]) {
-      const field = await screen.findByPlaceholderText("Color name");
+      const field = await screen.findByLabelText("Color name");
       fireEvent.change(field, { target: { value: name } });
       await act(async () => {
         fireEvent.keyDown(field, { key: "Enter" });
@@ -335,13 +387,10 @@ describe("Color.Settings", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: `Create a color in ${palette.name}` }),
     );
-    const field = await screen.findByPlaceholderText("Color name");
+    const field = await screen.findByLabelText("Color name");
     fireEvent.change(field, { target: { value: "Coolant" } });
     const joined = await createColor(palette, "Zz");
     await findColor(joined.name);
-    expect(screen.getByPlaceholderText("Color name")).toHaveProperty(
-      "value",
-      "Coolant",
-    );
+    expect(screen.getByLabelText("Color name")).toHaveProperty("value", "Coolant");
   });
 });

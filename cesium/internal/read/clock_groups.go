@@ -14,7 +14,6 @@ import (
 	"encoding/binary"
 	"maps"
 	"slices"
-	"sort"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
@@ -82,24 +81,11 @@ func latestClock(e *store.Engine, key channel.Key) (channel.Key, bool) {
 	if ch == nil {
 		return 0, false
 	}
-	newest, ok := ch.At(ch.After(telem.TimeStampMax) - 1)
-	if ch.Oldest != 0 && (!ok || newest.Pointer.Last < ch.PartedLast) {
-		// PartedLast can be past each sample, so the newest one can still be in memory.
-		r, found, err := e.Ckpt.Cache().Newest(ch)
-		if err != nil {
-			e.ErrorHandler(errors.Wrapf(
-				err, "failed to read the newest sample of channel %d in parts", key,
-			))
-			return 0, false
-		}
-		if found && (!ok || newest.Pointer.Last < r.Pointer.Last) {
-			return r.Segment.Clock, true
-		}
+	r, ok, err := newest(e, ch)
+	if err != nil {
+		e.ErrorHandler(err)
 	}
-	if !ok {
-		return 0, false
-	}
-	return newest.Segment.Clock, true
+	return r.Segment.Clock, ok
 }
 
 // groupKeys returns the distinct keys in groups of one id each, in the order of their
@@ -134,14 +120,13 @@ func groupKeys[ID comparable](
 // tr, in memory or in parts, or of all of its segments when tr is zero. A part that it
 // cannot read goes to the error handler, and the clocks of key in parts stay out.
 func clocksIn(e *store.Engine, key channel.Key, tr telem.TimeRange) []channel.Key {
-	ch := e.State.Channel(key)
+	ch := e.LoadChannel(key)
 	if ch == nil || (!tr.IsZero() && tr.Start == tr.End) {
 		return nil
 	}
-	times := lo.Ternary(tr.IsZero(), nil, []telem.TimeRange{tr})
-	clocks := MemoryClocks(ch, times...)
+	clocks := MemoryClocks(ch, tr)
 	if ch.Oldest != 0 {
-		inParts, err := PartClocks(e, ch, times...)
+		inParts, err := PartClocks(e, ch, tr)
 		if err != nil {
 			e.ErrorHandler(errors.Wrapf(
 				err, "failed to read the clocks of channel %d in parts", key,
@@ -153,12 +138,13 @@ func clocksIn(e *store.Engine, key channel.Key, tr telem.TimeRange) []channel.Ke
 	return slices.Sorted(maps.Keys(clocks))
 }
 
-// MemoryClocks returns the clocks of the segments of ch in memory that can reach one of
-// times, which rise and do not overlap, or of all of them when there is no time.
-func MemoryClocks(ch *state.Channel, times ...telem.TimeRange) set.Set[channel.Key] {
+// MemoryClocks returns the clocks of the segments of ch in memory that can reach tr, or
+// of all of them when tr is zero.
+func MemoryClocks(ch *state.Channel, tr telem.TimeRange) set.Set[channel.Key] {
 	clocks := set.New[channel.Key]()
 	for seg := range ch.All() {
-		if len(times) == 0 || reaches(seg.Pointers, times...) {
+		_, ok := seg.Pointers.Reaching(tr.Start, tr.End-1)
+		if ok || tr.IsZero() {
 			clocks.Add(seg.Clock)
 		}
 	}
@@ -166,41 +152,24 @@ func MemoryClocks(ch *state.Channel, times ...telem.TimeRange) set.Set[channel.K
 }
 
 // PartClocks returns the clocks of the records of ch in parts: those whose pointers
-// reach one of times, which rise and do not overlap, or each clock of a part that holds
-// a record of ch when there is no time.
+// reach tr, or each clock of a part that holds a record of ch when tr is zero.
 func PartClocks(
 	e *store.Engine,
 	ch *state.Channel,
-	times ...telem.TimeRange,
+	tr telem.TimeRange,
 ) ([]channel.Key, error) {
-	if len(times) == 0 {
+	if tr.IsZero() {
 		return e.Ckpt.Cache().Clocks(ch)
 	}
 	p := &state.Preload{}
-	first, last := times[0].Start, times[len(times)-1].End-1
-	if _, err := e.Ckpt.Cache().Reaching(p, ch, first, last, false); err != nil {
+	if _, err := e.Ckpt.Cache().Reaching(
+		p, ch, tr.Start, tr.End-1, false,
+	); err != nil {
 		return nil, err
 	}
-	return lo.FilterMap(p.Segments, func(s state.Segment, _ int) (channel.Key, bool) {
-		return s.Clock, len(times) == 1 || reaches(s.Pointers, times...)
+	return lo.Map(p.Segments, func(s state.Segment, _ int) channel.Key {
+		return s.Clock
 	}), nil
-}
-
-// reaches reports whether a pointer of ptrs holds a stamp in one of times, which rise
-// and do not overlap.
-func reaches(ptrs state.Pointers, times ...telem.TimeRange) bool {
-	for _, p := range ptrs.All() {
-		if i := TimeAfter(times, p.First); i < len(times) && times[i].Start <= p.Last {
-			return true
-		}
-	}
-	return false
-}
-
-// TimeAfter returns the index of the first of times, which rise and do not overlap,
-// that ends after stamp, or their count when none does.
-func TimeAfter(times []telem.TimeRange, stamp telem.TimeStamp) int {
-	return sort.Search(len(times), func(i int) bool { return times[i].End > stamp })
 }
 
 // StoresOwnStamps reports, from one view of the state, whether the state holds a

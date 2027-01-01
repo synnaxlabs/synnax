@@ -326,6 +326,21 @@ class TestReviewScripts:
             assert f".github/scripts/{script}" not in prompt
 
 
+class TestClosedPullRequest:
+    """Tests for a job whose pull request closed while it waited for a runner."""
+
+    def test_should_check_out_with_the_kept_script(self) -> None:
+        step = steps()["Check out the pull request"]
+        assert step["id"] == "pull"
+        assert step["run"] == '"$RUNNER_TEMP/scripts/checkout_pull.sh" "$PR"'
+
+    @pytest.mark.parametrize(
+        "name", ["Set up the task", "Read the Claude login", "Run the agent"]
+    )
+    def test_should_run_no_agent(self, name: str) -> None:
+        assert "steps.pull.outputs.closed != 'true'" in steps()[name]["if"]
+
+
 class TestShepherdMergeAuto:
     """Tests for the Agent - Shepherd run that starts Merge - Auto after it answers a
     review body."""
@@ -411,9 +426,54 @@ class TestShepherdMergeAuto:
         """Should report the Review gate again, since the answer is a comment, which
         starts no workflow."""
         job = load("agent.shepherd.run.yaml")["jobs"]["merge"]
-        runs = [step["run"] for step in job["steps"]]
+        runs = [step["run"] for step in job["steps"] if "run" in step]
         assert "check.review.yaml" in runs[0]
-        assert job["permissions"] == {"actions": "write"}
+        assert job["permissions"] == {"actions": "write", "contents": "read"}
+
+
+class TestShepherdDispatches:
+    """Tests for the workflows that Agent - Shepherd run starts after the agent."""
+
+    @pytest.mark.parametrize(
+        ("job", "step", "workflow"),
+        [
+            ("rerun", "Start Agent - Rerun", "agent.rerun.yaml"),
+            ("requeue", "Start Merge - Auto", "merge.auto.yaml"),
+            ("merge", "Start Check - Review", "check.review.yaml"),
+            ("merge", "Start Merge - Auto", "merge.auto.yaml"),
+        ],
+    )
+    def test_should_dispatch_again_after_a_github_fault(
+        self, tmp_path: Path, job: str, step: str, workflow: str
+    ) -> None:
+        log = tmp_path / "calls"
+        gh = f"""#!/bin/sh
+echo "$*" >> "{log}"
+[ "$(wc -l < "{log}")" -gt 1 ] && exit 0
+echo "gh: Failed to run workflow dispatch (HTTP 500)" >&2
+exit 1
+"""
+        bin_dir = write_stubs(tmp_path / "bin", {"gh": gh})
+        steps = load("agent.shepherd.run.yaml")["jobs"][job]["steps"]
+        [script] = [s["run"] for s in steps if s["name"] == step]
+        done = subprocess.run(
+            ["bash", "-e", "-c", script],
+            env={
+                "PATH": f"{bin_dir}:/usr/bin:/bin",
+                "GH_API_RETRY_DELAY": "0",
+                "GITHUB_REPOSITORY": "o/r",
+                "CI": "1 2",
+                "PR": "7",
+                "REF": "main",
+            },
+            cwd=WORKFLOWS.parents[1],
+            capture_output=True,
+            text=True,
+        )
+        assert done.returncode == 0, done.stderr
+        first, second = log.read_text().splitlines()
+        assert first == second
+        assert f"repos/o/r/actions/workflows/{workflow}/dispatches" in first
 
 
 class TestShepherdRerun:
@@ -425,7 +485,8 @@ class TestShepherdRerun:
         log = tmp_path / "calls"
         gh = f'#!/bin/sh\nprintf "%s\\n" "$@" > "{log}"\n'
         bin_dir = write_stubs(tmp_path / "bin", {"gh": gh})
-        [step] = load("agent.shepherd.run.yaml")["jobs"]["rerun"]["steps"]
+        steps = load("agent.shepherd.run.yaml")["jobs"]["rerun"]["steps"]
+        [step] = [s for s in steps if "run" in s]
         subprocess.run(
             ["bash", "-e", "-c", step["run"]],
             env={
@@ -435,6 +496,7 @@ class TestShepherdRerun:
                 "PR": "7",
                 "REF": "main",
             },
+            cwd=WORKFLOWS.parents[1],
             check=True,
         )
         args = log.read_text().splitlines()
@@ -452,6 +514,81 @@ class TestShepherdRerun:
     def test_should_give_the_wait_time_to_end_by_itself(self) -> None:
         job = load("agent.rerun.yaml")["jobs"]["rerun"]
         assert job["timeout-minutes"] * 60 > rerun_ci.POLL * rerun_ci.POLLS
+
+
+class TestReviewCommentRelay:
+    """Tests for Relay - Review comment, which sends Sedosaur a reply on a finding."""
+
+    def relay(
+        self, tmp_path: Path, author: str = "sedosaur[bot]", access: str = "write"
+    ) -> tuple[int, list[str]]:
+        """Runs the step with a gh whose first dispatch gets an HTTP 500. Returns its
+        exit code and the path of each request."""
+        log = tmp_path / "log"
+        write_stubs(
+            tmp_path / "bin",
+            {
+                "gh": f"""#!/bin/bash
+for arg in "$@"; do case "$arg" in repos/*) path=$arg ;; esac; done
+echo "$path" >> "{log}"
+case "$path" in
+  */comments/*) echo "{author}" ;;
+  */permission) echo "{access}" ;;
+  */dispatches)
+    [ "$(grep -c dispatches "{log}")" -gt 1 ] && exit 0
+    echo "gh: Failed to run workflow dispatch (HTTP 500)" >&2
+    exit 1 ;;
+esac
+"""
+            },
+        )
+        steps = load("relay.review-comment.yaml")["jobs"]["dismiss"]["steps"]
+        [script] = [s["run"] for s in steps if "run" in s]
+        done = subprocess.run(
+            ["bash", "-e", "-c", script],
+            env={
+                "PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin",
+                "GH_API_RETRY_DELAY": "0",
+                "GH_REPO": "o/r",
+                "PR": "7",
+                "REF": "main",
+                "COMMENT": "2",
+                "THREAD": "1",
+                "LOGIN": "someone",
+                "KIND": "User",
+            },
+            cwd=WORKFLOWS.parents[1],
+            capture_output=True,
+            text=True,
+        )
+        return done.returncode, log.read_text().splitlines()
+
+    def test_should_dispatch_again_after_a_github_fault(self, tmp_path: Path) -> None:
+        dispatch = "repos/o/r/actions/workflows/dismiss.sedosaur.yaml/dispatches"
+        assert self.relay(tmp_path) == (
+            0,
+            [
+                "repos/o/r/pulls/comments/1",
+                "repos/o/r/collaborators/someone/permission",
+                dispatch,
+                dispatch,
+            ],
+        )
+
+    @pytest.mark.parametrize(
+        ("author", "access"), [("someone", "write"), ("sedosaur[bot]", "read")]
+    )
+    def test_should_dispatch_nothing_for_another_reply(
+        self, tmp_path: Path, author: str, access: str
+    ) -> None:
+        code, calls = self.relay(tmp_path, author, access)
+        assert code == 0
+        assert not any("dispatches" in c for c in calls)
+
+    def test_should_run_only_scripts_of_the_default_branch(self) -> None:
+        steps = load("relay.review-comment.yaml")["jobs"]["dismiss"]["steps"]
+        refs = [s["with"]["ref"] for s in steps if "uses" in s]
+        assert refs == ["${{ github.event.repository.default_branch }}"] * 3
 
 
 class TestReviewGateOfBodies:

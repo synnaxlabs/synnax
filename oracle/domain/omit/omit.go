@@ -70,8 +70,9 @@ func Fields(table *resolution.Table, domainNames ...string) *resolution.Table {
 		return lo.ContainsBy(domainNames, func(d string) bool { return IsField(f, d) })
 	}
 	stripped := &resolution.Table{
-		Imports: table.Imports,
-		Types:   make([]resolution.Type, len(table.Types)),
+		Imports:   table.Imports,
+		Types:     make([]resolution.Type, len(table.Types)),
+		Constants: table.Constants,
 	}
 	stripActions := func(actions []resolution.Action) []resolution.Action {
 		return lo.Map(actions, func(a resolution.Action, _ int) resolution.Action {

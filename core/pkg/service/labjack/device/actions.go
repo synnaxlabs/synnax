@@ -48,8 +48,7 @@ func (p MovePayload) Handle(d Device) (Device, error) {
 // writes only the identity paths (rack, serial, connection, and model), and users write
 // the rest. Apply returns an error wrapping query.ErrNotFound when no device is stored
 // under key, and a validation error when an action is a create or fails, or the result
-// is invalid, changes the model, carries ports for another model, gives a pin two
-// roles, or maps a Mux80 port or address line against the Mux80 state.
+// is invalid or changes the model.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.update(ctx, key, acts); err != nil {
 		return err

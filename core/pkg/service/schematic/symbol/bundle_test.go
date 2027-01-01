@@ -168,7 +168,7 @@ var _ = Describe("ExportGroup", func() {
 			Expect(exportFiles(ctx, g.Key)).To(HaveKey("_.json"))
 		},
 		Entry("dots alone", "..."),
-		Entry("spaces alone", "   "),
+		Entry("dots around a space", ". ."),
 	)
 	It("Should push a symbol off a Windows device name", func(ctx SpecContext) {
 		g := createRoot(ctx, "Valves")
@@ -209,7 +209,7 @@ var _ = Describe("ExportGroup", func() {
 			"inlet.json", "inlet (1).json"),
 		Entry("sanitized to the same name", "in/let", `in\let`,
 			"in_let.json", "in_let (1).json"),
-		Entry("sanitized to nothing", "...", "   ", "_.json", "_ (1).json"),
+		Entry("sanitized to nothing", "...", ". .", "_.json", "_ (1).json"),
 	)
 	DescribeTable("Should suffix a symbol taking a reserved filename",
 		func(ctx SpecContext, name, file string) {
@@ -284,6 +284,10 @@ var _ = Describe("ImportGroup", func() {
 		Expect(g.Name).To(Equal("Valves"))
 		Expect(g.Scope).To(Equal(resource.TypeSchematicSymbol))
 		Expect(g.Parent).To(BeNil())
+	})
+	It("Should remove the whitespace at the ends of the name", func(ctx SpecContext) {
+		g := importGroup(ctx, zip.Files{"manifest.json": manifest(" Valves ")})
+		Expect(g.Name).To(Equal("Valves"))
 	})
 	It("Should import every member into the created group", func(ctx SpecContext) {
 		g := importGroup(ctx, zip.Files{
@@ -484,7 +488,11 @@ var _ = Describe("ImportGroup", func() {
 		Entry("a nameless manifest",
 			zip.Files{"manifest.json": []byte(
 				`{"version":2,"type":"symbol_group","name":""}`,
-			)}, "manifest.json names no group"),
+			)}, `"manifest.json" names no group`),
+		Entry("a manifest with a blank name",
+			zip.Files{"manifest.json": []byte(
+				`{"version":2,"type":"symbol_group","name":" "}`,
+			)}, `"manifest.json" names no group`),
 	)
 	DescribeTable("Should name the manifest in a decode error",
 		func(ctx SpecContext, manifest string) {
@@ -501,8 +509,10 @@ var _ = Describe("ImportGroup", func() {
 			`{"version":3,"type":"symbol_group","name":"Valves"}`,
 		)}
 		Expect(svc.ImportGroup(ctx, tx, files)).Error().To(SatisfyAll(
-			MatchError(ContainSubstring("symbol_group version 3")),
-			MatchError(ContainSubstring("newer than this Core supports")),
+			MatchError(
+				ContainSubstring(`this Core supports "symbol_group" up to version`),
+			),
+			MatchError(ContainSubstring("the file has version 3")),
 		))
 	})
 	It("Should reject two members whose names compare equal case-folded", func(
@@ -540,4 +550,21 @@ var _ = Describe("ImportGroup", func() {
 		Expect(svc.ImportGroup(ctx, tx, files)).Error().
 			To(MatchError(ContainSubstring("Inlet.json")))
 	})
+	DescribeTable("Should name the file of a member that it refuses",
+		func(ctx SpecContext, data, reason string) {
+			files := zip.Files{
+				"manifest.json": manifest("Valves"),
+				"Inlet.json":    []byte(data),
+			}
+			Expect(svc.ImportGroup(ctx, tx, files)).Error().To(SatisfyAll(
+				MatchError(ContainSubstring(`"Inlet.json": `)),
+				MatchError(ContainSubstring(reason)),
+			))
+		},
+		Entry("of no known type", `{"notes":"none"}`,
+			"file does not match any known resource format"),
+		Entry("of a newer version",
+			`{"version":99,"type":"schematic_symbol","name":"Inlet"}`,
+			"the file has version 99"),
+	)
 })

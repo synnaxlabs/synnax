@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -34,6 +33,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Schematic]
 	named      group.NamedTable[Key, *Schematic]
+	handled    group.HandledTable[Key, *Schematic]
 	symbols    *symbol.Service
 	builtins   map[string]symbol.Builtin
 	lines      map[EdgeConfigType]symbol.Builtin
@@ -65,12 +65,16 @@ func (w Writer) Create(ctx context.Context, s *Schematic) error {
 		s.Key = uuid.New()
 	}
 	return w.write(ctx, nil, s, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, s, w.named.RenameIfTaken); err != nil {
+			return err
+		}
 		return w.named.Create(ctx, tx, s)
 	})
 }
 
-// replace gives s the key of the stored schematic id and writes s in its place, by the
-// rules of Apply. It returns an error wrapping query.ErrNotFound when there is none.
+// replace gives s the key and the handle of the stored schematic id and writes s in its
+// place, by the rules of Apply. It returns an error wrapping query.ErrNotFound when
+// there is none.
 func (w Writer) replace(ctx context.Context, id resource.ID, s *Schematic) (err error) {
 	if s.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
@@ -85,7 +89,10 @@ func (w Writer) replace(ctx context.Context, id resource.ID, s *Schematic) (err 
 	}
 	return group.SiblingError(w.write(ctx, prev, s, w.table.NewUpdate().
 		Where(where).
-		Change(func(gorp.Context, *Schematic) *Schematic { return s }).
+		Change(func(_ gorp.Context, stored *Schematic) *Schematic {
+			s.Handle = stored.Handle
+			return s
+		}).
 		Exec))
 }
 
@@ -138,20 +145,11 @@ func (w Writer) setProject(ctx context.Context, p *project.Key, keys ...Key) err
 	if p != nil {
 		act = NewSetAction(SetPayload{Path: []string{"project"}, Value: *p})
 	}
-	var moved []Key
-	if err := w.table.NewUpdate().
-		Where(gorp.And(
-			gorp.MatchKeys[Key, *Schematic](keys...),
-			gorp.Match(func(_ gorp.Context, e *Schematic) (bool, error) {
-				return lo.FromPtr(e.Project) != lo.FromPtr(p), nil
-			}),
-		)).
-		Change(func(_ gorp.Context, e *Schematic) *Schematic {
-			moved = append(moved, e.Key)
-			e.Project = p
-			return e
-		}).
-		Exec(ctx, w.tx); err != nil {
+	moved, err := project.Move(
+		ctx, w.tx, w.table, p, keys,
+		func(e *Schematic) **project.Key { return &e.Project },
+	)
+	if err != nil {
 		return err
 	}
 	for _, k := range moved {
@@ -193,6 +191,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		ChangeErr(func(_ gorp.Context, prev *Schematic) (*Schematic, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(prev, &next); err != nil {
 				return nil, err
 			}
 			only, err := rebound(acts)
@@ -305,10 +306,10 @@ func validateKeys(s Schematic) error {
 		if held.Contains(key) {
 			return errors.Wrapf(
 				validate.ErrValidation,
-				"%s.%d.key: %s is the key of another element of the schematic",
+				"the key %q of %s.%d is the key of another element of the schematic",
+				key,
 				list,
 				i,
-				key,
 			)
 		}
 		held.Add(key)

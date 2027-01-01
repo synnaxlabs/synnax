@@ -21,10 +21,10 @@ interface Entry {
 }
 
 const ENTRIES: Record<View.ZoomCommand, Entry> = {
-  in: { icon: <Icon.Add />, label: "Zoom in" },
-  out: { icon: <Icon.Subtract />, label: "Zoom out" },
+  in: { icon: <Icon.ZoomIn />, label: "Zoom in" },
+  out: { icon: <Icon.ZoomOut />, label: "Zoom out" },
   fit: { icon: <Icon.Expand />, label: "Zoom to fit" },
-  selection: { icon: <Icon.Selection />, label: "Zoom to selection" },
+  selection: { icon: <Icon.ZoomToSelection />, label: "Zoom to selection" },
   actual: { icon: <Icon.Zoom />, label: "Zoom to 100%" },
 };
 

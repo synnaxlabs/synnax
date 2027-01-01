@@ -1,0 +1,273 @@
+---
+title: "Retention rules"
+description:
+  "Tell the Core how long to keep telemetry, and what to keep longer, with the Console
+  or the Python and TypeScript clients. The Core then deletes older data on its own."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+export const components = mdxOverrides;
+
+A retention rule tells the Core how long to keep the telemetry of a channel, a channel
+folder, a project, or the whole Core. The Core then deletes older samples each hour. The
+channels stay, and recordings go on.
+
+A Core with no rule deletes nothing on its own. A rule does not protect data from a
+person: to delete data once, by hand, see [Delete data](/reference/client/delete-data).
+
+<Divider.Divider x />
+
+## Create a rule
+
+This rule keeps the data of a channel folder for 30 days, and the data inside any
+[range](/reference/ranges) for a year.
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+1. Right-click the folder in the
+   [channels toolbar](/reference/channels#channels-in-the-console) and select
+   **Retention rule**. You can also right-click a channel or a project. For the whole
+   Core, run the "Set retention rule for all channels" command from the
+   [command palette](/reference/get-started/ui-overview#search-and-command-palette).
+2. Under **Delete data older than**, choose **30 days**. You can also type a time, such
+   as "45 days", or drag the line on the timeline.
+3. Under **Except data in**, leave **Any range** and choose **Keep 1 year**. With no
+   exception, the rule also deletes the data inside ranges.
+4. Read what the rule deletes and the ranges that lose data, then click **Create rule**.
+
+The page of a channel shows the rule that applies beside **Saved data**. Click it to
+open the dialog. When the channel follows the rule of a folder, a link in the dialog
+opens that rule.
+
+To change the rule, open the same dialog, and click **Save**. To delete it, choose
+**Never**, or **Same as** the rule above it, and click **Remove rule**.
+
+You need the permissions to create retention rules and to delete data. Without them, the
+dialog only shows the rule.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+import synnax as sy
+
+rig = client.groups.create(name="Vibration rig", scope="channel")
+rule = client.retention_rules.create(
+    target=rig,
+    keep=30 * sy.TimeSpan.DAY,
+    keep_longer=[sy.retention.Protection(keep=365 * sy.TimeSpan.DAY)],
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { group, TimeSpan } from "@synnaxlabs/client";
+
+const rig = await client.groups.create({ name: "Vibration rig", scope: "channel" });
+const rule = await client.retentionRules.create({
+  target: group.resourceID(rig.key),
+  keep: TimeSpan.days(30),
+  keepLonger: [{ keep: TimeSpan.days(365) }],
+});
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+In code, a rule has these fields:
+
+- `target` is the project, channel folder, or channel. For the whole Core, give
+  <Client.Var py="None" ts="null" />. Each target has one rule.
+- `keep` is how long the Core keeps the data, at least one hour. Without it, the Core
+  keeps the data forever.
+- <Client.Var py="keep_longer" ts="keepLonger" /> lists what to keep longer. Without it,
+  the Core keeps the data inside every range forever. An empty list keeps no range
+  longer.
+
+The Core rounds each time up by at most a day, so data can stay a little longer than the
+rule says.
+
+<Divider.Divider x />
+
+## Keep the ranges with a label
+
+A rule can keep only the data inside ranges with a label, for a time of its own or
+forever. When several exceptions cover the same data, the longest time applies, so their
+order does not matter.
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+Under **Except data in**, click **Add exception**, choose the label, and choose how long
+to keep the data. The line under each exception shows how much data it keeps now, and in
+how many ranges.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+An entry with a `label` keeps only the data inside ranges that have that label. An entry
+with no `keep` keeps its data forever.
+
+```python
+qualification = client.labels.create(name="Qualification", color="#3774D0")
+client.retention_rules.create(
+    target=None,
+    keep=30 * sy.TimeSpan.DAY,
+    keep_longer=[
+        sy.retention.Protection(keep=365 * sy.TimeSpan.DAY),
+        sy.retention.Protection(label=qualification.key),
+    ],
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+An entry with a `label` keeps only the data inside ranges that have that label. An entry
+with no `keep` keeps its data forever.
+
+```typescript
+const qualification = await client.labels.create({
+  name: "Qualification",
+  color: { type: "fixed", value: "#3774D0" },
+});
+await client.retentionRules.create({
+  target: null,
+  keep: TimeSpan.days(30),
+  keepLonger: [{ keep: TimeSpan.days(365) }, { label: qualification.key }],
+});
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+A range covers a time, not channels. An exception thus keeps the data of every channel
+under the rule from that time. To keep only the tests of one test stand, put a label on
+its ranges, and use that label in the rule of its folder.
+
+You cannot delete a label that a rule uses.
+
+<Divider.Divider x />
+
+## Which rule applies
+
+One rule applies to each channel: the nearest one. The Core looks for a rule of the
+channel, then of its folder, of each folder above, of the project, and of the whole
+Core. A nearer rule replaces the others, so it can keep one channel for longer or for
+less time than the rest of its folder.
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+To see which rule applies to a channel, right-click it and select **Retention rule**. A
+channel that follows another rule shows where the rule comes from, such as "Same as
+Vibration rig: 30 days". On a folder, the dialog names what is inside with a rule of its
+own.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+To see which rule applies to a channel, give its key. The `target` of the rule tells
+where it comes from.
+
+```python
+channel = client.channels.retrieve("vibration")
+rule = client.retention_rules.applied(channel).get(channel.key)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+To see which rule applies to a channel, give its key. The `target` of the rule tells
+where it comes from.
+
+```typescript
+const channel = await client.channels.retrieve("vibration");
+const rule = (await client.retentionRules.applied(channel.key)).get(channel.key);
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+In code, the answer has no entry for a channel that no rule applies to. It also has none
+for a virtual channel, which stores no data.
+
+When you delete a folder, a channel, or a project, its rule goes too. When you delete a
+rule, the next nearest one applies, which can delete data sooner.
+
+<Divider.Divider x />
+
+## Preview a rule
+
+A preview shows what a rule deletes and keeps. It saves and deletes nothing.
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+The dialog is the preview. While you change the rule, it shows how much data the rule
+deletes when it starts, when that is, and each range that loses data. On the timeline,
+the data that goes is red, and the data that an exception keeps has a color of its own.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+Give `preview` the same arguments as `create`, or a saved rule.
+
+```python
+preview = client.retention_rules.preview(target=rig, keep=7 * sy.TimeSpan.DAY)
+print(f"Deletes {preview.size} from {preview.starts}, frees {preview.freed}")
+print(f"Keeps {preview.kept_size} in {preview.kept_ranges} ranges")
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+Give `preview` the same arguments as `create`, or a saved rule.
+
+```typescript
+const preview = await client.retentionRules.preview({
+  target: group.resourceID(rig.key),
+  keep: TimeSpan.days(7),
+});
+console.log(`Deletes ${preview.size} from ${preview.starts}, frees ${preview.freed}`);
+console.log(`Keeps ${preview.keptSize} in ${preview.keptRanges} ranges`);
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+In code, a preview has these fields:
+
+- `starts` is when the rule starts to delete.
+- `size` is the disk space of the samples that the rule deletes when it starts, or now
+  when it has started.
+- `freed` is the disk space that comes back. As in the
+  [preview of a delete](/reference/client/delete-data#preview-a-delete), it can be less
+  or more than `size`.
+- <Client.Var py="kept_size" ts="keptSize" /> is the disk space of the older samples
+  that <Client.Var py="keep_longer" ts="keepLonger" /> keeps, and
+  <Client.Var py="kept_ranges" ts="keptRanges" /> is how many ranges hold them.
+
+The sizes are estimates, because the Core reads no samples for them.

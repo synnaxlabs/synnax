@@ -13,7 +13,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable, Coroutine
-from contextlib import suppress
+from functools import partial
 from typing import Any, overload, override
 
 from pydantic import BaseModel
@@ -29,7 +29,12 @@ from freighter import (
 from freighter.transport import P
 from synnax.framer.adapter import ReadFrameAdapter
 from synnax.framer.codec import LOW_PERF_SPECIAL_CHAR, WSCodec
-from synnax.framer.common import validate_downsample_factor
+from synnax.framer.common import (
+    drain,
+    drop,
+    drop_on_failure,
+    validate_downsample_factor,
+)
 from synnax.framer.frame import Frame, FramePayload
 from synnax.telem import CrudeTimeSpan, TimeSpan
 from x.params import deprecate_positional
@@ -43,11 +48,16 @@ class _Request(BaseModel):
     throttle_rate: float | None = None
     exclude_groups: list[int] = []
     missed_requested: bool = False
+    units: channel.UnitSelection | None = None
+    ack_requested: bool = False
 
 
 class _Response(BaseModel):
     frame: FramePayload
     missed: bool = False
+    ack: bool = False
+    # The unit of each channel, in the reply to an open and in an ack.
+    units: channel.UnitSelection | None = None
 
 
 def _report_missed(on_missed: Callable[[], None] | None) -> None:
@@ -102,6 +112,8 @@ class Streamer:
 
     _stream: Stream[_Request, _Response]
     _adapter: ReadFrameAdapter
+    # _dropped is True once a close gave up on the Core and dropped the connection.
+    _dropped: bool
 
     def __init__(
         self,
@@ -116,22 +128,24 @@ class Streamer:
         validate_downsample_factor(downsample_factor)
         self._on_missed = on_missed
         self._adapter = adapter
+        self._dropped = False
         client = client.with_codec(_WSStreamerCodec(self._adapter.codec))
         self._stream = client.stream(_ENDPOINT, _Request, _Response)
-        self._downsample_factor = downsample_factor
-        self._throttle_rate = throttle_rate
-        self._exclude_groups = exclude_groups or []
+        self._request = partial(
+            _Request,
+            downsample_factor=downsample_factor,
+            throttle_rate=throttle_rate,
+            exclude_groups=exclude_groups or [],
+        )
         self._stream.send(
-            _Request(
+            self._request(
                 keys=self._adapter.keys,
-                downsample_factor=self._downsample_factor,
-                throttle_rate=self._throttle_rate,
-                exclude_groups=self._exclude_groups,
                 missed_requested=True,
+                units=self._adapter.take_units(),
             )
         )
         try:
-            self._stream.receive()
+            self._adapter.fix_units(self._stream.receive().units)
         except BaseException:
             self._stream.close()
             raise
@@ -172,9 +186,12 @@ class Streamer:
                 res = self._stream.receive(timeout=remaining)
             except TimeoutError:
                 return None
-            if not res.missed:
+            if res.missed:
+                _report_missed(self._on_missed)
+            elif res.ack:
+                self._adapter.fix_units(res.units)
+            else:
                 return self._adapter.adapt(Frame(res.frame))
-            _report_missed(self._on_missed)
 
     def update(self, channels: channel.Params) -> None:
         """Replaces the list of channels to stream with the new list.
@@ -183,12 +200,10 @@ class Streamer:
         :raises NotFoundError: If any of the channels in the list are not found.
         """
         self._adapter.update(channels)
+        units = self._adapter.take_units()
         self._stream.send(
-            _Request(
-                keys=self._adapter.keys,
-                downsample_factor=self._downsample_factor,
-                throttle_rate=self._throttle_rate,
-                exclude_groups=self._exclude_groups,
+            self._request(
+                keys=self._adapter.keys, units=units, ack_requested=units is not None
             )
         )
 
@@ -200,12 +215,19 @@ class Streamer:
         the closure before raising a TimeoutError, as a number of seconds or a synnax
         TimeSpan. With no timeout, the close blocks until the server acknowledges it.
         """
-        self._stream.close_send()
-        while True:
-            try:
-                self._stream.receive(timeout=TimeSpan.to_seconds(timeout))
-            except EOF:
-                break
+        if self._dropped:
+            return
+        try:
+            self._stream.close_send()
+            while True:
+                try:
+                    self._stream.receive(timeout=TimeSpan.to_seconds(timeout))
+                except EOF:
+                    return
+        except BaseException:
+            self._dropped = True
+            self._stream.close()
+            raise
 
     def __iter__(self) -> Streamer:
         """Returns an iterator object that can be used to iterate over the frames of
@@ -270,30 +292,25 @@ class AsyncStreamer:
         self._update_lock = asyncio.Lock()
         self._reading = asyncio.Lock()
         self._dropped = False
-        self._downsample_factor = downsample_factor
-        self._throttle_rate = throttle_rate
-        self._exclude_groups = exclude_groups or []
+        self._request = partial(
+            _Request,
+            downsample_factor=downsample_factor,
+            throttle_rate=throttle_rate,
+            exclude_groups=exclude_groups or [],
+        )
 
     async def _open(self) -> None:
         client = self._client.with_codec(_WSStreamerCodec(self._adapter.codec))
         self._stream = await client.stream(_ENDPOINT, _Request, _Response)
-        try:
+        async with drop_on_failure(self._stream):
             await self._stream.send(
-                _Request(
+                self._request(
                     keys=self._adapter.keys,
-                    downsample_factor=self._downsample_factor,
-                    throttle_rate=self._throttle_rate,
-                    exclude_groups=self._exclude_groups,
                     missed_requested=True,
+                    units=self._adapter.take_units(),
                 )
             )
-            await self._stream.receive()
-        except asyncio.CancelledError:
-            await self._drop()
-            raise
-        except BaseException:
-            await self._stream.close()
-            raise
+            self._adapter.fix_units((await self._stream.receive()).units)
 
     @overload
     def read(self, *, timeout: CrudeTimeSpan) -> Coroutine[Any, Any, Frame | None]:
@@ -341,9 +358,15 @@ class AsyncStreamer:
                 if self._dropped:
                     raise EOF from e
                 raise
-            if not res.missed:
-                return self._adapter.adapt(Frame(res.frame))
-            _report_missed(self._on_missed)
+            if res.missed:
+                _report_missed(self._on_missed)
+            elif res.ack:
+                self._adapter.fix_units(res.units)
+            else:
+                fr = Frame(res.frame)
+                if not self._adapter.knows_units(fr):
+                    await asyncio.to_thread(self._adapter.learn_units, fr)
+                return self._adapter.adapt(fr)
 
     async def update(self, channels: channel.Params) -> None:
         """Replaces the list of channels to stream with the new list.
@@ -357,12 +380,12 @@ class AsyncStreamer:
             # apply runs on it, so that a concurrent read never sees half an update.
             found = await asyncio.to_thread(self._adapter.retrieve, channels)
             self._adapter.apply(found)
+            units = self._adapter.take_units()
             await self._stream.send(
-                _Request(
+                self._request(
                     keys=self._adapter.keys,
-                    downsample_factor=self._downsample_factor,
-                    throttle_rate=self._throttle_rate,
-                    exclude_groups=self._exclude_groups,
+                    units=units,
+                    ack_requested=units is not None,
                 )
             )
 
@@ -390,14 +413,10 @@ class AsyncStreamer:
     async def _close(self, seconds: float | None) -> None:
         try:
             async with asyncio.timeout(seconds):
-                await self._stream.close_send()
-                async with self._reading:
-                    while True:
-                        await self._stream.receive()
-        except EOF:
-            pass
+                await drain(self._stream, self._reading)
         except (TimeoutError, asyncio.CancelledError):
-            await self._drop()
+            self._dropped = True
+            await drop(self._stream)
             raise
         except Exception:
             # The connection that another close dropped has nothing left to close.
@@ -405,14 +424,6 @@ class AsyncStreamer:
                 raise
         finally:
             await self._stream.close()
-
-    async def _drop(self) -> None:
-        # The caller stopped waiting, so this skips the wait for the closing handshake,
-        # which a Core that does not answer makes long.
-        self._dropped = True
-        with suppress(TimeoutError):
-            async with asyncio.timeout(0):
-                await self._stream.close()
 
     async def __aenter__(self) -> AsyncStreamer:
         """Returns the async streamer object when used as an async context manager."""

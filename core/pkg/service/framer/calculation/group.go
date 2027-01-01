@@ -177,6 +177,8 @@ func openStreams(
 		Keys:        readKeys,
 		SendOpenAck: new(true),
 		Replaces:    replaces,
+		// Each calculator converts its own inputs.
+		Units: framer.UnitSelection{Stored: true},
 	})
 	if err != nil {
 		return nil, nil, err

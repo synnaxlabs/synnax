@@ -63,8 +63,8 @@
       "description": "automation is an Arc that runs on a rack as a task.",
       "type": "object",
       "properties": {
-        "directory": {
-          "description": "directory is the key of the directory that holds the Arc.",
+        "folder": {
+          "description": "folder is the key of the folder that holds the Arc.",
           "type": "string",
           "format": "uuid"
         },
@@ -91,6 +91,14 @@
         "type": {
           "const": "automation"
         },
+        "units": {
+          "description": "units are the units that the numbers of the Arc are in, at most one for each channel. 65535 is no unit: the numbers are from before the channel had one. A channel of reads or writes with none here has the unit of its new samples.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/channel.UnitUse"
+          }
+        },
         "writes": {
           "description": "writes are the channels that the Arc writes, as the last compile of its source that succeeded found them. A graph holds only the channels its functions write, since each node config holds its own.",
           "type": "array",
@@ -104,8 +112,7 @@
         }
       },
       "required": [
-        "type",
-        "name"
+        "type"
       ],
       "additionalProperties": false
     },
@@ -113,8 +120,8 @@
       "description": "module is an Arc that holds code for other Arcs to import.",
       "type": "object",
       "properties": {
-        "directory": {
-          "description": "directory is the key of the directory that holds the Arc.",
+        "folder": {
+          "description": "folder is the key of the folder that holds the Arc.",
           "type": "string",
           "format": "uuid"
         },
@@ -141,6 +148,14 @@
         "type": {
           "const": "module"
         },
+        "units": {
+          "description": "units are the units that the numbers of the Arc are in, at most one for each channel. 65535 is no unit: the numbers are from before the channel had one. A channel of reads or writes with none here has the unit of its new samples.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/channel.UnitUse"
+          }
+        },
         "writes": {
           "description": "writes are the channels that the Arc writes, as the last compile of its source that succeeded found them. A graph holds only the channels its functions write, since each node config holds its own.",
           "type": "array",
@@ -154,8 +169,7 @@
         }
       },
       "required": [
-        "type",
-        "name"
+        "type"
       ],
       "additionalProperties": false
     },
@@ -430,6 +444,14 @@
               "string",
               "integer"
             ]
+          }
+        },
+        "units": {
+          "description": "units are the units that the numbers of the expression are in, at most one for each channel. 65535 is no unit: the numbers are from before the channel had one. A channel of reads with none here has the unit of its new samples. The result converts to the unit of the output, except with 65535 for the output.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/channel.UnitUse"
           }
         }
       },
@@ -737,8 +759,7 @@
         }
       },
       "required": [
-        "source",
-        "name"
+        "source"
       ],
       "additionalProperties": false
     },
@@ -764,8 +785,7 @@
         }
       },
       "required": [
-        "source",
-        "name"
+        "source"
       ],
       "additionalProperties": false
     },
@@ -789,6 +809,20 @@
           "type": "string",
           "minLength": 1
         },
+        "unit": {
+          "description": "unit is the entry of units that new samples are in and that reads return.",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "units": {
+          "description": "units is the text of each unit that the channel has had, such as psi. The Core never deletes an entry, because stored samples point at it. Key 0 is for the samples from before the channel had a unit, and has no entry until a person labels them. Samples whose unit a repair lost have key 65535, which never has an entry.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "virtual": {
           "description": "virtual is true if this channel does not persist data and is used only for streaming.",
           "type": "boolean"
@@ -798,6 +832,26 @@
         "name",
         "data_type"
       ],
+      "additionalProperties": false
+    },
+    "channel.UnitUse": {
+      "description": "UnitUse is the unit that a program reads and writes a channel in.",
+      "type": "object",
+      "properties": {
+        "channel": {
+          "description": "channel is the channel.",
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "unit": {
+          "description": "unit is the unit, as its key in the units of the channel.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      },
       "additionalProperties": false
     },
     "color.Band": {
@@ -818,7 +872,7 @@
           "type": "string"
         },
         "normal": {
-          "description": "normal is true when a value in the band is as it should be. Any other band with a color marks a value that is off nominal.",
+          "description": "normal is true when a value in the band is as it should be. Any other band with a color marks a value that is off nominal. When the lowest band is off nominal and another band is normal, the lowest band also holds each value below its threshold.",
           "type": "boolean",
           "default": false
         },
@@ -1013,19 +1067,19 @@
       "description": "Breakpoint is one point of a table curve.",
       "type": "object",
       "properties": {
-        "pre_scaled": {
-          "description": "pre_scaled is the reading at the breakpoint.",
+        "raw": {
+          "description": "raw is the raw reading at the breakpoint.",
           "type": "number"
         },
         "scaled": {
-          "description": "scaled is the value at the breakpoint.",
+          "description": "scaled is the scaled value at the breakpoint.",
           "type": "number"
         }
       },
       "additionalProperties": false
     },
     "curve.Curve": {
-      "description": "Curve turns the reading of an input into a value, such as volts into psi.",
+      "description": "Curve turns a raw reading into a scaled value, such as volts into psi.",
       "type": "object",
       "properties": {
         "type": {
@@ -1104,7 +1158,7 @@
       ]
     },
     "curve.Curve.linear": {
-      "description": "linear turns a reading into a value with a slope and an offset.",
+      "description": "linear turns a raw reading into a scaled value with a slope and an offset.",
       "type": "object",
       "properties": {
         "offset": {
@@ -1113,7 +1167,7 @@
           "default": 0
         },
         "slope": {
-          "description": "slope is the multiplier of the reading.",
+          "description": "slope is the multiplier of the raw reading.",
           "type": "number",
           "default": 1
         },
@@ -1130,13 +1184,13 @@
       "description": "map is the straight line through two points. The line goes on past both points.",
       "type": "object",
       "properties": {
-        "pre_scaled": {
+        "raw": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "pre_scaled is the pair of readings, which must differ."
+          "description": "raw is the pair of raw readings, which must differ."
         },
         "scaled": {
           "$ref": "#/$defs/spatial.Endpoints",
-          "description": "scaled is the pair of values, one for each reading. Its lower may be above its upper, for a sensor whose value falls as its reading rises."
+          "description": "scaled is the pair of scaled values, one for each raw reading. Its lower may be above its upper, for a sensor whose value falls as its reading rises."
         },
         "type": {
           "const": "map"
@@ -1148,7 +1202,7 @@
       "additionalProperties": false
     },
     "curve.Curve.polynomial": {
-      "description": "polynomial turns a reading into a value with a polynomial.",
+      "description": "polynomial turns a raw reading into a scaled value with a polynomial.",
       "type": "object",
       "properties": {
         "coeffs": {
@@ -1173,7 +1227,7 @@
       "type": "object",
       "properties": {
         "breakpoints": {
-          "description": "breakpoints are the breakpoints, in increasing order of reading.",
+          "description": "breakpoints are the breakpoints, in increasing order of raw reading.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/curve.Breakpoint"
@@ -1295,7 +1349,7 @@
           "default": false
         },
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -1326,7 +1380,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -1358,7 +1412,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -1378,7 +1432,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -1432,7 +1486,7 @@
           }
         },
         "stream_rate": {
-          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz.",
+          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz. It must be at most the sample rate. When only one of the two rates is set, the default of the other one moves to fit it.",
           "type": "number",
           "default": 5,
           "minimum": 0,
@@ -1574,7 +1628,7 @@
           ]
         },
         "cmd_channel_name": {
-          "description": "cmd_channel_name is the human-readable name of the command channel.",
+          "description": "cmd_channel_name is the path of the command channel that a deploy creates, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -1615,7 +1669,7 @@
           ]
         },
         "state_channel_name": {
-          "description": "state_channel_name is the human-readable name of the state channel.",
+          "description": "state_channel_name is the path of the state channel that a deploy creates, such as engine.fuel.valve_state: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -1651,7 +1705,7 @@
           ]
         },
         "cmd_channel_name": {
-          "description": "cmd_channel_name is the human-readable name of the command channel.",
+          "description": "cmd_channel_name is the path of the command channel that a deploy creates, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -1685,7 +1739,7 @@
           ]
         },
         "state_channel_name": {
-          "description": "state_channel_name is the human-readable name of the state channel.",
+          "description": "state_channel_name is the path of the state channel that a deploy creates, such as engine.fuel.valve_state: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -1858,7 +1912,7 @@
           }
         },
         "nan_fill_enabled": {
-          "description": "nan_fill_enabled is true when a float field that is missing or fails to convert is written as NaN. When false, the task skips every field that shares the endpoint and index channel with it.",
+          "description": "nan_fill_enabled is true when a float field that is missing or fails to convert is written as NaN. When false, the task skips every field of the response that writes a stored channel, or only the field when it writes a virtual channel. Fields that different multiplexor values select skip separately.",
           "type": "boolean",
           "default": false
         },
@@ -2578,7 +2632,7 @@
       "type": "object",
       "properties": {
         "idempotent": {
-          "description": "idempotent is true when the server takes a request sent twice as one, so a task may send it again after the server may have acted on it. A GET, HEAD, PUT, or DELETE request is idempotent whatever this value is.",
+          "description": "idempotent is true when the server takes a request sent twice as one, so a task may send it again after the server may have acted on it. A request of any method but POST and PATCH is idempotent whatever this value is.",
           "type": "boolean",
           "default": false
         },
@@ -3994,6 +4048,11 @@
           "type": "string",
           "format": "uuid"
         },
+        "name": {
+          "description": "name is the path of the channel that a deploy creates for the field, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
+          "type": "string",
+          "default": ""
+        },
         "raw": {
           "$ref": "#/$defs/scale.RawReadings",
           "description": "raw says where the task saves the readings, if it does."
@@ -4011,6 +4070,14 @@
       "properties": {
         "bindings": {
           "description": "bindings are the fields the task reads. A field with no binding is not read.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/icd.ReadBinding"
+          }
+        },
+        "disabled_bindings": {
+          "description": "disabled_bindings are the fields that a person switched off. The task does not read them. Each keeps its channel and its other settings for when it is switched on.",
           "type": "array",
           "default": [],
           "items": {
@@ -4555,6 +4622,11 @@
           "type": "string",
           "format": "uuid"
         },
+        "name": {
+          "description": "name is the path of the command channel that a deploy creates for the field, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
+          "type": "string",
+          "default": ""
+        },
         "type": {
           "const": "channel"
         }
@@ -4592,6 +4664,14 @@
       "properties": {
         "bindings": {
           "description": "bindings are the fields that command channels or fixed values fill. Each other field sends its default.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/icd.WriteBinding"
+          }
+        },
+        "disabled_bindings": {
+          "description": "disabled_bindings are the fields that a person switched off. Each sends its default, and keeps its channel or fixed value for when it is switched on.",
           "type": "array",
           "default": [],
           "items": {
@@ -5263,7 +5343,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -5279,7 +5359,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -5322,7 +5402,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -5338,7 +5418,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -5361,7 +5441,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -5392,7 +5472,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -5479,7 +5559,7 @@
           "maximum": 1000000000
         },
         "stream_rate": {
-          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz.",
+          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz. It must be at most the sample rate. When only one of the two rates is set, the default of the other one moves to fit it.",
           "type": "number",
           "default": 5,
           "minimum": 0,
@@ -5582,7 +5662,7 @@
           ]
         },
         "cmd_channel_name": {
-          "description": "cmd_channel_name is the human-readable name of the command channel.",
+          "description": "cmd_channel_name is the path of the command channel that a deploy creates, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -5612,7 +5692,7 @@
           ]
         },
         "state_channel_name": {
-          "description": "state_channel_name is the human-readable name of the state channel.",
+          "description": "state_channel_name is the path of the state channel that a deploy creates, such as engine.fuel.valve_state: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -5637,7 +5717,7 @@
           ]
         },
         "cmd_channel_name": {
-          "description": "cmd_channel_name is the human-readable name of the command channel.",
+          "description": "cmd_channel_name is the path of the command channel that a deploy creates, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -5663,7 +5743,7 @@
           ]
         },
         "state_channel_name": {
-          "description": "state_channel_name is the human-readable name of the state channel.",
+          "description": "state_channel_name is the path of the state channel that a deploy creates, such as engine.fuel.valve_state: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -5907,7 +5987,7 @@
           "minLength": 1
         },
         "rules": {
-          "description": "rules holds annotation rules drawn over the plot.",
+          "description": "rules holds the rules drawn over the plot.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/lineplot.Rule"
@@ -5918,9 +5998,6 @@
           "description": "title is the plot title configuration."
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "lineplot.ManualBounds": {
@@ -5941,7 +6018,7 @@
       "additionalProperties": false
     },
     "lineplot.Rule": {
-      "description": "Rule is a horizontal or vertical annotation line drawn over the plot.",
+      "description": "Rule is a horizontal or vertical line drawn over the plot.",
       "type": "object",
       "properties": {
         "axis": {
@@ -5994,10 +6071,13 @@
       "description": "Title is the plot title configuration.",
       "type": "object",
       "properties": {
-        "level": {
-          "$ref": "#/$defs/text.Level",
-          "description": "level is the typography level of the title text.",
-          "default": "h4"
+        "text_color": {
+          "$ref": "#/$defs/color.Ref",
+          "description": "text_color is the color of the title text, a named color or a fixed color. Absent uses the color of the text style, or else the text color of the theme."
+        },
+        "text_style": {
+          "$ref": "#/$defs/text.Ref",
+          "description": "text_style is the size and weight of the title text."
         },
         "visible": {
           "description": "visible is whether the title is shown above the plot.",
@@ -6028,15 +6108,18 @@
           "type": "string",
           "default": ""
         },
+        "label_color": {
+          "$ref": "#/$defs/color.Ref",
+          "description": "label_color is the color of the label, a named color or a fixed color. Absent uses the color of the text style, or else the text color of the theme."
+        },
         "label_direction": {
           "$ref": "#/$defs/spatial.Direction",
           "description": "label_direction is the orientation in which the label text is laid out.",
           "default": "x"
         },
-        "label_level": {
-          "$ref": "#/$defs/text.Level",
-          "description": "label_level is the typography level of the label.",
-          "default": "small"
+        "label_style": {
+          "$ref": "#/$defs/text.Ref",
+          "description": "label_style is the size and weight of the label."
         },
         "manual_bounds": {
           "$ref": "#/$defs/lineplot.ManualBounds",
@@ -6045,7 +6128,13 @@
         "tick_spacing": {
           "description": "tick_spacing is the target pixel distance between adjacent tick marks.",
           "type": "number",
-          "default": 75
+          "default": 75,
+          "minimum": 50
+        },
+        "units": {
+          "description": "units is the unit that the axis draws in, such as psi. The bounds of the axis and the positions of its rules are in it. Empty follows the first channel of the axis.",
+          "type": "string",
+          "default": ""
         }
       },
       "additionalProperties": false
@@ -6152,15 +6241,18 @@
           "type": "string",
           "default": ""
         },
+        "label_color": {
+          "$ref": "#/$defs/color.Ref",
+          "description": "label_color is the color of the label, a named color or a fixed color. Absent uses the color of the text style, or else the text color of the theme."
+        },
         "label_direction": {
           "$ref": "#/$defs/spatial.Direction",
           "description": "label_direction is the orientation in which the label text is laid out.",
           "default": "y"
         },
-        "label_level": {
-          "$ref": "#/$defs/text.Level",
-          "description": "label_level is the typography level of the label.",
-          "default": "small"
+        "label_style": {
+          "$ref": "#/$defs/text.Ref",
+          "description": "label_style is the size and weight of the label."
         },
         "manual_bounds": {
           "$ref": "#/$defs/lineplot.ManualBounds",
@@ -6169,7 +6261,13 @@
         "tick_spacing": {
           "description": "tick_spacing is the target pixel distance between adjacent tick marks.",
           "type": "number",
-          "default": 75
+          "default": 75,
+          "minimum": 15
+        },
+        "units": {
+          "description": "units is the unit that the axis draws in, such as psi. The bounds of the axis and the positions of its rules are in it. Empty follows the first channel of the axis.",
+          "type": "string",
+          "default": ""
         }
       },
       "additionalProperties": false
@@ -6245,6 +6343,14 @@
           "type": "string",
           "minLength": 1
         },
+        "text_color": {
+          "$ref": "#/$defs/color.Ref",
+          "description": "text_color is the color of the text, a named color or a fixed color. Absent uses the color of the text style, or else the text color of the theme."
+        },
+        "text_style": {
+          "$ref": "#/$defs/text.Ref",
+          "description": "text_style is the size and weight of every line of the log."
+        },
         "time_zone": {
           "$ref": "#/$defs/telem.TimeZone",
           "description": "time_zone is the time zone of the line times and day rows of the log.",
@@ -6253,7 +6359,7 @@
         "timestamp_precision": {
           "description": "timestamp_precision is the precision of displayed timestamps (0-9).",
           "type": "integer",
-          "default": 0,
+          "default": 3,
           "minimum": 0,
           "maximum": 9
         },
@@ -6263,9 +6369,6 @@
           "default": false
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "log.TimestampConfig": {
@@ -6313,8 +6416,7 @@
         },
         "data_type": {
           "$ref": "#/$defs/logix.DataType",
-          "description": "data_type is the data type of the channel that a deploy creates for the tag. A channel that exists keeps its own.",
-          "default": "float32"
+          "description": "data_type is the data type of the values of the entry. Absent takes the type of the channel that the entry holds, or float32 for a new channel. With a scale, a new channel is a float64."
         },
         "disabled": {
           "description": "disabled is true when the channel is excluded from the task.",
@@ -6326,7 +6428,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -6384,7 +6486,7 @@
           "maximum": 1000000000
         },
         "stream_rate": {
-          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz.",
+          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz. It must be at most the sample rate. When only one of the two rates is set, the default of the other one moves to fit it.",
           "type": "number",
           "default": 5,
           "minimum": 0,
@@ -6425,8 +6527,7 @@
         },
         "data_type": {
           "$ref": "#/$defs/logix.DataType",
-          "description": "data_type is the data type of the channel that a deploy creates for the tag. A channel that exists keeps its own.",
-          "default": "float32"
+          "description": "data_type is the data type of the values of the entry. Absent takes the type of the channel that the entry holds, or float32 for a new channel. With a scale, a new channel is a float64."
         },
         "disabled": {
           "description": "disabled is true when the channel is excluded from the task.",
@@ -6438,7 +6539,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -6644,7 +6745,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -6685,7 +6786,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -6735,7 +6836,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -6795,7 +6896,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -6846,7 +6947,7 @@
           "maximum": 250
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -6896,7 +6997,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -6956,7 +7057,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -7007,7 +7108,7 @@
           "maximum": 250
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -7053,7 +7154,7 @@
           "maximum": 1000000000
         },
         "stream_rate": {
-          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz.",
+          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz. It must be at most the sample rate. When only one of the two rates is set, the default of the other one moves to fit it.",
           "type": "number",
           "default": 5,
           "minimum": 0,
@@ -7172,7 +7273,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -7222,7 +7323,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -7274,7 +7375,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -7394,11 +7495,11 @@
       "additionalProperties": false
     },
     "mqtt.EdgeCommand.create": {
-      "description": "create names a command channel that does not exist yet. The Console creates it at configure and stores its key in a channel command. The Core refuses to configure a tag that still holds this command.",
+      "description": "create names a command channel that does not exist yet. A deploy creates it and stores its key in a channel command.",
       "type": "object",
       "properties": {
         "name": {
-          "description": "name is the name of the command channel to create.",
+          "description": "name is the path of the command channel that a deploy creates, such as engine.fuel.valve_cmd: its folders, then its name. A path that ends in a dot gives the channel its default name.",
           "type": "string",
           "minLength": 1
         },
@@ -7647,9 +7748,8 @@
           ]
         },
         "data_type": {
-          "description": "data_type is the data type of the channel.",
-          "type": "string",
-          "default": "float64"
+          "description": "data_type is the data type of the values of the tag. Absent takes the type of the channel that the entry holds, or float64 for a new channel. With a scale, a new channel is a float64.",
+          "type": "string"
         },
         "device": {
           "description": "device is the Sparkplug device ID. Empty for a tag of the edge node.",
@@ -7824,11 +7924,11 @@
       "additionalProperties": false
     },
     "mqtt.WriteCommand.create": {
-      "description": "create names a command channel that does not exist yet. The Console creates it at configure and stores its key in a channel command. The Core refuses to configure a target that still holds this command.",
+      "description": "create names a command channel that does not exist yet. A deploy creates it and stores its key in a channel command.",
       "type": "object",
       "properties": {
         "name": {
-          "description": "name is the name of the command channel to create.",
+          "description": "name is the path of the command channel that a deploy creates, such as engine.fuel.valve_cmd: its folders, then its name. A path that ends in a dot gives the channel its default name.",
           "type": "string",
           "minLength": 1
         },
@@ -7843,7 +7943,7 @@
       "additionalProperties": false
     },
     "mqtt.WriteCommand.none": {
-      "description": "none has no command channel. The Console creates one with a default name at configure. The Core sends no command for the target.",
+      "description": "none has no command channel. A deploy creates one with a default name and stores its key in a channel command.",
       "type": "object",
       "properties": {
         "type": {
@@ -8377,7 +8477,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -8407,7 +8507,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -8464,7 +8564,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -8484,7 +8584,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -8556,7 +8656,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -8576,7 +8676,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -8638,7 +8738,7 @@
           "default": "FullBridge"
         },
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -8658,7 +8758,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -8715,7 +8815,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -8735,7 +8835,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -8782,7 +8882,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -8807,7 +8907,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -8854,7 +8954,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -8879,7 +8979,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -8926,7 +9026,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -8956,7 +9056,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -9013,7 +9113,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9038,7 +9138,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -9080,7 +9180,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9120,7 +9220,7 @@
           "default": 0
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -9158,7 +9258,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9188,7 +9288,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -9230,7 +9330,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9260,7 +9360,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -9317,7 +9417,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9352,7 +9452,7 @@
           "default": 0
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -9414,7 +9514,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9434,7 +9534,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -9480,7 +9580,7 @@
           "default": 0
         },
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9510,7 +9610,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -9572,7 +9672,7 @@
           "default": 0
         },
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9592,7 +9692,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -9654,7 +9754,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9678,7 +9778,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -9725,7 +9825,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9755,7 +9855,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -9812,7 +9912,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9832,7 +9932,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -9874,7 +9974,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9894,7 +9994,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -9941,7 +10041,7 @@
           "default": "FullBridge"
         },
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -9961,7 +10061,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -10088,7 +10188,7 @@
           ]
         },
         "cmd_channel_name": {
-          "description": "cmd_channel_name is the human-readable name of the command channel.",
+          "description": "cmd_channel_name is the path of the command channel that a deploy creates, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -10128,7 +10228,7 @@
           ]
         },
         "state_channel_name": {
-          "description": "state_channel_name is the human-readable name of the state channel.",
+          "description": "state_channel_name is the path of the state channel that a deploy creates, such as engine.fuel.valve_state: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -10206,7 +10306,7 @@
           ]
         },
         "cmd_channel_name": {
-          "description": "cmd_channel_name is the human-readable name of the command channel.",
+          "description": "cmd_channel_name is the path of the command channel that a deploy creates, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -10246,7 +10346,7 @@
           ]
         },
         "state_channel_name": {
-          "description": "state_channel_name is the human-readable name of the state channel.",
+          "description": "state_channel_name is the path of the state channel that a deploy creates, such as engine.fuel.valve_state: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -10314,7 +10414,7 @@
           "maximum": 1000000000
         },
         "stream_rate": {
-          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz.",
+          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz. It must be at most the sample rate. When only one of the two rates is set, the default of the other one moves to fit it.",
           "type": "number",
           "default": 5,
           "minimum": 0,
@@ -10589,7 +10689,7 @@
           "default": "Rising"
         },
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -10609,7 +10709,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -10656,7 +10756,7 @@
           "default": "Rising"
         },
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -10688,7 +10788,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -10726,7 +10826,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -10773,7 +10873,7 @@
           "maximum": 9007199254740991
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -10820,7 +10920,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -10862,7 +10962,7 @@
           "maximum": 9007199254740991
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -10914,7 +11014,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -10944,7 +11044,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11019,7 +11119,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -11054,7 +11154,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11122,7 +11222,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -11142,7 +11242,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11194,7 +11294,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -11214,7 +11314,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11261,7 +11361,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -11291,7 +11391,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11343,7 +11443,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -11368,7 +11468,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11427,7 +11527,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -11457,7 +11557,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11725,7 +11825,7 @@
           "maximum": 1000000000
         },
         "stream_rate": {
-          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz.",
+          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz. It must be at most the sample rate. When only one of the two rates is set, the default of the other one moves to fit it.",
           "type": "number",
           "default": 5,
           "minimum": 0,
@@ -11739,7 +11839,7 @@
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
+          "description": "channel is the Synnax channel that samples are written to.",
           "type": [
             "string",
             "integer"
@@ -11766,7 +11866,7 @@
           "maximum": 31
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11792,7 +11892,7 @@
           ]
         },
         "cmd_channel_name": {
-          "description": "cmd_channel_name is the human-readable name of the command channel.",
+          "description": "cmd_channel_name is the path of the command channel that a deploy creates, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -11831,7 +11931,7 @@
           ]
         },
         "state_channel_name": {
-          "description": "state_channel_name is the human-readable name of the state channel.",
+          "description": "state_channel_name is the path of the state channel that a deploy creates, such as engine.fuel.valve_state: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         }
@@ -11867,7 +11967,7 @@
           "maximum": 1000000000
         },
         "stream_rate": {
-          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz.",
+          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz. It must be at most the sample rate. When only one of the two rates is set, the default of the other one moves to fit it.",
           "type": "number",
           "default": 5,
           "minimum": 0,
@@ -12102,9 +12202,8 @@
           ]
         },
         "data_type": {
-          "description": "data_type is the data type of the Synnax channel.",
-          "type": "string",
-          "default": "float32"
+          "description": "data_type is the data type of the values of the node. Absent takes the type of the channel that the entry holds, or float32 for a new channel. With a scale, a new channel is a float64.",
+          "type": "string"
         },
         "disabled": {
           "description": "disabled is true when the channel is excluded from the task.",
@@ -12121,7 +12220,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -12188,7 +12287,7 @@
           "description": "sampling is how the task samples each node."
         },
         "stream_rate": {
-          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz.",
+          "description": "stream_rate is the rate at which samples are streamed to Synnax, in Hertz. It must be at most the sample rate. When only one of the two rates is set, the default of the other one moves to fit it.",
           "type": "number",
           "default": 25,
           "minimum": 0,
@@ -12334,9 +12433,8 @@
           ]
         },
         "data_type": {
-          "description": "data_type is the data type of the Synnax channel.",
-          "type": "string",
-          "default": "float32"
+          "description": "data_type is the data type of the values of the node. Absent takes the type of the channel that the entry holds, or float32 for a new channel. With a scale, a new channel is a float64.",
+          "type": "string"
         },
         "disabled": {
           "description": "disabled is true when the channel is excluded from the task.",
@@ -12348,7 +12446,7 @@
           "type": "string"
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the path of the channel that a deploy creates, such as engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
           "type": "string",
           "default": ""
         },
@@ -12419,6 +12517,10 @@
         },
         "key": {
           "description": "key uniquely identifies the alert within the task.",
+          "type": "string"
+        },
+        "status": {
+          "description": "status is the key of the Synnax status the alert watches.",
           "type": "string"
         }
       },
@@ -12571,9 +12673,6 @@
           "description": "root is the root of the panel tree."
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "panel.Tab": {
@@ -12694,7 +12793,7 @@
       ]
     },
     "policy.Policy": {
-      "description": "Policy is an access control policy that defines which actions are permitted on which resources. Each policy belongs to one role, and a subject holds the policies of each role in its roles.",
+      "description": "Policy is an access control policy that defines which actions are permitted on which resources. Each policy belongs to one role, and a subject holds the policies of its role.",
       "type": "object",
       "properties": {
         "actions": {
@@ -12722,9 +12821,6 @@
           }
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "rack_task.StatusConfig": {
@@ -12787,7 +12883,6 @@
         "ni_chassis",
         "ni_device",
         "opcua_server",
-        "arc_directory",
         "secret",
         "certificate",
         "color",
@@ -12808,7 +12903,9 @@
         "commit",
         "scale",
         "git_remote",
-        "cleanup_rule"
+        "retention_rule",
+        "text_style",
+        "arc_folder"
       ]
     },
     "role.Role": {
@@ -12826,9 +12923,6 @@
           "minLength": 1
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "rtsp.ReadConfig": {
@@ -12840,6 +12934,18 @@
           "type": "boolean",
           "default": false
         },
+        "channel": {
+          "description": "channel is the channel that holds the frames of the stream.",
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "channel_name": {
+          "description": "channel_name is the path of the channel that a deploy creates, such as pad.camera_1: its folders, then its name. Empty, or a path that ends in a dot, gives the channel its default name.",
+          "type": "string",
+          "default": ""
+        },
         "data_saving_disabled": {
           "description": "data_saving_disabled is true when task telemetry is not persisted to disk.",
           "type": "boolean",
@@ -12850,9 +12956,10 @@
           "type": "string"
         },
         "path": {
-          "description": "path is the path of the stream to read. The camera binds it to the channel that receives the video.",
+          "description": "path is the path of one stream of the camera, with its query, such as /Streaming/Channels/101.",
           "type": "string",
-          "default": ""
+          "default": "",
+          "pattern": "^(/[!$-~]*)?$"
         }
       },
       "additionalProperties": false
@@ -12877,11 +12984,11 @@
       "additionalProperties": false
     },
     "scale.RawReadings": {
-      "description": "RawReadings says where a task saves the readings of an input, before the scale and the tare.",
+      "description": "RawReadings says where a task saves the raw readings of an input, before the scale and the tare.",
       "type": "object",
       "properties": {
         "channel": {
-          "description": "channel is the channel that the readings are written to. Zero until it exists.",
+          "description": "channel is the channel that the raw readings are written to. Zero until it exists.",
           "type": [
             "string",
             "integer"
@@ -12891,7 +12998,7 @@
       "additionalProperties": false
     },
     "scale.Scale": {
-      "description": "Scale turns the reading of a sensor into a value in its engineering unit. An input holds its key, so one scale serves each input that reads the sensor. It also records the calibration of the sensor.",
+      "description": "Scale turns the raw reading of a sensor into a scaled value in its engineering unit. An input holds its key, so one scale serves each input that reads the sensor. It also records the calibration of the sensor.",
       "type": "object",
       "properties": {
         "calibrated": {
@@ -12903,7 +13010,7 @@
         },
         "curve": {
           "$ref": "#/$defs/curve.Curve",
-          "description": "curve turns a reading into a value."
+          "description": "curve turns a raw reading into a scaled value."
         },
         "due": {
           "description": "due is midnight UTC of the day when the next calibration is due.",
@@ -12912,18 +13019,18 @@
             "integer"
           ]
         },
-        "input_unit": {
-          "description": "input_unit is the unit of the readings that the scale takes, such as V.",
-          "type": "string",
-          "default": ""
-        },
         "name": {
           "description": "name is the name of the scale.",
           "type": "string",
           "minLength": 1
         },
-        "output_unit": {
-          "description": "output_unit is the unit of the values that the scale gives, such as psi.",
+        "raw_unit": {
+          "description": "raw_unit is the unit of the raw readings that the scale takes, such as V.",
+          "type": "string",
+          "default": ""
+        },
+        "scaled_unit": {
+          "description": "scaled_unit is the unit of the scaled values that the scale gives, such as psi.",
           "type": "string",
           "default": ""
         },
@@ -13230,7 +13337,7 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
@@ -13290,7 +13397,7 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
@@ -13350,7 +13457,7 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
@@ -13410,7 +13517,7 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
@@ -13470,7 +13577,7 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
@@ -13530,7 +13637,7 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
@@ -13590,7 +13697,7 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
@@ -13650,7 +13757,7 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
@@ -13710,7 +13817,7 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
@@ -13770,7 +13877,7 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
@@ -13830,7 +13937,7 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
@@ -13871,11 +13978,6 @@
           "type": "boolean",
           "default": false
         },
-        "level": {
-          "$ref": "#/$defs/text.Level",
-          "description": "level is the typography level, and so the size, of the label text.",
-          "default": "small"
-        },
         "positions": {
           "description": "positions are the copies of the label that a person placed. Empty places one copy automatically.",
           "type": "array",
@@ -13888,6 +13990,14 @@
           "description": "text is the text that the label draws in place of the edge's name. Empty draws the name.",
           "type": "string",
           "default": ""
+        },
+        "text_color": {
+          "$ref": "#/$defs/color.Ref",
+          "description": "text_color is the color of the label text, a named color or a fixed color. Absent uses the color of the text style, or else the color of the line."
+        },
+        "text_style": {
+          "$ref": "#/$defs/text.Ref",
+          "description": "text_style is the size and weight of the label text."
         }
       },
       "additionalProperties": false
@@ -13933,6 +14043,160 @@
         "stretch"
       ]
     },
+    "schematic.GaugeShape": {
+      "description": "GaugeShape is how much of a circle the ring of a gauge covers.",
+      "type": "string",
+      "enum": [
+        "two_thirds",
+        "three_quarters",
+        "half"
+      ]
+    },
+    "schematic.GroupLayout": {
+      "description": "GroupLayout is how a group lines its members up.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "row",
+            "column",
+            "grid"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "row"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/schematic.GroupLayout.row"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "column"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/schematic.GroupLayout.column"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "grid"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/schematic.GroupLayout.grid"
+          }
+        }
+      ]
+    },
+    "schematic.GroupLayout.column": {
+      "description": "column puts the members one below the other.",
+      "type": "object",
+      "properties": {
+        "align": {
+          "$ref": "#/$defs/schematic.SideAlign",
+          "description": "align is where the members line up across the layout.",
+          "default": "start"
+        },
+        "gap": {
+          "description": "gap is the space between two members in pixels.",
+          "type": "integer",
+          "default": 12,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "type": {
+          "const": "column"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "schematic.GroupLayout.grid": {
+      "description": "grid fills lines of a fixed number of members, from the top.",
+      "type": "object",
+      "properties": {
+        "align": {
+          "$ref": "#/$defs/schematic.SideAlign",
+          "description": "align is where the members line up across the layout.",
+          "default": "start"
+        },
+        "columns": {
+          "description": "columns is the number of members side by side.",
+          "type": "integer",
+          "default": 2,
+          "minimum": 1,
+          "maximum": 255
+        },
+        "gap": {
+          "description": "gap is the space between two members in pixels.",
+          "type": "integer",
+          "default": 12,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "type": {
+          "const": "grid"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "schematic.GroupLayout.row": {
+      "description": "row puts the members side by side.",
+      "type": "object",
+      "properties": {
+        "align": {
+          "$ref": "#/$defs/schematic.SideAlign",
+          "description": "align is where the members line up across the layout.",
+          "default": "start"
+        },
+        "gap": {
+          "description": "gap is the space between two members in pixels.",
+          "type": "integer",
+          "default": 12,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "type": {
+          "const": "row"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
     "schematic.Handle": {
       "description": "Handle is a reference to a specific connection point on a specific node. For schematics, param is the symbol handle key (e.g. inlet, outlet).",
       "type": "object",
@@ -13976,11 +14240,6 @@
           "type": "boolean",
           "default": false
         },
-        "level": {
-          "$ref": "#/$defs/text.Level",
-          "description": "level is the typography level of the label text.",
-          "default": "h5"
-        },
         "max_inline_size": {
           "description": "max_inline_size is the maximum inline size of the label in pixels before wrapping.",
           "type": "integer",
@@ -13992,6 +14251,14 @@
           "description": "text is the text that the label draws in place of the node's name. Empty draws the name.",
           "type": "string",
           "default": ""
+        },
+        "text_color": {
+          "$ref": "#/$defs/color.Ref",
+          "description": "text_color is the color of the label text, a named color or a fixed color. Absent uses the color of the text style, or else the text color of the theme."
+        },
+        "text_style": {
+          "$ref": "#/$defs/text.Ref",
+          "description": "text_style is the size and weight of the label text."
         }
       },
       "additionalProperties": false
@@ -14388,6 +14655,10 @@
           "$ref": "#/$defs/schematic.ControlStateConfig",
           "description": "control is the control state display configuration."
         },
+        "enumeration": {
+          "description": "enumeration is the enumeration whose entries color the state that the device reports. Absent reads 0 as off and any other value as on.",
+          "type": "string"
+        },
         "fill_color": {
           "$ref": "#/$defs/color.Ref",
           "description": "fill_color is the color of the control, a named color or a fixed color. Absent takes the color from the theme."
@@ -14424,6 +14695,23 @@
           "$ref": "#/$defs/schematic.ComponentSize",
           "description": "size is the rendered size preset of the button.",
           "default": "medium"
+        },
+        "staleness_timeout": {
+          "description": "staleness_timeout is the span after which the value is considered stale.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "default": 30000000000,
+          "minimum": 1000000000,
+          "maximum": 9007199254740991
+        },
+        "state_channel": {
+          "description": "state_channel is the channel that reports the value the device holds, or 0 when none does.",
+          "type": [
+            "string",
+            "integer"
+          ]
         },
         "variant": {
           "const": "button"
@@ -14533,16 +14821,19 @@
       "description": "gauge is the configuration for gauge symbols.",
       "type": "object",
       "properties": {
+        "bar_color": {
+          "$ref": "#/$defs/color.Ref",
+          "description": "bar_color is the color of the bar that fills to the value, a named color or a fixed color. Absent draws gray, and a transparent color draws no bar."
+        },
         "bar_width": {
-          "description": "bar_width is the thickness of the gauge arc in pixels.",
+          "description": "bar_width is the thickness of the bar in pixels. Absent takes it from the size.",
           "type": "integer",
-          "default": 10,
           "minimum": 1,
           "maximum": 65535
         },
         "bounds": {
           "$ref": "#/$defs/spatial.Endpoints",
-          "description": "bounds is the numeric range displayed by the gauge."
+          "description": "bounds is the range of values along the gauge, in its unit. It can go from high to low."
         },
         "channel": {
           "description": "channel is the channel whose value the visualization shows, or 0 when it shows none.",
@@ -14554,11 +14845,6 @@
         "label": {
           "$ref": "#/$defs/schematic.LabelConfig",
           "description": "label is the symbol's label configuration."
-        },
-        "level": {
-          "$ref": "#/$defs/text.Level",
-          "description": "level is the typography level of the displayed value.",
-          "default": "h5"
         },
         "notation": {
           "$ref": "#/$defs/notation.Notation",
@@ -14580,6 +14866,16 @@
           "minimum": 0,
           "maximum": 17
         },
+        "redline": {
+          "$ref": "#/$defs/color.Scale",
+          "description": "redline holds the limits as threshold bands."
+        },
+        "redline_width": {
+          "description": "redline_width is the thickness of the redline in pixels, beside the bar or alone. Absent takes it from the size.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
         "rolling_average": {
           "description": "rolling_average is the number of samples in the rolling average. 1 shows each sample as it arrives.",
           "type": "integer",
@@ -14587,22 +14883,40 @@
           "minimum": 1,
           "maximum": 65535
         },
+        "scale_visible": {
+          "description": "scale_visible shows numbers and ticks around the ring.",
+          "type": "boolean",
+          "default": false
+        },
+        "shape": {
+          "$ref": "#/$defs/schematic.GaugeShape",
+          "description": "shape is how much of a circle the ring covers.",
+          "default": "two_thirds"
+        },
+        "size": {
+          "$ref": "#/$defs/schematic.ComponentSize",
+          "description": "size is the rendered size preset of the gauge.",
+          "default": "medium"
+        },
         "staleness_timeout": {
           "description": "staleness_timeout is the span after which the value is considered stale.",
           "type": [
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
-        "stroke_color": {
-          "$ref": "#/$defs/color.Ref",
-          "description": "stroke_color is the color of the gauge arc, a named color or a fixed color."
+        "target_channel": {
+          "description": "target_channel is the channel whose value the target marks, or 0 when there is no target.",
+          "type": [
+            "string",
+            "integer"
+          ]
         },
         "units": {
-          "description": "units is the unit suffix displayed after the value.",
+          "description": "units is the unit suffix shown with the number.",
           "type": "string",
           "default": ""
         },
@@ -14622,6 +14936,32 @@
         "assembly": {
           "description": "assembly is true for a tank grouped with its accessories.",
           "type": "boolean"
+        },
+        "border_radius": {
+          "description": "border_radius is the radius of the corners of the box in pixels. Absent draws 9.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "fill_color": {
+          "$ref": "#/$defs/color.Ref",
+          "description": "fill_color is the fill color of the box, a named color or a fixed color. Absent draws no fill."
+        },
+        "label": {
+          "$ref": "#/$defs/schematic.LabelConfig",
+          "description": "label is the label that the box draws above its members."
+        },
+        "layout": {
+          "$ref": "#/$defs/schematic.GroupLayout",
+          "description": "layout is how the box lines its members up. Absent, each member stays where it was put."
+        },
+        "padding": {
+          "$ref": "#/$defs/schematic.Padding",
+          "description": "padding is the space between the edges of the box and its members. Absent is 16 pixels on each side of a box with a fill or a border, and none on another box."
+        },
+        "stroke_color": {
+          "$ref": "#/$defs/color.Ref",
+          "description": "stroke_color is the border color of the box, a named color or a fixed color. Absent draws no border."
         },
         "variant": {
           "const": "group_box"
@@ -14665,7 +15005,7 @@
           "description": "fill_color is the color of the control, a named color or a fixed color. Absent takes the color from the theme."
         },
         "inline_size": {
-          "description": "inline_size is the width of the field in pixels, not counting the Set button.",
+          "description": "inline_size is the width of the field in pixels. The Set button of an edit takes its room from it.",
           "type": "integer",
           "default": 150,
           "minimum": 1,
@@ -14705,7 +15045,7 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
@@ -14891,11 +15231,6 @@
           "$ref": "#/$defs/schematic.LabelConfig",
           "description": "label is the symbol's label configuration."
         },
-        "level": {
-          "$ref": "#/$defs/text.Level",
-          "description": "level is the typography level of the displayed content.",
-          "default": "h4"
-        },
         "notation": {
           "$ref": "#/$defs/notation.Notation",
           "description": "notation is the numeric notation used to format the value.",
@@ -14933,7 +15268,7 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
@@ -14944,6 +15279,10 @@
         "text_color": {
           "$ref": "#/$defs/color.Ref",
           "description": "text_color is the color of the content, a named color or a fixed color. Absent takes the color from the theme."
+        },
+        "text_style": {
+          "$ref": "#/$defs/text.Ref",
+          "description": "text_style is the size and weight of the displayed content."
         },
         "units": {
           "description": "units is the unit suffix shown after a number.",
@@ -14963,23 +15302,19 @@
       "description": "scale is the configuration for standalone scale symbols.",
       "type": "object",
       "properties": {
-        "axis_color": {
+        "bar_color": {
           "$ref": "#/$defs/color.Ref",
-          "description": "axis_color is the color of the axis and its ticks, a named color or a fixed color."
+          "description": "bar_color is the color of the bar that fills to the value, a named color or a fixed color. Absent draws gray, and a transparent color draws no bar."
+        },
+        "bar_width": {
+          "description": "bar_width is the thickness of the bar in pixels. Absent takes it from the size.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
         },
         "bounds": {
           "$ref": "#/$defs/spatial.Endpoints",
-          "description": "bounds is the numeric range the indicator maps onto its extent."
-        },
-        "caret_hidden": {
-          "description": "caret_hidden hides the caret marking the current value.",
-          "type": "boolean",
-          "default": false
-        },
-        "caret_side": {
-          "$ref": "#/$defs/spatial.OuterLocation",
-          "description": "caret_side is the edge the value readout sits on.",
-          "default": "right"
+          "description": "bounds is the range of values along the gauge, in its unit. It can go from high to low."
         },
         "channel": {
           "description": "channel is the channel whose value the visualization shows, or 0 when it shows none.",
@@ -14988,27 +15323,16 @@
             "integer"
           ]
         },
-        "dimensions": {
-          "$ref": "#/$defs/spatial.Dimensions",
-          "description": "dimensions is the size of the bar alone in pixels. The tick gutter beside it adds to the rendered size."
-        },
         "label": {
           "$ref": "#/$defs/schematic.LabelConfig",
           "description": "label is the symbol's label configuration."
         },
-        "level": {
-          "$ref": "#/$defs/text.Level",
-          "description": "level is the typography level of the tick labels.",
-          "default": "small"
-        },
-        "level_color": {
-          "$ref": "#/$defs/color.Ref",
-          "description": "level_color is the color of the filled portion, the caret, and the value readout border, a named color or a fixed color."
-        },
-        "level_hidden": {
-          "description": "level_hidden hides the filled portion.",
-          "type": "boolean",
-          "default": false
+        "length": {
+          "description": "length is the length of the bar in pixels.",
+          "type": "integer",
+          "default": 160,
+          "minimum": 1,
+          "maximum": 65535
         },
         "notation": {
           "$ref": "#/$defs/notation.Notation",
@@ -15030,6 +15354,16 @@
           "minimum": 0,
           "maximum": 17
         },
+        "redline": {
+          "$ref": "#/$defs/color.Scale",
+          "description": "redline holds the limits as threshold bands."
+        },
+        "redline_width": {
+          "description": "redline_width is the thickness of the redline in pixels, beside the bar or alone. Absent takes it from the size.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
         "rolling_average": {
           "description": "rolling_average is the number of samples in the rolling average. 1 shows each sample as it arrives.",
           "type": "integer",
@@ -15038,14 +15372,14 @@
           "maximum": 65535
         },
         "scale_hidden": {
-          "description": "scale_hidden hides the axis and its tick labels.",
+          "description": "scale_hidden hides the numbers and the ticks along the bar.",
           "type": "boolean",
           "default": false
         },
-        "side": {
-          "$ref": "#/$defs/spatial.OuterLocation",
-          "description": "side is the edge the axis is drawn along.",
-          "default": "right"
+        "size": {
+          "$ref": "#/$defs/schematic.ComponentSize",
+          "description": "size is the rendered size preset of the text and the bar.",
+          "default": "medium"
         },
         "staleness_timeout": {
           "description": "staleness_timeout is the span after which the value is considered stale.",
@@ -15053,18 +15387,26 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
-        "text_color": {
-          "$ref": "#/$defs/color.Ref",
-          "description": "text_color is the color of the tick labels, a named color or a fixed color."
+        "target_channel": {
+          "description": "target_channel is the channel whose value the target marks, or 0 when there is no target.",
+          "type": [
+            "string",
+            "integer"
+          ]
         },
         "units": {
-          "description": "units is the unit suffix displayed after each tick label.",
+          "description": "units is the unit suffix shown with the number.",
           "type": "string",
           "default": ""
+        },
+        "value_hidden": {
+          "description": "value_hidden hides the number.",
+          "type": "boolean",
+          "default": false
         },
         "variant": {
           "const": "scale"
@@ -15104,7 +15446,7 @@
           "description": "fill_color is the color of the control, a named color or a fixed color. Absent takes the color from the theme."
         },
         "inline_size": {
-          "description": "inline_size is the width of the field in pixels, not counting the Set button.",
+          "description": "inline_size is the width of the field in pixels. The Set button of an edit takes its room from it.",
           "type": "integer",
           "default": 100,
           "minimum": 1,
@@ -15144,7 +15486,7 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
@@ -15193,7 +15535,7 @@
           "description": "fill_color is the color of the control, a named color or a fixed color. Absent takes the color from the theme."
         },
         "inline_size": {
-          "description": "inline_size is the width of the field in pixels, not counting the Set button.",
+          "description": "inline_size is the width of the field in pixels. The Set button of an edit takes its room from it.",
           "type": "integer",
           "default": 100,
           "minimum": 1,
@@ -15233,7 +15575,7 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
@@ -15243,6 +15585,11 @@
             "string",
             "integer"
           ]
+        },
+        "step": {
+          "description": "step is how much one press of a step button changes the value, in the units of the setpoint. Absent shows no step buttons.",
+          "type": "number",
+          "exclusiveMinimum": 0
         },
         "units": {
           "description": "units is the unit suffix shown after the value.",
@@ -15400,7 +15747,7 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
@@ -15492,11 +15839,6 @@
           "$ref": "#/$defs/schematic.LabelConfig",
           "description": "label is the symbol's label configuration."
         },
-        "level": {
-          "$ref": "#/$defs/text.Level",
-          "description": "level is the typography level of the tick labels.",
-          "default": "small"
-        },
         "level_color": {
           "$ref": "#/$defs/color.Ref",
           "description": "level_color is the color of the filled portion, the caret, and the value readout border, a named color or a fixed color."
@@ -15560,7 +15902,7 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
@@ -15575,6 +15917,10 @@
         "text_color": {
           "$ref": "#/$defs/color.Ref",
           "description": "text_color is the color of the tick labels, a named color or a fixed color."
+        },
+        "text_style": {
+          "$ref": "#/$defs/text.Ref",
+          "description": "text_style is the size and weight of the tick labels."
         },
         "units": {
           "description": "units is the unit suffix displayed after each tick label.",
@@ -15615,11 +15961,6 @@
           "$ref": "#/$defs/schematic.LabelConfig",
           "description": "label is the symbol's label configuration."
         },
-        "level": {
-          "$ref": "#/$defs/text.Level",
-          "description": "level is the typography level of the text.",
-          "default": "p"
-        },
         "orientation": {
           "$ref": "#/$defs/spatial.OuterLocation",
           "description": "orientation is the orientation of the symbol's primitive within the diagram.",
@@ -15631,7 +15972,11 @@
         },
         "text_color": {
           "$ref": "#/$defs/color.Ref",
-          "description": "text_color is the text color, a named color or a fixed color."
+          "description": "text_color is the text color, a named color or a fixed color. Absent uses the color of the text style, or else the text color of the theme."
+        },
+        "text_style": {
+          "$ref": "#/$defs/text.Ref",
+          "description": "text_style is the size and weight of the text."
         },
         "value": {
           "description": "value is the text content of the box.",
@@ -15669,6 +16014,41 @@
         "ends": {
           "$ref": "#/$defs/schematic.Ends",
           "description": "ends is how a pipe joins the nozzle. Absent takes the tank's ends."
+        }
+      },
+      "additionalProperties": false
+    },
+    "schematic.Padding": {
+      "description": "Padding is the space in pixels inside each edge of a box.",
+      "type": "object",
+      "properties": {
+        "bottom": {
+          "description": "bottom is the space at the bottom.",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "left": {
+          "description": "left is the space at the left.",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "right": {
+          "description": "right is the space at the right.",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "top": {
+          "description": "top is the space at the top.",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 65535
         }
       },
       "additionalProperties": false
@@ -15785,9 +16165,6 @@
           }
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "schematic.Segment": {
@@ -16093,8 +16470,7 @@
         }
       },
       "required": [
-        "source",
-        "name"
+        "source"
       ],
       "additionalProperties": false
     },
@@ -16112,8 +16488,7 @@
         }
       },
       "required": [
-        "source",
-        "name"
+        "source"
       ],
       "additionalProperties": false
     },
@@ -17678,6 +18053,10 @@
       "description": "Cell is one cell of a row, with its key and config.",
       "type": "object",
       "properties": {
+        "align": {
+          "$ref": "#/$defs/spatial.LocationXY",
+          "description": "align is where the cell places its content. Absent places a number beside a visible sparkline at the left center, and centers any other content. A control fills its cell, so it has no place."
+        },
         "borders": {
           "$ref": "#/$defs/table.Borders",
           "description": "borders are the lines on the edges of the cell."
@@ -17693,6 +18072,11 @@
         "key": {
           "description": "key is the unique identifier for this cell within the table.",
           "type": "string"
+        },
+        "merge": {
+          "description": "merge is the same for each cell of a merged cell. The cells that share it show as one cell when they fill a rectangle and only the first one has content. Else each one shows on its own. A cell added among them needs the same value to join them.",
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": false
@@ -17819,6 +18203,10 @@
             "integer"
           ]
         },
+        "enumeration": {
+          "description": "enumeration is the enumeration whose entries color the state that the device reports. Absent reads 0 as off and any other value as on.",
+          "type": "string"
+        },
         "fill_color": {
           "$ref": "#/$defs/color.Ref",
           "description": "fill_color is the color of the control, a named color or a fixed color. Absent takes the color from the theme."
@@ -17843,6 +18231,23 @@
           "minimum": 0,
           "maximum": 2147483647000000
         },
+        "staleness_timeout": {
+          "description": "staleness_timeout is the span after which the value is considered stale.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "default": 30000000000,
+          "minimum": 1000000000,
+          "maximum": 9007199254740991
+        },
+        "state_channel": {
+          "description": "state_channel is the channel that reports the value the device holds, or 0 when none does.",
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
         "variant": {
           "const": "button"
         }
@@ -17866,15 +18271,6 @@
         "enumeration": {
           "description": "enumeration is the enumeration whose entries name the values of the channel. Absent shows the number.",
           "type": "string"
-        },
-        "level": {
-          "$ref": "#/$defs/text.Level",
-          "description": "level is the typography level of the displayed content.",
-          "default": "h5"
-        },
-        "location": {
-          "$ref": "#/$defs/spatial.LocationXY",
-          "description": "location is where the cell places a number beside a visible sparkline. Absent places it at the left center. A cell with no sparkline centers its content."
         },
         "notation": {
           "$ref": "#/$defs/notation.Notation",
@@ -17908,13 +18304,17 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
         "text_color": {
           "$ref": "#/$defs/color.Ref",
           "description": "text_color is the color of the content, a named color or a fixed color. Absent takes the color from the theme."
+        },
+        "text_style": {
+          "$ref": "#/$defs/text.Ref",
+          "description": "text_style is the size and weight of the displayed content."
         },
         "units": {
           "description": "units is the unit suffix shown after a number.",
@@ -17965,7 +18365,7 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
@@ -18021,7 +18421,7 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
@@ -18031,6 +18431,11 @@
             "string",
             "integer"
           ]
+        },
+        "step": {
+          "description": "step is how much one press of a step button changes the value, in the units of the setpoint. Absent shows no step buttons.",
+          "type": "number",
+          "exclusiveMinimum": 0
         },
         "units": {
           "description": "units is the unit suffix shown after the value.",
@@ -18077,7 +18482,7 @@
             "string",
             "integer"
           ],
-          "default": 5000000000,
+          "default": 30000000000,
           "minimum": 1000000000,
           "maximum": 9007199254740991
         },
@@ -18101,19 +18506,13 @@
       "description": "text is the configuration for static text cells.",
       "type": "object",
       "properties": {
-        "align": {
-          "$ref": "#/$defs/table.FlexAlignment",
-          "description": "align is the alignment of the cell text along the row axis.",
-          "default": "center"
-        },
-        "level": {
-          "$ref": "#/$defs/text.Level",
-          "description": "level is the typography level of the cell text.",
-          "default": "h5"
-        },
         "text_color": {
           "$ref": "#/$defs/color.Ref",
-          "description": "text_color is the color of the cell text, a named color or a fixed color. When absent the theme picks the color."
+          "description": "text_color is the color of the cell text, a named color or a fixed color. Absent uses the color of the text style, or else the text color of the theme."
+        },
+        "text_style": {
+          "$ref": "#/$defs/text.Ref",
+          "description": "text_style is the size and weight of the cell text."
         },
         "value": {
           "description": "value is the text content of the cell.",
@@ -18122,13 +18521,6 @@
         },
         "variant": {
           "const": "text"
-        },
-        "weight": {
-          "description": "weight is the font weight of the cell text.",
-          "type": "number",
-          "default": 400,
-          "minimum": 1,
-          "maximum": 1000
         }
       },
       "required": [
@@ -18153,16 +18545,6 @@
         }
       },
       "additionalProperties": false
-    },
-    "table.FlexAlignment": {
-      "description": "FlexAlignment is a flex alignment for laid-out content.",
-      "type": "string",
-      "enum": [
-        "start",
-        "center",
-        "end",
-        "stretch"
-      ]
     },
     "table.Gridlines": {
       "description": "Gridlines is when a table shows the thin lines between its cells.",
@@ -18299,6 +18681,16 @@
             "$ref": "#/$defs/table.Column"
           }
         },
+        "frozen_column": {
+          "description": "frozen_column is the key of the last column that stays in view while the other columns scroll. The columns to the left of it stay too. Absent, or the key of no column, keeps none.",
+          "type": "string",
+          "minLength": 1
+        },
+        "frozen_row": {
+          "description": "frozen_row is the key of the last row that stays in view while the other rows scroll. The rows above it stay too. Absent, or the key of no row, keeps none.",
+          "type": "string",
+          "minLength": 1
+        },
         "gridlines": {
           "$ref": "#/$defs/table.Gridlines",
           "description": "gridlines is when the table shows the thin lines between its cells.",
@@ -18318,9 +18710,6 @@
           }
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "tcp.ReadConfig": {
@@ -18349,6 +18738,12 @@
           }
         }
       },
+      "additionalProperties": false
+    },
+    "tcp.ScanConfig": {
+      "description": "ScanConfig configures the TCP scan task, which carries no settings.",
+      "type": "object",
+      "properties": {},
       "additionalProperties": false
     },
     "tcp.WriteConfig": {
@@ -18429,6 +18824,95 @@
         "small",
         "tiny"
       ]
+    },
+    "text.Ref": {
+      "description": "Ref is the size and weight of an item's text: a text style or fixed values.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "named",
+            "fixed"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "named"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/text.Ref.named"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "fixed"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/text.Ref.fixed"
+          }
+        }
+      ]
+    },
+    "text.Ref.fixed": {
+      "description": "fixed is a size and a weight with no name.",
+      "type": "object",
+      "properties": {
+        "size": {
+          "description": "size is the font size in pixels.",
+          "type": "integer",
+          "minimum": 8,
+          "maximum": 120
+        },
+        "type": {
+          "const": "fixed"
+        },
+        "weight": {
+          "description": "weight is the font weight, as in CSS.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "text.Ref.named": {
+      "description": "named is a reference to a text style.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "key is the key of the text style.",
+          "type": "string"
+        },
+        "type": {
+          "const": "named"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
     },
     "text.Text": {
       "description": "Text is text-based Arc source code with optional parsed AST for compilation.",
@@ -18569,7 +19053,8 @@
         20,
         21,
         22,
-        23
+        23,
+        24
       ]
     },
     "types.Param": {
@@ -18650,7 +19135,7 @@
           "type": "string"
         },
         "scale": {
-          "description": "scale is the scale factor relative to SI base units.",
+          "description": "scale is the scale factor relative to SI base units, or zero for a unit that converts to no other, such as °C.",
           "type": "number"
         }
       },
@@ -18682,6 +19167,12 @@
           }
         }
       },
+      "additionalProperties": false
+    },
+    "udp.ScanConfig": {
+      "description": "ScanConfig configures the UDP scan task, which carries no settings.",
+      "type": "object",
+      "properties": {},
       "additionalProperties": false
     },
     "udp.WriteConfig": {
@@ -18724,9 +19215,6 @@
           "minLength": 1
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "vis.ButtonMode": {
@@ -18764,6 +19252,12 @@
           }
         }
       },
+      "additionalProperties": false
+    },
+    "websocket.ScanConfig": {
+      "description": "ScanConfig configures the WebSocket scan task, which carries no settings.",
+      "type": "object",
+      "properties": {},
       "additionalProperties": false
     },
     "websocket.WriteConfig": {

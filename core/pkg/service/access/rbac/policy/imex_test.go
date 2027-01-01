@@ -112,7 +112,7 @@ var _ = Describe("ImEx", func() {
 		ctx SpecContext,
 	) {
 		Expect(svc.Lift(ctx, imex.Envelope{Version: 99, Type: "policy"})).Error().
-			To(MatchError(ContainSubstring("newer than this Core supports")))
+			To(MatchError(ContainSubstring("and the file has version")))
 	})
 
 	It("Should return not found for the export of a policy that does not exist", func(
@@ -151,7 +151,8 @@ var _ = Describe("ImEx", func() {
 	It("Should refuse to update a policy of a built-in role", func(ctx SpecContext) {
 		p := create(ctx)
 		env := export(ctx, p)
-		p.Key, p.Name, p.Role = uuid.Nil(), "Read all", createBuiltin(ctx).Key
+		p.Key, p.Handle = uuid.Nil(), ""
+		p.Name, p.Role = "Read all", createBuiltin(ctx).Key
 		Expect(svc.NewWriter(tx, true).Create(ctx, &p)).To(Succeed())
 		id := policy.ResourceID(p.Key)
 		Expect(importOne(ctx, env, imex.ImportOptions{Record: &id})).Error().
@@ -182,7 +183,7 @@ var _ = Describe("ImEx", func() {
 			[]byte(`{"version":99,"type":"policy","name":"Read logs"}`), &env,
 		)).To(Succeed())
 		Expect(svc.Decode(ctx, env)).Error().To(
-			MatchError(ContainSubstring("policy version 99")),
+			MatchError(ContainSubstring("and the file has version 99")),
 		)
 	})
 })

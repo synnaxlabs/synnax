@@ -7,14 +7,14 @@ platforms: ["Linux", "Windows", "macOS", "Docker"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { Note } from "@/components/note";
+import { Note } from "@synnaxlabs/site-common/note";
 
 import { Platform } from "@/components/platform";
 import DownloadURL from "@/components/core/DownloadURL.astro";
 import InstallerButton from "@/components/core/InstallerButton.astro";
 import UpdateCommand from "@/components/core/UpdateCommand.astro";
 import { Releases } from "@/components/releases";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 
 export const components = mdxOverrides;
 
@@ -95,13 +95,13 @@ The command works as it does for a
 has no effect. The command waits as long as the new Core shows progress.
 
 You can also download and open the new installer. It installs the update once nothing
-records, and the Synnax Core window shows each step:
+records, and Synnax Core Manager shows each step:
 
 <InstallerButton os="macos" />
 
-To update with no terminal, use the
-[Synnax Core tool](/reference/enterprise/service#update-the-core-with-no-terminal). It
-can also install the update after the current recordings end. To update from another
+To update with no terminal, use
+[Synnax Core Manager](/reference/enterprise/service#update-the-core-with-no-terminal).
+It can also install the update after the current recordings end. To update from another
 computer,
 [allow updates from the Console](/reference/enterprise/service#update-from-the-console).
 
@@ -132,10 +132,10 @@ stops with an error. The service keeps its settings in
 **Install Synnax as a Windows Service**, the installer removes the service. To update
 with no questions, [run the installer with `/S`](/reference/enterprise/service).
 
-From version 0.63 on, the
-[Synnax Core tool](/reference/enterprise/service#update-the-core-with-no-terminal) can
-also update a Core service. It can install the update after the current recordings end.
-To update from another computer,
+From version 0.63 on,
+[Synnax Core Manager](/reference/enterprise/service#update-the-core-with-no-terminal)
+can also update a Core service. It can install the update after the current recordings
+end. To update from another computer,
 [allow updates from the Console](/reference/enterprise/service#update-from-the-console).
 
 </Fragment>
@@ -228,7 +228,7 @@ data.
 
 - **Console app** -> the Console gets the matching release from its Core and shows
   **Update available**. Click it to update. The update needs no internet access. The
-  Core serves updates for macOS and Windows. On Linux, install the new release by hand.
+  Core serves updates for macOS and Windows.
 - **Console in a browser** -> updates with the Core.
 - **Standalone Drivers** -> install the new release on each computer. See
   [Install a standalone Driver](/reference/enterprise/driver/install).
@@ -307,9 +307,9 @@ To go back, undo the update:
    Core stays stopped. Install that version of the Core. Then start the Core. Without a
    service, always start the Core yourself.
 
-On Windows and macOS, the
-[Synnax Core tool](/reference/enterprise/service#update-the-core-with-no-terminal) can
-also go back.
+On Windows and macOS,
+[Synnax Core Manager](/reference/enterprise/service#update-the-core-with-no-terminal)
+can also go back.
 
 To restore a backup again, or to go back further, list the backups with
 `synnax update history`, then run `synnax update undo <backup>`. Each backup is named
@@ -327,15 +327,19 @@ command asks first. Telemetry deleted after the update does not come back. The u
 cannot run while a Core runs on the data folder. If an undo stops before it finishes,
 the Core does not start until you run the undo again.
 
-In Docker, run the undo with the new image, such as <Releases.Version code />:
+In Docker, run the undo with the new image, such as <Releases.Version code />. `-it`
+gives the command a terminal, so it can ask before an undo to before 0.63:
 
 <Releases.Code
   lang="bash"
   code={({
     current,
-  }) => `docker run --rm -v synnax-data:/synnax/synnax-data --entrypoint /synnax/synnax \\
+  }) => `docker run --rm -it -v synnax-data:/synnax/synnax-data --entrypoint /synnax/synnax \\
   synnaxlabs/synnax:${current.version} update undo`}
 />
+
+Without a terminal, such as in a script, that undo stops. To undo anyway, remove `-it`
+from the command and add `--yes` after `update undo`.
 
 To go back to the exact state before the upgrade, replace the data folder with the copy
 you made before the upgrade instead, then start the earlier version.
@@ -353,8 +357,9 @@ it. While a backup from before 0.63 exists, deletes free less space in those fil
 
 The Core keeps the three newest backups, so the last backup from before 0.63 goes away
 at the third update after the update to 0.63. The Core then copies each old file to a
-new one in the background, without the deleted data, and removes the old file. It starts
-with the files that hold deleted data. This takes about a minute for each GB.
+new one in the background, compressed and without the deleted data, and removes the old
+file. It starts with the files that hold deleted data. This takes about a minute for
+each GB.
 
 To free the space earlier, remove the backups from before 0.63. You cannot undo the
 update to 0.63 after that.

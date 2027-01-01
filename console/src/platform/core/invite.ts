@@ -7,15 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { url } from "@synnaxlabs/x";
-
-import {
-  type ConnectionParams,
-  detectConnection,
-} from "@/platform/core/detectConnection";
+import { Address } from "@/platform/address";
+import { detectConnection } from "@/platform/core/detectConnection";
 import type { Session } from "@/session";
-
-type Address = Pick<ConnectionParams, "host" | "port" | "insecure">;
 
 const FRAGMENT_KEY = "invite";
 
@@ -26,11 +20,8 @@ const fragment = (code: string): string =>
  * Returns the link that opens the web Console the Core serves, with the invite code
  * filled in. The code is in the fragment, which a browser never sends to a server.
  */
-export const createInviteLink = (
-  { host, port, insecure }: Address,
-  code: string,
-): string =>
-  `${insecure ? "http" : "https"}://${url.formatAddress(host, port)}/${fragment(code)}`;
+export const createInviteLink = (core: Address.Core, code: string): string =>
+  `${Address.toURL(core)}/${fragment(code)}`;
 
 const parseInviteFragment = (hash: string): string | undefined => {
   const code = new URLSearchParams(hash.replace(/^#/, "")).get(FRAGMENT_KEY)?.trim();

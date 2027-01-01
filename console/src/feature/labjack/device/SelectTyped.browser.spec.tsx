@@ -53,7 +53,6 @@ describe("LabJack.Device.TYPED_SOURCE", async () => {
       serial: Math.floor(Math.random() * 400_000) * 10_000 + 3,
       connection: "LJM_ctUSB",
       model: "t7",
-      ports: { model: "t7" },
       identifier,
     });
   // The first page then holds a device that no search matches, so search can tell the

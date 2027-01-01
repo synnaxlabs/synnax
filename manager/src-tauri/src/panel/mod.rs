@@ -32,7 +32,7 @@ impl Panel {
     pub fn new(app: &AppHandle) -> tauri::Result<Self> {
         let page =
             WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html#panel".into()))
-                .title("Synnax Core")
+                .title("Synnax Core Manager")
                 .inner_size(place::WIDTH, HEIGHT)
                 .resizable(false)
                 .decorations(false)

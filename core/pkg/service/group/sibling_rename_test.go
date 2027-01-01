@@ -60,7 +60,9 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 		_, err := create(ctx, name, scope, nil)
 		return err
 	}
-	taken := MatchError(MatchRegexp("a (group|channel) named .* already exists"))
+	taken := MatchError(
+		MatchRegexp("a (group|palette|channel) named .* already exists"),
+	)
 
 	It("Should refuse two root folders of the channel scope with one name", func(
 		ctx SpecContext,
@@ -71,6 +73,14 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 		Expect(
 			createErr(ctx, name, resource.TypeChannel),
 		).To(MatchError(validate.ErrValidation))
+	})
+
+	It("Should call a group of named colors a palette", func(ctx SpecContext) {
+		held := MustSucceed(create(ctx, unique("held"), resource.TypeColor, nil))
+		g := MustSucceed(create(ctx, unique("live"), resource.TypeColor, nil))
+		refused := MatchError("name: a palette named " + held.Name + " already exists")
+		Expect(createErr(ctx, held.Name, resource.TypeColor)).To(refused)
+		Expect(svc.CheckRename(ctx, db, g.Key, held.Name, nil)).To(refused)
 	})
 
 	It("Should keep a folder writable when it is renamed to its own name", func(

@@ -230,7 +230,9 @@ describe("Symbol form", () => {
       prompt.mockResolvedValueOnce(created.key);
       const { findByRole, value } = await render();
       fireEvent.click(await findByRole("button", { name: /^Enumeration/ }));
-      fireEvent.click(await screen.findByRole("option", { name: "New enumeration" }));
+      fireEvent.click(
+        await screen.findByRole("option", { name: "Create enumeration" }),
+      );
       await waitFor(() =>
         expect(value(path.states)).toEqual([
           schematic.stateBindingZ.parse({
@@ -348,7 +350,7 @@ describe("Symbol form", () => {
     );
     const { findByRole, findByText, value } = await render();
     fireEvent.click(await findByRole("button", { name: /^Enumeration/ }));
-    fireEvent.click(await screen.findByRole("option", { name: "New enumeration" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Create enumeration" }));
     fireEvent.click(await findByText("Local"));
     const created = await client.enumerations.create({ name: `Valve ${id.create()}` });
     link(created.key);
@@ -370,7 +372,7 @@ describe("Symbol form", () => {
     ]);
     await findByText("Closed");
     fireEvent.click(await findByRole("button", { name: /^Enumeration/ }));
-    fireEvent.click(await screen.findByRole("option", { name: "New enumeration" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Create enumeration" }));
     const [state] = Node.BUILTINS.get("valve")?.states ?? [];
     if (state?.type !== "enumeration" || state.enumeration == null)
       throw new Error("expected the valve to draw an enumeration");

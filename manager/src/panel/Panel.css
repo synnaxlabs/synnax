@@ -31,6 +31,13 @@
     flex-shrink: 0;
 }
 
+.manager-panel__line {
+    display: flex;
+    gap: 1.5rem;
+    align-items: center;
+    justify-content: space-between;
+}
+
 .manager-panel__address {
     min-width: 0;
 }
@@ -42,8 +49,8 @@
 /* A long list scrolls, so the panel fits a small display. */
 .manager-panel__activities {
     max-height: 32rem;
-    padding: 0 2rem;
-    overflow-y: auto;
+    padding: 0 calc(2rem - var(--pluto-scrollbar-width)) 0 2rem;
+    overflow-y: var(--pluto-scrollbar-overflow);
 }
 
 .manager-panel__end {

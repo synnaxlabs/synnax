@@ -169,7 +169,7 @@ export class TauriRuntime<
   }
 
   release(): void {
-    Object.values(this.unsubscribe).forEach((f) => f?.());
+    for (const f of Object.values(this.unsubscribe)) f?.();
     if (this.monitorChangePoll != null) clearInterval(this.monitorChangePoll);
     this.unsubscribe = {};
   }
@@ -234,10 +234,6 @@ export class TauriRuntime<
   async create(label: string, props: Omit<WindowProps, "key">): Promise<void> {
     props = deep.copy(props);
     const { size, minSize, maxSize, position, ...rest } = capWindowDimensions(props);
-    if (size?.width != null) size.width = Math.max(size.width, MIN_DIM);
-    if (size?.height != null) size.height = Math.max(size.height, MIN_DIM);
-    if (maxSize?.width != null) maxSize.width = Math.max(maxSize.width, MIN_DIM);
-    if (maxSize?.height != null) maxSize.height = Math.max(maxSize.height, MIN_DIM);
     if (position != null) {
       const isVisible = await isPositionVisible(position);
       if (!isVisible) {
@@ -345,13 +341,12 @@ export class TauriRuntime<
 
   async setResizable(value: boolean): Promise<void> {
     // A resize listener on a window that is not resizable causes errors, so remove it.
-    if (TauriEventKey.WINDOW_RESIZED in this.unsubscribe && !value) {
-      this.unsubscribe[TauriEventKey.WINDOW_RESIZED]?.();
-
-      delete this.unsubscribe[TauriEventKey.WINDOW_RESIZED];
+    const resized = TauriEventKey.WINDOW_RESIZED;
+    if (!value && resized in this.unsubscribe) {
+      this.unsubscribe[resized]?.();
+      delete this.unsubscribe[resized];
     }
     await this.win.setResizable(value);
-    const resized = TauriEventKey.WINDOW_RESIZED;
     if (value && actionEvent in this.unsubscribe && !(resized in this.unsubscribe))
       await this.listenPropChange(RESIZED_HANDLER);
   }
@@ -388,7 +383,6 @@ export class TauriRuntime<
 interface HandlerEntry {
   key: TauriEventKey;
   debounce: TimeSpan;
-  condition?: (win: WebviewWindow | null) => Promise<boolean>;
   handler: (win: WebviewWindow) => Promise<UnknownAction | null>;
 }
 
@@ -421,8 +415,7 @@ const newWindowPropsHandlers = (): HandlerEntry[] => [
     key: TauriEventKey.WINDOW_MOVED,
     debounce: PROP_CHANGE_DEBOUNCE,
     handler: async (window) => {
-      const scaleFactor = await window?.scaleFactor();
-      if (scaleFactor == null) return null;
+      const scaleFactor = await window.scaleFactor();
       const position = parsePosition(await window.innerPosition(), scaleFactor);
       const visible = await window.isVisible();
       const nextProps: RuntimeSetWindowProsPayload = {

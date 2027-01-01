@@ -11,21 +11,21 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from synnax import (
-    channel as channel_,
     group as group_,
     project as project_,
     rack as rack_,
+    resource,
     status as status_,
 )
 from synnax.ni import chassis as chassis_
 from synnax.resource import ID
-from x import filter, spatial, telem
+from x import filter, handle as handle_, spatial, telem
 from x.filter import shorthand
 
 TERMINAL_CONFIG_CFG_DEFAULT: Literal["Cfg_Default"] = "Cfg_Default"
@@ -170,66 +170,17 @@ OrderField = Literal["name"]
 Key: TypeAlias = UUID
 
 
-class AnalogInputPorts(BaseModel):
-    """Holds the channels that a device reads analog input into.
+class Configuration(BaseModel):
+    """Holds the device fields that the user owns.
 
     Attributes:
-        temperature: Is the channel that holds the built-in temperature of the device.
-        channels: Maps a port number to the channel that holds its samples.
+        name: Is a human-readable name for the device.
+        identifier: Is the prefix of the device's channel names. Absent while the device
+            is unconfigured.
     """
 
-    temperature: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    channels: dict[
-        Annotated[int, Field(ge=0, le=65535)],
-        Annotated[channel_.Key, Field(ge=0, le=4294967295)],
-    ] = Field(default_factory=dict)
-
-
-class AnalogOutputChannels(BaseModel):
-    """Holds the channels of one analog output port.
-
-    Attributes:
-        command: Is the channel that commands the port.
-        state: Is the channel that holds the state of the port.
-    """
-
-    command: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    state: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-
-
-class CounterInputChannels(BaseModel):
-    """Holds the channels of one counter input.
-
-    Attributes:
-        channel: Is the channel that holds the samples of the counter.
-    """
-
-    channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-
-
-class DigitalInputChannels(BaseModel):
-    """Holds the channels of one digital input port.
-
-    Attributes:
-        lines: Maps a line number to the channel that holds its samples.
-    """
-
-    lines: dict[
-        Annotated[int, Field(ge=0, le=255)],
-        Annotated[channel_.Key, Field(ge=0, le=4294967295)],
-    ] = Field(default_factory=dict)
-
-
-class DigitalOutputChannels(BaseModel):
-    """Holds the channels of one digital output port.
-
-    Attributes:
-        lines: Maps a line number to the channels that write to it.
-    """
-
-    lines: dict[Annotated[int, Field(ge=0, le=255)], channel_.CommandStatePair] = Field(
-        default_factory=dict
-    )
+    name: str = Field(min_length=1)
+    identifier: str | None = None
 
 
 class AnalogInputPort(BaseModel):
@@ -314,6 +265,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         serial: Selects by serial.
         resource_name: Selects by resource_name.
@@ -333,6 +285,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     serial: filter.String | None = None
     resource_name: filter.String | None = None
@@ -360,6 +313,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "serial": filter.StringInput,
         "resource_name": filter.StringInput,
@@ -399,38 +353,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
-
-
-class Configuration(BaseModel):
-    """Holds the device fields that the user owns.
-
-    Attributes:
-        name: Is a human-readable name for the device.
-        identifier: Is the prefix of the device's channel names. Absent while the device
-            is unconfigured.
-        analog_input: Are the channels of the analog input ports.
-        analog_output: Maps an analog output port number to its channels.
-        counter_input: Maps a counter number to its channels.
-        digital_input: Maps a digital port number to its input channels.
-        digital_output: Maps a digital port number to its output channels.
-    """
-
-    name: str = Field(min_length=1)
-    identifier: str | None = None
-    analog_input: AnalogInputPorts = Field(default_factory=lambda: AnalogInputPorts())
-    analog_output: dict[Annotated[int, Field(ge=0, le=65535)], AnalogOutputChannels] = (
-        Field(default_factory=dict)
-    )
-    counter_input: dict[Annotated[int, Field(ge=0, le=65535)], CounterInputChannels] = (
-        Field(default_factory=dict)
-    )
-    digital_input: dict[Annotated[int, Field(ge=0, le=65535)], DigitalInputChannels] = (
-        Field(default_factory=dict)
-    )
-    digital_output: dict[
-        Annotated[int, Field(ge=0, le=65535)], DigitalOutputChannels
-    ] = Field(default_factory=dict)
+    name: resource.Name | None = None
 
 
 class Hardware(BaseModel):
@@ -533,6 +456,8 @@ class Device(BaseModel):
 
     Attributes:
         key: Uniquely identifies the device.
+        handle: Names the device in files, links, and scripts. It is unique among the
+            devices of its project.
         rack: Is the key of the rack the device is connected to.
         name: Is a human-readable name for the device.
         serial: Is the serial number of the device. Absent on simulated hardware.
@@ -546,11 +471,6 @@ class Device(BaseModel):
             Driver reads it.
         identifier: Is the prefix of the device's channel names. Absent while the device
             is unconfigured.
-        analog_input: Are the channels of the analog input ports.
-        analog_output: Maps an analog output port number to its channels.
-        counter_input: Maps a counter number to its channels.
-        digital_input: Maps a digital port number to its input channels.
-        digital_output: Maps a digital port number to its output channels.
         status: Is the current operational status of the device.
         group: Is the group the device sits in, if any.
         project: Is the project that holds the device. Absent when the device is global.
@@ -558,8 +478,11 @@ class Device(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     rack: rack_.Key = Field(ge=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     serial: str | None = Field(default=None, min_length=1)
     resource_name: str = Field(min_length=1)
     alias: str = ""
@@ -567,19 +490,6 @@ class Device(BaseModel):
     chassis: chassis_.Key | None = None
     hardware: Hardware | None = None
     identifier: str | None = None
-    analog_input: AnalogInputPorts = Field(default_factory=lambda: AnalogInputPorts())
-    analog_output: dict[Annotated[int, Field(ge=0, le=65535)], AnalogOutputChannels] = (
-        Field(default_factory=dict)
-    )
-    counter_input: dict[Annotated[int, Field(ge=0, le=65535)], CounterInputChannels] = (
-        Field(default_factory=dict)
-    )
-    digital_input: dict[Annotated[int, Field(ge=0, le=65535)], DigitalInputChannels] = (
-        Field(default_factory=dict)
-    )
-    digital_output: dict[
-        Annotated[int, Field(ge=0, le=65535)], DigitalOutputChannels
-    ] = Field(default_factory=dict)
     status: Status | None = None
     group: group_.Key | None = None
     project: project_.Key | None = None

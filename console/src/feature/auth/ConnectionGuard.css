@@ -26,7 +26,8 @@
 }
 
 .console-connection__proxy-reason {
-    text-align: center;
+    width: 100%;
+    text-align: left;
 }
 
 .console-connection__actions > * {

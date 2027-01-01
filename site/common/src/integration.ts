@@ -9,8 +9,16 @@
 
 import path from "node:path";
 
-import { layers, lyraLayers } from "@synnaxlabs/vite-plugin";
-import type { AstroIntegration, AstroUserConfig, HookParameters } from "astro";
+import { type Layer, layers, lyraLayers } from "@synnaxlabs/vite-plugin";
+import type {
+  AstroIntegration,
+  AstroIntegrationLogger,
+  AstroUserConfig,
+  HookParameters,
+} from "astro";
+
+import { retryDownloads } from "./download.ts";
+import { fix, type Scheme } from "./scheme/scheme.ts";
 
 const ROUTES = ["favicon.ico", "favicon.svg", "robots.txt"];
 
@@ -21,16 +29,24 @@ const TYPES = `declare namespace Astro {
 }
 `;
 
+export interface IntegrationConfig {
+  /** The one color scheme of the site. Without it, the site follows the reader. */
+  scheme?: Scheme;
+  /** The site's cascade layers that go below Lyra's, lowest priority first. */
+  layersBelow?: Layer[];
+}
+
 const REPO = path.resolve(import.meta.dirname, "../../..");
 
 /**
  * Serves the favicons and the robots.txt that every Synnax site shares, and the
  * `/consent` route that the analytics banner asks. Adds the `client:interaction`
  * directive, which hydrates an island on its first click. Sets the Vite options every
- * site needs to build Lyra.
+ * site needs to build Lyra. Retries a CDN image that fails to download in a build.
  */
-export const integration = () =>
-  ({
+export const integration = ({ scheme, layersBelow = [] }: IntegrationConfig = {}) => {
+  const original = globalThis.fetch;
+  return {
     name: "@synnaxlabs/site-common",
     hooks: {
       "astro:config:setup": ({
@@ -63,7 +79,18 @@ export const integration = () =>
             // These ship ESM with CSS imports, which Node cannot load; Vite bundles
             // them for SSR.
             ssr: { noExternal: ["@synnaxlabs/lyra", "@synnaxlabs/site-common"] },
-            css: { postcss: { plugins: [layers(lyraLayers(REPO))] } },
+            css: {
+              postcss: {
+                plugins: [
+                  layers([...layersBelow, ...lyraLayers(REPO)]),
+                  ...(scheme == null ? [] : [fix(scheme)]),
+                ],
+              },
+            },
+            define:
+              scheme == null
+                ? {}
+                : { "import.meta.env.COLOR_SCHEME": JSON.stringify(scheme) },
             // An inlined font ships in the render-blocking stylesheet whether or not a
             // page needs its characters.
             build: {
@@ -77,5 +104,20 @@ export const integration = () =>
       }: Pick<HookParameters<"astro:config:done">, "injectTypes">) => {
         injectTypes({ filename: "types.d.ts", content: TYPES });
       },
+      // Astro downloads remote images with the global fetch and takes no other.
+      "astro:build:start": ({
+        logger,
+      }: {
+        logger: Pick<AstroIntegrationLogger, "warn">;
+      }) => {
+        globalThis.fetch = retryDownloads({
+          fetch: original,
+          warn: (message) => logger.warn(message),
+        });
+      },
+      "astro:build:generated": () => {
+        globalThis.fetch = original;
+      },
     },
-  }) satisfies AstroIntegration;
+  } satisfies AstroIntegration;
+};

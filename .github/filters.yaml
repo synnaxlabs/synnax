@@ -17,6 +17,7 @@
 # runs, so other Core changes do not run them.
 
 actionlint:
+  - "**/*.sh"
   - .github/actionlint.yaml
   - .github/actions/**
   - .github/workflows/**
@@ -116,6 +117,8 @@ x_go: &x_go
   - *go
   - alamos/go/**
   - x/go/**
+  # The unit specs read the cases that x_ts shares.
+  - x/testdata/unit/**
 
 cesium: &cesium
   - *alamos_go
@@ -156,12 +159,16 @@ arc_go_module: &arc_go_module
   - arc/go/**
   - scripts/install_antlr4.sh
 
-# The Arc tests compile every .arc file in the repository.
+# The Arc tests compile every .arc file in the repository, and the Arc examples of the
+# docs pages.
 arc_go:
   - *arc_go_module
   - "**/*.arc"
+  - site/docs/src/docs/**/*.mdx
   # The join specs read the hold vectors that pluto shares.
   - x/testdata/hold/**
+  # The host function specs share a list with arc_cpp.
+  - arc/testdata/**
 
 freighter_integration: &freighter_integration
   - *alamos_go
@@ -193,6 +200,8 @@ x_ts: &x_ts
   - x/ts/**
   # The data type specs read the widening vectors that x_py shares.
   - x/testdata/telem/**
+  # The unit specs read the cases that x_go shares.
+  - x/testdata/unit/**
 
 alamos_ts: &alamos_ts
   - *ts
@@ -278,12 +287,29 @@ manager_shell:
   - lyra/src/theming/static/theme-*.css
   - manager/src-tauri/**
 
+# Runs the desktop shell job on Windows too: the module, the certificate checks, and
+# the libraries all differ there.
+console_fips:
+  - console/src-tauri/Cargo.lock
+  - console/src-tauri/Cargo.toml
+  - console/src-tauri/build.rs
+  - console/src-tauri/openssl-src/**
+  - console/src-tauri/src/background.rs
+  - console/src-tauri/src/certificate.rs
+  - console/src-tauri/src/crypto.rs
+  - console/src-tauri/src/fips.rs
+  - console/src-tauri/src/tls_proxy.rs
+  - console/src-tauri/tests/fips.rs
+  - console/src-tauri/tests/name_constraints.rs
+  - vendor/openssl_fips.bzl
+
 desktop_shell:
   - *console
   - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
   - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
+  - vendor/openssl_fips.bzl
 
 site_common: &site_common
   - *lyra
@@ -300,13 +326,8 @@ docs:
   - *x_ts
   - .github/workflows/test.docs.yaml
   - site/docs/**
-
-foundation:
-  - *lyra
-  - *site_common
-  - *ts
-  - .github/workflows/build.site.yaml
-  - site/foundation/**
+  # The link check reads the links of the posts.
+  - site/www/src/blog/**
 
 www:
   - *arc_ts
@@ -333,7 +354,6 @@ knip:
   - scripts/check_exports_ts.py
   - site/common/**
   - site/docs/**
-  - site/foundation/**
   - site/portal/**
   - site/www/**
   - studio/**
@@ -440,6 +460,8 @@ arc_cpp: &arc_cpp
   - vendor/wasmtime/**
   # The join specs read the hold vectors that pluto shares.
   - x/testdata/hold/**
+  # The host function specs share a list with arc_go.
+  - arc/testdata/**
 
 client_cpp: &client_cpp
   - *cpp
@@ -570,9 +592,15 @@ protobuf:
   - buf.yaml
 
 ci_scripts:
+  - "**/Cargo.lock"
+  - "**/go.sum"
+  - "**/pnpm-lock.yaml"
+  - "**/uv.lock"
   - *py
   - .agents/skills/**
+  - .github/actions/setup-zstd/**
   - .github/agents/**
+  - .github/buildkitd.toml
   - .github/dependabot.yml
   - .github/filters.yaml
   - .github/flakes.json
@@ -580,10 +608,18 @@ ci_scripts:
   - .github/workflows/**
   - deploy/preview/**
   - infra/agent-cli/**
+  - infra/agent-runner/*.sh
+  - infra/hitl-stations/**
+  - infra/runner-fleet/*.sh
+  - infra/runner-images/*.ps1
+  - infra/runner-images/*.sh
   - integration/scripts/download_artifacts.sh
   - oracle/install.sh
   - scripts/agent/**
   - scripts/common/**
+  - scripts/runners/agent_install.*
+  - scripts/runners/core.ps1
+  - scripts/runners/updates_install.sh
 
 release_notes:
   - scripts/release_notes.py
@@ -617,7 +653,9 @@ macos_installer:
   - core/pkg/installation/**
   - core/pkg/manager/**
   - core/pkg/service/setup/**
+  - core/pkg/storage/copy.go
   - manager/src-tauri/**
+  - x/go/io/fs/claim*.go
 
 # Like macos_installer.
 windows_installer:
@@ -630,7 +668,20 @@ windows_installer:
   - core/cmd/update/**
   - core/pkg/installation/**
   - core/pkg/manager/**
+  - core/pkg/storage/copy.go
   - manager/src-tauri/**
+  - x/go/io/fs/claim*.go
+
+# What the Windows installers of the Console are made of. The program inside is the last
+# stable one, so its source is not here.
+console_installer:
+  - .github/scripts/test_console_installer.ps1
+  - .github/workflows/test.console-installer.yaml
+  - console/src-tauri/icons/**
+  - console/src-tauri/tauri*.json
+  - console/src-tauri/windows/**
+  - pnpm-lock.yaml
+  - pnpm-workspace.yaml
 
 # Only the code that serves TLS from the Core or trusts its CA in a client, and the
 # toolchains and pins that code runs on. Nightly runs the tests on every change.

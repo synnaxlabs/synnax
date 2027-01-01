@@ -26,6 +26,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *ICD]
 	named      group.NamedTable[Key, *ICD]
+	handled    group.HandledTable[Key, *ICD]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -54,13 +55,16 @@ func (w Writer) Create(ctx context.Context, ic *ICD) error {
 		ic.Key = uuid.New()
 	}
 	return w.write(ctx, ic, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, ic, w.named.RenameIfTaken); err != nil {
+			return err
+		}
 		return w.named.Create(ctx, tx, ic)
 	})
 }
 
-// replace gives ic the key and the project of the stored ICD id and writes ic in its
-// place, by the rules of Create. It returns an error wrapping query.ErrNotFound when
-// there is none.
+// replace gives ic the key, the project, and the handle of the stored ICD id and writes
+// ic in its place, by the rules of Create. It returns an error wrapping
+// query.ErrNotFound when there is none.
 func (w Writer) replace(ctx context.Context, id resource.ID, ic *ICD) (err error) {
 	if ic.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
@@ -68,6 +72,7 @@ func (w Writer) replace(ctx context.Context, id resource.ID, ic *ICD) (err error
 	return group.SiblingError(w.write(ctx, ic, w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *ICD](ic.Key)).
 		Change(func(_ gorp.Context, stored *ICD) *ICD {
+			ic.Handle = stored.Handle
 			ic.Project = stored.Project
 			return ic
 		}).
@@ -181,6 +186,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		ChangeErr(func(_ gorp.Context, ic *ICD) (*ICD, error) {
 			next, err := Reduce(*ic, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(ic, &next); err != nil {
 				return nil, err
 			}
 			if err := next.Validate(); err != nil {

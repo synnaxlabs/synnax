@@ -32,6 +32,7 @@ const OpenWindowCommand = Command.create({
   useOnSelect: useOpenNewWindow,
   useVisible: () => Session.Runtime.ENGINE === "tauri",
   keys: ["Mod+O"],
+  job: "Tabs",
 });
 
 const useOpenIconPicker = () => {
@@ -71,8 +72,11 @@ export const OVERLAY_COMMAND = "panel_toggle_overlay";
 const CloseTabCommand = Command.create({
   key: CLOSE_TAB_COMMAND,
   name: "Close tab",
-  icon: <Icon.Close />,
+  aliases: ["exit"],
+  icon: <Icon.CloseTab />,
   keys: ["Mod+W"],
+  job: "Tabs",
+  requires: "Open a tab that you can close",
 });
 
 const RenameTabCommand = Command.create({
@@ -80,13 +84,18 @@ const RenameTabCommand = Command.create({
   name: "Rename tab",
   icon: <Icon.Rename />,
   keys: ["Mod+E"],
+  job: "Tabs",
+  requires: "Click a tab that you can rename",
 });
 
 const OverlayCommand = Command.create({
   key: OVERLAY_COMMAND,
   name: "Toggle tab focus",
+  aliases: ["fullscreen", "maximize", "expand"],
   icon: <Icon.Focus />,
   keys: ["Mod+L"],
+  job: "Tabs",
+  requires: "Open a tab",
 });
 
 export const COMMANDS = [

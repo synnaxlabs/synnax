@@ -49,7 +49,7 @@ var _ = Describe("ClientConfig", func() {
 		certPEM, keyPEM = certtestutil.NewPair()
 		_, otherKey = certtestutil.NewPair()
 		var db *gorp.DB
-		db, certs, coreRack = openCertificates(ctx, secret.ServiceConfig{
+		db, _, certs, coreRack = openCertificates(ctx, secret.ServiceConfig{
 			Folder: fstest.MapFS{"other.pem": {Data: []byte(otherKey)}},
 		})
 		tx = DeferClose(db.OpenTx())
@@ -149,7 +149,10 @@ var _ = Describe("ClientConfig", func() {
 			ctx, tx, certs, trust(tls.CertificateAuthorityServerTrust{Certificate: ca}),
 		)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("server_trust.certificate: holds no PEM")),
+			MatchError(ContainSubstring(
+				"server_trust.certificate: is damaged or of a type that the Core cannot "+
+					"use. Copy the whole certificate again, or use a different one.",
+			)),
 		))
 	})
 

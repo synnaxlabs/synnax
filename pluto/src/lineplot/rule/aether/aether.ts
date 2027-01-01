@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { lineplot } from "@synnaxlabs/client";
 import { box, color, location, type scale, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -22,8 +23,8 @@ export const ruleStateZ = z.object({
     .object({ key: z.number(), position: z.number() })
     .nullable()
     .default(null),
-  lineWidth: z.number().default(1),
-  lineDash: z.number().default(20),
+  lineWidth: lineplot.ruleZ.shape.lineWidth,
+  lineDash: lineplot.ruleZ.shape.lineDash,
   color: color.colorZ,
 });
 

@@ -14,11 +14,13 @@ import (
 	"io"
 
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -28,11 +30,10 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
 	alamos.Instrumentation
-	// Control is the distribution-layer control service that reads and observes control
-	// state.
+	// Framer is the framer whose writers take and release control.
 	//
 	// [REQUIRED]
-	Control *control.Service
+	Framer *framer.Service
 	// Signals opens the publisher that writes updates to the control channel.
 	//
 	// [REQUIRED]
@@ -44,7 +45,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
 	v := validate.New()
-	v.NotNil("control", c.Control)
+	v.NotNil("framer", c.Framer)
 	v.NotNil("signals", c.Signals)
 	return v.Error()
 }
@@ -52,7 +53,7 @@ func (c ServiceConfig) Validate() error {
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
-	c.Control = override.Nil(c.Control, other.Control)
+	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	return c
 }
@@ -64,6 +65,16 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 type Service struct {
 	cfg      ServiceConfig
 	shutdown io.Closer
+}
+
+// updates makes the control updates of framer observable.
+type updates struct{ framer *framer.Service }
+
+// OnChange implements observe.Observable.
+func (u updates) OnChange(
+	handler func(context.Context, Update),
+) observe.Disconnect {
+	return u.framer.OnControlUpdate(handler)
 }
 
 // OpenService opens the control service using the provided configuration(s). Fields
@@ -79,7 +90,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	if s.shutdown, err = cfg.Signals.PublishJSON(
 		ctx,
 		signals.JSONPublisherConfig[Update]{
-			Observable: cfg.Control,
+			Observable: updates{framer: cfg.Framer},
 			SetName:    channelName,
 		},
 	); err != nil {
@@ -91,11 +102,19 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 // Retrieve returns the control state of the given channels. Passing no keys returns the
 // state of every controlled channel. Channels that no subject controls are absent from
 // the result.
-func (s *Service) Retrieve(
-	ctx context.Context,
-	keys ...channel.Key,
-) ([]State, error) {
-	return s.cfg.Control.Retrieve(ctx, keys...)
+func (s *Service) Retrieve(keys ...channel.Key) []State {
+	states := s.cfg.Framer.ControlStates()
+	if len(keys) == 0 {
+		return states
+	}
+	requested := set.New(keys...)
+	out := make([]State, 0, len(keys))
+	for _, state := range states {
+		if requested.Contains(state.Resource) {
+			out = append(out, state)
+		}
+	}
+	return out
 }
 
 // Close stops publishing updates and releases the service's resources.

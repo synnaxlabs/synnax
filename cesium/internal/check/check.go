@@ -113,12 +113,8 @@ func targetOf(key channel.Key, seg state.Segment) (target, bool) {
 	if seg.Version != 0 || seg.Checked || seg.Pointers.Len() == 0 {
 		return target{}, false
 	}
-	t := target{key: key, seg: seg.ID, first: telem.TimeStampMax}
-	t.last = telem.TimeStampMin
-	for _, p := range seg.Pointers.All() {
-		t.first, t.last = min(t.first, p.First), max(t.last, p.Last)
-	}
-	return t, true
+	tr := seg.Pointers.TimeRange()
+	return target{key: key, seg: seg.ID, first: tr.Start, last: tr.End - 1}, true
 }
 
 // NewChecker returns the checker of e. reads limits the bytes that it reads, and files
@@ -294,15 +290,10 @@ func (c *Checker) fatal(err error) error {
 func (c *Checker) read(ctx context.Context, t target) (state.Segment, bool, error) {
 	count := c.e.Register()
 	defer c.e.Unregister(count)
-	segs, found, err := read.SegmentsReaching(c.e, t.key, t.first, t.last)
+	seg, found, err := read.SegmentReaching(c.e, t.key, t.seg, t.first, t.last)
 	if err != nil || !found {
 		return state.Segment{}, err != nil, err
 	}
-	i := slices.IndexFunc(segs, func(s state.Segment) bool { return s.ID == t.seg })
-	if i < 0 {
-		return state.Segment{}, false, nil
-	}
-	seg := segs[i]
 	from := int64(seg.Pointers.At(0).Offset) / segment.BlockSize
 	c.sg = pass{
 		key:  t.key,
@@ -468,7 +459,11 @@ func (c *Checker) cut(ctx context.Context, clock channel.Key, spans []badSpan) e
 			tr = tr.Union(b.timeRange())
 		}
 		for _, key := range keys {
-			c.history(ctx, store.HistoryChange{Key: key, TimeRange: tr})
+			c.history(ctx, store.HistoryChange{
+				Key:       key,
+				TimeRange: tr,
+				Kind:      store.HistoryLost,
+			})
 		}
 		done, ok := c.cuts[clock]
 		if !ok {
@@ -724,10 +719,7 @@ func (c *Checker) logCheck(key channel.Key, seg state.Segment) error {
 	if err := c.writeChecks(key, name, b); err != nil {
 		return err
 	}
-	last := telem.TimeStampMin
-	for _, p := range seg.Pointers.All() {
-		last = max(last, p.Last)
-	}
+	last := seg.Pointers.TimeRange().End - 1
 	err := c.e.State.Check(&log.Check{Segment: seg.ID, Key: key, At: int64(last)})
 	if err == nil {
 		c.e.Rewrites.Change(key, last.SpanRange(1))

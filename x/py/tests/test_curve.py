@@ -26,7 +26,7 @@ class TestCurve:
     def test_map(self) -> None:
         """Should create a map curve from two pairs."""
         assert curve.map((0.5, 4.5), (0, 500)) == curve.MapCurve(
-            pre_scaled=spatial.ClosedBounds(lower=0.5, upper=4.5),
+            raw=spatial.ClosedBounds(lower=0.5, upper=4.5),
             scaled=spatial.Endpoints(lower=0, upper=500),
         )
 
@@ -42,9 +42,9 @@ class TestCurve:
     def test_table(self) -> None:
         """Should create a table curve from its points."""
         assert curve.table([(0, 0), (1, 20), (2, 50)]).breakpoints == [
-            curve.Breakpoint(pre_scaled=0, scaled=0),
-            curve.Breakpoint(pre_scaled=1, scaled=20),
-            curve.Breakpoint(pre_scaled=2, scaled=50),
+            curve.Breakpoint(raw=0, scaled=0),
+            curve.Breakpoint(raw=1, scaled=20),
+            curve.Breakpoint(raw=2, scaled=50),
         ]
 
     @pytest.mark.parametrize("points", [[(0, 0)], [(0, 0), (0, 1)], [(1, 0), (0, 1)]])

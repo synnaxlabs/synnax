@@ -34,7 +34,6 @@ std::pair<Device, rack::Rack> create_device(const Synnax &client) {
         .serial = new_serial(),
         .connection = CONNECTION_USB,
         .model = MODEL_T_7,
-        .ports = T7Ports{},
     };
     EXPECT_NIL(client.labjack.devices.create(dev));
     return {dev, r};
@@ -113,14 +112,12 @@ TEST(Client, CreatesListInOrder) {
          .name = make_unique_name("First"),
          .serial = new_serial(),
          .connection = CONNECTION_USB,
-         .model = MODEL_T_4,
-         .ports = T4Ports{}},
+         .model = MODEL_T_4},
         {.rack = r.key,
          .name = make_unique_name("Second"),
          .serial = new_serial(),
          .connection = CONNECTION_USB,
-         .model = MODEL_T_8,
-         .ports = T8Ports{}},
+         .model = MODEL_T_8},
     };
     ASSERT_NIL(client.labjack.devices.create(devices));
     for (const auto &dev: devices) {
@@ -193,7 +190,6 @@ TEST(Client, PagesByName) {
                 .serial = new_serial(),
                 .connection = CONNECTION_USB,
                 .model = MODEL_T_7,
-                .ports = T7Ports{},
             }
         );
     ASSERT_NIL(client.labjack.devices.create(devices));

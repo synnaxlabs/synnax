@@ -43,7 +43,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   });
   const newSecret = page
     .locator(".lyra-select__dialog:visible")
-    .getByText("New secret", { exact: true })
+    .getByText("Create secret", { exact: true })
     .first();
   await session.waitFor(newSecret);
   await session.hold(400);

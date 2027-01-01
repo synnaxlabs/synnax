@@ -184,7 +184,7 @@ var _ = Describe("ImEx", Ordered, func() {
 		)
 
 		It(
-			"Should leave the status of each alert out of the file",
+			"Should keep the status of each alert in the file",
 			func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return statusSvc.NewWriter(tx).Set(ctx, &status.Status[any]{
@@ -219,7 +219,7 @@ var _ = Describe("ImEx", Ordered, func() {
 				Expect(body["alerts"]).To(HaveEach(SatisfyAll(
 					HaveKeyWithValue("key", "a1"),
 					HaveKeyWithValue("component", "pump"),
-					Not(HaveKey("status")),
+					HaveKeyWithValue("status", "fridge"),
 				)))
 				again := MustSucceed(svc.Export(ctx, db, t.ResourceID()))
 				Expect(MustSucceed(json.Marshal(again))).To(Equal(raw))
@@ -613,7 +613,7 @@ var _ = Describe("ImEx", Ordered, func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					_, err := imexSvc.Import(ctx, tx, env, imex.ImportOptions{})
 					return err
-				})).To(MatchError(ContainSubstring("newer than this Core supports")))
+				})).To(MatchError(ContainSubstring("and the file has version")))
 			},
 		)
 

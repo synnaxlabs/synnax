@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { sideGaps } from "@synnaxlabs/lyra/styletest";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { type FC, lazy } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -267,5 +268,39 @@ describe("Page.Frame", () => {
     expect(screen.getByRole("menuitem", { name: "Alpha" })).toBeTruthy();
     await act(async () => resolve({ default: () => <p>Alpha page</p> }));
     expect(await screen.findByText("Alpha page")).toBeTruthy();
+  });
+});
+
+// The width of a stubbed element is not real, so this group stubs none.
+describe("Page.Frame scroll bar", () => {
+  it("should keep the place of a page when it starts to scroll", async () => {
+    const createTall = (name: string, height: number): Page.Section => ({
+      ...createSection(name),
+      Content: () => <p style={{ height, flexShrink: 0 }}>{`${name} page`}</p>,
+    });
+    const groups: Page.Group[] = [
+      { key: "first", name: "First", sections: [createTall("Short", 20)] },
+      { key: "second", name: "Second", sections: [createTall("Tall", 3000)] },
+    ];
+    await renderWithConsole(
+      <div style={{ display: "flex", width: 900, height: 600 }}>
+        <Page.Frame page="settings" name="Settings" groups={groups} />
+      </div>,
+    );
+    const measure = (name: string) => {
+      const content = screen.getByText(`${name} page`);
+      const box = content.closest(".console-page__section");
+      if (box == null) throw new Error("the page has no scroll box");
+      return {
+        ...sideGaps(content, box),
+        scrolls: box.scrollHeight > box.clientHeight,
+        overflows: box.scrollWidth > box.clientWidth,
+      };
+    };
+    const short = measure("Short");
+    expect(short).toMatchObject({ scrolls: false, overflows: false });
+    expect(short.right).toBe(short.left);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Tall" }));
+    expect(measure("Tall")).toEqual({ ...short, scrolls: true });
   });
 });

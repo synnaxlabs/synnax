@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,24 +23,17 @@ import (
 // the certificates and secrets that they connect with.
 func HashedTables() []string { return append(certificate.HashedTables(), tableName) }
 
-// Hash writes to h the settings that a task connects to the camera with key with, and
-// the binding of the stream at path. A nil key or a missing camera hashes as absent.
+// Hash writes to h the settings that a task connects to the camera with key with. A nil
+// key or a missing camera hashes as absent.
 func (s *Service) Hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	h *content.Hash,
 	key *Key,
-	path string,
 ) error {
 	c, err := s.table.HashEntry(ctx, snap, h, key, func(c *Camera) {
-		c.Name, c.Status, c.Group = "", nil, nil
-		var bound []Read
-		for _, r := range c.Reads {
-			if r.Path == path {
-				bound = append(bound, r)
-			}
-		}
-		c.Reads = bound
+		c.Name, c.Handle, c.Status = "", "", nil
+		c.Group, c.Project = nil, nil
 	})
 	if err != nil || c == nil {
 		return err

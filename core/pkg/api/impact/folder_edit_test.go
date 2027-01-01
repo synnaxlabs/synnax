@@ -273,7 +273,7 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 				Picks:  map[string]impact.Effect{"nowhere": impact.EffectKeep},
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("nowhere is not a record")),
+				MatchError(ContainSubstring(`"nowhere" is not a record`)),
 			))
 		},
 		Entry("in a rename", func(g group.Group) apiimpact.Change {

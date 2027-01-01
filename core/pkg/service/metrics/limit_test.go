@@ -88,7 +88,9 @@ var _ = Describe("Channel limit", func() {
 		Expect(limitStatus()).To(ConsistOf(SatisfyAll(
 			HaveField("Variant", status.VariantWarning),
 			HaveField("Message", "Metrics not recorded"),
-			HaveField("Description", ContainSubstring(license.ErrTooMany.Error())),
+			HaveField("Description", MatchRegexp(
+				"(?i)"+license.ErrTooMany.Error()+`\.$`,
+			)),
 		)))
 		StartRun(svc.Run)()
 		Expect(svc.Close()).To(Succeed())

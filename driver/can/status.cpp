@@ -94,7 +94,7 @@ x::errors::Error
 bus_off(const synnax::can::bus::Bus &bus, const x::errors::Error &restart) {
     return x::errors::Error(
         transport::UNREACHABLE_ERROR,
-        describe(bus.adapter) +
+        "Interface " + describe(bus.adapter) +
             " is bus-off after too many errors on the bus. Check the wiring, the "
             "termination, and the bitrate, and that another node acknowledges frames. " +
             (restart ? restart.data()

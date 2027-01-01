@@ -57,6 +57,15 @@ using SessionDeleteClient = freighter::
 
 inline const x::errors::Error ERR = x::errors::SY.sub("auth");
 inline const x::errors::Error ERR_INVALID_TOKEN = ERR.sub("invalid_token");
+/// @brief a person ended the session. Only a client without an API key returns it, as
+/// a client with one logs in again.
+inline const x::errors::Error ERR_SESSION_REVOKED = ERR_INVALID_TOKEN.sub(
+    "session_revoked"
+);
+/// @brief the session ended because the password that opened it changed.
+inline const x::errors::Error ERR_PASSWORD_CHANGED = ERR_INVALID_TOKEN.sub(
+    "password_changed"
+);
 inline const x::errors::Error ERR_EXPIRED_TOKEN = ERR.sub("expired_token");
 inline const x::errors::Error ERR_SESSION_ENDED = ERR.sub("session_ended");
 inline const x::errors::Error ERR_INVALID_CREDENTIALS = ERR.sub("invalid-credentials");
@@ -64,10 +73,17 @@ inline const x::errors::Error ERR_ACCESS_DENIED = ERR.sub("access_denied");
 /// @brief the Core runs too many password checks at once to check another. The
 /// credentials are not rejected, so the caller can try again later.
 inline const x::errors::Error ERR_BUSY = ERR.sub("busy");
+/// @returns whether err refuses the client and not one request, so the Core decided
+/// nothing about the request and accepts it once the client can log in.
+inline bool refuses_login(const x::errors::Error &err) {
+    return err.matches(ERR) && !err.matches(ERR_ACCESS_DENIED);
+}
 /// @brief errors after which a request logs in again and retries.
 const std::vector RETRY_ON_ERRORS = {ERR_INVALID_TOKEN, ERR_EXPIRED_TOKEN};
 /// @brief the most times a request logs in again after a token error.
 constexpr int MAX_RETRIES = 3;
+/// @brief errors after which a client with a password does not log in again by itself.
+const std::vector REVOKED_ERRORS = {ERR_SESSION_REVOKED, ERR_PASSWORD_CHANGED};
 /// @brief errors meaning the Core no longer holds the session.
 const std::vector ENDED_ERRORS = {
     ERR_INVALID_TOKEN,
@@ -131,7 +147,11 @@ class Middleware final : public freighter::PassthroughMiddleware {
     std::unique_ptr<SessionDeleteClient> delete_client;
     std::unique_ptr<apikey::RotateClient> rotate_client;
     std::unique_ptr<grpc::auth::Proof> proof;
-    /// Guards token, session, and proof.
+    /// The error of every login, when there is no proof to log in with.
+    x::errors::Error no_proof_err;
+    /// Why the Core revoked the session, until authenticate opens another.
+    x::errors::Error revocation;
+    /// Guards token, session, proof, and revocation.
     std::mutex mu;
     /// Guards logging_in, so that one thread logs in at a time.
     std::mutex login_mu;
@@ -153,6 +173,19 @@ class Middleware final : public freighter::PassthroughMiddleware {
         this->session = Session();
     }
 
+    /// Whether the proof is an API key, which works until it is deleted.
+    bool keyed();
+
+    /// Forgets the session of token after err, a token error. After a revocation, a
+    /// client without an API key does not log in again.
+    void end_session(const std::string &token, const x::errors::Error &err);
+
+    /// Returns why the Core revoked the session, or NIL when a request may log in.
+    x::errors::Error revoked() {
+        std::lock_guard lock(mu);
+        return this->authenticated ? x::errors::NIL : this->revocation;
+    }
+
     x::errors::Error create_session(
         std::optional<std::chrono::system_clock::time_point> deadline,
         const std::shared_ptr<freighter::Canceler> &canceler
@@ -160,12 +193,15 @@ class Middleware final : public freighter::PassthroughMiddleware {
 
     /// Logs in. When only_if_needed is set, it first waits for a login in flight and
     /// does not log in again if that login opened a session. The wait ends at the
-    /// deadline with freighter::TIMEOUT.
+    /// deadline with freighter::TIMEOUT. It returns the reason when the Core revoked
+    /// the last session.
     x::errors::Error log_in(
         const std::optional<std::chrono::system_clock::time_point> deadline,
         const std::shared_ptr<freighter::Canceler> &canceler,
         const bool only_if_needed
     ) {
+        if (only_if_needed)
+            if (const auto err = this->revoked()) return err;
         // Guarded by login_mu. The hold comes before login_mu is locked, as cancel
         // calls the held function under the canceler's own lock.
         bool cancelled = false;
@@ -206,10 +242,15 @@ public:
         std::unique_ptr<apikey::RotateClient> rotate_client = nullptr
     );
 
+    /// @brief makes a Middleware that has no proof, so every login fails with err and
+    /// sends nothing.
+    explicit Middleware(const x::errors::Error &err);
+
     ~Middleware() override;
 
     /// @brief opens a session with the proof provided when constructing the Synnax
-    /// client, or the token of the last rotation.
+    /// client, or the token of the last rotation. It also logs in after the Core
+    /// revoked the last session.
     /// @param deadline the time at which the login gives up with freighter::TIMEOUT,
     /// also while it waits for the login of another thread. Unset means the
     /// transport's own timeout.
@@ -273,13 +314,16 @@ private:
         // A session ending under an open stream closes that stream for good, so it
         // goes back to the caller to reopen.
         if (err.matches(ERR_SESSION_ENDED)) {
-            this->forget(sent);
+            this->end_session(sent, err);
             return {res_ctx, err};
         }
         if (err.matches(RETRY_ON_ERRORS) && retries < MAX_RETRIES) {
-            this->forget(sent);
+            this->end_session(sent, err);
             return this->attempt(context, next, retries + 1);
         }
+        // The next request logs in with the API key, so the caller can try again.
+        if (err.matches(REVOKED_ERRORS) && this->keyed())
+            return {res_ctx, x::errors::Error(ERR_INVALID_TOKEN, err.data())};
         return {res_ctx, err};
     }
 };

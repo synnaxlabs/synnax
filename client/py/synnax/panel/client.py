@@ -144,6 +144,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         owners: user_.Key | list[user_.Key] = ...,
         owned: bool = ...,
@@ -160,6 +161,24 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        projects: project_.Key | list[project_.Key] = ...,
+        owners: user_.Key | list[user_.Key] = ...,
+        owned: bool = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        search_term: str = ...,
+        one: bool = ...,
+    ) -> Panel: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         owners: user_.Key | list[user_.Key] = ...,
         owned: bool = ...,
@@ -177,6 +196,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         projects: project_.Key | list[project_.Key] = ...,
         owners: user_.Key | list[user_.Key] = ...,
         owned: bool = ...,
@@ -207,9 +227,10 @@ class Client:
         """Retrieves panels. With no arguments, retrieves every panel.
 
         Each filter field takes a value, a list of values, or an operator, and a panel
-        must match every field. A plain ``key`` returns one panel.
+        must match every field. A plain ``key`` or ``handle`` returns one panel.
 
         :param key: Keeps panels with this key.
+        :param handle: Keeps panels with this handle.
         :param and_: Keeps panels that match every filter in the list.
         :param or_: Keeps panels that match any filter in the list.
         :param not_: Keeps panels that do not match the filter.
@@ -224,8 +245,8 @@ class Client:
         :param after: Retrieves the panels past this position in the order: the key of
             the last panel of the page before, and its value of the order field.
         :param one: Returns one panel for any filter.
-        :returns: One panel for a plain ``key`` or when ``one`` is set, otherwise a list
-            of panels. The list leaves out keys that do not exist.
+        :returns: One panel for a plain ``key`` or ``handle`` or when ``one`` is set,
+            otherwise a list of panels. The list leaves out keys that do not exist.
         :raises NotFoundError: If one panel is wanted and none matches.
         :raises MultipleFoundError: If one panel is wanted and more than one matches.
         :raises ValidationError: If a filter field is None, or if one panel is wanted

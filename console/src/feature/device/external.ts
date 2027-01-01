@@ -23,6 +23,7 @@ import { UDP } from "@/feature/udp";
 import { WebSocket } from "@/feature/websocket";
 import type { Command } from "@/platform/command";
 
+export * from "@/feature/device/ChangeSourceProvider";
 export * from "@/feature/device/Connect";
 export { INTEGRATIONS } from "@/feature/device/integrations";
 export * from "@/feature/device/Toolbar";

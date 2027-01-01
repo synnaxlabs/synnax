@@ -265,8 +265,8 @@ func openCluster(
 }
 
 // describeTopics returns the metadata of topics, or of every topic that the client may
-// describe when topics is nil. Unlike kadm, it keeps the error of each topic apart, so
-// that a denied topic does not fail the others.
+// describe when topics is nil. Unlike the Kafka library, it keeps the error of each
+// topic apart, so that a denied topic does not fail the others.
 func describeTopics(
 	ctx context.Context,
 	cl *kgo.Client,

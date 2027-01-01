@@ -62,9 +62,9 @@ test_connection(const std::string &key, const x::json::json &args) {
         .args = args,
     };
     EXPECT_TRUE(scanner.exec(cmd, t, ctx));
-    EXPECT_EQ(ctx->statuses.size(), 1);
-    if (ctx->statuses.empty()) return {};
-    return ctx->statuses[0];
+    EXPECT_EQ(ctx->snapshot().size(), 1);
+    if (ctx->snapshot().empty()) return {};
+    return ctx->snapshot()[0];
 }
 }
 
@@ -101,8 +101,8 @@ TEST(ScanTask, testConnection) {
     cancel.start();
     scan_task->exec(cmd, cancel);
     cancel.stop();
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    auto first = ctx->statuses[0];
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    auto first = ctx->snapshot()[0];
     EXPECT_EQ(first.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(first.owner, synnax::task::resource_id(t.key));
     EXPECT_EQ(first.details.cmd, cmd.key);
@@ -237,9 +237,7 @@ TEST(ScanTask, testCheckReportsUnreachableServer) {
 
 /// @brief it should keep the connection to a server open between scans.
 TEST(ScanTask, testScanKeepsConnectionOpen) {
-    testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NIL(slave.start());
     const auto scanner = local_scanner();
     const auto server = local_server(slave.port());
@@ -252,9 +250,7 @@ TEST(ScanTask, testScanKeepsConnectionOpen) {
 
 /// @brief it should close the connection of a server that left the rack.
 TEST(ScanTask, testCheckReleasesRemovedServer) {
-    testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NIL(slave.start());
     const auto scanner = local_scanner();
     const auto server = local_server(slave.port());
@@ -268,9 +264,7 @@ TEST(ScanTask, testCheckReleasesRemovedServer) {
 /// @brief it should skip the probe of a server that answered a task since the last
 /// scan.
 TEST(ScanTask, testScanSkipsProbeAfterTaskReply) {
-    testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NIL(slave.start());
     auto devs = std::make_shared<device::Manager>();
     const auto scanner = local_scanner(devs);
@@ -293,7 +287,6 @@ TEST(ScanTask, testScanSkipsProbeAfterTaskReply) {
 /// the connection.
 TEST(ScanTask, testScanReportsSilentUnit) {
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
     slave_cfg.silent_units = {5};
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
@@ -309,9 +302,7 @@ TEST(ScanTask, testScanReportsSilentUnit) {
 
 /// @brief it should report the request counters of a server in its status.
 TEST(ScanTask, testScanReportsRequestStats) {
-    testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NIL(slave.start());
     const auto scanner = local_scanner();
     const auto server = local_server(slave.port());
@@ -427,16 +418,14 @@ TEST(ScanTask, testConnectionDuringSlowScan) {
     const auto start = std::chrono::steady_clock::now();
     ASSERT_TRUE(scanner.exec(cmd, t, ctx));
     EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS);
 }
 
 /// @brief it should wait the request delay of the tested device after a task's request
 /// on the shared connection.
 TEST(ScanTask, testConnectionWaitsRequestDelay) {
-    testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
-    testutil::Slave slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NIL(slave.start());
     auto ctx = scan_context();
     synnax::task::Task t;
@@ -461,14 +450,13 @@ TEST(ScanTask, testConnectionWaitsRequestDelay) {
     ASSERT_NIL(task_dev->read_bits(device::Coil, 0, 1, &bit));
     ASSERT_TRUE(scanner.exec(cmd, t, ctx));
     EXPECT_GE(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(250));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS);
 }
 
 /// @brief it should fail a connection test when the unit does not answer.
 TEST(ScanTask, testConnectionFailsForSilentUnit) {
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.port = 0;
     slave_cfg.silent_units = {5};
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());

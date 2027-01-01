@@ -34,7 +34,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		GinkgoT().Setenv(serviceEnv, value)
 		session, _, address := startCore(flags...)
-		return session, testutil.LogIn(address, "test-password")
+		return session, testutil.LogIn(address, "synnax-test-password")
 	}
 
 	It("Should show the state, the log, and the support file", func() {
@@ -102,7 +102,7 @@ var _ = Describe("Service", func() {
 
 	It("Should show no service for a Core that is none", func() {
 		_, _, address := startCore()
-		client := testutil.LogIn(address, "test-password")
+		client := testutil.LogIn(address, "synnax-test-password")
 		Expect(string(client.Post("installation/retrieve", struct{}{}))).To(Equal(none))
 	})
 })

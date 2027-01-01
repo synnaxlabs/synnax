@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/labjack/device/pb"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	svcdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	devicepb "github.com/synnaxlabs/synnax/pkg/service/labjack/device/pb"
 	grpcdevice "github.com/synnaxlabs/synnax/pkg/transport/grpc/labjack/device"
@@ -34,24 +33,6 @@ var _ = Describe("Handler", func() {
 		Serial:     470010001,
 		Connection: svcdevice.ConnectionUSB,
 		Model:      svcdevice.ModelT7,
-		Ports: svcdevice.Ports{Variant: svcdevice.T7Ports{
-			Mux80Attached: true,
-			AnalogInput: map[svcdevice.T7AnalogInputPort]channel.Key{
-				svcdevice.T7AnalogInputPortAin48: 1,
-			},
-			AnalogOutput: map[svcdevice.AnalogOutputPort]channel.CommandStatePair{
-				svcdevice.AnalogOutputPortDac0: {
-					Command: 2,
-					State:   new(channel.Key(3)),
-				},
-			},
-			DigitalInput: map[svcdevice.T7DigitalPort]channel.Key{
-				svcdevice.T7DigitalPortDio0: 4,
-			},
-			DigitalOutput: map[svcdevice.T7DigitalPort]channel.CommandStatePair{
-				svcdevice.T7DigitalPortDio1: {Command: 5},
-			},
-		}},
 	}
 
 	BeforeEach(func() {
@@ -63,12 +44,12 @@ var _ = Describe("Handler", func() {
 		})
 	})
 
-	It("Should keep the port maps of a device through the translators", func() {
+	It("Should keep a device through the translators", func() {
 		pbDev := MustSucceed(devicepb.DeviceToPB(t7))
 		Expect(devicepb.DeviceFromPB(pbDev)).To(Equal(t7))
 	})
 
-	It("Should create devices with their port maps", func(ctx SpecContext) {
+	It("Should create devices", func(ctx SpecContext) {
 		var received device.CreateRequest
 		transport.LabJackDeviceCreate.BindHandler(func(
 			_ context.Context,
@@ -90,7 +71,7 @@ var _ = Describe("Handler", func() {
 		Expect(res.Devices[0].Key).To(Equal(t7.Key.String()))
 	})
 
-	It("Should refuse a port that the model does not have", func(ctx SpecContext) {
+	It("Should refuse a device that does not decode", func(ctx SpecContext) {
 		transport.LabJackDeviceCreate.BindHandler(func(
 			context.Context,
 			device.CreateRequest,
@@ -98,11 +79,11 @@ var _ = Describe("Handler", func() {
 			return device.CreateResponse{}, nil
 		})
 		pbDev := MustSucceed(devicepb.DeviceToPB(t7))
-		pbDev.Ports.GetT7().DigitalInput = map[string]uint32{"DIO99": 4}
+		pbDev.Key = "not-a-uuid"
 		Expect(grpcdevice.NewLabJackDeviceCreateServiceClient(conn).Exec(
 			ctx,
 			&grpcdevice.CreateRequest{Devices: []*devicepb.Device{pbDev}},
-		)).Error().To(MatchError(ContainSubstring("DIO99")))
+		)).Error().To(MatchError(ContainSubstring("invalid uuid")))
 	})
 
 	It("Should retrieve devices by serial", func(ctx SpecContext) {

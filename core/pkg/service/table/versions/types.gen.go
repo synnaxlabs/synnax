@@ -16,20 +16,6 @@ import "github.com/synnaxlabs/synnax/pkg/service/table/versions/v7"
 // Key is a unique identifier for a table, represented as a UUID.
 type Key = v7.Key
 
-// FlexAlignment is a flex alignment for laid-out content.
-type FlexAlignment = v7.FlexAlignment
-
-const (
-	// FlexAlignmentStart aligns content to the start.
-	FlexAlignmentStart FlexAlignment = v7.FlexAlignmentStart
-	// FlexAlignmentCenter aligns content to the center.
-	FlexAlignmentCenter FlexAlignment = v7.FlexAlignmentCenter
-	// FlexAlignmentEnd aligns content to the end.
-	FlexAlignmentEnd FlexAlignment = v7.FlexAlignmentEnd
-	// FlexAlignmentStretch stretches content to fill the available space.
-	FlexAlignmentStretch FlexAlignment = v7.FlexAlignmentStretch
-)
-
 // CellConfig is the configuration of one cell. The variant selects which Pluto cell
 // component renders the cell.
 type CellConfig = v7.CellConfig

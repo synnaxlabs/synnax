@@ -118,6 +118,29 @@ export type UseListReturn<K extends record.Key, E extends record.Keyed<K>> = Omi
    * list reads that term. Empty while the list has no answer.
    */
   searchTerm: string;
+  /**
+   * The search term of the last read that ended: in an answer when answered is set, and
+   * else in a failure. With no Core or no query, no read starts, so each search ends at
+   * once. A list still searches while this differs from the term given to search.
+   * Undefined until a read ends.
+   */
+  settledTerm: string | undefined;
+};
+
+/**
+ * Tells how the search of a list stands for a term that the user typed, which the list
+ * may not have started to read. A list with no answer yet has none to wait for until
+ * the user types.
+ */
+export const searchVariant = (
+  {
+    answered,
+    settledTerm,
+  }: Pick<UseListReturn<never, never>, "answered" | "settledTerm">,
+  term: string,
+): "loading" | "error" | "success" => {
+  if (settledTerm !== term && (answered || term !== "")) return "loading";
+  return answered || term === "" ? "success" : "error";
 };
 
 /** A window and the search term it answers. */
@@ -144,7 +167,7 @@ const createFrame = (): Frame => {
     requested = false;
     const run = [...queued];
     queued.clear();
-    run.forEach((callback) => callback());
+    for (const callback of run) callback();
   };
   return {
     queue: (callback) => {
@@ -232,12 +255,17 @@ export const useList = <Q, E extends record.Keyed<record.Key>, I = E["key"]>(
   const shown = list == null || current != null ? undefined : last;
   const window = current ?? shown?.window;
   const searchTerm = window == null ? "" : (shown?.searchTerm ?? term);
+  const [failedTerm, setFailedTerm] = useState<string | undefined>();
+  // With no Core or no query, no read ever starts.
+  const endedTerm = list == null ? term : failedTerm;
+  const settledTerm = window == null ? endedTerm : searchTerm;
   const reading = useRef<object | null>(null);
 
   const read = async (step: string, run: () => Promise<unknown>): Promise<void> => {
     const token = {};
     reading.current = token;
     setStatus(loadingResult<null>(step));
+    setFailedTerm(undefined);
     let next: Result<null> = successResult<null>(step, null);
     try {
       await run();
@@ -248,7 +276,10 @@ export const useList = <Q, E extends record.Keyed<record.Key>, I = E["key"]>(
     reading.current = null;
     // A failed read drops the last answer, so neither the error nor a retry shows
     // records from an earlier query.
-    if (next.variant === "error") setLast(undefined);
+    if (next.variant === "error") {
+      setLast(undefined);
+      setFailedTerm(term);
+    }
     setStatus(next);
   };
 
@@ -314,12 +345,14 @@ export const useList = <Q, E extends record.Keyed<record.Key>, I = E["key"]>(
   const membersByWindow = useInitializerRef(
     () => new WeakMap<query.list.Window<E, unknown>, Map<K, E>>(),
   );
-  const notifyReaders = () => readers.current.forEach((_, read) => read());
+  const notifyReaders = () => {
+    for (const read of readers.current.keys()) read();
+  };
   useEffect(() => {
     if (list == null) return;
-    return list.onChange(() =>
-      readers.current.forEach((_, read) => frame.current.queue(read)),
-    );
+    return list.onChange(() => {
+      for (const read of readers.current.keys()) frame.current.queue(read);
+    });
   }, [list]);
   // Readers read the values of the last commit, so a new value makes them read again.
   useLayoutEffect(notifyReaders, [list, shown, retriever, filter, itemQuery]);
@@ -391,6 +424,7 @@ export const useList = <Q, E extends record.Keyed<record.Key>, I = E["key"]>(
     more,
     search,
     searchTerm,
+    settledTerm,
   };
   if (client == null) return { ...nullClientResult<K[]>(op), ...rest };
   if (listQuery == null) return { ...noQueryResult<K[]>(op), ...rest };

@@ -50,9 +50,11 @@
 - A panel shows a saved view in one tab at most. Opening a view that another tab shows
   focuses that tab.
 - The panel tab name follows the view: the explorer's name ("Range explorer") on the
-  static view, and "Ranges › <view>" on a saved view. A rename of the view changes it,
-  and a rename of the tab renames the view. When the view is deleted, the tab shows that
-  it was deleted, with Close and Restore, like the tab of any deleted resource.
+  static view, and the view's name alone on a saved view, where the explorer's icon
+  tells the type. A rename of the view changes it, and a rename of the tab renames the
+  view. When the view is deleted, the tab shows that it was deleted, with Close and
+  Restore, like the tab of any deleted resource. Rejected: "Ranges › <view>", whose
+  prefix took half of the room for the name.
 - "Open in new tab" in a view's context menu, or Cmd+click (Ctrl+click on Windows and
   Linux) on a view, opens it in a new explorer tab beside the current one. The current
   tab keeps its view. The saved view the current tab shows has no "Open in new tab".
@@ -77,9 +79,19 @@
 - A parent shows its color square, as the explorer does, at 80% opacity, then its name
   at weight 500 in gray l9. A caret the size of the text separates two parents. The
   parents never wrap: the furthest up fades first.
-- In a narrow pane, the parents move to their own line under the actions. When the pane
-  is narrower still, the copy, download, and link buttons fold into a "⋮" menu. Plot and
-  the star stay.
+- A record page has the one menu of its record. A right click on the page and a "⋮"
+  button in the header open it, less the items that the header shows. A right click on a
+  parent opens the menu of that parent. A right click on another record in the page,
+  such as the task that writes a channel, never opens the menu of the page's record. The
+  header of a range holds only Plot, "⋮", and the star, so copy, download, and link live
+  in the menu.
+- The nearest parent of a range changes in place. A caret after its name opens the
+  Parent picker under it. The caret shows while the pointer is over the parents, on
+  focus, and while open, and it keeps its space while hidden. A range with no parent
+  shows "+ Parent" at all times. A person who cannot edit the range gets neither.
+  Rejected: a parent that changes only from the menu.
+- In a narrow pane, the parents move to their own line under the actions.
+- A pane shorter than 100rem has less space above the header and between the sections.
 - A word of a time line ("started", "ended") wraps with its time, never alone.
 - In a narrow pane, a field of a record shows its value under its name.
 
@@ -88,7 +100,7 @@
 - A section of a record page, such as Child ranges or Metadata, is an outlined box like
   the channel box of a task form: an l6 outline, the large radius, an l1 body, and an l2
   header bar 37 px tall with a line under it.
-- The header holds one text button with the section's icon, title, and caret. It
+- The header holds one text button with the section's caret, icon, and title. It
   collapses the box to its bar. An action in the header opens the box again.
 - An empty section shows no box, only one muted "+ Noun" line that adds its first item.
 - A section that lists other records, such as Source on a channel page, SHOULD show each
@@ -96,6 +108,42 @@
   and the state at the right edge. The state is that of the named record, and a click
   anywhere on the item opens that record. A task looks as it does in the Tasks toolbar.
   Labeled fields are for facts about the record of the page, such as Details.
+- A section whose change acts on live data, such as Calculation on a channel page, reads
+  as plain text and has an edit mode, so nobody takes typing for a live edit. A pencil
+  in the header opens it. The text stays where it was and becomes an editor. Nothing
+  changes before Save. A calculation has no other place to edit it: no menu, no palette
+  action, and a dialog that only creates.
+- The edit mode ends with Cancel and the filled Save (Cmd+Enter) at the bottom right, as
+  a dialog does. The header then holds no action. Cancel waits while a save is in
+  flight. A refused save keeps the text. Its error shows under the field at fault, or
+  else at the left of the buttons.
+- Each input in the edit mode has its name on its line and its help text under it. These
+  lines have no hover background. The plain text leaves out a field that is not set,
+  such as the primary input of a calculation. The edit mode always shows its input.
+- A section that shows one picture, such as Saved data, SHOULD need no labels: the
+  place, the unit, and the words of a fact say what it is. Its main number sits beside
+  its title in gray, and "Deletes after 90 days" sits at the right edge of the header.
+  Rejected: labeled fields over the picture.
+
+### Saved data
+
+- The section is on the page of a channel, after Details. It says how much the channel
+  saved, when, and how long the data stays. A channel with nothing saved has no such
+  section.
+- The chart is an overview, so it has no zoom, no pan, and no size axis. The dialogs
+  that it opens hold that power.
+- A pointer over a bar shows its time and size. A click picks the bar, and a drag picks
+  the bars it covers. While the pointer moves, a band of the primary color follows it at
+  full height, also over empty time. On release, the band settles on the picked bars.
+- While bars are picked, the header is about them: the size that a delete takes in the
+  primary color, then Plot, Create range, Download data, Delete data, and Clear. The
+  line under the chart gives their time. Escape, a click on empty time, or a click on
+  the one picked bar also clears them. A pick also goes away with its data, such as
+  after a delete.
+- A right click on a bar opens the menu of the picked bars alone. Where there is no
+  data, it opens the menu of the page.
+- The time that the data stays opens the retention rule. An inherited one has the icon
+  of the folder or the project that it comes from.
 
 ## Settings
 
@@ -115,3 +163,33 @@
 - A button beside a field, such as a create button or "Set password", goes under the
   field when the field has less than 30rem.
 - The Profile name field is at most 50rem wide. The license stats stack below 96rem.
+- The items of Keyboard shortcuts have the inset and the height of the other lists in
+  Settings. The fill of the button that holds an item's keys has the same space above,
+  below, and after it.
+
+### Disk space
+
+- The page answers three questions from top to bottom: what Synnax uses and when the
+  disk will be full, what fills it over time, and which folders hold it.
+- The first line is what Synnax uses, never the use of the whole disk: on a laptop,
+  other files are nearly all of it. The bar holds only what Synnax uses and what is
+  free. One small line under it names the size of the other files and of the disk. Free
+  space always shows, because a full disk stops recording, whoever fills it.
+- What Synnax uses is "All channels" plus deleted data that still waits for its space.
+  The metadata, logs, and software of Synnax count as other files.
+- Each folder at the top level has one series color, the same in the bar, the chart, and
+  the list. Gray is what no folder names: the smaller folders, deleted data that still
+  waits for its space, and free space. With more than 16 folders, the smaller ones share
+  the last line, "25 smaller folders".
+- A pointer over a folder in the bar, the chart, or the list dims the others everywhere.
+- The list sorts by size. Projects are a level of their own only when there is more than
+  one place at the top. A folder opens to its 12 largest channels, and "more" shows the
+  rest.
+- The folders add up to "All channels". Channels that are written together share their
+  timestamps, so folders that share some split them.
+- "Deletes after" shows the time that applies, inherited or not, and a click opens the
+  retention rule. The menu of a line offers "Retention rule" and "Delete data".
+- Once the Core says that the disk is full or almost full, its words replace the
+  forecast.
+- When the sizes do not load again, the page keeps the last ones, and the caption of the
+  chart says so and offers "Try again". With no chart, that line shows in its place.

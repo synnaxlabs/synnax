@@ -21,6 +21,11 @@ import type { Icon } from "@/icon";
 /** Props for {@link Trigger}. */
 export interface TriggerProps extends Button.ButtonProps {
   hideCaret?: boolean;
+  /**
+   * Whether the trigger holds the value of a form field, as a select does. A status
+   * then colors only the border of an outlined trigger, not its content.
+   */
+  field?: boolean;
 }
 
 /**
@@ -32,6 +37,7 @@ export const Trigger = ({
   onClick,
   className,
   hideCaret = false,
+  field = false,
   children,
   preview,
   ...rest
@@ -48,7 +54,11 @@ export const Trigger = ({
   return (
     <Button.Button
       ref={combinedRef}
-      className={CSS.cls(CSS.BE("dialog", "trigger"), className)}
+      className={CSS.cls(
+        CSS.BE("dialog", "trigger"),
+        field && CSS.BEM("dialog", "trigger", "field"),
+        className,
+      )}
       onClick={(e) => {
         onClick?.(e);
         toggle();

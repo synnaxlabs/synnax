@@ -17,6 +17,7 @@ import { Framer } from "@/platform/framer";
 const DeleteDataCommand = Command.create({
   key: "data_delete",
   name: "Delete data",
+  aliases: ["remove", "erase", "purge"],
   icon: <Icon.Delete />,
   useOnSelect: Framer.useDeleteDataModal,
   useVisible: () => Access.useDeleteGranted(framer.TYPE_RESOURCE_ID),

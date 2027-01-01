@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/task"
 	"github.com/synnaxlabs/synnax/pkg/api/task/pb"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	svctask "github.com/synnaxlabs/synnax/pkg/service/task"
 	taskpb "github.com/synnaxlabs/synnax/pkg/service/task/pb"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
@@ -53,6 +54,12 @@ type (
 		task.DispatchResponse,
 		*emptypb.Empty,
 	]
+	tareServer = grpc.UnaryServer[
+		task.TareRequest,
+		*TareRequest,
+		struct{},
+		*emptypb.Empty,
+	]
 )
 
 type (
@@ -62,6 +69,7 @@ type (
 	deleteRequestTranslator    struct{}
 	dispatchRequestTranslator  struct{}
 	dispatchResponseTranslator struct{}
+	tareRequestTranslator      struct{}
 )
 
 var (
@@ -71,6 +79,7 @@ var (
 	_ grpc.Translator[task.DeleteRequest, *DeleteRequest]     = deleteRequestTranslator{}
 	_ grpc.Translator[task.DispatchRequest, *DispatchRequest] = dispatchRequestTranslator{}
 	_ grpc.Translator[task.DispatchResponse, *emptypb.Empty]  = dispatchResponseTranslator{}
+	_ grpc.Translator[task.TareRequest, *TareRequest]         = tareRequestTranslator{}
 )
 
 func (createRequestTranslator) Forward(
@@ -153,11 +162,9 @@ func (deleteRequestTranslator) Backward(
 	_ context.Context,
 	req *DeleteRequest,
 ) (task.DeleteRequest, error) {
-	keys, err := lo.MapErr(req.Keys, func(k string, _ int) (task.Key, error) {
-		return uuid.Parse(k)
-	})
+	keys, err := common.ParseKeys(req.Keys)
 	if err != nil {
-		return task.DeleteRequest{}, common.Invalid(err, "keys")
+		return task.DeleteRequest{}, err
 	}
 	return task.DeleteRequest{Keys: keys}, nil
 }
@@ -181,19 +188,11 @@ func (dispatchRequestTranslator) Backward(
 	ctx context.Context,
 	req *DispatchRequest,
 ) (task.DispatchRequest, error) {
-	key, err := uuid.Parse(req.Key)
-	if err != nil {
-		return task.DispatchRequest{}, common.Invalid(err, "key")
-	}
-	acts, err := common.DecodeActions[svctask.Action](req.Actions)
-	if err != nil {
-		return task.DispatchRequest{}, err
-	}
-	return task.DispatchRequest{
-		Key:         key,
-		DispatchKey: req.DispatchKey,
-		Actions:     acts,
-	}, nil
+	return common.DecodeDispatch[svctask.Action](
+		req.Key,
+		req.DispatchKey,
+		req.Actions,
+	)
 }
 
 // Forward drops the actions that the Core computed, as a gRPC client holds no cached
@@ -210,6 +209,40 @@ func (dispatchResponseTranslator) Backward(
 	*emptypb.Empty,
 ) (task.DispatchResponse, error) {
 	return task.DispatchResponse{}, nil
+}
+
+func (tareRequestTranslator) Forward(
+	_ context.Context,
+	req task.TareRequest,
+) (*TareRequest, error) {
+	tares, err := taskpb.TaresToPB(req.Tares)
+	if err != nil {
+		return nil, err
+	}
+	return &TareRequest{
+		Key:   req.Key.String(),
+		Tares: tares,
+		Clear: req.Clear.Uint32(),
+	}, nil
+}
+
+func (tareRequestTranslator) Backward(
+	_ context.Context,
+	req *TareRequest,
+) (task.TareRequest, error) {
+	key, err := uuid.Parse(req.Key)
+	if err != nil {
+		return task.TareRequest{}, common.Invalid(err, "key")
+	}
+	tares, err := taskpb.TaresFromPB(req.Tares)
+	if err != nil {
+		return task.TareRequest{}, common.Invalid(err, "tares")
+	}
+	return task.TareRequest{
+		Key:   key,
+		Tares: tares,
+		Clear: channel.KeysFromUint32(req.Clear),
+	}, nil
 }
 
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
@@ -243,6 +276,13 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	t.TaskDispatch = dispatch
+	tare := &tareServer{
+		RequestTranslator:  tareRequestTranslator{},
+		ResponseTranslator: grpc.EmptyTranslator{},
+		ServiceDesc:        &TaskTareService_ServiceDesc,
+		Errors:             errs,
+	}
+	t.TaskTare = tare
 
-	return grpc.CompoundBindableTransport{create, retrieve, del, dispatch}
+	return grpc.CompoundBindableTransport{create, retrieve, del, dispatch, tare}
 }

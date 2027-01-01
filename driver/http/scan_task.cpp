@@ -71,12 +71,10 @@ validate_response(const std::optional<srv::Response> &expected, const Response &
     for (const auto &token: parsed.tokens)
         ptr.push_back(token);
     const auto value = expected_value(*expected);
-    x::json::json body;
-    try {
-        body = x::json::json::parse(resp.body);
-    } catch (const x::json::json::parse_error &e) {
-        return "The response body is not valid JSON: " + std::string(e.what()) + ".";
-    }
+    const auto [body, body_err] = x::json::parse_shallow(resp.body);
+    if (body_err)
+        return "The health check cannot read the response body as JSON: " +
+               body_err.data() + ".";
     auto missing = "The response body has no value at '" + pointer + "'.";
     try {
         // contains throws when an array index token overflows size_t.
@@ -103,7 +101,7 @@ std::pair<Request, x::errors::Error> health_check_request(
     for (const auto &h: hc.headers)
         cfg.headers[h.name] = h.value;
     for (const auto &q: hc.query_params)
-        cfg.query_params[q.parameter] = q.value;
+        cfg.query_params.emplace_back(q.parameter, q.value);
     const std::string body = has_request_body(method) ? hc.body : "";
     if (!body.empty()) cfg.request_content_type = "application/json";
     auto request = device::build_request(conn, cfg);
@@ -316,6 +314,12 @@ void Scanner::test_connection(
     };
     set_reply(health, server, resp, exec_err);
     if (health.variant != synnax::status::VARIANT_SUCCESS) {
+        // A refused login is a problem of the login, not of the health check.
+        const bool refused = resp.status_code == 401 || resp.status_code == 403;
+        if (health.details.connected && !refused)
+            status.details.data = x::json::json::object_t{
+                {"health_check_failed", true}
+            };
         fail(health.message, health.description);
         return;
     }

@@ -9,8 +9,8 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Note } from "@/components/note";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Note } from "@synnaxlabs/site-common/note";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The Synnax Core stores every [project](/reference/visualize/projects), panel, and
@@ -39,11 +39,19 @@ panel for yourself. See [panels and tabs](/reference/visualize/panels).
 2. Click <Icon.Link /> (**Copy link**), or select **Copy link**.
 3. Send the link to your colleague.
 
-A link copied in the Console app opens in the Console app, when your colleague has the
-same Core added. A link copied in a web browser is the address of the Core's Console. It
-opens in a web browser after your colleague logs in to that Core. A link to a
-visualization opens it as a tab in the project that your colleague has open. Synnax
-Desktop does not show **Copy link**.
+The link opens the
+[browser Console](/reference/enterprise/console#use-the-console-in-a-browser) that the
+Core serves, so your colleague does not need the Console app. It opens after your
+colleague logs in to that Core. A link to a visualization opens it as a tab in the
+project that your colleague has open. Synnax Desktop does not show **Copy link**.
+
+<Note.Note variant="info">
+  A link copied in the Console app holds the address that the app uses to connect to the
+  Core. If that address is `localhost`, the link opens only on your computer, and the
+  Console shows a warning. To share links, connect to the Core with an address that your
+  colleagues can reach. A browser cannot open a link to a Core that uses CNSA 2.0 key
+  exchange.
+</Note.Note>
 
 <Divider.Divider x />
 
@@ -103,13 +111,14 @@ if not projects:
 for link in client.projects.export(projects[0].key, "engine-test.zip"):
     print("Left out:", link.path, link.field, link.name)
 
-copy = client.projects.import_("engine-test.zip")
+copy = client.projects.import_("engine-test.zip", rename_if_taken=True)
 print(copy.name)
 ```
 
 `export` writes the project to the file and returns each link that the file leaves out,
 such as a tab with a range. `import_` creates a new project from the file and returns
-it. The path must end in `.zip`.
+it. The path must end in `.zip`. When a project has the name, the import fails. With
+`rename_if_taken=True`, the import adds a number to the name, such as `Engine test (1)`.
 
   </Fragment>
 
@@ -129,12 +138,16 @@ for (const { path, field, name } of unnamed)
   console.log("Left out:", path, field, name);
 
 const bundle = new Uint8Array(await readFile(file));
-const copy = await client.projects.import(bundle, { filename: file });
+const copy = await client.projects.import(bundle, {
+  filename: file,
+  renameIfTaken: true,
+});
 ```
 
 `export` returns the project as a stream of bytes, and each link that the file leaves
 out, such as a tab with a range. `import` creates a new project from the bytes and
-returns it.
+returns it. When a project has the name, the import fails. With `renameIfTaken: true`,
+the import adds a number to the name, such as `Engine test (1)`.
 
   </Fragment>
 
@@ -169,10 +182,9 @@ An imported task keeps its auto start setting, so it can start the next time the
 starts. When a task of this Core already starts on the same device, the import turns
 auto start off on the new one. A status lists the tasks of both kinds.
 
-A file does not hold the ranges of a line plot, or the status that each alert of a
-PagerDuty task watches, because they belong to the Core that made the file. After an
-import, add the ranges again, and select a status for each alert before you start the
-task.
+A file does not hold the ranges of a line plot or the range of a video view, because
+they belong to the Core that made the file. After an import, the plot has no ranges and
+the video view shows live video. Add the ranges again.
 
 <Note.Note variant="warning">
   A file names each channel by its path, such as `Plant.pt_01`. An import binds each

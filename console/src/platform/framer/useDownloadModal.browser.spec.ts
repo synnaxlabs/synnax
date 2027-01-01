@@ -7,11 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType } from "@synnaxlabs/client";
-import { createTestClient, newCalculatedChannel } from "@synnaxlabs/client/testutil";
-import { id, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { channel, DataType, framer } from "@synnaxlabs/client";
+import {
+  createRequestHold,
+  createTestClient,
+  failRequests,
+  newCalculatedChannel,
+} from "@synnaxlabs/client/testutil";
+import type { Status } from "@synnaxlabs/lyra/status";
+import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { createElement } from "react";
 import {
   afterEach,
   beforeEach,
@@ -29,13 +36,34 @@ vi.mock("@/session/runtime", async (importOriginal) => {
   return await mockRuntimeEngine(importOriginal, mocks);
 });
 
-import { searchChooser } from "@/platform/channel/testutil";
+import { cacheFolders, searchChooser } from "@/platform/channel/testutil";
 import { Framer } from "@/platform/framer";
-import { findButton, renderModalOpener } from "@/platform/modals/testutil";
+import {
+  chooseTime,
+  clickRange,
+  drag,
+  findDownloadDialog,
+  findSurface,
+  listedTimes,
+  typeTime,
+} from "@/platform/framer/testutil";
+import {
+  findButton,
+  renderModalOpener,
+  type RenderModalOpenerOptions,
+} from "@/platform/modals/testutil";
+import { createTestRange } from "@/platform/range/testutil";
+import {
+  createTestSavedData,
+  type TestSavedData,
+} from "@/platform/saved-data/testutil";
 import {
   captureBrowserDownloads,
   type CapturedDownloads,
+  CaptureStatuses,
+  createTestClientWithGrants,
   fakeSaveFileHandle,
+  getIconButton,
   hideSaveFilePicker,
   installSaveFilePicker,
   removeSaveFilePicker,
@@ -46,346 +74,577 @@ const SLOW_DOWNLOAD_WARNING =
   "Large downloads are faster when the Console runs in Google Chrome or Microsoft Edge.";
 const INSECURE_DOWNLOAD_WARNING =
   "Large downloads are faster when the Console is served over HTTPS and runs in Google Chrome or Microsoft Edge.";
+const NO_DATA = "No saved data at this time";
+const BACKWARD = "The end time is before the start time";
+const ALL = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
-const TIME_RANGE = new TimeRange(TimeStamp.seconds(0), TimeStamp.seconds(10));
-const MARCH_RANGE = new TimeRange(
-  new TimeStamp(new Date(2020, 2, 5, 12)),
-  new TimeStamp(new Date(2020, 2, 5, 13)),
-);
-const JULY_RANGE = new TimeRange(
-  new TimeStamp(new Date(2020, 6, 9, 12)),
-  new TimeStamp(new Date(2020, 6, 9, 13)),
-);
+const client = createTestClient();
 
-const openDownloadModal = async (
-  params: Framer.DownloadModalParams,
-  options: Parameters<typeof renderModalOpener>[2] = {},
-) => await renderModalOpener(() => Framer.useDownloadModal(), [params], options);
-
-// Waits for the Download button to enable, and returns it.
-const findEnabledDownload = async (): Promise<HTMLElement> =>
-  await waitFor(() => {
-    const btn = findButton("Download");
-    expect(btn.className).not.toContain("lyra--disabled");
-    return btn;
+const open = async (
+  params: Partial<Framer.DownloadModalParams>,
+  options: RenderModalOpenerOptions = {},
+): Promise<HTMLElement> => {
+  // The browser opens at the size of a phone, where the timeline sits below the list.
+  await resizePage(1440, 900);
+  await renderModalOpener(Framer.useDownloadModal, [{ name: "export", ...params }], {
+    client,
+    ...options,
   });
+  return await findDownloadDialog();
+};
+
+const isEnabled = (): boolean =>
+  findButton("Download").getAttribute("aria-disabled") !== "true";
+
+/** Presses Download once it takes a click. */
+const pressDownload = async (): Promise<void> => {
+  await waitFor(() => expect(isEnabled()).toBe(true));
+  await act(async () => {
+    fireEvent.click(findButton("Download"));
+  });
+};
 
 describe("useDownloadModal", () => {
-  describe("form step (no client)", () => {
-    it("disables the Download button when no channels are selected", async () => {
-      await openDownloadModal({
-        timeRanges: [TIME_RANGE],
-        channels: [],
-        name: "My Plot",
+  let downloads: CapturedDownloads;
+  beforeEach(() => {
+    downloads = captureBrowserDownloads();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    mocks.engine = "web";
+  });
+
+  /** Downloads a CSV file. @returns its lines. */
+  const downloadLines = async (): Promise<string[]> => {
+    await pressDownload();
+    await waitFor(() => expect(downloads.blobs).toHaveLength(1));
+    return (await downloads.blobs[0].text()).trim().split("\n");
+  };
+
+  /** Downloads a CSV file. @returns the samples of its last channel. */
+  const downloadSamples = async (): Promise<number[]> =>
+    (await downloadLines()).slice(1).map((line) => Number(line.split(",").at(-1)));
+
+  describe("time that it opens on", () => {
+    it("should open on the last hour that has saved data", async () => {
+      const { ch, at } = await createTestSavedData(client);
+      const before = [at(-7200), at(-1800)];
+      await client.write(before[0], { time: before, [ch.key]: [-2, -1] });
+      await open({ channels: [ch.key] });
+      expect(await downloadSamples()).toEqual([-1, ...ALL]);
+    });
+
+    it("should open on the last hour for a plot that has no time", async () => {
+      const { ch } = await createTestSavedData(client);
+      await open({ channels: [ch.key], timeRanges: [] });
+      expect(await downloadSamples()).toEqual(ALL);
+    });
+
+    it("should keep the time of a range, and choose no channel", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      const range = await createTestRange(client, { timeRange: between(3, 6) });
+      const dialog = await open({ ranges: [range.key] });
+      expect(
+        await within(dialog).findByRole("button", { name: `Range ${range.name}` }),
+      ).toBeTruthy();
+      expect(await screen.findByText("Nothing selected")).toBeTruthy();
+      expect(screen.getByText("Select channels to see their saved data")).toBeTruthy();
+      expect(isEnabled()).toBe(false);
+      await searchChooser(ch.name);
+      fireEvent.click(await screen.findByRole("checkbox", { name: "Select 1 match" }));
+      expect(await downloadSamples()).toEqual([3, 4, 5]);
+    });
+
+    it("should read a range that still runs up to the download", async () => {
+      const { ch } = await createTestSavedData(client);
+      // A float of this start rounds up past it.
+      const start = new TimeStamp((TimeStamp.now().valueOf() / 256n) * 256n + 200n);
+      await client.write(start, { time: [start], [ch.key]: [11] });
+      const range = await createTestRange(client, {
+        timeRange: new TimeRange(start, TimeStamp.MAX),
       });
-      await waitFor(() =>
-        expect(findButton("Download").className).toContain("lyra--disabled"),
+      await open({ channels: [ch.key], ranges: [range.key] });
+      await waitFor(() => expect(isEnabled()).toBe(true));
+      const late = TimeStamp.now().add(TimeSpan.SECOND);
+      await client.write(late, { time: [late], [ch.key]: [12] });
+      expect(await downloadSamples()).toEqual([11, 12]);
+    });
+
+    it.each([
+      ["has no start yet", (_: TestSavedData) => TimeStamp.MAX, [5, 6, 7, 8, 9, 10]],
+      ["is planned", ({ at }: TestSavedData) => at(8), [8, 9, 10]],
+    ])("should take a time that %s and has no end", async (_, startOf, samples) => {
+      const saved = await createTestSavedData(client);
+      const { ch, at } = saved;
+      await open(
+        {
+          channels: [ch.key],
+          timeRanges: [new TimeRange(startOf(saved), TimeStamp.MAX)],
+        },
+        { clock: () => at(5) },
       );
-    });
-
-    it("enables the Download button when channels are preselected", async () => {
-      await openDownloadModal({
-        timeRanges: [TIME_RANGE],
-        channels: [1, 2],
-        name: "My Plot",
-      });
-      await waitFor(() =>
-        expect(findButton("Download").className).not.toContain("lyra--disabled"),
-      );
-    });
-
-    it("shows a range that still runs as ending now", async () => {
-      await openDownloadModal({
-        timeRanges: [new TimeRange(TimeStamp.seconds(0), TimeStamp.MAX)],
-        channels: [],
-        name: "My Plot",
-      });
-      await waitFor(() => expect(document.body.textContent).toMatch(/To\s*Today/));
-    });
-
-    it("shows a range that has not started as starting now", async () => {
-      await openDownloadModal({
-        timeRanges: [new TimeRange(TimeStamp.MAX, TimeStamp.MAX)],
-        channels: [],
-        name: "My Plot",
-      });
-      await waitFor(() =>
-        expect(document.body.textContent).toMatch(/From\s*Today.*To\s*Today/),
-      );
-    });
-
-    it("lets the user edit one time range", async () => {
-      await openDownloadModal({
-        timeRanges: [MARCH_RANGE],
-        channels: [],
-        name: "My Plot",
-      });
-      await waitFor(() => expect(screen.getAllByText("Mar 5, 2020")).toHaveLength(2));
-      for (const day of screen.getAllByText("Mar 5, 2020"))
-        expect(day.closest("button")?.className).not.toContain("lyra-btn--preview");
-    });
-
-    it("lists several time ranges in time order with no edit", async () => {
-      await openDownloadModal({
-        timeRanges: [JULY_RANGE, MARCH_RANGE],
-        channels: [],
-        name: "My Plot",
-      });
-      await waitFor(() =>
-        expect(document.body.textContent).toMatch(
-          new RegExp(
-            String.raw`From\s*Mar 5, 2020\s*12:00.*To\s*Mar 5, 2020\s*13:00.*` +
-              String.raw`Jul 9, 2020\s*12:00.*Jul 9, 2020\s*13:00`,
-          ),
-        ),
-      );
-      expect(screen.getAllByText("From")).toHaveLength(1);
-      for (const day of [
-        ...screen.getAllByText("Mar 5, 2020"),
-        ...screen.getAllByText("Jul 9, 2020"),
-      ])
-        expect(day.closest("button")?.className).toContain("lyra-btn--preview");
-    });
-
-    describe("card of the time ranges", () => {
-      const openAt = async (
-        width: number,
-        height: number,
-        timeRanges: TimeRange[],
-      ): Promise<HTMLElement> => {
-        await resizePage(width, height);
-        await openDownloadModal({ timeRanges, channels: [], name: "My Plot" });
-        return (await screen.findByText("Download data for My Plot")).parentElement!;
-      };
-
-      it("scrolls when its time ranges outgrow it", async () => {
-        const card = await openAt(1280, 800, Array<TimeRange>(40).fill(MARCH_RANGE));
-        expect(card.scrollHeight).toBeGreaterThan(card.clientHeight);
-        expect(getComputedStyle(card).overflowY).toBe("auto");
-      });
-
-      it("stays whole in a small window, where the cards scroll together", async () => {
-        const card = await openAt(800, 500, [MARCH_RANGE]);
-        expect(card.scrollHeight).toBe(card.clientHeight);
-        const cards = card.parentElement!;
-        expect(cards.scrollHeight).toBeGreaterThan(cards.clientHeight);
-      });
-    });
-
-    it("keeps the modal open when the download fails without a client", async () => {
-      await openDownloadModal({
-        timeRanges: [TIME_RANGE],
-        channels: [1, 2],
-        name: "My Plot",
-      });
-      const button = await findEnabledDownload();
-      await act(async () => {
-        fireEvent.click(button);
-      });
-      expect(findButton("Download")).toBeTruthy();
-    });
-
-    describe("slow download warning", () => {
-      const openModal = async () => {
-        await openDownloadModal({
-          timeRanges: [TIME_RANGE],
-          channels: [1],
-          name: "My Plot",
-        });
-        await screen.findByText("Download data for My Plot");
-      };
-      afterEach(() => {
-        mocks.engine = "web";
-      });
-
-      it("is hidden when the browser has a save picker", async () => {
-        installSaveFilePicker(async () => fakeSaveFileHandle("My Plot.csv"));
-        try {
-          await openModal();
-          expect(screen.queryByText(SLOW_DOWNLOAD_WARNING)).toBeNull();
-        } finally {
-          removeSaveFilePicker();
-        }
-      });
-
-      it("is hidden in Tauri", async () => {
-        hideSaveFilePicker();
-        mocks.engine = "tauri";
-        await openModal();
-        expect(screen.queryByText(SLOW_DOWNLOAD_WARNING)).toBeNull();
-      });
-
-      it("is shown when the download loads the file into memory", async () => {
-        hideSaveFilePicker();
-        await openModal();
-        expect(screen.getByText(SLOW_DOWNLOAD_WARNING)).toBeTruthy();
-      });
-
-      it("asks for HTTPS when the page is not a secure context", async () => {
-        hideSaveFilePicker();
-        const own = Object.getOwnPropertyDescriptor(window, "isSecureContext");
-        Object.defineProperty(window, "isSecureContext", {
-          value: false,
-          configurable: true,
-        });
-        onTestFinished(() => {
-          if (own == null) Reflect.deleteProperty(window, "isSecureContext");
-          else Object.defineProperty(window, "isSecureContext", own);
-        });
-        await openModal();
-        expect(screen.getByText(INSECURE_DOWNLOAD_WARNING)).toBeTruthy();
-        expect(screen.queryByText(SLOW_DOWNLOAD_WARNING)).toBeNull();
-      });
+      await waitFor(() => expect(isEnabled()).toBe(true));
+      expect(screen.queryByText(BACKWARD)).toBeNull();
+      expect(await downloadSamples()).toEqual(samples);
     });
   });
 
-  describe("with test client", () => {
-    // Creates a stored float64 channel.
-    const createChannels = async () => {
-      const client = createTestClient();
-      const suffix = id.create().replace(/-/g, "_");
-      const dataCh = await client.channels.create({
-        name: `csv_dl_data_${suffix}`,
+  describe("fields", () => {
+    it("should set the length of the last time", async () => {
+      const { ch, at } = await createTestSavedData(client);
+      await client.write(at(-1800), { time: [at(-1800)], [ch.key]: [-1] });
+      const dialog = await open({ channels: [ch.key] });
+      await chooseTime("1min");
+      expect(await downloadSamples()).toEqual(ALL);
+      expect(dialog.isConnected).toBe(false);
+    });
+
+    it("should take a length of the last time that is typed", async () => {
+      const { ch } = await createTestSavedData(client);
+      await open({ channels: [ch.key] });
+      await typeTime(findButton("Other"), "3s");
+      expect(await downloadSamples()).toEqual([8, 9, 10]);
+    });
+
+    it("should not take a last time of zero", async () => {
+      const { ch } = await createTestSavedData(client);
+      await open({ channels: [ch.key] });
+      await typeTime(findButton("Other"), "0s");
+      expect(await screen.findByText("Must be longer than 0s")).toBeTruthy();
+      expect(await downloadSamples()).toEqual(ALL);
+    });
+
+    it("should read between two typed times", async () => {
+      const { ch, at, between } = await createTestSavedData(client);
+      await open({ channels: [ch.key], timeRanges: [between(1, 9)] });
+      await typeTime(await screen.findByLabelText("Start time"), at(3));
+      await typeTime(await screen.findByLabelText("End time"), at(6));
+      expect(await downloadSamples()).toEqual([3, 4, 5]);
+    });
+
+    it("should not take an end that is before the start", async () => {
+      const { ch, at, between } = await createTestSavedData(client);
+      await open({ channels: [ch.key], timeRanges: [between(3, 6)] });
+      await waitFor(() => expect(isEnabled()).toBe(true));
+      await typeTime(await screen.findByLabelText("End time"), at(1));
+      expect(await screen.findByText(BACKWARD)).toBeTruthy();
+      expect(isEnabled()).toBe(false);
+    });
+
+    it("should start typed times from the time that it shows", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      const range = await createTestRange(client, { timeRange: between(3, 6) });
+      await open({ channels: [ch.key], ranges: [range.key] });
+      await waitFor(() => expect(isEnabled()).toBe(true));
+      await chooseTime("Between");
+      expect(await downloadSamples()).toEqual([3, 4, 5]);
+    });
+
+    it("should start typed times from the start of the first of several ranges", async () => {
+      const { ch } = await createTestSavedData(client);
+      const minute = TimeStamp.now().sub(TimeSpan.MINUTE).valueOf();
+      // A float of this start rounds up past it.
+      const start = new TimeStamp((minute / 256n) * 256n + 200n);
+      const at = (second: number): TimeStamp => start.add(TimeSpan.seconds(second));
+      const time = [at(0), at(3), at(5)];
+      await client.write(start, { time, [ch.key]: [11, 12, 13] });
+      const ranges = await Promise.all([
+        createTestRange(client, { timeRange: new TimeRange(at(0), at(1)) }),
+        createTestRange(client, { timeRange: new TimeRange(at(5), at(6)) }),
+      ]);
+      await open({ channels: [ch.key], ranges: ranges.map(({ key }) => key) });
+      await waitFor(() => expect(listedTimes()).toHaveLength(2));
+      await chooseTime("Between");
+      expect(await downloadSamples()).toEqual([11, 12, 13]);
+    });
+
+    it("should keep the time of a plot while the user looks at another one", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      await open({ channels: [ch.key], timeRanges: [between(3, 6)] });
+      await chooseTime("Last");
+      await chooseTime("Between");
+      expect(await downloadSamples()).toEqual([3, 4, 5]);
+    });
+
+    it.each(["Last", "All time"])(
+      "should read data that is saved after the dialog opens for the time %s",
+      async (kind) => {
+        const { ch, at } = await createTestSavedData(client);
+        await open({ channels: [ch.key] });
+        await chooseTime(kind);
+        await waitFor(() => expect(isEnabled()).toBe(true));
+        await client.write(at(11), { time: [at(11)], [ch.key]: [11] });
+        expect(await downloadSamples()).toEqual([...ALL, 11]);
+      },
+    );
+
+    it("should end the last time at the newest sample of a calculated channel", async () => {
+      const { ch: input, at } = await createTestSavedData(client);
+      const old = await client.channels.create({
+        name: uniqueName("old"),
         dataType: DataType.FLOAT64,
       });
-      return { client, dataCh };
-    };
-
-    let downloads: CapturedDownloads;
-    beforeEach(() => {
-      downloads = captureBrowserDownloads();
-    });
-    afterEach(() => {
-      vi.restoreAllMocks();
-    });
-
-    it("reads the selected channels, downloads their data as CSV, and closes", async () => {
-      const { client, dataCh } = await createChannels();
-      const timestamps = Array.from({ length: 5 }, (_, i) => TimeStamp.seconds(i + 1));
-      await client.write(TimeStamp.seconds(1), {
-        time: timestamps,
-        [dataCh.key]: [1, 2, 3, 4, 5],
-      });
-
-      await openDownloadModal(
-        {
-          timeRanges: [new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(6))],
-          channels: [dataCh.key],
-          name: "export",
-        },
-        { client },
+      await client.write(at(-7200), { time: [at(-7200)], [old.key]: [-1] });
+      const calculated = await newCalculatedChannel(
+        client,
+        `return ${input.name} * 2`,
+        uniqueName("calculated"),
       );
-      const downloadButton = await findEnabledDownload();
-      await act(async () => {
-        fireEvent.click(downloadButton);
-      });
+      await open({ channels: [old.key, calculated.key] });
+      expect(await downloadSamples()).toEqual(ALL.map((sample) => sample * 2));
+    });
+  });
 
-      await waitFor(() => expect(downloads.anchors).toHaveLength(1));
-      expect(downloads.anchors[0].download).toEqual("export.csv");
+  describe("timeline", () => {
+    it("should choose the time that the user drags over", async () => {
+      const { ch } = await createTestSavedData(client);
+      await open({ channels: [ch.key] });
+      drag(await findSurface(), 0.5, 0.99);
+      const samples = await downloadSamples();
+      expect(samples.length).toBeGreaterThan(0);
+      expect(samples.length).toBeLessThan(10);
+      expect(samples).toEqual(ALL.slice(-samples.length));
+    });
 
-      const text = await downloads.blobs[0].text();
-      const rows = text.trim().split("\n");
-      expect(rows).toHaveLength(6);
-      expect(rows[0]).toContain(dataCh.name);
-      expect(rows.slice(1).map((r) => Number(r.split(",").at(-1)))).toEqual([
-        1, 2, 3, 4, 5,
+    it("should choose a range on a click, and add one on a click with Shift", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      const [first, second] = await Promise.all([
+        createTestRange(client, { timeRange: between(1, 4) }),
+        createTestRange(client, { timeRange: between(6, 9) }),
       ]);
+      const dialog = await open({ channels: [ch.key] });
+      await clickRange(await findSurface(), second.name);
+      expect(
+        await within(dialog).findByRole("button", { name: `Range ${second.name}` }),
+      ).toBeTruthy();
+      expect(listedTimes()).toHaveLength(0);
+      // The view follows the pick, so the other range is out of it.
+      getIconButton(dialog, "expand").click();
+      await clickRange(await findSurface(), first.name, { shiftKey: true });
+      await waitFor(() => expect(listedTimes()).toHaveLength(2));
+      expect(await downloadSamples()).toEqual([1, 2, 3, 6, 7, 8]);
+    });
 
+    it("should not go back to the time of a plot when the user drags", async () => {
+      const { ch, at, between } = await createTestSavedData(client);
+      await client.write(at(1000), { time: [at(1000)], [ch.key]: [11] });
+      await open({ channels: [ch.key], timeRanges: [between(4, 6)] });
+      await findSurface();
+      fireEvent.click(findButton("Last"));
+      drag(await findSurface(), 0.5, 0.9);
+      expect(await screen.findByText(NO_DATA)).toBeTruthy();
+      // A view that went back would put the time of the plot under this drag.
+      drag(await findSurface(), 0.3, 0.99);
+      expect(await downloadSamples()).toEqual([11]);
+    });
+  });
+
+  describe("several times", () => {
+    it("should list the ranges by name in time order, and leave one out", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      const [late, early, middle] = await Promise.all([
+        createTestRange(client, { timeRange: between(8, 10) }),
+        createTestRange(client, { timeRange: between(1, 3) }),
+        createTestRange(client, { timeRange: between(4, 6) }),
+      ]);
+      await open({
+        channels: [ch.key],
+        ranges: [late.key, early.key, middle.key],
+      });
+      await waitFor(() => expect(listedTimes()).toHaveLength(3));
+      expect(listedTimes().map((button) => button.getAttribute("aria-label"))).toEqual(
+        [early, middle, late].map(({ name }) => `Leave out ${name}`),
+      );
+      fireEvent.click(listedTimes()[1]);
+      await waitFor(() => expect(listedTimes()).toHaveLength(2));
+      expect(await downloadSamples()).toEqual([1, 2, 8, 9]);
+    });
+
+    it("should go on without a range that is deleted", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      const [gone, kept] = await Promise.all([
+        createTestRange(client, { timeRange: between(1, 3) }),
+        createTestRange(client, { timeRange: between(4, 6) }),
+      ]);
+      await open({ channels: [ch.key], ranges: [gone.key, kept.key] });
+      await waitFor(() => expect(listedTimes()).toHaveLength(2));
+      await client.ranges.delete(gone.key);
+      await waitFor(() => expect(listedTimes()).toHaveLength(0));
+      expect(screen.getByRole("button", { name: `Range ${kept.name}` })).toBeTruthy();
+      expect(await downloadSamples()).toEqual([4, 5]);
+    });
+
+    it("should ask for a range when all of them are deleted", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      const ranges = await Promise.all([
+        createTestRange(client, { timeRange: between(1, 3) }),
+        createTestRange(client, { timeRange: between(4, 6) }),
+      ]);
+      await open({ channels: [ch.key], ranges: ranges.map(({ key }) => key) });
+      await waitFor(() => expect(listedTimes()).toHaveLength(2));
+      await client.ranges.delete(ranges.map(({ key }) => key));
+      expect(await screen.findByText("Choose a range.")).toBeTruthy();
+      expect(screen.queryByText("2 ranges")).toBeNull();
+      expect(isEnabled()).toBe(false);
+    });
+
+    it("should count the time that two ranges share once", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      const ranges = await Promise.all([
+        createTestRange(client, { timeRange: between(1, 4) }),
+        createTestRange(client, { timeRange: between(3, 6) }),
+      ]);
+      await open({ channels: [ch.key], ranges: ranges.map(({ key }) => key) });
+      expect(await screen.findByRole("heading", { name: "5s" })).toBeTruthy();
+      expect(await screen.findByText("80 B of saved data")).toBeTruthy();
+      expect(listedTimes()).toHaveLength(2);
+      expect(await downloadSamples()).toEqual([1, 2, 3, 4, 5]);
+    });
+
+    it("should read the times of a plot in time order", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      await open({
+        channels: [ch.key],
+        timeRanges: [between(6, 8), between(1, 3)],
+      });
+      expect(await screen.findByText("in 2 separate times")).toBeTruthy();
+      expect(listedTimes()).toHaveLength(2);
+      expect(await downloadSamples()).toEqual([1, 2, 6, 7]);
+    });
+
+    it("should let the user edit the time that is left", async () => {
+      const { ch, at, between } = await createTestSavedData(client);
+      await open({
+        channels: [ch.key],
+        timeRanges: [between(6, 8), between(1, 3)],
+      });
+      expect(screen.queryByLabelText("Start time")).toBeNull();
+      fireEvent.click(listedTimes()[0]);
+      await typeTime(await screen.findByLabelText("End time"), at(9));
+      expect(await downloadSamples()).toEqual([6, 7, 8]);
+    });
+
+    it("should not draw long times over each other", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      // Each one goes past midnight, in a year that is not this one.
+      const timeRanges = [between(0, 100_000), between(200_000, 300_000)];
+      await open({ channels: [ch.key], timeRanges });
+      await waitFor(() => expect(listedTimes()).toHaveLength(2));
+      const [first, second] = listedTimes().map((button) => {
+        const dates = button.previousElementSibling!.getBoundingClientRect();
+        expect(dates.right).toBeLessThanOrEqual(button.getBoundingClientRect().left);
+        return dates;
+      });
+      expect(first.bottom).toBeLessThanOrEqual(second.top);
+    });
+
+    it("should scroll a long list, with the footer in view", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      await open({
+        channels: [ch.key],
+        timeRanges: Array.from({ length: 60 }, (_, i) => between(i, i + 0.5)),
+      });
+      await waitFor(() => expect(listedTimes()).toHaveLength(60));
+      const list = listedTimes()[0].parentElement!.parentElement!;
+      expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+      expect(getComputedStyle(list).overflowY).toBe("auto");
+      // The dialog slides to its place as it opens.
       await waitFor(() =>
-        expect(screen.queryByText("Download data for export")).toBeNull(),
+        expect(findButton("Download").getBoundingClientRect().bottom).toBeLessThan(
+          window.innerHeight,
+        ),
       );
     });
+  });
 
-    it("downloads the data as TDMS when the user picks TDMS", async () => {
-      const { client, dataCh } = await createChannels();
-      const timestamps = Array.from({ length: 3 }, (_, i) => TimeStamp.seconds(i + 1));
-      await client.write(TimeStamp.seconds(1), {
-        time: timestamps,
-        [dataCh.key]: [1, 2, 3],
-      });
-      await openDownloadModal(
-        {
-          timeRanges: [new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(4))],
-          channels: [dataCh.key],
-          name: "export",
-        },
-        { client },
-      );
-      fireEvent.click(await screen.findByText("TDMS"));
-      const downloadButton = await findEnabledDownload();
-      await act(async () => {
-        fireEvent.click(downloadButton);
-      });
-      await waitFor(() => expect(downloads.anchors).toHaveLength(1));
-      expect(downloads.anchors[0].download).toEqual("export.tdms");
-      const text = await downloads.blobs[0].text();
-      // Each TDMS segment starts with the TDSm tag, and names the channel in its paths.
-      expect(text.startsWith("TDSm")).toBe(true);
-      expect(text).toContain(dataCh.name);
+  describe("channels", () => {
+    it("should say that a time holds no saved data", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      await open({ channels: [ch.key], timeRanges: [between(20, 30)] });
+      expect(await screen.findByText(NO_DATA)).toBeTruthy();
     });
 
-    it("reads only the samples inside each of several time ranges", async () => {
-      const { client, dataCh } = await createChannels();
-      const timestamps = Array.from({ length: 8 }, (_, i) => TimeStamp.seconds(i + 1));
-      await client.write(TimeStamp.seconds(1), {
-        time: timestamps,
-        [dataCh.key]: [1, 2, 3, 4, 5, 6, 7, 8],
-      });
-      await openDownloadModal(
-        {
-          timeRanges: [
-            new TimeRange(TimeStamp.seconds(6), TimeStamp.seconds(8)),
-            new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(3)),
-          ],
-          channels: [dataCh.key],
-          name: "ranges",
-        },
-        { client },
+    it("should say how long a time below a millisecond is", async () => {
+      const { ch, at } = await createTestSavedData(client);
+      const timeRange = new TimeRange(at(1), at(1).add(TimeSpan.microseconds(500)));
+      await open({ channels: [ch.key], timeRanges: [timeRange] });
+      expect(
+        await screen.findByText(TimeSpan.microseconds(500).toString()),
+      ).toBeTruthy();
+    });
+
+    it("should say that it cannot read the size of a time, and still download", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      const { name } = await createTestRange(client, { timeRange: between(7, 9) });
+      let fails = true;
+      failRequests(
+        client,
+        (target, req) =>
+          fails &&
+          target === "/frame/disk-usage" &&
+          (req as framer.DiskUsageRequest).timeRanges.length > 0,
+        new Error("the records are gone"),
       );
-      const downloadButton = await findEnabledDownload();
-      await act(async () => {
-        fireEvent.click(downloadButton);
+      await open({ channels: [ch.key], timeRanges: [between(3, 6)] });
+      // The timeline says so for its bars, and the outcome for the time.
+      await waitFor(() =>
+        expect(screen.getAllByText("Failed to read the saved data")).toHaveLength(2),
+      );
+      expect(screen.queryByText(name)).toBeNull();
+      fails = false;
+      for (const button of screen.getAllByText("Try again")) fireEvent.click(button);
+      expect(await screen.findByText("48 B of saved data")).toBeTruthy();
+      expect(await screen.findByText(name)).toBeTruthy();
+      await waitFor(() =>
+        expect(screen.queryByText("Failed to read the saved data")).toBeNull(),
+      );
+      expect(await downloadSamples()).toEqual([3, 4, 5]);
+    });
+
+    it("should say that the ranges did not load, and still download", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      failRequests(client, "/range/retrieve", new Error("the ranges are gone"));
+      await open({ channels: [ch.key], timeRanges: [between(3, 6)] });
+      expect(await screen.findByText("Failed to load the ranges")).toBeTruthy();
+      expect(await downloadSamples()).toEqual([3, 4, 5]);
+    });
+
+    it("should say that the channels hold no data", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("empty"),
+        dataType: DataType.FLOAT64,
       });
-      await waitFor(() => expect(downloads.blobs).toHaveLength(1));
-      const rows = (await downloads.blobs[0].text()).trim().split("\n");
-      expect(rows[0]).toEqual(`time,${dataCh.name}`);
-      expect(rows.slice(1).map((r) => Number(r.split(",").at(-1)))).toEqual([
-        1, 2, 6, 7,
+      await open({ channels: [ch.key] });
+      expect(await screen.findByText("These channels have no saved data")).toBeTruthy();
+    });
+
+    it.each(["Last", "All time"])(
+      "should read a calculated channel alone for the time %s",
+      async (kind) => {
+        const { ch } = await createTestSavedData(client);
+        const calculated = await newCalculatedChannel(
+          client,
+          `return ${ch.name} * 2`,
+          uniqueName("calculated"),
+        );
+        await open({ channels: [calculated.key] });
+        expect(
+          await screen.findByText(/^Calculated channels save no data of their own/),
+        ).toBeTruthy();
+        await chooseTime(kind);
+        await waitFor(() => expect(isEnabled()).toBe(true));
+        expect(screen.queryByText(NO_DATA)).toBeNull();
+        expect(await downloadSamples()).toEqual(ALL.map((sample) => sample * 2));
+      },
+    );
+
+    it("should wait for the newest sample of the channels after a change", async () => {
+      const [{ ch }, { ch: other }] = await Promise.all([
+        createTestSavedData(client),
+        createTestSavedData(client),
       ]);
+      const hold = createRequestHold((target) => target.endsWith("/frame/disk-usage"));
+      const slow = createTestClient({ middleware: [hold.middleware] });
+      await open({ channels: [ch.key] }, { client: slow });
+      await waitFor(() => expect(isEnabled()).toBe(true));
+      hold.engage();
+      await searchChooser(other.name);
+      fireEvent.click(await screen.findByRole("checkbox", { name: "Select 1 match" }));
+      await screen.findByText("2 selected");
+      expect(isEnabled()).toBe(false);
+      hold.release();
+      await waitFor(() => expect(isEnabled()).toBe(true));
     });
 
-    it("reads every sample of a range that still runs up to the download", async () => {
-      const { client, dataCh } = await createChannels();
-      // A float of this start rounds up past it.
-      const start = new TimeStamp((TimeStamp.now().valueOf() / 256n) * 256n + 200n);
-      await client.write(start, { time: [start], [dataCh.key]: [1] });
-      await openDownloadModal(
-        {
-          timeRanges: [new TimeRange(start, TimeStamp.MAX)],
-          channels: [dataCh.key],
-          name: "running",
-        },
-        { client },
+    it("should still download when it cannot read what is saved", async () => {
+      const { ch, between } = await createTestSavedData(client);
+      let fails = true;
+      // The list of channels asks for the sizes of all, with no keys.
+      failRequests(
+        client,
+        (target, req) =>
+          fails &&
+          target === "/frame/disk-usage" &&
+          (req as framer.DiskUsageRequest).keys.length > 0,
+        new Error("the records are gone"),
       );
-      const downloadButton = await findEnabledDownload();
-      const late = TimeStamp.now().add(TimeSpan.SECOND);
-      await client.write(late, { time: [late], [dataCh.key]: [2] });
-      await act(async () => {
-        fireEvent.click(downloadButton);
-      });
-      await waitFor(() => expect(downloads.blobs).toHaveLength(1));
-      const rows = (await downloads.blobs[0].text()).trim().split("\n");
-      expect(rows.slice(1).map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2]);
+      await open({ channels: [ch.key], timeRanges: [between(3, 6)] });
+      expect(await screen.findByText("The records are gone")).toBeTruthy();
+      expect(isEnabled()).toBe(true);
+      fails = false;
+      fireEvent.click(findButton("Try again"));
+      await findSurface();
+      expect(await screen.findByText("48 B of saved data")).toBeTruthy();
+      expect(await downloadSamples()).toEqual([3, 4, 5]);
     });
 
-    it("lists stored and calculated channels, and no video or other virtual channel", async () => {
-      const client = createTestClient();
+    it("should need no right to delete", async () => {
+      const { ch } = await createTestSavedData(client);
+      const reader = await createTestClientWithGrants(client, {
+        retrieve: [channel.TYPE_RESOURCE_ID, framer.TYPE_RESOURCE_ID],
+      });
+      await open({ channels: [ch.key] }, { client: reader });
+      await findSurface();
+      expect(await downloadSamples()).toEqual(ALL);
+    });
+
+    it("should start with a folder that is newer than the cached folders", async () => {
+      const viewer = createTestClient();
+      await cacheFolders(viewer);
+      const folder = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+      });
+      await createTestSavedData(client, { group: folder.key });
+      await open({ folders: [folder.key] }, { client: viewer });
+      expect(await screen.findByText("1 selected")).toBeTruthy();
+      expect(await downloadSamples()).toEqual(ALL);
+    });
+
+    it("should keep what the user takes out of a folder when a channel joins it", async () => {
+      const folder = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+      });
+      const [kept, taken] = await Promise.all([
+        createTestSavedData(client, { name: uniqueName("kept"), group: folder.key }),
+        createTestSavedData(client, { name: uniqueName("taken"), group: folder.key }),
+      ]);
+      await open({ folders: [folder.key] });
+      expect(await screen.findByText("2 selected")).toBeTruthy();
+      await searchChooser(taken.ch.name);
+      fireEvent.click(await screen.findByRole("checkbox", { name: "Select 1 match" }));
+      expect(await screen.findByText("1 selected")).toBeTruthy();
+      const late = await client.channels.create({
+        name: uniqueName("late"),
+        dataType: DataType.FLOAT64,
+        group: folder.key,
+      });
+      await searchChooser(late.name);
+      const match = await screen.findByRole<HTMLInputElement>("checkbox", {
+        name: "Select 1 match",
+      });
+      expect(match.checked).toBe(false);
+      expect(screen.getByText("1 selected")).toBeTruthy();
+      const [header, ...lines] = await downloadLines();
+      expect(header).toEqual(`time,${kept.ch.name}`);
+      expect(lines).toHaveLength(10);
+    });
+
+    it("should start with no channels for an empty folder", async () => {
+      const folder = await client.groups.create({
+        name: uniqueName("empty"),
+        scope: "channel",
+      });
+      await open({ folders: [folder.key] });
+      expect(await screen.findByText("Nothing selected")).toBeTruthy();
+      expect(isEnabled()).toBe(false);
+    });
+
+    it("should list stored and calculated channels, and no video or other virtual channel", async () => {
       const prefix = uniqueName("csv_dl_list");
       const [data, video] = await client.channels.create([
-        {
-          name: `${prefix}_data`,
-          dataType: DataType.FLOAT64,
-        },
+        { name: `${prefix}_data`, dataType: DataType.FLOAT64 },
         { name: `${prefix}_video`, dataType: DataType.VIDEO },
       ]);
       const plain = await client.channels.create({
@@ -398,16 +657,115 @@ describe("useDownloadModal", () => {
         `return ${data.name} * 2`,
         `${prefix}_calc`,
       );
-      await openDownloadModal(
-        { timeRanges: [TIME_RANGE], channels: [], name: "export" },
-        { client },
-      );
+      await open({});
       await searchChooser(prefix);
       const check = (name: string) => ({ name: `Select ${name}` });
       expect(await screen.findByRole("checkbox", check(data.name))).toBeTruthy();
       expect(screen.getByRole("checkbox", check(calculated.name))).toBeTruthy();
       expect(screen.queryByRole("checkbox", check(plain.name))).toBeNull();
       expect(screen.queryByRole("checkbox", check(video.name))).toBeNull();
+    });
+
+    it("should not say that a calculated channel has no data", async () => {
+      const prefix = uniqueName("csv_dl_sizes");
+      const { ch } = await createTestSavedData(client, { name: `${prefix}_data` });
+      const calculated = await newCalculatedChannel(
+        client,
+        `return ${ch.name} * 2`,
+        `${prefix}_calc`,
+      );
+      await open({});
+      await searchChooser(prefix);
+      const check = { name: `Select ${calculated.name}` };
+      expect(await screen.findByRole("checkbox", check)).toBeTruthy();
+      // One for the channel, and one for all the matches.
+      await waitFor(() => expect(screen.getAllByText("80 B")).toHaveLength(2));
+      expect(screen.queryByText("No data")).toBeNull();
+    });
+  });
+
+  describe("file", () => {
+    it("should name the file and close", async () => {
+      const { ch } = await createTestSavedData(client);
+      const dialog = await open({ channels: [ch.key], name: "Hotfire" });
+      expect((await downloadLines())[0]).toEqual(`time,${ch.name}`);
+      expect(downloads.anchors[0].download).toEqual("Hotfire.csv");
+      await waitFor(() => expect(dialog.isConnected).toBe(false));
+    });
+
+    it("should download TDMS when the user picks it", async () => {
+      const { ch } = await createTestSavedData(client);
+      await open({ channels: [ch.key] });
+      fireEvent.click(await screen.findByText("TDMS"));
+      await pressDownload();
+      await waitFor(() => expect(downloads.anchors).toHaveLength(1));
+      expect(downloads.anchors[0].download).toEqual("export.tdms");
+      const text = await downloads.blobs[0].text();
+      // Each TDMS segment starts with the TDSm tag, and names the channel in its paths.
+      expect(text.startsWith("TDSm")).toBe(true);
+      expect(text).toContain(ch.name);
+    });
+
+    it("should hold one of each count of samples that the user sets", async () => {
+      const { ch } = await createTestSavedData(client);
+      await open({ channels: [ch.key] });
+      const factor = screen.getByLabelText("Downsample factor");
+      fireEvent.change(factor, { target: { value: "2" } });
+      fireEvent.blur(factor);
+      expect(await downloadSamples()).toEqual([1, 3, 5, 7, 9]);
+    });
+
+    it("should say that no Core is connected, and stay open", async () => {
+      let statuses: Status.NotificationSpec[] = [];
+      const extra = createElement(CaptureStatuses, {
+        onStatuses: (next) => (statuses = next),
+      });
+      const dialog = await open({ channels: [1, 2] }, { client: null, extra });
+      await pressDownload();
+      await waitFor(() =>
+        expect(statuses.map(({ message }) => message)).toContain(
+          "Failed to download CSV data",
+        ),
+      );
+      expect(dialog.isConnected).toBe(true);
+    });
+  });
+
+  describe("warning of a slow download", () => {
+    it("should not show when the browser has a save picker", async () => {
+      installSaveFilePicker(async () => fakeSaveFileHandle("export.csv"));
+      onTestFinished(removeSaveFilePicker);
+      await open({}, { client: null });
+      expect(screen.queryByText(SLOW_DOWNLOAD_WARNING)).toBeNull();
+    });
+
+    it("should not show in Tauri", async () => {
+      hideSaveFilePicker();
+      mocks.engine = "tauri";
+      await open({}, { client: null });
+      expect(screen.queryByText(SLOW_DOWNLOAD_WARNING)).toBeNull();
+    });
+
+    it("should show when the download loads the file into memory", async () => {
+      hideSaveFilePicker();
+      await open({}, { client: null });
+      expect(screen.getByText(SLOW_DOWNLOAD_WARNING)).toBeTruthy();
+    });
+
+    it("should ask for HTTPS when the page is not a secure context", async () => {
+      hideSaveFilePicker();
+      const own = Object.getOwnPropertyDescriptor(window, "isSecureContext");
+      Object.defineProperty(window, "isSecureContext", {
+        value: false,
+        configurable: true,
+      });
+      onTestFinished(() => {
+        if (own == null) Reflect.deleteProperty(window, "isSecureContext");
+        else Object.defineProperty(window, "isSecureContext", own);
+      });
+      await open({}, { client: null });
+      expect(screen.getByText(INSECURE_DOWNLOAD_WARNING)).toBeTruthy();
+      expect(screen.queryByText(SLOW_DOWNLOAD_WARNING)).toBeNull();
     });
   });
 });

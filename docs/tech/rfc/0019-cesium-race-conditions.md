@@ -695,7 +695,7 @@ running concurrently. A fix could be to ensure that this never happens.
 
 In a `unaryDB`, the previously index-agnostic `domainDB` is paired with an index,
 allowing us to match a time stamp to each sample. Therefore, contrary to a `domainDB`,
-we see that data written to and read from `unaryDB` are series (unmarshalled byte arrays
+we see that data written to and read from `unaryDB` are series (unmarshaled byte arrays
 with a time range), since we can unmarshal the data using the data type proper to the
 channel, and we can assign a time range because of the existence of an index.
 

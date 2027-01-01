@@ -30,11 +30,12 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/device.h"
-#include "driver/bus/holders.h"
+#include "driver/bus/scan_task.h"
 #include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
 #include "driver/common/common.h"
 #include "driver/common/factory.h"
+#include "driver/common/holders.h"
 #include "driver/common/status.h"
 #include "driver/task/task.h"
 #include "driver/transport/connection.h"
@@ -98,21 +99,6 @@ using ReportStatus = std::function<transport::Report(
     const Device<Properties> &dev
 )>;
 
-/// @brief Scan describes the scan task of an integration, which the Driver adds to its
-/// rack.
-struct Scan {
-    /// @brief type is the type of the task.
-    std::string type;
-    /// @brief name is the name of the task that the Driver adds.
-    std::string name;
-    /// @brief create returns the live instance of task. Required.
-    std::function<std::unique_ptr<task::Task>(
-        const std::shared_ptr<task::Context> &ctx,
-        const synnax::task::Task &task
-    )>
-        create;
-};
-
 template<typename Properties>
 struct FactoryConfig {
     /// @brief name is the name of the integration.
@@ -162,9 +148,8 @@ struct FactoryConfig {
         const Device<Properties> &dev
     )>
         read;
-    /// @brief scan is the scan task of the integration. Empty for an integration with
-    /// none.
-    std::optional<Scan> scan;
+    /// @brief scan is the scan task of the integration. Required.
+    Scan scan;
 };
 
 /// @brief Factory configures the read tasks whose config is a ReadConfig and the write
@@ -173,7 +158,7 @@ struct FactoryConfig {
 template<typename ReadConfig, typename WriteConfig, typename Properties>
 class Factory final : public task::Factory {
     FactoryConfig<Properties> cfg;
-    ReadClaims claims;
+    common::ReadClaims claims;
 
     [[nodiscard]] Acquire acquire(
         const std::shared_ptr<task::Context> &ctx,
@@ -257,7 +242,7 @@ class Factory final : public task::Factory {
 
 public:
     /// @throws std::invalid_argument when cfg has no retrieve, no report_status and is
-    /// not connectionless, or a scan with no create.
+    /// not connectionless, or a scan with no type.
     explicit Factory(FactoryConfig<Properties> cfg):
         cfg(std::move(cfg)), claims(this->cfg.kind) {
         if (!this->cfg.retrieve)
@@ -268,9 +253,9 @@ public:
             throw std::invalid_argument(
                 "the " + this->cfg.name + " bus factory has no report_status"
             );
-        if (this->cfg.scan.has_value() && !this->cfg.scan->create)
+        if (this->cfg.scan.type.empty())
             throw std::invalid_argument(
-                "the scan task of the " + this->cfg.name + " bus factory has no create"
+                "the scan task of the " + this->cfg.name + " bus factory has no type"
             );
     }
 
@@ -301,8 +286,8 @@ public:
                 cmd_key,
                 cancel
             );
-        if (this->cfg.scan.has_value() && task.type == this->cfg.scan->type)
-            return {this->cfg.scan->create(ctx, task), true};
+        if (task.type == this->cfg.scan.type)
+            return {std::make_unique<ScanTask>(ctx, task, this->cfg.scan), true};
         return {nullptr, false};
     }
 
@@ -313,13 +298,12 @@ public:
         const synnax::rack::Rack &rack,
         x::breaker::Breaker &cancel
     ) override {
-        if (!this->cfg.scan.has_value()) return {};
         return common::configure_initial_factory_tasks(
             this,
             ctx,
             rack,
-            this->cfg.scan->name,
-            this->cfg.scan->type,
+            this->cfg.scan.name,
+            this->cfg.scan.type,
             this->cfg.name,
             cancel
         );

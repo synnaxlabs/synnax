@@ -362,15 +362,15 @@ var _ = Describe("Tree", func() {
 			if err := c.Scale.NewWriter(tx).CreateMany(ctx, []scale.Scale{
 				{
 					Name:       "TC-12",
-					OutputUnit: "K",
+					ScaledUnit: "K",
 					Curve: curve.Curve{Variant: curve.PolynomialCurve{
 						Coeffs: []curve.Coefficient{273.15, 1},
 					}},
 				},
 				{
 					Name:         "PT-104",
-					InputUnit:    "V",
-					OutputUnit:   "psi",
+					RawUnit:      "V",
+					ScaledUnit:   "psi",
 					Curve:        curve.Curve{Variant: curve.LinearCurve{Slope: 125}},
 					SerialNumber: "88213",
 					Calibrated:   new(telem.TimeStamp(20454 * telem.Day)),
@@ -519,7 +519,7 @@ var _ = Describe("Tree", func() {
 			"color":{"type":"named","key":"Status A/B.Open"}
 		}`))
 		Expect(wide["policies/edit pumps.json"]).To(MatchJSON(`{
-			"version":2,"type":"policy","name":"Edit pumps","role":"Shift lead",
+			"version":3,"type":"policy","name":"Edit pumps","role":"Shift lead",
 			"objects":[
 				{"type":"label","key":""},
 				{"type":"enumeration","key":"Vent"},
@@ -530,7 +530,7 @@ var _ = Describe("Tree", func() {
 		}`))
 		Expect(own["projects/fridge/scales/pt-104.json"]).To(MatchJSON(`{
 			"version":0,"type":"scale","name":"PT-104",
-			"input_unit":"V","output_unit":"psi",
+			"raw_unit":"V","scaled_unit":"psi",
 			"curve":{"type":"linear","slope":125,"offset":0},
 			"serial_number":"88213","calibrated":"2026-01-01"
 		}`))
@@ -742,7 +742,7 @@ var _ = Describe("Tree", func() {
 			// The file of a channel holds its calculation, a directory is a folder of
 			// the Arc files, and Git holds the commits.
 			resource.TypeCalculation,
-			resource.TypeArcDirectory,
+			resource.TypeArcFolder,
 			resource.TypeCommit,
 			// No file holds a device yet.
 			resource.TypeCANBus,
@@ -763,6 +763,8 @@ var _ = Describe("Tree", func() {
 			resource.TypeTCPServer,
 			resource.TypeUDPSocket,
 			resource.TypeWebsocketServer,
+			// No file holds a text style yet.
+			resource.TypeTextStyle,
 		))
 	})
 
@@ -808,7 +810,7 @@ var _ = Describe("Tree", func() {
 			})
 			Expect(session.PlanImport(
 				ctx, c.ImEx, c.Channel, c.Resource, c.db, session.File{
-					Text: `{"version":2,"type":"policy","name":"Read",` +
+					Text: `{"version":3,"type":"policy","name":"Read",` +
 						`"role":"Shift lead","actions":["retrieve"],` +
 						`"objects":[` + object + `]}`,
 					Tree: true,
@@ -825,8 +827,8 @@ var _ = Describe("Tree", func() {
 			`no project is named "Fridge"`),
 		Entry("of a type that is not in a tree", `{"type":"rack","key":"Rack 1"}`,
 			`no file can name a record of type "rack"`),
-		Entry("of a cleanup rule", `{"type":"cleanup_rule","key":"Fridge"}`,
-			`no file can name a record of type "cleanup_rule"`),
+		Entry("of a retention rule", `{"type":"retention_rule","key":"Fridge"}`,
+			`no file can name a record of type "retention_rule"`),
 		Entry("with no key", `{"type":"label"}`, "objects.0.key"),
 	)
 })

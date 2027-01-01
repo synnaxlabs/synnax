@@ -13,8 +13,10 @@
 package builtin
 
 import (
+	"slices"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -50,21 +52,8 @@ func Roles() []Role {
 	}
 }
 
-var allObjects = []resource.ID{
-	{Type: resource.TypeLabel},
-	{Type: resource.TypeLog},
-	{Type: resource.TypeVideo},
-	{Type: resource.TypeNode},
-	{Type: resource.TypeChannel},
-	{Type: resource.TypeGroup},
-	{Type: resource.TypeRange},
-	{Type: resource.TypeFramer},
-	{Type: resource.TypeUser},
-	{Type: resource.TypeProject},
-	{Type: resource.TypePanel},
-	{Type: resource.TypeSchematic},
-	{Type: resource.TypeLineplot},
-	{Type: resource.TypeRack},
+// hardwareObjects are the records of the hardware that the Driver connects to.
+var hardwareObjects = []resource.ID{
 	{Type: resource.TypeDevice},
 	{Type: resource.TypeEtherCATMaster},
 	{Type: resource.TypeEtherCATSlave},
@@ -84,10 +73,36 @@ var allObjects = []resource.ID{
 	{Type: resource.TypeWebsocketServer},
 	{Type: resource.TypeLogixController},
 	{Type: resource.TypeRTSPCamera},
+}
+
+// userObjects are the records of user management.
+var userObjects = []resource.ID{
+	{Type: resource.TypeUser},
+	{Type: resource.TypeRole},
+	{Type: resource.TypePolicy},
+	{Type: resource.TypeBuiltin},
+}
+
+var allObjects = slices.Concat([]resource.ID{
+	{Type: resource.TypeLabel},
+	{Type: resource.TypeLog},
+	{Type: resource.TypeVideo},
+	{Type: resource.TypeNode},
+	{Type: resource.TypeChannel},
+	{Type: resource.TypeGroup},
+	{Type: resource.TypeRange},
+	{Type: resource.TypeFramer},
+	{Type: resource.TypeUser},
+	{Type: resource.TypeProject},
+	{Type: resource.TypePanel},
+	{Type: resource.TypeSchematic},
+	{Type: resource.TypeLineplot},
+	{Type: resource.TypeRack},
+}, hardwareObjects, []resource.ID{
 	{Type: resource.TypeTask},
 	{Type: resource.TypeTable},
 	{Type: resource.TypeArc},
-	{Type: resource.TypeArcDirectory},
+	{Type: resource.TypeArcFolder},
 	{Type: resource.TypeSchematicSymbol},
 	{Type: resource.TypeStatus},
 	{Type: resource.TypeRole},
@@ -98,13 +113,14 @@ var allObjects = []resource.ID{
 	{Type: resource.TypeCertificate},
 	{Type: resource.TypeCommit},
 	{Type: resource.TypeGitRemote},
-	{Type: resource.TypeCleanupRule},
+	{Type: resource.TypeRetentionRule},
 	{Type: resource.TypeColor},
 	{Type: resource.TypeEnumeration},
 	{Type: resource.TypeScale},
+	{Type: resource.TypeTextStyle},
 	{Type: resource.TypeCalculation},
 	{Type: resource.TypeICD},
-}
+})
 
 var (
 	ownerRoleName = "Owner"
@@ -134,73 +150,18 @@ var (
 	}
 	engineerPolicies = []policy.Policy{
 		{
-			Key:  uuid.MustParse("3f2a7409-1be0-4b1b-b991-7dd19a00dced"),
-			Role: engineerKey,
-			Name: "Engineer Edit Access",
-			Objects: []resource.ID{
-				{Type: resource.TypeLabel},
-				{Type: resource.TypeLog},
-				{Type: resource.TypeVideo},
-				{Type: resource.TypeNode},
-				{Type: resource.TypeChannel},
-				{Type: resource.TypeGroup},
-				{Type: resource.TypeRange},
-				{Type: resource.TypeFramer},
-				{Type: resource.TypeProject},
-				{Type: resource.TypePanel},
-				{Type: resource.TypeSchematic},
-				{Type: resource.TypeLineplot},
-				{Type: resource.TypeRack},
-				{Type: resource.TypeDevice},
-				{Type: resource.TypeEtherCATMaster},
-				{Type: resource.TypeEtherCATSlave},
-				{Type: resource.TypeHTTPServer},
-				{Type: resource.TypeMqttBroker},
-				{Type: resource.TypeKafkaCluster},
-				{Type: resource.TypeLabjackDevice},
-				{Type: resource.TypeModbusServer},
-				{Type: resource.TypeNIChassis},
-				{Type: resource.TypeNIDevice},
-				{Type: resource.TypeOPCUAServer},
-				{Type: resource.TypeSiftEnvironment},
-				{Type: resource.TypeTCPServer},
-				{Type: resource.TypeUDPSocket},
-				{Type: resource.TypeSerialPort},
-				{Type: resource.TypeCANBus},
-				{Type: resource.TypeWebsocketServer},
-				{Type: resource.TypeLogixController},
-				{Type: resource.TypeRTSPCamera},
-				{Type: resource.TypeTask},
-				{Type: resource.TypeTable},
-				{Type: resource.TypeArc},
-				{Type: resource.TypeArcDirectory},
-				{Type: resource.TypeSchematicSymbol},
-				{Type: resource.TypeStatus},
-				{Type: resource.TypeView},
-				{Type: resource.TypeSecret},
-				{Type: resource.TypeCertificate},
-				{Type: resource.TypeCommit},
-				{Type: resource.TypeGitRemote},
-				{Type: resource.TypeCleanupRule},
-				{Type: resource.TypeColor},
-				{Type: resource.TypeEnumeration},
-				{Type: resource.TypeScale},
-				{Type: resource.TypeCalculation},
-				{Type: resource.TypeICD},
-			},
+			Key:      uuid.MustParse("3f2a7409-1be0-4b1b-b991-7dd19a00dced"),
+			Role:     engineerKey,
+			Name:     "Engineer Edit Access",
+			Objects:  lo.Without(allObjects, userObjects...),
 			Actions:  access.AllActions,
 			Internal: true,
 		},
 		{
-			Key:  uuid.MustParse("eab8db13-6dfb-4efd-b67e-81da399901c1"),
-			Role: engineerKey,
-			Name: "Engineer View Access",
-			Objects: []resource.ID{
-				{Type: resource.TypeUser},
-				{Type: resource.TypeRole},
-				{Type: resource.TypePolicy},
-				{Type: resource.TypeBuiltin},
-			},
+			Key:      uuid.MustParse("eab8db13-6dfb-4efd-b67e-81da399901c1"),
+			Role:     engineerKey,
+			Name:     "Engineer View Access",
+			Objects:  userObjects,
 			Actions:  []access.Action{access.ActionRetrieve},
 			Internal: true,
 		},
@@ -220,31 +181,15 @@ var (
 			Key:  uuid.MustParse("c81e109f-97cc-4f02-af38-5ea2b269e97f"),
 			Role: driverKey,
 			Name: "Driver Edit Access",
-			Objects: []resource.ID{
-				{Type: resource.TypeRange},
-				{Type: resource.TypeDevice},
-				{Type: resource.TypeEtherCATMaster},
-				{Type: resource.TypeEtherCATSlave},
-				{Type: resource.TypeHTTPServer},
-				{Type: resource.TypeMqttBroker},
-				{Type: resource.TypeKafkaCluster},
-				{Type: resource.TypeLabjackDevice},
-				{Type: resource.TypeModbusServer},
-				{Type: resource.TypeNIChassis},
-				{Type: resource.TypeNIDevice},
-				{Type: resource.TypeOPCUAServer},
-				{Type: resource.TypeSiftEnvironment},
-				{Type: resource.TypeTCPServer},
-				{Type: resource.TypeUDPSocket},
-				{Type: resource.TypeSerialPort},
-				{Type: resource.TypeCANBus},
-				{Type: resource.TypeWebsocketServer},
-				{Type: resource.TypeLogixController},
-				{Type: resource.TypeRTSPCamera},
-				{Type: resource.TypeTask},
-				{Type: resource.TypeArc},
-				{Type: resource.TypeStatus},
-			},
+			Objects: slices.Concat(
+				[]resource.ID{{Type: resource.TypeRange}},
+				hardwareObjects,
+				[]resource.ID{
+					{Type: resource.TypeTask},
+					{Type: resource.TypeArc},
+					{Type: resource.TypeStatus},
+				},
+			),
 			Actions:  access.AllActions,
 			Internal: true,
 		},

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,7 @@
 
 import "@/table/borders/Overlay.css";
 
-import { color } from "@synnaxlabs/x";
+import { type box, color, type xy } from "@synnaxlabs/x";
 import type { CSSProperties, ReactElement } from "react";
 
 import { Color } from "@/color";
@@ -36,8 +36,10 @@ export interface OverlayProps {
   strokes: Strokes;
   sizes: Sizes;
   corners: Corners;
-  /** How far the cells start from the corner of the table. */
-  inset: number;
+  /** How many columns (x) and rows (y) stay in view. */
+  frozen: xy.XY;
+  /** The part of the table to draw lines in, from the first cell. All when absent. */
+  zone?: box.Box;
   className?: string;
 }
 
@@ -46,17 +48,23 @@ export const Overlay = ({
   strokes,
   sizes,
   corners,
-  inset,
+  frozen,
+  zone,
   className,
 }: OverlayProps): ReactElement => {
-  const resolve = Color.useResolve();
+  const lines = segments(strokes, sizes, corners, frozen, zone);
+  const curves = arcs(strokes, sizes, corners);
+  const refs = [...lines, ...curves].map(({ stroke }) => stroke.color);
+  const values = Color.useValues(refs);
+  const colors = new Map(refs.map((ref, i) => [ref, values[i]]));
   const propsOf = (stroke: Stroke, outer: boolean) => {
-    const style: CSSProperties = { [LINE]: color.cssString(resolve(stroke.color)) };
+    const style: CSSProperties = { [LINE]: color.cssString(colors.get(stroke.color)) };
     return {
       className: CSS.cls(
         CSS.BE("table-borders", "line"),
         stroke.grid && CSS.BEM("table-borders", "line", "grid"),
         stroke.grid && outer && CSS.BEM("table-borders", "line", "outer"),
+        stroke.edge === true && CSS.BEM("table-borders", "line", "edge"),
       ),
       style,
       strokeWidth: stroke.width,
@@ -80,13 +88,9 @@ export const Overlay = ({
     );
   };
   return (
-    <svg
-      className={CSS.cls(CSS.B("table-borders"), className)}
-      style={{ left: inset, top: inset }}
-      aria-hidden
-    >
-      {segments(strokes, sizes, corners).map(renderSegment)}
-      {arcs(strokes, sizes, corners).map(({ stroke, path }) => (
+    <svg className={CSS.cls(CSS.B("table-borders"), className)} aria-hidden>
+      {lines.map(renderSegment)}
+      {curves.map(({ stroke, path }) => (
         <path key={path} d={path} {...propsOf(stroke, true)} />
       ))}
     </svg>

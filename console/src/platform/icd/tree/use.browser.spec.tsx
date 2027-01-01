@@ -13,12 +13,13 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { deep, payload, unique, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type FC, useRef, useState } from "react";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { ICD } from "@/platform/icd";
+import { moveToFolder } from "@/platform/icd/testutil";
 import { Task } from "@/platform/task";
 import {
   awaitTare,
@@ -55,7 +56,6 @@ const Sources: FC = () => {
       sourceOf: (e) => (e.type === "plain" ? e : null),
       pathOf: topicPath,
       SourceItem,
-      bindingOf: (_, __, { key }) => icd.readBindingZ.parse({ field: key }),
       tareable: true,
       messageName: () => "Message",
       made,
@@ -84,7 +84,7 @@ const Sources: FC = () => {
           type="button"
           onClick={() => setNewMessage(entries[0].key, format)}
         >
-          New {format} message
+          Create {format} message
         </button>
       ))}
     </>
@@ -100,9 +100,7 @@ const Form: FC = () => {
   if (icdKeys.length === 0) return null;
   return (
     <ICD.WithFormats icdKeys={icdKeys}>
-      <ICD.Plans plans={[]}>
-        <Sources />
-      </ICD.Plans>
+      <Sources />
     </ICD.WithFormats>
   );
 };
@@ -271,6 +269,232 @@ describe("ICD.Tree.use", () => {
       expect(getIconButtons(container, "tare")[0].getAttribute("aria-disabled")).toBe(
         "true",
       );
+    });
+  });
+
+  describe("folders", () => {
+    const client = createTestClient();
+
+    const time = icd.jsonFieldZ.parse({
+      name: "time",
+      pointer: "/time",
+      type: "timestamp",
+      timeFormat: "unix_ms",
+    });
+    const [level, flow, spare] = ["level", "flow", "spare"].map((name) =>
+      icd.jsonFieldZ.parse({ name, pointer: `/${name}`, type: "float" }),
+    );
+
+    const createFolder = async () =>
+      await client.groups.create({ name: uniqueName("folder"), scope: "channel" });
+
+    const createChannel = async (group?: string) =>
+      await client.channels.create({
+        name: uniqueName("level"),
+        dataType: DataType.FLOAT64,
+        virtual: true,
+        group,
+      });
+
+    // Renders a source that reads level and flow, with time as its time field and spare
+    // switched off.
+    const renderBindings = async (
+      bindings: Partial<icd.ReadBinding>[],
+      disabledBindings: Partial<icd.ReadBinding>[] = [],
+    ) => {
+      const message: icd.Message = {
+        key: uuid.create(),
+        name: "Status",
+        payload: { format: "json", fields: [time, level, flow, spare] },
+        replies: [],
+      };
+      const ic = await client.icds.create({
+        name: uniqueName("icd"),
+        messages: [message],
+      });
+      const config = mqtt.readConfigZ.parse({
+        entries: [
+          {
+            type: "plain",
+            key: "s0",
+            topic: "plant/oven",
+            icd: ic.key,
+            messages: [
+              { message: message.key, time: time.key, bindings, disabledBindings },
+            ],
+          },
+        ],
+      });
+      const { key } = await client.tasks.create({
+        name: uniqueName("tsk"),
+        type: "mqtt_read",
+        config,
+      });
+      await renderTaskFormTab(Renderer, { client, taskKey: key });
+      const reads = async (): Promise<icd.ReadMessage[]> =>
+        (await client.tasks.retrieve({ key, schemas })).config.entries.flatMap((e) =>
+          e.type === "plain" ? e.messages : [],
+        );
+      /** Waits until the names of the bindings of each source are the given ones. */
+      const awaitNames = async (...names: string[][]): Promise<void> =>
+        await waitFor(async () =>
+          expect(
+            (await reads()).map(({ bindings, disabledBindings }) =>
+              [...bindings, ...disabledBindings].map(({ name }) => name),
+            ),
+          ).toEqual(names),
+        );
+      return { awaitNames };
+    };
+
+    const findItem = async (name: string): Promise<HTMLElement> =>
+      await screen.findByRole("treeitem", { name: new RegExp(`^${name}`) });
+
+    it("should put the new channel of a field in the picked folder", async () => {
+      const { name } = await createFolder();
+      const { awaitNames } = await renderBindings([
+        { field: level.key, name: "tank.main" },
+        { field: flow.key, name: "tank.flow" },
+      ]);
+      await moveToFolder(await findItem("level"), name);
+      await awaitNames([`${name}.main`, "tank.flow"]);
+    });
+
+    it("should put each new channel of a source in the picked folder", async () => {
+      const { name } = await createFolder();
+      const { awaitNames } = await renderBindings(
+        [
+          { field: time.key, name: "clock" },
+          { field: level.key, name: "tank.main" },
+          { field: flow.key },
+        ],
+        [{ field: spare.key, name: "spare" }],
+      );
+      await moveToFolder(await findItem("s0"), name);
+      await awaitNames([`${name}.clock`, `${name}.main`, `${name}.`, `${name}.spare`]);
+    });
+
+    it("should move the channels that exist of a source", async () => {
+      const { key: group, name } = await createFolder();
+      const existing = await createChannel();
+      const { awaitNames } = await renderBindings([
+        { field: level.key, channel: existing.key },
+        { field: flow.key, name: "flow" },
+      ]);
+      await moveToFolder(await findItem("s0"), name);
+      await awaitNames(["", `${name}.flow`]);
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(existing.key)).group).toBe(group),
+      );
+    });
+
+    it("should not offer Move to folder on a field that has no channel", async () => {
+      await renderBindings([{ field: level.key }]);
+      fireEvent.contextMenu(await findItem("flow"));
+      await screen.findByText("Duplicate");
+      expect(screen.queryByText("Move to folder")).toBeNull();
+    });
+
+    it("should keep only the folder in the name of a copied field", async () => {
+      const { awaitNames } = await renderBindings([
+        { field: level.key, name: "tank.main" },
+        { field: flow.key, name: "flow" },
+      ]);
+      fireEvent.contextMenu(await findItem("level"));
+      fireEvent.click(await screen.findByText("Duplicate"));
+      await awaitNames(["tank.main", "flow", "tank."]);
+      fireEvent.contextMenu(await findItem("flow"));
+      fireEvent.click(await screen.findByText("Duplicate"));
+      await awaitNames(["tank.main", "flow", "tank.", ""]);
+    });
+
+    it("should copy a field into the folder that its channel is in", async () => {
+      const { key: group, name } = await createFolder();
+      const existing = await createChannel(group);
+      const { awaitNames } = await renderBindings([
+        { field: level.key, channel: existing.key },
+      ]);
+      fireEvent.contextMenu(await findItem("level"));
+      fireEvent.click(await screen.findByText("Duplicate"));
+      await awaitNames(["", `${name}.`]);
+    });
+
+    it("should keep only the folders in the names of a copied source", async () => {
+      const { awaitNames } = await renderBindings(
+        [
+          { field: level.key, name: "tank.main" },
+          { field: flow.key, name: "flow" },
+        ],
+        [{ field: spare.key, name: "tank.spare" }],
+      );
+      fireEvent.contextMenu(await findItem("s0"));
+      fireEvent.click(await screen.findByText("Duplicate"));
+      await awaitNames(["tank.main", "flow", "tank.spare"], ["tank.", "", "tank."]);
+    });
+
+    it("should add a field in the folder of the last field", async () => {
+      const { awaitNames } = await renderBindings([
+        { field: level.key, name: "main" },
+        { field: flow.key, name: "tank.flow" },
+      ]);
+      fireEvent.contextMenu(await findItem("s0"));
+      fireEvent.click(await screen.findByText("Add field"));
+      await awaitNames(["main", "tank.flow", "tank."]);
+    });
+
+    it("should add a field in the folder of the selected field", async () => {
+      const { awaitNames } = await renderBindings([
+        { field: level.key, name: "tank.main" },
+        { field: flow.key, name: "flow" },
+      ]);
+      fireEvent.click(await findItem("level"));
+      fireEvent.contextMenu(await findItem("s0"));
+      fireEvent.click(await screen.findByText("Add field"));
+      await awaitNames(["tank.main", "flow", "tank."]);
+    });
+
+    it("should add a field in the folder of a selected field that is off", async () => {
+      const { awaitNames } = await renderBindings(
+        [{ field: level.key, name: "main" }],
+        [{ field: spare.key, name: "tank.spare" }],
+      );
+      fireEvent.click(await findItem("spare"));
+      fireEvent.contextMenu(await findItem("s0"));
+      fireEvent.click(await screen.findByText("Add field"));
+      await awaitNames(["main", "tank.", "tank.spare"]);
+    });
+
+    const switchOn = async (name: string): Promise<void> => {
+      const item = within(await findItem(name));
+      fireEvent.click(item.getByRole("checkbox", { name: `Read ${name}` }));
+    };
+
+    it("should switch a field on in the folder of the last field that is on", async () => {
+      const { awaitNames } = await renderBindings([
+        { field: level.key, name: "tank.main" },
+      ]);
+      await switchOn("flow");
+      await awaitNames(["tank.main", "tank."]);
+    });
+
+    it("should switch a field on in the folder of the selected field", async () => {
+      const { awaitNames } = await renderBindings([
+        { field: level.key, name: "tank.main" },
+        { field: flow.key, name: "flow" },
+      ]);
+      fireEvent.click(await findItem("level"));
+      await switchOn("spare");
+      await awaitNames(["tank.main", "flow", "tank."]);
+    });
+
+    it("should keep the name of a field that is switched on again", async () => {
+      const { awaitNames } = await renderBindings(
+        [{ field: level.key, name: "tank.main" }],
+        [{ field: spare.key, name: "spare" }],
+      );
+      await switchOn("spare");
+      await switchOn("flow");
+      await awaitNames(["tank.main", "spare", ""]);
     });
   });
 
@@ -463,26 +687,6 @@ describe("ICD.Tree.use", () => {
       await screen.findByText("Delete this field from this message?");
     });
 
-    it("should say this ICD for a blank ICD name", async () => {
-      const status = createMessage("Status", ["temperature"]);
-      const alarm = createMessage("Alarm", ["level"]);
-      const ic = await createICD(status, alarm);
-      await renderSources([ic, status], [ic, alarm]);
-      const rename = async (value: string) =>
-        await dispatchElsewhere(ic.key, icd.set({ path: ["name"], value }));
-      await rename(" ");
-      // The specs of the next browser take the same blank name on this Core.
-      onTestFinished(async () => await rename(ic.name));
-      const [temperature] = await findField("temperature");
-      const [level] = await findField("level");
-      await openMenu(temperature, level);
-      await clickDelete();
-      await screen.findByText("Delete 2 fields from this ICD?");
-      screen.getByText(
-        "This deletes them from this ICD. Tasks that bind them lose those channels.",
-      );
-    });
-
     it("should offer no delete for fields of several ICDs", async () => {
       const first = createMessage("Status", ["temperature"]);
       const second = createMessage("Status", ["pressure"]);
@@ -559,7 +763,9 @@ describe("ICD.Tree.use", () => {
       const [message] = ic.messages;
       const retrieveMessages = async () =>
         (await client.icds.retrieve({ key: ic.key })).messages;
-      fireEvent.click(await screen.findByRole("button", { name: "New text message" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Create text message" }),
+      );
       const text = await waitFor(async () => {
         const messages = await retrieveMessages();
         expect(messages).toHaveLength(2);
@@ -569,7 +775,7 @@ describe("ICD.Tree.use", () => {
         name: "Message",
         payload: { format: "text", delimiter: ",", prefix: "", fields: [] },
       });
-      fireEvent.click(screen.getByRole("button", { name: "New binary message" }));
+      fireEvent.click(screen.getByRole("button", { name: "Create binary message" }));
       await waitFor(async () =>
         expect(await retrieveMessages()).toMatchObject([
           { key: message.key },

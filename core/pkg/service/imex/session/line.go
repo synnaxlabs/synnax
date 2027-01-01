@@ -419,7 +419,7 @@ func (w *unitApply) runningOf(tasks []task.Key) ([]resource.ID, error) {
 	if len(tasks) == 0 {
 		return nil, nil
 	}
-	running, err := w.services.Stopper.Running(w.ctx, w.tx, tasks)
+	running, err := task.Running(w.ctx, w.tx, w.services.Status, tasks)
 	return idsOf(running, task.ResourceID), err
 }
 

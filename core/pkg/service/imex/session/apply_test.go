@@ -27,7 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
@@ -79,7 +79,7 @@ func (c core) applier() *session.Applier {
 		Impact:      c.Impact,
 		Commit:      c.Commit,
 		Rack:        c.Rack,
-		Stopper:     c.TaskStopper,
+		Status:      c.Status,
 	}))
 }
 
@@ -250,7 +250,7 @@ var _ = Describe("Applier", func() {
 				MatchError(ContainSubstring("impact")),
 				MatchError(ContainSubstring("commit")),
 				MatchError(ContainSubstring("rack")),
-				MatchError(ContainSubstring("stopper")),
+				MatchError(ContainSubstring("status")),
 			))
 		})
 	})
@@ -937,14 +937,14 @@ var _ = Describe("Applier", func() {
 			}}}))
 			var (
 				stored arc.Arc
-				feed   directory.Directory
+				feed   folder.Folder
 			)
 			Expect(c.Arc.NewRetrieve().
 				Where(arc.MatchKeys(key)).
 				Entry(&stored).
 				Exec(ctx, c.db)).To(Succeed())
-			Expect(c.Arc.NewDirectoryRetrieve().
-				Where(directory.MatchKeys(*stored.Base().Directory)).
+			Expect(c.Arc.NewFolderRetrieve().
+				Where(folder.MatchKeys(*stored.Base().Folder)).
 				Entry(&feed).
 				Exec(ctx, c.db)).To(Succeed())
 			Expect(feed.Name).To(Equal("feed"))
@@ -1505,6 +1505,53 @@ var _ = Describe("Applier", func() {
 			Expect(calculations(ctx)).To(HaveKeyWithValue(
 				double.Key(), "return feed.pt_1 * 3",
 			))
+		})
+
+		Describe("Units of a calculation", func() {
+			list := regexp.MustCompile(`(?s),\s*"units":\s*\[.*?\]`)
+			var unit session.Unit
+			BeforeEach(func(ctx SpecContext) {
+				c.write(ctx, func(tx gorp.Tx) error {
+					return c.Channel.NewWriter(tx).
+						AddUnits(ctx, map[channel.Key]string{pt.Key(): "psi"})
+				})
+				unit = applied(ctx, p)
+				Expect(list.FindString(unit.Files[file])).To(SatisfyAll(
+					ContainSubstring("feed.pt_1"), ContainSubstring(`"psi"`),
+				))
+			})
+
+			It("Should have no line for a file with no list", func(ctx SpecContext) {
+				unit.Files[file] = list.ReplaceAllString(unit.Files[file], "")
+				Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
+					To(BeEmpty())
+			})
+
+			It("Should show and write another unit", func(ctx SpecContext) {
+				unit.Files[file] = list.ReplaceAllStringFunc(
+					unit.Files[file],
+					func(l string) string {
+						return strings.Replace(l, `"psi"`, `"bar"`, 1)
+					},
+				)
+				Expect(linePaths(MustSucceed(
+					apply(ctx, unit, session.UnitOptions{}),
+				))).To(Equal([]string{entry + "pt_1_double"}))
+				Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
+			})
+
+			It("Should refuse units that are no list, with their path", func(
+				ctx SpecContext,
+			) {
+				unit.Files[file] = list.ReplaceAllString(
+					unit.Files[file], `, "units": "psi"`,
+				)
+				Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("channels.1.calculation: ")),
+					MatchError(ContainSubstring(`field "units" expects`)),
+				))
+			})
 		})
 
 		It("Should write a calculation after the ones that it reads", func(

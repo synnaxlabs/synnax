@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { fromPage } from "@synnaxlabs/site-common/util/markdown";
 import type { APIRoute } from "astro";
 
-import { fromPage } from "@/util/markdown";
 import { PAGES } from "@/util/pages";
 
 export const getStaticPaths = () =>

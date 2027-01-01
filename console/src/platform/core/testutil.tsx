@@ -58,6 +58,13 @@ export const answerMethods = (
   return spy;
 };
 
+/** What the desktop shell answers to `oidc_secrets` in a spec. */
+export const OIDC_SECRETS = {
+  verifier: "shell-verifier",
+  challenge: "shell-challenge",
+  state: "shell-state",
+};
+
 /** The name field of the open connect modal. */
 export const connectNameInput = (): HTMLInputElement =>
   screen.getByLabelText<HTMLInputElement>(/^Name/);

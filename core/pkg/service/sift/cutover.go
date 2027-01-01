@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -55,29 +55,16 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_sift_typed_environments",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var rows []device.Device
-			if err := gorp.BindValues(
-				legacy.NewRetrieve().
-					Where(gorp.Match[device.Key, *device.Device](func(
-						_ gorp.Context,
-						d *device.Device,
-					) (bool, error) {
-						return strings.EqualFold(d.Make, Make), nil
-					})),
-				&rows,
-			).Exec(ctx, tx); err != nil {
+			rows, err := legacy.RetrieveMake(ctx, tx, Make)
+			if err != nil {
 				return err
 			}
-			var renames device.Renames
-			for _, d := range rows {
-				if err := s.move(ctx, tx, ins, d, &renames); err != nil {
-					return err
-				}
-				if err := legacy.Delete(ctx, tx, d.Key); err != nil {
-					return err
-				}
-			}
-			if err := renames.Report(ctx, tx, ins, s.cfg.Status); err != nil {
+			if err := legacy.Move(
+				ctx, tx, ins, s.cfg.Status, rows,
+				func(d device.Device, renames *device.Renames) error {
+					return s.move(ctx, tx, ins, d, renames)
+				},
+			); err != nil {
 				return err
 			}
 			if err := s.clearMissingEnvironments(ctx, tx, ins); err != nil {
@@ -104,7 +91,7 @@ func (s *Service) move(
 	}
 	var props legacyProperties
 	if err = device.Decode(d, &props); err != nil {
-		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err.Error())
+		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err)
 	}
 	next := environment.Environment{Key: key, Rack: d.Rack, Name: d.Name}
 	next.SetDefaults()
@@ -112,7 +99,7 @@ func (s *Service) move(
 		return err
 	}
 	if next.Address, err = parseURI(props.URI); err != nil {
-		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err.Error())
+		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err)
 	}
 	if isLocal(next.Address.Host) {
 		next.Transport.Variant = environment.PlaintextTransport{}
@@ -124,11 +111,12 @@ func (s *Service) move(
 	}
 	if err = s.Environments.NewWriter(tx).
 		WithRenameIfTaken(true).
+		WithHandlesLater().
 		Create(ctx, &next); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
-		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err.Error())
+		return device.Drop(ctx, tx, ins, s.cfg.Status, d, err)
 	}
 	renames.Add(next.ResourceID(), d.Name, next.Name)
 	// Create gave an environment with no API key an error status that says to set one.
@@ -344,6 +332,8 @@ func (s *Service) moveUploadPositions(ctx context.Context, tx gorp.Tx) error {
 			Asset:     d.Asset,
 			Positions: positions,
 			Samples:   uint64(d.Samples),
+			Ended: u.Variant == status.VariantSuccess ||
+				u.Variant == status.VariantError,
 		})
 	}
 	return s.cfg.Status.NewWriter(tx).SetMany(ctx, &next)

@@ -7,15 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/channel"
 import "schemas/synnax/group"
 import "schemas/synnax/http_auth"
-import "schemas/synnax/icd"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/synnax/tls"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/http"
 import "schemas/x/net"
 import "schemas/x/patch"
@@ -99,84 +99,6 @@ HealthCheck struct {
     @go marshal
 }
 
-Request struct {
-    method http.Method = post {
-        @doc value "is the method of the request."
-    }
-    path   http.Path = "" {
-        @doc value "is the path appended to the base URL. Empty requests the base URL."
-    }
-    query  http.QueryParam[] = [] {
-        @doc value "are the query parameters of the request, in sorted order."
-    }
-
-    @doc value  "identifies the request that a write task sends."
-    @go marshal
-}
-
-ReadRequest struct {
-    method http.Method = get {
-        @doc value "is the method of the request."
-    }
-    path   http.Path = "" {
-        @doc value "is the path appended to the base URL. Empty requests the base URL."
-    }
-    query  http.QueryParam[] = [] {
-        @doc value "are the query parameters of the request, in sorted order."
-    }
-
-    @doc value  "identifies the request that a read task polls."
-    @go marshal
-}
-
-Read struct {
-    key     string = create {
-        @doc value         "uniquely identifies the binding within the server."
-        @validate required
-    }
-    request ReadRequest     {
-        @doc value "is the request whose responses hold the value."
-    }
-    pointer payload.Pointer = "" {
-        @doc value "is the JSON Pointer to the value in the response body."
-    }
-    channel channel.Key     {
-        @doc value         "is the channel that holds the samples of the value."
-        @ref direction     write
-        @ref kind          use
-        @ref on_delete     detach
-        @validate required
-    }
-
-    @doc value  "binds a value in the responses of a request to a channel."
-    @go marshal
-}
-
-Write struct {
-    key     string = create {
-        @doc value         "uniquely identifies the binding within the server."
-        @validate required
-    }
-    request Request       {
-        @doc value "is the request that commands send."
-    }
-    channel channel.Key   {
-        @doc value         "is the channel whose commands send the request."
-        @ref direction     read
-        @ref kind          use
-        @ref on_delete     detach
-        @validate required
-    }
-    field   icd.FieldKey? {
-        @doc value """
-            is the ICD field whose values the commands of the channel set, if any.
-        """
-    }
-
-    @doc value  "binds a request to the channel whose commands send it."
-    @go marshal
-}
-
 StatusDetails struct {
     rack      rack.Key {
         @doc value "is the key of the rack the server belongs to."
@@ -200,21 +122,30 @@ Server struct {
         @doc value "uniquely identifies the server."
         @key
     }
+    handle                  handle.Handle = "" {
+        @doc value     """
+            names the server in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
     rack                    rack.Key       {
         @doc value     "is the key of the rack whose Driver connects to the server."
         @patch
         @ref kind      place
         @ref on_delete restrict
     }
-    name                    string         {
-        @doc value         "is a human-readable name for the server."
+    name                    resource.Name  {
+        @doc value     "is a human-readable name for the server."
         @filter
-        @index sibling     project
+        @index sibling project
         @index sorted
-        @index space       "device"
+        @index space   "device"
         @patch
         @search
-        @validate required
     }
     transport               tls.Transport = tls {
         @doc value """
@@ -253,14 +184,6 @@ Server struct {
     }
     health_check            HealthCheck = {} {
         @doc value "is the request that the Driver checks the server with."
-        @patch
-    }
-    reads                   Read[] = [] {
-        @doc value "bind the values that read tasks poll to channels."
-        @patch
-    }
-    writes                  Write[] = [] {
-        @doc value "bind the requests that write tasks send to channels."
         @patch
     }
     status                  Status?        {
@@ -317,6 +240,7 @@ Server struct {
 
 Where filter Server {
     key
+    handle
     name
     rack
     groups   group.Key[]   {

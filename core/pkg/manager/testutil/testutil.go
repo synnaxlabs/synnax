@@ -28,9 +28,12 @@ func Paths() (folders []string, program, version string) {
 	if runtime.GOOS == "windows" {
 		return nil, "synnax-manager.exe", "version"
 	}
-	const contents = "Synnax Core.app/Contents"
+	const contents = "Synnax Core Manager.app/Contents"
 	return []string{
-		"Synnax Core.app", contents, contents + "/MacOS", contents + "/Resources",
+		"Synnax Core Manager.app",
+		contents,
+		contents + "/MacOS",
+		contents + "/Resources",
 	}, contents + "/MacOS/synnax-manager", contents + "/Resources/version"
 }
 

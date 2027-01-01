@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncGenerator
-from contextlib import suppress
 from enum import Enum
 from typing import override
 
@@ -31,6 +30,7 @@ from freighter import (
 from freighter.transport import P
 from synnax.framer.adapter import ReadFrameAdapter, scope_alignments
 from synnax.framer.codec import LOW_PERF_SPECIAL_CHAR, WSCodec
+from synnax.framer.common import drain, drop, drop_on_failure
 from synnax.framer.frame import Frame, FramePayload
 from synnax.telem import Reduction, TimeRange, TimeSpan, Timestamp
 
@@ -67,6 +67,7 @@ class _Request(BaseModel):
     chunk_size: int | None = None
     reduction: Reduction | None = None
     contiguous: bool | None = None
+    units: channel.UnitSelection | None = None
 
 
 class _Response(BaseModel):
@@ -75,6 +76,8 @@ class _Response(BaseModel):
     ack: bool
     error: ExceptionPayload | None
     frame: FramePayload
+    # The unit of each channel, in the ack of an open.
+    units: channel.UnitSelection | None = None
 
 
 class _WSIteratorCodec(WSCodec):
@@ -115,12 +118,13 @@ def _open_request(
         chunk_size=chunk_size,
         reduction=reduction,
         contiguous=True,
+        units=adapter.take_units(),
     )
 
 
-def _adapt(adapter: ReadFrameAdapter, res: _Response) -> Frame:
+def _frame_of(res: _Response) -> Frame:
     scope_alignments(res.frame.series)
-    return adapter.adapt(Frame(channels=res.frame.keys, series=res.frame.series))
+    return Frame(channels=res.frame.keys, series=res.frame.series)
 
 
 class Iterator:
@@ -289,8 +293,9 @@ class Iterator:
         while True:
             r = self._stream.receive()
             if r.variant == _ResponseVariant.ACK:
+                self._adapter.fix_units(r.units)
                 return r.ack
-            self.value.append(_adapt(self._adapter, r))
+            self.value.append(self._adapter.adapt(_frame_of(r)))
 
 
 class AsyncIterator:
@@ -315,7 +320,7 @@ class AsyncIterator:
     # True, because the next command would read the responses of the canceled one.
     _busy: bool
     _closed: bool
-    # _dropped is True once the iterator dropped the connection with no handshake.
+    # _dropped is True once a canceled close dropped the connection.
     _dropped: bool
     # _reading is held by the one task that reads the stream: a command or the close.
     _reading: asyncio.Lock
@@ -348,7 +353,7 @@ class AsyncIterator:
     async def _open(self) -> None:
         client = self._client.with_codec(_WSIteratorCodec(self._adapter.codec))
         self._stream = await client.stream(_ENDPOINT, _Request, _Response)
-        try:
+        async with drop_on_failure(self._stream):
             await self._exec(
                 _open_request(
                     tr=self.tr,
@@ -357,12 +362,6 @@ class AsyncIterator:
                     reduction=self._reduction,
                 )
             )
-        except asyncio.CancelledError:
-            await self._drop()
-            raise
-        except BaseException:
-            await self._stream.close()
-            raise
 
     async def next(self, span: TimeSpan) -> bool:
         """Reads the next time span of telemetry for each channel in the iterator.
@@ -450,14 +449,10 @@ class AsyncIterator:
         """
         self._closed = True
         try:
-            await self._stream.close_send()
-            async with self._reading:
-                while True:
-                    await self._stream.receive()
-        except EOF:
-            pass
+            await drain(self._stream, self._reading)
         except asyncio.CancelledError:
-            await self._drop()
+            self._dropped = True
+            await drop(self._stream)
             raise
         except Exception:
             # The connection that another close dropped has nothing left to close.
@@ -465,14 +460,6 @@ class AsyncIterator:
                 raise
         finally:
             await self._stream.close()
-
-    async def _drop(self) -> None:
-        # The caller stopped waiting, so this skips the wait for the closing handshake,
-        # which a Core that does not answer makes long.
-        self._dropped = True
-        with suppress(TimeoutError):
-            async with asyncio.timeout(0):
-                await self._stream.close()
 
     async def __aiter__(self) -> AsyncGenerator[Frame]:
         """Reads the whole time range from its start, one chunk at a time."""
@@ -507,8 +494,12 @@ class AsyncIterator:
                 while True:
                     r = await self._stream.receive()
                     if r.variant == _ResponseVariant.ACK:
+                        self._adapter.fix_units(r.units)
                         break
-                    self.value.append(_adapt(self._adapter, r))
+                    fr = _frame_of(r)
+                    if not self._adapter.knows_units(fr):
+                        await asyncio.to_thread(self._adapter.learn_units, fr)
+                    self.value.append(self._adapter.adapt(fr))
             self._busy = False
             return r.ack
         except Exception as e:

@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
+from synnax import resource
 from synnax.access import role as role_
 from synnax.resource import ID
 from x import filter, validate
@@ -51,12 +52,15 @@ class User(BaseModel):
         root_user: Is true if this is a root/admin user with full system access. Root
             users cannot be deleted.
         role: Is the role that grants the user its permissions.
+        disabled: Is true if the user cannot log in with any method. A root user is
+            never disabled.
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     root_user: bool = False
     role: Annotated[role_.Key, AfterValidator(validate.non_nil_uuid)]
+    disabled: bool = False
 
     @_override
     def __hash__(self) -> int:
@@ -112,7 +116,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class RetrieveResponse(BaseModel):

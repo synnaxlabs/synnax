@@ -11,6 +11,7 @@ import { can, type rack, status, task } from "@synnaxlabs/client";
 import {
   createCANScanDriver,
   createListInterfacesReply,
+  createRunningRack,
   createTestClient,
   type DriverReply,
 } from "@synnaxlabs/client/testutil";
@@ -19,7 +20,6 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { CAN } from "@/feature/can";
-import { createRunningRack } from "@/platform/device/testutil";
 import { pressEscape, renderModalOpener } from "@/platform/modals/testutil";
 import { answerCommand, awaitCommand } from "@/platform/task/testutil";
 import { queryIcon } from "@/testutil";
@@ -125,7 +125,7 @@ const openForm = async (rack?: rack.Key): Promise<HTMLInputElement> => {
   await renderModalOpener(CAN.Bus.useConnectModal, [rack == null ? {} : { rack }], {
     client,
   });
-  return await screen.findByPlaceholderText<HTMLInputElement>("can0");
+  return await screen.findByLabelText<HTMLInputElement>(/^Interface/);
 };
 
 /** Opens the connect form on a stored bus, and returns the input that shows text. */
@@ -160,7 +160,7 @@ const expectBlocked = async (reason: string): Promise<void> => {
   fireEvent.pointerOver(findButton(), { pointerType: "mouse" });
   expect((await screen.findByRole("tooltip")).textContent).toBe(reason);
   fireEvent.click(findButton());
-  fireEvent.keyDown(screen.getByPlaceholderText("can0"), { key: "ArrowDown" });
+  fireEvent.keyDown(screen.getByLabelText(/^Interface/), { key: "ArrowDown" });
   await act(async () => {});
   expect(screen.queryByRole("listbox")).toBeNull();
 };
@@ -459,7 +459,7 @@ describe("CAN.Bus.useConnectModal interface list", () => {
         screen.getByText(`SN 0042002F3033510D35323839 · CH ${ch}`),
       );
       // The number comes last, so a text that does not fit hides it.
-      details.forEach((d) => expect(d.scrollWidth).toBeLessThanOrEqual(d.clientWidth));
+      for (const d of details) expect(d.scrollWidth).toBeLessThanOrEqual(d.clientWidth);
       await driver.answered;
     });
 

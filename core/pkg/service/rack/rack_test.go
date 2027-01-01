@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1443,6 +1443,137 @@ var _ = Describe("Rack", Ordered, func() {
 			},
 		)
 
+		It(
+			"Should write the outage of a rack when a delete of another races the check",
+			func(ctx SpecContext) {
+				var (
+					raceDB   = DeferClose(gorp.Wrap(memkv.New()))
+					start    = telem.Now()
+					armed    atomic.Bool
+					reads    atomic.Int32
+					onSecond func()
+				)
+				StartRun(raceDB.Run)
+				s := DeferClose(openStack(ctx, raceDB, rack.ServiceConfig{
+					HealthCheckInterval: 10 * telem.Millisecond,
+					// Racks are silent in one health check only. Its first read of the
+					// time finds them, and its second comes before the write.
+					Now: func() telem.TimeStamp {
+						if !armed.Load() {
+							return start
+						}
+						switch reads.Add(1) {
+						case 1:
+							return start.Add(telem.Hour)
+						case 2:
+							onSecond()
+							return start.Add(telem.Hour)
+						default:
+							return start
+						}
+					},
+				}))
+				deleted, kept := rack.Rack{Name: "deleted"}, rack.Rack{Name: "kept"}
+				Expect(raceDB.WithTx(ctx, func(tx gorp.Tx) error {
+					w := s.rack.NewWriter(tx)
+					if err := w.Create(ctx, &deleted); err != nil {
+						return err
+					}
+					return w.Create(ctx, &kept)
+				})).To(Succeed())
+				done := make(chan error, 1)
+				onSecond = func() {
+					GinkgoHelper()
+					defer GinkgoRecover()
+					// The commit returns only once the monitor handles it, which can
+					// wait for this check.
+					go func() {
+						done <- raceDB.WithTx(ctx, func(tx gorp.Tx) error {
+							return s.rack.NewWriter(tx).Delete(ctx, nil, deleted.Key)
+						})
+					}()
+					Eventually(func() (bool, error) {
+						return s.rack.NewRetrieve().
+							Where(rack.MatchKeys(deleted.Key)).
+							Exists(ctx, raceDB)
+					}).Should(BeFalse())
+				}
+				armed.Store(true)
+				Eventually(done).Should(Receive(BeNil()))
+				Eventually(func(g Gomega) {
+					st := MustSucceed(
+						retrieveStatusTx(ctx, s.status, raceDB, kept.Key),
+					)
+					g.Expect(st.Message).To(Equal("Driver not running"))
+				}).Should(Succeed())
+			},
+		)
+
+		It(
+			"Should write no outage for a rack that reports during the check",
+			func(ctx SpecContext) {
+				var (
+					reportDB = DeferClose(gorp.Wrap(memkv.New()))
+					start    = telem.Now()
+					late     = start.Add(telem.Hour)
+					armed    atomic.Bool
+					reads    atomic.Int32
+					reported = make(chan int32, 1)
+					onSecond func()
+				)
+				StartRun(reportDB.Run)
+				s := DeferClose(openStack(ctx, reportDB, rack.ServiceConfig{
+					HealthCheckInterval: 10 * telem.Millisecond,
+					// The first read of a check finds the silent racks. The second
+					// comes before the write.
+					Now: func() telem.TimeStamp {
+						if !armed.Load() {
+							return start
+						}
+						if reads.Add(1) == 2 {
+							onSecond()
+						}
+						return late
+					},
+				}))
+				r := rack.Rack{Name: "reporting"}
+				Expect(reportDB.WithTx(ctx, func(tx gorp.Tx) error {
+					return s.rack.NewWriter(tx).Create(ctx, &r)
+				})).To(Succeed())
+				var racks []rack.Rack
+				Expect(s.rack.NewRetrieve().
+					Entries(&racks).
+					Exec(ctx, reportDB)).To(Succeed())
+				onSecond = func() {
+					GinkgoHelper()
+					defer GinkgoRecover()
+					Expect(reportDB.WithTx(ctx, func(tx gorp.Tx) error {
+						for _, r := range racks {
+							if err := s.status.NewWriter(tx).Set(ctx, &rack.Status{
+								Owner:   new(r.ResourceID()),
+								Name:    r.Name,
+								Time:    late,
+								Variant: status.VariantSuccess,
+								Message: "Heartbeat",
+								Details: rack.StatusDetails{Running: true},
+							}); err != nil {
+								return err
+							}
+						}
+						return nil
+					})).To(Succeed())
+					reported <- reads.Load()
+				}
+				armed.Store(true)
+				var last int32
+				Eventually(reported).Should(Receive(&last))
+				// The next read of the time starts the next check, so this one is done.
+				Eventually(reads.Load).Should(BeNumerically(">", last))
+				st := MustSucceed(retrieveStatusTx(ctx, s.status, reportDB, r.Key))
+				Expect(st.Message).To(Equal("Heartbeat"))
+			},
+		)
+
 		DescribeTable(
 			"Should count a rack status as a heartbeat only when the Driver is running",
 			func(ctx SpecContext, variant status.Variant, running bool) {
@@ -1506,6 +1637,103 @@ var _ = Describe("Rack", Ordered, func() {
 			Entry("a warning from a running Driver", status.VariantWarning, true),
 			Entry("a warning from the Core", status.VariantWarning, false),
 			Entry("a success without a running Driver", status.VariantSuccess, false),
+		)
+
+		It("Should write an outage again when a Driver stops while it starts",
+			func(ctx SpecContext) {
+				now := telem.Now()
+				frozenNow.Store(int64(now))
+				r := rack.Rack{Name: "stuck start test rack"}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &r)
+				})).To(Succeed())
+				expectMessage := func(message string) {
+					GinkgoHelper()
+					Eventually(func(g Gomega) {
+						s := MustSucceed(retrieveStatusTx(ctx, stat, db, r.Key))
+						g.Expect(s.Message).To(Equal(message))
+					}).Should(Succeed())
+				}
+				now = now.Add(svc.HealthCheckInterval)
+				frozenNow.Store(int64(now))
+				expectMessage("Driver not running")
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return stat.NewWriter(tx).Set(ctx, &rack.Status{
+						Owner:   new(r.ResourceID()),
+						Name:    r.Name,
+						Time:    now.Add(telem.Millisecond),
+						Variant: status.VariantLoading,
+						Message: "Driver is starting",
+					})
+				})).To(Succeed())
+				expectMessage("Driver is starting")
+				frozenNow.Store(int64(now.Add(svc.HealthCheckInterval / 2)))
+				Consistently(func(g Gomega) {
+					s := MustSucceed(retrieveStatusTx(ctx, stat, db, r.Key))
+					g.Expect(s.Message).To(Equal("Driver is starting"))
+				}, 50*time.Millisecond, 5*time.Millisecond).Should(Succeed())
+				frozenNow.Store(int64(now.Add(svc.HealthCheckInterval)))
+				expectMessage("Driver not running")
+			},
+		)
+
+		It("Should write one outage for a Driver that crashes on each start",
+			func(ctx SpecContext) {
+				const name = "crash loop test rack"
+				var alerts atomic.Int32
+				DeferCleanup(
+					svc.OnSuspect(func(_ context.Context, s rack.Outage) error {
+						if s.Name == name {
+							alerts.Add(1)
+						}
+						return nil
+					}),
+				)
+				now := telem.Now()
+				frozenNow.Store(int64(now))
+				r := rack.Rack{Name: name}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &r)
+				})).To(Succeed())
+				start := func() {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return stat.NewWriter(tx).Set(ctx, &rack.Status{
+							Owner:   new(r.ResourceID()),
+							Name:    r.Name,
+							Time:    now,
+							Variant: status.VariantLoading,
+							Message: "Driver is starting",
+						})
+					})).To(Succeed())
+				}
+				advance := func() {
+					now = now.Add(svc.HealthCheckInterval / 2)
+					frozenNow.Store(int64(now))
+				}
+				expectMessage := func(message string) {
+					GinkgoHelper()
+					Eventually(func(g Gomega) {
+						s := MustSucceed(retrieveStatusTx(ctx, stat, db, r.Key))
+						g.Expect(s.Message).To(Equal(message))
+					}).Should(Succeed())
+				}
+				// Each start comes half an interval after the last one.
+				for range 4 {
+					advance()
+					start()
+				}
+				Eventually(alerts.Load).Should(BeEquivalentTo(1))
+				advance()
+				start()
+				expectMessage("Driver is starting")
+				advance()
+				advance()
+				expectMessage("Driver not running")
+				Consistently(
+					alerts.Load, 100*time.Millisecond, 5*time.Millisecond,
+				).Should(BeEquivalentTo(1))
+			},
 		)
 
 		It("Should write each outage once", func(ctx SpecContext) {

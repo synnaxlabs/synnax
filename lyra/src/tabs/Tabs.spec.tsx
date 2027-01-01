@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { createEvent, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
@@ -401,7 +402,7 @@ describe("Tabs", () => {
       render(<ClosableTabs onClose={onClose} />);
       const closeButtons = screen.getAllByRole("button", { name: /close/i });
       expect(closeButtons).toHaveLength(2);
-      fireEvent.click(closeButtons[1]);
+      fireEvent.click(mustAt(closeButtons, 1));
       expect(onClose).toHaveBeenCalledTimes(1);
       expect(onClose).toHaveBeenCalledWith("b");
     });
@@ -409,7 +410,7 @@ describe("Tabs", () => {
     it("should not select the tab whose close button is clicked", () => {
       const onClose = vi.fn();
       render(<ClosableTabs onClose={onClose} />);
-      fireEvent.click(screen.getAllByRole("button", { name: /close/i })[1]);
+      fireEvent.click(mustAt(screen.getAllByRole("button", { name: /close/i }), 1));
       expect(screen.getByText("Content A")).toBeTruthy();
       expect(screen.queryByText("Content B")).toBeNull();
     });
@@ -743,7 +744,7 @@ describe("Tabs", () => {
       expect(event.defaultPrevented).toBe(false);
     });
 
-    it("should ignore a wheel already travelling horizontally", () => {
+    it("should ignore a wheel already traveling horizontally", () => {
       render(<BasicTabs initialValue="a" />);
       const strip = stubStrip(500, 200);
       const event = wheel(strip, { deltaX: 100, deltaY: 20 });
@@ -785,9 +786,8 @@ describe("Tabs", () => {
     };
 
     const stubStripRects = (tablist: HTMLElement): void => {
-      tablist
-        .querySelectorAll<HTMLElement>("[data-tab-key]")
-        .forEach((t, i) => stubRect(t, i * 100, 100));
+      const tabs = tablist.querySelectorAll<HTMLElement>("[data-tab-key]");
+      for (const [i, t] of tabs.entries()) stubRect(t, i * 100, 100);
     };
 
     const DragSource = ({ items }: { items: Haul.Item[] }): ReactElement => {
@@ -885,7 +885,7 @@ describe("Tabs", () => {
       beginDrag();
       fireStripDrag("drop", 90);
       expect(onDrop).toHaveBeenCalledTimes(1);
-      expect(onDrop.mock.calls[0][0].index).toEqual(1);
+      expect(mustAt(onDrop.mock.calls, 0)[0].index).toEqual(1);
     });
 
     it("should resolve the index from the cursor position across the strip", () => {
@@ -960,16 +960,16 @@ describe("Tabs", () => {
       // matching the stubbed strip rects.
       const beginReorder = (): void => {
         beginDrag();
-        screen
+        const tabs = screen
           .getByRole("tablist")
-          .querySelectorAll<HTMLElement>("[data-tab-key]")
-          .forEach((t, i) => {
-            Object.defineProperty(t, "offsetWidth", { configurable: true, value: 100 });
-            Object.defineProperty(t, "offsetLeft", {
-              configurable: true,
-              value: i * 100,
-            });
+          .querySelectorAll<HTMLElement>("[data-tab-key]");
+        for (const [i, t] of tabs.entries()) {
+          Object.defineProperty(t, "offsetWidth", { configurable: true, value: 100 });
+          Object.defineProperty(t, "offsetLeft", {
+            configurable: true,
+            value: i * 100,
           });
+        }
       };
 
       const fireDragLeave = (relatedTarget: Node | null): void => {

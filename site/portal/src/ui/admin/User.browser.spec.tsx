@@ -185,5 +185,16 @@ describe("Admin.User", () => {
       await waitFor(() => expect(fetchMock).toHaveBeenCalled());
       expect(fetchMock.mock.calls[0][0]).toBe(`/api/users/${ACCOUNT.userID}/unban`);
     });
+
+    it("should show why the ban could not be lifted", async () => {
+      fetchMock.mockResolvedValue(
+        Response.json({ error: "Clerk is down" }, { status: 502 }),
+      );
+      renderUser(personalOf(null, NOW));
+      fireEvent.click(screen.getByRole("button", { name: /Unban/ }));
+      expect((await screen.findByText("Clerk is down")).className).toContain(
+        "lyra--status-error",
+      );
+    });
   });
 });

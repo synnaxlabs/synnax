@@ -375,17 +375,21 @@ var _ = Describe("Check pass cuts after a clock fell back, on the pointer log", 
 		r := fallenRoot{index: 1, data: 2, stamps: aboveLast, first: 9, split: 9}
 		disk := MustSucceed(fault.New(fault.Config{}))
 		r.write(disk)
-		hold := &holdFS{FS: disk}
-		p := openPass(ctx, hold, func() {
+		calls := fstestutil.Intercept(disk)
+		var held *fstestutil.Gate
+		p := openPass(ctx, calls, func() {
 			// The first entry cuts 107 at the end of the first pointer of the index,
 			// which raises its last stamp to 112. The second one cuts 109, after 111
 			// and up to 112.
-			hold.hold(markerOf(111*telem.SecondTS+1, 112*telem.SecondTS))
+			held = calls.Hold(tombstoneWrite(
+				(111*telem.SecondTS + 1).Range(112 * telem.SecondTS),
+			))
 		})
-		DeferCleanup(hold.unhold)
-		Eventually(hold.waiting).Should(Receive())
+		// Hold came before the open, so its own cleanup runs after the close of the DB.
+		DeferCleanup(held.Release)
+		Eventually(held.Held).Should(BeClosed())
 		image := MustSucceed(disk.Crash(fault.CrashConfig{EntrySurvivalRate: 1}))
-		hold.unhold()
+		held.Release()
 		p.close()
 		Expect(checkFiles(image, r.index)).To(HaveEach(0))
 		p = openPass(ctx, image, nil)
@@ -566,8 +570,8 @@ var _ = Describe("Check pass cuts after a clock fell back, on the pointer log", 
 		Eventually(changes).Should(Receive(&first))
 		Eventually(changes).Should(Receive(&second))
 		Expect([]cesium.HistoryChange{first, second}).To(ConsistOf(
-			historyChange(1, start, end),
-			historyChange(2, start, end),
+			historyChange(cesium.HistoryLost, 1, start, end),
+			historyChange(cesium.HistoryLost, 2, start, end),
 		))
 	})
 })
@@ -671,7 +675,7 @@ var _ = Describe("Check pass with many cuts in a segment, on the pointer log", f
 			lost := MustSucceed(fault.New(fault.Config{}))
 			root.write(lost)
 			lost.Writeback()
-			disk := &holdFS{FS: lost}
+			disk := fstestutil.Intercept(lost)
 			expectCut := func(p pass, fs xfs.FS, samples int) {
 				GinkgoHelper()
 				p.rounds(1)
@@ -680,14 +684,19 @@ var _ = Describe("Check pass with many cuts in a segment, on the pointer log", f
 				Expect(dataOf(ctx, p.DB, []cesium.ChannelKey{2})).To(Equal(kept))
 				Expect(checkFiles(fs, 1)).To(Equal(map[cesium.ChannelKey]int{1: 1}))
 			}
+			var held *fstestutil.Gate
 			p := openPass(ctx, disk, func() {
 				// The second entry holds the first cut.
-				disk.hold(markerOf(2*telem.SecondTS+1, 3*telem.SecondTS))
+				held = disk.Hold(tombstoneWrite(
+					(2*telem.SecondTS + 1).Range(3 * telem.SecondTS),
+				))
 			}, smallEntries)
-			DeferCleanup(disk.unhold)
-			Eventually(disk.waiting).Should(Receive())
+			// Hold came before the open, so its own cleanup runs after the close of the
+			// DB.
+			DeferCleanup(held.Release)
+			Eventually(held.Held).Should(BeClosed())
 			image := MustSucceed(lost.Crash(fault.CrashConfig{}))
-			disk.unhold()
+			held.Release()
 			expectCut(p, disk, n)
 			expectCut(openPass(ctx, image, nil), image, n-perEntry)
 		},
@@ -698,17 +707,18 @@ var _ = Describe("Check pass with many cuts in a segment, on the pointer log", f
 	) {
 		lost := MustSucceed(fault.New(fault.Config{}))
 		old := writePassRoot(lost)
-		held := &holdFS{FS: lost}
-		disk := fstestutil.Intercept(held)
+		disk := fstestutil.Intercept(lost)
+		var held *fstestutil.Gate
 		p := openPass(ctx, disk, func() {
 			// The pass reads the newest pointer first, so it cuts sample 34 first.
 			loseStamps(disk, 14, 34)
-			held.hold(markerOf(old.stamps[33]+1, old.stamps[35]))
+			held = disk.Hold(tombstoneWrite((old.stamps[33] + 1).Range(old.stamps[35])))
 		})
-		DeferCleanup(held.unhold)
-		Eventually(held.waiting).Should(Receive())
+		// Hold came before the open, so its own cleanup runs after the close of the DB.
+		DeferCleanup(held.Release)
+		Eventually(held.Held).Should(BeClosed())
 		gate := disk.Hold(nth(1, oldReads))
-		held.unhold()
+		held.Release()
 		Eventually(gate.Held).Should(BeClosed())
 		Expect(p.cuts()).To(BeEmpty())
 		closed := make(chan struct{})

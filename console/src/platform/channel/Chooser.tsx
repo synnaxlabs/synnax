@@ -9,7 +9,13 @@
 
 import "@/platform/channel/Chooser.css";
 
-import type { channel, group, resource } from "@synnaxlabs/client";
+import {
+  type channel,
+  type group,
+  type resource,
+  status,
+  type Synnax as Client,
+} from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { context } from "@synnaxlabs/lyra/context";
@@ -21,8 +27,8 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree } from "@synnaxlabs/lyra/tree";
-import { Channel, type Flux, Group, Resource, Synnax } from "@synnaxlabs/pluto";
-import { destructor, search } from "@synnaxlabs/x";
+import { Channel, Flux, Group, Resource, Synnax } from "@synnaxlabs/pluto";
+import { destructor, search, sleep, TimeSpan } from "@synnaxlabs/x";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -53,9 +59,11 @@ import {
 } from "@/platform/channel/choices";
 import { FOLDERS } from "@/platform/channel/folders";
 import { CSS } from "@/platform/css";
+import { SavedData } from "@/platform/saved-data";
 
 const B = "channel-chooser";
 const LINE_HEIGHT = 30;
+const RETRY_WAIT = TimeSpan.seconds(2);
 
 const EVERY_FOLDER = { where: FOLDERS };
 const NO_CHANNELS: channel.Channel[] = [];
@@ -64,20 +72,61 @@ const NO_PROJECTS: resource.Resource[] = [];
 
 /** What a {@link Chooser} chooses from: channels in the tree of their folders. */
 export interface Choices {
-  /** Absent until the channels load. */
+  /**
+   * Absent until the channels load. The first tree is never one that an earlier chooser
+   * left behind, so a caller can take its first choice from it.
+   */
   root?: Branch;
-  /** Why the channels did not load. */
+  /** Why the channels did not load. It goes when a later read works. */
   error?: Flux.ErrorResult["status"];
 }
 
+/** The last read of the lists behind the choices. */
+interface ChoicesRead extends Pick<Choices, "error"> {
+  client: Client;
+  query: Channel.ListQuery;
+}
+
+const isReadOf = (
+  read: ChoicesRead | undefined,
+  client: Client | null,
+  query: Channel.ListQuery,
+): read is ChoicesRead => read?.client === client && read.query === query;
+
 /** Retrieves the channels of the query with the folders that hold them. */
 export const useChoices = (query: Channel.ListQuery): Choices => {
+  const client = Synnax.use();
+  const [read, setRead] = useState<ChoicesRead>();
+  useAsyncEffect(
+    async (signal) => {
+      if (client == null) return;
+      while (!signal.aborted) {
+        let error: Choices["error"];
+        try {
+          await Promise.all([
+            Channel.retrieveList(client, query),
+            client.groups.watch(EVERY_FOLDER).retrieve(),
+          ]);
+        } catch (exc) {
+          error = Flux.errorResult("retrieve channels", exc).status;
+        }
+        if (signal.aborted) return;
+        setRead({ client, query, error });
+        if (error == null) return;
+        await sleep.sleep(RETRY_WAIT);
+      }
+    },
+    [client, query],
+  );
   const channels = Channel.useResultList(query);
   const folders = Group.useResultList(EVERY_FOLDER);
   const ids = projectIDs(channels.data ?? NO_CHANNELS, folders.data ?? NO_FOLDERS);
   const projects = Resource.useResultMultiple(ids.length === 0 ? null : { ids });
   if (channels.variant === "error") return { error: channels.status };
   if (folders.variant === "error") return { error: folders.status };
+  // A list that nobody watched for a while starts with an old answer.
+  if (!isReadOf(read, client, query)) return {};
+  if (read.error != null) return { error: read.error };
   if (channels.data == null || folders.data == null) return {};
   const names = new Map(
     (projects.data ?? NO_PROJECTS).map(({ key, name }) => [key, name]),
@@ -85,20 +134,13 @@ export const useChoices = (query: Channel.ListQuery): Choices => {
   return { root: build(channels.data, folders.data, names) };
 };
 
-/** @returns the size of the saved data of each channel, or null until it is read. */
-export const useSizes = (): Sizes | null => {
+/** Reads the size of the saved data of each channel. */
+export const useSizes = (): SavedData.Loaded<Sizes> => {
   const client = Synnax.use();
-  const [sizes, setSizes] = useState<Sizes | null>(null);
-  useAsyncEffect(
-    async (signal) => {
-      if (client == null) return;
-      const { channels } = await client.diskUsage();
-      if (signal.aborted) return;
-      setSizes(new Map(channels.map(({ key, size }) => [key, size])));
-    },
-    [client],
-  );
-  return sizes;
+  return SavedData.useLoaded(client?.key ?? null, async () => {
+    const { channels } = await client!.diskUsage();
+    return new Map(channels.map(({ key, size }) => [key, size]));
+  });
 };
 
 interface LineContextValue {
@@ -203,6 +245,43 @@ const NONE: string[] = [];
 // The lines come from one computation, so a change to any of them gives a new reader.
 const subscribe = () => destructor.NOOP;
 
+interface OrderButtonProps extends Required<Pick<ChooserProps, "sizes">> {
+  order: Order;
+  onChange: (order: Order) => void;
+}
+
+const OrderButton = ({
+  order,
+  onChange,
+  sizes: { value, error, retry },
+}: OrderButtonProps): ReactElement => {
+  const shared = { variant: "text", size: "small", textColor: 9 } as const;
+  if (error != null) {
+    const { description } = status.fromException(error, "");
+    return (
+      <Button.Button
+        {...shared}
+        tooltip={`Failed to read the sizes. Click to try again. ${description}`}
+        onClick={retry}
+      >
+        <Icon.Warning />
+        Name
+      </Button.Button>
+    );
+  }
+  return (
+    <Button.Button
+      {...shared}
+      disabled={value == null}
+      tooltip={order === "name" ? "Show the largest first" : "Sort by name"}
+      onClick={() => onChange(order === "name" ? "size" : "name")}
+    >
+      {order === "name" ? <Icon.Text /> : <Icon.Arrow.Down />}
+      {order === "name" ? "Name" : "Largest first"}
+    </Button.Button>
+  );
+};
+
 /** What the chooser shows of its choices. */
 interface Shown {
   branch: Branch;
@@ -246,10 +325,9 @@ export interface ChooserProps {
   value: channel.Key[];
   onChange: (value: channel.Key[]) => void;
   /**
-   * The size of the saved data of each channel, or null until it is read. Without it,
-   * the chooser shows no sizes.
+   * The size of the saved data of each channel. Without it, the chooser shows no sizes.
    */
-  sizes?: Sizes | null;
+  sizes?: SavedData.Loaded<Sizes>;
   /** Shows only the chosen channels, with no way to change the choice. */
   preview?: boolean;
 }
@@ -306,7 +384,7 @@ const Loaded = ({
   const { branch, missing } = show(root, term, only);
   const offered = new Set(keysOf(root));
   const unlisted = value.filter((key) => !offered.has(key));
-  const lines = toLines(branch, selected, sizes ?? undefined);
+  const lines = toLines(branch, selected, sizes?.value);
   const all = lines.get(ROOT)!;
   lines.set(ROOT, { ...all, name: nameRoot(all, searching, only != null) });
   const folders = branchesOf(branch).map(({ key }) => key);
@@ -331,7 +409,9 @@ const Loaded = ({
   const set = (keys: channel.Key[], on: boolean): void => {
     if (preview) return;
     const next = new Set(selected);
-    keys.forEach((key) => (on ? next.add(key) : next.delete(key)));
+    for (const key of keys)
+      if (on) next.add(key);
+      else next.delete(key);
     onChange([...next]);
   };
 
@@ -424,18 +504,8 @@ const Loaded = ({
           onPaste={handlePaste}
           placeholder="Search channels..."
         />
-        {sizes !== undefined && (
-          <Button.Button
-            variant="text"
-            size="small"
-            textColor={9}
-            disabled={sizes == null}
-            tooltip={order === "name" ? "Show the largest first" : "Sort by name"}
-            onClick={() => setOrder(order === "name" ? "size" : "name")}
-          >
-            {order === "name" ? <Icon.Text /> : <Icon.Arrow.Down />}
-            {order === "name" ? "Name" : "Largest first"}
-          </Button.Button>
+        {sizes != null && (
+          <OrderButton order={order} onChange={setOrder} sizes={sizes} />
         )}
       </Flex.Box>
       {missing.length > 0 && all.total > 0 && (

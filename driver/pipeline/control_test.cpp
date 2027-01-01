@@ -52,6 +52,16 @@ std::shared_ptr<std::vector<x::telem::Frame>> two_frames() {
     return reads;
 }
 
+/// @returns a control pipeline that streams cfg from factory to sink and retries once
+/// after a fast wait.
+Control retrying(
+    std::shared_ptr<StreamerFactory> factory,
+    std::shared_ptr<Sink> sink,
+    synnax::framer::StreamerConfig cfg = {}
+) {
+    return Control(std::move(factory), std::move(cfg), std::move(sink), ONE_FAST_RETRY);
+}
+
 /// @returns a sink whose first write fails with err.
 std::shared_ptr<testutil::Sink> failing_sink(const x::errors::Error &err) {
     return std::make_shared<testutil::Sink>(
@@ -102,8 +112,10 @@ TEST(ControlPipeline, SetChannelsReachesOpenStreamer) {
     control.start();
     ASSERT_EVENTUALLY_GE(factory->streamer_opens.load(), 1);
     ASSERT_EVENTUALLY_TRUE(sink->opens.load() >= 1);
-    ASSERT_NIL(control.set_channels({2}));
+    const synnax::framer::Units units{{2, {.key = 1, .text = "psi"}}};
+    ASSERT_NIL(control.set_channels({2}, units));
     ASSERT_EQ(sets->snapshot(), std::vector<std::vector<synnax::channel::Key>>{{2}});
+    ASSERT_EQ(sets->units(), std::vector{units});
     control.stop();
 }
 
@@ -114,11 +126,19 @@ TEST(ControlPipeline, SetChannelsAppliesToNextOpen) {
         std::make_shared<std::vector<x::telem::Frame>>()
     );
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(factory, {.channels = {1}}, sink, x::breaker::Config{});
-    ASSERT_NIL(control.set_channels({3}));
+    const synnax::channel::Unit psi{.key = 1, .text = "psi"};
+    const synnax::channel::Unit volts{.key = 0, .text = "V"};
+    auto control = Control(
+        factory,
+        {.channels = {1, 2}, .units = {{1, psi}, {2, psi}}},
+        sink,
+        x::breaker::Config{}
+    );
+    ASSERT_NIL(control.set_channels({1, 3}, {{3, volts}}));
     control.start();
     ASSERT_EVENTUALLY_GE(factory->streamer_opens.load(), 1);
-    ASSERT_EQ(factory->config.channels, std::vector<synnax::channel::Key>{3});
+    ASSERT_EQ(factory->config.channels, (std::vector<synnax::channel::Key>{1, 3}));
+    ASSERT_EQ(factory->config.units, (synnax::framer::Units{{1, psi}, {3, volts}}));
     control.stop();
 }
 
@@ -416,12 +436,7 @@ TEST(ControlPipeline, RetriesOpenWhileCoreUnreachable) {
         x::errors::UNKNOWN,
     });
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(
-        factory,
-        synnax::framer::StreamerConfig{},
-        sink,
-        ONE_FAST_RETRY
-    );
+    auto control = retrying(factory, sink);
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(factory->opens.load(), 4);
@@ -438,12 +453,7 @@ TEST(ControlPipeline, RetriesHardwareErrorAfterCoreOutage) {
         std::vector{freighter::UNREACHABLE, freighter::UNREACHABLE, x::errors::NIL}
     );
     const auto sink = failing_sink(errors::TEMPORARY_HARDWARE_ERROR);
-    auto control = Control(
-        factory,
-        synnax::framer::StreamerConfig{.channels = {1}},
-        sink,
-        ONE_FAST_RETRY
-    );
+    auto control = retrying(factory, sink, {.channels = {1}});
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 2);
@@ -459,12 +469,7 @@ TEST(ControlPipeline, StopsOnCriticalSinkErrorWhenCloseFails) {
         testutil::StreamerConfig{two_frames(), nullptr, x::errors::NIL},
     });
     const auto sink = failing_sink(errors::CRITICAL_HARDWARE_ERROR);
-    auto control = Control(
-        factory,
-        synnax::framer::StreamerConfig{.channels = {1}},
-        sink,
-        ONE_FAST_RETRY
-    );
+    auto control = retrying(factory, sink, {.channels = {1}});
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_FALSE(control.running());
@@ -493,12 +498,7 @@ TEST(ControlPipeline, ReopensAfterRetriedSinkErrorWhenCloseFails) {
         testutil::StreamerConfig{two_frames(), nullptr, x::errors::NIL},
     });
     const auto sink = failing_sink(errors::TEMPORARY_HARDWARE_ERROR);
-    auto control = Control(
-        factory,
-        synnax::framer::StreamerConfig{.channels = {1}},
-        sink,
-        ONE_FAST_RETRY
-    );
+    auto control = retrying(factory, sink, {.channels = {1}});
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(factory->streamer_opens.load(), 2);
@@ -515,12 +515,7 @@ TEST(ControlPipeline, WaitsForLicensePastLimit) {
         x::errors::UNKNOWN,
     });
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(
-        factory,
-        synnax::framer::StreamerConfig{},
-        sink,
-        ONE_FAST_RETRY
-    );
+    auto control = retrying(factory, sink);
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_FALSE(control.running());
@@ -659,12 +654,7 @@ TEST(ControlPipeline, ReportsEachWaitToTheSink) {
         x::errors::UNKNOWN,
     });
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(
-        factory,
-        synnax::framer::StreamerConfig{},
-        sink,
-        ONE_FAST_RETRY
-    );
+    auto control = retrying(factory, sink);
     ASSERT_TRUE(control.start());
     ASSERT_EVENTUALLY_FALSE(control.running());
     control.stop();
@@ -688,7 +678,10 @@ public:
 
     void close_send() override { this->closed.set_value(); }
 
-    x::errors::Error set_channels(const std::vector<synnax::channel::Key> &) override {
+    x::errors::Error set_channels(
+        const std::vector<synnax::channel::Key> &,
+        const synnax::framer::Units &
+    ) override {
         return x::errors::NIL;
     }
 

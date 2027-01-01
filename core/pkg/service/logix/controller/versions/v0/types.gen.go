@@ -16,65 +16,27 @@ import (
 	"encoding/json/v2"
 	"reflect"
 	"regexp"
-	"strconv"
 	"uuid"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
-var validatePattern0 = regexp.MustCompile("[^[:space:]]")
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
-var validatePattern1 = regexp.MustCompile("^[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?(,[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?)*$")
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+
+var validatePattern2 = regexp.MustCompile("^[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?(,[0-9]{1,3},[0-9]{1,3}([.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3})?)*$")
 
 // Key uniquely identifies a Logix controller.
 type Key = uuid.UUID
-
-// Read binds a tag to the channel that holds its samples.
-type Read struct {
-	// Key is the channel key as a string, which keys the binding in the list.
-	Key string `json:"key" msgpack:"key"`
-	// Tag is the name of the tag as Studio 5000 shows it, such as
-	// Program:Main.Pump.Speed or Temps[3].
-	Tag string `json:"tag" msgpack:"tag"`
-	// Channel is the channel that holds the samples of the tag.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (r Read) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("tag", r.Tag)
-	v.NonZero("channel", r.Channel)
-	return v.Error()
-}
-
-// Write binds a tag to the channel that commands it.
-type Write struct {
-	// Key is the channel key as a string, which keys the binding in the list.
-	Key string `json:"key" msgpack:"key"`
-	// Tag is the name of the tag as Studio 5000 shows it, such as
-	// Program:Main.Pump.Speed or Temps[3].
-	Tag string `json:"tag" msgpack:"tag"`
-	// Channel is the channel that commands the tag.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (w Write) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("tag", w.Tag)
-	v.NonZero("channel", w.Channel)
-	return v.Error()
-}
 
 // StatusDetails identifies the controller and rack that a status pertains to.
 type StatusDetails struct {
@@ -94,20 +56,19 @@ type Status = status.Status[StatusDetails]
 type Controller struct {
 	// Key uniquely identifies the controller.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the controller in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack whose Driver connects to the controller.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the controller.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Address is the address of the controller, or of the Ethernet module in its
 	// chassis. An absent port takes 44818.
 	Address net.Address `json:"address" msgpack:"address"`
 	// Path is the CIP path from the address to the controller, as pairs of a port and
 	// an address. 1,0 is the backplane and slot 0.
 	Path string `json:"path" msgpack:"path"`
-	// Reads bind the tags that read tasks sample to channels.
-	Reads []Read `json:"reads" msgpack:"reads"`
-	// Writes bind the tags that write tasks command to channels.
-	Writes []Write `json:"writes" msgpack:"writes"`
 	// Status is the current connection status of the controller.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the controller sits in, if any.
@@ -145,20 +106,14 @@ func (c *Controller) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (c Controller) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", c.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(c.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NonZero("rack", c.Rack)
 	v.NotEmptyString("name", c.Name)
 	if c.Name != "" {
-		v.Ternary("name", !validatePattern0.MatchString(string(c.Name)), "Name must contain a character that is not a space")
+		v.Ternary("name", !validatePattern1.MatchString(string(c.Name)), "Name must contain text and must not start or end with a space")
 	}
-	v.Ternary("path", !validatePattern1.MatchString(string(c.Path)), "Path must be pairs of a port and an address separated by commas, such as 1,0")
-	v.Unique("reads", "channel", len(c.Reads), func(i int) any { return c.Reads[i].Channel })
-	v.Unique("writes", "channel", len(c.Writes), func(i int) any { return c.Writes[i].Channel })
+	v.Ternary("path", !validatePattern2.MatchString(string(c.Path)), "Path must be pairs of a port and an address separated by commas, such as 1,0")
 	v.Exec(func() error { return validate.PathedError(c.Address.Validate(), "address") })
-	for i := range c.Reads {
-		v.Exec(func() error { return validate.PathedError(c.Reads[i].Validate(), "reads", strconv.Itoa(i)) })
-	}
-	for i := range c.Writes {
-		v.Exec(func() error { return validate.PathedError(c.Writes[i].Validate(), "writes", strconv.Itoa(i)) })
-	}
 	return v.Error()
 }

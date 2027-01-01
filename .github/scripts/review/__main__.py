@@ -155,21 +155,12 @@ def review(target: Target, path: Path, *, replay: bool) -> None:
     dropped: list[str] = []
     # A merge can change the diff without a commit of its own in the log.
     if since is not None and not _merges(head, since, target.head):
-        new = subprocess.run(
-            [
-                *("git", "-C", str(head), "log", "--first-parent", "--no-merges"),
-                *(
-                    "--patch",
-                    "--no-color",
-                    "--no-ext-diff",
-                    "--format=commit %H%n%n%s%n",
-                ),
-                *(f"{since}..{target.head}", "--", ".", *excluded),
-            ],
-            stdout=subprocess.PIPE,
-            text=True,
-            check=True,
-        ).stdout
+        new = _patch(
+            head,
+            *("log", "--first-parent", "--no-merges", "--patch"),
+            "--format=commit %H%n%n%s%n",
+            *(f"{since}..{target.head}", "--", ".", *excluded),
+        )
     elif since is not None or rewritten:
         old = since or earlier[0]
         new = diff
@@ -241,15 +232,16 @@ def _excluded(globs: list[str]) -> list[str]:
 
 def _diff(head: Path, base: str, commit: str, excluded: list[str]) -> str:
     """Returns the diff from the merge base of the base and a commit to the commit."""
-    return subprocess.run(
-        [
-            *("git", "-C", str(head), "diff", "--no-color", "--no-ext-diff"),
-            *(f"{base}...{commit}", "--", ".", *excluded),
-        ],
-        stdout=subprocess.PIPE,
-        text=True,
-        check=True,
-    ).stdout
+    return _patch(head, "diff", f"{base}...{commit}", "--", ".", *excluded)
+
+
+def _patch(head: Path, command: str, *args: str) -> str:
+    """Returns the output of a git command that prints patches. A byte that is not UTF-8
+    becomes an escape such as `\\xc2`, so a change of the byte still shows."""
+    git = ("git", "-C", str(head), command, "--no-color", "--no-ext-diff")
+    out = subprocess.run([*git, *args], stdout=subprocess.PIPE, check=True).stdout
+    # Text mode would also turn a carriage return into a line break.
+    return out.decode(errors="backslashreplace")
 
 
 def _fetched(head: Path, commit: str) -> bool:

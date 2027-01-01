@@ -7,10 +7,10 @@ description:
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Fragment } from "react";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Client } from "@/components/client";
-import Step from "@/components/text/Step.astro";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import Step from "@synnaxlabs/site-common/text/Step.astro";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 When the [Driver](/reference/hardware#supported-integrations) does not support your
@@ -292,7 +292,7 @@ control of the schematic, and click the switch:
   label="Click a schematic switch that writes a command to the Arduino"
 />
 
-The switch changes when you click it, even when the script does not run. Five seconds
+The switch changes when you click it, even when the script does not run. Thirty seconds
 after each click, it shows the stale indicator. The next section fixes this.
 
 <Divider.Divider x />
@@ -302,7 +302,7 @@ after each click, it shows the stale indicator. The next section fixes this.
 To show the real state of the device, use two channels. The switch writes to a command
 channel, and shows the value of a state channel that the script writes from the device.
 When the script or the device stops, the switch keeps its last state and shows the stale
-indicator after 5 seconds.
+indicator after 30 seconds.
 
 ### <Step step={1} level="h3">Upload the Arduino code</Step>
 

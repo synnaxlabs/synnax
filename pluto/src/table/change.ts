@@ -11,7 +11,9 @@ import { table } from "@synnaxlabs/client";
 import type { xy } from "@synnaxlabs/x";
 
 import { Cell } from "@/table/cells";
-import { useRead, useSingleDispatch } from "@/table/queries";
+import { useSingleDispatch } from "@/table/dispatch";
+import { Merge } from "@/table/merge";
+import { useRead } from "@/table/queries";
 import { widen } from "@/table/sizing";
 
 /** The place of a cell, and the words for the content that it loses. */
@@ -26,11 +28,26 @@ export interface Loss extends xy.XY {
  */
 export type ConfirmLosses = (read: () => Loss[]) => Promise<boolean>;
 
+/** A pasted list in which each line names one channel. */
+export interface NameList {
+  /** How many channels it names. */
+  count: number;
+  /** @returns the content that cells lose when the list goes in as channels. */
+  read: () => Loss[];
+}
+
+/**
+ * Asks whether a pasted list of names goes in as channels or as text.
+ * @returns the answer, or null when the person cancels the paste.
+ */
+export type ChooseList = (list: NameList) => Promise<"channels" | "text" | null>;
+
 interface Placed extends xy.XY, Pick<table.Cell, "key" | "config"> {}
 
-const find = ({ rows }: table.Table, cellKeys: string[]): Placed[] => {
-  const keys = new Set(cellKeys);
-  return rows.flatMap(({ cells }, y) =>
+// find returns the cells that show.
+const find = (t: table.Table, cellKeys: string[]): Placed[] => {
+  const keys = new Set(Merge.shownOf(Merge.mergesOf(t), cellKeys));
+  return t.rows.flatMap(({ cells }, y) =>
     cells.flatMap(({ key, config }, x) =>
       keys.has(key) ? [{ x, y, key, config }] : [],
     ),
@@ -52,18 +69,19 @@ const changeActions = (
   cellKeys: string[],
   variant: Cell.Variant,
 ): table.Action[] => {
-  const changed = find(current, cellKeys).filter(
-    ({ config }) => config.variant !== variant,
-  );
-  const { minWidth = 0 } = Cell.REGISTRY[variant];
+  const changed = find(current, cellKeys)
+    .filter(({ config }) => config.variant !== variant)
+    .map((cell) => ({ ...cell, config: Cell.changeConfig(cell.config, variant) }));
+  const { columns } = current;
+  const merges = Merge.mergesOf(current);
   return [
     ...widen(
-      current.columns,
-      changed.map(({ x }) => ({ x, width: minWidth })),
+      columns,
+      changed.map(({ key, x, config }) =>
+        Merge.needOf(merges, columns, key, { x, width: Cell.minWidthOf(config) }),
+      ),
     ),
-    ...changed.map(({ key, config }) =>
-      table.setCell({ cell: { key, config: Cell.changeConfig(config, variant) } }),
-    ),
+    ...changed.map(({ key, config }) => table.setCell({ cell: { key, config } })),
   ];
 };
 

@@ -12,3 +12,7 @@ package channel
 // MatchGrouped returns a filter for channels in a group when grouped is true, and for
 // channels in no group when grouped is false.
 func MatchGrouped(grouped bool) Filter { return MatchHasGroup(grouped) }
+
+// MatchGlobal returns a filter for channels in no project when global is true, and for
+// channels in a project when global is false.
+func MatchGlobal(global bool) Filter { return MatchHasProject(!global) }

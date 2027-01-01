@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { Divider } from "@synnaxlabs/lyra/divider";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -104,13 +103,10 @@ export const CommandInspector = ({
               triggerProps={{ "aria-label": "State" }}
               footer={
                 !toggled && (
-                  <>
-                    <Divider.Divider x />
-                    <Select.Item<string> itemKey={NONE} textValue="No state">
-                      <Icon.None />
-                      No state
-                    </Select.Item>
-                  </>
+                  <Select.Item<string> itemKey={NONE} textValue="No state">
+                    <Icon.None />
+                    No state
+                  </Select.Item>
                 )
               }
             >

@@ -9,7 +9,7 @@
 
 import "@/feature/channel/explorer/Heading.css";
 
-import type { resource } from "@synnaxlabs/client";
+import type { channel, resource } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Header } from "@synnaxlabs/lyra/header";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -28,6 +28,7 @@ import {
 } from "@/feature/channel/explorer/groups";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
+import { Framer } from "@/platform/framer";
 import { Task as PlatformTask } from "@/platform/task";
 import { Tree } from "@/platform/tree";
 import { View } from "@/platform/view";
@@ -105,7 +106,9 @@ export const Heading = ({
           onOpenChange={(next) => onOpenChange(key, next)}
           actions={record != null && <Open record={record} />}
         >
-          {record == null ? <Icon.Group color={8} /> : <RecordIcon record={record} />}
+          <span className={CSS.BE(B, "icon")}>
+            {record == null ? <Icon.Group color={8} /> : <RecordIcon record={record} />}
+          </span>
           <span className={CSS.BE(B, "name")}>{name}</span>
           {project != null && (
             <Text.Text level="small" color={9}>
@@ -140,13 +143,32 @@ const OpenItem = ({ record, kind }: OpenItemProps): ReactElement | null => {
   );
 };
 
+const KIND_ICONS: Partial<Record<resource.Type, Icon.ReactElement>> = {
+  group: <Icon.Group />,
+  device: <Icon.Device />,
+  task: <Icon.Task />,
+};
+
+interface DownloadItemProps extends Pick<HeadingEntry, "id" | "name"> {
+  channels: channel.Key[];
+}
+
+const DownloadItem = ({ id, name, channels }: DownloadItemProps): ReactElement => (
+  // A group of the rest, such as "No folder", has no record to name the file after.
+  <Framer.DownloadDataMenuItem
+    channels={channels}
+    name={id == null ? pluralize("channel", channels.length, true) : name}
+    icon={(id != null && KIND_ICONS[id.type]) || <Icon.Channel />}
+  />
+);
+
 export interface HeadingMenuProps {
   itemKey: string;
   /** Opens or closes every group. Absent while a search shows them all open. */
   onOpenAll?: (open: boolean) => void;
 }
 
-/** The menu of a group. It selects its channels, and their own menu acts on them. */
+/** The menu of a group. It selects or downloads the channels that the group lists. */
 export const HeadingMenu = ({ itemKey, onOpenAll }: HeadingMenuProps): ReactElement => {
   const heading = List.useItem<string, HeadingEntry>(itemKey);
   const { setSelected } = Select.useContext<EntryKey>();
@@ -158,7 +180,11 @@ export const HeadingMenu = ({ itemKey, onOpenAll }: HeadingMenuProps): ReactElem
       </ContextMenu.Menu>
     );
   const { id, key, name, lines } = heading;
-  const inGroup = new Set(lines);
+  const keys = lines.map((line) => line.key);
+  const downloadable = lines.flatMap(({ channel }) =>
+    Framer.isDownloadable(channel) ? channel.key : [],
+  );
+  const inGroup = new Set(keys);
   const others = selected.filter((line) => !inGroup.has(line));
   const all = selected.length - others.length === lines.length;
   return (
@@ -172,12 +198,15 @@ export const HeadingMenu = ({ itemKey, onOpenAll }: HeadingMenuProps): ReactElem
       <Menu.Divider />
       <Menu.Item
         itemKey="select"
-        onClick={() => setSelected(all ? others : [...others, ...lines])}
+        onClick={() => setSelected(all ? others : [...others, ...keys])}
       >
         <Icon.Channel />
         {`${all ? "Deselect" : "Select"} ${pluralize("channel", lines.length, true)}`}
       </Menu.Item>
       <View.SelectAllItem />
+      {downloadable.length > 0 && (
+        <DownloadItem id={id} name={name} channels={downloadable} />
+      )}
       <Menu.Divider />
       {onOpenAll != null && (
         <>

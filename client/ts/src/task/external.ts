@@ -10,4 +10,23 @@
 export * from "@/task/actions";
 export * from "@/task/actions.gen";
 export * from "@/task/client";
+export { StartSupersededError } from "@/task/hold";
+export {
+  changedTask,
+  type NewPort,
+  type Refit,
+  type RefitConfig,
+  type RefitOptions,
+  sendRefit,
+  type Unfit,
+} from "@/task/refit";
+export {
+  type ChangeSourceOptions,
+  type Place,
+  type SourceChange,
+  type SourceChanges,
+  type SourceMove,
+  type SourceNeed,
+  type SourceNote,
+} from "@/task/source";
 export * from "@/task/types.gen";

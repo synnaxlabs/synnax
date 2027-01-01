@@ -12,7 +12,6 @@
 package v0
 
 import (
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -848,41 +847,6 @@ func (pdo *PDOs) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
-func (rb ReadBinding) EncodeOrc(w *orc.Writer) error {
-	w.Uint16(uint16(rb.Index))
-	w.Uint8(uint8(rb.SubIndex))
-	w.String(string(rb.Samples))
-	w.Uint32(uint32(rb.Channel))
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (rb *ReadBinding) DecodeOrc(r *orc.Reader) error {
-	var err error
-	if rb.Index, err = r.Uint16(); err != nil {
-		return err
-	}
-	if rb.SubIndex, err = r.Uint8(); err != nil {
-		return err
-	}
-	{
-		rawV, err := r.String()
-		if err != nil {
-			return err
-		}
-		rb.Samples = Samples(rawV)
-	}
-	{
-		rawV, err := r.Uint32()
-		if err != nil {
-			return err
-		}
-		rb.Channel = channel.Key(rawV)
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
 func (rv Requirement) EncodeOrc(w *orc.Writer) error {
 	w.Bool(rv.When != nil)
 	if rv.When != nil {
@@ -1170,6 +1134,7 @@ func (s *Settings) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (s Slave) EncodeOrc(w *orc.Writer) error {
 	w.Write(s.Key[:])
+	w.String(s.Handle)
 	w.Uint32(uint32(s.Rack))
 	w.String(s.Name)
 	w.Uint64(uint64(s.Serial))
@@ -1222,24 +1187,6 @@ func (s Slave) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
-	w.Bool(s.ReadBindings != nil)
-	if s.ReadBindings != nil {
-		w.Uint32(uint32(len(s.ReadBindings)))
-		for i := range s.ReadBindings {
-			if err := s.ReadBindings[i].EncodeOrc(w); err != nil {
-				return err
-			}
-		}
-	}
-	w.Bool(s.WriteBindings != nil)
-	if s.WriteBindings != nil {
-		w.Uint32(uint32(len(s.WriteBindings)))
-		for i := range s.WriteBindings {
-			if err := s.WriteBindings[i].EncodeOrc(w); err != nil {
-				return err
-			}
-		}
-	}
 	if s.Project != nil {
 		w.Bool(true)
 		w.Write((*s.Project)[:])
@@ -1253,6 +1200,9 @@ func (s Slave) EncodeOrc(w *orc.Writer) error {
 func (s *Slave) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(s.Key[:]); err != nil {
+		return err
+	}
+	if s.Handle, err = r.String(); err != nil {
 		return err
 	}
 	{
@@ -1363,42 +1313,6 @@ func (s *Slave) DecodeOrc(r *orc.Reader) error {
 			s.StartupParameters = make([]StartupParameter, n)
 			for i := range s.StartupParameters {
 				if err = s.StartupParameters[i].DecodeOrc(r); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			n, err := r.CollectionLen()
-			if err != nil {
-				return err
-			}
-			s.ReadBindings = make([]ReadBinding, n)
-			for i := range s.ReadBindings {
-				if err = s.ReadBindings[i].DecodeOrc(r); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			n, err := r.CollectionLen()
-			if err != nil {
-				return err
-			}
-			s.WriteBindings = make([]WriteBinding, n)
-			for i := range s.WriteBindings {
-				if err = s.WriteBindings[i].DecodeOrc(r); err != nil {
 					return err
 				}
 			}
@@ -1611,56 +1525,6 @@ func (spb *StartupParameterBase) DecodeOrc(r *orc.Reader) error {
 	}
 	if spb.Name, err = r.String(); err != nil {
 		return err
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
-func (wb WriteBinding) EncodeOrc(w *orc.Writer) error {
-	w.Uint16(uint16(wb.Index))
-	w.Uint8(uint8(wb.SubIndex))
-	w.Uint32(uint32(wb.Command))
-	if wb.State != nil {
-		w.Bool(true)
-		w.Uint32(uint32(*wb.State))
-	} else {
-		w.Bool(false)
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (wb *WriteBinding) DecodeOrc(r *orc.Reader) error {
-	var err error
-	if wb.Index, err = r.Uint16(); err != nil {
-		return err
-	}
-	if wb.SubIndex, err = r.Uint8(); err != nil {
-		return err
-	}
-	{
-		rawV, err := r.Uint32()
-		if err != nil {
-			return err
-		}
-		wb.Command = channel.Key(rawV)
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv channel.Key
-			{
-				rawV, err := r.Uint32()
-				if err != nil {
-					return err
-				}
-				hv = channel.Key(rawV)
-			}
-			wb.State = &hv
-		}
 	}
 	return nil
 }

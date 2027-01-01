@@ -11,6 +11,7 @@ package series_test
 
 import (
 	"math"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -165,6 +166,44 @@ var _ = Describe("ProgramState", func() {
 		})
 	})
 
+	Describe("SetString", func() {
+		It("Should set a sample of the series of a handle", func() {
+			h := s.Store(telem.NewSeriesV("a", "b"))
+			s.SetString(h, 1, "long")
+			Expect(MustBeOK(s.Get(h)).Unmarshal[string]()).
+				To(Equal([]string{"a", "long"}))
+		})
+
+		It("Should do nothing for an unknown handle", func() {
+			s.SetString(999, 0, "a")
+			Expect(s.Get(999)).Error().To(BeFalse())
+		})
+
+		It("Should not write to the memory that a view shares", func() {
+			held := telem.NewSeriesV("a", "b")
+			h := s.StoreView(held)
+			s.SetString(h, 0, "c")
+			Expect(held.Unmarshal[string]()).To(Equal([]string{"a", "b"}))
+			Expect(MustBeOK(s.Get(h)).Unmarshal[string]()).
+				To(Equal([]string{"c", "b"}))
+		})
+
+		It("Should count the growth of a series toward MaxBytes", func() {
+			h := s.Store(telem.NewSeriesV(""))
+			half := strings.Repeat("a", series.MaxBytes/2)
+			s.SetString(h, 0, half)
+			s.SetString(h, 0, half)
+			Expect(func() { s.SetString(h, 0, half+half) }).
+				To(PanicWith(series.ErrLimit))
+		})
+
+		It("Should count the whole copy of a view toward MaxBytes", func() {
+			held := telem.NewSeriesV("", strings.Repeat("a", series.MaxBytes))
+			h := s.StoreView(held)
+			Expect(func() { s.SetString(h, 0, "b") }).To(PanicWith(series.ErrLimit))
+		})
+	})
+
 	Describe("Limits", func() {
 		It("Should hold one small series for each of 100,000 samples", func() {
 			ser := telem.NewSeriesV[uint8](1)
@@ -252,6 +291,46 @@ var _ = Describe("ProgramState", func() {
 			Expect(ok).To(BeFalse())
 			_, ok = s.Get(500)
 			Expect(ok).To(BeFalse())
+		})
+	})
+
+	Describe("Release", func() {
+		It("Should delete each handle made since the mark", func() {
+			kept := s.Store(telem.NewSeriesV[int32](1))
+			m := s.Mark()
+			made := s.Store(telem.NewSeriesV[int32](2))
+			view := s.StoreView(telem.NewSeriesV[int32](3))
+			s.Release(m)
+			Expect(MustBeOK(s.Get(kept))).To(MatchSeriesDataV[int32](1))
+			_, ok := s.Get(made)
+			Expect(ok).To(BeFalse())
+			_, ok = s.Get(view)
+			Expect(ok).To(BeFalse())
+		})
+
+		It(
+			"Should not treat a series that reuses the handle of a view as a view",
+			func() {
+				m := s.Mark()
+				view := s.StoreView(telem.NewSeriesV[int32](1))
+				s.Release(m)
+				stored := telem.NewSeriesV[int32](2)
+				Expect(s.Store(stored)).To(Equal(view))
+				MustBeOK(s.Mutable(view)).SetValueAt[int32](0, 3)
+				Expect(stored).To(MatchSeriesDataV[int32](3))
+			},
+		)
+
+		It("Should return the bytes of the freed handles to MaxBytes", func() {
+			big := telem.Series{
+				DataType: telem.Uint8T,
+				Data:     make([]byte, series.MaxBytes-series.HandleBytes),
+			}
+			m := s.Mark()
+			s.Store(big)
+			s.Release(m)
+			s.Store(big)
+			Expect(func() { s.StoreView(big) }).To(PanicWith(series.ErrLimit))
 		})
 	})
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,6 +26,9 @@ const BOX = box.construct({ x: 10, y: 20 }, { width: 200, height: 30 });
 const REGION = box.construct({ x: 0, y: 0 }, { width: 400, height: 400 });
 
 const { GLYPH_WIDTH } = canvasTest;
+
+// The look of a value that sets none.
+const LOOK = { size: 14, weight: 400 };
 
 type State = z.infer<typeof stringValue.stateZ>;
 
@@ -86,6 +89,91 @@ const lastFillStyle = (recorder: canvasTest.Recorder): string | undefined =>
   calls(recorder, "set:fillStyle").at(-1)?.args[0] as string | undefined;
 
 describe("stringValue.StringValue", () => {
+  describe("asked", () => {
+    const checkOf = (component: stringValue.StringValue): box.Box | null | undefined =>
+      component.layout(LAYOUT_CTX)?.check;
+
+    it("should draw a check after a text that is what was asked", () => {
+      const { component, recorder } = setup({ value: "ARM", state: { asked: "ARM" } });
+      const check = checkOf(component);
+      if (check == null) throw new Error("expected a check");
+      expect(box.left(check)).toBe(box.left(BOX) + 3 * GLYPH_WIDTH + 5);
+      expect(calls(recorder, "stroke")).toHaveLength(1);
+    });
+
+    it("should draw no check for another text, no request, or a stale text", () => {
+      const s = setup({ value: "ARM", state: { asked: "SAFE" } });
+      expect(checkOf(s.component)).toBeNull();
+      s.setState((prev) => ({ ...prev, asked: undefined }));
+      expect(checkOf(s.component)).toBeNull();
+      s.setState((prev) => ({ ...prev, asked: "ARM", stale: true }));
+      expect(checkOf(s.component)).toBeNull();
+    });
+
+    it("should give a check room inside its box after a long text", () => {
+      const long = "A".repeat(60);
+      const { component } = setup({ value: long, state: { asked: long } });
+      const check = checkOf(component);
+      if (check == null) throw new Error("expected a check");
+      expect(box.right(check)).toBeCloseTo(box.right(BOX));
+    });
+  });
+
+  describe("sent", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const send = (s: ReturnType<typeof setup>, value: string): void =>
+      s.setState((prev) => ({ ...prev, sent: { value, sends: 1, waits: true } }));
+    const NOTHING = { value: null, sends: 0, waits: false };
+
+    it("should report the wait for its text until the text arrives", () => {
+      const s = setup({ value: "SAFE", state: { sent: NOTHING } });
+      send(s, "ARM");
+      vi.advanceTimersByTime(199);
+      expect(s.component.state.wait).toBe("idle");
+      vi.advanceTimersByTime(1);
+      expect(s.component.state.wait).toBe("waiting");
+      s.source.setValue("ARM");
+      expect(s.component.state.wait).toBe("idle");
+    });
+
+    it("should report a text that did not change after 5 seconds", () => {
+      const s = setup({ value: "SAFE", state: { sent: NOTHING } });
+      send(s, "ARM");
+      vi.advanceTimersByTime(5000);
+      expect(s.component.state.wait).toBe("unapplied");
+      s.source.setValue("ARM");
+      expect(s.component.state.wait).toBe("idle");
+    });
+
+    it("should not take a first text as a move of the device", () => {
+      const s = setup({ state: { sent: NOTHING } });
+      send(s, "ARM");
+      s.source.setValue("SAFE");
+      vi.advanceTimersByTime(5000);
+      expect(s.component.state.wait).toBe("unapplied");
+    });
+
+    it("should leave no timer after it is deleted", () => {
+      const s = setup({ value: "SAFE", state: { sent: NOTHING } });
+      send(s, "ARM");
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      s.h.deleteChild("s");
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("should report no wait with no sent text", () => {
+      const s = setup({ value: "SAFE" });
+      vi.advanceTimersByTime(10_000);
+      expect(s.component.state.wait).toBe("idle");
+    });
+  });
+
   describe("schema", () => {
     // The worker draws the text, so the value never crosses to the DOM.
     it("should keep the value off the state", () => {
@@ -110,7 +198,7 @@ describe("stringValue.StringValue", () => {
     // The middle baseline centers the em box, which sits below the capitals.
     it("should start the text at the box's left edge and center its capitals", () => {
       const { recorder } = setup({ value: "IDLE" });
-      const font = theme.fontString(THEME, { level: "p", variant: "numeric" });
+      const font = theme.fontString(THEME, { ...LOOK, variant: "numeric" });
       const [call] = calls(recorder, "fillText");
       expect(call.args.slice(1, 3)).toEqual([
         box.left(BOX),
@@ -126,6 +214,12 @@ describe("stringValue.StringValue", () => {
       expect(call.args[1]).toBe(box.center(BOX).x - 2 * GLYPH_WIDTH);
     });
 
+    it("should end text that fits at the right edge when its justify is right", () => {
+      const { recorder } = setup({ value: "IDLE", state: { justify: "right" } });
+      const [call] = calls(recorder, "fillText");
+      expect(call.args[1]).toBe(box.right(BOX) - 4 * GLYPH_WIDTH);
+    });
+
     // The glyph atlas holds a fixed set of characters and drops the rest.
     it("should draw any character with the canvas's own text rendering", () => {
       const { recorder } = setup({ value: "état 👍" });
@@ -134,10 +228,11 @@ describe("stringValue.StringValue", () => {
       expect(call.args[3]).toEqual({ useAtlas: false });
     });
 
-    it("should draw with tabular digits at the configured level", () => {
-      const { recorder } = setup({ value: "IDLE", state: { level: "h2" } });
+    it("should draw with tabular digits in the configured look", () => {
+      const look = { size: 27, weight: 600 };
+      const { recorder } = setup({ value: "IDLE", state: { look } });
       expect(calls(recorder, "set:font").at(-1)?.args[0]).toBe(
-        theme.fontString(THEME, { level: "h2", variant: "numeric" }),
+        theme.fontString(THEME, { ...look, variant: "numeric" }),
       );
     });
 
@@ -187,15 +282,18 @@ describe("stringValue.StringValue", () => {
       expect(fades(recorder)).toEqual([FADE]);
     });
 
-    it("should start a centered value too long for the box at the left edge", () => {
-      const { recorder } = setup({
-        value: "ABCDEFGHIJ",
-        state: { box: narrow, justify: "center" },
-      });
-      const [call] = calls(recorder, "fillText");
-      expect(call.args[1]).toBe(box.left(narrow));
-      expect(fades(recorder)).toEqual([FADE]);
-    });
+    it.each(["center", "right"] as const)(
+      "should start a value too long for the box at the left edge with justify %s",
+      (justify) => {
+        const { recorder } = setup({
+          value: "ABCDEFGHIJ",
+          state: { box: narrow, justify },
+        });
+        const [call] = calls(recorder, "fillText");
+        expect(call.args[1]).toBe(box.left(narrow));
+        expect(fades(recorder)).toEqual([FADE]);
+      },
+    );
 
     // Emoji ignore the fade, so only the clip keeps them inside the box.
     it("should clip a value too long for the box to the box", () => {
@@ -259,7 +357,10 @@ describe("stringValue.StringValue", () => {
 
     it("should use the configured color", () => {
       const configured = color.construct("#00ff00");
-      const { recorder } = setup({ value: "IDLE", state: { color: configured } });
+      const { recorder } = setup({
+        value: "IDLE",
+        state: { look: { ...LOOK, color: configured } },
+      });
       expect(lastFillStyle(recorder)).toBe(color.hex(configured));
     });
   });
@@ -269,7 +370,7 @@ describe("stringValue.StringValue", () => {
       const configured = color.construct("#00ff00");
       const { recorder } = setup({
         value: "",
-        state: { placeholder: "--", color: configured },
+        state: { placeholder: "--", look: { ...LOOK, color: configured } },
       });
       expect(fillTexts(recorder)).toEqual(["--"]);
       expect(lastFillStyle(recorder)).toBe(color.hex(THEME.colors.gray.l9));

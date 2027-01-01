@@ -675,7 +675,7 @@ var _ = Describe("StatusHandler", func() {
 			stat := retrieve(ctx)
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Failed to configure task"))
-			Expect(stat.Description).To(Equal("bad config"))
+			Expect(stat.Description).To(Equal("Bad config."))
 			Expect(stat.Details.Cmd).To(Equal("cmd-9"))
 			Expect(stat.Details.Running).To(BeFalse())
 			Expect(stat.Details.ConfigHash).To(BeEmpty())
@@ -725,7 +725,7 @@ var _ = Describe("StatusHandler", func() {
 			stat := retrieve(ctx)
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Failed to configure task"))
-			Expect(stat.Description).To(Equal("bad config"))
+			Expect(stat.Description).To(Equal("Bad config."))
 			Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
 			Expect(stat.Details.Running).To(BeFalse())
 		})
@@ -740,7 +740,7 @@ var _ = Describe("StatusHandler", func() {
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Failed to deploy changes"))
 			Expect(stat.Description).To(Equal(
-				"The task still runs its last deployed config. bad config",
+				"The task still runs its last deployed config. Bad config.",
 			))
 			Expect(stat.Details.Cmd).To(Equal("cmd-2"))
 			Expect(stat.Details.Running).To(BeTrue())
@@ -769,7 +769,7 @@ var _ = Describe("StatusHandler", func() {
 			stat := retrieve(ctx)
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Failed to configure task"))
-			Expect(stat.Description).To(Equal("bad config"))
+			Expect(stat.Description).To(Equal("Bad config."))
 			Expect(stat.Details.Cmd).To(Equal("cmd-3"))
 			Expect(stat.Details.Running).To(BeFalse())
 			Expect(stat.Details.ConfigHash).To(BeEmpty())

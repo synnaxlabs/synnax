@@ -11,9 +11,9 @@ import "@/components/tabs/Tabs.css";
 
 import { Tabs as Base } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Note } from "@synnaxlabs/site-common/note";
 import type { ReactElement } from "react";
 
-import { Note } from "@/components/note";
 import { sync } from "@/components/tabs/sync";
 
 /**

@@ -54,8 +54,11 @@ func redeemWithPassword(
 	return apiSvc.RedeemInviteWithPassword(
 		requestCtx(ctx),
 		apioidc.RedeemInviteWithPasswordRequest{
-			Token:       token,
-			Credentials: auth.Credentials{Username: username, Password: "invited"},
+			Token: token,
+			Credentials: auth.Credentials{
+				Username: username,
+				Password: "invited-password",
+			},
 		},
 	)
 }
@@ -149,7 +152,10 @@ var _ = Describe("Disabled password method for invites", func() {
 		Expect(disabled.RedeemInviteWithPassword(
 			requestCtx(ctx),
 			apioidc.RedeemInviteWithPasswordRequest{
-				Credentials: auth.Credentials{Username: "u", Password: "p"},
+				Credentials: auth.Credentials{
+					Username: "u",
+					Password: "synnax-password",
+				},
 			},
 		)).Error().To(MatchError(ContainSubstring("method password is not accepted")))
 	})
@@ -187,7 +193,7 @@ var _ = Describe("OIDC invites", func() {
 	BeforeEach(func(ctx SpecContext) {
 		carol = createUser(ctx, "carol-"+uuid.New().String())
 		bob = createUser(ctx, "bob-"+uuid.New().String())
-		bobToken = logIn(ctx, passwordProof(bob.Name, "p"))
+		bobToken = logIn(ctx, passwordProof(bob.Name, "synnax-password"))
 		rootToken = logIn(ctx, passwordProof(creds.Username, creds.Password))
 	})
 
@@ -221,6 +227,28 @@ var _ = Describe("OIDC invites", func() {
 				apioidc.CreateInviteRequest{User: carol.Key},
 			)).Error().To(MatchError(access.ErrDenied))
 		})
+		It("Should let a caller that may create and update a user invite it", func(
+			ctx SpecContext,
+		) {
+			services.Grant(ctx, bob.Key, access.ActionCreate, carol.ResourceID())
+			services.Grant(ctx, bob.Key, access.ActionUpdate, carol.ResourceID())
+			Expect(MustSucceed(createInvite(
+				authed(ctx, bobToken),
+				apioidc.CreateInviteRequest{User: carol.Key},
+			)).Invite.User).To(Equal(carol.Key))
+		})
+		DescribeTable(
+			"Should deny an invite for another user to a caller with one grant",
+			func(ctx SpecContext, action access.Action) {
+				services.Grant(ctx, bob.Key, action, carol.ResourceID())
+				Expect(createInvite(
+					authed(ctx, bobToken),
+					apioidc.CreateInviteRequest{User: carol.Key},
+				)).Error().To(MatchError(access.ErrDenied))
+			},
+			Entry("create", access.ActionCreate),
+			Entry("update", access.ActionUpdate),
+		)
 		It("Should refuse an unknown user", func(ctx SpecContext) {
 			Expect(createInvite(
 				authed(ctx, rootToken),
@@ -342,7 +370,7 @@ var _ = Describe("OIDC invites", func() {
 				}
 				sub := uuid.New().String()
 				Expect(authSvc.LogIn(ctx, oidcProof(closed(sub)))).Error().
-					To(MatchError(auth.ErrInvalidCredentials))
+					To(MatchError(auth.ErrAccountUnlinked))
 				res := MustSucceed(redeem(ctx, create(ctx).Token, closed(sub)))
 				Expect(res.Session.Subject).To(Equal(carol.ResourceID()))
 				next := logIn(ctx, oidcProof(closed(sub)))
@@ -419,7 +447,7 @@ var _ = Describe("OIDC invites", func() {
 		It("Should refuse a user linked to the provider", func(ctx SpecContext) {
 			linkAccount(
 				ctx,
-				logIn(ctx, passwordProof(carol.Name, "p")),
+				logIn(ctx, passwordProof(carol.Name, "synnax-password")),
 				uuid.New().String(),
 			)
 			Expect(redeem(ctx, create(ctx).Token, grantAccount(uuid.New().String()))).
@@ -454,7 +482,7 @@ var _ = Describe("OIDC invites", func() {
 				To(Equal(dave.ResourceID()))
 			next := logIn(ctx, auth.Proof{Variant: auth.PasswordProof{
 				Username: username,
-				Password: "invited",
+				Password: "invited-password",
 			}})
 			Expect(MustSucceed(authSvc.Authenticate(ctx, next)).Subject).
 				To(Equal(dave.ResourceID()))
@@ -473,6 +501,25 @@ var _ = Describe("OIDC invites", func() {
 			Expect(redeemWithPassword(ctx, "syi_wrong", "dave-"+uuid.New().String())).
 				Error().To(MatchError(auth.ErrInvalidCredentials))
 		})
+		DescribeTable("Should refuse a password that breaks a rule and keep the invite",
+			func(ctx SpecContext, password, problem string) {
+				token := inviteDave(ctx)
+				username := "dave-" + uuid.New().String()
+				Expect(apiSvc.RedeemInviteWithPassword(
+					requestCtx(ctx),
+					apioidc.RedeemInviteWithPasswordRequest{
+						Token: token,
+						Credentials: auth.Credentials{
+							Username: username,
+							Password: password,
+						},
+					},
+				)).Error().To(MatchError(ContainSubstring(problem)))
+				MustSucceed(redeemWithPassword(ctx, token, username))
+			},
+			Entry("short", "short", "must be at least 15 characters"),
+			Entry("common", "ManchesterUnited", "is too common"),
+		)
 		It("Should refuse a taken username and keep the invite", func(ctx SpecContext) {
 			token := inviteDave(ctx)
 			Expect(redeemWithPassword(ctx, token, bob.Name)).Error().
@@ -506,7 +553,7 @@ var _ = Describe("OIDC invites", func() {
 				Error().
 				To(MatchError(auth.ErrPasswordExists))
 			Expect(retrieve(ctx)).To(HaveLen(1))
-			logIn(ctx, passwordProof(carol.Name, "p"))
+			logIn(ctx, passwordProof(carol.Name, "synnax-password"))
 		})
 		It("Should report an existing password before the root username", func(
 			ctx SpecContext,

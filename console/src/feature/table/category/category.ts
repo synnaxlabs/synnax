@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { table } from "@synnaxlabs/client";
-import type { Table } from "@synnaxlabs/pluto";
+import { type channel, table } from "@synnaxlabs/client";
+import { type Table, Unit } from "@synnaxlabs/pluto";
 import { record } from "@synnaxlabs/x";
 
 import { MultiEdit } from "@/platform/multiedit";
@@ -52,10 +52,8 @@ type Content =
 const CATEGORIES: Record<Exclude<Field, Content>, Key> = {
   textColor: "style",
   fillColor: "style",
+  textStyle: "style",
   level: "style",
-  weight: "style",
-  align: "style",
-  location: "style",
   sparkline: "style",
   precision: "telemetry",
   notation: "telemetry",
@@ -64,6 +62,7 @@ const CATEGORIES: Record<Exclude<Field, Content>, Key> = {
   redline: "redline",
   mode: "control",
   onClickDelay: "control",
+  step: "control",
 };
 
 const sharedFields = (source: Config, target: Config, category: Key): Field[] =>
@@ -83,18 +82,36 @@ const sharedFields = (source: Config, target: Config, category: Key): Field[] =>
 export const applies = (source: Config, target: Config, category: Key): boolean =>
   category === "style" || sharedFields(source, target, category).length > 0;
 
+/** Reads the unit of a channel. Returns empty text when it has none. */
+export type UnitOf = (key: channel.Key) => string;
+
 /**
  * @returns the target with the properties of the source in the given categories. A
  * paste never sets a channel, text, units, an enumeration, or a field that the target
- * does not have.
+ * does not have. A redline and a step convert to the unit of the target.
  */
-export const paste = (source: Config, target: Config, categories: Key[]): Config => {
+export const paste = (
+  source: Config,
+  target: Config,
+  categories: Key[],
+  unitOf: UnitOf,
+): Config => {
   const from: record.Unknown = { ...source };
-  if (source.variant === "readout" && target.variant === "readout")
+  if (source.variant === "readout" && target.variant === "readout") {
     from.sparkline = {
       ...source.sparkline,
       channels: target.sparkline.channels,
     };
+    from.redline = Unit.carry(source, unitOf(source.channel), {
+      recorded: unitOf(target.channel),
+      units: target.units,
+    }).redline;
+  }
+  if (source.variant === "setpoint" && target.variant === "setpoint")
+    from.step = Unit.carry(source, unitOf(source.commandChannel), {
+      recorded: unitOf(target.commandChannel),
+      units: target.units,
+    }).step;
   const next: record.Unknown = { ...target };
   for (const category of categories)
     for (const field of sharedFields(source, target, category))

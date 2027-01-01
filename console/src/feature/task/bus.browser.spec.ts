@@ -23,7 +23,6 @@ import { createSocket } from "@/feature/udp/testutil";
 import { WebSocket } from "@/feature/websocket";
 import { createServer as createWebSocketServer } from "@/feature/websocket/testutil";
 import type { Bus } from "@/platform/bus";
-import { ICD } from "@/platform/icd";
 import {
   createEntry,
   createICDReaderClient,
@@ -56,8 +55,6 @@ interface Make {
     WRITE_TYPE: string;
     WRITE_SCHEMAS: Bus.WriteSchemas;
   };
-  /** Reads the channels that deploys keep on a device of the make. */
-  channels: Pick<Bus.ChannelStore<unknown>, "retrieve">;
   createDevice: (
     client: Synnax,
   ) => Promise<{ key: string; name: string; rack: rack.Key }>;
@@ -67,14 +64,12 @@ const MAKES: Make[] = [
   {
     name: "Serial",
     task: Serial.Task,
-    channels: Serial.Port.CHANNELS,
     createDevice: async (client) =>
       await createPort(client, (await createPortRack(client)).key),
   },
   {
     name: "TCP",
     task: TCP.Task,
-    channels: TCP.Server.CHANNELS,
     createDevice: async (client) =>
       await createServer(
         client,
@@ -84,23 +79,11 @@ const MAKES: Make[] = [
   {
     name: "UDP",
     task: UDP.Task,
-    channels: {
-      retrieve: async (client, key) => {
-        const { name, rack, reads, writes } = await client.udp.sockets.retrieve({
-          key,
-        });
-        const write = Object.fromEntries(
-          Object.entries(writes).map(([k, { channel }]) => [k, channel]),
-        );
-        return { key, name, rack, read: reads, write };
-      },
-    },
     createDevice: createSocket,
   },
   {
     name: "WebSocket",
     task: WebSocket.Task,
-    channels: WebSocket.Server.CHANNELS,
     createDevice: async (client) =>
       await createWebSocketServer(
         client,
@@ -120,7 +103,7 @@ const TEXT = icd.textPayloadZ.parse({
   ],
 });
 
-describe.each(MAKES)("$name read task form", ({ task, channels, createDevice }) => {
+describe.each(MAKES)("$name read task form", ({ task, createDevice }) => {
   const { FORMS, READ_SCHEMAS, READ_TYPE } = task;
 
   /** Renders, as the user of as, the form of a draft read task on device, if any. */
@@ -210,15 +193,20 @@ describe.each(MAKES)("$name read task form", ({ task, channels, createDevice }) 
     expect((await client.channels.retrieve(binding.channel)).name).toBe(
       `${dev.name}_1_temperature`,
     );
-    const { read } = await channels.retrieve(client, dev.key);
-    const stored =
-      read[
-        ICD.Stored.key(
-          deployed.config.entries[0].key,
-          deployed.config.entries[0].messages[0].message,
-        )
-      ];
-    expect(Object.values(stored.channels)).toContain(binding.channel);
+  });
+
+  it("should show and give a new channel the numbered name when its name is taken", async () => {
+    const dev = await createDevice(client);
+    const name = `${dev.name}_1_temperature`;
+    await client.channels.create({ name, dataType: "float64", virtual: true });
+    const entry = await createEntry(client, TEXT);
+    const { container, key } = await renderDraft(dev.key, [entry]);
+    await awaitEditableForm();
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
+    await screen.findByPlaceholderText(`${name}_2`);
+    const { config } = await deployAndAwaitTask(client, container, key, READ_SCHEMAS);
+    const [{ channel }] = config.entries[0].messages[0].bindings;
+    expect((await client.channels.retrieve(channel)).name).toBe(`${name}_2`);
   });
 });
 
@@ -243,7 +231,7 @@ const PERIOD = Number(TimeSpan.milliseconds(250).valueOf());
 const boundChannels = ({ message }: bus.WriteTarget): number[] =>
   message.bindings.flatMap((b) => (b.type === "channel" ? [b.channel] : []));
 
-describe.each(MAKES)("$name write task form", ({ task: t, channels, createDevice }) => {
+describe.each(MAKES)("$name write task form", ({ task: t, createDevice }) => {
   const { FORMS, WRITE_SCHEMAS, WRITE_TYPE } = t;
 
   const retrieveTargets = async (key: task.Key) =>
@@ -273,9 +261,6 @@ describe.each(MAKES)("$name write task form", ({ task: t, channels, createDevice
 
   const deployWrite = async (container: HTMLElement, key: task.Key) =>
     (await deployAndAwaitTask(client, container, key, WRITE_SCHEMAS)).config.targets;
-
-  const retrieveWrite = async (key: string) =>
-    (await channels.retrieve(client, key)).write;
 
   /** Adds a target in the form and waits for the tree to show it. */
   const addTarget = async () => {
@@ -337,7 +322,7 @@ describe.each(MAKES)("$name write task form", ({ task: t, channels, createDevice
     expect((await client.icds.retrieve(target.icd)).messages).toEqual(ic.messages);
   });
 
-  it("should give a field added to a new target a command channel that the device keeps", async () => {
+  it("should give a field added to a new target a command channel named after the device", async () => {
     const { container, dev, key } = await renderWrite();
     await addTarget();
     fireEvent.click(await findDetailsButton("Add field"));
@@ -352,9 +337,6 @@ describe.each(MAKES)("$name write task form", ({ task: t, channels, createDevice
     expect((await client.channels.retrieve(binding.channel)).name).toMatch(
       new RegExp(`^${dev.name}_1_\\w+_cmd$`),
     );
-    expect(await retrieveWrite(dev.key)).toEqual({
-      [`${deployed.key}#${binding.field}`]: binding.channel,
-    });
   });
 
   it("should set the period of a target to the cycle time of a message it picks", async () => {
@@ -380,7 +362,7 @@ describe.each(MAKES)("$name write task form", ({ task: t, channels, createDevice
   it("should remove the empty message that a new target made when it sends a new message of another format", async () => {
     const { key } = await renderWrite();
     await addTarget();
-    await pickNewMessage("Message 1", "New text message");
+    await pickNewMessage("Message 1", "Create text message");
     await waitFor(async () => {
       const [target] = await retrieveTargets(key);
       const { messages } = await client.icds.retrieve(target.icd);
@@ -455,15 +437,12 @@ describe.each(MAKES)("$name write task form", ({ task: t, channels, createDevice
   it("should give a disabled target no command channels on deploy", async () => {
     const on = await createTarget(client, createValve());
     const off = await createTarget(client, createValve(), { disabled: true });
-    const { container, dev, key } = await renderWrite([on, off]);
+    const { container, key } = await renderWrite([on, off]);
     await waitFor(() =>
       expect(screen.getAllByRole("treeitem", { name: /^BINARY/ })).toHaveLength(2),
     );
     const [[sent], [skipped]] = (await deployWrite(container, key)).map(boundChannels);
     expect(sent).not.toBe(0);
     expect(skipped).toBe(0);
-    expect(await retrieveWrite(dev.key)).toEqual({
-      [`${on.key}#${on.message.bindings[0].field}`]: sent,
-    });
   });
 });

@@ -7,10 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { sift } from "@synnaxlabs/client";
+import { sift, type Synnax, TimeSpan } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Select } from "@synnaxlabs/lyra/select";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -20,45 +19,34 @@ import {
   ZERO_FORM_VALUES,
 } from "@/feature/sift/environment/queries";
 import { INTEGRATION, MAKE } from "@/feature/sift/environment/scan";
-import { Address } from "@/platform/address";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 import { Secret } from "@/platform/secret";
 import { TLS } from "@/platform/tls";
 
 const DEFAULT_NAME = "Sift";
 
-const DEFAULT_PORT = 443;
+const PORTS = { plaintext: 443, tls: 443 } as const;
+
+const SCHEMES = { plaintext: "http", tls: "https" } as const;
+
+const URL_PORTS = { plaintext: 80 } as const;
 
 const path = deep.path<FormValues>();
 
-const TRANSPORT_ITEMS = (
-  <>
-    <Select.Item itemKey="tls">TLS</Select.Item>
-    <Select.Item itemKey="plaintext">Plaintext</Select.Item>
-  </>
-);
-
-const TransportFields = (): ReactElement => {
-  const name = Form.useFieldValue(path.name);
+const EncryptionFields = (): ReactElement => {
+  const name = Form.useFieldValue(path.name) || DEFAULT_NAME;
   const rack = Form.useFieldValue(path.rack);
-  return (
-    <TLS.TransportField
-      path={path.transport}
-      rack={rack}
-      name={name || DEFAULT_NAME}
-      items={TRANSPORT_ITEMS}
-    />
-  );
+  return <TLS.EncryptionField path={path.transport} rack={rack} name={name} />;
 };
 
 const APIKeyField = (): ReactElement => {
-  const name = Form.useFieldValue(path.name);
+  const name = Form.useFieldValue(path.name) || DEFAULT_NAME;
   const rack = Form.useFieldValue(path.rack);
   return (
     <Secret.Field
       path={path.apiKey}
       label="API key"
-      defaultName={`${name || DEFAULT_NAME} API key`}
+      defaultName={`${name} API key`}
       rack={rack}
       padHelpText={false}
       required
@@ -66,41 +54,70 @@ const APIKeyField = (): ReactElement => {
   );
 };
 
-const useConnectForm = PlatformDevice.createUseConnectForm({
+// The Core gives the test at most 10 s.
+const TEST_TIMEOUT = TimeSpan.seconds(12);
+
+const test = async (
+  client: Synnax,
+  { key: _, handle: __, status: ___, ...environment }: FormValues,
+): Promise<void> => {
+  const { rack, apiKey, transport } = environment;
+  await Device.testConnection(
+    client,
+    { type: sift.SCAN_TYPE, rack },
+    {
+      timeout: TEST_TIMEOUT,
+      args: { environment },
+      sources: {
+        secrets: [apiKey],
+        certificates: [
+          transport.type === "tls" ? transport.clientCertificate : undefined,
+        ],
+      },
+    },
+  );
+};
+
+const useConnectForm = Device.createUseConnectForm({
   useForm,
   integration: INTEGRATION,
   name: "Sift",
   initialValues: ZERO_FORM_VALUES,
+  test,
 });
 
-export const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
+export const Connect = (props: Device.ConnectProps): ReactElement => {
   const result = useConnectForm(props);
   return (
-    <PlatformDevice.ConnectForm
+    <Device.ConnectForm
       {...result}
       icon={<Icon.Logo.Sift />}
-      header={HEADER}
+      title="Sift environment"
       namePlaceholder="Environment name"
       onCancel={() => props.close()}
       onBack={props.onBack}
     >
       <Form.Section title="Connection">
-        <Address.Field path={path.address} defaultPort={DEFAULT_PORT} />
-        <APIKeyField />
-        <PlatformDevice.RackField integration={INTEGRATION} />
+        <Device.RackField integration={INTEGRATION} />
+        <TLS.AddressField
+          path={path.address}
+          transport={path.transport}
+          ports={PORTS}
+          schemes={SCHEMES}
+          urlPorts={URL_PORTS}
+        />
       </Form.Section>
       <Form.Section title="Security">
-        <TransportFields />
+        <APIKeyField />
+        <EncryptionFields />
       </Form.Section>
-    </PlatformDevice.ConnectForm>
+    </Device.ConnectForm>
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(Connect, INTEGRATION);
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION);
 
-const HEADER = ["Sift environment", "Connect"];
-
-export const NETWORK: PlatformDevice.Network = {
+export const NETWORK: Device.Network = {
   key: INTEGRATION,
   name: "Sift",
   title: "Sift",

@@ -116,7 +116,9 @@ struct Harness {
                     x::errors::Error> {
                 return {std::make_unique<RecordingWriter>(rec), x::errors::NIL};
             },
-            nullptr
+            nullptr,
+            this->task,
+            common::OutputClaims()
         );
         auto reads = std::make_shared<std::vector<x::telem::Frame>>();
         reads->emplace_back(cmd.key, std::move(command));

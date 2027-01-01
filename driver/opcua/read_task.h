@@ -27,6 +27,7 @@
 #include "open62541/common.h"
 #include "open62541/types.h"
 
+#include "client/cpp/channel/channel.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/opcua/json.gen.h"
 #include "client/cpp/synnax.h"
@@ -36,9 +37,11 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/loop/loop.h"
 #include "x/cpp/strings/strings.h"
+#include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/common/claims.h"
 #include "driver/common/input.h"
 #include "driver/common/last_stored.h"
 #include "driver/common/read_task.h"
@@ -144,6 +147,11 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         return this->time_name;
     }
 
+    /// @returns what a problem of node i is about, such as "Channel valve".
+    [[nodiscard]] std::string subject(const std::size_t i) const {
+        return (i < this->channels.size() ? "Channel " : "Node ") + this->node_name(i);
+    }
+
     /// @returns whether the time of each read times channel i. A virtual channel has no
     /// stored time.
     [[nodiscard]] bool timed(const std::size_t i) const {
@@ -173,18 +181,28 @@ private:
         nan_fill_enabled(parser.field<bool>("nan_fill_enabled", false)),
         // Array sampling never uses samples_per_chan and its stream rate may be zero.
         samples_per_chan(this->array() ? 0 : this->chan_samples_per_read()) {
-        std::set<synnax::channel::Key> claimed;
+        common::ChannelClaims claims;
         parser.iter("channels", [&](x::json::Parser &cp) {
             const auto parsed = ::synnax::opcua::ReadChannel::parse(cp);
             if (parsed.disabled) return;
-            if (parsed.channel != 0 && !claimed.insert(parsed.channel).second) {
-                cp.field_err("channel", "another channel in the task reads into it");
+            auto name = types::display_name(parsed);
+            if (!parsed.field.empty()) name += " field " + parsed.field;
+            if (parsed.channel != 0 &&
+                !claims.claim(client->channels, cp, "channel", parsed.channel, name))
                 return;
-            }
             if (this->array() && !parsed.field.empty())
                 cp.field_err("field", "array sampling cannot read structure fields");
             channels.push_back(std::make_unique<InputChan>(parsed, cp));
-            this->inputs.push_back({.scale = parsed.scale, .raw = parsed.raw});
+            auto entry = cp.get_json();
+            entry.erase("node_name");
+            this->inputs.push_back({
+                .scale = parsed.scale,
+                .raw = parsed.raw,
+                .settings = common::reading_settings(
+                    std::move(entry),
+                    this->device_key
+                ),
+            });
         });
         if (const auto t = parser.field<std::optional<::synnax::opcua::TimeNode>>(
                 "time"
@@ -271,6 +289,10 @@ class Quality {
     x::telem::TimeSpan stall_delay;
 
 public:
+    /// @brief names the integer channels of float values, which warning leaves to the
+    /// task.
+    std::set<std::string> truncated;
+
     explicit Quality(const x::telem::TimeSpan stall_delay): stall_delay(stall_delay) {}
 
     /// @brief records a bad value, or a value that failed to convert.
@@ -501,17 +523,28 @@ protected:
     /// the server lacks it.
     [[nodiscard]] std::string
     bad_status(const std::size_t i, const UA_StatusCode status) const {
-        const auto &name = this->cfg.node_name(i);
+        const auto subject = this->cfg.subject(i);
         if (!this->positions[i].has_value())
-            return name + ": the server has no namespace " +
+            return subject + ": the server has no namespace " +
                    this->cfg.node(i).id.namespace_uri() + ".";
-        return errors::channel_status(name, status);
+        return errors::value_status(subject, status);
     }
 
     x::errors::Error connect() {
         auto [conn, err] = this->connector.connect();
         if (err) return err;
         return this->use(std::move(conn));
+    }
+
+    /// @returns whether the channel of node i drops the fraction of value.
+    [[nodiscard]] bool truncates(const std::size_t i, const UA_Variant &value) const {
+        // The time node comes after the channels.
+        if (i >= this->cfg.inputs.size()) return false;
+        const auto from = telem::to_data_type(
+            this->cfg.node(i).field.empty() ? value.type : &this->fields[i].first.type()
+        );
+        return from.has_value() &&
+               x::telem::truncates(from.value(), this->cfg.inputs[i].read_type());
     }
 
     /// @returns the value of node i that convert gives from result, or nothing when
@@ -523,17 +556,20 @@ protected:
         Quality &q,
         const Convert &convert
     ) const {
-        const auto &name = this->cfg.node_name(i);
         if (UA_StatusCode_isBad(result.status)) {
             q.add_bad(this->bad_status(i, result.status));
             return std::nullopt;
         }
         if (UA_StatusCode_isUncertain(result.status))
-            q.add_uncertain(errors::channel_status(name, result.status));
+            q.add_uncertain(errors::value_status(this->cfg.subject(i), result.status));
         auto [v, err] = convert(result.value);
-        if (!err) return std::move(v);
-        q.add_bad(name + ": " + err.data() + ".");
-        return std::nullopt;
+        if (err) {
+            q.add_bad(this->cfg.subject(i) + ": " + err.data() + ".");
+            return std::nullopt;
+        }
+        if (this->truncates(i, result.value))
+            q.truncated.insert(common::typed_name(this->cfg.inputs[i].ch));
+        return std::move(v);
     }
 
     /// @returns the NaN that replaces a bad reading of channel i, or nothing when NaN
@@ -812,6 +848,7 @@ public:
             );
         this->prev_end = end;
         res.warning = quality.warning();
+        res.truncated = std::move(quality.truncated);
         return res;
     }
 };
@@ -930,6 +967,7 @@ public:
                 );
         if (!this->stamps.empty()) fr.emplace_time(0, x::telem::Series(this->stamps));
         res.warning = quality.warning();
+        res.truncated = std::move(quality.truncated);
         return res;
     }
 

@@ -54,7 +54,7 @@ describe("Sift.Range.UploadRegionMenuItem", () => {
     );
     fireEvent.click(await screen.findByText("Upload region to Sift"));
     expect(await screen.findByText("Upload Hotfire plot to Sift")).toBeTruthy();
-    const start = tr.start.toString("dateTime", "local");
+    const start = tr.start.toString("dateTime", "local", TimeStamp.now());
     expect(screen.getByText(start, { exact: false })).toBeTruthy();
   });
 });

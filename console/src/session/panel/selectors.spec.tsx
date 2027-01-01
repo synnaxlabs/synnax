@@ -656,6 +656,29 @@ describe("panel selectors", () => {
     });
   });
 
+  describe("useSelectIsSurfaceVisible", () => {
+    it("should follow the visibility of the tab around it", async () => {
+      const { Wrapper, store } = await setup({ tabScope: TAB });
+      const { result } = renderHook(() => Panel.useSelectIsSurfaceVisible(), {
+        wrapper: Wrapper,
+      });
+      expect(result.current).toBe(false);
+      act(() => {
+        selectTab(store, PANEL, TAB);
+        store.dispatch(Panel.select({ key: PANEL }));
+      });
+      expect(result.current).toBe(true);
+    });
+
+    it("should be true in no tab", async () => {
+      const { Wrapper } = await setup();
+      const { result } = renderHook(() => Panel.useSelectIsSurfaceVisible(), {
+        wrapper: Wrapper,
+      });
+      expect(result.current).toBe(true);
+    });
+  });
+
   describe("useStartOverlaying", () => {
     // Overlaying renders the panel's focused tab, so the hook must route the focus
     // through the same selection path any other tab click takes: the tab's leaf

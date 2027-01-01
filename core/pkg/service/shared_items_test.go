@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/defaults"
@@ -41,6 +42,7 @@ var _ = Describe("Shared items of a project", func() {
 		valve           symbol.Symbol
 		modes           enumeration.Enumeration
 		pressure        scale.Scale
+		banner          text.Style
 		flowMeter       icd.ICD
 	)
 	write := func(ctx SpecContext, f func(gorp.Tx) error) {
@@ -106,6 +108,12 @@ var _ = Describe("Shared items of a project", func() {
 			Curve:   curve.Curve{Variant: curve.LinearCurve{Slope: 125}},
 			Project: &stand.Key,
 		}}
+		styles := []text.Style{{
+			Name:    "Banner",
+			Size:    33,
+			Weight:  600,
+			Project: &stand.Key,
+		}}
 		flowMeter = icd.ICD{Name: "Flow meter", Project: &stand.Key}
 		write(ctx, func(tx gorp.Tx) error {
 			if err := l.Color.NewWriter(tx).Create(ctx, &coolant); err != nil {
@@ -121,10 +129,14 @@ var _ = Describe("Shared items of a project", func() {
 			if err := l.Scale.NewWriter(tx).CreateMany(ctx, scales); err != nil {
 				return err
 			}
+			if err := l.Text.NewWriter(tx).CreateMany(ctx, styles); err != nil {
+				return err
+			}
 			return l.ICD.NewWriter(tx).Create(ctx, &flowMeter)
 		})
 		modes = created[0]
 		pressure = scales[0]
+		banner = styles[0]
 	})
 
 	It("Should move the colors and symbols of a group that moves to a project", func(
@@ -186,5 +198,7 @@ var _ = Describe("Shared items of a project", func() {
 			Where(icd.MatchKeys(flowMeter.Key)).Exists(ctx, db)).To(BeFalse())
 		Expect(l.Scale.NewRetrieve().
 			Where(scale.MatchKeys(pressure.Key)).Exists(ctx, db)).To(BeFalse())
+		Expect(l.Text.NewRetrieve().
+			Where(text.MatchKeys(banner.Key)).Exists(ctx, db)).To(BeFalse())
 	})
 })

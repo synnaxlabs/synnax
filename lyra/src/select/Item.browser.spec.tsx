@@ -364,7 +364,7 @@ describe("Select render isolation", () => {
     const changed = ["key-1", ...Array.from({ length: 10 }, (_, i) => `key-1${i}`)];
     changed.push("key-2", ...Array.from({ length: 10 }, (_, i) => `key-2${i}`));
     expect([...counts.keys()].sort()).toEqual(changed.sort());
-    counts.forEach((count) => expect(count).toBe(1));
+    for (const count of counts.values()) expect(count).toBe(1);
   });
 
   describe("checkable", () => {
@@ -559,9 +559,9 @@ describe("Select.CreateItem", () => {
     });
   };
 
-  it("should read New and the noun with an empty search", () => {
+  it("should read Create and the noun with an empty search", () => {
     const c = renderCreatable({ onCreate: vi.fn() });
-    expect(c.getByRole("option", { name: "New fruit" })).toBeTruthy();
+    expect(c.getByRole("option", { name: "Create fruit" })).toBeTruthy();
   });
 
   it("should name the trimmed search text while the user types", () => {
@@ -609,7 +609,7 @@ describe("Select.CreateItem", () => {
     const onCreate = vi.fn();
     const onVisibleChange = vi.fn();
     const c = renderCreatable({ onCreate, onVisibleChange });
-    fireEvent.click(c.getByRole("option", { name: "New fruit" }));
+    fireEvent.click(c.getByRole("option", { name: "Create fruit" }));
     expect(onCreate).toHaveBeenCalledWith("");
     expect(onVisibleChange).toHaveBeenCalledWith(false);
   });

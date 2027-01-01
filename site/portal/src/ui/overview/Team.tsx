@@ -28,7 +28,7 @@ import { Row, Table } from "@/ui/Table";
 /** RECENT is how many licenses the overview shows before linking to Licenses. */
 const RECENT = 3;
 
-const COLUMNS = "minmax(0, 2fr) 14rem 10rem";
+const COLUMNS = "minmax(0, 2fr) 14rem 10rem 3rem";
 
 export interface TeamProps {
   organization: schema.Organization;
@@ -91,7 +91,7 @@ export const Team = ({
             description="Synnax Labs issues licenses. Contact us to ask for one."
           />
         ) : (
-          <Table columns={COLUMNS} head={["Label", "Status", "Machines"]}>
+          <Table columns={COLUMNS} head={["Label", "Status", "Machines", ""]}>
             {licenses.slice(0, RECENT).map(({ license: lic, seats: held }) => (
               <Row key={lic.key} columns={COLUMNS} href={`/licenses/${lic.key}`}>
                 <Text.Text level="p" weight={500} overflow="fade">

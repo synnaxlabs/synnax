@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -33,7 +34,7 @@ var _ = Describe("Context", func() {
 			Expect(ctx.Context).To(Equal(specCtx))
 			Expect(ctx.Scope).ToNot(BeNil())
 			Expect(ctx.Diagnostics).To(HaveValue(BeEmpty()))
-			Expect(*ctx.Diagnostics).To(BeEmpty())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(ctx.Constraints).ToNot(BeNil())
 			Expect(ctx.TypeMap).ToNot(BeNil())
 			Expect(ctx.TypeMap).To(BeEmpty())
@@ -55,7 +56,7 @@ var _ = Describe("Context", func() {
 			}))
 			Expect(MustSucceed(ctx.ResolveName(parser.Name{Head: "x"}))).
 				To(BeIdenticalTo(x))
-			Expect(*ctx.Diagnostics).To(BeEmpty())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		})
 
 		It("Should warn when the symbol is deprecated", func(specCtx SpecContext) {
@@ -83,7 +84,39 @@ var _ = Describe("Context", func() {
 			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
 			Expect(ctx.ResolveName(parser.Name{Head: "missing"})).Error().
 				To(MatchError(ContainSubstring("undefined symbol: missing")))
-			Expect(*ctx.Diagnostics).To(BeEmpty())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+		})
+	})
+
+	Describe("RejectStruct", func() {
+		It("Should reject a struct and a variable that holds one", func(
+			specCtx SpecContext,
+		) {
+			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
+			decl := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
+				Name: "tank", Kind: symbol.KindStruct,
+			}))
+			variable := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
+				Name: "tank_a", Kind: symbol.KindVariable, Struct: decl,
+			}))
+			Expect(ctx.RejectStruct(decl, "tank")).To(BeTrue())
+			Expect(ctx.RejectStruct(variable, "tank_a")).To(BeTrue())
+			Expect(*ctx.Diagnostics).To(HaveLen(2))
+			Expect((*ctx.Diagnostics)[0].Message).To(Equal(
+				"invalid struct: 'tank' is a struct, and a struct is not a value",
+			))
+			Expect((*ctx.Diagnostics)[1].Message).To(Equal(
+				"invalid struct: 'tank_a' holds a struct, use one of its fields",
+			))
+		})
+
+		It("Should accept a variable that holds no struct", func(specCtx SpecContext) {
+			ctx := analyzerContext.NewRoot(specCtx, testutil.NewMockAST(1), nil)
+			x := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
+				Name: "x", Kind: symbol.KindVariable, Type: types.I64(),
+			}))
+			Expect(ctx.RejectStruct(x, "x")).To(BeFalse())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		})
 	})
 
@@ -111,7 +144,7 @@ var _ = Describe("Context", func() {
 				Name: "y", Kind: symbol.KindVariable, Type: types.I64(),
 			}))
 			Expect(ctx.RejectTopLevel(y, "y")).To(BeFalse())
-			Expect(*ctx.Diagnostics).To(BeEmpty())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		})
 
 		It("Should accept a top-level symbol that is not a variable", func(
@@ -122,7 +155,7 @@ var _ = Describe("Context", func() {
 				Name: "f", Kind: symbol.KindFunction,
 			}))
 			Expect(ctx.RejectTopLevel(f, "f")).To(BeFalse())
-			Expect(*ctx.Diagnostics).To(BeEmpty())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		})
 	})
 

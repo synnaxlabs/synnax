@@ -25,6 +25,32 @@ cc_library(
 )
 
 cc_library(
+    name = "holders",
+    srcs = ["holders.cpp"],
+    hdrs = ["holders.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp/task",
+        "//driver/errors",
+        "//x/cpp/errors",
+    ],
+)
+
+cc_test(
+    name = "holders_test",
+    size = "small",
+    srcs = ["holders_test.cpp"],
+    deps = [
+        ":holders",
+        "//client/cpp/task",
+        "//driver/errors",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "input",
     hdrs = ["input.h"],
     visibility = ["//visibility:public"],
@@ -34,6 +60,8 @@ cc_library(
         "//driver/errors",
         "//x/cpp/curve",
         "//x/cpp/errors",
+        "//x/cpp/json",
+        "//x/cpp/strings",
         "//x/cpp/telem",
     ],
 )
@@ -55,8 +83,10 @@ cc_library(
 
 cc_library(
     name = "common",
+    srcs = ["tare.cpp"],
     hdrs = [
         "block.h",
+        "claims.h",
         "command_log.h",
         "common.h",
         "data_types.h",
@@ -69,11 +99,13 @@ cc_library(
         "status.h",
         "sync.h",
         "tare.h",
+        "units.h",
         "write_task.h",
     ],
     visibility = ["//visibility:public"],
     deps = [
         ":input",
+        "//client/cpp:synnax",
         "//client/cpp/channel",
         "//client/cpp/errors",
         "//client/cpp/framer",
@@ -100,6 +132,7 @@ cc_library(
         "//x/cpp/thread",
         "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/time",
+        "@openssl//:crypto",
     ],
 )
 
@@ -109,6 +142,20 @@ cc_binary(
     deps = [
         "//driver/common",
         "//x/cpp/curve",
+        "//x/cpp/telem",
+        "@google_benchmark//:benchmark_main",
+    ],
+)
+
+cc_binary(
+    name = "read_task_bench",
+    srcs = ["read_task_bench.cpp"],
+    deps = [
+        ":input",
+        "//client/cpp/task",
+        "//driver/common",
+        "//driver/task",
+        "//x/cpp/breaker",
         "//x/cpp/telem",
         "@google_benchmark//:benchmark_main",
     ],
@@ -128,6 +175,7 @@ cc_test(
     name = "common_test",
     srcs = [
         "block_test.cpp",
+        "claims_test.cpp",
         "command_log_test.cpp",
         "common_test.cpp",
         "data_types_test.cpp",
@@ -141,6 +189,7 @@ cc_test(
         "status_test.cpp",
         "sync_test.cpp",
         "tare_test.cpp",
+        "units_test.cpp",
         "write_task_check_test.cpp",
         "write_task_test.cpp",
     ],
@@ -150,12 +199,15 @@ cc_test(
         ":testutil",
         "//client/cpp/scale",
         "//client/cpp/scale/testutil",
+        "//client/cpp/task/testutil",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:channel_grpc",
         "//driver/bypass",
         "//driver/bypass/pipeline",
         "//driver/common",
         "//driver/errors",
         "//driver/outbox/testutil",
+        "//driver/pipeline",
         "//driver/pipeline/testutil",
         "//freighter/cpp:freighter",
         "//x/cpp/curve",
@@ -166,6 +218,7 @@ cc_test(
         "@abseil-cpp//absl/log:log_entry",
         "@abseil-cpp//absl/log:log_sink",
         "@abseil-cpp//absl/log:log_sink_registry",
+        "@abseil-cpp//absl/synchronization",
         "@abseil-cpp//absl/time",
         "@googletest//:gtest_main",
     ],
@@ -177,10 +230,14 @@ cc_library(
     hdrs = ["testutil.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":common",
+        ":input",
+        "//x/cpp/json",
         "@abseil-cpp//absl/base:log_severity",
         "@abseil-cpp//absl/log:log_entry",
         "@abseil-cpp//absl/log:log_sink",
         "@abseil-cpp//absl/log:log_sink_registry",
+        "@googletest//:gtest",
     ],
 )
 

@@ -23,9 +23,12 @@ import (
 
 var _ = Describe("GCConfig", func() {
 	valid := rewrite.GCConfig{
-		TryInterval: time.Second,
-		Threshold:   0.2,
-		Rate:        telem.Megabyte,
+		TryInterval:      time.Second,
+		Threshold:        0.2,
+		Rate:             telem.Megabyte,
+		MaxRate:          telem.Megabyte,
+		Waiting:          telem.Megabyte,
+		EncodingDisabled: new(false),
 	}
 	DescribeTable("Validate", func(change func(*rewrite.GCConfig), field string) {
 		cfg := valid
@@ -43,21 +46,31 @@ var _ = Describe("GCConfig", func() {
 			func(c *rewrite.GCConfig) { c.Rate = 0 }, "gc_rate"),
 		Entry("should refuse a negative rate",
 			func(c *rewrite.GCConfig) { c.Rate = -1 }, "gc_rate"),
+		Entry("should refuse a zero top rate",
+			func(c *rewrite.GCConfig) { c.MaxRate = 0 }, "gc_max_rate"),
+		Entry("should refuse a negative top rate",
+			func(c *rewrite.GCConfig) { c.MaxRate = -1 }, "gc_max_rate"),
+		Entry("should refuse zero memory for the segments that wait",
+			func(c *rewrite.GCConfig) { c.Waiting = 0 }, "gc_waiting"),
+		Entry("should refuse encoding that is not on or off",
+			func(c *rewrite.GCConfig) { c.EncodingDisabled = nil },
+			"gc_encoding_disabled"),
 	)
 
 	It("Should accept a config with each field positive", func() {
 		Expect(valid.Validate()).To(Succeed())
 	})
 
-	It("Should refuse to open a DB with a negative rate", func(ctx SpecContext) {
-		Expect(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(xfs.NewMem()),
-			cesium.WithGCConfig(rewrite.GCConfig{Rate: -1}),
-		)).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("gc_rate")),
-		))
-	})
+	DescribeTable("Should refuse to open a DB with a negative rate",
+		func(ctx SpecContext, opt cesium.Option, field string) {
+			Expect(cesium.Open(ctx, "", cesium.WithFS(xfs.NewMem()), opt)).
+				Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(field)),
+			))
+		},
+		Entry("normal",
+			cesium.WithGCConfig(rewrite.GCConfig{Rate: -1}), "gc_rate"),
+		Entry("top", cesium.WithMaxRewriteRate(-1), "gc_max_rate"),
+	)
 })

@@ -7,34 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DisconnectedError } from "@synnaxlabs/client";
+import { DisconnectedError } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { strings } from "@synnaxlabs/x";
 
 import { Synnax } from "@/synnax";
+import { useSingleDispatch } from "@/table/dispatch";
 import { type Extent, planOf, sourcesOf } from "@/table/fill/plan";
-import { useRead, useSingleDispatch } from "@/table/queries";
-
-// More names than this do not fit in a toast.
-const MAX_LISTED = 4;
-
-/** @returns the channels with each of the names. */
-export const byName = (
-  names: string[],
-  channels: channel.Payload[],
-): Map<string, channel.Payload[]> => {
-  const groups = Map.groupBy(channels, ({ name }) => name);
-  return new Map(names.map((name) => [name, groups.get(name) ?? []]));
-};
-
-const describeMissing = (missing: string[][]): string => {
-  const listed = missing
-    .slice(0, MAX_LISTED)
-    .map((names) => names.map((name) => `\`${name}\``).join(" or "));
-  const rest = missing.length - listed.length;
-  if (rest > 0) listed.push(`${rest} more`);
-  return `There is no single match for ${strings.naturalLanguageJoin(listed)}. Set the channels of these cells by hand.`;
-};
+import { describeMissing, findByName } from "@/table/names";
+import { useRead } from "@/table/queries";
 
 export interface FillOptions extends Extent {
   /** The cells to repeat. */
@@ -66,11 +47,7 @@ export const useFill = (): ((options: FillOptions) => Promise<string[] | null>) 
       const held = await client.channels.retrieve(sourcesOf(current, selected));
       const base = { ...options, sources: new Map(held.map((ch) => [ch.key, ch])) };
       const { names = [] } = planOf(current, { ...base, named: new Map() }) ?? {};
-      const found =
-        names.length === 0
-          ? []
-          : await client.channels.retrieve({ where: { name: { in: names } } });
-      const plan = planOf(current, { ...base, named: byName(names, found) });
+      const plan = planOf(current, { ...base, named: await findByName(client, names) });
       if (plan == null || plan.cells.length === 0 || !isCurrent()) return;
       const { actions, cells, missing } = plan;
       dispatch(actions);

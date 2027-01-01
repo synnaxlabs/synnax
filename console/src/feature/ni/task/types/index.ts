@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, rack, type task } from "@synnaxlabs/client";
+import { ni, rack, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { closedBounds } from "@synnaxlabs/x";
 import * as z from "zod";
@@ -279,6 +279,12 @@ const deployReadRateShape = {
 
 const deployStateRateZ = z.number().positive().max(50000);
 
+const aiName = (c: ni.AIChannel): string =>
+  "port" in c ? `ai${c.port}` : "temperature sensor";
+
+const lineName = ({ port, line }: { port: number; line: number }): string =>
+  `port${port}/line${line}`;
+
 export const analogReadConfigZ = ni.analogReadConfigZ;
 
 export const deployAnalogReadConfigZ = ni.analogReadConfigZ
@@ -286,11 +292,11 @@ export const deployAnalogReadConfigZ = ni.analogReadConfigZ
     ...deployReadRateShape,
     channels: z
       .array(ni.aiChannelZ)
-      .check(Task.validateReadChannels)
+      .check(Task.validateReadChannels(aiName))
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
   })
-  .check(Task.validateStreamRate);
+  .check(task.validateReadConfigStreamRate);
 
 export const ANALOG_READ_TYPE = `${PREFIX}_analog_read`;
 
@@ -309,11 +315,11 @@ export const deployCounterReadConfigZ = ni.counterReadConfigZ
     ...deployReadRateShape,
     channels: z
       .array(ni.ciChannelZ)
-      .check(Task.validateReadChannels)
+      .check(Task.validateReadChannels(({ port }) => `ctr${port}`))
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
   })
-  .check(Task.validateStreamRate);
+  .check(task.validateReadConfigStreamRate);
 
 export const COUNTER_READ_TYPE = `${PREFIX}_counter_read`;
 
@@ -341,7 +347,7 @@ export const deployAnalogWriteConfigZ = analogWriteConfigZ.extend({
   stateRate: deployStateRateZ,
   channels: z
     .array(aoChannelZ)
-    .check(Task.validateWriteChannels)
+    .check(Task.validateWriteChannels(({ port }) => `ao${port}`))
     .check(Task.validateEnabledChannel)
     .check(Task.validateChannelDevices),
 });
@@ -363,11 +369,11 @@ export const deployDigitalReadConfigZ = ni.digitalReadConfigZ
     ...deployReadRateShape,
     channels: z
       .array(ni.diChannelZ)
-      .check(Task.validateReadChannels)
+      .check(Task.validateReadChannels(lineName))
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
   })
-  .check(Task.validateStreamRate);
+  .check(task.validateReadConfigStreamRate);
 
 export const DIGITAL_READ_TYPE = `${PREFIX}_digital_read`;
 
@@ -385,7 +391,7 @@ export const deployDigitalWriteConfigZ = ni.digitalWriteConfigZ.extend({
   stateRate: deployStateRateZ,
   channels: z
     .array(ni.doChannelZ)
-    .check(Task.validateWriteChannels)
+    .check(Task.validateWriteChannels(lineName))
     .check(Task.validateEnabledChannel)
     .check(Task.validateChannelDevices),
 });

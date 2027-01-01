@@ -16,6 +16,7 @@ cc_library(
     hdrs = [
         "bypass.h",
         "outage.h",
+        "units.h",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -24,6 +25,7 @@ cc_library(
         "//x/cpp/errors",
         "//x/cpp/log",
         "//x/cpp/telem",
+        "//x/cpp/unit",
     ],
 )
 
@@ -42,11 +44,13 @@ cc_test(
     srcs = [
         "bypass_test.cpp",
         "outage_test.cpp",
+        "units_test.cpp",
     ],
     deps = [
         "//driver/bypass",
         "//x/cpp/telem",
         "//x/cpp/testutil",
+        "//x/cpp/unit",
         "@googletest//:gtest_main",
     ],
 )

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,6 +27,8 @@ const (
 	braceContextFuncBody
 	braceContextStageBody
 	braceContextSequenceBody
+	braceContextStructDecl
+	braceContextStructValue
 )
 
 type parenContext int
@@ -76,6 +78,12 @@ type printer struct {
 	allComments            []antlr.Token
 	pendingTrailingComment string
 	pendingBreak           bool
+	// structValues holds the start of the brace that opens each struct value.
+	structValues set.Set[int]
+	// inlineStructValues holds, for each open struct value, if it is on one line.
+	inlineStructValues []bool
+	// inlineStructDecl holds if the open struct declaration is on one line.
+	inlineStructDecl bool
 }
 
 const maxCachedIndentLevel = 16
@@ -90,7 +98,85 @@ func newPrinter() *printer {
 		indentCache:          cache,
 		multilineParens:      make(set.Set[int]),
 		importCollapseDepths: make(set.Set[int]),
+		structValues:         make(set.Set[int]),
 	}
+}
+
+// markStructValues records the brace that opens each struct value in tokens.
+func (p *printer) markStructValues(tokens []antlr.Token) {
+	marked := slices.Clone(tokens)
+	parser.MarkStructBraces(marked)
+	for _, tok := range marked {
+		if tok.GetTokenType() == parser.ArcParserSTRUCT_LBRACE {
+			p.structValues.Add(tok.GetStart())
+		}
+	}
+}
+
+// inStructValue reports whether the innermost open delimiter is of a struct value.
+func (p *printer) inStructValue() bool {
+	return p.innermostBrace() == braceContextStructValue
+}
+
+// inInlineStructValue reports whether the innermost struct value is on one line.
+func (p *printer) inInlineStructValue() bool {
+	return p.inStructValue() && p.inlineStructValues[len(p.inlineStructValues)-1]
+}
+
+// innermostBrace returns the context of the brace that is the innermost delimiter.
+func (p *printer) innermostBrace() braceContext {
+	if len(p.delimiterStack) == 0 || len(p.braceContextStack) == 0 ||
+		p.delimiterStack[len(p.delimiterStack)-1] != parser.ArcLexerLBRACE {
+		return braceContextBlock
+	}
+	return p.braceContextStack[len(p.braceContextStack)-1]
+}
+
+// structValueFits reports whether the struct value that opens at idx stays on one line.
+func (p *printer) structValueFits(idx int, tokens []antlr.Token) bool {
+	end := p.blockEndIdx(idx, tokens)
+	if end == -1 || tokens[end].GetLine() != tokens[idx].GetLine() ||
+		p.hasCommentsInBlock(idx, tokens) {
+		return false
+	}
+	length := p.linePos
+	for _, tok := range tokens[idx : end+1] {
+		switch tok.GetTokenType() {
+		case parser.ArcLexerCOMMA:
+			length += 2
+		case parser.ArcLexerASSIGN:
+			length += 3
+		default:
+			length += len(tok.GetText())
+		}
+	}
+	return length <= maxLineLength
+}
+
+// structDeclFits reports whether the declaration that opens at idx stays on one line.
+func (p *printer) structDeclFits(idx int, tokens []antlr.Token) bool {
+	end := p.blockEndIdx(idx, tokens)
+	if end == -1 || tokens[end].GetLine() != tokens[idx].GetLine() ||
+		p.hasCommentsInBlock(idx, tokens) {
+		return false
+	}
+	length := p.linePos + len(" {}")
+	for i := idx + 1; i < end; i++ {
+		isComma := tokens[i].GetTokenType() == parser.ArcLexerCOMMA
+		if isComma && i == end-1 {
+			continue
+		}
+		if !isComma && i > idx+1 {
+			length++
+		}
+		length += len(tokens[i].GetText())
+	}
+	return length <= maxLineLength
+}
+
+// inStructDecl reports whether the innermost open delimiter is of a struct declaration.
+func (p *printer) inStructDecl() bool {
+	return p.innermostBrace() == braceContextStructDecl
 }
 
 func (p *printer) print(tokens []antlr.Token) string {
@@ -201,6 +287,13 @@ func (p *printer) shouldAddTrailingComma(
 		!p.inlineTriggerList {
 		return true
 	}
+	if nextType == parser.ArcLexerRBRACE && p.inStructValue() &&
+		!p.inInlineStructValue() {
+		return true
+	}
+	if nextType == parser.ArcLexerRBRACE && p.inStructDecl() && !p.inlineStructDecl {
+		return true
+	}
 
 	if nextType == parser.ArcLexerRPAREN {
 		depth := len(p.parenContextStack)
@@ -270,42 +363,8 @@ func (p *printer) emitToken(
 	ca *commentAttacher,
 ) {
 	tokType := tok.GetTokenType()
-	tokLine := tok.GetLine()
-
 	leadingComments := ca.getLeadingComments(tok)
-	hasLeadingComments := len(leadingComments) > 0
-
-	if hasLeadingComments && !p.atLineStart && p.inAuthorityParenContext() {
-		// Reordered entries break the source line order, so a comment above an
-		// entry always starts a new line.
-		p.writeNewline()
-	} else if p.prevLine > 0 && tokLine > p.prevLine && !p.atLineStart {
-		switch {
-		case p.inAuthorityParenContext():
-			// Skip general newline handling inside authority blocks;
-			// entry formatting handles newlines independently.
-		case p.inCollapsedImportParen():
-			// A collapsed single-item import renders on one logical line
-			// regardless of how the user wrote it; suppress source-line
-			// preservation for the inner item and the matching RPAREN.
-		case (p.inlineTriggerList && p.inTriggerListContext()) ||
-			p.inInlineParenList():
-			// Skip - inline contexts don't break on original line positions.
-		case tokType == parser.ArcLexerLPAREN && !hasLeadingComments &&
-			p.isInputListParen(idx, tokens):
-			// The parameters of a declaration stay on the line of its name.
-		case tokType != parser.ArcLexerRBRACE || hasLeadingComments:
-			p.writeNewline()
-			if !hasLeadingComments && tokType != parser.ArcLexerRPAREN {
-				lineDiff := tokLine - p.prevLine
-				blankLines := min(lineDiff-1, maxBlankLines)
-				for range blankLines {
-					p.writeNewline()
-				}
-			}
-		}
-	}
-
+	p.emitSourceLineBreaks(tok, idx, tokens, len(leadingComments) > 0)
 	p.emitLeadingCommentsPreFetched(leadingComments)
 
 	switch tokType {
@@ -326,12 +385,66 @@ func (p *printer) emitToken(
 	case parser.ArcLexerCOLON:
 		p.handleColon()
 	default:
-		p.handleDefault(tok, idx, tokens)
+		p.handleDefault(tok)
+	}
+	if p.needsNewlineAfter(tokType, idx, tokens) {
+		p.pendingBreak = true
 	}
 
 	p.lastWasUnaryMinus = p.isUnaryMinus(tokType)
 	p.lastTokenType = tokType
 	p.prevLine = lastLine(tok)
+}
+
+// emitSourceLineBreaks emits the line breaks and blank lines that the source has before
+// tok, where the layout keeps them.
+func (p *printer) emitSourceLineBreaks(
+	tok antlr.Token,
+	idx int,
+	tokens []antlr.Token,
+	hasLeadingComments bool,
+) {
+	tokType := tok.GetTokenType()
+	tokLine := tok.GetLine()
+	if hasLeadingComments && !p.atLineStart && p.inAuthorityParenContext() {
+		// Reordered entries break the source line order, so a comment above an
+		// entry always starts a new line.
+		p.writeNewline()
+	} else if p.prevLine > 0 && tokLine > p.prevLine && !p.atLineStart {
+		switch {
+		case p.inAuthorityParenContext():
+			// Skip general newline handling inside authority blocks;
+			// entry formatting handles newlines independently.
+		case p.inCollapsedImportParen():
+			// A collapsed single-item import renders on one logical line
+			// regardless of how the user wrote it; suppress source-line
+			// preservation for the inner item and the matching RPAREN.
+		case (p.inlineTriggerList && p.inTriggerListContext()) ||
+			(p.inInlineParenList() && !p.inStructValue()):
+			// Skip - inline contexts don't break on original line positions.
+		case tokType == parser.ArcLexerLPAREN && !hasLeadingComments &&
+			p.isInputListParen(idx, tokens):
+			// The parameters of a declaration stay on the line of its name.
+		case tokType != parser.ArcLexerRBRACE || hasLeadingComments:
+			p.writeNewline()
+			if !hasLeadingComments && tokType != parser.ArcLexerRPAREN {
+				lineDiff := tokLine - p.prevLine
+				blankLines := min(lineDiff-1, maxBlankLines)
+				for range blankLines {
+					p.writeNewline()
+				}
+			}
+		}
+	}
+
+	// A blank line between two fields of a struct stays.
+	if p.atLineStart && p.lastTokenType == parser.ArcLexerCOMMA &&
+		!hasLeadingComments &&
+		(p.inStructDecl() || p.inStructValue()) {
+		for range min(tokLine-p.prevLine-1, maxBlankLines) {
+			p.writeNewline()
+		}
+	}
 }
 
 // lastLine returns the line tok ends on.
@@ -340,6 +453,13 @@ func lastLine(tok antlr.Token) int {
 }
 
 func (p *printer) detectBraceContext(idx int, tokens []antlr.Token) braceContext {
+	if p.structValues.Contains(tokens[idx].GetStart()) {
+		return braceContextStructValue
+	}
+	if idx >= 2 && tokens[idx-1].GetTokenType() == parser.ArcLexerIDENTIFIER &&
+		tokens[idx-2].GetTokenType() == parser.ArcLexerSTRUCT {
+		return braceContextStructDecl
+	}
 	switch p.headerKeyword(idx, tokens) {
 	case parser.ArcLexerSTAGE:
 		return braceContextStageBody
@@ -605,6 +725,19 @@ func (p *printer) handleOpenBrace(idx int, tokens []antlr.Token) {
 		p.inFuncHeader = false
 	}
 
+	if ctx == braceContextStructValue {
+		p.openStructValue(idx, tokens)
+		return
+	}
+
+	if ctx == braceContextStructDecl && p.structDeclFits(idx, tokens) {
+		p.inlineStructDecl = true
+		p.writeSpace()
+		p.emitChar("{")
+		p.needsSpace = false
+		return
+	}
+
 	if ctx == braceContextTriggerList {
 		p.writeSpace()
 		if p.shouldInlineTriggerList(idx, tokens) {
@@ -638,6 +771,22 @@ func (p *printer) handleOpenBrace(idx int, tokens []antlr.Token) {
 	p.indentLevel++
 }
 
+// openStructValue emits the `{` at idx, which starts the fields of a struct value.
+func (p *printer) openStructValue(idx int, tokens []antlr.Token) {
+	inline := p.structValueFits(idx, tokens)
+	p.inlineStructValues = append(p.inlineStructValues, inline)
+	// A gap before `{` is an error that only the user can resolve, so it is kept.
+	if p.prevToken != nil && !p.tokensAdjacent(p.prevToken, tokens[idx]) {
+		p.writeSpace()
+	}
+	p.emitChar("{")
+	p.needsSpace = false
+	if !inline {
+		p.pendingBreak = true
+		p.indentLevel++
+	}
+}
+
 func (p *printer) handleCloseBrace(idx int, tokens []antlr.Token) {
 	p.popDelimiter()
 	ctx := p.popBraceContext()
@@ -646,6 +795,17 @@ func (p *printer) handleCloseBrace(idx int, tokens []antlr.Token) {
 	if ctx == braceContextTriggerList && p.inlineTriggerList {
 		p.emitChar("}")
 		p.inlineTriggerList = false
+		return
+	}
+
+	if ctx == braceContextStructDecl && p.inlineStructDecl {
+		p.inlineStructDecl = false
+		p.emitChar("}")
+		return
+	}
+
+	if ctx == braceContextStructValue {
+		p.closeStructValue()
 		return
 	}
 
@@ -680,6 +840,23 @@ func (p *printer) handleCloseBrace(idx int, tokens []antlr.Token) {
 		}
 		p.writeIndent()
 	}
+	p.emitChar("}")
+}
+
+// closeStructValue emits the `}` that ends the fields of a struct value.
+func (p *printer) closeStructValue() {
+	inline := p.inlineStructValues[len(p.inlineStructValues)-1]
+	p.inlineStructValues = p.inlineStructValues[:len(p.inlineStructValues)-1]
+	if inline {
+		p.emitChar("}")
+		return
+	}
+	p.flushPendingTrailingComment()
+	p.indentLevel = max(p.indentLevel-1, 0)
+	if !p.atLineStart {
+		p.writeNewline()
+	}
+	p.writeIndent()
 	p.emitChar("}")
 }
 
@@ -1032,6 +1209,10 @@ func (p *printer) handleComma(idx int, tokens []antlr.Token) {
 func (p *printer) isTrailingCommaInInlinedBlock(idx int, tokens []antlr.Token) bool {
 	var closing int
 	switch {
+	case p.inInlineStructValue(), p.inStructDecl() && p.inlineStructDecl:
+		closing = parser.ArcLexerRBRACE
+	case p.inStructValue():
+		return false
 	case p.inInlineParenList():
 		closing = parser.ArcLexerRPAREN
 	case p.inTriggerListContext() && p.inlineTriggerList:
@@ -1053,7 +1234,7 @@ func (p *printer) handleColon() {
 	p.needsSpace = true
 }
 
-func (p *printer) handleDefault(tok antlr.Token, idx int, tokens []antlr.Token) {
+func (p *printer) handleDefault(tok antlr.Token) {
 	tokType := tok.GetTokenType()
 	tokText := tok.GetText()
 
@@ -1100,10 +1281,6 @@ func (p *printer) handleDefault(tok antlr.Token, idx int, tokens []antlr.Token) 
 	p.linePos += len(tokText)
 	p.atLineStart = false
 	p.needsSpace = false
-
-	if p.needsNewlineAfter(tokType, idx, tokens) {
-		p.writeNewline()
-	}
 }
 
 func (p *printer) needsNewlineBefore(tokType int) bool {
@@ -1149,9 +1326,12 @@ func (p *printer) needsNewlineAfter(tokType, idx int, tokens []antlr.Token) bool
 	nextTok := tokens[idx+1]
 	nextType := nextTok.GetTokenType()
 
+	// The line breaks of the source come before a token on a later line.
 	return tokType == parser.ArcLexerRBRACE &&
+		nextTok.GetLine() == lastLine(tokens[idx]) &&
 		(nextType == parser.ArcLexerFUNC || nextType == parser.ArcLexerSEQUENCE ||
 			nextType == parser.ArcLexerSTAGE || nextType == parser.ArcLexerAUTHORITY ||
+			nextType == parser.ArcLexerEXPORT || nextType == parser.ArcLexerSTRUCT ||
 			nextType == antlr.TokenEOF)
 }
 
@@ -1174,7 +1354,7 @@ func (p *printer) needsSpaceBefore(tok antlr.Token) bool {
 		return false
 	}
 
-	if p.inInputValuesContext() {
+	if p.inInputValuesContext() && !p.inStructValue() {
 		if tokType == parser.ArcLexerASSIGN || prevType == parser.ArcLexerASSIGN {
 			return false
 		}
@@ -1197,7 +1377,8 @@ func (p *printer) needsSpaceBefore(tok antlr.Token) bool {
 		return true
 	}
 
-	if prevType == parser.ArcLexerRPAREN && p.isType(tokType) {
+	if prevType == parser.ArcLexerRPAREN &&
+		(p.isType(tokType) || tokType == parser.ArcLexerIDENTIFIER) {
 		return true
 	}
 
@@ -1205,7 +1386,7 @@ func (p *printer) needsSpaceBefore(tok antlr.Token) bool {
 		return true
 	}
 
-	if prevType == parser.ArcLexerRBRACE && tokType == parser.ArcLexerELSE {
+	if prevType == parser.ArcLexerRBRACE && p.isWordToken(tokType) {
 		return true
 	}
 
@@ -1276,7 +1457,7 @@ func (p *printer) isKeyword(tokType int) bool {
 	case parser.ArcLexerFUNC, parser.ArcLexerIF, parser.ArcLexerELSE,
 		parser.ArcLexerFOR, parser.ArcLexerRETURN, parser.ArcLexerBREAK,
 		parser.ArcLexerCONTINUE,
-		parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE,
+		parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE, parser.ArcLexerSTRUCT,
 		parser.ArcLexerNEXT, parser.ArcLexerNOT,
 		parser.ArcLexerAUTHORITY, parser.ArcLexerIMPORT, parser.ArcLexerEXPORT,
 		parser.ArcLexerAS:
@@ -1355,6 +1536,12 @@ func (p *printer) shouldBreakAfterComma() bool {
 	}
 	if p.inForHeader {
 		return false
+	}
+	if p.inStructValue() {
+		return !p.inInlineStructValue()
+	}
+	if p.inStructDecl() {
+		return !p.inlineStructDecl
 	}
 	// Break after comma in multiline paren lists
 	if p.multilineParens.Contains(len(p.parenContextStack)) {

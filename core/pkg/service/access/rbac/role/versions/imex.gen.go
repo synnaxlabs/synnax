@@ -14,13 +14,13 @@ package versions
 import (
 	"context"
 
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 )
 
 // Latest is the portable schema version stamped on exported Role envelopes and the
 // highest version import accepts. It equals the resource's current schema version.
-const Latest = v0.Version
+const Latest = v1.Version
 
 // Definition names the generated JSON Schema of Role.
 const Definition = "role.Role"
@@ -33,7 +33,7 @@ var Links = []imex.Link{}
 // version the ladder does not cover is rejected with a path-scoped validation error.
 func autoDecodeEnvelope(ctx context.Context, env imex.Envelope) (Role, error) {
 	switch env.Version {
-	case v0.Version:
+	case v1.Version:
 		return env.Decode[Role]()
 	}
 	return Role{}, imex.NewErrUnsupportedVersion(env.Type, env.Version, Latest)
@@ -41,6 +41,6 @@ func autoDecodeEnvelope(ctx context.Context, env imex.Envelope) (Role, error) {
 
 // liftFirst lifts the first exported Role shape to the current shape. A decoder
 // of an older shape builds the first exported shape and enters the ladder here.
-func liftFirst(ctx context.Context, t0 v0.Role) (Role, error) {
-	return t0, nil
+func liftFirst(ctx context.Context, t1 v1.Role) (Role, error) {
+	return t1, nil
 }

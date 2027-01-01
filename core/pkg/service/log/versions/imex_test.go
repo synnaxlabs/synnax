@@ -10,6 +10,7 @@
 package versions_test
 
 import (
+	"encoding/json/v2"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -17,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/log/versions"
 	"github.com/synnaxlabs/x/color"
@@ -58,6 +60,39 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		},
 		Entry("a v2 envelope", "testdata/import_v2_repeated_channels.json"),
 		Entry("a Console v0 state", "testdata/import_v0_state_repeated_channels.json"),
+	)
+
+	DescribeTable("Should keep the timestamp precision that a file means",
+		func(ctx SpecContext, body string, expected uint8) {
+			var env imex.Envelope
+			Expect(json.Unmarshal([]byte(body), &env)).To(Succeed())
+			l := MustSucceed(versions.DecodeImExEnvelope(ctx, env))
+			Expect(l.TimestampPrecision).To(Equal(expected))
+		},
+		Entry("0 for a Console v0 state, which has no such field",
+			`{"version": "0.0.0", "type": "log", "name": "L", "channels": [4]}`,
+			uint8(0)),
+		Entry("0 for a Console v1 state with 0",
+			`{"version": "1.0.0", "type": "log", "name": "L", "channels": [],
+				"timestampPrecision": 0}`,
+			uint8(0)),
+		Entry("0 for a Console v1 state without the field",
+			`{"version": "1.0.0", "type": "log", "name": "L", "channels": []}`,
+			uint8(0)),
+		Entry("0 for a v0.62 export with 0",
+			`{"version": 5, "type": "log", "name": "L", "channels": [],
+				"timestamp_precision": 0}`,
+			uint8(0)),
+		Entry("0 for a v0.62 export without the field",
+			`{"version": 5, "type": "log", "name": "L", "channels": []}`,
+			uint8(0)),
+		Entry("0 for a current export with 0",
+			`{"version": 6, "type": "log", "name": "L", "channels": [],
+				"timestamp_precision": 0}`,
+			uint8(0)),
+		Entry("the default for a current file without the field",
+			`{"version": 6, "type": "log", "name": "L", "channels": []}`,
+			uint8(3)),
 	)
 
 	It("Should map the tz of a v2 envelope to time_zone", func(ctx SpecContext) {
@@ -141,8 +176,8 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(versions.DecodeImExEnvelope(
 			ctx, LoadEnvelope("testdata/import_bad_version.json"),
 		)).Error().To(SatisfyAll(
-			MatchError(ContainSubstring("log version 99")),
-			MatchError(ContainSubstring("newer than this Core supports")),
+			MatchError(ContainSubstring(`this Core supports "log" up to version`)),
+			MatchError(ContainSubstring("the file has version 99")),
 		))
 	})
 

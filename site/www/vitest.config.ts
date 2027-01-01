@@ -7,6 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import mdx from "@astrojs/mdx";
+import react from "@astrojs/react";
+import { CDN } from "@synnaxlabs/site-common/cdn";
+import { integration } from "@synnaxlabs/site-common/integration";
 import { getViteConfig } from "astro/config";
 import type { ViteUserConfigFn } from "vitest/config";
 
@@ -19,7 +23,14 @@ const config: ViteUserConfigFn = getViteConfig(
       restoreMocks: true,
     },
   },
-  { root: import.meta.dirname },
+  {
+    root: import.meta.dirname,
+    // Knip loads this file before Arc is built, and `astro.config.ts` imports Arc.
+    configFile: false,
+    // Specs see the color scheme and the image URLs of production.
+    image: { domains: [new URL(CDN).hostname] },
+    integrations: [integration({ scheme: "dark" }), react(), mdx()],
+  },
 );
 
 export default config;

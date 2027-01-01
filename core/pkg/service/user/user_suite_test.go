@@ -10,6 +10,7 @@
 package user_test
 
 import (
+	"context"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -69,7 +70,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			ctx,
 			svc,
 			passwordSvc,
-			auth.Credentials{Username: "suite-root", Password: "p"},
+			auth.Credentials{Username: "suite-root", Password: "synnax-password"},
 			owner,
 		),
 	)
@@ -83,7 +84,11 @@ func createRole(ctx SpecContext, tx gorp.Tx, name string) role.Key {
 	return r.Key
 }
 
-func hash(svc *password.Service, plaintext string) password.Hash {
+func hash(
+	ctx context.Context,
+	svc *password.Service,
+	plaintext string,
+) password.Hash {
 	GinkgoHelper()
-	return MustSucceed(svc.Hash(plaintext))
+	return MustSucceed(svc.Hash(ctx, plaintext))
 }

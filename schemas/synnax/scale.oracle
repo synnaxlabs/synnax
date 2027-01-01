@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ import "schemas/synnax/project"
 import "schemas/synnax/resource"
 import "schemas/x/curve"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 import "schemas/x/telem"
 
@@ -30,23 +31,31 @@ Scale struct {
         @doc value "is the key of the scale."
         @key
     }
-    name          string           {
+    handle        handle.Handle = "" {
+        @doc value     """
+            names the scale in files, links, and scripts. It is unique in its project.
+        """
+        @index sibling project
+        @patch
+        @search
+    }
+    name          resource.Name    {
         @doc value     "is the name of the scale."
         @index sibling project
         @index sorted
         @patch
         @search
     }
-    input_unit    string = "" {
-        @doc value "is the unit of the readings that the scale takes, such as V."
+    raw_unit      string = "" {
+        @doc value "is the unit of the raw readings that the scale takes, such as V."
         @patch
     }
-    output_unit   string = "" {
-        @doc value "is the unit of the values that the scale gives, such as psi."
+    scaled_unit   string = "" {
+        @doc value "is the unit of the scaled values that the scale gives, such as psi."
         @patch
     }
     curve         curve.Curve      {
-        @doc value "turns a reading into a value."
+        @doc value "turns a raw reading into a scaled value."
         @patch
     }
     serial_number string = "" {
@@ -99,9 +108,9 @@ Scale struct {
 
     @create
     @doc value     """
-        turns the reading of a sensor into a value in its engineering unit. An input
-        holds its key, so one scale serves each input that reads the sensor. It also
-        records the calibration of the sensor.
+        turns the raw reading of a sensor into a scaled value in its engineering unit.
+        An input holds its key, so one scale serves each input that reads the sensor. It
+        also records the calibration of the sensor.
     """
     @go entry
     @go imex       hand
@@ -113,6 +122,7 @@ Scale struct {
 
 Where filter Scale {
     key
+    handle
     name
     projects project.Key[] {
         @cpp omit
@@ -131,16 +141,16 @@ Inline struct {
     curve       curve.Curve? {
         @doc value "is the curve of the scale. Absent when the scale was not finished."
     }
-    input_unit  string = "" {
+    raw_unit    string = "" {
         @doc value """
-            is the unit of the readings that the scale takes, in the words of the
+            is the unit of the raw readings that the scale takes, in the words of the
             config. Empty when the scale did not name one.
         """
     }
-    output_unit string = "" {
+    scaled_unit string = "" {
         @doc value """
-            is the unit of the values that the scale gives, in the words of the config.
-            Empty when the scale did not name one.
+            is the unit of the scaled values that the scale gives, in the words of the
+            config. Empty when the scale did not name one.
         """
     }
 
@@ -166,7 +176,7 @@ InlineList struct {
 RawReadings struct {
     channel channel.Key = 0 {
         @doc value     """
-            is the channel that the readings are written to. Zero until it exists.
+            is the channel that the raw readings are written to. Zero until it exists.
         """
         @ref direction write
         @ref kind      use
@@ -174,7 +184,8 @@ RawReadings struct {
     }
 
     @doc value  """
-        says where a task saves the readings of an input, before the scale and the tare.
+        says where a task saves the raw readings of an input, before the scale and the
+        tare.
     """
     @go marshal
 }

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cmath>
+
 #include "gtest/gtest.h"
 
 #include "x/cpp/testutil/testutil.h"
@@ -399,5 +401,68 @@ TEST(TelemTest, ToVariantRejectsStructuresAndEmptyCommands) {
     err = reject(x::telem::Series(x::telem::FLOAT64_T, 1), UA_TYPES[UA_TYPES_DOUBLE]);
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     EXPECT_EQ(err.data(), "the command has no value");
+}
+
+/// @brief it should refuse a reading that the data type of the channel cannot hold.
+TEST(TelemTest, ToSampleOutOfRange) {
+    const auto read = [](UA_Double value, const x::telem::DataType &dt) {
+        UA_Variant v;
+        UA_Variant_setScalar(&v, &value, &UA_TYPES[UA_TYPES_DOUBLE]);
+        return to_sample(v, dt);
+    };
+    auto err = read(300, x::telem::UINT8_T).second;
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_EQ(err.data(), "300 is out of range for the uint8 data type");
+    ASSERT_OCCURRED_AS_P(read(-1, x::telem::UINT32_T), x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS_P(read(NAN, x::telem::INT32_T), x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS_P(read(1e300, x::telem::FLOAT32_T), x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS_P(read(1e19, x::telem::TIMESTAMP_T), x::errors::VALIDATION);
+    EXPECT_EQ(std::get<uint8_t>(ASSERT_NIL_P(read(255.5, x::telem::UINT8_T))), 255);
+    EXPECT_EQ(std::get<int8_t>(ASSERT_NIL_P(read(-128, x::telem::INT8_T))), -128);
+    EXPECT_TRUE(
+        std::isnan(std::get<float>(ASSERT_NIL_P(read(NAN, x::telem::FLOAT32_T))))
+    );
+
+    UA_UInt64 big = 1ULL << 63;
+    UA_Variant v;
+    UA_Variant_setScalar(&v, &big, &UA_TYPES[UA_TYPES_UINT64]);
+    ASSERT_OCCURRED_AS_P(to_sample(v, x::telem::INT64_T), x::errors::VALIDATION);
+}
+
+/// @brief it should refuse a String reading that the data type of the channel
+/// cannot hold.
+TEST(TelemTest, ToSampleStringOutOfRange) {
+    const auto read = [](const char *text, const x::telem::DataType &dt) {
+        UA_String str = UA_STRING(const_cast<char *>(text));
+        UA_Variant v;
+        UA_Variant_setScalar(&v, &str, &UA_TYPES[UA_TYPES_STRING]);
+        return to_sample(v, dt);
+    };
+    auto err = read("300", x::telem::UINT8_T).second;
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_EQ(err.data(), "300 is out of range for the uint8 data type");
+    ASSERT_OCCURRED_AS_P(read("-1", x::telem::UINT32_T), x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS_P(read("70000", x::telem::INT16_T), x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS_P(read("1e300", x::telem::FLOAT32_T), x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS_P(read("abc", x::telem::UINT8_T), x::errors::VALIDATION);
+    EXPECT_EQ(std::get<uint8_t>(ASSERT_NIL_P(read("255", x::telem::UINT8_T))), 255);
+    EXPECT_EQ(std::get<int8_t>(ASSERT_NIL_P(read("-128", x::telem::INT8_T))), -128);
+    EXPECT_EQ(std::get<float>(ASSERT_NIL_P(read("1.5", x::telem::FLOAT32_T))), 1.5f);
+}
+
+/// @brief it should write nothing of an array that the series cannot hold.
+TEST(TelemTest, ArrayOutOfRange) {
+    UA_Int32 values[2] = {1, 70000};
+    UA_Variant v;
+    UA_Variant_setArray(&v, values, 2, &UA_TYPES[UA_TYPES_INT32]);
+    x::telem::Series series(x::telem::INT16_T, 2);
+    const auto err = ua_array_write_to_series(series, &v, 2).second;
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_EQ(err.data(), "70000 is out of range for the int16 data type");
+    EXPECT_EQ(series.size(), 0);
+
+    values[1] = -32768;
+    EXPECT_EQ(ASSERT_NIL_P(ua_array_write_to_series(series, &v, 2)), 2);
+    EXPECT_EQ(series.at<int16_t>(1), -32768);
 }
 }

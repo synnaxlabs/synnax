@@ -16,20 +16,18 @@ import (
 	"encoding/json/v2"
 	"reflect"
 	"regexp"
-	"strconv"
 	"uuid"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
-	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	net "github.com/synnaxlabs/x/net/versions/v0"
-	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
@@ -39,13 +37,9 @@ var validatePattern0 = regexp.MustCompile("^[^\x00]+$")
 
 var validatePattern1 = regexp.MustCompile("^[^/+#\x00]+$")
 
-var validatePattern2 = regexp.MustCompile("^[^+#\x00]+$")
+var validatePattern2 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
-var validatePattern3 = regexp.MustCompile("^(/([^~/]|~[01])*)*$")
-
-var validatePattern4 = regexp.MustCompile("^$|^[^/+#\x00]+$")
-
-var validatePattern5 = regexp.MustCompile("^[^$+#\x00][^+#\x00]*$")
+var validatePattern3 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key uniquely identifies an MQTT broker.
 type Key = uuid.UUID
@@ -364,435 +358,6 @@ func (s Sparkplug) Validate() error {
 	return v.Error()
 }
 
-// ReadType is the "type" value that selects a variant of Read.
-type ReadType string
-
-const (
-	// PlainReadType binds a value in the JSON payloads of a topic to a channel.
-	PlainReadType ReadType = "plain"
-	// SparkplugReadType binds a Sparkplug B tag to a channel.
-	SparkplugReadType ReadType = "sparkplug"
-)
-
-// ReadVariant is implemented by every Read variant.
-type ReadVariant interface {
-	isReadVariant()
-}
-
-// PlainRead binds a value in the JSON payloads of a topic to a channel.
-type PlainRead struct {
-	// Topic is the topic to subscribe to. It holds no wildcards.
-	Topic string `json:"topic" msgpack:"topic"`
-	// Message is the ICD message that the payloads of the topic hold.
-	Message icd.MessageKey `json:"message" msgpack:"message"`
-	// Pointer is the JSON Pointer to the value in the message.
-	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
-	// Channel is the channel that holds the samples of the value.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
-func (PlainRead) isReadVariant() {}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (p PlainRead) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("topic", p.Topic)
-	if p.Topic != "" {
-		v.Ternary("topic", !validatePattern2.MatchString(string(p.Topic)), "Topic must not be empty or hold +, #, or NUL")
-	}
-	v.NonZero("message", p.Message)
-	v.Ternary("pointer", !validatePattern3.MatchString(string(p.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
-	v.NonZero("channel", p.Channel)
-	return v.Error()
-}
-
-// SparkplugRead binds a Sparkplug B tag to a channel.
-type SparkplugRead struct {
-	// Group is the Sparkplug group ID of the edge node.
-	Group string `json:"group" msgpack:"group"`
-	// EdgeNode is the Sparkplug edge node ID.
-	EdgeNode string `json:"edge_node" msgpack:"edge_node"`
-	// Device is the Sparkplug device ID. Empty for a tag of the edge node.
-	Device string `json:"device" msgpack:"device"`
-	// Tag is the name of the tag.
-	Tag string `json:"tag" msgpack:"tag"`
-	// Channel is the channel that holds the samples of the tag.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
-func (SparkplugRead) isReadVariant() {}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (s SparkplugRead) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("group", s.Group)
-	if s.Group != "" {
-		v.Ternary("group", !validatePattern1.MatchString(string(s.Group)), "Group must not be empty or hold /, +, #, or NUL")
-	}
-	v.NotEmptyString("edge_node", s.EdgeNode)
-	if s.EdgeNode != "" {
-		v.Ternary("edge_node", !validatePattern1.MatchString(string(s.EdgeNode)), "Edge node must not be empty or hold /, +, #, or NUL")
-	}
-	v.Ternary("device", !validatePattern4.MatchString(string(s.Device)), "Device must not hold /, +, #, or NUL")
-	v.NotEmptyString("tag", s.Tag)
-	if s.Tag != "" {
-		v.Ternary("tag", !validatePattern0.MatchString(string(s.Tag)), "Tag must not be empty or hold NUL")
-	}
-	v.NonZero("channel", s.Channel)
-	return v.Error()
-}
-
-// Read binds a value that a broker delivers to a channel.
-type Read struct {
-	Variant ReadVariant
-}
-
-// MarshalJSONTo encodes the active variant with its "type" tag injected.
-func (u Read) MarshalJSONTo(enc *jsontext.Encoder) error {
-	switch v := u.Variant.(type) {
-	case nil:
-		return enc.WriteToken(jsontext.Null)
-	case PlainRead:
-		return json.MarshalEncode(enc, struct {
-			Type ReadType `json:"type"`
-			PlainRead
-		}{Type: PlainReadType, PlainRead: v})
-	case SparkplugRead:
-		return json.MarshalEncode(enc, struct {
-			Type ReadType `json:"type"`
-			SparkplugRead
-		}{Type: SparkplugReadType, SparkplugRead: v})
-	default:
-		return errors.Newf("Read: unknown variant %T", v)
-	}
-}
-
-// UnmarshalJSONFrom decodes the variant selected by the "type" field.
-func (u *Read) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	data, err := dec.ReadValue()
-	if err != nil {
-		return err
-	}
-	if data.Kind() == 'n' {
-		u.Variant = nil
-		return nil
-	}
-	opts := dec.Options()
-	var disc struct {
-		Type ReadType `json:"type"`
-	}
-	if err := json.Unmarshal(
-		data, &disc, opts, json.RejectUnknownMembers(false),
-	); err != nil {
-		return err
-	}
-	switch disc.Type {
-	case PlainReadType:
-		var v struct {
-			Type ReadType `json:"type"`
-			PlainRead
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.PlainRead
-	case SparkplugReadType:
-		var v struct {
-			Type ReadType `json:"type"`
-			SparkplugRead
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.SparkplugRead
-	default:
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"Read: unknown type %q",
-			disc.Type,
-		)
-	}
-	return nil
-}
-
-// Type returns the type of the active variant, or an empty type when there is none.
-func (u Read) Type() ReadType {
-	switch u.Variant.(type) {
-	case PlainRead:
-		return PlainReadType
-	case SparkplugRead:
-		return SparkplugReadType
-	}
-	return ""
-}
-
-// Validate returns an error wrapping validate.ErrValidation if no variant is active or
-// the active variant violates its schema constraints.
-func (u Read) Validate() error {
-	v := validate.New()
-	v.Ternary("type", u.Variant == nil, "required")
-	switch variant := u.Variant.(type) {
-	case PlainRead:
-		v.Exec(variant.Validate)
-	case SparkplugRead:
-		v.Exec(variant.Validate)
-	}
-	return v.Error()
-}
-
-// WriteType is the "type" value that selects a variant of Write.
-type WriteType string
-
-const (
-	// PlainWriteType binds a field of a message published to a topic to a channel.
-	PlainWriteType WriteType = "plain"
-	// MessageWriteType binds the whole message published to a topic to a channel.
-	MessageWriteType WriteType = "message"
-	// SparkplugWriteType binds a Sparkplug B tag to the channel whose commands write
-	// it.
-	SparkplugWriteType WriteType = "sparkplug"
-)
-
-// WriteVariant is implemented by every Write variant.
-type WriteVariant interface {
-	isWriteVariant()
-}
-
-// PlainWrite binds a field of a message published to a topic to a channel.
-type PlainWrite struct {
-	// Topic is the topic to publish to. It holds no wildcards and no leading $.
-	Topic string `json:"topic" msgpack:"topic"`
-	// Field is the ICD field that a command sets in the published message.
-	Field icd.FieldKey `json:"field" msgpack:"field"`
-	// Channel is the channel whose commands publish the message.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
-func (PlainWrite) isWriteVariant() {}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (p PlainWrite) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("topic", p.Topic)
-	if p.Topic != "" {
-		v.Ternary("topic", !validatePattern5.MatchString(string(p.Topic)), "Topic must not be empty, start with $, or hold +, #, or NUL")
-	}
-	v.NonZero("field", p.Field)
-	v.NonZero("channel", p.Channel)
-	return v.Error()
-}
-
-// MessageWrite binds the whole message published to a topic to a channel.
-type MessageWrite struct {
-	// Topic is the topic to publish to. It holds no wildcards and no leading $.
-	Topic string `json:"topic" msgpack:"topic"`
-	// Channel is the channel whose commands set the whole message.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
-func (MessageWrite) isWriteVariant() {}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (m MessageWrite) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("topic", m.Topic)
-	if m.Topic != "" {
-		v.Ternary("topic", !validatePattern5.MatchString(string(m.Topic)), "Topic must not be empty, start with $, or hold +, #, or NUL")
-	}
-	v.NonZero("channel", m.Channel)
-	return v.Error()
-}
-
-// SparkplugWrite binds a Sparkplug B tag to the channel whose commands write it.
-type SparkplugWrite struct {
-	// Group is the Sparkplug group ID of the edge node.
-	Group string `json:"group" msgpack:"group"`
-	// EdgeNode is the Sparkplug edge node ID.
-	EdgeNode string `json:"edge_node" msgpack:"edge_node"`
-	// Device is the Sparkplug device ID. Empty for a tag of the edge node.
-	Device string `json:"device" msgpack:"device"`
-	// Tag is the name of the tag.
-	Tag string `json:"tag" msgpack:"tag"`
-	// Channel is the channel whose commands write the tag.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
-func (SparkplugWrite) isWriteVariant() {}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (s SparkplugWrite) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("group", s.Group)
-	if s.Group != "" {
-		v.Ternary("group", !validatePattern1.MatchString(string(s.Group)), "Group must not be empty or hold /, +, #, or NUL")
-	}
-	v.NotEmptyString("edge_node", s.EdgeNode)
-	if s.EdgeNode != "" {
-		v.Ternary("edge_node", !validatePattern1.MatchString(string(s.EdgeNode)), "Edge node must not be empty or hold /, +, #, or NUL")
-	}
-	v.Ternary("device", !validatePattern4.MatchString(string(s.Device)), "Device must not hold /, +, #, or NUL")
-	v.NotEmptyString("tag", s.Tag)
-	if s.Tag != "" {
-		v.Ternary("tag", !validatePattern0.MatchString(string(s.Tag)), "Tag must not be empty or hold NUL")
-	}
-	v.NonZero("channel", s.Channel)
-	return v.Error()
-}
-
-// Write binds a channel to the value that its commands publish to a broker.
-type Write struct {
-	Variant WriteVariant
-}
-
-// MarshalJSONTo encodes the active variant with its "type" tag injected.
-func (u Write) MarshalJSONTo(enc *jsontext.Encoder) error {
-	switch v := u.Variant.(type) {
-	case nil:
-		return enc.WriteToken(jsontext.Null)
-	case PlainWrite:
-		return json.MarshalEncode(enc, struct {
-			Type WriteType `json:"type"`
-			PlainWrite
-		}{Type: PlainWriteType, PlainWrite: v})
-	case MessageWrite:
-		return json.MarshalEncode(enc, struct {
-			Type WriteType `json:"type"`
-			MessageWrite
-		}{Type: MessageWriteType, MessageWrite: v})
-	case SparkplugWrite:
-		return json.MarshalEncode(enc, struct {
-			Type WriteType `json:"type"`
-			SparkplugWrite
-		}{Type: SparkplugWriteType, SparkplugWrite: v})
-	default:
-		return errors.Newf("Write: unknown variant %T", v)
-	}
-}
-
-// UnmarshalJSONFrom decodes the variant selected by the "type" field.
-func (u *Write) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	data, err := dec.ReadValue()
-	if err != nil {
-		return err
-	}
-	if data.Kind() == 'n' {
-		u.Variant = nil
-		return nil
-	}
-	opts := dec.Options()
-	var disc struct {
-		Type WriteType `json:"type"`
-	}
-	if err := json.Unmarshal(
-		data, &disc, opts, json.RejectUnknownMembers(false),
-	); err != nil {
-		return err
-	}
-	switch disc.Type {
-	case PlainWriteType:
-		var v struct {
-			Type WriteType `json:"type"`
-			PlainWrite
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.PlainWrite
-	case MessageWriteType:
-		var v struct {
-			Type WriteType `json:"type"`
-			MessageWrite
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.MessageWrite
-	case SparkplugWriteType:
-		var v struct {
-			Type WriteType `json:"type"`
-			SparkplugWrite
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.SparkplugWrite
-	default:
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"Write: unknown type %q",
-			disc.Type,
-		)
-	}
-	return nil
-}
-
-// Type returns the type of the active variant, or an empty type when there is none.
-func (u Write) Type() WriteType {
-	switch u.Variant.(type) {
-	case PlainWrite:
-		return PlainWriteType
-	case MessageWrite:
-		return MessageWriteType
-	case SparkplugWrite:
-		return SparkplugWriteType
-	}
-	return ""
-}
-
-// Validate returns an error wrapping validate.ErrValidation if no variant is active or
-// the active variant violates its schema constraints.
-func (u Write) Validate() error {
-	v := validate.New()
-	v.Ternary("type", u.Variant == nil, "required")
-	switch variant := u.Variant.(type) {
-	case PlainWrite:
-		v.Exec(variant.Validate)
-	case MessageWrite:
-		v.Exec(variant.Validate)
-	case SparkplugWrite:
-		v.Exec(variant.Validate)
-	}
-	return v.Error()
-}
-
-// EdgeCommand binds a tag that the Core publishes as an edge node to its command
-// channel.
-type EdgeCommand struct {
-	// Group is the Sparkplug group ID of the edge node.
-	Group string `json:"group" msgpack:"group"`
-	// EdgeNode is the Sparkplug edge node ID that the Core publishes as.
-	EdgeNode string `json:"edge_node" msgpack:"edge_node"`
-	// Tag is the name of the tag.
-	Tag string `json:"tag" msgpack:"tag"`
-	// Channel is the command channel of the tag.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (e EdgeCommand) Validate() error {
-	v := validate.New()
-	v.NotEmptyString("group", e.Group)
-	if e.Group != "" {
-		v.Ternary("group", !validatePattern1.MatchString(string(e.Group)), "Group must not be empty or hold /, +, #, or NUL")
-	}
-	v.NotEmptyString("edge_node", e.EdgeNode)
-	if e.EdgeNode != "" {
-		v.Ternary("edge_node", !validatePattern1.MatchString(string(e.EdgeNode)), "Edge node must not be empty or hold /, +, #, or NUL")
-	}
-	v.NotEmptyString("tag", e.Tag)
-	if e.Tag != "" {
-		v.Ternary("tag", !validatePattern0.MatchString(string(e.Tag)), "Tag must not be empty or hold NUL")
-	}
-	v.NonZero("channel", e.Channel)
-	return v.Error()
-}
-
 // StatusDetails identifies the broker and rack that a status pertains to.
 type StatusDetails struct {
 	// Rack is the key of the rack the broker belongs to.
@@ -810,10 +375,13 @@ type Status = status.Status[StatusDetails]
 type Broker struct {
 	// Key uniquely identifies the broker.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the broker in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack that connects to the broker.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the broker.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Address is the address of the broker. An address with no port takes 1883, or 8883
 	// when the transport is TLS.
 	Address net.Address `json:"address" msgpack:"address"`
@@ -828,12 +396,6 @@ type Broker struct {
 	KeepAlive telem.TimeSpan `json:"keep_alive" msgpack:"keep_alive"`
 	// Sparkplug configures how the Core takes part in a Sparkplug B system.
 	Sparkplug Sparkplug `json:"sparkplug" msgpack:"sparkplug"`
-	// Reads bind the values that read tasks receive to channels.
-	Reads []Read `json:"reads" msgpack:"reads"`
-	// Writes bind the channels whose commands write tasks publish.
-	Writes []Write `json:"writes" msgpack:"writes"`
-	// EdgeCommands bind the tags that the Core publishes as an edge node to channels.
-	EdgeCommands []EdgeCommand `json:"edge_commands" msgpack:"edge_commands"`
 	// Status is the current connection status of the broker.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the broker sits in, if any.
@@ -873,7 +435,12 @@ func (b *Broker) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (b Broker) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", b.Handle, 63)
+	v.Ternary("handle", !validatePattern2.MatchString(string(b.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", b.Name)
+	if b.Name != "" {
+		v.Ternary("name", !validatePattern3.MatchString(string(b.Name)), "Name must contain text and must not start or end with a space")
+	}
 	if b.ClientID != nil {
 		v.NotEmptyString("client_id", *b.ClientID)
 	}
@@ -883,16 +450,5 @@ func (b Broker) Validate() error {
 	v.Exec(func() error { return validate.PathedError(b.Transport.Validate(), "transport") })
 	v.Exec(func() error { return validate.PathedError(b.Auth.Validate(), "auth") })
 	v.Exec(func() error { return validate.PathedError(b.Sparkplug.Validate(), "sparkplug") })
-	for i := range b.Reads {
-		v.Exec(func() error { return validate.PathedError(b.Reads[i].Validate(), "reads", strconv.Itoa(i)) })
-	}
-	for i := range b.Writes {
-		v.Exec(func() error { return validate.PathedError(b.Writes[i].Validate(), "writes", strconv.Itoa(i)) })
-	}
-	for i := range b.EdgeCommands {
-		v.Exec(func() error {
-			return validate.PathedError(b.EdgeCommands[i].Validate(), "edge_commands", strconv.Itoa(i))
-		})
-	}
 	return v.Error()
 }

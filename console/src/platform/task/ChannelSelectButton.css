@@ -1,0 +1,20 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The list opens from a caret, so its trigger is too narrow to size it. */
+.console-channel-select-button__options {
+    min-width: min(60rem, var(--pluto-dialog-available-width, 100vw));
+}
+
+/* A button with only an icon has no padding. The trigger of a select keeps its own. */
+.console-channel-select-button__closed {
+    padding-inline: 1.5rem;
+}

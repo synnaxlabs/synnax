@@ -39,7 +39,9 @@ struct WriteConfig;
 struct BaseChannel {
     /// @brief key uniquely identifies the channel within the task.
     std::string key;
-    /// @brief name is the human-readable channel name.
+    /// @brief name is the path of the channel that a deploy creates, such as
+    /// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in
+    /// a dot, gives the channel its default name.
     std::string name = "";
     /// @brief disabled is true when the channel is excluded from the task.
     bool disabled = false;
@@ -47,8 +49,10 @@ struct BaseChannel {
     std::string node_id = "";
     /// @brief node_name is the browse name of the OPC UA node.
     std::string node_name = "";
-    /// @brief data_type is the data type of the Synnax channel.
-    ::x::telem::DataType data_type = ::x::telem::DataType("float32");
+    /// @brief data_type is the data type of the values of the node. Absent takes the
+    /// type of the channel that the entry holds, or float32 for a new channel. With a
+    /// scale, a new channel is a float64.
+    std::optional<::x::telem::DataType> data_type;
 
     static BaseChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

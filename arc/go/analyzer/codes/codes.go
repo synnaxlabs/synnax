@@ -17,6 +17,9 @@ import (
 	"go.lsp.dev/protocol"
 )
 
+// ChannelNameNote tells a person how to give a channel where the text has a value.
+const ChannelNameNote = "write the name of the channel"
+
 var (
 	// Syntax is source text that the parser rejects.
 	Syntax = diagnostics.Kind{
@@ -56,6 +59,19 @@ var (
 		Example: `func greet (text str) str {
     return text
 }`,
+	}
+	// BraceSpacing is the name of a struct with a space before its brace.
+	BraceSpacing = diagnostics.Kind{
+		Code:     "E1005",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "space before '{'",
+		Problem: "The name of a struct has a space before its `{`. The `{` of a " +
+			"struct value must touch the name of the struct.",
+		Example: `struct tank {
+    pt chan f32,
+}
+
+tank_a := tank {pt = tank_pt}`,
 	}
 
 	// DivisionByZero is a constant integer division or modulo by zero.
@@ -186,6 +202,17 @@ func f(x f64) u8 {
     return t
 }`,
 	}
+	// SeriesLengthMismatch is an operation on series of different lengths.
+	SeriesLengthMismatch = diagnostics.Kind{
+		Code:     "E2012",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "series length mismatch",
+		Problem: "An operation combines two series, and their literals give them " +
+			"different lengths.",
+		Example: `func f() {
+    x := [1, 2] + [1]
+}`,
+	}
 	// TruthyCondition is a number or a string used as a condition.
 	TruthyCondition = diagnostics.Kind{
 		Code:     "W2000",
@@ -229,6 +256,28 @@ func f(x f64) u8 {
 			"`5`, not `5000`.",
 		Example: `func f() {
     d i64 ms := i64(5s)
+}`,
+	}
+	// UnitConverted is a value that converts to another unit. The compiler reports it
+	// only when asked for each conversion.
+	UnitConverted = diagnostics.Kind{
+		Code:     "W2004",
+		Severity: protocol.DiagnosticSeverityWarning,
+		Message:  "unit converted",
+		Problem: "A value converts to the unit of the value or the name that it goes " +
+			"with. The check of a program after a channel gets a unit reports it.",
+	}
+	// UnitConvertedTwice is a value that the code converts by hand before a write that
+	// converts it too.
+	UnitConvertedTwice = diagnostics.Kind{
+		Code:     "W2005",
+		Severity: protocol.DiagnosticSeverityWarning,
+		Message:  "unit converted twice",
+		Problem: "The code multiplies or divides a value by the factor between two " +
+			"units, and the write converts it again. Remove the factor.",
+		Example: `func f() {
+    pressure f64 psi := 50psi
+    in_bar f64 bar := pressure * 0.0689
 }`,
 	}
 
@@ -372,6 +421,20 @@ sequence main() {
 func b() {
     a()
 }`,
+	}
+	// StructValue is a struct, or a value of one, that Arc does not accept.
+	StructValue = diagnostics.Kind{
+		Code:     "E3012",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "invalid struct",
+		Problem: "A struct value does not give each field of its struct one time, " +
+			"or a struct is in a place that does not accept it.",
+		Example: `struct tank {
+    pt    chan f32,
+    limit f32,
+}
+
+tank_a := tank{pt = tank_pt}`,
 	}
 	// OutputNeverAssigned is a named output that no path of its function sets.
 	OutputNeverAssigned = diagnostics.Kind{
@@ -814,6 +877,7 @@ var All = []diagnostics.Kind{
 	SourceLimit,
 	InvalidStringLiteral,
 	ParenSpacing,
+	BraceSpacing,
 	DivisionByZero,
 	TypeMismatch,
 	UnknownUnit,
@@ -826,10 +890,13 @@ var All = []diagnostics.Kind{
 	InvalidLiteral,
 	NaNComparison,
 	UnitMissing,
+	SeriesLengthMismatch,
 	TruthyCondition,
 	BoolCast,
 	UnitPrecisionLoss,
 	UnitDropped,
+	UnitConverted,
+	UnitConvertedTwice,
 	NotCallable,
 	FuncArgMissing,
 	FuncArgExtra,
@@ -842,6 +909,7 @@ var All = []diagnostics.Kind{
 	StatefulVariable,
 	AssignmentTarget,
 	CircularCall,
+	StructValue,
 	OutputNeverAssigned,
 	ImportFailed,
 	ImportOrder,

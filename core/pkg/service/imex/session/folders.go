@@ -13,7 +13,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -53,7 +53,7 @@ func (w *unitApply) moveFolder(m folderMove) (resource.ID, error) {
 	name := m.to[len(m.to)-1]
 	move := w.moveGroup
 	if m.scope == resource.TypeArc {
-		move = w.moveDirectory
+		move = w.moveArcFolder
 	}
 	if err := move(id, m, name); err != nil {
 		return resource.ID{}, err
@@ -93,29 +93,29 @@ func (w *unitApply) moveGroup(id resource.ID, m folderMove, name string) error {
 	return w.cfg.Group.NewWriter(w.tx).Apply(w.ctx, key, acts...)
 }
 
-func (w *unitApply) moveDirectory(id resource.ID, m folderMove, name string) error {
-	key, err := directory.KeyFromResourceID(id)
+func (w *unitApply) moveArcFolder(id resource.ID, m folderMove, name string) error {
+	key, err := folder.KeyFromResourceID(id)
 	if err != nil {
 		return err
 	}
-	set := func(field string, value any) directory.Action {
-		return directory.NewSetAction(directory.SetPayload{
+	set := func(field string, value any) folder.Action {
+		return folder.NewSetAction(folder.SetPayload{
 			Path: []string{field}, Value: value,
 		})
 	}
-	acts := []directory.Action{set("name", name)}
+	acts := []folder.Action{set("name", name)}
 	if above := m.to[:len(m.to)-1]; !slices.Equal(m.from[:len(m.from)-1], above) {
 		in, err := w.directory(above)
 		if err != nil {
 			return err
 		}
-		parent, err := directory.KeyFromResourceID(in)
+		parent, err := folder.KeyFromResourceID(in)
 		if err != nil {
 			return err
 		}
 		acts = append(acts, set("parent", parent))
 	}
-	return w.cfg.Arc.NewWriter(w.tx).ApplyDirectory(w.ctx, key, acts...)
+	return w.cfg.Arc.NewWriter(w.tx).ApplyFolder(w.ctx, key, acts...)
 }
 
 // removeFolders deletes each folder that base has, that target does not have, and that
@@ -190,12 +190,12 @@ func (w *unitApply) holds(scope resource.Type, id resource.ID) (bool, error) {
 }
 
 func (w *unitApply) removeFolder(id resource.ID) error {
-	if id.Type == resource.TypeArcDirectory {
-		key, err := directory.KeyFromResourceID(id)
+	if id.Type == resource.TypeArcFolder {
+		key, err := folder.KeyFromResourceID(id)
 		if err != nil {
 			return err
 		}
-		return w.cfg.Arc.NewWriter(w.tx).DeleteDirectory(w.ctx, key)
+		return w.cfg.Arc.NewWriter(w.tx).DeleteFolder(w.ctx, key)
 	}
 	key, err := group.KeyFromResourceID(id)
 	if err != nil {

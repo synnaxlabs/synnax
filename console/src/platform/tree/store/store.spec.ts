@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { resource } from "@synnaxlabs/client";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import type { Tree } from "@/platform/tree";
+import { Tree } from "@/platform/tree";
 import { Store } from "@/platform/tree/store";
 
 const ROOT: resource.ID = { type: "builtin", key: "root" };
@@ -38,7 +38,7 @@ const createMemorySource = (
   const handlers = new Set<(window: Tree.Window | undefined) => void>();
   const push = (window: Tree.Window | undefined): void => {
     cached = window;
-    handlers.forEach((handler) => handler(window));
+    for (const handler of handlers) handler(window);
   };
   return {
     retrieve: async () => {
@@ -279,6 +279,74 @@ describe("Store", () => {
       store.start();
       await expect.poll(() => onError.mock.calls.length).toBe(1);
       expect(onError.mock.calls[0][0]).toEqual(new Error("unreachable"));
+    });
+  });
+
+  describe("places", () => {
+    const A: resource.ID = { type: "group", key: "a" };
+    const B: resource.ID = { type: "group", key: "b" };
+    const [A_KEY, B_KEY] = resource.idToString([A, B]);
+
+    const at = (parent: resource.ID, name: string, ...addresses: string[]) =>
+      Tree.placeIn(parent, res("channel", name, name), {
+        addresses,
+        disabled: false,
+        wide: false,
+      });
+
+    const open = async (inA: Tree.Resource[], inB: Tree.Resource[] = []) => {
+      const groups = [res("group", "a", "A"), res("group", "b", "B")];
+      const store = createStore({
+        [ROOT_KEY]: [createMemorySource(listed(...groups))],
+        [A_KEY]: [createMemorySource(listed(...inA))],
+        [B_KEY]: [createMemorySource(listed(...inB))],
+      });
+      store.setExpanded([A_KEY, B_KEY]);
+      onTestFinished(store.start());
+      await expect.poll(() => store.getChildren(B_KEY)).toHaveLength(inB.length);
+      await expect.poll(() => store.getChildren(A_KEY)).toHaveLength(inA.length);
+      const namesIn = (key: string) =>
+        store.getChildren(key)?.map((child) => store.get(child)?.name);
+      return { store, namesIn };
+    };
+
+    it("should order records by address, numbers by value, then by name", async () => {
+      const { namesIn } = await open([
+        at(A, "a_none"),
+        at(A, "b", "ai10"),
+        at(A, "c", "ai2"),
+        at(A, "z", "ai1", "ai20"),
+        at(A, "y", "ai10"),
+      ]);
+      expect(namesIn(A_KEY)).toEqual(["z", "c", "b", "y", "a_none"]);
+    });
+
+    it("should show a record under each parent that places it", async () => {
+      const { store, namesIn } = await open(
+        [at(A, "both", "ai0")],
+        [at(B, "both", "topic")],
+      );
+      expect(namesIn(A_KEY)).toEqual(["both"]);
+      expect(namesIn(B_KEY)).toEqual(["both"]);
+      const [inA] = store.getChildren(A_KEY) ?? [];
+      const [inB] = store.getChildren(B_KEY) ?? [];
+      expect(store.getAncestors(inA)).toEqual([A, ROOT]);
+      expect(store.getAncestors(inB)).toEqual([B, ROOT]);
+      expect(Store.parseKeys([inA, inB])).toEqual([{ type: "channel", key: "both" }]);
+    });
+
+    it("should find a shown node by the ID of its record", async () => {
+      const both = [at(A, "both", "ai0"), at(B, "both", "topic")];
+      const { store } = await open([both[0]], [both[1]]);
+      const id = resource.idToString(both[0].id);
+      expect(store.get(id)).toBe(both[0]);
+      const handler = vi.fn();
+      onTestFinished(store.subscribeKey(handler, id));
+      store.setExpanded([B_KEY]);
+      expect(store.get(id)).toBe(both[1]);
+      expect(handler).toHaveBeenCalledOnce();
+      store.setExpanded([]);
+      expect(store.get(id)).toBeUndefined();
     });
   });
 

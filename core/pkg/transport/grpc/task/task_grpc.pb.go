@@ -428,3 +428,103 @@ var TaskDispatchService_ServiceDesc = grpc.ServiceDesc{
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "core/pkg/transport/grpc/task/task.proto",
 }
+
+const (
+	TaskTareService_Exec_FullMethodName = "/grpc.task.TaskTareService/Exec"
+)
+
+// TaskTareServiceClient is the client API for TaskTareService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type TaskTareServiceClient interface {
+	Exec(ctx context.Context, in *TareRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+}
+
+type taskTareServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewTaskTareServiceClient(cc grpc.ClientConnInterface) TaskTareServiceClient {
+	return &taskTareServiceClient{cc}
+}
+
+func (c *taskTareServiceClient) Exec(ctx context.Context, in *TareRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, TaskTareService_Exec_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// TaskTareServiceServer is the server API for TaskTareService service.
+// All implementations should embed UnimplementedTaskTareServiceServer
+// for forward compatibility.
+type TaskTareServiceServer interface {
+	Exec(context.Context, *TareRequest) (*emptypb.Empty, error)
+}
+
+// UnimplementedTaskTareServiceServer should be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedTaskTareServiceServer struct{}
+
+func (UnimplementedTaskTareServiceServer) Exec(context.Context, *TareRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
+}
+func (UnimplementedTaskTareServiceServer) testEmbeddedByValue() {}
+
+// UnsafeTaskTareServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to TaskTareServiceServer will
+// result in compilation errors.
+type UnsafeTaskTareServiceServer interface {
+	mustEmbedUnimplementedTaskTareServiceServer()
+}
+
+func RegisterTaskTareServiceServer(s grpc.ServiceRegistrar, srv TaskTareServiceServer) {
+	// If the following call panics, it indicates UnimplementedTaskTareServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&TaskTareService_ServiceDesc, srv)
+}
+
+func _TaskTareService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TareRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TaskTareServiceServer).Exec(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TaskTareService_Exec_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TaskTareServiceServer).Exec(ctx, req.(*TareRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// TaskTareService_ServiceDesc is the grpc.ServiceDesc for TaskTareService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var TaskTareService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "grpc.task.TaskTareService",
+	HandlerType: (*TaskTareServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Exec",
+			Handler:    _TaskTareService_Exec_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "core/pkg/transport/grpc/task/task.proto",
+}

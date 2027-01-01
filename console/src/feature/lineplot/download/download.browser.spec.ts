@@ -34,10 +34,7 @@ describe("Download.use", () => {
     ]);
     await waitFor(() =>
       expect(document.body.textContent).toMatch(
-        new RegExp(
-          String.raw`Mar 5, 2020\s*12:00.*Mar 5, 2020\s*13:00.*` +
-            String.raw`Jul 9, 2020\s*12:00.*Jul 9, 2020\s*13:00`,
-        ),
+        /Mar 5, 2020\s*12:00.*13:00.*Jul 9, 2020\s*12:00.*13:00/,
       ),
     );
     expect(findButton("Download").className).not.toContain("lyra--disabled");

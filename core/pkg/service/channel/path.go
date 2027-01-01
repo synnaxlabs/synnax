@@ -11,6 +11,7 @@ package channel
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"uuid"
@@ -22,12 +23,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // MatchPaths returns a filter for the channels at paths. A path is the names of the
 // folders from the top of a unit that Retrieve.InUnit gives, then the name of the
 // channel, joined by '.', in any normal form. A path that no channel is at, or that
-// passes a folder that Retrieve.AllowFolders refuses, matches nothing. Each folder and
+// passes a folder that Retrieve.Allow refuses, matches nothing. Each folder and
 // channel of a path matches as storage holds it, also while a commit is in flight: each
 // segment reads the folder that holds its name, and the filter checks the folder and
 // the name of each channel that it decodes.
@@ -36,7 +39,7 @@ func MatchPaths(paths ...string) Filter { return matchPaths(nil, paths...) }
 // matchPaths returns the filter of MatchPaths. When known is not nil, it holds the keys
 // of the folders found at a path, one for each unit, by the path, so the paths of one
 // folder read the folder once. A folder in known skips its read and its access check,
-// so one map serves only one snapshot, one Retrieve.AllowFolders, and one
+// so one map serves only one snapshot, one Retrieve.Allow, and one
 // Retrieve.InUnit.
 func matchPaths(known map[string][]group.Key, paths ...string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Channel] {
@@ -72,13 +75,13 @@ func MatchSiblings(places ...group.Sibling) Filter {
 
 // MatchWithin returns a filter for the channels in any of the groups with keys or in
 // any group under them. A key with no group matches nothing. A group that
-// Retrieve.AllowFolders refuses matches nothing, and the walk does not go below it. The
+// Retrieve.Allow refuses matches nothing, and the walk does not go below it. The
 // filter reads the groups when the query runs, through the snapshot it reads, and then
 // matches as MatchGroups does.
 func MatchWithin(keys ...group.Key) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		return r.indexes.group.FilterFunc(func(ctx gorp.Context) ([]group.Key, error) {
-			return r.groups.Within(ctx, ctx.Snapshot, r.paths.allowed, keys...)
+			return r.groups.Within(ctx, ctx.Snapshot, r.access.allowed, keys...)
 		})
 	}
 }
@@ -184,7 +187,7 @@ func (r Retrieve) topsAt(
 	name string,
 ) ([]top, error) {
 	at := group.Sibling{Name: name}
-	if unit := r.paths.unit; unit != nil {
+	if unit := r.access.unit; unit != nil {
 		if *unit == uuid.Nil() {
 			holder, found, err := r.indexes.sibling.Holder(ctx, snap, at)
 			if err != nil || !found {
@@ -223,7 +226,7 @@ func (r Retrieve) folderOf(holder gorp.Target) (group.Key, bool, error) {
 		if err != nil {
 			return group.Key{}, false, err
 		}
-		return key, r.paths.allowed == nil || r.paths.allowed(id), nil
+		return key, r.access.allowed == nil || r.access.allowed(id), nil
 	default:
 		return group.Key{}, false, errors.Newf(
 			"%s %s holds a name among channels",
@@ -246,7 +249,9 @@ func splitPath(path string) (parent, name string, nested bool) {
 // Place is a place among channels: a folder, nil for the top level, and a name in it.
 type Place struct {
 	Group *group.Key
-	Name  string
+	// Missing holds the names of the folders between Group and Name that do not exist.
+	Missing []string
+	Name    string
 }
 
 // VacantPlace returns the place of a new channel at path in the Core-wide part, with
@@ -257,29 +262,113 @@ func (s *Service) VacantPlace(
 	snap gorp.Snapshot,
 	path string,
 ) (Place, bool, error) {
-	parent, name, nested := splitPath(normalizeName(path))
-	at := group.Sibling{Name: name}
-	if nested {
-		folders, err := s.NewRetrieve().
-			InUnit(uuid.Nil()).
-			foldersAt(ctx, snap, parent, nil)
-		if err != nil || len(folders) == 0 {
-			return Place{}, false, err
-		}
-		at.Parent = folders[0]
+	p, err := s.PlaceAt(ctx, snap, uuid.Nil(), path)
+	if errors.Is(err, validate.ErrValidation) {
+		// PlaceAt refuses only the name of a folder that does not exist.
+		return Place{}, false, nil
 	}
-	held, err := s.placeHeld(ctx, snap, at)
-	if err == nil && held {
-		at.Name, err = s.freeName(ctx, snap, at, nil)
-	}
-	if err != nil {
+	if err != nil || len(p.Missing) > 0 {
 		return Place{}, false, err
 	}
-	p := Place{Name: at.Name}
-	if at.Parent != (group.Key{}) {
-		p.Group = &at.Parent
+	if p.Name, err = s.FreeName(ctx, snap, nil, p, nil); err != nil {
+		return Place{}, false, err
 	}
 	return p, true, nil
+}
+
+// FreeName returns the name that a new channel can take in place p of project, or of
+// the Core-wide part when project is nil: the name of p, or the name with _2, _3, and
+// so on when a channel, folder, or tombstone holds it. It steps over the names of
+// promised, which are in the form that FreeName returns.
+func (s *Service) FreeName(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	project *uuid.UUID,
+	p Place,
+	promised set.Set[string],
+) (string, error) {
+	p.Name = normalizeName(p.Name)
+	if len(p.Missing) > 0 {
+		// Only promised can hold a name in a folder that does not exist.
+		name := p.Name
+		for i := 2; promised.Contains(name); i++ {
+			name = fmt.Sprintf("%s_%d", p.Name, i)
+		}
+		return name, nil
+	}
+	at := placeOf(Channel{Name: p.Name, Group: p.Group, Project: project})
+	if !promised.Contains(p.Name) {
+		held, err := s.placeHeld(ctx, snap, at)
+		if err != nil || !held {
+			return p.Name, err
+		}
+	}
+	return s.freeName(ctx, snap, at, promised)
+}
+
+// PlaceAt returns the place of a new channel at path for a record of unit, a project or
+// zero for the Core-wide part. The folders of path that do not exist are in Missing. A
+// path that ends in a '.' gives a place with no name. PlaceAt returns a validation
+// error when a folder that does not exist has a name that no folder can have.
+func (s *Service) PlaceAt(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	unit uuid.UUID,
+	path string,
+) (Place, error) {
+	folder, name, nested := splitPath(normalizeName(path))
+	p := Place{Name: name}
+	r := s.NewRetrieve().InUnit(unit)
+	for nested {
+		folders, err := r.foldersAt(ctx, snap, folder, nil)
+		if err != nil {
+			return Place{}, err
+		}
+		if len(folders) > 0 {
+			p.Group = &folders[0]
+			break
+		}
+		folder, name, nested = splitPath(folder)
+		if name == "" {
+			return Place{}, validate.Errorf("a folder in '%s' has no name", path)
+		}
+		if err := checkSegment(name); err != nil {
+			return Place{}, err
+		}
+		p.Missing = append(p.Missing, name)
+	}
+	slices.Reverse(p.Missing)
+	return p, nil
+}
+
+// MakeFolders returns the folder of a new channel at path for a record of unit, a
+// project or zero for the Core-wide part. It creates the folders of path that do not
+// exist: each one below the folder before it, and the first at the top of unit when no
+// folder is above it.
+func (w Writer) MakeFolders(
+	ctx context.Context,
+	unit uuid.UUID,
+	path string,
+) (*group.Key, error) {
+	at, err := w.svc.PlaceAt(ctx, w.tx, unit, path)
+	if err != nil {
+		return nil, err
+	}
+	folders := w.svc.cfg.Group.NewWriter(w.tx)
+	for _, name := range at.Missing {
+		g := group.Group{Name: name, Scope: resource.TypeChannel}
+		switch {
+		case at.Group != nil:
+			g.Parent = new(group.ResourceID(*at.Group))
+		case unit != uuid.Nil():
+			g.Parent = &resource.ID{Type: resource.TypeProject, Key: unit.String()}
+		}
+		if err := folders.Create(ctx, &g); err != nil {
+			return nil, err
+		}
+		at.Group = &g.Key
+	}
+	return at.Group, nil
 }
 
 // Path is where a channel sits: the folders from the top down to its folder, then its
@@ -367,15 +456,7 @@ func PathRename(
 			folded = append(folded, c)
 		}
 	}
-	paths, err := Paths(ctx, snap, folded)
-	if err != nil {
-		return nil, err
-	}
-	byKey := make(map[Key]string, len(folded))
-	for i, path := range PathTexts(paths) {
-		byKey[folded[i].Key()] = path
-	}
-	return channelv1.PathRename(texts, byKey), nil
+	return pathRename(ctx, snap, texts, folded)
 }
 
 // ImportRename returns how text in a file from a Core that read a bare name as a
@@ -406,6 +487,17 @@ func ImportRename(
 			folded = append(folded, c)
 		}
 	}
+	return pathRename(ctx, snap, texts, folded)
+}
+
+// pathRename returns the renames of texts in which each channel of folded reads its
+// path.
+func pathRename(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	texts map[Key]channelv1.TextChannel,
+	folded []Channel,
+) (*channelv1.Renames, error) {
 	paths, err := Paths(ctx, snap, folded)
 	if err != nil {
 		return nil, err
@@ -444,7 +536,7 @@ func (s *Service) KeysByPaths(
 	allowed = allowAll(allowed)
 	keys := make(Keys, 0, len(paths))
 	for _, path := range paths {
-		q := s.NewRetrieve().AllowFolders(allowed)
+		q := s.NewRetrieve().Allow(allowed)
 		if project != nil {
 			q = q.InUnit(*project)
 		}
@@ -497,12 +589,12 @@ func (s *Service) notFound(
 		return err
 	}
 	if len(seen) == 0 {
-		return query.Newf(query.ErrNotFound, "%s does not exist", path)
+		return query.Newf(query.ErrNotFound, "channel %s does not exist", path)
 	}
 	slices.Sort(seen)
 	return query.Newf(
 		query.ErrNotFound,
-		"%s does not exist. Did you mean %s?",
+		"channel %s does not exist. Did you mean %s?",
 		path,
 		strings.Join(seen, ", "),
 	)

@@ -2,21 +2,21 @@
   "version": 0,
   "type": "scale",
   "name": "plant_5",
-  "input_unit": "V/V",
-  "output_unit": "lb",
+  "raw_unit": "V/V",
+  "scaled_unit": "lb",
   "curve": {
     "type": "table",
     "breakpoints": [
       {
-        "pre_scaled": -1.5,
+        "raw": -1.5,
         "scaled": -23.148537529412145
       },
       {
-        "pre_scaled": 0.5,
+        "raw": 0.5,
         "scaled": 12.125424420168265
       },
       {
-        "pre_scaled": 2.5,
+        "raw": 2.5,
         "scaled": 45.1947637478999
       }
     ]

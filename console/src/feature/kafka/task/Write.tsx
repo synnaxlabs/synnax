@@ -9,7 +9,7 @@
 
 import "@/feature/kafka/task/Task.css";
 
-import { channel, DisconnectedError, type icd, kafka } from "@synnaxlabs/client";
+import { DisconnectedError, type icd, kafka } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
@@ -37,65 +37,7 @@ import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<WriteSchemas>>();
 
-const commandPrefix = (
-  deviceName: string,
-  { topic, recordKey }: Pick<WriteTarget, "topic" | "recordKey">,
-): string => {
-  const prefix = `${channel.escapeInvalidName(deviceName)}_${channel.escapeInvalidName(topic)}`;
-  return recordKey === ""
-    ? prefix
-    : `${prefix}_${channel.escapeInvalidName(recordKey)}`;
-};
-
-/** Keys and names the command channels of a target, as deploying does. */
-const namingOf = (deviceName: string, target: WriteTarget): ICD.Write.ChannelNaming => {
-  const prefix = commandPrefix(deviceName, target);
-  return {
-    address: `${target.topic}#${target.recordKey}`,
-    name: (field) => ICD.Write.commandName(prefix, field),
-  };
-};
-
-/** @returns the targets of a task, keyed and named as deploying does. */
-const commandTargets = (
-  deviceName: string,
-  targets: WriteTarget[],
-): ICD.Write.CommandTarget[] =>
-  targets.map((t) => ({ ...t, naming: namingOf(deviceName, t) }));
-
-/** Reads the targets of the other write tasks on a cluster. */
-const othersParams = (deviceName: string) => ({
-  config: WRITE_SCHEMAS.config,
-  targetsOf: ({ targets }: { targets: WriteTarget[] }) =>
-    commandTargets(deviceName, targets),
-});
-
-/** Each channel binding of an enabled target gets a command channel. */
-const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
-  client,
-  config,
-  _,
-  task,
-) => {
-  if (config.device == null) throw new Error("Select a cluster for the task");
-  const cluster = await client.kafka.clusters.retrieve({ key: config.device });
-  await ICD.Write.configureChannels(
-    client,
-    {},
-    commandTargets(cluster.name, config.targets),
-    await ICD.Write.retrieveOthers(
-      client,
-      { type: WRITE_TYPE, task, device: cluster.key },
-      othersParams(cluster.name),
-    ),
-  );
-  return [config, cluster.rack];
-};
-
 const Properties = () => <Cluster.Select />;
-
-/** A cluster stores no command channels, so each target keeps the ones it binds. */
-const NO_STORED_WRITES: Record<string, channel.Key> = {};
 
 /** Stands in for the record key of a target whose records have no key. */
 const NO_KEY = "No key";
@@ -153,26 +95,19 @@ const TargetDetails = ({ path, onAddField }: TargetDetailsProps) => {
   const message = ICD.useMessage(target.icd, target.message.message);
   const pick = ICD.Write.usePick();
   const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
-    pick(icdKey, picked, (sent) =>
+    pick(target, icdKey, picked, (sent) =>
       set(path, { ...target, icd: icdKey, message: sent }),
     );
-  const handleAddressChange = () => set(path.message, ICD.Write.unbind(target.message));
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <PForm.Sections>
         <PForm.Section title="Produce">
-          <PForm.TextField
-            path={path.topic}
-            label="Topic"
-            padHelpText={false}
-            onChange={handleAddressChange}
-          />
+          <PForm.TextField path={path.topic} label="Topic" padHelpText={false} />
           <PForm.TextField
             path={path.recordKey}
             label="Record key"
             padHelpText={false}
             inputProps={RECORD_KEY_INPUT_PROPS}
-            onChange={handleAddressChange}
           />
         </PForm.Section>
         <PForm.Section
@@ -187,7 +122,7 @@ const TargetDetails = ({ path, onAddField }: TargetDetailsProps) => {
             preview={isPreview}
           />
           <ICD.MessageError message={message} written />
-          <ICD.Write.ChannelError path={path.message.bindings} message={message} />
+          <ICD.Write.ChannelError path={path.message} message={message} />
         </PForm.Section>
       </PForm.Sections>
     </Flex.Box>
@@ -217,7 +152,6 @@ interface Sent {
 const duplicate = (target: WriteTarget): WriteTarget => ({
   ...target,
   key: id.create(),
-  message: ICD.Write.unbind(target.message),
 });
 
 interface TargetsProps {
@@ -238,28 +172,15 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
   const addDisabledReason = ICD.useAddDisabledReason(all);
   const addTargets = useAddTargetsModal();
   const treeRef = useRef<HTMLDivElement>(null);
-  const commandChannelsOf = ICD.Write.useCommandChannels();
-  const others = ICD.Write.useOthers(device.key, othersParams(device.name));
-  const specs = commandChannelsOf(
-    commandTargets(device.name, all),
-    NO_STORED_WRITES,
-    others,
-  );
-  const plans = Task.useCommandChannelPlans(NO_STORED_WRITES, specs);
-  const messageOf = (target: WriteTarget): ICD.Write.TargetMessage => {
-    const naming = namingOf(device.name, target);
-    return {
-      icd: target.icd,
-      message: target.message.message,
-      path: root.config.targets[target.key].message,
-      naming,
-    };
-  };
+  const messageOf = (target: WriteTarget): ICD.Write.TargetMessage => ({
+    icd: target.icd,
+    message: target.message.message,
+    path: root.config.targets[target.key].message,
+  });
   const { tree, handleSelect, contextMenu, renderItem, pane, currentGroup } =
     ICD.Write.useTree<WriteTarget>({
       path: root.config.targets,
       messageOf,
-      plans,
       groups: TOPICS,
       TargetItem,
       targetPane: (target, onAddField) => ({
@@ -319,9 +240,11 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
             fields: ICD.createFields(shape?.fields ?? []),
           })),
         });
-        fresh.forEach(({ topic }, i) =>
-          created.set(topic, { icd: icdKey, message: ICD.Write.create(messages[i]) }),
-        );
+        for (const [i, target] of fresh.entries())
+          created.set(target.topic, {
+            icd: icdKey,
+            message: ICD.Write.create(messages[i]),
+          });
       }
       sent = [];
       // One at a time, so each reuse of a message sees the edits of the last.
@@ -426,6 +349,5 @@ export const Write = Task.wrapForm({
   schemas: WRITE_SCHEMAS,
   deployConfigZ: deployWriteConfigZ,
   type: WRITE_TYPE,
-  onConfigure,
   useRedeployTooltip,
 });

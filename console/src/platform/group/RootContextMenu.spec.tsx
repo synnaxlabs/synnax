@@ -46,7 +46,7 @@ const renderMenus = async (
 describe("Group.RootContextMenu", () => {
   it("should offer the new group item to an engineer", async () => {
     await renderMenus(await roles.get("Engineer"));
-    expect(await screen.findByText("New group")).toBeTruthy();
+    expect(await screen.findByText("Create folder")).toBeTruthy();
   });
 
   it.each<BuiltinRole>(["Viewer", "Operator"])(
@@ -54,7 +54,7 @@ describe("Group.RootContextMenu", () => {
     async (role) => {
       await renderMenus(await roles.get(role));
       expect(await screen.findByText("Reload Console")).toBeTruthy();
-      expect(screen.queryByText("New group")).toBeNull();
+      expect(screen.queryByText("Create folder")).toBeNull();
     },
   );
 
@@ -64,8 +64,8 @@ describe("Group.RootContextMenu", () => {
       access.role.TYPE_RESOURCE_ID,
     ]);
     // The menu rooted at the channel scope proves the permission resolved.
-    await screen.findByText("New group");
+    await screen.findByText("Create folder");
     await act(async () => {});
-    expect(screen.getAllByText("New group")).toHaveLength(1);
+    expect(screen.getAllByText("Create folder")).toHaveLength(1);
   });
 });

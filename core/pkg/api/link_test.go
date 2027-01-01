@@ -24,18 +24,19 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -96,7 +97,7 @@ var _ = Describe("Restrict", func() {
 		})).To(Succeed())
 		creds := auth.Credentials{
 			Username: "caller-" + uuid.New().String(),
-			Password: "pwd",
+			Password: "synnax-password",
 		}
 		caller := MustSucceed(rbactestutil.CreateUser(
 			ctx,
@@ -110,7 +111,7 @@ var _ = Describe("Restrict", func() {
 				ctx,
 				caller.ResourceID(),
 				creds.Username,
-				MustSucceed(svc.Password.Hash(creds.Password)),
+				MustSucceed(svc.Password.Hash(ctx, creds.Password)),
 			)
 		})).To(Succeed())
 		MustSucceed(rbactestutil.Grant(
@@ -237,6 +238,46 @@ var _ = Describe("Restrict", func() {
 			)))
 		})
 
+		It("Should name both records of a refused move to another tier", func(
+			ctx SpecContext,
+		) {
+			g := group.Group{
+				Name:  channeltestutil.UniqueChannelName(),
+				Scope: resource.TypeChannel,
+			}
+			ch := channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Group:    &g.Key,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.Group.NewWriter(tx).Create(ctx, &g); err != nil {
+					return err
+				}
+				if err := svc.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
+					return err
+				}
+				_, err := svc.Calculation.NewWriter(tx).CreateOutput(
+					ctx,
+					&calculation.Calculation{
+						Expression: "return " + g.Name + "." + ch.Name + " * 2",
+					},
+					channel.Channel{Name: channeltestutil.UniqueChannelName()},
+				)
+				return err
+			})).To(Succeed())
+			Expect(post(rootToken, "/api/v1/impact/apply", apiimpact.ApplyRequest{
+				Change: apiimpact.Change{Variant: apiimpact.MoveToTierChange{
+					Groups:  []group.Key{g.Key},
+					Project: &stand3.Key,
+				}},
+			}, nil)).To(MatchError(MatchRegexp(
+				"calculation .* is in Global, so it cannot use channel .*" + ch.Name +
+					" of project " + stand3.Name,
+			)))
+		})
+
 		It("Should name the holder of a refused edit", func(ctx SpecContext) {
 			stored := []enumeration.Enumeration{inStand3(open(color.FixedRef{}))}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -297,11 +338,13 @@ var _ = Describe("Restrict", func() {
 				svc.RBAC,
 				svc.User,
 				u.Key,
-				[]access.Action{access.ActionRetrieve, access.ActionDelete},
+				[]access.Action{
+					access.ActionRetrieve, access.ActionUpdate, access.ActionDelete,
+				},
 				channel.ResourceID(ch.Key()),
 			))
-			creds := auth.Credentials{Username: u.Name, Password: "secret"}
-			hash := MustSucceed(svc.Password.Hash(creds.Password))
+			creds := auth.Credentials{Username: u.Name, Password: "synnax-password"}
+			hash := MustSucceed(svc.Password.Hash(ctx, creds.Password))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Password.NewWriter(tx).
 					Set(ctx, user.ResourceID(u.Key), creds.Username, hash)
@@ -312,6 +355,73 @@ var _ = Describe("Restrict", func() {
 			}, &login)).To(Succeed())
 			token = login.Token
 		})
+		It("Should name the task that refuses a new unit only to a user who can see it",
+			func(ctx SpecContext) {
+				setUnit := func(token, unit string) error {
+					return post(
+						token,
+						"/api/v1/channel/dispatch",
+						apichannel.DispatchRequest{
+							Key: ch.Key(),
+							Actions: []channel.Action{channel.NewSetUnitAction(
+								channel.SetUnitPayload{Unit: unit},
+							)},
+						},
+						nil,
+					)
+				}
+				dev := modbustestutil.NewServer(svc.Rack.EmbeddedKey)
+				writes := task.Task{Name: "Valve Write", Type: "modbus_write"}
+				writes.Config = msgpack.EncodedJSON{
+					"device": dev.Key,
+					"channels": []any{
+						map[string]any{
+							"type":    "coil",
+							"key":     "coil",
+							"address": 0,
+							"channel": ch.Key(),
+						},
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := svc.Modbus.Servers.NewWriter(tx).
+						Create(ctx, &dev); err != nil {
+						return err
+					}
+					return svc.Task.NewWriter(tx).Create(ctx, &writes)
+				})).To(Succeed())
+				Expect(setUnit(token, "psi")).To(Succeed())
+				const refused = "Remove the channel from each task that sends it out, " +
+					"since the task cannot use the new unit: "
+				Expect(setUnit(token, "bar")).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						refused+"a task that is not visible to you.",
+					)),
+				))
+				Expect(setUnit(rootToken, "bar")).
+					To(MatchError(ContainSubstring(refused + "Valve Write.")))
+				pressure := MustSucceed(scaletestutil.Create(ctx, db, svc.Scale, "V"))
+				Expect(scaletestutil.Set(
+					ctx, db, svc.Scale, pressure, "psi", "scaled_unit",
+				)).To(Succeed())
+				reads := modbustestutil.NewReadTask(dev.Key, ch.Key())
+				reads.Name = "Tank Read"
+				reads.Config["channels"] = []any{map[string]any{
+					"type": "holding_register", "data_type": "float32", "key": "a",
+					"address": 0, "channel": ch.Key(), "scale": pressure,
+				}}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Task.NewWriter(tx).Create(ctx, &reads)
+				})).To(Succeed())
+				const sets = "Change the unit in the scale or the input of each task " +
+					"that sets it, then deploy the task: "
+				Expect(setUnit(token, "bar")).To(MatchError(ContainSubstring(
+					sets + "a task that is not visible to you.",
+				)))
+				Expect(setUnit(rootToken, "bar")).
+					To(MatchError(ContainSubstring(sets + "Tank Read.")))
+			})
 		deleteOf := func() apiimpact.Change {
 			return apiimpact.Change{
 				Variant: apiimpact.DeleteChange{
@@ -335,93 +445,6 @@ var _ = Describe("Restrict", func() {
 			Entry("on the channel delete route", func() error {
 				return post(token, "/api/v1/channel/delete", apichannel.DeleteRequest{
 					Keys: channel.Keys{ch.Key()},
-				}, nil)
-			}),
-			Entry("on an apply with no plan", func() error {
-				return post(token, "/api/v1/impact/apply", apiimpact.ApplyRequest{
-					Change: deleteOf(),
-				}, nil)
-			}),
-		)
-	})
-
-	Describe("A delete that an RTSP camera the user cannot see refuses", func() {
-		var (
-			token string
-			live  channel.Channel
-			cam   camera.Camera
-		)
-		BeforeEach(func(ctx SpecContext) {
-			live = channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.Float32T,
-				Virtual:  true,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Channel.NewWriter(tx).Create(ctx, &live)
-			})).To(Succeed())
-			host := rack.Rack{Name: "Cameras", Integrations: []rack.Integration{"rtsp"}}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Rack.NewWriter(tx).Create(ctx, &host)
-			})).To(Succeed())
-			cam = camera.Camera{}
-			cam.SetDefaults()
-			cam.Rack = host.Key
-			cam.Name = "Test Stand Camera " + uuid.New().String()
-			cam.Address = net.Address{Host: "camera.example.com"}
-			cam.Reads = []camera.Read{{Key: "live", Path: "/live", Channel: live.Key()}}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.RTSP.Cameras.NewWriter(tx).Create(ctx, &cam)
-			})).To(Succeed())
-			u := MustSucceed(
-				rbactestutil.CreateUser(ctx, db, svc.RBAC, svc.User, user.User{
-					Name: "user-" + uuid.New().String(),
-				}),
-			)
-			MustSucceed(rbactestutil.Grant(
-				ctx,
-				db,
-				svc.RBAC,
-				svc.User,
-				u.Key,
-				[]access.Action{access.ActionRetrieve, access.ActionDelete},
-				channel.ResourceID(live.Key()),
-			))
-			creds := auth.Credentials{Username: u.Name, Password: "secret"}
-			hash := MustSucceed(svc.Password.Hash(creds.Password))
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Password.NewWriter(tx).
-					Set(ctx, user.ResourceID(u.Key), creds.Username, hash)
-			})).To(Succeed())
-			var login session.CreateResponse
-			Expect(post("", "/api/v1/auth/session/create", session.CreateRequest{
-				Proof: auth.Proof{Variant: auth.PasswordProof{Credentials: creds}},
-			}, &login)).To(Succeed())
-			token = login.Token
-		})
-		deleteOf := func() apiimpact.Change {
-			return apiimpact.Change{
-				Variant: apiimpact.DeleteChange{
-					Records: []resource.ID{channel.ResourceID(live.Key())},
-				},
-			}
-		}
-
-		DescribeTable("Should not name the camera",
-			func(send func() error) {
-				Expect(send()).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(
-						"cannot delete channel "+live.Name+" because the rtsp_camera "+
-							"that uses it as its reads.channel is not visible to you; ask "+
-							"someone who can see it to remove the use",
-					)),
-					Not(MatchError(ContainSubstring(cam.Key.String()))),
-				))
-			},
-			Entry("on the channel delete route", func() error {
-				return post(token, "/api/v1/channel/delete", apichannel.DeleteRequest{
-					Keys: channel.Keys{live.Key()},
 				}, nil)
 			}),
 			Entry("on an apply with no plan", func() error {

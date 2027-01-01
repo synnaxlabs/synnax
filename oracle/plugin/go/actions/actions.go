@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,7 +16,6 @@
 package actions
 
 import (
-	"bytes"
 	"strings"
 	"text/template"
 
@@ -72,6 +71,24 @@ func (p *Plugin) generateFile(
 	outputPath string,
 	req *plugin.Request,
 ) ([]byte, error) {
+	return gotypes.RenderResolved(
+		outputPath, req.RepoRoot,
+		func(aliasOverrides map[string]string) ([]byte, map[string][]string, error) {
+			return render(typ, actions, outputPath, req, aliasOverrides)
+		},
+	)
+}
+
+// render returns the content of the actions file at outputPath, binding each import
+// path in aliasOverrides to its alias. It also returns the import paths that requested
+// one alias.
+func render(
+	typ resolution.Type,
+	actions []resolution.Action,
+	outputPath string,
+	req *plugin.Request,
+	aliasOverrides map[string]string,
+) ([]byte, map[string][]string, error) {
 	pkg := naming.DerivePackageName(outputPath)
 	mgr := imports.NewManager()
 	ctx := &resolver.Context{
@@ -87,6 +104,7 @@ func (p *Plugin) generateFile(
 		ImportResolver: &gotypes.GoImportResolver{
 			RepoRoot:       req.RepoRoot,
 			CurrentPackage: pkg,
+			AliasOverrides: aliasOverrides,
 		},
 		ImportAdder:     mgr,
 		PrimitiveMapper: goprimitives.Mapper(),
@@ -116,11 +134,11 @@ func (p *Plugin) generateFile(
 
 	mgr.AddExternal("github.com/synnaxlabs/x/union")
 
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, &data); err != nil {
-		return nil, err
+	content, err := plugin.Render(fileTemplate, &data)
+	if err != nil {
+		return nil, nil, err
 	}
-	return buf.Bytes(), nil
+	return content, mgr.Conflicts(), nil
 }
 
 // targetType returns the Go type that Reduce takes. Go keeps only the type parameters
@@ -134,8 +152,8 @@ func targetType(typ resolution.Type) string {
 	return name + "[" + strings.Repeat("any, ", len(params)-1) + "any]"
 }
 
-// processField mirrors gotypes' optionality handling: optional values get a
-// pointer prefix only when the underlying type is not already a slice, map, or
+// processField handles optional fields as the Go types plugin does: optional values
+// get a pointer prefix only when the underlying type is not already a slice, map, or
 // msgpack.EncodedJSON (which carry their own nil semantics).
 func processField(
 	field resolution.Field,
@@ -192,7 +210,7 @@ func (f fieldData) JSONTagSuffix() string {
 	return ""
 }
 
-// MsgpackTagSuffix returns the msgpack tag suffix for the field. vmihailenco/msgpack
+// MsgpackTagSuffix returns the msgpack tag suffix for the field. The msgpack library
 // honors only `,omitempty`, which also omits an allocated empty collection.
 func (f fieldData) MsgpackTagSuffix() string {
 	if f.IsOptional {

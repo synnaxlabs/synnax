@@ -12,6 +12,7 @@ package relay
 import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/units"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -24,6 +25,10 @@ type Request struct {
 	// time. A frame holds the time series of a clock only beside a series of a key
 	// outside them that names the clock.
 	UntimedKeys channel.Keys
+	// Units names the unit that the streamer sends each channel of Keys in. A channel
+	// that it does not name keeps its unit from before the request, and a new one comes
+	// in the unit that it has now.
+	Units units.Selection
 	// AckRequested asks the streamer for a Response with Ack set once the relay applies
 	// Keys. A write issued after the ack is delivered.
 	AckRequested bool
@@ -53,6 +58,9 @@ type Response struct {
 	// Ack marks the empty response that answers a Request with AckRequested set. Acks
 	// arrive in the order of their requests.
 	Ack bool `json:"ack"`
+	// Units holds the units of the streamer in the answer to an open and in an ack. A
+	// streamer that opens with them sends the same numbers.
+	Units units.Selection `json:"units,omitzero"`
 	// Missed marks an empty response that a streamer opened with MissedRequested
 	// sends after the relay drops frames for it. The marker follows every frame
 	// buffered before the drops. Changes in the dropped frames never arrive, so a
@@ -73,12 +81,9 @@ type Response struct {
 	// merges a response carries nothing. A response that a layer above the relay adds
 	// holds zero. It never leaves the Core.
 	Applied int `json:"-"`
-	// ahead holds the series of Frame that name a clock past the time series of the
-	// clock in Frame. The write tap sets it for each frame.
-	ahead []past
 	// owed holds the clocks whose time series in Frame a streamer keeps although no
-	// series of Frame names them. The delta sets it for each streamer.
+	// series of Frame names them. The relay sets it for each streamer.
 	owed channel.Keys
-	// accepted holds the channels of the streamer when it accepted the response.
+	// accepted holds the channels of the streamer when the relay buffered the response.
 	accepted *keySets
 }

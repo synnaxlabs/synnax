@@ -139,9 +139,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
-		Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
-			return c.layer.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, c.db, c.layer.Channel, &ch)
 		return ch
 	}
 

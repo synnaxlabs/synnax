@@ -181,7 +181,7 @@ func scanStagedLayouts(
 		var slice legacySlice
 		if jerr := json.Unmarshal(iter.Value(), &slice); jerr != nil {
 			ins.L.Warn(
-				"skipping project with unparseable staged layout",
+				"skipping project with unparsable staged layout",
 				zap.String("key", string(key)),
 				zap.Error(jerr),
 			)
@@ -249,13 +249,11 @@ func sortedWindowKeys(mosaics map[string]legacyMosaic) []string {
 	return keys
 }
 
-// panelName resolves a migrated panel's name from the window's layout entry, falling
-// back to the window key when the entry is missing or unnamed.
+// panelName resolves a migrated panel's name from the window's layout entry, without
+// the whitespace at its ends, falling back to the window key when the entry is missing
+// or its name is blank.
 func panelName(layouts map[string]legacyLayout, windowKey string) string {
-	if l, ok := layouts[windowKey]; ok && l.Name != "" {
-		return l.Name
-	}
-	return windowKey
+	return cmp.Or(strings.TrimSpace(layouts[windowKey].Name), windowKey)
 }
 
 // convertNode recursively converts a legacy mosaic node into a panel tree node. It

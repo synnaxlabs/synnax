@@ -37,7 +37,7 @@ jobs:
     name: Check distributions
     if: ${{ !inputs.raspberry_pi }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - &checkout
         name: Checkout repository
@@ -139,7 +139,7 @@ jobs:
           - version: "3.15"
             image: mirror.gcr.io/library/python:3.15-alpine@sha256:f45f653bdb4fe612ace86462b88f185fbcd54d2a000bff80be87fc09e1605732
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - *checkout
       - *install_uv
@@ -240,8 +240,8 @@ jobs:
             "$IMAGE" sleep infinity
           docker exec pi sh -euc '
             apt-get update -qq
-            apt-get install -qq --no-install-recommends ca-certificates libopenblas0 \
-              libstdc++6 python3-venv > /dev/null
+            apt-get install -qq --no-install-recommends ca-certificates git \
+              libopenblas0 libstdc++6 python3-venv > /dev/null
             printf "[global]\nextra-index-url=https://www.piwheels.org/simple\n" \
               > /etc/pip.conf
           '

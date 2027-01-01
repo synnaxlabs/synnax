@@ -11,10 +11,28 @@
 
 package password
 
-import "github.com/synnaxlabs/synnax/pkg/service/auth/password/versions"
+import (
+	"github.com/synnaxlabs/synnax/pkg/service/auth/password/versions"
+	"github.com/synnaxlabs/x/validate"
+)
 
 // Key is a unique identifier for a stored password.
 type Key = versions.Key
 
 // Password is a stored password. A subject holds at most one.
 type Password = versions.Password
+
+// Plaintext is a password to set. Its limits do not apply to a stored password.
+type Plaintext struct {
+	// Password is the new password. The Core stores only its hash.
+	Password string `json:"password" msgpack:"password"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p Plaintext) Validate() error {
+	v := validate.New()
+	v.MinLength("password", p.Password, 15)
+	v.MaxLength("password", p.Password, 256)
+	return v.Error()
+}

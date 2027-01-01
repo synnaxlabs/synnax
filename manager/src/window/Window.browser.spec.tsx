@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { installation } from "@synnaxlabs/client";
-import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
+import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -19,7 +19,9 @@ import {
   pretend,
   PRETEND_ENCRYPTED,
   PRETEND_FUTURE,
+  PRETEND_GO_BACK,
   PRETEND_SHARED,
+  pretendMove,
   pretendSnapshot,
   pretendUpdate,
 } from "@/native/testutil";
@@ -63,18 +65,19 @@ const ACTIVITIES = Array.from({ length: 24 }, (_, i): installation.Activity => (
 }));
 
 describe("Window", () => {
-  it("should keep the same space around the words in each state", async () => {
+  it("should keep the name of the Core at the same place in each state", async () => {
     const measure = async (condition: Core.Condition): Promise<number> => {
       const { getByRole, unmount } = await renderWindow(
         pretendSnapshot(condition, { state: { activities: [] } }),
       );
-      const name = condition === "running" ? "Open Console" : "Start Core";
-      const { top } = getByRole("button", { name }).element().getBoundingClientRect();
+      const name = getByRole("heading", { name: "Synnax Core 0.63.0" }).element();
+      const { top } = name.getBoundingClientRect();
       await unmount();
       return top;
     };
-    // Both states have one line of words above their buttons.
-    expect(await measure("running")).toBe(await measure("stopped"));
+    const top = await measure("running");
+    for (const condition of ["starting", "held", "stopped", "crashed"] as const)
+      expect(await measure(condition)).toBe(top);
   });
 
   it("should keep the buttons and the address in view with many recordings", async () => {
@@ -95,8 +98,8 @@ describe("Window", () => {
     return el.scrollHeight - el.clientHeight;
   };
 
-  const getGroups = (container: Element): Element | null =>
-    container.querySelector(".manager-window__groups");
+  const getCards = (container: Element): Element | null =>
+    container.querySelector(".manager-page__cards");
 
   it.each<[string, Partial<Core.Snapshot>]>([
     ["has a new version", { latest: "0.64.0" }],
@@ -107,9 +110,12 @@ describe("Window", () => {
     const { container, getByRole } = await renderWindow(
       pretendSnapshot("running", { snapshot: { fileVault: true, ...snapshot } }),
     );
-    expect(measureOverflow(getGroups(container))).toBe(0);
+    expect(measureOverflow(getCards(container))).toBe(0);
+    // The last recording that has room stands there whole.
     const list = getByRole("list", { name: "Recording now" }).element();
-    expect(measureOverflow(list.parentElement)).toBe(0);
+    const card = list.closest(".manager-page__card--scrolls");
+    const first = list.firstElementChild?.getBoundingClientRect();
+    expect(first?.bottom).toBeLessThan(card?.getBoundingClientRect().bottom ?? 0);
   });
 
   it.each([
@@ -127,25 +133,15 @@ describe("Window", () => {
           },
         }),
       );
-      expect(measureOverflow(getGroups(container))).toBe(0);
+      expect(measureOverflow(getCards(container))).toBe(0);
       const list = getByRole("list", { name: "Recording now" }).element();
-      const group = list.parentElement;
+      const group = list.closest(".manager-page__card--scrolls");
       expect(measureOverflow(group)).toBeGreaterThan(0);
       // The first recording always stands there whole.
       const first = list.firstElementChild?.getBoundingClientRect();
       expect(first?.bottom).toBeLessThan(group?.getBoundingClientRect().bottom ?? 0);
     },
   );
-
-  it("should show the lock beside a switch in the text color of the theme", async () => {
-    const { getByRole } = await renderWindow(pretendSnapshot("running"));
-    const lock = getByRole("checkbox", { name: "Allow updates from the Console" })
-      .element()
-      .closest(".manager-window__line")
-      ?.querySelector("[aria-label='Needs an administrator']");
-    if (lock == null) throw new Error("the line has no lock");
-    expect(getComputedStyle(lock).color).toBe(resolve("var(--pluto-gray-l10)"));
-  });
 
   it("should take the room for a failed update from the space around the mark", async () => {
     const measureMark = async (snapshot: Partial<Core.Snapshot>): Promise<DOMRect> => {
@@ -193,7 +189,7 @@ describe("Window", () => {
         { fileVault: true, iconHidden: true, update: waiting },
       ],
     ])(
-      "should show a full disk and %s, with no scroll",
+      "should keep a full disk, %s, and the warnings in view",
       async (_, snapshot, bridge) => {
         const { container, getByRole, getByText } = await renderWindow(
           pretendSnapshot("running", {
@@ -205,30 +201,19 @@ describe("Window", () => {
           }),
           bridge,
         );
-        // Only the list of recordings scrolls.
         expect(measureOverflow(container.querySelector(".manager-window"))).toBe(0);
-        expect(measureOverflow(getGroups(container))).toBe(0);
+        if (snapshot.firewallOpen === false)
+          expect(isInView(getByText(/^Windows Firewall/).element())).toBe(true);
         for (const el of [
           getByText("Data is not being saved"),
           getByText(/^The disk that holds/),
           getByRole("button", { name: /^Stop/ }),
           getByText(/^The date of this computer/),
-          getByRole("button", { name: /^Save support file/ }),
+          getByRole("button", { name: "More" }),
         ])
           expect(isInView(el.element())).toBe(true);
       },
     );
-
-    const listLines = (el: Element): DOMRect[] => {
-      const lines: DOMRect[] = [];
-      const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-      while (texts.nextNode() != null) {
-        const range = document.createRange();
-        range.selectNodeContents(texts.currentNode);
-        lines.push(...range.getClientRects());
-      }
-      return lines;
-    };
 
     it.each<[string, Partial<installation.State>, Partial<Core.Snapshot>, boolean]>([
       ["macOS", { ...PRETEND_FUTURE, diskFull: true }, { fileVault: true }, false],
@@ -243,15 +228,12 @@ describe("Window", () => {
           }),
           windows ? onWindows : undefined,
         );
-        const groups = getGroups(container);
-        if (groups == null) throw new Error("the window has no groups");
-        expect(measureOverflow(groups)).toBeGreaterThan(0);
-        // A line cut in half shows that more follow.
-        const { bottom } = groups.getBoundingClientRect();
-        const cut = listLines(groups).filter(
-          (line) => line.top + 3 < bottom && line.bottom - 3 > bottom,
-        );
-        expect(cut).not.toHaveLength(0);
+        const cards = getCards(container);
+        if (cards == null) throw new Error("the window has no cards");
+        expect(measureOverflow(cards)).toBeGreaterThan(0);
+        // The cards fade out where more follow, and the last one ends above the fade.
+        const { maskImage, paddingBottom } = getComputedStyle(cards);
+        expect(maskImage).toContain(`${paddingBottom})`);
         const dismiss = getByRole("button", { name: "Dismiss" }).element();
         if (!(dismiss instanceof HTMLElement)) throw new Error("not an element");
         // On macOS, WebKit skips a button on Tab until a person changes a setting.
@@ -259,15 +241,15 @@ describe("Window", () => {
         expect(document.activeElement).toBe(dismiss);
         await userEvent.keyboard("{End}");
         await expect
-          .poll(() => measureOverflow(groups) - groups.scrollTop)
+          .poll(() => measureOverflow(cards) - cards.scrollTop)
           .toBeLessThan(1);
-        for (const name of [/^Stop/, /^Save support file/])
+        for (const name of ["Stop", "More"])
           expect(isInView(getByRole("button", { name }).element())).toBe(true);
       },
     );
   });
 
-  describe("menu of the version", () => {
+  describe("menu", () => {
     it.each([
       ["Check for updates", "checkRelease"],
       ["Update from a file…", "chooseFile"],
@@ -280,6 +262,12 @@ describe("Window", () => {
       await item.click();
       expect(act).toHaveBeenCalledOnce();
       await expect.element(item).not.toBeInTheDocument();
+    });
+
+    it("should name the menu", async () => {
+      const { getByRole } = await renderWindow(pretendSnapshot());
+      await getByRole("button", { name: "More" }).click();
+      await expect.element(getByRole("dialog", { name: "Core actions" })).toBeVisible();
     });
 
     it("should not check for updates twice at the same time", async () => {
@@ -304,44 +292,71 @@ describe("Window", () => {
     expect(isInView(getByText("Not saved").first().element())).toBe(true);
   });
 
-  describe("uninstall", () => {
+  describe("items of the menu", () => {
+    const SUPPORT = "Save support file";
+    const UPDATE = ["Check for updates", "Update from a file…"];
+
     const openMenu = async (
-      condition: Core.Condition,
-      platform: Native.Bridge["platform"],
+      snapshot: Core.Snapshot,
+      platform: Native.Bridge["platform"] = "macos",
     ): Promise<string[]> => {
-      const { getByRole } = await renderWindow(pretendSnapshot(condition), {
-        platform,
-      });
+      const { getByRole } = await renderWindow(snapshot, { platform });
       await getByRole("button", { name: "More" }).click();
       const items = getByRole("menuitem");
       await expect.element(items.first()).toBeVisible();
       return items.elements().map((el) => el.textContent.trim());
     };
 
-    it("should be the last item of the menu", async () => {
-      expect(await openMenu("running", "macos")).toEqual([
-        "Check for updates",
-        "Update from a file…",
-        "Uninstall the Core…",
+    it.each<[Core.Condition, string[]]>([
+      ["running", [SUPPORT, ...UPDATE, "Uninstall Core"]],
+      ["stopped", [SUPPORT, ...UPDATE, "Uninstall Core"]],
+      ["failed", [SUPPORT, ...UPDATE, "Uninstall Core"]],
+      ["held", [SUPPORT, "Uninstall Core"]],
+      ["starting", [SUPPORT]],
+      ["updating", [SUPPORT]],
+      ["unknown", [SUPPORT]],
+    ])("should fit a Core that is %s", async (condition, names) => {
+      expect(await openMenu(pretendSnapshot(condition))).toEqual(names);
+    });
+
+    it("should leave the uninstall to the settings of Windows", async () => {
+      expect(await openMenu(pretendSnapshot(), "windows")).toEqual([
+        SUPPORT,
+        ...UPDATE,
       ]);
     });
 
-    it("should be all of the menu for a Core that cannot update", async () => {
-      expect(await openMenu("held", "macos")).toEqual(["Uninstall the Core…"]);
+    it.each<Core.Condition>(["running", "failed"])(
+      "should let a Core that is %s go back to the version before",
+      async (condition) => {
+        const state = { goBack: PRETEND_GO_BACK };
+        expect(await openMenu(pretendSnapshot(condition, { state }))).toContain(
+          "Go back to 0.62.1",
+        );
+      },
+    );
+
+    it("should not go back while the tool gets an update", async () => {
+      const state = { goBack: PRETEND_GO_BACK };
+      const snapshot = { update: pretendUpdate({ step: "download" }) };
+      expect(await openMenu(pretendSnapshot("running", { state, snapshot }))).toEqual([
+        SUPPORT,
+      ]);
     });
 
-    it("should leave it to the settings of Windows", async () => {
-      expect(await openMenu("running", "windows")).toEqual([
-        "Check for updates",
-        "Update from a file…",
-      ]);
+    it("should save a support file at once", async () => {
+      const change = vi.fn();
+      const { getByRole } = await renderWindow(pretendSnapshot("failed"), { change });
+      await getByRole("button", { name: "More" }).click();
+      await getByRole("menuitem", { name: SUPPORT }).click();
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "support_file" });
     });
 
     it("should ask before it uninstalls", async () => {
       const change = vi.fn();
       const { getByRole } = await renderWindow(pretendSnapshot("stopped"), { change });
       await getByRole("button", { name: "More" }).click();
-      await getByRole("menuitem", { name: "Uninstall the Core…" }).click();
+      await getByRole("menuitem", { name: "Uninstall Core" }).click();
       await expect
         .element(getByRole("heading", { name: "Uninstall the Core?" }))
         .toBeInTheDocument();
@@ -349,48 +364,30 @@ describe("Window", () => {
     });
   });
 
-  describe("connections", () => {
+  describe("facts", () => {
     it.each([
       ["encrypts", PRETEND_ENCRYPTED],
       ["other computers reach", PRETEND_SHARED],
     ])("should show a Core that %s in full, with no scroll", async (_, state) => {
       const { container } = await renderWindow(pretendSnapshot("running", { state }));
-      expect(measureOverflow(getGroups(container))).toBe(0);
-      const list = container.querySelector(".manager-window__group--scrolls");
+      expect(measureOverflow(getCards(container))).toBe(0);
+      const list = container.querySelector(".manager-page__card--scrolls");
       expect(measureOverflow(list)).toBe(0);
     });
 
-    it("should end the button for the firewall where the switches end", async () => {
-      const { container, getByRole } = await renderWindow(
-        pretendSnapshot("running", {
-          state: { ...PRETEND_SHARED, activities: [] },
-          snapshot: { firewallOpen: false },
-        }),
-      );
-      const add = getByRole("button", { name: /^Add rule/ }).element();
-      const knob = container.querySelector(".lyra-input__switch-indicator");
-      expect(add.getBoundingClientRect().right).toBeCloseTo(
-        knob?.getBoundingClientRect().right ?? 0,
-        0,
-      );
-    });
-
-    it.each([
-      ["Encrypt connections", PRETEND_SHARED],
-      ["Encrypt connections", {}],
-      ["Let other computers connect", PRETEND_SHARED],
-      ["Let other computers connect", PRETEND_ENCRYPTED],
-    ])("should keep the question of %s in view", async (name, state) => {
-      const { container, getByRole } = await renderWindow(
-        pretendSnapshot("running", { state }),
-        { platform: "windows" },
-      );
-      await getByRole("checkbox", { name }).click();
-      const cancel = getByRole("button", { name: "Cancel" });
-      await expect.element(cancel).toBeInTheDocument();
-      expect(isInView(cancel.element())).toBe(true);
-      const body = container.querySelector(".manager-window") ?? container;
-      expect(measureOverflow(body)).toBe(0);
+    it("should show the button to copy a fact only on hover, and move nothing", async () => {
+      const { getByRole, getByText } = await renderWindow(pretendSnapshot());
+      const address = getByText("test-cell-2:9090");
+      const { left } = address.element().getBoundingClientRect();
+      const tools = getByRole("button", { name: "Copy address" })
+        .element()
+        .closest(".manager-reveal__tools");
+      if (tools == null) throw new Error("the address has no tools");
+      const opacity = (): string => getComputedStyle(tools).opacity;
+      expect(opacity()).toBe("0");
+      await address.hover();
+      await expect.poll(opacity).toBe("1");
+      expect(address.element().getBoundingClientRect().left).toBe(left);
     });
   });
 
@@ -409,7 +406,7 @@ describe("Window", () => {
       );
       const finish = getByRole("button", { name: /^Finish setup/ }).element();
       expect(isInView(finish)).toBe(true);
-      expect(measureOverflow(getGroups(container))).toBe(0);
+      expect(measureOverflow(getCards(container))).toBe(0);
     });
 
     it("should keep the field, the button, and an error in view", async () => {
@@ -446,7 +443,7 @@ describe("Window", () => {
         getByLabelText(/^New password/),
         getByRole("button", { name: /^Finish setup/ }),
         getByText(/^The new Core did not start/),
-        getByRole("button", { name: /^Save support file/ }),
+        getByRole("button", { name: "More" }),
       ])
         expect(isInView(el.element())).toBe(true);
     });
@@ -462,15 +459,18 @@ describe("Window", () => {
       // Enter in an empty field sends nothing.
       await userEvent.keyboard("{Enter}");
       expect(change).not.toHaveBeenCalled();
-      await userEvent.keyboard("a secret");
+      await userEvent.keyboard("a longer secret");
       await expect.element(field).toHaveAttribute("type", "password");
       await getByRole("button", { name: "Show password" }).click();
       await expect.element(field).toHaveAttribute("type", "text");
-      await expect.element(field).toHaveValue("a secret");
+      await expect.element(field).toHaveValue("a longer secret");
       expect(change).not.toHaveBeenCalled();
       await field.click();
       await userEvent.keyboard("{Enter}");
-      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "setup" }, "a secret");
+      expect(change).toHaveBeenCalledExactlyOnceWith(
+        { type: "setup" },
+        "a longer secret",
+      );
     });
   });
 
@@ -484,7 +484,7 @@ describe("Window", () => {
         },
       }),
     );
-    const show = getByRole("button", { name: "Show icon" }).element();
+    const show = getByRole("button", { name: "Add to Menu Bar" }).element();
     show.scrollIntoView();
     expect(isInView(show)).toBe(true);
     expect(isInView(getByRole("button", { name: /^Stop/ }).element())).toBe(true);
@@ -494,7 +494,7 @@ describe("Window", () => {
     const { getByRole, getByText } = await renderWindow(
       pretendSnapshot("failed", {
         snapshot: {
-          request: { change: { type: "set_port", port: 9091 }, error: FOLDER_ERROR },
+          request: { change: { type: "set", port: 9091 }, error: FOLDER_ERROR },
         },
       }),
     );
@@ -507,24 +507,85 @@ describe("Window", () => {
     expect(isInView(getByRole("button", { name: /^Log/ }).element())).toBe(true);
   });
 
-  it("should give the width of a long name to the button beside it", async () => {
+  it("should give the width of a long name to the time beside it", async () => {
     const name = "Combustion chamber thermocouples of the second stage, left side";
-    const { getByRole, getByText } = await renderWindow(
+    const { getByText } = await renderWindow(
       pretendSnapshot("running", {
         state: { activities: [{ ...ACTIVITIES[0], name }] },
+      }),
+    );
+    const label = getByText(name).element();
+    expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
+    const time = label.closest("li")?.lastElementChild;
+    expect(time?.scrollWidth).toBeLessThanOrEqual(time?.clientWidth ?? 0);
+    expect(time?.getBoundingClientRect().right).toBeLessThan(window.innerWidth);
+  });
+
+  it("should say on two lines that an update waits, beside its buttons", async () => {
+    const { getByRole, getByText } = await renderWindow(
+      pretendSnapshot("running", {
         snapshot: { update: pretendUpdate({ phase: "waiting" }) },
       }),
     );
-    const label = getByText(/^Waits for Combustion/).element();
-    expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
-    const button = getByRole("button", { name: /^Update now/ }).element();
-    expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
-    expect(button.getBoundingClientRect().right).toBeLessThan(window.innerWidth);
+    for (const text of ["0.64.0 installs later", "Waits for 3 recordings"]) {
+      const el = getByText(text).element();
+      const line = parseFloat(getComputedStyle(el).lineHeight);
+      expect(el.getBoundingClientRect().height, text).toBeLessThan(2 * line);
+    }
+    for (const name of ["Cancel", "Update now"])
+      expect(isInView(getByRole("button", { name }).element())).toBe(true);
+  });
+
+  it("should show how far a move is, with the buttons and the menu in view", async () => {
+    const { getByRole, getByText } = await renderWindow(
+      pretendSnapshot("running", {
+        state: PRETEND_ENCRYPTED,
+        snapshot: { move: pretendMove() },
+      }),
+    );
+    for (const el of [
+      getByRole("button", { name: /^Stop/ }),
+      getByRole("button", { name: "Cancel" }),
+      getByText(/^12 GB of 48 GB copied/),
+      getByRole("button", { name: "More" }),
+    ])
+      expect(isInView(el.element())).toBe(true);
+    const bar = getByRole("progressbar").element().getBoundingClientRect();
+    const label = getByText(/^12 GB of 48 GB copied/)
+      .element()
+      .getBoundingClientRect();
+    expect(label.top).toBeGreaterThanOrEqual(bar.bottom);
+  });
+
+  it.each([
+    ["/Volumes/Data/Synnax Core"],
+    ["D:\\Measurements of the engine test cell 2\\Winter campaign\\Synnax Core"],
+    ["/Volumes/a_name_that_has_no_place_to_break_the_line_at_all_in_it/Synnax Core"],
+  ])("should show the whole new folder %s in the question to move", async (folder) => {
+    let ask: (question: Core.Question) => void = () => {};
+    const { getByRole, getByText } = await renderWindow(
+      pretendSnapshot("running", { snapshot: { folder } }),
+      {
+        watchQuestion: (onAsk) => {
+          ask = onAsk;
+          return () => {};
+        },
+      },
+    );
+    ask("move");
+    await expect.element(getByRole("alertdialog")).toBeVisible();
+    const dialog = getByRole("alertdialog").element();
+    expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+    const { left, right } = getByText(folder).element().getBoundingClientRect();
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(right).toBeLessThanOrEqual(window.innerWidth);
+    expect(isInView(getByRole("button", { name: /^Move/ }).element())).toBe(true);
   });
 
   it("should show the whole path of the data folder", async () => {
     const { getByText } = await renderWindow(pretendSnapshot());
     const path = getByText("/Library/Application Support/synnax-core/data").element();
     expect(path.scrollWidth).toBeLessThanOrEqual(path.clientWidth);
+    expect(isInView(path)).toBe(true);
   });
 });

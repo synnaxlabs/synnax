@@ -9,7 +9,7 @@
 
 import "@/feature/opcua/task/Task.css";
 
-import { channel, opcua, type Synnax } from "@synnaxlabs/client";
+import { type channel, opcua, type Synnax } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -21,7 +21,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { deep, primitive, strings, TimeSpan } from "@synnaxlabs/x";
+import { deep, strings, TimeSpan } from "@synnaxlabs/x";
 import { type FC, useState } from "react";
 
 import { Device } from "@/feature/opcua/device";
@@ -38,8 +38,12 @@ export interface ExtraItemProps<C extends Channel> {
   path: deep.Path<C>;
 }
 
-export interface ChannelKeyAndIDGetter<C extends Channel> {
-  (channel: C): { id: string; key: channel.Key };
+/** @returns where an entry keeps its channel, its label, and the ID of its name. */
+export interface ChannelGetter<C extends Channel> {
+  (
+    entry: deep.Path<C>,
+    key: string,
+  ): { path: deep.Target<channel.Key>; label: string; id: string };
 }
 
 /** @returns where a channel keeps its scale and saves its raw readings. */
@@ -52,7 +56,7 @@ interface ChannelListItemProps<C extends Channel> extends Omit<
   "children"
 > {
   children: Component.RenderProp<ExtraItemProps<C>>;
-  getChannelKeyAndID: ChannelKeyAndIDGetter<C>;
+  getChannel: ChannelGetter<C>;
   getScaling?: ScalingGetter<C>;
   path: deep.Path<C>;
   /** Every channel of the task. */
@@ -61,7 +65,7 @@ interface ChannelListItemProps<C extends Channel> extends Omit<
 
 const ChannelListItem = <C extends Channel>({
   children,
-  getChannelKeyAndID,
+  getChannel,
   getScaling,
   path,
   channels,
@@ -73,6 +77,8 @@ const ChannelListItem = <C extends Channel>({
   const nodeIdState = Form.useFieldState(fields.nodeId, { optional: true });
   Form.useStatusDisplay(nodeIdState == null ? null : fields.nodeId);
   const [scaling, setScaling] = useState(false);
+  const { path: channelPath, label, id } = getChannel(path, rest.itemKey);
+  const channelKey = Form.useFieldValue(channelPath, { optional: true }) ?? 0;
   if (item == null) return null;
   const { nodeName, nodeId } = item;
   const opcNode = nodeId.length > 0 ? nodeId : "No node selected";
@@ -81,8 +87,8 @@ const ChannelListItem = <C extends Channel>({
   let nodeStatus: Status.Variant | undefined;
   if (marked) nodeStatus = issue?.variant;
   else if (nodeId.length === 0) nodeStatus = "warning";
-  const { key: channelKey, id } = getChannelKeyAndID(item);
-  const paths = Scale.shows(item) ? getScaling?.(path) : undefined;
+  const scalePaths = getScaling?.(path);
+  const paths = Scale.shows(item) ? scalePaths : undefined;
   const entry = (
     <Select.Item {...rest} justify="between" align="center" rightAligned>
       <Flex.Box
@@ -96,7 +102,9 @@ const ChannelListItem = <C extends Channel>({
           level="p"
           channel={channelKey}
           id={id}
+          path={channelPath}
           namePath={fields.name}
+          skipped={item.disabled}
         />
         <Flex.Box x align="center" gap="tiny">
           <Icon.Variable color={9} />
@@ -116,6 +124,12 @@ const ChannelListItem = <C extends Channel>({
         </Flex.Box>
       </Flex.Box>
       <Flex.Box direction="x" align="center">
+        <Task.ChannelSelectButton
+          path={channelPath}
+          namePath={fields.name}
+          rawPath={scalePaths?.rawPath}
+          aria-label={label}
+        />
         {children({ path })}
         {paths != null && (
           <div className={CSS.BE("opc-channel", "scale")}>
@@ -134,8 +148,9 @@ const ChannelListItem = <C extends Channel>({
         <Scale.Drawer
           {...paths}
           channels={channels}
-          channel={channelKey}
-          defaultName={deployName(item)}
+          channelPath={channelPath}
+          tareable={tareable}
+          skipped={item.disabled}
         />
       )}
     </>
@@ -274,39 +289,24 @@ const findVariables = async (
   folders: Device.ScannedNode[],
 ): Promise<Search> => {
   const search: Search = { nodes: [], truncated: false, skipped: [] };
-  const args = Device.targetArgs(target);
   // The Driver runs one scan command at a time, so a search sent before the last one
   // ends would spend its timeout in the queue.
   for (const folder of folders) {
-    const { channels, truncated, skipped } = await Device.executeScanCommand(
-      client,
-      target.rack,
-      {
-        type: Device.BROWSE_VARIABLES_COMMAND_TYPE,
-        args: { ...args, node_id: folder.nodeId },
-        schema: Device.browseVariablesResponseZ,
+    const { variables, truncated, skipped } =
+      await client.opcua.servers.browseVariables(target, {
+        nodeID: folder.nodeId,
         timeout: SEARCH_TIMEOUT,
-      },
-    );
-    channels.forEach(({ path, ...node }) =>
-      search.nodes.push({ ...node, name: [folder.name, ...path].join("_") }),
+      });
+    variables.forEach(({ path, ...node }) =>
+      search.nodes.push({
+        ...Device.toScannedNode(node),
+        name: [folder.name, ...path].join("_"),
+      }),
     );
     search.truncated ||= truncated;
     search.skipped.push(...skipped);
   }
   return search;
-};
-
-const deployName = ({ name, nodeName }: Channel): string =>
-  channel.escapeInvalidName(primitive.isNonZero(name) ? name : nodeName, true);
-
-// The Core accepts two channels with one name, so a new channel gets a number at the
-// end of its node name when the task already has the name.
-const withFreeName = <C extends Channel>(ch: C, names: Set<string>): C => {
-  let free = ch;
-  for (let i = 2; names.has(deployName(free)); i++)
-    free = { ...ch, nodeName: `${ch.nodeName}_${i}` };
-  return free;
 };
 
 /** @returns why the found variables are not every variable, if they are not. */
@@ -316,20 +316,22 @@ const describeMissing = ({ truncated, skipped }: Search): string | undefined => 
   const count = skipped.length;
   if (count > 0)
     notes.push(
-      `Some variables are missing from ${strings.count(count, "object")}. First reason: ${skipped[0]}`,
+      strings.completeSentence(
+        `Some variables are missing from ${strings.count(count, "object")}. First reason: ${skipped[0]}`,
+      ),
     );
   return notes.length === 0 ? undefined : notes.join(" ");
 };
 
 interface ChannelListProps<C extends Channel> extends Pick<
   Task.ChannelListProps<C>,
-  "contextMenuItems" | "path" | "resolve" | "tareable"
+  "contextMenuItems" | "path" | "tareable"
 > {
   children: Component.RenderProp<ExtraItemProps<C>>;
   target: Device.Target;
   /** @returns the channel of a node, or null if the task cannot hold it. */
   convertNodeToChannel: (node: Device.ScannedNode) => C | null;
-  getChannelKeyAndID: ChannelKeyAndIDGetter<C>;
+  getChannel: ChannelGetter<C>;
   /** Absent for a task that takes no scales. */
   getScaling?: ScalingGetter<C>;
   /** True when the task can have a time node, which adds a CSV time column. */
@@ -340,7 +342,7 @@ const ChannelList = <C extends Channel>({
   target: server,
   children,
   convertNodeToChannel,
-  getChannelKeyAndID,
+  getChannel,
   getScaling,
   timed,
   ...rest
@@ -349,16 +351,14 @@ const ChannelList = <C extends Channel>({
   const { path } = rest;
   const fieldListReturn = Form.useFieldList(path);
   const { data, push } = fieldListReturn;
+  const addChannels = Task.useAddChannels(path);
   const newChannels = (nodes: Device.ScannedNode[]): C[] => {
     const channels = ctx.get(path).value;
     const held = new Set(channels.map(Device.nodeIdentity));
-    const names = new Set(channels.map(deployName));
     return nodes.map(convertNodeToChannel).flatMap((ch) => {
       if (ch == null || held.has(Device.nodeIdentity(ch))) return [];
       held.add(Device.nodeIdentity(ch));
-      const free = withFreeName(ch, names);
-      names.add(deployName(free));
-      return [free];
+      return [ch];
     });
   };
   const addFound = PlatformDevice.useAddFound({
@@ -384,7 +384,7 @@ const ChannelList = <C extends Channel>({
     const dropped = items.filter(isOwnNode);
     const variables = dropped.filter(isVariable);
     const folders = dropped.filter(isFolder);
-    push(newChannels(variables.map(({ data }) => data)));
+    addChannels(newChannels(variables.map(({ data }) => data)));
     if (folders.length > 0) addFolders(folders.map(({ data }) => data));
     return [...variables, ...folders];
   };
@@ -404,7 +404,7 @@ const ChannelList = <C extends Channel>({
     <ChannelListItem<C>
       key={key}
       {...p}
-      getChannelKeyAndID={getChannelKeyAndID}
+      getChannel={getChannel}
       getScaling={getScaling}
       path={path[p.itemKey]}
       channels={path}
@@ -441,9 +441,7 @@ export interface FormProps<C extends Channel>
     >,
     Pick<ChannelListProps<C>, "timed" | "tareable" | "getScaling"> {
   children?: Component.RenderProp<ExtraItemProps<C>>;
-  getChannelKeyAndID: ChannelKeyAndIDGetter<C>;
-  /** Returns the bindings the server holds for a channel's node. */
-  resolve: (bindings: Device.Bindings, channel: C) => Partial<C>;
+  getChannel: ChannelGetter<C>;
 }
 
 interface BodyProps<C extends Channel>
@@ -453,27 +451,24 @@ const Body = <C extends Channel>({
   device: target,
   convertNodeToChannel,
   children = () => null,
-  getChannelKeyAndID,
+  getChannel,
   getScaling,
   contextMenuItems,
   path,
-  resolve,
   timed,
   tareable,
 }: BodyProps<C>) => {
   const isPreview = Task.useIsPreview();
-  const resolveOnTarget = (channel: C) => resolve(target.bindings, channel);
   return (
     <>
       {!isPreview && <Device.Browser target={target} />}
       <ChannelList<C>
         target={target}
         convertNodeToChannel={convertNodeToChannel}
-        getChannelKeyAndID={getChannelKeyAndID}
+        getChannel={getChannel}
         getScaling={getScaling}
         contextMenuItems={contextMenuItems}
         path={path}
-        resolve={resolveOnTarget}
         timed={timed}
         tareable={tareable}
       >

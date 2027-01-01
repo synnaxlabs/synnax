@@ -227,7 +227,7 @@ var _ = Describe("Migrations", func() {
 			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 4))
 			cmdKey, stateKey, tcKey, freqKey := keys[0], keys[1], keys[2], keys[3]
 
-			MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+			MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db, Status: stat}))
 			arcModule := arc.Arc{
 				Variant: arc.AutomationArc{
 					Base: arc.Base{
@@ -378,7 +378,6 @@ var _ = Describe("Migrations", func() {
 				Serial:     470010001,
 				Connection: ljdevice.ConnectionUSB,
 				Model:      ljdevice.ModelT7,
-				Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return lj.Devices.NewWriter(tx).Create(ctx, &ljDev)

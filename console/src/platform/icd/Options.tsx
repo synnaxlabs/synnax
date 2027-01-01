@@ -421,7 +421,10 @@ export const Options = ({
           <LinkedSummary field={field} enumeration={linked} />
         )}
       </Dialog.Trigger>
-      <Dialog.Dialog className={CSS.BE("icd-options", "dialog")}>
+      <Dialog.Dialog
+        aria-label="Field options"
+        className={CSS.BE("icd-options", "dialog")}
+      >
         <OptionsForm path={path} field={field} />
       </Dialog.Dialog>
     </Dialog.Frame>

@@ -9,8 +9,8 @@
 
 import type { icd, mqtt } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
+import { Caret } from "@synnaxlabs/lyra/caret";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -81,7 +81,7 @@ const buildFolders = (topics: ListedTopic[]): Folder[] => {
   for (const t of topics) {
     let node = root;
     const levels = t.topic.split("/");
-    levels.forEach((name, i) => {
+    for (const [i, name] of levels.entries()) {
       const path = levels.slice(0, i + 1).join("/");
       let child = node.children.find((c) => c.path === path);
       if (child == null) {
@@ -89,7 +89,7 @@ const buildFolders = (topics: ListedTopic[]): Folder[] => {
         node.children.push(child);
       }
       node = child;
-    });
+    }
     node.topic = t;
   }
   const finish = (nodes: Folder[]) => {
@@ -159,8 +159,6 @@ export interface Held {
 export interface Reads {
   /** @returns what the shapes of topic read, or undefined when no held message can. */
   readingOf: (topic: ListedTopic) => Reading | undefined;
-  /** @returns whether a search for the ICDs of the stored messages of topic runs. */
-  searching: (topic: string) => boolean;
   /** The choices of each topic, by topic. */
   choices: Map<string, Choices>;
   onChoiceChange: (topic: string, shape: string, choice: icd.MessageKey | null) => void;
@@ -401,8 +399,6 @@ interface TopicValuesProps {
   held?: Held;
   /** What the shapes of the topic read, by position, when a held message can. */
   reading?: Reading;
-  /** Whether a search for the ICDs that the shapes can read runs. */
-  searching?: boolean;
   choices?: Choices;
   onChoiceChange?: (shape: string, choice: icd.MessageKey | null) => void;
   onChange: (value: TopicPick) => void;
@@ -421,7 +417,6 @@ const TopicValues = ({
   whole,
   held,
   reading,
-  searching = false,
   choices = NO_CHOICES,
   onChoiceChange,
   onChange,
@@ -454,7 +449,6 @@ const TopicValues = ({
     const block = own?.block;
     const locked = lockedIndex(shape.leaves, indexOf(shape, own, indexed));
     let note = block?.note;
-    if (note == null && searching) note = ICD.Reuse.SEARCHING;
     if (note == null && shape === format) note = "Used for the format";
     let control: ReactNode;
     const resolved = reading?.resolved[i];
@@ -542,7 +536,7 @@ const TopicValues = ({
   const handleChange = (keys: string[]) => {
     const keyed = new Set(keys);
     const next: TopicPick = new Map();
-    shapes.forEach((shape, i) => {
+    for (const [i, shape] of shapes.entries()) {
       const pointers = new Set(
         shape.leaves.map((l) => l.pointer).filter((p) => keyed.has(keyOf(i, p))),
       );
@@ -550,7 +544,7 @@ const TopicValues = ({
       const index = indexOf(shape, own, indexed);
       if (pointers.size > 0)
         next.set(shape.key, { shape, pointers, index, read: own?.read });
-    });
+    }
     onChange(next);
   };
   // The tree alone picks a whole topic.
@@ -590,8 +584,14 @@ const TopicValues = ({
         }
       />
       <Flex.Box y align="start" className={CSS.BE("mqtt-discover", "raw")}>
-        <Button.Button variant="text" size="small" onClick={() => setRaw((r) => !r)}>
-          {raw ? <Icon.Caret.Bottom /> : <Icon.Caret.Right />}
+        <Button.Button
+          variant="text"
+          size="small"
+          gap="small"
+          aria-expanded={raw}
+          onClick={() => setRaw((r) => !r)}
+        >
+          <Caret.Disclosure open={raw} />
           Raw payload
         </Button.Button>
         {raw && (
@@ -783,7 +783,6 @@ export const TopicPicker = ({
         whole={whole}
         held={held}
         reading={reads?.readingOf(activeTopic)}
-        searching={reads?.searching(activeTopic.topic)}
         choices={reads?.choices.get(activeTopic.topic)}
         onChoiceChange={(shape, choice) =>
           reads?.onChoiceChange(activeTopic.topic, shape, choice)

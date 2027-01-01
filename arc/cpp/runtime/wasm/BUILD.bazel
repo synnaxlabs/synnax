@@ -26,8 +26,10 @@ cc_library(
         "//arc/cpp/runtime/state",
         "//arc/cpp/stl",
         "//arc/cpp/stl/channels:state",
+        "//arc/cpp/stl/series:state",
         "//vendor/wasmtime",
         "//x/cpp/errors",
+        "//x/cpp/mem",
         "//x/cpp/telem",
         "@abseil-cpp//absl/log",
     ],
@@ -61,6 +63,7 @@ cc_test(
 cc_test(
     name = "node_test",
     srcs = ["node_test.cpp"],
+    data = ["//arc/testdata:runtime_errors"],
     tags = [
         "external",
         "requires-core",
@@ -72,6 +75,7 @@ cc_test(
         "//arc/cpp/runtime/state",
         "//arc/cpp/runtime/testutil",
         "//arc/cpp/runtime/testutil:compile",
+        "//arc/cpp/runtime/testutil:harness",
         "//arc/cpp/stl/channels",
         "//arc/cpp/stl/channels:state",
         "//arc/cpp/stl/error",
@@ -86,5 +90,6 @@ cc_test(
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
+        "@nlohmann_json//:json",
     ],
 )

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,6 +9,7 @@
 
 import type { channel, schematic } from "@synnaxlabs/client";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { dimensions, direction } from "@synnaxlabs/x";
 import { type ReactElement, type RefCallback, useState } from "react";
 
@@ -38,7 +39,10 @@ import { Warning } from "@/schematic/node/symbol/Warning";
 import { Vessels } from "@/schematic/node/vessels";
 import { Coil } from "@/schematic/node/vessels/coil";
 import { Tooltip } from "@/schematic/tooltip";
+import { Command } from "@/vis/command";
+import type { command } from "@/vis/command/aether";
 import { Options } from "@/vis/options";
+import { Problem } from "@/vis/problem";
 
 type Config = schematic.SymbolNodeConfig;
 
@@ -97,6 +101,11 @@ interface DrawnProps
   onClickDelay?: Config["onClickDelay"];
   anchorRef?: RefCallback<HTMLElement>;
   disabled?: boolean;
+  /**
+   * outline is the line that a light follows while the device can still respond to what
+   * a person sent. Absent, there is no light.
+   */
+  outline?: Custom.Outline | null;
   /** still draws the symbol as drawn, with no motion, as a thumbnail does. */
   still?: boolean;
 }
@@ -122,10 +131,17 @@ const Drawn = ({
   onClickDelay,
   anchorRef,
   disabled,
+  outline,
   still,
 }: DrawnProps): ReactElement => {
   const [nodeColor] = Color.useValues([color]);
-  const paints = Custom.usePaints(spec, readings, { nodeColor, builtin, defaulted });
+  const t = Theming.use();
+  const looks = Custom.usePaints(spec, readings, { nodeColor, builtin, defaulted });
+  // Under the light the outline is gray, whatever state it shows.
+  const paints =
+    outline == null || outline.selectors.length === 0
+      ? looks
+      : [...looks, { selectors: outline.selectors, stroke: Custom.grayOf("wall", t) }];
   if (missing || failed || invalid)
     return <Warning cause={missing ? "missing" : failed ? "failed" : "invalid"} />;
   const className = CSS.cls(
@@ -148,6 +164,7 @@ const Drawn = ({
       onClickDelay={onClickDelay}
       frame={frame}
       cycle={cycle}
+      light={outline == null ? undefined : { outline, color: nodeColor }}
     />
   );
   if (onClick == null)
@@ -258,10 +275,46 @@ const isReading = (
     return source?.type === "channel" && source.key != null;
   });
 
+interface Reads extends Pick<Bind.UseReturn, "readings"> {
+  /** newest returns the newest command to a target, or null when none is known. */
+  newest: (target: Bind.Target) => number | null;
+}
+
 interface ClickActions {
   send: (s: Sendable) => void;
   ask: (r: Request) => void;
 }
+
+interface UseWaitProps {
+  /** What the symbol sent last. */
+  sent: command.Sent<number>;
+  /** own is the state of that command in the drawing, and bound with its bindings. */
+  own?: schematic.symbol.State;
+  bound?: schematic.symbol.State;
+  /** reports is true when the state reads a channel. */
+  reports: boolean;
+  readings: Custom.Readings;
+}
+
+// useWait follows the command that a person sent last. The state of a switch or a valve
+// waits for the entry that the command selects, and any other for its number.
+const useWait = ({
+  sent,
+  own,
+  bound,
+  reports,
+  readings,
+}: UseWaitProps): command.WaitPhase => {
+  const value = bound == null ? undefined : readings.get(bound.key)?.value;
+  const known = bound != null && value != null && !Number.isNaN(value);
+  const isEntry = own?.type === "enumeration";
+  const shown = isEntry && sent.value != null ? Custom.matched(own, sent.value) : null;
+  return Command.useWait<number | string>({
+    sent: isEntry ? { ...sent, value: shown?.toString() ?? null } : sent,
+    reports,
+    reported: !known ? null : isEntry ? Custom.matched(bound, value).toString() : value,
+  });
+};
 
 // resolveClick returns what a click does for interaction, where spec is symbol with the
 // node's bindings. It is undefined when a click does nothing, such as a command with no
@@ -271,7 +324,7 @@ const resolveClick = (
   symbol: schematic.symbol.Spec | undefined,
   spec: schematic.symbol.Spec | undefined,
   { disabled, states, commands }: Pick<Config, "disabled" | "states" | "commands">,
-  { readings, commanded }: Pick<Bind.UseReturn, "readings" | "commanded">,
+  { readings, newest }: Reads,
   { send, ask }: ClickActions,
 ): (() => void) | undefined => {
   if (symbol == null || spec == null || interaction == null || disabled)
@@ -298,11 +351,11 @@ const resolveClick = (
   const own = symbol.states.find(({ key }) => key === a?.command.state);
   if (a == null || b == null || state == null || own == null) return undefined;
   return () => {
-    // Command values, also the newest one on the command channel, pass through the
-    // symbol's match, and the state value through the node's.
+    // Command values, also the newest one, pass through the symbol's match, and the
+    // state value through the node's.
     const value = readings.get(state.key)?.value;
     const current = Custom.matched(state, value);
-    const sent = commanded.get(state.key);
+    const sent = newest(a.target);
     const known =
       !Number.isNaN(value) && (sent == null || Custom.matched(own, sent) === current);
     if (known && current === Custom.matched(own, a.value)) send(b);
@@ -338,6 +391,8 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
   };
   const bound = useBound(resolved, states);
   const readout = readoutOf(resolved, bound, config);
+  const targets =
+    bound.spec == null ? [] : Bind.commandTargets(bound.spec, states, config.commands);
   const commandChannels =
     bound.spec == null ? [] : Bind.commandChannels(bound.spec, states, config.commands);
   const controlled = config.disabled ? [] : commandChannels;
@@ -345,23 +400,45 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
   const { readings, commanded, deleted, set } = Bind.use({
     aetherKey: nodeKey,
     states,
-    commands: commandChannels,
+    commands: targets,
     stalenessTimeout,
+  });
+  const commands = Command.useNewest({
+    reported: commanded,
+    lost: taken,
+    channels: Bind.channels(states),
+  });
+  // The key of the state of the command that a person sent last.
+  const [askedState, setAskedState] = useState<string>();
+  const isAsked = ({ key }: Pick<schematic.symbol.State, "key">): boolean =>
+    key === askedState;
+  const source = states.find(isAsked)?.source;
+  const wait = useWait({
+    sent: commands.sent,
+    own: resolved.spec?.states.find(isAsked),
+    bound: bound.spec?.states.find(isAsked),
+    reports: source?.type === "channel" && source.key != null,
+    readings,
   });
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [request, setRequest] = useState<Request>();
   const [promptVisible, setPromptVisible] = useState(false);
   Tooltip.useHidden(promptVisible);
-  const send = ({ target, value: v }: Sendable): void => {
-    if (target.type === "channel") set(target.channel.toString(), v);
-    else
+  const send = ({ command, target, value: v }: Sendable): void => {
+    if (target.type === "channel") {
+      const key = Bind.targetKey(target);
+      set(key, v);
+      commands.record(key, v);
+      setAskedState(command.state);
+    } else
       onConfigChange({
         states: states.map((s) =>
           s.key === target.state ? { ...s, source: { type: "local", value: v } } : s,
         ),
       });
   };
-  const reads = { readings, commanded };
+  const newest = (target: Bind.Target): number | null =>
+    target.type === "channel" ? commands.get(Bind.targetKey(target)) : null;
   const actions = {
     send,
     ask: (r: Request) => {
@@ -376,7 +453,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
       resolved.spec,
       bound.spec,
       config,
-      reads,
+      { readings, newest },
       actions,
     );
     return click == null ? undefined : guard(click);
@@ -391,8 +468,15 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
   }
   const entries = Custom.useEntries(bound.spec, readings);
   const found = Array.from(entries.values()).filter((f) => f.enumeration != null);
-  const staleIndicated = Bind.stale(readings);
-  const unknown = Bind.missing(readings) || found.some(({ entry }) => entry === null);
+  const stale = Bind.channelsWhere(states, (key) => readings.get(key)?.stale === true);
+  const missing = Bind.channelsWhere(states, (key) =>
+    Number.isNaN(readings.get(key)?.value),
+  );
+  const unmatched = Bind.channelsWhere(states, (key) => {
+    const { enumeration, entry } = entries.get(key) ?? {};
+    return enumeration != null && entry === null;
+  });
+  const isDeleted = deleted.length > 0;
   Lens.useReport(nodeKey, {
     active:
       bound.spec != null &&
@@ -401,7 +485,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
     control: commandChannels.length > 0 && !config.disabled,
     reading: bound.spec != null && isReading(bound.spec, states),
     offNominal: found.some(({ entry }) => entry?.abnormal === true),
-    lost: taken || deleted || staleIndicated || unknown,
+    lost: taken || Problem.isShown({ stale, missing, unmatched, deleted }),
   });
   const names = useNames(readout, entries);
   const fitted = Coil.useFitted().has(nodeKey);
@@ -424,9 +508,11 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
         ...(scalable(config, fitted) ? scaleResize : {}),
       }}
       labelLocation={inside ? "center" : "top"}
-      stale={staleIndicated}
-      unknown={unknown}
+      stale={stale}
+      missing={missing}
+      unmatched={unmatched}
       deleted={deleted}
+      unapplied={wait === "unapplied"}
     >
       {readout != null && (
         <Readout
@@ -446,7 +532,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
         nodeKey={nodeKey}
         config={config.control ?? DEFAULT_CONTROL}
         channels={controlled}
-        deleted={deleted}
+        deleted={isDeleted}
       />
       <Drawn
         {...bound}
@@ -458,10 +544,15 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
         defaulted={Bind.defaulted(states)}
         readings={readings}
         onClick={onClick}
-        partClicks={deleted ? undefined : partClicks}
+        partClicks={isDeleted ? undefined : partClicks}
         onClickDelay={config.onClickDelay}
         anchorRef={setAnchor}
-        disabled={deleted}
+        disabled={isDeleted}
+        outline={
+          wait === "waiting" && resolved.spec != null
+            ? Custom.outlineOf(resolved.spec)
+            : undefined
+        }
       />
       <Dialog.Frame
         visible={promptVisible}

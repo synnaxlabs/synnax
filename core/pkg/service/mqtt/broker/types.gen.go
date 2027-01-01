@@ -69,60 +69,6 @@ type PrimarySparkplugMode = versions.PrimarySparkplugMode
 // Sparkplug configures how the Core takes part in a Sparkplug B system.
 type Sparkplug = versions.Sparkplug
 
-// Read binds a value that a broker delivers to a channel.
-type Read = versions.Read
-
-// ReadVariant is implemented by every Read variant.
-type ReadVariant = versions.ReadVariant
-
-// ReadType is the "type" value that selects a variant of Read.
-type ReadType = versions.ReadType
-
-const (
-	// PlainReadType binds a value in the JSON payloads of a topic to a channel.
-	PlainReadType ReadType = versions.PlainReadType
-	// SparkplugReadType binds a Sparkplug B tag to a channel.
-	SparkplugReadType ReadType = versions.SparkplugReadType
-)
-
-// PlainRead binds a value in the JSON payloads of a topic to a channel.
-type PlainRead = versions.PlainRead
-
-// SparkplugRead binds a Sparkplug B tag to a channel.
-type SparkplugRead = versions.SparkplugRead
-
-// Write binds a channel to the value that its commands publish to a broker.
-type Write = versions.Write
-
-// WriteVariant is implemented by every Write variant.
-type WriteVariant = versions.WriteVariant
-
-// WriteType is the "type" value that selects a variant of Write.
-type WriteType = versions.WriteType
-
-const (
-	// PlainWriteType binds a field of a message published to a topic to a channel.
-	PlainWriteType WriteType = versions.PlainWriteType
-	// MessageWriteType binds the whole message published to a topic to a channel.
-	MessageWriteType WriteType = versions.MessageWriteType
-	// SparkplugWriteType binds a Sparkplug B tag to the channel whose commands write
-	// it.
-	SparkplugWriteType WriteType = versions.SparkplugWriteType
-)
-
-// PlainWrite binds a field of a message published to a topic to a channel.
-type PlainWrite = versions.PlainWrite
-
-// MessageWrite binds the whole message published to a topic to a channel.
-type MessageWrite = versions.MessageWrite
-
-// SparkplugWrite binds a Sparkplug B tag to the channel whose commands write it.
-type SparkplugWrite = versions.SparkplugWrite
-
-// EdgeCommand binds a tag that the Core publishes as an edge node to its command
-// channel.
-type EdgeCommand = versions.EdgeCommand
-
 // StatusDetails identifies the broker and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
 
@@ -142,6 +88,8 @@ type Where struct {
 	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
 	// Key selects by key.
 	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Handle selects by handle.
+	Handle *filter.String `json:"handle,omitzero" msgpack:"handle,omitempty"`
 	// Name selects by name.
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Rack selects by rack.

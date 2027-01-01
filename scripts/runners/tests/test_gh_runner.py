@@ -23,7 +23,7 @@ STATE = "ubuntu_build_i_0f44_gh_state"
 KEY = 7
 LISTENER = "Runner.Listener"
 WORKER = "Runner.Worker"
-START = ["systemctl", "start", SERVICE]
+START = ["systemctl", "start", "--no-block", SERVICE]
 STOP = ["systemctl", "stop", SERVICE]
 
 
@@ -106,6 +106,15 @@ class TestApply:
         assert machine.commands == [STOP]
         assert runner.state is False
         assert sink.lines[-1] == "runner stopped"
+
+    def test_should_cancel_a_start_that_waits_for_the_security_updates(
+        self, machine: Machine, runner: Runner
+    ) -> None:
+        machine.ignored = True
+        runner.apply(True, "command")
+        runner.apply(False, "command")
+        assert machine.commands == [START, STOP]
+        assert runner.state is False
 
     def test_should_leave_a_runner_that_is_already_started(
         self, machine: Machine, runner: Runner, sink: Sink
@@ -230,7 +239,7 @@ class TestTick:
         runner.apply(False, "command")
         runner.attempted -= RETRY
         runner.tick()
-        assert machine.commands == []
+        assert machine.commands == [STOP]
 
 
 NOTICE = "spot interruption notice"
@@ -389,7 +398,7 @@ class TestListen:
         client.found_at = 2
         listen(client, runner, sink)
         assert client.reads == 2
-        assert sink.lines == ["gh_cmd=False (stored): runner already stopped"]
+        assert sink.lines[0] == "gh_cmd=False (stored): stopping runner"
 
     def test_should_start_the_runner_without_a_stored_state(
         self, machine: Machine, runner: Runner, sink: Sink

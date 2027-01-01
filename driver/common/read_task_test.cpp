@@ -21,10 +21,15 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/synnax.h"
+#include "client/cpp/task/testutil/testutil.h"
+#include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/common/read_task.h"
+#include "driver/common/status.h"
+#include "driver/common/tare.h"
 #include "driver/common/testutil.h"
 #include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
@@ -32,11 +37,32 @@
 namespace driver::common {
 namespace {
 /// @brief creates a mock task context with no client and an open outbox.
-std::shared_ptr<task::MockContext> create_context() {
+std::shared_ptr<task::MockContext>
+create_context(const std::shared_ptr<synnax::Synnax> &client = nullptr) {
     return std::make_shared<task::MockContext>(
-        nullptr,
+        client,
         ::driver::outbox::testutil::open({})
     );
+}
+
+/// @returns the reads of a source that reads one frame of a timestamp on channel 0.
+std::shared_ptr<std::vector<x::telem::Frame>> one_frame() {
+    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->emplace_back(0, x::telem::Series(x::telem::Timestamp::now()));
+    return reads;
+}
+
+/// @brief expects that status is a status of task that answers the command cmd with
+/// variant.
+void expect_answer(
+    const synnax::task::Status &status,
+    const synnax::task::Task &task,
+    const std::string &cmd,
+    const std::string &variant
+) {
+    EXPECT_EQ(status.owner, synnax::task::resource_id(task.key));
+    EXPECT_EQ(status.details.cmd, cmd);
+    EXPECT_EQ(status.variant, variant);
 }
 }
 
@@ -195,20 +221,25 @@ const Warning SECOND_WARNING{.message = "Bad read", .description = "second warni
 
 /// @brief a read task that runs a scripted source.
 struct ScriptedRead {
+    std::shared_ptr<task::MockContext> ctx = create_context();
     ScriptedSource *source;
     std::unique_ptr<ReadTask> task;
 
-    explicit ScriptedRead(std::vector<ReadResult> script) {
+    explicit ScriptedRead(
+        std::vector<ReadResult> script,
+        const x::telem::TimeSpan status_window = x::telem::SECOND
+    ) {
         auto scripted = std::make_unique<ScriptedSource>(std::move(script));
         this->source = scripted.get();
         auto breaker_config = x::breaker::default_config("cat");
         breaker_config.base_interval = 10 * x::telem::MILLISECOND;
         this->task = std::make_unique<ReadTask>(
             synnax::task::Task{.key = x::uuid::create()},
-            create_context(),
+            this->ctx,
             breaker_config,
             std::move(scripted),
-            std::make_shared<pipeline::testutil::WriterFactory>()
+            std::make_shared<pipeline::testutil::WriterFactory>(),
+            status_window
         );
     }
 
@@ -229,9 +260,7 @@ TEST(TestCommonReadTask, testBasicOperation) {
     synnax::task::Task t;
     t.key = x::uuid::create();
     const auto ctx = create_context();
-    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto s = x::telem::Series(x::telem::Timestamp::now());
-    reads->emplace_back(0, std::move(s));
+    auto reads = one_frame();
     auto mock_source = std::make_unique<MockSource>(reads);
     ReadTask read_task(
         t,
@@ -245,9 +274,7 @@ TEST(TestCommonReadTask, testBasicOperation) {
     x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     auto start_state = ctx->snapshot()[0];
-    EXPECT_EQ(start_state.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(start_state.details.cmd, start_cmd_key);
-    EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
+    expect_answer(start_state, t, start_cmd_key, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(start_state.message, "Started task");
     ASSERT_EVENTUALLY_EQ(
         mock_writer_factory->writer_opens.load(std::memory_order_acquire),
@@ -256,16 +283,13 @@ TEST(TestCommonReadTask, testBasicOperation) {
     read_task.stop("stop_cmd", true);
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     auto stop_state = ctx->snapshot()[1];
-    EXPECT_EQ(stop_state.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
-    EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
+    expect_answer(stop_state, t, "stop_cmd", synnax::status::VARIANT_SUCCESS);
 }
 
 /// @brief it should give the source the key and cancel token of the start command.
 TEST(TestCommonReadTask, testExecGivesTheSourceTheStartCommand) {
     x::breaker::Breaker cancel;
-    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    reads->emplace_back(0, x::telem::Series(x::telem::Timestamp::now()));
+    auto reads = one_frame();
     auto source = std::make_unique<MockSource>(reads);
     const auto *raw_source = source.get();
     ReadTask read_task(
@@ -381,9 +405,7 @@ TEST(TestCommonReadTask, testStartWhileRunningAcks) {
     synnax::task::Task t;
     t.key = x::uuid::create();
     const auto ctx = create_context();
-    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto s = x::telem::Series(x::telem::Timestamp::now());
-    reads->emplace_back(0, std::move(s));
+    auto reads = one_frame();
     auto mock_source = std::make_unique<MockSource>(reads);
     ReadTask read_task(
         t,
@@ -402,9 +424,7 @@ TEST(TestCommonReadTask, testStartWhileRunningAcks) {
     ASSERT_FALSE(read_task.start("start_cmd_2", cancel));
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     auto ack_state = ctx->snapshot()[1];
-    EXPECT_EQ(ack_state.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(ack_state.details.cmd, "start_cmd_2");
-    EXPECT_EQ(ack_state.variant, synnax::status::VARIANT_SUCCESS);
+    expect_answer(ack_state, t, "start_cmd_2", synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(ack_state.message, "Started task");
     EXPECT_EQ(ack_state.details.running, true);
     // The live source was not closed and reopened.
@@ -418,9 +438,7 @@ TEST(TestCommonReadTask, testErrorOnStart) {
     synnax::task::Task t;
     t.key = x::uuid::create();
     const auto ctx = create_context();
-    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto s = x::telem::Series(x::telem::Timestamp::now());
-    reads->emplace_back(0, std::move(s));
+    auto reads = one_frame();
     auto mock_source = std::make_unique<MockSource>(
         reads,
         nullptr,
@@ -437,9 +455,7 @@ TEST(TestCommonReadTask, testErrorOnStart) {
     ASSERT_FALSE(read_task.start(start_cmd_key, cancel));
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     auto start_state = ctx->snapshot()[0];
-    EXPECT_EQ(start_state.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(start_state.details.cmd, start_cmd_key);
-    EXPECT_EQ(start_state.variant, synnax::status::VARIANT_ERROR);
+    expect_answer(start_state, t, start_cmd_key, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(start_state.message, "Failed to start task");
     EXPECT_EQ(start_state.description, "start error");
 }
@@ -452,8 +468,7 @@ std::unique_ptr<ReadTask> create_read_task(
     const std::shared_ptr<task::MockContext> &ctx,
     const std::shared_ptr<pipeline::testutil::WriterFactory> &writer_factory
 ) {
-    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    reads->emplace_back(0, x::telem::Series(x::telem::Timestamp::now()));
+    auto reads = one_frame();
     reads->emplace_back(0, x::telem::Series(x::telem::Timestamp::now()));
     return std::make_unique<ReadTask>(
         synnax::task::Task{.key = x::uuid::create()},
@@ -538,9 +553,7 @@ TEST(TestCommonReadTask, testErrorOnStop) {
     synnax::task::Task t;
     t.key = x::uuid::create();
     const auto ctx = create_context();
-    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto s = x::telem::Series(x::telem::Timestamp::now());
-    reads->emplace_back(0, std::move(s));
+    auto reads = one_frame();
     auto mock_source = std::make_unique<MockSource>(
         reads,
         nullptr,
@@ -559,17 +572,13 @@ TEST(TestCommonReadTask, testErrorOnStop) {
     x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     auto start_state = ctx->snapshot()[0];
-    EXPECT_EQ(start_state.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(start_state.details.cmd, start_cmd_key);
-    EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
+    expect_answer(start_state, t, start_cmd_key, synnax::status::VARIANT_SUCCESS);
 
     const std::string stop_cmd_key = "stop_cmd";
     ASSERT_TRUE(read_task.stop(stop_cmd_key, true));
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     auto stop_state = ctx->snapshot()[1];
-    EXPECT_EQ(stop_state.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(stop_state.details.cmd, stop_cmd_key);
-    EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_ERROR);
+    expect_answer(stop_state, t, stop_cmd_key, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(stop_state.message, "Failed to stop task");
     EXPECT_EQ(stop_state.description, "stop error");
 }
@@ -602,9 +611,7 @@ TEST(TestCommonReadTask, testMultiStartStop) {
     x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     auto start_state1 = ctx->snapshot()[0];
-    EXPECT_EQ(start_state1.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(start_state1.details.cmd, start_cmd_key1);
-    EXPECT_EQ(start_state1.variant, synnax::status::VARIANT_SUCCESS);
+    expect_answer(start_state1, t, start_cmd_key1, synnax::status::VARIANT_SUCCESS);
 
     ASSERT_EVENTUALLY_EQ(
         mock_writer_factory->writer_opens.load(std::memory_order_acquire),
@@ -615,18 +622,14 @@ TEST(TestCommonReadTask, testMultiStartStop) {
     ASSERT_TRUE(read_task.stop(stop_cmd_key1, true));
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     auto stop_state1 = ctx->snapshot()[1];
-    EXPECT_EQ(stop_state1.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(stop_state1.details.cmd, stop_cmd_key1);
-    EXPECT_EQ(stop_state1.variant, synnax::status::VARIANT_SUCCESS);
+    expect_answer(stop_state1, t, stop_cmd_key1, synnax::status::VARIANT_SUCCESS);
 
     // Second start-stop cycle
     const std::string start_cmd_key2 = "start_cmd2";
     ASSERT_TRUE(read_task.start(start_cmd_key2, cancel));
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
     auto start_state2 = ctx->snapshot()[2];
-    EXPECT_EQ(start_state2.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(start_state2.details.cmd, start_cmd_key2);
-    EXPECT_EQ(start_state2.variant, synnax::status::VARIANT_SUCCESS);
+    expect_answer(start_state2, t, start_cmd_key2, synnax::status::VARIANT_SUCCESS);
 
     ASSERT_EVENTUALLY_EQ(
         mock_writer_factory->writer_opens.load(std::memory_order_acquire),
@@ -637,9 +640,7 @@ TEST(TestCommonReadTask, testMultiStartStop) {
     ASSERT_TRUE(read_task.stop(stop_cmd_key2, true));
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 4);
     auto stop_state2 = ctx->snapshot()[3];
-    EXPECT_EQ(stop_state2.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(stop_state2.details.cmd, stop_cmd_key2);
-    EXPECT_EQ(stop_state2.variant, synnax::status::VARIANT_SUCCESS);
+    expect_answer(stop_state2, t, stop_cmd_key2, synnax::status::VARIANT_SUCCESS);
 }
 
 /// @brief a source of one channel whose type a spec changes after the task configures.
@@ -693,12 +694,12 @@ TEST(TestCommonReadTask, testNamesTheConfiguredTypesOnEachOpen) {
     ASSERT_TRUE(read_task.start("start_1", cancel));
     x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_EQ(factory->writer_opens.load(std::memory_order_acquire), 1);
-    ASSERT_EQ(factory->config.data_types, (Types{{1, x::telem::FLOAT32_T}}));
+    ASSERT_EQ(factory->last_config().data_types, (Types{{1, x::telem::FLOAT32_T}}));
     ASSERT_TRUE(read_task.stop("stop_1", true));
     *data_type = x::telem::FLOAT64_T;
     ASSERT_TRUE(read_task.start("start_2", cancel));
     ASSERT_EVENTUALLY_EQ(factory->writer_opens.load(std::memory_order_acquire), 2);
-    ASSERT_EQ(factory->config.data_types, (Types{{1, x::telem::FLOAT32_T}}));
+    ASSERT_EQ(factory->last_config().data_types, (Types{{1, x::telem::FLOAT32_T}}));
 }
 
 /// @brief it should report error status when read fails during operation.
@@ -732,9 +733,7 @@ TEST(TestCommonReadTask, testReadError) {
     x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     auto start_state = ctx->snapshot()[0];
-    EXPECT_EQ(start_state.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(start_state.details.cmd, start_cmd_key);
-    EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
+    expect_answer(start_state, t, start_cmd_key, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(start_state.message, "Started task");
 
     ASSERT_EVENTUALLY_GE(
@@ -751,9 +750,7 @@ TEST(TestCommonReadTask, testReadError) {
     ASSERT_FALSE(read_task.stop("stop_cmd", true));
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
     auto stop_state = ctx->snapshot()[2];
-    EXPECT_EQ(stop_state.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
-    EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_ERROR);
+    expect_answer(stop_state, t, "stop_cmd", synnax::status::VARIANT_ERROR);
     EXPECT_EQ(stop_state.message, "Failed to read data");
     EXPECT_EQ(stop_state.description, "read error");
 }
@@ -765,9 +762,7 @@ TEST(TestCommonReadTask, testErrorOnFirstStartupNominalSecondStartup) {
     synnax::task::Task t;
     t.key = x::uuid::create();
     const auto ctx = create_context();
-    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto s = x::telem::Series(x::telem::Timestamp::now());
-    reads->emplace_back(0, std::move(s));
+    auto reads = one_frame();
 
     // Create a source that fails on first start but succeeds on second start
     auto mock_source = std::make_unique<MockSource>(
@@ -789,9 +784,7 @@ TEST(TestCommonReadTask, testErrorOnFirstStartupNominalSecondStartup) {
     ASSERT_FALSE(read_task.start(start_cmd_key1, cancel));
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     auto start_state1 = ctx->snapshot()[0];
-    EXPECT_EQ(start_state1.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(start_state1.details.cmd, start_cmd_key1);
-    EXPECT_EQ(start_state1.variant, synnax::status::VARIANT_ERROR);
+    expect_answer(start_state1, t, start_cmd_key1, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(start_state1.message, "Failed to start task");
     EXPECT_EQ(start_state1.description, "first start error");
 
@@ -801,9 +794,7 @@ TEST(TestCommonReadTask, testErrorOnFirstStartupNominalSecondStartup) {
     x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     auto start_state2 = ctx->snapshot()[1];
-    EXPECT_EQ(start_state2.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(start_state2.details.cmd, start_cmd_key2);
-    EXPECT_EQ(start_state2.variant, synnax::status::VARIANT_SUCCESS);
+    expect_answer(start_state2, t, start_cmd_key2, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(start_state2.message, "Started task");
 
     ASSERT_EVENTUALLY_EQ(
@@ -815,9 +806,7 @@ TEST(TestCommonReadTask, testErrorOnFirstStartupNominalSecondStartup) {
     ASSERT_TRUE(read_task.stop(stop_cmd_key, true));
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
     auto stop_state = ctx->snapshot()[2];
-    EXPECT_EQ(stop_state.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(stop_state.details.cmd, stop_cmd_key);
-    EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
+    expect_answer(stop_state, t, stop_cmd_key, synnax::status::VARIANT_SUCCESS);
 }
 
 /// @brief it should recover on second stop after first stop failure.
@@ -855,9 +844,7 @@ TEST(TestCommonReadTask, testErrorOnFirstStopNominalSecondStop) {
     x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     auto start_state = ctx->snapshot()[0];
-    EXPECT_EQ(start_state.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(start_state.details.cmd, start_cmd_key);
-    EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
+    expect_answer(start_state, t, start_cmd_key, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(start_state.message, "Started task");
 
     ASSERT_EVENTUALLY_EQ(
@@ -870,9 +857,7 @@ TEST(TestCommonReadTask, testErrorOnFirstStopNominalSecondStop) {
     ASSERT_TRUE(read_task.stop(stop_cmd_key1, true));
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     auto stop_state1 = ctx->snapshot()[1];
-    EXPECT_EQ(stop_state1.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(stop_state1.details.cmd, stop_cmd_key1);
-    EXPECT_EQ(stop_state1.variant, synnax::status::VARIANT_ERROR);
+    expect_answer(stop_state1, t, stop_cmd_key1, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(stop_state1.message, "Failed to stop task");
     EXPECT_EQ(stop_state1.description, "first stop error");
 
@@ -880,9 +865,7 @@ TEST(TestCommonReadTask, testErrorOnFirstStopNominalSecondStop) {
     ASSERT_TRUE(read_task.start(start_cmd_key2, cancel));
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
     auto start_state2 = ctx->snapshot()[2];
-    EXPECT_EQ(start_state2.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(start_state2.details.cmd, start_cmd_key2);
-    EXPECT_EQ(start_state2.variant, synnax::status::VARIANT_SUCCESS);
+    expect_answer(start_state2, t, start_cmd_key2, synnax::status::VARIANT_SUCCESS);
 
     ASSERT_EVENTUALLY_EQ(
         mock_writer_factory->writer_opens.load(std::memory_order_acquire),
@@ -894,9 +877,7 @@ TEST(TestCommonReadTask, testErrorOnFirstStopNominalSecondStop) {
     ASSERT_TRUE(read_task.stop(stop_cmd_key2, true));
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 4);
     auto stop_state2 = ctx->snapshot()[3];
-    EXPECT_EQ(stop_state2.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(stop_state2.details.cmd, stop_cmd_key2);
-    EXPECT_EQ(stop_state2.variant, synnax::status::VARIANT_SUCCESS);
+    expect_answer(stop_state2, t, stop_cmd_key2, synnax::status::VARIANT_SUCCESS);
 }
 
 /// @brief it should report warning status on temporary hardware error and recover.
@@ -930,15 +911,16 @@ TEST(TestCommonReadTask, testTemporaryErrorWarning) {
     // The warning can follow the start before the first check.
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     auto start_state = ctx->snapshot()[0];
-    EXPECT_EQ(start_state.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(start_state.details.cmd, "start_cmd");
-    EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
+    expect_answer(start_state, t, "start_cmd", synnax::status::VARIANT_SUCCESS);
 
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     auto warning_state = ctx->snapshot()[1];
-    EXPECT_EQ(warning_state.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(warning_state.details.cmd, driver::task::NO_COMMAND);
-    EXPECT_EQ(warning_state.variant, synnax::status::VARIANT_WARNING);
+    expect_answer(
+        warning_state,
+        t,
+        driver::task::NO_COMMAND,
+        synnax::status::VARIANT_WARNING
+    );
     EXPECT_EQ(warning_state.message, "Failed to read data");
     EXPECT_EQ(warning_state.description, "Next retry 1/50 in 0.0 s.");
 
@@ -950,18 +932,19 @@ TEST(TestCommonReadTask, testTemporaryErrorWarning) {
         std::chrono::milliseconds(10)
     );
     auto recovered_state = ctx->snapshot()[2];
-    EXPECT_EQ(recovered_state.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(recovered_state.details.cmd, driver::task::NO_COMMAND);
-    EXPECT_EQ(recovered_state.variant, synnax::status::VARIANT_SUCCESS);
+    expect_answer(
+        recovered_state,
+        t,
+        driver::task::NO_COMMAND,
+        synnax::status::VARIANT_SUCCESS
+    );
     EXPECT_EQ(recovered_state.message, "Task running");
 
     read_task.stop("stop_cmd", true);
 
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 4);
     auto stop_state = ctx->snapshot()[3];
-    EXPECT_EQ(stop_state.owner, synnax::task::resource_id(t.key));
-    EXPECT_EQ(stop_state.details.cmd, "stop_cmd");
-    EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
+    expect_answer(stop_state, t, "stop_cmd", synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(stop_state.message, "Stopped task");
 }
 
@@ -1007,51 +990,88 @@ TEST(TestCommonReadTask, testTemporaryErrorWarningShowsRetry) {
     EXPECT_EQ(statuses[2].message, "Task running");
 }
 
-/// @brief a source with one input that returns one float64 reading with each read, and
-/// the error of the read in a script.
+/// @brief a source that returns one float64 reading for each of its inputs with each
+/// read, and the error of the read in a script.
 class ReadingSource final : public Source {
-    Input input;
+    std::vector<Input> bound;
     std::vector<std::pair<double, x::errors::Error>> script;
+    std::shared_ptr<std::atomic<bool>> held;
     size_t reads = 0;
 
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const override {
         return one_group_writer_config(
-            {this->input.ch},
+            channels_of(this->bound),
             synnax::framer::WriterMode::PersistStream
         );
     }
 
-    [[nodiscard]] std::vector<Input> inputs() const override { return {this->input}; }
+    [[nodiscard]] std::vector<Input> inputs() const override { return this->bound; }
 
 public:
-    ReadingSource(Input input, std::vector<std::pair<double, x::errors::Error>> script):
-        input(std::move(input)), script(std::move(script)) {}
+    /// @param held while true, a read gives no reading. Null never holds one.
+    ReadingSource(
+        std::vector<Input> bound,
+        std::vector<std::pair<double, x::errors::Error>> script,
+        std::shared_ptr<std::atomic<bool>> held = nullptr
+    ):
+        bound(std::move(bound)), script(std::move(script)), held(std::move(held)) {}
 
     ReadResult read(x::breaker::Breaker &, x::telem::Frame &fr) override {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (this->held != nullptr && this->held->load()) return {};
         if (this->reads >= this->script.size()) return {};
         const auto &[value, err] = this->script[this->reads++];
-        fr.emplace(this->input.ch.key, x::telem::Series(value));
+        for (const auto &in: this->bound)
+            fr.emplace(in.ch.key, x::telem::Series(value));
         return {.error = err};
     }
 };
 
-/// @brief it should tare a frame that comes with a temporary read error, as it tares
-/// a frame with no error.
+/// @brief a context whose client reaches a Core that holds one task.
+struct TaredTask {
+    synnax::task::Task task;
+    std::shared_ptr<synnax::task::testutil::Store> store;
+    std::shared_ptr<task::MockContext> ctx;
+
+    /// @param tares the tares that the Core holds for the task.
+    explicit TaredTask(std::vector<synnax::task::Tare> tares = {}):
+        task{.key = x::uuid::create(), .tares = std::move(tares)},
+        store(std::make_shared<synnax::task::testutil::Store>(this->task)) {
+        const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+        client->tasks = synnax::task::testutil::client(this->store);
+        this->ctx = create_context(client);
+    }
+
+    /// @returns the variant of the answer to a command, or an empty string before it.
+    [[nodiscard]] std::string answered(const std::string &cmd) const {
+        for (const auto &status: this->ctx->snapshot())
+            if (status.details.cmd == cmd) return status.variant;
+        return "";
+    }
+};
+
+/// @brief sends a command to read_task.
+void send(ReadTask &read_task, const std::string &type, const std::string &key) {
+    x::breaker::Breaker cancel;
+    synnax::task::Command cmd{.type = type, .key = key};
+    read_task.exec(cmd, cancel);
+}
+
+/// @brief it should apply a stored tare from the first frame, to a frame that comes
+/// with a temporary read error too.
 TEST(TestCommonReadTask, testTaresFrameOfTemporaryError) {
     x::breaker::Breaker cancel;
     const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    const auto ctx = create_context();
+    const Input in{.ch = {.key = 1, .data_type = x::telem::FLOAT64_T}};
+    const TaredTask tared({{.channel = 1, .offset = 5, .input = hash(in)}});
     auto breaker_config = x::breaker::default_config("tare");
     breaker_config.base_interval = x::telem::MILLISECOND;
     ReadTask read_task(
-        t,
-        ctx,
+        tared.task,
+        tared.ctx,
         breaker_config,
         std::make_unique<ReadingSource>(
-            Input{.ch = {.key = 1, .data_type = x::telem::FLOAT64_T}},
+            std::vector{in},
             std::vector<std::pair<double, x::errors::Error>>{
                 {5.0, errors::TEMPORARY_HARDWARE_ERROR},
                 {7.0, x::errors::NIL},
@@ -1059,8 +1079,6 @@ TEST(TestCommonReadTask, testTaresFrameOfTemporaryError) {
         ),
         factory
     );
-    synnax::task::Command tare{.type = "tare"};
-    read_task.exec(tare, cancel);
     read_task.start("start_cmd", cancel);
     x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_GE(factory->writes->size(), 2);
@@ -1074,20 +1092,19 @@ TEST(TestCommonReadTask, testTaresFrameOfTemporaryError) {
 TEST(TestCommonReadTask, testScalesThenTaresThenConverts) {
     x::breaker::Breaker cancel;
     const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    const auto ctx = create_context();
+    const Input in{
+        .ch = {.key = 1, .name = "PT-1", .data_type = x::telem::INT16_T},
+        .curve = x::curve::LinearCurve{.slope = 10, .offset = 1},
+    };
+    const TaredTask tared({{.channel = 1, .offset = 1.5, .input = hash(in)}});
     auto breaker_config = x::breaker::default_config("scale");
     breaker_config.base_interval = x::telem::MILLISECOND;
     ReadTask read_task(
-        t,
-        ctx,
+        tared.task,
+        tared.ctx,
         breaker_config,
         std::make_unique<ReadingSource>(
-            Input{
-                .ch = {.key = 1, .name = "PT-1", .data_type = x::telem::INT16_T},
-                .curve = x::curve::LinearCurve{.slope = 10, .offset = 1},
-            },
+            std::vector{in},
             std::vector<std::pair<double, x::errors::Error>>{
                 {0.05, errors::TEMPORARY_HARDWARE_ERROR},
                 {0.5, x::errors::NIL},
@@ -1096,8 +1113,6 @@ TEST(TestCommonReadTask, testScalesThenTaresThenConverts) {
         ),
         factory
     );
-    synnax::task::Command tare{.type = "tare"};
-    read_task.exec(tare, cancel);
     read_task.start("start_cmd", cancel);
     x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_GE(factory->writes->size(), 3);
@@ -1110,31 +1125,82 @@ TEST(TestCommonReadTask, testScalesThenTaresThenConverts) {
     EXPECT_EQ(writes.at(2).at<std::int16_t>(1, 0), 1);
 }
 
+/// @brief it should write each channel in the unit that the task states for it, also
+/// when the channel does not have that unit yet, and the others in the unit they have.
+TEST(TestCommonReadTask, WritesInTheStatedUnits) {
+    x::breaker::Breaker cancel;
+    const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    const auto input = [](const synnax::channel::Key key) {
+        return Input{
+            .ch = {
+                .key = key,
+                .data_type = x::telem::FLOAT64_T,
+                .unit = "psi",
+                .unit_key = 3,
+            },
+        };
+    };
+    ReadTask read_task(
+        synnax::task::Task{
+            .key = x::uuid::create(),
+            .channel_slots =
+                std::vector<synnax::task::ChannelSlot>{
+                    {.channel = 1, .unit = "bar"},
+                    {.channel = 2},
+                },
+        },
+        create_context(),
+        x::breaker::default_config("units"),
+        std::make_unique<ReadingSource>(
+            std::vector{input(1), input(2)},
+            std::vector<std::pair<double, x::errors::Error>>{{0.5, x::errors::NIL}}
+        ),
+        factory
+    );
+    ASSERT_TRUE(read_task.start("start_cmd", cancel));
+    x::defer::defer stop([&] { read_task.stop("", false); });
+    ASSERT_EVENTUALLY_GE(factory->writes->size(), 1);
+    ASSERT_TRUE(read_task.stop("stop_cmd", true));
+    EXPECT_EQ(
+        factory->last_config().units,
+        (synnax::framer::Units{
+            {1, {.key = x::unit::NAMED_KEY, .text = "bar"}},
+            {2, {.key = 3, .text = "psi"}},
+        })
+    );
+}
+
 /// @brief it should save a reading before the scale and the tare, in the time group of
 /// the channel, for a frame with a temporary read error too.
 TEST(TestCommonReadTask, testSavesReadingsBeforeTheScaleAndTheTare) {
     x::breaker::Breaker cancel;
     const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    const auto ctx = create_context();
+    const Input in{
+        .ch =
+            {
+                .key = 1,
+                .name = "PT-1",
+                .data_type = x::telem::FLOAT32_T,
+                .unit = "psi",
+                .unit_key = 3,
+            },
+        .curve = x::curve::LinearCurve{.slope = 10, .offset = 1},
+        .raw_ch = synnax::channel::Channel{
+            .key = 2,
+            .name = "PT-1_raw",
+            .data_type = x::telem::FLOAT64_T,
+            .unit = "V",
+        },
+    };
+    const TaredTask tared({{.channel = 1, .offset = 6, .input = hash(in)}});
     auto breaker_config = x::breaker::default_config("raw");
     breaker_config.base_interval = x::telem::MILLISECOND;
     ReadTask read_task(
-        t,
-        ctx,
+        tared.task,
+        tared.ctx,
         breaker_config,
         std::make_unique<ReadingSource>(
-            Input{
-                .ch = {.key = 1, .name = "PT-1", .data_type = x::telem::FLOAT32_T},
-                .curve = x::curve::LinearCurve{.slope = 10, .offset = 1},
-                .raw_ch =
-                    synnax::channel::Channel{
-                        .key = 2,
-                        .name = "PT-1_raw",
-                        .data_type = x::telem::FLOAT64_T,
-                    },
-            },
+            std::vector{in},
             std::vector<std::pair<double, x::errors::Error>>{
                 {0.5, errors::TEMPORARY_HARDWARE_ERROR},
                 {0.75, x::errors::NIL},
@@ -1142,21 +1208,132 @@ TEST(TestCommonReadTask, testSavesReadingsBeforeTheScaleAndTheTare) {
         ),
         factory
     );
-    synnax::task::Command tare{.type = "tare"};
-    read_task.exec(tare, cancel);
     read_task.start("start_cmd", cancel);
     x::defer::defer stop([&] { read_task.stop("", false); });
     ASSERT_EVENTUALLY_GE(factory->writes->size(), 2);
     read_task.stop("stop_cmd", true);
     using Keys = std::vector<synnax::channel::Key>;
-    EXPECT_EQ(factory->config.channels, (Keys{1, 2}));
-    EXPECT_EQ(factory->config.time_groups, (std::vector<Keys>{{1, 2}}));
-    EXPECT_EQ(factory->config.data_types.at(2), x::telem::FLOAT64_T);
+    EXPECT_EQ(factory->last_config().channels, (Keys{1, 2}));
+    EXPECT_EQ(factory->last_config().time_groups, (std::vector<Keys>{{1, 2}}));
+    EXPECT_EQ(factory->last_config().data_types.at(2), x::telem::FLOAT64_T);
+    EXPECT_EQ(
+        factory->last_config().units,
+        (synnax::framer::Units{
+            {1, {.key = 3, .text = "psi"}},
+            {2, {.key = 0, .text = "V"}},
+        })
+    );
     const auto &writes = *factory->writes;
     EXPECT_EQ(writes.at(0).at<float>(1, 0), 0);
     EXPECT_EQ(writes.at(0).at<double>(2, 0), 0.5);
     EXPECT_EQ(writes.at(1).at<float>(1, 0), 2.5F);
     EXPECT_EQ(writes.at(1).at<double>(2, 0), 0.75);
+}
+
+/// @brief it should tare the first frame of a task that starts when the Driver boots,
+/// and warn that another channel lost its tare.
+TEST(TestCommonReadTask, testAutoStartsWithItsTares) {
+    x::breaker::Breaker cancel;
+    const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    const Input in{.ch = {.key = 1, .name = "PT-1", .data_type = x::telem::FLOAT64_T}};
+    const Input changed{
+        .ch = {.key = 2, .name = "PT-2", .data_type = x::telem::FLOAT64_T},
+        .settings = {{"port", 1}},
+    };
+    const TaredTask tared({
+        {.channel = 1, .offset = 5, .input = hash(in)},
+        {.channel = 2, .offset = 6, .input = "old"},
+    });
+    auto res = handle_config_err(
+        tared.ctx,
+        tared.task,
+        {
+            ConfigureResult{
+                .task = std::make_unique<ReadTask>(
+                    tared.task,
+                    tared.ctx,
+                    x::breaker::default_config("tare"),
+                    std::make_unique<ReadingSource>(
+                        std::vector{in, changed},
+                        std::vector<std::pair<double, x::errors::Error>>(
+                            5000,
+                            {7, x::errors::NIL}
+                        )
+                    ),
+                    factory
+                ),
+                .auto_start = true,
+            },
+            x::errors::NIL,
+        },
+        task::NO_COMMAND,
+        cancel
+    );
+    x::defer::defer stop([&] { res.first->stop(false); });
+    ASSERT_EVENTUALLY_GE(factory->writes->size(), 1);
+    EXPECT_EQ(factory->writes->at(0).at<double>(1, 0), 2.0);
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        tared.ctx->last_status().message,
+        "Tare cleared",
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+}
+
+/// @brief it should tare while it runs, then clear the tare once it stopped.
+TEST(TestCommonReadTask, testTaresAndClearsByCommand) {
+    x::breaker::Breaker cancel;
+    const TaredTask tared;
+    ReadTask read_task(
+        tared.task,
+        tared.ctx,
+        x::breaker::default_config("tare"),
+        std::make_unique<ReadingSource>(
+            std::vector{Input{.ch = {.key = 1, .data_type = x::telem::FLOAT64_T}}},
+            std::vector<std::pair<double, x::errors::Error>>(5000, {5, x::errors::NIL})
+        ),
+        std::make_shared<pipeline::testutil::WriterFactory>()
+    );
+    ASSERT_TRUE(read_task.start("start_cmd", cancel));
+    x::defer::defer stop([&] { read_task.stop("", false); });
+    send(read_task, TARE_CMD_TYPE, "tare_cmd");
+    ASSERT_EVENTUALLY_EQ(tared.answered("tare_cmd"), synnax::status::VARIANT_SUCCESS);
+    ASSERT_EQ(tared.store->tares().size(), 1);
+    EXPECT_EQ(tared.store->tares()[0].offset, 5);
+    read_task.stop("stop_cmd", true);
+    send(read_task, CLEAR_TARE_CMD_TYPE, "clear_cmd");
+    ASSERT_EVENTUALLY_EQ(tared.answered("clear_cmd"), synnax::status::VARIANT_SUCCESS);
+    EXPECT_TRUE(tared.store->tares().empty());
+}
+
+/// @brief it should answer a tare that waits for a value when the task stops, before
+/// the answer to the stop, and refuse a tare from then on.
+TEST(TestCommonReadTask, testAnswersATareOnStop) {
+    x::breaker::Breaker cancel;
+    const TaredTask tared;
+    ReadTask read_task(
+        tared.task,
+        tared.ctx,
+        x::breaker::default_config("tare"),
+        std::make_unique<ReadingSource>(
+            std::vector{Input{.ch = {.key = 1, .data_type = x::telem::FLOAT64_T}}},
+            std::vector<std::pair<double, x::errors::Error>>{}
+        ),
+        std::make_shared<pipeline::testutil::WriterFactory>()
+    );
+    ASSERT_TRUE(read_task.start("start_cmd", cancel));
+    send(read_task, TARE_CMD_TYPE, "tare_cmd");
+    read_task.stop("stop_cmd", true);
+    // The answer to the stop can still wait for the write of another status.
+    ASSERT_EVENTUALLY_EQ(tared.answered("stop_cmd"), synnax::status::VARIANT_SUCCESS);
+    std::vector<std::string> answers;
+    for (const auto &status: tared.ctx->snapshot())
+        if (!status.details.cmd.empty()) answers.push_back(status.details.cmd);
+    EXPECT_EQ(answers, (std::vector<std::string>{"start_cmd", "tare_cmd", "stop_cmd"}));
+    EXPECT_EQ(tared.answered("tare_cmd"), synnax::status::VARIANT_ERROR);
+    send(read_task, TARE_CMD_TYPE, "late_cmd");
+    ASSERT_EVENTUALLY_EQ(tared.answered("late_cmd"), synnax::status::VARIANT_ERROR);
+    EXPECT_FALSE(tared.ctx->last_status().details.running);
 }
 
 /// @brief it should warn while the task runs that an integer channel drops the fraction
@@ -1167,16 +1344,18 @@ TEST(TestCommonReadTask, testWarnsOfScaledValuesTheChannelDoesNotHold) {
     synnax::task::Task t;
     t.key = x::uuid::create();
     const auto ctx = create_context();
+    const auto held = std::make_shared<std::atomic<bool>>(true);
     ReadTask read_task(
         t,
         ctx,
         x::breaker::default_config("scale"),
         std::make_unique<ReadingSource>(
-            Input{
+            std::vector{Input{
                 .ch = {.key = 1, .name = "PT-1", .data_type = x::telem::UINT8_T},
                 .curve = x::curve::LinearCurve{.slope = 1000, .offset = 0},
-            },
-            std::vector<std::pair<double, x::errors::Error>>{{2.5, x::errors::NIL}}
+            }},
+            std::vector<std::pair<double, x::errors::Error>>{{2.5, x::errors::NIL}},
+            held
         ),
         factory
     );
@@ -1185,6 +1364,7 @@ TEST(TestCommonReadTask, testWarnsOfScaledValuesTheChannelDoesNotHold) {
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(ctx->snapshot()[1].message, "Scaled values lose their fraction");
+    held->store(false);
     // The status changes at most once per second.
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         ctx->snapshot().back().message,
@@ -1195,6 +1375,26 @@ TEST(TestCommonReadTask, testWarnsOfScaledValuesTheChannelDoesNotHold) {
     read_task.stop("stop_cmd", true);
     ASSERT_EQ(factory->writes->size(), 1);
     EXPECT_EQ(factory->writes->at(0).at<std::uint8_t>(1, 0), 255);
+}
+
+/// @brief it should warn of the channels with no scale that the source truncated.
+TEST(TestCommonReadTask, testWarnsOfTruncatedChannels) {
+    x::breaker::Breaker cancel;
+    const auto ctx = create_context();
+    ReadTask read_task(
+        synnax::task::Task{.key = x::uuid::create()},
+        ctx,
+        x::breaker::default_config("truncated"),
+        std::make_unique<ScriptedSource>(
+            std::vector<ReadResult>{{.truncated = {"PT-1 (int32)"}}}
+        ),
+        std::make_shared<pipeline::testutil::WriterFactory>()
+    );
+    ASSERT_TRUE(read_task.start("start_cmd", cancel));
+    x::defer::defer stop([&] { read_task.stop("", false); });
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
+    EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(ctx->snapshot()[1].message, "Values lose their fraction");
 }
 
 /// @brief it should send no queued status while the stop of a removed task waits on
@@ -1315,6 +1515,47 @@ TEST(TestCommonReadTask, testWarningLogsOnceEachRun) {
     EXPECT_EQ(sink.count(FIRST_WARNING.description), 2);
 }
 
+/// @brief it should show the note of a read in the status with no warning, and log
+/// none.
+TEST(TestCommonReadTask, testShowsNoteOfRead) {
+    WarningSink sink;
+    const ScriptedRead read({{.note = "No value yet"}});
+    x::breaker::Breaker cancel;
+    read.task->start("start_cmd", cancel);
+    x::defer::defer stop([&] { read.task->stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_EQ(read.ctx->last_status().description, "No value yet");
+    EXPECT_EQ(read.ctx->last_status().variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(sink.count("No value yet"), 0);
+}
+
+/// @brief it should never show the note of an earlier read when a warning clears.
+TEST(TestCommonReadTask, testClearsWarningWithNewNote) {
+    // With no status window, each change of the status goes out at once.
+    const ScriptedRead read(
+        {{.note = "old"}, {.error = errors::TEMPORARY_HARDWARE_ERROR}, {.note = "new"}},
+        x::telem::TimeSpan(0)
+    );
+    x::breaker::Breaker cancel;
+    read.task->start("start_cmd", cancel);
+    x::defer::defer stop([&] { read.task->stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_EQ(read.ctx->last_status().description, "new");
+    const auto statuses = read.ctx->snapshot();
+    const auto warned = std::ranges::find(
+        statuses,
+        std::string("Failed to read data"),
+        &synnax::task::Status::message
+    );
+    EXPECT_EQ(
+        std::ranges::find(
+            warned,
+            statuses.end(),
+            std::string("old"),
+            &synnax::task::Status::description
+        ),
+        statuses.end()
+    );
+}
+
 /// @brief it should parse valid base read task configuration.
 TEST(BaseReadTaskConfigTest, testValidConfig) {
     const x::json::json j{
@@ -1394,13 +1635,40 @@ TEST(BaseReadTaskConfigTest, testNegativeStreamRate) {
     ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
 }
 
-/// @brief it should return validation error when sample_rate is less than stream_rate.
+/// @brief it should reject a stream rate above the sample rate on the stream rate.
 TEST(BaseReadTaskConfigTest, testSampleRateLessThanStreamRate) {
     const x::json::json j{{"sample_rate", 25.0}, {"stream_rate", 50.0}};
 
     auto p = x::json::Parser(j);
-    [[maybe_unused]] auto _ = BaseReadTaskConfig(p);
+    const auto cfg = BaseReadTaskConfig(p);
     ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
+    EXPECT_TRUE(p.field_has_err("stream_rate"));
+    EXPECT_FALSE(p.field_has_err("sample_rate"));
+    EXPECT_EQ(cfg.sample_rate, x::telem::Rate(25));
+    EXPECT_EQ(cfg.stream_rate, x::telem::Rate(50));
+}
+
+/// @brief it should move only the default of a rate that is absent.
+TEST(BaseReadTaskConfigTest, testFitsAbsentRate) {
+    struct Case {
+        x::json::json config;
+        double sample_rate, stream_rate;
+    };
+    const std::vector<Case> cases{
+        {x::json::json::object(), 10, 5},
+        {{{"sample_rate", 2.0}}, 2, 2},
+        {{{"sample_rate", 100.0}}, 100, 5},
+        {{{"stream_rate", 50.0}}, 50, 50},
+        {{{"sample_rate", 2.0}, {"stream_rate", 2.0}}, 2, 2},
+    };
+    for (const auto &[config, sample_rate, stream_rate]: cases) {
+        SCOPED_TRACE(config.dump());
+        auto p = x::json::Parser(config);
+        const auto cfg = BaseReadTaskConfig(p);
+        ASSERT_NIL(p.error());
+        EXPECT_EQ(cfg.sample_rate, x::telem::Rate(sample_rate));
+        EXPECT_EQ(cfg.stream_rate, x::telem::Rate(stream_rate));
+    }
 }
 
 /// @brief it should refuse a sample rate too many times the stream rate.
@@ -1527,15 +1795,14 @@ TEST(TestCommonReadTask, testTransferBufIntegerType) {
 /// clear it once the writer has stayed open for the warning delay.
 TEST(TestCommonReadTask, WarnsWhileWaitingForALicense) {
     x::breaker::Breaker cancel;
-    auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    // Enough failed opens that the wait outlasts the status flusher.
-    factory->open_errors = std::vector(300, synnax::errors::LICENSE_MISSING);
+    const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    factory->refusal = synnax::errors::LICENSE_MISSING;
+    factory->refusing = true;
     synnax::task::Task t;
     t.key = x::uuid::create();
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
     ctx->warning_delay = x::telem::MILLISECOND * 50;
-    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    reads->emplace_back(0, x::telem::Series(x::telem::Timestamp::now()));
+    auto reads = one_frame();
     ReadTask read_task(
         t,
         ctx,
@@ -1562,6 +1829,7 @@ TEST(TestCommonReadTask, WarnsWhileWaitingForALicense) {
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)
     );
+    factory->refusing = false;
     // A status that answers no command goes out at most once per second.
     ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(
         shows("Waiting for a license"),
@@ -1574,8 +1842,9 @@ TEST(TestCommonReadTask, WarnsWhileWaitingForALicense) {
 /// open for the warning delay.
 TEST(TestCommonReadTask, WarnsAfterTheDelayWhileTheCoreFails) {
     x::breaker::Breaker cancel;
-    auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    factory->open_errors = std::vector(400, freighter::TRANSPORT);
+    const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    factory->refusal = freighter::TRANSPORT;
+    factory->refusing = true;
     synnax::task::Task t;
     t.key = x::uuid::create();
     const auto ctx = std::make_shared<task::MockContext>(nullptr);

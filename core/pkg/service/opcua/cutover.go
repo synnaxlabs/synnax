@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,13 +19,12 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
-	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
@@ -56,6 +55,24 @@ type legacyProperties struct {
 	Write      legacyWrite      `json:"write"`
 }
 
+// legacyField binds a member of the structure value of a node to a channel.
+type legacyField struct {
+	NodeID  string      `json:"node_id"`
+	Field   string      `json:"field"`
+	Channel channel.Key `json:"channel"`
+}
+
+// legacyRead holds the read bindings of a legacy OPC UA device. The Console wrote each
+// key of Channels, a node ID, in snake case, so a key alone loses the case of its node.
+type legacyRead struct {
+	Channels map[string]channel.Key `json:"channels"`
+	Fields   []legacyField          `json:"fields"`
+}
+
+type legacyWrite struct {
+	Channels map[string]channel.Key `json:"channels"`
+}
+
 // The smallest timeouts that a server accepts.
 const (
 	minClientTimeout         = 100 * telem.Millisecond
@@ -70,25 +87,14 @@ func readMigrations() []gorp.Migration {
 }
 
 // cutover moves the legacy devices into the server table. It first brings the stored
-// read configs to their current shape, and the stored tasks to the shape that holds
-// configs inline, since the move reads both before their tables open. The tables then
-// skip those migrations.
+// read configs to their current shape, since the move fills their channels before their
+// table opens. The table then skips those migrations.
 func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
 	if err := gorp.Migrate(ctx, gorp.MigrateConfig{
 		Instrumentation: cfg.Instrumentation,
 		DB:              cfg.DB,
 		Namespace:       types.Name[ReadConfig](),
 		Migrations:      readMigrations(),
-	}); err != nil {
-		return err
-	}
-	if err := gorp.Migrate(ctx, gorp.MigrateConfig{
-		Instrumentation: cfg.Instrumentation,
-		DB:              cfg.DB,
-		Namespace:       types.Name[taskv2.Task](),
-		Migrations: taskversions.NewInlineMigrations(
-			taskversions.MigrationsConfig{Status: cfg.Status},
-		),
 	}); err != nil {
 		return err
 	}
@@ -102,43 +108,30 @@ func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
 
 // legacyMigration moves each OPC UA device of the legacy device table into the server
 // table, under device.TypedKey of its key. Its password becomes a secret, its
-// certificates become certificates, and its channels become bindings. Each moved
-// device keeps its status. A device whose properties do not decode or whose server is
-// invalid is dropped. Every OPC UA device leaves the legacy table.
+// certificates become certificates, and its channels fill the entries of its tasks.
+// Each moved device keeps its status. A device whose properties do not decode or whose
+// server is invalid is dropped. Every OPC UA device leaves the legacy table.
 func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
 		"v63_opcua_typed_servers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var rows []device.Device
-			if err := gorp.BindValues(
-				cfg.Legacy.NewRetrieve().
-					Where(gorp.Match[device.Key, *device.Device](func(
-						_ gorp.Context,
-						d *device.Device,
-					) (bool, error) {
-						return strings.EqualFold(d.Make, deviceMake), nil
-					})),
-				&rows,
-			).Exec(ctx, tx); err != nil {
-				return err
-			}
-			nodes, err := taskNodes(ctx, tx)
+			rows, err := cfg.Legacy.RetrieveMake(ctx, tx, deviceMake)
 			if err != nil {
 				return err
 			}
-			var renames device.Renames
-			for _, d := range rows {
-				m := move{
-					cfg: cfg, svc: s, tx: tx, ins: ins, nodes: nodes, renames: &renames,
-				}
-				if err := m.run(ctx, d); err != nil {
-					return err
-				}
-				if err := cfg.Legacy.Delete(ctx, tx, d.Key); err != nil {
-					return err
-				}
+			if err := disableReplaced(ctx, tx, ins); err != nil {
+				return err
 			}
-			return renames.Report(ctx, tx, ins, cfg.Status)
+			if err := fillFromNodes(ctx, tx, cfg.Channel, rows); err != nil {
+				return err
+			}
+			return cfg.Legacy.Move(
+				ctx, tx, ins, cfg.Status, rows,
+				func(d device.Device, renames *device.Renames) error {
+					m := move{cfg: cfg, svc: s, tx: tx, ins: ins, renames: renames}
+					return m.run(ctx, d)
+				},
+			)
 		},
 	)
 }
@@ -150,7 +143,6 @@ type move struct {
 	svc     *Service
 	tx      gorp.Tx
 	ins     alamos.Instrumentation
-	nodes   map[server.Key]map[slot][]string
 	renames *device.Renames
 
 	secrets []secret.Key
@@ -161,7 +153,7 @@ func (m *move) run(ctx context.Context, d device.Device) error {
 	var p legacyProperties
 	err := device.Decode(d, &p)
 	if err != nil {
-		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, err.Error())
+		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, err)
 	}
 	next := m.server(d, p.Connection)
 	if next.Group, err = device.KeepGroup(
@@ -172,6 +164,7 @@ func (m *move) run(ctx context.Context, d device.Device) error {
 	if err = m.credentials(ctx, d, p.Connection, &next); err == nil {
 		err = m.svc.Servers.NewWriter(m.tx).
 			WithRenameIfTaken(true).
+			WithHandlesLater().
 			Create(ctx, &next)
 	}
 	if err != nil {
@@ -181,19 +174,16 @@ func (m *move) run(ctx context.Context, d device.Device) error {
 		if discardErr := m.discard(ctx); discardErr != nil {
 			return discardErr
 		}
-		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, err.Error())
+		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, err)
 	}
 	m.renames.Add(next.ResourceID(), d.Name, next.Name)
 	d.Name = next.Name
 	if err := m.reportTimeouts(ctx, d, p.Connection, next.Connection); err != nil {
 		return err
 	}
-	if err := device.CarryStatus[server.StatusDetails](
+	return device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.cfg.Status, d.Key, next.ResourceID(),
-	); err != nil {
-		return err
-	}
-	return m.bind(ctx, d, p, next.Key)
+	)
 }
 
 // discard deletes the password and certificates that the move of a device stored.

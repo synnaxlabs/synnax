@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp/server"
 	"github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
@@ -28,10 +27,6 @@ var _ = Describe("Server", func() {
 		Rack:    1,
 		Name:    "Telemetry feed",
 		Address: net.Endpoint{Host: "10.0.0.5", Port: 5020},
-		Reads: map[string]server.ReadChannels{
-			"a#m": {Channels: map[string]channel.Key{"/x": 2}},
-		},
-		Writes: map[string]server.WriteChannel{"t#f": {Channel: 3}},
 	}
 	with := func(change func(*server.Server)) server.Server {
 		s := valid
@@ -60,7 +55,7 @@ var _ = Describe("Server", func() {
 		Entry("with no name", with(func(s *server.Server) { s.Name = "" }), "name"),
 		Entry("with a blank name", with(func(s *server.Server) {
 			s.Name = "  "
-		}), "Name must contain a character that is not a space"),
+		}), "Name must contain text"),
 		Entry("with no host", with(func(s *server.Server) {
 			s.Address.Host = ""
 		}), "host"),

@@ -32,13 +32,12 @@ export interface ListProps<C extends Channel>
       | "listItem"
       | "contextMenuItems"
       | "path"
-      | "resolve"
-      | "bindingsOptional"
       | "header"
       | "checkable"
       | "emptyContent"
       | "addLabel"
       | "tareable"
+      | "foreignNames"
       | keyof Haul.UseDropTargetReturn
     >,
     Required<Pick<ChannelListProps<C>, "createChannel">> {

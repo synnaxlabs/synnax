@@ -18,7 +18,7 @@
 // Options: --pairs <n> (20), --cases live:10,values, --renderers gpu,software,webkit,
 // and --max-load <percent> (Windows, 20).
 
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -28,6 +28,13 @@ import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
+import {
+  buildCommit,
+  buildHead,
+  resolveCommit,
+  type Target,
+} from "@synnaxlabs/bench/build";
+import { median } from "@synnaxlabs/bench/stats";
 import { type Browser, type CDPSession, chromium, type Page, webkit } from "playwright";
 
 import type { render } from "@/vis/render";
@@ -53,7 +60,6 @@ import {
   createRandom,
   FLOOR_LIMIT,
   type Floors,
-  median,
   pairOrder,
   quantile,
   type Random,
@@ -62,7 +68,6 @@ import { TRACE_CATEGORIES, type TraceEvent, workerCPU } from "./trace";
 
 const BENCH = import.meta.dirname;
 const PLUTO = path.resolve(BENCH, "..");
-const ROOT = path.resolve(PLUTO, "..");
 const CACHE = path.join(BENCH, ".cache");
 const RESULTS = path.join(BENCH, "results");
 const FLOORS = path.join(RESULTS, "floors.json");
@@ -103,23 +108,6 @@ const AREA = { left: 120, right: 950, top: 40, bottom: 420 };
 const CONTEND_AREA = { left: 135, right: 190, top: 50, bottom: 150 };
 // How long the contend case and the traced window wait after each move.
 const MOVE_WAIT_MS = 100;
-
-const sh = (cmd: string, args: string[], cwd: string): string =>
-  execFileSync(cmd, args, {
-    cwd,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "inherit"],
-  });
-
-// When pnpm runs the driver, npm_execpath names the pnpm program, which starts with no
-// shell. On Windows, the pnpm on the PATH is a .cmd file that needs a shell, and
-// cmd.exe reads the ^ of a turbo filter as an escape.
-const PNPM = process.env.npm_execpath ?? "pnpm";
-
-const pnpm = (args: string[], cwd: string): string =>
-  /\.[cm]?js$/.test(PNPM)
-    ? sh(process.execPath, [PNPM, ...args], cwd)
-    : sh(PNPM, args, cwd);
 
 interface Renderer {
   name: string;
@@ -228,51 +216,29 @@ const hashPage = (): string => {
   return hash.digest("hex").slice(0, 12);
 };
 
-const buildPage = (checkout: string, out: string): void => {
-  const turboCache = `--cache-dir=${path.join(ROOT, ".turbo", "cache")}`;
-  pnpm(
-    ["exec", "turbo", "run", "build", "--filter=@synnaxlabs/pluto^...", turboCache],
-    checkout,
-  );
-  pnpm(
-    ["exec", "vite", "build", "--config", "bench/vite.config.ts", "--outDir", out],
-    path.join(checkout, "pluto"),
-  );
+const PAGE: Target = {
+  name: "pluto",
+  args: ["--config", PAGE_CONFIG],
+  prepare: (checkout) => {
+    for (const f of PAGE_FILES) {
+      const to = path.join(checkout, "pluto", f);
+      fs.rmSync(to, { recursive: true, force: true });
+      fs.cpSync(path.join(PLUTO, f), to, { recursive: true });
+    }
+  },
 };
 
-const buildHead = (): string => {
-  const out = path.join(CACHE, "head");
-  buildPage(ROOT, out);
-  return out;
-};
-
-/** @returns the build of the commit, made in a worktree once and then cached. */
+/** @returns the build of the commit with the head's page. */
 const buildBase = (ref: string): string => {
-  const sha = sh("git", ["rev-parse", ref], ROOT).trim().slice(0, 12);
+  const sha = resolveCommit(ref).slice(0, 12);
   // The page imports what the bench adds to Pluto and the client. Check before the
   // install, which takes minutes.
   const page = `${sha}:pluto/bench/page`;
-  if (spawnSync("git", ["cat-file", "-e", page], { cwd: ROOT }).status !== 0)
+  if (spawnSync("git", ["cat-file", "-e", page], { cwd: PLUTO }).status !== 0)
     throw new Error(
       `${ref} has no bench: merge the bench into it, and pass that commit`,
     );
-  const out = path.join(CACHE, `${sha}-${hashPage()}`);
-  if (fs.existsSync(path.join(out, "index.html"))) return out;
-  const src = path.join(CACHE, `src-${sha}`);
-  // A build that died leaves its worktree, and git will not add one over it.
-  if (fs.existsSync(src)) sh("git", ["worktree", "remove", "--force", src], ROOT);
-  sh("git", ["worktree", "add", "--detach", "--force", src, sha], ROOT);
-  try {
-    for (const f of PAGE_FILES) {
-      fs.rmSync(path.join(src, "pluto", f), { recursive: true, force: true });
-      fs.cpSync(path.join(PLUTO, f), path.join(src, "pluto", f), { recursive: true });
-    }
-    pnpm(["install", "--frozen-lockfile", "--prefer-offline"], src);
-    buildPage(src, out);
-  } finally {
-    sh("git", ["worktree", "remove", "--force", src], ROOT);
-  }
-  return out;
+  return buildCommit(PAGE, sha, path.join(CACHE, `${sha}-${hashPage()}`));
 };
 
 const TYPES: Record<string, string> = {
@@ -440,13 +406,13 @@ const contend = async (
     tool: f.reasons.includes("tool"),
   }));
   const result: Contention = { frames: [], delays: [] };
-  times.forEach((t) => {
+  for (const t of times) {
     const after = frames.filter((f) => f.start >= t);
     const i = after.findIndex((f) => f.tool);
-    if (i === -1) return;
+    if (i === -1) continue;
     result.frames.push(i + 1);
     result.delays.push(after[i].end - t);
-  });
+  }
   return result;
 };
 
@@ -545,10 +511,10 @@ const drawPassesOf = (report: render.StatsReport): Record<string, number> => {
       totals.set(key, t);
     }
   const measures: Record<string, number> = {};
-  totals.forEach((t, key) => {
+  for (const [key, t] of totals) {
     measures[`${key} pass cpu ms per frame`] = t.cpu / frames;
     measures[`${key} pass text per frame`] = t.text / frames;
-  });
+  }
   return measures;
 };
 
@@ -945,7 +911,7 @@ const main = async (): Promise<void> => {
   const cases = parseCases(values.cases);
   const pairs = Number(values.pairs);
 
-  const head = buildHead();
+  const head = buildHead(PAGE, path.join(CACHE, "head"));
   const arms: Record<Arm, string> = { a: head, b: head };
   const server = await serve(arms);
   const { port } = server.address() as AddressInfo;

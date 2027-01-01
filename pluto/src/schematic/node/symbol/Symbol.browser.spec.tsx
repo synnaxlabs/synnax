@@ -7,17 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { schematic, type Synnax } from "@synnaxlabs/client";
+import { DataType, schematic, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
-import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { renderThemed, withMotion } from "@synnaxlabs/lyra/styletest";
 import { clickInPage, fillInPage, pressInPage } from "@synnaxlabs/lyra/testutil";
 import { id } from "@synnaxlabs/x";
+import { act } from "@testing-library/react";
 import { type NodeProps, ReactFlow, ReactFlowProvider } from "@xyflow/react";
-import { act, type FC, type PropsWithChildren } from "react";
-import { assert, describe, expect, it, vi } from "vitest";
+import { type FC, Profiler, type PropsWithChildren, type ReactElement } from "react";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 import type { z } from "zod";
@@ -25,6 +26,7 @@ import type { z } from "zod";
 import { Keepout } from "@/schematic/keepout";
 import { Node } from "@/schematic/node";
 import { queryButton } from "@/schematic/node/common/toggle/testutil";
+import { Bind } from "@/schematic/node/symbol/bind";
 import type { telem } from "@/telem/aether";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
@@ -123,6 +125,16 @@ const BuiltinWrapper = createSynnaxWrapper({
   additionalRegistry: symbolNode.REGISTRY,
 });
 
+// Probe shows the reading of channel 9. Updates arrive in order, so once it shows a new
+// one, those sent before it have arrived too.
+const Probe = (): ReactElement => {
+  const { readings } = Bind.use({
+    aetherKey: "probe",
+    states: [{ key: "value", source: { type: "channel", key: 9 } }],
+  });
+  return <output>{String(readings.get("value")?.value)}</output>;
+};
+
 // The theme gives the colors that a drawing with no node color falls back to.
 const renderBuiltin = async (
   name: string,
@@ -180,20 +192,32 @@ const createAsk = async (client: Synnax, state: schematic.symbol.State) =>
     },
   });
 
-// renderAsk renders a node of symbol, whose state reads a local value of 0, and clicks
-// it. It returns the spy on its config changes and its button.
-const renderAsk = async (client: Synnax, symbol: schematic.symbol.Symbol) => {
+// renderAsk renders a node of symbol, whose state reads a local value of 0 unless
+// binding names another source, and clicks it. It returns the spy on its config changes
+// and its button.
+const renderAsk = async (
+  client: Synnax,
+  symbol: schematic.symbol.Symbol,
+  binding: Partial<schematic.StateBinding> = {},
+) => {
   const Wrapper = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: REGISTRY,
     renderContext: canvasTest.record(),
+    telemFactories: [TelemTest.createChannels().factory],
   });
   const onConfigChange = vi.fn();
   const { container } = await renderNode(
     Wrapper,
     {
       spec: { type: "custom", key: symbol.key },
-      states: [{ key: symbol.data.states[0].key, source: { type: "local", value: 0 } }],
+      states: [
+        {
+          key: symbol.data.states[0].key,
+          source: { type: "local", value: 0 },
+          ...binding,
+        },
+      ],
     },
     onConfigChange,
   );
@@ -315,6 +339,8 @@ describe("Symbol node", () => {
     await clickInPage(button);
     const open = page.getByRole("menuitem", { name: "Open" });
     await expect.element(page.getByRole("menuitem", { name: "Close" })).toBeVisible();
+    // Other menus have a minimum width, and this one fits its text.
+    expect(getComputedStyle(page.getByRole("dialog").element()).minWidth).toBe("0px");
     await clickInPage(open);
     await expect.poll(() => sinks.get(7)?.values).toEqual([1]);
     await expect.element(open).not.toBeInTheDocument();
@@ -390,6 +416,161 @@ describe("Symbol node", () => {
     await clickInPage(button);
     await clickInPage(page.getByRole("menuitem", { name: "Close" }));
     await expect.poll(() => sinks.get(7)?.values).toEqual([0]);
+  });
+
+  it("should ask on a second press before the first command comes back", async () => {
+    const { sinks, sources, factory } = TelemTest.createChannels({ 5: 0 });
+    const button = await renderValve(factory, { type: "channel", key: 5, command: 7 });
+    const unknown = page.getByRole("img", { name: "Unknown" });
+    await expect.element(unknown).not.toBeInTheDocument();
+    const close = page.getByRole("menuitem", { name: "Close" });
+    const fill = () => button.querySelector(".pluto-valve__body")?.getAttribute("fill");
+    const shut = fill();
+    await clickInPage(button);
+    await expect.poll(() => sinks.get(7)?.values).toEqual([1]);
+    expect(fill()).toBe(shut);
+    await clickInPage(button);
+    await expect.element(close).toBeVisible();
+    expect(sinks.get(7)?.values).toEqual([1]);
+    await clickInPage(close);
+    await expect.poll(() => sinks.get(7)?.values).toEqual([1, 0]);
+    // The device opens and shuts again, and the command channel reports both.
+    for (const value of [1, 0])
+      for (const channel of [7, 5]) sources.get(channel)?.setValue(value);
+    await expect.element(close).not.toBeInTheDocument();
+    await clickInPage(button);
+    await expect.poll(() => sinks.get(7)?.values).toEqual([1, 0, 1]);
+  });
+
+  it("should render once for a press and not for an unchanged reading", async () => {
+    const { sinks, sources, factory } = TelemTest.createChannels({ 5: 0, 7: 0, 9: 0 });
+    const onRender = vi.fn();
+    const Wrapper = createSynnaxWrapper({
+      client: null,
+      additionalRegistry: REGISTRY,
+      renderContext: canvasTest.record(),
+      telemFactories: [factory],
+    });
+    const { container } = await renderNode(
+      ({ children }) => (
+        <Wrapper>
+          <Probe />
+          <Profiler id="symbol" onRender={onRender}>
+            {children}
+          </Profiler>
+        </Wrapper>
+      ),
+      {
+        spec: { type: "builtin", name: "valve" },
+        states: [{ key: "active", source: { type: "channel", key: 5, command: 7 } }],
+      },
+    );
+    const button = await vi.waitUntil(() => queryButton(container));
+    await expect
+      .element(page.getByRole("img", { name: "Unknown" }))
+      .not.toBeInTheDocument();
+    const probe = page.getByRole("status");
+    // settle waits until every update before it has reached React.
+    const settle = async (value: number) => {
+      act(() => sources.get(9)?.setValue(value));
+      await expect.element(probe).toHaveTextContent(`${value}`);
+    };
+    // The first sample renders the symbol once, as its readout then has data.
+    act(() => sources.get(5)?.setValue(0));
+    await settle(1);
+    const before = onRender.mock.calls.length;
+    await clickInPage(button);
+    await expect.poll(() => sinks.get(7)?.values).toEqual([1]);
+    act(() => sources.get(5)?.setValue(0));
+    await settle(2);
+    expect(onRender).toHaveBeenCalledTimes(before + 1);
+  });
+
+  describe("light", () => {
+    const LIGHT = ".pluto-command-light";
+
+    // Presses a shut valve whose device does nothing, on a clock that stands still.
+    const press = async () => {
+      const { sources, factory } = TelemTest.createChannels({ 5: 0, 7: 0 });
+      const button = await renderValve(factory, {
+        type: "channel",
+        key: 5,
+        command: 7,
+      });
+      await expect
+        .element(page.getByRole("img", { name: "Unknown" }))
+        .not.toBeInTheDocument();
+      const before = button.getBoundingClientRect();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await act(async () => button.click());
+      const advance = async (ms: number) =>
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        });
+      return {
+        button,
+        before,
+        sources,
+        advance,
+        light: () => button.querySelector(LIGHT),
+      };
+    };
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("should go on without a gap for a second press, for 5 seconds more", async () => {
+      const { button, advance, light } = await press();
+      await advance(3000);
+      const first = light();
+      expect(first).not.toBeNull();
+      await act(async () => button.click());
+      const open = page
+        .getByRole("menuitem", { name: "Open" })
+        .element() as HTMLElement;
+      await act(async () => open.click());
+      await advance(4999);
+      expect(light()).toBe(first);
+      await advance(1);
+      expect(light()).toBeNull();
+      expect(page.getByRole("img", { name: "Not applied" }).elements()).toHaveLength(1);
+    });
+
+    it("should follow every arm of a valve, and change no size", async () => {
+      const { button, before, advance, light } = await press();
+      await advance(200);
+      const arms = [...button.querySelectorAll(".pluto-valve__body")];
+      const head = light()?.querySelector(".pluto--head");
+      assert(arms.length === 2 && head != null);
+      // A box holds half of the stroke, and the light is wider than the line.
+      const extra = 1;
+      const rects = arms.map((el) => el.getBoundingClientRect());
+      const body = {
+        left: Math.min(...rects.map(({ left }) => left)),
+        top: Math.min(...rects.map(({ top }) => top)),
+        right: Math.max(...rects.map(({ right }) => right)),
+        bottom: Math.max(...rects.map(({ bottom }) => bottom)),
+      };
+      const round = head.getBoundingClientRect();
+      for (const side of ["left", "top", "right", "bottom"] as const)
+        expect(Math.abs(body[side] - round[side])).toBeLessThan(extra);
+      expect(button.getBoundingClientRect()).toEqual(before);
+    });
+
+    it("should move only the dashes of its strokes", async () => {
+      const { advance, light } = await press();
+      await advance(200);
+      const moved = withMotion(() =>
+        (light()?.getAnimations({ subtree: true }) ?? []).map(({ effect }) => {
+          assert(effect instanceof KeyframeEffect);
+          const own = ["offset", "computedOffset", "easing", "composite"];
+          const keys = effect.getKeyframes().flatMap((frame) => Object.keys(frame));
+          return [...new Set(keys.filter((key) => !own.includes(key)))];
+        }),
+      );
+      expect(moved).toEqual(Array.from({ length: 3 }, () => ["strokeDashoffset"]));
+    });
   });
 
   it("should ask which command to send for a value that matches neither", async () => {
@@ -537,6 +718,31 @@ describe("Symbol node", () => {
     await clickInPage(button);
     await expect.element(field).toHaveValue(null);
     await expect.element(set).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it.each([
+    ["converts", "bar"],
+    ["does not convert, which the command refuses", "°C"],
+  ])("should ask for a number in a unit that %s", async (_, units) => {
+    const client = createTestClient();
+    const { key } = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT64,
+      virtual: true,
+      unit: "psi",
+    });
+    const symbol = await createAsk(client, {
+      type: "number",
+      key: "level",
+      name: "Level",
+      bounds: { lower: 0, upper: 100 },
+    });
+    await renderAsk(client, symbol, {
+      source: { type: "channel", key, command: key },
+      units,
+    });
+    await expect.element(page.getByRole("textbox")).toBeVisible();
+    await expect.element(page.getByText(units, { exact: true })).toBeVisible();
   });
 
   it("should give an enumeration state with no enumeration a number field", async () => {

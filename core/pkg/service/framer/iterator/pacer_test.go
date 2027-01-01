@@ -904,6 +904,23 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(iter.Close()).To(Succeed())
 		})
 
+		It("Should give a latest read the stamps of an index in the order of time "+
+			"after v0.62 stored older samples", func(ctx SpecContext) {
+			data, index := createOld(ctx, "latest_index", span(11, 20), seconds)
+			storeOld(ctx, index, data, span(1, 10), seconds)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name: "latest_index_double", Expression: "return latest_index * 2",
+			})).Key()
+			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+				Keys: []channel.Key{calc}, Bounds: telem.TimeRangeMax, ChunkSize: 20,
+			}))
+			Expect(iter.SeekLast()).To(BeTrue())
+			Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
+			Expect(stamps(iter.Value().Get(index.Key()).Series)).
+				To(Equal(stampsAt(span(1, 20)...)))
+			Expect(iter.Close()).To(Succeed())
+		})
+
 		It("Should give a latest read more values than one step of a clock reads",
 			func(ctx SpecContext) {
 				create(ctx, "latest_many", span(1, 50_000), seconds)
@@ -1989,6 +2006,69 @@ var _ = Describe("Pacer", Ordered, func() {
 			Entry("of inputs out of step", "reduced_apart", 0.5),
 		)
 
+		DescribeTable(
+			"Should reduce both calculations of a chain, read from the middle, as the "+
+				"outputs of a full read",
+			func(ctx SpecContext, prefix string, a, b []float64, from float64) {
+				calc := sum(ctx, prefix, [][]float64{a}, [][]float64{b})
+				outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_outer",
+					Expression: "return " + calc.Name + " - " + prefix + "_a",
+				}))
+				cfg := iterator.Config{
+					Keys:   []channel.Key{calc.Key(), outer.Key()},
+					Bounds: telem.TimeRange{Start: secs(from), End: telem.TimeStampMax},
+				}
+				full := MustSucceed(iteratorSvc.Open(ctx, cfg))
+				cfg.Reduction.Variant = telem.LimitReduction{
+					Aggregation: telem.AggregationMinMax,
+					PointLimit:  20,
+				}
+				reduced := MustSucceed(iteratorSvc.Open(ctx, cfg))
+				Expect(full.SeekFirst()).To(BeTrue())
+				Expect(reduced.SeekFirst()).To(BeTrue())
+				want := make(map[channel.Key][]output)
+				for full.Next(iterator.AutoSpan) {
+					for _, ch := range []channel.Channel{calc, outer} {
+						want[ch.Key()] = append(
+							want[ch.Key()], outputsOf(ch, full.Value())...,
+						)
+					}
+				}
+				Expect(reduced.Next(iterator.AutoSpan)).To(BeTrue())
+				fr := reduced.Value()
+				for _, ch := range []channel.Channel{calc, outer} {
+					// Each domain has groups of its own size.
+					sizes := make(map[uint32]uint32)
+					for _, s := range fr.Get(ch.Key()).Series {
+						d := s.Alignment.DomainIndex()
+						sizes[d] = max(sizes[d], 2*s.Multiple())
+					}
+					var points []output
+					for rest := want[ch.Key()]; len(rest) > 0; {
+						d, n := rest[0].number.DomainIndex(), 1
+						for n < len(rest) && rest[n].number.DomainIndex() == d {
+							n++
+						}
+						Expect(sizes).To(HaveKey(d))
+						points = append(points, extremesOf(rest[:n], sizes[d])...)
+						rest = rest[n:]
+					}
+					Expect(len(points)).To(BeNumerically("<", len(want[ch.Key()])/2))
+					Expect(pointsOf(ch, fr)).To(Equal(points), ch.Name)
+				}
+				Expect(full.Close()).To(Succeed())
+				Expect(reduced.Close()).To(Succeed())
+			},
+			Entry("of inputs out of step", "middle_apart",
+				every(1, 1, 600), every(1.5, 1, 600), 100.5),
+			Entry("of fast inputs out of step", "middle_fast",
+				every(1, 0.25, 600), every(1.125, 0.25, 600), 30.5),
+			Entry("of inputs that go out of step", "middle_change",
+				every(1, 1, 600),
+				append(every(1, 1, 300), every(301.5, 1, 300)...), 100.0),
+		)
+
 		DescribeTable("Should keep each output of two clocks that fits the point limit",
 			func(ctx SpecContext, prefix string, agg telem.Aggregation) {
 				calc := sum(
@@ -2491,6 +2571,26 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(values(out[calc.Key()])).To(HaveEach(float32(14)))
 		})
 
+		It("Should give a running operation no sample past the end of each Next", func(
+			ctx SpecContext,
+		) {
+			create(ctx, "stepped_fast", span(1, 10), seconds)
+			create(ctx, "stepped_slow", span(1, 10), func(float64) float32 { return 0 })
+			calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
+				Name:       "stepped",
+				Expression: "return stepped_fast + stepped_slow",
+				Operations: []calculation.Operation{{
+					Variant: calculation.MaxOperation{},
+				}},
+			}))
+			out := read(ctx, iterator.Config{
+				Keys: []channel.Key{calc.Key()},
+			}, 3*telem.Second)
+			// Each Next gives the largest value up to its end.
+			Expect(values(out[calc.Key()])).To(Equal([]float32{3, 6, 9, 10}))
+			Expect(stamps(timeOf(out, calc.Key()))).To(Equal(stampsAt(3, 6, 9, 10)))
+		})
+
 		It("Should start a derivative at the start of the read", func(
 			ctx SpecContext,
 		) {
@@ -2576,6 +2676,91 @@ var _ = Describe("Pacer", Ordered, func() {
 		)
 	})
 
+	Describe("SetBounds", func() {
+		DescribeTable("Should need a seek, and then read as a new iterator does",
+			func(
+				ctx SpecContext,
+				name string,
+				move func(*iterator.Iterator) bool,
+				failed bool,
+			) {
+				// The sample at 20 s fails each calculation that reads it.
+				create(ctx, name+"_in", span(1, 40), func(s float64) float32 {
+					if s == 20 {
+						return 0
+					}
+					return 2
+				})
+				create(ctx, name+"_ok", span(1, 40), seconds)
+				// The window gives fewer values than it takes samples, so a read back
+				// goes past its first chunk.
+				sparse := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       name + "_sparse",
+					Expression: "return f32(100 / i64(" + name + "_in))",
+					Operations: []calculation.Operation{{
+						Variant: calculation.AvgOperation{
+							Duration: new(4 * telem.Second),
+						},
+					}},
+				})).Key()
+				dense := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name: name + "_dense", Expression: "return " + name + "_ok * 2",
+				})).Key()
+				cfg := iterator.Config{
+					Keys:      []channel.Key{sparse, dense},
+					Bounds:    telem.TimeRangeMax,
+					ChunkSize: 5,
+				}
+				bounds := telem.TimeRange{Start: secs(2), End: secs(12)}
+				iter := MustSucceed(iteratorSvc.Open(ctx, cfg))
+				Expect(move(iter)).To(BeTrue())
+				if failed {
+					Expect(iter.Prev(iterator.AutoSpan)).To(BeFalse())
+					Expect(iter.Error()).
+						To(MatchError(ContainSubstring("integer divide by zero")))
+				}
+				Expect(iter.SetBounds(bounds)).To(BeTrue())
+				Expect(iter.Valid()).To(BeFalse())
+				Expect(iter.Next(telem.Second)).To(BeFalse())
+				Expect(iter.Prev(telem.Second)).To(BeFalse())
+				Expect(iter.Error()).To(Succeed())
+
+				cfg.Bounds = bounds
+				fresh := MustSucceed(iteratorSvc.Open(ctx, cfg))
+				Expect(iter.SeekLast()).To(BeTrue())
+				Expect(fresh.SeekLast()).To(BeTrue())
+				for step := range 2 {
+					Expect(fresh.Prev(iterator.AutoSpan)).To(BeTrue())
+					Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
+					for _, key := range cfg.Keys {
+						want := fresh.Value()
+						if step == 0 {
+							Expect(want.Get(key).Series).ToNot(BeEmpty())
+						}
+						Expect(values(iter.Value().Get(key).Series)).
+							To(Equal(values(want.Get(key).Series)))
+						Expect(timesOf(iter.Value(), key)).
+							To(Equal(timesOf(want, key)))
+					}
+				}
+				Expect(fresh.Close()).To(Succeed())
+				Expect(iter.Close()).To(Succeed())
+			},
+			Entry("after a Next", "rebound_next", func(i *iterator.Iterator) bool {
+				return i.SeekFirst() && i.Next(3*telem.Second)
+			}, false),
+			Entry("after a Prev to a position for each calculation", "rebound_prev",
+				func(i *iterator.Iterator) bool {
+					i.SeekLast()
+					return i.Prev(iterator.AutoSpan)
+				}, false),
+			Entry("after an error", "rebound_error", func(i *iterator.Iterator) bool {
+				i.SeekLast()
+				return i.Prev(iterator.AutoSpan)
+			}, true),
+		)
+	})
+
 	Describe("Inputs", func() {
 		It("Should read an input that a calculation names twice", func(
 			ctx SpecContext,
@@ -2646,6 +2831,281 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(stamps(timeOf(out, calc.Key()))).To(Equal(stampsAt(1, 2, 3)))
 			},
 		)
+	})
+
+	Describe("Constant", func() {
+		// step is what one move of an iterator gives of a calculation.
+		type step struct {
+			stamps []telem.TimeStamp
+			values []float32
+		}
+		// steps opens cfg for calc, and returns what each move that walk makes gives.
+		// walk calls add with the result of the move, and add returns it.
+		steps := func(
+			ctx SpecContext,
+			calc channel.Channel,
+			cfg iterator.Config,
+			walk func(it *iterator.Iterator, add func(ok bool) bool),
+		) (all []step) {
+			GinkgoHelper()
+			cfg.Keys, cfg.Bounds = channel.Keys{calc.Key()}, telem.TimeRangeMax
+			it := MustSucceed(iteratorSvc.Open(ctx, cfg))
+			walk(it, func(ok bool) bool {
+				if ok {
+					fr := it.Value()
+					all = append(all, step{
+						stamps: stamps(fr.TimeOf(calc.Key()).Series),
+						values: values(fr.Get(calc.Key()).Series),
+					})
+				}
+				return ok
+			})
+			Expect(it.Close()).To(Succeed())
+			return all
+		}
+		BeforeAll(func(ctx SpecContext) {
+			ShouldNotLeakGoroutines()
+			// pair creates two channels, and returns a function that writes the samples
+			// at to both, or to the first alone.
+			pair := func(prefix string) func(alone bool, at []float64) channel.Key {
+				GinkgoHelper()
+				keys := make(channel.Keys, 2)
+				for i, name := range []string{"a", "b"} {
+					data := channel.Channel{
+						Name:     prefix + "_" + name,
+						DataType: telem.Float32T,
+					}
+					channeltestutil.Create(ctx, node.DB, channelSvc, &data)
+					keys[i] = data.Key()
+				}
+				return func(alone bool, at []float64) channel.Key {
+					GinkgoHelper()
+					samples := []telem.Series{
+						samplesOf(at, seconds),
+						samplesOf(at, tens),
+					}
+					n := len(samples)
+					if alone {
+						n = 1
+					}
+					return writeSamples(
+						ctx,
+						node,
+						keys[:n],
+						telem.NewSeries(stampsAt(at...)),
+						samples[:n]...,
+					)
+				}
+			}
+			even := pair("constant")
+			even(false, span(1, 5))
+			even(false, span(8, 12))
+			// The second channel misses the stamps of every second part.
+			uneven := pair("constant_uneven")
+			clocks := make([]channel.Key, 6)
+			for part := range clocks {
+				at := make([]float64, 20)
+				for k := range at {
+					at[k] = float64(1+2*part) + float64(k)/10
+				}
+				clocks[part] = uneven(part%2 == 1, at)
+			}
+			Expect(slices.Compact(clocks)).To(HaveLen(1))
+			create(ctx, "constant_other", []float64{1.5, 3, 4.5, 9, 10.5}, tens)
+			reset := channel.Channel{Name: "constant_reset", DataType: telem.BooleanT}
+			channeltestutil.Create(ctx, node.DB, channelSvc, &reset)
+			writeSamples(
+				ctx,
+				node,
+				channel.Keys{reset.Key()},
+				telem.NewSeries(stampsAt(2.5, 9.5)),
+				telem.NewSeriesV(true, true),
+			)
+			for _, c := range []calctestutil.Calculation{
+				{Name: "constant_five", Expression: "return f32(5.0)"},
+				{Name: "constant_ten", Expression: "return constant_five * 2"},
+				{
+					Name:       "constant_kept",
+					Expression: "return f32(5.0)",
+					Operations: []calculation.Operation{{
+						Variant: calculation.MaxOperation{
+							Window: calculation.Window{Reset: new(reset.Key())},
+						},
+					}},
+				},
+			} {
+				MustSucceed(creator.Create(ctx, c))
+			}
+		})
+
+		DescribeTable("Should read a calculation of a constant as one that holds its "+
+			"number",
+			func(ctx SpecContext, name, inputs, constant, number string, paced bool) {
+				calcs := make([]channel.Channel, 2)
+				for i, last := range []string{constant, number} {
+					c := calctestutil.Calculation{
+						Name:       fmt.Sprintf("%s_%d", name, i),
+						Expression: "return " + inputs + " + " + last,
+					}
+					if paced {
+						calcs[i] = MustSucceed(createPaced(ctx, c))
+					} else {
+						calcs[i] = MustSucceed(creator.Create(ctx, c))
+					}
+				}
+				expectSame := func(
+					way string,
+					cfg iterator.Config,
+					walk func(it *iterator.Iterator, add func(ok bool) bool),
+				) {
+					GinkgoHelper()
+					want := steps(ctx, calcs[1], cfg, walk)
+					Expect(want).ToNot(BeEmpty(), way)
+					Expect(steps(ctx, calcs[0], cfg, walk)).To(Equal(want), way)
+				}
+				for _, chunk := range []int64{0, 1, 3} {
+					cfg := iterator.Config{ChunkSize: chunk}
+					for _, by := range []telem.TimeSpan{
+						iterator.AutoSpan,
+						2 * telem.Second,
+					} {
+						way := fmt.Sprintf("in chunks of %d and steps of %s", chunk, by)
+						expectSame("forward "+way, cfg, func(
+							it *iterator.Iterator,
+							add func(bool) bool,
+						) {
+							Expect(it.SeekFirst()).To(BeTrue())
+							for range 12 {
+								add(it.Next(by))
+							}
+						})
+						expectSame("back "+way, cfg, func(
+							it *iterator.Iterator,
+							add func(bool) bool,
+						) {
+							Expect(it.SeekLast()).To(BeTrue())
+							for range 12 {
+								add(it.Prev(by))
+							}
+						})
+						expectSame("from the middle "+way, cfg, func(
+							it *iterator.Iterator,
+							add func(bool) bool,
+						) {
+							Expect(it.SeekGE(secs(4))).To(BeTrue())
+							add(it.Next(by))
+							add(it.Prev(by))
+							Expect(it.SeekLE(secs(10))).To(BeTrue())
+							add(it.Prev(by))
+							add(it.Next(by))
+						})
+						expectSame("in other bounds "+way, cfg, func(
+							it *iterator.Iterator,
+							add func(bool) bool,
+						) {
+							Expect(it.SeekFirst()).To(BeTrue())
+							add(it.Next(by))
+							it.SetBounds(telem.TimeRange{Start: secs(3), End: secs(10)})
+							Expect(it.SeekFirst()).To(BeTrue())
+							for range 8 {
+								add(it.Next(by))
+							}
+						})
+					}
+				}
+				expectSame("reduced", iterator.Config{
+					Reduction: telem.Reduction{Variant: telem.LimitReduction{
+						Aggregation: telem.AggregationMinMax,
+						PointLimit:  4,
+					}},
+				}, func(it *iterator.Iterator, add func(bool) bool) {
+					Expect(it.SeekFirst()).To(BeTrue())
+					for add(it.Next(iterator.AutoSpan)) {
+					}
+				})
+			},
+			Entry("beside one channel",
+				"constant_one", "constant_a", "constant_five", "5.0", false),
+			Entry("beside its primary",
+				"constant_primary", "constant_a", "constant_five", "5.0", true),
+			Entry("beside two channels on one clock",
+				"constant_two",
+				"constant_a + constant_b",
+				"constant_five",
+				"5.0",
+				false),
+			Entry("beside two channels on one clock at other stamps",
+				"constant_stamps",
+				"constant_uneven_a + constant_uneven_b",
+				"constant_five",
+				"5.0",
+				false),
+			Entry("beside two channels on two clocks",
+				"constant_clocks",
+				"constant_a + constant_other",
+				"constant_five",
+				"5.0",
+				false),
+			Entry("of a constant",
+				"constant_chain", "constant_a", "constant_ten", "10.0", false),
+		)
+
+		It("Should hold a constant with a stored reset", func(ctx SpecContext) {
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "constant_with_reset",
+				Expression: "return constant_a + constant_kept",
+			}))
+			// The stored samples of the reset also part a read, so a move can give less
+			// than one of a calculation with no reset.
+			joined := func(all []step) (out step) {
+				for _, s := range all {
+					out.stamps = append(out.stamps, s.stamps...)
+					out.values = append(out.values, s.values...)
+				}
+				return out
+			}
+			want := step{
+				stamps: stampsAt(slices.Concat(span(1, 5), span(8, 12))...),
+				values: []float32{6, 7, 8, 9, 10, 13, 14, 15, 16, 17},
+			}
+			for _, chunk := range []int64{0, 1, 3} {
+				cfg := iterator.Config{ChunkSize: chunk}
+				Expect(joined(steps(ctx, calc, cfg, func(
+					it *iterator.Iterator,
+					add func(bool) bool,
+				) {
+					Expect(it.SeekFirst()).To(BeTrue())
+					for range 20 {
+						add(it.Next(iterator.AutoSpan))
+					}
+				}))).To(Equal(want), "forward in chunks of %d", chunk)
+				back := steps(ctx, calc, cfg, func(
+					it *iterator.Iterator,
+					add func(bool) bool,
+				) {
+					Expect(it.SeekLast()).To(BeTrue())
+					for range 20 {
+						add(it.Prev(iterator.AutoSpan))
+					}
+				})
+				slices.Reverse(back)
+				Expect(joined(back)).To(Equal(want), "back in chunks of %d", chunk)
+			}
+		})
+
+		It("Should give an output at the first stored sample", func(ctx SpecContext) {
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "constant_first",
+				Expression: "return constant_five + constant_a",
+			}))
+			Expect(steps(ctx, calc, iterator.Config{ChunkSize: 1}, func(
+				it *iterator.Iterator,
+				add func(bool) bool,
+			) {
+				Expect(it.SeekFirst()).To(BeTrue())
+				add(it.Next(iterator.AutoSpan))
+			})).To(Equal([]step{{stamps: stampsAt(1), values: []float32{6}}}))
+		})
 	})
 
 	Describe("Valid", func() {

@@ -16,9 +16,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
@@ -249,9 +251,32 @@ func (r *records) nameOf(l imex.Link, key string) (imex.Name, error) {
 	return imex.Name{Text: path}, err
 }
 
+// defaultKeys are the keys of the built-in records that the default of a link can name.
+// No one can delete these records, but a person can rename them.
+var defaultKeys = set.New(lo.Map(text.Builtins(), func(s text.Style, _ int) string {
+	return s.Key.String()
+})...)
+
+// isDefault reports whether name, in the field of l, is the default of a link that a
+// file leaves out: the key of a built-in record.
+func isDefault(l imex.Link, name imex.Name) bool {
+	return l.Type == resource.TypeTextStyle && defaultKeys.Contains(name.Text)
+}
+
+// holdsDefault reports whether text, the text of a file, can hold the default of a
+// link.
+func holdsDefault(text string) bool {
+	return lo.SomeBy(defaultKeys.Slice(), func(key string) bool {
+		return strings.Contains(text, key)
+	})
+}
+
 // resolve returns the record that name names in the field of l. It returns a validation
 // error when name names no record or more than one.
 func (r *records) resolve(l imex.Link, name imex.Name) (id resource.ID, err error) {
+	if isDefault(l, name) {
+		return resource.ID{Type: l.Type, Key: name.Text}, nil
+	}
 	if l.ID {
 		id, err = r.findAnywhere(l.Type, name)
 	} else {
@@ -277,7 +302,7 @@ var outside = set.New(
 	resource.TypeUser,
 	resource.TypeView,
 	resource.TypeNode,
-	resource.TypeCleanupRule,
+	resource.TypeRetentionRule,
 )
 
 // inTree reports whether a file can name a record of type t.
@@ -458,8 +483,8 @@ func (r *records) locate(p resource.Placed) (record, error) {
 				return record{}, err
 			}
 			above = folder.Places
-			if id.Type == resource.TypeArcDirectory && len(above) == 0 {
-				// The root directory holds every Arc and is no part of a path.
+			if id.Type == resource.TypeArcFolder && len(above) == 0 {
+				// The root folder holds every Arc and is no part of a path.
 				continue
 			}
 			rec.folders = append(rec.folders, folder.Resource)
@@ -486,5 +511,5 @@ func (r *records) folder(id resource.ID) (resource.Placed, error) {
 }
 
 func isFolder(t resource.Type) bool {
-	return t == resource.TypeGroup || t == resource.TypeArcDirectory
+	return t == resource.TypeGroup || t == resource.TypeArcFolder
 }

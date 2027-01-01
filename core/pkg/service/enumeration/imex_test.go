@@ -115,16 +115,20 @@ var _ = Describe("ImEx", func() {
 			func() *project.Key { return nil }),
 	)
 
-	It("Should update the record of the options and keep its key", func(
+	It("Should update the record of the options and keep its key and handle", func(
 		ctx SpecContext,
 	) {
 		id := MustSucceed(importOne(ctx, read(vent), imex.ImportOptions{}))
+		made := retrieve(ctx, id).Handle
+		Expect(made).ToNot(BeEmpty())
 		Expect(importOne(ctx, read(
-			`{"version":1,"type":"enumeration","name":"Vent","entries":[
+			`{"version":1,"type":"enumeration","name":"Purge","entries":[
 				{"key":"open","value":1,"name":"Open"}
 			]}`,
 		), imex.ImportOptions{Record: &id})).To(Equal(id))
-		Expect(retrieve(ctx, id).Entries).To(HaveLen(1))
+		got := retrieve(ctx, id)
+		Expect(got.Entries).To(HaveLen(1))
+		Expect(got.Handle).To(Equal(made))
 	})
 
 	It("Should drop a named color that the Core does not hold", func(ctx SpecContext) {
@@ -164,6 +168,6 @@ var _ = Describe("ImEx", func() {
 			`{"version":1,"type":"enumeration","name":"Vent"}`, "entries"),
 		Entry("of a newer version",
 			`{"version":99,"type":"enumeration","name":"Vent","entries":[]}`,
-			"enumeration version 99"),
+			"and the file has version 99"),
 	)
 })

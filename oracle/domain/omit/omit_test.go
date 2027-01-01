@@ -118,6 +118,12 @@ var _ = Describe("Fields", func() {
 			To(Equal([]string{"key", "hash"}))
 	})
 
+	It("Should keep the constants", func() {
+		constants := []resolution.Constant{{Name: "Units"}}
+		stripped := omit.Fields(&resolution.Table{Constants: constants}, "ts")
+		Expect(stripped.Constants).To(Equal(constants))
+	})
+
 	It("Should not modify the source table", func() {
 		omit.Fields(table, "ts", "cpp")
 		Expect(names(table)).To(Equal([]string{"key", "hash", "secret"}))

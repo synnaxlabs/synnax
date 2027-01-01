@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -138,13 +139,14 @@ func dataOf(
 }
 
 // takeCrashes returns an FS over disk that, between calls to start and stop, takes a
-// crash image of disk at each change of its files, as eventFS calls onEvent, and checks
-// the image with check. stop ends the takes and returns the number of images and a line
-// for each image that check failed.
+// crash image of disk at each change of its files, and checks the image with check.
+// stop ends the takes and returns the number of images and a line for each image that
+// check failed.
 func takeCrashes(
 	disk *fault.FS,
 	check func(image *fault.FS) error,
 ) (fs xfs.FS, start func(), stop func() (int, []string)) {
+	GinkgoHelper()
 	var (
 		mu       sync.Mutex
 		taking   bool
@@ -175,82 +177,16 @@ func takeCrashes(
 		defer mu.Unlock()
 		taking = true
 	}
-	return eventFS{FS: disk, onEvent: take}, start, func() (int, []string) {
+	calls := fstestutil.Intercept(disk)
+	calls.After(func(c *fstestutil.Call) bool {
+		return fstestutil.Changes(c) && c.Op != fstestutil.OpSub
+	}, take)
+	return calls, start, func() (int, []string) {
 		mu.Lock()
 		defer mu.Unlock()
 		taking = false
 		return images, failures
 	}
-}
-
-// eventFS calls onEvent after each call that changes the files of its root: a create, a
-// write, a truncate, a sync, a remove, a rename, or a directory sync.
-type eventFS struct {
-	xfs.FS
-	onEvent func()
-}
-
-func (e eventFS) Open(name string, flag int) (xfs.File, error) {
-	f, err := e.FS.Open(name, flag)
-	if flag&os.O_CREATE != 0 {
-		e.onEvent()
-	}
-	if err != nil {
-		return nil, err
-	}
-	return eventFile{File: f, onEvent: e.onEvent}, nil
-}
-
-// Sub returns e for the root, which Open takes, so that e sees every call.
-func (e eventFS) Sub(name string) (xfs.FS, error) {
-	if name == "" {
-		return e, nil
-	}
-	sub, err := e.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return eventFS{FS: sub, onEvent: e.onEvent}, nil
-}
-
-func (e eventFS) Remove(name string) error {
-	defer e.onEvent()
-	return e.FS.Remove(name)
-}
-
-func (e eventFS) Rename(oldPath, newPath string) error {
-	defer e.onEvent()
-	return e.FS.Rename(oldPath, newPath)
-}
-
-func (e eventFS) SyncDir(name string) error {
-	defer e.onEvent()
-	return e.FS.SyncDir(name)
-}
-
-type eventFile struct {
-	xfs.File
-	onEvent func()
-}
-
-func (f eventFile) Write(p []byte) (int, error) {
-	defer f.onEvent()
-	return f.File.Write(p)
-}
-
-func (f eventFile) WriteAt(p []byte, off int64) (int, error) {
-	defer f.onEvent()
-	return f.File.WriteAt(p, off)
-}
-
-func (f eventFile) Truncate(size int64) error {
-	defer f.onEvent()
-	return f.File.Truncate(size)
-}
-
-func (f eventFile) Sync() error {
-	defer f.onEvent()
-	return f.File.Sync()
 }
 
 var _ = Describe("Conversion of old files that a power loss cut short", func() {

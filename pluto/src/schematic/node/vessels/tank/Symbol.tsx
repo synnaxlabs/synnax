@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,6 +22,7 @@ import { Scale } from "@/schematic/node/common/scale";
 import { Shell } from "@/schematic/node/common/shell";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Coil } from "@/schematic/node/vessels/coil";
+import { autoLevelColor } from "@/schematic/node/vessels/tank/level";
 import {
   Drawing,
   type Geometry,
@@ -32,6 +33,7 @@ import { floor } from "@/schematic/node/vessels/tank/supports";
 import { contents, level } from "@/schematic/node/vessels/tank/wall";
 import { Tube } from "@/schematic/tube";
 import { telem } from "@/telem/aether";
+import { Readout } from "@/vis/readout";
 import { Scale as VisScale } from "@/vis/scale";
 
 // The canvas fill and the DOM wall round to device pixels independently, so the fill is
@@ -54,7 +56,6 @@ interface BodyProps extends VesselProps {
 const Body = (props: BodyProps): ReactElement => {
   const { nodeKey, onConfigChange, config, staleIndicated, received, geometry, live } =
     props;
-  const resolve = Color.useResolve();
   const {
     fillColor,
     strokeColor,
@@ -62,6 +63,7 @@ const Body = (props: BodyProps): ReactElement => {
     shape,
     supports,
   } = config;
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
   const deleted = Channel.useDeleted(config.channel);
   Lens.useReport(nodeKey, {
     lost: Lens.isLost({
@@ -106,13 +108,14 @@ const Body = (props: BodyProps): ReactElement => {
           return { width: size.width, height: size.height + below };
         },
       }}
-      stale={staleIndicated}
-      deleted={deleted}
+      stale={staleIndicated ? [config.channel] : []}
+      missing={received ? [] : [config.channel]}
+      deleted={deleted ? [config.channel] : []}
     >
       <Drawing
-        strokeColor={resolve(strokeColor)}
+        strokeColor={stroke}
         // The canvas paints the fill under a live level, which the DOM would cover.
-        fillColor={showsLevel ? undefined : resolve(fillColor)}
+        fillColor={showsLevel ? undefined : fill}
         geometry={geometry}
         live={showsLevel}
         tint={fillColor == null && !showsLevel ? Flow.TINT.rest : undefined}
@@ -129,6 +132,7 @@ const Filled = (props: VesselProps): ReactElement => {
     rollingAverage,
     caretVisible,
     scaleVisible,
+    units,
     dimensions: dims = Border.DEFAULT_DIMENSIONS,
   } = config;
   const vis = Scale.useVisProps({
@@ -137,10 +141,10 @@ const Filled = (props: VesselProps): ReactElement => {
     scaleHidden: !scaleVisible,
   });
   const t = Theming.use();
-  const resolve = Color.useResolve();
+  const [stroke, fill] = Color.useValues([config.strokeColor, config.fillColor]);
   // An unset fill or level color is Auto: the medium in the color the wall draws in,
   // mixed over the ground so the canvas paints it opaque.
-  const wall = theme.legible(resolve(config.strokeColor) ?? t.colors.gray.l11, t);
+  const wall = theme.symbolColor(t, stroke);
   const ground = t.colors.gray.l0;
   const autoLevel = config.levelColor == null;
   const { outer, covers, coverPath } = props.geometry;
@@ -149,21 +153,17 @@ const Filled = (props: VesselProps): ReactElement => {
   const { stale, received } = VisScale.use({
     faded,
     ...vis,
-    color: autoLevel ? color.over(wall, ground, Flow.TINT.level) : vis.color,
+    units: Readout.useUnit(channel, units).unit,
+    color: autoLevel ? autoLevelColor(t, stroke) : vis.color,
     surfaceColor: autoLevel ? color.setOpacity(wall, 1) : undefined,
     backgroundColor:
-      config.fillColor == null
-        ? color.over(wall, ground, Flow.TINT.rest)
-        : resolve(config.fillColor),
-    telem: telem.streamChannelValue({ channel, rollingAverage }),
+      config.fillColor == null ? color.over(wall, ground, Flow.TINT.rest) : fill,
+    telem: telem.streamChannelValue({ channel, rollingAverage, units }),
     aetherKey: nodeKey,
     box: box.construct(xy.translate(position ?? xy.ZERO, OVERLAP), {
       width: dims.width - OVERLAP * 2,
       height: dims.height - OVERLAP * 2,
     }),
-    direction: "y",
-    externalScale: true,
-    showSurface: true,
     outline:
       covers.length === 0
         ? level(outer, dims, Tube.WALL)
@@ -214,14 +214,14 @@ export const Preview = ({
   dimensions: _dimensions,
   ...rest
 }: schematic.TankNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
   const geometry = useGeometry({ ...rest, dimensions: previewBox(rest.shape) });
   return (
     <Drawing
       preview
       geometry={geometry}
-      strokeColor={resolve(strokeColor)}
-      fillColor={resolve(fillColor)}
+      strokeColor={stroke}
+      fillColor={fill}
       tint={fillColor == null ? Flow.TINT.rest : undefined}
     />
   );

@@ -14,7 +14,12 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
-import { createMaster, createSlave } from "@/feature/ethercat/testutil";
+import {
+  createBusSlave,
+  createMaster,
+  createSlave,
+  STATUS_ENTRY,
+} from "@/feature/ethercat/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
@@ -62,5 +67,38 @@ describe("EtherCAT slave queries", async () => {
     expect((await client.ethercat.masters.retrieve({ key: master.key })).key).toBe(
       master.key,
     );
+  });
+
+  it("should replace the slave and need a restart of a task on its bus", async () => {
+    const old = await createBusSlave(client, master);
+    const next = await createBusSlave(client, master, { identifier: "", serial: 7 });
+    const neighbor = await createBusSlave(client, master, {
+      pdos: { inputs: [STATUS_ENTRY], outputs: [] },
+    });
+    const config = EtherCAT.Task.READ_SCHEMAS.config.parse({
+      channels: [EtherCAT.Task.createEntryReadChannel(neighbor.key, STATUS_ENTRY)],
+    });
+    const name = uniqueName("ethercat_read");
+    await rack.createTask({ name, type: EtherCAT.Task.READ_TYPE, config });
+    const wrapper = await createAsyncSynnaxWrapper({ client });
+    let restart: boolean | undefined;
+    const { result } = renderHook(
+      () =>
+        EtherCAT.Slave.useReplace({
+          afterSuccess: ({ data }) => {
+            restart = data.restart;
+          },
+        }),
+      { wrapper },
+    );
+    await act(async () => {
+      await result.current.updateAsync({ key: old.key, replacement: next.key });
+    });
+    expect(restart).toBe(true);
+    const got = await client.ethercat.slaves.retrieve({ key: old.key });
+    expect({ name: got.name, serial: got.serial }).toEqual({
+      name: old.name,
+      serial: next.serial,
+    });
   });
 });

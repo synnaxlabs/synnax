@@ -1,0 +1,25 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The canvas eases the values that it draws over the same time. It can draw all that a
+   cell shows, and a transition of an empty element costs as much as any other. */
+.pluto-table__cell--content:not(:empty) {
+    transition: filter 160ms ease-out;
+}
+
+/* Each control and readout draws a 1px border, also where the theme thins its own on a
+   dense screen. A shorthand takes the width where it is declared, so they repeat. */
+.pluto-table__cell--content,
+.pluto-table-cell-preview {
+    --pluto-border-width: 1px;
+    --pluto-border: var(--pluto-border-width) solid var(--pluto-border-color);
+    --pluto-border-l6: var(--pluto-border-width) solid var(--pluto-gray-l6);
+}

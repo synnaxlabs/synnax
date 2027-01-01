@@ -40,6 +40,7 @@ var _ = Describe("Kind.String", func() {
 		Entry("KindModule", symbol.KindModule, "KindModule"),
 		Entry("KindModuleAlias", symbol.KindModuleAlias, "KindModuleAlias"),
 		Entry("KindAmbient", symbol.KindAmbient, "KindAmbient"),
+		Entry("KindStruct", symbol.KindStruct, "KindStruct"),
 	)
 
 	It("Should fall back to a numeric representation for unknown Kinds", func() {

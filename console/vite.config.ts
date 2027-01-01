@@ -9,7 +9,13 @@
 
 /// <reference types="vitest/config" />
 
-import { layers, plutoLayers, reactCompiler, testCore } from "@synnaxlabs/vite-plugin";
+import {
+  layers,
+  plutoLayers,
+  reactCompiler,
+  stateClasses,
+  testCore,
+} from "@synnaxlabs/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { PlaywrightBrowserProvider, playwright } from "@vitest/browser-playwright";
 import { appendFileSync, createWriteStream, mkdirSync, readFileSync } from "node:fs";
@@ -55,13 +61,17 @@ const DESKTOP_BROWSER_SPECS = "src/**/*.desktop.browser.spec.{ts,tsx}";
 const SAMPLE_SPEC = "src/feature/project/sample.desktop.browser.spec.ts";
 const JSDOM = { environment: "jsdom", setupFiles: ["src/testutil/setuptests.ts"] };
 
+// Playwright starts a headless Chromium with every scroll bar hidden, so a box that
+// keeps the room of its bar lays out wider in the specs than in the Console.
+const LAUNCH_OPTIONS = { ignoreDefaultArgs: ["--hide-scrollbars"] };
+
 /**
  * @returns the Playwright provider, with each browser context printing one line for a
  * script from the Vite server that fails to load or loads with an error status. WebKit
  * reports both only as "Importing a module script failed", without the URL.
  */
 const loggedPlaywright = (): BrowserProviderOption => {
-  const base = playwright();
+  const base = playwright({ launchOptions: LAUNCH_OPTIONS });
   return {
     ...base,
     providerFactory: (project) => {
@@ -69,7 +79,9 @@ const loggedPlaywright = (): BrowserProviderOption => {
       const log = (request: Request, reason?: number | string) => {
         const url = request.url();
         if (request.resourceType() !== "script") return;
-        if (new URL(url).origin !== new URL(request.frame().url()).origin) return;
+        // Firefox can fail a request in a frame that has no URL yet. Print that one.
+        const frame = URL.parse(request.frame().url());
+        if (frame != null && new URL(url).origin !== frame.origin) return;
         console.error(
           "[script failed]",
           provider.browserName,
@@ -339,7 +351,7 @@ export default defineConfig({
   },
   envPrefix: ["VITE_", "TAURI_ENV_"],
   // The Console's own CSS, left unlayered, overrides every layer.
-  css: { postcss: { plugins: [layers(plutoLayers(repoRoot))] } },
+  css: { postcss: { plugins: [stateClasses(), layers(plutoLayers(repoRoot))] } },
   plugins: [
     react(),
     reactCompiler(),
@@ -373,7 +385,10 @@ export default defineConfig({
   },
   test: {
     globals: true,
-    provide: testCore(),
+    provide: {
+      ...testCore(),
+      synnaxTestDriver: process.env.SYNNAX_TEST_DRIVER === "true",
+    },
     testTimeout: 15_000,
     hookTimeout: 15_000,
     // A Core write can take more than the 1 s default, so polls wait as long as Testing

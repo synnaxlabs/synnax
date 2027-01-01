@@ -44,10 +44,10 @@
 
 #include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/bus/factory.h"
-#include "driver/bus/holders.h"
 #include "driver/bus/tasks.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/common/common.h"
+#include "driver/common/holders.h"
 #include "driver/common/read_task.h"
 #include "driver/common/write_task.h"
 #include "driver/outbox/testutil/testutil.h"
@@ -154,7 +154,7 @@ protected:
     );
     Server server;
     std::shared_ptr<Devices> devices = std::make_shared<Devices>(open);
-    bus::ReadClaims claims{"TCP"};
+    common::ReadClaims claims{"TCP"};
     std::shared_ptr<pipeline::testutil::WriterFactory>
         writes = std::make_shared<pipeline::testutil::WriterFactory>();
     std::unique_ptr<common::ReadTask> reader;
@@ -323,6 +323,48 @@ TEST(Devices, FailsOnlyOnDeviceThatCannotConnect) {
     const auto [conn, err] = devices.acquire(hostless);
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
     ASSERT_EQ(err.data(), "the host is empty");
+}
+
+/// @brief it should pass a connection test of a server that accepts, and close the
+/// connection again.
+TEST(TCPFactory, TestsConnection) {
+    Server server;
+    synnax::tcp::server::Server record{.rack = RACK, .name = "oven"};
+    record.address = {
+        .host = "127.0.0.1",
+        .port = server.acceptor.local_endpoint().port(),
+    };
+    bus::testutil::expect_passed(
+        bus::testutil::test_connection(
+            *create_factory(),
+            SCAN_TASK_TYPE,
+            record.to_json()
+        )
+    );
+    server.accept();
+    std::array<char, 1> buffer{};
+    std::error_code ec;
+    server.peer.read_some(asio::buffer(buffer), ec);
+    EXPECT_EQ(ec, asio::error::eof);
+}
+
+/// @brief it should fail a connection test of a server that refuses the connection, and
+/// name its address.
+TEST(TCPFactory, TestNamesServerThatRefuses) {
+    synnax::tcp::server::Server record{.rack = RACK, .name = "oven"};
+    record.address.host = "127.0.0.1";
+    {
+        const Server server;
+        record.address.port = server.acceptor.local_endpoint().port();
+    }
+    bus::testutil::expect_failed(
+        bus::testutil::test_connection(
+            *create_factory(),
+            SCAN_TASK_TYPE,
+            record.to_json()
+        ),
+        "failed to connect to 127.0.0.1:" + std::to_string(record.address.port) + ": "
+    );
 }
 
 /// @brief it should fail to configure a task with no device and no entry or target, and

@@ -7,9 +7,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An HTTP read task polls a web API at a fixed rate and records values from each response
@@ -51,7 +51,8 @@ field with no channel.
 
 The **Source** under **Timestamp** of a message sets its timestamps:
 
-- **Poll time** -> the time halfway through the request.
+- **Poll time** -> the time halfway between the send of the request and the start of the
+  response. It does not include the time to connect.
 - **Payload value** -> the value of a timestamp **Field** of the message, in the format
   of that field: ISO 8601, or Unix time in seconds, milliseconds, microseconds, or
   nanoseconds. A field with a constant default cannot give the timestamps.
@@ -115,7 +116,7 @@ text becomes a text message with a `Content-Type` header parameter whose default
 7. Click <Icon.Play /> (**Deploy and start**).
 
 The Console keeps the request in a message of the ICD, and the value of each header and
-query parameter on the endpoint. It creates a channel for each field that the task
+query parameter on the endpoint. The Core creates a channel for each field that the task
 reads. It names them after the server, the path, and the field. To change the name of a
 new channel, rename its field.
 
@@ -124,7 +125,8 @@ new channel, rename its field.
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -179,7 +181,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```typescript
 import { http, icd } from "@synnaxlabs/client";
@@ -321,6 +324,9 @@ be running.
    fields, select them, right-click, and select **Tare**.
 2. The values of those channels start from zero.
 
+The tare stays, also after a restart, until you clear it or change how the task reads
+the channel. See [tares](/reference/hardware/scales#tare-an-input).
+
 <Divider.Divider x />
 
 ## Task options
@@ -364,7 +370,7 @@ message and a field.
 
 <Problem.List>
 
-<Problem.Item message={"endpoint ... and endpoint ... write to the same channel ..."}>
+<Problem.Item message={["... and ... both use channel ...", "Two entries for ... use channel ..."]}>
 <Problem.Cause>
 
 Two endpoints record into one channel.
@@ -512,8 +518,25 @@ The requests take longer than one period.
 </Problem.Cause>
 <Problem.Fix>
 
-Lower **Rate**, or increase **Max concurrent requests** on the
+Lower **Rate**, or increase **Max concurrent** on the
 [server](/reference/hardware/http/connect-server#connection-options).
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"The timestamps of ... have not increased for ... or more"}>
+<Problem.Cause>
+
+For 5 seconds or more, the timestamp **Field** of a message gave a time that is not
+after the last time that the task recorded. With **Payload value** as the **Source**,
+the task drops the samples of each such message.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check that the device updates its clock and sends the correct time. If the clock was
+ahead, correct it, delete the samples with the wrong timestamps, and deploy the task
+again. A stop and a start keep the last time that the task recorded.
 
 </Problem.Fix>
 </Problem.Item>

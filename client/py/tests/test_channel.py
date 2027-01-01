@@ -216,7 +216,7 @@ class TestChannel:
                 virtual=True,
             )
 
-    def test_create_invalid_nptype(self, client: sy.Synnax) -> None:
+    def test_create_invalid_numpy_type(self, client: sy.Synnax) -> None:
         """Should throw a Validation Error when passing invalid numpy data type"""
         with pytest.raises(TypeError):
             client.channels.create(data_type=np.csingle)
@@ -883,9 +883,13 @@ class TestChannelRetrieveAccess:
             )
         )
         username = str(uuid4())
-        create_user(client, username, "retrieve", role.key)
+        create_user(client, username, "synnax-password", role.key)
         return sy.Synnax(
-            host=HOST, port=PORT, username=username, password="retrieve", insecure=True
+            host=HOST,
+            port=PORT,
+            username=username,
+            password="synnax-password",
+            insecure=True,
         )
 
     @pytest.mark.parametrize("hidden_by", ["key", "path"])
@@ -1206,6 +1210,19 @@ class TestChannelUses:
         keys = [ch.key for ch in client.channels.retrieve(builtin=True)]
         assert cmd.key in keys
         assert plain.key not in keys
+
+
+class TestChannelLookups:
+    def test_refuses_channel_with_no_key(self) -> None:
+        """Should refuse a channel that was not created."""
+        ch = sy.Channel(name="pressure", data_type="float32")
+        with pytest.raises(sy.ValidationError, match="channel 'pressure' has no key"):
+            sy.channel.lookups([1048577, ch])
+
+    def test_reads_channel_as_key(self) -> None:
+        """Should read a channel with a key as its key."""
+        ch = sy.Channel(key=1048577, name="pressure", data_type="float32")
+        assert sy.channel.lookups([ch, "stand.pt"]) == [1048577, "stand.pt"]
 
 
 class TestChannelPayload:

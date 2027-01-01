@@ -71,9 +71,9 @@ var _ = Describe("ImEx", func() {
 		}
 		return write(ctx, tx, opts)
 	}
-	const pt104 = `{"version":0,"type":"scale","name":"PT-104","input_unit":"V",
-		"output_unit":"psi","curve":{"type":"map",
-			"pre_scaled":{"lower":0.5,"upper":4.5},"scaled":{"lower":0,"upper":500}},
+	const pt104 = `{"version":0,"type":"scale","name":"PT-104","raw_unit":"V",
+		"scaled_unit":"psi","curve":{"type":"map",
+			"raw":{"lower":0.5,"upper":4.5},"scaled":{"lower":0,"upper":500}},
 		"serial_number":"88213","calibrated":"2026-01-01","due":"2027-01-01"}`
 
 	It("Should report the form of its files", func() {
@@ -108,12 +108,13 @@ var _ = Describe("ImEx", func() {
 		Expect(id).ToNot(Equal(first))
 		expected := retrieve(ctx, first)
 		expected.Key, expected.Name = MustSucceed(uuid.Parse(id.Key)), "PT-104 (1)"
+		expected.Handle = "pt_104_2"
 		Expect(retrieve(ctx, id)).To(Equal(expected))
 	})
 
 	It("Should leave out a date that the scale does not have", func(ctx SpecContext) {
-		const text = `{"version":0,"type":"scale","name":"TC-12","input_unit":"",
-			"output_unit":"K","curve":{"type":"linear","slope":1,"offset":273.15},
+		const text = `{"version":0,"type":"scale","name":"TC-12","raw_unit":"",
+			"scaled_unit":"K","curve":{"type":"linear","slope":1,"offset":273.15},
 			"serial_number":""}`
 		id := MustSucceed(importOne(ctx, read(text), imex.ImportOptions{}))
 		Expect(retrieve(ctx, id)).To(SatisfyAll(
@@ -147,18 +148,21 @@ var _ = Describe("ImEx", func() {
 			func() *project.Key { return nil }),
 	)
 
-	It("Should update the record of the options and keep its key", func(
+	It("Should update the record of the options and keep its key and handle", func(
 		ctx SpecContext,
 	) {
 		id := MustSucceed(importOne(ctx, read(pt104), imex.ImportOptions{}))
+		made := retrieve(ctx, id).Handle
+		Expect(made).ToNot(BeEmpty())
 		Expect(importOne(ctx, read(
-			`{"version":0,"type":"scale","name":"PT-104",
+			`{"version":0,"type":"scale","name":"PT-105",
 				"curve":{"type":"linear","slope":125,"offset":0}}`,
 		), imex.ImportOptions{Record: &id})).To(Equal(id))
 		Expect(retrieve(ctx, id)).To(Equal(scale.Scale{
-			Key:   MustSucceed(uuid.Parse(id.Key)),
-			Name:  "PT-104",
-			Curve: curve.Curve{Variant: curve.LinearCurve{Slope: 125}},
+			Key:    MustSucceed(uuid.Parse(id.Key)),
+			Name:   "PT-105",
+			Handle: made,
+			Curve:  curve.Curve{Variant: curve.LinearCurve{Slope: 125}},
 		}))
 	})
 
@@ -198,7 +202,7 @@ var _ = Describe("ImEx", func() {
 			`{"version":0,"type":"scale","name":"PT-104"}`, `no "curve" field`),
 		Entry("of a newer version",
 			`{"version":99,"type":"scale","name":"PT-104","curve":{"type":"linear"}}`,
-			"scale version 99"),
+			"and the file has version 99"),
 		Entry("with a date that is not a day",
 			`{"version":0,"type":"scale","name":"PT-104","due":"2026-02-30",
 				"curve":{"type":"linear","slope":1}}`,

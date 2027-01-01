@@ -14,7 +14,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { strings } from "@synnaxlabs/x";
 import { useState } from "react";
 
-import { SubcategorySection } from "@/showcase/SubcategorySection";
+import { LevelBox, LEVELS, SubcategorySection } from "@/showcase/SubcategorySection";
 
 export const MenuShowcase = () => {
   const [basicSelected, setBasicSelected] = useState("option1");
@@ -181,48 +181,19 @@ export const MenuShowcase = () => {
           description="Menu items on different background levels showing contrast adaptation"
         >
           <Flex.Box x gap="medium">
-            <Flex.Box y background={1} style={{ padding: "2rem" }} bordered rounded={1}>
-              <Text.Text level="small" weight={500} style={{ marginBottom: "1rem" }}>
-                Level 1 Background
-              </Text.Text>
-              <Menu.Menu
-                value={nestedSelected}
-                onChange={setNestedSelected}
-                background={1}
-              >
-                <Menu.Item itemKey="file">File</Menu.Item>
-                <Menu.Item itemKey="edit">Edit</Menu.Item>
-                <Menu.Item itemKey="view">View</Menu.Item>
-              </Menu.Menu>
-            </Flex.Box>
-            <Flex.Box y background={2} style={{ padding: "2rem" }} bordered rounded={1}>
-              <Text.Text level="small" weight={500} style={{ marginBottom: "1rem" }}>
-                Level 2 Background
-              </Text.Text>
-              <Menu.Menu
-                value={nestedSelected}
-                onChange={setNestedSelected}
-                background={2}
-              >
-                <Menu.Item itemKey="file">File</Menu.Item>
-                <Menu.Item itemKey="edit">Edit</Menu.Item>
-                <Menu.Item itemKey="view">View</Menu.Item>
-              </Menu.Menu>
-            </Flex.Box>
-            <Flex.Box y background={3} style={{ padding: "2rem" }} bordered rounded={1}>
-              <Text.Text level="small" weight={500} style={{ marginBottom: "1rem" }}>
-                Level 3 Background
-              </Text.Text>
-              <Menu.Menu
-                value={nestedSelected}
-                onChange={setNestedSelected}
-                background={3}
-              >
-                <Menu.Item itemKey="file">File</Menu.Item>
-                <Menu.Item itemKey="edit">Edit</Menu.Item>
-                <Menu.Item itemKey="view">View</Menu.Item>
-              </Menu.Menu>
-            </Flex.Box>
+            {LEVELS.map((level) => (
+              <LevelBox key={level} level={level} label={`Level ${level} Background`}>
+                <Menu.Menu
+                  value={nestedSelected}
+                  onChange={setNestedSelected}
+                  background={level}
+                >
+                  <Menu.Item itemKey="file">File</Menu.Item>
+                  <Menu.Item itemKey="edit">Edit</Menu.Item>
+                  <Menu.Item itemKey="view">View</Menu.Item>
+                </Menu.Menu>
+              </LevelBox>
+            ))}
           </Flex.Box>
         </SubcategorySection>
 

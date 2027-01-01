@@ -148,14 +148,18 @@ func runUpdate(
 		}
 		switch {
 		case len(args) == 1 && flags.file != "":
-			return invalid("Give a version or --file, not both.")
+			return validate.Errorf("Give a version or --file, not both.")
 		case len(args) == 0 && flags.file == "":
 			return c.Help()
 		case flags.signed && flags.file == "":
-			return invalid("Give --signed only with --file. Each release is signed.")
+			return validate.Errorf(
+				"Give --signed only with --file. Each release is signed.",
+			)
 		// This process has more rights than the tool, so it opens no file for it.
 		case tool != nil && flags.file != "" && flags.file != toolFile:
-			return invalid("The management tool sends a file, and not its path.")
+			return validate.Errorf(
+				"The management tool sends a file, and not its path.",
+			)
 		}
 		c.SilenceUsage = true
 		// The update ends with a start of the service, which a hold blocks.
@@ -201,10 +205,6 @@ func updateFromPath(
 		Content: in,
 		Signed:  flags.signed,
 	}, flags.whenIdle)
-}
-
-func invalid(message string) error {
-	return errors.Mark(errors.New(message), validate.ErrValidation)
 }
 
 // newUpdater returns the Updater of the Core inst, which writes its steps to w, with

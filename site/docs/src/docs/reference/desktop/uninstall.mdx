@@ -3,9 +3,9 @@ title: "Uninstall Synnax Desktop"
 description: "Remove Synnax Desktop from your computer, and delete its data."
 ---
 
-import { Note } from "@/components/note";
+import { Note } from "@synnaxlabs/site-common/note";
 import { Platform } from "@/components/platform";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 When you uninstall Synnax Desktop, your data stays on the computer unless you delete it.
@@ -30,9 +30,11 @@ If you did not select it, delete the folders `%LOCALAPPDATA%\com.synnaxlabs.desk
 The uninstaller does not delete `%LOCALAPPDATA%\Synnax\desktop.json` and
 `%USERPROFILE%\.synnax\desktop.json`, which hold the address that scripts use. Delete
 them too. In Credential Manager, also remove the Windows credential
-`api_key@com.synnaxlabs.desktop`, which holds the API key that scripts use.
-`%APPDATA%\Synnax` and the `.synnax` folder also hold the settings that `sy login`
-saved, so delete those folders only if you no longer use them.
+`api_key@com.synnaxlabs.desktop`, which holds the API key that scripts use. Remove each
+credential that starts with `desktop-account` and ends with `@com.synnaxlabs.console`
+too. They hold the login of your Synnax account. `%APPDATA%\Synnax` and the `.synnax`
+folder also hold the settings that `sy login` saved, so delete those folders only if you
+no longer use them.
 
 </Fragment>
 
@@ -50,7 +52,8 @@ saved, so delete those folders only if you no longer use them.
      which hold the address that scripts use. These folders also hold the settings that
      `sy login` saved, so delete a whole folder only if you no longer use them.
 4. In Keychain Access, delete the `com.synnaxlabs.desktop` password, which holds the API
-   key that scripts use.
+   key that scripts use. Also delete each `com.synnaxlabs.console` password whose
+   account starts with `desktop-account`. They hold the login of your Synnax account.
 
 </Fragment>
 

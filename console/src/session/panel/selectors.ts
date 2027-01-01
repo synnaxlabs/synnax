@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { panel } from "@synnaxlabs/client";
+import type { panel, resource } from "@synnaxlabs/client";
 import { Drift } from "@synnaxlabs/drift";
 import { Panel, User } from "@synnaxlabs/pluto";
 import { shallowEqual, useSelector, useStore } from "react-redux";
@@ -86,14 +86,39 @@ const useSelectOrder = (): panel.Key[] => useSelector(selectOrder);
 export const useSelectOrderedKeys = (): panel.Key[] => {
   const { key: user } = User.use({});
   const keys = Panel.useKeysByProject({ project: Project.useSelectSelected(), user });
+  return useSelectOrdered(keys);
+};
+
+/**
+ * @returns the given panels in the strip's order, as {@link useSelectOrderedKeys}
+ * lists them. A key the session has not reconciled yet lands at the end in the given
+ * order.
+ */
+export const useSelectOrdered = (keys: panel.Key[]): panel.Key[] => {
   const order = useSelectOrder();
-  // The query answers membership, the session answers order. A key the session has
-  // not reconciled yet lands at the end in answer order: the sort is stable and
-  // every unknown compares equal.
+  // The sort is stable and every unknown key compares equal.
   const slots = new Map(order.map((key, index) => [key, index]));
   return [...keys].sort(
     (a, b) => (slots.get(a) ?? order.length) - (slots.get(b) ?? order.length),
   );
+};
+
+const NO_KEYS: panel.Key[] = [];
+
+/**
+ * @returns the selected project's shared panels and the user's drafts that hold a tab
+ * of the resource, in no set order. Empty while they load, for a null resource, and
+ * with no project selected. Never suspends.
+ */
+export const useKeysHolding = (resource: resource.ID | null): panel.Key[] => {
+  const project = Project.useSelectOptionalSelected();
+  const user = User.useResultKey({}).data;
+  const { data } = Panel.useResultKeysByResource(
+    resource == null || project == null || user == null
+      ? null
+      : { project, user, resource },
+  );
+  return data ?? NO_KEYS;
 };
 
 /**
@@ -110,6 +135,19 @@ const selectMounted = (state: StoreState): panel.Key[] => {
 /** @returns the active window's mounted panels, as {@link selectMounted}. */
 export const useSelectMounted = (): panel.Key[] =>
   useSelector(selectMounted, shallowEqual);
+
+const selectFlashing = (state: StoreState): WindowState["flashing"] =>
+  selectWindowState(state).flashing;
+
+/** @returns the flash of a tab in the active window, if any. */
+export const useSelectFlashing = (): WindowState["flashing"] =>
+  useSelector(selectFlashing);
+
+const selectMarked = (state: StoreState): resource.ID | undefined =>
+  selectWindowState(state).marked;
+
+/** @returns the resource whose tabs show a held mark in the active window, if any. */
+export const useSelectMarked = (): resource.ID | undefined => useSelector(selectMarked);
 
 const selectOverlaid = (state: StoreState): boolean =>
   selectWindowState(state).isOverlaid;
@@ -285,4 +323,14 @@ export const useSelectIsTabVisible = (
   return useSelector((state: StoreState) =>
     selectIsTabVisible(state, scoped, resolvedTab),
   );
+};
+
+/**
+ * @returns true if the surface that holds the caller shows: its tab is visible, or it
+ * is in no tab, as a modal and the project splash are.
+ */
+export const useSelectIsSurfaceVisible = (): boolean => {
+  const inTab = Panel.useOptionalTabKey() != null;
+  const visible = useSelectIsTabVisible();
+  return visible || !inTab;
 };

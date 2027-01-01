@@ -70,7 +70,8 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	ICD *icd.Service
-	// PingTimeout bounds a connection test or health check ping.
+	// PingTimeout bounds a connection test or health check ping, and the retries of
+	// each request of a read task.
 	//
 	// [OPTIONAL] - Defaults to 10 seconds.
 	PingTimeout telem.TimeSpan
@@ -276,7 +277,7 @@ func taskConnection(
 		}
 		var err error
 		conn, err = clusterConnection(
-			ctx, snap, cfg.Certificate, revealed(ctx, snap, cfg.Secret), c,
+			ctx, snap, cfg.Certificate, cfg.Secret.Lookup(ctx, snap), c,
 		)
 		return err
 	})

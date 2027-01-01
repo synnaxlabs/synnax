@@ -346,7 +346,7 @@ describe("Joiner", () => {
       .toMatchObject({
         variant: "error",
         message: "Failed to read channel data",
-        description: `You do not have permission to do that. access to channel ${denied} denied`,
+        description: `You do not have permission to do that. Access to channel ${denied} denied`,
       });
     // The missed marker of a dropped span sends the whole join back to wait, and the
     // allowed member lands again.

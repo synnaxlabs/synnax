@@ -7,9 +7,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An HTTP write task sends a request to a web API each time you write a value to a command
@@ -90,18 +90,19 @@ message to it. The message holds the method, the path, and the names of the head
 query parameters, and the endpoint holds their values. To send a message of another ICD,
 select it in **Message format**.
 
-When you start the task, the Console creates a command channel for each field that sends
+When you start the task, the Core creates a command channel for each field that sends
 commands. For a server named "Pump controller", the path `/api/control`, and the field
-`setpoint`, it creates `Pump_controller_api_control_setpoint_cmd`. Two endpoints share a
-command channel when they send the same field of the same ICD message to the same method
-and path, in one task or several. To rename a channel, edit **Channel** after you start.
+`setpoint`, it creates `Pump_controller_api_control_setpoint_cmd`. To send one command
+from two endpoints, select the same **Channel** in both. To rename a channel, edit its
+**Name** after you start.
 
 <Video id="hardware/http/write-task" label="Create and start an HTTP write task" />
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the command channel and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -144,7 +145,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the command channel and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```typescript
 import { http, icd } from "@synnaxlabs/client";
@@ -289,13 +291,15 @@ request, and the status code and the response body if the server answered. The t
 drops the later commands of that endpoint in the same write. The other endpoints still
 send their commands.
 
-- **No answer, a connection closed with no reply, a reset connection over HTTP, or 408,
-  425, 429, or a 5xx code other than 501 and 505** -> the task keeps running and shows
-  **Retrying command**, or **Dropped command** when it cannot send the command again.
-  See the next items.
-- **A reset connection over HTTPS, or other codes, such as a 4xx code, 501, or 505** ->
-  the task stops after the other endpoints send their commands. When a retry gets such a
-  failure, the task shows the error and stops at the next command or at a stop.
+- **No answer, a connection that closed before or partway through a 2xx reply (over
+  HTTPS, only with a TLS close), an HTTP connection that reset, or 408, 425, 429, or a
+  5xx code other than 501 and 505** -> the task keeps running and shows **Retrying
+  command**, or **Dropped command** when it cannot send the command again. See the next
+  items.
+- **An HTTPS connection that reset or closed with no TLS close, or other codes, such as
+  a 4xx code, 501, or 505, even when the connection closed partway through the reply**
+  -> the task stops after the other endpoints send their commands. When a retry gets
+  such a failure, the task shows the error and stops at the next command or at a stop.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -310,12 +314,13 @@ again.
 <Problem.Item message={"Retrying command"}>
 <Problem.Cause>
 
-A request got no answer, a connection closed with no reply, a reset connection over HTTP
-(not HTTPS), or a 408, 425, 429, or 5xx code other than 501 and 505, and the task can
-send it again (see [Retries](#retries)). The task keeps the latest command of that
-endpoint and sends it again, first after 100 ms, then with a wait that doubles up to 2
-s. A newer command for the endpoint replaces it. The other endpoints still send their
-commands. A stop of the task drops the command.
+A request got no answer, a connection that closed before or partway through a 2xx reply
+(over HTTPS, only with a TLS close), an HTTP connection that reset, or a 408, 425, 429,
+or 5xx code other than 501 and 505, and the task can send it again (see
+[Retries](#retries)). The task keeps the latest command of that endpoint and sends it
+again, first after 100 ms, then with a wait that doubles up to 2 s. A newer command for
+the endpoint replaces it. The other endpoints still send their commands. A stop of the
+task drops the command.
 
 </Problem.Cause>
 <Problem.Fix>

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,9 +10,10 @@
 import type { schematic } from "@synnaxlabs/client";
 
 import { Color } from "@/color";
+import { Text } from "@/text";
 import type { Scale } from "@/vis/scale";
 
-/** Stored shape of a live scale indicator, shared by every symbol that renders one. */
+/** The stored fields of the scale that a tank draws its level against. */
 export type Config = schematic.ScaleIndicatorConfig;
 
 /** The indicator fields the vis scale draws from. */
@@ -21,6 +22,7 @@ export type VisConfig = Pick<
   | "bounds"
   | "levelColor"
   | "axisColor"
+  | "textStyle"
   | "textColor"
   | "units"
   | "stalenessTimeout"
@@ -28,7 +30,6 @@ export type VisConfig = Pick<
   | "precision"
   | "side"
   | "caretSide"
-  | "level"
   | "levelHidden"
   | "caretHidden"
   | "scaleHidden"
@@ -42,6 +43,7 @@ export const useVisProps = ({
   caretHidden,
   scaleHidden,
   bounds,
+  textStyle,
   textColor,
   units,
   stalenessTimeout,
@@ -49,23 +51,20 @@ export const useVisProps = ({
   precision,
   side,
   caretSide,
-  level,
-}: VisConfig): Omit<Scale.UseProps, "aetherKey" | "box"> & {
-  showScale: boolean;
-} => {
-  const resolve = Color.useResolve();
+}: VisConfig): Omit<Scale.UseProps, "aetherKey" | "box" | "outline"> => {
+  const [level, axis] = Color.useValues([levelColor, axisColor]);
+  const look = Text.useLook(textStyle, textColor);
   return {
     bounds,
-    color: resolve(levelColor),
-    axisColor: resolve(axisColor),
-    textColor: resolve(textColor),
+    color: level,
+    axisColor: axis,
+    look,
     units,
     stalenessTimeout,
     notation,
     precision,
     side,
     caretSide,
-    level,
     showFill: !levelHidden,
     showCaret: !caretHidden,
     showScale: !scaleHidden,

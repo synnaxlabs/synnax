@@ -117,6 +117,62 @@ var _ = Describe("Agreement", func() {
 				To(Equal(uint32(5)))
 		})
 
+		It("Should carry a unit to every later frame of the state", func(
+			ctx SpecContext,
+		) {
+			enc, dec := float32Codec(), float32Codec()
+			s := telem.NewSeriesV[float32](1)
+			s.Unit = 3
+			first := MustSucceed(enc.Encode(ctx, one(s)))
+			Expect(first).To(Equal(frameBytes(
+				"BF 01000000 03 09 01000000 00000000 04 0300 FFFFFFFF 0000803F",
+			)))
+			steady := MustSucceed(enc.Encode(ctx, one(s)))
+			Expect(steady).To(Equal(frameBytes("3F 01000000 01000000 0000803F")))
+			for _, encoded := range [][]byte{first, steady} {
+				Expect(MustSucceed(dec.Decode(encoded)).Get(1).Series).
+					To(HaveExactElements(HaveField("Unit", uint16(3))))
+			}
+		})
+
+		It("Should start each state with no unit", func(ctx SpecContext) {
+			keys := channel.Keys{1}
+			resolver := mapResolver{1: telem.Float32T}
+			enc, dec := codec.NewDynamic(resolver), codec.NewDynamic(resolver)
+			s := telem.NewSeriesV[float32](1)
+			s.Unit = 3
+			for range 2 {
+				Expect(enc.Update(ctx, keys)).To(Succeed())
+				Expect(dec.Update(ctx, keys)).To(Succeed())
+				encoded := MustSucceed(enc.Encode(ctx, one(s)))
+				Expect(MustSucceed(dec.Decode(encoded)).Get(1).Series).
+					To(HaveExactElements(HaveField("Unit", uint16(3))))
+			}
+		})
+
+		It("Should keep adjacent series of two units apart", func(ctx SpecContext) {
+			series := []telem.Series{
+				aligned(telem.NewSeriesV[float32](1), 0),
+				aligned(telem.NewSeriesV[float32](2), 1),
+				aligned(telem.NewSeriesV[float32](3), 2),
+			}
+			series[1].Unit, series[2].Unit = 3, 3
+			decoded := roundTrip(ctx, float32Codec(), float32Codec(), series...)
+			Expect(decoded).To(HaveLen(2))
+			Expect(decoded[0].Unit).To(BeZero())
+			Expect(decoded[0].Unmarshal[float32]()).To(Equal([]float32{1}))
+			Expect(decoded[1].Unit).To(Equal(uint16(3)))
+			Expect(
+				decoded[1].Unmarshal[float32](),
+			).To(Equal([]float32{2, 3}))
+		})
+
+		It("Should reject a unit that ends early", func() {
+			Expect(float32Codec().Decode(frameBytes(
+				"BF 01000000 03 09 01000000 00000000 04 03",
+			))).Error().To(invalid("remote sent a frame that ends early"))
+		})
+
 		It("Should reach every later series of the key in the frame", func(
 			ctx SpecContext,
 		) {
@@ -241,9 +297,9 @@ var _ = Describe("Agreement", func() {
 				return b
 			}, "remote sent override kinds of 0 for series 0"),
 			Entry("a reserved override kind", func(b []byte) []byte {
-				b[15] |= 0b0000_0100
+				b[15] |= 0b0000_1000
 				return b
-			}, "remote sent override kinds 00000110 for series 0, which hold a reserved bit"),
+			}, "remote sent override kinds 00001010 for series 0, which hold a reserved bit"),
 			Entry(
 				"a next override that is not after the series",
 				func(b []byte) []byte {

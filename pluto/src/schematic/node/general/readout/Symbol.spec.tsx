@@ -229,25 +229,23 @@ describe("Readout lost channel", () => {
       async () => ({ enumeration: await createEnumeration() }),
     ],
   ])(
-    "should show only the deleted badge, below the box, for %s",
+    "should show only the badge of a deleted channel for %s",
     async (_, dataType, createConfig) => {
       const ch = await createChannel(dataType);
       await client.channels.delete(ch.key);
-      const { findByText, queryByRole } = await renderNode({
+      const { findByRole, queryByText, queryByRole } = await renderNode({
         channel: ch.key,
         ...(await createConfig()),
       });
-      const text = await findByText("Deleted channel");
-      expect(text.closest(".lyra-badge")).not.toBeNull();
-      expect(text.closest(`.${CSS.BE("grid", "item")}`)).not.toBeNull();
-      expect(text.closest(`.${CSS.BE("readout", "content")}`)).toBeNull();
+      await findByRole("img", { name: "Deleted channel" });
+      expect(queryByText("Deleted channel")).toBeNull();
       expect(queryByRole("img", { name: "Unknown" })).toBeNull();
     },
   );
 
   it("should say nothing until the Core deletes its channel", async () => {
     const ch = await createChannel();
-    const { container, findByText, queryByText } = await renderNode({
+    const { container, findByRole, queryByRole } = await renderNode({
       channel: ch.key,
     });
     await waitFor(() =>
@@ -255,9 +253,9 @@ describe("Readout lost channel", () => {
         container.querySelector(`.${CSS.BE("readout", "content")}`),
       ).not.toBeNull(),
     );
-    expect(queryByText("Deleted channel")).toBeNull();
+    expect(queryByRole("img", { name: "Deleted channel" })).toBeNull();
     await client.channels.delete(ch.key);
-    expect(await findByText("Deleted channel")).toBeTruthy();
+    expect(await findByRole("img", { name: "Deleted channel" })).toBeTruthy();
   });
 
   it("should show only the unknown badge for a channel the user cannot read", async () => {
@@ -272,9 +270,9 @@ describe("Readout lost channel", () => {
       ],
       actions: ["retrieve"],
     });
-    const { findByRole, queryByText } = await renderNode({ channel: ch.key }, viewer);
+    const { findByRole, queryByRole } = await renderNode({ channel: ch.key }, viewer);
     expect(await findByRole("img", { name: "Unknown" })).toBeTruthy();
-    expect(queryByText("Deleted channel")).toBeNull();
+    expect(queryByRole("img", { name: "Deleted channel" })).toBeNull();
   });
 });
 
@@ -295,7 +293,7 @@ describe("Readout staleness", () => {
     ["a number", { channel: 1 }],
     ["a name", { channel: 1, enumeration: uuid.create() }],
   ])(
-    "should show the stale indicator on the corner of the box for %s",
+    "should show the stale indicator beside its box without a name for %s",
     async (_, config) => {
       const { findByRole } = render(
         <Wrapper>
@@ -304,7 +302,7 @@ describe("Readout staleness", () => {
       );
       const indicator = await findByRole("img", { name: "Stale" });
       expect(
-        indicator.closest(".pluto-drag-handle > .pluto-badge-corner"),
+        indicator.closest(".pluto-drag-handle > .pluto-node-indicator"),
       ).not.toBeNull();
     },
   );

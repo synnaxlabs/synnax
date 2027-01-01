@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device/pb"
@@ -23,7 +22,6 @@ import (
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 func newHardware() *device.Hardware {
@@ -65,7 +63,7 @@ func newHardware() *device.Hardware {
 }
 
 var _ = Describe("Translator", func() {
-	It("Should round trip a device with its port maps and status", func() {
+	It("Should round trip a device with its hardware and status", func() {
 		key := uuid.New()
 		chassisKey := uuid.New()
 		d := device.Device{
@@ -78,32 +76,6 @@ var _ = Describe("Translator", func() {
 			Chassis:      &chassisKey,
 			Hardware:     newHardware(),
 			Identifier:   new("mod1"),
-			AnalogInput: device.AnalogInputPorts{
-				Temperature: new(channel.Key(2)),
-				Channels:    map[uint16]channel.Key{3: 4},
-			},
-			AnalogOutput: map[uint16]device.AnalogOutputChannels{
-				1: {
-					Command: new(channel.Key(6)),
-					State:   new(channel.Key(7)),
-				},
-			},
-			CounterInput: map[uint16]device.CounterInputChannels{
-				2: {Channel: new(channel.Key(9))},
-			},
-			DigitalInput: map[uint16]device.DigitalInputChannels{
-				0: {Lines: map[uint8]channel.Key{7: 11}},
-			},
-			DigitalOutput: map[uint16]device.DigitalOutputChannels{
-				1: {
-					Lines: map[uint8]channel.CommandStatePair{
-						255: {
-							Command: 13,
-							State:   new(channel.Key(14)),
-						},
-					},
-				},
-			},
 			Status: &device.Status{
 				Key:     "status",
 				Owner:   new(device.ResourceID(key)),
@@ -115,22 +87,6 @@ var _ = Describe("Translator", func() {
 		}
 		translated := MustSucceed(pb.DeviceToPB(d))
 		Expect(pb.DeviceFromPB(translated)).To(Equal(d))
-	})
-
-	It("Should reject a line number that does not fit in a byte", func() {
-		translated := MustSucceed(
-			pb.DigitalInputChannelsToPB(device.DigitalInputChannels{}),
-		)
-		translated.Lines = map[uint32]uint32{256: 1}
-		Expect(pb.DigitalInputChannelsFromPB(translated)).Error().
-			To(MatchError(validate.ErrValidation))
-	})
-
-	It("Should reject a port number that does not fit in 16 bits", func() {
-		translated := MustSucceed(pb.DeviceToPB(device.Device{Key: uuid.New()}))
-		translated.CounterInput = map[uint32]*pb.CounterInputChannels{65536: {}}
-		Expect(pb.DeviceFromPB(translated)).Error().
-			To(MatchError(validate.ErrValidation))
 	})
 
 	It("Should reject an unknown terminal configuration", func() {

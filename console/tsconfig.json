@@ -7,5 +7,11 @@
     "declarationMap": false,
     "allowImportingTsExtensions": true
   },
-  "include": ["src/**/*", "scripts/**/*.ts", "eslint.config.ts", "stylelint.config.ts"]
+  "include": [
+    "src/**/*",
+    "scripts/**/*.ts",
+    "bench/**/*.ts",
+    "eslint.config.ts",
+    "stylelint.config.ts"
+  ]
 }
