@@ -140,6 +140,19 @@
         }
     }
 
+    /* A narrow symbol grows while a person types in it. A cell has no width of its own, and
+       never grows. */
+    &.pluto-command-field--sized.pluto--dirty {
+        .pluto-command-field__stack,
+        .pluto-command-field__control:has(input) {
+            min-width: min-content;
+        }
+
+        .pluto-command-field__control input {
+            min-width: 4ch;
+        }
+    }
+
     /* The input or select gives its room to the Set button, so the field keeps its
        size. */
     .pluto-command-field__control {

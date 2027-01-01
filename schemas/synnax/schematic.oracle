@@ -1380,7 +1380,10 @@ InputSymbolConfig struct extends LabeledConfig, vis.SettableConfig {
         @doc value "is the control state display configuration."
     }
     inline_size uint16 = 150 {
-        @doc value "is the width of the field in pixels, not counting the Set button."
+        @doc value """
+            is the width of the field in pixels. The Set button of an edit takes its
+            room from it.
+        """
     }
 
     @doc value  "is a field on a schematic that sends the text a person types."
@@ -1398,7 +1401,10 @@ SelectSymbolConfig struct extends LabeledConfig, vis.SelectConfig {
         @doc value "is the control state display configuration."
     }
     inline_size uint16 = 100 {
-        @doc value "is the width of the field in pixels, not counting the Set button."
+        @doc value """
+            is the width of the field in pixels. The Set button of an edit takes its
+            room from it.
+        """
     }
 
     @doc value  "is a list on a schematic to pick a value from."
@@ -1422,7 +1428,10 @@ SetpointSymbolConfig struct extends LabeledConfig, vis.SetpointConfig {
         @doc value "is the control state display configuration."
     }
     inline_size uint16 = 100 {
-        @doc value "is the width of the field in pixels, not counting the Set button."
+        @doc value """
+            is the width of the field in pixels. The Set button of an edit takes its
+            room from it.
+        """
     }
 
     @doc value  "is a number on a schematic that a person sets."

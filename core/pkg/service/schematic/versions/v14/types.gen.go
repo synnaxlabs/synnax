@@ -1327,7 +1327,8 @@ type InputSymbolConfig struct {
 	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
 	// Control is the control state display configuration.
 	Control ControlStateConfig `json:"control" msgpack:"control"`
-	// InlineSize is the width of the field in pixels, not counting the Set button.
+	// InlineSize is the width of the field in pixels. The Set button of an edit takes
+	// its room from it.
 	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
 }
 
@@ -1360,7 +1361,8 @@ type SelectSymbolConfig struct {
 	Size ComponentSize `json:"size" msgpack:"size"`
 	// Control is the control state display configuration.
 	Control ControlStateConfig `json:"control" msgpack:"control"`
-	// InlineSize is the width of the field in pixels, not counting the Set button.
+	// InlineSize is the width of the field in pixels. The Set button of an edit takes
+	// its room from it.
 	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
 }
 
@@ -1396,7 +1398,8 @@ type SetpointSymbolConfig struct {
 	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
 	// Control is the control state display configuration.
 	Control ControlStateConfig `json:"control" msgpack:"control"`
-	// InlineSize is the width of the field in pixels, not counting the Set button.
+	// InlineSize is the width of the field in pixels. The Set button of an edit takes
+	// its room from it.
 	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
 }
 

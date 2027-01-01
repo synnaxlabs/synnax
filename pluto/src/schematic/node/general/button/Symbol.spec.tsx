@@ -179,21 +179,24 @@ describe("Button.Symbol", () => {
     it("should take the color of an entry, and the primary color for an on without one", async () => {
       const { key: enumeration } = await createEnumeration(client, [
         createEntry("Closed", 0),
-        createEntry("Opening", 1, { color: "#ffaa00" }),
+        createEntry("Opening", 1, {
+          color: { type: "fixed", value: color.construct("#ffaa00") },
+        }),
         createEntry("Open", 2),
       ]);
+      const stateChannel = await createChannel();
       const { send, stateColor, getByTestId } = await renderButton({
-        stateChannel: 2,
+        stateChannel,
         enumeration,
       });
-      await send(2, 1);
+      await send(stateChannel, 1);
       await waitFor(() => expect(stateColor()).toBe("#ffaa00"));
-      await send(2, 2);
+      await send(stateChannel, 2);
       await waitFor(() => expect(stateColor()).toBe(PRIMARY));
-      await send(2, 0);
+      await send(stateChannel, 0);
       await waitFor(() => expect(stateColor()).toBe(""));
       expect(getByTestId("unmatched").textContent).toBe("");
-      await send(2, 9);
+      await send(stateChannel, 9);
       await waitFor(() =>
         expect(getByTestId("unmatched").textContent).toBe("n1: Abort"),
       );
@@ -201,12 +204,16 @@ describe("Button.Symbol", () => {
     });
 
     it("should report a stale state, and still send", async () => {
+      const [commandChannel, stateChannel] = [
+        await createChannel(),
+        await createChannel(),
+      ];
       const { findByRole, getByTestId, face } = await renderButton(
-        { commandChannel: 1, stateChannel: 2 },
+        { commandChannel, stateChannel },
         { stale: true },
       );
       await findByRole("img", { name: "Stale" });
-      expect(getByTestId("stale").textContent).toBe("n1: Abort");
+      await waitFor(() => expect(getByTestId("stale").textContent).toBe("n1: Abort"));
       expect(face()?.getAttribute("aria-disabled")).toBeNull();
     });
   });

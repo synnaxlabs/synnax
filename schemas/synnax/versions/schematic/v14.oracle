@@ -502,7 +502,8 @@ InputSymbolConfig struct extends LabeledConfig, vis.SettableConfig {
     }
     inline_size uint16 = 150 {
         @doc value    """
-            is the width of the field in pixels, not counting the Set button.
+            is the width of the field in pixels. The Set button of an edit takes its
+            room from it.
         """
         @validate min 1
     }
@@ -523,7 +524,8 @@ SelectSymbolConfig struct extends LabeledConfig, vis.SelectConfig {
     }
     inline_size uint16 = 100 {
         @doc value    """
-            is the width of the field in pixels, not counting the Set button.
+            is the width of the field in pixels. The Set button of an edit takes its
+            room from it.
         """
         @validate min 1
     }
@@ -550,7 +552,8 @@ SetpointSymbolConfig struct extends LabeledConfig, vis.SetpointConfig {
     }
     inline_size uint16 = 100 {
         @doc value    """
-            is the width of the field in pixels, not counting the Set button.
+            is the width of the field in pixels. The Set button of an edit takes its
+            room from it.
         """
         @validate min 1
     }

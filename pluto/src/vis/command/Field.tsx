@@ -69,6 +69,7 @@ export const Field = ({
         tint != null && CSS.M("colored"),
         dirty && CSS.M("dirty"),
         disabled && CSS.M("disabled"),
+        width != null && CSS.BM("command-field", "sized"),
         className,
       )}
     >

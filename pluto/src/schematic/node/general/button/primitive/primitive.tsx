@@ -79,6 +79,7 @@ export const Button = ({
       </BaseButton.Button>
       {state != null && (
         <Primitive.ControlStrip
+          className={CSS.BE("symbol-button", "strip")}
           value={state.color}
           strokeColor={disabled ? undefined : (fillColor ?? t.colors.primary.z)}
         />

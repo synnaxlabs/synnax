@@ -42,12 +42,14 @@ export const StateStrip = ({ value }: StateStripProps): ReactElement => (
 export interface ControlStripProps extends StateStripProps {
   /** The color of the control above, which the border takes. It is gray without one. */
   strokeColor?: color.Crude;
+  className?: string;
 }
 
 /** ControlStrip is the strip of a {@link StateStrip} that closes a control. */
 export const ControlStrip = ({
   strokeColor,
   value,
+  className,
 }: ControlStripProps): ReactElement => {
   const symbolColor = color.rgbaString(strokeColor);
   return (
@@ -56,6 +58,7 @@ export const ControlStrip = ({
         CSS.B("symbol-strip"),
         CSS.symbolColored,
         symbolColor != null && CSS.M("colored"),
+        className,
       )}
       style={{ [SYMBOL_COLOR]: symbolColor }}
     >
