@@ -30,7 +30,6 @@ import {
   set,
 } from "@/arc/actions.gen";
 import { folder } from "@/arc/folder";
-import { validateIdentifier } from "@/arc/identifier";
 import { task as arcTask } from "@/arc/task";
 import {
   type Arc,
@@ -312,7 +311,6 @@ export class Client extends query.Retriever<
     const optimistic = array
       .toArray(arcs)
       .map((a) => ({ ...zod.parse(arcZ, a, { label: "Arc" }), reads: [], writes: [] }));
-    for (const a of optimistic) if (a.type === "module") validateIdentifier(a.name);
     const res = await query.optimistic({
       rollbacks: [this.store.set(optimistic)],
       onOptimistic: () => opts.onOptimistic?.(optimistic),
@@ -392,8 +390,12 @@ export class Client extends query.Retriever<
     return [rollback];
   }
 
+  /**
+   * Changes the name of the Arc with key. Its handle, which imports and links name it
+   * by, stays.
+   * @throws {ValidationError} if another entry of its folder has the name.
+   */
   async rename(key: Key, name: string): Promise<void> {
-    if (this.store.get(key)?.type === "module") validateIdentifier(name);
     await this.dispatcher.send(key, [set({ path: ["name"], value: name })]);
   }
 

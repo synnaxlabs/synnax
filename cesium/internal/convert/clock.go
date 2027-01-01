@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1085,7 +1085,9 @@ func (s *splitter) take(p *piece, off, end uint32) (n uint32, final bool, err er
 	}
 	switch {
 	case c.last[k] < d.end:
-		return n, k+1 == len(c.ptrs) || c.first[k+1] >= d.end, nil
+		final = c.tail[k] == 0 && !c.uncounted[k] &&
+			(k+1 == len(c.ptrs) || c.first[k+1] >= d.end)
+		return n, final, nil
 	case p.first >= d.end:
 		return 0, false, nil
 	case s.density != 0:
