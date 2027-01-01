@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -37,13 +38,33 @@ constexpr std::uint16_t NAMED_KEY = 65534;
 
 /// @brief turns values in one unit into another unit.
 class Conversion {
+    /// @brief how far stray digits can move an answer, as a share of its size. Over each
+    /// pair of units, they moved no round answer by more than 4e-16.
+    static constexpr double MAX_STRAY = 1e-15;
     /// @brief the ratio of the two sizes. One number for both would add stray digits to
     /// a round answer, such as 3 ft in inches.
     double up, down;
     /// @brief the zeros of the two units, or 0 when the ratio alone converts.
     double from, to;
+    /// @brief how far apart the two zeros are, in the new unit.
+    double offset;
 
-    Conversion(double up, double down, double from, double to);
+    Conversion(double up, double down, double from, double to, double offset);
+
+    /// @returns v in the new unit, with stray digits.
+    [[nodiscard]] double raw(const double v) const {
+        return (v - this->from) * this->up / this->down + this->to;
+    }
+
+    /// @brief does what value does for a float32 sample, which is only near a number
+    /// such as 4.2. The answer is the whole number when that one is the same sample in
+    /// the old unit.
+    [[nodiscard]] double value32(const double v) const {
+        const auto next = this->raw(v);
+        const auto whole = std::nearbyint(next);
+        const auto back = (whole - this->to) * this->down / this->up + this->from;
+        return static_cast<float>(back) == static_cast<float>(v) ? whole : next;
+    }
 
 public:
     /// @returns the conversion of values in the unit from into the unit to, or
@@ -51,9 +72,13 @@ public:
     [[nodiscard]] static std::optional<Conversion>
     between(const Unit &from, const Unit &to);
 
-    /// @returns v in the new unit.
+    /// @returns v in the new unit. An answer that is a whole number has no stray digits,
+    /// so 4.1 bar is 410 kPa, and not 409.99999999999994, which an integer cuts to 409.
     [[nodiscard]] double value(const double v) const {
-        return (v - this->from) * this->up / this->down + this->to;
+        const auto next = this->raw(v);
+        const auto whole = std::nearbyint(next);
+        const auto stray = MAX_STRAY * (std::abs(whole) + this->offset);
+        return std::abs(next - whole) <= stray ? whole : next;
     }
 
     /// @returns s with its samples in the new unit, in a new buffer. A float32 series

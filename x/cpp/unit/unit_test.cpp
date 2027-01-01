@@ -97,6 +97,14 @@ TEST(Conversion, ConvertsAFloat32SeriesIntoANewBuffer) {
     EXPECT_EQ(source.values<float>(), (std::vector<float>{0, 100}));
 }
 
+/// @brief it should give a float32 the whole number that it stands for, and keep the
+/// sample next to one.
+TEST(Conversion, GivesAFloat32TheWholeNumberItStandsFor) {
+    const telem::Series source(std::vector<float>{4.2F, 4.3F, 1.9999999F});
+    const auto out = conversion("bar", "kPa").series(source);
+    EXPECT_EQ(out.values<float>(), (std::vector<float>{420, 430, 199.99998F}));
+}
+
 /// @brief it should give float64 for an integer series, so no fraction is lost.
 TEST(Conversion, WidensAnIntegerSeries) {
     const auto out = conversion("mV", "V").series(

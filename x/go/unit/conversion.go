@@ -24,6 +24,8 @@ type Conversion struct {
 	up, down float64
 	// from and to are the zeros of the two units, or 0 when the ratio alone converts.
 	from, to float64
+	// offset is how far apart the two zeros are, in the new unit.
+	offset float64
 }
 
 // NewConversion returns the conversion of values in the unit from into the unit to. It
@@ -40,7 +42,7 @@ func NewConversion(from, to Unit) (Conversion, bool) {
 	// with one zero convert by the ratio alone.
 	shift := to.Zero - from.Zero*c.up/c.down
 	if math.Abs(shift) > 1e-12*math.Abs(to.Zero) {
-		c.from, c.to = from.Zero, to.Zero
+		c.from, c.to, c.offset = from.Zero, to.Zero, math.Abs(shift)
 	}
 	return c, true
 }
@@ -60,8 +62,35 @@ func Converts(from, to string) bool {
 	return ok
 }
 
-func (c Conversion) value(v float64) float64 {
+// maxStray is how far stray digits can move an answer, as a share of its size. Over each
+// pair of units, they moved no round answer by more than 4e-16.
+const maxStray = 1e-15
+
+// raw returns v in the new unit, with stray digits.
+func (c Conversion) raw(v float64) float64 {
 	return (v-c.from)*c.up/c.down + c.to
+}
+
+// value returns v in the new unit. An answer that is a whole number has no stray digits,
+// so 4.1 bar is 410 kPa, and not 409.99999999999994, which an integer cuts to 409.
+func (c Conversion) value(v float64) float64 {
+	next := c.raw(v)
+	whole := math.RoundToEven(next)
+	if math.Abs(next-whole) <= maxStray*(math.Abs(whole)+c.offset) {
+		return whole
+	}
+	return next
+}
+
+// value32 does what value does for a float32 sample, which is only near a number such as
+// 4.2. The answer is the whole number when that one is the same sample in the old unit.
+func (c Conversion) value32(v float32) float32 {
+	next := c.raw(float64(v))
+	whole := math.RoundToEven(next)
+	if float32((whole-c.to)*c.down/c.up+c.from) == v {
+		return float32(whole)
+	}
+	return float32(next)
 }
 
 // Measures reports whether samples of dt can have a unit. Every number type can. Text,
@@ -122,8 +151,13 @@ func convert[S telem.NumericSample, T float32 | float64](
 	s.DataType = telem.InferDataType[T]()
 	s.Data = make([]byte, len(src)*int(s.DataType.Density()))
 	dst := unsafe.CastSlice[byte, T](s.Data)
+	isFloat32 := s.DataType == telem.Float32T
 	for i, v := range src {
-		dst[i] = T(c.value(float64(v)))
+		if isFloat32 {
+			dst[i] = T(c.value32(float32(v)))
+		} else {
+			dst[i] = T(c.value(float64(v)))
+		}
 	}
 	return s
 }

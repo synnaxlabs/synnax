@@ -40,9 +40,10 @@ Conversion::Conversion(
     const double up,
     const double down,
     const double from,
-    const double to
+    const double to,
+    const double offset
 ):
-    up(up), down(down), from(from), to(to) {}
+    up(up), down(down), from(from), to(to), offset(offset) {}
 
 std::optional<Conversion> Conversion::between(const Unit &from, const Unit &to) {
     if (from.kind != to.kind) return std::nullopt;
@@ -53,8 +54,8 @@ std::optional<Conversion> Conversion::between(const Unit &from, const Unit &to) 
     // with one zero convert by the ratio alone.
     const auto shift = to.zero - from.zero * up / down;
     if (std::abs(shift) > 1e-12 * std::abs(to.zero))
-        return Conversion(up, down, from.zero, to.zero);
-    return Conversion(up, down, 0, 0);
+        return Conversion(up, down, from.zero, to.zero, std::abs(shift));
+    return Conversion(up, down, 0, 0, 0);
 }
 
 bool measures(const telem::DataType &dt) {
@@ -63,13 +64,16 @@ bool measures(const telem::DataType &dt) {
 
 telem::Series Conversion::series(const telem::Series &s) const {
     if (!measures(s.data_type())) return s.shallow_copy();
+    const auto is_float32 = s.data_type() == telem::FLOAT32_T;
     auto [out, err] = telem::convert(
         s,
-        s.data_type() == telem::FLOAT32_T ? telem::FLOAT32_T : telem::FLOAT64_T
+        is_float32 ? telem::FLOAT32_T : telem::FLOAT64_T
     );
     // A float holds every number, so the change of type cannot fail.
     if (err) throw std::runtime_error(err.message());
-    out.map_inplace([this](const double v) { return this->value(v); });
+    out.map_inplace([this, is_float32](const double v) {
+        return is_float32 ? this->value32(v) : this->value(v);
+    });
     return std::move(out);
 }
 }
