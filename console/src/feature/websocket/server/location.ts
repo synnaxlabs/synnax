@@ -11,9 +11,10 @@ import type { tls, websocket } from "@synnaxlabs/client";
 
 import { Device } from "@/platform/device";
 
-const SCHEMES: Record<tls.TransportType, string> = {
-  tls: "wss://",
-  plaintext: "ws://",
+/** The scheme of the URL of each transport. */
+export const SCHEMES: Record<tls.TransportType, string> = {
+  tls: "wss",
+  plaintext: "ws",
 };
 
 /**
@@ -26,5 +27,5 @@ export const formatLocation = ({
   path,
 }: Pick<websocket.server.Server, "transport" | "address" | "path">): string => {
   const shownPath = path === "" || path.startsWith("/") ? path : `/${path}`;
-  return `${SCHEMES[transport.type]}${Device.formatAddress(address.host, address.port)}${shownPath}`;
+  return `${SCHEMES[transport.type]}://${Device.formatAddress(address.host, address.port)}${shownPath}`;
 };

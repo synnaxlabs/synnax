@@ -12,7 +12,6 @@ package testutil
 
 import (
 	"context"
-	"crypto/aes"
 	"crypto/cipher"
 
 	"github.com/onsi/ginkgo/v2"
@@ -33,8 +32,7 @@ const CoreRack rack.Key = 1
 // NewCipher returns an AES-256-GCM cipher with random nonces under a new random key,
 // the kind of cipher that secret.OpenCipher returns.
 func NewCipher() cipher.AEAD {
-	k := secret.NewEncryptionKey()
-	return lo.Must(cipher.NewGCMWithRandomNonce(lo.Must(aes.NewCipher(k[:]))))
+	return secret.NewEncryptionKey().Cipher()
 }
 
 // OpenService opens a secret service on db with a new encryption key, along with the

@@ -23,7 +23,10 @@ Enumeration struct extends v0.Enumeration {
             project.
         """
     }
-    name
+    name    resource.Name {
+        @doc value           "is the name of the enumeration."
+        @validate min_length 1
+    }
     project project.Key?  {
         @doc value "is the project that holds the enumeration. Absent when global."
     }

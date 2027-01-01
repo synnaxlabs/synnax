@@ -9,11 +9,13 @@
 
 import { resource } from "@synnaxlabs/client";
 import { List } from "@synnaxlabs/lyra/list";
+import type { Menu } from "@synnaxlabs/lyra/menu";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Flux } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 
-import type { Resource } from "@/platform/tree/types";
+import type { EditName, Resource } from "@/platform/tree/types";
 
 export interface CreateUseRenameParams<K extends record.Key> {
   useUpdate: Flux.UseUpdate<record.KeyedNamed<K>>;
@@ -21,26 +23,35 @@ export interface CreateUseRenameParams<K extends record.Key> {
   convertKey: (key: string) => K;
 }
 
+const editInPlace = async (id: resource.ID, save: Menu.SaveName): Promise<void> => {
+  const nameID = List.itemNameID(resource.idToString(id));
+  const [name, renamed] = await Text.asyncEdit(nameID);
+  if (renamed) await save(name);
+};
+
 /**
- * Returns a hook that renames a resource in place: the tree item's name turns editable,
- * and the committed name goes to the Core.
+ * Returns a hook that renames a resource. By default, the name of the tree item turns
+ * editable, and the committed name goes to the Core. A surface outside a tree passes
+ * the hook its own edit.
  */
 export const createUseRename = <K extends record.Key>({
   useUpdate,
   resourceID,
   convertKey,
-}: CreateUseRenameParams<K>): (() => (resource: Resource) => void) => {
-  const useRename = () => {
-    const { update } = useUpdate({
-      beforeUpdate: async ({ data }: Flux.BeforeUpdateParams<record.KeyedNamed<K>>) => {
-        const [name, renamed] = await Text.asyncEdit(
-          List.itemNameID(resource.idToString(resourceID(data.key))),
-        );
-        if (!renamed) return false;
-        return { ...data, name };
-      },
-    });
-    return ({ id, name }: Resource) => update({ key: convertKey(id.key), name });
+}: CreateUseRenameParams<K>): ((
+  editName?: EditName,
+) => (resource: Resource) => void) => {
+  const useRename = (editName?: EditName) => {
+    const { updateAsync } = useUpdate();
+    const handleError = Status.useErrorHandler();
+    return ({ id, name }: Resource) => {
+      const key = convertKey(id.key);
+      const save = (next: string): Promise<boolean> => updateAsync({ key, name: next });
+      handleError(
+        () => editName?.(name, save) ?? editInPlace(resourceID(key), save),
+        `Failed to rename ${name}`,
+      );
+    };
   };
   return useRename;
 };

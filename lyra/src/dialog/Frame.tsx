@@ -148,6 +148,8 @@ interface InternalContextValue extends Pick<
   openRef: RefObject<boolean>;
   /** The modal that another one replaces, during the render that does it. */
   replacedRef: RefObject<ReplacedModal | null>;
+  /** Counts what keeps the dialog open under a modal. */
+  staysRef: RefObject<number>;
 }
 
 const [InternalContext, useInternalContext] = context.create<InternalContextValue>({
@@ -156,6 +158,28 @@ const [InternalContext, useInternalContext] = context.create<InternalContextValu
 });
 
 export { useInternalContext };
+
+/**
+ * Keeps the enclosing dialog open under a modal that opens over it, such as one that
+ * confirms an edit in the dialog. Without it, the dialog closes once the modal takes
+ * the focus.
+ */
+export const useStayUnderModal = (stay: boolean): void => {
+  const { staysRef } = useInternalContext("Dialog.useStayUnderModal");
+  useEffect(() => {
+    if (!stay) return;
+    staysRef.current++;
+    return () => {
+      staysRef.current--;
+    };
+  }, [stay, staysRef]);
+};
+
+// Whether the target is in a modal that opened over the frame.
+const inModalOver = (frame: Element, target: Element): boolean => {
+  const modal = target.closest("dialog");
+  return modal != null && !modal.contains(frame);
+};
 
 const FRAME_CLASS = CSS.BE("dialog", "frame");
 export const SURFACE_CLASS = CSS.BE("dialog", "dialog");
@@ -316,6 +340,12 @@ export const Frame = ({
   const trigger = useRef<HTMLElement | null>(null);
   const openRef = useRef(false);
   const replacedRef = useRef<ReplacedModal | null>(null);
+  const staysRef = useRef(0);
+  const staysUnder = (target: EventTarget | null): boolean =>
+    staysRef.current > 0 &&
+    targetRef.current != null &&
+    target instanceof Element &&
+    inModalOver(targetRef.current, target);
   const triggerRef = (el: HTMLElement | null) => {
     trigger.current = el;
   };
@@ -455,6 +485,7 @@ export const Frame = ({
     if (!visibleRef.current || dialogRef.current == null || targetRef.current == null)
       return true;
     if (variant !== "modal") {
+      if (staysUnder(e.target)) return true;
       const dialog = dialogRef.current;
       const visibleChildren = dialog.getElementsByClassName(CSS.visible(true));
       let exclude = visibleChildren != null && visibleChildren.length > 0;
@@ -487,6 +518,7 @@ export const Frame = ({
         !(target instanceof Element) ||
         contains(frame, target) ||
         anchor?.contains(target) === true ||
+        staysUnder(target) ||
         // A context menu opened over the dialog acts on it, and so do its submenus.
         inContextMenu(target) ||
         // A dialog in a context menu closes with the menu, since a chosen item gives
@@ -523,6 +555,7 @@ export const Frame = ({
     style,
     pending,
     openOnFocusOutside,
+    staysRef,
   };
 
   const ctxValue = {
