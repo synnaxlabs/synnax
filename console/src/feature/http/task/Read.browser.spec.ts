@@ -1605,6 +1605,26 @@ describe("Add data", () => {
     });
   });
 
+  it("should put the picked values in the folder of the last field that is read", async () => {
+    const level = icd.jsonFieldZ.parse({
+      name: "level",
+      pointer: "/level",
+      type: "float",
+    });
+    const ep = await createEndpoint({ key: "ep1", path: "/status", fields: [level] });
+    ep.messages[0].bindings[0].name = "tank.level";
+    const { scan, draft } = await renderScanned([ep]);
+    const { dialog } = await openAddData(scan, "/status");
+    await findValue(dialog, "/temp");
+    fireEvent.click(dialog.getByRole("checkbox", { name: "Record /temp" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+    await waitFor(async () =>
+      expect(
+        (await retrieveEndpoints(draft.key))[0].messages[0].bindings,
+      ).toMatchObject([{ name: "tank.level" }, { name: "tank." }]),
+    );
+  });
+
   it("should add the picked values to the message of the endpoint, timed by the timestamp", async () => {
     const ep = await createEndpoint({ key: "ep1", path: "/status" });
     const { scan, draft } = await renderScanned([ep]);

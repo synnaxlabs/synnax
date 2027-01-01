@@ -34,6 +34,7 @@ import {
 import { type Move, moveOf, MoveToFolder } from "@/platform/icd/MoveToFolder";
 import { type Field, fieldsPath, jsonFields, writeFields } from "@/platform/icd/read";
 import { Tree as ICDTree } from "@/platform/icd/tree";
+import { useInheritFolders } from "@/platform/icd/useInheritFolders";
 import { FieldDetails } from "@/platform/icd/write/Details";
 import { unselected, withChannel, withoutField } from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
@@ -230,6 +231,7 @@ export const useTree = <T extends Target>({
   const formats = useFormats();
   const deleteItem = ICDTree.useDeleteItem();
   const inheritFolder = Task.useInheritFolder();
+  const inheritFolders = useInheritFolders();
   const all = Form.useFieldValue(path);
   const [added, setAdded] = useState<icd.FieldKey>();
   const [created, setCreated] = useState<icd.FieldKey[]>([]);
@@ -328,14 +330,6 @@ export const useTree = <T extends Target>({
     return sent != null && heldMessage(formats, sent.icd, sent.message) != null;
   };
 
-  /** @returns added with its new channel in the folder of the one of copied. */
-  const inFolderOf = (
-    added: icd.WriteBinding,
-    copied?: icd.WriteBinding,
-  ): icd.WriteBinding =>
-    added.type === "channel" && copied?.type === "channel"
-      ? inheritFolder(added, copied)
-      : added;
   /** @returns a copy of binding, whose channel is a new one in the same folder. */
   const copyBinding = (binding: icd.WriteBinding): icd.WriteBinding =>
     binding.type === "channel"
@@ -363,17 +357,10 @@ export const useTree = <T extends Target>({
         const other = messageOf(t);
         if (other?.message !== sent.message) continue;
         const write = ctx.get(other.path).value;
-        const copied =
-          [...write.bindings, ...write.disabledBindings].find(
-            ({ type, field: key }) => type === "channel" && key === beside,
-          ) ?? write.bindings.findLast(({ type }) => type === "channel");
-        const next = withChannel(write, field.key);
-        ctx.set(other.path, {
-          ...next,
-          bindings: next.bindings.map((b) =>
-            b.field === field.key ? inFolderOf(b, copied) : b,
-          ),
-        });
+        ctx.set(
+          other.path,
+          inheritFolders(write, withChannel(write, field.key), beside),
+        );
       }
     });
     setAdded(field.key);

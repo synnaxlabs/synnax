@@ -38,6 +38,7 @@ export * from "@/platform/icd/SpanField";
 export * from "@/platform/icd/Targets";
 export * from "@/platform/icd/tree";
 export * from "@/platform/icd/typed";
+export * from "@/platform/icd/useInheritFolders";
 export * from "@/platform/icd/ValueField";
 export * from "@/platform/icd/words";
 export * from "@/platform/icd/write";

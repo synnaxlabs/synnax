@@ -13,7 +13,7 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { deep, payload, unique, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type FC, useRef, useState } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
 import * as z from "zod";
@@ -462,6 +462,39 @@ describe("ICD.Tree.use", () => {
       fireEvent.contextMenu(await findItem("s0"));
       fireEvent.click(await screen.findByText("Add field"));
       await awaitNames(["main", "tank.", "tank.spare"]);
+    });
+
+    const switchOn = async (name: string): Promise<void> => {
+      const item = within(await findItem(name));
+      fireEvent.click(item.getByRole("checkbox", { name: `Read ${name}` }));
+    };
+
+    it("should switch a field on in the folder of the last field that is on", async () => {
+      const { awaitNames } = await renderBindings([
+        { field: level.key, name: "tank.main" },
+      ]);
+      await switchOn("flow");
+      await awaitNames(["tank.main", "tank."]);
+    });
+
+    it("should switch a field on in the folder of the selected field", async () => {
+      const { awaitNames } = await renderBindings([
+        { field: level.key, name: "tank.main" },
+        { field: flow.key, name: "flow" },
+      ]);
+      fireEvent.click(await findItem("level"));
+      await switchOn("spare");
+      await awaitNames(["tank.main", "flow", "tank."]);
+    });
+
+    it("should keep the name of a field that is switched on again", async () => {
+      const { awaitNames } = await renderBindings(
+        [{ field: level.key, name: "tank.main" }],
+        [{ field: spare.key, name: "spare" }],
+      );
+      await switchOn("spare");
+      await switchOn("flow");
+      await awaitNames(["tank.main", "spare", ""]);
     });
   });
 

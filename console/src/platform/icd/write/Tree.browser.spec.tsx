@@ -547,6 +547,21 @@ describe("ICD.Write.useTree", () => {
       );
     });
 
+    it("should put a field on a channel in the folder of the last one", async () => {
+      const { retrieveTargets } = await renderTargets(
+        ["a"],
+        [setpoint, offRamp],
+        () => [{ type: "channel", field: setpoint.key, channel: 0, name: "tank.set" }],
+      );
+      fireEvent.click(await findItem("ramp"));
+      fireEvent.click(await screen.findByRole("button", { name: "Channel" }));
+      await waitFor(async () =>
+        expect(await retrieveTargets()).toMatchObject([
+          { message: { bindings: [{ name: "tank.set" }, { name: "tank." }] } },
+        ]),
+      );
+    });
+
     it("should add a field to each target in the folder of its last field", async () => {
       const awaitNames = await renderNames(
         ["a", "b"],

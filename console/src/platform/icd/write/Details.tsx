@@ -33,6 +33,7 @@ import { OpenInEditor } from "@/platform/icd/OpenInEditor";
 import { DefaultText } from "@/platform/icd/Options";
 import { type Field, fieldsPath, jsonFields } from "@/platform/icd/read";
 import { useStartValue, WordValue } from "@/platform/icd/States";
+import { useInheritFolders } from "@/platform/icd/useInheritFolders";
 import { ValueField } from "@/platform/icd/ValueField";
 import { hasWords } from "@/platform/icd/words";
 import {
@@ -177,6 +178,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   const { set } = Form.useContext();
   const isPreview = Task.useIsPreview();
   const formats = useFormats();
+  const inheritFolders = useInheritFolders();
   const format = formatOf(formats, icdKey);
   const payloadPath = ICD.formPath.messages[message].payload;
   const field = Form.useFieldValue(fieldsPath(message)[key], { ctx: format });
@@ -226,7 +228,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
       return;
     }
     setRefused(null);
-    set(path, selected);
+    set(path, inheritFolders(write, selected));
   };
   const put = (next: icd.WriteBinding) => setWrite(withBinding(write, next));
   const handleMode = (mode: Mode) => {
