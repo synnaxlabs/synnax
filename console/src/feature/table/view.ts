@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,9 @@ import { table } from "@synnaxlabs/client";
 import { Access, Table } from "@synnaxlabs/pluto";
 
 import { Session } from "@/session";
+
+/** Says why edit mode is not available while the table holds control. */
+export const CONTROLLED_TOOLTIP = "Release control to edit";
 
 /** How this window shows the table, with the actions that change it. */
 export interface View {

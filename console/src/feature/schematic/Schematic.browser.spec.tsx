@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1390,6 +1390,22 @@ describe("Schematic tab content", () => {
       const covered = document.elementFromPoint(left + width / 2, top + height / 2);
       expect(covered).not.toBeNull();
       expect(zoom.contains(covered)).toBe(true);
+    });
+
+    it("should say how to edit while the schematic holds control", async () => {
+      await renderSchematic(Content, {
+        schematic: { nodes: [TANK] },
+        sessionState: { editable: false },
+        additionalRegistry: { ...STUB_REGISTRY, ...createControlRegistry(1) },
+        visible: true,
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Acquire control" }));
+      const edit = await screen.findByRole("button", { name: "Enable editing" });
+      await waitFor(() => expect(edit.getAttribute("aria-disabled")).toBe("true"));
+      fireEvent.pointerOver(edit, { pointerType: "mouse" });
+      expect((await screen.findByRole("tooltip")).textContent).toBe(
+        "Release control to edit",
+      );
     });
 
     it("should leave the snap controls out of view mode", async () => {
