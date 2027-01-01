@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -72,14 +73,14 @@ var _ = Describe("Struct variables", func() {
 		ctx SpecContext,
 	) {
 		aCtx := analyze(ctx, `a_pt := tank{log = a_log, pt = a_pt, limit = 300}`)
-		Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+		Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 		field := MustSucceed(aCtx.Scope.Resolve(ctx, "a_pt.pt"))
 		Expect(field.Type.Kind).To(Equal(types.KindChan))
 	})
 
 	It("Should declare one top-level variable for each field", func(ctx SpecContext) {
 		aCtx := analyze(ctx, `tank_a := tank{log = a_log, pt = a_pt, limit = 300}`)
-		Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+		Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 		variable := MustSucceed(aCtx.Scope.Resolve(ctx, "tank_a"))
 		Expect(variable.HoldsStruct()).To(BeTrue())
 		Expect(variable.Struct.Name).To(Equal("tank"))
@@ -108,7 +109,7 @@ tank_a.pt > tank_a.limit -> out`)
 				"base f32 := 300\ntank_a := tank{log = a_log, pt = a_pt, "+
 					"limit = "+value+"}",
 			)
-			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 		},
 		Entry("a literal", "300"),
 		Entry("a literal with a minus sign", "-300"),
