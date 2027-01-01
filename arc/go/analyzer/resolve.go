@@ -29,8 +29,9 @@ import (
 // input is one whose parameter has no default Value; leaving it unconnected would force
 // the runtime to materialize a series from a nil value, so it is rejected here as a
 // diagnostic instead. It also clears the default Value of any input fed by an edge,
-// leaving a nil Value as the sole marker of an edge-fed input, and gives each other
-// Value the Go type of a literal of the input's type, so a node reads it unchecked.
+// leaving a nil Value as the sole marker of an edge-fed input. It gives each other
+// Value the Go type of a literal of the input's type, and reports one that the type
+// cannot hold.
 func ResolveNodeTypes(
 	nodes ir.Nodes,
 	edges ir.Edges,
