@@ -11,6 +11,7 @@ package runtime_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -134,6 +135,46 @@ var _ = Describe("Read back", func() {
 			ctx, keys[0], (4 * telem.SecondTS).Range(9*telem.SecondTS),
 		)).To(Equal([]channel.UnitKey{firstPSI}))
 	})
+
+	DescribeTable("Measure a rebuilt Core beside the old one", func(
+		ctx SpecContext,
+		stays time.Duration,
+		isRed bool,
+	) {
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1, 2)
+		to := here.linkTo(ctx, other, "Lab")
+		here.apply(ctx, wholeCore(to))
+		here.arrive(ctx, other, keys, 1, 2)
+		backup := here.Backup(ctx)
+		begin := time.Now()
+		mark := func(what string) {
+			fmt.Printf(
+				"MEASURE stays=%s %d +%d ms %s\n",
+				stays, time.Now().UnixMilli(), time.Since(begin).Milliseconds(), what,
+			)
+		}
+		rebuilt := openSender(ctx, testutil.ServeRebuilt(ctx, "Engine", backup))
+		rebuilt.lines[to] = here.lines[to]
+		mark("rebuilt opened")
+		rebuilt.store(ctx, keys, 9)
+		mark("9 stored")
+		time.Sleep(stays)
+		here.deleteLink(ctx, to)
+		mark("old link deleted")
+		held := MustSucceed(here.copyOf(ctx, other, keys[0]))
+		Eventually(func() []int64 { return other.Stored(ctx, held.Key()) }).
+			WithTimeout(60*time.Second).
+			Should(ContainElement(int64(9)), rebuilt.describeCopies(ctx))
+		mark("9 is there")
+		if isRed {
+			rebuilt.arrive(ctx, other, keys, 99)
+		}
+	},
+		Entry("deleted at once", time.Duration(0), true),
+		Entry("3 s later", 3*time.Second, false),
+		Entry("8 s later", 8*time.Second, false),
+	)
 
 	It("Should bring back the units that a backup lacks", func(ctx SpecContext) {
 		type units = map[channel.UnitKey]string
