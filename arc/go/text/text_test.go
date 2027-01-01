@@ -4255,7 +4255,7 @@ var _ = Describe("Text", func() {
 					_, diagnostics := text.Analyze(
 						ctx, parsedText, symbol.NewRoot(nil, stl.NewSymbols()),
 					)
-					Expect(diagnostics).To(HaveNoDiagnostics())
+					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
 				},
 				Entry("true in a func", `
 				func check(e bool = true) bool { return e }
