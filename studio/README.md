@@ -56,6 +56,10 @@ capture core as the embedded one. A capture fails if the Console asks the shell 
 anything else. A script that exports `os = "Windows"` shows the Console as it looks on
 Windows, with its shortcut keys. The default is macOS.
 
+A script that exports `live = true` gives every recorded frame 170 ms of real time. Use
+it when a script waits on a live event, such as a valve that an Arc automation opens, so
+the video is equally long on a fast and a slow machine.
+
 The studio manages the core itself. Each capture spawns a fresh in-memory one
 (`--no-driver`, logging to `<out>/core.log`) on the studio's port 9095, points the
 Console at it through the override, and stops it when the capture ends. Fixtures pick
@@ -83,6 +87,7 @@ an entry here can get a version, so every new docs video needs one.
 # consumes flags pnpm itself knows (--force, --dry-run, ...)
 pnpm batch                # produce every out-of-date manifest entry
 pnpm batch ranges         # only ids containing "ranges"
+pnpm run batch --rehearse # play scripts without recording, to find broken ones
 pnpm run batch --draft    # fast 1080p review renders
 pnpm run batch --list     # show what would run
 pnpm gallery              # write out/gallery.html for batch review
@@ -98,15 +103,15 @@ pnpm run clean --videos   # also drop rendered videos and stamps
 pnpm run clean --all      # remove out/ entirely
 ```
 
-For each entry, batch captures light and dark against fresh ephemeral cores, renders the
-pair to `out/videos/<id>-light.mp4` / `-dark.mp4` (the id's slashes flattened), and
-stamps `out/<id>/produce.json` with a hash of the script, the modules it imports from
-`scripts/`, and options; unchanged entries are skipped on the next run (`--force`
-overrides). Engine changes under `src/` leave the hash alone, so re-record by hand with
-`--force` when one changes what a shot shows. Captured frames run to gigabytes per
-theme, so batch prunes them after a successful render (`--keep-frames` retains them for
-`produce --skip-capture` iteration). Draft renders are refused by `pnpm upload` unless
-`--allow-draft` is passed.
+For each entry, batch captures light and dark at once against fresh ephemeral cores,
+renders the pair to `out/videos/<id>-light.mp4` / `-dark.mp4` (the id's slashes
+flattened), and stamps `out/<id>/produce.json` with a hash of the script, the modules it
+imports from `scripts/`, and options; unchanged entries are skipped on the next run
+(`--force` overrides). Engine changes under `src/` leave the hash alone, so re-record by
+hand with `--force` when one changes what a shot shows. Captured frames run to gigabytes
+per theme, so batch prunes them after a successful render (`--keep-frames` retains them
+for `produce --skip-capture` iteration). Draft renders are refused by `pnpm upload`
+unless `--allow-draft` is passed.
 
 An entry with `stills` produces stills instead of a video. Its script saves each one
 with `session.still(name, regions)`, which also records the box of each named region.
@@ -126,6 +131,9 @@ finds the still by its id.
 For iterating on a single script, outside the manifest:
 
 ```bash
+# play the script without recording, to check that it works
+pnpm run produce --script scripts/line-plot-slope.ts --out out/slope --rehearse
+
 # capture + direct + render
 pnpm produce --script scripts/line-plot-slope.ts --out out/slope
 
@@ -178,12 +186,10 @@ before the selection.
 
 ## Determinism
 
-Capture steps a virtual clock one frame at a time (`page.clock` + a Web Animations
-stepper) under a fixed epoch, so output is independent of machine load and both videos
-of a themed pair carry identical on-screen timestamps. The director and compositor are
-pure functions of the timeline.
+Capture steps a virtual clock one frame at a time, in the page and its workers, so the
+motion of the Console does not depend on the machine's load. The clock starts at the
+time of the capture, so the two videos of a pair can show times a moment apart. The
+director and compositor are pure functions of the timeline.
 
-The Aether worker's render loop has its own clock, which `page.clock` does not reach.
-Static tutorials are unaffected (the loop is request-driven and idle), but plot axis
-labels show wall time, and live-telemetry shots need a steppable time source in Pluto
-before they are frame-stable.
+Live data is the exception: it arrives in real time. How far it moves per frame depends
+on how fast frames are captured, unless the script exports `live`.

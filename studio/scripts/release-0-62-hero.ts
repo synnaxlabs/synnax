@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,6 +22,7 @@ import {
 import { styleStand } from "./common/panels";
 
 export const viewport = { width: 1280, height: 800 };
+export const live = true;
 
 const CAMPAIGN = "LOX campaign";
 const TEST = "Coldflow 12";

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -75,6 +75,17 @@ export interface CaptureOptions {
    * the user agent, so a capture on a Mac can show Windows.
    */
   os?: OS;
+  /**
+   * Plays the script without recording a frame or a timeline, to check that it still
+   * works. Stills are still saved.
+   */
+  rehearsal?: boolean;
+  /**
+   * Gives each recorded frame a fixed share of real time, except in a rehearsal. Set it
+   * for a script that waits on live events, so its video is equally long however fast
+   * frames are captured.
+   */
+  live?: boolean;
 }
 
 /** An OS that a capture can show the Console on. */
@@ -197,6 +208,12 @@ const JUMP_STEP_BUDGET = 10;
 
 /** How long a failed worker call waits for its worker to close before it throws. */
 const WORKER_CLOSE_GRACE_MS = 1000;
+
+/**
+ * Real time that each recorded frame of a live capture takes. The live scripts were
+ * written at this pace, so a change to it changes how long their videos are.
+ */
+const LIVE_FRAME_MS = 170;
 
 /** A page worker with the Studio clock installed. */
 interface StudioWorker {
@@ -358,6 +375,8 @@ export class CaptureSession {
   private readonly tracks: Record<string, number[]> = {};
   private readonly stills: Record<string, Record<string, Rect>> = {};
   private frame = 0;
+  /** When the last tick ended, in real time. */
+  private tickedAt = 0;
   private appMs = 0;
   /** Wall time in epoch milliseconds at which the virtual clock started. */
   private readonly origin0: number;
@@ -407,9 +426,14 @@ export class CaptureSession {
       corePort: 9090,
       desktop: false,
       os: "macOS",
+      rehearsal: false,
+      live: false,
       ...options,
     };
     const browser = await chromium.launch({
+      // Playwright's default headless browser draws in software, which takes three
+      // times as long to read a frame back. This one draws on the GPU.
+      channel: "chromium",
       headless: !opts.headed,
       args: [
         "--force-color-profile=srgb",
@@ -571,18 +595,33 @@ export class CaptureSession {
     this.speed = factor;
   }
 
-  /** tick advances the virtual clock one frame and captures it if recording. */
+  /**
+   * tick advances the virtual clock one frame and captures it if recording. At normal
+   * speed it never outruns real time: the Console times its connections on the virtual
+   * clock, and would drop the Core before the next keep-alive arrives.
+   */
   async tick(): Promise<void> {
+    await this.step();
+    const { live, rehearsal } = this.opts;
+    const atLeast = live && this.recording && !rehearsal ? LIVE_FRAME_MS : this.tickMs;
+    const left = this.tickedAt + atLeast - performance.now();
+    if (left > 0) await sleep.sleep(TimeSpan.milliseconds(left));
+    this.tickedAt = performance.now();
+  }
+
+  private async step(): Promise<void> {
     await this.advance(this.stepMs);
     await this.page.evaluate(
       (dt) => (window as any).__studioStepAnimations?.(dt),
       this.stepMs,
     );
     if (!this.recording) return;
-    const data = await this.grab("png", true);
+    const data = this.opts.rehearsal ? null : await this.grab("png", true);
     for (const [track, sample] of this.samplers) this.tracks[track].push(sample());
-    const name = String(this.frame).padStart(6, "0");
-    await writeFile(path.join(this.opts.outDir, "frames", `${name}.png`), data);
+    if (data != null) {
+      const name = String(this.frame).padStart(6, "0");
+      await writeFile(path.join(this.opts.outDir, "frames", `${name}.png`), data);
+    }
     this.frame++;
   }
 
@@ -1094,10 +1133,11 @@ export class CaptureSession {
       origin: this.origin ?? this.cursor,
       tracks: this.tracks,
     };
-    await writeFile(
-      path.join(this.opts.outDir, "timeline.json"),
-      JSON.stringify(timeline, null, 2),
-    );
+    if (!this.opts.rehearsal)
+      await writeFile(
+        path.join(this.opts.outDir, "timeline.json"),
+        JSON.stringify(timeline, null, 2),
+      );
     const unanswered: string[] = this.opts.desktop
       ? await this.page.evaluate(() => (window as any).__studioDesktop.unanswered)
       : [];

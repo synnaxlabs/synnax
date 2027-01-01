@@ -10,7 +10,17 @@ list.
    the contract: the shot shows exactly that flow, nothing more.
 2. Write `scripts/<name>.ts` (default export `async (session) => {}`).
 3. Register the id in `videos.ts`.
-4. Draft it:
+4. Rehearse it until it plays to the end. A rehearsal records nothing, so it takes about
+   as long as the video plays. A wait that fails names its target and saves a picture of
+   the screen to `out/<id>/rehearsal/waitfor-timeout.png`:
+
+   ```bash
+   cd studio
+   pnpm exec tsx src/cli/batch.ts "<id>" --rehearse \
+     --url http://localhost:5174 --port <your port>
+   ```
+
+5. Draft it:
 
    ```bash
    cd studio
@@ -18,10 +28,10 @@ list.
      --url http://localhost:5174 --port <your port>
    ```
 
-5. Verify frames (below). Iterate until the end frame shows the finished state and no
+6. Verify frames (below). Iterate until the end frame shows the finished state and no
    mid frame shows a broken camera.
 
-A pair takes 5 to 6 minutes. Draft renders are review-only.
+A pair of 15 s videos takes 1 to 3 minutes to draft. Draft renders are review-only.
 
 ## Rules
 
@@ -100,7 +110,8 @@ The research behind these rules is in `docs/tech/video-automation/decisions.md`.
 - Live data moves in wall time while the video runs in virtual time, so a point pinned
   early scrolls off before a later beat. Pause the plot, or place the interaction late.
 - An Arc automation runs on wall time, so its test runs ahead of the video. Wait on
-  streamed values with a `waitFor` condition, not on a fixed hold.
+  streamed values with a `waitFor` condition, not on a fixed hold, and export
+  `live = true`. Without it, a faster capture makes the video longer.
 - `session.hold` advances the virtual clock only. `session.settleWall` waits real time,
   which is what live telemetry buffers need.
 - The `console/workspaces/*` ids embed on the Projects page: workspaces are projects on
@@ -124,8 +135,10 @@ just changed.
 ## Running in parallel
 
 Each capture spawns its own in-memory core and refuses to start if the port is taken, so
-concurrent runs need distinct ports (`--port`). One Console dev server serves every
-worker: the rig points each browser at its own core through a localStorage override. An
-entry that puts the address on screen sets `port: 9090` in `videos.ts` instead; those
-produce one at a time, ahead of the pool, and need 9090 free. Do not edit `videos.ts`,
-`src/capture/*`, or `src/cli/*` while another worker is running.
+concurrent runs need distinct ports (`--port`). Both themes of an entry record at once
+on two ports, so leave two ports for each worker, such as 9200 and 9202. One Console dev
+server serves every worker: the rig points each browser at its own core through a
+localStorage override. An entry that puts the address on screen sets `port: 9090` in
+`videos.ts` instead; those produce one at a time, ahead of the pool, and need 9090 free.
+Do not edit `videos.ts`, `src/capture/*`, or `src/cli/*` while another worker is
+running.

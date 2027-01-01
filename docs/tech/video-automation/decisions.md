@@ -11,8 +11,15 @@ produce.
 
 **Capture is clock-stepped screenshots.** Playwright `page.clock` plus a Web Animations
 stepper advance app time one frame at a time; CDP `Page.captureScreenshot` writes a
-lossless PNG per tick at `deviceScaleFactor` 2. Output is independent of machine load,
-and both videos of a themed pair carry identical on-screen timestamps.
+lossless PNG per tick at `deviceScaleFactor` 2. The motion of the Console is independent
+of machine load. Live data arrives in real time, so a script that waits on it exports
+`live`, which holds each frame to the same real time on every machine.
+
+**Capture draws on the GPU.** Playwright's default headless browser draws in software,
+where reading back one 3200x1800 frame took 150 ms of a 167 ms tick. The full browser in
+headless mode takes about 50 ms with the same call on a Mac, and the frames look the
+same. A device scale factor set at launch takes 34 ms, but draws borders thinner. On a
+machine with no GPU, the full browser draws in software at the old speed.
 
 **The cursor is synthesized in post.** Nothing cursor-shaped renders during capture. The
 rig logs input events to the timeline; the director draws the path from them. The
@@ -75,11 +82,9 @@ higher-resolution capture is the chroma-subsampling mitigation.
 
 ## Known limitation
 
-The Aether worker's render loop has its own rAF clock, which `page.clock` does not
-reach. Static tutorials are unaffected because the loop is request-driven and idle. Live
-telemetry shots run on wall time while the video runs in virtual time, so plot axis
-labels show wall time and a point pinned early scrolls off before a later beat. A
-steppable time source in Pluto is what would close the seam.
+Live telemetry runs on wall time while the video runs in virtual time, so a point pinned
+early scrolls off before a later beat. A simulator that takes its time from the capture
+clock is what would close the seam.
 
 ## Provenance
 
