@@ -73,29 +73,30 @@ const spanOf = ({ box: body, reach }: Part, axis: direction.Direction): Span =>
     : { size: box.height(body), before: reach?.above ?? 0, after: reach?.below ?? 0 };
 
 /** Track is the room of a column, or of a line, in which the bodies line up. */
-interface Track extends Span {
-  /** start is where the room starts, from the start of the layout. */
+interface Track {
+  /** start and end are the edges of the room, from the start of the layout. */
   start: number;
+  end: number;
+  /** body is where the largest body starts, and size is how large it is. */
+  body: number;
+  size: number;
 }
 
 // tracksOf lines up the bodies of each track by the share, and leaves room for what the
 // parts draw past the largest of them.
 const tracksOf = (tracks: Span[][], share: number, gap: number): Track[] => {
-  let start = 0;
+  let next = 0;
   return tracks.map((spans) => {
+    const start = next;
     const size = Math.max(...spans.map((s) => s.size));
-    const room = (past: number, body: number, side: number): number =>
-      Math.max(0, past - (size - body) * side);
-    const before = Math.max(...spans.map((s) => room(s.before, s.size, share)));
-    const after = Math.max(...spans.map((s) => room(s.after, s.size, 1 - share)));
-    const track = { size, before, after, start };
-    start += before + size + after + gap;
-    return track;
+    const before = spans.map((s) => s.before - (size - s.size) * share);
+    const after = spans.map((s) => s.after - (size - s.size) * (1 - share));
+    const body = start + Math.max(0, ...before);
+    const end = body + size + Math.max(0, ...after);
+    next = end + gap;
+    return { start, end, body, size };
   });
 };
-
-const endOf = (track: Track | undefined): number =>
-  track == null ? 0 : track.start + track.before + track.size + track.after;
 
 /**
  * slotsOf places the parts in their order. Their bodies line up, so a line that joins
@@ -121,11 +122,10 @@ export const slotsOf = (
   };
   const tracks = { x: along("x"), y: along("y") };
   const placeOf = (i: number, axis: direction.Direction): number => {
-    const { start, before, size } = tracks[axis][trackOf(i, axis)];
-    const body = spanOf(parts[i], axis).size;
-    return Math.round(start + before + (size - body) * shareOf(axis));
+    const { body, size } = tracks[axis][trackOf(i, axis)];
+    return Math.round(body + (size - spanOf(parts[i], axis).size) * shareOf(axis));
   };
-  const size = { width: endOf(tracks.x.at(-1)), height: endOf(tracks.y.at(-1)) };
+  const size = { width: tracks.x.at(-1)?.end ?? 0, height: tracks.y.at(-1)?.end ?? 0 };
   const gapsOf = (axis: direction.Direction): Gap[] => {
     const side = tracks[direction.swap(axis)][0];
     return tracks[axis].slice(1).map(({ start }, index) => ({
@@ -135,7 +135,7 @@ export const slotsOf = (
         axis === "x"
           ? box.construct({ x: start - gap, y: 0 }, { ...size, width: gap })
           : box.construct({ x: 0, y: start - gap }, { ...size, height: gap }),
-      mid: side.before + side.size / 2,
+      mid: side.body + side.size / 2,
     }));
   };
   return {
