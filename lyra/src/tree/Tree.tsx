@@ -155,7 +155,7 @@ export const use = <K extends record.Key = string>({
   const handleContract = (...keys: K[]): void => {
     const current = expandedRef.current.filter((k) => !keys.includes(k));
     updateExpanded(current);
-    keys.forEach((key) => onExpand?.({ current, action: "contract", clicked: key }));
+    for (const key of keys) onExpand?.({ current, action: "contract", clicked: key });
   };
 
   const clearExpanded = () => updateExpanded([]);

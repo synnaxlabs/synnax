@@ -259,6 +259,17 @@ var _ = Describe("Frame", func() {
 			)
 		}
 	})
+
+	It("Should refuse a frame larger than 16 MiB that passes its check", func() {
+		entry := make([]byte, log.MaxFrame-log.FrameHeaderSize+8)
+		f := log.Frame{Count: 1, Sequence: 1, Entries: entry}
+		b := f.Append(nil, db, generation, log.FramesStart)
+		Expect(log.DecodeFrame(b, db, generation, log.FramesStart)).Error().
+			To(SatisfyAll(
+				MatchError(ContainSubstring("past its bounds")),
+				MatchError(ContainSubstring("frame at 8192")),
+			))
+	})
 })
 
 var _ = DescribeTable(
@@ -407,6 +418,36 @@ var _ = Describe("Header", func() {
 	It("Should give no database for bytes shorter than a header", func() {
 		Expect(log.HeaderDB(header.Encode(0)[:log.HeaderSize-1])).To(BeZero())
 	})
+
+	It("Should read a header copy that fails its check as corrupt, also when its "+
+		"version is unknown", func() {
+		b := header.Encode(0)
+		binary.LittleEndian.PutUint16(b[8:], 2)
+		_, err := log.DecodeHeader(b, db, generation, 0)
+		Expect(err).To(MatchError(place.ErrCorrupt))
+		Expect(err).To(MatchError(ContainSubstring(
+			"log header at 0 fails its check for generation 3",
+		)))
+		Expect(err).ToNot(MatchError(log.ErrUnknown))
+	})
+
+	DescribeTable(
+		"Should refuse a header copy of another database or generation as one that "+
+			"fails its check",
+		func(change func(*log.Header)) {
+			h := header
+			change(&h)
+			Expect(log.DecodeHeader(h.Encode(0), db, generation, 0)).Error().
+				To(SatisfyAll(
+					MatchError(place.ErrCorrupt),
+					MatchError(ContainSubstring(
+						"log header at 0 fails its check for generation 3",
+					)),
+				))
+		},
+		Entry("another database", func(h *log.Header) { h.DB = 1 }),
+		Entry("another generation", func(h *log.Header) { h.Generation = 4 }),
+	)
 })
 
 var errRefused = errors.New("refused")

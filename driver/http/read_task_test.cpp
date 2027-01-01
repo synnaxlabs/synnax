@@ -1969,7 +1969,7 @@ TEST(HTTPReadTask, SkipsInvalidValueWithNoWarning) {
             EXPECT_TRUE(p.result.warning.empty()) << p.result.warning.description;
             EXPECT_EQ(
                 p.result.note,
-                "Waiting for the first valid value of /p2 (/api/pressures)"
+                "Waiting for the first valid value of /p2 (/api/pressures)."
             );
             ASSERT_EQ(p.frame.size(), 1);
             EXPECT_EQ(p.frame.at<double>(p.endpoint.channels[1].key, 0), 1.5);
@@ -1985,6 +1985,49 @@ TEST(HTTPReadTask, WritesValidValueOfSkippingField) {
     EXPECT_EQ(p.result.note, "");
     EXPECT_EQ(p.frame.at<double>(p.endpoint.channels[0].key, 0), 2.5);
     EXPECT_EQ(p.frame.at<double>(p.endpoint.channels[1].key, 0), 1.5);
+}
+
+/// @brief it should name the skipped fields of all endpoints in one sentence.
+TEST(HTTPReadTask, NamesSkippedFieldsOfAllEndpointsInOneSentence) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                route("/api/a", R"({"value": null})"),
+                route("/api/b", R"({"value": null})"),
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    ReadTaskConfig cfg;
+    cfg.device = x::uuid::create();
+    cfg.rate = x::telem::Rate(10000);
+    driver::icd::Resources resources;
+    synnax::channel::Key key = 2;
+    for (const std::string path: {"/api/a", "/api/b"}) {
+        auto ep = message_endpoint(
+            path,
+            synnax::icd::JSONPayload{
+                .fields = {field<synnax::icd::FloatJSONField>("/value")},
+            },
+            {{.key = key++, .name = path, .data_type = x::telem::FLOAT64_T}},
+            Sent{}
+        );
+        ep.endpoint.messages[0].bindings[0].invalid_skipped = true;
+        cfg.endpoints.push_back(ep.endpoint);
+        resources.icds.push_back(ep.ic);
+        resources.channels.emplace(ep.channels[0].key, ep.channels[0]);
+    }
+    auto endpoints = ASSERT_NIL_P(build_endpoints(resources, cfg.endpoints));
+    auto [source, processor] = make_source(
+        std::move(endpoints),
+        cfg,
+        server.base_url()
+    );
+    EXPECT_EQ(
+        read_from(*source).second.note,
+        "Waiting for the first valid value of /value (/api/a) and /value (/api/b)."
+    );
+    ASSERT_NIL(source->stop());
 }
 
 /// @brief it should start each run with no note of the run before.
@@ -2007,7 +2050,7 @@ TEST(HTTPReadTask, ForgetsSkippedFieldsOnRestart) {
     );
     EXPECT_EQ(
         read_from(*source).second.note,
-        "Waiting for the first valid value of /value (/api/data)"
+        "Waiting for the first valid value of /value (/api/data)."
     );
     ASSERT_NIL(source->stop());
     server.stop();

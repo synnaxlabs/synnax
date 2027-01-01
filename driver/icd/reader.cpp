@@ -605,7 +605,7 @@ std::string Reader::stall_warning(const x::telem::TimeSpan delay) const {
            "updates its clock";
 }
 
-std::string Reader::unseen() const {
+std::vector<std::string> Reader::unseen() const {
     std::vector<std::string> names;
     for (const auto &m: this->messages)
         for (const auto &s: m.skips) {
@@ -614,8 +614,19 @@ std::string Reader::unseen() const {
             if (this->messages.size() > 1) name += " of " + m.name;
             if (!std::ranges::contains(names, name)) names.push_back(std::move(name));
         }
+    return names;
+}
+
+std::string unseen_note(std::vector<std::string> names) {
     if (names.empty()) return "";
-    return "Waiting for the first valid value of " + x::strings::join(names, ", ");
+    if (names.size() > MAX_UNSEEN_NAMED) {
+        const auto more = names.size() - MAX_UNSEEN_NAMED;
+        names.resize(MAX_UNSEEN_NAMED);
+        names.push_back(std::to_string(more) + " more");
+    }
+    if (names.size() > 1) names.back().insert(0, "and ");
+    return "Waiting for the first valid value of " +
+           x::strings::join(names, names.size() > 2 ? ", " : " ") + ".";
 }
 
 void Reader::reset_unseen() {

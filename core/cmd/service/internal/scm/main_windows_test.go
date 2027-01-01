@@ -110,7 +110,7 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	service := scm.Service{Name: os.Args[1]}
-	if err = svc.Run(service.Name, scm.Handler{Session: session.Config{
+	if err = svc.Run(service.Name, scm.NewHandler(context.Background(), session.Config{
 		Path:     os.Args[2],
 		StateDir: os.Args[3],
 		Starting: service.RestartAfterError,
@@ -130,7 +130,7 @@ func TestMain(m *testing.M) {
 				folder.Close(),
 			)
 		},
-	}}); err != nil {
+	})); err != nil {
 		os.Exit(1)
 	}
 }

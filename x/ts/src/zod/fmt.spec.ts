@@ -24,9 +24,8 @@ const nest = (depth: number, wrap: (v: unknown) => unknown, leaf: unknown): unkn
 describe("parse error input rendering", () => {
   describe("primitives", () => {
     it("should pass strings, numbers, booleans, and null through unchanged", () => {
-      ["hello", "", 42, 3.14, 0, Infinity, true, false, null].forEach((v) =>
-        expect(renderedInput(v)).toBe(v),
-      );
+      for (const v of ["hello", "", 42, 3.14, 0, Infinity, true, false, null])
+        expect(renderedInput(v)).toBe(v);
       expect(renderedInput(NaN)).toBeNaN();
     });
 

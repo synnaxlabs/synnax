@@ -168,6 +168,7 @@ func (m *move) run(ctx context.Context, d device.Device) error {
 	if err = m.credentials(ctx, d, p.Connection, &next); err == nil {
 		err = m.svc.Servers.NewWriter(m.tx).
 			WithRenameIfTaken(true).
+			WithHandlesLater().
 			Create(ctx, &next)
 	}
 	if err != nil {

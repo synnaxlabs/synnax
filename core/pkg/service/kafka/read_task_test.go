@@ -2031,7 +2031,15 @@ var _ = Describe("Read task", func() {
 			Device: new(dev.Key),
 			Topics: oneTopic(topic, stampedRecords(ctx, data)),
 		})
+		joined := broker.Fault(kfake.Fault{
+			Keys:    []kmsg.Key{kmsg.SyncGroup},
+			Observe: true,
+			Count:   -1,
+		})
 		start(ctx, dt, t)
+		// The client reports a lost cluster only once its group session starts.
+		Eventually(joined.Hits).
+			WithTimeout(15 * time.Second).Should(BeNumerically(">", 0))
 		cutConnections(broker)
 		Eventually(func() string { return taskStatus(ctx, t).Message }).
 			WithTimeout(15 * time.Second).

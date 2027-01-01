@@ -457,7 +457,7 @@ describe("table batches", () => {
         const result = table.reduceAll(expected, [action]);
         expected = result.next;
         inverses.unshift(result.inverse);
-        result.targets.forEach((t) => targets.add(t));
+        for (const t of result.targets) targets.add(t);
       }
       const result = table.reduceAll(state, batch);
       expect(result.next).toEqual(expected);

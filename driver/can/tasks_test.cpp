@@ -566,7 +566,7 @@ TEST(Source, SkipsInvalidFieldOfShortMessage) {
     const auto res = read(*src, fr);
     ASSERT_NIL(res.error);
     ASSERT_TRUE(res.warning.empty()) << res.warning.description;
-    ASSERT_EQ(res.note, "Waiting for the first valid value of second");
+    ASSERT_EQ(res.note, "Waiting for the first valid value of second.");
     ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2}));
     ASSERT_EQ(fr.at<double>(2, 0), 4.0);
 
