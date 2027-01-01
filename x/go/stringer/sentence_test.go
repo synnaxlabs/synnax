@@ -41,3 +41,14 @@ var _ = DescribeTable("Sentence",
 	Entry("Should capitalize one word", "timeout.", "Timeout."),
 	Entry("Should keep empty text", "", ""),
 )
+
+var _ = DescribeTable("Sentences",
+	func(text, expected string) {
+		Expect(stringer.Sentences(text)).To(Equal(expected))
+	},
+	Entry("Should make a sentence of one line", "disk full", "Disk full."),
+	Entry("Should make a sentence of each line",
+		"disk full\nbroker is down.", "Disk full.\nBroker is down."),
+	Entry("Should keep an empty line", "disk full\n\nretry", "Disk full.\n\nRetry."),
+	Entry("Should keep empty text", "", ""),
+)

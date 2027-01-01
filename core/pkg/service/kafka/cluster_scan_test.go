@@ -785,7 +785,7 @@ var _ = Describe("Cluster scan", func() {
 			stat := command(ctx, start(ctx), "test_connection", args, nil)
 			Expect(stat.Message).To(Equal("Invalid cluster settings"))
 			Expect(stat.Description).To(Equal(
-				"brokers: must be non-empty. Edit the cluster settings.",
+				"Brokers: must be non-empty. Edit the cluster settings.",
 			))
 		})
 

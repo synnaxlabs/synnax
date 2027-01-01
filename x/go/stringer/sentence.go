@@ -30,6 +30,17 @@ func Sentence(s string) string {
 	return start + strings.TrimSuffix(s[n:], ".") + "."
 }
 
+// Sentences returns s, such as the message of joined errors, with each of its lines as
+// a
+// Sentence.
+func Sentences(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		lines[i] = Sentence(line)
+	}
+	return strings.Join(lines, "\n")
+}
+
 // startsWithName reports whether the first word of s is a name and not a plain word: it
 // holds a digit, a capital after its first letter, or a mark that joins parts of a
 // name.

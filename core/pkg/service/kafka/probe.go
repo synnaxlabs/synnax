@@ -161,12 +161,10 @@ func testCluster(ctx context.Context, conn probeConnection) error {
 // settingsFailure returns the failure for err, the reason that the cluster settings
 // cannot open a client.
 func settingsFailure(err error) error {
-	// The text can start with a field path, which keeps its case.
 	reason := errors.MessageWithout(err, validate.ErrValidation)
-	reason = strings.TrimSuffix(reason, ".")
 	return driver.Failure{
 		Message:     "Invalid cluster settings",
-		Description: reason + ". Edit the cluster settings.",
+		Description: stringer.Sentence(reason) + " Edit the cluster settings.",
 	}
 }
 

@@ -632,6 +632,17 @@ var _ = Describe("Runner", func() {
 			},
 		)
 
+		It("Should make a sentence of each joined error", func(ctx SpecContext) {
+			r := open(waitRun)
+			Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+			r.Report(ctx, "Failed to read data", errors.Join(
+				errors.New("broker is down"), errors.New("disk is full"),
+			))
+			Expect(
+				retrieve(ctx).Description,
+			).To(Equal("Broker is down.\nDisk is full."))
+		})
+
 		It("Should warn with the text and data of a Warning, and restore the data",
 			func(ctx SpecContext) {
 				r := open(waitRun)

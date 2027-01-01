@@ -1505,17 +1505,13 @@ var _ = Describe("Task", func() {
 		// files of out returned, one line for each, which names out.
 		named := func(out channel.Channel) types.GomegaMatcher {
 			line := SatisfyAll(
-				HavePrefix(fmt.Sprintf("channel %q: ", out.Name)),
-				HaveSuffix(fstestutil.ErrFault.Error()),
+				HavePrefix(fmt.Sprintf("Channel %q: ", out.Name)),
+				HaveSuffix(fstestutil.ErrFault.Error()+"."),
 			)
-			// Only the first of the joined errors starts the sentence.
-			return SatisfyAll(HavePrefix("Channel "), HaveSuffix("."), WithTransform(
-				func(d string) []string {
-					d = strings.TrimSuffix(strings.Replace(d, "C", "c", 1), ".")
-					return strings.Split(d, "\n")
-				},
-				HaveEach(line),
-			))
+			return WithTransform(
+				func(d string) []string { return strings.Split(d, "\n") },
+				SatisfyAll(Not(BeEmpty()), HaveEach(line)),
+			)
 		}
 		retrieve := func(ctx SpecContext, t task.Task) task.Status {
 			GinkgoHelper()

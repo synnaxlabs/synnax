@@ -863,9 +863,10 @@ func (t *impl) exit(run int, e program.Exit) {
 	t.setStatus(ctx, variant, false, message, description)
 }
 
-// describe returns err as a sentence for a status, with the channels of err named.
+// describe returns err as one sentence per line for a status, with the channels of err
+// named.
 func (t *impl) describe(ctx context.Context, err error) string {
-	return stringer.Sentence(
+	return stringer.Sentences(
 		task.ErrorText(t.factoryCfg.Channel.NameErrors(ctx, err, nil)),
 	)
 }

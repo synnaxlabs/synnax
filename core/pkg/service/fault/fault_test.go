@@ -328,7 +328,7 @@ var _ = Describe("Reporter", func() {
 			errors.Mark(errors.New("disk failed"), cesium.ErrRemoveFailed),
 			"storage_fault/remove",
 			"Failed to delete the data of deleted channels",
-			Equal("disk failed"),
+			Equal("Disk failed."),
 		),
 		Entry(
 			"a failed clean of files that hold no data",
