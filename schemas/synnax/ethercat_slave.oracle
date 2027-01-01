@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -481,6 +481,7 @@ Slave struct {
             2^53 - 1, so that TypeScript reads it exactly.
         """
         @filter
+        @go imex      omit
         @index lookup
         @patch
         @ts type      "number"
@@ -488,15 +489,18 @@ Slave struct {
     vendor_id          uint32              {
         @doc value "is the EtherCAT vendor ID of the slave."
         @filter
+        @go imex   omit
         @patch
     }
     product_code       uint32              {
         @doc value "is the product code of the slave."
         @filter
+        @go imex   omit
         @patch
     }
     revision           uint32              {
         @doc value "is the revision number of the slave."
+        @go imex   omit
         @patch
     }
     master             ethercat_master.Key {
@@ -507,10 +511,12 @@ Slave struct {
     }
     pdos               PDOs = {} {
         @doc value "are the PDO entries that the scan found on the slave."
+        @go imex   omit
         @patch
     }
     op_modes           OpMode[] = [] {
         @doc value "are the synchronization modes that the slave lists in its SII."
+        @go imex   omit
         @patch
     }
     switched_at        telem.TimeStamp?    {
@@ -518,10 +524,12 @@ Slave struct {
             is when the Driver last switched the slave to Synnax only. Absent when it
             never has.
         """
+        @go imex   omit
         @patch
     }
     settings           Settings?           {
         @doc value "are the settings that the catalog describes, read at the last scan."
+        @go imex   omit
         @patch
     }
     identifier         string = "" {
@@ -585,6 +593,7 @@ Slave struct {
     @create
     @doc value     "is an EtherCAT slave: one module on the bus of a master."
     @go entry      "ethercat_slave"
+    @go imex
     @go marshal
     @go migrate
     @resource type "ethercat_slave"

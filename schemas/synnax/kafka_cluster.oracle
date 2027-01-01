@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -183,6 +183,7 @@ Cluster struct {
     @create
     @doc value     "is a Kafka cluster that a rack connects to."
     @go entry      "kafka_cluster"
+    @go imex
     @go marshal
     @go migrate
     @resource type "kafka_cluster"

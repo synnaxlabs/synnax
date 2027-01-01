@@ -44,7 +44,9 @@ authenticode
 authorised
 autocapture
 autoclean
+autoenables
 automations
+autoresizing
 autosequence
 aveva
 awst
@@ -770,6 +772,7 @@ structpb
 styletest
 subpackages
 subtabs
+subview
 suiteconfig
 superproject
 surrogateescape
