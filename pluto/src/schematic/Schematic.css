@@ -105,9 +105,10 @@
         pointer-events: all !important;
         border: var(--pluto-border-width) solid transparent !important;
 
+        transition: --pluto-lens-fade 160ms ease-out;
+
         /* What sits in the node has a border width of its own. */
         --pluto-schematic-node-border: var(--pluto-border-width);
-        transition: --pluto-lens-fade 160ms ease-out;
 
         &:has(> .pluto-schematic__node--faded) {
             --pluto-lens-fade: 1;

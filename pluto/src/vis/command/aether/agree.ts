@@ -20,8 +20,8 @@ const TOLERANCE = 0.05;
 /** What tells how close two numbers must be to agree. */
 export interface AgreeOptions {
   /**
-   * The number that the device reported when the command went out. Absent when it is not
-   * known, such as after a reload.
+   * The number that the device reported when the command went out. Absent when nobody
+   * knows it, such as after a reload.
    */
   from?: number;
   /** How many decimals the number that the device reports shows with. */

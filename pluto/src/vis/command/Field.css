@@ -10,8 +10,9 @@
  */
 
 /* A field pairs an outlined input or select with filled Set and step buttons, and the
-   chosen color tints them all. Lyra buttons set their color inputs on themselves, so the
-   overrides target the buttons, not the field. A disabled field keeps Lyra's look. */
+   chosen color tints them all. Lyra buttons set their color inputs on themselves, so
+   the overrides target the buttons, not the field. A disabled field keeps Lyra's
+   look. */
 .pluto-command-field {
     &:not(.pluto--disabled) .pluto-command-field__control {
         background: var(--pluto-gray-l1);
@@ -152,16 +153,16 @@
         }
     }
 
-    /* A narrow symbol grows while a person types in it. A cell has no width of its own, and
-       never grows. */
+    /* A narrow symbol grows while a person types in it. A cell has no width of its own,
+       and never grows. */
     &.pluto-command-field--sized.pluto--dirty {
         .pluto-command-field__stack,
         .pluto-command-field__control:has(input) {
             min-width: min-content;
         }
 
-        /* A cut number can read as another number. A digit of one width is wider than the
-           zero that ch measures. */
+        /* A cut number can read as another number. A digit of one width is wider than
+           the zero that ch measures. */
         .pluto-command-field__control input {
             min-width: calc(
                 max(4, var(--pluto-command-field-digits, 0)) * 1.1ch + 1.5rem

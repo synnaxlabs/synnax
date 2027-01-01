@@ -9,8 +9,8 @@
  * included in the file licenses/APL.txt.
  */
 
-/* The bottom border of the field is the line between the two values. The text never sizes
-   the field, so a long value truncates. */
+/* The bottom border of the field is the line between the two values. The text never
+   sizes the field, so a long value truncates. */
 .pluto-symbol-readout-tray {
     contain: inline-size;
     display: flex;
@@ -37,8 +37,8 @@
     min-width: 0;
 }
 
-/* The canvas draws the value into an empty cell, so the cell keeps one line of height to
-   center the text in. */
+/* The canvas draws the value into an empty cell, so the cell keeps one line of height
+   to center the text in. */
 .pluto-symbol-readout-tray__value--drawn {
     flex: 1;
     min-height: 1lh;

@@ -24,8 +24,8 @@ interface Config {
 const path = deep.path<Config>();
 
 /**
- * Edits how much one press of a step button changes a setpoint. The setpoint has no step
- * buttons while the field is empty.
+ * Edits how much one press of a step button changes a setpoint. While the field is
+ * empty, the setpoint has no step buttons.
  */
 export const StepField = (): ReactElement => {
   const commandChannel = Form.useFieldValue(path.commandChannel);

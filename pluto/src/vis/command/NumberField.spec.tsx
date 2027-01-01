@@ -190,7 +190,7 @@ describe("Command.NumberField", () => {
         fireEvent.mouseLeave(f.set());
       };
       const finish = (): void =>
-        void act(() => {
+        act(() => {
           vi.advanceTimersByTime(500);
         });
       const onClickDelay = TimeSpan.milliseconds(500).nanoseconds;

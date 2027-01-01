@@ -108,7 +108,7 @@ const STEP_DIGIT = 7.5;
 const stepsWidth = (step?: number): number =>
   step == null ? 0 : 2 * (STEP_SIDES + STEP_DIGIT * step.toString().length);
 
-/** @returns the least width in px of a setpoint that shows every part of its control. */
+/** @returns the least width in px that shows every part of a setpoint. */
 export const setpointWidth = ({
   level,
   step,
@@ -120,7 +120,7 @@ const COLOR = CSS.variable("symbol-color");
 const PADDING = 6;
 const ICON_SIZE = 20;
 const STATE_PART = 0.4;
-// The space before the state, in theme base sizes, as the style sheet pads the name of one.
+// The space before the state, in theme base sizes, as in the style sheet of a name.
 const STATE_SIDE = 1.5;
 
 // The state takes a part of the width that the icon and the step buttons leave. The
