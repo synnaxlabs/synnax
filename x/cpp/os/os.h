@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -33,10 +33,10 @@ inline std::pair<std::string, bool> get_hostname() {
     return {hostname.data(), ok};
 }
 
-const std::string WINDOWS_NAME = "Windows";
-const std::string MACOS_NAME = "macOS";
-const std::string LINUX_NAME = "Linux";
-const std::string UNKNOWN_NAME = "unknown";
+inline const std::string WINDOWS_NAME = "Windows";
+inline const std::string MACOS_NAME = "macOS";
+inline const std::string LINUX_NAME = "Linux";
+inline const std::string UNKNOWN_NAME = "unknown";
 
 /// @brief returns the name of the operating system, if the operating system could
 /// not be determined, returns "unknown".

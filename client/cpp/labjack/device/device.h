@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -43,10 +43,10 @@ class DispatchRequest;
 namespace synnax::labjack::device {
 /// @brief the channel on which the Core publishes each LabJack device that a write
 /// sets.
-const std::string SET_CHANNEL = "sy_labjack_device_set";
+inline const std::string SET_CHANNEL = "sy_labjack_device_set";
 /// @brief the channel on which the Core publishes the key of each deleted LabJack
 /// device.
-const std::string DELETE_CHANNEL = "sy_labjack_device_delete";
+inline const std::string DELETE_CHANNEL = "sy_labjack_device_delete";
 
 /// @brief the transport that creates LabJack devices.
 using CreateClient = freighter::UnaryClient<

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -43,7 +43,7 @@ class RetrieveRequest;
 
 namespace synnax::rack {
 
-const std::string SET_CHANNEL = "sy_rack_set";
+inline const std::string SET_CHANNEL = "sy_rack_set";
 
 /// @brief the transport used to create a rack.
 using CreateClient = freighter::

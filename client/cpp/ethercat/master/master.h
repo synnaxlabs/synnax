@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -42,10 +42,10 @@ class DispatchRequest;
 namespace synnax::ethercat::master {
 /// @brief the channel on which the Core publishes each EtherCAT master that a write
 /// sets.
-const std::string SET_CHANNEL = "sy_ethercat_master_set";
+inline const std::string SET_CHANNEL = "sy_ethercat_master_set";
 /// @brief the channel on which the Core publishes the key of each deleted EtherCAT
 /// master.
-const std::string DELETE_CHANNEL = "sy_ethercat_master_delete";
+inline const std::string DELETE_CHANNEL = "sy_ethercat_master_delete";
 
 /// @brief the transport that creates EtherCAT masters.
 using CreateClient = freighter::UnaryClient<

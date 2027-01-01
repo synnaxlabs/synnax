@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -155,5 +155,5 @@ inline std::shared_ptr<::grpc::ServerCredentials> tls_credentials(
 }
 
 /// @brief an address that no server listens on.
-const std::string UNREACHABLE_TARGET = "localhost:1";
+inline const std::string UNREACHABLE_TARGET = "localhost:1";
 }

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -34,7 +34,7 @@ inline void pad(std::string &b, int v, int width) {
     b += digits;
 }
 
-const std::array<std::string_view, 7> WEEKDAYS = {
+inline constexpr std::array<std::string_view, 7> WEEKDAYS = {
     "Sunday",
     "Monday",
     "Tuesday",
@@ -44,7 +44,7 @@ const std::array<std::string_view, 7> WEEKDAYS = {
     "Saturday",
 };
 
-const std::array<std::string_view, 12> MONTHS = {
+inline constexpr std::array<std::string_view, 12> MONTHS = {
     "January",
     "February",
     "March",

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,14 +38,14 @@
 
 namespace freighter::grpc {
 namespace priv {
-const std::string PROTOCOL = "grpc";
-const std::string ERROR_KEY = "error";
+inline const std::string PROTOCOL = "grpc";
+inline const std::string ERROR_KEY = "error";
 /// @brief the gRPC environment variable naming a PEM file of trust anchors.
-const std::string ROOTS_FILE_ENV = "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH";
+inline const std::string ROOTS_FILE_ENV = "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH";
 /// @brief the key exchange groups that TLS credentials offer, most preferred first.
 /// OpenSSL sends a key share for the first group only, so a Core that accepts only
 /// MLKEM1024 asks for it in one more round trip.
-const std::vector<grpc_tls_key_exchange_group> KEY_EXCHANGE_GROUPS = {
+inline const std::vector<grpc_tls_key_exchange_group> KEY_EXCHANGE_GROUPS = {
     GRPC_TLS_GROUP_X25519_MLKEM768,
     GRPC_TLS_GROUP_MLKEM1024,
     GRPC_TLS_GROUP_X25519,
@@ -176,12 +176,14 @@ ssl_credentials(const std::string &ca_cert) {
 }
 
 /// @brief the default Pool::unary_timeout.
-const std::chrono::milliseconds UNARY_TIMEOUT = std::chrono::seconds(60);
+inline constexpr std::chrono::milliseconds UNARY_TIMEOUT = std::chrono::seconds(60);
 
 /// @brief the longest wait of a channel between two tries to connect, give or take 20%.
 /// A call in that wait fails at once, so it must be shorter than the time between the
 /// tries of a caller. The gRPC default grows to two minutes over a long outage.
-const std::chrono::milliseconds MAX_RECONNECT_BACKOFF = std::chrono::seconds(1);
+inline constexpr std::chrono::milliseconds MAX_RECONNECT_BACKOFF = std::chrono::seconds(
+    1
+);
 
 /// @brief the longest message in bytes that a client reads. A longer one fails its call
 /// with RESOURCE_EXHAUSTED. It is about twice the largest frame that the Core sends for

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,11 +26,11 @@
 /// invent one. Every field of this type's configuration is defaulted, so an empty
 /// configuration is accepted; a test that needs the configuration hash to change can
 /// vary "rate".
-const std::string SYNTHETIC_TASK_TYPE = "opc_scan";
+inline const std::string SYNTHETIC_TASK_TYPE = "opc_scan";
 
 /// @brief a second synthetic task type, for the few tests that need two the cluster
 /// tells apart at the same time. Its configuration has the same shape.
-const std::string ALT_SYNTHETIC_TASK_TYPE = "labjack_scan";
+inline const std::string ALT_SYNTHETIC_TASK_TYPE = "labjack_scan";
 
 /// @brief returns the config of the Core that tests connect to: SYNNAX_TEST_HOST and
 /// SYNNAX_TEST_PORT when set, else localhost:9090, in insecure mode, as the root user

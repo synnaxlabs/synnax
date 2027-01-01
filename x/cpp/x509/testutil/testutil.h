@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,7 +38,7 @@ create_invalid_utf8_named(const std::string &cert, const std::string &key);
 
 /// @brief a self-signed P-256 certificate for "CN=Test Client,O=Synnax", valid from
 /// 2026-01-01 to 2125-12-31, with a URI and a DNS name in its alternative name.
-const std::string CERTIFICATE = R"(-----BEGIN CERTIFICATE-----
+inline const std::string CERTIFICATE = R"(-----BEGIN CERTIFICATE-----
 MIIBhzCCAS2gAwIBAgIUCo7esOasXFQfGXnv+UE0prCzDx0wCgYIKoZIzj0EAwIw
 JzEPMA0GA1UECgwGU3lubmF4MRQwEgYDVQQDDAtUZXN0IENsaWVudDAgFw0yNjAx
 MDEwMDAwMDBaGA8yMTI1MTIzMTIzNTk1OVowJzEPMA0GA1UECgwGU3lubmF4MRQw
@@ -52,7 +52,7 @@ nNLdp+AYW7gMXR8=
 )";
 
 /// @brief the private key of CERTIFICATE.
-const std::string KEY = R"(-----BEGIN PRIVATE KEY-----
+inline const std::string KEY = R"(-----BEGIN PRIVATE KEY-----
 MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgXsLANwJSgnKYh56a
 45Wp6vcgMMl4Pkvp3saAT1dd8sGhRANCAARMPAReAwqgqN3zht78hK+Ygm9v2XSb
 eI4rgWFp9W8CJfYnO7JRCvKOSVSpX1r+cicMl1D1VwxgRbldmfr5YLy/
@@ -61,7 +61,7 @@ eI4rgWFp9W8CJfYnO7JRCvKOSVSpX1r+cicMl1D1VwxgRbldmfr5YLy/
 
 /// @brief a certificate with the same names and validity as CERTIFICATE, and another
 /// key.
-const std::string OTHER_CERTIFICATE = R"(-----BEGIN CERTIFICATE-----
+inline const std::string OTHER_CERTIFICATE = R"(-----BEGIN CERTIFICATE-----
 MIIBhzCCAS2gAwIBAgIUTGjJZ0xaaYJBQFgv6TBHTiS+DFcwCgYIKoZIzj0EAwIw
 JzEPMA0GA1UECgwGU3lubmF4MRQwEgYDVQQDDAtUZXN0IENsaWVudDAgFw0yNjAx
 MDEwMDAwMDBaGA8yMTI1MTIzMTIzNTk1OVowJzEPMA0GA1UECgwGU3lubmF4MRQw

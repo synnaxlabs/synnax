@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -47,15 +47,15 @@ class TareRequest;
 
 namespace synnax::task {
 
-const std::string SET_CHANNEL = "sy_task_set";
-const std::string DELETE_CHANNEL = "sy_task_delete";
-const std::string CMD_CHANNEL = "sy_task_cmd";
+inline const std::string SET_CHANNEL = "sy_task_set";
+inline const std::string DELETE_CHANNEL = "sy_task_delete";
+inline const std::string CMD_CHANNEL = "sy_task_cmd";
 
 /// @brief The command type that deploys a task's stored config and runs it.
-const std::string START_CMD_TYPE = "start";
+inline const std::string START_CMD_TYPE = "start";
 
 /// @brief The command type that stops a task. A stop cancels a start that runs.
-const std::string STOP_CMD_TYPE = "stop";
+inline const std::string STOP_CMD_TYPE = "stop";
 
 /// @brief Type alias for the transport used to create a task.
 using CreateClient = freighter::

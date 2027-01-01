@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -43,9 +43,9 @@ class DispatchRequest;
 
 namespace synnax::ni::device {
 /// @brief the channel on which the Core publishes each NI device that a write sets.
-const std::string SET_CHANNEL = "sy_ni_device_set";
+inline const std::string SET_CHANNEL = "sy_ni_device_set";
 /// @brief the channel on which the Core publishes the key of each deleted NI device.
-const std::string DELETE_CHANNEL = "sy_ni_device_delete";
+inline const std::string DELETE_CHANNEL = "sy_ni_device_delete";
 
 /// @brief the transport that creates NI devices.
 using CreateClient = freighter::
