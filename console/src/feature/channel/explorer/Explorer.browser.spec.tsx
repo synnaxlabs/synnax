@@ -910,6 +910,21 @@ describe("channel explorer", () => {
       expect(listed()).toEqual([large.name, small.name]);
     });
 
+    it("should fill each bar against the largest channel, also when a search hides it", async () => {
+      const [small, large] = await createSized([100, 400]);
+      await renderExplorer(await createSizedView("none", [small, large]));
+      const findFill = async (ch: channel.Channel, size: string): Promise<string> => {
+        const { previousElementSibling: bar } = await findSize(ch, size);
+        assertDefined(bar, "no bar");
+        return getComputedStyle(bar).backgroundImage;
+      };
+      expect(await findFill(large, "3.2 KB")).toContain("100%");
+      expect(await findFill(small, "800 B")).toContain("25%");
+      search(small.name);
+      await waitFor(() => expect(listed()).toEqual([small.name]));
+      expect(await findFill(small, "800 B")).toContain("25%");
+    });
+
     it("should give up the bar before the size in a narrow pane", async () => {
       const [ch] = await createSized([100]);
       await renderExplorer(await createSizedView("none", [ch]), { width: 400 });

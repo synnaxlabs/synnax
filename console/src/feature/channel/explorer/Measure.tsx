@@ -41,15 +41,16 @@ export interface MeasureProps extends Pick<SizeProps, "size"> {
   most: number;
 }
 
+/** Sets the share of its width that a bar fills. */
+const filled = (share: number): CSSProperties =>
+  ({ "--console-channel-measure": `${share * 100}%` }) as CSSProperties;
+
 /** The size of the saved data of a channel, with a bar against the largest one. */
-export const Measure = ({ size, most }: MeasureProps): ReactElement => {
-  const style = {
-    "--console-channel-measure": `${((size ?? 0) / most) * 100}%`,
-  } as CSSProperties;
-  return (
-    <span className={CSS.B(B)}>
-      {size != null && size > 0 && <span className={CSS.BE(B, "bar")} style={style} />}
-      <Size size={size} />
-    </span>
-  );
-};
+export const Measure = ({ size, most }: MeasureProps): ReactElement => (
+  <span className={CSS.B(B)}>
+    {size != null && size > 0 && (
+      <span className={CSS.BE(B, "bar")} style={filled(size / most)} />
+    )}
+    <Size size={size} />
+  </span>
+);
