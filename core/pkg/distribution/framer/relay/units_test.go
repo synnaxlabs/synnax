@@ -201,6 +201,7 @@ var _ = Describe("Units", func() {
 				Keys:  channel.Keys{pt1},
 				Units: units.Selection{Keys: map[channel.Key]uint16{pt1: 9}},
 			}
+			Eventually(sCtx.Stopped()).Should(BeClosed())
 			Expect(sCtx.Wait()).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(`channel "pt_1" has no unit 9`)),

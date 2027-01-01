@@ -352,6 +352,18 @@ var _ = Describe("Units", func() {
 				To(HaveExactElements(about(20), about(2*barInPSI)))
 		})
 
+		It("Should give a calculation in the unit that the reader names", func(
+			ctx SpecContext,
+		) {
+			out := calculate(ctx, fmt.Sprintf("return %s * 2", ch.Name))
+			applyTo(ctx, out, channel.NewSetUnitAction(
+				channel.SetUnitPayload{Unit: "psi"},
+			))
+			Expect(values(MustSucceed(read(ctx, out, framer.UnitSelection{
+				Texts: map[channel.Key]string{out: "bar"},
+			})))).To(HaveExactElements(about(20/barInPSI), about(2)))
+		})
+
 		It("Should fail a calculation of samples that do not convert", func(
 			ctx SpecContext,
 		) {
