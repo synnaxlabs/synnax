@@ -124,7 +124,6 @@ var _ = Describe("ImEx", func() {
 				Type: resource.TypeEnumeration,
 			}},
 			Carried: []string{"enumeration_version", "enumerations"},
-			Updates: true,
 		}))
 	})
 

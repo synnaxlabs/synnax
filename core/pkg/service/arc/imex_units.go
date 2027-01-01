@@ -1,4 +1,4 @@
-// Copyright 2027 Synnax Labs, Inc.
+// Copyright 2026 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -32,16 +32,34 @@ func (s *Service) exportUnits(
 	)
 }
 
-// unitsOfFile returns the units of a, the new Arc of a file that names file. A channel
-// that only a names and that gets no unit from the file had none there, or the file is
-// from before files named units, so the numbers are in the first unit of the channel.
+// unitsOfFile returns the units of a, the Arc of a file that names file. prev is the
+// stored Arc that the file changes, or nil for a new one. A channel that only a names
+// and that gets no unit from the file had none there, or the file is from before files
+// named units, so the numbers are in the first unit of the channel.
 func (s *Service) unitsOfFile(
 	ctx context.Context,
 	tx gorp.Tx,
 	a Arc,
 	file []channelversions.FileUnit,
+	prev *Arc,
 ) ([]channel.UnitUse, error) {
-	uses, settled, err := s.cfg.Channel.NewWriter(tx).UsesOfFile(ctx, file, nil, nil)
+	var (
+		stored []channel.UnitUse
+		held   []channel.Key
+	)
+	if prev != nil {
+		b := prev.Base()
+		// The Core lists the channels of an Arc at its first compile, which can be
+		// later.
+		named, err := s.sourceChannels(ctx, tx, *prev)
+		if err != nil {
+			return nil, err
+		}
+		stored = b.Units
+		held = append(heldChannels{params: s.params}.all(b), named...)
+	}
+	uses, settled, err := s.cfg.Channel.NewWriter(tx).
+		UsesOfFile(ctx, file, stored, held)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +89,7 @@ func (s *Service) sourceChannels(
 	if err != nil {
 		return nil, err
 	}
-	// scope collects the names that the compile looks up, also when it fails.
-	s.compileArc(ctx, scope.root, a)
+	// scope collects the names that the analysis looks up, also when it fails.
+	analyzeSource(ctx, scope.root, a)
 	return slices.Collect(maps.Keys(scope.named)), ctx.Err()
 }

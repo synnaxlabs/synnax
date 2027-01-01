@@ -265,7 +265,9 @@ func (c core) apply(
 	typ resource.Type,
 ) {
 	GinkgoHelper()
-	d := newFolders(c, files, owner, typ)
+	d := newFolders(
+		c, files, owner, lo.Ternary(group.InProject(typ), resource.TypeProject, typ),
+	)
 	for _, f := range files {
 		if len(f.Records) == 0 {
 			continue

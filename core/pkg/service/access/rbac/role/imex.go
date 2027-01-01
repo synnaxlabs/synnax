@@ -34,7 +34,6 @@ func (*Service) Format(string) imex.Format {
 	return imex.Format{
 		Type:    resource.TypeRole,
 		Version: versions.Latest,
-		Updates: true,
 	}
 }
 

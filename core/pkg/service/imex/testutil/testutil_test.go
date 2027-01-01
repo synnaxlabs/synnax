@@ -117,7 +117,7 @@ func (records) Match(map[string]any) bool { return false }
 func (records) RequiresLinks() bool { return false }
 
 func (records) Format(string) imex.Format {
-	return imex.Format{Type: "test", Version: 1, Updates: true}
+	return imex.Format{Type: "test", Version: 1}
 }
 
 var _ = Describe("ItImports", func() {

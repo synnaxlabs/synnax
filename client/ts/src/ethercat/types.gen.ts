@@ -228,6 +228,8 @@ export const WRITE_CHANNEL_SCHEMAS: {
   unresolved: unresolvedWriteChannelZ,
 };
 const slaveStartupParametersZSchema = z.object({
+  /** key uniquely identifies the entry within the task. */
+  key: z.string().default(id.create),
   /** device is the key of the slave the parameters are written to, if any. */
   device: zod.nullToUndefined(etherCATSlave.keyZ),
   /** parameters are the parameters written to the slave, in order. */

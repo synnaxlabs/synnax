@@ -54,10 +54,10 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 
 // Create creates the given line plot, assigning a new key when lp.Key is zero. Each
 // line and rule with no color gets a series color, and a repeated range reference is
-// dropped. The x1 kind must match the data type of the x1 channel. The line plot must
-// belong to a project. A line plot in a group belongs to the project that holds the
-// group. Create returns an error wrapping validate.ErrValidation when a line plot with
-// lp.Key exists, or another one has its name in its group or project.
+// dropped. The x1 kind must match the data type of the x1 channel. A line plot with no
+// project is global, and one in a group belongs to the project that holds the group.
+// Create returns an error wrapping validate.ErrValidation when a line plot with lp.Key
+// exists, or another one has its name in its group or project.
 func (w Writer) Create(ctx context.Context, lp *LinePlot) error {
 	if lp.Key == uuid.Nil() {
 		lp.Key = uuid.New()
@@ -114,9 +114,6 @@ func (w Writer) write(
 		return err
 	}
 	if err = w.checkKind(ctx, *lp); err != nil {
-		return err
-	}
-	if err := project.CheckMember(lp.Project); err != nil {
 		return err
 	}
 	if err := store(ctx, w.tx); err != nil {
@@ -216,7 +213,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 					return nil, err
 				}
 			}
-			return &next, project.CheckMember(next.Project)
+			return &next, nil
 		}).Exec(ctx, w.tx); err != nil {
 		return nil, group.SiblingError(err)
 	}

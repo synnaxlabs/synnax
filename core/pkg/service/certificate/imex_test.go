@@ -114,7 +114,6 @@ var _ = Describe("ImEx", func() {
 				HaveField("Path", "private_key"),
 				HaveField("Type", resource.TypeSecret),
 			))),
-			HaveField("Updates", true),
 		))
 	})
 

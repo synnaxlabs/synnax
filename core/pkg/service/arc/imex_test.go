@@ -55,11 +55,17 @@ var _ = Describe("ImEx", func() {
 		Expect(svc.RequiresLinks()).To(BeFalse())
 	})
 
-	It("Should report that no file can update an Arc", func() {
+	It("Should report that a tree keeps the text in a file of its own", func() {
 		Expect(svc.Format("arc")).To(Equal(imex.Format{
 			Type:    resource.TypeArc,
 			Version: versions.Latest,
 			Links:   versions.Links,
+			Text: imex.TextFile{
+				Extension: ".arc",
+				Path:      "source.text.raw",
+				Union:     "source.mode",
+				Variant:   "text",
+			},
 		}))
 	})
 

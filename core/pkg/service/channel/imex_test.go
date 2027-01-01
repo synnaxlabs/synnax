@@ -137,7 +137,6 @@ var _ = Describe("ImEx", func() {
 				Type:   resource.TypeCalculation,
 				Shared: []string{"data_type"},
 			}),
-			HaveField("Updates", true),
 		))
 	})
 

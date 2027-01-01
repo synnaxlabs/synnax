@@ -72,6 +72,20 @@ func (v *Version) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
+// NewErrTooOld reports that a tree cannot hold a file of typ at version given. The
+// oldest version that it can hold is oldest. The error is path-scoped to the "version"
+// field.
+func NewErrTooOld(typ string, given, oldest Version) error {
+	return validate.PathedError(
+		errors.Wrapf(
+			validate.ErrValidation,
+			"%s version %d is too old for a tree (oldest: %d)",
+			typ, given, oldest,
+		),
+		"version",
+	)
+}
+
 // NewErrUnsupportedVersion reports that given exceeds the highest version this Core
 // supports for typ. The error is path-scoped to the "version" field.
 func NewErrUnsupportedVersion(typ string, given, supported Version) error {
@@ -185,6 +199,11 @@ func (e *Envelope) Freeze(opts ...json.Options) (Envelope, error) {
 	c := *e
 	c.encoded = encoded
 	return c, nil
+}
+
+// Add appends the top-level field name with value to the body that Encode built.
+func (e *Envelope) Add(name string, value any) {
+	e.members = append(e.members, member{name: name, value: value})
 }
 
 // WithDecodeOptions returns e with opts added to each decode of its body. An import
@@ -480,6 +499,9 @@ func copyToken(enc *jsontext.Encoder, dec *jsontext.Decoder) error {
 // map.
 const anyStep = "*"
 
+// anySteps is the step of a path that matches any number of steps, or none.
+const anySteps = "**"
+
 // below returns the rest of each path that starts with step. omitted reports whether a
 // path ends there.
 func below(paths []string, step string) (rest []string, omitted bool) {
@@ -575,6 +597,9 @@ type ImportOptions struct {
 	// Group is the group a groupable resource sits in, or nil for none. An importer
 	// ignores any group the envelope carries.
 	Group *group.Key
+	// Folder is the Arc folder that holds a new Arc of a file of a tree, or zero
+	// for the root folder. The importers of other types ignore it.
+	Folder resource.ID
 	// Tree reports that the envelope is a file of a tree. Each of its links holds the
 	// key of a stored record, and a record of a type that both a project and the Core
 	// can hold is in the project Parent, or global when Parent is zero. Without it, a

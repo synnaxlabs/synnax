@@ -14,10 +14,12 @@ import (
 	"context"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	projectversions "github.com/synnaxlabs/synnax/pkg/service/project/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -25,22 +27,33 @@ import (
 
 // typeFolders are the folders of a tree that hold the files of each type.
 var typeFolders = map[resource.Type]string{
+	resource.TypeArc:             "arc",
 	resource.TypeCertificate:     "certificates",
 	resource.TypeChannel:         "channels",
 	resource.TypeColor:           "colors",
 	resource.TypeEnumeration:     "enumerations",
 	resource.TypeICD:             "icds",
 	resource.TypeLabel:           "labels",
+	resource.TypeLineplot:        "lineplots",
+	resource.TypeLog:             "logs",
+	resource.TypePanel:           "panels",
 	resource.TypePolicy:          "policies",
 	resource.TypeRole:            "roles",
+	resource.TypeSchematic:       "schematics",
 	resource.TypeSchematicSymbol: "symbols",
 	resource.TypeSecret:          "secrets",
+	resource.TypeTable:           "tables",
+	resource.TypeTask:            "tasks",
+	resource.TypeVideo:           "videos",
 }
 
 const (
 	// projectsFolder is the folder of a tree that holds a folder for each project.
 	projectsFolder = "projects"
-	fileExtension  = ".json"
+	// projectFilename is the name of the file in the folder of a project that holds
+	// the project.
+	projectFilename = "project.json"
+	fileExtension   = ".json"
 )
 
 // TreeFile is one file of a tree.
@@ -48,8 +61,11 @@ type TreeFile struct {
 	// Path is the path of the file from the root of the tree, with slashes, such as
 	// "colors/status/colors.json".
 	Path string
-	// Envelope is the content of the file.
+	// Envelope is the content of the file, unless Text holds it.
 	Envelope imex.Envelope
+	// Text is the content of a file that is not JSON, such as the source of an Arc
+	// program, or nil. The JSON file with the same name holds the rest of the record.
+	Text *string
 	// Records are the records that the file holds, in its order. The file of the name
 	// of a folder holds none.
 	Records []resource.ID
@@ -123,12 +139,86 @@ func (t *Tree) Files(types ...resource.Type) ([]TreeFile, error) {
 		if err != nil {
 			return nil, err
 		}
+		if written, err = t.withTexts(written); err != nil {
+			return nil, err
+		}
 		files = append(files, written...)
 	}
 	slices.SortFunc(files, func(a, b TreeFile) int {
 		return cmp.Compare(a.Path, b.Path)
 	})
 	return files, nil
+}
+
+// withTexts returns files with each text that belongs in a file of its own
+// (imex.Format.Text) in one. No two files of one type share a name, so no two of the
+// new files do.
+func (t *Tree) withTexts(files []TreeFile) ([]TreeFile, error) {
+	out := make([]TreeFile, 0, len(files))
+	for _, f := range files {
+		if len(f.Records) == 0 {
+			out = append(out, f)
+			continue
+		}
+		format, err := t.export.imex.Format(f.Envelope)
+		if err != nil {
+			return nil, err
+		}
+		if format.Text == (imex.TextFile{}) {
+			out = append(out, f)
+			continue
+		}
+		rest, text, ok, err := f.Envelope.TakeText(format.Text)
+		if err != nil {
+			return nil, err
+		}
+		f.Envelope = rest
+		out = append(out, f)
+		if ok {
+			out = append(out, TreeFile{
+				Path: strings.TrimSuffix(f.Path, fileExtension) +
+					format.Text.Extension,
+				Text:    &text,
+				Records: f.Records,
+			})
+		}
+	}
+	return out, nil
+}
+
+// Header returns the file that a person reads first: the file of the project, or for
+// the global records the file with the format of the tree. It holds no record that an
+// import writes by itself. It returns query.ErrNotFound when the project does not
+// exist.
+func (t *Tree) Header() (TreeFile, error) {
+	if t.recs.project.IsZero() {
+		env, err := imex.TreeFormat()
+		return TreeFile{Path: imex.FormatFilename, Envelope: env}, err
+	}
+	root, err := t.root()
+	if err != nil {
+		return TreeFile{}, err
+	}
+	p, _, err := t.recs.get(t.recs.project)
+	if err != nil {
+		return TreeFile{}, err
+	}
+	env := imex.Envelope{
+		Version: projectversions.Latest,
+		Type:    string(resource.TypeProject),
+		Name:    p.Name,
+	}
+	if err = env.Encode(struct{}{}); err != nil {
+		return TreeFile{}, err
+	}
+	if env, err = env.Freeze(); err != nil {
+		return TreeFile{}, err
+	}
+	return TreeFile{
+		Path:     path.Join(root, projectFilename),
+		Envelope: env,
+		Records:  []resource.ID{p.ID},
+	}, nil
 }
 
 // root returns the path of the folder that holds the files of the project, or "" for

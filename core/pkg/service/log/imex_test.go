@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // envelope unmarshals the wire-format envelope in raw.
@@ -324,6 +325,21 @@ var _ = Describe("ImEx", func() {
 				ContainSubstring(
 					"project: project " + missing.String() + " does not exist",
 				),
+			))
+		})
+
+		It("Should reject a file of no tree with no project", func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := imexSvc.Import(
+					ctx,
+					tx,
+					LoadEnvelope(v2Fixture),
+					imex.ImportOptions{},
+				)
+				return err
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("parent: must be a project")),
 			))
 		})
 

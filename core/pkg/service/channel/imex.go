@@ -46,7 +46,6 @@ func (*Service) Format(string) imex.Format {
 			Type:   resource.TypeCalculation,
 			Shared: []string{"data_type"},
 		},
-		Updates: true,
 	}
 }
 

@@ -875,24 +875,6 @@ var _ = Describe("Tree files", func() {
 		)))
 	})
 
-	It("Should refuse to update an Arc", func(ctx SpecContext) {
-		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
-			Name: UniqueChannelName(),
-			Source: arc.Source{Variant: arc.TextSource{
-				Text: text.Text{Raw: "x := 1"},
-			}},
-		}}}
-		write(ctx, func(tx gorp.Tx) error {
-			return l.Arc.NewWriter(tx).Create(ctx, &a)
-		})
-		f := fileIn(nil, treeText(ctx, arc.ResourceID(a.Base().Key), nil))
-		f.Options.Parent = resource.ID{}
-		Expect(plan(ctx, f)).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("no file can update a record of type arc")),
-		))
-	})
-
 	It("Should not match an Arc in a folder with a file in no folder", func(
 		ctx SpecContext,
 	) {
@@ -920,7 +902,11 @@ var _ = Describe("Tree files", func() {
 				arc.SetFolderPayload{Folder: valves.Key},
 			))
 		})
-		f := fileIn(nil, treeText(ctx, arc.ResourceID(a.Base().Key), nil))
+		f := fileIn(nil, strings.Replace(
+			treeText(ctx, arc.ResourceID(a.Base().Key), nil),
+			`{"raw":"x := 1"}`, "{}", 1,
+		))
+		f.Beside = new("x := 1")
 		f.Options.Parent = resource.ID{}
 		Expect(MustSucceed(plan(ctx, f)).Records).To(BeEmpty())
 	})

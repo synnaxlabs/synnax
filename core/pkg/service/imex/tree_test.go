@@ -39,6 +39,26 @@ var _ = Describe("Tree", func() {
 		return env
 	}
 
+	Describe("TreeFormat", func() {
+		It("Should write a format that the Core reads", func() {
+			file := text(MustSucceed(imex.TreeFormat()))
+			Expect(file).To(Equal(`{"format":1}`))
+			Expect(imex.CheckTreeFormat(file)).To(Succeed())
+		})
+	})
+
+	DescribeTable("CheckTreeFormat", func(file, message string) {
+		Expect(imex.CheckTreeFormat(file)).To(SatisfyAll(
+			MatchError(validate.ErrValidation), MatchError(ContainSubstring(message)),
+		))
+	},
+		Entry("a newer format", `{"format":2}`, "format: format 2 is newer"),
+		Entry("no format", `{}`, "format: must be a number from 1 to 1"),
+		Entry("a format below 1", `{"format":0}`, "format: must be a number"),
+		Entry("a format that is no number", `{"format":"1"}`, "invalid file"),
+		Entry("text that is not JSON", `{"format"`, "invalid file"),
+	)
+
 	Describe("Folder", func() {
 		It("Should hold the true name of the folder and nothing else", func() {
 			env := MustSucceed(imex.Folder("Tank A/B"))

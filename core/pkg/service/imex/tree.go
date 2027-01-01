@@ -24,6 +24,48 @@ import (
 // tree, when the name of its directory differs from it.
 const FolderFilename = "folder.json"
 
+const (
+	// FormatFilename is the name of the file at the root of a tree that holds the
+	// format of its files.
+	FormatFilename = "synnax.json"
+	// treeFormat is the newest format of a tree, which an export writes.
+	treeFormat = 1
+)
+
+// treeHeader is the content of the file at the root of a tree.
+type treeHeader struct {
+	// Format is the format of the files. Zero means that the file holds none.
+	Format int `json:"format"`
+}
+
+// TreeFormat returns the file at the root of a tree.
+func TreeFormat() (Envelope, error) {
+	encoded, err := json.Marshal(treeHeader{Format: treeFormat})
+	return Envelope{encoded: encoded}, err
+}
+
+// CheckTreeFormat returns a path-scoped validation error unless text, the file at the
+// root of a tree, holds a format that this Core reads.
+func CheckTreeFormat(text string) error {
+	var h treeHeader
+	if err := json.Unmarshal([]byte(text), &h, decodeOptions); err != nil {
+		return errors.Wrapf(validate.ErrValidation, "invalid file: %v", err)
+	}
+	if h.Format < 1 {
+		return newFieldError("format", "must be a number from 1 to %d", treeFormat)
+	}
+	if h.Format > treeFormat {
+		return newFieldError(
+			"format",
+			"format %d is newer than this Core, which reads up to format %d; "+
+				"update the Core",
+			h.Format,
+			treeFormat,
+		)
+	}
+	return nil
+}
+
 // Folder returns the file that holds name, the true name of a folder of a tree.
 func Folder(name string) (Envelope, error) {
 	encoded, err := json.Marshal(struct {

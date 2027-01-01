@@ -19,6 +19,8 @@ func (s *Service) Resources() *resource.TableProvider[Key, *Panel] {
 		ID:     ResourceID,
 		Key:    resource.ParseUUIDKey,
 		Name:   func(p *Panel) string { return p.Name },
+		// A draft belongs to one user, and users are not part of an export.
+		Internal: func(p *Panel) bool { return p.Owner != nil },
 	})
 }
 

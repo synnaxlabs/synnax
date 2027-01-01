@@ -62,13 +62,7 @@ func DecodeImExEnvelope(
 	if env.Version < v5.Version {
 		a = v5.HoldStructs(a)
 	}
-	// A file written before the paren rule can hold a space before a paren.
-	a = v5.TouchArc(a)
-	// A file written before a variable declared a body has a named top-level body.
-	a = v5.BodyVariableArc(a)
-	// A file written before the rule can declare a variable below another line.
-	a = v5.HoistArc(a)
-	b := a.Base()
+	b := RewriteText(a).Base()
 	// Importing always materializes a new resource, so any key on the wire is dropped
 	// and the importer mints a fresh one.
 	b.Key = uuid.Nil()
@@ -78,6 +72,17 @@ func DecodeImExEnvelope(
 	b.Name = env.Name
 	a.SetBase(b)
 	return a, nil
+}
+
+// RewriteText returns a with its text and its function bodies in the form of the
+// current language, as DecodeImExEnvelope returns them.
+func RewriteText(a Arc) Arc {
+	// Before the paren rule, a space could stand before a paren.
+	a = v5.TouchArc(a)
+	// Before a variable declared a body, a top-level body had a name.
+	a = v5.BodyVariableArc(a)
+	// Before the rule, a variable could stand below another line.
+	return v5.HoistArc(a)
 }
 
 // DecodeUnits returns the units that the file env names. A file from an older version

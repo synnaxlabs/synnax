@@ -55,6 +55,16 @@ var drawn = []imex.Link{{
 	Variants: []string{"custom"},
 }}
 
+// tabs are the links of a record whose panes hold tabs or two more panes. A tab is
+// nothing without the record that it shows.
+var tabs = []imex.Link{{
+	Path:     "root.**.tabs.*.record",
+	ID:       true,
+	Item:     true,
+	Union:    "root.**.tabs.*.shows",
+	Variants: []string{"record"},
+}}
+
 var _ = Describe("Links", func() {
 	encoded := func(v linked, omit ...string) imex.Envelope {
 		GinkgoHelper()
@@ -435,6 +445,37 @@ var _ = Describe("Links", func() {
 				}))
 		})
 
+		It("Should match a line with no key by its axis and its channel", func() {
+			line := func(key, axis, color string) map[string]any {
+				return map[string]any{
+					"key": key, "y_axis": axis, "y_channel": "pt_01", "color": color,
+				}
+			}
+			held := imex.Envelope{Version: testVersion, Type: "drawn", Name: "Feed"}
+			Expect(held.Encode(
+				map[string]any{"lines": []any{
+					line("l1", "y1", "red"), line("l2", "y2", "blue"),
+				}},
+				"lines.*.key",
+			)).To(Succeed())
+			file := read(`{"version":1,"type":"drawn","name":"Feed","lines":[
+				{"y_axis":"y2","y_channel":"pt_01"},
+				{"y_axis":"y1","y_channel":"pt_02"},
+				{"y_axis":"y1","y_channel":"pt_01"}
+			]}`)
+			got := MustSucceed(file.Keep(
+				held,
+				[]imex.Link{{Path: "lines.*.color", Type: resource.TypeColor}},
+				func(imex.Link, string) (bool, error) { return true, nil },
+			))
+			Expect(MustSucceed(got.Decode[map[string]any]())["lines"]).
+				To(Equal([]any{
+					line("l2", "y2", "blue"),
+					map[string]any{"y_axis": "y1", "y_channel": "pt_02"},
+					line("l1", "y1", "red"),
+				}))
+		})
+
 		DescribeTable("Should keep an unnamed link only in the same variant",
 			func(symbol string, want map[string]any) {
 				held := imex.Envelope{Version: testVersion, Type: "drawn", Name: "Feed"}
@@ -494,5 +535,113 @@ var _ = Describe("Links", func() {
 				return false, errRead
 			})).Error().To(MatchError(errRead))
 		})
+	})
+
+	Describe("a structure that holds itself", func() {
+		tab := func(key, id string) string {
+			return `{"key":"` + key + `","shows":"record",` +
+				`"record":{"type":"log","key":"` + id + `"}}`
+		}
+		const docs = `{"key":"docs","shows":"docs","record":"none"}`
+		pane := func(tabs ...string) string {
+			return `{"tabs":[` + strings.Join(tabs, ",") + `]}`
+		}
+		split := func(first, last string) string {
+			return `{"first":` + first + `,"last":` + last + `}`
+		}
+		file := func(root string) string {
+			return `{"version":1,"type":"linked","name":"Feed","root":` + root + `}`
+		}
+		// keepAll puts back what the file text leaves out of the record stored. No
+		// path names a record whose key starts with "x".
+		keepAll := func(text, stored string) string {
+			GinkgoHelper()
+			var body map[string]any
+			Expect(json.Unmarshal([]byte(stored), &body)).To(Succeed())
+			held := imex.Envelope{Version: testVersion, Type: "linked", Name: "Feed"}
+			Expect(held.Encode(map[string]any{"root": body["root"]})).To(Succeed())
+			env := read(text)
+			got := MustSucceed(env.Keep(held, tabs, func(
+				_ imex.Link, key string,
+			) (bool, error) {
+				return strings.HasPrefix(key, "x"), nil
+			}))
+			return string(MustSucceed(json.Marshal(
+				MustSucceed(got.Decode[map[string]any]()),
+			)))
+		}
+
+		It("Should find each link at any depth", func() {
+			env := read(file(split(
+				pane(tab("a", "k1")), split(pane(tab("b", "k2"), docs), pane()),
+			)))
+			found := make(map[string]string)
+			got := MustSucceed(env.MapLinks(tabs, func(
+				_ imex.Link, at []string, from imex.Name,
+			) (imex.Name, bool, error) {
+				found[strings.Join(at, ".")] = from.Text
+				return imex.Name{Text: strings.ToUpper(from.Text)}, true, nil
+			}))
+			Expect(found).To(Equal(map[string]string{
+				"root.first.tabs.0.record":      "k1",
+				"root.last.first.tabs.0.record": "k2",
+			}))
+			Expect(string(MustSucceed(json.Marshal(
+				MustSucceed(got.Decode[map[string]any]()),
+			)))).To(MatchJSON(file(split(
+				pane(tab("a", "K1")), split(pane(tab("b", "K2"), docs), pane()),
+			))))
+		})
+
+		It("Should leave out the whole item of a link that no name fits", func() {
+			env := read(file(split(
+				pane(tab("a", "k1"), tab("b", "k2")), pane(tab("c", "k1")),
+			)))
+			got := MustSucceed(env.MapLinks(tabs, func(
+				_ imex.Link, _ []string, from imex.Name,
+			) (imex.Name, bool, error) {
+				return from, from.Text != "k1", nil
+			}))
+			Expect(string(MustSucceed(json.Marshal(
+				MustSucceed(got.Decode[map[string]any]()),
+			)))).To(MatchJSON(file(split(pane(tab("b", "k2")), pane()))))
+		})
+
+		DescribeTable("Keep", func(text, stored, want string) {
+			Expect(keepAll(file(text), file(stored))).To(MatchJSON(file(want)))
+		},
+			Entry("Should put each unnamed item back in its place",
+				split(pane(tab("b", "k1"), docs), pane()),
+				split(pane(tab("a", "x1"), tab("b", "k1"), tab("c", "x2"), docs),
+					pane(tab("d", "x3"))),
+				split(pane(tab("a", "x1"), tab("b", "k1"), tab("c", "x2"), docs),
+					pane(tab("d", "x3"))),
+			),
+			Entry("Should leave out a named item that the file does not hold",
+				pane(docs),
+				pane(tab("a", "k1"), tab("b", "x1"), docs),
+				pane(tab("b", "x1"), docs),
+			),
+			Entry("Should leave out an item with no link that the file does not hold",
+				pane(tab("a", "k1")),
+				pane(docs, tab("a", "k1")),
+				pane(tab("a", "k1")),
+			),
+			Entry("Should take the record of an item from the file",
+				pane(tab("a", "k1")),
+				pane(tab("a", "x1")),
+				pane(tab("a", "k1")),
+			),
+			Entry("Should give nothing to an item that shows something else now",
+				pane(`{"key":"a","shows":"docs"}`),
+				pane(tab("a", "x1")),
+				pane(`{"key":"a","shows":"docs"}`),
+			),
+			Entry("Should leave out the items of a pane that the file does not hold",
+				pane(tab("b", "k1")),
+				split(pane(tab("a", "x1")), pane(tab("b", "k1"))),
+				pane(tab("b", "k1")),
+			),
+		)
 	})
 })

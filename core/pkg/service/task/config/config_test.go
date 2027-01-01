@@ -1324,7 +1324,6 @@ var _ = Describe("Service", func() {
 				Type:    resource.TypeTask,
 				Version: arcversions.Latest,
 				Links:   []imex.Link{{Path: "arc_key", Type: resource.TypeArc}},
-				Updates: true,
 			}))
 		})
 	})

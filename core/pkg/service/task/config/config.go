@@ -1099,7 +1099,6 @@ func (s *Service[T, E]) Format() imex.Format {
 		Type:    resource.TypeTask,
 		Version: s.cfg.Ladder.Latest,
 		Links:   s.cfg.Ladder.Links,
-		Updates: true,
 	}
 }
 
