@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -106,7 +107,8 @@ describe("Tree", () => {
     const rows = Array.from(
       container.querySelectorAll<HTMLElement>(".lyra-tree__item"),
     );
-    rows.forEach((row, index) => expect(row.style.top).toBe(`${index * 27}px`));
+    for (const [index, row] of rows.entries())
+      expect(row.style.top).toBe(`${index * 27}px`);
   });
 
   it("should reserve scroll height for every node", () => {
@@ -116,7 +118,7 @@ describe("Tree", () => {
   });
 
   it("should keep a pinned node mounted outside the window", () => {
-    const last = NODES[NODES.length - 1].key;
+    const last = mustAt(NODES, -1).key;
     const { rerender } = render(<Component />);
     expect(screen.queryByText(last)).toBeNull();
     rerender(<Component pinned={[last]} />);
@@ -488,7 +490,7 @@ describe("Tree keys", () => {
     const shiftF10 = { key: "F10", code: "F10", shiftKey: true };
     expect(fireEvent.keyDown(tree(), shiftF10)).toBe(false);
     expect(onContextMenu).toHaveBeenCalledOnce();
-    expect(onContextMenu.mock.calls[0][0].target).toBe(row("b"));
+    expect(mustAt(onContextMenu.mock.calls, 0)[0].target).toBe(row("b"));
   });
 
   it("should open the selected item's context menu on the Menu key release", () => {
@@ -500,7 +502,7 @@ describe("Tree keys", () => {
     expect(onContextMenu).not.toHaveBeenCalled();
     expect(fireEvent.keyUp(tree(), menuKey)).toBe(false);
     expect(onContextMenu).toHaveBeenCalledOnce();
-    expect(onContextMenu.mock.calls[0][0].target).toBe(row("b"));
+    expect(mustAt(onContextMenu.mock.calls, 0)[0].target).toBe(row("b"));
   });
 
   it("should open no context menu from the keys with nothing selected", () => {
@@ -565,7 +567,7 @@ describe("Tree keys", () => {
     deselectOutOfView({ onContextMenu });
     fireEvent.keyDown(tree(), { key: "F10", code: "F10", shiftKey: true });
     expect(onContextMenu).toHaveBeenCalledOnce();
-    expect(onContextMenu.mock.calls[0][0].target).toBe(row("0"));
+    expect(mustAt(onContextMenu.mock.calls, 0)[0].target).toBe(row("0"));
   });
 
   it("should re-render only the two items an arrow key moves between", () => {

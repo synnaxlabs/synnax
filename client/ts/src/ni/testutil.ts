@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { compare, type destructor, id, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import type Synnax from "@/client";
@@ -72,8 +73,10 @@ export const describeListOrder = (resource: (client: Synnax) => Ordered): void =
         close();
       }
     };
-    const keys = () =>
-      [uuid.create(), uuid.create(), uuid.create()].sort(compare.uuids);
+    const keys = (): [string, string, string] => {
+      const sorted = [uuid.create(), uuid.create(), uuid.create()].sort(compare.uuids);
+      return [mustAt(sorted, 0), mustAt(sorted, 1), mustAt(sorted, 2)];
+    };
     it("should order names by lower case, then by key", async () => {
       const [a, b, c] = keys();
       expect(

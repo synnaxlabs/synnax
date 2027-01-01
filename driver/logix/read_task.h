@@ -15,6 +15,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -179,6 +180,8 @@ class ReadTaskSource final : public common::Source {
     std::vector<x::telem::Timestamp> stamps;
     /// @brief the first problem of each channel in the current read.
     std::vector<x::errors::Error> faults;
+    /// @brief names the integer channels of float values in the current read.
+    std::set<std::string> truncated;
 
     /// @brief points the reader at the address of the controller in the Core.
     x::errors::Error locate() {
@@ -229,6 +232,9 @@ class ReadTaskSource final : public common::Source {
                     );
             }
             if (!problem) {
+                const auto type = x::telem::DataType::infer(readings[i].value);
+                if (x::telem::truncates(type, read_type))
+                    this->truncated.insert(common::typed_name(ch));
                 values[i] = value;
                 continue;
             }
@@ -319,6 +325,7 @@ public:
             s.clear();
         this->stamps.clear();
         this->faults.assign(this->cfg.channels.size(), x::errors::NIL);
+        this->truncated.clear();
         for (std::size_t i = 0; i < this->cfg.samples_per_chan; i++) {
             if (res.error = this->sample(); res.error) {
                 this->restart_timer();
@@ -345,6 +352,7 @@ public:
                 );
         res.warning = problems.warning("Received bad values");
         if (this->slow() && res.warning.empty()) res.warning = SLOW_WARNING;
+        res.truncated = std::move(this->truncated);
         return res;
     }
 };

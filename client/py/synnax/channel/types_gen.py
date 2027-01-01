@@ -231,11 +231,12 @@ class Cursor(BaseModel):
 
 
 class AffectedProgram(BaseModel):
-    """Is a record whose program takes other numbers, loses samples, or does not
+    """Is a record that takes other numbers, loses samples or commands, or does not
     compile, after a change of a channel.
 
     Attributes:
-        record: Is the Arc, or the channel that the calculation writes.
+        record: Is the Arc, the channel that the calculation writes, or the task that
+            sends out commands.
         name: Is the name of the record.
         changes: Is each change in the program of the record, in the order of its text.
     """

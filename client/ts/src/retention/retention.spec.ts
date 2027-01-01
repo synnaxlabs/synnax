@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
 
 import { channel } from "@/channel";
@@ -118,7 +119,7 @@ describe("retention", () => {
       });
       await client.ranges.create({
         name: `retention-${id.create()}`,
-        timeRange: times[50].range(times[99].add(1)),
+        timeRange: mustAt(times, 50).range(mustAt(times, 99).add(1)),
         labels: [label.key],
       });
       const target = channel.resourceID(ch.key);
@@ -181,7 +182,7 @@ describe("retention", () => {
   describe("applied", () => {
     it("should return the nearest rule of each channel that stores data", async () => {
       const target = await createFolder();
-      const [own, inside, virtual] = await client.channels.create(
+      const channels = await client.channels.create(
         [false, false, true].map((virtual) => ({
           name: `retention_${id.create()}`,
           dataType: "float32",
@@ -189,6 +190,9 @@ describe("retention", () => {
           virtual,
         })),
       );
+      const own = mustAt(channels, 0);
+      const inside = mustAt(channels, 1);
+      const virtual = mustAt(channels, 2);
       const near = await client.retentionRules.create({ target });
       const nearest = await client.retentionRules.create({
         target: channel.resourceID(own.key),

@@ -433,6 +433,7 @@ var _ = Describe("Service", func() {
 					Position:     []string{"channels", "0", "channel"},
 					NamePosition: []string{"channels", "0", "name"},
 					Exclusive:    true,
+					Unit:         "V",
 				},
 				{
 					Entry:     "the raw reading of AIN0",
@@ -440,6 +441,7 @@ var _ = Describe("Service", func() {
 					Position:  []string{"channels", "0", "raw", "channel"},
 					Exclusive: true,
 					RawOf:     true,
+					Unit:      "V",
 				},
 				{
 					Name:         "valve",

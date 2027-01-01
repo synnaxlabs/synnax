@@ -63,7 +63,7 @@ var _ = Describe("Use", func() {
 			Entry("the slope", 125, true, "curve", "slope"),
 			Entry("the raw unit", "mV", true, "raw_unit"),
 			Entry("the name", "PT-105", false, "name"),
-			Entry("the scaled unit", "bar", false, "scaled_unit"),
+			Entry("the scaled unit", "bar", true, "scaled_unit"),
 			Entry("the serial number", "88213", false, "serial_number"),
 		)
 

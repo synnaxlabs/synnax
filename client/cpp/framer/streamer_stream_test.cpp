@@ -161,19 +161,28 @@ unit_keys_of(const grpc::framer::StreamerRequest &request) {
 }
 
 /// @brief it should ask the Core for the unit of each channel that the config names, by
-/// its key, key 0 included.
+/// its key, key 0 included, or by its text when it has no key.
 TEST(StreamerStream, RequestsTheUnitsOfTheConfig) {
     const auto script = script_of({});
     const auto client = scripted_client(script);
     auto streamer = ASSERT_NIL_P(client.open_streamer(
         StreamerConfig{
             .channels = {1, 2, 3},
-            .units = {{1, {.key = 4, .text = "psi"}}, {2, channel::Unit{}}},
+            .units = {
+                {1, {.key = 4, .text = "psi"}},
+                {2, {.key = 0, .text = "V"}},
+                {3, {.key = x::unit::NAMED_KEY, .text = "bar"}},
+            },
         }
     ));
     EXPECT_EQ(
         unit_keys_of(script->requests.at(0)),
         (std::map<std::uint32_t, std::uint32_t>{{1, 4}, {2, 0}})
+    );
+    const auto &texts = script->requests.at(0).units().texts();
+    EXPECT_EQ(
+        (std::map<std::uint32_t, std::string>{texts.begin(), texts.end()}),
+        (std::map<std::uint32_t, std::string>{{3, "bar"}})
     );
 }
 

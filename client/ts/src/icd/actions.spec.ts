@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { icd } from "@/icd";
@@ -45,11 +46,13 @@ describe("icd.reduceAll", () => {
     const withDefault = icd.reduceAll(createICD(), [
       icd.set({ path: [...FIELD_PATH, "default"], value: 5 }),
     ]).next;
-    expect(withDefault.messages[0].payload.fields[0]).toMatchObject({ default: 5 });
+    expect(mustAt(withDefault.messages, 0).payload.fields[0]).toMatchObject({
+      default: 5,
+    });
     const { next, inverse } = icd.reduceAll(withDefault, [
       icd.set({ path: [...FIELD_PATH, "default"], value: null }),
     ]);
-    expect(next.messages[0].payload.fields[0]).not.toHaveProperty("default");
+    expect(mustAt(next.messages, 0).payload.fields[0]).not.toHaveProperty("default");
     expect(icd.reduceAll(next, inverse).next).toEqual(withDefault);
   });
 
@@ -69,7 +72,7 @@ describe("icd.reduceAll", () => {
     const { next } = icd.reduceAll(createICD(), [
       icd.set({ path: [...FIELD_PATH, "bit_length"], value: 16 }),
     ]);
-    expect(next.messages[0].payload.fields[0]).toMatchObject({ bitLength: 16 });
+    expect(mustAt(next.messages, 0).payload.fields[0]).toMatchObject({ bitLength: 16 });
   });
 
   it("should convert the keys of an inserted field to camelCase", () => {
@@ -86,7 +89,7 @@ describe("icd.reduceAll", () => {
         after: FIELD_KEY,
       }),
     ]);
-    expect(next.messages[0].payload.fields[1]).toMatchObject({
+    expect(mustAt(next.messages, 0).payload.fields[1]).toMatchObject({
       name: "temp",
       startBit: 8,
     });

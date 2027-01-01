@@ -93,7 +93,8 @@ func (s *Service) readSlots(
 		case InputRegisterReadChannel:
 			scaled, raw = v.Scale, v.Raw
 		}
-		in = in.Input(scaled != nil)
+		in.Scale = scaled
+		in = in.Input()
 		slots = append(slots, in)
 		if raw != nil {
 			slots = append(slots, in.Raw(raw.Channel))
@@ -133,7 +134,7 @@ func (s *Service) writeSlots(
 			out.Name += "_cmd"
 		}
 		// The Driver skips a command that it cannot convert.
-		out.Misfit = config.MisfitKeep
+		out.Misfit, out.Command = config.MisfitKeep, true
 		slots = append(slots, out)
 	}
 	return slots, nil

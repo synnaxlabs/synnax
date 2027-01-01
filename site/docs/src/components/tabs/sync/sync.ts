@@ -65,7 +65,9 @@ const clip = (strip: Element): void => {
   strip.classList.toggle(CLIPPED_END_CLASS, max > 1 && strip.scrollLeft < max - 1);
 };
 
-const clipAll = (): void => document.querySelectorAll(STRIP).forEach(clip);
+const clipAll = (): void => {
+  for (const strip of document.querySelectorAll(STRIP)) clip(strip);
+};
 
 const reveal = (tab: Element): void => {
   const strip = tab.closest(STRIP);
@@ -220,7 +222,7 @@ export const start = (queries: Queries): void => {
     const panels: Element[] = [];
     for (let p = target?.closest(PANEL); p != null; p = p.parentElement?.closest(PANEL))
       panels.unshift(p);
-    panels.forEach(selectPanel);
+    for (const panel of panels) selectPanel(panel);
     return target;
   };
 

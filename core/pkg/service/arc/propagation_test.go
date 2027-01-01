@@ -412,6 +412,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			DeferCleanup(func() { Expect(server.Shutdown(ctx)).To(Succeed()) })
 			client := &MockClient{}
 			server.SetClient(client)
+			StartRun(server.Run)
 			OpenArcDocument(
 				server,
 				ctx,
@@ -944,6 +945,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			DeferCleanup(func() { Expect(server.Shutdown(ctx)).To(Succeed()) })
 			client := &MockClient{}
 			server.SetClient(client)
+			StartRun(server.Run)
 			OpenArcDocument(server, ctx, uri.URI("file:///pt_a.arc"), importer)
 			Expect(client.Diagnostics()).To(BeEmpty())
 			overwrite(ctx, m, "export func g() i64 { return 1 }")
@@ -960,6 +962,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			DeferCleanup(func() { Expect(server.Shutdown(ctx)).To(Succeed()) })
 			client := &MockClient{}
 			server.SetClient(client)
+			StartRun(server.Run)
 			OpenArcDocument(
 				server,
 				ctx,

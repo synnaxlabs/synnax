@@ -73,10 +73,11 @@ type ProgramChange struct {
 	Refused bool `json:"refused" msgpack:"refused"`
 }
 
-// AffectedProgram is a record whose program takes other numbers, loses samples, or does
-// not compile, after a change of a channel.
+// AffectedProgram is a record that takes other numbers, loses samples or commands, or
+// does not compile, after a change of a channel.
 type AffectedProgram struct {
-	// Record is the Arc, or the channel that the calculation writes.
+	// Record is the Arc, the channel that the calculation writes, or the task that
+	// sends out commands.
 	Record resource.ID `json:"record" msgpack:"record"`
 	// Name is the name of the record.
 	Name string `json:"name" msgpack:"name"`

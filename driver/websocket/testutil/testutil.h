@@ -35,7 +35,7 @@
 namespace driver::websocket::testutil {
 /// @brief CERTIFICATE is a self-signed certificate for localhost and 127.0.0.1, which
 /// also serves as the certificate authority that trusts it.
-const std::string CERTIFICATE = R"(-----BEGIN CERTIFICATE-----
+inline const std::string CERTIFICATE = R"(-----BEGIN CERTIFICATE-----
 MIIBejCCASCgAwIBAgIUWdqVkx6T1TZlyVoWOWXT+PMqgHowCgYIKoZIzj0EAwIw
 FDESMBAGA1UEAwwJbG9jYWxob3N0MCAXDTI2MTIxMjIwNTEzMFoYDzIxMjYxMTE4
 MjA1MTMwWjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggqhkjO
@@ -48,7 +48,7 @@ HJQnL/EakUy454fHAiAzaykAOt64ZmUFzsnZFsVyuB8NxwdVl+JvKDOVWX6R8A==
 )";
 
 /// @brief KEY is the private key of CERTIFICATE.
-const std::string KEY = R"(-----BEGIN PRIVATE KEY-----
+inline const std::string KEY = R"(-----BEGIN PRIVATE KEY-----
 MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgc5uGaNkeT1Nn/vPu
 rTj740AlC4HNFE+++zkmh/RUv66hRANCAARxgQr6Ju9bCJkgYdIA0sGyNshaDjzW
 UbdlOjoe5iYccLEWSQOYD/bJsyZ7TasnAdfRVw+6hbBbBmjO6YpJODHM

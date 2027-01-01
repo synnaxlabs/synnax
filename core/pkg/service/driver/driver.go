@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/query"
@@ -753,18 +754,10 @@ func (d *Driver) answer(
 // exec runs cmd on t. A task answers the commands it runs, so an error from t means no
 // one answered cmd, and exec answers it.
 func (d *Driver) exec(ctx context.Context, t Task, cmd task.Command) {
-	sCtx, cancel := signal.WithTimeout(
-		ctx,
-		d.cfg.TaskTimeout,
-		signal.WithInstrumentation(d.cfg.Instrumentation),
-	)
-	defer cancel()
-	sCtx.Go(
-		func(ctx context.Context) error { return t.Exec(ctx, cmd) },
-		signal.RecoverWithErrOnPanic(),
-	)
+	err := d.runLimited(ctx, func(ctx context.Context) error {
+		return t.Exec(ctx, cmd)
+	})
 	// A stop cancels the command. The Driver is not running, so it answers nothing.
-	err := sCtx.Wait()
 	if err == nil || ctx.Err() != nil {
 		return
 	}
@@ -813,6 +806,30 @@ func (d *Driver) exec(ctx context.Context, t Task, cmd task.Command) {
 	}
 }
 
+// runLimited runs f under TaskTimeout, and returns its error, or an error for its
+// panic.
+func (d *Driver) runLimited(
+	ctx context.Context,
+	f func(context.Context) error,
+) (err error) {
+	ctx, cancel := context.WithTimeout(ctx, d.cfg.TaskTimeout)
+	defer cancel()
+	defer func() {
+		p := recover()
+		if p == nil {
+			return
+		}
+		d.cfg.L.Error("task panicked", zap.Any("panic", p), zap.Stack("stack"))
+		fault.Guard{}.Check(p)
+		if pErr, ok := p.(error); ok {
+			err = errors.Wrap(pErr, "task panicked")
+		} else {
+			err = errors.Newf("%v", p)
+		}
+	}()
+	return f(ctx)
+}
+
 // failureMessage returns the message of an error status that answers a command of
 // cmdType.
 func failureMessage(cmdType string) string {
@@ -858,34 +875,24 @@ func (d *Driver) existingTasks(ctx context.Context) []task.Task {
 
 func (d *Driver) configureExistingTasks(ctx context.Context, tasks []task.Task) {
 	d.cfg.L.Info("configuring existing tasks", zap.Int("count", len(tasks)))
-	sCtx, cancel := signal.WithCancel(
-		ctx,
-		signal.WithInstrumentation(d.cfg.Instrumentation),
-	)
-	defer cancel()
+	var wg sync.WaitGroup
 	for _, t := range tasks {
-		sCtx.Go(
-			func(ctx context.Context) error {
-				err := d.configure(ctx, t, NoCommand)
-				d.mu.Lock()
-				close(d.mu.booting[t.Key])
-				delete(d.mu.booting, t.Key)
-				d.mu.Unlock()
-				canceled := ctx.Err() != nil && errors.Is(err, context.Canceled)
-				if err != nil && !canceled {
-					d.cfg.L.Error("failed to configure task",
-						zap.Stringer("task", t),
-						zap.Error(err),
-					)
-				}
-				return nil
-			},
-			signal.RecoverWithErrOnPanic(),
-		)
+		wg.Go(func() {
+			err := d.configure(ctx, t, NoCommand)
+			d.mu.Lock()
+			close(d.mu.booting[t.Key])
+			delete(d.mu.booting, t.Key)
+			d.mu.Unlock()
+			canceled := ctx.Err() != nil && errors.Is(err, context.Canceled)
+			if err != nil && !canceled {
+				d.cfg.L.Error("failed to configure task",
+					zap.Stringer("task", t),
+					zap.Error(err),
+				)
+			}
+		})
 	}
-	if err := sCtx.Wait(); err != nil {
-		d.cfg.L.Error("failed to configure existing tasks", zap.Error(err))
-	}
+	wg.Wait()
 	d.cfg.L.Info("configured existing tasks", zap.Int("count", len(tasks)))
 }
 
@@ -937,17 +944,11 @@ func (d *Driver) configure(ctx context.Context, t task.Task, cmdKey string) erro
 		}
 	}
 
-	sCtx, cancel := signal.WithTimeout(
-		ctx, d.cfg.TaskTimeout, signal.WithInstrumentation(d.cfg.Instrumentation),
-	)
-	defer cancel()
-
 	var old *taskRun
-	sCtx.Go(func(ctx context.Context) (err error) {
+	err := d.runLimited(ctx, func(ctx context.Context) (err error) {
 		old, err = d.deploy(ctx, t, cmdKey)
 		return err
-	}, signal.RecoverWithErrOnPanic())
-	err := sCtx.Wait()
+	})
 	// TaskTimeout limits only the build. The new instance takes no command while the
 	// old one still holds its resources.
 	if old != nil {
@@ -973,6 +974,14 @@ func (d *Driver) deploy(
 	// A factory can start the task, and a canceled Run stops no task.
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if d.cfg.Slots != nil {
+		if err := d.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+			t.ChannelSlots, err = d.cfg.Slots(ctx, snap, t)
+			return err
+		}); err != nil {
+			return nil, err
+		}
 	}
 	for _, f := range d.cfg.Factories {
 		newTask, err := f.ConfigureTask(ctx, t, cmdKey)

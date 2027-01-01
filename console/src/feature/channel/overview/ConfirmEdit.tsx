@@ -17,15 +17,15 @@ import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 
 const FAILED_NOTE =
-  " Synnax could not find the automations and calculations that change.";
+  " Synnax could not find the automations, calculations, and tasks that change.";
 
 export interface ConfirmEditProps {
   /** What the edit does to the samples and to the programs in general. */
   note: ReactNode;
   /** The line above the programs that the edit affects. */
   title: string;
-  /** The edit to check. Null when it affects no program. */
-  query: Arc.AffectedProgramsQuery | null;
+  /** The edit to check. */
+  query: Arc.AffectedProgramsQuery;
   /** The label of the button that saves the edit. */
   label: string;
   saving: boolean;

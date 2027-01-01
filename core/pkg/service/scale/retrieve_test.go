@@ -10,6 +10,8 @@
 package scale_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -53,6 +55,21 @@ var _ = Describe("Retrieve", func() {
 			return s.Key
 		})
 	}
+
+	Describe("ByKey", func() {
+		It("Should return each scale by key, without the ones that are gone", func(
+			ctx SpecContext,
+		) {
+			Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+				Expect(svc.ByKey(ctx, snap, []scale.Key{
+					mine[0].Key, uuid.New(), mine[2].Key,
+				})).To(Equal(map[scale.Key]scale.Scale{
+					mine[0].Key: mine[0], mine[2].Key: mine[2],
+				}))
+				return nil
+			})).To(Succeed())
+		})
+	})
 
 	Describe("MatchNames", func() {
 		It("Should keep the scales with the given names", func(ctx SpecContext) {

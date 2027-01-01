@@ -79,13 +79,16 @@ STARTS = {
 }
 
 STOP_LINUX = [
-    "if systemctl cat runner-agent.service > /dev/null 2>&1; then "
-    "systemctl stop runner-agent.service; fi"
+    # When systemd does not answer, the stop runs and fails.
+    '[ "$(systemctl show --property LoadState --value runner-agent.service)" '
+    "= not-found ] || systemctl stop runner-agent.service"
 ]
 # Stopping the task alone leaves the agent processes up.
 STOP_WINDOWS = [
+    # A failed process list must fail the stop, not count as no agent.
+    "$ErrorActionPreference = 'Stop'",
     "Stop-ScheduledTask -TaskName 'RunnerAgent' -ErrorAction Ignore",
-    "$agent = 'runner-telemetry\\\\agent\\.py|[ \"]agent(_boot)?\\.py'",
+    "$agent = 'runner-telemetry\\\\(agent\\.py|uv\\.exe sync)|[ \"]agent(_boot)?\\.py'",
     "Get-CimInstance Win32_Process | Where-Object { "
     "$_.Name -match 'python|uv|cmd' -and $_.CommandLine -match $agent } | "
     "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction Ignore }",

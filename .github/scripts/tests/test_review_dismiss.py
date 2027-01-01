@@ -41,6 +41,7 @@ TARGET = Target(
     run_url="https://github.com/synnaxlabs/synnax/actions/runs/3",
     bot="sedosaur",
 )
+SUMMARY = f"{render.SUMMARY_START}\nFix one thing.\n{render.SUMMARY_END}"
 FINDING = "<picture></picture> **Samples return old data**\n\nOld text."
 
 
@@ -132,7 +133,12 @@ class FakeGH:
             return "{}"
         path = args[2] if args[1] == "--paginate" else args[1]
         if path == "graphql":
+            if "userContentEdits" in values["query"]:
+                editor = {"__typename": "Bot", "login": "sedosaur"}
+                return lines([{"editor": editor, "diff": SUMMARY}])
             return lines(self.threads)
+        if path == f"repos/{REPO}/pulls/7":
+            return f"Fixes A.\n\n{SUMMARY}\n"
         if m := re.fullmatch(f"repos/{REPO}/collaborators/(.+)/permission", path):
             self.asked.append(m[1])
             return self.permissions.get(m[1], "read") + "\n"
@@ -148,6 +154,14 @@ class FakeGH:
             p["body"]
             for m, at, p in self.writes
             if (m, at) == ("POST", f"repos/{REPO}/issues/7/comments")
+        ]
+
+    def bodies(self) -> list[str]:
+        """The bodies that the bot gave the pull request."""
+        return [
+            p["body"]
+            for m, at, p in self.writes
+            if (m, at) == ("PATCH", f"repos/{REPO}/pulls/7")
         ]
 
     def checks(self) -> list[dict[str, Any]]:
@@ -288,6 +302,9 @@ class TestDismiss:
                 "text": gh.runs[0]["output"]["text"],
             },
         }
+        end = render.SUMMARY_END
+        mark = f"<!-- sedosaur_passed:{HEAD} -->\n{end}"
+        assert gh.bodies() == [f"Fixes A.\n\n{SUMMARY.replace(end, mark)}"]
         assert [t for t, _ in gh.replies] == ["T1", "T2"]
         assert gh.posted() == [
             "Every finding of the review of the head is dismissed or withdrawn, so the "

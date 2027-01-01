@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type Synnax } from "@synnaxlabs/client";
+import { channel, ni, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -57,6 +57,7 @@ const createSource = (entries: Entry[] = []): Device.SelectSource => ({
       <span>{`value:${value ?? "none"}`}</span>
     </>
   ),
+  resourceID: ni.device.resourceID,
   retrieve: async (_, key) => {
     const entry = entries.find((e) => e.key === key);
     if (entry == null) throw new Error(`no entry ${key}`);
@@ -210,7 +211,7 @@ describe("Device.Select", () => {
     const onConfigure = vi.fn();
     await renderSelect({
       onConfigure,
-      source: { List, retrieve },
+      source: { List, resourceID: ni.device.resourceID, retrieve },
     });
     fireEvent.click(await screen.findByText("pick first"));
     fireEvent.click(screen.getByText("pick second"));
@@ -244,7 +245,7 @@ describe("Device.Select", () => {
         <Device.Select
           icon={DEVICE_ICON}
           onConfigure={onConfigure}
-          source={{ List, retrieve }}
+          source={{ List, resourceID: ni.device.resourceID, retrieve }}
         />
         <SetDevice />
         <RackProbe />

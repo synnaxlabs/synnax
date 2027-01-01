@@ -41,7 +41,7 @@ struct Fixture {
             .args = std::move(args),
         };
         this->browser_task.exec(cmd, this->breaker);
-        return this->ctx->statuses.back();
+        return this->ctx->last_status();
     }
 };
 }

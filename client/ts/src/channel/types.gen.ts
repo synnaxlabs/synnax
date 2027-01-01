@@ -197,7 +197,10 @@ export interface Order extends z.infer<typeof orderZ> {}
 export const nameZ = z.string().min(1, "Name is required");
 export type Name = z.infer<typeof nameZ>;
 const affectedProgramZSchema = z.object({
-  /** record is the Arc, or the channel that the calculation writes. */
+  /**
+   * record is the Arc, the channel that the calculation writes, or the task that sends
+   * out commands.
+   */
   record: resource.idZ,
   /** name is the name of the record. */
   name: z.string(),
@@ -207,8 +210,8 @@ const affectedProgramZSchema = z.object({
 type AffectedProgramZSchema = typeof affectedProgramZSchema;
 export interface AffectedProgramZ extends AffectedProgramZSchema {}
 /**
- * AffectedProgram is a record whose program takes other numbers, loses samples, or does
- * not compile, after a change of a channel.
+ * AffectedProgram is a record that takes other numbers, loses samples or commands, or
+ * does not compile, after a change of a channel.
  */
 export const affectedProgramZ: AffectedProgramZ = affectedProgramZSchema;
 export interface AffectedProgram extends z.infer<typeof affectedProgramZ> {}

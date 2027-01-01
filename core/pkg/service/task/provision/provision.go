@@ -19,6 +19,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
@@ -37,6 +38,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// Scale stores the scales, which hold the units of the slots that use them.
+	//
+	// [REQUIRED]
+	Scale *scale.Service
 	// Configs holds the config store of each task type, which names the slots of a
 	// config.
 	//
@@ -50,6 +55,7 @@ var _ xconfig.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Task = override.Nil(c.Task, other.Task)
 	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Scale = override.Nil(c.Scale, other.Scale)
 	if !other.Configs.IsZero() {
 		c.Configs = other.Configs
 	}
@@ -61,6 +67,7 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("task", c.Task)
 	v.NotNil("channel", c.Channel)
+	v.NotNil("scale", c.Scale)
 	v.Ternary("configs", c.Configs.IsZero(), "must be set")
 	return v.Error()
 }
@@ -86,8 +93,17 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer { return Writer{svc: s, tx: tx} }
 // The key of each new channel reaches every client as a normal edit of the task, also
 // the client that asked for the deploy. So an undo there cannot take the key away.
 type Writer struct {
-	svc *Service
-	tx  gorp.Tx
+	svc          *Service
+	tx           gorp.Tx
+	correctUnits bool
+}
+
+// CorrectUnits returns a copy of w that takes the unit that a task states as the right
+// name of the unit that its channel has. The stored samples then have the new unit too,
+// and no number changes. Without it, only new samples get the new unit.
+func (w Writer) CorrectUnits() Writer {
+	w.correctUnits = true
+	return w
 }
 
 // Create creates t as task.Writer.Create does, then makes the channels that its config
@@ -132,11 +148,11 @@ func (w Writer) Apply(
 	if err != nil {
 		return task.Task{}, err
 	}
-	steps, err := w.svc.checkedPlan(ctx, w.tx, t)
+	steps, err := w.svc.checkedPlan(ctx, w.tx, t, w.correctUnits)
 	if err != nil {
 		return task.Task{}, err
 	}
-	sets, err := w.makeChannels(ctx, steps)
+	sets, err := w.makeChannels(ctx, key, steps)
 	if err != nil {
 		return task.Task{}, err
 	}
@@ -144,9 +160,10 @@ func (w Writer) Apply(
 		if _, err = tasks.Apply(ctx, key, sets...); err != nil {
 			return task.Task{}, err
 		}
-		if t, err = w.retrieve(ctx, key); err != nil {
-			return task.Task{}, err
-		}
+	}
+	// A new data type of a channel changes the config hash of the task too.
+	if t, err = w.retrieve(ctx, key); err != nil {
+		return task.Task{}, err
 	}
 	if err = w.checkFit(ctx, t); err != nil {
 		return task.Task{}, err
@@ -184,36 +201,38 @@ func (s *Service) retrieve(
 	return t, err
 }
 
-// makeChannels creates and changes the channels that steps name. It returns the actions
-// that put the key of each new channel in its slot.
+// makeChannels creates and changes the channels that steps, the plan of the task with
+// key, name. It returns the actions that put the key of each new channel in its slot.
 func (w Writer) makeChannels(
 	ctx context.Context,
+	key task.Key,
 	steps []step,
 ) ([]task.Action, error) {
-	writer := w.svc.cfg.Channel.NewWriter(w.tx)
+	writer := w.svc.cfg.Channel.NewWriter(w.tx).ForDeploy(task.ResourceID(key))
 	var (
 		created []channel.Channel
 		slots   []config.Slot
 	)
-	for _, s := range steps {
-		switch s.change {
-		case changeNone:
-		case changeCreate:
-			created, slots = append(created, s.channel), append(slots, s.slot)
-		case changeType:
-			if _, err := writer.Apply(
-				ctx,
-				s.channel.Key(),
-				channel.NewSetAction(channel.SetPayload{
-					Path:  []string{"data_type"},
-					Value: s.channel.DataType,
-				}),
-			); err != nil {
-				return nil, slotError(err, s.slot)
+	// Each edit of a channel updates the config hash of the task.
+	if err := gorp.HoldTargetHooks(ctx, w.tx, func() error {
+		for _, s := range steps {
+			switch s.change {
+			case changeNone:
+			case changeCreate:
+				created, slots = append(created, s.channel), append(slots, s.slot)
+			case changeEdit:
+				if _, err := writer.Apply(
+					ctx, s.channel.Key(), s.edits...,
+				); err != nil {
+					return slotError(err, s.slot)
+				}
+			default:
+				return errors.Newf("unknown change %d of a slot", s.change)
 			}
-		default:
-			return nil, errors.Newf("unknown change %d of a slot", s.change)
 		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	if len(created) == 0 {
 		return nil, nil

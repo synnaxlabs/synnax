@@ -23,7 +23,8 @@ export interface Memory extends Store {
 /** openMemory opens an in-process Postgres with the portal's migrations applied. */
 export const openMemory = async (): Promise<Memory> => {
   const dump = new Blob([Buffer.from(inject("dbTemplate"), "base64")]);
-  const db = drizzle(new PGlite({ loadDataDir: dump }), { schema });
+  // Unlike the constructor, create waits for the start of Postgres.
+  const db = drizzle(await PGlite.create({ loadDataDir: dump }), { schema });
   return {
     query: db,
     transact: async (fn) => await db.transaction(fn),
@@ -37,8 +38,9 @@ export const openMemory = async (): Promise<Memory> => {
 };
 
 /**
- * useMemory opens a store before the tests of the calling describe block, and clears it
- * before each test, ahead of the hooks that the block adds after the call.
+ * useMemory opens a store before the tests of the calling file or describe block, and
+ * clears it before each test, ahead of the hooks added after the call. An open is slow,
+ * so the describe blocks of a file share one store.
  */
 export const useMemory = (): Memory => {
   const store = {} as Memory;
