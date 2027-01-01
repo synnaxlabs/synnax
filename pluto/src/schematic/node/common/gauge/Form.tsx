@@ -146,11 +146,11 @@ export const GaugeForm = ({
     <Tabs.Content itemKey="telemetry">
       <Base.Sections x>
         <Value.TelemForm>
-          <Base.Section title="Target">
-            <TargetField />
-          </Base.Section>
           <Base.Section title="Range">
             <Form.RangeField path={path.bounds} unordered />
+          </Base.Section>
+          <Base.Section title="Target">
+            <TargetField />
           </Base.Section>
         </Value.TelemForm>
       </Base.Sections>
