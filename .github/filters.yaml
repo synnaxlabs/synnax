@@ -604,12 +604,14 @@ ci_scripts:
   - infra/hitl-stations/**
   - infra/runner-fleet/*.sh
   - infra/runner-images/*.ps1
+  - infra/runner-images/*.sh
   - integration/scripts/download_artifacts.sh
   - oracle/install.sh
   - scripts/agent/**
   - scripts/common/**
   - scripts/runners/agent_install.*
   - scripts/runners/core.ps1
+  - scripts/runners/updates_install.sh
 
 release_notes:
   - scripts/release_notes.py

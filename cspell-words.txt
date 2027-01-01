@@ -372,6 +372,7 @@ libmodbus
 libopenblas
 libplctag
 librsvg
+libtoolize
 libwebkit
 lifecycles
 lineplot
@@ -889,3 +890,4 @@ yakt
 zeroable
 zidx
 zitadel
+zram
