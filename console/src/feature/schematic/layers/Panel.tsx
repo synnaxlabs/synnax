@@ -89,7 +89,7 @@ export const Panel = (): ReactElement => {
       tooltipLocation={location.BOTTOM_RIGHT}
       onClick={handleToggle}
     >
-      <Icon.Layers />
+      <Icon.Sidebar />
     </Button.Button>
   );
   let header: ReactElement | null = null;

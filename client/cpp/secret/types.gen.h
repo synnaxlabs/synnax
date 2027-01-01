@@ -20,9 +20,11 @@
 
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/timestamp.h"
@@ -63,8 +65,11 @@ using Key = x::uuid::UUID;
 struct Base {
     /// @brief key is the unique identifier for this secret.
     Key key;
+    /// @brief handle names the secret in files, links, and scripts. It is unique in the
+    /// Core.
+    ::x::handle::Handle handle = "";
     /// @brief name is a human-readable name for the secret.
-    std::string name;
+    ::synnax::resource::Name name;
     /// @brief updated is when the value or file name of the secret last changed.
     ::x::telem::Timestamp updated = x::telem::Timestamp(0);
     /// @brief uses are the resources that use the secret and that the caller can read,
@@ -88,7 +93,7 @@ struct Cursor {
     Key key;
     /// @brief name is the name of the secret at the position, when the order sorts by
     /// it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -110,6 +115,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
     /// @brief source selects by source.

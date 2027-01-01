@@ -7,9 +7,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A Kafka read task consumes one or more topics and records values from their records in
@@ -78,19 +78,26 @@ key reads them too, into new channels, so the key keeps every field.
 To read another topic later, click **Add data** again and select it. The tree shows each
 topic above its records. Select a topic to change its **Name**.
 
-The Console creates a channel for each field that the task reads. The channels of a
-message with only string, JSON, or bytes fields stream the values and do not store them.
-The Console names the channels from the cluster, the topic, the record key, and the
-field. A message after the first adds its name. To rename a channel, edit **Channel**
-after you start. Click the dot of a field to stop or start reading it. Click **Add
-message** on a record when one key carries more than one message.
+The Core creates a channel for each field that the task reads. The Core names the
+channels from the cluster, the topic, the record key, and the field. A message after the
+first adds its name. To rename a channel, edit **Name** after you start. Click the dot
+of a field to stop or start reading it. Click **Add message** on a record when one key
+carries more than one message.
+
+A new channel stores its values when the message reads a number, boolean, timestamp, or
+UUID field, or when another field of the message reads into a channel that stores data.
+In any other message, a new channel is a
+[virtual channel](/reference/channels#virtual-channels), which stores no data. A field
+keeps the channel that it has, also when the message changes. To store the values of a
+field on a virtual channel, select it and set its **Channel** to **Create channel**.
 
 <Video id="hardware/kafka/read-task" label="Create and start a Kafka read task" />
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -137,7 +144,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```typescript
 import { icd, kafka } from "@synnaxlabs/client";
@@ -386,15 +394,16 @@ read all of the messages through one record.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"Channel ... is also written by ..."}>
+<Problem.Item message={["... and ... both use channel ...", "Two entries for ... use channel ..."]}>
 <Problem.Cause>
 
-Two messages of the task write to the same channel.
+Two fields of the task, or a field and the raw readings of a field, write to the same
+channel. Only fields can share a channel, and only a virtual one.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Give each message its own channels.
+Give each field and its raw readings their own channels.
 
 </Problem.Fix>
 </Problem.Item>

@@ -11,6 +11,7 @@ import {
   lineplot as clientLineplot,
   type lineplot,
   NotFoundError,
+  type panel,
   project as clientProject,
   resource,
 } from "@synnaxlabs/client";
@@ -18,9 +19,18 @@ import { RoleClients } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { Text } from "@synnaxlabs/lyra/text";
+import { uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { LinePlot } from "@/feature/lineplot";
 import { client, createPreloadedState, project } from "@/feature/lineplot/testutil";
@@ -49,6 +59,7 @@ import {
   createConsoleWrapper,
   createTestStore,
   resolveFocusedTab,
+  type TestStore,
 } from "@/testutil";
 
 const CORE = createCore("test");
@@ -231,6 +242,217 @@ describe("lineplot/tree", () => {
   });
 });
 
+describe("hover card", () => {
+  interface Setup {
+    projectKey: string;
+    plot: lineplot.LinePlot;
+    id: resource.ID;
+  }
+
+  const createSetup = async (): Promise<Setup> => {
+    const projectKey = (await client.projects.create({ name: uniqueName("project") }))
+      .key;
+    const plot = await client.linePlots.create({
+      project: projectKey,
+      name: uniqueName("plot"),
+    });
+    return { projectKey, plot, id: clientLineplot.resourceID(plot.key) };
+  };
+
+  const createHolding = async (
+    { projectKey, id }: Setup,
+    name: string = uniqueName("panel"),
+  ): Promise<panel.Panel> =>
+    await client.panels.create({
+      name,
+      project: projectKey,
+      root: {
+        variant: "leaf",
+        tabs: [{ variant: "resource", key: uuid.create(), resource: id }],
+      },
+    });
+
+  const renderTree = async ({ projectKey }: Setup) =>
+    await renderLiveTree({
+      client,
+      root: clientProject.resourceID(projectKey),
+      items: { ...Project.TREE_ITEMS, ...LinePlot.TREE_ITEMS },
+    });
+
+  const marked = (store: TestStore): resource.ID | undefined =>
+    Session.Panel.selectActiveWindow(store.getState())?.state.marked;
+
+  const findCard = async (): Promise<HTMLElement> => await screen.findByRole("tooltip");
+
+  it("should show the open icon while a panel holds the plot", async () => {
+    const setup = await createSetup();
+    await renderTree(setup);
+    const row = await findTreeRow(setup.plot.name);
+    expect(within(row).queryByRole("img", { name: "Open" })).toBeNull();
+    const p = await createHolding(setup);
+    await within(row).findByRole("img", { name: "Open" });
+    await act(async () => await client.panels.delete(p.key));
+    await waitFor(() =>
+      expect(within(row).queryByRole("img", { name: "Open" })).toBeNull(),
+    );
+  });
+
+  it("should say in the card that a plot no panel holds is not open", async () => {
+    const setup = await createSetup();
+    await renderTree(setup);
+    await userEvent.hover(await findTreeRow(setup.plot.name));
+    const card = await findCard();
+    expect(within(card).getByText(setup.plot.name)).toBeTruthy();
+    expect(within(card).getByText("Not open")).toBeTruthy();
+  });
+
+  it("should name the first holding panel in the strip and count the rest", async () => {
+    const setup = await createSetup();
+    const a = await createHolding(setup, uniqueName("a"));
+    const b = await createHolding(setup, uniqueName("b"));
+    const { store } = await renderTree(setup);
+    const putFirst = (key: panel.Key): void =>
+      act(() => void store.dispatch(Session.Panel.reorder({ key, index: 0 })));
+    act(
+      () =>
+        void store.dispatch(
+          Session.Panel.reconcileOrder({
+            panels: [a, b].map(({ key, name }) => ({ key, name })),
+          }),
+        ),
+    );
+    putFirst(b.key);
+    await userEvent.hover(await findTreeRow(setup.plot.name));
+    const card = await findCard();
+    // The count shares a line with the name.
+    await waitFor(() => expect(card.textContent).toContain(`${b.name} +1`));
+    expect(card.textContent).not.toContain(a.name);
+    putFirst(a.key);
+    await waitFor(() => expect(card.textContent).toContain(`${a.name} +1`));
+    expect(card.textContent).not.toContain(b.name);
+  });
+
+  it("should show the facts of the plot and not its project", async () => {
+    const setup = await createSetup();
+    const proj = await client.projects.retrieve(setup.projectKey);
+    await renderTree(setup);
+    await userEvent.hover(await findTreeRow(setup.plot.name));
+    const card = await findCard();
+    await within(card).findByText("No channels");
+    expect(within(card).queryByText(proj.name)).toBeNull();
+  });
+
+  it("should mark the plot while the pointer rests on it", async () => {
+    const setup = await createSetup();
+    await createHolding(setup);
+    const { store } = await renderTree(setup);
+    const row = await findTreeRow(setup.plot.name);
+    await within(row).findByRole("img", { name: "Open" });
+    await userEvent.hover(row);
+    await waitFor(() => expect(marked(store)).toEqual(setup.id));
+    await userEvent.unhover(row);
+    await waitFor(() => expect(marked(store)).toBeUndefined());
+  });
+
+  it("should not mark a plot no panel holds", async () => {
+    const setup = await createSetup();
+    const { store } = await renderTree(setup);
+    await userEvent.hover(await findTreeRow(setup.plot.name));
+    await findCard();
+    expect(marked(store)).toBeUndefined();
+  });
+
+  it("should clear the mark and hide the card when a drag starts", async () => {
+    const setup = await createSetup();
+    await createHolding(setup);
+    const { store } = await renderTree(setup);
+    const row = await findTreeRow(setup.plot.name);
+    await within(row).findByRole("img", { name: "Open" });
+    await userEvent.hover(row);
+    await findCard();
+    await waitFor(() => expect(marked(store)).toEqual(setup.id));
+    const dataTransfer = new DataTransfer();
+    act(() => void fireEvent.dragStart(row, { dataTransfer }));
+    expect(marked(store)).toBeUndefined();
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    act(() => void fireEvent.dragEnd(row, { dataTransfer }));
+  });
+
+  it("should clear the mark when the item leaves the tree", async () => {
+    const setup = await createSetup();
+    await createHolding(setup);
+    const { store } = await renderTree(setup);
+    const row = await findTreeRow(setup.plot.name);
+    await within(row).findByRole("img", { name: "Open" });
+    await userEvent.hover(row);
+    await waitFor(() => expect(marked(store)).toEqual(setup.id));
+    await act(async () => await client.linePlots.delete(setup.plot.key));
+    await waitFor(() => expect(marked(store)).toBeUndefined());
+  });
+
+  it("should open the card and mark the plot when the keys move to it", async () => {
+    const setup = await createSetup();
+    await createHolding(setup);
+    const { store } = await renderTree(setup);
+    const row = await findTreeRow(setup.plot.name);
+    await within(row).findByRole("img", { name: "Open" });
+    act(() => screen.getByRole("tree").focus());
+    await userEvent.keyboard("{ArrowDown}");
+    const card = await findCard();
+    expect(within(card).getByText(setup.plot.name)).toBeTruthy();
+    await waitFor(() => expect(marked(store)).toEqual(setup.id));
+  });
+
+  it("should give the card and the mark back to the keyed plot after a hover", async () => {
+    const setup = await createSetup();
+    const other = await client.linePlots.create({
+      project: setup.projectKey,
+      name: uniqueName("plot"),
+    });
+    const otherID = clientLineplot.resourceID(other.key);
+    await createHolding(setup);
+    await createHolding({ ...setup, id: otherID });
+    const { store } = await renderTree(setup);
+    for (const name of [setup.plot.name, other.name])
+      await within(await findTreeRow(name)).findByRole("img", { name: "Open" });
+    act(() => screen.getByRole("tree").focus());
+    await userEvent.keyboard("{ArrowDown}");
+    const keyedCard = await findCard();
+    const keyedIsFirst = within(keyedCard).queryByText(setup.plot.name) != null;
+    const [keyedName, keyedID] = keyedIsFirst
+      ? [setup.plot.name, setup.id]
+      : [other.name, otherID];
+    const [hoveredName, hoveredID] = keyedIsFirst
+      ? [other.name, otherID]
+      : [setup.plot.name, setup.id];
+    await waitFor(() => expect(marked(store)).toEqual(keyedID));
+    const hovered = await findTreeRow(hoveredName);
+    await userEvent.hover(hovered);
+    await waitFor(() => expect(marked(store)).toEqual(hoveredID));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("tooltip")).queryByText(hoveredName),
+      ).not.toBeNull(),
+    );
+    await userEvent.unhover(hovered);
+    await waitFor(() => expect(marked(store)).toEqual(keyedID));
+    await waitFor(() => {
+      const tips = screen.getAllByRole("tooltip");
+      expect(tips.map((t) => within(t).queryByText(keyedName) != null)).toEqual([true]);
+    });
+  });
+
+  it("should leave no card open after a click once the pointer leaves", async () => {
+    const setup = await createSetup();
+    await renderTree(setup);
+    const row = await findTreeRow(setup.plot.name);
+    await userEvent.click(row);
+    await userEvent.unhover(row);
+    await act(async () => {});
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+  });
+});
+
 describe("GROUP_MEMBER", () => {
   it("should list the line plots of a group", async () => {
     const projectKey = await project();
@@ -268,7 +490,7 @@ describe("permission to write the line plot", () => {
     });
     expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
-    expect(screen.queryByText("Group selection")).toBeNull();
+    expect(screen.queryByText("Move to new folder")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();
   });
 });

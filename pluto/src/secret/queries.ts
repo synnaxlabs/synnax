@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { secret } from "@synnaxlabs/client";
-import { verbs } from "@synnaxlabs/x";
+import { rack, resource, secret } from "@synnaxlabs/client";
+import { deep, verbs } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
@@ -57,11 +58,48 @@ export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRet
   ...flux.listReads(({ client, query }) => client.secrets.watch(query)),
 });
 
-/** Creates a secret. */
-export const { useUpdate: useCreate } = Flux.createUpdate<secret.New, secret.Secret>({
+// The form holds the fields of both sources, so a switch keeps what was entered.
+const createFieldsZ = z.object({
+  key: secret.keyZ.optional(),
+  name: resource.nameZ,
+  value: z.string(),
+  filename: z.string(),
+  rack: rack.keyZ,
+});
+
+export const createFormSchema = z.discriminatedUnion("source", [
+  createFieldsZ.extend({
+    source: z.literal("stored"),
+    value: z.string().min(1, "Value is required"),
+  }),
+  createFieldsZ.extend({
+    source: z.literal("file"),
+    filename: z.string().min(1, "File is required"),
+  }),
+]);
+
+export const createFormPath = deep.path<z.infer<typeof createFormSchema>>();
+
+export const ZERO_CREATE_FORM_VALUES: z.infer<typeof createFormSchema> = {
+  name: "",
+  source: "stored",
+  value: "",
+  filename: "",
+  rack: 0,
+};
+
+/** A form that creates a secret when the caller saves it. */
+export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
   name: RESOURCE_NAME,
-  verbs: verbs.CREATE,
-  update: async ({ client, data }) => await client.secrets.create(data),
+  initialValues: ZERO_CREATE_FORM_VALUES,
+  schema: createFormSchema,
+  update: async ({ client, value: getValue, set }) => {
+    const { name, source, value, filename, rack } = getValue();
+    const { key } = await client.secrets.create(
+      source === "stored" ? { name, source, value } : { name, source, filename, rack },
+    );
+    set(createFormPath.key, key);
+  },
 });
 
 export interface ReplaceValueParams extends Pick<secret.Secret, "key"> {

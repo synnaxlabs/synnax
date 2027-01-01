@@ -14,13 +14,7 @@ package service
 import (
 	"os"
 	"strconv"
-
-	"github.com/spf13/cobra"
 )
-
-// answerData does nothing outside Windows, where no program starts the command for the
-// management tool.
-func answerData(*cobra.Command, func() ([]byte, error)) {}
 
 // giveToCaller makes the user behind sudo the owner of f, so they can share it.
 func giveToCaller(f *os.File) error {

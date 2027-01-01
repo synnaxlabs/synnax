@@ -39,10 +39,10 @@ const write = (
       )
     ) {
       const list = deep.get(ctx.value(), String(path));
-      next.forEach((entry, i) => {
-        const part = entryPart(list, keys[i]);
+      for (const [i, entry] of next.entries()) {
+        const part = entryPart(list, entry.key);
         if (part != null) write(ctx, path[part], prev[i], entry);
-      });
+      }
       return;
     }
   }
@@ -53,10 +53,8 @@ const write = (
     narrow.isPlainObject(next) &&
     prev.type === next.type
   ) {
-    Object.keys(next).forEach((key) => write(ctx, path[key], prev[key], next[key]));
-    Object.keys(prev).forEach((key) => {
-      if (!(key in next)) ctx.remove(path[key]);
-    });
+    for (const key of Object.keys(next)) write(ctx, path[key], prev[key], next[key]);
+    for (const key of Object.keys(prev)) if (!(key in next)) ctx.remove(path[key]);
     return;
   }
   if (!deep.equal(prev, next)) ctx.set(path, next);

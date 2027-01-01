@@ -65,10 +65,23 @@ func (el *EdgeLabel) Patch(c patch.Cursor) error {
 		return patch.Value(&el.Text, c.Next())
 	case "hidden":
 		return patch.Value(&el.Hidden, c.Next())
-	case "level":
-		return patch.Defaulted(&el.Level, c.Next(), func(def *EdgeLabel) {
-			el.Level = def.Level
-		})
+	case "text_style":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&el.TextStyle, c, func(def *EdgeLabel) {
+				el.TextStyle = def.TextStyle
+			})
+		}
+		return el.TextStyle.Patch(c)
+	case "text_color":
+		if c = c.Next(); c.Done() || el.TextColor == nil {
+			return patch.OptionalValue(&el.TextColor, c)
+		}
+		next := *el.TextColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		el.TextColor = &next
+		return nil
 	case "positions":
 		return patch.Value(&el.Positions, c.Next())
 	default:
@@ -79,10 +92,6 @@ func (el *EdgeLabel) Patch(c patch.Cursor) error {
 // Patch applies the path action at c, which is not done, to the value.
 func (lc *LabelConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
-	case "level":
-		return patch.Defaulted(&lc.Level, c.Next(), func(def *LabelConfig) {
-			lc.Level = def.Level
-		})
 	case "direction":
 		return patch.Defaulted(&lc.Direction, c.Next(), func(def *LabelConfig) {
 			lc.Direction = def.Direction
@@ -97,6 +106,23 @@ func (lc *LabelConfig) Patch(c patch.Cursor) error {
 		})
 	case "text":
 		return patch.Value(&lc.Text, c.Next())
+	case "text_style":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&lc.TextStyle, c, func(def *LabelConfig) {
+				lc.TextStyle = def.TextStyle
+			})
+		}
+		return lc.TextStyle.Patch(c)
+	case "text_color":
+		if c = c.Next(); c.Done() || lc.TextColor == nil {
+			return patch.OptionalValue(&lc.TextColor, c)
+		}
+		next := *lc.TextColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		lc.TextColor = &next
+		return nil
 	case "hidden":
 		return patch.Value(&lc.Hidden, c.Next())
 	default:
@@ -129,6 +155,22 @@ func (n *Node) Patch(c patch.Cursor) error {
 func (n *Node) PatchKey() string { return n.Key }
 
 // Patch applies the path action at c, which is not done, to the value.
+func (p *Padding) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "top":
+		return patch.Value(&p.Top, c.Next())
+	case "right":
+		return patch.Value(&p.Right, c.Next())
+	case "bottom":
+		return patch.Value(&p.Bottom, c.Next())
+	case "left":
+		return patch.Value(&p.Left, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (p *Places) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "items":
@@ -153,8 +195,12 @@ func (rc *ReadoutConfig) Patch(c patch.Cursor) error {
 // Patch applies the path action at c, which is not done, to the value.
 func (s *Schematic) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "handle":
+		return patch.Value(&s.Handle, c.Next())
 	case "name":
 		return patch.Value(&s.Name, c.Next())
+	case "ends":
+		return patch.OptionalValue(&s.Ends, c.Next())
 	case "nodes":
 		return patch.EntryFields(&s.Nodes, c.Next())
 	case "edges":
@@ -163,8 +209,6 @@ func (s *Schematic) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&s.Group, c.Next())
 	case "project":
 		return patch.OptionalValue(&s.Project, c.Next())
-	case "ends":
-		return patch.OptionalValue(&s.Ends, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -824,6 +868,105 @@ func (pec *PowerEdgeConfig) Patch(c patch.Cursor) error {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
+func (gl *GroupLayout) Patch(c patch.Cursor) error {
+	switch v := gl.Variant.(type) {
+	case RowGroupLayout:
+		c, ok := c.Guard("type", "row")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(gl, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		gl.Variant = v
+		return nil
+	case ColumnGroupLayout:
+		c, ok := c.Guard("type", "column")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(gl, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		gl.Variant = v
+		return nil
+	case GridGroupLayout:
+		c, ok := c.Guard("type", "grid")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(gl, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		gl.Variant = v
+		return nil
+	default:
+		return patch.Absent(gl, c, "type")
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (rgl *RowGroupLayout) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "gap":
+		return patch.Defaulted(&rgl.BaseGroupLayout.Gap, c.Next(), func(def *RowGroupLayout) {
+			rgl.BaseGroupLayout.Gap = def.BaseGroupLayout.Gap
+		})
+	case "align":
+		return patch.Defaulted(&rgl.BaseGroupLayout.Align, c.Next(), func(def *RowGroupLayout) {
+			rgl.BaseGroupLayout.Align = def.BaseGroupLayout.Align
+		})
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (cgl *ColumnGroupLayout) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "gap":
+		return patch.Defaulted(&cgl.BaseGroupLayout.Gap, c.Next(), func(def *ColumnGroupLayout) {
+			cgl.BaseGroupLayout.Gap = def.BaseGroupLayout.Gap
+		})
+	case "align":
+		return patch.Defaulted(&cgl.BaseGroupLayout.Align, c.Next(), func(def *ColumnGroupLayout) {
+			cgl.BaseGroupLayout.Align = def.BaseGroupLayout.Align
+		})
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (ggl *GridGroupLayout) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "gap":
+		return patch.Defaulted(&ggl.BaseGroupLayout.Gap, c.Next(), func(def *GridGroupLayout) {
+			ggl.BaseGroupLayout.Gap = def.BaseGroupLayout.Gap
+		})
+	case "align":
+		return patch.Defaulted(&ggl.BaseGroupLayout.Align, c.Next(), func(def *GridGroupLayout) {
+			ggl.BaseGroupLayout.Align = def.BaseGroupLayout.Align
+		})
+	case "columns":
+		return patch.Defaulted(&ggl.Columns, c.Next(), func(def *GridGroupLayout) {
+			ggl.Columns = def.Columns
+		})
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (nc *NodeConfig) Patch(c patch.Cursor) error {
 	switch v := nc.Variant.(type) {
 	case BoxNodeConfig:
@@ -1131,23 +1274,31 @@ func (bnc *ButtonNodeConfig) Patch(c patch.Cursor) error {
 		}
 		return bnc.ButtonSymbolConfig.LabeledConfig.Places.Patch(c)
 	case "command_channel":
-		return patch.Value(&bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.CommandChannel, c.Next())
+		return patch.Value(&bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.CommandConfig.CommandChannel, c.Next())
 	case "on_click_delay":
-		return patch.Value(&bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.OnClickDelay, c.Next())
+		return patch.Value(&bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.CommandConfig.OnClickDelay, c.Next())
 	case "fill_color":
-		if c = c.Next(); c.Done() || bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.FillColor == nil {
-			return patch.OptionalValue(&bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.FillColor, c)
+		if c = c.Next(); c.Done() || bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.CommandConfig.FillColor == nil {
+			return patch.OptionalValue(&bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.CommandConfig.FillColor, c)
 		}
-		next := *bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.FillColor
+		next := *bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.CommandConfig.FillColor
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.FillColor = &next
+		bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.CommandConfig.FillColor = &next
 		return nil
+	case "staleness_timeout":
+		return patch.Defaulted(&bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *ButtonNodeConfig) {
+			bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.StalenessConfig.StalenessTimeout = def.ButtonSymbolConfig.ButtonConfig.SettableConfig.StalenessConfig.StalenessTimeout
+		})
+	case "state_channel":
+		return patch.Value(&bnc.ButtonSymbolConfig.ButtonConfig.SettableConfig.StateChannel, c.Next())
 	case "mode":
 		return patch.Defaulted(&bnc.ButtonSymbolConfig.ButtonConfig.Mode, c.Next(), func(def *ButtonNodeConfig) {
 			bnc.ButtonSymbolConfig.ButtonConfig.Mode = def.ButtonSymbolConfig.ButtonConfig.Mode
 		})
+	case "enumeration":
+		return patch.OptionalValue(&bnc.ButtonSymbolConfig.ButtonConfig.Enumeration, c.Next())
 	case "size":
 		return patch.Defaulted(&bnc.ButtonSymbolConfig.Size, c.Next(), func(def *ButtonNodeConfig) {
 			bnc.ButtonSymbolConfig.Size = def.ButtonSymbolConfig.Size
@@ -1238,48 +1389,63 @@ func (gnc *GaugeNodeConfig) Patch(c patch.Cursor) error {
 		}
 		return gnc.GaugeSymbolConfig.LabeledConfig.Places.Patch(c)
 	case "channel":
-		return patch.Value(&gnc.GaugeSymbolConfig.NumericTelemConfig.Channel, c.Next())
+		return patch.Value(&gnc.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.Channel, c.Next())
 	case "rolling_average":
-		return patch.Defaulted(&gnc.GaugeSymbolConfig.NumericTelemConfig.RollingAverage, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.GaugeSymbolConfig.NumericTelemConfig.RollingAverage = def.GaugeSymbolConfig.NumericTelemConfig.RollingAverage
+		return patch.Defaulted(&gnc.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.RollingAverage, c.Next(), func(def *GaugeNodeConfig) {
+			gnc.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.RollingAverage = def.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.RollingAverage
 		})
 	case "precision":
-		return patch.OptionalValue(&gnc.GaugeSymbolConfig.NumericTelemConfig.Precision, c.Next())
+		return patch.OptionalValue(&gnc.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.Precision, c.Next())
 	case "notation":
-		return patch.Defaulted(&gnc.GaugeSymbolConfig.NumericTelemConfig.Notation, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.GaugeSymbolConfig.NumericTelemConfig.Notation = def.GaugeSymbolConfig.NumericTelemConfig.Notation
+		return patch.Defaulted(&gnc.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.Notation, c.Next(), func(def *GaugeNodeConfig) {
+			gnc.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.Notation = def.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.Notation
 		})
 	case "staleness_timeout":
-		return patch.Defaulted(&gnc.GaugeSymbolConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.GaugeSymbolConfig.StalenessConfig.StalenessTimeout = def.GaugeSymbolConfig.StalenessConfig.StalenessTimeout
+		return patch.Defaulted(&gnc.GaugeSymbolConfig.GaugeConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *GaugeNodeConfig) {
+			gnc.GaugeSymbolConfig.GaugeConfig.StalenessConfig.StalenessTimeout = def.GaugeSymbolConfig.GaugeConfig.StalenessConfig.StalenessTimeout
 		})
-	case "stroke_color":
-		if c = c.Next(); c.Done() || gnc.GaugeSymbolConfig.StrokeColor == nil {
-			return patch.OptionalValue(&gnc.GaugeSymbolConfig.StrokeColor, c)
+	case "bounds":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&gnc.GaugeSymbolConfig.GaugeConfig.Bounds, c, func(def *GaugeNodeConfig) {
+				gnc.GaugeSymbolConfig.GaugeConfig.Bounds = def.GaugeSymbolConfig.GaugeConfig.Bounds
+			})
 		}
-		next := *gnc.GaugeSymbolConfig.StrokeColor
+		return gnc.GaugeSymbolConfig.GaugeConfig.Bounds.Patch(c)
+	case "units":
+		return patch.Value(&gnc.GaugeSymbolConfig.GaugeConfig.Units, c.Next())
+	case "redline":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&gnc.GaugeSymbolConfig.GaugeConfig.Redline, c, func(def *GaugeNodeConfig) {
+				gnc.GaugeSymbolConfig.GaugeConfig.Redline = def.GaugeSymbolConfig.GaugeConfig.Redline
+			})
+		}
+		return gnc.GaugeSymbolConfig.GaugeConfig.Redline.Patch(c)
+	case "target_channel":
+		return patch.Value(&gnc.GaugeSymbolConfig.GaugeConfig.TargetChannel, c.Next())
+	case "bar_color":
+		if c = c.Next(); c.Done() || gnc.GaugeSymbolConfig.GaugeConfig.BarColor == nil {
+			return patch.OptionalValue(&gnc.GaugeSymbolConfig.GaugeConfig.BarColor, c)
+		}
+		next := *gnc.GaugeSymbolConfig.GaugeConfig.BarColor
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		gnc.GaugeSymbolConfig.StrokeColor = &next
+		gnc.GaugeSymbolConfig.GaugeConfig.BarColor = &next
 		return nil
-	case "bounds":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&gnc.GaugeSymbolConfig.Bounds, c, func(def *GaugeNodeConfig) {
-				gnc.GaugeSymbolConfig.Bounds = def.GaugeSymbolConfig.Bounds
-			})
-		}
-		return gnc.GaugeSymbolConfig.Bounds.Patch(c)
 	case "bar_width":
-		return patch.Defaulted(&gnc.GaugeSymbolConfig.BarWidth, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.GaugeSymbolConfig.BarWidth = def.GaugeSymbolConfig.BarWidth
+		return patch.OptionalValue(&gnc.GaugeSymbolConfig.GaugeConfig.BarWidth, c.Next())
+	case "redline_width":
+		return patch.OptionalValue(&gnc.GaugeSymbolConfig.GaugeConfig.RedlineWidth, c.Next())
+	case "shape":
+		return patch.Defaulted(&gnc.GaugeSymbolConfig.Shape, c.Next(), func(def *GaugeNodeConfig) {
+			gnc.GaugeSymbolConfig.Shape = def.GaugeSymbolConfig.Shape
 		})
-	case "units":
-		return patch.Value(&gnc.GaugeSymbolConfig.Units, c.Next())
-	case "level":
-		return patch.Defaulted(&gnc.GaugeSymbolConfig.Level, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.GaugeSymbolConfig.Level = def.GaugeSymbolConfig.Level
+	case "size":
+		return patch.Defaulted(&gnc.GaugeSymbolConfig.Size, c.Next(), func(def *GaugeNodeConfig) {
+			gnc.GaugeSymbolConfig.Size = def.GaugeSymbolConfig.Size
 		})
+	case "scale_visible":
+		return patch.Value(&gnc.GaugeSymbolConfig.ScaleVisible, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -1566,102 +1732,82 @@ func (snc *ScaleNodeConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "label":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&snc.LabeledConfig.Label, c, func(def *ScaleNodeConfig) {
-				snc.LabeledConfig.Label = def.LabeledConfig.Label
+			return patch.Defaulted(&snc.ScaleSymbolConfig.LabeledConfig.Label, c, func(def *ScaleNodeConfig) {
+				snc.ScaleSymbolConfig.LabeledConfig.Label = def.ScaleSymbolConfig.LabeledConfig.Label
 			})
 		}
-		return snc.LabeledConfig.Label.Patch(c)
-	case "orientation":
-		return patch.Defaulted(&snc.LabeledConfig.Orientation, c.Next(), func(def *ScaleNodeConfig) {
-			snc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
-		})
+		return snc.ScaleSymbolConfig.LabeledConfig.Label.Patch(c)
 	case "places":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&snc.LabeledConfig.Places, c, func(def *ScaleNodeConfig) {
-				snc.LabeledConfig.Places = def.LabeledConfig.Places
+			return patch.Defaulted(&snc.ScaleSymbolConfig.LabeledConfig.Places, c, func(def *ScaleNodeConfig) {
+				snc.ScaleSymbolConfig.LabeledConfig.Places = def.ScaleSymbolConfig.LabeledConfig.Places
 			})
 		}
-		return snc.LabeledConfig.Places.Patch(c)
+		return snc.ScaleSymbolConfig.LabeledConfig.Places.Patch(c)
 	case "channel":
-		return patch.Value(&snc.ScaleIndicatorConfig.NumericTelemConfig.Channel, c.Next())
+		return patch.Value(&snc.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.Channel, c.Next())
 	case "rolling_average":
-		return patch.Defaulted(&snc.ScaleIndicatorConfig.NumericTelemConfig.RollingAverage, c.Next(), func(def *ScaleNodeConfig) {
-			snc.ScaleIndicatorConfig.NumericTelemConfig.RollingAverage = def.ScaleIndicatorConfig.NumericTelemConfig.RollingAverage
+		return patch.Defaulted(&snc.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.RollingAverage, c.Next(), func(def *ScaleNodeConfig) {
+			snc.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.RollingAverage = def.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.RollingAverage
 		})
 	case "precision":
-		return patch.OptionalValue(&snc.ScaleIndicatorConfig.NumericTelemConfig.Precision, c.Next())
+		return patch.OptionalValue(&snc.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.Precision, c.Next())
 	case "notation":
-		return patch.Defaulted(&snc.ScaleIndicatorConfig.NumericTelemConfig.Notation, c.Next(), func(def *ScaleNodeConfig) {
-			snc.ScaleIndicatorConfig.NumericTelemConfig.Notation = def.ScaleIndicatorConfig.NumericTelemConfig.Notation
+		return patch.Defaulted(&snc.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.Notation, c.Next(), func(def *ScaleNodeConfig) {
+			snc.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.Notation = def.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.Notation
 		})
 	case "staleness_timeout":
-		return patch.Defaulted(&snc.ScaleIndicatorConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *ScaleNodeConfig) {
-			snc.ScaleIndicatorConfig.StalenessConfig.StalenessTimeout = def.ScaleIndicatorConfig.StalenessConfig.StalenessTimeout
+		return patch.Defaulted(&snc.ScaleSymbolConfig.GaugeConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *ScaleNodeConfig) {
+			snc.ScaleSymbolConfig.GaugeConfig.StalenessConfig.StalenessTimeout = def.ScaleSymbolConfig.GaugeConfig.StalenessConfig.StalenessTimeout
 		})
 	case "bounds":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&snc.ScaleIndicatorConfig.Bounds, c, func(def *ScaleNodeConfig) {
-				snc.ScaleIndicatorConfig.Bounds = def.ScaleIndicatorConfig.Bounds
+			return patch.Defaulted(&snc.ScaleSymbolConfig.GaugeConfig.Bounds, c, func(def *ScaleNodeConfig) {
+				snc.ScaleSymbolConfig.GaugeConfig.Bounds = def.ScaleSymbolConfig.GaugeConfig.Bounds
 			})
 		}
-		return snc.ScaleIndicatorConfig.Bounds.Patch(c)
-	case "level_color":
-		if c = c.Next(); c.Done() || snc.ScaleIndicatorConfig.LevelColor == nil {
-			return patch.OptionalValue(&snc.ScaleIndicatorConfig.LevelColor, c)
-		}
-		next := *snc.ScaleIndicatorConfig.LevelColor
-		if err := next.Patch(c); err != nil {
-			return err
-		}
-		snc.ScaleIndicatorConfig.LevelColor = &next
-		return nil
-	case "axis_color":
-		if c = c.Next(); c.Done() || snc.ScaleIndicatorConfig.AxisColor == nil {
-			return patch.OptionalValue(&snc.ScaleIndicatorConfig.AxisColor, c)
-		}
-		next := *snc.ScaleIndicatorConfig.AxisColor
-		if err := next.Patch(c); err != nil {
-			return err
-		}
-		snc.ScaleIndicatorConfig.AxisColor = &next
-		return nil
-	case "text_color":
-		if c = c.Next(); c.Done() || snc.ScaleIndicatorConfig.TextColor == nil {
-			return patch.OptionalValue(&snc.ScaleIndicatorConfig.TextColor, c)
-		}
-		next := *snc.ScaleIndicatorConfig.TextColor
-		if err := next.Patch(c); err != nil {
-			return err
-		}
-		snc.ScaleIndicatorConfig.TextColor = &next
-		return nil
+		return snc.ScaleSymbolConfig.GaugeConfig.Bounds.Patch(c)
 	case "units":
-		return patch.Value(&snc.ScaleIndicatorConfig.Units, c.Next())
-	case "level_hidden":
-		return patch.Value(&snc.ScaleIndicatorConfig.LevelHidden, c.Next())
-	case "caret_hidden":
-		return patch.Value(&snc.ScaleIndicatorConfig.CaretHidden, c.Next())
-	case "scale_hidden":
-		return patch.Value(&snc.ScaleIndicatorConfig.ScaleHidden, c.Next())
-	case "side":
-		return patch.Defaulted(&snc.ScaleIndicatorConfig.Side, c.Next(), func(def *ScaleNodeConfig) {
-			snc.ScaleIndicatorConfig.Side = def.ScaleIndicatorConfig.Side
-		})
-	case "caret_side":
-		return patch.Defaulted(&snc.ScaleIndicatorConfig.CaretSide, c.Next(), func(def *ScaleNodeConfig) {
-			snc.ScaleIndicatorConfig.CaretSide = def.ScaleIndicatorConfig.CaretSide
-		})
-	case "level":
-		return patch.Defaulted(&snc.ScaleIndicatorConfig.Level, c.Next(), func(def *ScaleNodeConfig) {
-			snc.ScaleIndicatorConfig.Level = def.ScaleIndicatorConfig.Level
-		})
-	case "dimensions":
+		return patch.Value(&snc.ScaleSymbolConfig.GaugeConfig.Units, c.Next())
+	case "redline":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&snc.Dimensions, c, func(def *ScaleNodeConfig) {
-				snc.Dimensions = def.Dimensions
+			return patch.Defaulted(&snc.ScaleSymbolConfig.GaugeConfig.Redline, c, func(def *ScaleNodeConfig) {
+				snc.ScaleSymbolConfig.GaugeConfig.Redline = def.ScaleSymbolConfig.GaugeConfig.Redline
 			})
 		}
-		return snc.Dimensions.Patch(c)
+		return snc.ScaleSymbolConfig.GaugeConfig.Redline.Patch(c)
+	case "target_channel":
+		return patch.Value(&snc.ScaleSymbolConfig.GaugeConfig.TargetChannel, c.Next())
+	case "bar_color":
+		if c = c.Next(); c.Done() || snc.ScaleSymbolConfig.GaugeConfig.BarColor == nil {
+			return patch.OptionalValue(&snc.ScaleSymbolConfig.GaugeConfig.BarColor, c)
+		}
+		next := *snc.ScaleSymbolConfig.GaugeConfig.BarColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		snc.ScaleSymbolConfig.GaugeConfig.BarColor = &next
+		return nil
+	case "bar_width":
+		return patch.OptionalValue(&snc.ScaleSymbolConfig.GaugeConfig.BarWidth, c.Next())
+	case "redline_width":
+		return patch.OptionalValue(&snc.ScaleSymbolConfig.GaugeConfig.RedlineWidth, c.Next())
+	case "orientation":
+		return patch.Defaulted(&snc.ScaleSymbolConfig.LabeledConfig.Orientation, c.Next(), func(def *ScaleNodeConfig) {
+			snc.ScaleSymbolConfig.LabeledConfig.Orientation = def.ScaleSymbolConfig.LabeledConfig.Orientation
+		})
+	case "size":
+		return patch.Defaulted(&snc.ScaleSymbolConfig.Size, c.Next(), func(def *ScaleNodeConfig) {
+			snc.ScaleSymbolConfig.Size = def.ScaleSymbolConfig.Size
+		})
+	case "length":
+		return patch.Defaulted(&snc.ScaleSymbolConfig.Length, c.Next(), func(def *ScaleNodeConfig) {
+			snc.ScaleSymbolConfig.Length = def.ScaleSymbolConfig.Length
+		})
+	case "scale_hidden":
+		return patch.Value(&snc.ScaleSymbolConfig.ScaleHidden, c.Next())
+	case "value_hidden":
+		return patch.Value(&snc.ScaleSymbolConfig.ValueHidden, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -1710,6 +1856,8 @@ func (snc *SetpointNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&snc.SetpointSymbolConfig.SetpointConfig.SettableConfig.StateChannel, c.Next())
 	case "units":
 		return patch.Value(&snc.SetpointSymbolConfig.SetpointConfig.Units, c.Next())
+	case "step":
+		return patch.OptionalValue(&snc.SetpointSymbolConfig.SetpointConfig.Step, c.Next())
 	case "disabled":
 		return patch.Value(&snc.SetpointSymbolConfig.Disabled, c.Next())
 	case "size":
@@ -1780,12 +1928,15 @@ func (tbnc *TextBoxNodeConfig) Patch(c patch.Cursor) error {
 		})
 	case "auto_fit_disabled":
 		return patch.Value(&tbnc.AutoFitDisabled, c.Next())
-	case "level":
-		return patch.Defaulted(&tbnc.Level, c.Next(), func(def *TextBoxNodeConfig) {
-			tbnc.Level = def.Level
-		})
 	case "value":
 		return patch.Value(&tbnc.Value, c.Next())
+	case "text_style":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&tbnc.TextStyle, c, func(def *TextBoxNodeConfig) {
+				tbnc.TextStyle = def.TextStyle
+			})
+		}
+		return tbnc.TextStyle.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -1871,10 +2022,13 @@ func (rnc *ReadoutNodeConfig) Patch(c patch.Cursor) error {
 		return nil
 	case "inline_size":
 		return patch.OptionalValue(&rnc.InlineSize, c.Next())
-	case "level":
-		return patch.Defaulted(&rnc.Level, c.Next(), func(def *ReadoutNodeConfig) {
-			rnc.Level = def.Level
-		})
+	case "text_style":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&rnc.TextStyle, c, func(def *ReadoutNodeConfig) {
+				rnc.TextStyle = def.TextStyle
+			})
+		}
+		return rnc.TextStyle.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -2029,10 +2183,13 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&tnc.CaretSide, c.Next(), func(def *TankNodeConfig) {
 			tnc.CaretSide = def.CaretSide
 		})
-	case "level":
-		return patch.Defaulted(&tnc.Level, c.Next(), func(def *TankNodeConfig) {
-			tnc.Level = def.Level
-		})
+	case "text_style":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&tnc.TextStyle, c, func(def *TankNodeConfig) {
+				tnc.TextStyle = def.TextStyle
+			})
+		}
+		return tnc.TextStyle.Patch(c)
 	case "stroke_color":
 		if c = c.Next(); c.Done() || tnc.StrokeColor == nil {
 			return patch.OptionalValue(&tnc.StrokeColor, c)
@@ -2114,6 +2271,55 @@ func (gbnc *GroupBoxNodeConfig) Patch(c patch.Cursor) error {
 			return err
 		}
 		gbnc.Wall = &next
+		return nil
+	case "label":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&gbnc.Label, c, func(def *GroupBoxNodeConfig) {
+				gbnc.Label = def.Label
+			})
+		}
+		return gbnc.Label.Patch(c)
+	case "stroke_color":
+		if c = c.Next(); c.Done() || gbnc.StrokeColor == nil {
+			return patch.OptionalValue(&gbnc.StrokeColor, c)
+		}
+		next := *gbnc.StrokeColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		gbnc.StrokeColor = &next
+		return nil
+	case "fill_color":
+		if c = c.Next(); c.Done() || gbnc.FillColor == nil {
+			return patch.OptionalValue(&gbnc.FillColor, c)
+		}
+		next := *gbnc.FillColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		gbnc.FillColor = &next
+		return nil
+	case "border_radius":
+		return patch.OptionalValue(&gbnc.BorderRadius, c.Next())
+	case "padding":
+		if c = c.Next(); c.Done() || gbnc.Padding == nil {
+			return patch.OptionalValue(&gbnc.Padding, c)
+		}
+		next := *gbnc.Padding
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		gbnc.Padding = &next
+		return nil
+	case "layout":
+		if c = c.Next(); c.Done() || gbnc.Layout == nil {
+			return patch.OptionalValue(&gbnc.Layout, c)
+		}
+		next := *gbnc.Layout
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		gbnc.Layout = &next
 		return nil
 	default:
 		return c.UnknownField()

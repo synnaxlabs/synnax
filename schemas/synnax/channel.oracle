@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -41,6 +41,78 @@ LocalKey uint20 {
     @py omit
 }
 
+UnitKey uint16 {
+    @doc value "is the number of a unit in the units of its channel."
+    @go output "core/pkg/service/channel"
+    @key
+}
+
+UnitUse struct {
+    channel Key     {
+        @doc value     "is the channel."
+        @ref kind      use
+        @ref on_delete weak
+    }
+    unit    UnitKey {
+        @doc value "is the unit, as its key in the units of the channel."
+    }
+
+    @doc value  "is the unit that a program reads and writes a channel in."
+    @go marshal
+    @go output  "core/pkg/service/channel"
+}
+
+ProgramChange struct {
+    line     uint32 = 0 {
+        @doc value """
+            is the line of the text of the Arc that changes, from 1. Zero for a graph, a
+            calculation, or the program as a whole.
+        """
+    }
+    message  string {
+        @doc value "is what changes, such as that 50psi is 3.44738 bar."
+    }
+    refused  bool = false {
+        @doc value "is true when the program does not compile with the change."
+    }
+    blocking bool = false {
+        @doc value "is true when the Core refuses the change because of the program."
+    }
+
+    @cpp omit
+    @doc value """
+        is one place where a program takes other numbers, loses samples, or does not
+        compile, after a change of a channel.
+    """
+    @go output "core/pkg/service/channel"
+    @pb omit
+}
+
+AffectedProgram struct {
+    record  resource.ID     {
+        @doc value """
+            is the Arc, the channel that the calculation writes, or the task that sends
+            out commands.
+        """
+    }
+    name    string          {
+        @doc value "is the name of the record."
+    }
+    changes ProgramChange[] {
+        @doc value """
+            is each change in the program of the record, in the order of its text.
+        """
+    }
+
+    @cpp omit
+    @doc value """
+        is a record that takes other numbers, loses samples or commands, or does not
+        compile, after a change of a channel.
+    """
+    @go output "core/pkg/service/channel"
+    @pb omit
+}
+
 Name = string {
     @doc value """
         is a human-readable name for a channel. It can hold any visible text, but no '.'
@@ -50,21 +122,27 @@ Name = string {
 }
 
 Tombstone struct {
-    key     Key          {
+    key     Key                  {
         @doc value "is the key of the deleted channel."
         @key
     }
-    name    Name         {
+    name    Name                 {
         @doc value "is the name of the deleted channel."
     }
-    group   group.Key?   {
+    group   group.Key?           {
         @doc value "is the group of the deleted channel, if any."
     }
-    project project.Key? {
+    project project.Key?         {
         @doc value """
             is the project of a channel deleted from the top of the project. Absent for
             a channel deleted from a group or from the top of the Global tier.
         """
+    }
+    unit    UnitKey              {
+        @doc value "is the unit that the new samples of the deleted channel were in."
+    }
+    units   map<UnitKey, string> {
+        @doc value "is the text of each unit that the deleted channel had, by key."
     }
 
     @cpp omit
@@ -81,20 +159,20 @@ Tombstone struct {
 }
 
 Channel struct {
-    key         Key            {
+    key         Key                  {
         @doc value "is the key of the channel."
         @go name   "RawKey"
         @key
     }
-    name        Name           {
+    name        Name                 {
         @doc value    "is the human-readable channel name."
         @index sorted
         @search
     }
-    data_type   telem.DataType {
+    data_type   telem.DataType       {
         @doc value "is the data type of samples stored in this channel."
     }
-    virtual     bool           {
+    virtual     bool                 {
         @doc value """
             is true if this channel does not persist data and is used only for
             streaming.
@@ -104,18 +182,32 @@ Channel struct {
         @doc value        "is free text that says what the channel holds."
         @search secondary
     }
-    group       group.Key?     {
+    group       group.Key?           {
         @doc value        "is the group the channel sits in, if any."
         @group namespaced
         @group scope      channel
         @ref kind         place
         @ref on_delete    detach
     }
-    project     project.Key?   {
+    project     project.Key?         {
         @doc value     "is the project that holds the channel. Absent when global."
         @ref kind      place
         @ref on_delete cascade
         @ref owner
+    }
+    unit        UnitKey = 0 {
+        @doc value """
+            is the entry of units that new samples are in and that reads return.
+        """
+    }
+    units       map<UnitKey, string> = {} {
+        @doc value """
+            is the text of each unit that the channel has had, such as psi. The Core
+            never deletes an entry, because stored samples point at it. Key 0 is for the
+            samples from before the channel had a unit, and has no entry until a person
+            labels them. Samples whose unit a repair lost have key 65535, which never
+            has an entry.
+        """
     }
 
     action Create {
@@ -143,6 +235,33 @@ Channel struct {
         """
     }
 
+    action SetUnit {
+        unit string {
+            @doc value "is the unit of new samples, such as psi."
+        }
+
+        @doc value """
+            changes the unit of the new samples of the channel. The samples that it has
+            keep theirs. Each program, screen, and limit that uses the channel keeps the
+            unit that its numbers are in. To correct a wrong unit, use LabelUnit.
+        """
+    }
+
+    action LabelUnit {
+        key  UnitKey {
+            @doc value "is the entry of units that was wrong."
+        }
+        unit string  {
+            @doc value """
+                is the unit that its samples were in all along. Empty means no unit.
+            """
+        }
+
+        @doc value """
+            corrects the text of a unit of the channel. No sample changes.
+        """
+    }
+
     @cpp hand
     @doc value       """
         is a channel as the Core stores it. This type is used internally by the server;
@@ -160,25 +279,6 @@ Channel struct {
     @ts hand
 }
 
-CommandStatePair struct {
-    command Key  {
-        @doc value     "is the channel that commands the port."
-        @ref direction read
-        @ref kind      use
-        @ref on_delete detach
-    }
-    state   Key? {
-        @doc value     "is the channel that holds the state of the port."
-        @ref direction write
-        @ref kind      use
-        @ref on_delete detach
-    }
-
-    @doc value  "is the pair of channels that writes to one port."
-    @go marshal
-    @go output  "core/pkg/service/channel"
-}
-
 APIChannel struct {
     key         Key = 0 {
         @doc value """
@@ -186,7 +286,7 @@ APIChannel struct {
         """
         @key
     }
-    name        Name                {
+    name        Name                  {
         @doc value "is the human-readable channel name."
     }
     leaseholder node.Key = 0 {
@@ -194,7 +294,7 @@ APIChannel struct {
             is the node that holds the lease for this channel. Mostly for internal use.
         """
     }
-    data_type   telem.DataType      {
+    data_type   telem.DataType        {
         @doc value """
             is the data type of samples stored in this channel (e.g., float64, int32,
             timestamp).
@@ -220,12 +320,12 @@ APIChannel struct {
         """
         @pb number 9
     }
-    group       group.Key?          {
+    group       group.Key?            {
         @cpp omit
         @doc value "is the group the channel sits in, if any."
         @pb number 10
     }
-    uses        Use[]?              {
+    uses        Use[]?                {
         @cpp omit
         @doc value """
             are the records that read or write the channel and that the caller can
@@ -236,7 +336,7 @@ APIChannel struct {
         @pb number 11
         @pb omit
     }
-    path        string?             {
+    path        string?               {
         @doc value """
             is the names of the channel's folders from the top, then its name, joined by
             '.'. It is filled only when a retrieve request asks for it, and only when
@@ -258,7 +358,7 @@ APIChannel struct {
         """
         @pb number 14
     }
-    calculation uuid?               {
+    calculation uuid?                 {
         @cpp omit
         @doc value """
             is the key of the calculation that writes the channel. It is set only when
@@ -267,10 +367,33 @@ APIChannel struct {
         @pb number 15
         @py omit
     }
-    project     project.Key?        {
+    project     project.Key?          {
         @cpp omit
         @doc value "is the project that holds the channel. Absent when global."
         @pb number 16
+    }
+    unit        string = "" {
+        @doc value """
+            is the unit of new samples and of reads, such as psi. Empty means no unit.
+        """
+        @pb number 17
+    }
+    units       map<UnitKey, string>? {
+        @doc value """
+            is the text of each unit that the channel has had. Key 0 is for the samples
+            from before the channel had a unit. Samples whose unit a repair lost have
+            key 65535, which never has an entry.
+        """
+        @output
+        @pb number 18
+    }
+    unit_key    UnitKey = 0 {
+        @doc value """
+            is the entry of units that new samples are in. Its text is unit. Two entries
+            can have one text, so the text alone does not name the entry.
+        """
+        @output
+        @pb number 19
     }
 
     @cpp name      "Channel"
@@ -293,6 +416,8 @@ New struct extends APIChannel {
     -uses
     -builtin
     -path
+    -units
+    -unit_key
 
     @cpp omit
     @doc value "contains parameters for creating a new channel."
@@ -431,6 +556,20 @@ Where filter Channel {
     projects    project.Key[]        {
         @cpp omit
         @doc value "matches the channels in any of the given projects."
+    }
+    devices     resource.ID[]        {
+        @cpp omit
+        @doc value """
+            matches the channels that tasks read or write on any of the given devices.
+            Tasks the caller cannot retrieve count. A device the caller cannot retrieve
+            matches no channel.
+        """
+    }
+    global      bool                 {
+        @cpp omit
+        @doc value """
+            matches the channels in no project, or the channels in a project when false.
+        """
     }
 
     @doc value         "is a filter that selects channels."

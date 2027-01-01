@@ -15,7 +15,6 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	statuspb "github.com/synnaxlabs/synnax/pkg/service/status/pb"
@@ -515,75 +514,6 @@ func PDOsListFromPB(pbs []*PDOs) ([]slave.PDOs, error) {
 	return result, nil
 }
 
-// ReadBindingToPB converts ReadBinding to ReadBinding.
-func ReadBindingToPB(r slave.ReadBinding) (*ReadBinding, error) {
-	samplesVal, err := SamplesToPB(r.Samples)
-	if err != nil {
-		return nil, err
-	}
-	pb := &ReadBinding{
-		Channel:  uint32(r.Channel),
-		Index:    uint32(r.Index),
-		SubIndex: uint32(r.SubIndex),
-		Samples:  samplesVal,
-	}
-	return pb, nil
-}
-
-// ReadBindingFromPB converts ReadBinding to ReadBinding.
-//
-// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
-// from a zero one, so a scalar keeps the value that pb holds.
-func ReadBindingFromPB(pb *ReadBinding) (slave.ReadBinding, error) {
-	var r slave.ReadBinding
-	if pb == nil {
-		return r, nil
-	}
-	defaults.Prefill(&r)
-	var err error
-	r.Index, err = xpb.Narrow[uint16](pb.Index)
-	if err != nil {
-		return slave.ReadBinding{}, err
-	}
-	r.SubIndex, err = xpb.Narrow[uint8](pb.SubIndex)
-	if err != nil {
-		return slave.ReadBinding{}, err
-	}
-	r.Samples, err = SamplesFromPB(pb.Samples)
-	if err != nil {
-		return slave.ReadBinding{}, err
-	}
-	r.Channel = channel.Key(pb.Channel)
-	defaults.FillGroups(&r)
-	return r, nil
-}
-
-// ReadBindingsToPB converts a slice of ReadBinding to ReadBinding.
-func ReadBindingsToPB(rs []slave.ReadBinding) ([]*ReadBinding, error) {
-	result := make([]*ReadBinding, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = ReadBindingToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// ReadBindingsFromPB converts a slice of ReadBinding to ReadBinding.
-func ReadBindingsFromPB(pbs []*ReadBinding) ([]slave.ReadBinding, error) {
-	result := make([]slave.ReadBinding, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = ReadBindingFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
 // StartupParameterBaseToPB converts StartupParameterBase to StartupParameterBase.
 func StartupParameterBaseToPB(r slave.StartupParameterBase) (*StartupParameterBase, error) {
 	pb := &StartupParameterBase{
@@ -637,69 +567,6 @@ func StartupParameterBasesFromPB(pbs []*StartupParameterBase) ([]slave.StartupPa
 	for i, pb := range pbs {
 		var err error
 		result[i], err = StartupParameterBaseFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// WriteBindingToPB converts WriteBinding to WriteBinding.
-func WriteBindingToPB(r slave.WriteBinding) (*WriteBinding, error) {
-	pb := &WriteBinding{
-		Command:  uint32(r.Command),
-		Index:    uint32(r.Index),
-		SubIndex: uint32(r.SubIndex),
-	}
-	if r.State != nil {
-		v := uint32(*r.State)
-		pb.State = &v
-	}
-	return pb, nil
-}
-
-// WriteBindingFromPB converts WriteBinding to WriteBinding.
-func WriteBindingFromPB(pb *WriteBinding) (slave.WriteBinding, error) {
-	var r slave.WriteBinding
-	if pb == nil {
-		return r, nil
-	}
-	var err error
-	r.Index, err = xpb.Narrow[uint16](pb.Index)
-	if err != nil {
-		return slave.WriteBinding{}, err
-	}
-	r.SubIndex, err = xpb.Narrow[uint8](pb.SubIndex)
-	if err != nil {
-		return slave.WriteBinding{}, err
-	}
-	r.Command = channel.Key(pb.Command)
-	if pb.State != nil {
-		v := channel.Key(*pb.State)
-		r.State = &v
-	}
-	return r, nil
-}
-
-// WriteBindingsToPB converts a slice of WriteBinding to WriteBinding.
-func WriteBindingsToPB(rs []slave.WriteBinding) ([]*WriteBinding, error) {
-	result := make([]*WriteBinding, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = WriteBindingToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// WriteBindingsFromPB converts a slice of WriteBinding to WriteBinding.
-func WriteBindingsFromPB(pbs []*WriteBinding) ([]slave.WriteBinding, error) {
-	result := make([]slave.WriteBinding, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = WriteBindingFromPB(pb)
 		if err != nil {
 			return nil, err
 		}
@@ -1473,15 +1340,8 @@ func SlaveToPB(r slave.Slave) (*Slave, error) {
 	if err != nil {
 		return nil, err
 	}
-	readBindingsVal, err := ReadBindingsToPB(r.ReadBindings)
-	if err != nil {
-		return nil, err
-	}
-	writeBindingsVal, err := WriteBindingsToPB(r.WriteBindings)
-	if err != nil {
-		return nil, err
-	}
 	pb := &Slave{
+		Handle:            r.Handle,
 		Rack:              uint32(r.Rack),
 		Name:              r.Name,
 		Serial:            r.Serial,
@@ -1495,8 +1355,6 @@ func SlaveToPB(r slave.Slave) (*Slave, error) {
 		Pdos:              pDOsVal,
 		OpModes:           opModesVal,
 		StartupParameters: startupParametersVal,
-		ReadBindings:      readBindingsVal,
-		WriteBindings:     writeBindingsVal,
 	}
 	if r.SwitchedAt != nil {
 		v := int64(*r.SwitchedAt)
@@ -1559,14 +1417,7 @@ func SlaveFromPB(pb *Slave) (slave.Slave, error) {
 	if err != nil {
 		return slave.Slave{}, err
 	}
-	r.ReadBindings, err = ReadBindingsFromPB(pb.ReadBindings)
-	if err != nil {
-		return slave.Slave{}, err
-	}
-	r.WriteBindings, err = WriteBindingsFromPB(pb.WriteBindings)
-	if err != nil {
-		return slave.Slave{}, err
-	}
+	r.Handle = pb.Handle
 	r.Rack = rack.Key(pb.Rack)
 	r.Name = pb.Name
 	r.Serial = pb.Serial
@@ -1942,6 +1793,13 @@ func WhereToPB(r slave.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -2020,6 +1878,13 @@ func WhereFromPB(pb *Where) (slave.Where, error) {
 			return slave.Where{}, err
 		}
 		r.Key = &val
+	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return slave.Where{}, err
+		}
+		r.Handle = &val
 	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)
@@ -2933,36 +2798,4 @@ func StartupParametersFromPB(pbs []*StartupParameter) ([]slave.StartupParameter,
 		}
 	}
 	return result, nil
-}
-
-// SamplesToPB converts slave.Samples to Samples.
-func SamplesToPB(v slave.Samples) (Samples, error) {
-	switch v {
-	case slave.SamplesRaw:
-		return Samples_SAMPLES_RAW, nil
-	case slave.SamplesCalibrated:
-		return Samples_SAMPLES_CALIBRATED, nil
-	case slave.SamplesScaled:
-		return Samples_SAMPLES_SCALED, nil
-	case slave.SamplesCalibratedScaled:
-		return Samples_SAMPLES_CALIBRATED_SCALED, nil
-	default:
-		return 0, errors.Newf("unrecognized slave.Samples value: %v", v)
-	}
-}
-
-// SamplesFromPB converts Samples to slave.Samples.
-func SamplesFromPB(v Samples) (slave.Samples, error) {
-	switch v {
-	case Samples_SAMPLES_RAW:
-		return slave.SamplesRaw, nil
-	case Samples_SAMPLES_CALIBRATED:
-		return slave.SamplesCalibrated, nil
-	case Samples_SAMPLES_SCALED:
-		return slave.SamplesScaled, nil
-	case Samples_SAMPLES_CALIBRATED_SCALED:
-		return slave.SamplesCalibratedScaled, nil
-	default:
-		return slave.Samples(""), errors.Newf("unrecognized Samples value: %v", v)
-	}
 }

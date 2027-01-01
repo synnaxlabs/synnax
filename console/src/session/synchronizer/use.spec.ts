@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type connection, label, type Synnax as Client } from "@synnaxlabs/client";
+import { type connection, label, type Synnax } from "@synnaxlabs/client";
 import {
   createProxiedTestClient,
   createTestClient,
@@ -52,7 +52,7 @@ const createGatedEntries = (calls: string[], gate: Promise<void>) => [
 
 // Waits for the first check to name the cluster. A hook that renders before it sees
 // an extra pass once the key arrives.
-const waitForClusterKey = async (client: Client): Promise<void> => {
+const waitForClusterKey = async (client: Synnax): Promise<void> => {
   await expect
     .poll(() => client.connection.status.details.clusterKey !== "")
     .toBe(true);
@@ -60,7 +60,7 @@ const waitForClusterKey = async (client: Client): Promise<void> => {
 
 // Renders a synchronizer with one listener, and waits for it to listen. ended reads
 // whether the listener ended.
-const renderListener = async (client: Client) => {
+const renderListener = async (client: Synnax) => {
   let ended: (() => boolean) | undefined;
   const { wrapper } = await createConsoleWrapper({ client });
   const { unmount } = renderHook(
@@ -83,7 +83,7 @@ const renderListener = async (client: Client) => {
 };
 
 // Renders a synchronizer with one reconciler. reconciles reads how many times it ran.
-const renderCounter = async (client: Client) => {
+const renderCounter = async (client: Synnax) => {
   let count = 0;
   const { wrapper } = await createConsoleWrapper({ client });
   const { result } = renderHook(
@@ -117,16 +117,16 @@ const createKeylessClient = async () => {
     listeners.push(listener);
     return () => {};
   });
-  const publish = (clusterKey: string): void =>
-    listeners.forEach((l) =>
-      l({ ...early, details: { ...early.details, clusterKey } }),
-    );
+  const publish = (clusterKey: string): void => {
+    for (const l of listeners)
+      l({ ...early, details: { ...early.details, clusterKey } });
+  };
   return { local, publish, clusterKey: live.details.clusterKey };
 };
 
 // Renders a synchronizer whose pass n waits on gates[n]. passes reads how many passes
 // started.
-const renderGated = async (client: Client, gates: PromiseWithResolvers<void>[]) => {
+const renderGated = async (client: Synnax, gates: PromiseWithResolvers<void>[]) => {
   let count = 0;
   const { wrapper } = await createConsoleWrapper({ client });
   const { result } = renderHook(
@@ -446,7 +446,7 @@ describe("Synchronizer.use", () => {
       const status = denied.connection.status;
       if (status.variant === "error") throw new Error(status.message);
       const next = { ...status, details: { ...status.details, ...details } };
-      listeners.forEach((listener) => listener(next));
+      for (const listener of listeners) listener(next);
     };
     const gates = [
       Promise.withResolvers<void>(),

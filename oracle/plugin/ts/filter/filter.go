@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,7 +16,7 @@
 package filter
 
 import (
-	"bytes"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -156,6 +156,8 @@ type orderData struct {
 	Access string
 	// Compare is the function that orders two sort values.
 	Compare string
+	// Then is the order of records with the same sort value, for an enum's order.
+	Then *orderData
 }
 
 type lineData struct {
@@ -187,21 +189,33 @@ func generateFile(
 	outputPath string,
 	req *plugin.Request,
 ) ([]byte, error) {
-	data, err := buildData(where, outputPath, req)
-	if err != nil {
-		return nil, errors.Wrapf(err, "filter %s", where.QualifiedName)
-	}
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	content, err := imports.Render(
+		func(aliases map[imports.Key]string) ([]byte, *imports.Manager, error) {
+			data, err := buildData(where, outputPath, req, aliases)
+			if err != nil {
+				return nil, nil, err
+			}
+			content, err := plugin.Render(fileTemplate, data)
+			return content, data.Manager, err
+		},
+		imports.Key{Path: "zod", Name: "z"},
+		imports.Key{Path: xModule(outputPath, "filter"), Name: "filter"},
+		imports.Key{Path: xModule(outputPath, "compare"), Name: "compare"},
+		imports.Key{Path: xModule(outputPath, "telem"), Name: "telem"},
+	)
+	return content, errors.Wrapf(err, "filter %s", where.QualifiedName)
+}
+
+// xModule returns the module of x/ts that exports name.
+func xModule(outputPath, name string) string {
+	return tspaths.CalculateImport(outputPath, "x/ts/src/"+name)
 }
 
 func buildData(
 	where resolution.Type,
 	outputPath string,
 	req *plugin.Request,
+	aliases map[imports.Key]string,
 ) (templateData, error) {
 	table := req.Resolutions
 	record, fields, err := cachedRecord(where, table)
@@ -221,6 +235,7 @@ func buildData(
 			Imports:    data.Manager,
 			Namespace:  where.Namespace,
 			OutputPath: outputPath,
+			Aliases:    aliases,
 			Request:    req,
 		},
 	}
@@ -249,7 +264,7 @@ func buildData(
 	}
 
 	data.AddNamespaceImport("zod", "z")
-	data.AddImport(tspaths.CalculateImport(outputPath, "x/ts/src/filter"), "filter")
+	data.AddImport(xModule(outputPath, "filter"), "filter")
 	data.AddImport(
 		tspaths.CalculateImport(outputPath, outputPath)+"/types.gen",
 		"Where",
@@ -310,14 +325,15 @@ func (b lineBuilder) addLines(
 		field := lo.Must(form.Field(line.Name))
 		ld := lineData{Name: tstypes.FieldName(line.Name), Doc: doc.Get(field.Domains)}
 		if line.HasType() {
-			ld.Input = b.zodOf(field.Type)
-			if resolution.IsOperator(field.Type) {
-				ld.Input = b.operatorInput(field.Type)
-			}
 			if arrays.IsArray(field.Type, b.table) &&
 				arrays.Size(field.Type, b.table) == nil {
 				elem, _ := arrays.ElementType(field.Type, b.table)
 				ld.Input = "filter.listInputZ(" + b.zodOf(elem) + ")"
+			} else {
+				ld.Input = b.zodOf(field.Type)
+			}
+			if resolution.IsOperator(field.Type) {
+				ld.Input = b.operatorInput(field.Type)
 			}
 			data.Lines = append(data.Lines, ld)
 			continue
@@ -450,7 +466,7 @@ func addCursor(
 		data.ListFields = listFields(targetFields, where.Filter.Lines)
 	}
 	typesPath := tspaths.CalculateImport(outputPath, outputPath) + "/types.gen"
-	data.AddImport(tspaths.CalculateImport(outputPath, "x/ts/src/compare"), "compare")
+	data.AddImport(xModule(outputPath, "compare"), "compare")
 	data.AddImport(typesPath, "Cursor")
 	if len(sorts) > 0 {
 		data.AddImport(typesPath, "Order")
@@ -473,11 +489,18 @@ func orderOf(sort resolution.Sort, data *templateData, outputPath string) orderD
 		),
 	}
 	switch {
+	case sort.Then != nil:
+		od.Compare = "compare.ranked([" + strings.Join(
+			lo.Map(sort.Rank, func(v resolution.EnumValue, _ int) string {
+				return strconv.Quote(v.StringValue())
+			}), ", ",
+		) + "])"
+		od.Then = new(orderOf(*sort.Then, data, outputPath))
 	case sort.Textual:
 		od.Compare = "compare.text"
 	case sort.Type.Name == "telem.TimeStamp":
 		od.Compare = "telem.TimeStamp.sort"
-		data.AddImport(tspaths.CalculateImport(outputPath, "x/ts/src/telem"), "telem")
+		data.AddImport(xModule(outputPath, "telem"), "telem")
 	default:
 		od.Compare = "compareNumbers"
 	}
@@ -579,21 +602,24 @@ const whereInputZ: z.ZodType<Where, WhereInput> = /* @__PURE__ */ filter.whereIn
 
 type TreeInputShape = ReturnType<typeof filter.treeInputShape<Where, WhereInput>>;
 
+/** RetrieveInputZ is the schema that {@link retrieveInputZ} returns. */
+export interface RetrieveInputZ<O extends z.core.$ZodShape> extends filter.FieldsInputZ<
+  TreeInputShape & Inputs & O,
+  keyof (TreeInputShape & Inputs)
+> {}
+
 /**
  * retrieveInputZ reads the fields of a WhereInput and the given options, side by side,
  * into a request whose where holds the fields. A field set to undefined throws, since
  * dropping it would select every record.
  */
-export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
-  z
-    .strictObject<TreeInputShape & Inputs & O>({
-      ...filter.treeInputShape(whereInputZ),
-      ...inputs,
-      ...options,
-    })
-    .transform((input) =>
-      filter.split(input, ["and", "or", "not"{{ range .Lines }}, "{{ .Name }}"{{ end }}]),
-    );
+export const retrieveInputZ = <O extends z.core.$ZodShape>(
+  options: O,
+): RetrieveInputZ<O> =>
+  filter.fieldsInputZ(
+    { ...filter.treeInputShape(whereInputZ), ...inputs, ...options },
+    ["and", "or", "not"{{ range .Lines }}, "{{ .Name }}"{{ end }}],
+  );
 {{- if .Cursor }}
 {{- if .ListFields }}
 
@@ -613,9 +639,16 @@ const orderer = /* @__PURE__ */ filter.createOrderer(
   {
 {{- range .Orders }}
     {{ .Name }}: /* @__PURE__ */ filter.orderBy(
-      (record: {{ $.Record }}): Cursor => ({ key: record.key, {{ .Cursor }}: record.{{ .Access }} }),
+      (record: {{ $.Record }}): Cursor => ({ key: record.key, {{ .Cursor }}: record.{{ .Access }}{{ with .Then }}, {{ .Cursor }}: record.{{ .Access }}{{ end }} }),
       (cursor: Cursor) => cursor.{{ .Cursor }},
       {{ .Compare }},
+{{- with .Then }}
+      {
+        field: "{{ .Name }}",
+        value: (cursor: Cursor) => cursor.{{ .Cursor }},
+        compare: {{ .Compare }},
+      },
+{{- end }}
     ),
 {{- end }}
   },

@@ -64,7 +64,7 @@ describe("queries", () => {
     });
 
     it("should remove a secret when it is deleted", async () => {
-      const created = await createSecret("deleted after list");
+      const created = await createSecret(`deleted after list ${id.create()}`);
       const { result } = renderHook(
         () => Secret.useList({ query: { key: [created.key] } }),
         { wrapper },
@@ -78,7 +78,7 @@ describe("queries", () => {
 
   describe("use", () => {
     it("should retrieve a secret by key without its uses", async () => {
-      const created = await createSecret("retrieve");
+      const created = await createSecret(`retrieve ${id.create()}`);
       const { result } = await renderHookSuspended(
         () => Secret.use({ key: created.key }),
         { wrapper },
@@ -105,7 +105,7 @@ describe("queries", () => {
 
     it("should update a secret read with its uses when it is renamed", async () => {
       const renamed = `after rename ${id.create()}`;
-      const created = await createSecret("before rename");
+      const created = await createSecret(`before rename ${id.create()}`);
       const { result } = await renderHookSuspended(
         () => Secret.use({ key: created.key, includeUses: true }),
         { wrapper },
@@ -119,7 +119,7 @@ describe("queries", () => {
     });
 
     it("should throw a DeletedError when a secret read with its uses is deleted", async () => {
-      const created = await createSecret("deleted with uses");
+      const created = await createSecret(`deleted with uses ${id.create()}`);
       const caught: Error[] = [];
       const Fallback = ({ error }: Errors.FallbackProps): null => {
         caught.push(error);
@@ -144,7 +144,7 @@ describe("queries", () => {
       await waitFor(() => expect(caught.length).toBeGreaterThan(0));
       const error = caught[0];
       assert(Flux.DeletedError.matches(error));
-      expect(error.corpseName).toEqual("deleted with uses");
+      expect(error.corpseName).toEqual(created.name);
     });
   });
 
@@ -157,7 +157,7 @@ describe("queries", () => {
         privateKeyPem: CERTIFICATE.privateKeyPem,
       });
       assert(cert.source === "stored" && cert.privateKey != null);
-      const unused = await createSecret("multiple unused");
+      const unused = await createSecret(`multiple unused ${id.create()}`);
       const keys = [cert.privateKey, unused.key];
       const { result } = await renderHookSuspended(
         () => Secret.useMultiple({ key: keys, includeUses: true }),
@@ -174,8 +174,8 @@ describe("queries", () => {
 
     it("should keep the uses of a secret when it is renamed", async () => {
       const renamed = `multiple after rename ${id.create()}`;
-      const first = await createSecret("multiple before rename");
-      const second = await createSecret("multiple untouched");
+      const first = await createSecret(`multiple before rename ${id.create()}`);
+      const second = await createSecret(`multiple untouched ${id.create()}`);
       const { result } = await renderHookSuspended(
         () => Secret.useMultiple({ key: [first.key, second.key], includeUses: true }),
         { wrapper },
@@ -186,15 +186,15 @@ describe("queries", () => {
       await waitFor(() =>
         expect(result.current.map(({ name }) => name).sort()).toEqual([
           renamed,
-          "multiple untouched",
+          second.name,
         ]),
       );
       expect(result.current.map(({ uses }) => uses)).toEqual([[], []]);
     });
 
     it("should drop a secret from the read when it is deleted", async () => {
-      const kept = await createSecret("multiple kept");
-      const deleted = await createSecret("multiple deleted");
+      const kept = await createSecret(`multiple kept ${id.create()}`);
+      const deleted = await createSecret(`multiple deleted ${id.create()}`);
       const { result } = await renderHookSuspended(
         () => Secret.useMultiple({ key: [kept.key, deleted.key], includeUses: true }),
         { wrapper },
@@ -217,7 +217,7 @@ describe("queries", () => {
         privateKeyPem: CERTIFICATE.privateKeyPem,
       });
       assert(cert.source === "stored" && cert.privateKey != null);
-      const deleted = await createSecret("all uses deleted");
+      const deleted = await createSecret(`all uses deleted ${id.create()}`);
       const { result } = await renderHookSuspended(
         () => Secret.useMultiple({ includeUses: true }),
         { wrapper },
@@ -227,7 +227,7 @@ describe("queries", () => {
       expect(usesOf(deleted.key)).toEqual([]);
       const added = await act(async () => {
         await client.secrets.delete(deleted.key);
-        return await createSecret("all uses added");
+        return await createSecret(`all uses added ${id.create()}`);
       });
       await waitFor(() => {
         expect(usesOf(deleted.key)).toBeUndefined();
@@ -236,52 +236,62 @@ describe("queries", () => {
     });
   });
 
-  describe("useCreate", () => {
-    it("should create a stored secret", async () => {
-      let created: secret.Secret | undefined;
+  describe("useCreateForm", () => {
+    const path = Secret.createFormPath;
+
+    const renderCreateForm = (name: string, value = "hunter2") => {
       const { result } = renderHook(
         () =>
-          Secret.useCreate({
-            afterSuccess: ({ data }) => {
-              created = data;
-            },
+          Secret.useCreateForm({
+            query: null,
+            initialValues: { ...Secret.ZERO_CREATE_FORM_VALUES, value },
           }),
         { wrapper },
       );
+      act(() => result.current.form.set(path.name, name));
+      return result;
+    };
+
+    it("should create a stored secret with the trimmed name", async () => {
       const name = `new secret ${id.create()}`;
+      const result = renderCreateForm(` ${name} `);
       await act(async () => {
-        await result.current.updateAsync({
-          name,
-          source: "stored",
-          value: "hunter2",
-        });
+        expect(await result.current.saveAsync()).toBe(true);
       });
-      assert(created != null);
-      expect(created).toMatchObject({ name, source: "stored" });
-      expect(await client.secrets.retrieve(created.key)).toEqual(created);
+      const { key } = result.current.form.value();
+      assert(key != null);
+      expect(await client.secrets.retrieve(key)).toMatchObject({
+        name,
+        source: "stored",
+      });
     });
 
-    it("should refuse a key that exists", async () => {
-      const original = await createSecret("existing");
-      const { result } = renderHook(() => Secret.useCreate(), { wrapper });
+    it("should create nothing for a name that another secret has", async () => {
+      const existing = await createSecret(`taken ${id.create()}`);
+      const result = renderCreateForm(existing.name);
       await act(async () => {
-        await result.current.updateAsync({
-          key: original.key,
-          name: "renamed",
-          source: "stored",
-          value: "correct horse",
-        });
+        expect(await result.current.saveAsync()).toBe(false);
       });
-      expect(result.current.variant).toEqual("error");
-      expect(await client.secrets.retrieve(original.key)).toMatchObject({
-        name: original.name,
+      expect(result.current.form.value().key).toBeUndefined();
+    });
+
+    it("should refuse a blank name and an empty value", () => {
+      const result = renderCreateForm("  ", "");
+      act(() => {
+        expect(result.current.form.validate()).toBe(false);
       });
+      expect(result.current.form.get(path.name).status.message).toBe(
+        "Name is required",
+      );
+      expect(result.current.form.get(path.value).status.message).toBe(
+        "Value is required",
+      );
     });
   });
 
   describe("useReplaceValue", () => {
     it("should replace the value of a stored secret", async () => {
-      const original = await createSecret("replace value");
+      const original = await createSecret(`replace value ${id.create()}`);
       const { result } = renderHook(() => Secret.useReplaceValue(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({ key: original.key, value: "hunter3" });
@@ -296,7 +306,7 @@ describe("queries", () => {
   describe("useRename", () => {
     it("should rename a secret", async () => {
       const renamed = `after rename ${id.create()}`;
-      const created = await createSecret("before rename");
+      const created = await createSecret(`before rename ${id.create()}`);
       const { result } = renderHook(() => Secret.useRename(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({ key: created.key, name: renamed });
@@ -309,7 +319,7 @@ describe("queries", () => {
 
   describe("useDelete", () => {
     it("should delete a secret", async () => {
-      const created = await createSecret("delete");
+      const created = await createSecret(`delete ${id.create()}`);
       const { result } = renderHook(() => Secret.useDelete(), { wrapper });
       await act(async () => {
         await result.current.updateAsync(created.key);
@@ -321,7 +331,7 @@ describe("queries", () => {
     });
 
     it("should run afterOptimistic before the delete commits", async () => {
-      const created = await createSecret("optimistic delete");
+      const created = await createSecret(`optimistic delete ${id.create()}`);
       const order: string[] = [];
       const { result } = renderHook(
         () =>

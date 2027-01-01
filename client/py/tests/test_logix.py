@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -17,7 +17,6 @@ from tests.channel import create_stored
 from tests.task_targets import TaskTargets
 from x import net
 from x.strings import random_name
-from x.testutil import untyped
 
 KEY = UUID("9b2e4c71-3a5d-4f8e-b6c2-7d1a0e9f3b25")
 
@@ -39,13 +38,13 @@ class TestLogixTasks:
     """Tests for the configs of Logix read and write tasks."""
 
     def test_read_defaults(self) -> None:
-        """Should read a tag into a float32 channel with a new key by default."""
+        """Should give a channel a new key and no data type by default."""
         task = sy.logix.ReadTask(
             device=KEY, channels=[sy.logix.ReadChannel(tag="Speed", channel=1)]
         )
         ch = task.config.channels[0]
         assert ch.key != ""
-        assert ch.data_type == "float32"
+        assert ch.data_type is None
         assert task.config.nan_fill_enabled is False
 
     def test_accepts_a_data_type(self) -> None:
@@ -79,16 +78,6 @@ class TestLogixTasks:
             config(19.9)
         assert config(20).stream_rate == sy.Rate(20)
 
-    @pytest.mark.parametrize("task", [sy.logix.ReadTask(), sy.logix.WriteTask()])
-    def test_write_bindings_requires_controller(
-        self, task: sy.logix.ReadTask | sy.logix.WriteTask
-    ) -> None:
-        """Should refuse to bind channels for a task that names no controller."""
-        with pytest.raises(
-            sy.ValidationError, match="Select a controller for the task"
-        ):
-            untyped(task.write_bindings)(None)
-
     def test_create_and_retrieve_read_task(
         self,
         client: sy.Synnax,
@@ -106,11 +95,7 @@ class TestLogixTasks:
                 sy.logix.ReadChannel(tag="Program:Main.Speed", channel=ch.key),
             ],
         )
-        stored = sy.logix.ReadTask(task_targets.create(task, "logix-read"))
-        assert stored.config.device == logix_controller
-        assert stored.config.sample_rate == sy.Rate(20)
-        assert stored.config.nan_fill_enabled is True
-        assert stored.config.channels == task.config.channels
+        task_targets.assert_round_trip(task, "logix-read")
 
     def test_create_and_retrieve_write_task(
         self,
@@ -128,112 +113,48 @@ class TestLogixTasks:
                 ),
             ],
         )
-        stored = sy.logix.WriteTask(task_targets.create(task, "logix-write"))
-        assert stored.config.device == logix_controller
-        assert stored.config.channels == task.config.channels
+        task_targets.assert_round_trip(task, "logix-write")
 
-
-@pytest.mark.logix
-class TestLogixBindings:
-    """Tests that configuring a task binds its channels on the controller."""
-
-    @staticmethod
-    def _bind_reads(
-        client: sy.Synnax, key: sy.logix.controller.Key, *tags: tuple[str, sy.Channel]
+    @pytest.mark.parametrize("data_type", [sy.DataType.BOOLEAN, sy.DataType.INT32])
+    def test_configure_a_read_with_no_data_type(
+        self,
+        client: sy.Synnax,
+        logix_controller: sy.logix.controller.Key,
+        data_type: sy.DataType,
     ) -> None:
-        sy.logix.ReadTask(
-            device=key,
-            channels=[
-                sy.logix.ReadChannel(tag=tag, channel=ch.key) for tag, ch in tags
-            ],
-        ).write_bindings(client._transport.unary)
+        """Should keep the channel and its data type."""
+        ch = create_stored(client, data_type)
+        client.tasks.configure(
+            sy.logix.ReadTask(
+                name=random_name(),
+                device=logix_controller,
+                channels=[
+                    sy.logix.ReadChannel(
+                        tag="Program:Main.Pump.Status.0", channel=ch.key
+                    )
+                ],
+            )
+        )
+        assert client.channels.retrieve(ch.key).data_type == data_type
 
-    @staticmethod
-    def _bind_writes(
-        client: sy.Synnax, key: sy.logix.controller.Key, *tags: tuple[str, sy.Channel]
-    ) -> None:
-        sy.logix.WriteTask(
-            device=key,
-            channels=[
-                sy.logix.WriteChannel(tag=tag, cmd_channel=ch.key) for tag, ch in tags
-            ],
-        ).write_bindings(client._transport.unary)
-
-    def test_binds_the_tags_on_the_controller(
+    def test_configure_a_text_command(
         self, client: sy.Synnax, logix_controller: sy.logix.controller.Key
     ) -> None:
-        """Should bind each channel to its tag in order, keyed by the channel."""
-        a, b, c = (create_stored(client, sy.DataType.FLOAT32) for _ in range(3))
-        self._bind_reads(client, logix_controller, ("Speed", a), ("Level", c))
-        self._bind_writes(client, logix_controller, ("Start", b))
-        stored = client.logix.controllers.retrieve(logix_controller)
-        assert stored.reads == [
-            sy.logix.controller.Read(key=str(a.key), tag="Speed", channel=a.key),
-            sy.logix.controller.Read(key=str(c.key), tag="Level", channel=c.key),
-        ]
-        assert stored.writes == [
-            sy.logix.controller.Write(key=str(b.key), tag="Start", channel=b.key)
-        ]
-
-    def test_rebinds_a_channel(
-        self, client: sy.Synnax, logix_controller: sy.logix.controller.Key
-    ) -> None:
-        """Should replace the binding of a channel that moves to another tag."""
-        a = create_stored(client, sy.DataType.FLOAT32)
-        self._bind_reads(client, logix_controller, ("Speed", a))
-        self._bind_reads(client, logix_controller, ("Level", a))
-        stored = client.logix.controllers.retrieve(logix_controller)
-        assert [r.tag for r in stored.reads] == ["Level"]
-
-    def test_reads_of_one_tag_into_two_channels(
-        self, client: sy.Synnax, logix_controller: sy.logix.controller.Key
-    ) -> None:
-        """Should keep the read of another channel, which another task can hold."""
-        a, b = (create_stored(client, sy.DataType.FLOAT32) for _ in range(2))
-        self._bind_reads(client, logix_controller, ("Speed", a))
-        self._bind_reads(client, logix_controller, ("Speed", b))
-        stored = client.logix.controllers.retrieve(logix_controller)
-        assert {r.channel: r.tag for r in stored.reads} == {
-            a.key: "Speed",
-            b.key: "Speed",
-        }
-
-    def test_write_replaces_the_write_to_the_same_tag(
-        self, client: sy.Synnax, logix_controller: sy.logix.controller.Key
-    ) -> None:
-        """Should replace the write to a tag whose name differs only in case."""
-        a, b = (create_stored(client, sy.DataType.FLOAT32) for _ in range(2))
-        self._bind_writes(client, logix_controller, ("Start", a))
-        self._bind_writes(client, logix_controller, ("START", b))
-        stored = client.logix.controllers.retrieve(logix_controller)
-        assert [(w.tag, w.channel) for w in stored.writes] == [("START", b.key)]
-
-    def test_swaps_the_tags_of_two_writes(
-        self, client: sy.Synnax, logix_controller: sy.logix.controller.Key
-    ) -> None:
-        """Should swap the tags of two command channels in one deploy."""
-        a, b = (create_stored(client, sy.DataType.FLOAT32) for _ in range(2))
-        self._bind_writes(client, logix_controller, ("Start", a), ("Stop", b))
-        self._bind_writes(client, logix_controller, ("Stop", a), ("Start", b))
-        stored = client.logix.controllers.retrieve(logix_controller)
-        assert {w.channel: w.tag for w in stored.writes} == {
-            a.key: "Stop",
-            b.key: "Start",
-        }
-
-    def test_skips_unset_channels(
-        self, client: sy.Synnax, logix_controller: sy.logix.controller.Key
-    ) -> None:
-        """Should not bind a channel with no tag or a tag with no channel."""
-        a = create_stored(client, sy.DataType.FLOAT32)
-        sy.logix.ReadTask(
+        """Should refuse a command channel that the Driver refuses at the start."""
+        text = client.channels.create(
+            name=random_name(), data_type="string", virtual=True
+        )
+        task = sy.logix.WriteTask(
+            name=random_name(),
             device=logix_controller,
             channels=[
-                sy.logix.ReadChannel(tag="Speed"),
-                sy.logix.ReadChannel(channel=a.key),
+                sy.logix.WriteChannel(
+                    tag="Valves[2].Open", cmd_channel=text.key, data_type="uint8"
+                ),
             ],
-        ).write_bindings(client._transport.unary)
-        assert client.logix.controllers.retrieve(logix_controller).reads == []
+        )
+        with pytest.raises(sy.ValidationError, match="holds string"):
+            client.tasks.configure(task)
 
 
 class TestLogixControllerResource:
@@ -246,7 +167,6 @@ class TestLogixControllerResource:
         )
         assert c.path == "1,0"
         assert c.address.port is None
-        assert c.reads == []
 
     @pytest.mark.parametrize("path", ["", "1", "1, 0", "1,0,"])
     def test_refuses_an_invalid_path(self, path: str) -> None:

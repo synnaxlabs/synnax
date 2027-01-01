@@ -17,6 +17,7 @@ import { type ReactElement, useState } from "react";
 import { Enumeration } from "@/enumeration";
 import type { Bind } from "@/schematic/node/symbol/bind";
 import { Command } from "@/vis/command";
+import { Readout } from "@/vis/readout";
 
 /** Sendable is a command with the value that it writes and where it writes it. */
 export interface Sendable {
@@ -64,7 +65,11 @@ export const Prompt = ({ request, onSend }: PromptProps): ReactElement => {
       />
     );
   return (
-    <Field command={command} onSend={(value) => onSend({ command, target, value })} />
+    <Field
+      command={command}
+      target={target}
+      onSend={(value) => onSend({ command, target, value })}
+    />
   );
 };
 
@@ -101,7 +106,15 @@ const Entries = ({
 // that is not a number, or NaN for none.
 const parse = (text: string): number => (text.trim() === "" ? NaN : Number(text));
 
-const Field = ({ command, onSend }: AskProps): ReactElement => {
+const Field = ({
+  command,
+  target,
+  onSend,
+}: AskProps & { target: Bind.Target }): ReactElement => {
+  const { channel = 0, units } = target.type === "channel" ? target : {};
+  const { unit, mismatched } = Readout.useUnit(channel, units);
+  // The command goes out in its own unit, and is refused in one that does not convert.
+  const sent = mismatched ? units : unit;
   const [text, setText] = useState("");
   const value = parse(text);
   const send = (): void => {
@@ -117,6 +130,7 @@ const Field = ({ command, onSend }: AskProps): ReactElement => {
           if (e.key === "Enter") send();
         }}
         autoFocus
+        endContent={sent === "" ? undefined : sent}
       >
         <Button.Button variant="filled" disabled={Number.isNaN(value)} onClick={send}>
           {command.name}

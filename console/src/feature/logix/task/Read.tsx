@@ -12,7 +12,6 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { deep } from "@synnaxlabs/x";
 
 import { Controller } from "@/feature/logix/controller";
-import { configure } from "@/feature/logix/task/configure";
 import { createReadChannel } from "@/feature/logix/task/create";
 import { createForm } from "@/feature/logix/task/Form";
 import { READS } from "@/feature/logix/task/side";
@@ -46,15 +45,16 @@ const Form = createForm({
 });
 
 const useRedeployTooltip = () =>
-  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(CHANNELS)));
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(CHANNELS)), {
+    deploysDevice: true,
+  });
 
 export const Read = Task.wrapForm({
   Properties,
   Form,
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
+  saveRule: Task.READ_RATES,
   type: "logix_read",
-  onConfigure: async (client, config) => await configure(client, config, READS),
-  inputs: ({ channels }) => Task.readInputs(channels),
   useRedeployTooltip,
 });

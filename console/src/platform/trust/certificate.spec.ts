@@ -173,7 +173,12 @@ describe("Trust.statusOf", () => {
     [
       { state: "invalid", error: "bad signature" },
       "The certificate of the Core is not valid",
-      /core\.lan:9090: bad signature\./,
+      /core\.lan:9090: bad signature\.$/,
+    ],
+    [
+      { state: "invalid", error: "Bad signature." },
+      "The certificate of the Core is not valid",
+      /core\.lan:9090: Bad signature\.$/,
     ],
   ])("should explain %o", (certificate, message, description) => {
     expect(Trust.statusOf(REACH, certificate)).toMatchObject({

@@ -12,6 +12,7 @@ package service_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -140,7 +141,7 @@ var _ = Describe("Path upgrade", func() {
 		func(ctx SpecContext, place, upgraded string) {
 			n := testutil.NewNode(ctx)
 			f := folder(place)
-			storeV062(
+			stored := storeV062(
 				ctx,
 				n,
 				[]string{"pt"},
@@ -150,7 +151,8 @@ var _ = Describe("Path upgrade", func() {
 			m := storeModule(ctx, n, "export func f() f32 { return pt }")
 			MustOpenContext(layer.Open(ctx, n))
 			Expect(sourceOf(ctx, n, m)).To(Equal(upgraded))
-			Expect(listsOf(ctx, n, m)).To(Equal([2][]channel.Key{}))
+			Expect(listsOf(ctx, n, m)).
+				To(Equal([2][]channel.Key{{stored[0].Key()}, nil}))
 			Expect(statusDescriptions(ctx, n, kept)).To(BeEmpty())
 		},
 		Entry(
@@ -170,7 +172,7 @@ var _ = Describe("Path upgrade", func() {
 	) {
 		n := testutil.NewNode(ctx)
 		stand := folder("Stand A")
-		storeV062(
+		stored := storeV062(
 			ctx,
 			n,
 			[]string{"pt", "out"},
@@ -191,7 +193,8 @@ var _ = Describe("Path upgrade", func() {
 				"'Stand A.pt' -> pass() -> 'Stand A.out'",
 		))
 		Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ return 'Stand A.pt' }"))
-		Expect(listsOf(ctx, n, arcs[0])).To(Equal([2][]channel.Key{}))
+		Expect(listsOf(ctx, n, arcs[0])).
+			To(Equal([2][]channel.Key{{stored[0].Key()}, {stored[1].Key()}}))
 		Expect(listsOf(ctx, n, arcs[1])).To(Equal([2][]channel.Key{}))
 		Expect(statusDescriptions(ctx, n, kept)).To(BeEmpty())
 	})
@@ -536,7 +539,8 @@ var _ = Describe("Path upgrade", func() {
 					plant := folder("plant")
 					open(ctx, &plant)
 					Expect(sourceOf(ctx, n, key)).To(Equal(reference("plant.pt")))
-					Expect(listsOf(ctx, n, key)).To(Equal([2][]channel.Key{}))
+					Expect(slices.Contains(listsOf(ctx, n, key)[0], pt)).
+						To(Equal(strings.Contains(program, "CHANNEL")))
 					Expect(statusDescriptions(ctx, n, kept)).To(BeEmpty())
 					MustSucceed(l.Arc.CompileProgram(ctx, key))
 				},

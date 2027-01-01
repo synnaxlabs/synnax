@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -321,7 +321,6 @@ var _ = Describe("Tree", func() {
 				Serial:     serial,
 				Connection: device.ConnectionUSB,
 				Model:      device.ModelT7,
-				Ports:      device.Ports{Variant: device.T7Ports{}},
 			}
 			Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.LabJack.Devices.NewWriter(tx).Create(ctx, &dev)

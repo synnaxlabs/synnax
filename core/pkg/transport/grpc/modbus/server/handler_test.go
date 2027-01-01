@@ -44,8 +44,6 @@ func newServer() svcserver.Server {
 			MaxGap:            125,
 			WriteFunction:     svcserver.WriteFunctionMultiple,
 		},
-		Reads:  []svcserver.Read{},
-		Writes: []svcserver.Write{},
 	}
 }
 

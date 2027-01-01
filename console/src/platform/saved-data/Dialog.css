@@ -1,0 +1,134 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* Three cards with equal gaps: a form at the side, the timeline, and the outcome. */
+.console-saved-data-dialog {
+    /* The buttons end where the cards do. */
+    --pluto-modal-body-inset: var(--pluto-modal-inset);
+
+    width: min(236rem, calc(100vw - 6rem));
+    height: min(150rem, calc(100vh - 8rem));
+}
+
+.console-saved-data-dialog__cards {
+    grid-template: minmax(50rem, 1fr) 27rem / minmax(56rem, 28%) minmax(0, 1fr);
+
+    @media (width < 900px) {
+        grid-template:
+            var(--console-saved-data-side-height, 36rem) 60rem 27rem
+            / minmax(0, 1fr);
+    }
+}
+
+.console-saved-data-dialog__side {
+    grid-row: 1 / 3;
+
+    @media (width < 900px) {
+        grid-row: 1;
+    }
+}
+
+.console-saved-data-dialog__timeline {
+    flex: 1 1 0;
+    min-height: 0;
+}
+
+.console-saved-data-dialog__outcome {
+    container: saved-data-dialog-outcome / inline-size;
+    -webkit-user-select: text;
+    user-select: text;
+
+    & > * {
+        padding: 2.5rem;
+    }
+}
+
+.console-saved-data-dialog__total {
+    flex: 0 1 52rem;
+    min-width: 36rem;
+    border-right: 1px solid var(--pluto-gray-l4);
+}
+
+.console-saved-data-dialog__losses {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+}
+
+.console-saved-data-dialog__heading {
+    flex-shrink: 0;
+    min-height: var(--pluto-height-small);
+}
+
+.console-saved-data-dialog__ranges {
+    flex: 1 1 0;
+    min-height: 0;
+    margin: 0 calc(-1.5rem - var(--pluto-scrollbar-width)) -2.5rem -1.5rem;
+    padding: 0 0 2.5rem;
+    mask-image: linear-gradient(to top, transparent, black 4rem);
+    overscroll-behavior: contain;
+    -webkit-user-select: text;
+    user-select: text;
+
+    /* With no lines, the note stays at the top left. */
+    justify-content: flex-start;
+    align-items: stretch;
+
+    /* Firefox shows a bar only while the list scrolls, so it keeps the room here. */
+    @supports not selector(::-webkit-scrollbar) {
+        scrollbar-gutter: stable;
+    }
+}
+
+.console-saved-data-dialog__range {
+    position: absolute;
+    inset-inline: 0;
+    height: var(--pluto-list-item-height);
+    gap: 1.5rem;
+    padding: 0 1.5rem;
+    border-radius: var(--pluto-border-radius-tiny);
+    -webkit-user-select: text;
+    user-select: text;
+
+    &.console-saved-data-dialog__range--hovered {
+        background: var(--pluto-gray-l3);
+    }
+}
+
+.console-saved-data-dialog__swatch {
+    flex-shrink: 0;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 0.5rem;
+    background: var(--console-saved-data-color, var(--pluto-gray-l7));
+}
+
+.console-saved-data-dialog__name {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.console-saved-data-dialog__span {
+    flex-shrink: 0;
+    white-space: nowrap;
+
+    @container saved-data-dialog-outcome (width < 140rem) {
+        display: none;
+    }
+}
+
+.console-saved-data-dialog__size {
+    flex-shrink: 0;
+    width: 12rem;
+    text-align: right;
+    justify-content: flex-end;
+    font-variant-numeric: tabular-nums;
+}

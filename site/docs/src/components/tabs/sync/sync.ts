@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { hashTarget } from "@/util/hash";
+import { hashTarget } from "@synnaxlabs/site-common/util/hash";
 
 /**
  * Names the URL query parameter an element syncs with. Tab frames, pickers, and inline
@@ -65,7 +65,9 @@ const clip = (strip: Element): void => {
   strip.classList.toggle(CLIPPED_END_CLASS, max > 1 && strip.scrollLeft < max - 1);
 };
 
-const clipAll = (): void => document.querySelectorAll(STRIP).forEach(clip);
+const clipAll = (): void => {
+  for (const strip of document.querySelectorAll(STRIP)) clip(strip);
+};
 
 const reveal = (tab: Element): void => {
   const strip = tab.closest(STRIP);
@@ -220,7 +222,7 @@ export const start = (queries: Queries): void => {
     const panels: Element[] = [];
     for (let p = target?.closest(PANEL); p != null; p = p.parentElement?.closest(PANEL))
       panels.unshift(p);
-    panels.forEach(selectPanel);
+    for (const panel of panels) selectPanel(panel);
     return target;
   };
 

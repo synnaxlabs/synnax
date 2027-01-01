@@ -16,22 +16,26 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { Flux } from "@/flux";
 import { Scale } from "@/scale";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  createSynnaxWrapper,
+  renderHookSuspended,
+} from "@/testutil";
 
 const client = createTestClient();
 const remote = createTestClient();
 
 const PRESSURE: scale.New["curve"] = {
   type: "map",
-  preScaled: { lower: 0.5, upper: 4.5 },
+  raw: { lower: 0.5, upper: 4.5 },
   scaled: { lower: 0, upper: 500 },
 };
 
 const createScale = async (extra: Partial<scale.New> = {}): Promise<scale.Scale> =>
   await remote.scales.create({
     name: `scale-${id.create()}`,
-    inputUnit: "V",
-    outputUnit: "psi",
+    rawUnit: "V",
+    scaledUnit: "psi",
     curve: PRESSURE,
     ...extra,
   });
@@ -130,11 +134,11 @@ describe("queries", () => {
       });
       expect(result.current.variant).toEqual("success");
       const stored = await createTestClient().scales.retrieve(name);
-      expect(stored.inputUnit).toBe("V");
+      expect(stored.rawUnit).toBe("V");
       // A draft leaves each reading as it is.
       expect(stored.curve).toEqual({
         type: "map",
-        preScaled: { lower: 0, upper: 10 },
+        raw: { lower: 0, upper: 10 },
         scaled: { lower: 0, upper: 10 },
       });
     });
@@ -148,8 +152,49 @@ describe("queries", () => {
         );
       });
       expect(result.current.variant).toEqual("success");
-      expect((await createTestClient().scales.retrieve(`${name} (1)`)).inputUnit).toBe(
+      expect((await createTestClient().scales.retrieve(`${name} (1)`)).rawUnit).toBe(
         "V",
+      );
+    });
+  });
+
+  describe("useCreateForm", () => {
+    const renderCreateForm = (name: string, as = wrapper) => {
+      const draft = Scale.createDraft(name, "V", { lower: 0, upper: 10 });
+      const { result } = renderHook(
+        () => Scale.useCreateForm({ query: null, initialValues: draft }),
+        { wrapper: as },
+      );
+      return result;
+    };
+
+    it("should create a scale with the trimmed name", async () => {
+      const name = `created-${id.create()}`;
+      const result = renderCreateForm(` ${name} `);
+      await act(async () => {
+        expect(await result.current.saveAsync()).toBe(true);
+      });
+      const stored = await createTestClient().scales.retrieve(name);
+      expect(stored.key).toBe(result.current.form.value().key);
+      expect(stored.rawUnit).toBe("V");
+    });
+
+    it("should number a name that another scale has", async () => {
+      const { name } = await createScale();
+      const result = renderCreateForm(name);
+      await act(async () => {
+        expect(await result.current.saveAsync()).toBe(true);
+      });
+      expect(result.current.form.value().name).toBe(`${name} (1)`);
+    });
+
+    it("should refuse a name of only spaces", () => {
+      const result = renderCreateForm("  ", createSynnaxWrapper({ client: null }));
+      act(() => {
+        expect(result.current.form.validate()).toBe(false);
+      });
+      expect(result.current.form.get(Scale.createFormPath.name).status.message).toBe(
+        "Name is required",
       );
     });
   });

@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
-	"github.com/synnaxlabs/cesium/internal/store"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
@@ -108,13 +107,10 @@ type ViewKey struct {
 	// outside is true for a data key that parts hold and that has no sample in the
 	// bounds. It has no window, so it reads no part.
 	outside bool
-	// A frozen key keeps ch and the use of count, the load of ch, so the files that ch
-	// names stay until the call ends. It reads windows of its parts as a live key does.
+	// A frozen key keeps ch and the use of the load of ch, so the files that ch names
+	// stay until the call ends. It reads windows of its parts as a live key does.
 	frozen bool
-	count  uint64
-	// named reports whether a frozen key holds in clocks every clock that the records
-	// of its parts can name.
-	named  bool
+	// clocks holds every clock that the records of the parts of a frozen key can name.
 	clocks []uint32
 	// fault is the error of a failed part read of the key. The key reads nothing else
 	// until the call ends.
@@ -512,6 +508,17 @@ func (v *LogView) misses(ch *state.Channel) bool {
 	return err == nil && before
 }
 
+// Skips reports whether the read takes no sample from key i in its load, because the
+// key has none in the bounds or a read of its parts failed.
+func (v *LogView) Skips(i int) bool {
+	k := v.Chs[i]
+	if k.outside || k.fault != nil || k.ch == nil {
+		return true
+	}
+	// The load has already looked up a key that parts hold.
+	return k.ch.Oldest == 0 && v.misses(k.ch)
+}
+
 // given returns key i as the load in next gives it: with its last Channel when it is
 // frozen, and the one in next otherwise.
 func (v *LogView) given(i int) ViewKey {
@@ -739,7 +746,7 @@ func (v *LogView) freeze() bool {
 		}
 		froze = true
 		v.live--
-		v.Chs[i].frozen, v.Chs[i].count = true, v.cur
+		v.Chs[i].frozen = true
 		if k.fault == nil {
 			v.hold(i)
 		}
@@ -796,7 +803,6 @@ func (v *LogView) timesFrozen(i int) bool {
 func (v *LogView) hold(i int) {
 	k := &v.Chs[i]
 	if v.isClock(i) || k.ch.Oldest == 0 {
-		k.named, k.fault = true, nil
 		return
 	}
 	clocks, err := v.Shared.E.Ckpt.Cache().Clocks(k.ch)
@@ -804,7 +810,7 @@ func (v *LogView) hold(i int) {
 		k.fault, k.win = err, nil
 		return
 	}
-	k.named, k.clocks = true, clocks
+	k.clocks = clocks
 }
 
 // use adds n uses of count and reports whether the view already held it.
@@ -902,7 +908,7 @@ type logSource struct {
 var _ domain.Source = (*logSource)(nil)
 
 // OpenCursor implements domain.Source.
-func (s *logSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
+func (s *logSource) OpenCursor(bounds telem.TimeRange) domain.Cursor {
 	c, ok := s.view.Shared.cursors.Get().(*logCursor)
 	if !ok {
 		c = &logCursor{}
@@ -912,7 +918,8 @@ func (s *logSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
 		c.slot = len(s.view.cursors)
 		s.view.cursors = append(s.view.cursors, c)
 	}
-	return domain.NewCursor(c, cfg.Bounds)
+	c.SetBounds(bounds)
+	return c
 }
 
 // logCursor moves over the pointers of one key in time order. Each seek loads the
@@ -962,7 +969,7 @@ type logCursor struct {
 // noPosition is not beside any position that a seek finds.
 const noPosition = -3
 
-var _ domain.Ranges = (*logCursor)(nil)
+var _ domain.Cursor = (*logCursor)(nil)
 
 // live panics in a build with invariants when c went back to its pool.
 func (c *logCursor) live() {
@@ -1025,14 +1032,7 @@ func (c *logCursor) load() {
 
 // at moves the cursor to position pos of ch.
 func (c *logCursor) at(pos int) bool {
-	var (
-		r  state.Range
-		ok bool
-	)
-	if c.ch != nil {
-		r, ok = c.ch.At(pos)
-	}
-	if c.take(r, ok) {
+	if c.take(c.ch.At(pos)) {
 		c.pos = pos
 	}
 	return c.valid
@@ -1053,26 +1053,17 @@ func (c *logCursor) merge() checkpoint.Merge {
 	return checkpoint.Merge{Channel: c.ch, Window: c.win}
 }
 
-// seek moves the cursor to position pos of the load that a seek just made. A seek that
-// finds no range leaves the cursor at pos with no range, so it never offers a range
-// outside its load.
+// seek moves the cursor to position pos of ch, which a seek just loaded. A seek that
+// finds no range leaves the cursor with none, so it never offers a range outside its
+// load.
 func (c *logCursor) seek(pos int) bool {
+	r, ok := c.ch.At(pos)
 	if c.parked {
-		var (
-			r  state.Range
-			ok bool
-		)
-		if c.ch != nil {
-			r, ok = c.ch.At(pos)
-		}
 		c.unpark(r, ok)
 	} else if !c.valid || pos < c.pos-1 || pos > c.pos+1 {
 		c.seeked = true
 	}
-	if !c.at(pos) {
-		c.pos, c.cur = pos, state.Range{}
-	}
-	return c.valid
+	return c.finish(r, ok, pos)
 }
 
 // land moves the cursor to r, which a seek just found with its merge, or to no range
@@ -1083,7 +1074,12 @@ func (c *logCursor) land(r state.Range, ok bool) bool {
 	} else if !c.valid || !ok || !c.beside(r) {
 		c.seeked = true
 	}
-	c.pos = noPosition
+	return c.finish(r, ok, noPosition)
+}
+
+// finish ends a seek at r and pos, or at no range when r is not valid.
+func (c *logCursor) finish(r state.Range, ok bool, pos int) bool {
+	c.pos = pos
 	if !c.take(r, ok) {
 		c.cur = state.Range{}
 	}
@@ -1116,7 +1112,7 @@ func (c *logCursor) beside(r state.Range) bool {
 	return ok && next.Pointer.First == upper.Pointer.First
 }
 
-// SetBounds implements domain.Ranges.
+// SetBounds implements domain.Cursor.
 func (c *logCursor) SetBounds(bounds telem.TimeRange) {
 	c.live()
 	c.bounds, c.valid, c.parked, c.kept, c.err = bounds, false, false, false, nil
@@ -1125,12 +1121,22 @@ func (c *logCursor) SetBounds(bounds telem.TimeRange) {
 	}
 }
 
-// SeekLE implements domain.Ranges.
+// SeekFirst implements domain.Cursor.
+func (c *logCursor) SeekFirst(ctx context.Context) bool {
+	return c.SeekGE(ctx, c.bounds.Start)
+}
+
+// SeekLast implements domain.Cursor.
+func (c *logCursor) SeekLast(ctx context.Context) bool {
+	return c.SeekLE(ctx, c.bounds.End-1)
+}
+
+// SeekLE implements domain.Cursor.
 func (c *logCursor) SeekLE(_ context.Context, stamp telem.TimeStamp) bool {
 	c.live()
 	c.kept = false
 	if c.load(); c.ch == nil {
-		return c.seek(-1)
+		return c.land(state.Range{}, false)
 	}
 	if c.win != nil {
 		return c.land(c.merge().SeekLE(stamp))
@@ -1138,12 +1144,12 @@ func (c *logCursor) SeekLE(_ context.Context, stamp telem.TimeStamp) bool {
 	return c.seek(c.ch.SearchLE(stamp))
 }
 
-// SeekGE implements domain.Ranges.
+// SeekGE implements domain.Cursor.
 func (c *logCursor) SeekGE(_ context.Context, stamp telem.TimeStamp) bool {
 	c.live()
 	c.kept = false
 	if c.load(); c.ch == nil {
-		return c.seek(0)
+		return c.land(state.Range{}, false)
 	}
 	if c.win != nil {
 		return c.land(c.merge().SeekGE(stamp))
@@ -1151,7 +1157,7 @@ func (c *logCursor) SeekGE(_ context.Context, stamp telem.TimeStamp) bool {
 	return c.seek(c.ch.SearchGE(stamp))
 }
 
-// Next implements domain.Ranges.
+// Next implements domain.Cursor.
 func (c *logCursor) Next() bool {
 	c.live()
 	c.resume()
@@ -1162,7 +1168,7 @@ func (c *logCursor) Next() bool {
 	return c.valid && c.at(c.pos+1)
 }
 
-// Prev implements domain.Ranges.
+// Prev implements domain.Cursor.
 func (c *logCursor) Prev() bool {
 	c.live()
 	c.resume()
@@ -1173,14 +1179,14 @@ func (c *logCursor) Prev() bool {
 	return c.valid && c.at(c.pos-1)
 }
 
-// Valid implements domain.Ranges.
+// Valid implements domain.Cursor.
 func (c *logCursor) Valid() bool {
 	c.live()
 	c.resume()
 	return c.valid
 }
 
-// Current implements domain.Ranges. The cursor is current while its key loads the
+// Current implements domain.Cursor. The cursor is current while its key loads the
 // Channel and Window that it steps in. A load of a newer one leaves it not valid until
 // its next seek.
 func (c *logCursor) Current() bool {
@@ -1195,25 +1201,25 @@ func (c *logCursor) Current() bool {
 	return c.valid
 }
 
-// TimeRange implements domain.Ranges.
+// TimeRange implements domain.Cursor.
 func (c *logCursor) TimeRange() telem.TimeRange {
 	c.live()
 	return c.cur.TimeRange()
 }
 
-// First implements domain.Ranges.
+// First implements domain.Cursor.
 func (c *logCursor) First() telem.TimeStamp {
 	c.live()
 	return c.cur.Pointer.First
 }
 
-// Alignment implements domain.Ranges.
+// Alignment implements domain.Cursor.
 func (c *logCursor) Alignment() telem.Alignment {
 	c.live()
 	return c.cur.Pointer.Alignment
 }
 
-// Clock implements domain.Ranges.
+// Clock implements domain.Cursor.
 func (c *logCursor) Clock() uint32 {
 	c.live()
 	if c.cur.Segment == nil {
@@ -1222,7 +1228,7 @@ func (c *logCursor) Clock() uint32 {
 	return c.cur.Segment.Clock
 }
 
-// DataType implements domain.Ranges.
+// DataType implements domain.Cursor.
 func (c *logCursor) DataType() telem.DataType {
 	c.live()
 	if c.cur.Segment == nil {
@@ -1231,25 +1237,34 @@ func (c *logCursor) DataType() telem.DataType {
 	return telem.DataTypeCode(c.cur.Segment.DataType).DataType()
 }
 
-// Samples implements domain.Ranges.
+// Unit implements domain.Cursor.
+func (c *logCursor) Unit() uint16 {
+	c.live()
+	if c.cur.Segment == nil {
+		return 0
+	}
+	return c.cur.Segment.Unit
+}
+
+// Samples implements domain.Cursor.
 func (c *logCursor) Samples() int64 {
 	c.live()
 	return int64(c.cur.Pointer.Samples)
 }
 
-// Seekable implements domain.Ranges. A version 0 segment has no trailers to search.
+// Seekable implements domain.Cursor. A version 0 segment has no trailers to search.
 func (c *logCursor) Seekable() bool {
 	c.live()
 	return c.cur.Segment != nil && c.cur.Segment.Version != 0
 }
 
-// Size implements domain.Ranges.
+// Size implements domain.Cursor.
 func (c *logCursor) Size() telem.Size {
 	c.live()
 	return telem.Size(c.cur.Pointer.Length)
 }
 
-// Location implements domain.Ranges.
+// Location implements domain.Cursor.
 func (c *logCursor) Location() domain.Location {
 	c.live()
 	return domain.Location{
@@ -1258,7 +1273,7 @@ func (c *logCursor) Location() domain.Location {
 	}
 }
 
-// OpenReader implements domain.Ranges.
+// OpenReader implements domain.Cursor.
 func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	c.live()
 	r, shared, key := c.cur, c.src.view.Shared, c.src.view.keys[c.src.nth]
@@ -1301,13 +1316,13 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	return lr, nil
 }
 
-// Error implements domain.Ranges.
+// Error implements domain.Cursor.
 func (c *logCursor) Error() error {
 	c.live()
 	return c.err
 }
 
-// Close implements domain.Ranges. Each range reader of c must close before it. The
+// Close implements domain.Cursor. Each range reader of c must close before it. The
 // Close of a data cursor releases its use of the view, and every use of the view after
 // the last data cursor of the view. It gives c back to its pool, so c must not be
 // used after it.
@@ -1359,35 +1374,45 @@ var _ domain.RangeReader = (*logReader)(nil)
 // ReadAt implements domain.RangeReader. A read past the end of the pointer returns the
 // bytes before it with io.EOF. A segment file shorter than the pointer, or a block that
 // fails its check on two reads, returns an error that wraps place.ErrCorrupt. A read of
-// a version 2 segment decodes its stamps, so it must cover whole stamps.
+// an encoded segment decodes its samples, so it must cover whole samples.
 func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 	r.live()
 	if off >= int64(r.size) {
 		return 0, io.EOF
 	}
 	n := int(min(int64(len(p)), int64(r.size)-off))
-	at := int64(r.offset) + off
-	var err error
-	if r.seg.Version == segment.ProgressionVersion {
-		if at%store.StampSize != 0 || n%store.StampSize != 0 {
-			return 0, errors.Newf("read of %d bytes at offset %d of a version 2 "+
-				"segment holds no whole stamps", n, at)
-		}
-		err = r.reader().Stamps(r.file.ReaderAt, r.seg, p[:n], at/store.StampSize)
-	} else if r.lender != nil {
-		err = r.lender.rd.Read(r.file.ReaderAt, r.seg, p[:n], at)
-	} else if fileOff, ok := r.seg.BlockOffset(at, n); !ok {
-		err = r.own.ReadStored(r.file.ReaderAt, r.seg, p[:n], at)
-	} else if _, readErr := r.file.ReaderAt.ReadAt(p[:n], fileOff); readErr != nil {
-		err = r.seg.ReadError(readErr, at)
-	}
-	if err != nil {
+	if err := r.read(p[:n], int64(r.offset)+off); err != nil {
 		return 0, err
 	}
 	if n < len(p) {
 		return n, io.EOF
 	}
 	return n, nil
+}
+
+// read reads the bytes of the segment of r from at on into p.
+func (r *logReader) read(p []byte, at int64) error {
+	switch r.seg.Version {
+	case segment.ProgressionVersion:
+		if at%segment.StampSize != 0 || len(p)%segment.StampSize != 0 {
+			return errors.Newf("read of %d bytes at offset %d of a version 2 "+
+				"segment holds no whole stamps", len(p), at)
+		}
+		return r.reader().Stamps(r.file.ReaderAt, r.seg, p, at/segment.StampSize)
+	case segment.PackedVersion:
+		return r.reader().Unpack(r.file.ReaderAt, r.seg, p, at)
+	}
+	if r.lender != nil {
+		return r.lender.rd.Read(r.file.ReaderAt, r.seg, p, at)
+	}
+	fileOff, ok := r.seg.BlockOffset(at, len(p))
+	if !ok {
+		return r.own.ReadStored(r.file.ReaderAt, r.seg, p, at)
+	}
+	if _, err := r.file.ReaderAt.ReadAt(p, fileOff); err != nil {
+		return r.seg.ReadError(err, at)
+	}
+	return nil
 }
 
 // seekBuffer is the bytes of the scratch space of a search for a sample. One read of it
@@ -1440,24 +1465,24 @@ func (r *logReader) seeker() (*segment.Reader, []byte) {
 	return r.lender.rd, r.buf
 }
 
-// Search implements domain.RangeReader. A version 2 segment answers from its table.
+// Search implements domain.RangeReader. An encoded segment answers from its table.
 func (r *logReader) Search(
 	stamp telem.TimeStamp,
 ) (lower, upper int64, err error) {
 	r.live()
-	if r.seg.Version != segment.ProgressionVersion {
+	if !r.seg.Encoded() {
 		return domain.SearchStamps(r, telem.Size(r.size), stamp)
 	}
 	return r.reader().Search(
 		r.file.ReaderAt,
 		r.seg,
 		int64(stamp),
-		int64(r.offset)/store.StampSize,
-		int64(r.size)/store.StampSize,
+		int64(r.offset)/segment.StampSize,
+		int64(r.size)/segment.StampSize,
 	)
 }
 
-// reader returns the segment reader that r decodes a version 2 segment through.
+// reader returns the segment reader that r decodes an encoded segment through.
 func (r *logReader) reader() *segment.Reader {
 	if r.lender != nil {
 		return r.lender.rd

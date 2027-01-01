@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -96,6 +96,38 @@ var _ = Describe("Dashed identifier lexing", func() {
 })
 
 var _ = Describe("Parser", func() {
+	Describe("Trailing input", func() {
+		DescribeTable(
+			"Should report the first token after the parsed construct",
+			func(parse func() *diagnostics.Diagnostics, want string) {
+				Expect(parse()).To(MatchError(Equal(want)))
+			},
+			Entry("an expression", func() *diagnostics.Diagnostics {
+				_, diag := parser.ParseExpression("a b")
+				return diag
+			}, "1:2 error [E1000]: syntax error: extraneous input 'b' expecting <EOF>"),
+			Entry("a statement", func() *diagnostics.Diagnostics {
+				_, diag := parser.ParseStatement("x := 1 y := 2")
+				return diag
+			}, "1:7 error [E1000]: syntax error: extraneous input 'y' expecting <EOF>"),
+			Entry("a block", func() *diagnostics.Diagnostics {
+				_, diag := parser.ParseBlock("{ x := 1 } y := 2")
+				return diag
+			}, "1:11 error [E1000]: syntax error: extraneous input 'y' expecting <EOF>"),
+			Entry("a body that closes its block", func() *diagnostics.Diagnostics {
+				_, diag := parser.ParseBody("x := 1\n}\ny := 2")
+				return diag
+			}, "2:0 error [E1000]: syntax error: extraneous input '}'"),
+			Entry("an expression at a place", func() *diagnostics.Diagnostics {
+				_, diag := parser.ParseExpressionAt(
+					"a, b",
+					func(i int) (int, int) { return 3, 7 + i },
+				)
+				return diag
+			}, "3:8 error [E1000]: syntax error: extraneous input ',' expecting <EOF>"),
+		)
+	})
+
 	Describe("ParseExpressionAt", func() {
 		// at places rune i of a source at line 3, column 7 + 2i.
 		at := func(i int) (int, int) { return 3, 7 + 2*i }
@@ -892,14 +924,18 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 			Expect(prog.AllTopLevelItem()).To(HaveLen(2))
 		})
 
-		It("Should start a stage item at a paren after an expression", func() {
-			prog := mustParseProgram("stage a() {\n  p > limit\n  (p > 5) => next\n}")
-			body := prog.TopLevelItem(0).StageDeclaration().Body()
+		It("Should start a step at a paren after an expression", func() {
+			prog := mustParseProgram(
+				"sequence a() {\n  p > limit\n  (p > 5) => next\n}",
+			)
+			body := prog.TopLevelItem(0).SequenceDeclaration().Body()
 			Expect(body.AllBodyItem()).To(HaveLen(2))
 		})
 
 		It("Should start a statement at a paren after a name", func() {
-			block := MustSucceed(parser.ParseBlock("{\n  n := twice\n  (2)\n}"))
+			block := MustSucceed(parser.ParseBlock(
+				"{\n  n := twice\n  (2)\n}", parser.Config{FreeLines: true},
+			))
 			Expect(block.AllStatement()).To(HaveLen(2))
 		})
 
@@ -1361,7 +1397,7 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 
 			It("Should parse deeply nested expressions", func() {
 				// Create a deeply nested expression
-				expr := mustParseExpression("((((((1)))))))")
+				expr := mustParseExpression("((((((1))))))")
 
 				// Navigate through all the parentheses
 				primary := parser.GetPrimaryExpression(expr)
@@ -2446,7 +2482,7 @@ stage hold() { }`)
 				prog := mustParseProgram(`
 sequence seq() {
     stage hold {
-        condition1 => next,
+        condition1 => next
         condition2 => next
     }
 }`)
@@ -2486,8 +2522,8 @@ sequence seq() {
 				prog := mustParseProgram(`
 sequence seq() {
     stage test {
-        condition1 => next,
-        condition2 => target,
+        condition1 => next
+        condition2 => target
         pressure > target => next
     }
 }`)
@@ -2510,11 +2546,11 @@ sequence seq() {
 				prog := mustParseProgram(`
 sequence main() {
     stage precheck {
-        sensor_ok => next,
+        sensor_ok => next
         abort_btn => abort
     }
     stage pressurize {
-        pressure > target => next,
+        pressure > target => next
         timeout => abort
     }
     stage complete { }
@@ -2532,11 +2568,11 @@ sequence main() {
 			})
 		})
 
-		Context("Optional Commas In Stage Bodies", func() {
+		Context("Commas In v0.62 Stage Bodies", func() {
 			DescribeTable(
 				"Should parse stage bodies with any mix of comma / newline separators",
 				func(code string, expectedItems int) {
-					prog := mustParseProgram(code)
+					prog := MustSucceed(parser.Parse(code, freeLines))
 					seq := prog.TopLevelItem(0).SequenceDeclaration()
 					stages := allStageDecls(seq)
 					Expect(stages).To(HaveLen(1))
@@ -2597,11 +2633,11 @@ sequence seq() {
 			)
 		})
 
-		Context("Optional Commas In Stageless Sequence Bodies", func() {
+		Context("Commas In v0.62 Stageless Sequence Bodies", func() {
 			DescribeTable(
 				"Should parse stageless sequence bodies with any mix of separators",
 				func(code string, expectedItems int) {
-					prog := mustParseProgram(code)
+					prog := MustSucceed(parser.Parse(code, freeLines))
 					seq := prog.TopLevelItem(0).SequenceDeclaration()
 					Expect(seq.Body().AllBodyItem()).To(HaveLen(expectedItems))
 				},
@@ -2633,6 +2669,327 @@ sequence main() {
     0 -> valve_a
 }`, 3),
 			)
+		})
+	})
+
+	Describe("Structs", func() {
+		Context("Declarations", func() {
+			It("Should parse a declaration with one field for each line", func() {
+				prog := mustParseProgram(`
+struct tank {
+    log chan str,
+    pt chan f32,
+    limit f32,
+}`)
+				decl := prog.TopLevelItem(0).StructDeclaration()
+				Expect(decl.GetName().GetText()).To(Equal("tank"))
+				fields := decl.AllStructField()
+				Expect(fields).To(HaveLen(3))
+				Expect(fields[0].IDENTIFIER().GetText()).To(Equal("log"))
+				Expect(fields[0].Type_().ChannelType()).NotTo(BeNil())
+				Expect(fields[1].IDENTIFIER().GetText()).To(Equal("pt"))
+				Expect(fields[2].IDENTIFIER().GetText()).To(Equal("limit"))
+				Expect(fields[2].Type_().GetText()).To(Equal("f32"))
+			})
+
+			It("Should parse commas between fields and a unit on a field", func() {
+				prog := mustParseProgram(`struct tank { limit f32 psi, pt chan f32, }`)
+				fields := prog.TopLevelItem(0).StructDeclaration().AllStructField()
+				Expect(fields).To(HaveLen(2))
+				Expect(fields[0].Type_().UnitSuffix().GetText()).To(Equal("psi"))
+				Expect(fields[1].IDENTIFIER().GetText()).To(Equal("pt"))
+			})
+
+			It("Should parse a declaration with no fields", func() {
+				prog := mustParseProgram(`struct tank {}`)
+				decl := prog.TopLevelItem(0).StructDeclaration()
+				Expect(decl.AllStructField()).To(BeEmpty())
+			})
+
+			It("Should parse an exported declaration", func() {
+				prog := mustParseProgram(`export struct tank { pt chan f32 }`)
+				decl := prog.TopLevelItem(0).StructDeclaration()
+				Expect(decl.EXPORT()).NotTo(BeNil())
+				Expect(decl.GetName().GetText()).To(Equal("tank"))
+			})
+
+			It("Should leave export nil on a plain declaration", func() {
+				prog := mustParseProgram(`struct tank { pt chan f32 }`)
+				Expect(prog.TopLevelItem(0).StructDeclaration().EXPORT()).To(BeNil())
+			})
+
+			It("Should parse a field with the type of a struct", func() {
+				prog := mustParseProgram(`struct site { main lib.tank, limit f32 }`)
+				fields := prog.TopLevelItem(0).StructDeclaration().AllStructField()
+				Expect(fields).To(HaveLen(2))
+				Expect(fields[0].StructType().GetText()).To(Equal("lib.tank"))
+				Expect(fields[0].Type_()).To(BeNil())
+				Expect(fields[1].StructType()).To(BeNil())
+			})
+
+			It("Should parse a struct as the return type of a function", func() {
+				prog := mustParseProgram("func f() tank {\n}")
+				output := prog.TopLevelItem(0).FunctionDeclaration().OutputType()
+				Expect(output.StructType().GetText()).To(Equal("tank"))
+				Expect(output.Type_()).To(BeNil())
+			})
+
+			It("Should keep a name and a type as a named output", func() {
+				prog := mustParseProgram("func f() result f32 {\n}")
+				output := prog.TopLevelItem(0).FunctionDeclaration().OutputType()
+				Expect(output.StructType()).To(BeNil())
+				Expect(output.IDENTIFIER().GetText()).To(Equal("result"))
+			})
+
+			DescribeTable("Should reject",
+				func(code, want string) {
+					Expect(parser.Parse(code)).Error().
+						To(MatchError(ContainSubstring(want)))
+				},
+				Entry(
+					"a word that is not struct",
+					`record tank { pt chan f32 }`,
+					"no viable alternative at input 'record",
+				),
+				Entry(
+					"an exported word that is not struct",
+					`export record tank { pt chan f32 }`,
+					"no viable alternative at input 'record tank'",
+				),
+				Entry("a field with no type", `struct tank { pt }`, "'}'"),
+				Entry(
+					"two fields with no comma between them",
+					"struct tank {\n pt chan f32\n limit f32\n}",
+					"expecting {'}', ','}",
+				),
+				Entry(
+					"a default for a field",
+					`struct tank { limit f32 = 300 }`,
+					"'='",
+				),
+				Entry(
+					"a declaration in a function",
+					`func f() { struct tank { pt chan f32 } }`,
+					"no viable alternative at input '{ struct'",
+				),
+			)
+		})
+
+		Context("Values", func() {
+			structValue := func(code string) parser.IStructValueContext {
+				GinkgoHelper()
+				local := mustParseProgram(code).
+					TopLevelItem(0).
+					VariableDeclaration().
+					LocalVariable()
+				value := parser.StructValueOf(local.Expression())
+				Expect(value).NotTo(BeNil())
+				return value
+			}
+
+			It("Should parse a struct value as the value of a variable", func() {
+				value := structValue(`tank_a := tank{log = a_log, limit = 300}`)
+				Expect(parser.IdentifierName(value.Identifier()).String()).
+					To(Equal("tank"))
+				fields := value.AllStructFieldValue()
+				Expect(fields).To(HaveLen(2))
+				Expect(fields[0].IDENTIFIER().GetText()).To(Equal("log"))
+				Expect(fields[0].Expression().GetText()).To(Equal("a_log"))
+				Expect(fields[1].IDENTIFIER().GetText()).To(Equal("limit"))
+				Expect(fields[1].Expression().GetText()).To(Equal("300"))
+			})
+
+			It("Should parse a value on several lines with a last comma", func() {
+				fields := structValue(`
+tank_a := tank{
+    log = a_log,
+    limit = 2 * 150,
+}`).AllStructFieldValue()
+				Expect(fields).To(HaveLen(2))
+				Expect(fields[1].Expression().GetText()).To(Equal("2*150"))
+			})
+
+			It("Should parse the struct of a module as the type", func() {
+				value := structValue(`tank_a := lib.tank{limit = 300}`)
+				name := parser.IdentifierName(value.Identifier())
+				Expect(name.Head).To(Equal("lib"))
+				Expect(name.Tail).To(Equal("tank"))
+			})
+
+			It("Should parse a value with no fields", func() {
+				Expect(structValue(`tank_a := tank{}`).AllStructFieldValue()).
+					To(BeEmpty())
+			})
+
+			It("Should parse an exported struct variable", func() {
+				prog := mustParseProgram(`export tank_a := tank{limit = 300}`)
+				item := prog.TopLevelItem(0)
+				Expect(item.EXPORT()).NotTo(BeNil())
+				local := item.VariableDeclaration().LocalVariable()
+				Expect(parser.StructValueOf(local.Expression())).NotTo(BeNil())
+			})
+
+			It("Should parse a struct variable in a function and in a stage", func() {
+				prog := mustParseProgram(`
+func f() { x := tank{limit = 300} }
+stage s { y := tank{limit = 300} }`)
+				stmt := prog.TopLevelItem(0).FunctionDeclaration().Block().Statement(0)
+				x := stmt.VariableDeclaration().LocalVariable()
+				Expect(parser.StructValueOf(x.Expression())).NotTo(BeNil())
+				item := prog.TopLevelItem(1).StageDeclaration().Body().BodyItem(0)
+				y := item.VariableDeclaration().LocalVariable()
+				Expect(parser.StructValueOf(y.Expression())).NotTo(BeNil())
+			})
+
+			DescribeTable(
+				"Should reject a space between a struct name and its brace",
+				func(code, position string) {
+					Expect(parser.Parse(code)).Error().To(MatchError(
+						Equal(position + " error [E1005]: space before '{'"),
+					))
+				},
+				Entry("a value of a variable", `tank_a := tank {limit = 300}`, "1:14"),
+				Entry(
+					"a struct of a module",
+					`tank_a := lib.tank {limit = 300}`,
+					"1:18",
+				),
+				Entry("an argument", `a_run := fill(tank {limit = 300})`, "1:18"),
+			)
+
+			It("Should attach a fix that removes the space before the brace", func() {
+				_, diag := parser.Parse(`tank_a := tank  {limit = 300}`)
+				gap := protocol.Range{
+					Start: protocol.Position{Line: 0, Character: 14},
+					End:   protocol.Position{Line: 0, Character: 16},
+				}
+				Expect(*diag).To(HaveLen(1))
+				Expect((*diag)[0].Range).To(Equal(gap))
+				Expect(
+					(*diag)[0].Fixes[0].Title,
+				).To(Equal("Remove the space before `{`"))
+				Expect((*diag)[0].Fixes[0].Edits).To(Equal(
+					[]protocol.TextEdit{{Range: gap, NewText: ""}},
+				))
+			})
+
+			It(
+				"Should give a space before a paren and before a brace an error each",
+				func() {
+					_, diag := parser.Parse(`a_run := fill (tank {limit = 300})`)
+					Expect(*diag).To(HaveLen(2))
+				},
+			)
+
+			It("Should keep a variable and a routing table below it apart", func() {
+				prog := mustParseProgram("x := tank\n{a: out_a} -> sink")
+				local := prog.TopLevelItem(0).VariableDeclaration().LocalVariable()
+				Expect(local.Expression().GetText()).To(Equal("tank"))
+				Expect(parser.StructValueOf(local.Expression())).To(BeNil())
+				Expect(prog.TopLevelItem(1).FlowStatement()).NotTo(BeNil())
+			})
+
+			It(
+				"Should read the brace after the head of a for loop as its block",
+				func() {
+					prog := mustParseProgram(`func f() { for v := data { x := v } }`)
+					loop := prog.TopLevelItem(0).
+						FunctionDeclaration().
+						Block().
+						Statement(0).
+						ForStatement()
+					Expect(loop.ForClause().Expression().GetText()).To(Equal("data"))
+					Expect(loop.Block().AllStatement()).To(HaveLen(1))
+				},
+			)
+
+			It("Should give no struct value for a value with an operator", func() {
+				prog := mustParseProgram(`x := tank{limit = 300} + 1`)
+				local := prog.TopLevelItem(0).VariableDeclaration().LocalVariable()
+				Expect(parser.StructValueOf(local.Expression())).To(BeNil())
+			})
+
+			DescribeTable("Should reject",
+				func(code, want string) {
+					Expect(parser.Parse(code)).Error().
+						To(MatchError(ContainSubstring(want)))
+				},
+				Entry(
+					"a value by position",
+					`tank_a := tank{a_log, 300}`,
+					"mismatched input ',' expecting '='",
+				),
+				Entry(
+					"a struct value as an operand",
+					`x := 1 + tank{limit = 300}`,
+					"mismatched input '=' expecting ':'",
+				),
+				Entry(
+					"field values with no comma between them",
+					`tank_a := tank{log = a_log limit = 300}`,
+					"'limit'",
+				),
+			)
+		})
+	})
+
+	Describe("MarkStructBraces", func() {
+		DescribeTable("Should mark only the brace of a struct value",
+			func(src string, want int) {
+				tokens := parser.NewLexer(src, parser.Config{}).GetAllTokens()
+				parser.MarkStructBraces(tokens)
+				marked := 0
+				for _, t := range tokens {
+					if t.GetTokenType() == parser.ArcParserSTRUCT_LBRACE {
+						Expect(t.GetText()).To(Equal("{"))
+						marked++
+					}
+				}
+				Expect(marked).To(Equal(want))
+			},
+			Entry("a value after ':='", `a := tank{x = 1}`, 1),
+			Entry("a space before the brace", `a := tank {x = 1}`, 1),
+			Entry("the struct of a module", `a := lib.tank{x = 1}`, 1),
+			Entry("two values", "a := tank{x = 1}\nb := tank{x = 2}", 2),
+			Entry("a brace on the next line", "a := tank\n{x: y} -> z", 0),
+			Entry("the block of a for loop", `for v := data { x := v }`, 0),
+			Entry("the block of a loop with two names", `for i, v := data { }`, 0),
+			Entry("the block of an if", `if ready { x = 1 }`, 0),
+			Entry("a stateful variable", `a $= tank{x = 1}`, 1),
+			Entry("a return value", `return tank{x = 1}`, 1),
+			Entry("a name after an operator", `a := 1 + tank{x = 1}`, 0),
+			Entry("no brace", `a := tank`, 0),
+			Entry("the end of the source after a name", `a := lib.`, 0),
+			Entry("an argument of a call", `a := fill(tank{x = 1})`, 1),
+			Entry("a second argument", `a := fill(1, lib.tank{x = 1})`, 1),
+			Entry("a named argument", `a := fill(t = tank{x = 1})`, 1),
+			Entry("the block of an if after a call", `if check(a, b) { x = 1 }`, 0),
+			Entry("the block of an if in parentheses", `if (ready) { x = 1 }`, 0),
+			Entry("the block of a function", `func f(t tank) { x := 1 }`, 0),
+		)
+	})
+
+	Describe("Struct parameters", func() {
+		It("Should parse the struct type of a parameter", func() {
+			prog := MustSucceed(parser.Parse(
+				"func f(t tank, u lib.tank, x f32) {\n}",
+			))
+			inputs := prog.TopLevelItem(0).FunctionDeclaration().InputList().AllInput()
+			Expect(inputs).To(HaveLen(3))
+			Expect(inputs[0].StructType().GetText()).To(Equal("tank"))
+			Expect(inputs[1].StructType().GetText()).To(Equal("lib.tank"))
+			Expect(inputs[2].StructType()).To(BeNil())
+			Expect(inputs[2].Type_().GetText()).To(Equal("f32"))
+		})
+
+		It("Should parse a struct value as an argument", func() {
+			prog := MustSucceed(parser.Parse("r := fill(tank{pt = a_pt}, 2)"))
+			local := prog.TopLevelItem(0).VariableDeclaration().LocalVariable()
+			_, call := parser.ExpressionCall(local.Expression())
+			args := call.ArgumentList().AllExpression()
+			Expect(args).To(HaveLen(2))
+			Expect(parser.StructValueOf(args[0]).GetText()).To(Equal("tank{pt=a_pt}"))
+			Expect(parser.StructValueOf(args[1])).To(BeNil())
 		})
 	})
 

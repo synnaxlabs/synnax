@@ -554,6 +554,8 @@ var _ = Describe("ResolveReadConfig", func() {
 			12: {Name: "live", DataType: telem.Float32T, Virtual: true},
 			13: {Name: "polled", DataType: telem.Float32T, IndexKey: 14},
 			15: {Name: "polled_b", DataType: telem.Float32T, IndexKey: 16},
+			17: {Name: "spare", DataType: telem.Float32T, IndexKey: 9},
+			18: {Name: "spare_b", DataType: telem.Float32T, IndexKey: 6},
 		}
 		timeField := func(key string, ch channel.Key) v4.ReadField {
 			return v4.ReadField{
@@ -893,6 +895,91 @@ var _ = Describe("ResolveReadConfig", func() {
 			Expect(as[icdv1.TimestampJSONField](jsonFields(ic)[0].Variant).Default).
 				To(BeNil())
 			Expect(notes).To(ContainElement("endpoints.0.fields.0"))
+		})
+
+		// off returns the channel of each disabled binding of rm.
+		off := func(rm icdv1.ReadMessage) []channel.Key {
+			keys := make([]channel.Key, len(rm.DisabledBindings))
+			for i, b := range rm.DisabledBindings {
+				keys[i] = b.Channel
+			}
+			return keys
+		}
+		disabled := func(f v4.ReadField) v4.ReadField {
+			f.Disabled = true
+			return f
+		}
+
+		It("Should keep the channel of a disabled field", func(ctx SpecContext) {
+			ic, cfg, _ := lift(ctx, v4.ReadEndpoint{
+				Key:   "ep",
+				Index: "t",
+				Fields: []v4.ReadField{
+					timeField("t", 6), pressure("p"), disabled(value("s", 18)),
+				},
+			})
+			rm := cfg.Endpoints[0].Messages[0]
+			Expect(bound(rm)).ToNot(ContainElement(channel.Key(18)))
+			Expect(rm.DisabledBindings).To(HaveExactElements(SatisfyAll(
+				HaveField("Field", jsonFields(ic)[2].Base().Key),
+				HaveField("Channel", channel.Key(18)),
+			)))
+		})
+
+		It("Should give a disabled field on an index of its own to the first read, "+
+			"with a note", func(ctx SpecContext) {
+			_, cfg, notes := lift(ctx, v4.ReadEndpoint{
+				Key:   "ep",
+				Index: "t",
+				Fields: []v4.ReadField{
+					timeField("t", 6), pressure("p"), disabled(value("s", 13)),
+				},
+			})
+			Expect(off(cfg.Endpoints[0].Messages[0])).To(Equal([]channel.Key{13}))
+			Expect(notes).To(ContainElement("endpoints.0"))
+		})
+
+		It("Should not note a disabled field of a read with no time field", func(
+			ctx SpecContext,
+		) {
+			_, cfg, notes := lift(ctx, v4.ReadEndpoint{
+				Key:    "ep",
+				Fields: []v4.ReadField{value("a", 13), disabled(value("s", 15))},
+			})
+			Expect(cfg.Endpoints[0].Messages[0].Time).To(BeNil())
+			Expect(off(cfg.Endpoints[0].Messages[0])).To(Equal([]channel.Key{15}))
+			Expect(notes).To(BeEmpty())
+		})
+
+		It("Should give a disabled field to the further read that its index times",
+			func(ctx SpecContext) {
+				resolved, cfg, _ := resolveSplit(ctx, staged(ctx, v4.ReadEndpoint{
+					Key:   "ep",
+					Index: "t",
+					Fields: []v4.ReadField{
+						timeField("t", 6),
+						timeField("u", 9),
+						pressure("p"),
+						value("a", 11),
+						disabled(value("s", 17)),
+					},
+				}), found)
+				Expect(off(cfg.Endpoints[0].Messages[0])).To(BeEmpty())
+				Expect(resolved.Further).To(HaveLen(1))
+				Expect(off(resolved.Further[0].Endpoints[0].Messages[0])).
+					To(Equal([]channel.Key{17}))
+			},
+		)
+
+		It("Should accept a disabled field on the channel of an enabled field", func(
+			ctx SpecContext,
+		) {
+			_, cfg, _ := lift(ctx, v4.ReadEndpoint{
+				Key:    "ep",
+				Fields: []v4.ReadField{pressure("p"), disabled(pressure("q"))},
+			})
+			Expect(bound(cfg.Endpoints[0].Messages[0])).To(Equal([]channel.Key{7}))
+			Expect(off(cfg.Endpoints[0].Messages[0])).To(Equal([]channel.Key{7}))
 		})
 
 		It("Should disable an endpoint whose fields are all disabled",

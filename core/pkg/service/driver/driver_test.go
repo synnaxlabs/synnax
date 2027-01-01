@@ -364,6 +364,47 @@ var _ = Describe("Driver", func() {
 			NodeTimeout(10*time.Second),
 		)
 
+		It("Should give each factory the slots of its task", func(ctx SpecContext) {
+			t := newTask(coreRack)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return taskService.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			slots := []task.ChannelSlot{{Channel: new(channel.Key(12)), Unit: "bar"}}
+			configured := make(chan task.Task, 1)
+			run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
+				DB:      node.DB,
+				Rack:    rackService,
+				RackKey: coreRack,
+				Task:    taskService,
+				Framer:  framerSvc,
+				Channel: channelSvc,
+				Status:  statusSvc,
+				Factories: []driver.Factory{&mockFactory{
+					name: "test",
+					configureFunc: func(
+						_ context.Context,
+						t task.Task,
+					) (driver.Task, error) {
+						configured <- t
+						return nil, driver.ErrTaskNotHandled
+					},
+				}},
+				HostKey: 1,
+				Slots: func(
+					_ context.Context,
+					_ gorp.Snapshot,
+					planned task.Task,
+				) ([]task.ChannelSlot, error) {
+					Expect(planned.Key).To(Equal(t.Key))
+					return slots, nil
+				},
+			})))
+			var got task.Task
+			Eventually(configured).Should(Receive(&got))
+			Expect(got.Key).To(Equal(t.Key))
+			Expect(got.ChannelSlots).To(Equal(slots))
+		})
+
 		It(
 			"should configure no task when ctx ends before Run configures",
 			func(ctx SpecContext) {
@@ -2005,7 +2046,7 @@ var _ = Describe("Driver", func() {
 					g.Expect(statuses).To(HaveLen(1))
 					g.Expect(statuses[0].Variant).To(Equal(status.VariantError))
 					g.Expect(statuses[0].Message).To(Equal("Failed to configure task"))
-					g.Expect(statuses[0].Description).To(Equal("bad config"))
+					g.Expect(statuses[0].Description).To(Equal("Bad config."))
 					g.Expect(statuses[0].Details.Cmd).To(Equal("cmd-ack"))
 					g.Expect(statuses[0].Details.Running).To(BeFalse())
 				}).Should(Succeed())
@@ -2041,7 +2082,7 @@ var _ = Describe("Driver", func() {
 					g.Expect(stat.Description).To(Equal(
 						"No integration on this Core runs 'pagerduty_alert' tasks. " +
 							"Move the task to a Driver that has the integration. " +
-							"task type 'pagerduty_alert': task not handled by factory",
+							"Task type 'pagerduty_alert': task not handled by factory.",
 					))
 					g.Expect(stat.Details.Cmd).To(Equal("cmd-unhandled"))
 					g.Expect(stat.Details.Running).To(BeFalse())
@@ -2394,10 +2435,10 @@ var _ = Describe("Driver", func() {
 			},
 			Entry("running", true,
 				"Failed to deploy changes",
-				"The task still runs its last deployed config. bad config",
+				"The task still runs its last deployed config. Bad config.",
 				"good",
 			),
-			Entry("stopped", false, "Failed to configure task", "bad config", ""),
+			Entry("stopped", false, "Failed to configure task", "Bad config.", ""),
 		)
 
 		It("should configure existing tasks on startup", func(ctx SpecContext) {
@@ -3569,12 +3610,72 @@ var _ = Describe("Driver", func() {
 					})
 				})).To(Succeed())
 
+				stored := retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
 				writeCommand(ctx, task.Command{Task: t.Key, Type: "stop", Key: "cmd-1"})
-				Consistently(func() string {
+				Consistently(func() task.Status {
+					return retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
+				}, 200*time.Millisecond, 50*time.Millisecond).Should(Equal(stored))
+			},
+		)
+
+		It(
+			"should keep a running status that lands while it refuses a command",
+			func(ctx SpecContext) {
+				// A heartbeat would wait for the same lock as the running status.
+				openDriverWithInterval(ctx, time.Hour)
+				moved := newTask(embeddedRackKey(ctx))
+				idle := newTask(embeddedRackKey(ctx))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					w := taskService.NewWriter(tx)
+					if err := w.Create(ctx, &moved); err != nil {
+						return err
+					}
+					return w.Create(ctx, &idle)
+				})).To(Succeed())
+				details := task.NewStatusDetails(moved, true)
+				details.Cmd = "cmd-0"
+				landed := make(chan error, 1)
+				stored := retrieveStatus[task.StatusDetails](ctx, moved.ResourceID())
+				Expect(stored.Details.Running).To(BeFalse())
+				// The running status waits for the lock before the read returns, so it
+				// lands before any transaction that opens after the read.
+				readsKV.hookNextRead([]byte(stored.Key), func() {
+					defer GinkgoRecover()
+					go func() {
+						landed <- db.WithTx(ctx, func(tx gorp.Tx) error {
+							return statusSvc.NewWriter(tx).Set(ctx, &task.Status{
+								Owner:   new(moved.ResourceID()),
+								Name:    moved.Name,
+								Time:    telem.Now(),
+								Variant: status.VariantSuccess,
+								Message: "Started task",
+								Details: details,
+							})
+						})
+					}()
+					Eventually(transactionWaits).Should(BeTrue())
+				})
+
+				writeCommand(
+					ctx,
+					task.Command{Task: moved.Key, Type: "stop", Key: "cmd-1"},
+				)
+				Eventually(landed).Should(Receive(BeNil()))
+				// The Driver runs commands in order, so an answer to this one means
+				// that it is done with the first.
+				writeCommand(
+					ctx,
+					task.Command{Task: idle.Key, Type: "stop", Key: "cmd-2"},
+				)
+				Eventually(func() string {
 					return retrieveStatus[task.StatusDetails](
-						ctx, t.ResourceID(),
+						ctx, idle.ResourceID(),
 					).Details.Cmd
-				}, 200*time.Millisecond, 50*time.Millisecond).ShouldNot(Equal("cmd-1"))
+				}).Should(Equal("cmd-2"))
+				stat := retrieveStatus[task.StatusDetails](ctx, moved.ResourceID())
+				Expect(stat.Details.Running).To(BeTrue())
+				Expect(stat.Details.Cmd).To(Equal("cmd-0"))
+				Expect(stat.Message).To(Equal("Started task"))
 			},
 		)
 
@@ -3713,7 +3814,9 @@ var _ = Describe("Driver", func() {
 						context.Context,
 						task.Task,
 					) (driver.Task, error) {
-						return nil, errors.New("device is not connected")
+						return nil, errors.Wrap(
+							validate.ErrValidation, "device is not connected",
+						)
 					},
 				}
 				openDriver(ctx, factory)
@@ -3832,7 +3935,9 @@ var _ = Describe("Driver", func() {
 					return &mockTask{
 						key: t.Key,
 						execFunc: func(context.Context, task.Command) error {
-							return errors.New("execution failed")
+							return errors.Wrap(
+								validate.ErrValidation, "execution failed",
+							)
 						},
 					}, nil
 				},
@@ -3905,9 +4010,9 @@ var _ = Describe("Driver", func() {
 			}, 200*time.Millisecond, 50*time.Millisecond).Should(BeEmpty())
 		})
 
-		It(
+		DescribeTable(
 			"should not crash the process when a task's Exec panics",
-			func(ctx SpecContext) {
+			func(ctx SpecContext, reason any, description string) {
 				var (
 					panicExecCalled   atomic.Bool
 					healthyExecCalled atomic.Bool
@@ -3927,7 +4032,7 @@ var _ = Describe("Driver", func() {
 								}
 								if cmd.Type == "panic" {
 									panicExecCalled.Store(true)
-									panic("boom during exec")
+									panic(reason)
 								}
 								healthyExecCalled.Store(true)
 								return nil
@@ -3969,7 +4074,7 @@ var _ = Describe("Driver", func() {
 					g.Expect(stat.Details.Cmd).To(Equal("cmd-panic"))
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
 					g.Expect(stat.Message).To(Equal("Failed to execute command"))
-					g.Expect(stat.Description).To(Equal("boom during exec"))
+					g.Expect(stat.Description).To(Equal(description))
 				}).Should(Succeed())
 
 				healthyExecCalled.Store(false)
@@ -3982,6 +4087,12 @@ var _ = Describe("Driver", func() {
 					time.Second*2,
 				).Should(BeTrue())
 			},
+			Entry("with a string", "boom during exec", "boom during exec"),
+			Entry(
+				"with an error",
+				errors.New("boom during exec"),
+				"task panicked: boom during exec",
+			),
 		)
 
 		It(
@@ -4497,9 +4608,9 @@ var _ = Describe("Driver", func() {
 			"should configure existing tasks in parallel when Run starts",
 			func(ctx SpecContext) {
 				var (
-					configCount  atomic.Int32
-					allConfiging = make(chan struct{})
-					configGate   = make(chan struct{})
+					configCount    atomic.Int32
+					allConfiguring = make(chan struct{})
+					configGate     = make(chan struct{})
 				)
 				const numTasks = 3
 
@@ -4537,7 +4648,7 @@ var _ = Describe("Driver", func() {
 						t task.Task,
 					) (driver.Task, error) {
 						if configCount.Add(1) == numTasks {
-							close(allConfiging)
+							close(allConfiguring)
 						}
 						<-configGate
 						return &mockTask{key: t.Key}, nil
@@ -4561,7 +4672,7 @@ var _ = Describe("Driver", func() {
 				DeferCleanup(sync.OnceFunc(func() { close(configGate) }))
 				// If sequential, only 1 would be configuring at a time — never reaching
 				// numTasks.
-				Eventually(allConfiging).Should(BeClosed())
+				Eventually(allConfiguring).Should(BeClosed())
 			},
 		)
 	})

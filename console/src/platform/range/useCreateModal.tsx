@@ -20,8 +20,8 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Color, Ranger, Synnax } from "@synnaxlabs/pluto";
-import { primitive, uuid } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { primitive, type StringTimeRange, uuid } from "@synnaxlabs/x";
+import { type ReactElement, useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
@@ -40,14 +40,25 @@ export type CreateModalParams = Omit<
 // names itself. It reads as content, like the timeline above it.
 const PARENT_TRIGGER_PROPS = { placeholder: "Parent range", variant: "text" as const };
 
-const TimelineField = (): ReactElement => {
+interface TimelineFieldProps {
+  /** Runs when the user goes to the time or changes it. */
+  onEdit: () => void;
+}
+
+const TimelineField = ({ onEdit }: TimelineFieldProps): ReactElement => {
   const parentKey = Form.useFieldValue(path.parent);
   const parent = Ranger.useResult(
     primitive.isNonZero(parentKey) ? { key: parentKey } : null,
   );
   const parentRange = parent.data?.timeRange.string;
   return (
-    <Form.Field path={path.timeRange} showLabel={false} padHelpText={false}>
+    <Form.Field
+      path={path.timeRange}
+      showLabel={false}
+      padHelpText={false}
+      onChange={onEdit}
+      onFocus={onEdit}
+    >
       {(p) => (
         <Ranger.Timeline level="h4" variant="shadow" parent={parentRange} {...p} />
       )}
@@ -82,6 +93,18 @@ const Create = ({
   Modals.useBusy(variant === "loading");
   const { colors } = Theming.use();
 
+  // The caller can suggest a better time while the dialog is open. The time stays once
+  // the user edits it, selects another parent, or saves.
+  const { timeRange } = params;
+  const keepTime = useRef(false);
+  const handleKeepTime = () => {
+    keepTime.current = true;
+  };
+  useEffect(() => {
+    if (timeRange == null || keepTime.current) return;
+    form.set(path.timeRange, timeRange, { markTouched: false });
+  }, [timeRange]);
+
   return (
     <Modal.Frame className={CSS.B("range-create-layout")}>
       <Modal.Header icon={<Icon.Range />}>Range.Create</Modal.Header>
@@ -100,13 +123,14 @@ const Create = ({
                 />
               )}
             </Form.Field>
-            <TimelineField />
+            <TimelineField onEdit={handleKeepTime} />
             <Flex.Box x align="center">
               <Form.Field
                 path={path.parent}
                 visible
                 showLabel={false}
                 showHelpText={false}
+                onChange={handleKeepTime}
               >
                 {({ onChange, value }) => (
                   <Ranger.Select
@@ -144,7 +168,10 @@ const Create = ({
         <Nav.Bar.End>
           <Button.Button
             variant="filled"
-            onClick={() => save()}
+            onClick={() => {
+              handleKeepTime();
+              save();
+            }}
             disabled={client == null}
             status={variant}
             command={Shortcut.SUBMIT_COMMAND}
@@ -162,3 +189,53 @@ const Create = ({
 export const useCreateModal = Modals.createPrompt<ranger.Key, CreateModalParams>(
   Create,
 );
+
+interface CreateChildParams {
+  parent: ranger.Key;
+  /** The time of the parent. */
+  parentTime: StringTimeRange;
+}
+
+const CreateChild = ({
+  parent,
+  parentTime,
+  ...rest
+}: Modals.ContentProps<CreateChildParams, ranger.Key>): ReactElement => {
+  const [now] = useState(() => TimeStamp.now());
+  // The children do not change the time of the child of a running range.
+  const running = Ranger.getStage(parentTime, now) === "in_progress";
+  const { data } = Ranger.useResultList(
+    running
+      ? null
+      : {
+          where: { parents: [parent] },
+          order: { field: "time_range_start", descending: false },
+        },
+  );
+  // Only the first answer sets the time. A later one can hold the new child itself.
+  const [children, setChildren] = useState(data);
+  if (children == null && data != null) setChildren(data);
+  const timeRange = Ranger.childTimeRange(
+    parentTime,
+    children?.map((child) => child.timeRange) ?? [],
+    now,
+  );
+  return <Create {...rest} parent={parent} timeRange={timeRange.string} />;
+};
+
+const useOpenCreateChild = Modals.createPrompt<ranger.Key, CreateChildParams>(
+  CreateChild,
+);
+
+/**
+ * Returns a function that opens a dialog to create a child of a range, with a time
+ * inside the range that its other children leave free. The dialog opens at once. When
+ * the children are not in the cache, it shows the time of the parent until they load,
+ * and keeps it if they do not load.
+ */
+export const useCreateChildModal = (): ((
+  parent: ranger.Range,
+) => Promise<ranger.Key | null>) => {
+  const open = useOpenCreateChild();
+  return ({ key, timeRange }) => open({ parent: key, parentTime: timeRange.string });
+};

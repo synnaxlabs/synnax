@@ -7,10 +7,10 @@ description:
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Diagram } from "@/components/diagram";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
-import { Rule } from "@/components/rule";
+import { Diagram } from "@synnaxlabs/site-common/diagram";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Rule } from "@synnaxlabs/site-common/rule";
 export const components = mdxOverrides;
 
 A writer is anything that sends values to a channel: a schematic, an Arc automation, a
@@ -40,7 +40,9 @@ the controlling writer, it takes control.
 <Rule.Item title="On equal authority, the first writer to open keeps control">
 
 When two writers have the same authority, the one that opened on the channel first
-controls it. A writer that releases control and takes it again counts as a new writer.
+controls it. A schematic opens as a writer when it takes control of its first symbol,
+and an automation when it starts. A writer that releases control and takes it again
+counts as a new writer. So does an automation that connects to the Core again.
 
 </Rule.Item>
 <Rule.Item title="Control passes on when the controlling writer leaves">
@@ -57,7 +59,10 @@ gets no error.
 </Rule.Item>
 <Rule.Item title="255 is the highest authority">
 
-A writer at 255 keeps control against every writer that opened after it.
+A writer at 255 keeps control against every writer that opened after it. So a schematic
+that took control before an automation started, and then took
+[absolute control](/reference/control/manual#take-absolute-control), keeps a data
+channel, even against an abort at 255.
 
 </Rule.Item>
 <Rule.Item title="Each channel has its own control">
@@ -114,7 +119,7 @@ A Press sequence controls `press_vlv_cmd`, a command channel. It writes at 100, 
     },
     {
       label: "The operator clicks the control icon of the valve.",
-      reason: "Nobody can take control from a writer at 255.",
+      reason: "A click takes control at 254 or less, and 255 is higher.",
     },
   ]}
 />

@@ -53,7 +53,9 @@ struct ScanConfig : public ::synnax::task::ScanConfig {
 struct BaseChannel {
     /// @brief key uniquely identifies the channel within the task.
     std::string key;
-    /// @brief name is the human-readable channel name.
+    /// @brief name is the path of the channel that a deploy creates, such as
+    /// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in
+    /// a dot, gives the channel its default name.
     std::string name = "";
     /// @brief disabled is true when the channel is excluded from the task.
     bool disabled = false;
@@ -61,9 +63,10 @@ struct BaseChannel {
     /// Program:<name>.<tag> for a program tag. Members follow a dot, array indexes go
     /// in brackets, and a bit number comes last, as in Flags.4.
     std::string tag = "";
-    /// @brief data_type is the data type of the channel that a deploy creates for the
-    /// tag. A channel that exists keeps its own.
-    std::string data_type = DATA_TYPE_FLOAT_32;
+    /// @brief data_type is the data type of the values of the entry. Absent takes the
+    /// type of the channel that the entry holds, or float32 for a new channel. With a
+    /// scale, a new channel is a float64.
+    std::optional<std::string> data_type;
 
     static BaseChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

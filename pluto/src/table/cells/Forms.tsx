@@ -14,17 +14,11 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import {
-  type color,
-  type CrudeTimeSpan,
-  deep,
-  location,
-  TimeSpan,
-} from "@synnaxlabs/x";
+import { type color, type CrudeTimeSpan, deep, TimeSpan } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 
 import { Channel } from "@/channel";
-import { Color } from "@/color";
+import { Text } from "@/text";
 import { Properties } from "@/vis/properties";
 import { Readout } from "@/vis/readout";
 import { Staleness } from "@/vis/staleness";
@@ -46,6 +40,8 @@ export interface FormProps extends Properties.SelectionProps {
   fill?: color.Color;
   /** Edits the fill, which the cell holds, not its config. */
   fillField?: ReactNode;
+  /** Edits the alignment, which the cell holds, not its config. */
+  alignField?: ReactNode;
   /** Edits the borders, which the cell holds, not its config. */
   bordersSection?: ReactNode;
   /** Edits the size of the row and the column that hold the cell. */
@@ -81,54 +77,47 @@ const checkTimeSpan = (crude: CrudeTimeSpan): string | null => {
 const SparklineForm = () => {
   const visible = Form.useFieldValue(path.sparkline.visible);
   return (
-    <>
-      <Form.Section title="Sparkline">
-        <Form.SwitchField
-          path={path.sparkline.visible}
-          label="Visible"
-          padHelpText={false}
-        />
-        <Form.Field<table.SparklineStyle>
-          path={path.sparkline.style}
-          label="Style"
-          padHelpText={false}
-          visible={visible}
-        >
-          {({ value, onChange }) => (
-            <Select.Buttons value={value} onChange={onChange}>
-              <Select.Item itemKey="line">Line</Select.Item>
-              <Select.Item itemKey="area">Line and fill</Select.Item>
-            </Select.Buttons>
-          )}
-        </Form.Field>
-        <Form.SwitchField
-          path={path.sparkline.overlaid}
-          label="Overlay"
-          padHelpText={false}
-          visible={visible}
-        />
-        <Form.SwitchField
-          path={path.sparkline.redlineVisible}
-          label="Redline"
-          padHelpText={false}
-          visible={visible}
-        />
-        <Form.Field<number>
-          path={path.sparkline.timeSpan}
-          label="Time span"
-          padHelpText={false}
-          visible={visible}
-        >
-          {(p) => <Input.TimeSpan {...p} inline check={checkTimeSpan} />}
-        </Form.Field>
-        <SparklineChannelsField visible={visible} />
-      </Form.Section>
-      {visible && (
-        <Form.Section title="Value">
-          <Value.LocationField path={path.location} fallback={location.CENTER_LEFT} />
-        </Form.Section>
-      )}
-    </>
+    <Form.Section title="Sparkline">
+      <Form.SwitchField
+        path={path.sparkline.visible}
+        label="Visible"
+        padHelpText={false}
+      />
+      <Form.Field<table.SparklineStyle>
+        path={path.sparkline.style}
+        label="Style"
+        padHelpText={false}
+        visible={visible}
+      >
+        {({ value, onChange }) => (
+          <Select.Buttons value={value} onChange={onChange}>
+            <Select.Item itemKey="line">Line</Select.Item>
+            <Select.Item itemKey="area">Line and fill</Select.Item>
+          </Select.Buttons>
+        )}
+      </Form.Field>
+      <Form.SwitchField
+        path={path.sparkline.overlaid}
+        label="Overlay"
+        padHelpText={false}
+        visible={visible}
+      />
+      <Form.SwitchField
+        path={path.sparkline.redlineVisible}
+        label="Redline"
+        padHelpText={false}
+        visible={visible}
+      />
+      <Form.Field<number>
+        path={path.sparkline.timeSpan}
+        label="Time span"
+        padHelpText={false}
+        visible={visible}
+      >
+        {(p) => <Input.TimeSpan {...p} inline check={checkTimeSpan} />}
+      </Form.Field>
+      <SparklineChannelsField visible={visible} />
+    </Form.Section>
   );
 };
 
@@ -149,7 +138,7 @@ const SparklineChannelsField = ({ visible }: { visible: boolean }) => {
           onChange={(keys: channel.Key[]) =>
             onChange(keys.slice(0, Value.MAX_SPARKLINE_CHANNELS))
           }
-          query={Value.SPARKLINE_CHANNEL_QUERY}
+          query={Value.NUMBER_CHANNEL_QUERY}
         />
       )}
     </Form.Field>
@@ -161,6 +150,7 @@ export const ReadoutForm = ({
   onTabChange,
   fill,
   fillField,
+  alignField,
   bordersSection,
   sizeSection,
 }: FormProps) => {
@@ -174,17 +164,11 @@ export const ReadoutForm = ({
     <Properties.Tabs tabs={tabs} tab={tab} onTabChange={onTabChange}>
       <Tabs.Content itemKey="style">
         <Form.Sections x>
-          <Form.Section title="Appearance">
-            <Color.Field
-              path={path.textColor}
-              label="Text"
-              fallback={colorFallbacks.textColor(t, fill)}
-            />
-            {fillField}
-            <Form.Field path={path.level} label="Size" padHelpText={false}>
-              {(p) => <Select.Text.Level {...p} />}
-            </Form.Field>
+          <Form.Section title="Text">
+            <Text.FormFields path={path} fallback={colorFallbacks.textColor(t, fill)} />
+            {alignField}
           </Form.Section>
+          <Form.Section title="Appearance">{fillField}</Form.Section>
           {bordersSection}
           {isNumber && <SparklineForm />}
         </Form.Sections>
@@ -209,6 +193,7 @@ export const TextForm = ({
   onTabChange,
   fill,
   fillField,
+  alignField,
   bordersSection,
   sizeSection,
 }: FormProps): ReactElement => {
@@ -219,24 +204,13 @@ export const TextForm = ({
         <Form.Sections x>
           <Form.Section title="Text">
             <Form.TextField path={textPath.value} label="Text" padHelpText={false} />
-            <Form.Field path={textPath.level} label="Size" padHelpText={false}>
-              {(p) => <Select.Text.Level {...p} />}
-            </Form.Field>
-            <Form.Field path={textPath.weight} label="Weight" padHelpText={false}>
-              {(p) => <Select.Text.Weight {...p} />}
-            </Form.Field>
-            <Form.Field path={textPath.align} label="Alignment" padHelpText={false}>
-              {(p) => <Select.Flex.Alignment {...p} />}
-            </Form.Field>
-          </Form.Section>
-          <Form.Section title="Appearance">
-            <Color.Field
-              path={textPath.textColor}
-              label="Text"
+            <Text.FormFields
+              path={textPath}
               fallback={colorFallbacks.textColor(t, fill)}
             />
-            {fillField}
+            {alignField}
           </Form.Section>
+          <Form.Section title="Appearance">{fillField}</Form.Section>
           {bordersSection}
         </Form.Sections>
       </Tabs.Content>

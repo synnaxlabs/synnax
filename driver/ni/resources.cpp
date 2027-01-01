@@ -42,6 +42,7 @@ found_chassis(const std::vector<Device> &scanned) {
                 .name = dev.name,
                 .serial = serial(dev).value_or(""),
                 .resource_name = dev.resource_name,
+                .alias = dev.alias,
                 .model = dev.model,
             });
     return found;
@@ -96,9 +97,11 @@ x::errors::Error Resources::load() {
 
 x::errors::Error Resources::sync(const std::vector<Device> &scanned) {
     // A failed chassis sync can leave a chassis without a key, which would detach its
-    // modules.
-    if (const auto err = this->chassis.sync(found_chassis(scanned))) return err;
-    return this->devices.sync(found_devices(
+    // modules. A module of a refused chassis sits on its rack until the Core accepts
+    // the chassis.
+    const auto chassis_err = this->chassis.sync(found_chassis(scanned));
+    if (chassis_err && !chassis_err.matches(common::REFUSED_ERROR)) return chassis_err;
+    const auto err = this->devices.sync(found_devices(
         scanned,
         [this](const std::string &module, const std::string &chassis)
             -> std::optional<synnax::ni::chassis::Key> {
@@ -110,6 +113,10 @@ x::errors::Error Resources::sync(const std::vector<Device> &scanned) {
             return std::nullopt;
         }
     ));
+    if (!chassis_err) return err;
+    if (!err) return chassis_err;
+    if (!err.matches(common::REFUSED_ERROR)) return err;
+    return {common::REFUSED_ERROR, chassis_err.data() + " " + err.data()};
 }
 
 std::optional<synnax::ni::device::Hardware>

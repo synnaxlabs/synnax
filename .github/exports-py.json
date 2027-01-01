@@ -1,1 +1,9 @@
-{ "pending": [] }
+{
+  "pending": [
+    {
+      "module": "x.validate",
+      "name": "max_bytes",
+      "caller": "types that Oracle writes for a max_bytes rule (oracle/plugin/py/types)"
+    }
+  ]
+}

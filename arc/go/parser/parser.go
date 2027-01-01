@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,6 +51,10 @@ type Config struct {
 	// as a v0.62 Core with channel name validation off did. Only the upgrade of the
 	// text of such a Core sets it.
 	AllowDashedNames bool
+	// FreeLines reads a line end as a space, as a v0.62 Core did: an item continues on
+	// the next line where it can, and items can share a line. Only the upgrade of the
+	// text of such a Core sets it. Without it, the parse is the same for now.
+	FreeLines bool
 }
 
 // ConfigOf returns the effective config from a variadic list: the last entry, or the
@@ -184,7 +188,9 @@ func ParseBlock(
 
 // ParseBody parses body, the statements of a block with no braces, as ParseBlock parses
 // WrapBlock(body). Positions are those in WrapBlock(body). Name.Before of a name in the
-// result reads only body.
+// result reads only body. Each diagnostic speaks of body: an error at the closing brace
+// that WrapBlock adds says that the expression ends, right after the last token of
+// body.
 func ParseBody(body string, cfgs ...Config) (IBlockContext, *diagnostics.Diagnostics) {
 	return parseWithContext(
 		WrapBlock(body),
@@ -260,9 +266,8 @@ func unwrapRange(r protocol.Range, end protocol.Position) protocol.Range {
 	}
 }
 
-// parseWithContext executes the parsing with proper error handling.
-// It sets up the lexer, parser, and error listener, then invokes the provided
-// parse function to generate the appropriate parse tree node.
+// parseWithContext parses source with parseFn. When a syntax error comes from a
+// reserved word that source uses as a name, it returns only the errors for such words.
 func parseWithContext[T any](
 	source string,
 	cfg Config,
@@ -270,16 +275,47 @@ func parseWithContext[T any](
 	bodyStart int,
 	parseFn func(*ArcParser) T,
 ) (T, *diagnostics.Diagnostics) {
+	result, f, diag := parseSource(source, cfg, position, bodyStart, parseFn)
+	if diag == nil || f.token == nil {
+		return result, diag
+	}
+	at := position
+	if position != nil {
+		// The text that reservedNames parses can be longer than source.
+		end := utf8.RuneCountInString(source)
+		at = func(index int) (int, int) { return position(min(index, end)) }
+	}
+	names := reservedNames(source, f, func(source string) (bool, failure) {
+		_, f, diag := parseSource(source, cfg, at, bodyStart, parseFn)
+		return diag == nil, f
+	})
+	if len(names) > 0 {
+		return result, &names
+	}
+	return result, diag
+}
+
+// parseSource sets up the lexer, the parser, and the error listener, and then invokes
+// parseFn to generate the parse tree node. It also returns the place of the first
+// syntax error. The failure has the tokens of source with no error too, and none when
+// source does not reach the parse.
+func parseSource[T any](
+	source string,
+	cfg Config,
+	position Position,
+	bodyStart int,
+	parseFn func(*ArcParser) T,
+) (T, failure, *diagnostics.Diagnostics) {
 	var zeroT T
 	diag := &diagnostics.Diagnostics{}
 	if len(source) > maxSourceSize {
 		diag.Add(sizeDiagnostic(source))
-		return zeroT, diag
+		return zeroT, failure{}, diag
 	}
 	var (
 		lexer              = newLexer(source, cfg, bodyStart)
 		tokens antlr.Lexer = lexer
-		errLis             = &errorListener{Diagnostics: diag}
+		errLis             = &errorListener{Diagnostics: diag, body: bodyStart > 0}
 		lexLis             = errLis
 	)
 	if position != nil {
@@ -294,12 +330,14 @@ func parseWithContext[T any](
 	stream := antlr.NewCommonTokenStream(tokens, 0)
 	stream.Fill()
 	if exceeded := checkNesting(stream); exceeded != nil {
-		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
+		return zeroT, failure{}, &diagnostics.Diagnostics{exceeded.diagnostic()}
 	}
-	if gaps := parenGaps(stream.GetAllTokens()); len(gaps) > 0 {
-		return zeroT, &gaps
+	all := stream.GetAllTokens()
+	if gaps := append(parenGaps(all), braceGaps(all)...); len(gaps) > 0 {
+		return zeroT, failure{}, &gaps
 	}
 	markCallParens(stream.GetAllTokens())
+	MarkStructBraces(stream.GetAllTokens())
 	limit := &depthLimit{}
 	result, exceeded, ok := parseFast(stream, limit, parseFn)
 	if !ok {
@@ -307,12 +345,38 @@ func parseWithContext[T any](
 		result, exceeded = parseExact(stream, limit, errLis, parseFn)
 	}
 	if exceeded != nil {
-		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
+		return zeroT, failure{}, &diagnostics.Diagnostics{exceeded.diagnostic()}
+	}
+	if diag.Ok() {
+		checkEnd(stream, errLis)
 	}
 	if !diag.Ok() {
-		return zeroT, diag
+		return zeroT, failure{token: errLis.first, tokens: stream.GetAllTokens()}, diag
 	}
-	return result, nil
+	return result, failure{tokens: stream.GetAllTokens()}, nil
+}
+
+// checkEnd reports a syntax error to errLis when a parse of stream stopped before EOF.
+// Only the program rule ends at EOF, so the parse of any other rule can stop early.
+func checkEnd(stream *antlr.CommonTokenStream, errLis *errorListener) {
+	next := stream.LT(1)
+	if next.GetTokenType() == antlr.TokenEOF {
+		return
+	}
+	expected := " expecting <EOF>"
+	if errLis.body {
+		// Only the brace that WrapBlock adds may end a body, so the brace that ended it
+		// is the error, not what follows.
+		next, expected = stream.LT(-1), ""
+	}
+	errLis.SyntaxError(
+		nil,
+		next,
+		next.GetLine(),
+		next.GetColumn(),
+		"extraneous input '"+next.GetText()+"'"+expected,
+		nil,
+	)
 }
 
 // parseExact parses stream with SLL prediction. SLL prediction is much faster than LL,
@@ -321,7 +385,7 @@ func parseWithContext[T any](
 func parseExact[T any](
 	stream *antlr.CommonTokenStream,
 	limit *depthLimit,
-	errLis antlr.ErrorListener,
+	errLis *errorListener,
 	parseFn func(*ArcParser) T,
 ) (T, *depthExceeded) {
 	var (
@@ -335,13 +399,32 @@ func parseExact[T any](
 	result, exceeded := parseWithinLimit(parser, limit, parseFn)
 	if exceeded == nil && sllErr.reported {
 		stream.Seek(0)
-		parser.SetTokenStream(stream)
+		errLis.reach = &reachStream{CommonTokenStream: stream}
+		parser.SetTokenStream(errLis.reach)
 		parser.RemoveErrorListeners()
 		parser.AddErrorListener(errLis)
 		parser.GetInterpreter().SetPredictionMode(antlr.PredictionModeLL)
 		result, exceeded = parseWithinLimit(parser, limit, parseFn)
 	}
 	return result, exceeded
+}
+
+// reachStream records how far the newest prediction reads.
+type reachStream struct {
+	*antlr.CommonTokenStream
+	// farthest is the index of the last token that the prediction reads.
+	farthest int
+}
+
+// Mark starts a prediction.
+func (s *reachStream) Mark() int {
+	s.farthest = s.Index()
+	return s.CommonTokenStream.Mark()
+}
+
+func (s *reachStream) Consume() {
+	s.CommonTokenStream.Consume()
+	s.farthest = max(s.farthest, s.Index())
 }
 
 // parseWithinLimit runs parseFn, returning the depth limit's panic as exceeded.
@@ -389,6 +472,14 @@ type errorListener struct {
 	// position, when set, maps a line and column the lexer counts to the enclosing
 	// source.
 	position func(line, column int) (int, int)
+	// first is the token of the first syntax error, nil when there is none.
+	first antlr.Token
+	// reach is the stream of the parse, nil when no parser reads it.
+	reach *reachStream
+	// body is true for a source that WrapBlock wraps.
+	body bool
+	// ended is true once an error says that the body ends.
+	ended bool
 }
 
 // positionedTokens gives each token the position of its first rune in an enclosing
@@ -435,19 +526,79 @@ func (e *errorListener) SyntaxError(
 	line,
 	column int,
 	msg string,
-	_ antlr.RecognitionException,
+	cause antlr.RecognitionException,
 ) {
 	if e.position != nil {
 		line, column = e.position(line, column)
+	}
+	var (
+		at, isToken = offending.(antlr.Token)
+		hint        = e.pathHint(recognizer, offending)
+	)
+	// A prediction with full context reports its first token, not the token that no
+	// alternative accepts.
+	if _, ok := cause.(*antlr.NoViableAltException); ok && isToken && e.reach != nil {
+		at = e.reach.Get(e.reach.farthest)
+	}
+	if hint == "" && isToken && e.Empty() {
+		e.first = at
 	}
 	d := codes.Syntax.Atf(nil, "%s", trimExpected(msg)).WithRange(
 		protocol.Position{Line: uint32(line - 1), Character: uint32(column)},
 		protocol.Position{Line: uint32(line - 1), Character: uint32(column + 1)},
 	)
-	if hint := e.pathHint(recognizer, offending); hint != "" {
+	if last := e.lastOfBody(at); last != nil {
+		// Recovery from the first error at the end reports more of them.
+		if e.ended {
+			return
+		}
+		e.ended = true
+		d = endError(msg, at, last)
+	}
+	if hint != "" {
 		d = d.WithNote(hint)
 	}
 	e.Add(d)
+}
+
+// lastOfBody returns the last token of the body when t comes after the body: the brace
+// that WrapBlock adds, or the end of the source. Otherwise it returns nil.
+func (e *errorListener) lastOfBody(t antlr.Token) antlr.Token {
+	if !e.body || t == nil || e.reach == nil {
+		return nil
+	}
+	source := failure{tokens: e.reach.GetAllTokens()}
+	end := source.tokens[len(source.tokens)-1]
+	brace := source.neighbor(end, -1)
+	if t != end && t != brace {
+		return nil
+	}
+	return source.neighbor(brace, -1)
+}
+
+// endError returns the error for a body that ends after last, where ANTLR reports msg
+// at the token at.
+func endError(msg string, at, last antlr.Token) diagnostics.Diagnostic {
+	text := last.GetText()
+	problem := "the expression ends"
+	if missing, _, ok := strings.Cut(msg, " at "); ok &&
+		strings.HasPrefix(missing, "missing ") {
+		problem = missing
+	} else if at.GetTokenType() == antlr.TokenEOF {
+		// The brace that WrapBlock adds closed a block of the body.
+		problem = "missing '}'"
+	}
+	end := protocol.Position{
+		Line: uint32(last.GetLine() - 1), Character: uint32(last.GetColumn()),
+	}
+	if lines := strings.Count(text, "\n"); lines > 0 {
+		end.Line += uint32(lines)
+		end.Character = 0
+	}
+	end.Character += uint32(
+		utf8.RuneCountInString(text[strings.LastIndexByte(text, '\n')+1:]),
+	)
+	return codes.Syntax.Atf(nil, "%s after '%s'", problem, text).WithRange(end, end)
 }
 
 // maxExpected is the most expected tokens that a syntax error lists.
@@ -580,28 +731,44 @@ func parenGaps(tokens []antlr.Token) diagnostics.Diagnostics {
 		if !body && before != ArcLexerFUNC && name.GetLine() != paren.GetLine() {
 			continue
 		}
-		gap := protocol.Range{
-			Start: protocol.Position{
-				Line: uint32(name.GetLine() - 1),
-				Character: uint32(
-					name.GetColumn() + utf8.RuneCountInString(name.GetText()),
-				),
-			},
-			End: protocol.Position{
-				Line:      uint32(paren.GetLine() - 1),
-				Character: uint32(paren.GetColumn()),
-			},
-		}
-		d := codes.ParenSpacing.At(nil).WithRange(gap.Start, gap.End)
-		text := name.GetInputStream().GetText(name.GetStop()+1, paren.GetStart()-1)
-		if strings.TrimSpace(text) == "" {
-			d = d.WithEdits(
-				"Remove the space before `(`",
-				protocol.TextEdit{Range: gap},
-			)
-		}
-		gaps = append(gaps, d)
+		gaps = append(gaps, gapError(codes.ParenSpacing, name, paren))
 	}
+	return gaps
+}
+
+// gapError returns the error of kind for the gap between name and the bracket open.
+func gapError(kind diagnostics.Kind, name, open antlr.Token) diagnostics.Diagnostic {
+	gap := protocol.Range{
+		Start: protocol.Position{
+			Line: uint32(name.GetLine() - 1),
+			Character: uint32(
+				name.GetColumn() + utf8.RuneCountInString(name.GetText()),
+			),
+		},
+		End: protocol.Position{
+			Line:      uint32(open.GetLine() - 1),
+			Character: uint32(open.GetColumn()),
+		},
+	}
+	d := kind.At(nil).WithRange(gap.Start, gap.End)
+	text := name.GetInputStream().GetText(name.GetStop()+1, open.GetStart()-1)
+	if strings.TrimSpace(text) == "" {
+		d = d.WithEdits(
+			"Remove the space before `"+open.GetText()+"`",
+			protocol.TextEdit{Range: gap},
+		)
+	}
+	return d
+}
+
+// braceGaps returns an error for each struct value with a gap before its '{'.
+func braceGaps(tokens []antlr.Token) diagnostics.Diagnostics {
+	var gaps diagnostics.Diagnostics
+	structBraces(tokens, func(name antlr.Token, brace int) {
+		if name.GetStop()+1 != tokens[brace].GetStart() {
+			gaps = append(gaps, gapError(codes.BraceSpacing, name, tokens[brace]))
+		}
+	})
 	return gaps
 }
 
@@ -646,6 +813,61 @@ func endsOperand(back [2]int) bool {
 		return true
 	}
 	return false
+}
+
+// MarkStructBraces gives the '{' of each struct value in tokens the type STRUCT_LBRACE.
+func MarkStructBraces(tokens []antlr.Token) {
+	structBraces(tokens, func(_ antlr.Token, i int) {
+		brace := tokens[i]
+		marked := antlr.CommonTokenFactoryDEFAULT.Create(
+			brace.GetSource(),
+			ArcParserSTRUCT_LBRACE,
+			"",
+			brace.GetChannel(),
+			brace.GetStart(),
+			brace.GetStop(),
+			brace.GetLine(),
+			brace.GetColumn(),
+		)
+		marked.SetTokenIndex(brace.GetTokenIndex())
+		tokens[i] = marked
+	})
+}
+
+// structBraces gives visit the name and the index of the '{' of each struct value.
+func structBraces(tokens []antlr.Token, visit func(name antlr.Token, brace int)) {
+	visible := make([]int, 0, len(tokens))
+	for i, t := range tokens {
+		if t.GetChannel() == antlr.TokenDefaultChannel {
+			visible = append(visible, i)
+		}
+	}
+	isType := func(i, tokenType int) bool {
+		return i >= 0 && i < len(visible) &&
+			tokens[visible[i]].GetTokenType() == tokenType
+	}
+	for i := range visible {
+		forHead := isType(i-2, ArcLexerFOR) ||
+			(isType(i-2, ArcLexerCOMMA) && isType(i-4, ArcLexerFOR))
+		declares := (isType(i, ArcLexerDECLARE) && !forHead) ||
+			isType(i, ArcLexerSTATE_DECLARE)
+		argument := isType(i, ArcLexerLPAREN) || isType(i, ArcParserCALL_LPAREN) ||
+			isType(i, ArcLexerCOMMA) || isType(i, ArcLexerASSIGN)
+		returns := isType(i, ArcLexerRETURN)
+		if (!declares && !argument && !returns) || !isType(i+1, ArcLexerIDENTIFIER) {
+			continue
+		}
+		name := i + 1
+		for isType(name+1, ArcLexerDOT) && isType(name+2, ArcLexerIDENTIFIER) {
+			name += 2
+		}
+		brace := tokens[visible[min(name+1, len(visible)-1)]]
+		if !isType(name+1, ArcLexerLBRACE) ||
+			brace.GetLine() != tokens[visible[name]].GetLine() {
+			continue
+		}
+		visit(tokens[visible[name]], visible[name+1])
+	}
 }
 
 // FmtSegment is one piece of a format string: literal text, or a placeholder.

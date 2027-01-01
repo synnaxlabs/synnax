@@ -273,8 +273,9 @@ var _ = Describe("The answer flag", func() {
 	// The specs of the management tool read the same file.
 	var contract struct {
 		Windows struct {
-			Pipe     string   `json:"pipe"`
-			Commands []string `json:"commands"`
+			Pipe         string   `json:"pipe"`
+			Commands     []string `json:"commands"`
+			UserCommands []string `json:"user_commands"`
 		} `json:"windows"`
 	}
 	BeforeEach(func() {
@@ -284,8 +285,8 @@ var _ = Describe("The answer flag", func() {
 			&contract,
 		)).To(Succeed())
 	})
-	// execute returns the error of a command that changes nothing: the port is not a
-	// number, and before that, a user without the rights gets another error.
+	// execute returns the error of a command that changes nothing, because the port is
+	// not a number.
 	execute := func(args ...string) error {
 		cmd := service.NewCmd()
 		cmd.SilenceErrors = true
@@ -306,10 +307,7 @@ var _ = Describe("The answer flag", func() {
 		))
 		pipe := testutil.DeferClose(os.NewFile(uintptr(handle), id))
 		want := execute()
-		Expect(want).To(MatchError(Or(
-			ContainSubstring("a port is a number"),
-			ContainSubstring("run this command as an administrator"),
-		)))
+		Expect(want).To(MatchError(ContainSubstring("a port is a number")))
 		Expect(execute("--answer", id)).To(MatchError(want.Error()))
 		Expect(answer.Read(pipe)).To(MatchError(want.Error()))
 	})
@@ -338,7 +336,19 @@ var _ = Describe("The answer flag", func() {
 			Expect(cmd.ParseFlags(rest)).To(Succeed(), line)
 			Expect(cmd.ValidateArgs(cmd.Flags().Args())).To(Succeed(), line)
 		}
-		Expect(checked).To(Equal(13))
+		Expect(checked).To(Equal(23))
+		Expect(contract.Windows.Commands).
+			To(ContainElements(contract.Windows.UserCommands))
+	})
+
+	It("Should save a support file", func() {
+		path := filepath.Join(GinkgoT().TempDir(), "support.zip")
+		cmd := service.NewCmd()
+		cmd.SetArgs([]string{"support-file", path})
+		cmd.SetOut(GinkgoWriter)
+		cmd.SetErr(GinkgoWriter)
+		Expect(cmd.Execute()).To(Succeed())
+		Expect(path).To(BeARegularFile())
 	})
 
 	It("Should not follow the folder that the user set", func() {

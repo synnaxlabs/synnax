@@ -11,7 +11,10 @@ package ni_test
 
 import (
 	"context"
+	"maps"
+	"reflect"
 	"strconv"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,19 +25,23 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	legacyversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
+	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/versions"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -116,13 +123,17 @@ var _ = Describe("Cutover", func() {
 		Expect(node.DB.WithTx(ctx, f)).To(Succeed())
 	}
 
-	createChannels := func(ctx context.Context, count int) channel.Keys {
+	createTyped := func(
+		ctx context.Context,
+		dataType telem.DataType,
+		count int,
+	) channel.Keys {
 		GinkgoHelper()
 		chs := make([]channel.Channel, count)
 		for i := range chs {
 			chs[i] = channel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.Float64T,
+				DataType: dataType,
 				Virtual:  true,
 			}
 		}
@@ -130,6 +141,11 @@ var _ = Describe("Cutover", func() {
 			return channels.NewWriter(tx).CreateMany(ctx, &chs)
 		})
 		return channel.KeysFromChannels(chs)
+	}
+
+	createChannels := func(ctx context.Context, count int) channel.Keys {
+		GinkgoHelper()
+		return createTyped(ctx, telem.Float64T, count)
 	}
 
 	createLegacy := func(ctx context.Context, d legacy.Device) legacy.Device {
@@ -195,7 +211,7 @@ var _ = Describe("Cutover", func() {
 			Exists(ctx, node.DB)).To(BeFalse())
 	}
 
-	It("Should move a chassis and its module with their channels", func(
+	It("Should move a chassis and its module", func(
 		ctx SpecContext,
 	) {
 		keys := createChannels(ctx, 13)
@@ -218,29 +234,29 @@ var _ = Describe("Cutover", func() {
 			Properties: msgpack.EncodedJSON{
 				"resource_name": "cDAQ1Mod1",
 				"identifier":    "mod1",
-				"analogInput": map[string]any{
+				"analog_input": map[string]any{
 					"index": keys[0],
 					"channels": map[string]any{
-						"3":               keys[1],
-						"boardTempSensor": keys[2],
+						"3":                 keys[1],
+						"board_temp_sensor": keys[2],
 					},
 				},
-				"analogOutput": map[string]any{
-					"stateIndex": keys[3],
+				"analog_output": map[string]any{
+					"state_index": keys[3],
 					"channels": map[string]any{
 						"1": map[string]any{"command": keys[4], "state": keys[5]},
 					},
 				},
-				"counterInput": map[string]any{
+				"counter_input": map[string]any{
 					"index":    keys[6],
 					"channels": map[string]any{"0": keys[7]},
 				},
-				"digitalInput": map[string]any{
+				"digital_input": map[string]any{
 					"index":    keys[8],
 					"channels": map[string]any{"0l3": keys[9]},
 				},
-				"digitalOutput": map[string]any{
-					"stateIndex": keys[10],
+				"digital_output": map[string]any{
+					"state_index": keys[10],
 					"channels": map[string]any{
 						"1l2": map[string]any{"command": keys[11], "state": keys[12]},
 						"1l4": map[string]any{"command": 0, "state": keys[9]},
@@ -257,6 +273,7 @@ var _ = Describe("Cutover", func() {
 		Expect(c.Name).To(Equal("Chassis"))
 		Expect(c.Serial).To(Equal("01C0FFEE"))
 		Expect(c.ResourceName).To(Equal("cDAQ1"))
+		Expect(c.Alias).To(Equal("Dev1"))
 		Expect(c.Model).To(Equal("cDAQ-9178"))
 		Expect(c.Rack).To(Equal(rackKey))
 		d := retrieveDevice(ctx, svc, "01BB4F2A")
@@ -264,24 +281,6 @@ var _ = Describe("Cutover", func() {
 		Expect(d.Serial).To(HaveValue(Equal("01BB4F2A")))
 		Expect(d.ResourceName).To(Equal("cDAQ1Mod1"))
 		Expect(d.Identifier).To(HaveValue(Equal("mod1")))
-		Expect(d.AnalogInput.Channels).To(Equal(map[uint16]channel.Key{3: keys[1]}))
-		Expect(d.AnalogInput.Temperature).To(HaveValue(Equal(keys[2])))
-		Expect(d.AnalogOutput).To(Equal(map[uint16]device.AnalogOutputChannels{
-			1: {Command: &keys[4], State: &keys[5]},
-		}))
-		Expect(d.CounterInput).To(Equal(map[uint16]device.CounterInputChannels{
-			0: {Channel: &keys[7]},
-		}))
-		Expect(d.DigitalInput).To(Equal(map[uint16]device.DigitalInputChannels{
-			0: {Lines: map[uint8]channel.Key{3: keys[9]}},
-		}))
-		Expect(d.DigitalOutput).To(Equal(map[uint16]device.DigitalOutputChannels{
-			1: {
-				Lines: map[uint8]channel.CommandStatePair{
-					2: {Command: keys[11], State: &keys[12]},
-				},
-			},
-		}))
 		Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 	})
 
@@ -514,215 +513,352 @@ var _ = Describe("Cutover", func() {
 		Expect(d.ResourceName).To(Equal("SimDev1"))
 	})
 
-	It("Should drop channels that no longer exist", func(ctx SpecContext) {
-		keys := createChannels(ctx, 1)
-		createLegacy(ctx, legacy.Device{
-			Key:  "01BB4F2A",
-			Name: "Module",
-			Make: "NI",
-			Properties: msgpack.EncodedJSON{
-				"resource_name": "Dev1",
-				"analogInput": map[string]any{
-					"index":    keys[0],
-					"channels": map[string]any{"0": 999999, "1": keys[0]},
-				},
-			},
-		})
-		d := retrieveDevice(ctx, openNI(ctx), "01BB4F2A")
-		Expect(d.AnalogInput.Channels).To(Equal(map[uint16]channel.Key{1: keys[0]}))
-	})
-
-	Describe("A channel on several ports", func() {
-		var (
-			ins  alamos.Instrumentation
-			logs *observer.ObservedLogs
-		)
-		BeforeEach(func() {
-			ins, logs = ObservedInstrumentation(zapcore.WarnLevel)
-		})
-
-		droppedPorts := func() []any {
-			entries := logs.
-				FilterMessageSnippet("repeats the channel of another port").
-				FilterField(zap.String("key", "01BB4F2A")).
-				All()
-			ports := make([]any, 0, len(entries))
-			for _, e := range entries {
-				ports = append(ports, e.ContextMap()["port"])
+	Describe("A device that a v0.62.1 Core stored", func() {
+		BeforeEach(func(ctx SpecContext) {
+			var released []gorp.Migration
+			for _, m := range deviceversions.NewMigrations(
+				deviceversions.MigrationsConfig{},
+			) {
+				released = append(released, migrate.New(
+					m.Key(),
+					func(context.Context, gorp.Tx, alamos.Instrumentation) error {
+						return nil
+					},
+				))
+				if m.Key() == legacydevicev2.MakeModelMigration.Key() {
+					break
+				}
 			}
-			return ports
-		}
-
-		It("Should keep the first port in number order, and log the "+
-			"others", func(ctx SpecContext) {
-			index := channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.TimestampT,
-			}
-			inTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Create(ctx, &index)
-			})
-			data := []channel.Channel{
-				{
-					Name:     channeltestutil.UniqueChannelName(),
-					DataType: telem.Float32T,
-				},
-				{
-					Name:     channeltestutil.UniqueChannelName(),
-					DataType: telem.Float32T,
-				},
-			}
-			inTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).CreateMany(ctx, &data)
-			})
-			a, b := data[0].Key(), data[1].Key()
-			command := createChannels(ctx, 1)[0]
-			createLegacy(ctx, legacy.Device{
-				Key:  "01BB4F2A",
-				Name: "Module",
-				Make: "NI",
+			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+				DB:         node.DB,
+				Namespace:  "Device",
+				Migrations: released,
+			})).To(Succeed())
+			stored := legacydevicev2.Device{
+				Key:      "01BB4F2A",
+				Rack:     rackKey,
+				Location: "Dev1",
+				Name:     "Module",
+				Make:     "NI",
+				Model:    "NI 9205",
 				Properties: msgpack.EncodedJSON{
 					"resource_name": "Dev1",
 					"identifier":    "dev1",
-					"analogInput": map[string]any{
-						"index":    index.Key(),
-						"channels": map[string]any{"10": a, "2": a, "3": b},
-					},
-					"analogOutput": map[string]any{
-						"stateIndex": index.Key(),
-						"channels": map[string]any{
-							"0": map[string]any{"command": command, "state": b},
-							"1": map[string]any{"command": command, "state": 0},
-						},
-					},
+					"hardware":      map[string]any{"ai_min_rate": 10},
 				},
-			})
-			svc := openObserved(ctx, ins)
-			d := retrieveDevice(ctx, svc, "01BB4F2A")
-			Expect(d.Identifier).To(HaveValue(Equal("dev1")))
-			Expect(d.AnalogInput.Channels).
-				To(Equal(map[uint16]channel.Key{2: a, 3: b}))
-			Expect(d.AnalogOutput).To(Equal(map[uint16]device.AnalogOutputChannels{
-				0: {Command: &command},
-				1: {Command: &command},
-			}))
-			Expect(droppedPorts()).To(ConsistOf("ai10", "ao0"))
-			var got []channel.Channel
-			Expect(channels.NewRetrieve().
-				Where(channel.MatchKeys(a, b)).
-				Entries(&got).
+			}
+			Expect(gorp.NewCreate[legacydevicev2.Key, *legacydevicev2.Device]().
+				Entry(&stored).
 				Exec(ctx, node.DB)).To(Succeed())
-			Expect(got).To(HaveLen(2))
-			Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 		})
 
-		It("Should keep the temperature channel over a repeat in a digital line", func(
+		It("Should run the newer legacy migrations, then move it to a typed "+
+			"device", func(
 			ctx SpecContext,
 		) {
-			keys := createChannels(ctx, 1)
+			d := retrieveDevice(ctx, openNI(ctx), "01BB4F2A")
+			Expect(d.Identifier).To(HaveValue(Equal("dev1")))
+			Expect(d.Hardware).To(BeNil())
+			Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
+		})
+	})
+
+	Describe("A port that only the map of the device names a channel for", func() {
+		const serial = "01BB4F2A"
+
+		var (
+			float, bit, boolean channel.Keys
+			gone                channel.Key = 999999
+		)
+		JustBeforeEach(func(ctx SpecContext) {
+			float = createTyped(ctx, telem.Float32T, 6)
+			bit = createTyped(ctx, telem.Uint8T, 6)
+			boolean = createTyped(ctx, telem.BooleanT, 2)
+			pair := func(cmd, state channel.Key) map[string]any {
+				return map[string]any{"command": cmd, "state": state}
+			}
+			ports := func(channels map[string]any) map[string]any {
+				return map[string]any{"channels": channels}
+			}
 			createLegacy(ctx, legacy.Device{
-				Key:  "01BB4F2A",
+				Key:  serial,
 				Name: "Module",
 				Make: "NI",
 				Properties: msgpack.EncodedJSON{
-					"resource_name": "Dev1",
-					"analogInput": map[string]any{
-						"channels": map[string]any{"boardTempSensor": keys[0]},
-					},
-					"digitalInput": map[string]any{
-						"channels": map[string]any{"0l1": keys[0]},
-					},
+					"resource_name": "cDAQ1Mod1",
+					"identifier":    "mod1",
+					"analog_input": ports(map[string]any{
+						"0": float[0], "1": gone, "2": bit[0],
+						"board_temp_sensor": float[1],
+					}),
+					"analog_output": ports(map[string]any{
+						"0": pair(float[2], float[3]), "1": pair(gone, float[4]),
+					}),
+					"counter_input": ports(map[string]any{"0": float[5]}),
+					"digital_input": ports(map[string]any{
+						"0l3": bit[1], "0lx": gone, "l0": gone,
+					}),
+					"digital_output": ports(map[string]any{
+						"1l2": pair(boolean[0], boolean[1]), "1l4": pair(bit[4], gone),
+						"1l5": map[string]any{"state": bit[5]},
+					}),
 				},
 			})
-			d := retrieveDevice(ctx, openObserved(ctx, ins), "01BB4F2A")
-			Expect(d.AnalogInput.Temperature).To(HaveValue(Equal(keys[0])))
-			Expect(d.DigitalInput).To(BeEmpty())
-			Expect(droppedPorts()).To(ConsistOf("port0/line1"))
 		})
 
-		Describe("A device that a v0.62.1 Core stored", func() {
-			var index, a, b channel.Key
-			BeforeEach(func(ctx SpecContext) {
-				var released []gorp.Migration
-				for _, m := range legacyversions.NewMigrations(
-					legacyversions.MigrationsConfig{},
-				) {
-					released = append(released, migrate.New(
-						m.Key(),
-						func(context.Context, gorp.Tx, alamos.Instrumentation) error {
-							return nil
-						},
-					))
-					if m.Key() == legacydevicev2.MakeModelMigration.Key() {
-						break
-					}
-				}
-				Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
-					DB:         node.DB,
-					Namespace:  "Device",
-					Migrations: released,
-				})).To(Succeed())
-				idx := channel.Channel{
-					Name:     channeltestutil.UniqueChannelName(),
-					DataType: telem.TimestampT,
-				}
-				inTx(ctx, func(tx gorp.Tx) error {
-					return channels.NewWriter(tx).Create(ctx, &idx)
-				})
-				data := []channel.Channel{
-					{
-						Name:     channeltestutil.UniqueChannelName(),
-						DataType: telem.Float32T,
-					},
-					{
-						Name:     channeltestutil.UniqueChannelName(),
-						DataType: telem.Float32T,
-					},
-				}
-				inTx(ctx, func(tx gorp.Tx) error {
-					return channels.NewWriter(tx).CreateMany(ctx, &data)
-				})
-				index, a, b = idx.Key(), data[0].Key(), data[1].Key()
-				stored := legacydevicev2.Device{
-					Key:      "01BB4F2A",
-					Rack:     rackKey,
-					Location: "Dev1",
-					Name:     "Module",
-					Make:     "NI",
-					Model:    "NI 9205",
-					Properties: msgpack.EncodedJSON{
-						"resource_name": "Dev1",
-						"identifier":    "dev1",
-						"hardware":      map[string]any{"ai_min_rate": 10},
-						"analogInput": map[string]any{
-							"index":    index,
-							"channels": map[string]any{"10": a, "2": a, "3": b},
-						},
-					},
-				}
-				Expect(gorp.NewCreate[legacydevicev2.Key, *legacydevicev2.Device]().
-					Entry(&stored).
-					Exec(ctx, node.DB)).To(Succeed())
+		volts := func(port uint32, ch channel.Key, disabled bool) v3.AIChannel {
+			return v3.AIChannel{Variant: v3.AIVoltageChannel{
+				BaseAIChannel: v3.BaseAIChannel{
+					Key: uuid.New().String(), Port: port, Channel: ch,
+					Device: serial, Disabled: disabled,
+				},
+				MinMaxVal: v3.MinMaxVal{MaxVal: 5},
+				CustomScale: v3.CustomScale{
+					CustomScale: v3.Scale{Variant: v3.NoneScale{}},
+				},
+			}}
+		}
+		// read upgrades an analog read task with chs, and returns the channel of each
+		// entry.
+		read := func(ctx SpecContext, chs ...v3.AIChannel) []channel.Key {
+			GinkgoHelper()
+			cfg := v3.AnalogReadConfig{Key: uuid.New(), Channels: chs}
+			putConfig(ctx, node.DB, &cfg, v3.AnalogReadMigration)
+			openNI(ctx)
+			got := getConfig[ni.AnalogReadConfig](ctx, node.DB, cfg.Key)
+			return lo.Map(got.Channels, func(ch ni.AIChannel, _ int) channel.Key {
+				return MustBeOK(reflect.TypeAssert[channel.Key](
+					reflect.ValueOf(ch.Variant).FieldByName("Channel"),
+				))
 			})
+		}
 
-			It("Should run the newer legacy migrations, then move it to a typed "+
-				"device that keeps the first port and logs the repeat", func(
+		It("Should give an analog input its channel", func(ctx SpecContext) {
+			temperature := v3.AIChannel{Variant: v3.AITempBuiltinChannel{
+				Key: "temp", Device: serial, Units: v3.TemperatureUnitsDegC,
+			}}
+			Expect(read(ctx, volts(0, 0, false), temperature)).
+				To(Equal([]channel.Key{float[0], float[1]}))
+		})
+
+		It("Should keep the channel that an entry holds", func(ctx SpecContext) {
+			Expect(read(ctx, volts(0, float[4], false))).
+				To(Equal([]channel.Key{float[4]}))
+		})
+
+		It("Should give no channel that does not exist or does not fit", func(
+			ctx SpecContext,
+		) {
+			Expect(
+				read(ctx, volts(1, 0, false), volts(2, 0, false), volts(7, 0, false)),
+			).
+				To(Equal([]channel.Key{0, 0, 0}))
+		})
+
+		It(
+			"Should give one channel to one enabled entry and to each disabled one",
+			func(
 				ctx SpecContext,
 			) {
-				d := retrieveDevice(ctx, openObserved(ctx, ins), "01BB4F2A")
-				Expect(d.Identifier).To(HaveValue(Equal("dev1")))
-				Expect(d.Hardware).To(BeNil())
-				Expect(d.AnalogInput.Channels).
-					To(Equal(map[uint16]channel.Key{2: a, 3: b}))
-				Expect(droppedPorts()).To(ConsistOf("ai10"))
-				var got []channel.Channel
-				Expect(channels.NewRetrieve().
-					Where(channel.MatchKeys(a, b)).
-					Entries(&got).
-					Exec(ctx, node.DB)).To(Succeed())
-				Expect(got).To(HaveLen(2))
-				Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
+				Expect(read(ctx,
+					volts(0, 0, true), volts(0, 0, false), volts(0, 0, false),
+				)).To(Equal([]channel.Key{float[0], float[0], 0}))
+			},
+		)
+
+		It("Should not give a channel that an entry took along to another port", func(
+			ctx SpecContext,
+		) {
+			Expect(read(ctx, volts(0, 0, false), volts(5, float[0], false))).
+				To(Equal([]channel.Key{0, float[0]}))
+		})
+
+		It("Should give an input of another device nothing", func(ctx SpecContext) {
+			other := volts(0, 0, false)
+			variant, ok := other.Variant.(v3.AIVoltageChannel)
+			Expect(ok).To(BeTrue())
+			variant.Device = "01DEAD"
+			other.Variant = variant
+			Expect(read(ctx, other)).To(Equal([]channel.Key{0}))
+		})
+
+		It("Should give a counter its channel", func(ctx SpecContext) {
+			cfg := v3.CounterReadConfig{Key: uuid.New(), Channels: []v3.CIChannel{
+				{Variant: v3.CIFrequencyChannel{
+					BaseCIChannel: v3.BaseCIChannel{Key: "pump", Device: serial},
+					MinMaxVal:     v3.MinMaxVal{MinVal: 2, MaxVal: 100},
+					Units:         v3.CIFreqUnitsHz,
+					CustomScale: v3.CustomScale{
+						CustomScale: v3.Scale{Variant: v3.NoneScale{}},
+					},
+				}},
+			}}
+			putConfig(ctx, node.DB, &cfg, v3.CounterReadMigration)
+			openNI(ctx)
+			got := getConfig[ni.CounterReadConfig](ctx, node.DB, cfg.Key)
+			Expect(got.Channels[0].Base().Channel).To(Equal(float[5]))
+		})
+
+		It("Should give a digital input its channel", func(ctx SpecContext) {
+			cfg := v3.DigitalReadConfig{
+				Key: uuid.New(), Device: serial, Channels: []v3.DIChannel{
+					{Key: "a", Port: 0, Line: 3}, {Key: "b", Port: 3, Line: 0},
+				},
+			}
+			putConfig(ctx, node.DB, &cfg, v3.DigitalReadMigration)
+			openNI(ctx)
+			got := getConfig[ni.DigitalReadConfig](ctx, node.DB, cfg.Key)
+			Expect(got.Channels[0].Channel).To(Equal(bit[1]))
+			Expect(got.Channels[1].Channel).To(BeZero())
+		})
+
+		It("Should give an analog output its command and its state together", func(
+			ctx SpecContext,
+		) {
+			out := func(port uint32) v3.AOChannel {
+				return v3.AOChannel{Variant: v3.AOVoltageChannel{
+					BaseAOChannel: v3.BaseAOChannel{
+						Key:  uuid.New().String(),
+						Port: port,
+					},
+					MinMaxVal: v3.MinMaxVal{MaxVal: 5},
+					CustomScale: v3.CustomScale{
+						CustomScale: v3.Scale{Variant: v3.NoneScale{}},
+					},
+				}}
+			}
+			cfg := v3.AnalogWriteConfig{
+				Key:    uuid.New(),
+				Device: serial,
+				Channels: []v3.AOChannel{
+					out(0),
+					out(1),
+					{Variant: v3.AOFuncGenChannel{
+						BaseAOChannel: v3.BaseAOChannel{Key: "wave"},
+						WaveType:      v3.WaveTypeSine, Frequency: 10, Amplitude: 1,
+					}},
+				},
+			}
+			putConfig(ctx, node.DB, &cfg, v3.AnalogWriteMigration)
+			openNI(ctx)
+			got := getConfig[ni.AnalogWriteConfig](ctx, node.DB, cfg.Key)
+			Expect(got.Channels).To(HaveLen(3))
+			Expect(got.Channels[0].Variant).To(SatisfyAll(
+				HaveField("CmdChannel", float[2]), HaveField("StateChannel", float[3]),
+			))
+			// The command of port 1 is gone, so its state stays out too.
+			Expect(got.Channels[1].Variant).To(SatisfyAll(
+				HaveField("CmdChannel", BeZero()), HaveField("StateChannel", BeZero()),
+			))
+		})
+
+		It("Should leave on only the last analog output of a command", func(
+			ctx SpecContext,
+		) {
+			volts := func(port uint32, disabled bool) v3.AOChannel {
+				return v3.AOChannel{Variant: v3.AOVoltageChannel{
+					BaseAOChannel: v3.BaseAOChannel{
+						Key: uuid.New().String(), Port: port, Disabled: disabled,
+					},
+					CommandedAOChannel: v3.CommandedAOChannel{CmdChannel: float[2]},
+					MinMaxVal:          v3.MinMaxVal{MaxVal: 5},
+					CustomScale: v3.CustomScale{
+						CustomScale: v3.Scale{Variant: v3.NoneScale{}},
+					},
+				}}
+			}
+			wave := v3.AOChannel{Variant: v3.AOFuncGenChannel{
+				BaseAOChannel: v3.BaseAOChannel{Key: "wave", Port: 3},
+				WaveType:      v3.WaveTypeSine, Frequency: 10, Amplitude: 1,
+			}}
+			cfg := v3.AnalogWriteConfig{
+				Key:    uuid.New(),
+				Device: serial,
+				Channels: []v3.AOChannel{
+					volts(4, false), wave, volts(5, false), volts(6, true),
+				},
+			}
+			putConfig(ctx, node.DB, &cfg, v3.AnalogWriteMigration)
+			openNI(ctx)
+			got := getConfig[ni.AnalogWriteConfig](ctx, node.DB, cfg.Key)
+			Expect(lo.Map(got.Channels, func(ch ni.AOChannel, _ int) bool {
+				return ch.Base().Disabled
+			})).To(Equal([]bool{true, false, false, true}))
+			Expect(got.Channels[0].Variant).To(HaveField("CmdChannel", float[2]))
+			Expect(got.Channels[2].Variant).To(HaveField("CmdChannel", float[2]))
+		})
+
+		It("Should leave on only the last digital output of a command", func(
+			ctx SpecContext,
+		) {
+			cfg := v3.DigitalWriteConfig{
+				Key:    uuid.New(),
+				Device: serial,
+				Channels: []v3.DOChannel{
+					{Key: "a", Port: 2, Line: 1, CmdChannel: bit[2]},
+					{Key: "b", Port: 2, Line: 2, CmdChannel: bit[3]},
+					{Key: "c", Port: 2, Line: 3, CmdChannel: bit[2]},
+				},
+			}
+			putConfig(ctx, node.DB, &cfg, v3.DigitalWriteMigration)
+			openNI(ctx)
+			got := getConfig[ni.DigitalWriteConfig](ctx, node.DB, cfg.Key)
+			Expect(lo.Map(got.Channels, func(ch ni.DOChannel, _ int) bool {
+				return ch.Disabled
+			})).To(Equal([]bool{true, false, false}))
+		})
+
+		It("Should give a digital output its command, with no state that is gone", func(
+			ctx SpecContext,
+		) {
+			cfg := v3.DigitalWriteConfig{
+				Key:    uuid.New(),
+				Device: serial,
+				Channels: []v3.DOChannel{
+					{Key: "a", Port: 1, Line: 2},
+					{Key: "b", Port: 1, Line: 4},
+					{Key: "c", Port: 1, Line: 5},
+				},
+			}
+			putConfig(ctx, node.DB, &cfg, v3.DigitalWriteMigration)
+			openNI(ctx)
+			got := getConfig[ni.DigitalWriteConfig](ctx, node.DB, cfg.Key)
+			Expect(got.Channels[0]).To(SatisfyAll(
+				HaveField("CmdChannel", boolean[0]),
+				HaveField("StateChannel", boolean[1]),
+			))
+			Expect(got.Channels[1]).To(SatisfyAll(
+				HaveField("CmdChannel", bit[4]), HaveField("StateChannel", BeZero()),
+			))
+			// A state with no command stays out.
+			Expect(got.Channels[2]).To(SatisfyAll(
+				HaveField("CmdChannel", BeZero()), HaveField("StateChannel", BeZero()),
+			))
+		})
+
+		It("Should fill a config that a v0.60 Core stored", func(ctx SpecContext) {
+			// The older shape stores a line in four bytes, and can hold a negative
+			// port.
+			cfg := v2.DigitalReadConfig{
+				Key:    uuid.New(),
+				Device: serial,
+				Channels: []v2.DIChannel{
+					{Key: "line", Line: 3}, {Key: "negative", Port: -1, Line: 3},
+				},
+			}
+			inTx(ctx, func(tx gorp.Tx) error {
+				return gorp.NewCreate[uuid.UUID, *v2.DigitalReadConfig]().
+					Entry(&cfg).
+					Exec(ctx, tx)
 			})
+			openNI(ctx)
+			got := getConfig[ni.DigitalReadConfig](ctx, node.DB, cfg.Key)
+			Expect(got.Channels).To(HaveExactElements(
+				SatisfyAll(HaveField("Key", "line"), HaveField("Channel", bit[1])),
+				SatisfyAll(
+					HaveField("Key", "negative"), HaveField("Disabled", BeTrue()),
+				),
+			))
 		})
 	})
 
@@ -795,9 +931,10 @@ var _ = Describe("Cutover", func() {
 			record := found[named(ctx, ch)]
 			Expect(record).To(Equal(scale.Scale{
 				Key:        record.Key,
+				Handle:     record.Handle,
 				Name:       record.Name,
-				InputUnit:  "V",
-				OutputUnit: "psi",
+				RawUnit:    "V",
+				ScaledUnit: "psi",
 				Curve:      curve.Curve{Variant: curve.LinearCurve{Slope: 50}},
 			}))
 			got := getConfig[ni.AnalogReadConfig](ctx, node.DB, cfg.Key)
@@ -848,8 +985,8 @@ var _ = Describe("Cutover", func() {
 			found := stored(ctx)
 			Expect(found).To(HaveLen(1))
 			record := found[named(ctx, ch)]
-			Expect(record.InputUnit).To(Equal("Hz"))
-			Expect(record.OutputUnit).To(Equal("RPM"))
+			Expect(record.RawUnit).To(Equal("Hz"))
+			Expect(record.ScaledUnit).To(Equal("RPM"))
 			got := getConfig[ni.CounterReadConfig](ctx, node.DB, cfg.Key)
 			Expect(got.Inline).To(BeNil())
 			Expect(got.Channels[0].Variant).To(SatisfyAll(
@@ -892,8 +1029,8 @@ var _ = Describe("Cutover", func() {
 			found := stored(ctx)
 			Expect(found).To(HaveLen(1))
 			record := found[named(ctx, ch)]
-			Expect(record.InputUnit).To(Equal("V"))
-			Expect(record.OutputUnit).To(Equal("psi"))
+			Expect(record.RawUnit).To(Equal("V"))
+			Expect(record.ScaledUnit).To(Equal("psi"))
 			Expect(record.Curve.Variant).To(Equal(curve.LinearCurve{Slope: 50}))
 			got := getConfig[ni.AnalogWriteConfig](ctx, node.DB, cfg.Key)
 			Expect(got.Inline).To(BeNil())
@@ -982,83 +1119,10 @@ var _ = Describe("Cutover", func() {
 			Make: "NI",
 			Properties: msgpack.EncodedJSON{
 				"resource_name": "Dev1",
-				"analogInput":   map[string]any{"channels": "none"},
+				"analog_input":  map[string]any{"channels": "none"},
 			},
 		})
 		expectDropped(ctx, openNI(ctx), "01BB4F2A")
-	})
-
-	DescribeTable("Should leave out and report a key that names no port",
-		func(ctx SpecContext, kind, port string, value any) {
-			keys := createChannels(ctx, 1)
-			props := msgpack.EncodedJSON{
-				"resource_name": "Dev1",
-				"analogInput": map[string]any{
-					"channels": map[string]any{"0": keys[0]},
-				},
-			}
-			if kind == "analogInput" {
-				props[kind] = map[string]any{
-					"channels": map[string]any{"0": keys[0], port: value},
-				}
-			} else {
-				props[kind] = map[string]any{"channels": map[string]any{port: value}}
-			}
-			createLegacy(ctx, legacy.Device{
-				Key: "01BB4F2A", Name: "Module", Make: "NI", Properties: props,
-			})
-			d := retrieveDevice(ctx, openNI(ctx), "01BB4F2A")
-			Expect(d.AnalogInput.Channels).
-				To(Equal(map[uint16]channel.Key{0: keys[0]}))
-			var all []status.Status[any]
-			Expect(stat.NewRetrieve[any]().Entries(&all).Exec(ctx, node.DB)).
-				To(Succeed())
-			Expect(all).To(ContainElement(And(
-				HaveField("Name", "Module"),
-				HaveField("Message", "Removed ports in the update"),
-				HaveField("Description", ContainSubstring("`"+port+"`")),
-			)))
-		},
-		Entry("an analog input", "analogInput", "ai0", 1),
-		Entry("a port above the range", "analogInput", "70000", 1),
-		Entry("an analog output", "analogOutput", "ao0", map[string]any{"command": 1}),
-		Entry("a counter input", "counterInput", "ctr", 1),
-		Entry("a digital line that is not a number", "digitalInput", "0lx", 1),
-		Entry("a digital line with no port", "digitalInput", "3", 1),
-		Entry(
-			"a digital output line",
-			"digitalOutput",
-			"xl0",
-			map[string]any{"command": 1},
-		),
-	)
-
-	It("Should name the report of a renamed device as the device", func(
-		ctx SpecContext,
-	) {
-		for i, key := range []legacy.Key{"01BB4F2A", "01BB4F2B"} {
-			createLegacy(ctx, legacy.Device{
-				Key:  key,
-				Name: "NI 9205",
-				Make: "NI",
-				Properties: msgpack.EncodedJSON{
-					"resource_name": "Dev" + strconv.Itoa(i),
-					"analogInput": map[string]any{
-						"channels": map[string]any{"ai0": 1},
-					},
-				},
-			})
-		}
-		openNI(ctx)
-		var all []status.Status[any]
-		Expect(stat.NewRetrieve[any]().Entries(&all).Exec(ctx, node.DB)).
-			To(Succeed())
-		for _, name := range []string{"NI 9205", "NI 9205 (1)"} {
-			Expect(all).To(ContainElement(And(
-				HaveField("Name", name),
-				HaveField("Message", "Removed ports in the update"),
-			)))
-		}
 	})
 
 	It("Should run once", func(ctx SpecContext) {
@@ -1288,8 +1352,8 @@ var _ = Describe("Cutover", func() {
 			Make:  "NI",
 			Model: "cDAQ-9178",
 			Properties: msgpack.EncodedJSON{
-				"is_chassis":  true,
-				"analogInput": "none",
+				"is_chassis":   true,
+				"analog_input": "none",
 			},
 		})
 		parent := "01C0FFEE"
@@ -1379,4 +1443,60 @@ var _ = Describe("Cutover", func() {
 			Where(device.MatchKeys(key)).
 			Exists(ctx, node.DB)).To(BeTrue())
 	})
+
+	DescribeTable("Should import the outputs that share a command", func(
+		ctx SpecContext,
+		store func(*ni.Service) config.Store,
+		version imex.Version,
+		output map[string]any,
+		disabled bool,
+		told []string,
+	) {
+		chs := createTyped(ctx, telem.Float64T, 3)
+		outputs := make([]any, 2)
+		for i := range outputs {
+			out := maps.Clone(output)
+			out["key"], out["port"] = strconv.Itoa(i), i
+			out["cmd_channel"], out["state_channel"] = chs[0], chs[i+1]
+			outputs[i] = out
+		}
+		decoded := MustSucceed(store(openNI(ctx)).Decode(
+			ctx, version, msgpack.EncodedJSON{"channels": outputs},
+		))
+		var got msgpack.EncodedJSON
+		inTx(ctx, func(tx gorp.Tx) (err error) {
+			got, err = decoded.Import(ctx, tx, "Valves", imex.ImportOptions{
+				Allows: func(access.Action, resource.ID) bool { return true },
+			})
+			return err
+		})
+		Expect(got["channels"]).To(HaveExactElements(
+			HaveKeyWithValue("disabled", disabled),
+			HaveKeyWithValue("disabled", false),
+		))
+		var all []status.Status[any]
+		Expect(stat.NewRetrieve[any]().Entries(&all).Exec(ctx, node.DB)).To(Succeed())
+		Expect(lo.FilterMap(all, func(s status.Status[any], _ int) (string, bool) {
+			_, names, _ := strings.Cut(s.Description, "disabled: ")
+			names, _, _ = strings.Cut(names, ". ")
+			return names, s.Name == "Valves"
+		})).To(Equal(told))
+	},
+		Entry("analog, from v0.62",
+			func(s *ni.Service) config.Store { return s.AnalogWrite }, v3.Version,
+			map[string]any{"type": "ao_voltage", "min_val": 0, "max_val": 5},
+			true, []string{"ao0"}),
+		Entry("analog, from this version",
+			func(s *ni.Service) config.Store { return s.AnalogWrite }, versions.Latest,
+			map[string]any{"type": "ao_voltage"},
+			false, []string{}),
+		Entry("digital, from v0.62",
+			func(s *ni.Service) config.Store { return s.DigitalWrite }, v3.Version,
+			map[string]any{"line": 3},
+			true, []string{"port0/line3"}),
+		Entry("digital, from this version",
+			func(s *ni.Service) config.Store { return s.DigitalWrite }, versions.Latest,
+			map[string]any{"line": 3},
+			false, []string{}),
+	)
 })

@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Synnax Core",
+  "productName": "Synnax Core Manager",
   "identifier": "com.synnaxlabs.core.manager",
   "build": {
     "beforeBuildCommand": "pnpm build-vite",
@@ -12,7 +12,7 @@
     "active": true,
     "category": "DeveloperTool",
     "targets": ["app"],
-    "icon": ["icons/icon.icns", "icons/icon.ico"],
+    "icon": ["icons/icon.icns", "icons/icon.ico", "icons/icon.icon"],
     "macOS": { "minimumSystemVersion": "12.0" }
   },
   "app": {

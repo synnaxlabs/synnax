@@ -7,16 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/versions/channel/v1"
-import "schemas/synnax/versions/group/v1"
-import "schemas/synnax/versions/icd/v1"
+import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/secret/v1"
 import "schemas/synnax/versions/status/v2"
 import "schemas/synnax/versions/tls/v0"
+import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/net/v0"
-import "schemas/x/versions/payload/v0"
 import "schemas/x/versions/telem/v0"
 
 Key = uuid {
@@ -74,119 +73,6 @@ Sparkplug struct {
     @go marshal
 }
 
-Read union on type {
-    plain {
-        topic   string          {
-            @doc value "is the topic to subscribe to. It holds no wildcards."
-        }
-        message icd.MessageKey  {
-            @doc value "is the ICD message that the payloads of the topic hold."
-        }
-        pointer payload.Pointer = "" {
-            @doc value "is the JSON Pointer to the value in the message."
-        }
-        channel channel.Key     {
-            @doc value "is the channel that holds the samples of the value."
-        }
-
-        @doc value "binds a value in the JSON payloads of a topic to a channel."
-    }
-    sparkplug {
-        group     string      {
-            @doc value "is the Sparkplug group ID of the edge node."
-        }
-        edge_node string      {
-            @doc value "is the Sparkplug edge node ID."
-        }
-        device    string = "" {
-            @doc value "is the Sparkplug device ID. Empty for a tag of the edge node."
-        }
-        tag       string      {
-            @doc value "is the name of the tag."
-        }
-        channel   channel.Key {
-            @doc value "is the channel that holds the samples of the tag."
-        }
-
-        @doc value "binds a Sparkplug B tag to a channel."
-    }
-
-    @doc value  "binds a value that a broker delivers to a channel."
-    @go marshal
-}
-
-Write union on type {
-    plain {
-        topic   string       {
-            @doc value """
-                is the topic to publish to. It holds no wildcards and no leading $.
-            """
-        }
-        field   icd.FieldKey {
-            @doc value "is the ICD field that a command sets in the published message."
-        }
-        channel channel.Key  {
-            @doc value "is the channel whose commands publish the message."
-        }
-
-        @doc value "binds a field of a message published to a topic to a channel."
-    }
-    message {
-        topic   string      {
-            @doc value """
-                is the topic to publish to. It holds no wildcards and no leading $.
-            """
-        }
-        channel channel.Key {
-            @doc value "is the channel whose commands set the whole message."
-        }
-
-        @doc value "binds the whole message published to a topic to a channel."
-    }
-    sparkplug {
-        group     string      {
-            @doc value "is the Sparkplug group ID of the edge node."
-        }
-        edge_node string      {
-            @doc value "is the Sparkplug edge node ID."
-        }
-        device    string = "" {
-            @doc value "is the Sparkplug device ID. Empty for a tag of the edge node."
-        }
-        tag       string      {
-            @doc value "is the name of the tag."
-        }
-        channel   channel.Key {
-            @doc value "is the channel whose commands write the tag."
-        }
-
-        @doc value "binds a Sparkplug B tag to the channel whose commands write it."
-    }
-
-    @doc value  "binds a channel to the value that its commands publish to a broker."
-    @go marshal
-}
-
-EdgeCommand struct {
-    group     string      {
-        @doc value "is the Sparkplug group ID of the edge node."
-    }
-    edge_node string      {
-        @doc value "is the Sparkplug edge node ID that the Core publishes as."
-    }
-    tag       string      {
-        @doc value "is the name of the tag."
-    }
-    channel   channel.Key {
-        @doc value "is the command channel of the tag."
-    }
-
-    @doc value  """
-        binds a tag that the Core publishes as an edge node to its command channel.
-    """
-    @go marshal
-}
-
 StatusDetails struct {
     rack      rack.Key {
         @doc value "is the key of the rack the broker belongs to."
@@ -206,57 +92,55 @@ Status = status.Status<StatusDetails> {
 }
 
 Broker struct {
-    key           Key = create {
+    key        Key = create {
         @doc value "uniquely identifies the broker."
         @key
     }
-    rack          rack.Key       {
+    handle     handle.Handle = "" {
+        @doc value """
+            names the broker in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+    }
+    rack       rack.Key       {
         @doc value "is the key of the rack that connects to the broker."
     }
-    name          string         {
-        @doc value "is a human-readable name for the broker."
+    name       resource.Name  {
+        @doc value           "is a human-readable name for the broker."
+        @validate min_length 1
     }
-    address       net.Address    {
+    address    net.Address    {
         @doc value """
             is the address of the broker. An address with no port takes 1883, or 8883
             when the transport is TLS.
         """
     }
-    transport     tls.Transport = plaintext {
+    transport  tls.Transport = plaintext {
         @doc value "is the transport that the Core connects to the broker over."
     }
-    auth          Auth = none {
+    auth       Auth = none {
         @doc value "holds the credentials that the Core connects to the broker with."
     }
-    client_id     string?        {
+    client_id  string?        {
         @doc value """
             is the MQTT client ID. Absent derives one from the key of the broker. A
             broker only has to accept IDs of 1 to 23 bytes.
         """
     }
-    keep_alive    telem.TimeSpan = 30s {
+    keep_alive telem.TimeSpan = 30s {
         @doc value "is the keep alive interval, in whole seconds."
     }
-    sparkplug     Sparkplug = {} {
+    sparkplug  Sparkplug = {} {
         @doc value "configures how the Core takes part in a Sparkplug B system."
     }
-    reads         Read[] = [] {
-        @doc value "bind the values that read tasks receive to channels."
-    }
-    writes        Write[] = [] {
-        @doc value "bind the channels whose commands write tasks publish."
-    }
-    edge_commands EdgeCommand[] = [] {
-        @doc value "bind the tags that the Core publishes as an edge node to channels."
-    }
-    status        Status?        {
+    status     Status?        {
         @doc value  "is the current connection status of the broker."
         @go marshal omit
     }
-    group         group.Key?     {
+    group      group.Key?     {
         @doc value "is the group the broker sits in, if any."
     }
-    project       project.Key?   {
+    project    project.Key?   {
         @doc value """
             is the project that holds the broker. Absent when the broker is global.
         """

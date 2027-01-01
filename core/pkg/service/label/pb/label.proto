@@ -22,9 +22,11 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/service/label/pb";
 message Label {
   // key is the unique identifier for this label.
   string key = 1;
+  // handle names the label in files, links, and scripts. It is unique in the Core.
+  string handle = 2;
   // name is a human-readable name for the label.
-  string name = 2;
+  string name = 3;
   // color is the display color for visual identification of the label, a named color or
   // a fixed color.
-  .service.color.pb.Ref color = 3;
+  .service.color.pb.Ref color = 4;
 }

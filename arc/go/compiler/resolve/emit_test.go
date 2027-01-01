@@ -295,10 +295,53 @@ var _ = Describe("Emit", func() {
 		Entry("EmitSeriesNegate", func() {
 			resolver.EmitSeriesNegate(writer, writerID, types.I64())
 		}, "negate_i64"),
+		Entry("EmitSeriesScale", func() {
+			resolver.EmitSeriesScale(writer, writerID, types.I64())
+		}, "scale_i64"),
+		Entry("EmitSeriesScale of a type with a unit", func() {
+			resolver.EmitSeriesScale(
+				writer, writerID, types.Type{
+					Kind: types.KindI32,
+					Unit: &types.Unit{
+						Dimensions: types.DimTime,
+						Scale:      1e6,
+						Name:       "ms",
+					},
+				},
+			)
+		}, "scale_i32"),
 		Entry("EmitMathPow", func() {
 			resolver.EmitMathPow(writer, writerID, types.F64())
 		}, "pow_f64"),
+		Entry("EmitArithmetic f32 remainder", func() {
+			Expect(resolver.EmitArithmetic(writer, writerID, "%", types.F32())).
+				To(Succeed())
+		}, "mod_f32"),
+		Entry("EmitArithmetic f64 remainder", func() {
+			Expect(resolver.EmitArithmetic(writer, writerID, "%", types.F64())).
+				To(Succeed())
+		}, "mod_f64"),
 	)
+
+	DescribeTable("EmitArithmetic with a WASM opcode", func(
+		ctx SpecContext,
+		op string,
+		t types.Type,
+		opcode wasm.Opcode,
+	) {
+		Expect(resolver.EmitArithmetic(writer, writerID, op, t)).To(Succeed())
+		Expect(writer.Bytes()).To(Equal([]byte{byte(opcode)}))
+		resolver.Finalize(wasmModule)
+		Expect(ImportNames(ctx, wasmModule)).To(BeEmpty())
+	},
+		Entry("float division", "/", types.F64(), wasm.OpF64Div),
+		Entry("integer remainder", "%", types.I64(), wasm.OpI64RemS),
+	)
+
+	It("Should return an error for an unknown arithmetic operator", func() {
+		Expect(resolver.EmitArithmetic(writer, writerID, "?", types.F64())).
+			To(MatchError(ContainSubstring("unknown operator: ?")))
+	})
 
 	Describe("EmitSeriesLogical", func() {
 		It("Should emit and for a series right operand", func(ctx SpecContext) {

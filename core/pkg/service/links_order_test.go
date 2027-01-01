@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -54,9 +55,7 @@ var _ = Describe("ClearUnissuedChannelLinks on the first start", func() {
 			Virtual:  true,
 			RawKey:   channel.FreeKey,
 		}
-		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return first.Channel.NewWriter(tx).Create(ctx, &last)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, n.DB, first.Channel, &last)
 		// A user deleted the calculated metrics channel, which the metrics service
 		// creates again on every start.
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {

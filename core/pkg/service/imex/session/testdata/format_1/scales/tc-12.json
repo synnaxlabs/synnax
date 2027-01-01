@@ -2,8 +2,8 @@
   "version": 0,
   "type": "scale",
   "name": "TC-12",
-  "input_unit": "",
-  "output_unit": "K",
+  "raw_unit": "",
+  "scaled_unit": "K",
   "curve": {
     "type": "linear",
     "slope": 1,

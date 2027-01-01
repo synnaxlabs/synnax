@@ -11,7 +11,11 @@
 
 package channel
 
-import "github.com/synnaxlabs/synnax/pkg/service/channel/versions"
+import (
+	"github.com/synnaxlabs/synnax/pkg/service/channel/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/validate"
+)
 
 // Key is a unique identifier for a channel in the Synnax database. Only a free key, or
 // a key of v0.62, holds a node in its first 12 bits.
@@ -20,6 +24,12 @@ type Key = versions.Key
 // LocalKey is the last 20 bits of a channel key. In a free key, and in a key of v0.62,
 // it is the number of the channel on the node in the first 12 bits.
 type LocalKey = versions.LocalKey
+
+// UnitKey is the number of a unit in the units of its channel.
+type UnitKey = versions.UnitKey
+
+// UnitUse is the unit that a program reads and writes a channel in.
+type UnitUse = versions.UnitUse
 
 // Name is a human-readable name for a channel. It can hold any visible text, but no '.'
 // and no invisible character. A name is unique in its group.
@@ -32,9 +42,6 @@ type Tombstone = versions.Tombstone
 // Channel is a channel as the Core stores it. This type is used internally by the
 // server; clients should use APIChannel instead.
 type Channel = versions.Channel
-
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = versions.CommandStatePair
 
 // Where is a filter that selects channels.
 type Where = versions.Where
@@ -52,6 +59,40 @@ type PendingDrop = versions.PendingDrop
 // storage holds no sample of the key, no copy to extra is left to do, and no channel of
 // users has a record.
 type RetiredClock = versions.RetiredClock
+
+// ProgramChange is one place where a program takes other numbers, loses samples, or
+// does not compile, after a change of a channel.
+type ProgramChange struct {
+	// Line is the line of the text of the Arc that changes, from 1. Zero for a graph, a
+	// calculation, or the program as a whole.
+	Line uint32 `json:"line" msgpack:"line"`
+	// Message is what changes, such as that 50psi is 3.44738 bar.
+	Message string `json:"message" msgpack:"message"`
+	// Refused is true when the program does not compile with the change.
+	Refused bool `json:"refused" msgpack:"refused"`
+	// Blocking is true when the Core refuses the change because of the program.
+	Blocking bool `json:"blocking" msgpack:"blocking"`
+}
+
+// AffectedProgram is a record that takes other numbers, loses samples or commands, or
+// does not compile, after a change of a channel.
+type AffectedProgram struct {
+	// Record is the Arc, the channel that the calculation writes, or the task that
+	// sends out commands.
+	Record resource.ID `json:"record" msgpack:"record"`
+	// Name is the name of the record.
+	Name string `json:"name" msgpack:"name"`
+	// Changes is each change in the program of the record, in the order of its text.
+	Changes []ProgramChange `json:"changes" msgpack:"changes"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (a AffectedProgram) Validate() error {
+	v := validate.New()
+	v.Exec(func() error { return validate.PathedError(a.Record.Validate(), "record") })
+	return v.Error()
+}
 
 // Direction is how a record uses a channel.
 type Direction string

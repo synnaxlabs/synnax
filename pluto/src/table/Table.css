@@ -18,11 +18,6 @@
     width: 100%;
     height: 100%;
 
-    & .pluto-table-surface__canvas {
-        position: absolute;
-        inset: 0;
-    }
-
     & .pluto-table-surface__scroll {
         position: absolute;
         inset: 0;
@@ -34,9 +29,19 @@
     --pluto-table-indicator-size: 4.5rem;
     --pluto-table-add-control-size: 10rem;
 
+    /* Solid, because the cells scroll under the letters and the numbers. */
+    --pluto-table-strip-selected: color-mix(
+        in srgb,
+        var(--pluto-primary-z) 15%,
+        var(--pluto-gray-l0)
+    );
+
     position: relative;
     display: grid;
     width: fit-content;
+
+    /* The levels of the cells and the lines count only in the table. */
+    isolation: isolate;
 
     /*
      * The add-control tracks only exist in edit mode. An always-on explicit track
@@ -76,9 +81,17 @@
         user-select: text;
     }
 
+    /* The table and what draws over it share one place of the grid. */
+    & > .pluto-table {
+        grid-area: 1 / 1;
+    }
+
     & .pluto-table-frame__move-source {
-        position: absolute;
-        z-index: 1;
+        position: sticky;
+        z-index: 14;
+        grid-area: 1 / 1;
+        place-self: start;
+        box-sizing: border-box;
         pointer-events: none;
         background: var(--pluto-primary-z-15);
         border-radius: var(--pluto-border-radius-small);
@@ -105,8 +118,6 @@
 .pluto-table {
     table-layout: fixed;
     border-spacing: 0;
-    backface-visibility: hidden;
-    transform: translate3d(0, 0, 0);
     width: fit-content;
     height: fit-content;
     flex-shrink: 1;
@@ -114,7 +125,7 @@
 
     /* The letters and numbers draw their own edges. The overlay draws the ones of the
        cells. */
-    & > tbody > .pluto-table__row > :not(.pluto-table__cell) {
+    & > tbody > .pluto-table__row > :not(.pluto-table__cell, .pluto-table__gap) {
         &:first-child {
             border-left: var(--pluto-border-l6);
         }
@@ -123,23 +134,39 @@
             border-top: var(--pluto-border-l6);
         }
 
-        .pluto-table__row:first-child > &:first-child {
+        /* A corner is square while cells go under it, which would show beside the
+           curve. */
+        .pluto-table:not(.pluto-table--scrolled-x, .pluto-table--scrolled-y)
+            .pluto-table__row:first-child
+            > &:first-child {
             border-top-left-radius: var(--pluto-border-radius-small);
         }
 
-        .pluto-table__row:first-child > &:last-child {
+        .pluto-table:not(.pluto-table--scrolled-y)
+            .pluto-table__row:first-child
+            > &:last-child {
             border-top-right-radius: var(--pluto-border-radius-small);
         }
 
-        .pluto-table__row:last-child > &:first-child {
+        .pluto-table:not(.pluto-table--scrolled-x)
+            .pluto-table__row:last-child
+            > &:first-child {
             border-bottom-left-radius: var(--pluto-border-radius-small);
         }
     }
 
+    .pluto-table__gap {
+        padding: 0;
+    }
+
     .pluto-table__resizer {
-        position: relative;
+        position: sticky;
         background: var(--pluto-gray-l2);
-        z-index: 6;
+        z-index: 11;
+
+        &.pluto-table__resizer--frozen {
+            z-index: 12;
+        }
 
         & .pluto-table__label {
             position: absolute;
@@ -147,7 +174,7 @@
         }
 
         &.lyra--selected {
-            background: var(--pluto-primary-z-15);
+            background: var(--pluto-table-strip-selected);
         }
 
         &.lyra--direction-y.lyra--selected .pluto-table__label {
@@ -155,6 +182,7 @@
         }
 
         &.lyra--direction-y {
+            left: 0;
             border-right: var(--pluto-border-l6);
             border-bottom: var(--pluto-border-l6);
 
@@ -177,6 +205,7 @@
         }
 
         &.lyra--direction-x {
+            top: 0;
             height: var(--pluto-table-indicator-size);
             border-bottom: var(--pluto-border-l6);
             border-right: var(--pluto-border-l6);
@@ -201,7 +230,7 @@
 
         & button {
             border: none;
-            z-index: 10;
+            z-index: 13;
             background: none;
             position: absolute;
             box-sizing: border-box;
@@ -218,18 +247,64 @@
 
     .pluto-table__cell {
         box-sizing: border-box;
-        z-index: 5;
+        z-index: var(--pluto-table-level, 0);
         position: relative;
         padding: 0;
 
-        /* Keeps the letters and numbers in view when a key scrolls to a first cell. */
-        scroll-margin: var(--pluto-table-indicator-size);
+        &.pluto-table__cell--frozen {
+            position: sticky;
+        }
 
         & > .pluto-table__cell--content {
-            overflow: hidden;
+            /* Holds no scroll, so the first line shows again after an edit. */
+            overflow: clip;
             border-radius: inherit;
             width: 100%;
             height: 100%;
+
+            /* Content that does not fit never makes its row taller. */
+            contain: size;
+
+            /* The caret stays in view during an edit. */
+            &:focus-within {
+                overflow: hidden;
+            }
+        }
+
+        /* The content of a merged cell is one box over all of its cells. Each of them
+           paints its own part of the fill, so the lines round it stay in front. */
+        &.pluto-table__cell--merged {
+            z-index: calc(var(--pluto-table-level, 0) + 1);
+
+            & > .pluto-table__cell--content {
+                position: absolute;
+                top: var(--pluto-table-merged-top);
+                left: var(--pluto-table-merged-left);
+                width: var(--pluto-table-merged-width);
+                height: var(--pluto-table-merged-height);
+                clip-path: var(--pluto-table-merged-clip);
+                border-radius: var(--pluto-table-merged-radius);
+            }
+        }
+
+        /* The line that shows that cells go on under the frozen ones. */
+        &.pluto-table__cell--short-x > .pluto-table__cell--content::after,
+        &.pluto-table__cell--short-y > .pluto-table__cell--content::before {
+            content: "";
+            position: absolute;
+            right: 0;
+            bottom: 0;
+            background: var(--pluto-gray-l8);
+        }
+
+        &.pluto-table__cell--short-x > .pluto-table__cell--content::after {
+            top: 0;
+            width: 2px;
+        }
+
+        &.pluto-table__cell--short-y > .pluto-table__cell--content::before {
+            left: 0;
+            height: 2px;
         }
 
         &.lyra--selected {
@@ -242,6 +317,10 @@
 
     .pluto-table__col-resizer {
         & > *:first-child {
+            position: sticky;
+            top: 0;
+            left: 0;
+            z-index: 13;
             width: var(--pluto-table-indicator-size);
             height: var(--pluto-table-indicator-size);
             max-width: var(--pluto-table-indicator-size);
@@ -253,7 +332,7 @@
         }
 
         & > .pluto-table__select-all.lyra--selected {
-            background: var(--pluto-primary-z-15);
+            background: var(--pluto-table-strip-selected);
         }
     }
 }

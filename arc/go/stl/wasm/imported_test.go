@@ -18,6 +18,7 @@ import (
 	compiler "github.com/synnaxlabs/arc/compiler/wasm"
 	stlmath "github.com/synnaxlabs/arc/stl/math"
 	"github.com/synnaxlabs/arc/stl/series"
+	"github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/stl/wasm"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/tetratelabs/wazero"
@@ -70,7 +71,9 @@ var _ = Describe("ImportedOnly", func() {
 			g := guest(ctx, "math", "pow_f64")
 			hosts := wasm.ImportedOnly(rt, g)
 			MustSucceed(stlmath.NewHost(ctx, hosts))
-			MustSucceed(series.NewHost(ctx, hosts, series.NewProgramState()))
+			MustSucceed(series.NewHost(
+				ctx, hosts, series.NewProgramState(), strings.NewProgramState(),
+			))
 			Expect(rt.Module("math").ExportedFunctionDefinitions()).
 				To(And(HaveLen(1), HaveKey("pow_f64")))
 			Expect(rt.Module(series.Name).ExportedFunctionDefinitions()).To(BeEmpty())

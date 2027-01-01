@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -41,7 +41,7 @@
     }
 
     /* A name makes the small line the card's first line, so the indicator and the stamp
-       centre on it instead of on the message. */
+       center on it instead of on the message. */
     &:has(.lyra-notification__name) {
         --first-line: var(--pluto-small-line-height);
 
@@ -62,7 +62,7 @@
     /* Floated rather than a column of its own, so the stamp insets only the line it
        sits on and every wrapped line below reclaims the full width of the card. The row
        is sized explicitly because both children share one cell, and an implicit row
-       would take the height of the taller hover buttons and centre the stamp against
+       would take the height of the taller hover buttons and center the stamp against
        that instead of against the first line of text. */
     .lyra-notification__chrome {
         float: right;

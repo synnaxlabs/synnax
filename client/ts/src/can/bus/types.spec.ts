@@ -24,8 +24,6 @@ describe("busZ", () => {
       adapter: { backend: "socketcan", interface: "can0" },
       bitrate: 500000,
       listenOnly: false,
-      reads: {},
-      writes: {},
     });
   });
 

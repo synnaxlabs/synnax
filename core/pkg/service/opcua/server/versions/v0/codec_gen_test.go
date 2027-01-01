@@ -18,8 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	certificate "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v1"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
@@ -35,17 +34,6 @@ var (
 		Policy:            v0.SecurityPolicy("Basic128Rsa15"),
 		ClientCertificate: new(certificate.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
 		ServerTrust:       v0.Trust{Variant: v0.FirstUseTrust{}},
-	}
-	fullyPopulatedRead = v0.Read{
-		Key:     "test_1",
-		Node:    "test_2",
-		Field:   "test_3",
-		Channel: channel.Key(5),
-	}
-	fullyPopulatedWrite = v0.Write{
-		Key:     "test_1",
-		Node:    "test_2",
-		Channel: channel.Key(4),
 	}
 )
 
@@ -89,7 +77,7 @@ var _ = Describe("Codec", func() {
 				ClientTimeout:         telem.TimeSpan(5),
 				SecureChannelLifetime: telem.TimeSpan(6),
 				SessionTimeout:        telem.TimeSpan(7),
-				ReadNodeTimeout:       new(telem.TimeSpan(8)),
+				ReadNodeTimeout:       telem.TimeSpan(8),
 			}),
 			Entry("zero values", v0.Connection{
 				Endpoint:              "",
@@ -98,27 +86,7 @@ var _ = Describe("Codec", func() {
 				ClientTimeout:         telem.TimeSpan(0),
 				SecureChannelLifetime: telem.TimeSpan(0),
 				SessionTimeout:        telem.TimeSpan(0),
-				ReadNodeTimeout:       nil,
-			}),
-		)
-	})
-	Describe("Read", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.Read) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.Read
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", fullyPopulatedRead),
-			Entry("zero values", v0.Read{
-				Key:     "",
-				Node:    "",
-				Field:   "",
-				Channel: channel.Key(0),
+				ReadNodeTimeout:       telem.TimeSpan(0),
 			}),
 		)
 	})
@@ -169,41 +137,27 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v0.Server{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack: rack.Key(3),
-				Name: "test_3",
+				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Handle: "test_2",
+				Rack:   rack.Key(4),
+				Name:   "test_4",
 				Connection: v0.Connection{
-					Endpoint:              "test_5",
+					Endpoint:              "test_6",
 					Auth:                  v0.Auth{Variant: v0.AnonymousAuth{}},
 					Security:              v0.Security{Variant: v0.NoneSecurity{}},
-					ClientTimeout:         telem.TimeSpan(9),
-					SecureChannelLifetime: telem.TimeSpan(10),
-					SessionTimeout:        telem.TimeSpan(11),
-					ReadNodeTimeout:       new(telem.TimeSpan(12)),
+					ClientTimeout:         telem.TimeSpan(10),
+					SecureChannelLifetime: telem.TimeSpan(11),
+					SessionTimeout:        telem.TimeSpan(12),
+					ReadNodeTimeout:       telem.TimeSpan(13),
 				},
-				Reads: []v0.Read{
-					{
-						Key:     "test_13",
-						Node:    "test_14",
-						Field:   "test_15",
-						Channel: channel.Key(17),
-					},
-				},
-				Writes: []v0.Write{
-					{
-						Key:     "test_18",
-						Node:    "test_19",
-						Channel: channel.Key(21),
-					},
-				},
-				Unresolved: []v0.Unresolved{{Variant: v0.ReadUnresolved{Read: fullyPopulatedRead}}},
-				Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"))),
-				Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 			}),
 			Entry("zero values", v0.Server{
-				Key:  uuid.Nil(),
-				Rack: rack.Key(0),
-				Name: "",
+				Key:    uuid.Nil(),
+				Handle: "",
+				Rack:   rack.Key(0),
+				Name:   "",
 				Connection: v0.Connection{
 					Endpoint:              "",
 					Auth:                  v0.Auth{Variant: v0.AnonymousAuth{}},
@@ -211,32 +165,10 @@ var _ = Describe("Codec", func() {
 					ClientTimeout:         telem.TimeSpan(0),
 					SecureChannelLifetime: telem.TimeSpan(0),
 					SessionTimeout:        telem.TimeSpan(0),
-					ReadNodeTimeout:       nil,
+					ReadNodeTimeout:       telem.TimeSpan(0),
 				},
-				Reads:      []v0.Read{},
-				Writes:     []v0.Write{},
-				Unresolved: []v0.Unresolved{},
-				Group:      nil,
-				Project:    nil,
-			}),
-			Entry("empty collections", v0.Server{
-				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack: rack.Key(3),
-				Name: "test_3",
-				Connection: v0.Connection{
-					Endpoint:              "test_5",
-					Auth:                  v0.Auth{Variant: v0.AnonymousAuth{}},
-					Security:              v0.Security{Variant: v0.NoneSecurity{}},
-					ClientTimeout:         telem.TimeSpan(9),
-					SecureChannelLifetime: telem.TimeSpan(10),
-					SessionTimeout:        telem.TimeSpan(11),
-					ReadNodeTimeout:       new(telem.TimeSpan(12)),
-				},
-				Reads:      []v0.Read{},
-				Writes:     []v0.Write{},
-				Unresolved: []v0.Unresolved{},
-				Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
-				Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+				Group:   nil,
+				Project: nil,
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -258,42 +190,9 @@ var _ = Describe("Codec", func() {
 			Entry("first_use variant", v0.Trust{Variant: v0.FirstUseTrust{}}),
 			Entry("pinned variant", v0.Trust{Variant: v0.PinnedTrust{
 				Certificate: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Unconfirmed: false,
 			}}),
 			Entry("validation_disabled variant", v0.Trust{Variant: v0.ValidationDisabledTrust{}}),
-		)
-	})
-	Describe("Unresolved", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.Unresolved) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.Unresolved
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("read variant", v0.Unresolved{Variant: v0.ReadUnresolved{Read: fullyPopulatedRead}}),
-			Entry("write variant", v0.Unresolved{Variant: v0.WriteUnresolved{Write: fullyPopulatedWrite}}),
-		)
-	})
-	Describe("Write", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.Write) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.Write
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", fullyPopulatedWrite),
-			Entry("zero values", v0.Write{
-				Key:     "",
-				Node:    "",
-				Channel: channel.Key(0),
-			}),
 		)
 	})
 })
@@ -323,7 +222,7 @@ func BenchmarkEncodeDecodeConnection(b *testing.B) {
 		ClientTimeout:         telem.TimeSpan(5),
 		SecureChannelLifetime: telem.TimeSpan(6),
 		SessionTimeout:        telem.TimeSpan(7),
-		ReadNodeTimeout:       new(telem.TimeSpan(8)),
+		ReadNodeTimeout:       telem.TimeSpan(8),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -333,23 +232,6 @@ func BenchmarkEncodeDecodeConnection(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v0.Connection
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkEncodeDecodeRead(b *testing.B) {
-	seed := fullyPopulatedRead
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.Read
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -393,36 +275,21 @@ func BenchmarkEncodeDecodeSecurity(b *testing.B) {
 
 func BenchmarkEncodeDecodeServer(b *testing.B) {
 	seed := v0.Server{
-		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Rack: rack.Key(3),
-		Name: "test_3",
+		Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Handle: "test_2",
+		Rack:   rack.Key(4),
+		Name:   "test_4",
 		Connection: v0.Connection{
-			Endpoint:              "test_5",
+			Endpoint:              "test_6",
 			Auth:                  v0.Auth{Variant: v0.AnonymousAuth{}},
 			Security:              v0.Security{Variant: v0.NoneSecurity{}},
-			ClientTimeout:         telem.TimeSpan(9),
-			SecureChannelLifetime: telem.TimeSpan(10),
-			SessionTimeout:        telem.TimeSpan(11),
-			ReadNodeTimeout:       new(telem.TimeSpan(12)),
+			ClientTimeout:         telem.TimeSpan(10),
+			SecureChannelLifetime: telem.TimeSpan(11),
+			SessionTimeout:        telem.TimeSpan(12),
+			ReadNodeTimeout:       telem.TimeSpan(13),
 		},
-		Reads: []v0.Read{
-			{
-				Key:     "test_13",
-				Node:    "test_14",
-				Field:   "test_15",
-				Channel: channel.Key(17),
-			},
-		},
-		Writes: []v0.Write{
-			{
-				Key:     "test_18",
-				Node:    "test_19",
-				Channel: channel.Key(21),
-			},
-		},
-		Unresolved: []v0.Unresolved{{Variant: v0.ReadUnresolved{Read: fullyPopulatedRead}}},
-		Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"))),
-		Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -449,40 +316,6 @@ func BenchmarkEncodeDecodeTrust(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v0.Trust
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkEncodeDecodeUnresolved(b *testing.B) {
-	seed := v0.Unresolved{Variant: v0.ReadUnresolved{Read: fullyPopulatedRead}}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.Unresolved
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkEncodeDecodeWrite(b *testing.B) {
-	seed := fullyPopulatedWrite
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.Write
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -551,7 +384,7 @@ func FuzzDecodeConnection(f *testing.F) {
 			ClientTimeout:         telem.TimeSpan(5),
 			SecureChannelLifetime: telem.TimeSpan(6),
 			SessionTimeout:        telem.TimeSpan(7),
-			ReadNodeTimeout:       new(telem.TimeSpan(8)),
+			ReadNodeTimeout:       telem.TimeSpan(8),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -567,7 +400,7 @@ func FuzzDecodeConnection(f *testing.F) {
 			ClientTimeout:         telem.TimeSpan(0),
 			SecureChannelLifetime: telem.TimeSpan(0),
 			SessionTimeout:        telem.TimeSpan(0),
-			ReadNodeTimeout:       nil,
+			ReadNodeTimeout:       telem.TimeSpan(0),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -587,50 +420,6 @@ func FuzzDecodeConnection(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v0.Connection
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
-func FuzzDecodeRead(f *testing.F) {
-	{
-		seed := fullyPopulatedRead
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Read{
-			Key:     "",
-			Node:    "",
-			Field:   "",
-			Channel: channel.Key(0),
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.Read
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.Read
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)
@@ -734,36 +523,21 @@ func FuzzDecodeSecurity(f *testing.F) {
 func FuzzDecodeServer(f *testing.F) {
 	{
 		seed := v0.Server{
-			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack: rack.Key(3),
-			Name: "test_3",
+			Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Handle: "test_2",
+			Rack:   rack.Key(4),
+			Name:   "test_4",
 			Connection: v0.Connection{
-				Endpoint:              "test_5",
+				Endpoint:              "test_6",
 				Auth:                  v0.Auth{Variant: v0.AnonymousAuth{}},
 				Security:              v0.Security{Variant: v0.NoneSecurity{}},
-				ClientTimeout:         telem.TimeSpan(9),
-				SecureChannelLifetime: telem.TimeSpan(10),
-				SessionTimeout:        telem.TimeSpan(11),
-				ReadNodeTimeout:       new(telem.TimeSpan(12)),
+				ClientTimeout:         telem.TimeSpan(10),
+				SecureChannelLifetime: telem.TimeSpan(11),
+				SessionTimeout:        telem.TimeSpan(12),
+				ReadNodeTimeout:       telem.TimeSpan(13),
 			},
-			Reads: []v0.Read{
-				{
-					Key:     "test_13",
-					Node:    "test_14",
-					Field:   "test_15",
-					Channel: channel.Key(17),
-				},
-			},
-			Writes: []v0.Write{
-				{
-					Key:     "test_18",
-					Node:    "test_19",
-					Channel: channel.Key(21),
-				},
-			},
-			Unresolved: []v0.Unresolved{{Variant: v0.ReadUnresolved{Read: fullyPopulatedRead}}},
-			Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"))),
-			Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -773,9 +547,10 @@ func FuzzDecodeServer(f *testing.F) {
 	}
 	{
 		seed := v0.Server{
-			Key:  uuid.Nil(),
-			Rack: rack.Key(0),
-			Name: "",
+			Key:    uuid.Nil(),
+			Handle: "",
+			Rack:   rack.Key(0),
+			Name:   "",
 			Connection: v0.Connection{
 				Endpoint:              "",
 				Auth:                  v0.Auth{Variant: v0.AnonymousAuth{}},
@@ -783,39 +558,10 @@ func FuzzDecodeServer(f *testing.F) {
 				ClientTimeout:         telem.TimeSpan(0),
 				SecureChannelLifetime: telem.TimeSpan(0),
 				SessionTimeout:        telem.TimeSpan(0),
-				ReadNodeTimeout:       nil,
+				ReadNodeTimeout:       telem.TimeSpan(0),
 			},
-			Reads:      []v0.Read{},
-			Writes:     []v0.Write{},
-			Unresolved: []v0.Unresolved{},
-			Group:      nil,
-			Project:    nil,
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Server{
-			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack: rack.Key(3),
-			Name: "test_3",
-			Connection: v0.Connection{
-				Endpoint:              "test_5",
-				Auth:                  v0.Auth{Variant: v0.AnonymousAuth{}},
-				Security:              v0.Security{Variant: v0.NoneSecurity{}},
-				ClientTimeout:         telem.TimeSpan(9),
-				SecureChannelLifetime: telem.TimeSpan(10),
-				SessionTimeout:        telem.TimeSpan(11),
-				ReadNodeTimeout:       new(telem.TimeSpan(12)),
-			},
-			Reads:      []v0.Read{},
-			Writes:     []v0.Write{},
-			Unresolved: []v0.Unresolved{},
-			Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
-			Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+			Group:   nil,
+			Project: nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -857,6 +603,7 @@ func FuzzDecodeTrust(f *testing.F) {
 	{
 		seed := v0.Trust{Variant: v0.PinnedTrust{
 			Certificate: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Unconfirmed: false,
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -884,88 +631,6 @@ func FuzzDecodeTrust(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v0.Trust
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
-func FuzzDecodeUnresolved(f *testing.F) {
-	{
-		seed := v0.Unresolved{Variant: v0.ReadUnresolved{Read: fullyPopulatedRead}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Unresolved{Variant: v0.WriteUnresolved{Write: fullyPopulatedWrite}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.Unresolved
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.Unresolved
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
-func FuzzDecodeWrite(f *testing.F) {
-	{
-		seed := fullyPopulatedWrite
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Write{
-			Key:     "",
-			Node:    "",
-			Channel: channel.Key(0),
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.Write
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.Write
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

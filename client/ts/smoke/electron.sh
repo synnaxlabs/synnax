@@ -46,7 +46,13 @@ for version in "${versions[@]}"; do
     # The script that downloads the binary unzips only part of it in Node.js 26 on
     # Linux, and exits with success, so it runs in Node.js 24.
     pnpm --dir "$bin" add --ignore-scripts "electron@$version" --reporter=silent
-    pnpm --package=node@runtime:24.5.0 dlx node "$bin/node_modules/electron/install.js"
+    # It does not retry its download from GitHub.
+    for wait in 10 30 0; do
+        pnpm --package=node@runtime:24.5.0 dlx node \
+            "$bin/node_modules/electron/install.js" && break
+        [ "$wait" = 0 ] && exit 1
+        sleep "$wait"
+    done
     # A CI runner cannot start the Chromium sandbox.
     run timeout 120 "$bin/node_modules/.bin/electron" --no-sandbox electron.mjs
 done

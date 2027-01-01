@@ -60,8 +60,14 @@ type Reader struct {
 	}
 	// tab is the table of the version 2 segment that the reader read last.
 	tab table
-	// word holds a footer, an entry, or a stamp of a version 2 table.
+	// word holds a footer or an entry of a version 2 table, or a stamp of a segment of
+	// version 2 or 5.
 	word [footerSize]byte
+	// packed is the table of the version 5 segment that the reader read last, or nil
+	// until it reads one.
+	packed *packed
+	// checksOff is true while reads of version 5 segments check no block.
+	checksOff bool
 	// vec is the vectored read that rd keeps across its reads of stored bytes.
 	vec vecRead
 }
@@ -117,11 +123,10 @@ func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
 
 // Stamp returns stamp i of the samples of s, a clock segment in r, that start at stream
 // offset off. It reads the stamp through rd as Read does, or as Reader.ReadStored does
-// when rd
-// is nil. It decodes the stamp of a version 2 segment through rd, which must not be
-// nil.
+// when rd is nil. It decodes the stamp of a version 2 or version 5 segment through rd,
+// which must not be nil.
 func (s *Committed) Stamp(rd *Reader, r io.ReaderAt, off int64, i int) (int64, error) {
-	var b [stampSize]byte
+	var b [StampSize]byte
 	if err := s.Stamps(rd, r, b[:], off, i); err != nil {
 		return 0, err
 	}
@@ -137,10 +142,14 @@ func (s *Committed) Stamps(
 	off int64,
 	i int,
 ) error {
-	if s.Version == ProgressionVersion {
-		return rd.Stamps(r, *s, dst, off/stampSize+int64(i))
+	switch s.Version {
+	case ProgressionVersion:
+		return rd.Stamps(r, *s, dst, off/StampSize+int64(i))
+	case PackedVersion:
+		return rd.Unpack(r, *s, dst, off+int64(i)*StampSize)
+	default:
 	}
-	return s.read(rd, r, dst, off+int64(i)*stampSize)
+	return s.read(rd, r, dst, off+int64(i)*StampSize)
 }
 
 // read reads len(p) stream bytes from stream offset off of s in r, through rd as Read
@@ -205,12 +214,13 @@ func (rd *Reader) fill(
 }
 
 // Reset makes rd as a new reader: it drops the block that rd holds, forgets where the
-// last read ended, and uses the cache again. A caller resets a reader when it is done
-// with it, which lets the cache drop the block.
+// last read ended, and uses the cache and the checks again. A caller resets a reader
+// when it is done with it, which lets the cache drop the block.
 func (rd *Reader) Reset() {
 	rd.release()
 	rd.vec.reset()
 	rd.held.size, rd.end.id, rd.cacheOff = 0, 0, false
+	rd.checksOff = false
 }
 
 // release drops the hold of rd on its cached block.

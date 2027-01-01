@@ -14,7 +14,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
-import { createScannedDevice } from "@/feature/opcua/testutil";
+import { createScannedDevice, ServerBrowser } from "@/feature/opcua/testutil";
 import { answerNextCommand } from "@/platform/task/testutil";
 import { createConsoleWrapper } from "@/testutil";
 
@@ -41,13 +41,12 @@ const renderBrowser = async (
     connection,
   });
   const root = await answerNextCommand(client, scan, {
-    type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+    type: "browse",
     data: { channels },
   });
   const { wrapper } = await createConsoleWrapper({ client });
-  const target = await OPCUA.Device.retrieveTarget(client, server.key);
-  render(<OPCUA.Device.Browser target={target} />, { wrapper });
-  return { server, target, scan, args: (await root.answered).args };
+  render(<ServerBrowser server={server.key} />, { wrapper });
+  return { server, scan, args: (await root.answered).args };
 };
 
 describe("Browser with typed servers", () => {
@@ -71,16 +70,6 @@ describe("Browser with typed servers", () => {
       auth: { type: "username", username: "op", password: password.key },
     });
     expect(args).toEqual({ device: server.key, nodeId: "", field: "" });
-  });
-
-  it("should wait the Driver default read node timeout when unset", async () => {
-    const { server, target } = await renderBrowser({
-      endpoint: "opc.tcp://plc:4840",
-    });
-    const clientTimeout = new TimeSpan(server.connection.clientTimeout);
-    expect(target.readNodeTimeout).toEqual(
-      clientTimeout.mult(2).add(TimeSpan.seconds(22)),
-    );
   });
 
   it("should read a selected node of the stored server by its key", async () => {

@@ -26,6 +26,7 @@ cc_library(
     deps = [
         "//client/cpp:synnax",
         "//client/cpp/certificate",
+        "//client/cpp/channel",
         "//client/cpp/errors",
         "//client/cpp/opcua",
         "//client/cpp/opcua/server",
@@ -78,6 +79,7 @@ cc_test(
         "//client/cpp/testutil",
         "//driver/common",
         "//driver/common:last_stored",
+        "//driver/common:testutil",
         "//driver/errors",
         "//driver/opcua",
         "//driver/opcua/certificate",

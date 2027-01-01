@@ -12,6 +12,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
 import type { group } from "@/group";
+import { impact } from "@/impact";
 import { MultipleFoundError, NotFoundError, ValidationError } from "@/index";
 import { project } from "@/project";
 import {
@@ -231,6 +232,27 @@ describe("a channel lookup in a project", () => {
         await expect.poll(keys).toEqual([in4.key]);
       } finally {
         off();
+      }
+    });
+
+    it("should keep live lists of the global channels and of the ones in a project", async () => {
+      await waitForStreamLive(client.connection);
+      const ch = await client.channels.create(virtual(`ch_${id.create()}`));
+      const lists = [true, false].map((global) =>
+        client.channels.watch({ where: { name: { in: [ch.name] }, global } }),
+      );
+      const offs = lists.map((list) => list.onChange(() => {}));
+      const keys = () =>
+        lists.map((l) => (l.getCached()?.records ?? []).map(({ key }) => key));
+      try {
+        await Promise.all(lists.map(async (list) => await list.retrieve()));
+        await expect.poll(keys).toEqual([[ch.key], []]);
+        await createTestClient().impact.apply(
+          impact.moveToTier({ channels: [ch.key], project: stand4.key }),
+        );
+        await expect.poll(keys).toEqual([[], [ch.key]]);
+      } finally {
+        offs.forEach((off) => off());
       }
     });
   });

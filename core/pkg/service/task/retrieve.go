@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 )
 
@@ -30,6 +31,7 @@ type Retrieve struct {
 	configs   config.Registry
 	matchArcs func(arcs ...uuid.UUID) Filter
 	icdUses   func(context.Context, gorp.Snapshot, uuid.UUID) ([]resource.ID, error)
+	uses      func(context.Context, gorp.Snapshot, gorp.Target) ([]gorp.Target, error)
 	holders   *config.Holders
 	entry     *Task
 	entries   *[]Task
@@ -132,6 +134,47 @@ func MatchICDs(icds ...uuid.UUID) Filter {
 	}
 }
 
+// MatchDevices returns a filter for the tasks whose config uses any of devices. Drafts
+// match too.
+func MatchDevices(devices ...resource.ID) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Task] {
+		return gorp.MatchKeysFunc[Key, *Task](func(ctx gorp.Context) ([]Key, error) {
+			if r.holders == nil {
+				return nil, errors.New(
+					"this task service cannot filter tasks by device",
+				)
+			}
+			var tasks []resource.ID
+			for _, device := range devices {
+				uses, err := r.uses(
+					ctx,
+					ctx.Snapshot,
+					gorp.Target{Table: string(device.Type), Key: device.Key},
+				)
+				if err != nil {
+					return nil, err
+				}
+				for _, holder := range uses {
+					if t, ok := r.holders.TaskOf(holder); ok {
+						tasks = append(tasks, t)
+					}
+				}
+			}
+			return KeysFromResourceIDs(tasks)
+		})
+	}
+}
+
+// MatchHandles returns a filter for tasks whose Handle matches any of the provided
+// values.
+func MatchHandles(vals ...handle.Handle) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Task] {
+		return gorp.Match(func(_ gorp.Context, e *Task) (bool, error) {
+			return lo.Contains(vals, e.Handle), nil
+		})
+	}
+}
+
 // MatchNames returns a filter for tasks whose Name matches any of the provided values.
 func MatchNames(vals ...string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Task] {
@@ -228,10 +271,10 @@ func (r Retrieve) composeConfigs(
 			continue
 		}
 		data, err := store.Read(ctx, snap, t.Key)
+		if errors.Is(err, query.ErrNotFound) {
+			continue
+		}
 		if err != nil {
-			if errors.Is(err, query.ErrNotFound) {
-				continue
-			}
 			return err
 		}
 		t.Config = data

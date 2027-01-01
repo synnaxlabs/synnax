@@ -15,6 +15,7 @@ import (
 	. "github.com/synnaxlabs/arc/lsp/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	. "github.com/synnaxlabs/x/lsp/testutil"
@@ -40,9 +41,7 @@ var _ = Describe("Check: an open Arc document under a folder change", func() {
 			Virtual:  true,
 			Group:    &g,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &ch)
 	}
 	open := func(ctx SpecContext, path string) *MockClient {
 		GinkgoHelper()
@@ -52,6 +51,7 @@ var _ = Describe("Check: an open Arc document under a folder change", func() {
 		})
 		client := &MockClient{}
 		server.SetClient(client)
+		StartRun(server.Run)
 		OpenArcDocument(
 			server,
 			ctx,

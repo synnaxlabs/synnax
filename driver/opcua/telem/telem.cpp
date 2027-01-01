@@ -16,6 +16,7 @@
 #include <limits>
 #include <locale>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -127,6 +128,65 @@ std::string guid_text(const UA_Guid &guid) {
     std::string text(reinterpret_cast<const char *>(out.data), out.length);
     UA_String_clear(&out);
     return text;
+}
+
+/// @returns whether a number of type T holds v once a cast drops its fraction.
+template<typename T, typename V>
+bool holds_as(const V &v) {
+    if constexpr (std::is_same_v<V, x::telem::Timestamp>)
+        return holds_as<T>(v.nanoseconds());
+    else if constexpr (std::is_integral_v<V>) {
+        if constexpr (std::is_floating_point_v<T>)
+            return true;
+        else
+            return std::in_range<T>(v);
+    } else if constexpr (std::is_floating_point_v<V>) {
+        if constexpr (std::is_floating_point_v<T>)
+            return !std::isfinite(v) || std::abs(v) <= std::numeric_limits<T>::max();
+        else {
+            // 2^digits is the first value past the range of T, and is exact.
+            const double end = std::ldexp(1.0, std::numeric_limits<T>::digits);
+            const double start = std::is_signed_v<T> ? -end : 0;
+            const double d = std::trunc(static_cast<double>(v));
+            return std::isfinite(d) && d >= start && d < end;
+        }
+    } else if constexpr (std::is_same_v<V, std::string>) {
+        // Parses as the cast does. A text that does not parse fails in the cast.
+        try {
+            if constexpr (std::is_floating_point_v<T>)
+                return holds_as<T>(std::stod(v));
+            else if (v.find('-') != std::string::npos)
+                return holds_as<T>(std::stoll(v));
+            else
+                return holds_as<T>(std::stoull(v));
+        } catch (const std::logic_error &) { return true; }
+    } else
+        return true;
+}
+
+/// @brief calls f with the C++ type of a number or timestamp data type.
+/// @returns the result of f, or true for a data type that holds any number.
+template<typename F>
+bool with_number_type(const x::telem::DataType &dt, const F &f) {
+    if (dt == x::telem::FLOAT64_T) return f.template operator()<double>();
+    if (dt == x::telem::FLOAT32_T) return f.template operator()<float>();
+    if (dt == x::telem::INT64_T || dt == x::telem::TIMESTAMP_T)
+        return f.template operator()<int64_t>();
+    if (dt == x::telem::INT32_T) return f.template operator()<int32_t>();
+    if (dt == x::telem::INT16_T) return f.template operator()<int16_t>();
+    if (dt == x::telem::INT8_T) return f.template operator()<int8_t>();
+    if (dt == x::telem::UINT64_T) return f.template operator()<uint64_t>();
+    if (dt == x::telem::UINT32_T) return f.template operator()<uint32_t>();
+    if (dt == x::telem::UINT16_T) return f.template operator()<uint16_t>();
+    if (dt == x::telem::UINT8_T) return f.template operator()<uint8_t>();
+    return true;
+}
+
+x::errors::Error out_of_range(const std::string &value, const x::telem::DataType &dt) {
+    return x::errors::Error(
+        x::errors::VALIDATION,
+        value + " is out of range for the " + dt.name() + " data type"
+    );
 }
 
 /// @brief writes one uuid sample, which holds the 16 bytes of the UUID.
@@ -259,6 +319,10 @@ to_sample(const UA_Variant &v, const x::telem::DataType &dt) {
             sample = src->cast(v.data, *src);
         }
     }
+    const auto held = with_number_type(dt, [&sample]<typename T>() {
+        return std::visit([](const auto &v) { return holds_as<T>(v); }, sample);
+    });
+    if (!held) return {{}, out_of_range(x::telem::to_string(sample), dt)};
     try {
         return {dt.cast(sample), x::errors::NIL};
     } catch (const std::exception &e) {
@@ -299,9 +363,24 @@ std::pair<size_t, x::errors::Error> ua_array_write_to_series(
             x::errors::Error(x::errors::VALIDATION, "cannot convert scalar to series")
         };
 
+    const auto &dt = series.data_type();
     if (const auto src = to_data_type(val->type);
-        src.has_value() && src->is_number() && series.data_type().is_number())
+        src.has_value() && src->is_number() && dt.is_number()) {
+        std::string bad;
+        const bool held = *src == dt || with_number_type(dt, [&]<typename T>() {
+            return with_number_type(*src, [&]<typename V>() {
+                const auto *values = static_cast<const V *>(val->data);
+                for (size_t i = 0; i < size; ++i)
+                    if (!holds_as<T>(values[i])) {
+                        bad = x::telem::to_string(values[i]);
+                        return false;
+                    }
+                return true;
+            });
+        });
+        if (!held) return {0, out_of_range(bad, dt)};
         return {series.write_casted(val->data, size, *src), x::errors::NIL};
+    }
 
     // Converts every element before it writes one, so a bad element writes nothing.
     std::vector<x::telem::SampleValue> samples;

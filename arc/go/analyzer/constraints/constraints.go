@@ -69,6 +69,8 @@ type System struct {
 	// openNumerics holds the numeric type variables that stand for an open series
 	// element.
 	openNumerics set.Set[string]
+	// literals holds the type variables of numeric literals and module constants.
+	literals set.Set[string]
 	// Constraints holds all type relationships to be solved.
 	Constraints []Constraint
 }
@@ -81,7 +83,14 @@ func New() *System {
 		TypeVars:      make(map[string]types.Type),
 		Defaults:      make(map[string]types.Type),
 		openNumerics:  set.New[string](),
+		literals:      set.New[string](),
 	}
+}
+
+// AddLiteral records tv as the type variable of a numeric literal or module constant.
+func (s *System) AddLiteral(tv types.Type) {
+	s.recordTypeVars(tv)
+	s.literals.Add(tv.Name)
 }
 
 // AddDefault records the type tv takes when no constraint binds it.
@@ -176,6 +185,19 @@ func (s *System) ApplySubstitutions(t types.Type) types.Type {
 	return s.applySubstitutions(t, make(set.Set[string]))
 }
 
+// ResolveExpression returns the type of an expression of type t. It differs from
+// ApplySubstitutions for a literal with no unit: the literal takes the kind of the type
+// it is bound to, but not the unit, so `1s * 2` has one factor in seconds.
+func (s *System) ResolveExpression(t types.Type) types.Type {
+	resolved := s.ApplySubstitutions(t)
+	lit := t.Unwrap()
+	if lit.Kind != types.KindVariable || lit.Unit != nil ||
+		!s.literals.Contains(lit.Name) {
+		return resolved
+	}
+	return types.WithUnit(resolved, nil)
+}
+
 func (s *System) applySubstitutionsToParams(
 	t types.Params,
 	visited set.Set[string],
@@ -187,7 +209,22 @@ func (s *System) applySubstitutionsToParams(
 	return t2
 }
 
+// applyUnitOf returns the number type of t in the unit that its variable has, or t
+// when nothing binds the variable yet.
+func (s *System) applyUnitOf(t types.Type, visited set.Set[string]) types.Type {
+	variable := t
+	variable.Elem = nil
+	bound := s.applySubstitutions(variable, visited)
+	if bound.Kind == types.KindVariable && bound.Unit == nil {
+		return t
+	}
+	return types.WithUnit(*t.Elem, bound.Unwrap().Unit)
+}
+
 func (s *System) applySubstitutions(t types.Type, visited set.Set[string]) types.Type {
+	if types.HasUnitOf(t) {
+		return s.applyUnitOf(t, visited)
+	}
 	if t.Kind == types.KindVariable {
 		if visited.Contains(t.Name) {
 			return t

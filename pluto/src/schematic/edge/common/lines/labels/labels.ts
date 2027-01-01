@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,11 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { bounds, type box, xy } from "@synnaxlabs/x";
+import { bounds, type box, map, xy } from "@synnaxlabs/x";
 
 import { disjoint } from "@/schematic/edge/common/disjoint";
 import { Path } from "@/schematic/edge/common/path";
 import { rect } from "@/schematic/rect";
+import type { text } from "@/text/aether";
 
 /** CHAR is the width of one label character per pixel of font size, letter spacing
  * included. */
@@ -31,8 +32,8 @@ const DESCENT = 0.2;
 /** Label is one copy of a line's label, laid out for drawing. */
 export interface Label {
   text: string;
-  /** size is the font size of the text in pixels. */
-  size: number;
+  /** look is how the text draws. Its color is absent when it takes the line's. */
+  look: text.Look;
   /** at is the center of the label's baseline. */
   at: xy.XY;
   /** angle is the turn of the text in degrees, from -90 up to 90, so the text reads
@@ -53,6 +54,12 @@ export interface Label {
   copies: number;
 }
 
+/** Content is the text of a line's label, how it draws, and the stored positions of its
+ * copies. */
+export interface Content extends Pick<Label, "text" | "look"> {
+  positions: schematic.EdgeLabelPosition[];
+}
+
 /** Labeled is a drawn line and the label it carries, if any. */
 export interface Labeled {
   key: string;
@@ -60,9 +67,8 @@ export interface Labeled {
   width: number;
   /** ends are the keys of the symbols at the two ends of the line. */
   ends: [string, string];
-  /** label is the text of the line's label, its font size in pixels, and the stored
-   * positions of its copies. */
-  label?: { text: string; size: number; positions: schematic.EdgeLabelPosition[] };
+  /** label is the line's label, if it has one. */
+  label?: Content;
 }
 
 type WithLabel = Labeled & Required<Pick<Labeled, "label">>;
@@ -121,12 +127,12 @@ interface Type {
 }
 
 /** spanOf returns the length of a label's text along its line. */
-export const spanOf = ({ text, size }: { text: string; size: number }): number =>
-  text.length * CHAR * size;
+export const spanOf = ({ text, look }: Pick<Label, "text" | "look">): number =>
+  text.length * CHAR * look.size;
 
-const typeOf = ({ label }: WithLabel): Type => ({
+const typeOf = ({ label }: { label: Pick<Label, "text" | "look"> }): Type => ({
   span: spanOf(label),
-  size: label.size,
+  size: label.look.size,
 });
 
 /** boxOf returns the box that text fills, where its baseline is centered on at. */
@@ -145,8 +151,8 @@ const boxOf = (at: xy.XY, angle: number, { span, size }: Type): rect.Rect => {
 };
 
 /** areaOf returns the box that a drawn label fills. */
-export const areaOf = ({ text, size, at, angle }: Label): rect.Rect =>
-  boxOf(at, angle, { span: spanOf({ text, size }), size });
+export const areaOf = (label: Label): rect.Rect =>
+  boxOf(label.at, label.angle, typeOf({ label }));
 
 /** baselineOf returns where the baseline of a label at spot sits, and the box the text
  * fills. */
@@ -307,11 +313,7 @@ const groupsOf = (lines: Labeled[]): Map<string, WithLabel[]> => {
       if (other == null) first.set(slot, ln.key);
       else sets.union(ln.key, other);
     }
-  const byRoot = new Map<string, WithLabel[]>();
-  for (const ln of labeled) {
-    const root = sets.find(ln.key);
-    byRoot.set(root, [...(byRoot.get(root) ?? []), ln]);
-  }
+  const byRoot = Map.groupBy(labeled, (ln) => sets.find(ln.key));
   return new Map(
     [...byRoot.values()].map((members) => [
       members.map((m) => m.key).sort()[0],
@@ -342,7 +344,7 @@ export const place = (lines: Labeled[], obstacles: box.Box[]): Placed => {
     const { at } = baselineOf(spot, line.width, type);
     const label: Label = {
       text: line.label.text,
-      size: type.size,
+      look: line.label.look,
       at,
       angle: spot.angle,
       along: spot.along,
@@ -351,7 +353,7 @@ export const place = (lines: Labeled[], obstacles: box.Box[]): Placed => {
       group,
       copies,
     };
-    labels.set(line.key, [...(labels.get(line.key) ?? []), label]);
+    map.getOrInsert(labels, line.key, () => []).push(label);
   };
   for (const [group, members] of groupsOf(lines)) {
     members.forEach((m) => groups.set(m.key, group));

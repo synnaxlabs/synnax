@@ -9,14 +9,14 @@
 
 import "@/feature/channel/explorer/Line.css";
 
-import { channel, impact, status, type view } from "@synnaxlabs/client";
+import { channel, impact, type view } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Access, Calculation, Channel, Telem } from "@synnaxlabs/pluto";
+import { Access, Channel as PChannel, Telem } from "@synnaxlabs/pluto";
 import type { DragEvent, ReactElement } from "react";
 
 import { Places, Sources, Uses } from "@/feature/channel/explorer/Chips";
@@ -25,7 +25,8 @@ import {
   type EntryKey,
   type Line as LineEntry,
 } from "@/feature/channel/explorer/groups";
-import { Value } from "@/feature/channel/explorer/Values";
+import { Fault } from "@/feature/channel/Fault";
+import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Impact } from "@/platform/impact";
 import { Panel } from "@/platform/panel";
@@ -39,8 +40,8 @@ interface KindProps {
 
 /** The icon of a channel. Its tooltip names the data type, and a virtual channel. */
 const Kind = ({ channel: { payload } }: KindProps): ReactElement => {
-  const KindIcon = Channel.resolveIcon(payload);
-  const kind = Channel.resolveKindName(payload);
+  const KindIcon = PChannel.resolveIcon(payload);
+  const kind = PChannel.resolveKindName(payload);
   const type = Telem.resolveDataTypeName(payload.dataType);
   return (
     <Tooltip.Dialog location="right">
@@ -48,27 +49,6 @@ const Kind = ({ channel: { payload } }: KindProps): ReactElement => {
       <span className={CSS.BE(B, "icon")}>
         <KindIcon color={10} />
       </span>
-    </Tooltip.Dialog>
-  );
-};
-
-/** Shows why the calculation that writes a channel fails. */
-const Fault = ({ channel: { payload } }: KindProps): ReactElement | null => {
-  const { calculation: key } = payload;
-  const { data } = Calculation.useResultStatus(key == null ? null : { key });
-  const variant = status.keepVariants(data?.variant, ["error", "warning"]);
-  if (variant == null) return null;
-  return (
-    <Tooltip.Dialog location="left">
-      <Status.Summary
-        variant={variant}
-        message={data?.message}
-        description={data?.description}
-        hideIcon
-        level="small"
-        weight={450}
-      />
-      <Status.Indicator variant={variant} />
     </Tooltip.Dialog>
   );
 };
@@ -90,7 +70,7 @@ const useRename = ({ key: itemKey, channel: ch }: LineEntry) => {
 /** Drags the line, and every other selected channel when the line is selected. */
 const useDrag = ({ key, payload }: channel.Channel) => {
   const { getState } = Select.useContext<EntryKey>();
-  const { startDrag, onDragEnd } = Haul.useDrag({ type: Channel.HAUL_TYPE });
+  const { startDrag, onDragEnd } = Haul.useDrag({ type: PChannel.HAUL_TYPE });
   return {
     draggable: true,
     onDragStart: (event: DragEvent) => {
@@ -99,8 +79,8 @@ const useDrag = ({ key, payload }: channel.Channel) => {
       const keys = selected.includes(key) ? selected : [key];
       startDrag({
         event,
-        items: keys.map(Channel.createHaulItem),
-        preview: <Channel.HaulPreview channel={payload} count={keys.length} />,
+        items: keys.map(PChannel.createHaulItem),
+        preview: <PChannel.HaulPreview channel={payload} count={keys.length} />,
       });
     },
     onDragEnd: (event: DragEvent) => onDragEnd(event),
@@ -160,11 +140,11 @@ const Content = ({ line, grouping, item }: ContentProps): ReactElement => {
           </Text.Text>
         )}
       </span>
-      <Fault channel={ch} />
+      <Fault calculation={ch.payload.calculation} location="left" />
       <Uses itemKey={key} channel={ch} />
       {grouping !== "task" && <Sources places={places} highlight={highlight} />}
       <Places places={places} short={grouping === "device"} highlight={highlight} />
-      <Value channel={ch.key} />
+      <Channel.Value channel={ch} className={CSS.BE(B, "value")} />
     </Select.Item>
   );
 };

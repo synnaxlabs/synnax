@@ -1,0 +1,84 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# The Windows station. It runs the Core, the runner of `test.hitl.yaml` and
+# `check.stations.yaml`, and the NI, LabJack, CAN, EtherCAT, and serial tests.
+# `integration/tests/hitl/station.py` lists its hardware.
+# `.github/scripts/check_station.py` describes the fields.
+
+system = "windows"
+
+[items.os]
+read = "os"
+minimum = "26200.10248"
+
+[items.openssh]
+read = "service-program"
+name = "sshd"
+minimum = "10.4"
+
+[items.ni-daqmx]
+read = "library"
+name = "nicaiu.dll"
+version = "26.8.1"
+
+[items.ni-system-configuration]
+read = "library"
+name = "nisyscfg.dll"
+version = "26.8.0"
+
+[items.labjack-ljm]
+read = "library"
+name = "LabJackM.dll"
+version = "1.23.4"
+
+[items.kvaser-canlib]
+read = "program"
+name = "Kvaser CAN Drivers"
+version = "5.53"
+
+[items.npcap]
+read = "program"
+name = "Npcap"
+version = "1.90"
+
+# The serial ports of the NPort.
+[items.moxa-driver]
+read = "program"
+name = "Moxa Windows Driver Manager"
+version = "4.5"
+
+# The other stations take their time from this one.
+[items.ntp]
+read = "program"
+name = "Network Time Protocol"
+version = "4.2.8p18a2"
+
+[items.ntp-service]
+read = "service"
+name = "NTP"
+value = "Auto"
+
+# It would set the clock against NTP.
+[items.windows-time-service]
+read = "service"
+name = "W32Time"
+value = "Disabled"
+
+[items.minimum-processor-state]
+read = "power"
+name = "PROCTHROTTLEMIN"
+value = "100"
+
+# A stuck `sshd-session` takes a whole core from the timing tests.
+# The security of the task must keep a read entry for `hitl-runner`, `(A;;FR;;;<SID>)`.
+[items.stuck-ssh-cleanup]
+read = "task"
+name = "Stop stuck sshd-session"
+value = "True"

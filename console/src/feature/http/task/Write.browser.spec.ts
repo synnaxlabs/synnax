@@ -27,6 +27,7 @@ import {
 } from "@/platform/icd/testutil";
 import {
   clickListButton,
+  commitFieldInput,
   deployAndAwaitTask,
   expectRedeployTooltip,
   findDetailsButton,
@@ -39,22 +40,6 @@ import {
 import { getInputItem } from "@/testutil";
 
 const client = createTestClient();
-
-/** @returns a write that a server stores for the command channel of a request. */
-const storedWrite = (
-  ch: channel.Key,
-  path: string,
-  field: icd.FieldKey,
-  method: http.server.Request["method"] = "PUT",
-): http.server.Write => ({
-  key: String(ch),
-  request: { method, path, query: [] },
-  channel: ch,
-  field,
-});
-
-const retrieveWrites = async (key: string) =>
-  (await client.http.servers.retrieve({ key })).writes;
 
 await preloadForms(HTTP.Task.FORMS);
 
@@ -114,7 +99,13 @@ const createEndpoint = (
   icd: ic.key,
   message: {
     message: message.key,
-    bindings: fields.map((f) => ({ type: "channel", field: f.key, channel: 0 })),
+    bindings: fields.map((f) => ({
+      type: "channel",
+      field: f.key,
+      channel: 0,
+      name: "",
+    })),
+    disabledBindings: [],
   },
 });
 
@@ -210,7 +201,11 @@ describe("Write", () => {
       parameters: [],
       idempotent: false,
     });
-    expect(endpoints[0].message).toEqual({ message: ic.messages[0].key, bindings: [] });
+    expect(endpoints[0].message).toEqual({
+      message: ic.messages[0].key,
+      bindings: [],
+      disabledBindings: [],
+    });
   }, 30_000);
 
   it("should add the message of a second endpoint to the ICD of the first", async () => {
@@ -468,11 +463,9 @@ describe("Write", () => {
       }),
     );
     await selectField("value");
-    expect(
-      screen.getByDisplayValue(
-        `${channel.escapeInvalidName(httpServer.name)}_valves_3_value_cmd`,
-      ),
-    ).toBeTruthy();
+    await screen.findByPlaceholderText(
+      `${channel.escapeInvalidName(httpServer.name)}_valves_3_value_cmd`,
+    );
   });
 
   it("should open a field under its endpoint with the name of its new command channel", async () => {
@@ -482,25 +475,10 @@ describe("Write", () => {
       createEndpoint("ep1", ic, message, [value]),
     ]);
     const source = await selectField("value");
-    expect(
-      screen.getByDisplayValue(
-        `${channel.escapeInvalidName(httpServer.name)}_setpoint_value_cmd`,
-      ),
-    ).toBeTruthy();
-    expect(source.getByRole("img", { name: "New channel" })).toBeTruthy();
-  });
-
-  it("should mark no new command channel for a field of a disabled endpoint", async () => {
-    const value = createField("value", "float");
-    const { ic, message } = await createFormat([value]);
-    const { httpServer } = await renderWrite([
-      { ...createEndpoint("ep1", ic, message, [value]), disabled: true },
-    ]);
-    const source = await selectField("value");
-    screen.getByDisplayValue(
+    await screen.findByPlaceholderText(
       `${channel.escapeInvalidName(httpServer.name)}_setpoint_value_cmd`,
     );
-    expect(source.queryByRole("img", { name: "New channel" })).toBeNull();
+    expect(source.getByText("New channel")).toBeTruthy();
   });
 
   it("should show the numbered name that deploying gives a field channel whose name another endpoint takes", async () => {
@@ -514,10 +492,10 @@ describe("Write", () => {
     const name = `${channel.escapeInvalidName(httpServer.name)}_valve_1_value_cmd`;
     const fields = await screen.findAllByRole("treeitem", { name: /^value/ });
     fireEvent.click(fields[1]);
-    expect(await screen.findByDisplayValue(`${name}_2`)).toBeTruthy();
+    expect(await screen.findByPlaceholderText(`${name}_2`)).toBeTruthy();
   });
 
-  it("should share the command channels of two endpoints of one method and path", async () => {
+  it("should give two endpoints of one method and path command channels of their own", async () => {
     const value = createField("value", "float");
     const { ic, message } = await createFormat([value]);
     const { container, draft } = await renderWrite([
@@ -532,28 +510,32 @@ describe("Write", () => {
     );
     const [first, second] = firstChannels(created.config.endpoints);
     expect(first).not.toBe(0);
-    expect(second).toBe(first);
+    expect(second).not.toBe(0);
+    expect(second).not.toBe(first);
   });
 
-  it("should reuse the command channel that the server stores for a method, path, and field in a recreated task and a second task", async () => {
+  it("should create the command channel of a field in the folder that its name gives", async () => {
     const value = createField("value", "float");
     const { ic, message } = await createFormat([value]);
-    const first = await deployEndpoint(createEndpoint("ep1", ic, message, [value]));
-    expect(first.channel).not.toBe(0);
-    await client.tasks.delete(first.task.key);
-    const recreated = await deployEndpoint(
-      createEndpoint("ep2", ic, message, [value]),
-      first.httpServer,
+    const { container, draft } = await renderWrite([
+      createEndpoint("ep1", ic, message, [value]),
+    ]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^value/ }));
+    const path = `${uniqueName("engine")}.fuel.valve_cmd`;
+    commitFieldInput(await screen.findByLabelText("Channel name"), path);
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      HTTP.Task.WRITE_SCHEMAS,
     );
-    expect(recreated.channel).toBe(first.channel);
-    const second = await deployEndpoint(
-      createEndpoint("ep3", ic, message, [value]),
-      first.httpServer,
-    );
-    expect(second.channel).toBe(first.channel);
+    const [made] = await client.channels.lookUp(firstChannels(config.endpoints), {
+      includePath: true,
+    });
+    expect(made.path).toBe(path);
   });
 
-  it("should give a deployed endpoint new command channels when its path changes, and leave the old ones to the old path", async () => {
+  it("should keep the command channels of a deployed endpoint when its path changes", async () => {
     const value = createField("value", "float");
     const { ic, message } = await createFormat([value]);
     const first = await deployEndpoint(createEndpoint("ep1", ic, message, [value]));
@@ -571,16 +553,11 @@ describe("Write", () => {
       first.task.key,
       HTTP.Task.WRITE_SCHEMAS,
     );
-    const [moved] = firstChannels(deployed.config.endpoints);
-    expect(moved).not.toBe(0);
-    expect(moved).not.toBe(first.channel);
-    expect(await retrieveWrites(first.httpServer.key)).toEqual([
-      storedWrite(first.channel, "/setpoint", value.key),
-      storedWrite(moved, "/speed", value.key),
-    ]);
+    expect(first.channel).not.toBe(0);
+    expect(firstChannels(deployed.config.endpoints)).toEqual([first.channel]);
   });
 
-  it("should give a deployed endpoint new command channels when the value of its path parameter changes", async () => {
+  it("should keep the command channels of a deployed endpoint when the value of its path parameter changes", async () => {
     const value = createField("value", "float");
     const id = icd.httpParameterZ.parse({ name: "id", location: "path", default: "1" });
     const { ic, message } = await createFormat([value], {
@@ -601,35 +578,8 @@ describe("Write", () => {
       first.task.key,
       HTTP.Task.WRITE_SCHEMAS,
     );
-    const [moved] = firstChannels(deployed.config.endpoints);
-    expect(moved).not.toBe(0);
-    expect(moved).not.toBe(first.channel);
-    expect(await retrieveWrites(first.httpServer.key)).toEqual([
-      storedWrite(first.channel, "/valves/1", value.key),
-      storedWrite(moved, "/valves/3", value.key),
-    ]);
-  });
-
-  it("should give an endpoint a new command channel when its method changes", async () => {
-    const value = createField("value", "float");
-    const putFormat = await createFormat([value]);
-    const postFormat = await createFormat([value], {
-      method: "POST",
-      path: "/setpoint",
-    });
-    const put = await deployEndpoint(
-      createEndpoint("ep1", putFormat.ic, putFormat.message, [value]),
-    );
-    const post = await deployEndpoint(
-      createEndpoint("ep1", postFormat.ic, postFormat.message, [value]),
-      put.httpServer,
-    );
-    expect(post.channel).not.toBe(0);
-    expect(post.channel).not.toBe(put.channel);
-    expect(await retrieveWrites(put.httpServer.key)).toEqual([
-      storedWrite(put.channel, "/setpoint", value.key),
-      storedWrite(post.channel, "/setpoint", value.key, "POST"),
-    ]);
+    expect(first.channel).not.toBe(0);
+    expect(firstChannels(deployed.config.endpoints)).toEqual([first.channel]);
   });
 
   it("should send a fixed value for a field of an endpoint set to Value", async () => {
@@ -646,7 +596,7 @@ describe("Write", () => {
     fireEvent.blur(input);
     await waitFor(async () =>
       expect((await retrieveEndpoints(draft.key))[0].message?.bindings).toEqual([
-        { type: "channel", field: value.key, channel: 0 },
+        { type: "channel", field: value.key, channel: 0, name: "" },
         { type: "value", field: mode.key, value: { type: "string", value: "auto" } },
       ]),
     );
@@ -690,7 +640,8 @@ describe("Write", () => {
     });
     ep.message = {
       message: message.key,
-      bindings: [{ type: "channel", field: value.key, channel: cmd.key }],
+      bindings: [{ type: "channel", field: value.key, channel: cmd.key, name: "" }],
+      disabledBindings: [],
     };
     const { draft } = await renderWrite([ep]);
     fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
@@ -828,7 +779,7 @@ describe("Write", () => {
     });
   });
 
-  it("should create a command channel for each field of an enabled endpoint, and store it on the server", async () => {
+  it("should create a command channel for each field of an enabled endpoint", async () => {
     const value = createField("value", "float");
     const open = createField("open", "boolean");
     const { ic, message } = await createFormat([value, open]);
@@ -853,12 +804,8 @@ describe("Write", () => {
     ]);
     expect(channels.map((ch) => ch.dataType.toString())).toEqual(["float64", "uint8"]);
     expect(off.message?.bindings).toEqual([
-      { type: "channel", field: value.key, channel: 0 },
-      { type: "channel", field: open.key, channel: 0 },
-    ]);
-    expect(await retrieveWrites(httpServer.key)).toEqual([
-      storedWrite(keys[0], "/setpoint", value.key),
-      storedWrite(keys[1], "/setpoint", open.key),
+      { type: "channel", field: value.key, channel: 0, name: "" },
+      { type: "channel", field: open.key, channel: 0, name: "" },
     ]);
   });
 });

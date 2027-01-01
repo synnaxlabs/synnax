@@ -7,18 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/channel"
 import "schemas/synnax/group"
-import "schemas/synnax/icd"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/secret"
 import "schemas/synnax/status"
 import "schemas/synnax/tls"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/net"
 import "schemas/x/patch"
-import "schemas/x/payload"
 import "schemas/x/telem"
 
 @go output "core/pkg/service/mqtt/broker"
@@ -87,173 +86,6 @@ Sparkplug struct {
     @go marshal
 }
 
-Read union on type {
-    plain {
-        topic   string          {
-            @doc value         "is the topic to subscribe to. It holds no wildcards."
-            @go validate       pattern "^[^+#\u0000]+$" "Topic must not be empty or hold +, #, or NUL"
-            @validate required
-        }
-        message icd.MessageKey  {
-            @doc value         "is the ICD message that the payloads of the topic hold."
-            @validate required
-        }
-        pointer payload.Pointer = "" {
-            @doc value "is the JSON Pointer to the value in the message."
-        }
-        channel channel.Key     {
-            @doc value         "is the channel that holds the samples of the value."
-            @ref direction     write
-            @ref kind          use
-            @ref on_delete     detach
-            @validate required
-        }
-
-        @doc value "binds a value in the JSON payloads of a topic to a channel."
-    }
-    sparkplug {
-        group     string      {
-            @doc value         "is the Sparkplug group ID of the edge node."
-            @go validate       pattern "^[^/+#\u0000]+$" "Group must not be empty or hold /, +, #, or NUL"
-            @validate required
-        }
-        edge_node string      {
-            @doc value         "is the Sparkplug edge node ID."
-            @go validate       pattern "^[^/+#\u0000]+$" "Edge node must not be empty or hold /, +, #, or NUL"
-            @validate required
-        }
-        device    string = "" {
-            @doc value   "is the Sparkplug device ID. Empty for a tag of the edge node."
-            @go validate pattern "^$|^[^/+#\u0000]+$" "Device must not hold /, +, #, or NUL"
-        }
-        tag       string      {
-            @doc value         "is the name of the tag."
-            @go validate       pattern "^[^\u0000]+$" "Tag must not be empty or hold NUL"
-            @validate required
-        }
-        channel   channel.Key {
-            @doc value         "is the channel that holds the samples of the tag."
-            @ref direction     write
-            @ref kind          use
-            @ref on_delete     detach
-            @validate required
-        }
-
-        @doc value "binds a Sparkplug B tag to a channel."
-    }
-
-    @doc value  "binds a value that a broker delivers to a channel."
-    @go marshal
-}
-
-Write union on type {
-    plain {
-        topic   string       {
-            @doc value         """
-                is the topic to publish to. It holds no wildcards and no leading $.
-            """
-            @go validate       pattern "^[^$+#\u0000][^+#\u0000]*$" "Topic must not be empty, start with $, or hold +, #, or NUL"
-            @validate required
-        }
-        field   icd.FieldKey {
-            @doc value         """
-                is the ICD field that a command sets in the published message.
-            """
-            @validate required
-        }
-        channel channel.Key  {
-            @doc value         "is the channel whose commands publish the message."
-            @ref direction     read
-            @ref kind          use
-            @ref on_delete     detach
-            @validate required
-        }
-
-        @doc value "binds a field of a message published to a topic to a channel."
-    }
-    message {
-        topic   string      {
-            @doc value         """
-                is the topic to publish to. It holds no wildcards and no leading $.
-            """
-            @go validate       pattern "^[^$+#\u0000][^+#\u0000]*$" "Topic must not be empty, start with $, or hold +, #, or NUL"
-            @validate required
-        }
-        channel channel.Key {
-            @doc value         "is the channel whose commands set the whole message."
-            @ref direction     read
-            @ref kind          use
-            @ref on_delete     detach
-            @validate required
-        }
-
-        @doc value "binds the whole message published to a topic to a channel."
-    }
-    sparkplug {
-        group     string      {
-            @doc value         "is the Sparkplug group ID of the edge node."
-            @go validate       pattern "^[^/+#\u0000]+$" "Group must not be empty or hold /, +, #, or NUL"
-            @validate required
-        }
-        edge_node string      {
-            @doc value         "is the Sparkplug edge node ID."
-            @go validate       pattern "^[^/+#\u0000]+$" "Edge node must not be empty or hold /, +, #, or NUL"
-            @validate required
-        }
-        device    string = "" {
-            @doc value   "is the Sparkplug device ID. Empty for a tag of the edge node."
-            @go validate pattern "^$|^[^/+#\u0000]+$" "Device must not hold /, +, #, or NUL"
-        }
-        tag       string      {
-            @doc value         "is the name of the tag."
-            @go validate       pattern "^[^\u0000]+$" "Tag must not be empty or hold NUL"
-            @validate required
-        }
-        channel   channel.Key {
-            @doc value         "is the channel whose commands write the tag."
-            @ref direction     read
-            @ref kind          use
-            @ref on_delete     detach
-            @validate required
-        }
-
-        @doc value "binds a Sparkplug B tag to the channel whose commands write it."
-    }
-
-    @doc value  "binds a channel to the value that its commands publish to a broker."
-    @go marshal
-}
-
-EdgeCommand struct {
-    group     string      {
-        @doc value         "is the Sparkplug group ID of the edge node."
-        @go validate       pattern "^[^/+#\u0000]+$" "Group must not be empty or hold /, +, #, or NUL"
-        @validate required
-    }
-    edge_node string      {
-        @doc value         "is the Sparkplug edge node ID that the Core publishes as."
-        @go validate       pattern "^[^/+#\u0000]+$" "Edge node must not be empty or hold /, +, #, or NUL"
-        @validate required
-    }
-    tag       string      {
-        @doc value         "is the name of the tag."
-        @go validate       pattern "^[^\u0000]+$" "Tag must not be empty or hold NUL"
-        @validate required
-    }
-    channel   channel.Key {
-        @doc value         "is the command channel of the tag."
-        @ref direction     write
-        @ref kind          use
-        @ref on_delete     detach
-        @validate required
-    }
-
-    @doc value  """
-        binds a tag that the Core publishes as an edge node to its command channel.
-    """
-    @go marshal
-}
-
 StatusDetails struct {
     rack      rack.Key {
         @doc value "is the key of the rack the broker belongs to."
@@ -273,42 +105,51 @@ Status = status.Status<StatusDetails> {
 }
 
 Broker struct {
-    key           Key = create {
+    key        Key = create {
         @doc value "uniquely identifies the broker."
         @key
     }
-    rack          rack.Key       {
+    handle     handle.Handle = "" {
+        @doc value     """
+            names the broker in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
+    rack       rack.Key       {
         @doc value     "is the key of the rack that connects to the broker."
         @patch
         @ref kind      place
         @ref on_delete restrict
     }
-    name          string         {
-        @doc value         "is a human-readable name for the broker."
+    name       resource.Name  {
+        @doc value     "is a human-readable name for the broker."
         @filter
-        @index sibling     project
+        @index sibling project
         @index sorted
-        @index space       "device"
+        @index space   "device"
         @patch
         @search
-        @validate required
     }
-    address       net.Address    {
+    address    net.Address    {
         @doc value """
             is the address of the broker. An address with no port takes 1883, or 8883
             when the transport is TLS.
         """
         @patch
     }
-    transport     tls.Transport = plaintext {
+    transport  tls.Transport = plaintext {
         @doc value "is the transport that the Core connects to the broker over."
         @patch
     }
-    auth          Auth = none {
+    auth       Auth = none {
         @doc value "holds the credentials that the Core connects to the broker with."
         @patch
     }
-    client_id     string?        {
+    client_id  string?        {
         @doc value           """
             is the MQTT client ID. Absent derives one from the key of the broker. A
             broker only has to accept IDs of 1 to 23 bytes.
@@ -316,35 +157,23 @@ Broker struct {
         @patch
         @validate min_length 1
     }
-    keep_alive    telem.TimeSpan = 30s {
+    keep_alive telem.TimeSpan = 30s {
         @doc value    "is the keep alive interval, in whole seconds."
         @patch
         @ts type      telem.NumericTimeSpan
         @validate max 65535s
         @validate min 1s
     }
-    sparkplug     Sparkplug = {} {
+    sparkplug  Sparkplug = {} {
         @doc value "configures how the Core takes part in a Sparkplug B system."
         @patch
     }
-    reads         Read[] = [] {
-        @doc value "bind the values that read tasks receive to channels."
-        @patch
-    }
-    writes        Write[] = [] {
-        @doc value "bind the channels whose commands write tasks publish."
-        @patch
-    }
-    edge_commands EdgeCommand[] = [] {
-        @doc value "bind the tags that the Core publishes as an edge node to channels."
-        @patch
-    }
-    status        Status?        {
+    status     Status?        {
         @doc value  "is the current connection status of the broker."
         @go marshal omit
         @include
     }
-    group         group.Key?     {
+    group      group.Key?     {
         @doc value     "is the group the broker sits in, if any."
         @group pinned
         @group scope   device
@@ -352,7 +181,7 @@ Broker struct {
         @ref kind      place
         @ref on_delete detach
     }
-    project       project.Key?   {
+    project    project.Key?   {
         @doc value     """
             is the project that holds the broker. Absent when the broker is global.
         """
@@ -390,6 +219,7 @@ Broker struct {
 
 Where filter Broker {
     key
+    handle
     name
     rack
     groups   group.Key[]   {

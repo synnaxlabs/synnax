@@ -16,6 +16,8 @@ import {
 import { Preview, Symbol } from "@/schematic/node/general/offPageReference/Symbol";
 import type { Spec } from "@/schematic/node/spec";
 
+export { useLabelFallback } from "@/schematic/node/general/offPageReference/Form";
+
 export const spec: Spec<"off_page_reference", schematic.OffPageReferenceNodeConfig> = {
   key: "off_page_reference",
   name: "Off page",

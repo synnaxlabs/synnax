@@ -10,8 +10,9 @@
 #pragma once
 
 #include <atomic>
-#include <cstring>
+#include <cerrno>
 #include <string>
+#include <system_error>
 
 #include "absl/log/log.h"
 #include <sys/event.h>
@@ -49,6 +50,9 @@ public:
         Arm arm = Arm{}
     ):
         config(config), rt_handle(std::move(rt_handle)), arm(arm) {}
+
+    Darwin(const Darwin &) = delete;
+    Darwin &operator=(const Darwin &) = delete;
 
     ~Darwin() override { this->close_fds(); }
 
@@ -91,7 +95,7 @@ public:
             return this->fail_start(
                 x::errors::Error(
                     x::errors::INTERNAL,
-                    "Failed to create kqueue: " + std::string(strerror(errno))
+                    "Failed to create kqueue: " + std::generic_category().message(errno)
                 )
             );
 
@@ -102,7 +106,8 @@ public:
             return this->fail_start(
                 x::errors::Error(
                     x::errors::INTERNAL,
-                    "Failed to register user event: " + std::string(strerror(errno))
+                    "Failed to register user event: " +
+                        std::generic_category().message(errno)
                 )
             );
         return x::errors::NIL;
@@ -124,7 +129,7 @@ public:
 
         if (kevent(this->kqueue_fd, &kev, 1, nullptr, 0, nullptr) == -1) {
             LOG(ERROR) << "[arc.loop] Failed to watch notifier fd " << fd << ": "
-                       << strerror(errno);
+                       << std::generic_category().message(errno);
             return false;
         }
 
@@ -159,7 +164,8 @@ private:
             const int n = kevent(this->kqueue_fd, nullptr, 0, events, 8, &timeout);
             if (n > 0) return this->classify_events(events, n);
             if (n == -1 && errno != EINTR && errno != EBADF) {
-                LOG(ERROR) << "[arc.loop] kevent error: " << strerror(errno);
+                LOG(ERROR) << "[arc.loop] kevent error: "
+                           << std::generic_category().message(errno);
                 return WakeReason::Shutdown;
             }
             if (max_timeout.nanoseconds() > 0 && sw.elapsed() >= max_timeout)
@@ -249,7 +255,10 @@ private:
             nullptr
         );
         if (this->arm.set(this->kqueue_fd, kev) == -1) {
-            report_arm_failure(this->arm_failed, strerror(errno));
+            report_arm_failure(
+                this->arm_failed,
+                std::generic_category().message(errno)
+            );
             this->deadline_armed = false;
             return false;
         }
@@ -298,7 +307,8 @@ private:
     WakeReason wake_reason(struct kevent *events, const int n) {
         if (n > 0) return this->classify_events(events, n);
         if (errno != EINTR)
-            LOG(ERROR) << "[arc.loop] kevent error: " << strerror(errno);
+            LOG(ERROR) << "[arc.loop] kevent error: "
+                       << std::generic_category().message(errno);
         return WakeReason::Shutdown;
     }
 

@@ -38,6 +38,9 @@ const TreeItem = Device.createStatusTreeItem({
     }),
   ],
   linkable: true,
+  children: Device.listChannels,
+  canDrop: Device.canDropChannels,
+  useDrop: Device.useDropChannels,
   location: { value: Controller.formatLocation, format: Controller.NETWORK.location },
 });
 

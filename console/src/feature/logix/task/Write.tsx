@@ -10,7 +10,6 @@
 import { deep } from "@synnaxlabs/x";
 
 import { Controller } from "@/feature/logix/controller";
-import { configure } from "@/feature/logix/task/configure";
 import { createWriteChannel } from "@/feature/logix/task/create";
 import { createForm } from "@/feature/logix/task/Form";
 import { WRITES } from "@/feature/logix/task/side";
@@ -35,6 +34,5 @@ export const Write = Task.wrapForm({
   schemas: WRITE_SCHEMAS,
   deployConfigZ: deployWriteConfigZ,
   type: "logix_write",
-  onConfigure: async (client, config) => await configure(client, config, WRITES),
   useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });

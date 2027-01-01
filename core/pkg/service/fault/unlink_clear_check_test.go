@@ -145,7 +145,7 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 		_, stop = openReported(ctx, store, faulty, &id)
 		for _, key := range raised {
 			Eventually(described).WithArguments(key).
-				Should(ContainSubstring("the orphan pass failed"), "status %s", key)
+				Should(ContainSubstring("The orphan pass failed"), "status %s", key)
 		}
 		stop()
 		Expect(segs(mem)).To(Equal(2))

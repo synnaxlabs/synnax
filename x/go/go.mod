@@ -11,8 +11,8 @@ require (
 	github.com/cockroachdb/pebble v1.1.5
 	github.com/cockroachdb/pebble/v2 v2.1.7
 	github.com/golangci/plugin-module-register v0.1.2
-	github.com/onsi/ginkgo/v2 v2.38.0
-	github.com/onsi/gomega v1.46.0
+	github.com/onsi/ginkgo/v2 v2.39.1
+	github.com/onsi/gomega v1.47.1
 	github.com/samber/lo v1.53.0
 	github.com/synnaxlabs/alamos v0.0.0
 	github.com/vmihailenco/msgpack/v5 v5.4.1

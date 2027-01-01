@@ -17,11 +17,6 @@ describe("actionZ", () => {
     expect(logix.controller.actionZ.parse(action)).toEqual(action);
   });
 
-  it("should parse a set of the whole read list", () => {
-    const action = logix.controller.set({ path: ["reads"], value: [] });
-    expect(logix.controller.actionZ.parse(action)).toEqual(action);
-  });
-
   it("should reject an action of an unknown type", () => {
     expect(logix.controller.actionZ.safeParse({ type: "rename" }).success).toBe(false);
   });
@@ -34,9 +29,9 @@ describe("dispatchReqZ", () => {
       dispatchKey: "d1",
       actions: [
         logix.controller.set({ path: ["name"], value: "PLC" }),
-        logix.controller.set({ path: ["writes"], value: [] }),
+        logix.controller.remove({ path: [], key: "group" }),
       ],
     });
-    expect(req.actions.map(({ type }) => type)).toEqual(["set", "set"]);
+    expect(req.actions.map(({ type }) => type)).toEqual(["set", "remove"]);
   });
 });

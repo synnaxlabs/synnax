@@ -19,14 +19,15 @@
 #include <vector>
 
 #include "client/cpp/certificate/types.gen.h"
-#include "client/cpp/channel/types.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/secret/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/time_span.h"
@@ -45,7 +46,6 @@ class AuthAnonymousPayload;
 class AuthCertificatePayload;
 class AuthUsernamePayload;
 class Connection;
-class Read;
 class SecuredChannel;
 class Security;
 class SecurityNonePayload;
@@ -57,17 +57,11 @@ class Trust;
 class TrustFirstUsePayload;
 class TrustPinnedPayload;
 class TrustValidationDisabledPayload;
-class Unresolved;
-class UnresolvedReadPayload;
-class UnresolvedWritePayload;
 class Where;
-class Write;
 }
 
 namespace synnax::opcua::server {
 
-struct Read;
-struct Write;
 struct StatusDetails;
 struct Where;
 struct Cursor;
@@ -88,49 +82,6 @@ constexpr const char *SECURITY_POLICY_AES_256_SHA_256_RSA_PSS = "Aes256_Sha256_R
 constexpr const char *ORDER_FIELD_NAME = "name";
 
 using Key = x::uuid::UUID;
-
-/// @brief Read binds a node, or a member of its structure value, to a channel.
-struct Read {
-    /// @brief key is the channel key as a string, which keys the binding in the list.
-    std::string key;
-    /// @brief node is the ID of the node, as nsu=<namespace
-    /// URI>;<i|s|g|b>=<identifier>, or the identifier alone in namespace 0.
-    std::string node;
-    /// @brief field is the path to a member of the node's structure value. Names join
-    /// with '.', and '&' escapes the next character. Empty binds the whole value.
-    std::string field = "";
-    /// @brief channel is the channel that holds the samples of the node.
-    ::synnax::channel::Key channel = 0;
-
-    static Read parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::opcua_server::pb::Read;
-    [[nodiscard]] std::pair<::service::opcua_server::pb::Read, x::errors::Error>
-    to_proto() const;
-    static std::pair<Read, x::errors::Error>
-    from_proto(const ::service::opcua_server::pb::Read &pb);
-};
-
-/// @brief Write binds a node to the channel that commands it.
-struct Write {
-    /// @brief key is the channel key as a string, which keys the binding in the list.
-    std::string key;
-    /// @brief node is the ID of the node, as nsu=<namespace
-    /// URI>;<i|s|g|b>=<identifier>, or the identifier alone in namespace 0.
-    std::string node;
-    /// @brief channel is the channel that commands the node.
-    ::synnax::channel::Key channel = 0;
-
-    static Write parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::opcua_server::pb::Write;
-    [[nodiscard]] std::pair<::service::opcua_server::pb::Write, x::errors::Error>
-    to_proto() const;
-    static std::pair<Write, x::errors::Error>
-    from_proto(const ::service::opcua_server::pb::Write &pb);
-};
 
 /// @brief AnonymousAuth logs in with no credentials.
 struct AnonymousAuth {
@@ -215,6 +166,9 @@ struct PinnedTrust {
     std::string type = "pinned";
     /// @brief certificate is the only server certificate that the Driver trusts.
     ::synnax::certificate::Key certificate;
+    /// @brief unconfirmed is true when the Driver pinned the certificate itself and no
+    /// person has confirmed it yet.
+    bool unconfirmed = false;
 
     static PinnedTrust parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -283,6 +237,8 @@ struct Where {
     x::mem::indirect<Where> not_;
     /// @brief key selects by key.
     ::x::filter::Field<::x::filter::Set<Key>> key;
+    /// @brief handle selects by handle.
+    ::x::filter::Field<::x::filter::String> handle;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
     /// @brief rack selects by rack.
@@ -330,7 +286,7 @@ struct Cursor {
     Key key;
     /// @brief name is the name of the server at the position, when the order sorts by
     /// it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -341,48 +297,6 @@ struct Cursor {
     static std::pair<Cursor, x::errors::Error>
     from_proto(const ::api::opcua_server::pb::Cursor &pb);
 };
-
-/// @brief ReadUnresolved is a read binding.
-struct ReadUnresolved : public Read {
-    std::string kind = "read";
-
-    static ReadUnresolved parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::opcua_server::pb::UnresolvedReadPayload;
-    [[nodiscard]] std::
-        pair<::service::opcua_server::pb::UnresolvedReadPayload, x::errors::Error>
-        to_proto() const;
-    static std::pair<ReadUnresolved, x::errors::Error>
-    from_proto(const ::service::opcua_server::pb::UnresolvedReadPayload &pb);
-};
-
-/// @brief WriteUnresolved is a write binding.
-struct WriteUnresolved : public Write {
-    std::string kind = "write";
-
-    static WriteUnresolved parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::opcua_server::pb::UnresolvedWritePayload;
-    [[nodiscard]] std::
-        pair<::service::opcua_server::pb::UnresolvedWritePayload, x::errors::Error>
-        to_proto() const;
-    static std::pair<WriteUnresolved, x::errors::Error>
-    from_proto(const ::service::opcua_server::pb::UnresolvedWritePayload &pb);
-};
-
-/// @brief Unresolved is a binding whose node ID names its namespace by index, as
-/// ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
-/// it connects to the server.
-using Unresolved = std::variant<ReadUnresolved, WriteUnresolved>;
-
-Unresolved parse_unresolved(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const Unresolved &value);
-[[nodiscard]] std::pair<::service::opcua_server::pb::Unresolved, x::errors::Error>
-to_proto(const Unresolved &value);
-std::pair<Unresolved, x::errors::Error>
-unresolved_from_proto(const ::service::opcua_server::pb::Unresolved &pb);
 
 /// @brief SecuredChannel holds the settings of a signed or encrypted connection.
 struct SecuredChannel {
@@ -548,8 +462,8 @@ struct Connection {
     /// @brief session_timeout is the timeout of the session.
     ::x::telem::TimeSpan session_timeout = ::x::telem::TimeSpan(1200000000000);
     /// @brief read_node_timeout is the longest time that reading the details of one
-    /// node may take. Absent for the Driver default of 20 seconds.
-    std::optional<::x::telem::TimeSpan> read_node_timeout;
+    /// node may take.
+    ::x::telem::TimeSpan read_node_timeout = ::x::telem::TimeSpan(20000000000);
 
     static Connection parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -565,18 +479,15 @@ struct Connection {
 struct Server {
     /// @brief key uniquely identifies the server.
     Key key;
+    /// @brief handle names the server in files, links, and scripts. It is unique among
+    /// the devices of its project.
+    ::x::handle::Handle handle = "";
     /// @brief rack is the key of the rack whose Driver connects to the server.
     ::synnax::rack::Key rack = 0;
     /// @brief name is a human-readable name for the server.
-    std::string name;
+    ::synnax::resource::Name name;
     /// @brief connection holds the settings that the Driver connects with.
     Connection connection;
-    /// @brief reads bind the nodes that read tasks sample to channels.
-    std::vector<Read> reads = {};
-    /// @brief writes bind the nodes that write tasks command to channels.
-    std::vector<Write> writes = {};
-    /// @brief unresolved hold the bindings that wait for the scan task to resolve them.
-    std::vector<Unresolved> unresolved = {};
     /// @brief status is the current connection status of the server.
     std::optional<Status> status;
 

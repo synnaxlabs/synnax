@@ -38,6 +38,7 @@ func (rb *ReadBinding) HashContent(h *content.Hash) {
 		h.Bool(true)
 		rb.Raw.HashContent(h)
 	}
+	h.String(rb.Name)
 }
 
 // HashContent writes the content of the value to h, without its keys.
@@ -53,6 +54,10 @@ func (rm *ReadMessage) HashContent(h *content.Hash) {
 	for i0 := range rm.Bindings {
 		rm.Bindings[i0].HashContent(h)
 	}
+	h.Len(len(rm.DisabledBindings))
+	for i0 := range rm.DisabledBindings {
+		rm.DisabledBindings[i0].HashContent(h)
+	}
 }
 
 // Patch applies the path action at c, which is not done, to the value.
@@ -62,6 +67,8 @@ func (wm *WriteMessage) Patch(c patch.Cursor) error {
 		return patch.Value(&wm.Message, c.Next())
 	case "bindings":
 		return patch.Value(&wm.Bindings, c.Next())
+	case "disabled_bindings":
+		return patch.Value(&wm.DisabledBindings, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -73,6 +80,10 @@ func (wm *WriteMessage) HashContent(h *content.Hash) {
 	h.Len(len(wm.Bindings))
 	for i0 := range wm.Bindings {
 		wm.Bindings[i0].HashContent(h)
+	}
+	h.Len(len(wm.DisabledBindings))
+	for i0 := range wm.DisabledBindings {
+		wm.DisabledBindings[i0].HashContent(h)
 	}
 }
 
@@ -100,6 +111,7 @@ func (cwb *ChannelWriteBinding) HashContent(h *content.Hash) {
 		h.Bool(true)
 		h.String(string(*cwb.DataType))
 	}
+	h.String(cwb.Name)
 }
 
 // HashContent writes the content of the value to h, without its keys.

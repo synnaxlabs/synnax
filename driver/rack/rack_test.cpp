@@ -113,6 +113,17 @@ x::args::Parser fresh_args(std::vector<std::string> extra) {
     return x::args::Parser(argv);
 }
 
+/// @brief stores rack and the cluster of client in the rack state file, as a Driver
+/// that ran before leaves them.
+void remember_rack(const synnax::Synnax &client, const synnax::rack::Rack &rack) {
+    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
+    const auto cluster_key = client.connectivity->check().cluster_key;
+    ASSERT_NIL(kv->set(
+        "remote_info",
+        x::json::json{{"rack_key", rack.key}, {"cluster_key", cluster_key}}.dump()
+    ));
+}
+
 /// @brief returns arguments that run the Driver of rack through pipe.
 x::args::Parser piped_args(
     const synnax::Synnax &client,
@@ -130,12 +141,7 @@ x::args::Parser piped_args(
         "--password",
         conn.password,
     });
-    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
-    const auto cluster_key = client.connectivity->check().cluster_key;
-    EXPECT_NIL(kv->set(
-        "remote_info",
-        x::json::json{{"rack_key", rack.key}, {"cluster_key", cluster_key}}.dump()
-    ));
+    remember_rack(client, rack);
     return args;
 }
 
@@ -150,7 +156,7 @@ const x::breaker::Config FAST_RETRY{
 
 /// @brief it should stop without an error while it waits to reach the Core again.
 TEST_F(RackTest, StopDuringReconnectReportsNoError) {
-    auto args = fresh_args({"--port", "1"});
+    auto args = fresh_args({"--port", "1", "--password", "test-password"});
     std::atomic shut_down = false;
     Rack r;
     r.start(args, [&] { shut_down = true; });
@@ -208,6 +214,8 @@ x::args::Parser unreachable_args(const CorePipe &pipe, const std::string &retry)
         "127.0.0.1",
         "--port",
         std::to_string(pipe.port),
+        "--password",
+        "test-password",
         "--config",
         config_path,
     });
@@ -374,6 +382,28 @@ TEST_F(RackTest, WritesTheLastStatusesOnAStop) {
     EXPECT_EQ(count_running(), 0);
 }
 
+/// @brief it should report that the Driver stopped when it stops while the Core
+/// answers, so the rack does not look like it still runs.
+TEST_F(RackTest, ReportsThatItStopped) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("reported stop rack"));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    Rack r(FAST_RETRY);
+    r.start(args, [] {});
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
+    EXPECT_LT(time_stop(r), STOP_LIMIT);
+    const synnax::rack::RetrieveOptions opts{.include_status = true};
+    const auto stopped = ASSERT_NIL_P(client.racks.retrieve(rack.key, opts));
+    ASSERT_TRUE(stopped.status.has_value());
+    const auto &status = stopped.status.value();
+    EXPECT_FALSE(status.details.running);
+    EXPECT_EQ(status.message, "Driver stopped");
+    EXPECT_EQ(status.name, rack.name);
+    // The Console shows a notification for a warning or an error.
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_INFO);
+}
+
 /// @brief it should keep running when the Core resets its streams.
 TEST_F(RackTest, KeepsRunningThroughAStreamReset) {
     const auto client = new_test_client();
@@ -399,6 +429,82 @@ synnax::task::Task http_scanner(const synnax::rack::Rack &rack) {
     ));
     EXPECT_LE(tasks.size(), 1);
     return tasks.empty() ? synnax::task::Task{} : tasks[0];
+}
+
+/// @brief it should replace the running status that the last process left with a
+/// starting status once, and not report a start again when it reconnects.
+TEST_F(RackTest, ReportsItsStartOnlyOnce) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("starting rack"));
+    const auto owner = synnax::rack::resource_id(rack.key);
+    synnax::rack::Status left{
+        .name = rack.name,
+        .variant = synnax::status::VARIANT_SUCCESS,
+        .message = "Driver is running",
+        .time = x::telem::Timestamp::now(),
+        .details = synnax::rack::StatusDetails{.running = true},
+        .owner = owner,
+    };
+    ASSERT_NIL(client.statuses.set(left));
+    const auto ch = ASSERT_NIL_P(
+        client.channels.retrieve(synnax::status::STATUS_SET_CHANNEL_NAME)
+    );
+    auto streamer = ASSERT_NIL_P(client.telem.open_streamer({.channels = {ch.key}}));
+    std::mutex mu;
+    std::vector<synnax::rack::Status> seen;
+    std::thread reader([&] {
+        while (true) {
+            auto [frame, err] = streamer.read();
+            if (err) return;
+            for (const auto &series: *frame.series)
+                for (const auto &str: series.strings()) {
+                    x::json::Parser parser(str);
+                    auto stat = synnax::rack::Status::parse(parser);
+                    if (!parser.ok() || stat.owner != owner) continue;
+                    std::lock_guard lock{mu};
+                    seen.push_back(std::move(stat));
+                }
+        }
+    });
+    const x::defer::defer stop_reader([&] {
+        streamer.close_send();
+        reader.join();
+    });
+    const auto beats = [&] {
+        std::lock_guard lock{mu};
+        return std::ranges::count_if(seen, [](const auto &s) {
+            return s.details.running;
+        });
+    };
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    Rack r(FAST_RETRY);
+    r.start(args, [] {});
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(beats(), 1, TIMEOUT, INTERVAL);
+    const auto scanner_running = [&] {
+        const auto t = http_scanner(rack);
+        return t.status.has_value() && t.status->details.running;
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(scanner_running(), TIMEOUT, INTERVAL);
+    pipe.pause();
+    const auto before = beats();
+    pipe.resume();
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(beats(), before + 2, TIMEOUT, INTERVAL);
+    EXPECT_TRUE(scanner_running());
+    ASSERT_NIL(r.stop());
+    const std::lock_guard lock{mu};
+    ASSERT_FALSE(seen.empty());
+    EXPECT_EQ(seen[0].variant, synnax::status::VARIANT_LOADING);
+    EXPECT_EQ(seen[0].message, STARTING_MSG);
+    EXPECT_FALSE(seen[0].details.running);
+    EXPECT_EQ(
+        std::ranges::count(
+            seen,
+            synnax::status::VARIANT_LOADING,
+            &synnax::rack::Status::variant
+        ),
+        1
+    );
 }
 
 /// @brief returns the message of the status of rack, or an empty string when it has
@@ -443,10 +549,14 @@ TEST_F(RackTest, KeepsTasksRunningWhenTheCoreIsOnANewMinor) {
     std::atomic compatible = true;
     std::atomic shut_down = false;
     std::atomic<size_t> checks = 0;
-    Rack r(FAST_RETRY, [&](const std::string &) {
-        ++checks;
-        return compatible.load();
-    });
+    Rack r(
+        FAST_RETRY,
+        [&](const std::string &) {
+            ++checks;
+            return compatible.load();
+        },
+        x::telem::MILLISECOND
+    );
     r.start(args, [&] { shut_down = true; });
     const auto scanner_running = [&] {
         const auto t = http_scanner(rack);
@@ -480,6 +590,73 @@ TEST_F(RackTest, KeepsTasksRunningWhenTheCoreIsOnANewMinor) {
     ASSERT_TRUE(scanner_running());
     ASSERT_FALSE(shut_down);
     ASSERT_NIL(r.stop());
+}
+
+/// @brief it should wait at most 1 s between its tries to reach the Core, however long
+/// the outage lasts, and 5 s between its checks of a Core on another minor.
+TEST(RackRetryTest, WaitsAtMostASecondForTheCore) {
+    for (const size_t failures: {1, 2, 10, 40, 100'000})
+        EXPECT_LE(DEFAULT_RETRY.interval(failures), x::telem::SECOND) << failures;
+    EXPECT_EQ(UPDATE_CHECK_INTERVAL, 5 * x::telem::SECOND);
+}
+
+/// @brief it should check a Core on another minor at the update check interval, not at
+/// the shorter interval of its tries to reach the Core.
+TEST_F(RackTest, ChecksForAnUpdateAtItsOwnInterval) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("update interval rack"));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    std::atomic compatible = true;
+    std::atomic<size_t> refusals = 0;
+    Rack r(
+        FAST_RETRY,
+        [&](const std::string &) {
+            if (!compatible) ++refusals;
+            return compatible.load();
+        },
+        x::telem::HOUR
+    );
+    r.start(args, [] {});
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
+    pipe.pause();
+    compatible = false;
+    pipe.resume();
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        rack_message(client, rack),
+        NEEDS_UPDATE_MSG,
+        TIMEOUT,
+        INTERVAL
+    );
+    EXPECT_EQ(refusals.load(), 1);
+    ASSERT_NIL(r.stop());
+}
+
+/// @brief it should not report that the Driver stopped to a Core that came back changed
+/// at the same address, even though that Core answers.
+TEST_F(RackTest, HoldsTheStoppedStatusAfterALostCore) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("held stop rack"));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    std::atomic compatible = true;
+    Rack r(FAST_RETRY, [&](const std::string &) { return compatible.load(); });
+    r.start(args, [] {});
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
+    pipe.pause();
+    compatible = false;
+    pipe.resume();
+    // The rack reached the Core again and found that it changed.
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        rack_message(client, rack),
+        NEEDS_UPDATE_MSG,
+        TIMEOUT,
+        INTERVAL
+    );
+    EXPECT_LT(time_stop(r), STOP_LIMIT);
+    const auto message = rack_message(client, rack);
+    EXPECT_FALSE(message.empty());
+    EXPECT_NE(message, "Driver stopped");
 }
 
 /// @brief it should wait out an interrupted error only while it reconnects.
@@ -526,14 +703,7 @@ void expect_outbox_failure(const std::string &fix) {
     const auto client = new_test_client();
     const auto rack = ASSERT_NIL_P(client.racks.create("outbox rack"));
     auto args = core_args();
-    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
-    ASSERT_NIL(kv->set(
-        "remote_info",
-        x::json::json{
-            {"rack_key", rack.key},
-            {"cluster_key", client.connectivity->check().cluster_key}
-        }.dump()
-    ));
+    ASSERT_NO_FATAL_FAILURE(remember_rack(client, rack));
     std::atomic shut_down = false;
     Rack r;
     r.start(args, [&] { shut_down = true; });
@@ -586,14 +756,7 @@ TEST_F(RackTest, ReportsDeletedOutboxCallsOfAnotherCluster) {
     const auto client = new_test_client();
     const auto rack = ASSERT_NIL_P(client.racks.create("other cluster rack"));
     auto args = core_args();
-    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
-    ASSERT_NIL(kv->set(
-        "remote_info",
-        x::json::json{
-            {"rack_key", rack.key},
-            {"cluster_key", client.connectivity->check().cluster_key}
-        }.dump()
-    ));
+    ASSERT_NO_FATAL_FAILURE(remember_rack(client, rack));
     const auto dir = outbox_dir();
     std::filesystem::remove_all(dir);
     x::defer::defer cleanup([&] { std::filesystem::remove_all(dir); });
@@ -942,14 +1105,7 @@ TEST_F(RackTest, ShowsAPIKeyWarningOnRackStatus) {
         "--renew-lead",
         "0.95",
     });
-    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
-    ASSERT_NIL(kv->set(
-        "remote_info",
-        x::json::json{
-            {"rack_key", rack.key},
-            {"cluster_key", client.connectivity->check().cluster_key}
-        }.dump()
-    ));
+    ASSERT_NO_FATAL_FAILURE(remember_rack(client, rack));
     Rack r;
     r.start(args, [] {});
     const auto warned = [&] {

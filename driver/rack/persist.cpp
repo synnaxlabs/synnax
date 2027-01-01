@@ -30,12 +30,21 @@ constexpr auto PERSISTED_STATE_DIR_PERMISSIONS = fs::perms::owner_all;
 namespace {
 const std::string STATE_FILE = "persisted-state.json";
 
-/// @brief returns the saved connection with the secure field of Drivers before 0.63
-/// replaced by insecure, its inverse, so the Driver does not warn about a field that
-/// the user did not write.
+/// @brief the max_retries that each Driver before 0.63 saved. It had no effect there.
+constexpr int LEGACY_MAX_RETRIES = 5;
+
+/// @brief returns the connection that a Driver before 0.63 saved as this Driver saves
+/// it. It replaces secure with insecure, its inverse, so the Driver does not warn about
+/// a field that the user did not write. It drops LEGACY_MAX_RETRIES, which nobody
+/// chose.
 std::string upgrade_conn_params(const std::string &conn) {
     auto j = x::json::json::parse(conn, nullptr, false);
-    if (!j.is_object() || !j.contains("secure")) return conn;
+    if (!j.is_object()) return conn;
+    // Only a Driver from 0.63 on saves insecure, so a value beside it was chosen.
+    if (!j.contains("insecure") && j.contains("max_retries") &&
+        j["max_retries"] == LEGACY_MAX_RETRIES)
+        j.erase("max_retries");
+    if (!j.contains("secure")) return j.dump();
     if (!j.contains("insecure") && j["secure"].is_boolean())
         j["insecure"] = !j["secure"].get<bool>();
     j.erase("secure");

@@ -138,8 +138,9 @@ func newLifter(ctx context.Context, registry *imex.Service) *lifter {
 // lift returns the file env of a tree as an export writes it today, or as it is when it
 // is from before trees. text is the text of the file, and beside is the text of the
 // file beside it (imex.Format.Text), or nil. A field that the file leaves out gets its
-// default, but a link that it leaves out stays out. lift does not look for the records
-// that the links name.
+// default. A link that it leaves out gets the key of a built-in record (isDefault), or
+// stays out when it has no default. lift does not look for the records that the links
+// name.
 func (l *lifter) lift(
 	env imex.Envelope,
 	text string,

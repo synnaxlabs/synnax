@@ -385,6 +385,7 @@ var _ = Describe("Tree of channels", func() {
 						"data_type": "float32",
 						"virtual": true,
 						"description": "Channel drop",
+						"unit": "",
 						"calculation": {
 							"expression": "return Site.power.meter_01_kw - pressure.pt_avg",
 							"operations": [],
@@ -395,19 +396,22 @@ var _ = Describe("Tree of channels", func() {
 						"name": "pt_01",
 						"data_type": "float32",
 						"virtual": false,
-						"description": "Channel pt_01"
+						"description": "Channel pt_01",
+						"unit": ""
 					},
 					{
 						"name": "pt_02",
 						"data_type": "float32",
 						"virtual": false,
-						"description": "Channel pt_02"
+						"description": "Channel pt_02",
+						"unit": ""
 					},
 					{
 						"name": "pt_avg",
 						"data_type": "float32",
 						"virtual": true,
 						"description": "Channel pt_avg",
+						"unit": "",
 						"calculation": {
 							"expression": "return (pressure.pt_01 + pressure.pt_02) / 2",
 							"operations": [{"type": "avg", "reset": "daq.start"}]

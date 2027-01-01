@@ -123,15 +123,15 @@ export const useAvatarSource = avatarQueries.createResultSelector(
   ([a]) => a?.source ?? null,
 );
 
+const passwordZ = auth.password.plaintextZ.shape.password;
 const usernameZ = auth.password.setUsernamePayloadZ.shape.username;
 
 export const formSchema = user.userZ
-  .pick({ role: true })
+  .pick({ name: true, role: true })
   .extend({
     key: user.keyZ.optional(),
     username: z.string(),
     password: z.string(),
-    name: z.string().min(1, "Name is required"),
   })
   .superRefine(({ username, password }, ctx) => {
     if (username !== "" && password === "")
@@ -140,6 +140,12 @@ export const formSchema = user.userZ
         path: ["password"],
         message: "Password is required",
       });
+    if (password !== "")
+      passwordZ
+        .safeParse(password)
+        .error?.issues.forEach(({ message }) =>
+          ctx.addIssue({ code: "custom", path: ["password"], message }),
+        );
     if (username !== "")
       usernameZ
         .safeParse(username)

@@ -108,7 +108,7 @@ var _ = Describe("Payloads", func() {
 		w := skips.Warning(time.Now())
 		Expect(w).ToNot(BeNil())
 		Expect(w.Description).To(Equal("Command for target plant/point: message " +
-			"Point: field y: default: NaN is not a JSON number: validation error"))
+			"Point: field y: default: NaN is not a JSON number"))
 		Expect(from(d, frame.NewUnary(yKey, telem.NewSeriesV(2.0)))).
 			To(HaveExactElements(`{"x":1,"y":2}`))
 	})

@@ -136,6 +136,16 @@ func Variable(name string, constraint *Type) Type {
 	return Type{Kind: KindVariable, Name: name, Constraint: constraint}
 }
 
+// WithUnitOf returns the numeric type t in the unit of the type that variable resolves
+// to. An output of this type keeps the unit of an input, but not its number type.
+func WithUnitOf(t, variable Type) Type {
+	variable.Elem = &t
+	return variable
+}
+
+// HasUnitOf reports whether t is a type that WithUnitOf returned.
+func HasUnitOf(t Type) bool { return t.Kind == KindVariable && t.Elem != nil }
+
 // NumericConstraint returns a constraint accepting any numeric type.
 func NumericConstraint() Type { return Type{Kind: KindNumericConstant} }
 
@@ -156,6 +166,11 @@ func Sequence() Type { return Type{Kind: KindSequence} }
 // Stage returns a stage (within a sequence) type.
 func Stage() Type { return Type{Kind: KindStage} }
 
+// Struct returns the type of the struct name with the given fields.
+func Struct(name string, fields Params) Type {
+	return Type{Kind: KindStruct, Name: name, Inputs: fields}
+}
+
 // Function creates a function type with the given inputs and outputs.
 func Function(props FunctionProperties) Type {
 	return Type{Kind: KindFunction, FunctionProperties: props}
@@ -165,6 +180,9 @@ func Function(props FunctionProperties) Type {
 func Concrete(t Type) Type {
 	if t.Kind != KindVariable {
 		return t
+	}
+	if t.Elem != nil {
+		return WithUnit(*t.Elem, t.Unit)
 	}
 	kind := KindF64
 	if c := t.Constraint; c != nil && c.Kind == KindIntegerConstant {
@@ -194,7 +212,10 @@ func Equal(t, v Type) bool {
 		return Equal(*t.Elem, *v.Elem)
 	}
 	if t.Kind == KindVariable {
-		if t.Name != v.Name {
+		if t.Name != v.Name || (t.Elem == nil) != (v.Elem == nil) {
+			return false
+		}
+		if t.Elem != nil && !Equal(*t.Elem, *v.Elem) {
 			return false
 		}
 		if t.Constraint == nil && v.Constraint == nil {
@@ -204,6 +225,9 @@ func Equal(t, v Type) bool {
 			return false
 		}
 		return Equal(*t.Constraint, *v.Constraint)
+	}
+	if t.Kind == KindStruct {
+		return t.Name == v.Name
 	}
 	if t.Kind == KindFunction {
 		if !paramsEqual(t.Inputs, v.Inputs) {
@@ -305,7 +329,7 @@ func Zero(t Type) any {
 		return false
 	case KindInvalid, KindChan, KindSeries, KindVariable, KindNumericConstant,
 		KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant,
-		KindFunction, KindSequence, KindStage, KindVarRef:
+		KindFunction, KindSequence, KindStage, KindVarRef, KindStruct:
 		return nil
 	default:
 		panic("unknown type kind " + t.Kind.String())

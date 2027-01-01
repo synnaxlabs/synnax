@@ -14,20 +14,46 @@ package v4
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"regexp"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/view/versions/v3"
+	color "github.com/synnaxlabs/x/color/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for a saved view configuration.
 type Key = v3.Key
 
 // Base carries the fields shared by every view variant.
-type Base = v3.Base
+type Base struct {
+	// Key is the unique identifier for this view.
+	Key Key `json:"key" msgpack:"key"`
+	// Name is a human-readable name for the view.
+	Name resource.Name `json:"name" msgpack:"name"`
+	// Icon is the key of the icon that marks the view in lists. When null, the Console
+	// draws its default view icon.
+	Icon *string `json:"icon,omitzero" msgpack:"icon,omitempty"`
+	// Color is the color of the view's icon. When null, the theme picks it.
+	Color *color.Color `json:"color,omitzero" msgpack:"color,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (b Base) Validate() error {
+	v := validate.New()
+	v.NotEmptyString("name", b.Name)
+	if b.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(b.Name)), "Name must contain text and must not start or end with a space")
+	}
+	return v.Error()
+}
 
 // Type names the resource that a view lists.
 type Type = v3.Type
@@ -81,6 +107,10 @@ const (
 type StatusSort string
 
 const (
+	// StatusSortSeverity puts the most severe variant first: error, warning, loading,
+	// info, success, then disabled. Statuses with the same variant are in order of
+	// name.
+	StatusSortSeverity StatusSort = "severity"
 	// StatusSortNewest puts the status with the latest time first.
 	StatusSortNewest StatusSort = "newest"
 	// StatusSortOldest puts the status with the earliest time first.
@@ -93,7 +123,7 @@ const (
 // values.
 func (s StatusSort) IsValid() bool {
 	switch s {
-	case StatusSortNewest, StatusSortOldest, StatusSortName:
+	case StatusSortSeverity, StatusSortNewest, StatusSortOldest, StatusSortName:
 		return true
 	default:
 		return false
@@ -147,7 +177,7 @@ func (StatusView) isViewVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (s *StatusView) SetDefaults() {
-	s.Sort = StatusSortNewest
+	s.Sort = StatusSortSeverity
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -184,6 +214,9 @@ func (c ChannelView) Validate() error {
 	v := validate.New()
 	v.Ternaryf("grouping", !c.Grouping.IsValid(), "invalid grouping: %v", c.Grouping)
 	v.Exec(c.Base.Validate)
+	if c.Where != nil {
+		v.Exec(func() error { return validate.PathedError(c.Where.Validate(), "where") })
+	}
 	return v.Error()
 }
 

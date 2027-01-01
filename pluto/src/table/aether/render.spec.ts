@@ -52,7 +52,7 @@ const mount = (colorOf: (i: number) => string | undefined = () => undefined) => 
       telem: telemTest.numberSourceSpec(source),
       precision: 0,
       clip: true,
-      color: colorOf(i),
+      look: { size: 14, weight: 400, color: colorOf(i) },
     });
     return source;
   });
@@ -110,7 +110,7 @@ describe("table render counts", () => {
     m.frame();
     const { calls } = m.recorder.upper2d;
     expect(canvasTest.countGlyphs(calls)).toBe(CELLS);
-    TEXT_STYLE.forEach((prop) => expect(writesTo(calls, prop)).toHaveLength(1));
+    for (const prop of TEXT_STYLE) expect(writesTo(calls, prop)).toHaveLength(1);
   });
 
   it("should write the color of a cell that differs from the other cells", () => {

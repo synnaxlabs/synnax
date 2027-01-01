@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { type rack, status } from "@synnaxlabs/client";
-import { Divider } from "@synnaxlabs/lyra/divider";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Input } from "@synnaxlabs/lyra/input";
@@ -102,13 +101,10 @@ export const SelectSecretFile = ({
       }}
       footer={
         allowNone && (
-          <>
-            <Divider.Divider x />
-            <Select.Item itemKey={NONE} textValue="No file">
-              <Icon.None />
-              No file
-            </Select.Item>
-          </>
+          <Select.Item itemKey={NONE} textValue="No file">
+            <Icon.None />
+            No file
+          </Select.Item>
         )
       }
       grow

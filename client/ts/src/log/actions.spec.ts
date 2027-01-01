@@ -8,10 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { color as xcolor } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import type { color } from "@/color";
 import { log } from "@/log";
+import type { text } from "@/text";
 
 const createChannelEntry = (
   channel: number,
@@ -199,7 +201,7 @@ describe("log reducer", () => {
       "$name sets the field on the matching entry",
       ({ action, read, expected }) => {
         const out = apply(withEntries(), action);
-        expect(read(out.channels[0])).toEqual(expected);
+        expect(read(mustAt(out.channels, 0))).toEqual(expected);
         expect(out.channels[1]).toEqual(createChannelEntry(6));
       },
     );
@@ -208,8 +210,8 @@ describe("log reducer", () => {
       "$name round-trips the old value through its inverse",
       ({ action, read }) => {
         const state = withEntries();
-        const before = read(state.channels[0]);
-        expect(read(roundTrip(state, action).channels[0])).toEqual(before);
+        const before = read(mustAt(state.channels, 0));
+        expect(read(mustAt(roundTrip(state, action).channels, 0))).toEqual(before);
       },
     );
 
@@ -229,9 +231,9 @@ describe("log reducer", () => {
     it("should clear a channel color set to absent and restore it on undo", () => {
       const state = createEmpty({ channels: [createChannelEntry(5, { color: red })] });
       const cleared = apply(state, log.setChannelColor({ channel: 5 }));
-      expect(cleared.channels[0].color).toBeUndefined();
+      expect(mustAt(cleared.channels, 0).color).toBeUndefined();
       const restored = roundTrip(state, log.setChannelColor({ channel: 5 }));
-      expect(restored.channels[0].color).toEqual(red);
+      expect(mustAt(restored.channels, 0).color).toEqual(red);
     });
   });
 
@@ -289,24 +291,53 @@ describe("log reducer", () => {
         channels: [createChannelEntry(5, { precision: 2 })],
       });
       const action = log.setChannelPrecision({ channel: 5 });
-      expect(apply(state, action).channels[0].precision).toBeUndefined();
-      expect(roundTrip(state, action).channels[0].precision).toEqual(2);
+      expect(mustAt(apply(state, action).channels, 0).precision).toBeUndefined();
+      expect(mustAt(roundTrip(state, action).channels, 0).precision).toEqual(2);
+    });
+  });
+
+  describe("setTextStyle", () => {
+    const large: text.Ref = { type: "fixed", size: 27, weight: 600 };
+    it("should set the text style", () => {
+      expect(
+        apply(createEmpty(), log.setTextStyle({ textStyle: large })).textStyle,
+      ).toEqual(large);
+    });
+    it("should round-trip the previous text style", () => {
+      const state = createEmpty();
+      expect(
+        roundTrip(state, log.setTextStyle({ textStyle: large })).textStyle,
+      ).toEqual(state.textStyle);
+    });
+  });
+
+  describe("setTextColor", () => {
+    const red: color.Ref = { type: "fixed", value: xcolor.construct("#ff0000") };
+    it("should set the color", () => {
+      expect(
+        apply(createEmpty(), log.setTextColor({ textColor: red })).textColor,
+      ).toEqual(red);
+    });
+    it("should round-trip a log with no color", () => {
+      expect(
+        roundTrip(createEmpty(), log.setTextColor({ textColor: red })).textColor,
+      ).toBeUndefined();
     });
   });
 
   describe("setTimestampPrecision", () => {
     it("should set the precision", () => {
       expect(
-        apply(createEmpty(), log.setTimestampPrecision({ timestampPrecision: 3 }))
+        apply(createEmpty(), log.setTimestampPrecision({ timestampPrecision: 6 }))
           .timestampPrecision,
-      ).toEqual(3);
+      ).toEqual(6);
     });
-    it("should round-trip the previous precision", () => {
-      const state = createEmpty({ timestampPrecision: 1 });
+    it("should round-trip a previous precision of 0", () => {
+      const state = createEmpty({ timestampPrecision: 0 });
       expect(
         roundTrip(state, log.setTimestampPrecision({ timestampPrecision: 2 }))
           .timestampPrecision,
-      ).toEqual(1);
+      ).toEqual(0);
     });
   });
 
@@ -372,8 +403,8 @@ describe("log reducer", () => {
         setName("a"),
         log.addChannel({ channel: 1 }),
       ]);
-      expect(inverse[0].type).toEqual("remove_channel");
-      expect(inverse[1].type).toEqual("set");
+      expect(mustAt(inverse, 0).type).toEqual("remove_channel");
+      expect(mustAt(inverse, 1).type).toEqual("set");
     });
     it("should fully invert a multi-action batch", () => {
       const state = createEmpty({ name: "orig", channels: [createChannelEntry(9)] });
@@ -402,7 +433,7 @@ describe("log reducer", () => {
         actions: [setName("x")],
       });
       expect(parsed.seq).toEqual(0);
-      expect(parsed.actions[0].type).toEqual("set");
+      expect(mustAt(parsed.actions, 0).type).toEqual("set");
     });
   });
 });

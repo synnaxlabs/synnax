@@ -37,6 +37,18 @@ var Links = []imex.Link{
 		Union:    "channels.*.color.type",
 		Variants: []string{"named"},
 	},
+	{
+		Path:     "text_style.key",
+		Type:     "text_style",
+		Union:    "text_style.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "text_color.key",
+		Type:     "color",
+		Union:    "text_color.type",
+		Variants: []string{"named"},
+	},
 }
 
 // autoDecodeEnvelope decodes a server-exported envelope as its version's Log

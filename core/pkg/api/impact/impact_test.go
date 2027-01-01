@@ -195,11 +195,11 @@ var _ = Describe("Routes", Ordered, func() {
 			return nil, since, nil
 		}}
 		tr := MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
-			Channel:  layer.Channel,
-			Group:    layer.Group,
-			Cleanup:  layer.Cleanup,
-			RecordOf: layer.TaskHolders.RecordOf,
-			DB:       db,
+			Channel:   layer.Channel,
+			Group:     layer.Group,
+			Retention: layer.Retention,
+			RecordOf:  layer.TaskHolders.RecordOf,
+			DB:        db,
 			TextHolders: map[resource.Type]tree.TextHolder{
 				resource.TypeArc:     holder,
 				resource.TypeChannel: holder,
@@ -425,7 +425,7 @@ var _ = Describe("Routes", Ordered, func() {
 		}
 		refused := And(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("a is not a record")),
+			MatchError(ContainSubstring(`"a" is not a record`)),
 		)
 		for range 32 {
 			Expect(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{

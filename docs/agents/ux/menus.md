@@ -29,8 +29,9 @@
   "No matches". While the search has the focus, the first match is lit, and Enter picks
   the lit item. The arrow keys move into the items, and a key typed on an item goes on
   in the search. Esc closes the search, then the menu. Every menu is at least 32rem (192
-  px) wide, filtering or not. Keys typed into a field, such as the search of a picker,
-  never reach the filter.
+  px) wide, filtering or not, except the menu that asks which command to send, such as
+  Close or Open: it is as wide as its text, so it covers less of the schematic. Keys
+  typed into a field, such as the search of a picker, never reach the filter.
 - The filter also searches in submenus. Each word must be in the item or in the names of
   its submenus, in any order, so "copy link" finds Copy › Link. A match shows its icon,
   the submenu name with a caret, then its label. A submenu whose name matches shows
@@ -51,8 +52,22 @@
   ends with Reload Console, except the schematic canvas menu, which ends with its mode
   items.
 - A resource has one context menu on every surface that shows it. Ranges use the same
-  menu in the toolbar, the explorer, the overview, and the plot strip. A surface can add
-  items, and the action of a click on the resource comes first.
+  menu in the toolbar, the explorer, the overview, the plot strip, and the plot legend.
+  A surface can add items, and the action of a click on the resource comes first.
+- A right click on a channel, a range, or a device in a select opens its full menu: on
+  an option in the open list, and on a chosen one, in a read-only single select too. A
+  select that shows only an icon has it in its list only. Shift+F10 opens it on the lit
+  option. The menu of a device has no "Move to new folder", which needs a tree. Delete
+  in it deletes the record, after a confirm. An item that acts closes the list too,
+  except Rename. Esc closes only the menu, and the search keeps the focus. A window of
+  time beside the ranges is not a range, so it has no menu. A select in a modal has no
+  menu, because an item can open a tab behind the modal, and a picker inside a menu has
+  none either.
+- Rename edits the name in place where the menu opens over it: in a list or a tree, on a
+  page, and in a select, both in the field and on an option of the open list. The list
+  stays open, and the search gets the focus back. Where no name can be edited, such as
+  on a line of a plot, Rename opens the rename dialog of the search palette, with the
+  name selected. The menu shows a key for Rename only in a tree.
 - A context menu over a selected item acts on every selected item, those that a scroll
   or a search hides included, in the order of the list. Over any other item, it acts on
   that item only. `ContextMenu.useSelection` does this for a list that draws only the
@@ -61,8 +76,8 @@
   there ends the task, so it closes the whole menu. A submenu that toggles values, such
   as Labels, stays open.
 - The heading of a group in an explorer has its own menu: it opens the task or device,
-  selects the items of the group, and expands or collapses every group. It never
-  deletes, renames, or moves.
+  selects the items of the group, downloads the data of its channels, and expands or
+  collapses every group. It never deletes, renames, or moves.
 - An item for an integration, such as "Upload to Sift", shows only while the Core has
   that integration.
 - A submenu of targets keeps a target that already has the change, with a check, and
@@ -71,28 +86,33 @@
   in relative time with the ranges, named "Compare A and B".
 - In a selection, an option that only some of the items have shows a minus mark. The
   first click adds it to all of them, and the next click removes it from all of them.
+- The search of a picker that changes a record names the change, such as "Set
+  parent...", not "Search ranges...", so a person knows what a pick does.
 - A picker leaves out a choice that the Core would reject. The Parent picker leaves out
   the edited ranges and every range nested in them.
 - A single select whose value can be empty has a "No <noun>" option with the none icon
   (`Icon.None`), such as "No parent". It is pinned under the list, below a divider, and
   it shows during a search. A click on the current value to clear it is not sufficient,
   because users do not find it.
+- One divider, as wide as an option, separates the list of a select from the options and
+  buttons pinned under it. `Select` draws it when its `footer` starts with an option or
+  a button, so a caller never adds one. A text hint there has no divider.
 - A select of things users make, such as labels or ranges, creates them in place. With
-  an empty search, a pinned "New <noun>" opens the create modal. While the user types,
-  it changes to "Create <noun> "text"", which creates the item at once and picks it. An
-  item that needs a choice from the user opens the create modal with the text as its
-  name: a label asks for its color. An enumeration asks for its entries, so a mistake
-  never strands an empty one. The Console never picks a color for the user. The option
-  hides when the text matches a name in any case, and after a click until the text
-  changes, so a second click makes no copy. It needs create permission. A filter never
-  creates. A new parent range covers the ranges that move into it. Under the divider,
-  the create option comes first, then "No <noun>". The "Replace with" select of the
-  enumeration delete dialog only picks: a new enumeration has only a blank entry for the
-  users to move to.
-- A create button at the foot of a dialog, such as "New project" in the project selector
-  or "Create palette", is a small `Button.CreateListItem` with its own margin: 1rem from
-  the sides and the bottom of the dialog. Under a hairline, it keeps the same 1rem
-  above, so its fill has an even edge. It matches a small button: 24 px, with 12 px
+  an empty search, a pinned "Create <noun>" opens the create modal. While the user
+  types, it adds the text, "Create <noun> "text"", which creates the item at once and
+  picks it. An item that needs a choice from the user opens the create modal with the
+  text as its name: a label asks for its color. An enumeration asks for its entries, so
+  a mistake never strands an empty one. The Console never picks a color for the user.
+  The option hides when the text matches a name in any case, and after a click until the
+  text changes, so a second click makes no copy. It needs create permission. A filter
+  never creates. A new parent range covers the ranges that move into it. Under the
+  divider, the create option comes first, then "No <noun>". The "Replace with" select of
+  the enumeration delete dialog only picks: a new enumeration has only a blank entry for
+  the users to move to.
+- A create button at the foot of a dialog, such as "Create project" in the project
+  selector or "Create palette", is a small `Button.CreateListItem` with its own margin:
+  1rem from the sides and the bottom of the dialog. Under a hairline, it keeps the same
+  1rem above, so its fill has an even edge. It matches a small button: 24 px, with 12 px
   text. A dialog never restyles it.
 - In a group, all items have an icon or none do.
 - "Copy" puts data on the clipboard. "Duplicate" makes a new resource. A menu never
@@ -152,10 +172,17 @@
 - A device select shows the selected device's status as a badge at the end of the
   trigger, before the caret (`Status.ConnectionBadge`). The badge says "Connected" or
   "Disconnected" from the status `connected` flag, in the color of the status variant.
-  Its tooltip shows the message and the description. A word from the variant was
-  rejected, because one variant covers both states. The Core gives a device that no
-  Driver has reached the info status "Waiting for the Driver", so its badge is
-  "Disconnected" in the info color. Only a device with no status shows a gray "Unknown"
-  badge, with no tooltip. The disabled variant alone never means unknown: a Driver also
-  writes it. A select of a connectionless integration, such as UDP, shows no badge and
-  no status dot, because nothing checks whether the Driver reaches its devices.
+  Its tooltip shows the message and the description. A success status with no
+  description has no tooltip, because "Device connected" only repeats the badge. A word
+  from the variant was rejected, because one variant covers both states. The Core gives
+  a device that no Driver has reached the info status "Waiting for the Driver", so its
+  badge is "Disconnected" in the info color. A gray "Unknown" badge has two cases. A
+  device with no status shows it with no tooltip. While the Console cannot reach the
+  Core, every device shows it, with a tooltip that gives the last status, such as
+  `The Console cannot reach the Core. The last status was "Device connected".` The
+  disabled variant alone never means unknown: a Driver also writes it, so it too turns
+  to "Unknown" in an outage. A select of a connectionless integration, such as UDP,
+  shows no badge and no status dot, because nothing checks whether the Driver reaches
+  its devices.
+- A certificate select shows the certificate's expiry as a badge in the same place,
+  beside the caret. A long name fades before it.

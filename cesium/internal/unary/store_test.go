@@ -14,7 +14,6 @@ import (
 	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium/internal/channel"
@@ -23,7 +22,6 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 // store holds one channel in a fake source, with ranges as the pointer log gives them.
@@ -141,25 +139,3 @@ func counted(first int64, count int) telem.Series {
 	}
 	return telem.NewSeries(values)
 }
-
-var _ = Describe("Iterator at no range", func() {
-	It("Should count from the view on the clock of the channel", func(
-		ctx SpecContext,
-	) {
-		clock := newClock(1)
-		data := newData(2, telem.Int64T, clock)
-		clock.write(seconds(telem.SecondTS, 4), telem.NewSeries(
-			seconds(telem.SecondTS, 4),
-		))
-		// The channel holds no range, so no range gives the iterator a clock.
-		i := MustOpen(data.OpenIterator(unary.IteratorConfig{
-			Bounds: telem.TimeRangeMax,
-			Index:  clockIndexes{},
-		}))
-		Expect(i.SeekFirst(ctx)).To(BeFalse())
-		i.MoveTo(ctx, telem.SecondTS)
-		Expect(i.EndAfter(ctx, 2)).To(Equal(3 * telem.SecondTS))
-		i.SetBounds((2 * telem.SecondTS).Range(3 * telem.SecondTS))
-		Expect(i.EndAfter(ctx, 0)).To(Equal(3*telem.SecondTS + 1))
-	})
-})

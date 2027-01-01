@@ -25,9 +25,9 @@ import {
 import {
   answerNextCommand,
   awaitEditableForm,
-  clickFailedDeploy,
   createChannelReadOnlyClient,
   deployAndAwaitTask,
+  pickChannel,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
@@ -99,55 +99,14 @@ describe("Write", () => {
     vi.restoreAllMocks();
   });
 
-  it("should deploy after a deploy that failed on a taken name", async () => {
-    const dev = await createOPCServer(client);
-    const ch = createWriteChannel();
-    const taken = await client.channels.create({
-      name: `${ch.nodeName}_cmd`,
-      dataType: "float32",
-      virtual: true,
-    });
-    const draft = await createDraft(client, createWriteConfig(dev.key, [ch]));
-    const { container } = await renderWrite({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(ch.nodeName));
-    await clickFailedDeploy(container);
-    await client.channels.delete(taken.key);
-    const { config } = await deployAndAwaitTask(
-      client,
-      container,
-      draft.key,
-      OPCUA.Task.WRITE_SCHEMAS,
-    );
-    expect(config.channels[0].cmdChannel).not.toBe(0);
-  });
-
-  it("should deploy after a failed bindings write", async () => {
-    const dev = await createOPCServer(client);
-    const ch = createWriteChannel();
-    const draft = await createDraft(client, createWriteConfig(dev.key, [ch]));
-    const { container } = await renderWrite({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(ch.nodeName));
-    vi.spyOn(client.opcua.servers, "dispatch").mockRejectedValueOnce(
-      new Error("dispatch failed"),
-    );
-    await clickFailedDeploy(container);
-    const { config } = await deployAndAwaitTask(
-      client,
-      container,
-      draft.key,
-      OPCUA.Task.WRITE_SCHEMAS,
-    );
-    expect(config.channels[0].cmdChannel).not.toBe(0);
-  });
-
   it("should create command channels on deploy", async () => {
     const dev = await createOPCServer(client);
     const chA = createWriteChannel();
     const chB = createWriteChannel();
     const draft = await createDraft(client, createWriteConfig(dev.key, [chA, chB]));
     const { container } = await renderWrite({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(chA.nodeName));
-    await screen.findByText(new RegExp(chB.nodeName));
+    await screen.findByText(`${chA.nodeName} ${chA.nodeId}`);
+    await screen.findByText(`${chB.nodeName} ${chB.nodeId}`);
 
     const created = await deployAndAwaitTask(
       client,
@@ -160,39 +119,9 @@ describe("Write", () => {
     expect(config.channels).toHaveLength(2);
     config.channels.forEach(({ cmdChannel }) => expect(cmdChannel).not.toBe(0));
 
-    const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
-    expect(
-      OPCUA.Device.commandChannel(bindings, { nodeId: chA.nodeId, cmdChannel: 0 }),
-    ).toBe(config.channels[0].cmdChannel);
-
     const cmd = await client.channels.retrieve(config.channels[0].cmdChannel);
     expect(cmd.name).toBe(`${chA.nodeName}_cmd`);
     expect(cmd.dataType.toString()).toBe("float32");
-  });
-
-  it("should bind a new entry to the channel the device already maps", async () => {
-    const dev = await createOPCServer(client);
-    const ch = createWriteChannel();
-    const firstDraft = await createDraft(client, createWriteConfig(dev.key, [ch]));
-    const first = await renderWrite({ client, taskKey: firstDraft.key });
-    const firstTask = await deployAndAwaitTask(
-      client,
-      first.container,
-      firstDraft.key,
-      OPCUA.Task.WRITE_SCHEMAS,
-    );
-    first.unmount();
-    const cmd = await client.channels.retrieve(firstTask.config.channels[0].cmdChannel);
-    const secondDraft = await createDraft(client, createWriteConfig(dev.key, [ch]));
-    await renderWrite({ client, taskKey: secondDraft.key });
-    await screen.findByText(cmd.name);
-    await waitFor(async () => {
-      const saved = await client.tasks.retrieve({
-        key: secondDraft.key,
-        schemas: OPCUA.Task.WRITE_SCHEMAS,
-      });
-      expect(saved.config.channels[0].cmdChannel).toBe(cmd.key);
-    });
   });
 
   it("should reuse existing command channels when redeploying", async () => {
@@ -200,14 +129,13 @@ describe("Write", () => {
     const ch = createWriteChannel();
     const draft = await createDraft(client, createWriteConfig(dev.key, [ch]));
     const first = await renderWrite({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(ch.nodeName));
+    await screen.findByText(`${ch.nodeName} ${ch.nodeId}`);
     const deployed = await deployAndAwaitTask(
       client,
       first.container,
       draft.key,
       OPCUA.Task.WRITE_SCHEMAS,
     );
-    const { bindings: afterFirst } = await OPCUA.Device.retrieveTarget(client, dev.key);
     await reportTaskStopped(client, deployed.payload);
     first.unmount();
 
@@ -215,19 +143,39 @@ describe("Write", () => {
     // The command channel exists by now, so the node id and the resolved channel name
     // both match.
     await screen.findAllByText(new RegExp(ch.nodeName));
-    await deployAndAwaitTask(
+    const redeployed = await deployAndAwaitTask(
       client,
       second.container,
       draft.key,
       OPCUA.Task.WRITE_SCHEMAS,
     );
-    const { bindings: afterSecond } = await OPCUA.Device.retrieveTarget(
-      client,
-      dev.key,
-    );
-    expect(afterSecond.writes).toEqual(afterFirst.writes);
+    expect(redeployed.config.channels).toEqual(deployed.config.channels);
     const matches = await client.channels.retrieve([`${ch.nodeName}_cmd`]);
     expect(matches).toHaveLength(1);
+  });
+
+  it("should command from the channel that the user picks", async () => {
+    const picked = await client.channels.create({
+      name: uniqueName("opcua_pick"),
+      dataType: "float32",
+    });
+    const dev = await createOPCServer(client);
+    const draft = await createDraft(
+      client,
+      createWriteConfig(dev.key, [createWriteChannel()]),
+    );
+    const { container } = await renderWrite({ client, taskKey: draft.key });
+    await pickChannel(
+      await screen.findByRole("button", { name: "Command channel" }),
+      picked.name,
+    );
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      OPCUA.Task.WRITE_SCHEMAS,
+    );
+    expect(config.channels[0].cmdChannel).toBe(picked.key);
   });
 
   it("should rename and remove a channel through the context menu", async () => {
@@ -235,14 +183,16 @@ describe("Write", () => {
     const ch = createWriteChannel();
     const draft = await createDraft(client, createWriteConfig(dev.key, [ch]));
     await renderWrite({ client, taskKey: draft.key });
-    fireEvent.contextMenu(await screen.findByText(new RegExp(ch.nodeName)));
+    fireEvent.contextMenu(await screen.findByText(`${ch.nodeName} ${ch.nodeId}`));
     fireEvent.click(await screen.findByText("Rename"));
     const editable = await awaitTextEditingElement();
     commitTextEdit(editable, "my_cmd_channel");
     await screen.findByText("my_cmd_channel");
     fireEvent.contextMenu(screen.getByText("my_cmd_channel"));
     fireEvent.click(await screen.findByText("Remove"));
-    await waitFor(() => expect(screen.queryByText(new RegExp(ch.nodeName))).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByText(`${ch.nodeName} ${ch.nodeId}`)).toBeNull(),
+    );
   });
 
   it("should withhold rename from a subject who cannot update channels", async () => {
@@ -254,7 +204,7 @@ describe("Write", () => {
       taskKey: draft.key,
       as: await createChannelReadOnlyClient(client, [opcua.server.TYPE_RESOURCE_ID]),
     });
-    fireEvent.contextMenu(await screen.findByText(new RegExp(ch.nodeName)));
+    fireEvent.contextMenu(await screen.findByText(`${ch.nodeName} ${ch.nodeId}`));
     // Remove is ungated, so its presence proves the menu resolved before the absence
     // below is read.
     expect(await screen.findByText("Remove")).toBeTruthy();
@@ -309,13 +259,13 @@ describe("Write structure members", () => {
     const motor = createVariableNode();
     const valve = createVariableNode("float32");
     const root = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [motor, valve] },
     });
     await renderWrite({ client, taskKey: draft.key });
     await root.answered;
     const members = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [createMember(motor, "Speed", "float64")] },
     });
     fireEvent.click(await screen.findByText(motor.name));

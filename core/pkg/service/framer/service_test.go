@@ -12,11 +12,15 @@ package framer_test
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -26,6 +30,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
@@ -41,9 +48,7 @@ var _ = Describe("Service", func() {
 	createStored := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, node.DB, channelSvc, &ch)
 		return ch
 	}
 
@@ -424,9 +429,7 @@ var _ = Describe("Service", func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, &ch)
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
@@ -472,9 +475,7 @@ var _ = Describe("Service", func() {
 					Name:     UniqueChannelName(),
 					DataType: telem.Float32T,
 				}
-				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return cfg.Channel.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
+				Create(ctx, n.DB, cfg.Channel, &ch)
 				return ch
 			}
 			fast, slow := create(), create()
@@ -570,6 +571,54 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Control", func() {
+		It("Should return each state, and report each transfer until it disconnects",
+			func(ctx SpecContext) {
+				key := createStored(ctx).Key()
+				held := func() []framer.ControlState {
+					return lo.Filter(
+						framerSvc.ControlStates(),
+						func(s framer.ControlState, _ int) bool {
+							return s.Resource == key
+						},
+					)
+				}
+				open := func() *framer.Writer {
+					GinkgoHelper()
+					return MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						ControlSubject: testSubject,
+						Keys:           channel.Keys{key},
+						Start:          telem.SecondTS,
+						Authorities:    []control.Authority{10},
+					}))
+				}
+				var updates []framer.ControlUpdate
+				disconnect := framerSvc.OnControlUpdate(
+					func(_ context.Context, u framer.ControlUpdate) {
+						updates = append(updates, u)
+					},
+				)
+				w := open()
+				Expect(held()).To(HaveExactElements(SatisfyAll(
+					HaveField("Subject.Name", testSubject.Name),
+					HaveField("Authority", control.Authority(10)),
+				)))
+				state := held()[0]
+				Expect(w.Close()).To(Succeed())
+				Expect(held()).To(BeEmpty())
+				disconnect()
+				Expect(open().Close()).To(Succeed())
+				Expect(updates).To(HaveExactElements(
+					HaveField("Transfers", HaveExactElements(
+						control.Transfer[channel.Key]{To: &state},
+					)),
+					HaveField("Transfers", HaveExactElements(
+						control.Transfer[channel.Key]{From: &state},
+					)),
+				))
+			})
+	})
+
 	Describe("OnHistoryChange", func() {
 		It("Should report a write before the newest samples until it disconnects",
 			func(ctx SpecContext) {
@@ -587,7 +636,9 @@ var _ = Describe("Service", func() {
 				write(ctx, ch, 5)
 				tr := (10 * telem.SecondTS).Range(12*telem.SecondTS + 1)
 				Expect(changes).To(ConsistOf(
-					framer.HistoryChange{Key: ch.Key(), TimeRange: tr},
+					framer.HistoryChange{
+						Key: ch.Key(), TimeRange: tr, Kind: framer.HistoryAdded,
+					},
 				))
 			})
 	})
@@ -683,6 +734,118 @@ var _ = Describe("Service", func() {
 				To(Equal([]float32{1, 2, 3, 4, 5, 6, 1, 2, 3, 1, 2, 3}))
 		})
 
+		Describe("Of more than 500 channels", func() {
+			// size is the most channels that a delete takes from at once.
+			const size = 500
+
+			// createMany creates count channels that hold no samples.
+			createMany := func(
+				ctx SpecContext,
+				db *gorp.DB,
+				svc *channel.Service,
+				count int,
+			) []channel.Channel {
+				GinkgoHelper()
+				chs := make([]channel.Channel, count)
+				for i := range chs {
+					chs[i] = channel.Channel{
+						Name: UniqueChannelName(), DataType: telem.Float32T,
+					}
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).CreateMany(ctx, &chs)
+				})).To(Succeed())
+				return chs
+			}
+
+			// record writes a sample to key at each of three seconds from first on
+			// through w, and commits.
+			record := func(w *framer.Writer, first telem.TimeStamp, keys ...channel.Key) {
+				GinkgoHelper()
+				fr := frame.NewMulti(
+					channel.Keys{w.Clocks()[keys[0]]},
+					[]telem.Series{telem.NewSeriesSecondsTSV(first, first+1, first+2)},
+				)
+				for _, key := range keys {
+					fr = fr.Append(key, telem.NewSeriesV[float32](4, 5, 6))
+				}
+				Expect(w.Write(fr)).To(BeTrue())
+				MustCommit(w)
+			}
+
+			It("Should delete from 500 channels at a time", func(
+				ctx SpecContext,
+			) {
+				n := testutil.NewNode(ctx)
+				cfg := newFramerConfig(ctx, n)
+				svc := MustOpen(framer.OpenService(ctx, cfg))
+				keys := channel.KeysFromChannels(
+					createMany(ctx, n.DB, cfg.Channel, size+1),
+				)
+				ends := channel.Keys{keys[0], keys[size]}
+				w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
+					Start: telem.SecondTS, Keys: ends, ControlSubject: testSubject,
+				}))
+				record(w, 1, ends...)
+				clock := uint32(w.Clocks()[ends[0]])
+				Expect(w.Close()).To(Succeed())
+				asked := &clocksAsked{}
+				n.Framer.SetClocks(asked)
+				Expect(svc.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).To(Succeed())
+				Expect(asked.deletes).To(Equal([][]cesium.ChannelKey{{clock}, {clock}}))
+				usage := MustSucceed(svc.DiskUsage(ctx, ends))
+				Expect(usage.Channels[uint32(ends[0])].Size).To(BeZero())
+				Expect(usage.Channels[uint32(ends[1])].Size).To(BeZero())
+			})
+
+			It("Should delete nothing when one of the channels does not exist", func(
+				ctx SpecContext,
+			) {
+				chs := createMany(ctx, node.DB, channelSvc, size+2)
+				keys := channel.KeysFromChannels(chs)
+				write(ctx, chs[0], 1)
+				gone := chs[size+1].Key()
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, gone, false)
+				})).To(Succeed())
+				err := framerSvc.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)
+				Expect(err).To(MatchError(cesium.ErrChannelNotFound))
+				Expect(MustBeOK(channel.ErrorKey(err))).To(Equal(gone))
+				Expect(stored(ctx, chs[0])).To(Equal([]float32{1, 2, 3}))
+			})
+
+			It(
+				"Should stop at a channel that refuses, and delete the rest in the same "+
+					"call again",
+				func(ctx SpecContext) {
+					chs := createMany(ctx, node.DB, channelSvc, 2*size+1)
+					keys := channel.KeysFromChannels(chs)
+					first, held := chs[0], chs[size]
+					last := chs[2*size]
+					for _, ch := range []channel.Channel{first, held, last} {
+						write(ctx, ch, 20)
+					}
+					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Start:          10 * telem.SecondTS,
+						Keys:           channel.Keys{held.Key()},
+						ControlSubject: testSubject,
+					}))
+					record(w, 10, held.Key())
+					err := framerSvc.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)
+					Expect(err).To(MatchError(validate.ErrValidation))
+					Expect(MustBeOK(channel.ErrorKey(err))).To(Equal(held.Key()))
+					Expect(stored(ctx, first)).To(BeEmpty())
+					Expect(stored(ctx, held)).To(Equal([]float32{4, 5, 6, 1, 2, 3}))
+					Expect(stored(ctx, last)).To(Equal([]float32{1, 2, 3}))
+					Expect(w.Close()).To(Succeed())
+					Expect(framerSvc.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).
+						To(Succeed())
+					Expect(stored(ctx, held)).To(BeEmpty())
+					Expect(stored(ctx, last)).To(BeEmpty())
+				},
+			)
+		})
+
 		It("Should refuse a time range that ends before it starts", func(
 			ctx SpecContext,
 		) {
@@ -694,7 +857,72 @@ var _ = Describe("Service", func() {
 			Expect(framerSvc.PreviewDelete(
 				ctx, keys, tr, []telem.TimeRange{keep}, nil,
 			)).Error().To(MatchError(validate.ErrValidation))
+			Expect(framerSvc.DeleteTimeRange(ctx, nil, tr)).
+				To(MatchError(validate.ErrValidation))
 		})
+	})
+
+	Describe("SplitDelete", func() {
+		// open opens a service whose DB holds an entry for each of clocks, the time
+		// channels of v0.62.
+		open := func(ctx SpecContext, clocks channel.Keys) *framer.Service {
+			GinkgoHelper()
+			n := testutil.NewNode(ctx)
+			// The open of the channel service forgets the entries that nothing uses.
+			svc := MustOpen(framer.OpenService(ctx, newFramerConfig(ctx, n)))
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				w := gorp.WrapWriter[channel.Key, *channel.RetiredClock](tx)
+				for _, key := range clocks {
+					if err := w.Set(ctx, &channel.RetiredClock{Key: key}); err != nil {
+						return err
+					}
+				}
+				return nil
+			})).To(Succeed())
+			return svc
+		}
+		// keysFrom returns count keys from first on.
+		keysFrom := func(first, count int) channel.Keys {
+			return lo.Times(count, func(i int) channel.Key {
+				return channel.Key(first + i)
+			})
+		}
+
+		DescribeTable(
+			"Should return groups of at most 500 channels, with the time "+
+				"channels of v0.62 last in groups of their own",
+			func(ctx SpecContext, clocks, others int, sizes ...int) {
+				timing, data := keysFrom(1, clocks), keysFrom(10_001, others)
+				chunks := MustSucceed(open(ctx, timing).
+					SplitDelete(ctx, slices.Concat(timing, data)))
+				Expect(lo.Map(chunks, func(chunk channel.Keys, _ int) int {
+					return len(chunk)
+				})).To(Equal(sizes))
+				Expect(slices.Concat(chunks...)).To(Equal(slices.Concat(data, timing)))
+			},
+			Entry("of data channels only", 0, 1001, 500, 500, 1),
+			Entry(
+				"with room for the time channel in the last group",
+				1,
+				501,
+				500,
+				1,
+				1,
+			),
+			Entry("of many time channels", 501, 1, 1, 500, 1),
+		)
+
+		DescribeTable(
+			"Should return one group of 500 channels or fewer, in their order",
+			func(ctx SpecContext, clocks, others int) {
+				timing := keysFrom(1, clocks)
+				keys := slices.Concat(timing, keysFrom(10_001, others))
+				Expect(open(ctx, timing).SplitDelete(ctx, keys)).
+					To(Equal([]channel.Keys{keys}))
+			},
+			Entry("of 500 with a time channel", 1, 499),
+			Entry("of none", 0, 0),
+		)
 	})
 
 	Describe("DiskUsage", func() {
@@ -723,4 +951,39 @@ var _ = Describe("Service", func() {
 			))
 		})
 	})
+
+	Describe("DiskSpace", func() {
+		It("Should return the space of the disk of the samples", func(ctx SpecContext) {
+			store := DeferClose(storagetestutil.OpenLayer(
+				GinkgoT().Context(),
+				storagetestutil.OnDisk(10*telem.Gigabyte, 4*telem.Gigabyte),
+			))
+			node := testutil.NewNode(
+				ctx,
+				distribution.LayerConfig{Storage: store.Layer},
+			)
+			l := MustOpenContext(layer.Open(ctx, node))
+			Expect(MustBeOK(l.Framer.DiskSpace())).To(Equal(storage.DiskSpace{
+				Size:    10 * telem.Gigabyte,
+				Free:    4 * telem.Gigabyte,
+				Reserve: 500 * telem.Megabyte,
+			}))
+		})
+
+		It("Should know no disk for samples in memory", func() {
+			_, ok := framerSvc.DiskSpace()
+			Expect(ok).To(BeFalse())
+		})
+	})
 })
+
+// clocksAsked holds the clocks of each delete in storage, and lets none be cut.
+type clocksAsked struct{ deletes [][]cesium.ChannelKey }
+
+func (c *clocksAsked) Unheld(
+	_ context.Context,
+	clocks []cesium.ChannelKey,
+) ([]cesium.ChannelKey, error) {
+	c.deletes = append(c.deletes, clocks)
+	return nil, nil
+}

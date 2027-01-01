@@ -8,4 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/clipboard/clipboard";
+export { Provider } from "@/clipboard/Provider";
 export * from "@/clipboard/useTriggers";

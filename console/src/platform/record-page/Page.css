@@ -10,19 +10,19 @@
  */
 
 .console-record-page__scroll {
-    container: record-page / inline-size;
+    container: record-page / size;
     width: 100%;
     height: 100%;
-    overflow-y: auto;
+    overflow-y: var(--pluto-scrollbar-overflow);
 }
 
 .console-record-page {
     width: 100%;
-    max-width: 175rem;
+    max-width: calc(175rem - var(--pluto-scrollbar-width));
     margin: 0 auto;
-    padding: 7rem 7rem 12rem;
+    padding: 7rem calc(7rem - var(--pluto-scrollbar-width)) 12rem 7rem;
 
-    & > * + * {
+    & > :where(:not(:first-child)) {
         margin-top: 6rem;
     }
 }
@@ -59,6 +59,15 @@
     }
 }
 
+/* The menu of a record is longer than a usual dialog, so it takes the height it needs, as
+   a context menu does. */
+.console-record-page__menu {
+    --pluto-dialog-max-height: 100vh;
+
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
 /* The parents never wrap. A long name fades instead. */
 .console-record-page__crumbs {
     gap: 0.5rem;
@@ -89,15 +98,6 @@
     margin-left: -0.5rem;
 }
 
-.console-record-page__caret {
-    display: flex;
-    transition: transform 0.1s ease;
-
-    .console-record-page__section--collapsed & {
-        transform: rotate(-90deg);
-    }
-}
-
 .console-record-page__fields {
     padding: 1rem;
 }
@@ -113,6 +113,18 @@
 
     &:hover {
         background: var(--pluto-gray-l2);
+    }
+}
+
+/* An error grows the field down from its inputs, which keep their line. A long word of
+   an error wraps in its column. */
+.console-record-page__field--draft {
+    align-items: start;
+    padding-block: calc((5.5rem - var(--pluto-height-medium)) / 2);
+    overflow-wrap: anywhere;
+
+    & > .console-record-page__field-actions {
+        min-height: var(--pluto-height-medium);
     }
 }
 
@@ -138,12 +150,12 @@
 
 @container record-page (width < 100rem) {
     .console-record-page {
-        padding: 5rem 4rem 10rem;
+        padding: 5rem calc(4rem - var(--pluto-scrollbar-width)) 10rem 4rem;
     }
 }
 
 /* Too little room beside the actions, so the parents take a line of their own. */
-@container record-page (width < 90rem) {
+@container record-page (width < 56rem) {
     .console-record-page__header > .console-record-page__crumbs {
         grid-row: 2;
         grid-column: 1 / -1;
@@ -152,7 +164,7 @@
 
 @container record-page (width < 72rem) {
     .console-record-page {
-        padding: 3rem 2rem 8rem;
+        padding: 3rem calc(2rem - var(--pluto-scrollbar-width)) 8rem 2rem;
     }
 
     /* Each value goes under its name. */
@@ -174,5 +186,20 @@
         & > .console-record-page__field-actions {
             grid-area: 1 / 2 / 3 / 3;
         }
+    }
+}
+
+/* A short pane, such as half of a split, keeps its height for the sections. */
+@container record-page (height < 100rem) {
+    .console-record-page {
+        padding-block: 3rem 5rem;
+
+        & > :where(:not(:first-child)) {
+            margin-top: 3rem;
+        }
+    }
+
+    .console-record-page__header {
+        row-gap: 1rem;
     }
 }

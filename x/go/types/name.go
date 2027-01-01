@@ -71,11 +71,7 @@ func PluralName[T any]() string {
 // package path, it returns an empty string.
 func PackageName(t reflect.Type) string {
 	pkgPath := t.PkgPath()
-	parts := strings.Split(pkgPath, "/")
-	if len(parts) == 0 {
-		return "unknown"
-	}
-	return parts[len(parts)-1]
+	return pkgPath[strings.LastIndexByte(pkgPath, '/')+1:]
 }
 
 // ValueName returns the semantic name of a type, including information about whether

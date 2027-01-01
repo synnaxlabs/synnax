@@ -28,6 +28,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/synnax/cmd/repair"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -404,6 +405,23 @@ var _ = Describe("Repair", func() {
 			Expect(Stamps(ctx, dir)).To(HaveLen(4))
 		})
 
+		It("Should list a record that breaks a rule, and skip it on a yes answer", func(
+			ctx SpecContext,
+		) {
+			WriteSynced(ctx, dir, []telem.TimeStamp{1, 2}, []telem.TimeStamp{3})
+			cesiumtestutil.AppendRefusedSeal(
+				MustSucceed(xfs.Default.Sub(filepath.Join(dir, "cesium"))),
+			)
+			Expect(storage.OpenLayer(ctx, PointerLog(dir))).Error().
+				To(MatchError(ContainSubstring("Run `synnax repair`")))
+			out := MustSucceed(runRepairIn(strings.NewReader("y\n"), dir))
+			Expect(out).To(MatchRegexp(
+				`(?s)Records that break a rule.*Seal.*which no create made.*` +
+					`Repair the data\? \[y/N\] .*Repaired\. The Core can start\.`,
+			))
+			Expect(Stamps(ctx, dir)).To(HaveLen(3))
+		})
+
 		It("Should change nothing on an answer that is not yes", func(ctx SpecContext) {
 			damage(ctx)
 			logFile := filepath.Clean(
@@ -436,7 +454,9 @@ var _ = Describe("Repair", func() {
 		// part of the time-series storage of dir.
 		writeParts := func(ctx SpecContext) {
 			GinkgoHelper()
-			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			clock := timetestutil.NewClock(
+				time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+			)
 			cfg := PointerLog(dir)
 			cfg.Clock, cfg.PartSize = clock, telem.Byte
 			l := MustSucceed(storage.OpenLayer(ctx, cfg))
@@ -566,6 +586,19 @@ var _ = Describe("Repair", func() {
 			Expect(out).To(And(
 				ContainSubstring("To keep it, copy these files"),
 				ContainSubstring("Repaired. The Core can start."),
+			))
+		})
+
+		It("Should list the channel of samples whose unit is lost", func(
+			ctx SpecContext,
+		) {
+			WriteSyncedData(ctx, dir, []telem.TimeStamp{1, 2}, []telem.TimeStamp{3},
+				[]telem.TimeStamp{4})
+			// The first commit shares its frame with the records of the segments.
+			BreakCommit(dir, telem.SecondTS)
+			Expect(MustSucceed(runRepair(dir, "--yes"))).To(MatchRegexp(
+				`(?m)^Channels with samples whose unit is lost\nCHANNEL\n%d$`,
+				DataKey,
 			))
 		})
 

@@ -12,14 +12,17 @@ import * as z from "zod";
 
 import { Task } from "@/platform/task";
 
-const expectDuplicateChannel = (
+const FIX = "Give each its own channel, or switch one off, then deploy the task.";
+
+const expectSharedChannel = (
   result: z.ZodSafeParseResult<unknown>,
-  channel: number,
+  field: string,
+  message = `channel1 and channel2 both use one channel. ${FIX}`,
 ): void => {
-  expect(result.error?.issues).toHaveLength(2);
-  expect(result.error?.issues.map(({ message }) => message)).toContain(
-    `Synnax channel with key ${channel} is used for multiple channels`,
-  );
+  expect(result.error?.issues).toEqual([
+    expect.objectContaining({ path: [0, field], message }),
+    expect.objectContaining({ path: [1, field], message }),
+  ]);
 };
 
 describe("Hardware Task Types", () => {
@@ -39,10 +42,12 @@ describe("Hardware Task Types", () => {
     const ZERO_READ_CHANNEL = { ...ZERO_CHANNEL, channel: 0, name: "" };
     const ZERO_WRITE_CHANNEL = { ...ZERO_CHANNEL, ...Task.WRITE_CHANNEL_OVERRIDE };
     const channelsArrayZ = z.array(channelZ).check(Task.validateChannels);
-    const readChannelsArrayZ = z.array(readChannelZ).check(Task.validateReadChannels);
+    const readChannelsArrayZ = z
+      .array(readChannelZ)
+      .check(Task.validateReadChannels(({ key }) => key));
     const writeChannelsArrayZ = z
       .array(writeChannelZ)
-      .check(Task.validateWriteChannels);
+      .check(Task.validateWriteChannels(({ key }) => key));
 
     describe("validateChannels", () => {
       it("should report errors for duplicate channel keys", () => {
@@ -116,7 +121,30 @@ describe("Hardware Task Types", () => {
           { ...ZERO_READ_CHANNEL, key: "channel2", channel: 1 },
         ];
 
-        expectDuplicateChannel(readChannelsArrayZ.safeParse(channels), 1);
+        expectSharedChannel(readChannelsArrayZ.safeParse(channels), "channel");
+      });
+
+      it("should say when two channels with one name share a channel", () => {
+        const samePortZ = z
+          .array(readChannelZ)
+          .check(Task.validateReadChannels(() => "ai0"));
+        const channels: z.infer<typeof readChannelZ>[] = [
+          { ...ZERO_READ_CHANNEL, key: "channel1", channel: 1 },
+          { ...ZERO_READ_CHANNEL, key: "channel2", channel: 1 },
+        ];
+        expectSharedChannel(
+          samePortZ.safeParse(channels),
+          "channel",
+          `Two entries for ai0 use one channel. ${FIX}`,
+        );
+      });
+
+      it("should let a disabled channel share a channel", () => {
+        const channels: z.infer<typeof readChannelZ>[] = [
+          { ...ZERO_READ_CHANNEL, key: "channel1", channel: 1 },
+          { ...ZERO_READ_CHANNEL, key: "channel2", channel: 1, disabled: true },
+        ];
+        expect(readChannelsArrayZ.safeParse(channels).success).toBe(true);
       });
 
       it("should report duplicate channel values on channels with names", () => {
@@ -180,6 +208,26 @@ describe("Hardware Task Types", () => {
           ).toBe(true);
       });
 
+      it("should let the names of new channels share a folder", () => {
+        const channels: z.infer<typeof readChannelZ>[] = [
+          { ...ZERO_READ_CHANNEL, key: "channel1", name: "engine." },
+          { ...ZERO_READ_CHANNEL, key: "channel2", name: "engine." },
+        ];
+        expect(readChannelsArrayZ.safeParse(channels).success).toBe(true);
+      });
+
+      it("should report two paths with the same folder and name", () => {
+        const channels: z.infer<typeof readChannelZ>[] = [
+          { ...ZERO_READ_CHANNEL, key: "channel1", name: "engine.temp" },
+          { ...ZERO_READ_CHANNEL, key: "channel2", name: "engine.temp" },
+        ];
+        const message = "Name engine.temp is used for multiple channels";
+        expect(readChannelsArrayZ.safeParse(channels).error?.issues).toEqual([
+          expect.objectContaining({ path: [0, "name"], message }),
+          expect.objectContaining({ path: [1, "name"], message }),
+        ]);
+      });
+
       it("should ignore empty channel names", () => {
         const channels: z.infer<typeof readChannelZ>[] = [
           {
@@ -209,6 +257,15 @@ describe("Hardware Task Types", () => {
     });
 
     describe("validateWriteChannels", () => {
+      it("should let the names of new channels share a folder", () => {
+        const names = { cmdChannelName: "engine.", stateChannelName: "engine." };
+        const channels: z.infer<typeof writeChannelZ>[] = [
+          { ...ZERO_WRITE_CHANNEL, key: "channel1", ...names },
+          { ...ZERO_WRITE_CHANNEL, key: "channel2", ...names },
+        ];
+        expect(writeChannelsArrayZ.safeParse(channels).success).toBe(true);
+      });
+
       it("should report errors for duplicate cmd channels", () => {
         const channels: z.infer<typeof writeChannelZ>[] = [
           {
@@ -225,7 +282,7 @@ describe("Hardware Task Types", () => {
           },
         ];
 
-        expectDuplicateChannel(writeChannelsArrayZ.safeParse(channels), 1);
+        expectSharedChannel(writeChannelsArrayZ.safeParse(channels), "cmdChannel");
       });
 
       it("should report errors for duplicate state channels", () => {
@@ -244,7 +301,28 @@ describe("Hardware Task Types", () => {
           },
         ];
 
-        expectDuplicateChannel(writeChannelsArrayZ.safeParse(channels), 3);
+        expectSharedChannel(writeChannelsArrayZ.safeParse(channels), "stateChannel");
+      });
+
+      it("should report a channel that is both the command and the state", () => {
+        const channels: z.infer<typeof writeChannelZ>[] = [
+          { ...ZERO_WRITE_CHANNEL, key: "channel1", cmdChannel: 1, stateChannel: 1 },
+        ];
+        const message =
+          "channel1 uses one channel for its command and its state. " +
+          "Give each its own channel, then deploy the task.";
+        expect(writeChannelsArrayZ.safeParse(channels).error?.issues).toEqual([
+          expect.objectContaining({ path: [0, "cmdChannel"], message }),
+          expect.objectContaining({ path: [0, "stateChannel"], message }),
+        ]);
+      });
+
+      it("should let a disabled channel share a channel", () => {
+        const channels: z.infer<typeof writeChannelZ>[] = [
+          { ...ZERO_WRITE_CHANNEL, key: "channel1", cmdChannel: 1 },
+          { ...ZERO_WRITE_CHANNEL, key: "channel2", cmdChannel: 1, disabled: true },
+        ];
+        expect(writeChannelsArrayZ.safeParse(channels).success).toBe(true);
       });
 
       it("should not report errors for valid write channels", () => {
@@ -378,7 +456,9 @@ describe("Hardware Task Types", () => {
       });
 
       it("should accept channels that have no channel fields", () => {
-        const noChannelsArrayZ = z.array(channelZ).check(Task.validateWriteChannels);
+        const noChannelsArrayZ = z
+          .array(channelZ)
+          .check(Task.validateWriteChannels(({ key }) => key));
         const channels = [
           { ...ZERO_CHANNEL, key: "channel1" },
           { ...ZERO_CHANNEL, key: "channel2" },
@@ -389,7 +469,7 @@ describe("Hardware Task Types", () => {
       it("should check channels with channel fields next to channels with none", () => {
         const mixedArrayZ = z
           .array(z.union([writeChannelZ, channelZ]))
-          .check(Task.validateWriteChannels);
+          .check(Task.validateWriteChannels(({ key }) => key));
         const channels = [
           { ...ZERO_CHANNEL, key: "generated" },
           { ...ZERO_WRITE_CHANNEL, key: "channel1", cmdChannelName: "cmd" },
@@ -404,78 +484,6 @@ describe("Hardware Task Types", () => {
           ]),
         );
       });
-    });
-  });
-
-  describe("Stream Rate Validation", () => {
-    const streamRateConfigZ = z
-      .object({
-        sampleRate: z.number(),
-        streamRate: z.number(),
-      })
-      .check(Task.validateStreamRate);
-
-    it("should return success if sample rate >= stream rate", () => {
-      const validResult = streamRateConfigZ.safeParse({
-        sampleRate: 100,
-        streamRate: 50,
-      });
-      expect(validResult.success).toBe(true);
-
-      const alsoValidResult = streamRateConfigZ.safeParse({
-        sampleRate: 100,
-        streamRate: 100,
-      });
-      expect(alsoValidResult.success).toBe(true);
-    });
-
-    it("should return error if sample rate < stream rate", () => {
-      const invalidResult = streamRateConfigZ.safeParse({
-        sampleRate: 50,
-        streamRate: 100,
-      });
-      expect(invalidResult.success).toBe(false);
-    });
-
-    it("should provide the correct error message", () => {
-      const invalidResult = streamRateConfigZ.safeParse({
-        sampleRate: 0,
-        streamRate: 1,
-      });
-      expect(invalidResult.success).toBe(false);
-      if (!invalidResult.success) {
-        expect(invalidResult.error.issues[0].path).toEqual(["streamRate"]);
-        expect(invalidResult.error.issues[0].message).toBe(
-          "Stream rate must be less than or equal to the sample rate",
-        );
-      }
-    });
-  });
-
-  describe("firstPerPort", () => {
-    const ch = (key: string, port: string, disabled = false) => ({
-      key,
-      port,
-      disabled,
-    });
-    const portOf = (c: { port: string }) => c.port;
-
-    it("should keep the first channel on each port, in order", () => {
-      const channels = [ch("a", "p0"), ch("b", "p1"), ch("c", "p0")];
-      expect(Task.firstPerPort(channels, portOf).map((c) => c.key)).toEqual(["a", "b"]);
-    });
-
-    it("should prefer an enabled channel over an earlier disabled one", () => {
-      const channels = [ch("off", "p0", true), ch("on", "p0")];
-      expect(Task.firstPerPort(channels, portOf).map((c) => c.key)).toEqual(["on"]);
-    });
-
-    it("should keep a disabled channel alone on its port", () => {
-      const channels = [ch("off", "p0", true), ch("other", "p1")];
-      expect(Task.firstPerPort(channels, portOf).map((c) => c.key)).toEqual([
-        "other",
-        "off",
-      ]);
     });
   });
 });

@@ -18,9 +18,13 @@ import { canvasTest } from "@/vis/render/testutil";
 
 const { GL_ENUMS } = canvasTest;
 
-const mount = (os: runtime.OS = "macOS") => {
+const mount = (
+  os: runtime.OS = "macOS",
+  returns?: Record<string, (...args: unknown[]) => unknown>,
+) => {
   const m = mountCanvas({
     os,
+    returns,
     registry: { [aetherTest.Leaf.TYPE]: aetherTest.Leaf },
   });
   const { renderCtx } = m.canvas;
@@ -298,6 +302,83 @@ describe("render.Context", () => {
     });
   });
 
+  describe.each([
+    ["handles", canvasTest.LOST],
+    ["no handles", canvasTest.LOST_NO_HANDLES],
+  ])("when the canvas mounts on a lost WebGL context that gives %s", (_, lost) => {
+    // Clearing the overrides brings the context back, as the browser does before it
+    // sends the restore event.
+    const mountLost = (os?: runtime.OS) => {
+      const m = mount(os, { ...lost });
+      const restore = () => {
+        for (const name of Object.keys(m.returns)) delete m.returns[name];
+        m.restore();
+      };
+      return { ...m, restore };
+    };
+
+    it.each<runtime.OS>(["macOS", "Windows"])("should bootstrap on %s", (os) => {
+      const m = mountLost(os);
+      expect(m.canvas.state).toMatchObject({ bootstrapped: true, gpuMissing: false });
+    });
+
+    it("should hold back GL renders before the loss event arrives", () => {
+      const m = mountLost();
+      const req = glRequest();
+      m.renderCtx.loop.set(req);
+      vi.advanceTimersToNextFrame();
+      expect(req.render).not.toHaveBeenCalled();
+    });
+
+    it("should compile the line programs and draw the held renders on a restore", () => {
+      const m = mountLost();
+      const req = glRequest();
+      m.renderCtx.loop.set(req);
+      m.lose();
+      const compiled = m.count("createProgram");
+      m.restore();
+      vi.advanceTimersToNextFrame();
+      expect(m.count("createProgram")).toBe(compiled + 2);
+      expect(req.render).toHaveBeenCalledOnce();
+    });
+
+    it.each<runtime.OS>(["macOS", "Windows"])(
+      "should wait for the next restore when a restore loses it again on %s",
+      (os) => {
+        const m = mount(os);
+        m.lose();
+        const lostStatuses = m.statuses();
+        Object.assign(m.returns, lost);
+        m.restore();
+        const req = glRequest();
+        m.renderCtx.loop.set(req);
+        vi.advanceTimersToNextFrame();
+        expect(req.render).not.toHaveBeenCalled();
+        expect(m.statuses()).toEqual(lostStatuses);
+        for (const name of Object.keys(lost)) delete m.returns[name];
+        m.lose();
+        m.restore();
+        vi.advanceTimersToNextFrame();
+        expect(req.render).toHaveBeenCalledOnce();
+        expect(m.statuses()).toEqual([
+          expect.objectContaining({ message: "WebGL context restored" }),
+        ]);
+      },
+    );
+  });
+
+  describe("when a shader does not compile at the mount", () => {
+    it("should throw the shader log", () => {
+      const returns = {
+        getShaderParameter: () => false,
+        getShaderInfoLog: () => "syntax error",
+      };
+      expect(() => mount("macOS", returns)).toThrow(
+        "failed to compile webgl program: syntax error",
+      );
+    });
+  });
+
   describe("GL scissor", () => {
     const scissors = (calls: canvasTest.Call[]) =>
       calls.filter((c) => c.op === "scissor").map((c) => c.args);
@@ -452,14 +533,13 @@ describe("render.Context", () => {
       lose();
       recorder.clear();
       restore();
-      [recorder.lower2d, recorder.upper2d].forEach(({ calls }) =>
+      for (const { calls } of [recorder.lower2d, recorder.upper2d])
         expect(calls).toEqual([
           { op: "set:width", args: [0] },
           { op: "set:width", args: [200] },
           { op: "reset", args: [] },
           { op: "scale", args: [2, 2] },
-        ]),
-      );
+        ]);
     });
 
     it("should rebuild the 2D canvases when the GL restore fails", () => {

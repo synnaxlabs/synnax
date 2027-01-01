@@ -55,44 +55,20 @@ TEST(Controller, AppliesDefaults) {
     ASSERT_EQ(controller.address.host, "plc");
     ASSERT_FALSE(controller.address.port.has_value());
     ASSERT_EQ(controller.path, "1,0");
-    ASSERT_TRUE(controller.reads.empty());
-    ASSERT_TRUE(controller.writes.empty());
     ASSERT_FALSE(controller.status.has_value());
 }
 
-/// @brief it should round trip a controller with bindings through JSON.
+/// @brief it should round trip a controller through JSON.
 TEST(Controller, RoundTrips) {
     x::json::Parser parser(valid_controller());
     auto controller = Controller::parse(parser);
     ASSERT_NIL(parser.error());
     controller.path = "1,3";
-    controller.reads.push_back(Read{.key = "4", .tag = "Speed", .channel = 4});
-    controller.writes.push_back(Write{.key = "5", .tag = "Start", .channel = 5});
     x::json::Parser round(controller.to_json());
     const auto parsed = Controller::parse(round);
     ASSERT_NIL(round.error());
     ASSERT_EQ(parsed.to_json(), controller.to_json());
     ASSERT_EQ(parsed.path, "1,3");
-    ASSERT_EQ(parsed.reads.at(0).tag, "Speed");
-    ASSERT_EQ(parsed.reads.at(0).channel, 4);
-    ASSERT_EQ(parsed.writes.at(0).tag, "Start");
-    ASSERT_EQ(parsed.writes.at(0).channel, 5);
-}
-
-/// @brief it should reject two writes that bind the same channel.
-TEST(Controller, RejectsDuplicateWriteChannel) {
-    x::json::Parser parser(valid_controller());
-    auto controller = Controller::parse(parser);
-    ASSERT_NIL(parser.error());
-    controller.writes = {
-        Write{.key = "5", .tag = "Start", .channel = 5},
-        Write{.key = "6", .tag = "Stop", .channel = 5},
-    };
-    x::json::Parser round(controller.to_json());
-    Controller::parse(round);
-    ASSERT_EQ(round.errors->size(), 1);
-    ASSERT_EQ(round.errors->at(0)["path"], "writes.1.channel");
-    ASSERT_EQ(round.errors->at(0)["message"], "must be unique");
 }
 
 /// @brief it should reject a path that is not pairs of numbers.
@@ -105,14 +81,12 @@ TEST(Controller, RejectsInvalidPath) {
     ASSERT_EQ(parser.errors->at(0)["path"], "path");
 }
 
-/// @brief it should round trip a controller with bindings through protobuf.
+/// @brief it should round trip a controller through protobuf.
 TEST(Controller, RoundTripsProto) {
     x::json::Parser parser(valid_controller());
     auto controller = Controller::parse(parser);
     ASSERT_NIL(parser.error());
     controller.address.port = 44819;
-    controller.reads = {Read{.key = "2", .tag = "Program:Main.Speed", .channel = 2}};
-    controller.writes = {Write{.key = "6", .tag = "Valves[2].Open", .channel = 6}};
     x::testutil::expect_proto_round_trip(controller);
 }
 

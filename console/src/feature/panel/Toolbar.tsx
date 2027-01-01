@@ -143,5 +143,5 @@ export const TOOLBAR: Nav.Toolbar = {
   name: "component",
   icon: <ToolbarIcon />,
   sizeBounds: { lower: 160, upper: 300 },
-  keys: ["V"],
+  keys: ["Alt+B"],
 };

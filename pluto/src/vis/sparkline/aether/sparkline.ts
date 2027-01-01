@@ -14,6 +14,7 @@ import {
   type destructor,
   type dimensions,
   type location,
+  type MultiSeries,
   notation,
   type TimeStamp,
 } from "@synnaxlabs/x";
@@ -271,7 +272,10 @@ const lastDigit = (
   { precision, notation }: Pick<LayoutProps, "precision" | "notation">,
 ): number => {
   if (notation === "standard") return 10 ** -precision;
-  return 10 ** (Math.floor(Math.log10(Math.abs(v) || 1)) - precision);
+  const exp = Math.floor(Math.log10(Math.abs(v) || 1));
+  // An engineering number puts up to three digits before its point.
+  const first = notation === "engineering" ? Math.floor(exp / 3) * 3 : exp;
+  return 10 ** (first - precision);
 };
 
 // extremesOf returns the least and greatest samples of the lines.
@@ -372,11 +376,11 @@ class Reader {
     extremes: ReturnType<telem.SeriesSource["value"]> | undefined,
   ): Point[] {
     const points: Point[] = [];
-    const means = average.data[1].series.at(0)?.data;
-    const stamps = average.time?.series.at(0)?.data;
+    const means = samplesOf(average.data[1]);
+    const stamps = samplesOf(average.time);
     if (means == null || stamps == null) return points;
-    const pairs = extremes?.data[1].series.at(0)?.data;
-    const pairStamps = extremes?.time?.series.at(0)?.data;
+    const pairs = samplesOf(extremes?.data[1]);
+    const pairStamps = samplesOf(extremes?.time);
     for (let i = 0, j = 0; i < means.length; i++) {
       const stamp = stamps[i];
       const mean = Number(means[i]);
@@ -398,6 +402,14 @@ class Reader {
   }
 }
 
+// Returns every sample in time order. Points in two units come as two series.
+const samplesOf = (
+  m: MultiSeries | undefined,
+): ArrayLike<number | bigint> | undefined =>
+  m == null || m.series.length < 2
+    ? m?.series.at(0)?.data
+    : m.series.flatMap((s) => Array.from(s.data as ArrayLike<number | bigint>));
+
 const endOf = (end: TimeStamp): number => Number(end.valueOf());
 
 /**
@@ -410,8 +422,15 @@ export class Sparkline {
   private others: Reader[] = [];
   private styles: Styles | null = null;
   private renderCtx: render.Context | null = null;
-  // bands are the bands of the redline that paint, by threshold.
-  private bands: { from: number; to: number; fill: string; next?: string }[] = [];
+  // bands are the bands of the redline that paint, by threshold. An open one has no low
+  // end.
+  private bands: {
+    from: number;
+    to: number;
+    isOpen: boolean;
+    fill: string;
+    next?: string;
+  }[] = [];
 
   /** Takes a new state. onChange runs when the lines need to draw again. */
   update(ctx: aether.Context, state: State, onChange: () => void): void {
@@ -448,6 +467,7 @@ export class Sparkline {
       return {
         from: band.threshold,
         to: next?.threshold ?? Infinity,
+        isOpen: i === 0 && color.isOpenBelow(sorted),
         fill: fillOf(band.color),
         next: smooth && next != null ? fillOf(next.color) : undefined,
       };
@@ -520,9 +540,9 @@ export class Sparkline {
       line: line.length === 0 ? null : project(line),
       others: others.map(project),
       bands: this.bands
-        .map(({ from, to, fill, next }) => ({
+        .map(({ from, to, isOpen, fill, next }) => ({
           top: Math.max(top - BAND_BLEED, yOf(to)),
-          bottom: Math.min(bottom + BAND_BLEED, yOf(from)),
+          bottom: Math.min(bottom + BAND_BLEED, isOpen ? Infinity : yOf(from)),
           fill,
           blend:
             next == null ? undefined : { from: yOf(from), to: yOf(to), fill: next },
@@ -670,7 +690,9 @@ export class Sparkline {
     if (upper - lower < least)
       [lower, upper] = [middle - least / 2, middle + least / 2];
     const height = upper - lower;
-    this.bands.forEach(({ from }) => {
+    this.bands.forEach(({ from, isOpen }) => {
+      // An open band shows no edge at its threshold.
+      if (isOpen) return;
       if (from > upper && from - upper < height * REACH)
         upper = from + height * REACH_PAD;
       if (from < lower && lower - from < height * REACH)

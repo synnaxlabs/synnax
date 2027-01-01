@@ -44,7 +44,8 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_read(
 std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     x::lib::Lazy<device::Manager> &devs,
     const std::shared_ptr<task::Context> &ctx,
-    const synnax::task::Task &task
+    const synnax::task::Task &task,
+    const common::OutputClaims &outputs
 ) {
     common::ConfigureResult result;
     auto [cfg, err] = WriteTaskConfig::parse(ctx->client, task);
@@ -56,7 +57,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
         task,
         ctx,
         common::write_retry_config(task.name),
-        std::make_unique<WriteSink>(manager, std::move(cfg))
+        std::make_unique<WriteSink>(manager, std::move(cfg), task, outputs)
     );
     return {std::move(result), x::errors::NIL};
 }
@@ -88,7 +89,7 @@ std::pair<std::unique_ptr<task::Task>, bool> Factory::configure_task(
     if (task.type == READ_TASK_TYPE)
         res = configure_read(*this->dev_manager, ctx, task, this->timing_cfg);
     if (task.type == WRITE_TASK_TYPE)
-        res = configure_write(*this->dev_manager, ctx, task);
+        res = configure_write(*this->dev_manager, ctx, task, this->outputs);
     return common::handle_config_err(ctx, task, std::move(res), cmd_key, cancel);
 }
 

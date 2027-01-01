@@ -52,8 +52,12 @@ cc_test(
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "//x/cpp/thread/rt",
+        "@abseil-cpp//absl/log:scoped_mock_log",
         "@googletest//:gtest_main",
-    ],
+    ] + select({
+        "@platforms//os:linux": ["//x/cpp/testutil:syscall"],
+        "//conditions:default": [],
+    }),
 )
 
 cc_test(

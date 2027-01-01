@@ -9,6 +9,7 @@
 
 #include <utility>
 
+#include "client/cpp/common/common.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/task/proto.gen.h"
 #include "client/cpp/task/task.h"
@@ -82,12 +83,26 @@ x::errors::Error
 Client::dispatch(const Key key, const std::vector<Action> &actions) const {
     grpc::task::DispatchRequest req;
     req.set_key(key.to_string());
-    for (const auto &action: actions) {
-        auto [encoded, err] = x::json::encode(to_json(action));
-        if (err) return err;
-        req.add_actions(std::move(encoded));
-    }
+    if (const auto err = common::add_actions(req, actions)) return err;
     return this->task_dispatch_client->send("/task/dispatch", req).second;
+}
+
+x::errors::Error Client::tare(
+    const Key key,
+    const std::vector<Tare> &tares,
+    const std::vector<channel::Key> &clear,
+    const std::optional<std::chrono::system_clock::time_point> deadline
+) const {
+    grpc::task::TareRequest req;
+    req.set_key(key.to_string());
+    for (const auto &tare: tares) {
+        auto [encoded, err] = tare.to_proto();
+        if (err) return err;
+        *req.add_tares() = std::move(encoded);
+    }
+    req.mutable_clear()->Add(clear.begin(), clear.end());
+    return this->task_tare_client->send_with("/task/tare", req, {.deadline = deadline})
+        .second;
 }
 
 x::errors::Error Client::del(const Key key) const {

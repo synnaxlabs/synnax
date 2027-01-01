@@ -16,7 +16,6 @@ package service.modbus_server.pb;
 import "core/pkg/service/status/pb/status.proto";
 import "x/go/filter/pb/filter.proto";
 import "x/go/net/pb/net.proto";
-import "x/go/telem/pb/telem.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/service/modbus/server/pb";
 
@@ -89,48 +88,6 @@ message RequestPolicy {
   int64 delay = 8;
 }
 
-// Number is a number that fills one or more registers.
-message Number {
-  // data_type is the type of the value in the registers.
-  .x.telem.pb.NumericDataType data_type = 1;
-  // bytes_swapped overrides the bytes_swapped of the connection for the value.
-  optional bool bytes_swapped = 2;
-  // words_swapped overrides the words_swapped of the connection for the value.
-  optional bool words_swapped = 3;
-}
-
-// RegisterBit is one bit of a register.
-message RegisterBit {
-  // bit is the bit of the register, from 0 to 15.
-  uint32 bit = 1;
-}
-
-// BaseLocation carries the address that every location has.
-message BaseLocation {
-  // address is the address of the coil, discrete input, or first register.
-  uint32 address = 1;
-}
-
-// Read binds a value that read tasks read to its channel.
-message Read {
-  // key uniquely identifies the binding within the server.
-  string key = 1;
-  // location is the value that the channel holds.
-  Location location = 2;
-  // channel is the channel that holds the samples of the value.
-  uint32 channel = 3;
-}
-
-// Write binds a value that write tasks write to its command channel.
-message Write {
-  // key uniquely identifies the binding within the server.
-  string key = 1;
-  // location is the value that the channel commands.
-  WriteLocation location = 2;
-  // channel is the channel whose commands write tasks send to the value.
-  uint32 channel = 3;
-}
-
 // Stats holds the request counters of a server.
 message Stats {
   // requests is the number of requests tried, retries included.
@@ -161,25 +118,24 @@ message StatusDetails {
 
 // Server is a Modbus server that a rack's Driver connects to.
 message Server {
-  reserved 10;
+  reserved 9;
   // key uniquely identifies the server.
   string key = 1;
+  // handle names the server in files, links, and scripts. It is unique among the
+  // devices of its project.
+  string handle = 2;
   // rack is the key of the rack whose Driver connects to the server.
-  uint32 rack = 2;
+  uint32 rack = 3;
   // name is a human-readable name for the server.
-  string name = 3;
+  string name = 4;
   // connection holds the settings that the Driver connects with.
-  Connection connection = 4;
+  Connection connection = 5;
   // request_policy limits and paces the requests that the Driver sends.
-  RequestPolicy request_policy = 5;
-  // reads bind the values that read tasks read to their channels.
-  repeated Read reads = 6;
-  // writes bind the values that write tasks write to their command channels.
-  repeated Write writes = 7;
+  RequestPolicy request_policy = 6;
   // status is the current connection status of the server.
-  optional .service.status.pb.Status status = 8;
+  optional .service.status.pb.Status status = 7;
   // group is the group the server sits in, if any.
-  optional string group = 9;
+  optional string group = 8;
 }
 message WhereList {
   repeated Where values = 1;
@@ -214,7 +170,7 @@ message GroupKeyList {
 
 // Where is a filter that selects Modbus servers.
 message Where {
-  reserved 9;
+  reserved 10;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.
@@ -223,14 +179,16 @@ message Where {
   optional Where not = 3;
   // key selects by key.
   optional UuidSet key = 4;
+  // handle selects by handle.
+  optional .x.filter.pb.String handle = 5;
   // name selects by name.
-  optional .x.filter.pb.String name = 5;
+  optional .x.filter.pb.String name = 6;
   // rack selects by rack.
-  optional RackKeySet rack = 6;
+  optional RackKeySet rack = 7;
   // groups matches the servers in any of the given groups.
-  GroupKeyList groups = 7;
+  GroupKeyList groups = 8;
   // grouped matches the servers in a group, or in no group when false.
-  optional bool grouped = 8;
+  optional bool grouped = 9;
 }
 message ConnectionTcpPayload {
   // address is the address of the server. Absent port takes 502.
@@ -251,51 +209,6 @@ message ConnectionRtuPayload {
   // unit_id is the unit that requests address.
   uint32 unit_id = 5;
 }
-message ValueWholePayload {
-  // data_type is the type of the value in the registers.
-  .x.telem.pb.NumericDataType data_type = 1;
-  // bytes_swapped overrides the bytes_swapped of the connection for the value.
-  optional bool bytes_swapped = 2;
-  // words_swapped overrides the words_swapped of the connection for the value.
-  optional bool words_swapped = 3;
-}
-message ValueBitPayload {
-  // bit is the bit of the register, from 0 to 15.
-  uint32 bit = 1;
-}
-message ValueStringPayload {
-  // length is the number of characters, two to each register.
-  uint32 length = 1;
-  // bytes_swapped overrides the bytes_swapped of the connection for the value.
-  optional bool bytes_swapped = 2;
-}
-message LocationCoilPayload {}
-message LocationDiscreteInputPayload {}
-message LocationHoldingRegisterPayload {
-  // value is how the registers hold the value.
-  Value value = 1;
-}
-message LocationInputRegisterPayload {
-  // value is how the registers hold the value.
-  Value value = 1;
-}
-message WriteValueWholePayload {
-  // data_type is the type of the value in the registers.
-  .x.telem.pb.NumericDataType data_type = 1;
-  // bytes_swapped overrides the bytes_swapped of the connection for the value.
-  optional bool bytes_swapped = 2;
-  // words_swapped overrides the words_swapped of the connection for the value.
-  optional bool words_swapped = 3;
-}
-message WriteValueBitPayload {
-  // bit is the bit of the register, from 0 to 15.
-  uint32 bit = 1;
-}
-message WriteLocationCoilPayload {}
-message WriteLocationHoldingRegisterPayload {
-  // value is how the registers hold the value.
-  WriteValue value = 1;
-}
 
 // Connection holds the settings that the Driver connects to a server with.
 message Connection {
@@ -303,43 +216,5 @@ message Connection {
   oneof variant {
     ConnectionTcpPayload tcp = 2;
     ConnectionRtuPayload rtu = 3;
-  }
-}
-
-// Value is how one or more registers hold a value.
-message Value {
-  oneof variant {
-    ValueWholePayload whole = 1;
-    ValueBitPayload bit = 2;
-    ValueStringPayload string = 3;
-  }
-}
-
-// Location identifies a value by its Modbus table and address.
-message Location {
-  BaseLocation base_location = 1;
-  oneof variant {
-    LocationCoilPayload coil = 2;
-    LocationDiscreteInputPayload discrete_input = 3;
-    LocationHoldingRegisterPayload holding_register = 4;
-    LocationInputRegisterPayload input_register = 5;
-  }
-}
-
-// WriteValue is how a holding register holds a value that write tasks write.
-message WriteValue {
-  oneof variant {
-    WriteValueWholePayload whole = 1;
-    WriteValueBitPayload bit = 2;
-  }
-}
-
-// WriteLocation identifies a value that write tasks write, by its Modbus table and
-// address.
-message WriteLocation {
-  BaseLocation base_location = 1;
-  oneof variant {
-    WriteLocationCoilPayload coil = 2;
-    WriteLocationHoldingRegisterPayload holding_register = 3;
   }
 }

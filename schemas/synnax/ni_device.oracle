@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/channel"
 import "schemas/synnax/group"
 import "schemas/synnax/ni_chassis"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 import "schemas/x/spatial"
 import "schemas/x/telem"
@@ -25,27 +26,36 @@ import "schemas/x/telem"
 @ts output  "client/ts/src/ni/device"
 
 Device struct {
-    key            Key = create {
+    key           Key = create {
         @doc value "uniquely identifies the device."
         @key
     }
-    rack           rack.Key                           {
+    handle        handle.Handle = "" {
+        @doc value     """
+            names the device in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
+    rack          rack.Key        {
         @doc value     "is the key of the rack the device is connected to."
         @patch
         @ref kind      place
         @ref on_delete restrict
     }
-    name           string                             {
-        @doc value         "is a human-readable name for the device."
+    name          resource.Name   {
+        @doc value     "is a human-readable name for the device."
         @filter
-        @index sibling     project
+        @index sibling project
         @index sorted
-        @index space       "device"
+        @index space   "device"
         @patch
         @search
-        @validate required
     }
-    serial         string?                            {
+    serial        string?         {
         @doc value    """
             is the serial number of the device. Absent on simulated hardware.
         """
@@ -53,7 +63,7 @@ Device struct {
         @index unique
         @patch
     }
-    resource_name  string                             {
+    resource_name string          {
         @doc value         """
             is the NI-MAX resource name of the device, a GUID that survives renames.
         """
@@ -62,7 +72,7 @@ Device struct {
         @patch
         @validate required
     }
-    alias          string = "" {
+    alias         string = "" {
         @doc value    """
             is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it on
             every scan, so it follows a rename.
@@ -71,13 +81,13 @@ Device struct {
         @index lookup
         @patch
     }
-    model          string                             {
+    model         string          {
         @doc value         "is the product name of the device."
         @filter
         @patch
         @validate required
     }
-    chassis        ni_chassis.Key?                    {
+    chassis       ni_chassis.Key? {
         @doc value     """
             is the chassis that holds the device. Absent for a standalone device.
         """
@@ -85,14 +95,14 @@ Device struct {
         @ref kind      place
         @ref on_delete cascade
     }
-    hardware       Hardware?                          {
+    hardware      Hardware?       {
         @doc value """
             is what the Driver read from DAQmx about the device. Absent until the Driver
             reads it.
         """
         @patch
     }
-    identifier     string?                            {
+    identifier    string?         {
         @doc value   """
             is the prefix of the device's channel names. Absent while the device is
             unconfigured.
@@ -100,32 +110,12 @@ Device struct {
         @go validate pattern "^[A-Za-z][A-Za-z0-9_]{1,11}$" "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores"
         @patch
     }
-    analog_input   AnalogInputPorts = {} {
-        @doc value "are the channels of the analog input ports."
-        @patch
-    }
-    analog_output  map<uint16, AnalogOutputChannels> = {} {
-        @doc value "maps an analog output port number to its channels."
-        @patch
-    }
-    counter_input  map<uint16, CounterInputChannels> = {} {
-        @doc value "maps a counter number to its channels."
-        @patch
-    }
-    digital_input  map<uint16, DigitalInputChannels> = {} {
-        @doc value "maps a digital port number to its input channels."
-        @patch
-    }
-    digital_output map<uint16, DigitalOutputChannels> = {} {
-        @doc value "maps a digital port number to its output channels."
-        @patch
-    }
-    status         Status?                            {
+    status        Status?         {
         @doc value  "is the current operational status of the device."
         @go marshal omit
         @include
     }
-    group          group.Key?                         {
+    group         group.Key?      {
         @cpp omit
         @doc value     "is the group the device sits in, if any."
         @group pinned
@@ -134,7 +124,7 @@ Device struct {
         @ref kind      place
         @ref on_delete detach
     }
-    project        project.Key?                       {
+    project       project.Key?    {
         @cpp omit
         @doc value     """
             is the project that holds the device. Absent when the device is global. A
@@ -179,6 +169,7 @@ Key = uuid {
 
 Where filter Device {
     key
+    handle
     name
     serial
     resource_name
@@ -210,89 +201,6 @@ Where filter Device {
 
     @doc value         "is a filter that selects NI devices."
     @go request_output "core/pkg/api/ni/device"
-}
-
-AnalogInputPorts struct {
-    temperature channel.Key?             {
-        @doc value     """
-            is the channel that holds the built-in temperature of the device.
-        """
-        @pb number     2
-        @ref direction write
-        @ref kind      use
-        @ref on_delete detach
-    }
-    channels    map<uint16, channel.Key> = {} {
-        @doc value     "maps a port number to the channel that holds its samples."
-        @pb number     3
-        @ref direction write
-        @ref kind      use
-        @ref on_delete detach
-    }
-
-    @doc value   "holds the channels that a device reads analog input into."
-    @go marshal
-    @pb reserved 1
-}
-
-AnalogOutputChannels struct {
-    command channel.Key? {
-        @doc value     "is the channel that commands the port."
-        @pb number     2
-        @ref direction read
-        @ref kind      use
-        @ref on_delete detach
-    }
-    state   channel.Key? {
-        @doc value     "is the channel that holds the state of the port."
-        @pb number     3
-        @ref direction write
-        @ref kind      use
-        @ref on_delete detach
-    }
-
-    @doc value   "holds the channels of one analog output port."
-    @go marshal
-    @pb reserved 1
-}
-
-CounterInputChannels struct {
-    channel channel.Key? {
-        @doc value     "is the channel that holds the samples of the counter."
-        @pb number     2
-        @ref direction write
-        @ref kind      use
-        @ref on_delete detach
-    }
-
-    @doc value   "holds the channels of one counter input."
-    @go marshal
-    @pb reserved 1
-}
-
-DigitalInputChannels struct {
-    lines map<uint8, channel.Key> = {} {
-        @doc value     "maps a line number to the channel that holds its samples."
-        @pb number     2
-        @ref direction write
-        @ref kind      use
-        @ref on_delete detach
-    }
-
-    @doc value   "holds the channels of one digital input port."
-    @go marshal
-    @pb reserved 1
-}
-
-DigitalOutputChannels struct {
-    lines map<uint8, channel.CommandStatePair> = {} {
-        @doc value "maps a line number to the channels that write to it."
-        @pb number 2
-    }
-
-    @doc value   "holds the channels of one digital output port."
-    @go marshal
-    @pb reserved 1
 }
 
 StatusDetails struct {
@@ -350,31 +258,16 @@ Identity struct {
 }
 
 Configuration struct {
-    name           string                             {
+    name       string  {
         @doc value         "is a human-readable name for the device."
         @validate required
     }
-    identifier     string?                            {
+    identifier string? {
         @doc value   """
             is the prefix of the device's channel names. Absent while the device is
             unconfigured.
         """
         @go validate pattern "^[A-Za-z][A-Za-z0-9_]{1,11}$" "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores"
-    }
-    analog_input   AnalogInputPorts = {} {
-        @doc value "are the channels of the analog input ports."
-    }
-    analog_output  map<uint16, AnalogOutputChannels> = {} {
-        @doc value "maps an analog output port number to its channels."
-    }
-    counter_input  map<uint16, CounterInputChannels> = {} {
-        @doc value "maps a counter number to its channels."
-    }
-    digital_input  map<uint16, DigitalInputChannels> = {} {
-        @doc value "maps a digital port number to its input channels."
-    }
-    digital_output map<uint16, DigitalOutputChannels> = {} {
-        @doc value "maps a digital port number to its output channels."
     }
 
     @doc value "holds the device fields that the user owns."

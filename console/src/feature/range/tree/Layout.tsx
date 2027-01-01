@@ -17,6 +17,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tag } from "@synnaxlabs/lyra/tag";
+import { Tree } from "@synnaxlabs/lyra/tree";
 import type { ReactElement, ReactNode } from "react";
 
 import { ContextMenu } from "@/feature/range/tree/ContextMenu";
@@ -151,7 +152,7 @@ export const Layout = ({
       <List.Scroll
         ref={listRef}
         grow
-        className={CSS.BE("range-tree", "list")}
+        className={CSS.cls(CSS.BE("range-tree", "list"), Tree.RULED_CLASS)}
         onContextMenu={menuProps.open}
         role="list"
         aria-label="Ranges"

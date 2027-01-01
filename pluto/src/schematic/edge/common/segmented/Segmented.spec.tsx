@@ -141,7 +141,7 @@ const drag = async (
 
 const LOX_COPY: Lines.Label = {
   text: "LOX",
-  size: 10,
+  look: { size: 10, weight: 400 },
   at: { x: 100, y: 10 },
   angle: 0,
   along: 0.3,
@@ -224,7 +224,7 @@ describe("Segmented", () => {
     const label = {
       text: "LOX",
       hidden: false,
-      level: "small" as const,
+      textStyle: { type: "fixed" as const, size: 12, weight: 400 },
       positions: [],
     };
     const { container, lines } = renderEdge(false, onChange, {
@@ -271,7 +271,7 @@ describe("Segmented", () => {
     const label = {
       text: "LOX",
       hidden: false,
-      level: "small" as const,
+      textStyle: { type: "fixed" as const, size: 12, weight: 400 },
       positions: [{ along: 0.3, below: false }],
     };
     const { container, lines } = renderEdge(false, onChange, {

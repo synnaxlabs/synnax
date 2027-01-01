@@ -7,7 +7,7 @@ description:
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Start with the log of the Core, then find the message or symptom below. For problems in
@@ -24,10 +24,9 @@ sets:
 
 - **Terminal or Docker** -> the output of `synnax start` or `docker logs synnax`.
 - **systemd** -> `journalctl -u synnax -a`.
-- **Windows service** -> `C:\ProgramData\Synnax\logs\synnax.log`, or
-  `synnax service status` for the last errors. Both need an administrator.
-- **macOS service** -> `/Library/Application Support/synnax-core/logs/synnax.log`, or
-  `sudo synnax service status` for the last errors.
+- **Windows or macOS service** -> **Log** in
+  [Synnax Core Manager](/reference/enterprise/service#control-the-core-with-no-terminal),
+  `synnax service log`, or `synnax service status` for the last errors.
 - **Other** -> the terminal, or the file that `--log-file-path` sets.
 
 For more detail, start the Core with `--verbose`. For a service, the **Core** page in
@@ -56,6 +55,23 @@ in `%LOCALAPPDATA%\Synnax\certs` on Windows.
 Start the Core with `--auto-cert` to create a certificate, set `--certs-dir` to your
 certificates, or use `--insecure` for a test Core. See
 [Set up TLS](/reference/enterprise/tls).
+
+</Problem.Fix>
+</Problem.Body>
+
+### node private key not found
+
+<Problem.Body>
+<Problem.Cause>
+
+The Core found its certificate, `node.crt`, but not the private key of the certificate.
+The rest of the message names the file.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Put `node.key` back in the certificate folder. If the key is lost, get a new certificate
+and key. See [Set up TLS](/reference/enterprise/tls).
 
 </Problem.Fix>
 </Problem.Body>
@@ -89,8 +105,8 @@ Another program uses the port of the Core. The message names that program, or sa
 
 Stop that program, or give the Core another port:
 
-- **Service on Windows or macOS** -> click **Use another port** in the Synnax Core
-  window, or run `synnax service set port 9091` as an administrator.
+- **Service on Windows or macOS** -> click **Change port** in Synnax Core Manager, or
+  run `synnax service set port 9091` as an administrator.
 - **Service on Linux** -> change `listen` in `/etc/synnax/config.yaml`, and restart the
   service.
 - **Core in a terminal** -> start it with another port in `--listen`.
@@ -107,17 +123,18 @@ The installer shows the cause in a window, and writes it to `/var/log/install.lo
 
 - **This Mac has a newer Core** -> an older Core cannot read the data of a newer one.
 - **This Mac already has the program /usr/local/bin/synnax** -> you can have a Core that
-  you start by hand. The installed Core does not use its data, and both need port 9090.
+  you start in a terminal. Both need port 9090, and the installed Core uses its data
+  only when `/usr/local/synnax/config.yaml` names the folder.
 - **Failed to install** or **Failed to update** -> the text names the cause.
 
 </Problem.Cause>
 <Problem.Fix>
 
 Download a newer installer, or [go back](/reference/enterprise/upgrade) to the earlier
-version. For a Core that you start by hand, stop it, then continue.
-[Move its data to the service](/reference/enterprise/service?platform=macOS#keep-the-data-of-a-core-that-you-started-by-hand)
+version. For a Core that you start in a terminal, stop it, then continue.
+[Move its data to the service](/reference/enterprise/service?platform=macOS#keep-the-data-of-a-core-that-you-started-in-a-terminal)
 if you need it. When another program must keep port 9090, continue, then click **Use
-another port** in the Synnax Core window.
+another port** in Synnax Core Manager.
 
 </Problem.Fix>
 </Problem.Body>
@@ -213,7 +230,7 @@ See [when an update fails](/reference/enterprise/upgrade#when-an-update-fails).
 With 1 GB of free space left, or 5 % of a disk under 20 GB, the Core stops saving
 telemetry, and the Console shows "Not saving" in the top bar. For a Core that runs as a
 service, the **Core** page in **Settings** names the folder on the full disk. On Windows
-and macOS, the Synnax Core tool and `synnax service status` name it too. Live values and
+and macOS, Synnax Core Manager and `synnax service status` name it too. Live values and
 control go on. If other software fills the rest of the disk, the Core can stop with "no
 space left on device".
 
@@ -221,13 +238,49 @@ space left on device".
 <Problem.Fix>
 
 1. Free space on the disk: [delete data](/reference/client/delete-data) in Synnax, or
-   remove other files.
+   remove other files. On Windows and macOS, you can also
+   [move the data to a larger disk](/reference/enterprise/service#move-the-data).
 2. If the Core stopped, start it.
 
 Saving starts again on its own. A status then gives the time that was not saved. A
 [Kafka read task](/reference/hardware/kafka/read-task) reads the records of that time
 again and saves them. To change the limit, set
 [`--disk-reserve`](/reference/enterprise/cli-reference#start).
+
+</Problem.Fix>
+</Problem.Body>
+
+### The data folder ... is not there
+
+<Problem.Body>
+<Problem.Cause>
+
+The disk that holds the data of the Core is not connected, or has another name or drive
+letter now. The Core of a service does not make a new folder then, because your data
+would seem to be gone.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Connect the disk. On Windows, give it its old drive letter in Disk Management. The Core
+then starts by itself, or run `synnax service start`.
+
+</Problem.Fix>
+</Problem.Body>
+
+### macOS does not let the program ... open ...
+
+<Problem.Body>
+<Problem.Cause>
+
+The privacy settings of macOS can keep a background program from an external disk,
+whatever rights it has.
+
+</Problem.Cause>
+<Problem.Fix>
+
+In **System Settings**, open **Privacy & Security** > **Full Disk Access**, and add the
+program that the message names. Then try again.
 
 </Problem.Fix>
 </Problem.Body>
@@ -282,9 +335,9 @@ Core that does not send its CA certificate has no code:
 <Problem.Body>
 <Problem.Cause>
 
-The log of the Core, `synnax service status`, or the Synnax Core window shows this
-message. The clock of the Core computer is behind, often because its battery is empty.
-The Core still records data, but no client can connect with TLS.
+The log of the Core, `synnax service status`, or Synnax Core Manager shows this message.
+The clock of the Core computer is behind, often because its battery is empty. The Core
+still records data, but no client can connect with TLS.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -302,7 +355,7 @@ restart of the Core. For a CA certificate that ended, see
 <Problem.Cause>
 
 On Windows, the Core cannot change its firewall rules while the Windows Firewall service
-is off, so **Let other computers connect** does not change.
+is off, so **Connections from** does not change.
 
 </Problem.Cause>
 <Problem.Fix>

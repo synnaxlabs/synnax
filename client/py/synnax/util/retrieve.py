@@ -107,15 +107,15 @@ def returns_one(
     limit: int | None = None,
     after: object | None = None,
 ) -> bool:
-    """Reports whether a retrieve returns one record: one is set, or the key or name
-    field holds a plain value.
+    """Reports whether a retrieve returns one record: one is set, or the key,
+    handle, or name field holds a plain value.
 
     :raises ValidationError: If such a retrieve sets a limit or a cursor, since a page
         could hide a second match.
     """
     single = one or any(
         f in fields and not isinstance(fields[f], (list, tuple, dict, BaseModel))
-        for f in ("key", "name")
+        for f in ("key", "handle", "name")
     )
     if single and (limit is not None or after is not None):
         raise ValidationError(

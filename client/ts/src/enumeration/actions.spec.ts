@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color as xcolor } from "@synnaxlabs/x";
+import { color } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { enumeration } from "@/enumeration";
@@ -41,7 +42,7 @@ describe("enumeration.reduceAll", () => {
       const { next, targets } = enumeration.reduceAll(createValve(), [
         enumeration.set({ path: ["entries", "open", "name"], value: "Opened" }),
       ]);
-      expect(next.entries[1].name).toBe("Opened");
+      expect(mustAt(next.entries, 1).name).toBe("Opened");
       expect(targets).toEqual(["entries.open.name"]);
     });
 
@@ -52,9 +53,9 @@ describe("enumeration.reduceAll", () => {
           value: { type: "fixed", value: "#ff0000" },
         }),
       ]);
-      expect(next.entries[0].color).toEqual({
+      expect(mustAt(next.entries, 0).color).toEqual({
         type: "fixed",
-        value: xcolor.construct("#ff0000"),
+        value: color.construct("#ff0000"),
       });
     });
 
@@ -74,7 +75,7 @@ describe("enumeration.reduceAll", () => {
       const { next, inverse } = enumeration.reduceAll(prev, [
         enumeration.set({ path: ["entries", "open", "abnormal"], value: true }),
       ]);
-      expect(next.entries[1].abnormal).toBe(true);
+      expect(mustAt(next.entries, 1).abnormal).toBe(true);
       expect(enumeration.reduceAll(next, inverse).next).toEqual(prev);
     });
 
@@ -131,7 +132,7 @@ describe("enumeration.reduceAll", () => {
       const { next } = enumeration.reduceAll(createValve(), [
         enumeration.remove({ path: ["entries", "open"], key: "color" }),
       ]);
-      expect(next.entries[1].color).toBeUndefined();
+      expect(mustAt(next.entries, 1).color).toBeUndefined();
     });
   });
 
@@ -154,7 +155,7 @@ describe("enumeration.encode", () => {
       state,
       enumeration.set({
         path: ["entries", "closed", "color"],
-        value: { type: "fixed", value: xcolor.construct("#ff0000") },
+        value: { type: "fixed", value: color.construct("#ff0000") },
       }),
     );
     expect(encoded).toEqual(

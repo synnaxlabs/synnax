@@ -29,23 +29,26 @@ message StatusDetails {
 
 // Socket is a UDP socket that a rack's Driver opens.
 message Socket {
-  reserved 6, 7, 10;
+  reserved 9;
   // key uniquely identifies the socket.
   string key = 1;
+  // handle names the socket in files, links, and scripts. It is unique among the
+  // devices of its project.
+  string handle = 2;
   // rack is the key of the rack whose Driver opens the socket.
-  uint32 rack = 2;
+  uint32 rack = 3;
   // name is a human-readable name for the socket.
-  string name = 3;
+  string name = 4;
   // local is the local address and port to bind. An absent port is valid only on a
   // socket with a remote.
-  .x.net.pb.BindAddress local = 4;
+  .x.net.pb.BindAddress local = 5;
   // remote is where the socket sends datagrams, and the only host it receives from.
   // Absent when the socket only receives.
-  optional .x.net.pb.Endpoint remote = 5;
+  optional .x.net.pb.Endpoint remote = 6;
   // status is the current status of the socket.
-  optional .service.status.pb.Status status = 8;
+  optional .service.status.pb.Status status = 7;
   // group is the group the socket sits in, if any.
-  optional string group = 9;
+  optional string group = 8;
 }
 message WhereList {
   repeated Where values = 1;
@@ -80,7 +83,7 @@ message GroupKeyList {
 
 // Where is a filter that selects UDP sockets.
 message Where {
-  reserved 9;
+  reserved 10;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.
@@ -89,12 +92,14 @@ message Where {
   optional Where not = 3;
   // key selects by key.
   optional UuidSet key = 4;
+  // handle selects by handle.
+  optional .x.filter.pb.String handle = 5;
   // name selects by name.
-  optional .x.filter.pb.String name = 5;
+  optional .x.filter.pb.String name = 6;
   // rack selects by rack.
-  optional RackKeySet rack = 6;
+  optional RackKeySet rack = 7;
   // groups matches the sockets in any of the given groups.
-  GroupKeyList groups = 7;
+  GroupKeyList groups = 8;
   // grouped matches the sockets in a group, or in no group when false.
-  optional bool grouped = 8;
+  optional bool grouped = 9;
 }

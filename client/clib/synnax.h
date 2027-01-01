@@ -61,8 +61,8 @@ SYNNAX_EXPORT int32_t synnax_options_set_username(
     SynnaxError *err
 );
 
-/// @brief sets the password to log in with. NULL restores the default. The setter
-/// copies password.
+/// @brief sets the password to log in with. NULL or empty clears it. There is no
+/// default. The setter copies password.
 SYNNAX_EXPORT int32_t synnax_options_set_password(
     SynnaxOptions *options,
     const char *password,
@@ -111,9 +111,9 @@ SYNNAX_EXPORT int32_t synnax_options_set_clock_skew_threshold(
 
 /// @brief connects to a Synnax Core and logs in. The caller keeps options and may free
 /// them after the call. A wrong password or API key fails with the login error. An API
-/// key given with a username or password, or a CA certificate given with insecure set
-/// to 1, is a validation error. Without an API key, an unset username or password falls
-/// back to synnax or seldon.
+/// key given with a username or password, neither an API key nor a password, or a CA
+/// certificate given with insecure set to 1, is a validation error. Without an API key,
+/// an unset username falls back to synnax.
 /// @param options the options of the open. NULL is a validation error.
 /// @param out_client receives the client on success. Free it with synnax_client_close.
 /// @param err receives the error on failure. May be NULL.

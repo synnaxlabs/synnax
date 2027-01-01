@@ -27,9 +27,9 @@ func Create(
 	unit string,
 ) (scale.Key, error) {
 	created := []scale.Scale{{
-		Name:      uuid.New().String(),
-		InputUnit: unit,
-		Curve:     curve.Curve{Variant: curve.LinearCurve{Slope: 125}},
+		Name:    uuid.New().String(),
+		RawUnit: unit,
+		Curve:   curve.Curve{Variant: curve.LinearCurve{Slope: 125}},
 	}}
 	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
 		return scales.NewWriter(tx).CreateMany(ctx, created)

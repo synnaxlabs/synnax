@@ -17,8 +17,19 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, Field
 
 from synnax import resource
+from x.sensitive import SensitiveModel
 
 Key: TypeAlias = UUID
+
+
+class Plaintext(SensitiveModel):
+    """Is a password to set. Its limits do not apply to a stored password.
+
+    Attributes:
+        password: Is the new password. The Core stores only its hash.
+    """
+
+    password: str = Field(min_length=15, max_length=256, repr=False)
 
 
 class Password(BaseModel):

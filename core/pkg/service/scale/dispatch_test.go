@@ -88,7 +88,7 @@ var _ = Describe("Broadcasts", func() {
 		})).To(Succeed())
 		var env imex.Envelope
 		Expect(json.Unmarshal([]byte(
-			`{"version":0,"type":"scale","name":"PT-104","input_unit":"V",
+			`{"version":0,"type":"scale","name":"PT-104","raw_unit":"V",
 				"curve":{"type":"linear","slope":1}}`,
 		), &env)).To(Succeed())
 		write := MustSucceed(svc.Decode(ctx, env))
@@ -99,7 +99,7 @@ var _ = Describe("Broadcasts", func() {
 			})
 			return err
 		})).To(Succeed())
-		s.InputUnit = "V"
+		s.RawUnit = "V"
 		frames := rec.Snapshot()
 		Expect(frames).To(ConsistOf(frame{
 			Key: s.Key,

@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ethercat } from "@synnaxlabs/client";
+import {
+  ethercat,
+  rack,
+  type resource,
+  status,
+  type Synnax,
+  task,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { caseconv, id, TimeStamp } from "@synnaxlabs/x";
@@ -41,7 +48,14 @@ import {
   reportTaskRunning,
   reportTaskStopped,
 } from "@/platform/task/testutil";
-import { CaptureStatuses, fakePickedFile, interceptFilePicker } from "@/testutil";
+import {
+  CaptureStatuses,
+  createTestClientWithGrants,
+  fakePickedFile,
+  getBySelector,
+  interceptFilePicker,
+  resizePage,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -60,6 +74,8 @@ const useConfigureWithActionsModal = Modals.create<Device.ConfigureModalParams>(
     />
   ),
 );
+
+const useConnectStepModal = Modals.create(() => <Device.ConnectFrame />);
 
 const IDENTIFIER_FORMAT_ERROR =
   "Identifier must start with a letter and contain only letters, numbers, and underscores";
@@ -89,6 +105,8 @@ interface SetupArgs {
   networkName?: string;
   position?: number;
   onStatuses?: (statuses: Status.NotificationSpec[]) => void;
+  /** The client that opens the dialog. */
+  as?: Synnax;
 }
 
 const VENDOR_ID = 0xdebe50f7;
@@ -137,6 +155,7 @@ const setup = async ({
   networkName,
   position,
   onStatuses,
+  as = client,
 }: SetupArgs = {}) => {
   const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
   const master = await createMaster(client, rack.key);
@@ -175,7 +194,7 @@ const setup = async ({
     useOpen,
     [{ deviceKey: slave.key, hardware: EtherCAT.Device.HARDWARE }],
     {
-      client,
+      client: as,
       analytics,
       extra:
         onStatuses == null ? undefined : <CaptureStatuses onStatuses={onStatuses} />,
@@ -1114,7 +1133,44 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       expect(
         screen.getByText("Switch it to Synnax before you use it in a task."),
       ).toBeTruthy();
-      expect(findButton("Switch to Synnax")).toBeTruthy();
+      expect(
+        await screen.findByRole("button", { name: "Switch to Synnax" }),
+      ).toBeTruthy();
+    });
+
+    const createEditor = async (update: resource.ID) =>
+      await createTestClientWithGrants(client, {
+        retrieve: [
+          ethercat.slave.TYPE_RESOURCE_ID,
+          ethercat.master.TYPE_RESOURCE_ID,
+          rack.TYPE_RESOURCE_ID,
+          status.TYPE_RESOURCE_ID,
+          task.TYPE_RESOURCE_ID,
+        ],
+        update: [update],
+      });
+
+    it("should offer the switch to a user who can update only devices", async () => {
+      await setup({
+        settings: createDewesoftXSettings(true),
+        inputs: [STRAIN_ENTRY, STRAIN_SAMPLE_ENTRY],
+        as: await createEditor(ethercat.slave.TYPE_RESOURCE_ID),
+      });
+      expect(
+        await screen.findByRole("button", { name: "Switch to Synnax" }),
+      ).toBeTruthy();
+    });
+
+    it("should not offer the switch to a user who can update only tasks", async () => {
+      await setup({
+        settings: createDewesoftXSettings(true),
+        inputs: [STRAIN_ENTRY, STRAIN_SAMPLE_ENTRY],
+        as: await createEditor(task.TYPE_RESOURCE_ID),
+      });
+      expect(
+        await screen.findByText("Only DewesoftX can use this device"),
+      ).toBeTruthy();
+      expect(screen.queryByText("Switch to Synnax")).toBeNull();
     });
 
     it("should show the held settings of a card that DewesoftX sets up and hide its startup parameters", async () => {
@@ -1129,7 +1185,9 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
         screen.getByText("DewesoftX sets these values. Synnax does not change them."),
       ).toBeTruthy();
       expect(screen.queryByText("Startup parameters")).toBeNull();
-      expect(findButton("Switch to Synnax")).toBeTruthy();
+      expect(
+        await screen.findByRole("button", { name: "Switch to Synnax" }),
+      ).toBeTruthy();
     });
 
     it("should open the setup docs from the note of a card that DewesoftX sets up", async () => {
@@ -1188,7 +1246,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
         ...answer,
         type: "set_standalone",
       });
-      fireEvent.click(findButton("Switch to Synnax"));
+      fireEvent.click(await screen.findByRole("button", { name: "Switch to Synnax" }));
       expect(await driver.answered).toMatchObject({ args: { device: slave.key } });
       return { slave, statuses: () => statuses };
     };
@@ -1291,7 +1349,9 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       await createWarningStatus(client, slave, "Left Synnax mode", description);
       expect(await screen.findByText("Left Synnax mode")).toBeTruthy();
       expect(screen.getByText(description)).toBeTruthy();
-      expect(findButton("Switch to Synnax")).toBeTruthy();
+      expect(
+        await screen.findByRole("button", { name: "Switch to Synnax" }),
+      ).toBeTruthy();
     });
 
     it("should show code in the description of a device status as code", async () => {
@@ -1306,7 +1366,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
         "Waiting for a power restart",
         "Set `0x8020:09` to 3 in Configure.",
       );
-      expect((await screen.findByText("0x8020:09")).tagName).toBe("CODE");
+      expect((await screen.findByRole("code")).textContent).toBe("0x8020:09");
     });
 
     it("should not offer the switch for a disconnected card that left Synnax mode", async () => {
@@ -1337,7 +1397,9 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
         settings: createDewesoftXSettings(true),
         inputs: [STRAIN_ENTRY, STRAIN_SAMPLE_ENTRY],
       });
-      expect(findButton("Switch to Synnax")).toBeTruthy();
+      expect(
+        await screen.findByRole("button", { name: "Switch to Synnax" }),
+      ).toBeTruthy();
       await createWarningStatus(client, slave, "Device disconnected", "", false);
       await waitFor(() => expect(screen.queryByText("Switch to Synnax")).toBeNull());
       expect(screen.getByText("Only DewesoftX can use this device")).toBeTruthy();
@@ -1398,6 +1460,19 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
     });
   });
 
+  it.each([
+    { width: 1110, columns: "stacked" },
+    { width: 1280, columns: "side by side" },
+  ])("should fit its columns $columns at $width px", async ({ width, columns }) => {
+    await resizePage(width, 800);
+    await setup();
+    const [first, second] = screen
+      .getByRole("dialog")
+      .querySelectorAll<HTMLElement>(".lyra-form-sections");
+    expect(second.offsetTop > first.offsetTop).toBe(columns === "stacked");
+    expect(second.scrollWidth).toBe(second.clientWidth);
+  });
+
   describe("actions", () => {
     it("should create a read task for a new slave only after it saves", async () => {
       const identifier = createIdentifier();
@@ -1426,6 +1501,22 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       expect(onCreateReadTask).not.toHaveBeenCalled();
       expect((await retrieve(slave.key)).identifier).not.toEqual("");
     });
+
+    it.each([1280, 700])(
+      "should fit in the width of the other steps of the connect flow at %i px",
+      async (width) => {
+        await resizePage(width, 800);
+        const get = (selector: string): HTMLElement =>
+          getBySelector(screen.getByRole("dialog"), selector);
+        const { unmount } = await renderModalOpener(useConnectStepModal, []);
+        const { offsetWidth } = get(".lyra-dialog__dialog");
+        unmount();
+        await setup({ useOpen: useConfigureWithActionsModal });
+        expect(get(".lyra-dialog__dialog").offsetWidth).toBe(offsetWidth);
+        const { scrollWidth, clientWidth } = get(".lyra-modal__body");
+        expect(scrollWidth).toBe(clientWidth);
+      },
+    );
 
     it("should not offer a read task for a configured slave", async () => {
       await setup({ useOpen: useConfigureWithActionsModal });

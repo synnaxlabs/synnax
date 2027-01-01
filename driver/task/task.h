@@ -14,6 +14,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -88,6 +89,12 @@ public:
     /// its tasks. A task should end a long wait when it stops. Valid only during the
     /// call.
     virtual void exec(synnax::task::Command &cmd, x::breaker::Breaker &cancel) {}
+
+    /// @brief called once this instance is in place, before the first command. A build
+    /// that fails never gets here, so a change to the stored task goes here.
+    /// @param replaced whether a live instance was in its place until now. That one can
+    /// have changed the stored task since the build began.
+    virtual void installed(const bool replaced) {}
 
     /// @brief returns true if the task refuses every start. A disabled task answers a
     /// start before exec returns, so no loading status announces its auto-start.
@@ -208,14 +215,15 @@ public:
 
 /// @brief a mock context that can be used for testing tasks.
 class MockContext final : public Context {
+    /// @brief guards statuses and device_statuses.
     std::mutex mu;
     std::vector<synnax::status::Status<x::json::json>> device_statuses;
     std::shared_ptr<::driver::outbox::Outbox> calls;
     x::errors::Error calls_err;
     std::shared_ptr<control::States> states;
+    std::vector<synnax::task::Status> statuses;
 
 public:
-    std::vector<synnax::task::Status> statuses;
     /// @brief what core_warning_delay returns.
     x::telem::TimeSpan warning_delay = DEFAULT_CORE_WARNING_DELAY;
     /// @brief runs at the start of each set_status, such as to block it like a slow
@@ -514,6 +522,7 @@ public:
     /// @brief creates the tasks this factory runs on every rack, such as a scanner.
     /// @param cancel stops when the task manager stops its workers. A factory should
     /// end a long wait when it stops.
+    /// @note runs at the same time as the call of each other factory.
     /// @returns each created task with its live instance, or with null when its
     /// configure failed.
     virtual std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>
@@ -557,16 +566,24 @@ public:
         const synnax::rack::Rack &rack,
         x::breaker::Breaker &cancel
     ) override {
-        std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>> tasks;
-        for (const auto &factory: factories) {
-            const std::string factory_name = factory->name();
-            VLOG(1) << "[" << factory_name << "] configuring initial tasks";
-            auto new_tasks = factory->configure_initial_tasks(ctx, rack, cancel);
-            VLOG(1) << "[" << factory_name << "] configured " << new_tasks.size()
-                    << " initial tasks";
-            for (auto &task: new_tasks)
+        // Each factory calls the Core several times, so on a slow link the start would
+        // take the sum of them one after another.
+        using Tasks = std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>;
+        std::vector<std::future<Tasks>> pending;
+        pending.reserve(factories.size());
+        for (const auto &factory: factories)
+            pending.push_back(std::async(std::launch::async, [&] {
+                const std::string factory_name = factory->name();
+                VLOG(1) << "[" << factory_name << "] configuring initial tasks";
+                auto new_tasks = factory->configure_initial_tasks(ctx, rack, cancel);
+                VLOG(1) << "[" << factory_name << "] configured " << new_tasks.size()
+                        << " initial tasks";
+                return new_tasks;
+            }));
+        Tasks tasks;
+        for (auto &factory_tasks: pending)
+            for (auto &task: factory_tasks.get())
                 tasks.emplace_back(std::move(task));
-        }
         return tasks;
     }
 
@@ -583,6 +600,12 @@ public:
         return {nullptr, false};
     }
 };
+
+/// @brief returns true when series, which came from a stream of the built-in channel
+/// ch, has the data type of ch, and logs a warning when it has not. The data type of a
+/// built-in channel never changes, so the caller skips such a series.
+[[nodiscard]] bool
+holds_type_of(const synnax::channel::Channel &ch, const x::telem::Series &series);
 
 /// @brief configuration for the task manager.
 struct ManagerConfig {
@@ -659,6 +682,9 @@ struct ManagerConfig {
 /// control tasks.
 class Manager {
 public:
+    /// @returns the last name of the rack that the Core sent.
+    [[nodiscard]] std::string rack_name() const { return this->ctx->rack_name(); }
+
     /// @brief sets the warning that the rack status shows. An empty one clears it.
     void set_rack_warning(RackWarning warning) {
         this->ctx->set_rack_warning(std::move(warning));
@@ -819,6 +845,8 @@ private:
         synnax::channel::Channel control_state;
         synnax::channel::Channel rack_set;
     } channels;
+    /// @brief applies a series that the streamer read from one of channels.
+    void process_series(synnax::channel::Key key, const x::telem::Series &series);
 
     /// @brief configures the tasks and applies the events of the Core until the
     /// streamer stops.

@@ -634,6 +634,16 @@ describe("Writer", () => {
         expect(sent[1].config).toEqual({ keys: [4], authorities: [200] });
       });
 
+      it("should refuse the authority and the samples of a channel with no key", async () => {
+        const { recorder, sent } = createRecorder();
+        const writer = await recorder.openWriter({ channels: [6] });
+        const ch = new channel.Channel({ name: "new", dataType: DataType.FLOAT32 });
+        const message = 'channel "new" has no key';
+        await expect(writer.setAuthority(ch, 200)).rejects.toThrow(message);
+        await expect(writer.write(ch, [1])).rejects.toThrow(message);
+        expect(sent).toHaveLength(1);
+      });
+
       it("should reach a key by a map or a number when a name holds its digits", async () => {
         const { recorder, sent } = createRecorder();
         const writer = await recorder.openWriter({ channels: [6, 1048580] });

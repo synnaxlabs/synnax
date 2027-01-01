@@ -7,10 +7,11 @@ description:
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Edition } from "@/components/edition";
 import ControlIcon from "@/components/console/ControlIcon.astro";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Note } from "@synnaxlabs/site-common/note";
 export const components = mdxOverrides;
 
 An operator commands hardware by clicking symbols on a
@@ -95,8 +96,17 @@ While the schematic has control of any symbol, the tooltip of its control button
 
 ### Take absolute control
 
-Absolute control is authority 255, the highest. No other writer can take control from a
-writer that has absolute control, and neither can you.
+Absolute control is authority 255, the highest. An automation can also write at 255,
+such as in an abort stage. Then the writer that
+[opened first](/reference/control/authority#how-authority-works) controls a data
+channel. On a [virtual channel](/reference/channels#virtual-channels), both can write.
+
+<Note.Note variant="warning">
+  Do not take absolute control of a valve that an abort must move. If the schematic took
+  control before the automation started, and the command channel is a data channel, the
+  abort cannot move the valve. Click the icon to take control instead. That is at most
+  254.
+</Note.Note>
 
 - To take it, right-click the symbol and select **Take absolute control**. The icon
   turns solid.
@@ -133,20 +143,49 @@ schematic, so another Console that opens the same schematic writes at 1.
 A **Setpoint**, **Text input**, or **Select** symbol writes a value when you click
 **Set**.
 
-1. Type a number or text, or select an option. The **Set** button turns blue to show an
-   edit that you did not send.
+1. Type a number or text, or select an option. The **Set** button shows while you have
+   an edit that you did not send.
 2. Click **Set**. The schematic writes the value to the command channel. The button
-   stays blue until the command channel reports the new value.
+   stays until the command channel reports the new value.
 
-If the symbol has a color, the button uses that color, not blue. The field shows the
-last value on the command channel, from you or from a different writer. If a write
-fails, the field keeps your value and **Set** stays blue.
+If a setpoint has a **Step**, click the button on a side of the field to change the
+number by that step, then click **Set**. The step buttons wait while the field holds a
+number that you typed and did not send.
+
+The field shows the last value on the command channel, from you or from a different
+writer. If a write fails, the field keeps your value and **Set** stays.
 
 To see the value that the device reports, set a
-[state channel](/reference/visualize/schematics#show-the-device-state-on-a-setpoint) on
+[state channel](/reference/visualize/schematics#show-the-device-state-on-a-control) on
 the symbol. The reported value shows under the field. A select shows the name of the
-option that matches the value. When no new sample arrives within the staleness
-**Timeout** of the symbol, the symbol shows the stale indicator.
+option that matches the value. A check follows the value while it is what you asked for:
+the same text or option, or a number within 5% of the change that you asked for. When no
+new sample arrives within the staleness **Timeout** of the symbol, the symbol shows the
+stale indicator.
+
+To send the last value again, type it or select it again, then click **Set**.
+
+<Divider.Divider x />
+
+## Wait for the device to respond
+
+When a control has a state channel, it shows you whether the device did what you asked.
+This works for valves and other symbols that you click, and for buttons, setpoints, text
+inputs, and selects, on a schematic and in a table.
+
+1. Press the control. When the device does not respond within 0.2 seconds, a light goes
+   round the control.
+2. Wait for the light to stop. It stops when the device responds: a valve reports its
+   new state, a button reports that it is on, or a number is within 5% of the change
+   that you asked for. It stops after 5 seconds at the latest.
+
+If the value did not start to move by then, the control shows the **Not applied**
+indicator. The indicator goes away when the value arrives or when you send another
+command.
+
+The light shows only for your own commands on this Console. A command from a sequence or
+from another person shows only the state that the device reports. The light also stops
+when another writer takes control or sends a different command.
 
 <Divider.Divider x />
 
@@ -209,8 +248,6 @@ commands, and show who has control as symbols do. These parts differ:
   only at exactly `0`. With any other value, no data, or no state channel, its knob
   rests in the middle, and a click opens a menu of **Off** and **On**.
 - The state of a setpoint or a select shows beside the field, not under it.
-- **Set** shows only after you type a value or select an option. To send the last value
-  again, type it or select it again.
 
 <Divider.Divider x />
 

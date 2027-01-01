@@ -265,8 +265,8 @@ var legacyRenames = map[string]string{
 	// The scale of an NI port moves into a record, which revealScales puts back.
 	"custom_scale":     "scale",
 	"y_intercept":      "offset",
-	"pre_scaled_units": "input_unit",
-	"scaled_units":     "output_unit",
+	"pre_scaled_units": "raw_unit",
+	"scaled_units":     "scaled_unit",
 }
 
 // legacyCollapsed maps a legacy key to the stored key its value folds into. The fold
@@ -280,8 +280,8 @@ var legacyCollapsed = map[string]string{
 	"min_val":    "range",
 	"max_val":    "range",
 	// The points of a scale become the bounds or the breakpoints of its curve.
-	"pre_scaled_min":  "pre_scaled",
-	"pre_scaled_max":  "pre_scaled",
+	"pre_scaled_min":  "raw",
+	"pre_scaled_max":  "raw",
 	"scaled_min":      "scaled",
 	"scaled_max":      "scaled",
 	"pre_scaled_vals": "breakpoints",
@@ -688,7 +688,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			Rack:    rackSvc.EmbeddedKey,
 			HostKey: 1,
 		}))
-		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db, Status: statusSvc}))
 		// The Arcs the Arc fixtures run.
 		Expect(gorp.NewCreate[arc.Key, *arc.Arc]().Entries(&[]*arc.Arc{
 			{Variant: arc.AutomationArc{Base: arc.Base{
@@ -852,7 +852,6 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 					Serial:     serial,
 					Connection: ljdevice.ConnectionUSB,
 					Model:      ljdevice.ModelT7,
-					Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
 				}
 				if err := w.Create(ctx, &dev); err != nil {
 					return err
@@ -1161,14 +1160,16 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			if t, ok := revealed["time"]; ok {
 				revealed["time"] = name(t)
 			}
-			bindings := as[[]any](revealed["bindings"])
-			revealedBindings := make([]any, len(bindings))
-			for j, b := range bindings {
-				binding := maps.Clone(as[map[string]any](b))
-				binding["field"] = name(binding["field"])
-				revealedBindings[j] = binding
+			for _, list := range []string{"bindings", "disabled_bindings"} {
+				bindings := as[[]any](revealed[list])
+				revealedBindings := make([]any, len(bindings))
+				for j, b := range bindings {
+					binding := maps.Clone(as[map[string]any](b))
+					binding["field"] = name(binding["field"])
+					revealedBindings[j] = binding
+				}
+				revealed[list] = revealedBindings
 			}
-			revealed["bindings"] = revealedBindings
 			return revealed
 		}
 		revealed := maps.Clone(ep)
@@ -1235,7 +1236,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 					Exec(ctx, db)).To(Succeed())
 				Expect(json.Unmarshal(MustSucceed(json.Marshal(s.Curve)), &c)).
 					To(Succeed())
-				c["input_unit"], c["output_unit"] = s.InputUnit, s.OutputUnit
+				c["raw_unit"], c["scaled_unit"] = s.RawUnit, s.ScaledUnit
 				ch["scale"] = c
 			}
 			revealed[i] = ch

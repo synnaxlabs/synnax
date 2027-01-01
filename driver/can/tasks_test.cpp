@@ -647,7 +647,7 @@ TEST(ReadTask, ShowsDownInterfaceInStatus) {
     const auto st = read_failure(*ctx);
     ASSERT_EQ(st.variant, synnax::status::VARIANT_WARNING);
     ASSERT_TRUE(st.description.starts_with(
-        "can0 is down. To bring it up, run `ip link set can0 up type can bitrate "
+        "Interface can0 is down. To bring it up, run `ip link set can0 up type can bitrate "
         "500000` as root. Next retry 1/∞ in"
     ));
     tsk->stop("stop", true);
@@ -663,7 +663,7 @@ TEST(ReadTask, ShowsBusOffInterfaceInStatus) {
     x::breaker::Breaker cancel;
     ASSERT_TRUE(tsk->start("start", cancel));
     ASSERT_EVENTUALLY_TRUE(read_failure(*ctx).description.starts_with(
-        "can0 is bus-off after too many errors on the bus. Check the wiring, the "
+        "Interface can0 is bus-off after too many errors on the bus. Check the wiring, the "
         "termination, and the bitrate, and that another node acknowledges frames. "
         "The Driver restarts it until it stays on the bus."
     ));

@@ -8,9 +8,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import Platforms from "@/components/hardware/Platforms.astro";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An OPC UA server makes the values of a PLC or a SCADA system available as nodes. In
@@ -38,20 +38,21 @@ Synnax, an OPC UA server is one endpoint with its login and security settings. T
    <Icon.Add /> (**Connect device**), then select **OPC UA server**. You can also run
    the "Connect OPC UA server" command.
 2. Enter a name for the server.
-3. In **Endpoint**, enter the address of the server, for example
-   `opc.tcp://192.168.1.50:4840`.
-4. In **Connect from**, select the Driver that connects to the server. If only one
+3. In **Connect from**, select the Driver that connects to the server. If only one
    running Driver has OPC UA enabled, the Console selects it for you.
-5. In **Login**, select **Anonymous**, **User name**, or **Certificate**. For **User
-   name**, enter the user name. Under **Password**, select the secret that holds the
-   password. To add one, select **New secret** and paste it. For **Certificate**, select
-   a **User certificate** that has a private key.
+4. In **Endpoint**, enter the address of the server, for example
+   `opc.tcp://192.168.1.50:4840`.
+5. In **Authentication**, select **None**, **Username**, or **Certificate**. For
+   **Username**, enter the username. Under **Password**, select the secret that holds
+   the password. To add one, select **Create secret** and paste it. For **Certificate**,
+   select a **User certificate** that has a private key.
 6. Set the [security](#security).
 7. Click **Connect**.
 
 The Console asks the Driver to connect to the server before it saves the server. If the
 test fails, or takes longer than two times the **Request timeout** plus 2 seconds (12
-seconds at the default), the dialog shows the error and keeps your entries.
+seconds at the default), the dialog shows the error and keeps your entries. To save a
+server that is off, click **Save anyway**.
 
 <Video
   id="device-drivers/opc-ua/connect-server/connect-server"
@@ -64,7 +65,7 @@ seconds at the default), the dialog shows the error and keeps your entries.
 ```python
 from synnax import opcua
 
-rack = client.racks.retrieve_embedded_rack("opc")
+rack = client.racks.retrieve_embedded("opc")
 server = client.opcua.servers.create(
     opcua.server.Server(
         name="Line 1 PLC",
@@ -111,7 +112,7 @@ Then pass `security=security` to `opcua.server.Connection`.
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
+const rack = await client.racks.retrieveEmbedded("opc");
 const server = await client.opcua.servers.create({
   name: "Line 1 PLC",
   rack: rack.key,
@@ -166,23 +167,25 @@ Then add `security` to `connection`.
 
 ## Security
 
-In the **Security** section, the **Mode** and the **Policy** protect the connection
-between the Driver and the server. Set them to values that the server accepts.
+In the **Security** section, the **Message security** and the **Policy** protect the
+connection between the Driver and the server. Set them to values that the server
+accepts.
 
-- **Mode** -> **None**, **Sign**, or **Sign and encrypt**.
-- **Policy** -> the algorithms. When you change the mode from **None**, the Console
-  selects **Basic 256-bit with SHA-256**. Select a deprecated policy only when the
-  server supports nothing newer.
+- **Message security** -> **None**, **Sign**, or **Sign and encrypt**.
+- **Policy** -> the algorithms. When you change the message security from **None**, the
+  Console selects **Basic 256-bit with SHA-256**. Select a deprecated policy only when
+  the server supports nothing newer.
 
-To see the settings that the server accepts, click **Find endpoints** next to **Mode**.
-The Driver asks the server for its endpoints, and the Console lists each mode and
-policy, most secure first, with the logins that each one accepts. Select one to set the
-**Mode** and the **Policy**. A policy that the Driver does not support shows as "not
-supported" and you cannot select it.
+To see the settings that the server accepts, click **Find endpoints** next to **Message
+security**. The Driver asks the server for its endpoints, and the Console lists each
+mode and policy, most secure first, with the logins that each one accepts. Select one to
+set the **Message security** and the **Policy**. A policy that the Driver does not
+support shows as "not supported" and you cannot select it.
 
-The other security fields show when the mode is not **None**. In Python, set `security`
-on the connection to `opcua.server.SignAndEncryptSecurity(policy="Basic256Sha256")`. In
-TypeScript, set it to `{ mode: "sign_and_encrypt", policy: "Basic256Sha256" }`.
+The other security fields show when the message security is not **None**. In Python, set
+`security` on the connection to
+`opcua.server.SignAndEncryptSecurity(policy="Basic256Sha256")`. In TypeScript, set it to
+`{ mode: "sign_and_encrypt", policy: "Basic256Sha256" }`.
 
 ### Client certificate
 
@@ -192,7 +195,7 @@ The Driver sends a certificate to the server. Select one of these:
   the servers that the Driver connects to get the same one. The dialog shows its
   thumbprint. Click <Icon.Settings /> (**Manage**) to see its expiry date.
 - **Saved certificate** -> a certificate that Synnax keeps. Use this when your site
-  issues its own certificates. Select one, or click **New certificate** to paste a
+  issues its own certificates. Select one, or click **Create certificate** to paste a
   certificate and its private key, or to name files on the Driver computer. Synnax keeps
   a pasted key as a secret. A key file must be in the secrets folder of the Driver. The
   key must not have a password, and the certificate must hold the application URI of the
@@ -242,7 +245,7 @@ connects only to a server that sends the trusted certificate.
   then click **Trust and connect**. The dialog saves the certificate with the name of
   the device, such as "Line 1 PLC server certificate", and connects again.
 - To trust a certificate that you have, set **Trust** to **Pinned certificate**. Then
-  select it in **Server certificate**, or click **New certificate** to add it.
+  select it in **Server certificate**, or click **Create certificate** to add it.
 - A device made in Python or TypeScript without a server certificate trusts the
   certificate that the server sends on the first connection. The Driver saves that
   certificate with the name of the device, or uses the one that Synnax already has, and
@@ -250,10 +253,14 @@ connects only to a server that sends the trusted certificate.
   run. Until then, the tasks of the device wait. A read task shows a warning that says
   "Waiting for the server certificate to be trusted". A write task drops each command
   and shows the same text in its warning.
-- To check a certificate that the Driver trusted automatically, right-click the device
-  in the devices toolbar and select **Edit connection**. **Trust** is **Pinned
-  certificate**, and the dialog shows the thumbprint under **Server certificate**. Make
-  sure that it is the same as the one the server shows.
+- When the Driver trusts a certificate automatically, the device shows the warning
+  "Server certificate trusted automatically" until you confirm the certificate.
+  Right-click the device in the devices toolbar and select **Edit connection**. Make
+  sure that the thumbprint under **Server certificate** is the same as the one the
+  server shows, then click **Trust and connect**.
+- Releases 0.61 and 0.62 did not record how a device came to trust its certificate, so a
+  certificate that one of them trusted automatically shows no warning. To check it,
+  compare its thumbprint in the same dialog.
 - When the server gets a new certificate, the device shows "Server certificate not
   trusted". Right-click the device in the devices toolbar, select **Edit connection**,
   and click **Connect**. Compare the new thumbprint, then click **Trust and connect**.
@@ -270,9 +277,9 @@ troubleshoot a connection. The Driver then accepts any server certificate, and t
 device shows the warning "Connected without certificate validation". Set it back to
 **First certificate** or **Pinned certificate** when you finish.
 
-### Login
+### Authentication
 
-The Driver logs in to the server as an anonymous user, with a **User name** and
+The Driver logs in to the server as an anonymous user, with a **Username** and
 **Password**, or with a user certificate that has a private key. Synnax keeps the
 password as a secret, never in plain text.
 
@@ -292,12 +299,13 @@ password as a secret, never in plain text.
 | `connection.security.client_certificate`       |                         | The key of a certificate with a private key. Unset uses the Driver one.       |
 | `connection.security.server_trust`             | `{"type": "first_use"}` | `"first_use"`, `"pinned"`, or `"validation_disabled"` (**Any certificate**).  |
 | `connection.security.server_trust.certificate` |                         | The key of the trusted certificate when the trust is `pinned`.                |
+| `connection.security.server_trust.unconfirmed` | `false`                 | True when the Driver pinned the certificate and no person confirmed it.       |
 | `connection.client_timeout`                    | 5 s                     | The wait for a reply to each request and connection attempt.                  |
 | `connection.session_timeout`                   | 20 minutes              | How long the server keeps a session that gets no requests.                    |
 | `connection.secure_channel_lifetime`           | 10 minutes              | How long the keys of the connection last before the Driver renews them.       |
-| `connection.read_node_timeout`                 |                         | The longest time to read the details of one node. Code only. Unset uses 20 s. |
+| `connection.read_node_timeout`                 | 20 s                    | The longest time to read the details of one node. Code only.                  |
 
-The other timeouts are in the **Advanced** section of the dialog. In code, they are
+The first three timeouts are in the **Timing** section of the dialog. In code, they are
 `TimeSpan` values, such as `5 * sy.TimeSpan.SECOND` in Python or `TimeSpan.seconds(5)`
 in TypeScript.
 
@@ -461,6 +469,22 @@ troubleshooting.
 </Problem.Fix>
 </Problem.Item>
 
+<Problem.Item message={"Server certificate trusted automatically"}>
+<Problem.Cause>
+
+The Driver trusted the first certificate that the server sent, and no person has
+confirmed it.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Compare the thumbprint in **Edit connection** with the one the server shows. If they are
+the same, click **Trust and connect**. If they are not, find out which server the device
+connects to before you use it. See [server certificate](#server-certificate).
+
+</Problem.Fix>
+</Problem.Item>
+
 <Problem.Item message={"Server does not trust the next certificate"}>
 <Problem.Cause>
 
@@ -491,13 +515,13 @@ Create a certificate whose URI matches the server configuration.
 <Problem.Item message={"User does not have permission to perform the requested operation."}>
 <Problem.Cause>
 
-The server rejected the **User name** or the **Password**. Some servers show "The user
+The server rejected the **Username** or the **Password**. Some servers show "The user
 identity token is valid but the server has rejected it." for the same cause.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Enter a **User name** and a **Password** that the server accepts.
+Enter a **Username** and a **Password** that the server accepts.
 
 </Problem.Fix>
 </Problem.Item>
@@ -510,7 +534,7 @@ The server does not accept an anonymous login.
 </Problem.Cause>
 <Problem.Fix>
 
-Enter a **User name** and a **Password**.
+Enter a **Username** and a **Password**.
 
 </Problem.Fix>
 </Problem.Item>

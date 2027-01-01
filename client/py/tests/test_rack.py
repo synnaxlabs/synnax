@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import assert_type
 from uuid import UUID, uuid4
 
@@ -87,34 +87,34 @@ class TestRackClient:
 
     def test_rename_embedded(self, client: sy.Synnax) -> None:
         """Should rename the embedded rack and keep it embedded."""
-        rack = client.racks.retrieve_embedded_rack()
+        rack = client.racks.retrieve_embedded()
         try:
             client.racks.rename(rack.key, "After Rename")
             renamed = client.racks.retrieve(key=rack.key)
             assert renamed.name == "After Rename"
             assert renamed.embedded
-            assert client.racks.retrieve_embedded_rack().name == "After Rename"
+            assert client.racks.retrieve_embedded().name == "After Rename"
         finally:
             client.racks.rename(rack.key, rack.name)
 
     def test_rename_embedded_by_integration(self, client: sy.Synnax) -> None:
         """Should return the new name of an embedded rack retrieved by integration
         after a rename."""
-        rack = client.racks.retrieve_embedded_rack("pagerduty")
+        rack = client.racks.retrieve_embedded("pagerduty")
         try:
             client.racks.rename(rack.key, "After Rename")
-            renamed = client.racks.retrieve_embedded_rack("pagerduty")
+            renamed = client.racks.retrieve_embedded("pagerduty")
             assert renamed.name == "After Rename"
         finally:
             client.racks.rename(rack.key, rack.name)
 
     def test_set_group_embedded(self, client: sy.Synnax) -> None:
         """Should return the new group of the embedded rack after a set_group."""
-        rack = client.racks.retrieve_embedded_rack()
+        rack = client.racks.retrieve_embedded()
         g = client.groups.create(str(uuid4()), scope="device")
         try:
             client.racks.set_group(rack.key, g.key)
-            assert client.racks.retrieve_embedded_rack().group == g.key
+            assert client.racks.retrieve_embedded().group == g.key
         finally:
             client.racks.set_group(rack.key, rack.group)
 
@@ -236,27 +236,55 @@ class TestRackClient:
             )
         assert client.racks.retrieve(key=rack.key).integrations == ["ni"]
 
-    def test_retrieve_embedded_rack(self, client: sy.Synnax) -> None:
-        rack = client.racks.retrieve_embedded_rack()
-        assert isinstance(rack, sy.Rack)
-        # Cache should return the same rack
-        cached_rack = client.racks.retrieve_embedded_rack()
-        assert rack.key == cached_rack.key
+    def test_retrieve_embedded(self, client: sy.Synnax) -> None:
+        """Should retrieve the embedded rack with the lowest key."""
+        rack = client.racks.retrieve_embedded()
+        assert rack.embedded
+        embedded = client.racks.retrieve(embedded=True)
+        assert rack.key == min(r.key for r in embedded)
 
-    def test_retrieve_embedded_rack_by_integration(self, client: sy.Synnax) -> None:
+    def test_retrieve_embedded_follows_integrations(
+        self, client: sy.Synnax, fresh_client: sy.Synnax
+    ) -> None:
+        """Should follow integrations that another client gives the embedded racks."""
+        racks = client.racks.retrieve(embedded=True)
+        racks.sort(key=lambda r: r.key, reverse=True)
+
+        def set_integrations(r: sy.Rack, value: Sequence[rack.Integration]) -> None:
+            payload = rack.SetPayload(path=["integrations"], value=[*value])
+            fresh_client.racks.dispatch(r.key, rack.set(payload))
+
+        others = {r.key: [i for i in r.integrations if i != "ethercat"] for r in racks}
+        message = "No embedded rack runs the ethercat integration"
+        try:
+            for r in racks:
+                set_integrations(r, others[r.key])
+            with pytest.raises(sy.NotFoundError, match=message):
+                client.racks.retrieve_embedded("ethercat")
+            # Each rack has a lower key than the one before it.
+            for r in racks:
+                set_integrations(r, [*others[r.key], "ethercat"])
+                assert client.racks.retrieve_embedded("ethercat").key == r.key
+            for r in racks:
+                set_integrations(r, others[r.key])
+            with pytest.raises(sy.NotFoundError, match=message):
+                client.racks.retrieve_embedded("ethercat")
+        finally:
+            for r in racks:
+                set_integrations(r, r.integrations)
+
+    def test_retrieve_embedded_by_integration(self, client: sy.Synnax) -> None:
         """Should retrieve the embedded rack that runs an integration."""
-        rack = client.racks.retrieve_embedded_rack("pagerduty")
+        rack = client.racks.retrieve_embedded("pagerduty")
         assert rack.embedded
         assert "pagerduty" in rack.integrations
 
-    def test_retrieve_embedded_rack_missing_integration(
-        self, client: sy.Synnax
-    ) -> None:
+    def test_retrieve_embedded_missing_integration(self, client: sy.Synnax) -> None:
         """Should raise when no embedded rack runs the integration."""
         with pytest.raises(
             sy.NotFoundError, match="No embedded rack runs the missing integration"
         ):
-            untyped(client.racks.retrieve_embedded_rack)("missing")
+            untyped(client.racks.retrieve_embedded)("missing")
 
     def test_retrieve_with_status(self, client: sy.Synnax) -> None:
         """Should attach the rack status when asked for it."""

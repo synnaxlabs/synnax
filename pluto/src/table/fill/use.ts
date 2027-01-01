@@ -9,7 +9,7 @@
 
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { useCombinedStateAndRef, useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { type box, deep } from "@synnaxlabs/x";
+import { deep, type xy } from "@synnaxlabs/x";
 import { type RefObject, useEffect, useState } from "react";
 
 import { useDrag } from "@/table/drag";
@@ -17,13 +17,15 @@ import { extentAt } from "@/table/fill/extent";
 import type { Extent } from "@/table/fill/plan";
 import { useFill } from "@/table/fill/useFill";
 import { type Block, blockOf, type RowLayout } from "@/table/layout";
-import { pointIn, sizesOf } from "@/table/sizing";
+import { rectOf, sizesOf } from "@/table/sizing";
 
 export interface UseProps {
   rows: RowLayout[];
   columns: { size: number }[];
   /** The size of the strips with the letters and the numbers, in px. */
   inset: number;
+  /** The size of the first columns and rows that stay in view, in px. */
+  frozen: xy.XY;
   selected: string[];
   /** Whether a drag of the handle can fill cells. */
   enabled: boolean;
@@ -47,6 +49,7 @@ export const use = ({
   rows,
   columns,
   inset,
+  frozen,
   selected,
   enabled,
   ref,
@@ -77,16 +80,23 @@ export const use = ({
   };
   const press = useDrag({
     ref,
+    inset,
+    frozen,
+    from: () => {
+      const { rows, columns, block } = stateRef.current;
+      if (block == null) return null;
+      const { left, top } = rectOf(sizesOf({ rows, columns }), block.end);
+      return { x: left, y: top };
+    },
     // The table keeps the focus, so its keys still act on the selection.
     preventDefault: true,
     onStart: () => {
       setExtent({ direction: "y", count: 0 });
       Cursor.setGlobalStyle("crosshair");
     },
-    onMove: (_: box.Box, e: PointerEvent) => {
+    onMove: (pointer: xy.XY) => {
       const { rows, columns, block } = stateRef.current;
-      if (extentRef.current == null || ref.current == null || block == null) return;
-      const pointer = pointIn(ref.current, inset, e);
+      if (extentRef.current == null || block == null) return;
       const next = extentAt(sizesOf({ rows, columns }), block, pointer);
       if (!deep.equal(extentRef.current, next)) setExtent(next);
     },

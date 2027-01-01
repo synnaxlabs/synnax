@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { resource, status, task } from "@synnaxlabs/client";
+import type { project, resource, status, task } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -17,11 +17,12 @@ import { Access } from "@synnaxlabs/pluto";
 import { search } from "@synnaxlabs/x";
 import type { FC, ReactElement, ReactNode } from "react";
 
+import { Connection } from "@/platform/connection";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Palette } from "@/platform/palette";
 import { Panel } from "@/platform/panel";
-import { Detail } from "@/platform/search/Pane";
+import { Detail, ProjectName } from "@/platform/search/Pane";
 
 export interface ListItemProps extends Omit<Palette.ListItemProps, "onSelect"> {}
 
@@ -144,9 +145,13 @@ export interface TaskSummaryProps {
  * that is stopped or not deployed shows nothing.
  */
 export const TaskSummary = ({ status: s }: TaskSummaryProps): ReactElement | null => {
-  const summary = summaryOf(s);
+  const known = Connection.useKnownStatus(s ?? undefined);
+  const last = summaryOf(s);
+  const summary = last == null || known == null || known === s ? last : known;
   if (summary == null) return null;
-  return <Status.Summary level="small" {...summary} />;
+  return (
+    <Status.Summary level="small" variant={summary.variant} message={summary.message} />
+  );
 };
 
 export interface ContentProps extends ListItemProps {
@@ -225,17 +230,12 @@ export const useRenameAction = <K,>(
   typeName: string,
   parseKey: (key: string) => K,
 ): Palette.Action | null => {
-  const prompt = Modals.useRename();
+  const askName = Modals.useAskName(typeName);
   const canUpdate = Access.useUpdateGranted(item.id);
   if (!canUpdate) return null;
   const handleClick = async () => {
-    const name = await prompt({
-      initialValue: item.name,
-      title: `${typeName}.Rename`,
-      icon: <Icon.Rename />,
-    });
-    if (name != null && name !== item.name)
-      update({ key: parseKey(item.id.key), name });
+    const name = await askName(item.name);
+    if (name != null) update({ key: parseKey(item.id.key), name });
   };
   return { slot: "rename", label: "Rename", onClick: () => void handleClick() };
 };
@@ -245,8 +245,16 @@ export interface CreatePanelListItemParams {
   /** Names the type in the pane and in the rename modal, such as "Line plot". */
   typeName: string;
   useRename: () => Rename<string>;
-  /** Shows what sets one resource of the type apart from another. */
+  /**
+   * Shows what sets one resource of the type apart from another. The pane adds the
+   * project after it, so a view that is scoped to one project can show it alone.
+   */
   Fields: FC<{ resourceKey: string }>;
+  /**
+   * Returns the project of the resource, which the pane shows after the fields. It can
+   * read the cached record, because `Fields` retrieves the record first.
+   */
+  useProject: (params: { key: string }) => project.Key | undefined;
   /** The context menu of the type. The palette actions go first in it. */
   ContextMenu: FC<{ keys: string[]; primaryMenuItems: ReactNode }>;
 }
@@ -260,8 +268,13 @@ export const createPanelListItem = ({
   typeName,
   useRename,
   Fields,
+  useProject,
   ContextMenu: Menu,
 }: CreatePanelListItemParams): ListItem => {
+  const Project = ({ resourceKey }: { resourceKey: string }): ReactElement | null => {
+    const key = useProject({ key: resourceKey });
+    return key == null ? null : <ProjectName projectKey={key} />;
+  };
   const useActions = (item: resource.Resource): Palette.Action[] => {
     const open = Panel.useOpenResource();
     const [enter, beside] = useOpenActions(item, open);
@@ -274,6 +287,7 @@ export const createPanelListItem = ({
       <>
         <Detail icon={icon} title={item.name} aside={typeName}>
           <Fields resourceKey={item.id.key} />
+          <Project resourceKey={item.id.key} />
         </Detail>
         <Palette.ActionBar actions={actions} />
       </>

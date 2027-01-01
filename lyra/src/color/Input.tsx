@@ -49,6 +49,7 @@ export const Input = ({
   library,
   size = "medium",
   className,
+  disabled,
   ...rest
 }: InputProps): ReactElement => {
   const named =
@@ -66,6 +67,7 @@ export const Input = ({
         mixed={mixed}
         library={library}
         size={size}
+        disabled={disabled}
       />
       <HexText
         size={size}
@@ -77,6 +79,7 @@ export const Input = ({
         onChange={onChange}
         onClear={() => onChange(undefined)}
         onlyChangeOnBlur={onlyChangeOnBlur}
+        disabled={disabled}
         {...rest}
       />
     </Flex.Box>

@@ -30,8 +30,8 @@
         display: grid;
         grid-template-columns: 1fr auto 20rem auto;
         align-content: start;
-        padding: 2rem 1rem;
-        overflow: auto;
+        padding: 2rem calc(1rem - var(--pluto-scrollbar-width)) 2rem 1rem;
+        overflow: auto var(--pluto-scrollbar-overflow);
         container-type: inline-size;
 
         .console-log__channel-row,

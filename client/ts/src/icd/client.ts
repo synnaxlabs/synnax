@@ -132,7 +132,7 @@ export class Client extends query.Retriever<
       ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/icd/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
-      encode,
+      encode: actions.createEncodeAll(reduceAll, encode),
       createOf,
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
@@ -174,24 +174,22 @@ export class Client extends query.Retriever<
       .toArray(icds)
       .map((i) => zod.parse(icdZ, i, { label: "icd" }));
     const keys = optimistic.map(({ key }) => key);
-    const res = await query.optimistic({
+    const created = await this.dispatcher.createDocs(
+      optimistic,
+      opts,
+      async (dispatchKey) =>
+        (
+          await this.cfg.unary.send(
+            "/icd/create",
+            { icds: optimistic, dispatchKey, renameIfTaken: opts.renameIfTaken },
+            createReqZ,
+            createResZ,
+          )
+        ).icds,
       // The uses land first, so a query that asks for them lists each new ICD.
-      rollbacks: [this.uses.created(keys), this.store.set(optimistic)],
-      onOptimistic: () => opts.onOptimistic?.(optimistic),
-      commit: async () =>
-        await this.dispatcher.create(
-          keys,
-          async (dispatchKey) =>
-            await this.cfg.unary.send(
-              "/icd/create",
-              { icds: optimistic, dispatchKey, renameIfTaken: opts.renameIfTaken },
-              createReqZ,
-              createResZ,
-            ),
-        ),
-    });
-    this.store.set(res.icds);
-    return isMany ? res.icds : res.icds[0];
+      [this.uses.created(keys)],
+    );
+    return isMany ? created : created[0];
   }
 
   /**
@@ -293,7 +291,7 @@ export class Client extends query.Retriever<
    * @param opts - Whether a new ICD whose name is taken gets a free one.
    * @returns The ICD as the Core stored it.
    * @throws {ValidationError} if the format is unknown, the document is invalid, or the
-   * name is empty.
+   * name is empty or has whitespace at an end.
    */
   async import(
     target: Key | { name: string },

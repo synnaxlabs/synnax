@@ -7,9 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/versions/channel/v3"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v2"
 import "schemas/synnax/versions/status/v2"
+import "schemas/x/versions/handle/v0"
+import "schemas/x/versions/telem/v0"
 
 Key = v2.Key
 
@@ -42,54 +45,144 @@ StatusDetails struct<Data? = record> {
 
 Status<Data? = record> = status.Status<StatusDetails<Data>>
 
+Tare struct {
+    channel channel.Key     {
+        @doc value "is the channel whose values the offset is subtracted from."
+    }
+    offset  float64         {
+        @doc value       "is what the task subtracts from each value, in its unit."
+        @validate finite
+    }
+    input   string          {
+        @doc value """
+            is the hash of all that makes the value of the channel before the tare: the
+            settings of its input and its scale. A task drops a tare whose input
+            changed.
+        """
+    }
+    time    telem.TimeStamp {
+        @doc value "is when the tare was taken."
+    }
+
+    @doc value  """
+        is an offset that a task subtracts from each value of a channel, so that the
+        value at one time reads zero.
+    """
+    @go marshal
+}
+
+ChannelSlot struct {
+    path      string[]         {
+        @doc value """
+            is the path of the slot in the task, in the form of the path of a set
+            action: a segment into a list names the key of the entry, or its position
+            when the entry has no key, such as a message of an ICD. The path of a
+            validation error always names the position.
+        """
+    }
+    name      string = "" {
+        @doc value """
+            is the path of the channel that a deploy creates for the slot: the folders
+            that its entry names, then its name. A slot that the task skips has the path
+            that it gets once it is enabled. Empty when the slot holds a channel, or
+            when the name is not known yet.
+        """
+    }
+    data_type telem.DataType?  {
+        @doc value """
+            is the data type of the channel of the slot after the next deploy. Absent
+            when the slot then has no channel.
+        """
+    }
+    accepts   telem.DataType[] {
+        @doc value "holds the data types that a channel of the slot may have."
+    }
+    channel   channel.Key?     {
+        @doc value "is the channel in the slot. Absent when it holds none."
+    }
+    unit      string = "" {
+        @doc value """
+            is the unit that the task gives the samples of the channel in, or takes them
+            in. Empty when the task does not know it.
+        """
+    }
+    unit_key  channel.UnitKey? {
+        @doc value """
+            is the key of unit on the channel, or of the unit that the channel has now
+            when unit is empty. Absent when the channel never had the unit, or has none.
+        """
+    }
+
+    @doc value "is a place in the config of a task that holds the key of a channel."
+}
+
 Task struct<
     Type extends string = string,
     Config extends record = record,
     StatusData? = record
 > {
-    key         Key = create {
+    key           Key = create {
         @doc value "is the unique identifier for this task."
         @key
     }
-    rack        rack.Key?           {
+    handle        handle.Handle = "" {
+        @doc value """
+            names the task in files, links, and scripts. It is unique in its project.
+        """
+    }
+    rack          rack.Key?           {
         @doc value    """
             is the key of the rack this task deploys to. Absent for a draft that has not
             been assigned a rack; required to start.
         """
         @validate min 1
     }
-    name        string              {
+    name          string              {
         @doc value "is a human-readable name for the task."
     }
-    type        Type                {
+    type          Type                {
         @doc value """
             is the task type (e.g., 'modbus_read', 'labjack_write', 'opc_scan').
             Determines which hardware integration handles the task.
         """
     }
-    config      Config              {
+    config        Config              {
         @doc value """
             is task-specific configuration stored as JSON. Structure varies by task
             type.
         """
     }
-    config_hash string = "" {
+    config_hash   string = "" {
         @doc value """
             is the Core-assigned hash of config, rewritten on every write and ignored on
             writes from clients. Compare against a status's config_hash to detect drift.
         """
     }
-    internal    bool = false {
+    tares         Tare[] = [] {
+        @doc value """
+            are the tares of the channels that the task writes, at most one for each.
+            Only the tare commands of the task change them: a create stores none, and
+            the Core refuses an action that sets them.
+        """
+    }
+    internal      bool = false {
         @doc value "is true if this is an internal system task."
     }
-    status      Status<StatusData>? {
+    status        Status<StatusData>? {
         @doc value  "is the current execution status of the task."
         @go marshal omit
     }
-    project     project.Key?        {
+    project       project.Key?        {
         @doc value """
             is the project that holds the task. Absent when the task is global.
         """
+    }
+    channel_slots ChannelSlot[]?      {
+        @doc value  """
+            are the places in the config that hold a channel, in deploy order. Only a
+            retrieve that asks for them fills them.
+        """
+        @go marshal omit
     }
 
     @doc value     """

@@ -33,8 +33,8 @@ export interface DestinationProps extends Omit<
 
 /**
  * Picks the Sift environment, and an asset from the ones the environment can see. A
- * new asset needs the explicit "New asset" action. The asset starts at the asset of the
- * environment's newest upload, and starts there again when this user picks another
+ * new asset needs the explicit "Create asset" action. The asset starts at the asset of
+ * the environment's newest upload, and starts there again when this user picks another
  * environment. A pick by another client of the same form does not move the asset.
  */
 export const Destination = ({ environmentPath, ...rest }: DestinationProps) => {
@@ -138,18 +138,17 @@ const Field = ({ environmentPath, picked, ...rest }: FieldProps) => {
               onClick={() =>
                 handleError(async () => {
                   const name = await rename({
-                    title: "New asset",
+                    title: "Create asset",
                     label: "Asset name",
+                    action: "Create",
                     icon: <Icon.Logo.Sift />,
                   });
-                  if (name == null) return;
-                  const trimmed = name.trim();
-                  if (trimmed !== "") onChange(trimmed);
+                  if (name != null) onChange(name.trim());
                 }, "Failed to name the new asset")
               }
             >
               <Icon.Add />
-              New asset
+              Create asset
             </Button.Button>
           )}
         </Flex.Box>

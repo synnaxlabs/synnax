@@ -53,6 +53,8 @@ message RetrieveRequest {
   optional uint32 limit = 5;
   // include_status includes the status of each record.
   bool include_status = 6;
+  // include_channel_slots includes the channel_slots of each record.
+  bool include_channel_slots = 7;
 }
 
 // RetrieveResponse holds the tasks a RetrieveRequest selects.

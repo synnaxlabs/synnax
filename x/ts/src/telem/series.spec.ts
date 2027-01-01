@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -54,7 +54,7 @@ describe("Series", () => {
         s.reAlign(3n),
         new Series({ data: ["a", "b"], clock: 5 }).slice(1),
       ];
-      derived.forEach((d) => expect(d.clock).toEqual(5));
+      for (const d of derived) expect(d.clock).toEqual(5);
     });
 
     it("should carry the clock into a compacted series", () => {
@@ -81,6 +81,47 @@ describe("Series", () => {
     });
   });
 
+  describe("unit", () => {
+    it("should default to no unit", () => {
+      const s = new Series(new Float32Array([1]));
+      expect(s.unitKey).toEqual(0);
+      expect(s.unit).toEqual("");
+      expect(s.targetUnit).toBeUndefined();
+    });
+
+    const UNITS = { unitKey: 5, unit: "V", targetUnit: "psi" };
+
+    it("should carry the unit into a derived series", () => {
+      const s = new Series({ data: new Float32Array([1, 2, 3]), ...UNITS });
+      const derived = [
+        new Series(s),
+        s.slice(1),
+        s.sub(1, 2),
+        s.convert(DataType.FLOAT64),
+        s.reAlign(3n),
+        new Series({ data: ["a", "b"], ...UNITS }).slice(1),
+      ];
+      for (const d of derived) expect(d).toMatchObject(UNITS);
+    });
+
+    it("should carry the unit into a compacted series", () => {
+      const s = Series.alloc({ capacity: 4, dataType: DataType.FLOAT32, ...UNITS });
+      s.write(new Series({ data: new Float32Array([1, 2]) }));
+      const compacted = s.compact();
+      expect(compacted).not.toBe(s);
+      expect(compacted).toMatchObject(UNITS);
+    });
+
+    it("should carry the key of the unit through its crude form", () => {
+      const s = Series.z.parse({
+        dataType: "float32",
+        data: new Uint8Array(4),
+        unitKey: 7,
+      });
+      expect(s.unitKey).toEqual(7);
+    });
+  });
+
   describe("construction", () => {
     const CRUDE_SPEC: Array<[CrudeSeries, number]> = [
       [1, 1],
@@ -88,11 +129,10 @@ describe("Series", () => {
       [["a", "b", "c"], 3],
       [new Float32Array([12]), 1],
     ];
-    CRUDE_SPEC.forEach(([value, length]) => {
+    for (const [value, length] of CRUDE_SPEC)
       it(`should read ${JSON.stringify(value)} as data`, () => {
         expect(new Series(value).length).toEqual(length);
       });
-    });
 
     describe("from a byte view", () => {
       it("should read the bytes of a Uint8Array as samples of the data type", () => {
@@ -557,6 +597,13 @@ describe("Series", () => {
       expect(series.at(2)).toBeUndefined();
       expect(series.at(5)).toBeUndefined();
       expect(() => series.at(2, true)).toThrow("no value at index 2");
+    });
+
+    it("should read a UUID that has no RFC 9562 version or variant", () => {
+      const data = new Uint8Array(16);
+      data[15] = 1;
+      const series = new Series({ data, dataType: DataType.UUID });
+      expect(series.at(0)).toEqual("00000000-0000-0000-0000-000000000001");
     });
 
     it("should return the correct value for a JSON series", () => {
@@ -1498,7 +1545,7 @@ describe("Series", () => {
 
     it("should read each sample by index without losing a byte", () => {
       const s = create();
-      SAMPLES.forEach((sample, i) => expect(s.at(i)).toEqual(sample));
+      for (const [i, sample] of SAMPLES.entries()) expect(s.at(i)).toEqual(sample);
       expect(s.at(-1)).toEqual(SAMPLES[2]);
     });
 
@@ -1637,6 +1684,12 @@ describe("Series", () => {
       const values = [[1, 2], "foo_bar", 3, true];
       const s = new Series({ data: values, dataType: DataType.JSON });
       expect(Array.from(s)).toEqual(values);
+    });
+
+    it("should iterate a UUID that has no RFC 9562 version or variant", () => {
+      const data = new Uint8Array(16).fill(0x11);
+      const s = new Series({ data, dataType: DataType.UUID });
+      expect(Array.from(s)).toEqual(["11111111-1111-1111-1111-111111111111"]);
     });
 
     it("should construct a JS array from a UUID series", () => {
@@ -2200,6 +2253,26 @@ describe("Series", () => {
     });
   });
 
+  describe("toBytes", () => {
+    it("should return the bytes of each sample", () => {
+      const s = new Series(["a", "é", ""]);
+      expect(s.toBytes()).toEqual([
+        new Uint8Array([97]),
+        new Uint8Array([195, 169]),
+        new Uint8Array([]),
+      ]);
+    });
+
+    it("should join the samples of a multi-series", () => {
+      const m = new MultiSeries([new Series(["a"]), new Series(["b", "c"])]);
+      expect(m.toBytes().map((b) => b[0])).toEqual([97, 98, 99]);
+    });
+
+    it("should throw for samples with a fixed length", () => {
+      expect(() => new Series([1, 2]).toBytes()).toThrow("as bytes");
+    });
+  });
+
   describe("toStrings", () => {
     interface Spec {
       name: string;
@@ -2252,12 +2325,11 @@ describe("Series", () => {
         expected: ["1.1", "2.2", "3.3"],
       },
     ];
-    SPECS.forEach(({ name, values, expected, dataType }) => {
+    for (const { name, values, expected, dataType } of SPECS)
       it(`should correctly convert a ${name} series to strings`, () => {
         const s = new Series({ data: values, dataType });
         expect(s.toStrings()).toEqual(expected);
       });
-    });
 
     it("should return an series of length 0 if the series is empty", () => {
       const s = new Series({ data: [], dataType: DataType.STRING });
@@ -2384,11 +2456,10 @@ describe("Series", () => {
         expected: "Series(float32 100 [0,1,2,3,4,...,95,96,97,98,99])",
       },
     ];
-    SPECS.forEach(({ series, expected }) => {
+    for (const { series, expected } of SPECS)
       it(`should convert ${series.toString()} to a string`, () => {
         expect(series.toString()).toEqual(expected);
       });
-    });
   });
 
   describe("sub", () => {
@@ -3303,6 +3374,46 @@ describe("MultiSeries", () => {
     });
   });
 
+  describe("units", () => {
+    const inUnit = (unit: string, targetUnit?: string): Series =>
+      new Series({ data: new Float32Array([1, 2]), unit, targetUnit });
+
+    it("should return the one unit of the series", () => {
+      const multi = new MultiSeries([inUnit("psi"), inUnit("psi")]);
+      expect(multi.unit).toEqual("psi");
+      expect(multi.data).toEqual(new Float32Array([1, 2, 1, 2]));
+    });
+
+    it("should have no unit when it holds no series", () => {
+      expect(new MultiSeries().unit).toEqual("");
+    });
+
+    it("should have no unit when a series has none", () => {
+      const multi = new MultiSeries([inUnit("psi"), inUnit("")]);
+      expect(multi.unit).toEqual("");
+      expect(multi.data).toHaveLength(4);
+    });
+
+    it("should refuse to join the data of two units", () => {
+      const multi = new MultiSeries([inUnit("psi"), inUnit(""), inUnit("V")]);
+      const message =
+        "cannot read samples in V and in psi as one array: read them in V, or read each series on its own";
+      expect(() => multi.data).toThrow(message);
+      expect(() => multi.unit).toThrow(message);
+    });
+
+    it("should refuse the data of one series that does not convert to the unit of the read", () => {
+      const multi = new MultiSeries([inUnit("V", "psi")]);
+      expect(() => multi.data).toThrow("cannot read samples in V and in psi");
+    });
+
+    it("should read single samples in two units", () => {
+      const multi = new MultiSeries([inUnit("psi"), inUnit("V", "psi")]);
+      expect(multi.at(3)).toEqual(2);
+      expect(Array.from(multi)).toEqual([1, 2, 1, 2]);
+    });
+  });
+
   describe("toStrings", () => {
     interface Spec {
       name: string;
@@ -3375,14 +3486,13 @@ describe("MultiSeries", () => {
         expected: ["1.1", "2.2", "3.3", "4.4", "5.5", "6.6"],
       },
     ];
-    SPECS.forEach(({ name, series, expected, dataType }) => {
+    for (const { name, series, expected, dataType } of SPECS)
       it(`should correctly convert a ${name} multi-series to strings`, () => {
         const multiSeries = new MultiSeries(
           series.map((s) => new Series({ data: s, dataType })),
         );
         expect(multiSeries.toStrings()).toEqual(expected);
       });
-    });
 
     it("should return an empty array if the multi-series is empty", () => {
       const multiSeries = new MultiSeries();

@@ -7,9 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import sys
+from pathlib import Path
+
 import pytest
 
-from phase_table import Phase, parse
+from phase_table import UNCHECKED, Phase, check, main, parse
 
 HEADER = """## 5 Implementation phases
 
@@ -63,6 +66,16 @@ class TestParse:
         rfc = table("| 1 | Add the codec | `core` | - |") + "| a | b |\n"
         assert len(parse(rfc)) == 1
 
+    @pytest.mark.parametrize("touches", ["-", "`core`"])
+    def test_should_leave_out_a_withdrawn_phase(self, touches: str) -> None:
+        """Should keep the numbers of the other phases, with or without a path."""
+        rfc = table(
+            "| 1 | Add the codec | `core` | - |",
+            f"| 2 | Withdrawn (§2.7) | {touches} | - |",
+            "| 3 | Add the reader | `client/ts` | 1 |",
+        )
+        assert [(p.number, p.depends_on) for p in parse(rfc)] == [(1, []), (3, [1])]
+
     @pytest.mark.parametrize(
         ("markdown", "error"),
         [
@@ -81,6 +94,16 @@ class TestParse:
             (table(f"| 1 | {'a' * 61} | `core` | - |"), "over 60 characters"),
             (table("| 1 | Add the codec. | `core` | - |"), "ends in a period"),
             (table("| 1 | Add the codec | core | - |"), "backticked paths"),
+            (table("| 1 | Add the codec | - | - |"), "backticked paths"),
+            (table("| 1 | Withdrawn | core | - |"), "backticked paths"),
+            (table("| 2 | Withdrawn | - | - |"), "phase is '2'"),
+            (
+                table(
+                    "| 1 | Withdrawn | - | - |",
+                    "| 2 | Add the codec | `core` | 1 |",
+                ),
+                "phase 2: depends on withdrawn phase 1",
+            ),
             (table("| 1 | Add the codec | `core` | 1 |"), "not an earlier phase"),
             (table("| 1 | Add the codec | `core` |  |"), "not an earlier phase"),
         ],
@@ -98,3 +121,64 @@ class TestParse:
         )
         with pytest.raises(ValueError, match=r"(?s)phase 1: .*\nphase 2: "):
             parse(rfc)
+
+
+VALID = table("| 1 | Add the codec | `core` | - |")
+INVALID = table("| 1 | Add the codec | core | - |")
+
+
+class TestCheck:
+    """Tests for checking the phase tables of many RFCs."""
+
+    @pytest.mark.parametrize(
+        ("name", "markdown"),
+        [
+            ("0200-valid.md", VALID),
+            ("0201-no-table.md", "# 201 Title\n\n| a | b |\n| - | - |\n"),
+            (UNCHECKED, INVALID),
+        ],
+    )
+    def test_should_accept_an_rfc(
+        self, tmp_path: Path, name: str, markdown: str
+    ) -> None:
+        """Should accept a valid table, no table, and the unchecked RFC."""
+        rfc = tmp_path / name
+        rfc.write_text(markdown, encoding="utf-8")
+        assert check([rfc]) == []
+
+    def test_should_name_each_rfc_with_errors(self, tmp_path: Path) -> None:
+        """Should go on after the first RFC that has an error."""
+        first = tmp_path / "0200-first.md"
+        first.write_text(INVALID, encoding="utf-8")
+        second = tmp_path / "0201-wrong-header.md"
+        second.write_text(VALID.replace("Depends on", "Needs"), encoding="utf-8")
+        assert check([first, second]) == [
+            f"{first}:\nphase 1: touches must be backticked paths",
+            f"{second}:\nwant one phase table, found 0",
+        ]
+
+
+class TestMain:
+    """Tests for the --check flag."""
+
+    @pytest.mark.parametrize(
+        ("markdown", "code"),
+        [(VALID, None), (INVALID, "touches must be backticked paths")],
+    )
+    def test_should_exit_with_the_errors(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        markdown: str,
+        code: str | None,
+    ) -> None:
+        """Should exit with no error only when each table is valid."""
+        rfc = tmp_path / "0200-title.md"
+        rfc.write_text(markdown, encoding="utf-8")
+        monkeypatch.setattr(sys, "argv", ["phase_table.py", "--check", str(rfc)])
+        with pytest.raises(SystemExit) as exit_info:
+            main()
+        if code is None:
+            assert exit_info.value.code is None
+        else:
+            assert code in str(exit_info.value.code)

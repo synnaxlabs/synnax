@@ -502,8 +502,8 @@ var _ = Describe("Path actions", func() {
 		},
 			Entry(
 				"a path to another field",
-				[]string{"directory"},
-				`[directory]: the path names no editable field`,
+				[]string{"folder"},
+				`[folder]: the path names no editable field`,
 			),
 			Entry(
 				"a path to the graph's nodes",

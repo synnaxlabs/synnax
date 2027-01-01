@@ -506,7 +506,7 @@ var _ = Describe("setNode.Next", func() {
 			Expect(calls).To(HaveLen(1))
 			Expect(calls[0].variant).To(Equal(status.VariantWarning))
 			Expect(calls[0].message).To(Equal("Failed to set status"))
-			Expect(calls[0].description).ToNot(BeEmpty())
+			Expect(calls[0].description).To(Equal("key_or_name is required"))
 
 			Expect(
 				state.Output(0).Unmarshal[string](),

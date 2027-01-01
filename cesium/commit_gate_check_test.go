@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -278,9 +279,8 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 
 	It("Should store no sample of a write that the close of the DB met at its stamp "+
 		"read, and break the writer", func(ctx SpecContext) {
-		hold, fs := newSegReadHold(), xfs.NewMem()
-		db, closeDB := waitCheckOpen(ctx, segReadHoldFS{FS: fs, h: hold})
-		DeferCleanup(hold.unhold)
+		disk := fstestutil.Intercept(xfs.NewMem())
+		db, closeDB := waitCheckOpen(ctx, disk)
 		types := testutil.Types(
 			testutil.Channel{Key: gateIdx, IsIndex: true, DataType: telem.TimestampT},
 			testutil.Channel{Key: gateOther, Index: gateIdx, DataType: telem.Int64T},
@@ -298,7 +298,7 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 		writeStamps(ctx, clock, gateIdx, 10, 11, 12)
 		Expect(clock.Close(ctx)).To(Succeed())
 		w := open(gateOther)
-		hold.arm()
+		held := disk.Hold(nth(1, segmentRead))
 		written := make(chan error, 1)
 		go func() {
 			_, _, err := w.Write(
@@ -308,13 +308,13 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 			)
 			written <- err
 		}()
-		Eventually(hold.held).Should(BeClosed())
+		Eventually(held.Held).Should(BeClosed())
 		closeDB()
-		hold.unhold()
+		held.Release()
 		Eventually(written).Should(Receive(MatchError(ContainSubstring("closed"))))
 		Expect(w.Close(ctx)).To(MatchError(ContainSubstring("closed")))
 
-		db, closeDB = waitCheckOpen(ctx, fs)
+		db, closeDB = waitCheckOpen(ctx, disk)
 		Expect(waitCheckValues(ctx, db, gateOther)).To(BeEmpty())
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, gateIdx)).
 			Get(gateIdx).Len()).To(BeEquivalentTo(3))

@@ -115,4 +115,20 @@ TEST(ProdAPIWindows, FindsNothingForAnUnknownAdapter) {
     EXPECT_EQ(api.adapter_name("\\Device\\NPF_Loopback"), std::nullopt);
     EXPECT_FALSE(api.on_usb("\\Device\\NPF_Loopback"));
 }
+
+/// @brief it should find each adapter that SOEM lists, and none for an unknown name.
+TEST(ProdAPIWindows, FindsOnlyAnInterfaceOfTheComputer) {
+    // SOEM loads Npcap at its first call, and ends the process when it is missing.
+    SetDllDirectoryA("C:\\Windows\\System32\\Npcap");
+    if (LoadLibraryA("wpcap.dll") == nullptr) GTEST_SKIP() << "Npcap is not installed";
+    ec_adaptert *adapters = ec_find_adapters();
+    if (adapters == nullptr) GTEST_SKIP() << "no adapter";
+    ProdAPI api;
+    for (const auto *a = adapters; a != nullptr; a = a->next)
+        EXPECT_TRUE(api.interface_exists(a->name)) << a->name;
+    ec_free_adapters(adapters);
+    EXPECT_FALSE(
+        api.interface_exists("\\Device\\NPF_{00000000-0000-0000-0000-000000000000}")
+    );
+}
 }

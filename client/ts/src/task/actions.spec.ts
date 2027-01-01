@@ -7,9 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { observe, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
+import { actions } from "@/actions";
 import { mqtt } from "@/mqtt";
+import { query } from "@/query";
 import { task } from "@/task";
 
 const KEY = "5a7d3e1c-2f4b-4c6d-8e9f-0a1b2c3d4e5f";
@@ -73,6 +76,25 @@ describe("task.reduceAll", () => {
         task.set({ path: ["name"], value: "Renamed" }),
       ]);
       expect(next.name).toBe("Renamed");
+    });
+
+    it("should set the tares that the Core stored", () => {
+      const { next } = task.reduceAll(createTask(), [
+        task.set({
+          path: ["tares"],
+          value: [
+            { channel: 7, offset: 0.4, input: "in", time: "1766926800000000000" },
+          ],
+        }),
+      ]);
+      expect(next.tares).toEqual([
+        {
+          channel: 7,
+          offset: 0.4,
+          input: "in",
+          time: new TimeStamp(1766926800000000000n),
+        },
+      ]);
     });
 
     it("should move the task into a project and back", () => {
@@ -201,5 +223,84 @@ describe("task.createOf", () => {
     expect(
       task.createOf(task.set({ path: ["name"], value: "Renamed" })),
     ).toBeUndefined();
+  });
+});
+
+describe("undo of an edit after a deploy", () => {
+  const CHANNEL = ["config", "channels", "c", "channel"];
+  const RAW = ["config", "channels", "c", "raw"];
+  const addEntry = task.insert({
+    path: ["config", "channels"],
+    value: { key: "c", channel: 0 },
+  });
+
+  const setup = () => {
+    const onError = (e: Error) => {
+      throw e;
+    };
+    const docs = new query.Table<string, task.Payload>({ name: "tasks", onError });
+    const epochs = new observe.Observer<number>();
+    let sent: { dispatchKey: string; acts: task.Action[] }[] = [];
+    let seq = 0;
+    const controller = new actions.Controller<string, task.Payload, task.Action>({
+      store: docs,
+      onError,
+      onEpoch: (cb) => epochs.onChange(cb),
+      onStreamDown: () => () => {},
+      onMissed: () => () => {},
+      applied: async () => {},
+      reduce: task.reduceAll,
+      send: async (_, acts, dispatchKey) => {
+        sent.push({ dispatchKey, acts });
+        return [];
+      },
+      createOf: () => undefined,
+    });
+    epochs.notify(1);
+    docs.set(KEY, {
+      ...createTask(),
+      config: { channels: [] },
+    });
+    /** Sets a channel key as a deploy does, after the echo of each edit before it. */
+    const deploy = (path: string[], value: number) => {
+      for (const { dispatchKey, acts } of sent)
+        controller.applyRemote(KEY, ++seq, dispatchKey, acts);
+      sent = [];
+      controller.applyRemote(KEY, ++seq, "core", [task.set({ path, value })]);
+    };
+    const entries = () => docs.get(KEY)?.config.channels;
+    return { controller, deploy, entries };
+  };
+
+  it("should bring back the channel of an added entry on a redo", async () => {
+    const { controller, deploy, entries } = setup();
+    await controller.dispatch(KEY, [addEntry]);
+    deploy(CHANNEL, 7);
+    expect(await controller.undo(KEY)).toBe(true);
+    expect(entries()).toEqual([]);
+    expect(await controller.redo(KEY)).toBe(true);
+    expect(entries()).toEqual([{ key: "c", channel: 7 }]);
+  });
+
+  it("should keep the channel that a deploy made for a New channel pick", async () => {
+    const { controller, deploy, entries } = setup();
+    await controller.dispatch(KEY, [addEntry], { unrecorded: true });
+    deploy(CHANNEL, 5);
+    await controller.dispatch(KEY, [task.set({ path: CHANNEL, value: 0 })]);
+    deploy(CHANNEL, 9);
+    expect(await controller.undo(KEY)).toBe(false);
+    expect(entries()).toEqual([{ key: "c", channel: 9 }]);
+  });
+
+  it("should bring back the channel of the raw readings on a redo", async () => {
+    const { controller, deploy, entries } = setup();
+    await controller.dispatch(KEY, [addEntry], { unrecorded: true });
+    deploy(CHANNEL, 5);
+    await controller.dispatch(KEY, [task.set({ path: RAW, value: { channel: 0 } })]);
+    deploy([...RAW, "channel"], 6);
+    expect(await controller.undo(KEY)).toBe(true);
+    expect(entries()).toEqual([{ key: "c", channel: 5 }]);
+    expect(await controller.redo(KEY)).toBe(true);
+    expect(entries()).toEqual([{ key: "c", channel: 5, raw: { channel: 6 } }]);
   });
 });

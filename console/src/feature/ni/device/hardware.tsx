@@ -14,6 +14,7 @@ import { suggestIdentifiers } from "@/feature/ni/device/identifier";
 import {
   use,
   useChangeIdentifier,
+  useReplace,
   useRetrieveMultiple,
   useSave,
 } from "@/feature/ni/device/queries";
@@ -35,15 +36,6 @@ const useConfigurable = (key: ni.device.Key): Device.Configurable => {
   };
 };
 
-/** Binds the configure form and menu items to the NI device table. */
-export const ADAPTER: Device.Adapter = {
-  make: MAKE,
-  resourceID: ni.device.resourceID,
-  use: useConfigurable,
-  useSave,
-  useChangeIdentifier,
-};
-
 const ALL = {};
 
 const useFound = (): Device.Found[] | undefined =>
@@ -55,8 +47,20 @@ const useFound = (): Device.Found[] | undefined =>
     location: d.alias,
     configured: d.identifier != null,
     connected: d.status?.details.connected === true,
+    fit: d.rack.toString(),
     status: d.status,
   }));
+
+/** Binds the configure form and menu items to the NI device table. */
+export const ADAPTER: Device.Adapter = {
+  make: MAKE,
+  resourceID: ni.device.resourceID,
+  use: useConfigurable,
+  useSave,
+  useChangeIdentifier,
+  useFound,
+  useReplace,
+};
 
 const ListFound = ({ children }: Device.ListFoundProps) => children(useFound());
 

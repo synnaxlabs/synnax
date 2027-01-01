@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { compare, record, unique } from "@synnaxlabs/x";
+import { compare, record, unique, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import type { query } from "@/query";
@@ -191,12 +191,7 @@ export class Client {
   ): query.Live<Resource> | query.Live<Resource[]> | query.list.List<Resource, string> {
     if (Array.isArray(target)) return this.byKeys.watch(idToString(target));
     if (isID(target)) return this.byKey.watch(idToString(target));
-    const { searchTerm, types, limit } = target;
-    return this.lists.list({
-      ...(searchTerm != null && searchTerm !== "" && { searchTerm }),
-      ...(types != null && types.length > 0 && { types }),
-      ...(limit != null && { limit }),
-    });
+    return this.lists.list(normalize(target));
   }
 
   /**
@@ -222,6 +217,8 @@ export class Client {
         channel: set,
         records: table.name,
         schema: keyedZ,
+        // A sample can hold a large edit of a document.
+        skim: (raw) => zod.parse(keyedZ, raw),
         // The caller may not be able to read a record that the table does not hold,
         // so the searches that cover its type and the answers of its ID refetch
         // instead of reading it.
@@ -229,7 +226,7 @@ export class Client {
           const keys = changed.map(({ key }) => toKey(key));
           const unheld = keys.filter((k) => !table.has(k));
           // A read in flight that predates the change reads its record again.
-          unheld.forEach((k) => table.stampWrite(k));
+          for (const k of unheld) table.stampWrite(k);
           if (unheld.length > 0) {
             const covers = (q: { types?: Type[] }) => q.types?.includes(type) ?? true;
             this.searches.refetchMatching(covers);

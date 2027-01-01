@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,7 +25,7 @@ import {
 } from "@synnaxlabs/x";
 import { describe, expect, test } from "vitest";
 
-import { NotFoundError, TooLargeError } from "@/index";
+import { NotFoundError, TooLargeError, ValidationError } from "@/index";
 import { log } from "@/log";
 import { panel } from "@/panel";
 import { project } from "@/project";
@@ -58,6 +58,23 @@ describe("Project", () => {
       await renamed;
       const res = await client.projects.retrieve(key);
       expect(res.name).toEqual(newName);
+    });
+  });
+  describe("lookUpKey", () => {
+    test("should return the key of a project by its name", async () => {
+      const proj = await client.projects.create({ name: `Lookup ${id.create()}` });
+      expect(await client.projects.lookUpKey(proj.name)).toEqual(proj.key);
+    });
+    test("should return the key of the project", async () => {
+      const proj = await client.projects.create({ name: `Lookup ${id.create()}` });
+      expect(await client.projects.lookUpKey(proj)).toEqual(proj.key);
+    });
+    test("should refuse a project with no key", async () => {
+      const proj = await client.projects.create({ name: `Lookup ${id.create()}` });
+      // @ts-expect-error - a project with no key does not name a project.
+      await expect(client.projects.lookUpKey({ name: proj.name })).rejects.toThrow(
+        ValidationError,
+      );
     });
   });
   describe("rename", () => {

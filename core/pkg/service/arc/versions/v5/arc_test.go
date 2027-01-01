@@ -19,6 +19,7 @@ import (
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -46,7 +47,7 @@ var _ = Describe("Arc", func() {
 		}
 		DescribeTable("Should carry the body of v4 and no channel lists",
 			func(a v5.Arc, want v4.Arc, fileType string) {
-				b := body(a)
+				b := body(v5.File{Arc: a})
 				Expect(b).To(Equal(body(want)))
 				Expect(b).To(HaveKeyWithValue("type", fileType))
 				Expect(b).ToNot(HaveKey("reads"))
@@ -65,5 +66,18 @@ var _ = Describe("Arc", func() {
 				"arc-automation",
 			),
 		)
+
+		It("Should carry the units of the file", func() {
+			a := v5.Arc{Variant: v5.AutomationArc{Base: base}}
+			b := body(v5.File{Arc: a, Units: []channelversions.FileUnit{
+				{Channel: 1, Unit: "psi"}, {Channel: 2},
+			}})
+			Expect(b).To(HaveKeyWithValue("units", HaveExactElements(
+				map[string]any{"channel": 1.0, "unit": "psi"},
+				map[string]any{"channel": 2.0, "unit": ""},
+			)))
+			delete(b, "units")
+			Expect(b).To(Equal(body(v4.Arc{Variant: v4.AutomationArc{Base: old}})))
+		})
 	})
 })

@@ -41,27 +41,30 @@ export const ZERO_DIAGRAM_STATE: DiagramState = {
   activeNode: "",
 };
 
+// Visitors run Synnax 0.62, so the code must compile there until 0.63 ships. Then each
+// `sequence main` and the `=> main` call become `main()`. The `true =>` in the routing
+// entries of the alarm example can go too.
 export const EXAMPLES: Example[] = [
   {
     id: "pressure",
     title: "Pressurization sequence",
     code: `import time
 
-sequence main() {
+sequence main {
     stage press {
-        1 -> press_vlv_cmd,
+        1 -> press_vlv_cmd
         press_pt > 500 => maintain
     }
     stage maintain {
-        0 -> press_vlv_cmd,
+        0 -> press_vlv_cmd
         time.wait(duration=5s) => vent
     }
     stage vent {
-        1 -> vent_vlv_cmd,
+        1 -> vent_vlv_cmd
         press_pt < 10 => complete
     }
     stage complete {
-        0 -> vent_vlv_cmd,
+        0 -> vent_vlv_cmd
         0 -> press_vlv_cmd
     }
 }`,
@@ -155,20 +158,20 @@ func check_pressure() {p f64} bool {
     return p > 750.0
 }
 
-press_pt -> check_pressure()
-    -> stable.for(duration=500ms)
-    -> select() -> {
-        true: status.set(
-            key_or_name="press_alarm",
-            variant="warning",
-            message="Pressure exceeds 750 PSI"
-        ),
-        false: status.set(
-            key_or_name="press_alarm",
-            variant="success",
-            message="Pressure nominal"
-        )
-    }`,
+press_pt -> check_pressure() -> stable.for(
+    duration=500ms
+) -> select() -> {
+    true: true => status.set(
+        key_or_name="press_alarm",
+        variant="warning",
+        message="Pressure exceeds 750 PSI"
+    ),
+    false: true => status.set(
+        key_or_name="press_alarm",
+        variant="success",
+        message="Pressure nominal"
+    )
+}`,
     steps: [
       // func definition
       {
@@ -190,7 +193,7 @@ press_pt -> check_pressure()
       },
       // stable.for 500ms
       {
-        activeLines: [9],
+        activeLines: [8, 9, 10],
         duration: 1200,
         state: { activeNode: "stable", pressure: 400 },
       },
@@ -214,7 +217,7 @@ press_pt -> check_pressure()
       },
       // stable.for 500ms
       {
-        activeLines: [9],
+        activeLines: [8, 9, 10],
         duration: 1200,
         state: { activeNode: "stable", pressure: 760 },
       },
@@ -241,21 +244,21 @@ authority (
     vent_vlv_cmd 100
 )
 
-start_cmd => main()
+start_cmd => main
 
-sequence main() {
+sequence main {
     stage normal {
-        1 -> press_vlv_cmd,
+        1 -> press_vlv_cmd
         press_pt > 800 => emergency
     }
     stage emergency {
-        control.set_authority(value=255),
-        0 -> press_vlv_cmd,
-        1 -> vent_vlv_cmd,
+        control.set_authority(value=255)
+        0 -> press_vlv_cmd
+        1 -> vent_vlv_cmd
         press_pt < 50 => safed
     }
     stage safed {
-        0 -> press_vlv_cmd,
+        0 -> press_vlv_cmd
         0 -> vent_vlv_cmd
     }
 }`,

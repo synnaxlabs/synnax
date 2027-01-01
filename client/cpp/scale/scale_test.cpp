@@ -27,11 +27,11 @@ namespace {
 std::pair<Key, x::errors::Error> create_pressure_scale(const std::string &name) {
     const x::json::json scale{
         {"name", name},
-        {"input_unit", "V"},
-        {"output_unit", "psi"},
+        {"raw_unit", "V"},
+        {"scaled_unit", "psi"},
         {"curve",
          {{"type", "map"},
-          {"pre_scaled", {{"lower", 0.5}, {"upper", 4.5}}},
+          {"raw", {{"lower", 0.5}, {"upper", 4.5}}},
           {"scaled", {{"lower", 0}, {"upper", 500}}}}},
         {"serial_number", "88213"},
     };
@@ -52,14 +52,14 @@ TEST(ScaleClient, RetrievesByKey) {
     const auto s = ASSERT_NIL_P(client.scales.retrieve(key));
     ASSERT_EQ(s.key, key);
     ASSERT_EQ(s.name, name);
-    ASSERT_EQ(s.input_unit, "V");
-    ASSERT_EQ(s.output_unit, "psi");
+    ASSERT_EQ(s.raw_unit, "V");
+    ASSERT_EQ(s.scaled_unit, "psi");
     ASSERT_EQ(s.serial_number, "88213");
     ASSERT_FALSE(s.due.has_value());
     ASSERT_TRUE(std::holds_alternative<x::curve::MapCurve>(s.curve));
     const auto &curve = std::get<x::curve::MapCurve>(s.curve);
-    ASSERT_EQ(curve.pre_scaled.lower, 0.5);
-    ASSERT_EQ(curve.pre_scaled.upper, 4.5);
+    ASSERT_EQ(curve.raw.lower, 0.5);
+    ASSERT_EQ(curve.raw.upper, 4.5);
     ASSERT_EQ(curve.scaled.lower, 0);
     ASSERT_EQ(curve.scaled.upper, 500);
 }

@@ -32,7 +32,6 @@ var _ = Describe("Actions", func() {
 			Address:   net.Address{Host: "camera.example.com"},
 			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 			Auth:      camera.Auth{Variant: camera.NoneAuth{}},
-			Reads:     []camera.Read{{Key: "live", Path: "/live", Channel: 4}},
 		}
 	})
 	set := func(path []string, value any) camera.Action {
@@ -55,7 +54,6 @@ var _ = Describe("Actions", func() {
 		res := MustSucceed(camera.Reduce(base, set([]string{"name"}, "Mixer Camera")))
 		Expect(res.Name).To(Equal("Mixer Camera"))
 		Expect(res.Address).To(Equal(base.Address))
-		Expect(res.Reads).To(Equal(base.Reads))
 	})
 
 	It("Should set the port and remove it again", func() {
@@ -110,48 +108,6 @@ var _ = Describe("Actions", func() {
 			},
 		})))
 		Expect(res).To(Equal(base))
-	})
-
-	It("Should replace the reads and keep the address", func() {
-		res := MustSucceed(camera.Reduce(base, set(
-			[]string{"reads"},
-			[]map[string]any{{"key": "preview", "path": "/preview", "channel": 5}},
-		)))
-		Expect(res.Reads).To(Equal([]camera.Read{
-			{Key: "preview", Path: "/preview", Channel: 5},
-		}))
-		Expect(res.Address).To(Equal(base.Address))
-	})
-
-	It("Should insert and remove one read and keep the others", func() {
-		added := MustSucceed(camera.Reduce(base, camera.NewInsertAction(
-			camera.InsertPayload{
-				Path: []string{"reads"},
-				Value: map[string]any{
-					"key":     "preview",
-					"path":    "/preview",
-					"channel": 5,
-				},
-				After: new("live"),
-			},
-		)))
-		Expect(added.Reads).To(Equal([]camera.Read{
-			{Key: "live", Path: "/live", Channel: 4},
-			{Key: "preview", Path: "/preview", Channel: 5},
-		}))
-		removed := MustSucceed(camera.Reduce(added, camera.NewRemoveAction(
-			camera.RemovePayload{Path: []string{"reads"}, Key: "live"},
-		)))
-		Expect(removed.Reads).To(Equal([]camera.Read{
-			{Key: "preview", Path: "/preview", Channel: 5},
-		}))
-	})
-
-	It("Should reject an insert of a read with no key", func() {
-		Expect(camera.Reduce(base, camera.NewInsertAction(camera.InsertPayload{
-			Path:  []string{"reads"},
-			Value: map[string]any{"path": "/preview", "channel": 5},
-		}))).Error().To(MatchError(validate.ErrValidation))
 	})
 
 	It("Should reject a path past the rack", func() {

@@ -68,11 +68,7 @@ func newGroup(ctx SpecContext, scope resource.Type, parent *group.Group) group.G
 }
 
 func keys(gs []group.Group) []group.Key {
-	out := make([]group.Key, len(gs))
-	for i, g := range gs {
-		out[i] = g.Key
-	}
-	return out
+	return lo.Map(gs, func(g group.Group, _ int) group.Key { return g.Key })
 }
 
 func ancestorsOf(keys ...group.Key) apigroup.RetrieveRequest {

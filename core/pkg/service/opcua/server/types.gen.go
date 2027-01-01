@@ -127,38 +127,8 @@ type SignAndEncryptSecurity = versions.SignAndEncryptSecurity
 // Connection holds the settings that the Driver connects to a server with.
 type Connection = versions.Connection
 
-// Read binds a node, or a member of its structure value, to a channel.
-type Read = versions.Read
-
-// Write binds a node to the channel that commands it.
-type Write = versions.Write
-
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
-
-// Unresolved is a binding whose node ID names its namespace by index, as
-// ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
-// it connects to the server.
-type Unresolved = versions.Unresolved
-
-// UnresolvedVariant is implemented by every Unresolved variant.
-type UnresolvedVariant = versions.UnresolvedVariant
-
-// UnresolvedType is the "kind" value that selects a variant of Unresolved.
-type UnresolvedType = versions.UnresolvedType
-
-const (
-	// ReadUnresolvedType is a read binding.
-	ReadUnresolvedType UnresolvedType = versions.ReadUnresolvedType
-	// WriteUnresolvedType is a write binding.
-	WriteUnresolvedType UnresolvedType = versions.WriteUnresolvedType
-)
-
-// ReadUnresolved is a read binding.
-type ReadUnresolved = versions.ReadUnresolved
-
-// WriteUnresolved is a write binding.
-type WriteUnresolved = versions.WriteUnresolved
 
 // Status is the connection status of a server.
 type Status = versions.Status
@@ -176,6 +146,8 @@ type Where struct {
 	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
 	// Key selects by key.
 	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Handle selects by handle.
+	Handle *filter.String `json:"handle,omitzero" msgpack:"handle,omitempty"`
 	// Name selects by name.
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Rack selects by rack.

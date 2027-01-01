@@ -115,7 +115,9 @@ interface Entry<
   schema: StateSchema;
   state: z.infer<StateSchema>;
   onReceiveRef: { current: ((state: z.infer<StateSchema>) => void) | undefined } | null;
-  controller: AbortController;
+  /** Ends the async invokes in flight. Null until the first one, as most components
+   * never have any. */
+  controller: AbortController | null;
   phase: Phase;
   /** Set once another entry takes this path. Permanent: the handle is dead and every
    * operation on it must no-op so its stale writes never reach the successor. */
@@ -406,7 +408,7 @@ export class Store {
       schema,
       state: zod.parse(schema, initialState, { label: type }),
       onReceiveRef: params.onReceiveRef ?? null,
-      controller: new AbortController(),
+      controller: null,
       phase: "staged",
       displaced: false,
       transfer: [],
@@ -493,7 +495,7 @@ export class Store {
         if (idx !== -1) list.splice(idx, 1);
       }
     entry.phase = "staged";
-    entry.controller.abort(
+    entry.controller?.abort(
       new Error(displaced ? "Component re-registered" : "Component deleted"),
     );
     // Drop queued invokes: the abort above already rejected their callers, so letting
@@ -501,8 +503,9 @@ export class Store {
     // was told had failed. `transfer` is kept, because it belongs to the state the next
     // flush still has to deliver.
     entry.pendingInvokes = [];
-    // A fresh controller so a StrictMode remount can re-attach this same handle.
-    entry.controller = new AbortController();
+    // The next invoke makes a new one, so a StrictMode remount can re-attach this same
+    // handle.
+    entry.controller = null;
     if (displaced) {
       entry.displaced = true;
       return;
@@ -617,8 +620,8 @@ export class Store {
       ),
     ): Promise<unknown> =>
       new Promise((resolve, reject) => {
-        if (entry.displaced || entry.controller.signal.aborted)
-          return reject(new Error("Component deleted"));
+        if (entry.displaced) return reject(new Error("Component deleted"));
+        entry.controller ??= new AbortController();
         const invokeKey = this.invokeTracker.nextKey(id);
         this.invokeTracker.track(
           invokeKey,

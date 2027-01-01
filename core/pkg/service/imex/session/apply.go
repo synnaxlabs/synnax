@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -51,10 +52,10 @@ type ApplierConfig struct {
 	//
 	// [REQUIRED]
 	Rack *rack.Service
-	// Stopper finds the running tasks.
+	// Status tells which tasks are running.
 	//
 	// [REQUIRED]
-	Stopper *task.Stopper
+	Status *status.Service
 }
 
 var _ config.Config[ApplierConfig] = ApplierConfig{}
@@ -66,7 +67,7 @@ func (c ApplierConfig) Override(other ApplierConfig) ApplierConfig {
 	c.Impact = override.Nil(c.Impact, other.Impact)
 	c.Commit = override.Nil(c.Commit, other.Commit)
 	c.Rack = override.Nil(c.Rack, other.Rack)
-	c.Stopper = override.Nil(c.Stopper, other.Stopper)
+	c.Status = override.Nil(c.Status, other.Status)
 	return c
 }
 
@@ -78,7 +79,7 @@ func (c ApplierConfig) Validate() error {
 	v.NotNil("impact", c.Impact)
 	v.NotNil("commit", c.Commit)
 	v.NotNil("rack", c.Rack)
-	v.NotNil("stopper", c.Stopper)
+	v.NotNil("status", c.Status)
 	return v.Error()
 }
 
@@ -164,11 +165,14 @@ func (a *Applier) apply(
 	if err != nil {
 		return UnitResult{}, err
 	}
-	if err = w.checkPicks(base, unit.files, core); err != nil {
+	if err = w.nameDefaults(&base, &w.unit.files); err != nil {
 		return UnitResult{}, err
 	}
-	moves := moveFolders(base, unit.files, core)
-	m, err := newMatcher(w.cfg.ImEx, base, unit.files, core)
+	if err = w.checkPicks(base, w.unit.files, core); err != nil {
+		return UnitResult{}, err
+	}
+	moves := moveFolders(base, w.unit.files, core)
+	m, err := newMatcher(w.cfg.ImEx, base, w.unit.files, core)
 	if err != nil {
 		return UnitResult{}, err
 	}
@@ -184,7 +188,7 @@ func (a *Applier) apply(
 	if err = w.writeAll(m, moves); err != nil {
 		return UnitResult{}, err
 	}
-	if err = w.removeFolders(base, unit.files); err != nil {
+	if err = w.removeFolders(base, w.unit.files); err != nil {
 		return UnitResult{}, err
 	}
 	if err = w.show(m); err != nil {
@@ -199,7 +203,7 @@ func (a *Applier) apply(
 func (w *unitApply) writeAll(m *matcher, moves []folderMove) error {
 	for _, move := range moves {
 		if err := w.renameFolder(move); err != nil {
-			return errors.Wrap(err, slices.Min(slices.Collect(maps.Keys(move.dirs))))
+			return inFile(err, slices.Min(slices.Collect(maps.Keys(move.dirs))))
 		}
 	}
 	deletes := w.deletes()
@@ -307,7 +311,7 @@ func (w *unitApply) checkUnchanged(m *matcher) error {
 		if c.target.typ == resource.TypeProject || !c.target.same(c.core) {
 			continue
 		}
-		env, err := w.open(c.target.fileRecord)
+		env, err := w.open(c.target.fileRecord, w.opts.leave)
 		unchanged = append(unchanged, c.target.fileRecord)
 		envelopes = append(envelopes, env)
 		if err == nil && c.target.typ == resource.TypeArc {
@@ -336,8 +340,8 @@ func checkText(now *Tree, c *match) error {
 	if err != nil {
 		return err
 	}
-	content, err := contentOf(*file, beside)
-	if err != nil || sameContent(content, c.target.content) {
+	stored, err := contentOf(c.core.typ, *file, beside)
+	if err != nil || stored.same(c.target.content) {
 		return err
 	}
 	return errors.Wrap(

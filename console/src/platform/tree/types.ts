@@ -8,17 +8,33 @@
 // included in the file licenses/APL.txt.
 
 import type { resource, Synnax } from "@synnaxlabs/client";
+import type { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import type { destructor } from "@synnaxlabs/x";
-import type { FC } from "react";
+import type { FC, ReactNode } from "react";
 
 import type { Panel } from "@/platform/panel";
 import type { Store } from "@/platform/tree/store";
 import type { Session } from "@/session";
 
+/** Where a record sits in its parent, such as a channel on a port of a device. */
+export interface Place {
+  /** The addresses in the parent, in order. Empty when the record names none. */
+  addresses: string[];
+  /** Whether every address is out of use for now. */
+  disabled: boolean;
+  /** Whether the addresses in the parent share a wide column, not a narrow one. */
+  wide: boolean;
+}
+
 /** A record that a tree shows: its resource ID and name. */
-export interface Resource extends resource.Resource {}
+export interface Resource extends resource.Resource {
+  /** The key of the node that shows the record. Its ID, unless it has a place. */
+  key: string;
+  /** Set for a record that can show under several parents. */
+  place?: Place;
+}
 
 export interface GetResource {
   (id: resource.ID | string): Resource;
@@ -57,15 +73,36 @@ export interface ContextMenuProps extends BaseProps {
   selection: {
     /** Null when the top selected items sit under more than one parent. */
     parentID: resource.ID | null;
+    /** The nearest record that holds every top item. It is the root at most. */
+    ancestorID: resource.ID;
     rootID: resource.ID;
     ids: resource.ID[];
-    /** The shallowest selected items, without any inside another selected item. */
+    /** The selected items that sit inside no other selected item, in tree order. */
     top: resource.ID[];
+    /** The ancestors of each top item, nearest first, ending with the root. */
+    topAncestors: resource.ID[][];
   };
   state: TreeState;
 }
 
 export interface ContextMenu extends FC<ContextMenuProps> {}
+
+/** Edits the name of a resource, and saves what the user commits. */
+export interface EditName {
+  (name: string, save: LyraMenu.SaveName): Promise<void>;
+}
+
+export interface MenuProps {
+  /** The records that the menu acts on. There is at least one. */
+  resources: Resource[];
+  /** Renames the record. Without it, Rename is absent. */
+  onRename?: (resource: Resource) => void;
+  /** Items that the surface adds, such as Move to new folder in a tree. */
+  editMenuItems?: ReactNode;
+}
+
+/** The menu of the records of one type, on every surface that shows them. */
+export interface Menu extends FC<MenuProps> {}
 
 export interface RootContextMenuProps {
   root: resource.ID;

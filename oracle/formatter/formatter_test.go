@@ -36,6 +36,12 @@ var _ = Describe("Format", func() {
 			source := "this is not valid {{{ oracle"
 			Expect(format(source)).To(Equal(source))
 		})
+
+		It("should return source unchanged when it nests past the parse limit", func() {
+			source := "Rows  const Row = " + strings.Repeat("[", 101) +
+				strings.Repeat("]", 101)
+			Expect(format(source)).To(Equal(source))
+		})
 	})
 
 	Describe("Imports", func() {
@@ -249,6 +255,11 @@ var _ = Describe("Format", func() {
 			result := format("Status enum {\n  A = 1\n  LONG_NAME = 2\n}\n")
 			Expect(result).To(ContainSubstring("A         = 1"))
 			Expect(result).To(ContainSubstring("LONG_NAME = 2"))
+		})
+
+		It("should format a member that has a keyword as its name", func() {
+			Expect(format("Kind enum {\n  chan = 1\n  struct = 2\n}\n")).
+				To(Equal("Kind enum {\n    chan   = 1\n    struct = 2\n}\n"))
 		})
 
 		It("should format an enum that extends others", func() {
@@ -1166,6 +1177,41 @@ var _ = Describe("Format", func() {
 				"    @doc value \"matches labels.\"\n  }\n}\n"
 			once := format(source)
 			Expect(format(once)).To(Equal(once))
+		})
+	})
+
+	Describe("Constant Definitions", func() {
+		It("should format an empty list", func() {
+			Expect(format("Units   const   Unit[]  = [ ]\n")).
+				To(Equal("Units const Unit[] = []\n"))
+		})
+
+		It("should keep a short list on one line", func() {
+			Expect(format("Names const string[]=[\"a\",\"b\"]\n")).
+				To(Equal("Names const string[] = [\"a\", \"b\"]\n"))
+		})
+
+		It("should put each value of a long list on its own line", func() {
+			source := "Units const Unit[] = [{ symbol = \"psi\", " +
+				"factor = 6894.757293168362 }, { symbol = \"bar\", " +
+				"factor = 100000.0 }]\n"
+			formatted := "Units const Unit[] = [\n" +
+				"    { symbol = \"psi\", factor = 6894.757293168362 },\n" +
+				"    { symbol = \"bar\", factor = 100000.0 }\n" +
+				"]\n"
+			Expect(format(source)).To(Equal(formatted))
+			Expect(format(formatted)).To(Equal(formatted))
+		})
+
+		It("should keep comments and domains", func() {
+			source := "Key uint8\n\n// Pressures\nUnits const Unit[] = [\n  // gauge\n" +
+				"  { symbol = \"psig\" } // US\n] {\n" +
+				"  @doc value \"holds each unit.\"\n}\n"
+			formatted := "Key uint8\n\n// Pressures\nUnits const Unit[] = [\n    // gauge\n" +
+				"    { symbol = \"psig\" } // US\n] {\n" +
+				"    @doc value \"holds each unit.\"\n}\n"
+			Expect(format(source)).To(Equal(formatted))
+			Expect(format(formatted)).To(Equal(formatted))
 		})
 	})
 

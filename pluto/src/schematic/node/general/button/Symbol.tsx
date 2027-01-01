@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,14 +13,17 @@ import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
+import { Keepout } from "@/schematic/keepout";
 import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
-import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
+import { Indicator } from "@/schematic/node/common/indicator";
 import { Primitive } from "@/schematic/node/general/button/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { control as aetherControl } from "@/telem/control/aether";
 import { Button } from "@/vis/button";
+import { Diagram } from "@/vis/diagram";
+import { Problem } from "@/vis/problem";
 
 export const Symbol = ({
   nodeKey,
@@ -35,17 +38,61 @@ export const Symbol = ({
     places,
     mode,
     fillColor,
+    stateChannel,
+    enumeration,
+    stalenessTimeout,
     ...rest
   },
 }: NodeProps<schematic.ButtonNodeConfig>): ReactElement => {
   const resolve = Color.useResolve();
   const sink = aetherControl.setChannelValue({ channel: commandChannel });
   const { lost: taken, guard } = Control.usePart(nodeKey, name, [commandChannel]);
-  const handlers = Button.use({ aetherKey: nodeKey, sink, mode, guard });
-  const deleted = Channel.useDeleted(commandChannel);
+  const reported = Button.useReported({
+    aetherKey: `${nodeKey}-state`,
+    stateChannel,
+    enumeration,
+    stalenessTimeout,
+  });
+  const gone = Channel.useDeletedKeys([commandChannel, stateChannel]);
+  const { wait, ...presses } = Button.useWait({
+    aetherKey: `${nodeKey}-command`,
+    commandChannel,
+    stateChannel,
+    deleted: gone.has(stateChannel),
+    mode,
+    lost: taken,
+    on: reported.on,
+    received: reported.received,
+  });
+  const handlers = Button.use({ aetherKey: nodeKey, sink, mode, guard, ...presses });
+  const reports = primitive.isNonZero(stateChannel);
+  Keepout.useRefit(nodeKey, reports);
+  // A button still works without its state, as it must for a stop button.
+  const deleted = gone.has(commandChannel);
+  const { stale, received, unmatched } = reported;
+  const unset = primitive.isZero(commandChannel);
+  const unapplied = wait === "unapplied";
+  // A person styles a button before it has a channel, so its colors show meanwhile.
+  const { editable } = Diagram.useContext();
+  const text = label.text || name;
+  const report = Problem.useReport(nodeKey, {
+    name: text,
+    stale: stale ? [stateChannel] : [],
+    missing: Problem.useMissing(received ? [] : [stateChannel]),
+    unmatched: unmatched ? [stateChannel] : [],
+    unreadable: [],
+    deleted: [...gone],
+    unset,
+  });
   Lens.useReport(nodeKey, {
     control: primitive.isNonZero(commandChannel),
-    lost: taken || deleted,
+    reading: reports,
+    active: reported.on,
+    offNominal: reported.abnormal,
+    lost:
+      taken ||
+      unmatched ||
+      Lens.isLost({ channel: stateChannel, stale, received, deleted: gone.size > 0 }),
   });
   return (
     <Grid.Grid
@@ -63,16 +110,20 @@ export const Symbol = ({
         channels={[commandChannel]}
         deleted={deleted}
       />
-      {deleted && <Deleted.Item />}
+      {(unset || unapplied || Problem.isShown(report)) && (
+        <Indicator.Named {...report} unapplied={unapplied} beside="body" />
+      )}
       <Primitive.Button
         label={label}
-        text={label.text || name}
+        text={text}
         mode={mode}
         orientation={orientation}
         fillColor={resolve(fillColor)}
         {...handlers}
         {...rest}
-        disabled={deleted}
+        state={reports ? reported : undefined}
+        waiting={wait === "waiting"}
+        disabled={deleted || (unset && !editable)}
       />
     </Grid.Grid>
   );
@@ -81,6 +132,9 @@ export const Symbol = ({
 /** Renders the button in the symbol list, with its colors resolved for the theme. */
 export const Preview = ({
   fillColor,
+  stateChannel: _stateChannel,
+  enumeration: _enumeration,
+  stalenessTimeout: _stalenessTimeout,
   ...rest
 }: schematic.ButtonNodeConfig): ReactElement => {
   const resolve = Color.useResolve();

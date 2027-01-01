@@ -14,10 +14,11 @@ import type { ReactElement } from "react";
 
 import { Color } from "@/color";
 import { createFormPath } from "@/label/queries";
+import { Project } from "@/project";
 
 export interface FieldsProps extends Pick<
   Input.TextProps,
-  "level" | "variant" | "autoFocus"
+  "level" | "variant" | "autoFocus" | "placeholder"
 > {}
 
 /**
@@ -25,9 +26,14 @@ export interface FieldsProps extends Pick<
  * props style the name.
  */
 export const Fields = (props: FieldsProps): ReactElement => (
-  <Flex.Box x align="center" gap="medium">
+  <Flex.Box x align="start" gap="medium">
     <Form.Field path={createFormPath.color} showLabel={false} padHelpText={false}>
-      {(p) => <Color.Swatch aria-label="Label color" {...p} />}
+      {(p) => (
+        // Every label is global.
+        <Project.DocumentProvider value={undefined}>
+          <Color.Swatch aria-label="Label color" {...p} />
+        </Project.DocumentProvider>
+      )}
     </Form.Field>
     <Form.Field path={createFormPath.name} showLabel={false} padHelpText={false} grow>
       {(p) => (

@@ -2202,7 +2202,7 @@ var _ = Describe("ProgramState", func() {
 		)
 
 		It(
-			"Should report an unedged reference input as unsourced",
+			"Should report a reference input with no edge as having no source",
 			func() {
 				inter := ir.IR{Nodes: ir.Nodes{{
 					Key:  "reader",
@@ -2233,7 +2233,7 @@ var _ = Describe("ProgramState", func() {
 
 	Describe("AbsorbInputs", func() {
 		It(
-			"Should mark inputs consumed at the current source timestamp",
+			"Should mark inputs consumed at the current source revision",
 			func(ctx SpecContext) {
 				s := newLinkedState(ctx)
 				src, dst := s.Node("src"), s.Node("dst")
@@ -2353,7 +2353,7 @@ var _ = Describe("ProgramState", func() {
 
 	Describe("LastChanged", func() {
 		It(
-			"Should return the most recently changed input and consume it",
+			"Should return the most recently changed input and consume every input",
 			func(ctx SpecContext) {
 				s := newPairState(ctx)
 				a, b, target := s.Node("a"), s.Node("b"), s.Node("target")
@@ -2365,8 +2365,6 @@ var _ = Describe("ProgramState", func() {
 				b.MarkFresh(0)
 				Expect(MustBeOK(target.LastChanged())).
 					To(MatchSeries(telem.NewSeriesV[int32](2)))
-				Expect(MustBeOK(target.LastChanged())).
-					To(MatchSeries(telem.NewSeriesV[int32](1)))
 				_, ok := target.LastChanged()
 				Expect(ok).To(BeFalse())
 			},
@@ -2667,7 +2665,7 @@ var _ = Describe("ProgramState", func() {
 			},
 			Entry("float", types.F32(), telem.Float32T),
 			Entry("channel keys", types.Chan(types.U8()), telem.Uint32T),
-			Entry("series elements", types.Series(types.I16()), telem.Int16T),
+			Entry("whole series", types.Series(types.I16()), telem.BytesT),
 		)
 
 		It("Should fail for an output type that holds no samples", func() {
@@ -2798,6 +2796,53 @@ var _ = Describe("ProgramState", func() {
 				*s.Node("v").Output(0) = telem.NewSeriesV[int64](9_007_199_255)
 				Expect(s.Node("c").NumericInput[int64]("span")).
 					To(Equal(int64(9_007_199_255_000_000_000)))
+			})
+
+			DescribeTable("Should wrap a value that does not fit in the smaller unit",
+				func(days, want int64) {
+					s := build(
+						types.I64(),
+						unit("day", 86400e9),
+						unit("ns", 1),
+						int64(0),
+					)
+					*s.Node("v").Output(0) = telem.NewSeriesV(days)
+					Expect(s.Node("c").NumericInput[int64]("span")).To(Equal(want))
+				},
+				Entry("a positive value",
+					int64(200_000), int64(-1_166_744_073_709_551_616)),
+				Entry("a negative value",
+					int64(-200_000), int64(1_166_744_073_709_551_616)),
+			)
+
+			DescribeTable("Should stop at the bounds for a factor that is not whole",
+				func(inches, want int64) {
+					in := &types.Unit{
+						Dimensions: types.DimLength,
+						Scale:      0.0254,
+						Name:       "in",
+					}
+					mm := &types.Unit{
+						Dimensions: types.DimLength,
+						Scale:      1e-3,
+						Name:       "mm",
+					}
+					s := build(types.I64(), in, mm, int64(0))
+					*s.Node("v").Output(0) = telem.NewSeriesV(inches)
+					Expect(s.Node("c").NumericInput[int64]("span")).To(Equal(want))
+				},
+				Entry("a value that fits", int64(10), int64(254)),
+				Entry("a value above the maximum",
+					int64(1_000_000_000_000_000_000), int64(math.MaxInt64)),
+				Entry("a value below the minimum",
+					int64(-1_000_000_000_000_000_000), int64(math.MinInt64)),
+			)
+
+			It("Should stop at the bounds for a factor above them", func() {
+				s := build(types.I32(), unit("day", 86400e9), unit("ns", 1), int32(0))
+				*s.Node("v").Output(0) = telem.NewSeriesV[int32](1)
+				Expect(s.Node("c").NumericInput[int32]("span")).
+					To(Equal(int32(math.MaxInt32)))
 			})
 
 			It("Should convert to a larger unit", func() {
