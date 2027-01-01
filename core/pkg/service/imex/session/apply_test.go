@@ -1991,6 +1991,7 @@ var _ = Describe("Applier", func() {
 				unit := applied(ctx, p)
 				edit(unit.Files, file, `"pt_1"`, `"pt_01"`)
 				edit(unit.Files, file, "feed.pt_1 ", "feed.pt_01 ")
+				edit(unit.Files, file, `"feed.pt_1"`, `"feed.pt_01"`)
 				Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
@@ -2000,6 +2001,12 @@ var _ = Describe("Applier", func() {
 				edit(
 					unit.Files,
 					standFolder+"/arc/watch.arc",
+					"feed.pt_1",
+					"feed.pt_01",
+				)
+				edit(
+					unit.Files,
+					standFolder+"/arc/watch.json",
 					"feed.pt_1",
 					"feed.pt_01",
 				)
