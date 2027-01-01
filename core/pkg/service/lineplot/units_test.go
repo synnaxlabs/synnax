@@ -152,6 +152,15 @@ var _ = Describe("Units", func() {
 		}, ""),
 	)
 
+	It("Should keep an axis with no unit for a first label of older samples", func(
+		ctx SpecContext,
+	) {
+		older := createChannel(ctx, "")
+		plot := create(ctx, "", older, createChannel(ctx, "bar"))
+		Expect(adopt(ctx, labels{older: {New: "kPa"}})).To(Succeed())
+		Expect(stored(ctx, plot.Key)).To(Equal(plot))
+	})
+
 	Describe("KeepUnits", func() {
 		keep := func(ctx context.Context, key channel.Key) {
 			GinkgoHelper()
