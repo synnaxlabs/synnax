@@ -210,9 +210,8 @@ const TEST_CASES: TestCase[] = [
 ];
 
 describe("shouldTriggerSuggestion", () => {
-  TEST_CASES.forEach(({ name, buffer, typed, expected }) =>
+  for (const { name, buffer, typed, expected } of TEST_CASES)
     it(name, () => {
       expect(Arc.shouldTriggerSuggestion(buffer, typed)).toBe(expected);
-    }),
-  );
+    });
 });

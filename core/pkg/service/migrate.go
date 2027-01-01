@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/program"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/ranges"
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
@@ -118,6 +119,84 @@ func newGroupRemovalReport(
 			return nil
 		},
 	)
+}
+
+// structArcMigration gives each name struct of an Arc a new name, or puts it in quotes
+// when it reads a channel (channelv1.Structs). A module named struct takes the new name
+// too, and so does each folder of that name that holds a module, since import paths
+// name them. It runs before every other pass that reads the text of an Arc.
+var structArcMigration = migrate.New(
+	"v63_struct_names",
+	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+		channels, err := storedChannels(ctx, tx)
+		if err != nil {
+			return err
+		}
+		renames, err := channelv1.DashRename(tx, channels)
+		if err != nil {
+			return err
+		}
+		arcs, err := storedArcs(ctx, tx)
+		if err != nil {
+			return err
+		}
+		var folders []folder.Folder
+		if err = gorp.BindValues(
+			gorp.NewRetrieve[folder.Key, *folder.Folder](), &folders,
+		).Exec(ctx, tx); err != nil {
+			return err
+		}
+		taken := lo.Map(folders, func(f folder.Folder, _ int) string {
+			return f.Name
+		})
+		for _, a := range arcs {
+			taken = append(taken, a.Base().Name)
+		}
+		srcs := lo.FlatMap(arcs, func(a arc.Arc, _ int) []channelv1.Source {
+			return arc.Texts(a.Type(), a.Base().Source)
+		})
+		w := channelv1.NewStructs(renames, storedArcSymbols(), srcs, taken...)
+		if err = updateArcs(ctx, tx, arcs, func(
+			a *arc.Arc,
+			stage func(channelv1.Source, channelv1.Result) error,
+		) (bool, error) {
+			return arc.NameStructs(ctx, w, a, stage)
+		}); err != nil {
+			return err
+		}
+		renamed := structFolders(folders, arcs)
+		for i := range renamed {
+			renamed[i].Name = w.ModuleName()
+		}
+		if err = channelv1.SetStructName(ctx, tx, w.ModuleName()); err != nil {
+			return err
+		}
+		return gorp.WrapWriter[folder.Key, *folder.Folder](tx).
+			Set(ctx, lo.ToSlicePtr(renamed)...)
+	},
+)
+
+// structFolders returns each of folders named struct that holds a module of arcs, or a
+// folder that does.
+func structFolders(
+	folders []folder.Folder,
+	arcs []arc.Arc,
+) []folder.Folder {
+	byKey := lo.KeyBy(folders, func(f folder.Folder) folder.Key {
+		return f.Key
+	})
+	found := make(map[folder.Key]folder.Folder)
+	for _, a := range arcs {
+		if a.Type() != arc.TypeModule {
+			continue
+		}
+		for at := a.Base().Folder; at != nil; at = byKey[*at].Parent {
+			if f := byKey[*at]; f.Name == channelv1.StructWord {
+				found[*at] = f
+			}
+		}
+	}
+	return lo.Values(found)
 }
 
 // dashedArcMigration rewrites each name with a '-' in the text of each Arc and in the
@@ -234,18 +313,44 @@ func rewriteArcs(
 	w channelv1.TextRewriter,
 	arcs []arc.Arc,
 ) error {
+	return updateArcs(ctx, tx, arcs, func(
+		a *arc.Arc,
+		stage func(channelv1.Source, channelv1.Result) error,
+	) (bool, error) {
+		b := a.Base()
+		rewritten, err := arc.RewriteSource(ctx, w, a.Type(), &b.Source, stage)
+		if err != nil || !rewritten {
+			return false, err
+		}
+		a.SetBase(b)
+		return true, nil
+	})
+}
+
+// updateArcs runs update on each of arcs and stores each one that it reports as
+// changed. update gets a function that stages what the rewrite of one text kept or
+// warns about.
+func updateArcs(
+	ctx context.Context,
+	tx gorp.Tx,
+	arcs []arc.Arc,
+	update func(
+		*arc.Arc,
+		func(channelv1.Source, channelv1.Result) error,
+	) (bool, error),
+) error {
 	var changed []arc.Arc
 	for _, a := range arcs {
-		b := a.Base()
-		stage := func(src channelv1.Source, res channelv1.Result) error {
+		updated, err := update(&a, func(
+			src channelv1.Source,
+			res channelv1.Result,
+		) error {
 			return channelv1.StageKept(ctx, tx, a.ResourceID(), src.Function, res)
-		}
-		rewritten, err := arc.RewriteSource(ctx, w, a.Type(), &b.Source, stage)
+		})
 		if err != nil {
 			return err
 		}
-		if rewritten {
-			a.SetBase(b)
+		if updated {
 			changed = append(changed, a)
 		}
 	}

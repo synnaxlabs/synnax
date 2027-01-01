@@ -28,10 +28,10 @@ describe("Where", () => {
           client,
           records.flatMap(([, t]) => (t.rack == null ? [] : [t.rack])),
         );
-        records.forEach(([, t]) => {
+        for (const [, t] of records) {
           keys.set(t.key, uuid.create());
           names.set(t.name, `${t.name} ${id.create()}`);
-        });
+        }
         return {
           keys: new Map(records.map(([alias, t]) => [alias, keys.get(t.key)])),
           values: new Map<unknown, unknown>([...racks, ...keys, ...names]),

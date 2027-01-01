@@ -190,9 +190,8 @@ describe("Lens", () => {
       if (line == null) throw new Error("expected a mix with the ground");
       expect(color.over(line[1], ground, Number(line[2]) / 100)).toEqual(value);
       const symbol = applyMatrix(Lens.matrix(ground), c);
-      [0, 1, 2].forEach((i) =>
-        expect(Math.abs(symbol[i] - value[i]), hex).toBeLessThanOrEqual(1),
-      );
+      for (const i of [0, 1, 2])
+        expect(Math.abs(symbol[i] - value[i]), hex).toBeLessThanOrEqual(1);
     }
   });
 

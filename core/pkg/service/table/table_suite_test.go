@@ -75,7 +75,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	svc = MustOpen(table.OpenService(ctx, table.ServiceConfig{
 		DB:    db,
 		ImEx:  imexSvc,
-		Units: channelSvc.UnitTexts,
+		Units: channelSvc,
 	}))
 })
 

@@ -43,11 +43,12 @@ const LIVE_FOOTER = (
   </Select.Item>
 );
 
-const RangeMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
+const RangeMenu = ({ keys, editName }: Menu.ContextMenuMenuProps): ReactElement => {
   const range = Ranger.useResult({ key: keys[0] }).data;
   return (
     <Range.ContextMenu
       keys={keys}
+      editName={editName}
       extraMenuItems={
         range != null && (
           <Sift.Range.UploadMenuItem rangeKey={range.key} rangeName={range.name} />

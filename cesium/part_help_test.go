@@ -89,8 +89,10 @@ func openSizedPartedDB(
 ) *partedDB {
 	GinkgoHelper()
 	d := &partedDB{
-		fs:       xfs.NewMem(),
-		clock:    timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)),
+		fs: xfs.NewMem(),
+		clock: timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		),
 		parted:   parted,
 		fileSize: fileSize,
 		heads:    1,
@@ -276,7 +278,7 @@ func createPartRoot(ctx context.Context) *partRoot {
 		unreadFS: &unreadFS{FS: disk},
 		disk:     disk,
 		clock: timetestutil.NewClock(
-			time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
 		),
 	}
 	r.watch, r.taken = watchHeads()

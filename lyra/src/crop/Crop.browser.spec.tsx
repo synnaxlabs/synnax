@@ -32,10 +32,10 @@ const createImage = (
   canvas.height = height;
   const ctx = canvas.getContext("2d");
   if (ctx == null) throw new Error("no 2D canvas");
-  BANDS.forEach((band, i) => {
+  for (const [i, band] of BANDS.entries()) {
     ctx.fillStyle = band;
     ctx.fillRect((i * width) / BANDS.length, 0, width / BANDS.length, height);
-  });
+  }
   return canvas;
 };
 
@@ -91,13 +91,9 @@ const open = async ({
     if (ctx == null) throw new Error("no 2D canvas");
     const b = canvas.getBoundingClientRect();
     const ratio = canvas.width / b.width;
-    const [r, g, blue] = ctx.getImageData(
-      (x - b.left) * ratio,
-      (y - b.top) * ratio,
-      1,
-      1,
-    ).data;
-    return `#${[r, g, blue].map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+    const { data } = ctx.getImageData((x - b.left) * ratio, (y - b.top) * ratio, 1, 1);
+    const hex = Array.from(data.slice(0, 3), (c) => c.toString(16).padStart(2, "0"));
+    return `#${hex.join("")}`;
   };
   return {
     stage,
@@ -128,7 +124,9 @@ const wheel = (init: WheelEventInit): WheelEvent =>
   new WheelEvent("wheel", { bubbles: true, cancelable: true, ...init });
 
 const fire = async (el: Element, ...events: Event[]): Promise<void> =>
-  await act(async () => events.forEach((e) => el.dispatchEvent(e)));
+  await act(async () => {
+    for (const e of events) el.dispatchEvent(e);
+  });
 
 describe("Crop.Crop", () => {
   it("should draw the square of the image inside the frame", async () => {
@@ -200,7 +198,7 @@ describe("Crop.Crop", () => {
     const pinch = wheel({ deltaY: -40, ctrlKey: true, ...client });
     await fire(stage, pinch);
     expect(value().side).toBeLessThan(300);
-    pointed().forEach((v, i) => expect(v).toBeCloseTo(before[i]));
+    for (const [i, v] of pointed().entries()) expect(v).toBeCloseTo(before[i]);
     expect(pinch.defaultPrevented).toBe(true);
   });
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -41,10 +41,11 @@ export type SegmentProps<E extends Generic.ElementType = "span"> = Text.TextProp
  */
 export const Segment = <E extends Generic.ElementType = "span">({
   children,
+  className,
   ...rest
 }: SegmentProps<E>): ReactElement => (
   <Text.Text
-    className={CSS.BE("breadcrumb", "segment")}
+    className={CSS.cls(CSS.BE("breadcrumb", "segment"), className)}
     overflow="fade"
     {...rest}
     defaultEl="span"
@@ -62,12 +63,14 @@ export const Segment = <E extends Generic.ElementType = "span">({
 export const Breadcrumb = ({
   children,
   highlightVariant,
+  className,
   ...rest
 }: BreadcrumbProps): ReactElement => (
   <Text.Text
     className={CSS.cls(
       CSS.B("breadcrumb"),
       highlightVariant != null && CSS.BM("breadcrumb", "highlight", highlightVariant),
+      className,
     )}
     x
     align="center"

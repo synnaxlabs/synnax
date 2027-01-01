@@ -13,6 +13,7 @@ package calculation
 
 import (
 	"context"
+	"maps"
 	"reflect"
 	"slices"
 	"sync"
@@ -558,7 +559,7 @@ func (s *Service) openCalculator(
 	}
 	unitReader, err := s.cfg.Framer.NewUnitReader(
 		ctx,
-		framer.UnitSelection{},
+		framer.UnitSelection{Keys: mod.Dependencies.Units},
 		mod.Dependencies.Reads.Slice(),
 	)
 	if err != nil {
@@ -592,10 +593,13 @@ func groupEquals(mods []compiler.Module, g *group) bool {
 }
 
 // sameModule reports whether a and b run the same calculation, with the same code, on
-// channels of the same types, clocks, and units. The names of the channels can differ.
+// channels of the same types and clocks, each in the same unit. The names of the
+// channels can differ. The first unit of a channel says what its numbers already were,
+// so it changes nothing.
 func sameModule(a, b compiler.Module) bool {
+	output := a.Channel.Key()
 	return a.Channel.Equals(b.Channel, "Name") &&
-		a.Channel.Unit == b.Channel.Unit &&
+		a.Dependencies.Units[output] == b.Dependencies.Units[output] &&
 		a.Calculation.Key == b.Calculation.Key &&
 		a.Calculation.Expression == b.Calculation.Expression &&
 		a.SameCode(b) &&
@@ -608,6 +612,7 @@ func sameModule(a, b compiler.Module) bool {
 		) &&
 		a.Clock == b.Clock &&
 		a.Primary == b.Primary &&
+		maps.Equal(a.Dependencies.LaterUnits, b.Dependencies.LaterUnits) &&
 		digests(a).Equal(digests(b))
 }
 

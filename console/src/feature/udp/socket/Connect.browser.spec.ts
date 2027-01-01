@@ -16,7 +16,7 @@ import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { UDP } from "@/feature/udp";
-import { expectNarrowPort } from "@/platform/address/testutil";
+import { expectNarrowPort, pasteHost } from "@/platform/address/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
@@ -147,6 +147,16 @@ describe("UDP.Socket.useConnectModal", () => {
     fireEvent.change(host, { target: { value: "10.0.0.8" } });
     const saved = await saveAndRetrieve(result);
     expect(saved.remote).toEqual({ host: "10.0.0.8", port: 5031 });
+  });
+
+  it("should split a pasted address and port in each address field", async () => {
+    const { result } = await openNew();
+    expect(pasteHost("127.0.0.1:5032", /^Listen on/)).toBe(false);
+    expect(pasteHost("10.0.0.8:5033", /^Send to/)).toBe(false);
+    expect(await saveAndRetrieve(result)).toMatchObject({
+      local: { host: "127.0.0.1", port: 5032 },
+      remote: { host: "10.0.0.8", port: 5033 },
+    });
   });
 
   it("should put each address with its port in one row", async () => {

@@ -10,6 +10,7 @@
 import type { ranger } from "@synnaxlabs/client";
 import type { TimeRange } from "@synnaxlabs/x";
 
+import type { Bar } from "@/platform/saved-data/data";
 import { type View, viewOf } from "@/platform/saved-data/time";
 
 /** A range to draw over the saved data. */
@@ -64,7 +65,7 @@ export const place = (ranges: DrawnRange[]): Strip => {
     .map((r) => ({ ...r, ...viewOf(r.timeRange), lane: 0, enclosing: false }))
     .sort((a, b) => a.start - b.start || b.end - a.end);
   const lanes: View[] = [];
-  placed.forEach((r, i) => {
+  for (const [i, r] of placed.entries()) {
     const holder = lanes.findLastIndex((l) => l.start <= r.start && l.end >= r.end);
     let lane = lanes.findIndex((l, j) => j > holder && l.end <= r.start);
     if (lane === -1) lane = lanes.length;
@@ -75,7 +76,7 @@ export const place = (ranges: DrawnRange[]): Strip => {
         r.enclosing = true;
         break;
       }
-  });
+  }
   return { ranges: placed, height: stripHeight(Math.min(lanes.length, LANES)) };
 };
 
@@ -118,6 +119,13 @@ export const xOf = (layout: Layout, time: number): number =>
 export const timeAt = (layout: Layout, x: number): number =>
   layout.view.start +
   (Math.min(Math.max(x, layout.left), layout.right) - layout.left) * perPixel(layout);
+
+/** @returns the bar whose time is at x, however high the bar is. */
+export const barAt = (layout: Layout, bars: Bar[], x: number): Bar | undefined => {
+  if (x < layout.left || x > layout.right) return undefined;
+  const time = timeAt(layout, x);
+  return bars.find(({ start, end }) => time >= start && time < end);
+};
 
 /** Where a stretch of time is on screen, from left to right. */
 export interface Extent {

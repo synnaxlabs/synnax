@@ -37,7 +37,7 @@ const projectZSchema = z.object({
    */
   handle: handle.handleZ.default(""),
   /** name is a human-readable name for the project. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
 });
 type ProjectZSchema = typeof projectZSchema;
 export interface ProjectZ extends ProjectZSchema {}
@@ -72,7 +72,7 @@ const cursorZSchema = z.object({
   /** key is the key of the project at the position. */
   key: keyZ,
   /** name is the name of the project at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
