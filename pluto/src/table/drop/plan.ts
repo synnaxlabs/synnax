@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -62,13 +62,14 @@ const startOf = (
 ): Start => {
   const { rows } = t;
   const layout = layoutOf(t);
-  const target = pointed == null ? null : Merge.firstOf(Merge.mergesOf(t), pointed);
+  const merges = Merge.mergesOf(t);
+  const target = pointed == null ? null : Merge.firstOf(merges, pointed);
   const at = target == null ? null : findCellPosition(layout, target);
   if (target == null || at == null)
     // A new table has empty rows, which take the channels before any new row.
     return { x: 0, y: rows.every(isEmptyRow) ? 0 : rows.length, right: false };
   const block =
-    count > 1 && selected.length > 1 && selected.includes(target)
+    count > 1 && Merge.shownOf(merges, selected).length > 1 && selected.includes(target)
       ? blockOf(layout, selected)
       : null;
   if (block == null) return { ...at, right: false };

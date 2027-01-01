@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -406,6 +406,14 @@ describe("a drop of channels on a table", () => {
       it("should take one channel, also with the pointer on its far end", () => {
         const t = merged([EMPTY, EMPTY], "b1", "c1");
         expect(shown(drop(t, [PRESSURE, FLOW], "c1"))).toEqual([
+          ["pressure", "readout 1", ""],
+          ["flow", "readout 3", ""],
+        ]);
+      });
+
+      it("should fill down from a wide one that is the whole selection", () => {
+        const t = merged([EMPTY, EMPTY], "b1", "c1");
+        expect(shown(drop(t, [PRESSURE, FLOW], "b1", ["b1", "c1"]))).toEqual([
           ["pressure", "readout 1", ""],
           ["flow", "readout 3", ""],
         ]);
