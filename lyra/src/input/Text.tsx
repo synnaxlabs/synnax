@@ -184,11 +184,14 @@ export const Text = ({
     internalRef.current?.focus();
   };
 
-  const handleMouseUp = (): void => {
+  const handleMouseUp = (e: React.MouseEvent<HTMLInputElement>): void => {
     // This looks hacky, but it's the only way to consistently select the text
     // after the focus event.
     if (!selectOnFocus || focusedRef.current) return;
     focusedRef.current = true;
+    // Chromium keeps the selection of a blurred input. By default, the release of a
+    // press on selected text clears it.
+    e.preventDefault();
     internalRef.current?.select();
   };
 

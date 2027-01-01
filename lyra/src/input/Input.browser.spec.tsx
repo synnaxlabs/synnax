@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -53,6 +53,51 @@ const textStart = (input: Element): number =>
   input.getBoundingClientRect().left + parseFloat(computed(input, "padding-left"));
 
 describe("Input", () => {
+  describe("selectOnFocus", () => {
+    const selected = (input: HTMLInputElement): string =>
+      input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0);
+
+    const setup = async () => {
+      const { getByRole, getByText } = await renderThemed(
+        <>
+          <Input.Text value="80" onChange={() => {}} selectOnFocus />
+          <button>Elsewhere</button>
+        </>,
+      );
+      return {
+        input: getByRole("textbox").element() as HTMLInputElement,
+        elsewhere: getByText("Elsewhere").element(),
+      };
+    };
+
+    it("should select the whole value at each click that focuses the input", async () => {
+      const { input, elsewhere } = await setup();
+      for (let i = 0; i < 3; i++) {
+        await userEvent.click(input);
+        expect(selected(input)).toBe("80");
+        await userEvent.click(elsewhere);
+        act(() => input.blur());
+      }
+    });
+
+    it("should select the whole value at a click after an Esc", async () => {
+      const { input } = await setup();
+      await userEvent.click(input);
+      await userEvent.keyboard("{Escape}");
+      expect(document.activeElement).not.toBe(input);
+      await userEvent.click(input);
+      expect(selected(input)).toBe("80");
+    });
+
+    it("should place the caret at a second click in the focused input", async () => {
+      const { input } = await setup();
+      await userEvent.click(input);
+      await userEvent.click(input);
+      expect(document.activeElement).toBe(input);
+      expect(selected(input)).toBe("");
+    });
+  });
+
   it.each([false, true])(
     "should keep the place of the text when a textarea starts to scroll, flush %s",
     async (flush) => {
