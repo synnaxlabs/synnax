@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/marshal"
 	gotypes "github.com/synnaxlabs/oracle/plugin/go/types"
 	. "github.com/synnaxlabs/oracle/testutil"
+	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -137,11 +138,7 @@ var _ = Describe("Codec Test Imports", func() {
 			}
 		}
 		Expect(names).To(ContainElement("types"))
-		seen := make(map[string]struct{}, len(names))
-		for _, name := range names {
-			Expect(seen).ToNot(HaveKey(name))
-			seen[name] = struct{}{}
-		}
+		Expect(set.New(names...)).To(HaveLen(len(names)))
 		Expect(content).To(ContainSubstring("types.Name[test.Entry]()"))
 		Expect(content).To(ContainSubstring("Kind: pkgtypes.Kind{"))
 	})
