@@ -53,8 +53,8 @@ read = "unit"
 name = "ethercat.service"
 value = "enabled"
 
-# Many sessions build here. Cron starts `scripts/clean_caches.py --cap-gb 180` outside the hours of the hardware
-# tests.
+# Many sessions build here. Cron starts `scripts/clean_caches.py --cap-gb 180` outside
+# the hours of the hardware tests.
 [items.free-disk-space]
 read = "free-space"
 name = "/"

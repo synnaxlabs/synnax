@@ -218,6 +218,7 @@ ethcat
 ethercat
 etimes
 excit
+execroot
 exhaustruct
 extfile
 failf
@@ -457,6 +458,7 @@ minh
 minisign
 missingperspec
 mjson
+mklink
 mldsa
 mlkem
 mmcss
@@ -554,6 +556,7 @@ omittable
 omitzero
 omron
 ondequeue
+onexc
 onln
 opcua
 opcuatls

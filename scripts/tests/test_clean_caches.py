@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -18,7 +19,7 @@ from pathlib import Path
 import pytest
 
 import clean_caches
-from clean_caches import Found, clean
+from clean_caches import Found, clean, entry_keep, list_processes
 
 SCRIPT = Path(__file__).resolve().parents[1] / "clean_caches.py"
 HOUR = 3600
@@ -61,7 +62,7 @@ def locked(path: Path) -> Iterator[None]:
 
 
 def run(home: Path, cap: int = 0, dry_run: bool = False) -> None:
-    clean([home.parent.parent], cap, home, NOW, dry_run)
+    clean([home.parent.parent], cap, home, NOW, 6 * HOUR, dry_run)
 
 
 class TestCaches:
@@ -120,7 +121,7 @@ class TestCaches:
     def test_overlap(self, home: Path) -> None:
         """Should count a cache once when two of the folders hold it."""
         entry = self.entry(self.cache(home / "cache"), "00/1-a", 30)
-        clean([home.parent, home], 150, home, NOW, False)
+        clean([home.parent, home], 150, home, NOW, 6 * HOUR, False)
         assert entry.exists()
 
     def test_other_file(self, home: Path) -> None:
@@ -141,7 +142,7 @@ class TestCaches:
         link(cache / "00" / "1-d", source.parent)
         link(cache / "ff", source.parent)
         # Windows cannot set the time of a link, so the links are old in the future.
-        clean([home], 0, home, time.time() + DAY, False)
+        clean([home], 0, home, time.time() + DAY, 6 * HOUR, False)
         assert source.read_text() == "package main"
 
     def test_unreadable(self, home: Path) -> None:
@@ -153,6 +154,31 @@ class TestCaches:
         assert not entry.exists()
 
 
+class TestEntryKeep:
+    @pytest.mark.parametrize(
+        ("processes", "hours"),
+        [
+            ("   01:30 /bin/zsh\n", 1),
+            ("   30:00 /usr/local/go/bin/go\n   10:00 go\n", 1.5),
+            ("02:00:00 /x/core/custom-gcl\n", 3),
+            ("3-04:00:00 go\n", 6),
+            ("3-04:00:00 /usr/bin/gopls\n3-04:00:00 mongo\n", 1),
+            (None, 6),
+        ],
+    )
+    def test_keep(self, processes: str | None, hours: float) -> None:
+        """Should keep entries for an hour more than the oldest go command is up."""
+        assert entry_keep(processes) == hours * HOUR
+
+    @pytest.mark.skipif(os.name == "nt", reason="Windows has no ps")
+    def test_processes(self) -> None:
+        """Should list the time up and the name of each process."""
+        processes = list_processes()
+        assert processes is not None
+        for line in processes.splitlines():
+            assert re.match(r"\s*(\d+-)?(\d+:)?\d+:\d+\s+\S", line), line
+
+
 class TestScratch:
     @pytest.mark.parametrize(("hours", "kept"), [(4, True), (6, False)])
     def test_age(self, home: Path, hours: int, kept: bool) -> None:
@@ -162,6 +188,15 @@ class TestScratch:
         age(folder, hours * HOUR)
         run(home)
         assert folder.exists() == kept
+
+    def test_used(self, home: Path) -> None:
+        """Should keep a scratch folder when one of its folders is new."""
+        folder = home / "go-build123"
+        (folder / "b001").mkdir(parents=True)
+        age(folder, DAY)
+        os.utime(folder / "b001", (NOW, NOW))
+        run(home)
+        assert folder.exists()
 
     def test_interrupted(self, home: Path) -> None:
         """Should finish a delete that was interrupted."""
@@ -313,6 +348,17 @@ class TestFind:
         age(folder, DAY)
         run(home)
         assert folder.exists()
+
+    @pytest.mark.parametrize("above", [0, 1])
+    def test_home_checkout(self, home: Path, above: int) -> None:
+        """Should search a home folder that its owner keeps in Git."""
+        (home / ".git").mkdir()
+        folder = home / "go-build1"
+        folder.mkdir()
+        age(folder, DAY)
+        root = [home, home.parent][above]
+        clean([root], 150, home, NOW, 6 * HOUR, False)
+        assert not folder.exists()
 
     def test_unreadable(self, home: Path) -> None:
         """Should go past a folder that the user may not read."""
