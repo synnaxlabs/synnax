@@ -1,0 +1,90 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/common"
+import "schemas/set"
+
+@go output "core/pkg/service/generics"
+@pb
+
+Ident uuid
+
+Row<T> = T[]
+
+Box struct<T = string[]> {
+    value T?
+}
+
+Bytes struct<T = uint8[]> {
+    value T
+}
+
+Hash struct<T = uint8[2]> {
+    value T
+}
+
+Spec struct {
+    type string
+}
+
+Source union on value_type {
+    boolean Spec
+}
+
+Container struct<T> {
+    item   T
+    maybe  T?
+    all    T[]
+    some   T[]?
+    owner  Ident?
+    any    any?
+    source Source?
+}
+
+State struct<R> {
+    resource R
+}
+
+Transfer struct<R extends comparable> {
+    from State<R>?
+    to   State<R>?
+}
+
+History struct<R extends comparable> {
+    transfers Transfer<R>[]
+}
+
+Pair struct<A, B?> {
+    first  A
+    second B
+}
+
+Status struct<D?> {
+    key     string
+    details D
+}
+
+UuidSets struct {
+    count int32
+}
+
+Use struct {
+    all     UuidSets
+    status  Status<any>?
+    empty   Status<nil>?
+    list    Status<any>[]
+    pair    Pair<common.Details, nil>
+    spec    Status<Spec>
+    rows    Row<string>[]
+    ids     set.Set<uuid>
+    names   set.Set<string>?
+    sets    set.Set<uuid>[]
+    lists   set.Set<uuid>[]?
+    by_name map<string, set.Set<uuid>>
+}
