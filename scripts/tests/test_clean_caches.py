@@ -377,6 +377,18 @@ class TestFind:
             run(home)
         assert not folder.exists()
 
+    @pytest.mark.skipif(sys.platform != "darwin", reason="Only macOS asks")
+    @pytest.mark.parametrize("name", ["Desktop", "Library/Photos"])
+    def test_protected(self, home: Path, name: str) -> None:
+        """Should not open a folder that macOS asks the user about."""
+        folder, other = home / name / "go-build1", home / "Library/Caches/go-build1"
+        for path in (folder, other):
+            path.mkdir(parents=True)
+            age(path, DAY)
+        run(home)
+        assert folder.exists()
+        assert not other.exists()
+
     def test_windows_drive(self, home: Path) -> None:
         """Should leave the Windows drives alone in WSL."""
         folder = home.parent.parent / "mnt" / "c" / "Users" / "other" / "go-build1"

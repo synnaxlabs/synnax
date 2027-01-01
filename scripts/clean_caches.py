@@ -22,7 +22,9 @@ tools write into them:
 It leaves the home folders of other users alone, and the output bases of the workspaces
 in them.
 
-It looks in the home folder and the temp folder unless it gets other folders.
+It looks in the home folder and the temp folder unless it gets other folders. On macOS,
+it skips the folders that macOS asks the user about, such as Documents, and looks only
+in Caches in a Library folder.
 
 Usage: clean_caches.py [<folder>...] --cap-gb <size> [--dry-run]
 """
@@ -63,6 +65,10 @@ _SKIP = {
     "System Volume Information",
     "Windows",
 }
+if sys.platform == "darwin":
+    # macOS asks the user before it opens these. A scheduled job then waits forever,
+    # because nobody sees the question.
+    _SKIP |= {"Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures"}
 _BASE_MARKER = "DO_NOT_BUILD_HERE"
 _DELETING = ".clean-caches-deleting"
 
@@ -130,6 +136,9 @@ def find(roots: list[Path], home: Path) -> Found:
         elif depth < _DEPTH and (
             not names & {".git", ".gitignore"} or depth == 0 or path == home
         ):
+            # macOS also asks about many folders in Library, such as Photos.
+            if sys.platform == "darwin" and path.name == "Library":
+                folders = [p for p in folders if p.name == "Caches"]
             pending += [(p, depth + 1) for p in folders if p.name not in _SKIP]
     return found
 
