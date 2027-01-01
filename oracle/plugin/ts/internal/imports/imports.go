@@ -134,8 +134,7 @@ func (m *Manager) Conflicts() map[string][]string {
 // import in fixed keeps its name, since the template of the file writes it. Else a path
 // whose last segment is the conflicting name keeps the name. Each other path prefixes
 // the name with its last segment, so "color" from "@synnaxlabs/x" becomes "xcolor".
-// When
-// that segment is the name itself, the alias is the name and "Module".
+// When that segment is the name itself, the alias is the name and "Module".
 func Aliases(conflicts map[string][]string, fixed ...Key) map[Key]string {
 	aliases := make(map[Key]string)
 	for name, paths := range conflicts {
