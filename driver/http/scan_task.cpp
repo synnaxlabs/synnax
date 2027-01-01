@@ -306,13 +306,14 @@ void Scanner::test_connection(
         fail("Failed to build health check", err.data());
         return;
     }
-    request.timeout = std::min(request.timeout, SAMPLE_MAX_TIMEOUT);
+    const auto timeout = request.timeout;
+    request.timeout = std::min(timeout, SAMPLE_MAX_TIMEOUT);
     const auto [resp, exec_err] = this->processor->execute(request);
     srv::Status health{
         .variant = synnax::status::VARIANT_SUCCESS,
         .message = "Connected to server",
     };
-    set_reply(health, server, resp, exec_err);
+    set_reply(health, server, resp, name_cap(request, timeout, resp, exec_err));
     if (health.variant != synnax::status::VARIANT_SUCCESS) {
         fail(health.message, health.description);
         return;
@@ -336,6 +337,23 @@ sample_request(const device::ConnectionConfig &conn, ReadRequest &req) {
     );
     request.timeout = std::min(request.timeout, SAMPLE_MAX_TIMEOUT);
     return {std::move(request), x::errors::NIL};
+}
+
+x::errors::Error name_cap(
+    const Request &request,
+    const x::telem::TimeSpan timeout,
+    const Response &resp,
+    const x::errors::Error &err
+) {
+    const bool connect_ended = !resp.sent && request.connect_timeout < request.timeout;
+    if (timeout <= request.timeout || connect_ended || !err.matches(TIMED_OUT_ERROR))
+        return err;
+    return x::errors::Error(
+        err,
+        "No response from the server within " + request.timeout.to_string() +
+            ", the limit of a connection test or a sample. A task waits for the full "
+            "timeout of the server."
+    );
 }
 
 void Scanner::sample(const synnax::task::Command &cmd) const {
@@ -400,7 +418,10 @@ void Scanner::sample(const synnax::task::Command &cmd) const {
         return;
     }
     if (err) {
-        fail("Failed to connect to server", err.data());
+        fail(
+            "Failed to connect to server",
+            name_cap(request, conn.timeout, resp, err).data()
+        );
         return;
     }
     if (errors::from_status(resp.status_code)) {

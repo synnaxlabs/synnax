@@ -53,10 +53,11 @@ Synnax, an HTTP server is one base address with its authentication and health ch
    section and change its settings. See [connection options](#connection-options).
 9. Click **Connect**.
 
-Before it saves, the Console has the Driver send the health check once. If the check
-fails, the dialog shows the reason and keeps your entries. To save a server that is off,
-click **Save anyway**. The status of the server in the devices toolbar then shows the
-result of each health check.
+Before it saves, the Console has the Driver send the health check once. This test waits
+at most 10 s, even when the timeouts of the server are longer. If the check fails, the
+dialog shows the reason and keeps your entries. To save a server that is off, click
+**Save anyway**. The status of the server in the devices toolbar then shows the result
+of each health check.
 
 <Video
   id="device-drivers/http/connect-server/connect-server"
@@ -249,7 +250,8 @@ wait.
    **Timeout**.
 6. For a server that is slow to connect, open **Timing**. If the description says
    `no connection to the server within`, increase **Connect timeout**. If not, increase
-   **Timeout**, because it is the shorter limit.
+   **Timeout**, because it is the shorter limit. If the description says
+   `the limit of a connection test`, click **Save anyway**.
 7. [Redeploy](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task)
    each running task on the server.
 

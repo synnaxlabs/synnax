@@ -389,12 +389,21 @@ describe("HTTP.Server.useConnectModal", () => {
         { client },
       );
       await screen.findByDisplayValue(server.name);
+      await openSection("Timing");
+      commitFieldInput(
+        screen.getByLabelText<HTMLInputElement>("Connect timeout"),
+        "20",
+      );
       const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
       pressSubmit();
       const cmd = await answered;
       expect(cmd.args).not.toHaveProperty("grant");
       expect(cmd.args).toMatchObject({
-        server: { name: server.name, address: { host: "api.example.com" } },
+        server: {
+          name: server.name,
+          address: { host: "api.example.com" },
+          connectTimeout: TimeSpan.seconds(20).nanoseconds,
+        },
       });
       expect(await result()).toBe(server.key);
     });

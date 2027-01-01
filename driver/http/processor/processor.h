@@ -28,11 +28,17 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/http/errors/errors.h"
 #include "driver/http/types/types.h"
 
 namespace driver::http {
 /// @brief longest the event loop waits between checks while transfers are in flight.
 inline const auto DEFAULT_ACTIVE_POLL_TIMEOUT = 100 * x::telem::MILLISECOND;
+
+/// @brief a request that its timeout or its connect timeout ended.
+inline const x::errors::Error TIMED_OUT_ERROR = errors::UNREACHABLE_ERROR.sub(
+    std::to_string(static_cast<int>(CURLE_OPERATION_TIMEDOUT))
+);
 
 /// @brief background event loop that drives all HTTP I/O through a single persistent
 /// curl multi handle. Task threads submit Request objects and block on futures; the

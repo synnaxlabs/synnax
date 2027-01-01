@@ -1040,6 +1040,34 @@ TEST(HTTPScanTask, SampleRequestCaps) {
     EXPECT_EQ(request.max_response_size, 1024);
 }
 
+/// @brief it should name the limit of a test only when that limit ended the request.
+TEST(HTTPScanTask, NamesCapOfTest) {
+    const auto timed_out = x::errors::Error(TIMED_OUT_ERROR, "Timeout was reached");
+    const auto minute = 60 * x::telem::SECOND;
+    Request request;
+    request.timeout = SAMPLE_MAX_TIMEOUT;
+    request.connect_timeout = 30 * x::telem::SECOND;
+    Response resp;
+    const auto capped = name_cap(request, minute, resp, timed_out);
+    ASSERT_OCCURRED_AS(capped, errors::UNREACHABLE_ERROR);
+    EXPECT_NE(
+        capped.data().find("within " + SAMPLE_MAX_TIMEOUT.to_string()),
+        std::string::npos
+    ) << capped.data();
+
+    const auto refused = x::errors::Error(errors::UNREACHABLE_ERROR, "refused");
+    EXPECT_EQ(name_cap(request, minute, resp, refused).data(), refused.data());
+    EXPECT_EQ(
+        name_cap(request, SAMPLE_MAX_TIMEOUT, resp, timed_out).data(),
+        timed_out.data()
+    );
+
+    request.connect_timeout = 5 * x::telem::SECOND;
+    EXPECT_EQ(name_cap(request, minute, resp, timed_out).data(), timed_out.data());
+    resp.sent = true;
+    EXPECT_NE(name_cap(request, minute, resp, timed_out).data(), timed_out.data());
+}
+
 /// @brief it should encode the body of a sample once, with the Content-Type of its
 /// format.
 TEST(HTTPScanTask, SampleRequestEncodesBody) {

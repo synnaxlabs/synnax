@@ -192,9 +192,7 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
         t.timeout > t.connect_timeout
     )
         err = x::errors::Error(
-            http::errors::UNREACHABLE_ERROR.sub(
-                std::to_string(static_cast<int>(result_code))
-            ),
+            TIMED_OUT_ERROR,
             "no connection to the server within " + t.connect_timeout.to_string()
         );
     else if (result_code != CURLE_OK)
