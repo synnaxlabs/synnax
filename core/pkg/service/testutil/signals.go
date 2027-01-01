@@ -248,7 +248,14 @@ func ExpectDispatchedActions(
 	gomega.Consistently(acts.Outlet(), 500*time.Millisecond).
 		ShouldNot(gomega.Receive())
 	gomega.Expect(rename("Renamed")).To(gomega.Succeed())
-	applied := ReceiveJSON[batch](acts)
+	// The batch of a handle that follows the name can come in the same frame.
+	var res framer.StreamerResponse
+	gomega.Eventually(acts.Outlet(), 5*time.Second).Should(gomega.Receive(&res))
+	var applied batch
+	for sample := range telemtestutil.SeriesAt(res.Frame, 0).Samples() {
+		gomega.Expect(json.Unmarshal(sample, &applied)).To(gomega.Succeed())
+		break
+	}
 	gomega.Expect(applied.Key).To(gomega.Equal(key))
 	gomega.Expect(applied.DispatchKey).To(gomega.Equal("dk-1"))
 }

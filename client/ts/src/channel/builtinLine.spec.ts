@@ -69,7 +69,7 @@ describe("Built-in line across a reconnect", () => {
     await waitForStreamLive(client.connection);
     await expect.poll(() => builtinsFetches(send).length).toBe(2);
     const ch = await remote.channels.create({
-      name: `${prefix}_a`,
+      handle: `${prefix}_a`,
       dataType: "float32",
       virtual: true,
     });

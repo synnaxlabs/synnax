@@ -331,12 +331,11 @@ func (s *Service) follow(
 	if h == "" || h == handle.Fold(prev.Handle) {
 		return nil, nil
 	}
-	f := &impact.Follow{Handle: h}
-	next.Handle = h
-	if checkPath(next.Group, h) != nil {
-		f.Stays = true
+	f := &impact.Follow{Handle: h, Stays: checkPath(next.Group, h) != nil}
+	if f.Stays {
 		return f, nil
 	}
+	next.Handle = h
 	err := s.cfg.Group.CheckArrivals(
 		ctx, snap, []group.Arrival{arrivalOf(next)}, nil, nil,
 	)

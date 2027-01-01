@@ -88,7 +88,7 @@ var _ = Describe("Signals", func() {
 				),
 			})).To(Succeed())
 			var decoded []actions.Scoped[panel.Key, panel.Action]
-			for len(decoded) < 2 {
+			for len(decoded) < 3 {
 				var res framer.StreamerResponse
 				Eventually(responses.Outlet(), time.Second*5).Should(Receive(&res))
 				for sample := range SeriesAt(res.Frame, 0).Samples() {
@@ -103,11 +103,17 @@ var _ = Describe("Signals", func() {
 			Expect(created.Actions).To(HaveLen(1))
 			Expect(created.Actions[0].Type).To(Equal(panel.ActionTypeCreate))
 			Expect(created.Actions[0].Create.Panel.Key).To(Equal(p.Key))
-			last := decoded[len(decoded)-1]
-			Expect(last.Key).To(Equal(p.Key))
-			Expect(last.DispatchKey).To(Equal("dk-1"))
-			Expect(last.Actions).To(HaveLen(1))
-			Expect(last.Actions[0].Type).To(Equal(panel.ActionTypeSet))
+			renamed := decoded[1]
+			Expect(renamed.Key).To(Equal(p.Key))
+			Expect(renamed.DispatchKey).To(Equal("dk-1"))
+			Expect(renamed.Actions).To(HaveLen(1))
+			Expect(renamed.Actions[0].Type).To(Equal(panel.ActionTypeSet))
+			followed := decoded[2]
+			Expect(followed.Key).To(Equal(p.Key))
+			Expect(followed.DispatchKey).To(BeEmpty())
+			Expect(followed.Actions).To(HaveLen(1))
+			Expect(followed.Actions[0].Set.Path).To(Equal([]string{"handle"}))
+			Expect(followed.Actions[0].Set.Value).To(Equal("renamed"))
 		},
 	)
 
