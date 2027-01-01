@@ -509,6 +509,27 @@ describe("Logix read task form", () => {
       );
     });
 
+    it("should put the channel of a dropped tag in the folder of the last one", async () => {
+      const { controller } = await createBrowsedController(client, {
+        tags: [createItem("Rate")],
+      });
+      const draft = await createDraft(client, controller.key, [
+        createChannel("Speed", { name: "engine.speed" }),
+      ]);
+      await renderRead(draft.key);
+      dragOnto(await screen.findByText("Rate"), await screen.findByLabelText("Tag"));
+      await waitFor(async () => {
+        const { config } = await client.tasks.retrieve({
+          key: draft.key,
+          schemas: Logix.Task.READ_SCHEMAS,
+        });
+        expect(config.channels.map(({ name }) => name)).toEqual([
+          "engine.speed",
+          "engine.",
+        ]);
+      });
+    });
+
     it("should take nothing from the browser of another controller", async () => {
       const { controller } = await createBrowsedController(client, {
         tags: [createItem("Rate")],

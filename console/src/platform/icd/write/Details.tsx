@@ -20,6 +20,7 @@ import { DataType, deep, type payload } from "@synnaxlabs/x";
 import { type FC, type ReactElement, type ReactNode, useState } from "react";
 
 import { CSS } from "@/platform/css";
+import { ChannelField } from "@/platform/icd/ChannelField";
 import { defaultDataType, encodes, valueKind } from "@/platform/icd/dataType";
 import {
   BinaryField,
@@ -32,6 +33,7 @@ import { OpenInEditor } from "@/platform/icd/OpenInEditor";
 import { DefaultText } from "@/platform/icd/Options";
 import { type Field, fieldsPath, jsonFields } from "@/platform/icd/read";
 import { useStartValue, WordValue } from "@/platform/icd/States";
+import { useInheritFolders } from "@/platform/icd/useInheritFolders";
 import { ValueField } from "@/platform/icd/ValueField";
 import { hasWords } from "@/platform/icd/words";
 import {
@@ -176,6 +178,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   const { set } = Form.useContext();
   const isPreview = Task.useIsPreview();
   const formats = useFormats();
+  const inheritFolders = useInheritFolders();
   const format = formatOf(formats, icdKey);
   const payloadPath = ICD.formPath.messages[message].payload;
   const field = Form.useFieldValue(fieldsPath(message)[key], { ctx: format });
@@ -225,7 +228,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
       return;
     }
     setRefused(null);
-    set(path, selected);
+    set(path, inheritFolders(write, selected, key));
   };
   const put = (next: icd.WriteBinding) => setWrite(withBinding(write, next));
   const handleMode = (mode: Mode) => {
@@ -318,8 +321,9 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
           )}
           {!unsent && current?.type === "channel" && (
             <>
-              <Task.ChannelField
+              <ChannelField
                 path={deep.variant(bindingPath, "type", "channel").channel}
+                namePath={deep.variant(bindingPath, "type", "channel").name}
                 skipped={skipped}
                 shared
               />
@@ -411,11 +415,13 @@ export const ChannelError = ({
 }: ChannelErrorProps): ReactElement | null => {
   const { set } = Form.useContext();
   const isPreview = Task.useIsPreview();
+  const inheritFolders = useInheritFolders();
   const write = Form.useFieldValue(path);
   if (message == null || channeled(message, write.bindings)) return null;
   const first = channelField(message, write.bindings);
   if (first == null) return null;
-  const handleClick = () => set(path, select(message, withChannel(write, first.key)));
+  const handleClick = () =>
+    set(path, inheritFolders(write, select(message, withChannel(write, first.key))));
   return (
     <Flex.Box x align="center" justify="between">
       <Status.Summary
