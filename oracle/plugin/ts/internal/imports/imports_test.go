@@ -189,7 +189,7 @@ var _ = Describe("Render", func() {
 			aliases map[imports.Key]string,
 		) ([]byte, *imports.Manager, error) {
 			m := imports.NewManager()
-			var names []string
+			names := make([]string, 0, len(paths))
 			for _, p := range paths {
 				name := "color"
 				if alias, ok := aliases[imports.Key{Path: p, Name: name}]; ok {

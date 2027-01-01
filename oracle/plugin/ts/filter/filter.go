@@ -189,10 +189,6 @@ func generateFile(
 	outputPath string,
 	req *plugin.Request,
 ) ([]byte, error) {
-	fixed := []imports.Key{{Path: "zod", Name: "z"}}
-	for _, name := range []string{"filter", "compare", "telem"} {
-		fixed = append(fixed, imports.Key{Path: xModule(outputPath, name), Name: name})
-	}
 	content, err := imports.Render(
 		func(aliases map[imports.Key]string) ([]byte, *imports.Manager, error) {
 			data, err := buildData(where, outputPath, req, aliases)
@@ -202,7 +198,10 @@ func generateFile(
 			content, err := plugin.Render(fileTemplate, data)
 			return content, data.Manager, err
 		},
-		fixed...,
+		imports.Key{Path: "zod", Name: "z"},
+		imports.Key{Path: xModule(outputPath, "filter"), Name: "filter"},
+		imports.Key{Path: xModule(outputPath, "compare"), Name: "compare"},
+		imports.Key{Path: xModule(outputPath, "telem"), Name: "telem"},
 	)
 	return content, errors.Wrapf(err, "filter %s", where.QualifiedName)
 }
