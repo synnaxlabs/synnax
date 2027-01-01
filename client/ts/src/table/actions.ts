@@ -262,7 +262,7 @@ const handlers: Handlers = {
     const index = Math.min(payload.index, state.columns.length);
     SEARCHES.delete(state);
     state.columns.splice(index, 0, { key, size: Math.max(size, MIN_CELL_DIM) });
-    state.rows.forEach((row, i) => row.cells.splice(index, 0, cells[i]));
+    for (const [i, row] of state.rows.entries()) row.cells.splice(index, 0, cells[i]);
     return {
       inverse: [removeCol({ key })],
       targets: [key, ...keysOf(cells), ...keysOf(state.rows)],
@@ -358,21 +358,21 @@ const handlers: Handlers = {
     const fullRowIdx: number[] = [];
     for (const [rowIdx, tally] of rowTally)
       if (tally === state.rows[rowIdx].cells.length) fullRowIdx.push(rowIdx);
-    fullRowIdx.sort((a, b) => a - b);
+    fullRowIdx.sort((a, b) => b - a);
     const fullColIdx: number[] = [];
     for (const [colIdx, tally] of colTally)
       if (tally === state.rows.length) fullColIdx.push(colIdx);
-    fullColIdx.sort((a, b) => a - b);
+    fullColIdx.sort((a, b) => b - a);
     const inverse: Action[] = [];
     const targets: string[] = [];
     // Iterate highest-first so earlier removals don't shift later indices;
     // unshift the inverse so undo replays it in ascending order.
-    for (const index of fullRowIdx.reverse()) {
+    for (const index of fullRowIdx) {
       const removed = removeRowAt(state, index);
       inverse.unshift(addRow(removed));
       targets.push(removed.key, ...keysOf(Object.values(removed.cells)));
     }
-    for (const index of fullColIdx.reverse()) {
+    for (const index of fullColIdx) {
       const removed = removeColAt(state, index);
       inverse.unshift(addCol(removed));
       targets.push(removed.key, ...keysOf(Object.values(removed.cells)));

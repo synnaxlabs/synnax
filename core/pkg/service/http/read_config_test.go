@@ -189,9 +189,10 @@ var _ = Describe("Read config", func() {
 	BeforeEach(func(ctx SpecContext) {
 		svc = openService(ctx)
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
-			DB:     db,
-			Status: statusSvc,
-			Stores: svc.Stores(),
+			DB:      db,
+			Channel: channelSvc,
+			Status:  statusSvc,
+			Stores:  svc.Stores(),
 		}))
 	})
 
@@ -366,7 +367,7 @@ var _ = Describe("Read config", func() {
 		missing.Key = uuid.New()
 		data := MustSucceed(MustSucceed(svc.Read.Decode(
 			ctx,
-			svc.Read.Version(),
+			svc.Read.Format().Version,
 			readConfigOf(missing, readMessage(f.m, binding(f.m, 1, f.value))),
 		)).Normalize(ctx, db))
 		key := MustSucceed(tasks.Create(ctx, svc.Read, data))
@@ -721,7 +722,7 @@ var _ = Describe("Read config", func() {
 			},
 		)
 
-		It("Should not change when the data type of a channel the task binds changes",
+		It("Should change when the data type of a channel the task binds changes",
 			func(ctx SpecContext) {
 				before := hash(ctx)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -735,7 +736,7 @@ var _ = Describe("Read config", func() {
 					)
 					return err
 				})).To(Succeed())
-				Expect(hash(ctx)).To(Equal(before))
+				Expect(hash(ctx)).ToNot(Equal(before))
 			},
 		)
 

@@ -20,6 +20,7 @@
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
@@ -91,6 +92,9 @@ struct Calculation {
     ::synnax::channel::Key primary = 0;
     /// @brief program is the compiled module that computes the channel.
     ::arc::program::Program program;
+    /// @brief program_units is the unit that program reads and writes each of its
+    /// channels in, as program_units of an automation.
+    std::vector<::synnax::channel::UnitUse> program_units;
     /// @brief cumulative is true when a value of the channel depends on every sample
     /// since the calculation started, so a read of stored samples cannot give a live
     /// value.
@@ -118,8 +122,8 @@ struct Where {
     ::x::filter::Field<::x::filter::Set<Key>> key;
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
-    /// @brief directories matches the Arcs in any of the given directories.
-    ::x::filter::List<x::uuid::UUID> directories;
+    /// @brief folders matches the Arcs in any of the given folders.
+    ::x::filter::List<x::uuid::UUID> folders;
 
     /// @brief returns a filter that matches when both a and b match.
     friend Where operator&&(Where a, Where b) {
@@ -162,7 +166,7 @@ struct Cursor {
     /// @brief key is the key of the arc at the position.
     Key key;
     /// @brief name is the name of the arc at the position, when the order sorts by it.
-    std::optional<std::string> name;
+    std::optional<::synnax::resource::Name> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -257,11 +261,11 @@ struct Base {
     /// @brief key is the unique identifier for this module.
     Key key;
     /// @brief name is a human-readable name for the module.
-    std::string name;
+    ::synnax::resource::Name name;
     /// @brief source is the Arc's source code, written as text or drawn as a graph.
     Source source = Source{std::in_place_type<TextSource>};
-    /// @brief directory is the key of the directory that holds the Arc.
-    std::optional<x::uuid::UUID> directory;
+    /// @brief folder is the key of the folder that holds the Arc.
+    std::optional<x::uuid::UUID> folder;
     /// @brief reads are the channels that the Arc reads, as the last compile of its
     /// source that succeeded found them. A graph holds only the channels its functions
     /// read, since each node config holds its own.
@@ -270,6 +274,10 @@ struct Base {
     /// source that succeeded found them. A graph holds only the channels its functions
     /// write, since each node config holds its own.
     std::vector<::synnax::channel::Key> writes = {};
+    /// @brief units are the units that the numbers of the Arc are in, at most one for
+    /// each channel. 65535 is no unit: the numbers are from before the channel had one.
+    /// A channel of reads or writes with none here has the unit of its new samples.
+    std::vector<::synnax::channel::UnitUse> units = {};
 
     static Base parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -348,6 +356,11 @@ struct AutomationArc : public Base {
     /// @brief program is the compiled module output including IR and WebAssembly
     /// bytecode.
     std::optional<::arc::program::Program> program;
+    /// @brief program_units is the unit that program reads and writes each of its
+    /// channels in, and is empty without program. A stream or a writer of the program
+    /// names these units, so a later unit of a channel does not change the numbers of a
+    /// running program.
+    std::vector<::synnax::channel::UnitUse> program_units;
     /// @brief changes is what changed in the automation since its task was deployed.
     std::vector<Change> changes;
 

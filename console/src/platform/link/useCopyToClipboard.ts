@@ -10,12 +10,13 @@
 import type { resource } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 
+import { Address } from "@/platform/address";
 import { Clipboard } from "@/platform/clipboard";
 import { create } from "@/platform/link/types";
 
 export interface CopyToClipboardParams {
-  /** The cluster the link opens. A Core caches it on its first connection. */
-  clusterKey?: string;
+  /** The Core that serves the page the link opens. */
+  core?: Address.Core;
   name: string;
   resourceID?: resource.ID;
 }
@@ -27,16 +28,23 @@ export interface CopyToClipboard {
 export const useCopyToClipboard = (): CopyToClipboard => {
   const copy = Clipboard.useCopy();
   const addStatus = Status.useAdder();
-  return ({ clusterKey, name, resourceID }) => {
-    if (clusterKey == null) {
+  return ({ core, name, resourceID }) => {
+    const fail = (description: string): void =>
       addStatus({
         variant: "error",
         name,
         message: "Failed to copy link",
-        description: "Connect to the Core to get a link to its cluster.",
+        description,
       });
-      return;
-    }
-    return copy(create(clusterKey, resourceID), "link", name);
+    if (core == null) return fail("Connect to a Core, then copy the link again.");
+    // The Core list can hold a Core whose host is not valid, since it never connected.
+    if (!URL.canParse(Address.toURL(core)))
+      return fail("The address of the Core is not valid. Edit the Core to correct it.");
+    const localOnly = Address.localOnlyReason(core.host);
+    const warning =
+      localOnly == null
+        ? ""
+        : `${localOnly}. To share links, connect to the Core with an address that others can reach.`;
+    return copy(create(core, resourceID), "link", name, warning);
   };
 };

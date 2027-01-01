@@ -12,11 +12,13 @@ import "schemas/synnax/color"
 import "schemas/synnax/enumeration"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
+import "schemas/synnax/resource"
 import "schemas/synnax/symbol"
 import "schemas/synnax/text"
 import "schemas/synnax/vis"
 import "schemas/x/border"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/notation"
 import "schemas/x/patch"
 import "schemas/x/spatial"
@@ -731,13 +733,28 @@ Schematic struct {
         @doc value "is the unique identifier for this schematic."
         @key
     }
-    name    string       {
-        @doc value         "is a human-readable name for the schematic."
-        @index sibling     group project
+    handle  handle.Handle = "" {
+        @doc value     """
+            names the schematic in files, links, and scripts. It is unique in its
+            folder.
+        """
+        @index sibling group project
+        @patch
+        @search
+    }
+    name    resource.Name {
+        @doc value     "is a human-readable name for the schematic."
+        @index sibling group project
         @index sorted
         @patch
         @search
-        @validate required
+    }
+    ends    Ends?         {
+        @doc value """
+            is how pipes join a symbol or tank that sets no ends of its own. Absent
+            draws plain ends.
+        """
+        @patch
     }
     nodes   Node[] = [] {
         @doc value "contains all diagram nodes in the schematic."
@@ -747,26 +764,19 @@ Schematic struct {
         @doc value "contains all connections between nodes."
         @patch
     }
-    group   group.Key?   {
+    group   group.Key?    {
         @doc value     "is the group the schematic sits in, if any."
         @group scope   project
         @patch
         @ref kind      place
         @ref on_delete detach
     }
-    project project.Key? {
+    project project.Key?  {
         @doc value     "is the project that holds the schematic."
         @patch
         @ref kind      place
         @ref on_delete cascade
         @ref owner
-    }
-    ends    Ends?        {
-        @doc value """
-            is how pipes join a symbol or tank that sets no ends of its own. Absent
-            draws plain ends.
-        """
-        @patch
     }
 
     action Create {
@@ -865,6 +875,7 @@ Schematic struct {
 
 Where filter Schematic {
     key
+    handle
     groups   group.Key[]   {
         @doc value "matches the schematics in any of the given groups."
     }

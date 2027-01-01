@@ -65,9 +65,8 @@ export const createShortIdentifiers = (name: string): string[] => {
     identifiers.add(parts.join("_"));
   };
   add(words.map((word) => word.charAt(0)));
-  words.forEach((word, index) => {
+  for (const [index, word] of words.entries())
     if (/\d/.test(word)) add(words.map((w, i) => (i === index ? w : w.charAt(0))));
-  });
   add(words.map((word) => word.substring(0, 3)));
   return Array.from(identifiers).filter(
     (id) => id.length >= 2 && id.length <= 12 && /^[a-zA-Z]\w*$/.test(id),
@@ -130,8 +129,8 @@ export const escapeHTML = (s: string): string =>
 export const capitalize = (str: string): string =>
   str.charAt(0).toUpperCase() + str.slice(1);
 
-// A name such as `nginx.exe` or `core.json` keeps its first letter.
-const STARTS_WITH_WORD_REGEX = /^[a-z]+(?=[\s,:;]|$)/;
+// A name such as `nginx.exe`, `core.json`, or `https://` keeps its first letter.
+const STARTS_WITH_WORD_REGEX = /^[a-z]+(?:'[a-z]+)?[.,:;!?]?(?=\s|$)/;
 const ENDED_REGEX = /[.!?]$|^$/;
 
 /**

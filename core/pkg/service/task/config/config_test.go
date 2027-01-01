@@ -16,6 +16,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"sync"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -699,7 +700,11 @@ var _ = Describe("Service", func() {
 	Describe("Export", func() {
 		var env imex.Envelope
 		BeforeEach(func() {
-			env = imex.Envelope{Version: svc.Version(), Type: testType, Name: "Pump"}
+			env = imex.Envelope{
+				Version: svc.Format().Version,
+				Type:    testType,
+				Name:    "Pump",
+			}
 		})
 
 		It("Should encode the stored record as the body", func(ctx SpecContext) {
@@ -833,10 +838,10 @@ var _ = Describe("Service", func() {
 				),
 			).Error().
 				To(MatchError(ContainSubstring(fmt.Sprintf(
-					"version: versioned_test version %d is newer than this Core supports "+
-						"(latest: %d): validation error",
-					arcversions.Latest+1,
+					"version: this Core supports \"versioned_test\" up to version %d, "+
+						"and the file has version %d: validation error",
 					arcversions.Latest,
+					arcversions.Latest+1,
 				))))
 		})
 
@@ -1282,7 +1287,9 @@ var _ = Describe("Service", func() {
 			Expect(decoding.Decode(
 				ctx, arcversions.Latest+1, msgpack.EncodedJSON{},
 			)).Error().To(MatchError(ContainSubstring(fmt.Sprintf(
-				"decode_test version %d is newer than this Core supports",
+				"this Core supports \"decode_test\" up to version %d, and the file "+
+					"has version %d",
+				arcversions.Latest,
 				arcversions.Latest+1,
 			))))
 		})
@@ -1311,9 +1318,14 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Version", func() {
-		It("Should report the ladder's latest version", func() {
-			Expect(svc.Version()).To(Equal(arcversions.Latest))
+	Describe("Format", func() {
+		It("Should report the latest version and the links of the ladder", func() {
+			Expect(svc.Format()).To(Equal(imex.Format{
+				Type:    resource.TypeTask,
+				Version: arcversions.Latest,
+				Links:   []imex.Link{{Path: "arc_key", Type: resource.TypeArc}},
+				Updates: true,
+			}))
 		})
 	})
 })
@@ -1855,6 +1867,22 @@ var _ = Describe("With a detach reference", func() {
 				Expect(hashes).To(HaveExactElements(Not(Equal(before))))
 			},
 		)
+
+		It("Should take its hooks while a record that it uses changes", func(
+			ctx SpecContext,
+		) {
+			var wg sync.WaitGroup
+			wg.Go(func() {
+				defer GinkgoRecover()
+				setTarget(ctx, "b")
+			})
+			svc.SetHooks(config.Hooks{
+				OnTargetSet: func(context.Context, gorp.Tx, uuid.UUID) error {
+					return nil
+				},
+			})
+			wg.Wait()
+		})
 
 		It("Should fail the write when the target hook fails", func(ctx SpecContext) {
 			svc.SetHooks(config.Hooks{

@@ -142,6 +142,7 @@ jobs:
       console: ${{ steps.filter.outputs.console }}
       console_build: ${{ steps.filter.outputs.console_build }}
       console_fips: ${{ steps.filter.outputs.console_fips }}
+      console_installer: ${{ steps.filter.outputs.console_installer }}
       core: ${{ steps.filter.outputs.core }}
       core_build: ${{ steps.filter.outputs.core_build }}
       core_image: ${{ steps.filter.outputs.core_image }}
@@ -809,6 +810,9 @@ jobs:
       - name: Install uv
         uses: ./.github/actions/setup-uv
 
+      - name: Install the dependencies
+        run: uv sync --project scripts
+
       - name: Check for new Go functions that nothing reaches
         run: uv run --project scripts scripts/check_dead_code_go.py
 
@@ -830,6 +834,9 @@ jobs:
 
       - name: Install uv
         uses: ./.github/actions/setup-uv
+
+      - name: Install the dependencies
+        run: uv sync --project scripts
 
       - name: Check for new dead Python code
         run: uv run --project scripts scripts/check_dead_code_py.py
@@ -933,7 +940,7 @@ jobs:
           rust-src-dir: console/src-tauri
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-llvm-cov@0.9.4
 
@@ -947,6 +954,10 @@ jobs:
         working-directory: console/src-tauri
         run: cargo fmt --check
 
+      - name: Download the crates
+        working-directory: console/src-tauri
+        run: cargo fetch --locked
+
       - name: Lint
         working-directory: console/src-tauri
         run: cargo clippy --all-targets --features desktop --locked -- -D warnings
@@ -956,7 +967,7 @@ jobs:
         run: cargo llvm-cov --features desktop --lcov --output-path lcov.info
 
       - name: Upload coverage
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         timeout-minutes: 10
         continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:
@@ -987,13 +998,27 @@ jobs:
           persist-credentials: false
 
       - name: Install cargo-audit
-        uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-audit@0.23.0
 
       - name: Audit
         working-directory: ${{ matrix.package }}/src-tauri
         run: cargo audit
+
+      - name: Refuse ring and AWS-LC in the Console
+        # The Console takes its cryptography from the OpenSSL FIPS module. Tests can use
+        # another library.
+        if: matrix.package == 'console'
+        working-directory: console/src-tauri
+        run: |
+          TREE=$(cargo tree --locked --target all --all-features \
+            --edges normal,build --prefix none)
+          if grep -E '^(ring|aws-lc-[a-z-]+) ' <<< "$TREE"; then
+            echo "::error::The Console build has cryptography outside of its FIPS module." \
+              "Find what adds it with: cargo tree --target all --edges normal,build -i <crate>"
+            exit 1
+          fi
 
   docs:
     name: Docs
@@ -1236,6 +1261,9 @@ jobs:
       - name: Install uv
         uses: ./.github/actions/setup-uv
 
+      - name: Install the dependencies
+        run: uv sync --project scripts
+
       - name: Check names that are public without need
         run: uv run --project scripts scripts/check_exports_py.py
 
@@ -1257,6 +1285,9 @@ jobs:
 
       - name: Install uv
         uses: ./.github/actions/setup-uv
+
+      - name: Install the dependencies
+        run: uv sync --project scripts
 
       - name: Check for Python suppressions
         run: uv run --project scripts scripts/check_suppressions_py.py
@@ -1586,7 +1617,7 @@ jobs:
           rust-src-dir: manager/src-tauri
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-llvm-cov@0.9.2
 
@@ -1600,6 +1631,10 @@ jobs:
         working-directory: manager/src-tauri
         run: cargo fmt --check
 
+      - name: Download the crates
+        working-directory: manager/src-tauri
+        run: cargo fetch --locked
+
       - name: Lint
         working-directory: manager/src-tauri
         run: cargo clippy --all-targets --locked -- -D warnings
@@ -1609,7 +1644,7 @@ jobs:
         run: cargo llvm-cov --lcov --output-path lcov.info
 
       - name: Upload coverage
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         timeout-minutes: 10
         continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:
@@ -1956,6 +1991,14 @@ jobs:
       contains(fromJSON(needs.changes.outputs.ci), 'macos-installer')
     uses: ./.github/workflows/test.macos-installer.yaml
 
+  console-installer:
+    name: Console installer
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.console_installer == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'console-installer')
+    uses: ./.github/workflows/test.console-installer.yaml
+
   windows-installer:
     name: Windows installer
     needs: changes
@@ -2188,6 +2231,7 @@ jobs:
       - client-py-lowest
       - client-ts
       - console
+      - console-installer
       - copyright
       - core
       - core-cross
@@ -2327,7 +2371,7 @@ jobs:
 
       - name: Send the Codecov statuses
         if: env.CODECOV_TOKEN != ''
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         timeout-minutes: 5
         continue-on-error: true
         env:

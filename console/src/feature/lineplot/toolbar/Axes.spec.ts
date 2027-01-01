@@ -7,12 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { lineplot } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import {
   client,
+  createChannelIn,
   createPreloadedState,
   renderLinePlot,
 } from "@/feature/lineplot/testutil";
@@ -24,10 +26,10 @@ import {
   queryIconButton,
 } from "@/testutil";
 
-const renderAxesTab = async () => {
+const renderAxesTab = async (linePlot: Partial<lineplot.New> = {}) => {
   const name = uniqueName("plot");
   const handle = await renderLinePlot(Toolbar, {
-    linePlot: { name },
+    linePlot: { name, ...linePlot },
     preloadedState: (key) => createPreloadedState(key),
   });
   fireEvent.click(await screen.findByText("Axes"));
@@ -155,8 +157,11 @@ describe("lineplot/toolbar/Axes", () => {
     commit("0");
     expect(getLabeledInput("Upper bound").value).toBe("");
     expect(invalid()).toBe("true");
+    const reason = "Upper bound must be above the lower bound";
+    expect(within(getInputItem("Upper bound")).getByText(reason)).toBeDefined();
     commit("200");
     await waitFor(() => expect(invalid()).toBeNull());
+    expect(screen.queryByText(reason)).toBeNull();
     expect(getLabeledInput("Upper bound").value).toBe("200");
   });
 
@@ -214,6 +219,20 @@ describe("lineplot/toolbar/Axes", () => {
       const plot = await client.linePlots.retrieve(key);
       expect(plot.axes.x1.bounds?.upper).toBe(50);
       expect(plot.axes.x1.manualBounds.upper).toBe(true);
+    });
+  });
+
+  it("saves the unit of the axis with a typed bound", async () => {
+    const { key: psi } = await createChannelIn("psi");
+    const { key } = await renderAxesTab({ channels: { y1: [psi] } });
+    fireEvent.click(screen.getByText("Y1"));
+    await screen.findByText("Units");
+    const input = getLabeledInput("Upper bound");
+    fireEvent.change(input, { target: { value: "800" } });
+    fireEvent.blur(input);
+    await waitFor(async () => {
+      const { y1 } = (await client.linePlots.retrieve(key)).axes;
+      expect(y1).toMatchObject({ units: "psi", bounds: { upper: 800 } });
     });
   });
 

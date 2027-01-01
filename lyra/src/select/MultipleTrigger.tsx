@@ -27,10 +27,14 @@ import { Haul } from "@/haul";
 import { Icon } from "@/icon";
 import { Input } from "@/input";
 import { List } from "@/list";
+import type { Menu } from "@/menu";
+import { CONTEXT_TARGET } from "@/menu/types";
 import { useContext, useReselectNoop, useSelected } from "@/select/Context";
 import { Label } from "@/select/Label";
+import { type NameEdit, NameEditor } from "@/select/NameEditor";
 import { plural } from "@/select/placeholder";
 import { useIsFixed } from "@/select/registry";
+import { useTriggerMenu } from "@/select/TriggerMenu";
 import { preventEnterWhileOpen } from "@/select/use";
 import { Tag } from "@/tag";
 import { Text } from "@/text";
@@ -51,6 +55,10 @@ export interface MultipleTagProps<K extends record.Key> extends Omit<
   renderIcon?: (entry: unknown) => Icon.ReactElement | undefined;
   /** The text of a tag whose key names no entry. Defaults to the key. */
   missing?: string;
+  /** Whether the tag opens the context menu of the trigger. */
+  hasMenu?: boolean;
+  /** The edit of the name, which shows a {@link NameEditor} in its place. */
+  edit?: NameEdit;
 }
 
 /** The default tag of a {@link MultipleTrigger}, showing the entry's icon and name. */
@@ -62,6 +70,8 @@ export const MultipleTag = <K extends record.Key, E extends MultipleEntry<K>>({
   onRemove,
   renderIcon,
   missing,
+  hasMenu = false,
+  edit,
 }: MultipleTagProps<K>): ReactElement | null => {
   const fixed = useIsFixed(itemKey);
   const item = List.useItem<K, E>(itemKey);
@@ -69,18 +79,23 @@ export const MultipleTag = <K extends record.Key, E extends MultipleEntry<K>>({
     ? item.name
     : (missing ?? itemKey.toString());
   const resolvedIcon = fixed ? undefined : (renderIcon?.(item) ?? item?.icon ?? icon);
+  const isTarget = hasMenu && item != null && !fixed;
+  let content: ReactNode = fixed ? <Label itemKey={itemKey} /> : label;
+  if (edit != null) content = <NameEditor edit={edit}>{label}</NameEditor>;
   return (
     <Tag.Tag
+      className={isTarget ? CONTEXT_TARGET : undefined}
+      data-menu-key={isTarget ? itemKey : undefined}
       onClose={onRemove}
       onClick={onClick}
       onDragStart={(event) => onDragStart(itemKey, event)}
-      draggable
+      draggable={edit == null}
       size="small"
       status={item == null && !fixed ? "error" : undefined}
       icon={resolvedIcon}
       color={item?.color}
     >
-      {fixed ? <Label itemKey={itemKey} /> : label}
+      {content}
     </Tag.Tag>
   );
 };
@@ -120,6 +135,11 @@ export interface MultipleTriggerProps<
   hideTags?: boolean;
   children?: Component.RenderProp<MultipleTagProps<K>>;
   renderIcon?: (entry: unknown) => Icon.ReactElement | undefined;
+  /**
+   * The context menu of a chosen item. A right click on the item in the trigger opens
+   * it with the key of that item. A fixed item has none.
+   */
+  menu?: Menu.ContextMenuProps["menu"];
 }
 
 /**
@@ -130,10 +150,9 @@ export const staticCanDrop = <K extends record.Key>(
   { items: entities }: Haul.DraggingState,
   haulType: string,
   value: K[] | readonly K[],
-  disabled?: boolean,
   canDropItem?: (item: Haul.Item) => boolean,
 ): boolean => {
-  if (haulType === "" || disabled === true) return false;
+  if (haulType === "") return false;
   const f = Haul.filterByType(haulType, entities).filter(
     (h) => canDropItem?.(h) !== false,
   );
@@ -171,6 +190,7 @@ export const MultipleTrigger = <
   renderIcon,
   className,
   size,
+  menu,
 }: MultipleTriggerProps<K, E>): ReactElement | null => {
   const value = useSelected<K>();
   const { getState, setSelected } = useContext<K>();
@@ -178,10 +198,12 @@ export const MultipleTrigger = <
   const reselectNoop = useReselectNoop();
   const { getItem } = List.useUtilContext<K, E>();
   const { toggle, toggleAt, visible, triggerRef } = Dialog.useContext();
-  const canDrop: Haul.CanDrop = (hauled) =>
-    canDropProp == null
-      ? staticCanDrop(hauled, haulType, array.toArray(value), disabled, canDropItem)
-      : disabled !== true && canDropProp(hauled);
+  const canDrop: Haul.CanDrop = (hauled) => {
+    if (disabled === true || preview === true) return false;
+    return canDropProp == null
+      ? staticCanDrop(hauled, haulType, array.toArray(value), canDropItem)
+      : canDropProp(hauled);
+  };
   const selectDropped: Haul.OnDrop = ({ items }) => {
     const dropped = Haul.filterByType(haulType, items).filter(
       (h) => canDropItem?.(h) !== false,
@@ -227,7 +249,10 @@ export const MultipleTrigger = <
     });
   };
   const showAddButton = variant === "text" && value.length !== 0 && preview !== true;
-  const itemStatus = Input.useItemStatus({});
+  const itemStatus = Input.useItemStatus(
+    {},
+    variant === "outlined" && preview !== true,
+  );
   const handleKeyDown = (e: KeyboardEvent<HTMLElement>): void =>
     preventEnterWhileOpen(e, visible);
   // A shadow or text trigger reads as its tags, and each part opens it beside itself.
@@ -236,6 +261,7 @@ export const MultipleTrigger = <
       ? (e: MouseEvent<HTMLElement>): void => toggleAt(e.currentTarget)
       : undefined;
 
+  const triggerMenu = useTriggerMenu(menu, disabled);
   if (hideTags) {
     if (preview === true) return null;
     return (
@@ -254,13 +280,13 @@ export const MultipleTrigger = <
     );
   }
 
-  return (
+  const tags = (
     <Tag.Tags
+      onContextMenu={triggerMenu.onContextMenu}
       // A ref that changes after mount never runs, so the box mounts again when the
       // add button comes or goes.
       key={showAddButton ? "add" : "box"}
       ref={showAddButton ? undefined : triggerRef}
-      full="x"
       // The chassis is a div, so it needs a role and a tab stop to act as a button.
       role="button"
       tabIndex={showAddButton || preview === true ? undefined : 0}
@@ -324,6 +350,8 @@ export const MultipleTrigger = <
           onClick: openAt,
           icon,
           renderIcon,
+          hasMenu: menu != null,
+          edit: triggerMenu.getEdit(v),
         }),
       )}
       {variant === "outlined" && preview !== true && (
@@ -341,5 +369,11 @@ export const MultipleTrigger = <
         </Button.Button>
       )}
     </Tag.Tags>
+  );
+  return (
+    <>
+      {tags}
+      {triggerMenu.menu}
+    </>
   );
 };

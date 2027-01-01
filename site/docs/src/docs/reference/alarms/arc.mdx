@@ -5,8 +5,8 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { Note } from "@/components/note";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Note } from "@synnaxlabs/site-common/note";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An [Arc automation](/reference/control/arc) can watch channels and set a
@@ -84,7 +84,7 @@ to **Success**.
 Some alarms must stay on until an operator acknowledges them, even after the value comes
 back:
 
-```arc channels="tank_pressure, alarm_ack, latched_alarm"
+```arc channels="tank_pressure, alarm_ack, latched_alarm" types="alarm_ack u8, latched_alarm u8"
 func latching_alarm(
     limit f64,
     ack chan u8,

@@ -75,6 +75,11 @@ const calculationZSchema = z.object({
   /** program is the compiled module that computes the channel. */
   program: program.programZ,
   /**
+   * programUnits is the unit that program reads and writes each of its channels in, as
+   * program_units of an automation.
+   */
+  programUnits: channel.unitUseZ.array().default(() => []),
+  /**
    * cumulative is true when a value of the channel depends on every sample since the
    * calculation started, so a read of stored samples cannot give a live value.
    */
@@ -143,7 +148,7 @@ export type Where = {
   not?: Where;
   key?: filter.Set<typeof keyZ>;
   name?: filter.String;
-  directories?: string[];
+  folders?: string[];
   projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
@@ -152,8 +157,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     key: filter.setZ(keyZ).optional(),
     /** name selects by name. */
     name: filter.stringZ.optional(),
-    /** directories matches the Arcs in any of the given directories. */
-    directories: zod.nullToUndefined(z.uuid().array()),
+    /** folders matches the Arcs in any of the given folders. */
+    folders: zod.nullToUndefined(z.uuid().array()),
     /** projects matches the Arcs in any of the given projects. */
     projects: zod.nullToUndefined(project.keyZ.array()),
   },
@@ -163,7 +168,7 @@ const cursorZSchema = z.object({
   /** key is the key of the arc at the position. */
   key: keyZ,
   /** name is the name of the arc at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -174,11 +179,11 @@ const baseZSchema = z.object({
   /** key is the unique identifier for this module. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the module. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /** source is the Arc's source code, written as text or drawn as a graph. */
   source: sourceZ.prefault({ mode: "text" }),
-  /** directory is the key of the directory that holds the Arc. */
-  directory: z.uuid().optional(),
+  /** folder is the key of the folder that holds the Arc. */
+  folder: z.uuid().optional(),
   /**
    * reads are the channels that the Arc reads, as the last compile of its source that
    * succeeded found them. A graph holds only the channels its functions read, since
@@ -191,6 +196,12 @@ const baseZSchema = z.object({
    * each node config holds its own.
    */
   writes: channel.keyZ.array().default(() => []),
+  /**
+   * units are the units that the numbers of the Arc are in, at most one for each
+   * channel. 65535 is no unit: the numbers are from before the channel had one. A
+   * channel of reads or writes with none here has the unit of its new samples.
+   */
+  units: channel.unitUseZ.array().default(() => []),
   /** project is the project that holds the Arc. Absent when the Arc is global. */
   project: project.keyZ.optional(),
 });
@@ -223,6 +234,12 @@ const automationArcZSchema = baseZ.extend({
   type: z.literal("automation"),
   /** program is the compiled module output including IR and WebAssembly bytecode. */
   program: program.programZ.optional(),
+  /**
+   * programUnits is the unit that program reads and writes each of its channels in, and
+   * is empty without program. A stream or a writer of the program names these units, so
+   * a later unit of a channel does not change the numbers of a running program.
+   */
+  programUnits: channel.unitUseZ.array().default(() => []),
   /** changes is what changed in the automation since its task was deployed. */
   changes: changeZ.array().default(() => []),
 });

@@ -125,7 +125,7 @@ const setup = async (initial: ViewProps, viewer: Synnax = client) => {
                   missing: [],
                   unmatched: [],
                   unreadable: [],
-                  deleted: false,
+                  deleted: [],
                   ...report,
                 },
           ),
@@ -172,6 +172,16 @@ const create = async (name: string) => {
   return { channel, sample, config: { ...(await config(channel)), ...STALENESS } };
 };
 
+/**
+ * Renders another cell until it reports that it waits for its first sample. It starts
+ * after the cell of the spec, which has then reported each problem that it has.
+ */
+const awaitLaterReport = async (): Promise<void> => {
+  const { channel, config } = await create("a number");
+  const s = await setup({ config });
+  await s.expectReport({ missing: [channel] });
+};
+
 describe("problems of a cell", () => {
   it.each(NAMES)(
     "should report %s that waits for its first sample, and one that stops",
@@ -191,15 +201,15 @@ describe("problems of a cell", () => {
     const { channel, config } = await create(name);
     await client.channels.delete(channel);
     const s = await setup({ config });
-    await s.expectReport({ deleted: true });
-    expect(s.seen.every((r) => r == null || r.deleted)).toBe(true);
+    await s.expectReport({ deleted: [channel] });
+    expect(s.seen.every((r) => r == null || r.deleted.length > 0)).toBe(true);
   });
 
   it("should report the deleted command of a button", async () => {
     const commandChannel = await createChannel();
     await client.channels.delete(commandChannel);
     const s = await setup({ config: { variant: "button", commandChannel } });
-    await s.expectReport({ deleted: true });
+    await s.expectReport({ deleted: [commandChannel] });
   });
 
   it.each(["a name", "a switch", "a select"])(
@@ -240,13 +250,14 @@ describe("problems of a cell", () => {
     const deleted = await createChannel();
     await client.channels.delete(deleted);
     const s = await setup({ config: { ...config, channel: deleted } as Config });
-    await s.expectReport({ deleted: true });
+    await s.expectReport({ deleted: [deleted] });
     s.show({ config });
     await s.send(channel, 1);
     await s.expectReport(null);
+    const { length } = s.seen;
     s.show({ config: { ...config, channel: 0 } as Config });
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    await s.expectReport(null);
+    await awaitLaterReport();
+    expect(s.seen.slice(length).every((r) => r == null)).toBe(true);
   });
 
   it.each(["a setpoint", "a select"])(
@@ -254,7 +265,7 @@ describe("problems of a cell", () => {
     async (name) => {
       const { channel, config } = await create(name);
       const s = await setup({ config, width: 100 });
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await awaitLaterReport();
       expect(s.seen.every((r) => r == null)).toBe(true);
       s.show({ config, width: 240 });
       await s.expectReport({ missing: [channel] });

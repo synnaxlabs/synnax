@@ -752,6 +752,51 @@ var _ = Describe("Write task", func() {
 		Entry("with a call that blocks", true),
 	)
 
+	DescribeTable("Should connect again while the old client still blocks a publish",
+		func(ctx SpecContext, closeConn func(context.Context)) {
+			stall := newPublishStall(true)
+			factory = stall.factory()
+			ch := createVirtual(ctx, telem.Float64T)
+			start(ctx, writeConfig(dev, fieldTarget(
+				ctx, "plant/blocked", ch, jsonField("v", "/v", icd.FloatJSONField{}),
+			)))
+			DeferCleanup(stall.release)
+			stall.armed.Store(true)
+			command(ctx, ch, telem.NewSeriesV(1.0), func(g Gomega) {
+				g.Expect(stall.stalled.Load()).To(BeTrue())
+			})
+			connects := len(broker.connectedIDs())
+			closeConn(ctx)
+			Eventually(broker.connectedIDs, 5*time.Second).
+				Should(HaveLen(connects + 1))
+			Expect(publishWatchers()).To(BeNumerically(">", 0))
+		},
+		Entry("for an edit of the broker", func(ctx context.Context) {
+			editBroker(ctx, dev, "client_id", "line-12")
+		}),
+		Entry("for a dropped connection", func(context.Context) {
+			broker.dropClients()
+		}),
+	)
+
+	It("Should stop while the client blocks a publish", func(ctx SpecContext) {
+		stall := newPublishStall(true)
+		factory = stall.factory()
+		ch := createVirtual(ctx, telem.Float64T)
+		_, configured := start(ctx, writeConfig(dev, fieldTarget(
+			ctx, "plant/blocked", ch, jsonField("v", "/v", icd.FloatJSONField{}),
+		)))
+		DeferCleanup(stall.release)
+		stall.armed.Store(true)
+		command(ctx, ch, telem.NewSeriesV(1.0), func(g Gomega) {
+			g.Expect(stall.stalled.Load()).To(BeTrue())
+		})
+		stopped := make(chan error, 1)
+		go func() { stopped <- configured.Stop(ctx) }()
+		Eventually(stopped, 5*time.Second).Should(Receive(BeNil()))
+		Expect(publishWatchers()).To(BeNumerically(">", 0))
+	})
+
 	Describe("Configuration errors", func() {
 		expectRejected := func(ctx context.Context, t task.Task, message string) {
 			GinkgoHelper()

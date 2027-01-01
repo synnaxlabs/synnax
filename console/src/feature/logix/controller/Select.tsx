@@ -17,7 +17,7 @@ import { formatLocation } from "@/feature/logix/controller/location";
 import { use, useMultiple } from "@/feature/logix/controller/queries";
 import { Device } from "@/platform/device";
 
-const SelectList = Device.createTypedList<
+export const SelectList = Device.createTypedList<
   logix.controller.RetrieveRequest,
   logix.controller.Controller,
   logix.controller.RetrieveSingleParams
@@ -36,6 +36,7 @@ const SelectList = Device.createTypedList<
 export const { Select, useNoneSelected } = Device.createSelect({
   source: {
     List: SelectList,
+    resourceID: logix.controller.resourceID,
     // A controller holds its whole connection, so it is always configured.
     retrieve: async (client, key) => {
       const { rack } = await client.logix.controllers.retrieve({ key });

@@ -33,6 +33,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import type { z } from "zod";
 
 import { refusalText } from "@/flux/errors";
@@ -315,7 +316,8 @@ const markRefusedField = <Schema extends z.ZodType<query.Data>>(
   const reason = error.error.message;
   const message = textOf?.(path, reason) ?? refusalText(deep.element(path, -1), reason);
   const refusal = { path, message };
-  setRefusal(form, refusal);
+  // A closed section opens on the error, and only then shows the field to focus.
+  flushSync(() => setRefusal(form, refusal));
   if (form.focus(target, { optional: true, exact: true })) return refusal;
   form.clearStatus(target);
   return null;
@@ -568,7 +570,7 @@ export const createForm = <
     };
     // The Core can take a value that it refused before, such as once a channel exists.
     const dropRefusals = () => {
-      shownRefusals().forEach(({ path }) => form.clearStatus(deep.target(path)));
+      for (const { path } of shownRefusals()) form.clearStatus(deep.target(path));
       refusals.current.clear();
     };
     // The reset values become the baseline, so each pending edit stays touched. A value
@@ -665,7 +667,7 @@ export const createForm = <
       // The form re-pointed at another record while this save ran.
       if (!current()) return saved;
       if (saved) dropRefusals();
-      if (!saved) sent.forEach((path) => unsaved.current.add(path));
+      if (!saved) for (const path of sent) unsaved.current.add(path);
       else if (stored.current === persisted.read) stored.current = persisted.written;
       // A listener reset landed during the save. It can be older than the write, so
       // keep the written values at the paths this save sent.

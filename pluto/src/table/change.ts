@@ -11,8 +11,9 @@ import { table } from "@synnaxlabs/client";
 import type { xy } from "@synnaxlabs/x";
 
 import { Cell } from "@/table/cells";
+import { useSingleDispatch } from "@/table/dispatch";
 import { Merge } from "@/table/merge";
-import { useRead, useSingleDispatch } from "@/table/queries";
+import { useRead } from "@/table/queries";
 import { widen } from "@/table/sizing";
 
 /** The place of a cell, and the words for the content that it loses. */
@@ -68,20 +69,19 @@ const changeActions = (
   cellKeys: string[],
   variant: Cell.Variant,
 ): table.Action[] => {
-  const changed = find(current, cellKeys).filter(
-    ({ config }) => config.variant !== variant,
-  );
-  const { minWidth: width = 0 } = Cell.REGISTRY[variant];
+  const changed = find(current, cellKeys)
+    .filter(({ config }) => config.variant !== variant)
+    .map((cell) => ({ ...cell, config: Cell.changeConfig(cell.config, variant) }));
   const { columns } = current;
   const merges = Merge.mergesOf(current);
   return [
     ...widen(
       columns,
-      changed.map(({ key, x }) => Merge.needOf(merges, columns, key, { x, width })),
+      changed.map(({ key, x, config }) =>
+        Merge.needOf(merges, columns, key, { x, width: Cell.minWidthOf(config) }),
+      ),
     ),
-    ...changed.map(({ key, config }) =>
-      table.setCell({ cell: { key, config: Cell.changeConfig(config, variant) } }),
-    ),
+    ...changed.map(({ key, config }) => table.setCell({ cell: { key, config } })),
   ];
 };
 

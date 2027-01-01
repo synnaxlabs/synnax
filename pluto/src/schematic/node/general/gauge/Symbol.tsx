@@ -22,6 +22,7 @@ import { Gauge } from "@/schematic/node/general/gauge/Primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
 import { Gauge as BaseGauge } from "@/vis/gauge";
+import { Readout } from "@/vis/readout";
 
 const GAUGE_DIMENSIONS: Record<text.Level, dimensions.Dimensions> = {
   h1: dimensions.construct(220),
@@ -53,17 +54,17 @@ export const Symbol = (props: NodeProps<schematic.GaugeNodeConfig>): ReactElemen
       stalenessTimeout,
     },
   } = props;
-  const resolve = Color.useResolve();
+  const [stroke] = Color.useValues([strokeColor]);
   const dims = GAUGE_DIMENSIONS[level] ?? DEFAULT_DIMENSIONS;
   const faded = Lens.useFaded(nodeKey);
   const { stale, received } = BaseGauge.use({
     faded,
     aetherKey: nodeKey,
     box: box.construct(position ?? xy.ZERO, dims),
-    telem: telem.streamChannelValue({ channel, rollingAverage }),
-    color: resolve(strokeColor),
+    telem: telem.streamChannelValue({ channel, rollingAverage, units }),
+    color: stroke,
     level,
-    units,
+    units: Readout.useUnit(channel, units).unit,
     bounds,
     precision,
     notation,
@@ -80,8 +81,8 @@ export const Symbol = (props: NodeProps<schematic.GaugeNodeConfig>): ReactElemen
       {...props}
       grid={{ allowRotate: false }}
       stale={stale ? [channel] : []}
-      missing={received || deleted ? [] : [channel]}
-      deleted={deleted}
+      missing={received ? [] : [channel]}
+      deleted={deleted ? [channel] : []}
       unset={primitive.isZero(channel)}
     >
       <div style={dims} className={CSS.B("symbol-primitive")} />
@@ -94,6 +95,6 @@ export const Preview = ({
   strokeColor,
   ...rest
 }: schematic.GaugeNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
-  return <Gauge {...rest} strokeColor={resolve(strokeColor)} />;
+  const [stroke] = Color.useValues([strokeColor]);
+  return <Gauge {...rest} strokeColor={stroke} />;
 };

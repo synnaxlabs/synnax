@@ -8,7 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { EOF, Unreachable } from "@synnaxlabs/freighter";
-import { DataType, disposable, Series, sleep, TimeSpan } from "@synnaxlabs/x";
+import {
+  DataType,
+  disposable,
+  scheduler,
+  Series,
+  sleep,
+  TimeSpan,
+} from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, type Mock, vi } from "vitest";
 import * as z from "zod";
 
@@ -93,7 +101,7 @@ const createFrameStreamer =
     let i = 0;
     return new MockHardenedStreamer([], async () => {
       if (i >= frames.length) return { done: true, value: undefined };
-      return { done: false, value: frames[i++] };
+      return { done: false, value: mustAt(frames, i++) };
     });
   };
 
@@ -117,7 +125,7 @@ const createCacheArgs = (overrides?: Partial<CacheArgs>): CacheArgs => ({
 
 const createCache = ({ listeners, ...params }: CacheArgs): query.Cache => {
   const cache = new query.Cache(params);
-  listeners.forEach((listener) => cache.listen(listener));
+  for (const listener of listeners) cache.listen(listener);
   return cache;
 };
 
@@ -144,7 +152,7 @@ describe("openStreamer", () => {
     await expect.poll(() => onChange.mock.calls.length).toBeGreaterThan(0);
     await closeStreamer();
     expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onChange.mock.calls[0][0]).toEqual([{ name: "test" }]);
+    expect(mustAt(onChange.mock.calls, 0)[0]).toEqual([{ name: "test" }]);
   });
 
   describe("batched frame delivery", () => {
@@ -152,8 +160,8 @@ describe("openStreamer", () => {
       const applied: string[] = [];
       const first = Promise.withResolvers<void>();
       const onChange = vi.fn(async (changed: Array<{ name: string }>) => {
-        if (changed[0].name === "a") await first.promise;
-        applied.push(changed[0].name);
+        if (mustAt(changed, 0).name === "a") await first.promise;
+        applied.push(mustAt(changed, 0).name);
       });
       const schema = z.object({ name: z.string() });
       const frames = [
@@ -215,7 +223,7 @@ describe("openStreamer", () => {
       await expect.poll(() => onChange.mock.calls.length).toBeGreaterThan(0);
       await closeStreamer();
       expect(onChange).toHaveBeenCalledTimes(1);
-      expect(onChange.mock.calls[0][0]).toEqual([
+      expect(mustAt(onChange.mock.calls, 0)[0]).toEqual([
         { name: "a" },
         { name: "b" },
         { name: "c" },
@@ -249,7 +257,7 @@ describe("openStreamer", () => {
         [{ name: 2 }, expect.any(Error)],
       ]);
       expect(onError).toHaveBeenCalledOnce();
-      const [err] = onError.mock.calls[0];
+      const [err] = mustAt(onError.mock.calls, 0);
       expect(InternalError.matches(err)).toBe(true);
       expect(err.message).toBe("Failed to show a change");
       expect(err.subject).toBe("Documents");
@@ -397,8 +405,53 @@ describe("openStreamer", () => {
         }),
       );
       await expect.poll(() => onChange.mock.calls.length).toBe(2);
-      expect(skims[0].mock.calls[0][0]).toEqual({ key: "k" });
-      expect(skims[1].mock.calls[0][0]).toBe(skims[0].mock.calls[0][0]);
+      expect(mustAt(mustAt(skims, 0).mock.calls, 0)[0]).toEqual({ key: "k" });
+      expect(mustAt(mustAt(skims, 1).mock.calls, 0)[0]).toBe(
+        mustAt(mustAt(skims, 0).mock.calls, 0)[0],
+      );
+      await close();
+    });
+
+    it("gives a large sample to parseSliced, and a small one to the schema", async () => {
+      const onChange = vi.fn();
+      const text = "x".repeat(300 * 1024);
+      const parseSliced = vi.fn(async () => ({ fullName: "sliced" }));
+      const close = await openStreamer(
+        createCacheArgs({
+          openStreamer: createFrameStreamer([
+            new framer.Frame({
+              test: new Series({
+                data: [{ full_name: text }, { full_name: "small" }],
+                dataType: DataType.JSON,
+              }),
+            }),
+          ]),
+          listeners: [
+            {
+              channel: "test",
+              records: "documents",
+              schema: z.object({ fullName: z.string() }),
+              parseSliced,
+              onChange,
+            },
+            {
+              channel: "test",
+              records: "documents",
+              schema: z.object({ fullName: z.string() }),
+              onChange,
+            },
+          ],
+        }),
+      );
+      await expect.poll(() => onChange.mock.calls.length).toBe(2);
+      expect(parseSliced).toHaveBeenCalledExactlyOnceWith(
+        { full_name: text },
+        expect.any(scheduler.Slicer),
+      );
+      expect(onChange.mock.calls).toEqual([
+        [[{ fullName: "sliced" }, { fullName: "small" }]],
+        [[{ fullName: text }, { fullName: "small" }]],
+      ]);
       await close();
     });
 
@@ -434,7 +487,7 @@ describe("openStreamer", () => {
       await expect.poll(() => listener2.mock.calls.length).toBe(2);
       expect(listener1).toHaveBeenCalledTimes(1);
       expect(onError).toHaveBeenCalledOnce();
-      const [err] = onError.mock.calls[0];
+      const [err] = mustAt(onError.mock.calls, 0);
       expect(InternalError.matches(err)).toBe(true);
       expect(err.message).toBe("Failed to show a change");
       expect(err.subject).toBe("Documents");
@@ -477,7 +530,7 @@ describe("openStreamer", () => {
       );
 
       await expect.poll(() => onChange.mock.calls.length).toBe(1);
-      expect(onChange.mock.calls[0][0]).toEqual([{ value: 1 }]);
+      expect(mustAt(onChange.mock.calls, 0)[0]).toEqual([{ value: 1 }]);
       await sleep.sleep(TimeSpan.milliseconds(100));
       await closeStreamer();
     });
@@ -532,8 +585,8 @@ describe("openStreamer", () => {
 
       await expect.poll(() => onChange.mock.calls.length).toBe(3);
       expect(onError.mock.calls.length).toBeGreaterThan(0);
-      expect(onChange.mock.calls[1][0]).toEqual([{ value: 2 }]);
-      expect(onChange.mock.calls[2][0]).toEqual([{ value: 3 }]);
+      expect(mustAt(onChange.mock.calls, 1)[0]).toEqual([{ value: 2 }]);
+      expect(mustAt(onChange.mock.calls, 2)[0]).toEqual([{ value: 3 }]);
       await closeStreamer();
     });
 
@@ -620,8 +673,8 @@ describe("openStreamer", () => {
       await expect.poll(() => listener3.mock.calls.length).toBe(2);
 
       for (const listener of [listener1, listener2, listener3]) {
-        expect(listener.mock.calls[0][0]).toEqual([{ value: 1 }]);
-        expect(listener.mock.calls[1][0]).toEqual([{ value: 2 }]);
+        expect(mustAt(listener.mock.calls, 0)[0]).toEqual([{ value: 1 }]);
+        expect(mustAt(listener.mock.calls, 1)[0]).toEqual([{ value: 2 }]);
       }
 
       await closeStreamer();
@@ -664,10 +717,10 @@ describe("openStreamer", () => {
       // Error handler should have been invoked for each failure
       expect(onError.mock.calls.length).toBeGreaterThanOrEqual(2);
 
-      expect(listener1.mock.calls[0][0]).toEqual([{ value: 1 }]);
-      expect(listener1.mock.calls[1][0]).toEqual([{ value: 2 }]);
-      expect(listener3.mock.calls[0][0]).toEqual([{ value: 1 }]);
-      expect(listener3.mock.calls[1][0]).toEqual([{ value: 2 }]);
+      expect(mustAt(listener1.mock.calls, 0)[0]).toEqual([{ value: 1 }]);
+      expect(mustAt(listener1.mock.calls, 1)[0]).toEqual([{ value: 2 }]);
+      expect(mustAt(listener3.mock.calls, 0)[0]).toEqual([{ value: 1 }]);
+      expect(mustAt(listener3.mock.calls, 1)[0]).toEqual([{ value: 2 }]);
 
       await closeStreamer();
     });
@@ -761,8 +814,8 @@ describe("openStreamer", () => {
       expect(onError.mock.calls.length).toBeGreaterThanOrEqual(2);
 
       for (let i = 0; i < 4; i++) {
-        expect(listener1.mock.calls[i][0]).toEqual([{ value: i + 1 }]);
-        expect(listener3.mock.calls[i][0]).toEqual([{ value: i + 1 }]);
+        expect(mustAt(listener1.mock.calls, i)[0]).toEqual([{ value: i + 1 }]);
+        expect(mustAt(listener3.mock.calls, i)[0]).toEqual([{ value: i + 1 }]);
       }
 
       await closeStreamer();
@@ -795,7 +848,7 @@ describe("openStreamer", () => {
       await expect.poll(() => listener1.mock.calls.length).toBe(1);
 
       // Listener1 should succeed with number schema
-      expect(listener1.mock.calls[0][0]).toEqual([{ value: 123 }]);
+      expect(mustAt(listener1.mock.calls, 0)[0]).toEqual([{ value: 123 }]);
 
       // Listener2 should fail validation (expecting string, got number)
       expect(listener2).not.toHaveBeenCalled();
@@ -881,7 +934,7 @@ describe("openStreamer", () => {
       const schema = z.object({ id: z.number() });
       const channelListeners: query.Listener[] = [];
 
-      channels.forEach((channel) => {
+      for (const channel of channels) {
         const listener = vi.fn().mockImplementation(() => {
           executionOrder.push(channel);
         });
@@ -892,7 +945,7 @@ describe("openStreamer", () => {
           schema,
           onChange: listener,
         });
-      });
+      }
 
       const frames = [
         new framer.Frame(
@@ -968,11 +1021,11 @@ describe("openStreamer", () => {
 
       await expect.poll(() => operations.length).toBe(2);
 
-      expect(operations[0].channel).toBe("sy_range_delete");
-      expect(operations[0].data).toEqual([{ key: "a", name: "original" }]);
+      expect(mustAt(operations, 0).channel).toBe("sy_range_delete");
+      expect(mustAt(operations, 0).data).toEqual([{ key: "a", name: "original" }]);
 
-      expect(operations[1].channel).toBe("sy_range_set");
-      expect(operations[1].data).toEqual([{ key: "a", name: "recreated" }]);
+      expect(mustAt(operations, 1).channel).toBe("sy_range_set");
+      expect(mustAt(operations, 1).data).toEqual([{ key: "a", name: "recreated" }]);
 
       await closeStreamer();
     });
@@ -982,12 +1035,12 @@ describe("openStreamer", () => {
       const schema = z.object({ id: z.number() });
       const listeners: query.Listener[] = [];
 
-      ["user_delete", "role_delete", "permission_delete"].forEach((channel) => {
+      for (const channel of ["user_delete", "role_delete", "permission_delete"]) {
         const listener = vi.fn().mockImplementation(() => {
           executionOrder.push(channel);
         });
         listeners.push({ channel, records: "documents", schema, onChange: listener });
-      });
+      }
 
       const frames = [
         new framer.Frame({
@@ -1019,12 +1072,12 @@ describe("openStreamer", () => {
       const schema = z.object({ id: z.number() });
       const listeners: query.Listener[] = [];
 
-      ["user_create", "role_update", "permission_grant"].forEach((channel) => {
+      for (const channel of ["user_create", "role_update", "permission_grant"]) {
         const listener = vi.fn().mockImplementation(() => {
           executionOrder.push(channel);
         });
         listeners.push({ channel, records: "documents", schema, onChange: listener });
-      });
+      }
 
       const frames = [
         new framer.Frame({
@@ -1064,12 +1117,12 @@ describe("openStreamer", () => {
       ];
 
       const listeners: query.Listener[] = [];
-      channels.forEach((channel) => {
+      for (const channel of channels) {
         const listener = vi.fn().mockImplementation(() => {
           executionOrder.push(channel);
         });
         listeners.push({ channel, records: "documents", schema, onChange: listener });
-      });
+      }
 
       const frames = [
         new framer.Frame(
@@ -1115,7 +1168,7 @@ describe("openStreamer", () => {
         }),
       );
       await expect.poll(() => onChange.mock.calls.length).toBe(1);
-      expect(onChange.mock.calls[0][0]).toEqual(expected);
+      expect(mustAt(onChange.mock.calls, 0)[0]).toEqual(expected);
       await closeStreamer();
     };
 
@@ -1226,8 +1279,8 @@ describe("openStreamer", () => {
       await expect.poll(() => numericListener.mock.calls.length).toBe(1);
       await expect.poll(() => jsonListener.mock.calls.length).toBe(1);
 
-      expect(jsonListener.mock.calls[0][0]).toEqual([{ id: 1, name: "test" }]);
-      expect(numericListener.mock.calls[0][0]).toEqual([42]);
+      expect(mustAt(jsonListener.mock.calls, 0)[0]).toEqual([{ id: 1, name: "test" }]);
+      expect(mustAt(numericListener.mock.calls, 0)[0]).toEqual([42]);
 
       await closeStreamer();
     });
@@ -1409,7 +1462,7 @@ describe("openStreamer", () => {
       );
 
       await expect.poll(() => onChange1.mock.calls.length).toBe(1);
-      expect(onChange1.mock.calls[0][0]).toEqual([{ value: 1 }]);
+      expect(mustAt(onChange1.mock.calls, 0)[0]).toEqual([{ value: 1 }]);
 
       await closeStreamer1();
 
@@ -1422,7 +1475,7 @@ describe("openStreamer", () => {
       );
 
       await expect.poll(() => onChange2.mock.calls.length).toBe(1);
-      expect(onChange2.mock.calls[0][0]).toEqual([{ value: 2 }]);
+      expect(mustAt(onChange2.mock.calls, 0)[0]).toEqual([{ value: 2 }]);
 
       expect(onChange1.mock.calls.length).toBe(1);
 

@@ -74,6 +74,46 @@ export const { use: useKeysByProject } = Flux.createRetrieve<
   equal: array.equal,
 });
 
+export type RetrieveKeysByResourceQuery = RetrieveKeysByProjectQuery & {
+  resource: resource.ID;
+};
+
+const keysHolding = (panels: panel.Panel[], id: resource.ID): panel.Key[] =>
+  panels
+    .filter(({ root }) => panel.findTabByResource(root, id) != null)
+    .map(({ key }) => key);
+
+/**
+ * Answers the panels of {@link useKeysByProject} that hold a tab of the resource, in
+ * the order the Core lists them. The answer changes only when that set changes, so a
+ * rename or a move of another tab does not answer it again.
+ */
+export const { useResult: useResultKeysByResource } = Flux.createRetrieve<
+  RetrieveKeysByResourceQuery,
+  panel.Key[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  retrieve: async ({ client, query: { project, user, resource } }) =>
+    keysHolding(
+      (await client.panels.watch({ where: panel.visibleTo(project, user) }).retrieve())
+        .records,
+      resource,
+    ),
+  onChange: ({ client, query: { project, user, resource } }, handler) =>
+    client.panels
+      .watch({ where: panel.visibleTo(project, user) })
+      .onChange((w) =>
+        handler(w == null ? undefined : keysHolding(w.records, resource)),
+      ),
+  getCached: ({ client, query: { project, user, resource } }) => {
+    const window = client.panels
+      .watch({ where: panel.visibleTo(project, user) })
+      .getCached();
+    return window == null ? undefined : keysHolding(window.records, resource);
+  },
+  equal: array.equal,
+});
+
 export interface KeyParams {
   key: panel.Key;
 }
@@ -202,6 +242,8 @@ export const useTabKeys = Scope.bindHook(
 export const useRoot = Scope.bindHook(createSelector(({ root }) => root));
 
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
+
+export const useProject = Scope.bindHook(createSelector(({ project }) => project));
 
 export const useIcon = Scope.bindHook(createSelector(({ icon }) => icon));
 

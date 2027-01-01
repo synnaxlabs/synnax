@@ -12,6 +12,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Video } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/feature/video/ContextMenu";
+import { Fields } from "@/feature/video/search";
 import { Group } from "@/platform/group";
 import type { Tree } from "@/platform/tree";
 
@@ -24,6 +25,7 @@ const tree = Group.createPanelTree({
   ContextMenu,
   retriever: (client) => client.videos,
   delete: async ({ client, keys }) => await client.videos.delete(keys),
+  Fields,
 });
 
 export const GROUP_MEMBER = tree.GROUP_MEMBER;

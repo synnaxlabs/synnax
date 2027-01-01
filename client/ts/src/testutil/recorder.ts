@@ -89,7 +89,7 @@ export const recordStream = async (
     })();
   }
   onTestFinished(async () => {
-    stops.forEach((stop) => stop());
+    for (const stop of stops) stop();
     side?.close();
     await reading;
   });

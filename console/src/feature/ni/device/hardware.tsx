@@ -47,7 +47,7 @@ const useFound = (): Device.Found[] | undefined =>
     location: d.alias,
     configured: d.identifier != null,
     connected: d.status?.details.connected === true,
-    fit: `${d.rack}/${d.model}`,
+    fit: d.rack.toString(),
     status: d.status,
   }));
 

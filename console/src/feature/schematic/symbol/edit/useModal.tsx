@@ -19,7 +19,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Diagram, Schematic } from "@synnaxlabs/pluto";
+import { Diagram, Project, Schematic } from "@synnaxlabs/pluto";
 import { id, type xy } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { type ReactElement, useState } from "react";
@@ -67,6 +67,7 @@ const Editor = ({
 }: Modals.ContentProps<ModalParams, void>): ReactElement => {
   const isCreate = symbolKey == null;
   const initialValues: z.infer<typeof Schematic.Symbol.formSchema> = {
+    handle: "",
     name: "",
     group,
     data: {
@@ -251,7 +252,7 @@ const Editor = ({
     const spec = form.get(path.data).value;
     // A fill motion that cannot draw stops the save and selects its part, whose
     // inspector shows why.
-    const [part] = Spec.levelIssues(spec).keys();
+    const [part] = Schematic.Node.Custom.levelIssues(spec).keys();
     if (part != null) return selectPart(part);
     const uses = stored.data?.uses ?? [];
     if (
@@ -268,6 +269,8 @@ const Editor = ({
     if (await dismiss()) importSymbols(into);
   };
   const useCount = stored.data?.uses?.length;
+  // The group of a new symbol gives it its project, which only the Core reads.
+  const project = isCreate ? null : loaded.data?.project;
 
   return (
     <Form.Form<typeof Schematic.Symbol.formSchema> {...form}>
@@ -335,24 +338,26 @@ const Editor = ({
           </Flex.Box>
           {hasSVG && (
             <Flex.Box y empty className={CSS.BE("symbol-editor", "inspector")}>
-              {shown.type === "state" ? (
-                <StateInspector key={shown.key} state={shown.key} />
-              ) : shown.type === "command" ? (
-                <CommandInspector key={shown.key} command={shown.key} />
-              ) : shown.type === "handle" ? (
-                <HandleInspector key={shown.key} handle={shown.key} />
-              ) : members != null && mixed ? (
-                <SelectionInspector members={members} actions={actions} />
-              ) : (
-                <Inspector
-                  key={owner ?? ""}
-                  part={owner}
-                  scope={scope}
-                  onScopeChange={setScope}
-                  actions={actions}
-                  onAddCommand={addCommand}
-                />
-              )}
+              <Project.DocumentProvider value={project}>
+                {shown.type === "state" ? (
+                  <StateInspector key={shown.key} state={shown.key} />
+                ) : shown.type === "command" ? (
+                  <CommandInspector key={shown.key} command={shown.key} />
+                ) : shown.type === "handle" ? (
+                  <HandleInspector key={shown.key} handle={shown.key} />
+                ) : members != null && mixed ? (
+                  <SelectionInspector members={members} actions={actions} />
+                ) : (
+                  <Inspector
+                    key={owner ?? ""}
+                    part={owner}
+                    scope={scope}
+                    onScopeChange={setScope}
+                    actions={actions}
+                    onAddCommand={addCommand}
+                  />
+                )}
+              </Project.DocumentProvider>
             </Flex.Box>
           )}
         </Flex.Box>

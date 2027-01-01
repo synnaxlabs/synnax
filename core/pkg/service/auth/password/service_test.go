@@ -25,6 +25,10 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gleak"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
@@ -35,6 +39,8 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -962,15 +968,14 @@ var _ = Describe("Default hash slots", func() {
 	})
 })
 
-// waitingContext reports to waits each time a call starts to wait on it.
-type waitingContext struct {
-	context.Context
-	waits chan struct{}
-}
-
-func (c waitingContext) Done() <-chan struct{} {
-	c.waits <- struct{}{}
-	return c.Context.Done()
+// waitingIn returns the goroutines that wait in a select of fn, a function of the
+// password package. A goroutine is in the line of each channel of a select before its
+// state says that it waits.
+func waitingIn(fn string) []gleak.Goroutine {
+	const pkg = "github.com/synnaxlabs/synnax/pkg/service/auth/password."
+	return lo.Filter(gleak.Goroutines(), func(g gleak.Goroutine, _ int) bool {
+		return g.TopFunction == pkg+fn && strings.HasPrefix(g.State, "select")
+	})
 }
 
 var _ = Describe("Queued hashes", func() {
@@ -1037,14 +1042,11 @@ var _ = Describe("Queued hashes", func() {
 		open(ctx, time.Hour)
 		login(ctx)
 		Eventually(blocking.entered).Should(Receive())
-		waiting := waitingContext{Context: ctx, waits: make(chan struct{}, 100)}
-		hashAll(waiting)
-		// The first hash waits for its turn and then for the slot.
-		for range cap(hashes) + 1 {
-			Eventually(waiting.waits).Should(Receive())
-		}
-		login(waiting)
-		Eventually(waiting.waits).Should(Receive())
+		hashAll(ctx)
+		// One hash waits for the slot, and the others wait for their turn.
+		Eventually(waitingIn).WithArguments("enter").Should(HaveLen(cap(hashes)))
+		login(ctx)
+		Eventually(waitingIn).WithArguments("(*Service).acquire").Should(HaveLen(1))
 		blocking.release <- struct{}{}
 		Eventually(logins).Should(Receive(BeNil()))
 		Eventually(blocking.entered).Should(Receive())
@@ -1232,13 +1234,19 @@ var _ = Describe("Hash upgrade", func() {
 })
 
 var _ = Describe("Service with FIPS", func() {
-	var svc *password.Service
+	var (
+		svc  *password.Service
+		logs *observer.ObservedLogs
+	)
 	BeforeEach(func(ctx SpecContext) {
+		var ins alamos.Instrumentation
+		ins, logs = ObservedInstrumentation(zapcore.WarnLevel)
 		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
-			Cipher:     aead,
-			DB:         db,
-			FIPS:       new(true),
-			WeakHashes: new(true),
+			Instrumentation: ins,
+			Cipher:          aead,
+			DB:              db,
+			FIPS:            new(true),
+			WeakHashes:      new(true),
 		}))
 	})
 	It("Should hash new passwords with PBKDF2 and HMAC-SHA-512", func(ctx SpecContext) {
@@ -1286,23 +1294,33 @@ var _ = Describe("Service with FIPS", func() {
 			Expect(storedHash(ctx, svc, alice)).To(Equal(old))
 		})
 	})
-	It("Should refuse a bcrypt hash", func(ctx SpecContext) {
-		name := uuid.New().String()
-		hash := MustSucceed(bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost))
-		createHash(ctx, db, subject(), name, hash)
-		Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().To(SatisfyAll(
-			MatchError(auth.ErrInvalidCredentials),
-			MatchError(ContainSubstring("does not accept")),
-		))
-	})
-	It("Should refuse an Argon2id hash", func(ctx SpecContext) {
-		name := uuid.New().String()
-		createHash(ctx, db, subject(), name, argon2idHash(8, 1))
-		Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().To(SatisfyAll(
-			MatchError(auth.ErrInvalidCredentials),
-			MatchError(ContainSubstring("does not accept")),
-		))
-	})
+	DescribeTable("Should refuse an old hash as it refuses an unknown username",
+		func(ctx SpecContext, stored func() []byte) {
+			name := uuid.New().String()
+			createHash(ctx, db, subject(), name, stored())
+			// The text and not only the kind of the error must be the same.
+			same := SatisfyAll(
+				MatchError(auth.ErrInvalidCredentials),
+				MatchError(auth.ErrInvalidCredentials.Error()),
+			)
+			Expect(svc.Authenticate(ctx, proof("nobody", "p"))).Error().To(same)
+			Expect(logs.Len()).To(BeZero())
+			Expect(svc.Authenticate(ctx, proof(name, "p"))).Error().To(same)
+			Expect(logs.All()).To(ConsistOf(SatisfyAll(
+				HaveField("Message", ContainSubstring("FIPS mode does not accept")),
+				WithTransform(
+					observer.LoggedEntry.ContextMap,
+					HaveKeyWithValue("username", name),
+				),
+			)))
+		},
+		Entry("bcrypt", func() []byte {
+			return MustSucceed(
+				bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost),
+			)
+		}),
+		Entry("Argon2id", func() []byte { return argon2idHash(8, 1) }),
+	)
 })
 
 var _ = Describe("Hash encryption", func() {

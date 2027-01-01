@@ -74,11 +74,10 @@ struct BaseReadTaskConfig : ::synnax::task::ReadConfig {
             return;
         if (this->stream_rate <= x::telem::Rate(0))
             cfg.field_err("stream_rate", "must be greater than 0");
-        else if (this->sample_rate < this->stream_rate)
-            cfg.field_err(
-                "sample_rate",
-                "must be greater than or equal to stream rate"
-            );
+        else if (this->stream_rate > this->sample_rate)
+            // The Core refuses such a pair on a save, but a task that an older Core
+            // stored can still hold one.
+            this->validate_save(cfg);
         else if (
             this->sample_rate.hz() / this->stream_rate.hz() >
             static_cast<double>(MAX_SAMPLES_PER_READ)
@@ -127,6 +126,9 @@ const Warning SKEW_WARNING{
 struct ReadResult {
     x::errors::Error error;
     Warning warning;
+    /// @brief a fact that needs no action, which shows in the status of a task with no
+    /// warning. Empty when there is none.
+    std::string note;
 };
 
 /// @brief a source that can be used to read data from a hardware device.
@@ -270,7 +272,7 @@ class ReadTask final : public driver::task::Task {
                 this->waiting_warned = false;
                 this->p.state.set_background_warning(common::Background::CoreWait, {});
             }
-            auto [err, warning] = this->internal->read(breaker, fr);
+            auto [err, warning, note] = this->internal->read(breaker, fr);
             // Three cases.
             // 1. We have an error, but it's temporary, so we trigger the breaker
             // by returning the error and  send a warning to start retrying at
@@ -299,8 +301,11 @@ class ReadTask final : public driver::task::Task {
                                  << warning.description;
                 this->logged_warning = warning;
                 this->p.state.send_warning(warning.message, warning.description);
+                this->p.state.set_note(note);
             } else {
                 this->forget_warning();
+                // The status without the warning shows the note.
+                this->p.state.set_note(note);
                 this->p.state.clear_warning();
             }
             this->process(fr);
@@ -342,17 +347,19 @@ class ReadTask final : public driver::task::Task {
 
 public:
     /// @brief base constructor that takes in a pipeline writer factory to allow the
-    /// caller to stub cluster communication during tests.
+    /// caller to stub cluster communication during tests. status_window is the shortest
+    /// time between two statuses that answer no command.
     explicit ReadTask(
         const synnax::task::Task &task,
         const std::shared_ptr<task::Context> &ctx,
         const x::breaker::Config &breaker_cfg,
         std::unique_ptr<Source> source,
-        const std::shared_ptr<driver::pipeline::WriterFactory> &factory
+        const std::shared_ptr<driver::pipeline::WriterFactory> &factory,
+        const x::telem::TimeSpan status_window = x::telem::SECOND
     ):
         raw(source->inputs()),
         scaler(source->inputs()),
-        state(ctx, task),
+        state(ctx, task, status_window),
         tare(ctx, source->inputs(), state),
         core_warning_delay(ctx->core_warning_delay()),
         source(std::make_shared<InternalSource>(*this, std::move(source))),

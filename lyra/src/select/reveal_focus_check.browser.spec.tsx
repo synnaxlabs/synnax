@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { type ReactElement, useState } from "react";
 import { describe, expect, it } from "vitest";
 import { server, userEvent } from "vitest/browser";
@@ -69,7 +70,9 @@ const renderLines = async (
   await renderThemed(<Lines initial={initial} disabled={disabled} />);
   return (key) => {
     const item = document.getElementById(key)!;
-    const [box, star] = item.querySelectorAll(".lyra-input__checkbox");
+    const checkboxes = item.querySelectorAll(".lyra-input__checkbox");
+    const box = mustAt(checkboxes, 0);
+    const star = mustAt(checkboxes, 1);
     return {
       item,
       box,

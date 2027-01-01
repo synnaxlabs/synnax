@@ -24,39 +24,45 @@ import { ConnectFrame } from "@/platform/device/ConnectFrame";
 
 export interface ConnectFormProps<Schema extends z.ZodType<query.Data>>
   extends
-    Pick<Flux.UseFormReturn<Schema>, "form" | "save" | "status" | "variant">,
-    Pick<ConnectFooterProps, "reason" | "onCancel" | "onBack">,
+    Pick<Flux.UseFormReturn<Schema>, "form">,
+    ConnectFooterProps,
+    Pick<Modal.FrameProps, "fullHeight">,
     PropsWithChildren {
   icon: Icon.ReactElement;
-  header: string[];
+  /** The kind of device, such as "MQTT broker". It ends the header of the modal. */
+  title: string;
   namePlaceholder: string;
 }
 
 /**
  * The connect step of a device whose form has a `name` field. It renders the name
- * field above the sections in its children, and a footer that saves the form. Spread
- * the return value of the device's Flux form hook onto it.
+ * field above the sections in its children, and a footer that connects. Spread the
+ * return value of the hook from `createUseConnectForm` onto it.
  */
 export const ConnectForm = <Schema extends z.ZodType<query.Data>>({
   form,
-  save,
-  status,
   variant,
+  message,
+  testing,
   icon,
-  header,
+  title,
   namePlaceholder,
   reason,
+  onConnect,
+  onSaveAnyway,
   onCancel,
   onBack,
+  fullHeight,
   children,
 }: ConnectFormProps<Schema>): ReactElement => (
-  <ConnectFrame>
-    <Modal.Header icon={icon}>{header}</Modal.Header>
+  <ConnectFrame fullHeight={fullHeight}>
+    <Modal.Header icon={icon}>{["Device", "Connect", title]}</Modal.Header>
     <Modal.Body gap="large" justify="start">
       <Form.Form<Schema> {...form}>
         <Form.TextField
           path={NAME_PATH}
           showLabel={false}
+          padHelpText={false}
           inputProps={{ ...NAME_INPUT_PROPS, placeholder: namePlaceholder }}
         />
         <Form.Sections>{children}</Form.Sections>
@@ -65,8 +71,10 @@ export const ConnectForm = <Schema extends z.ZodType<query.Data>>({
     <ConnectFooter
       reason={reason}
       variant={variant}
-      message={status.description}
-      onConnect={() => save()}
+      message={message}
+      testing={testing}
+      onConnect={onConnect}
+      onSaveAnyway={onSaveAnyway}
       onCancel={onCancel}
       onBack={onBack}
     />

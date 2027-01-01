@@ -225,6 +225,16 @@ func (r *Resolver) EmitSeriesReverseArithmetic(
 	return nil
 }
 
+// EmitSeriesScale emits a call to series.scale, which multiplies each element of an
+// integer series by an f64 factor that is not whole and truncates it toward zero.
+func (r *Resolver) EmitSeriesScale(w *wasm.Writer, wID int, elemType types.Type) {
+	ct := types.Function(types.FunctionProperties{
+		Inputs:  types.Params{{Type: types.I32()}, {Type: types.F64()}},
+		Outputs: types.Params{{Type: types.I32()}},
+	})
+	r.emitImportCallWithSuffix(w, wID, "series", "scale", ct, suffixForType(elemType))
+}
+
 var opToCompareName = map[string]string{
 	">":  "gt",
 	"<":  "lt",

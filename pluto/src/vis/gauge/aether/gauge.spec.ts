@@ -100,6 +100,42 @@ describe("gauge/aether/Gauge", () => {
     });
   });
 
+  describe("units", () => {
+    const textsOf = (recorder: canvasTest.Recorder) =>
+      recorder.upper2d.calls
+        .filter(({ op }) => op === "fillText")
+        .map(({ args }) => args[0]);
+
+    it("should draw the unit of its source over its own", () => {
+      const { recorder, source, draw } = setup({ state: { units: "bar" } });
+      expect(textsOf(recorder)).toContain("bar");
+      recorder.clear();
+      source.setShown({ unit: "psi", mismatched: true });
+      draw();
+      expect(textsOf(recorder)).toContain("psi");
+      expect(textsOf(recorder)).not.toContain("bar");
+    });
+
+    it("should draw the number, and no level, when its unit does not convert", () => {
+      const empty = setup({ value: NaN });
+      const { recorder, source, draw } = setup({ value: 50 });
+      expect(valueEnd(recorder)).not.toBe(valueEnd(empty.recorder));
+      recorder.clear();
+      source.setShown({ unit: "°C", mismatched: true });
+      draw();
+      expect(valueEnd(recorder)).toBe(valueEnd(empty.recorder));
+      expect(textsOf(recorder)).toContain("50.00");
+    });
+
+    it("should round the bounds that a unit converted", () => {
+      const { recorder } = setup({
+        state: { bounds: { lower: 0, upper: 68.94757293168361 }, units: "bar" },
+      });
+      expect(textsOf(recorder)).toContain("0");
+      expect(textsOf(recorder)).toContain("68.948");
+    });
+  });
+
   describe("value arc", () => {
     it("should measure the arc from a stored lower above the upper", () => {
       const reversed = setup({
@@ -136,7 +172,7 @@ describe("gauge/aether/Gauge", () => {
       const { draws, depth } = canvasTest.replayTransforms(recorder.upper2d.calls);
       expect(draws.filter(({ op }) => op === "fillText")).toHaveLength(4);
       expect(draws.filter(({ op }) => op === "arc")).toHaveLength(2);
-      draws.forEach(({ op, transform }) => expect(transform, op).toEqual(ZOOMED));
+      for (const { op, transform } of draws) expect(transform, op).toEqual(ZOOMED);
       expect(depth).toEqual(0);
     });
 

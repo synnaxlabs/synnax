@@ -1,6 +1,7 @@
 absl
 acdt
 acontext
+acreateserial
 acst
 actiongraph
 actool
@@ -48,6 +49,7 @@ aveva
 awst
 azerty
 backplane
+backslashreplace
 backticked
 badc
 basex
@@ -205,6 +207,7 @@ ethcat
 ethercat
 etimes
 excit
+extfile
 failf
 fanout
 fasthttp
@@ -231,6 +234,7 @@ frametimes
 freighterctx
 freighterctxkeep
 freightfluence
+freqs
 fromdate
 fset
 fspath
@@ -292,10 +296,13 @@ handlepos
 hascomponent
 hasdc
 hashers
+hcertchainengine
+hcertstore
 headerless
 historizing
 historyless
 hitl
+hkcu
 hklm
 hookkv
 hostedtoolcache
@@ -306,11 +313,14 @@ hotspots
 hotwire
 hresult
 hstring
+hsts
 htmls
 httpapi
 httprequest
 icds
 icdv
+iconset
+iconutil
 idents
 iepe
 imagebuilder
@@ -324,6 +334,7 @@ infof
 ingesters
 ingestionconfigsv
 ingestv
+insertmacro
 interleavings
 interner
 ioav
@@ -365,6 +376,7 @@ libmodbus
 libopenblas
 libplctag
 librsvg
+libtoolize
 libwebkit
 lifecycles
 lineplot
@@ -374,6 +386,7 @@ linkobj
 linkopt
 linkopts
 linspace
+linuxmint
 ljme
 llms
 llvmpipe
@@ -383,8 +396,10 @@ localsubnet
 logix
 logtext
 lookback
+lproj
 lreal
 lsan
+lsappinfo
 luks
 lumpur
 lvclass
@@ -402,6 +417,7 @@ mbar
 Mbed
 mbedtls
 mbxprot
+mebibyte
 megasecond
 memkv
 memprofilerate
@@ -455,6 +471,7 @@ nisyscfgcdecl
 nisyscfgcfunc
 nlohmann
 nmake
+nmcli
 nmea
 noautostart
 nobrowse
@@ -467,7 +484,9 @@ nohup
 nolint
 nolintnextline
 nologo
+nonoptional
 nonroot
+noownercopy
 norecursedirs
 norestart
 noservice
@@ -482,6 +501,7 @@ nrconf
 nrse
 nsis
 ntdll
+nvme
 nzdt
 nzst
 objcopy
@@ -503,6 +523,7 @@ opfs
 opkg
 oracleparser
 orientable
+osascript
 ossl
 overlayable
 overrange
@@ -607,6 +628,7 @@ rockwellautomation
 rockyou
 rodata
 rotameter
+rposition
 rsaoaep
 rsapss
 rsasha
@@ -633,6 +655,7 @@ sddl
 sdset
 sdshow
 seccomp
+secp
 secrettestutil
 SECUREBITS
 sedosaur
@@ -648,6 +671,7 @@ shapekind
 shiki
 shownormal
 siftstack
+signkey
 siifind
 siigetbyte
 siistring
@@ -675,6 +699,7 @@ statusv
 steinhart
 stljoin
 stlop
+stlseries
 stlstrings
 storer
 straightenable
@@ -845,6 +870,7 @@ webglcontextlost
 webglcontextrestored
 wght
 windir
+winres
 wita
 withcount
 withresolvers
@@ -872,3 +898,4 @@ yakt
 zeroable
 zidx
 zitadel
+zram

@@ -45,6 +45,7 @@ import { findButton } from "@/platform/modals/testutil";
 import { createPlannedTestRange, createTestRange } from "@/platform/range/testutil";
 import {
   createTabWrapper,
+  createTestView,
   expectNarrowToolbar,
   openFilterProperty,
   openSortMenu,
@@ -54,9 +55,13 @@ import { createCore, createCoreState } from "@/session/core/testutil";
 import {
   awaitTextEditing,
   awaitTextEditingElement,
+  centerOf,
   commitTextEdit,
   createTestClientWithGrants,
   createTestStore,
+  getCaret,
+  guideLineOf,
+  guideLinesShown,
   isPlutoDisabled,
   openContextMenu,
   openSubmenu,
@@ -467,7 +472,7 @@ describe("range/explorer/Explorer", () => {
     it("should show the chip of a stored view that filters by one label", async () => {
       const { label, labeled, other } = await createLabeled(uniqueToken());
       // A 0.61 view stores a sole labels filter outside an and.
-      const stored = await client.views.create({
+      const stored = await createTestView(client, {
         name: uniqueName("view"),
         type: "range",
         where: { labels: [label.key] },
@@ -1197,6 +1202,25 @@ describe("range/explorer/Explorer", () => {
       fireEvent.click(screen.getByRole("button", { name: /List/ }));
       await waitFor(() => expect(listed()).toEqual(names));
     });
+
+    it.each(["Tree", "Timeline"])(
+      "should draw a guide line under the caret of an open range on hover in a %s",
+      async (layout) => {
+        const token = uniqueToken();
+        const parent = await createRange(`${token} parent`);
+        const child = await createRange(`${token} child`, { parent: parent.key });
+        await renderExplorer();
+        fireEvent.click(await screen.findByRole("button", { name: layout }));
+        // A search opens the ranges above its matches.
+        await search(token);
+        const childItem = await findSearchedItem(child.name, token);
+        const caret = centerOf(getCaret(itemOf(parent.name)));
+        expect(Math.abs(guideLineOf(childItem) - caret)).toBeLessThan(1);
+        expect(guideLinesShown(childItem)).toBe(false);
+        await userEvent.hover(childItem);
+        expect(guideLinesShown(childItem)).toBe(true);
+      },
+    );
   });
 
   describe("sort", () => {
@@ -1217,7 +1241,7 @@ describe("range/explorer/Explorer", () => {
 
   describe("stored view", () => {
     it("should save the sort and the layout to the view", async () => {
-      const stored = await client.views.create({
+      const stored = await createTestView(client, {
         name: uniqueName("view"),
         type: "range",
       });
@@ -1319,7 +1343,7 @@ describe("range/explorer/Explorer", () => {
 
     it("should show a stored view read-only to a subject who cannot update views", async () => {
       const { label: lbl, labeled } = await createLabeled(uniqueToken());
-      const stored = await client.views.create({
+      const stored = await createTestView(client, {
         name: uniqueName("view"),
         type: "range",
         where: { labels: [lbl.key] },

@@ -54,7 +54,7 @@ describe("Hold against a Core, at the start of the window", () => {
     const stops = sources.map((s) => s.onChange(check));
     check();
     await promise;
-    stops.forEach((stop) => stop());
+    for (const stop of stops) stop();
   };
 
   it("should hold the last sample of a data x before the window", async () => {

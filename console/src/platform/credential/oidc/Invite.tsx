@@ -36,6 +36,7 @@ interface LiveProps {
   createStatus: status.Variant;
   changing: boolean;
   onCreate: () => void;
+  onReplace: () => void;
   onRevoke: (key: string) => void;
 }
 
@@ -45,6 +46,7 @@ const Live = ({
   createStatus,
   changing,
   onCreate,
+  onReplace,
   onRevoke,
 }: LiveProps): ReactElement => {
   const invites = Credential.OIDC.Invite.useResult({ subject });
@@ -80,7 +82,7 @@ const Live = ({
           justify="center"
           status={status.keepVariants(createStatus, "loading")}
           disabled={changing}
-          onClick={onCreate}
+          onClick={live == null ? onCreate : onReplace}
         >
           {live == null ? "Create invite" : "Replace invite"}
         </Button.Button>
@@ -94,8 +96,8 @@ const noLinkReason = (
   core: Session.Core.Core,
   passwordAccepted: boolean,
 ): string | null => {
-  if (Address.isLoopback(core.host))
-    return "This Core's address works only on this computer, so share the code.";
+  const localOnly = Address.localOnlyReason(core.host);
+  if (localOnly != null) return `${localOnly}, so share the code.`;
   // A browser logs in through a provider only over HTTPS.
   if (core.insecure && !passwordAccepted)
     return "A link needs a Core with TLS or password login, so share the code.";
@@ -164,6 +166,8 @@ export interface InviteProps {
   subject: resource.ID;
   /** Receives the result of a change, or null when a new one starts. */
   onMessage: (message: string | null) => void;
+  /** Receives whether a new code shows. The modal stays open while one does. */
+  onIssuedChange: (issued: boolean) => void;
 }
 
 interface CodesProps extends InviteProps {
@@ -175,7 +179,7 @@ interface CodesProps extends InviteProps {
  * as the user, through a provider or a new password. The Core replaces a user's live
  * invite with each new one. Renders nothing for a caller who may not change invites.
  */
-export const Invite = ({ subject, onMessage }: InviteProps): ReactElement | null => {
+export const Invite = ({ subject, ...rest }: InviteProps): ReactElement | null => {
   const grants: Grants = {
     create: Access.useCreateGranted(subject),
     replace: Access.useUpdateGranted(subject),
@@ -185,12 +189,17 @@ export const Invite = ({ subject, onMessage }: InviteProps): ReactElement | null
   return (
     <Flex.Box y>
       <Text.Text level="h5">Invite</Text.Text>
-      <Codes subject={subject} grants={grants} onMessage={onMessage} />
+      <Codes subject={subject} grants={grants} {...rest} />
     </Flex.Box>
   );
 };
 
-const Codes = ({ subject, grants, onMessage }: CodesProps): ReactElement => {
+const Codes = ({
+  subject,
+  grants,
+  onMessage,
+  onIssuedChange,
+}: CodesProps): ReactElement => {
   const query = { subject };
   const invalidate = Credential.OIDC.Invite.useInvalidate();
   const refresh = Credential.OIDC.Invite.useRefresh();
@@ -214,13 +223,38 @@ const Codes = ({ subject, grants, onMessage }: CodesProps): ReactElement => {
       handleChange("Successfully revoked invite");
     },
   });
-  // Closing during a create would lose the only copy of the code.
-  Modals.useBusy(create.variant === "loading");
+  // Closing by accident would lose the only copy of the code.
+  const issued = token != null;
+  Modals.useBusy(create.variant === "loading" || issued);
+  useEffect(() => {
+    if (!issued) return;
+    onIssuedChange(true);
+    return () => onIssuedChange(false);
+  }, [issued]);
   const handleCreate = () => {
     onMessage(null);
     create.update(subject.key);
   };
-  const handleRevoke = (key: string) => {
+  const confirm = Modals.useConfirm();
+  const handleReplace = async (): Promise<void> => {
+    const confirmed = await confirm({
+      message: "Are you sure you want to replace this invite?",
+      description:
+        "The link and the code of the current invite stop working. Send the person the new one.",
+      confirm: { variant: "error", label: "Replace" },
+      title: "Invite.Replace",
+    });
+    if (confirmed === true) handleCreate();
+  };
+  const handleRevoke = async (key: string): Promise<void> => {
+    const confirmed = await confirm({
+      message: "Are you sure you want to revoke this invite?",
+      description:
+        "Its link and its code stop working, so the person cannot log in with them.",
+      confirm: { variant: "error", label: "Revoke" },
+      title: "Invite.Revoke",
+    });
+    if (confirmed !== true) return;
     onMessage(null);
     revoke.update(key);
   };
@@ -234,7 +268,8 @@ const Codes = ({ subject, grants, onMessage }: CodesProps): ReactElement => {
         createStatus={create.variant}
         changing={create.variant === "loading" || revoke.variant === "loading"}
         onCreate={handleCreate}
-        onRevoke={handleRevoke}
+        onReplace={() => void handleReplace()}
+        onRevoke={(key) => void handleRevoke(key)}
       />
       {token != null && (
         <Issued core={core} token={token} passwordAccepted={passwordAccepted} />

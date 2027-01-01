@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { query } from "@synnaxlabs/client";
-import { Synnax, Table, Text } from "@synnaxlabs/pluto";
+import { Status } from "@synnaxlabs/lyra/status";
+import { Channel, Synnax, Table } from "@synnaxlabs/pluto";
 
 import { Category } from "@/feature/table/category";
 import { Session } from "@/session";
@@ -89,6 +89,46 @@ export const useClipboard = (): Clipboard => {
   const setChanged = Table.useSetChanged();
   const sessionDispatch = Session.useDispatch();
   const getCopied = Session.Table.useGetCopied();
+  const handleError = Status.useErrorHandler();
+  const pasteBlock = (
+    block: Block,
+    cellKeys: string[],
+    categories: Category.Key[],
+  ): void => {
+    const current = getCurrent();
+    if (client == null || current == null) return;
+    const { rows } = current;
+    const sources = assign(block, Table.layoutOf(current), cellKeys);
+    const shown = new Map(sources);
+    const merges = Table.Merge.mergesOf(current);
+    for (const key of sources.keys())
+      if (Table.Merge.isCovered(merges, key)) shown.delete(key);
+    const actions = setChanged(
+      rows.flatMap(({ cells }) =>
+        cells.flatMap(({ key, config: base }) => {
+          const source = shown.get(key);
+          if (source == null) return [];
+          const next = Category.paste(source.config, base, categories, (key) =>
+            Channel.cachedUnit(client, key),
+          );
+          return [{ key, base, next }];
+        }),
+      ),
+    );
+    if (categories.includes("style")) {
+      for (const row of rows)
+        for (const cell of row.cells) {
+          const source = shown.get(cell.key);
+          if (source == null) continue;
+          const aligns = isAlignable(source.config) && isAlignable(cell.config);
+          const look = aligns ? source : { ...source, align: cell.align };
+          actions.push(...Table.setCellLook(row.key, cell, look));
+        }
+      const borders = new Map([...sources].map(([k, c]) => [k, c.borders]));
+      actions.push(...Table.Borders.replace(rows, merges, borders));
+    }
+    if (actions.length > 0) dispatch(actions);
+  };
   return {
     copy: (cellKeys) => {
       const current = getCurrent();
@@ -101,63 +141,27 @@ export const useClipboard = (): Clipboard => {
       if (block == null) return;
       const { start, end } = block;
       const borders = Table.Borders.shown(current.rows);
-      if (shown.length === 1) {
-        // The lines at the end of a merged cell are on its last cell.
-        const last = merges.get(shown[0])?.cells.at(-1) ?? shown[0];
-        const { right, bottom } = borders.get(last) ?? {};
-        borders.set(shown[0], { ...borders.get(shown[0]), right, bottom });
-      }
+      if (shown.length === 1)
+        borders.set(shown[0], Table.Borders.around(current.rows, merges, shown[0]));
       const cells = current.rows.slice(start.y, end.y + 1).map((row) =>
-        row.cells
-          .slice(start.x, end.x + 1)
-          .map(({ key, config, fillColor, align }) => ({
-            config,
-            fillColor,
-            align,
-            borders: borders.get(key) ?? {},
-          })),
+        row.cells.slice(start.x, end.x + 1).map((cell) => ({
+          config: cell.config,
+          ...Table.lookOf(cell),
+          borders: borders.get(cell.key) ?? {},
+        })),
       );
-      const looks = Text.looksIn(client, cells);
-      sessionDispatch(Session.Table.copyProperties({ cells, looks }));
+      const inlines = client.references.inlinesIn(cells);
+      sessionDispatch(Session.Table.copyProperties({ cells, inlines }));
     },
     paste: (cellKeys, categories) => {
       const copied = getCopied();
-      const current = getCurrent();
-      if (client == null || copied == null || current == null) return;
-      const { rows, project } = current;
-      const block = query.mapNamed(
-        copied.cells,
-        (ref) => Text.pasteRef(client, ref, project, copied.looks) ?? ref,
-      );
-      const sources = assign(block, Table.layoutOf(current), cellKeys);
-      const shown = new Map(sources);
-      const merges = Table.Merge.mergesOf(current);
-      for (const key of sources.keys())
-        if (Table.Merge.isCovered(merges, key)) shown.delete(key);
-      const actions = setChanged(
-        rows.flatMap(({ cells }) =>
-          cells.flatMap(({ key, config: base }) => {
-            const source = shown.get(key);
-            if (source == null) return [];
-            const next = Category.paste(source.config, base, categories);
-            return [{ key, base, next }];
-          }),
-        ),
-      );
-      if (categories.includes("style")) {
-        rows.forEach((row) =>
-          row.cells.forEach((cell) => {
-            const source = shown.get(cell.key);
-            if (source == null) return;
-            actions.push(...Table.setCellFillColor(row.key, cell, source.fillColor));
-            if (isAlignable(source.config) && isAlignable(cell.config))
-              actions.push(...Table.setCellAlign(row.key, cell, source.align));
-          }),
-        );
-        const borders = new Map([...sources].map(([k, c]) => [k, c.borders]));
-        actions.push(...Table.Borders.replace(rows, merges, borders));
-      }
-      if (actions.length > 0) dispatch(actions);
+      const project = getCurrent()?.project;
+      if (client == null || copied == null) return;
+      handleError(async () => {
+        const { cells, inlines } = copied;
+        const block = await client.references.fit(cells, project, inlines);
+        pasteBlock(block, cellKeys, categories);
+      }, "Failed to paste properties");
     },
   };
 };

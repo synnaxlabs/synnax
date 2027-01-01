@@ -122,34 +122,47 @@
         }
     }
 
+    /* The fields share the row, so the error of a bound wraps before it widens the
+       bound. */
+    .console-line-plot__toolbar-axes-number {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+
     .console-line-plot__toolbar-axes-label-direction {
         min-width: 90px;
     }
 
-    .console-line-plot__toolbar-annotations {
+    /* The longest symbol and the Auto badge fit, so a pick moves no other field. */
+    .console-line-plot__toolbar-axes-units {
+        width: 24rem;
+        flex-shrink: 0;
+    }
+
+    .console-line-plot__toolbar-rules {
         height: 100%;
 
-        .console-line-plot__toolbar-annotations-list {
+        .console-line-plot__toolbar-rules-list {
             width: 20%;
         }
 
-        .console-line-plot__toolbar-annotations-add {
+        .console-line-plot__toolbar-rules-add {
             padding: 0.5rem;
         }
 
-        .console-line-plot__toolbar-annotations-item {
+        .console-line-plot__toolbar-rules-item {
             padding: 0.5rem 1.5rem;
         }
 
-        .console-line-plot__toolbar-annotations-details {
+        .console-line-plot__toolbar-rules-details {
             padding: 1.5rem 2rem;
         }
 
-        .console-line-plot__toolbar-annotations-units {
+        .console-line-plot__toolbar-rules-units {
             width: 15rem;
         }
 
-        .console-line-plot__toolbar-annotations-position {
+        .console-line-plot__toolbar-rules-position {
             width: 25rem;
         }
     }

@@ -8,13 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import { box, TimeSpan } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { describe, expect, it, type Mock, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, server } from "vitest/browser";
 
 import { useResize, type UseResizeHandler } from "@/hooks";
-import { renderThemed } from "@/styletest";
+import { renderThemed, withScrollbars } from "@/styletest";
 import { clickInPage } from "@/testutil";
 
 const BOX = { width: 100, height: 50 };
@@ -109,7 +110,29 @@ const Toggle = ({
   );
 };
 
-const byTestId = (id: string): Element => page.getByTestId(id).element();
+/** Scrolls its content once a press on Fill makes it taller than the box. */
+const Scroller = ({ onResize }: { onResize: UseResizeHandler }): ReactElement => {
+  const [height, setHeight] = useState(10);
+  const ref = useResize(onResize, { inner: true });
+  return (
+    <>
+      <button onClick={() => setHeight(500)}>Fill</button>
+      <div
+        data-testid="box"
+        ref={ref}
+        style={{ width: 100.5, height: 50, border: "3px solid", overflow: "auto" }}
+      >
+        <div style={{ height }} />
+      </div>
+    </>
+  );
+};
+
+const byTestId = (id: string): HTMLElement => {
+  const el = page.getByTestId(id).element();
+  if (!(el instanceof HTMLElement)) throw new Error(`${id} is not an HTML element`);
+  return el;
+};
 
 /**
  * Resolves after the next rendering update delivers resize observations to the
@@ -148,6 +171,34 @@ describe("useResize", () => {
     await expectReports(onResize, 2);
   });
 
+  it("should report the box inside the borders, and again when a bar shows", async () => {
+    await withScrollbars(async () => {
+      const onResize = vi.fn();
+      await renderThemed(<Scroller onResize={onResize} />);
+      const el = byTestId("box");
+      const inner = (): box.Box => {
+        const { left, top, width, height } = el.getBoundingClientRect();
+        const { offsetWidth, offsetHeight, clientWidth, clientHeight } = el;
+        return box.construct(
+          { x: left + 3, y: top + 3 },
+          {
+            width: width - (offsetWidth - clientWidth),
+            height: height - (offsetHeight - clientHeight),
+          },
+        );
+      };
+      await expectReports(onResize, 1);
+      expect(onResize.mock.lastCall?.[0]).toEqual(inner());
+      const { width } = box.dims(inner());
+      await clickInPage(page.getByRole("button", { name: "Fill" }));
+      // Only WebKit shows a scroll bar here.
+      const hasBar = server.browser === "webkit";
+      if (hasBar) expect(el.clientWidth).toBeLessThan(width);
+      await expectReports(onResize, hasBar ? 2 : 1);
+      expect(onResize.mock.lastCall?.[0]).toEqual(inner());
+    });
+  });
+
   it("should drop a pending report when the element changes", async () => {
     vi.useFakeTimers();
     try {
@@ -159,7 +210,7 @@ describe("useResize", () => {
       await observed(second);
       vi.advanceTimersByTime(DEBOUNCE.milliseconds);
       expect(onResize).toHaveBeenCalledTimes(1);
-      expect(onResize.mock.calls[0][1]).toBe(second);
+      expect(mustAt(onResize.mock.calls, 0)[1]).toBe(second);
     } finally {
       vi.useRealTimers();
     }
@@ -216,6 +267,6 @@ describe("useResize", () => {
     await clickInPage(page.getByRole("button", { name: "Grow" }));
     await clickInPage(page.getByRole("button", { name: "Toggle" }));
     await expectReports(onResize, 2);
-    expect(box.width(onResize.mock.calls[1][0])).toBe(BOX.width + 10);
+    expect(box.width(mustAt(onResize.mock.calls, 1)[0])).toBe(BOX.width + 10);
   });
 });

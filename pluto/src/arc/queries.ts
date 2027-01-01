@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { arc, type rack, status, task } from "@synnaxlabs/client";
+import { arc, type rack, resource, status, task } from "@synnaxlabs/client";
 import { deep, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -99,9 +99,10 @@ export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
 export const useType = Scope.bindHook(createSelector(({ type }) => type));
 
-export const useDirectory = Scope.bindHook(
-  createSelector(({ directory }) => directory),
-);
+/** Whether the Arc in scope ignores the unit of a channel. */
+export const useIgnoresUnits = Scope.bindHook(createSelector(arc.ignoresUnits));
+
+export const useFolder = Scope.bindHook(createSelector(({ folder }) => folder));
 
 export const { useUpdate: useDelete } = Flux.createUpdate<arc.Key | arc.Key[]>({
   name: PLURAL_RESOURCE_NAME,
@@ -119,7 +120,7 @@ export const { useUpdate: useDelete } = Flux.createUpdate<arc.Key | arc.Key[]>({
 export const formSchema = z
   .object({
     key: arc.keyZ.optional(),
-    name: z.string().min(1, "Name is required"),
+    name: resource.nameZ,
     mode: arc.modeZ,
     type: arc.typeZ,
   })
@@ -282,6 +283,19 @@ const { useResult: useResultChanges } = Flux.createRetrieve<
  */
 export const useChanges = (query: RetrieveChangesQuery): arc.Change[] =>
   useResultChanges(query).data ?? [];
+
+/**
+ * What a new unit changes in the programs that read the channel, or in an Arc that
+ * ignores the units of its channels. Reads nothing while the query is null.
+ */
+export const {
+  useResult: useResultUnitChanges,
+  /** Discards an answer, so that the next read of its query asks the Core again. */
+  useInvalidate: useInvalidateUnitChanges,
+} = Flux.createRetrieve<arc.UnitChangesParams, arc.UnitChanges>({
+  name: "Unit changes",
+  retrieve: async ({ client, query }) => await client.arcs.retrieveUnitChanges(query),
+});
 
 const notDeployed = (name: string) =>
   status.create({ name, variant: "disabled", message: "Task not deployed" });

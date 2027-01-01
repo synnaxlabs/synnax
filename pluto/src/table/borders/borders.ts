@@ -38,6 +38,23 @@ const placeAt = (rows: RowFormat[], y: number, x: number): Place | undefined => 
   return cell == null ? undefined : { row: row.key, cell };
 };
 
+/**
+ * @returns the edge at a place, with the cells on its sides. It has none of them when
+ * the table does not reach there.
+ */
+export const edgeAt = (
+  rows: RowFormat[],
+  direction: direction.Direction,
+  index: number,
+  span: number,
+): Edge => {
+  const [before, after] =
+    direction === "x"
+      ? [placeAt(rows, index - 1, span), placeAt(rows, index, span)]
+      : [placeAt(rows, span, index - 1), placeAt(rows, span, index)];
+  return { direction, index, span, before, after };
+};
+
 /** @returns every edge of the table, in order along each line of edges. */
 export const edges = (rows: RowFormat[]): Edge[] => {
   const height = rows.length;
@@ -46,23 +63,9 @@ export const edges = (rows: RowFormat[]): Edge[] => {
   // Rows stay when a table loses its last column, with no cell to draw an edge on.
   if (width === 0) return all;
   for (let index = 0; index <= height; index++)
-    for (let span = 0; span < width; span++)
-      all.push({
-        direction: "x",
-        index,
-        span,
-        before: placeAt(rows, index - 1, span),
-        after: placeAt(rows, index, span),
-      });
+    for (let span = 0; span < width; span++) all.push(edgeAt(rows, "x", index, span));
   for (let index = 0; index <= width; index++)
-    for (let span = 0; span < height; span++)
-      all.push({
-        direction: "y",
-        index,
-        span,
-        before: placeAt(rows, span, index - 1),
-        after: placeAt(rows, span, index),
-      });
+    for (let span = 0; span < height; span++) all.push(edgeAt(rows, "y", index, span));
   return all;
 };
 
@@ -216,6 +219,22 @@ export const shown = (rows: RowFormat[]): Map<string, table.Borders> => {
     }
   }
   return all;
+};
+
+/**
+ * @returns the lines that a cell shows round it. A merged cell keeps the ones on its
+ * right and at its bottom on its last cell.
+ */
+export const around = (
+  rows: RowFormat[],
+  merges: Merge.Merges,
+  cellKey: string,
+): table.Borders => {
+  const all = shown(rows);
+  const { cells } = merges.get(cellKey) ?? { cells: [cellKey] };
+  const { top, left } = all.get(cells[0]) ?? {};
+  const { right, bottom } = all.get(cells[cells.length - 1]) ?? {};
+  return { top, right, bottom, left };
 };
 
 /**

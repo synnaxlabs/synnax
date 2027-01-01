@@ -9,8 +9,13 @@
 
 #include <atomic>
 #include <chrono>
+#include <string>
 #include <thread>
+#include <vector>
 
+#include "absl/log/log_entry.h"
+#include "absl/log/log_sink.h"
+#include "absl/log/log_sink_registry.h"
 #include "gtest/gtest.h"
 
 #include "x/cpp/breaker/breaker.h"
@@ -191,6 +196,74 @@ TEST(BreakerTest, IntervalStartsAtABaseAboveTheMaximum) {
     };
     EXPECT_EQ(cfg.interval(1), 2 * telem::SECOND);
     EXPECT_EQ(cfg.interval(2), telem::SECOND);
+}
+
+/// @brief captures each error line while in scope.
+class ErrorLines final : public absl::LogSink {
+public:
+    std::vector<std::string> lines;
+
+    ErrorLines() { absl::AddLogSink(this); }
+    ~ErrorLines() override { absl::RemoveLogSink(this); }
+    void Send(const absl::LogEntry &entry) override {
+        if (entry.log_severity() == absl::LogSeverity::kError)
+            this->lines.emplace_back(entry.text_message());
+    }
+};
+
+/// @returns a breaker that retries at once with no limit.
+Breaker instant_breaker(const bool sparse_logs) {
+    return Breaker(
+        Config{
+            .name = "my-breaker",
+            .base_interval = telem::TimeSpan::ZERO(),
+            .max_retries = RETRY_INFINITELY,
+            .scale = 1,
+            .sparse_logs = sparse_logs,
+        }
+    );
+}
+
+/// @brief it should log retries 1, 2, 4, 8, and so on when its logs are sparse, and
+/// start again after a reset.
+TEST(BreakerTest, SparseLogsThinOut) {
+    auto b = instant_breaker(true);
+    ASSERT_TRUE(b.start());
+    const ErrorLines log;
+    for (int i = 0; i < 1000; i++)
+        ASSERT_TRUE(b.wait_unlimited(errors::UNKNOWN));
+    ASSERT_EQ(log.lines.size(), 10);
+    EXPECT_TRUE(log.lines[2].contains("retry 4 in"));
+    EXPECT_TRUE(log.lines[9].contains("retry 512 in"));
+    b.reset();
+    EXPECT_TRUE(b.wait_unlimited(errors::UNKNOWN));
+    EXPECT_EQ(log.lines.size(), 11);
+    EXPECT_TRUE(b.stop());
+}
+
+/// @brief it should log a retry whose error has another type when its logs are sparse.
+TEST(BreakerTest, SparseLogsShowAChangedError) {
+    auto b = instant_breaker(true);
+    ASSERT_TRUE(b.start());
+    const ErrorLines log;
+    for (int i = 0; i < 6; i++)
+        ASSERT_TRUE(b.wait(errors::UNKNOWN));
+    ASSERT_EQ(log.lines.size(), 3);
+    EXPECT_TRUE(b.wait(errors::VALIDATION));
+    ASSERT_EQ(log.lines.size(), 4);
+    EXPECT_TRUE(log.lines[3].contains("retry 7/"));
+    EXPECT_TRUE(b.stop());
+}
+
+/// @brief it should log each retry by default.
+TEST(BreakerTest, LogsEachRetryByDefault) {
+    auto b = instant_breaker(false);
+    ASSERT_TRUE(b.start());
+    const ErrorLines log;
+    for (int i = 0; i < 6; i++)
+        ASSERT_TRUE(b.wait_unlimited(errors::UNKNOWN));
+    EXPECT_EQ(log.lines.size(), 6);
+    EXPECT_TRUE(b.stop());
 }
 
 /// @brief it should show an unbounded retry count when the breaker retries infinitely.

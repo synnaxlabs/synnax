@@ -8,11 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import type { table } from "@synnaxlabs/client";
-import { type direction, xy } from "@synnaxlabs/x";
+import { color, type direction, xy } from "@synnaxlabs/x";
 import { renderHook } from "@testing-library/react";
 
+import type { Borders } from "@/table/borders";
 import { useDrawn, type UseDrawnReturn } from "@/table/drawn";
-import { formatOf } from "@/table/format";
+import { formatOf, type Look } from "@/table/format";
 import { Frozen } from "@/table/frozen";
 import { Merge } from "@/table/merge";
 import type { Move } from "@/table/move";
@@ -20,6 +21,12 @@ import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 
 const STREAM_VALUE_TYPE = telem.streamChannelValue({ channel: 0 }).type;
+
+/** A look with every field, so a spec that uses it covers a field that a cell gains. */
+export const LOOK: Required<Look> = {
+  fillColor: { type: "fixed", value: color.construct("#ff0000") },
+  align: { x: "right", y: "top" },
+};
 
 /**
  * Serves each channel a value, so a value cell shows text. A cell with no text draws
@@ -33,6 +40,20 @@ export class ValueFactory implements telem.Factory {
     return telemTest.source<number>(1);
   }
 }
+
+type Lanes = Array<Array<ReturnType<Borders.Strokes["at"]>>>;
+
+/** @returns what every edge of a table draws, by the index and then the span. */
+export const lanesOf = ({
+  count,
+  at,
+}: Borders.Strokes): Record<direction.Direction, Lanes> => {
+  const lanes = (dir: direction.Direction, across: number, along: number): Lanes =>
+    Array.from({ length: across + 1 }, (_, index) =>
+      Array.from({ length: along }, (_, span) => at(dir, index, span)),
+    );
+  return { x: lanes("x", count.y, count.x), y: lanes("y", count.x, count.y) };
+};
 
 /** @returns how a table draws, also while a drag moves its rows (y) or columns (x). */
 export const drawnOf = (

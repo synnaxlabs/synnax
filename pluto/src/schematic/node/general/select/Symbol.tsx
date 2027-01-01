@@ -21,6 +21,7 @@ import { control } from "@/telem/control/aether";
 import { Options } from "@/vis/options";
 import { Setpoint } from "@/vis/setpoint";
 import { StateIndicator } from "@/vis/stateIndicator";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 
 export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactElement => {
   const {
@@ -37,7 +38,7 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
       onClickDelay,
     },
   } = props;
-  const resolve = Color.useResolve();
+  const [fill] = Color.useValues([fillColor]);
   const { states: options, loading } = Options.use(enumeration);
   const sink = control.setChannelValue({ channel: commandChannel });
   const source = telem.streamChannelValue({ channel: commandChannel });
@@ -53,7 +54,7 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
     stalenessTimeout,
   });
   const readback = options.find((o) => o.key === readbackKey);
-  const target = options.find((o) => o.value === value)?.key ?? null;
+  const target = stateIndicator.optionOf(options, value)?.key ?? null;
   const { guard, disabled, ...field } = Control.useField(props, {
     stale,
     received,
@@ -65,7 +66,7 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
       <Primitive.Select
         value={target}
         onSend={guard(set)}
-        fillColor={resolve(fillColor)}
+        fillColor={fill}
         orientation={orientation}
         disabled={disabled}
         options={options}
@@ -90,12 +91,12 @@ export const Preview = ({
   fillColor,
   size,
 }: schematic.SelectNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
+  const [fill] = Color.useValues([fillColor]);
   return (
     <Primitive.Select
       onSend={() => {}}
       options={[]}
-      fillColor={resolve(fillColor)}
+      fillColor={fill}
       size={size}
       disabled
       className={CSS.BM("select-symbol", "preview")}

@@ -11,10 +11,11 @@ import { type group, resource, type Synnax } from "@synnaxlabs/client";
 import type { Icon } from "@synnaxlabs/lyra/icon";
 import { type Flux, Mosaic } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
-import type { ComponentType, ReactNode } from "react";
+import type { ComponentType, FC, ReactNode } from "react";
 
 import { CreateFromSelectionItem } from "@/platform/group/CreateFromSelectionItem";
 import type { Member } from "@/platform/group/member";
+import { createPanelItemContent } from "@/platform/group/PanelItem";
 import { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
 
@@ -38,6 +39,11 @@ export interface CreatePanelTreeParams<D extends record.KeyedNamed<string>> {
   retriever: (client: Synnax) => Tree.Retriever<{ groups: string[] }, D>;
   /** Deletes panel records and removes their window state, without a prompt. */
   delete: Tree.Delete;
+  /**
+   * The facts that tell two of the type apart, as the search palette shows them. The
+   * hover card of an item shows them under its head.
+   */
+  Fields: FC<{ resourceKey: string }>;
 }
 
 /** Returns the group member and the tree item of a panel type that opens in a tab. */
@@ -50,6 +56,7 @@ export const createPanelTree = <D extends record.KeyedNamed<string>>({
   ContextMenu,
   retriever,
   delete: deleteResources,
+  Fields,
 }: CreatePanelTreeParams<D>): { GROUP_MEMBER: Member; TreeItem: Tree.Item } => {
   const toResource = Tree.toResource(type);
   const useRename = Tree.createUseRename({
@@ -82,6 +89,7 @@ export const createPanelTree = <D extends record.KeyedNamed<string>>({
       haulItems: ({ id }) => [Mosaic.createTabCreateHaulItem(resource.idToString(id))],
       ContextMenu: TreeContextMenu,
       delete: deleteResources,
+      Content: createPanelItemContent(Fields),
     }),
   };
 };

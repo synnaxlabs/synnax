@@ -14,19 +14,16 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Access, Color, Label as PLabel, Ranger } from "@synnaxlabs/pluto";
 import { color } from "@synnaxlabs/x";
 import type { CSSProperties, ReactElement } from "react";
 
-import { Core } from "@/platform/core";
+import { ContextMenu } from "@/feature/range/overview/ContextMenu";
 import { CSS } from "@/platform/css";
-import { Framer } from "@/platform/framer";
 import { Label } from "@/platform/label";
 import { Range } from "@/platform/range";
 import { RecordPage } from "@/platform/record-page";
-import { Session } from "@/session";
 
 const path = Ranger.formPath;
 
@@ -34,38 +31,108 @@ interface RangeKeyProps {
   rangeKey: ranger.Key;
 }
 
-const Crumbs = ({ rangeKey }: RangeKeyProps): ReactElement | null => {
+const ParentCrumb = ({ rangeKey }: RangeKeyProps): ReactElement | null => {
   const range = Ranger.useResult({ key: rangeKey }).data;
   const open = Range.useOpen();
-  const resolve = Color.useResolve();
+  const [crumb] = Color.useValues([range?.color]);
   if (range == null) return null;
-  const crumb = resolve(range.color);
+  return (
+    <RecordPage.Crumb
+      itemKey={range.key}
+      icon={
+        <span
+          className={CSS.BE("range-overview", "crumb-color")}
+          style={
+            crumb == null
+              ? undefined
+              : ({ "--console-range-color": color.hex(crumb) } as CSSProperties)
+          }
+        />
+      }
+      onClick={() => open(range.key)}
+    >
+      {range.name}
+    </RecordPage.Crumb>
+  );
+};
+
+/** The parents above a range, each with the separator after it. */
+const Ancestors = ({ rangeKey }: RangeKeyProps): ReactElement | null => {
+  const parent = Ranger.useResult({ key: rangeKey }).data?.parent;
+  if (parent == null) return null;
   return (
     <>
-      {range.parent != null && (
-        <>
-          <Crumbs rangeKey={range.parent} />
-          <RecordPage.CrumbSeparator />
-        </>
-      )}
-      <RecordPage.Crumb
-        icon={
-          <span
-            className={CSS.BE("range-overview", "crumb-color")}
-            style={
-              crumb == null
-                ? undefined
-                : ({ "--console-range-color": color.hex(crumb) } as CSSProperties)
-            }
-          />
-        }
-        onClick={() => open(range.key)}
-      >
-        {range.name}
-      </RecordPage.Crumb>
+      <Ancestors rangeKey={parent} />
+      <ParentCrumb rangeKey={parent} />
+      <RecordPage.CrumbSeparator />
     </>
   );
 };
+
+interface ParentSelectProps {
+  range: ranger.Range;
+}
+
+/** The dialog reads every range nested in the range, so it mounts only while open. */
+const OpenParentDialog = ({ range }: ParentSelectProps): ReactElement | null => {
+  const { visible } = Dialog.useContext();
+  return visible ? <Range.ParentDialog ranges={[range]} /> : null;
+};
+
+/**
+ * Changes the parent in place. The frame wraps the parent, so the dialog opens under
+ * the name that it changes.
+ */
+const ParentSelect = ({ range }: ParentSelectProps): ReactElement => {
+  const { parent } = range;
+  return (
+    <Dialog.Frame className={CSS.BE("range-overview", "parent")}>
+      <Flex.Box x align="center" gap="tiny" full="x">
+        {parent != null && <ParentCrumb rangeKey={parent} />}
+        <Dialog.Trigger
+          hideCaret
+          variant="text"
+          size="small"
+          textColor={9}
+          gap="small"
+          className={
+            parent == null ? undefined : CSS.BE("range-overview", "parent-select")
+          }
+          tooltip={parent == null ? undefined : "Set parent"}
+          tooltipLocation="bottom"
+          aria-label={parent == null ? undefined : "Set parent"}
+        >
+          {parent == null ? (
+            <>
+              <Icon.Add />
+              Parent
+            </>
+          ) : (
+            <Icon.Caret.Down />
+          )}
+        </Dialog.Trigger>
+      </Flex.Box>
+      <OpenParentDialog range={range} />
+    </Dialog.Frame>
+  );
+};
+
+interface ParentsProps {
+  range: ranger.Range;
+  canEdit: boolean;
+}
+
+/** The parents of a range, the nearest last. A person who can edit changes that one. */
+const Parents = ({ range, canEdit }: ParentsProps): ReactElement => (
+  <>
+    {range.parent != null && <Ancestors rangeKey={range.parent} />}
+    {canEdit ? (
+      <ParentSelect range={range} />
+    ) : (
+      range.parent != null && <ParentCrumb rangeKey={range.parent} />
+    )}
+  </>
+);
 
 const Labels = ({ rangeKey, preview }: RangeKeyProps & { preview: boolean }) => {
   const value = Ranger.useResult({ key: rangeKey }).data?.labels ?? [];
@@ -87,89 +154,6 @@ const Labels = ({ rangeKey, preview }: RangeKeyProps & { preview: boolean }) => 
     />
   );
 };
-
-interface MoreProps {
-  rangeKey: ranger.Key;
-  name: string;
-  python: string;
-  typescript: string;
-  onDownload: () => void;
-}
-
-const MoreMenu = ({
-  rangeKey,
-  name,
-  python,
-  typescript,
-  onDownload,
-}: MoreProps): ReactElement => {
-  const { close } = Dialog.useContext();
-  const copyLink = Core.useCopyLinkToClipboard();
-  return (
-    <Menu.Menu
-      level="small"
-      gap="small"
-      onChange={{
-        python: close,
-        typescript: close,
-        download: () => {
-          close();
-          onDownload();
-        },
-        link: () => {
-          close();
-          copyLink({ name, resourceID: ranger.resourceID(rangeKey) });
-        },
-      }}
-    >
-      <Menu.CopyItem
-        itemKey="python"
-        text={python}
-        successMessage={{ message: "Copied Python code to clipboard", name }}
-      >
-        <Icon.Python />
-        Copy Python code
-      </Menu.CopyItem>
-      <Menu.CopyItem
-        itemKey="typescript"
-        text={typescript}
-        successMessage={{ message: "Copied TypeScript code to clipboard", name }}
-      >
-        <Icon.TypeScript />
-        Copy TypeScript code
-      </Menu.CopyItem>
-      <Menu.Item itemKey="download">
-        <Icon.DownloadData />
-        Download data
-      </Menu.Item>
-      {!Session.Runtime.LINKS_DISABLED && (
-        <Menu.Item itemKey="link">
-          <Icon.Link />
-          Copy link
-        </Menu.Item>
-      )}
-    </Menu.Menu>
-  );
-};
-
-/** Holds the exports of the header once the pane is too narrow to show them. */
-const More = (props: MoreProps): ReactElement => (
-  <Dialog.Frame className={CSS.BE("range-overview", "more")}>
-    <Dialog.Trigger
-      hideCaret
-      variant="text"
-      textColor={9}
-      tooltip="More"
-      tooltipLocation="bottom"
-      aria-label="More"
-    >
-      <Icon.KebabMenu />
-    </Dialog.Trigger>
-    <Menu.Dialog aria-label="Range actions">
-      <MoreMenu {...props} />
-    </Menu.Dialog>
-  </Dialog.Frame>
-);
 
 interface SwatchProps {
   range: ranger.Range;
@@ -206,22 +190,16 @@ export const Header = ({ range }: HeaderProps): ReactElement => {
     query: { key: rangeKey },
     mode: canEdit ? "normal" : "preview",
   });
-  const name = Form.useFieldValue(path.name, { ctx: form });
   const plot = Range.useAddToNewPlot();
-  const openDownload = Framer.useDownloadModal();
-  const python = Range.pythonCode(rangeKey);
-  const typescript = Range.typescriptCode(rangeKey);
-  const handleDownload = (): void =>
-    openDownload({
-      ranges: [rangeKey],
-      name,
-      channels: [],
-      icon: <Icon.Range />,
-    });
+  const nameRef = RecordPage.useNameRef();
   return (
     <Form.Form<typeof Ranger.formSchema> {...form}>
       <RecordPage.Header
-        crumbs={range.parent == null ? undefined : <Crumbs rangeKey={range.parent} />}
+        crumbs={
+          range.parent == null && !canEdit ? undefined : (
+            <Parents range={range} canEdit={canEdit} />
+          )
+        }
         actions={
           <>
             {canPlot && (
@@ -237,54 +215,9 @@ export const Header = ({ range }: HeaderProps): ReactElement => {
                 <Divider.Divider y />
               </>
             )}
-            <Flex.Box
-              x
-              align="center"
-              gap="small"
-              className={CSS.BE("range-overview", "exports")}
-            >
-              <Button.Copy
-                text={python}
-                tooltip="Copy Python code"
-                tooltipLocation="bottom"
-                variant="text"
-                textColor={9}
-              >
-                <Icon.Python />
-              </Button.Copy>
-              <Button.Copy
-                text={typescript}
-                tooltip="Copy TypeScript code"
-                tooltipLocation="bottom"
-                variant="text"
-                textColor={9}
-              >
-                <Icon.TypeScript />
-              </Button.Copy>
-              <Button.Button
-                tooltip="Download data"
-                tooltipLocation="bottom"
-                variant="text"
-                textColor={9}
-                onClick={handleDownload}
-              >
-                <Icon.DownloadData />
-              </Button.Button>
-              <Core.CopyLinkToolbarButton
-                name={name}
-                resourceID={ranger.resourceID(rangeKey)}
-                tooltip="Copy link"
-                tooltipLocation="bottom"
-                textColor={9}
-              />
-            </Flex.Box>
-            <More
-              rangeKey={rangeKey}
-              name={name}
-              python={python}
-              typescript={typescript}
-              onDownload={handleDownload}
-            />
+            <RecordPage.More aria-label="Range actions">
+              <ContextMenu keys={[rangeKey]} pageKey={rangeKey} />
+            </RecordPage.More>
             <Range.FavoriteButton range={range} size="medium" />
           </>
         }
@@ -294,6 +227,7 @@ export const Header = ({ range }: HeaderProps): ReactElement => {
           showLabel={false}
           className={CSS.BE("record-page", "name")}
           inputProps={{
+            ref: nameRef,
             variant: "text",
             level: "h1",
             placeholder: "Name",

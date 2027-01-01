@@ -52,7 +52,7 @@ describe("project tree item", () => {
   // No tree shows a project row, but Copy in the project menu reads the item.
   it("should make Copy write a link to the project", async () => {
     const write = stubClipboardWrite();
-    const core = createCore("Alpha", { clusterKey: "cluster-9" });
+    const core = createCore("Alpha", { host: "core.example.com" });
     await renderCopyContextMenuItem({
       resources: [projectResource("p1", "Stand")],
       items: Project.TREE_ITEMS,
@@ -61,7 +61,7 @@ describe("project tree item", () => {
     fireEvent.click(screen.getByText("Copy"));
     await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
     const [item] = write.mock.calls[0][0];
-    const href = strings.escapeHTML(Link.create("cluster-9", project.resourceID("p1")));
+    const href = strings.escapeHTML(Link.create(core, project.resourceID("p1")));
     expect(await item.data["text/html"].text()).toBe(`<a href="${href}">Stand</a>`);
   });
 

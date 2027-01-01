@@ -31,7 +31,7 @@ sha2 = "0.11.3"
 tauri-build = { version = "2.8.1", features = [] }
 
 [target."cfg(any(target_os = \"macos\", windows, target_os = \"linux\"))".dependencies]
-tauri-plugin-single-instance = { version = "2.5.5", features = ["deep-link"] }
+tauri-plugin-single-instance = "2.5.5"
 
 [target."cfg(target_os = \"macos\")".dependencies]
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = [
@@ -46,9 +46,16 @@ webkit2gtk = "3.1.0"
 # webkit2gtk has no feature for the 2.42 bindings.
 webkit2gtk-sys = { version = "3.1.0", features = ["v2_42"] }
 
+[target."cfg(windows)".dev-dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+] }
+
 [dependencies]
 base64 = "0.23.1"
 bytes = "1.12.2"
+getrandom = "0.4.4"
 http-body-util = "0.1.5"
 hyper = { version = "1.13.1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1.22", features = ["tokio"] }
@@ -57,6 +64,11 @@ keyring-core = "1.1.0"
 openssl = { version = "0.10.83", features = ["vendored"] }
 openssl-sys = "0.9.119"
 percent-encoding = "2.3.2"
+# Gives the reqwest of tauri-plugin-updater its TLS. The TLS feature of the plugin does it
+# too, but brings ring.
+reqwest = { version = "0.13.5", default-features = false, features = [
+    "rustls-no-provider",
+] }
 rustls = { version = "0.23.49", default-features = false, features = ["std"] }
 rustls-openssl = { version = "0.4.2", default-features = false, features = [
     "prefer-post-quantum",
@@ -67,16 +79,18 @@ serde = "1.0.230"
 serde_json = "1.0.157"
 tauri = { version = "2.13.1", features = ["devtools"] }
 tauri-plugin-store = "2.5.1"
-tauri-plugin-deep-link = "2.6.3"
+tauri-plugin-deep-link = { version = "2.6.3", optional = true }
 tauri-plugin-fs = "2.8.0"
 tauri-plugin-os = "2.4.0"
 tauri-plugin-shell = "2.6.0"
-tauri-plugin-updater = "2.14.1"
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = [
+    "system-proxy",
+    "zip",
+] }
 tauri-plugin-dialog = "2.9.0"
 tauri-plugin-process = "2.4.0"
 tauri-plugin-prevent-default = "6.0.2"
 tokio-rustls = { version = "0.26.6", default-features = false }
-getrandom = { version = "0.4.4", optional = true }
 zip = { version = "9.9.0", optional = true, default-features = false, features = [
     "deflate",
 ] }
@@ -101,8 +115,6 @@ rcgen = { version = "0.14.12", default-features = false, features = [
     "aws_lc_rs",
     "crypto",
 ] }
-# The version that tauri-plugin-updater uses, to check that it takes the proxy's TLS.
-reqwest = { version = "0.13.5", default-features = false }
 # The TLS of the test Cores: another library than the one of the Console.
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs"] }
 tauri = { version = "2.13.1", features = ["test"] }
@@ -117,7 +129,11 @@ default = ["custom-protocol"]
 # NOT remove this
 custom-protocol = ["tauri/custom-protocol"]
 # Synnax Desktop: the app bundles a Core and supervises it.
-desktop = ["dep:getrandom", "dep:zip"]
+desktop = [
+    "dep:tauri-plugin-deep-link",
+    "dep:zip",
+    "tauri-plugin-single-instance/deep-link",
+]
 
 [patch.crates-io]
 openssl-src = { path = "openssl-src" }

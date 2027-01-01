@@ -1045,7 +1045,7 @@ describe("Tree.Tree", () => {
   });
 
   describe("copying", () => {
-    const CORE = createCore("Alpha", { clusterKey: "cluster-9" });
+    const CORE = createCore("Alpha", { host: "core.example.com" });
 
     afterEach(() => {
       vi.unstubAllGlobals();
@@ -1089,7 +1089,7 @@ describe("Tree.Tree", () => {
       expect(allowed).toBe(false);
       expect(setData).toHaveBeenCalledWith("text/plain", `${a.name}\n${b.name}`);
       const href = (key: string) =>
-        strings.escapeHTML(Link.create("cluster-9", { type: "group", key }));
+        strings.escapeHTML(Link.create(CORE, { type: "group", key }));
       expect(setData).toHaveBeenCalledWith(
         "text/html",
         `<a href="${href(a.key)}">R&amp;D &lt;a&gt; ${tok}</a><br>` +

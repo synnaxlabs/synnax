@@ -12,6 +12,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Schematic } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/feature/schematic/ContextMenu";
+import { Fields } from "@/feature/schematic/search";
 import { Group } from "@/platform/group";
 import type { Tree } from "@/platform/tree";
 import { Session } from "@/session";
@@ -28,6 +29,7 @@ const tree = Group.createPanelTree({
     store.dispatch(Session.Schematic.remove({ keys }));
     await client.schematics.delete(keys);
   },
+  Fields,
 });
 
 export const GROUP_MEMBER = tree.GROUP_MEMBER;

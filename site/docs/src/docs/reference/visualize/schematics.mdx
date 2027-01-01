@@ -7,11 +7,11 @@ description:
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Note } from "@/components/note";
-import { Video } from "@/components/media/Media";
-import { Hero } from "@/components/hero";
+import { Note } from "@synnaxlabs/site-common/note";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Hero } from "@synnaxlabs/site-common/hero";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 <Hero.Hero
@@ -102,7 +102,7 @@ Each window keeps its own lens, so a lens does not change what other people see.
 A symbol that you click is selected, and the **Symbols** tab stays open. The next click
 adds a symbol to the right of it, until you move that symbol. At the edge of the view,
 the next symbol starts a new row below. The schematic gets the keyboard focus, so you
-can press **Ctrl+D** or **R** on the new symbol at once.
+can press **Ctrl+D** (**Cmd+D** on macOS) or **R** on the new symbol at once.
 
 To draw your own symbol, see [custom symbols](/reference/visualize/custom-symbols).
 
@@ -199,6 +199,28 @@ stale, see the [Telemetry tab](#telemetry-tab).
 
 <Divider.Divider x />
 
+## Show a value in another unit
+
+A symbol shows the [unit](/reference/channels/reference) of its channel. To show another
+one, such as bar for a channel in psi:
+
+1. Turn on editing, and select one or more symbols.
+2. Right-click a selected symbol, point at **Units**, and click the unit.
+
+The number converts, and so do the redline and the range of the symbol. A setpoint takes
+the number that you type in its unit, and sends it in the unit that the device takes.
+Only the selected symbols change. The channel and its stored samples keep their unit.
+
+The menu shows only the units that the channel converts to. Gauge pressure, such as
+psig, does not convert to absolute pressure, such as psia. With **Auto**, a symbol
+follows the unit of its channel.
+
+**Units** is also in the properties of a symbol. When the channel has no unit, or one
+that Synnax does not know, it is a text field. Its text shows after the number and
+converts nothing.
+
+<Divider.Divider x />
+
 ## See the channels and last sample of a symbol
 
 With editing off, move the pointer over a symbol to show its tooltip. The tooltip lists
@@ -219,8 +241,9 @@ schematic. Click it again to show them.
 ## Find out why data is missing
 
 When a symbol has no good data, an indicator shows beside its name: a clock when the
-data stopped, or a question mark when none has arrived yet. A pipe with tees shows one
-indicator, on the longest straight stretch that lost data.
+data stopped, a question mark when none has arrived yet, or an X when the channel was
+deleted. A pipe with tees shows one indicator, on the longest straight stretch that lost
+data.
 
 1. Move the pointer over the symbol, or over the indicator of a pipe. The tooltip starts
    with the reason, such as a task that lost its device, and what to do.
@@ -311,8 +334,9 @@ symbol that stays still. Drag the field to change every gap in grid steps, or ho
 
 ### Work with groups
 
-To group symbols, select them and press **Ctrl+G**. A click on a symbol in a group
-selects the whole group, with the lines between its symbols. A drag moves the group.
+To group symbols, select them and press **Ctrl+G** (**Cmd+G** on macOS). A click on a
+symbol in a group selects the whole group, with the lines between its symbols. A drag
+moves the group.
 
 Double-click a symbol in a group to select it alone. A dashed outline shows the group
 you are in. A drag then moves only that symbol, and the group box changes size to fit.
@@ -321,12 +345,12 @@ Press **Esc** to select the group again.
 ### Lock symbols
 
 Lock a symbol or a group so that it does not move by accident. Right-click it and select
-**Lock**, or select it and press **Ctrl+Shift+L**.
+**Lock**, or select it and press **Ctrl+Shift+L** (**Cmd+Shift+L** on macOS).
 
 While editing is on, a click or a drag on a locked symbol acts on the empty schematic,
-so you can drag a selection box from it. Box selection, **Ctrl+A**, **Select
-connected**, and **Select same kind** skip locked symbols. You can still connect lines
-to a locked symbol.
+so you can drag a selection box from it. Box selection, **Ctrl+A** (**Cmd+A** on macOS),
+**Select connected**, and **Select same kind** skip locked symbols. You can still
+connect lines to a locked symbol.
 
 Right-click a locked symbol to select it. Its menu has **Copy**, **Copy properties**,
 **Unlock**, and the symbol actions, but no **Cut**, **Delete**, or **Arrange**. You can
@@ -414,9 +438,9 @@ While snapping is off, the arrow keys move 1 px, and **Shift** moves one grid st
 
 To paste only some of the properties, click **Style**, **Label**, **Telemetry**, or
 **Control** under **Paste properties**. A paste does not copy names, label text,
-channels, or the position, and skips each property that a symbol does not have. One undo
-reverses it. **Copy** and **Paste** keep their own clipboard, so copied properties do
-not replace copied symbols.
+channels, or the position, and skips each property that a symbol does not have. A copied
+redline converts to the unit of the symbol. One undo reverses it. **Copy** and **Paste**
+keep their own clipboard, so copied properties do not replace copied symbols.
 
 <Divider.Divider x />
 
@@ -483,8 +507,9 @@ to do the same. A fit never zooms in past 100%. Click the zoom level beside it f
 | Shift+2        | Zoom to the selection, up to 200%, or fit with none. |
 | Shift+0        | Zoom to 100%.                                        |
 
-These work while the schematic has the focus, with editing on or off. As in a browser,
-**Ctrl+Shift+=** (**Ctrl++**) and **Ctrl+Shift+-** also zoom in and out.
+These work while the schematic has the focus, with editing on or off. On macOS, use
+**Cmd** for **Ctrl**. As in a browser, **Ctrl+Shift+=** (**Ctrl++**) and
+**Ctrl+Shift+-** also zoom in and out.
 
 ### Properties tabs
 
@@ -566,7 +591,7 @@ drawn line, a text box, and a group have **Name** beside their other fields.
 | Range     | Range            | On a gauge or a scale, the values at its start and its end.                           |
 | Format    | Notation         | Standard, scientific, or engineering.                                                 |
 | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                |
-| Format    | Units            | The text after the value, such as `psi`.                                              |
+| Format    | Units            | The [unit](#show-a-value-in-another-unit) of the value, such as `psi`.                |
 | Staleness | Timeout          | The time with no new sample before the symbol is stale, such as `5s` or `1min 30s`.   |
 
 **Timeout** is 30 seconds by default, and 1 second at least. A number with no unit is in

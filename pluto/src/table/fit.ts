@@ -22,8 +22,9 @@ import { type bounds, unique } from "@synnaxlabs/x";
 import { CSS } from "@/css";
 import { Synnax } from "@/synnax";
 import { Cell } from "@/table/cells";
+import { useSingleDispatch } from "@/table/dispatch";
 import { Merge } from "@/table/merge";
-import { useRead, useSingleDispatch } from "@/table/queries";
+import { useRead } from "@/table/queries";
 import { Text } from "@/text";
 import { text } from "@/text/aether";
 import { Options } from "@/vis/options";
@@ -178,10 +179,10 @@ const contentWidth = (
   const { base } = context.theme.sizes;
   if (config.variant === "text")
     return config.value === "" ? undefined : textWidth(config, context);
-  const { minWidth } = Cell.REGISTRY[config.variant];
+  const minWidth = Cell.minWidthOf(config);
   if (config.variant !== "button") return minWidth;
   const label = measure(config.label, { size: theme.fontSize(context.theme, "small") });
-  return Math.max(minWidth ?? 0, label + BUTTON_ROOM * base);
+  return Math.max(minWidth, label + BUTTON_ROOM * base);
 };
 
 // cellsIn leaves out a cell that is merged over several columns, as no one of them has

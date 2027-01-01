@@ -98,6 +98,14 @@ export const inPointer = (Component: ComponentType): ComponentType => {
   return InPointer;
 };
 
+/** @returns the opacity that a person sees the element at. */
+export const opacityOf = (el: Element | null): number => {
+  let opacity = 1;
+  for (; el != null; el = el.parentElement)
+    opacity *= Number(getComputedStyle(el).opacity);
+  return opacity;
+};
+
 type Visualization = record.KeyedNamed<string> & project.Member;
 
 export interface DescribeContextMenuParams<R extends Visualization> {
@@ -131,11 +139,14 @@ export const describeContextMenu = <R extends Visualization>({
     fireEvent.change(within(menu).getByPlaceholderText("Search projects..."), {
       target: { value: name },
     });
-    const item = (await within(menu).findByText(name)).closest<HTMLElement>(
-      "[role=option]",
-    );
-    if (item == null) throw new Error(`project ${name} is not an option`);
-    return item;
+    // Until the search answers, the list can unmount a row of its first page.
+    return await waitFor(() => {
+      const list = within(menu).getByRole("listbox");
+      const [option, ...rest] = within(list).queryAllByRole("option");
+      if (option?.textContent?.includes(name) !== true || rest.length > 0)
+        throw new Error(`the search for ${name} has not answered`);
+      return option;
+    });
   };
 
   describe(`${namespace}.ContextMenu`, () => {

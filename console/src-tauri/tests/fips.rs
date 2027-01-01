@@ -21,22 +21,28 @@ use std::ffi::{CStr, c_char, c_void};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::LazyLock;
-use std::{env, fs, ptr, thread};
+use std::{env, fs, io, ptr, thread};
 
-use aws_lc_rs::signature::{KeyPair, ML_DSA_87_SIGNING, PqdsaKeyPair};
-use desktop::{crypto, fips};
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair, ML_DSA_87_SIGNING, PqdsaKeyPair};
+use desktop::{background::Background, crypto, failure, fips, tls_proxy};
 use openssl::hash::{MessageDigest, hash};
 use openssl::pkey::{KeyType, PKey};
 use openssl::sign::Verifier;
-use rustls::NamedGroup;
+use rustls::{NamedGroup, crypto::CryptoProvider};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_synnax-console");
 
 /// The module of this process. Every spec that uses OpenSSL here must load it first.
 static MODULE: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
     let dir = tempfile::tempdir().unwrap();
-    let module = fips::setup(dir.path(), Path::new(PROGRAM)).unwrap();
-    fips::load(&module).unwrap();
+    // The Console binds the proxy first, so this also checks that it uses no OpenSSL.
+    let (proxy, _) = tls_proxy::start(None, None).unwrap();
+    crypto::load(dir.path(), Path::new(PROGRAM)).unwrap();
+    let tls = proxy.connectors(&Background::run(|| Ok(())));
+    assert_eq!(
+        tauri::async_runtime::block_on(tls_proxy::failure(&tls)),
+        None
+    );
     dir
 });
 
@@ -49,6 +55,9 @@ unsafe extern "C" {
     fn EVP_SIGNATURE_get0_provider(m: *const c_void) -> *const c_void;
     fn EVP_CIPHER_fetch(c: *mut c_void, n: *const c_char, p: *const c_char) -> *mut c_void;
     fn EVP_CIPHER_get0_provider(m: *const c_void) -> *const c_void;
+    fn RAND_get0_private(c: *mut c_void) -> *mut c_void;
+    fn EVP_RAND_CTX_get0_rand(r: *mut c_void) -> *mut c_void;
+    fn EVP_RAND_get0_provider(r: *const c_void) -> *const c_void;
     fn OSSL_PROVIDER_get0_name(p: *const c_void) -> *const c_char;
 }
 
@@ -72,6 +81,10 @@ fn serves_each_algorithm_from_the_module() {
         let aes = EVP_CIPHER_fetch(ctx, c"AES-256-GCM".as_ptr(), props);
         assert!(!aes.is_null());
         assert_eq!(name(EVP_CIPHER_get0_provider(aes)), c"fips");
+        let rand = RAND_get0_private(ctx);
+        assert!(!rand.is_null());
+        let rand = EVP_RAND_CTX_get0_rand(rand);
+        assert_eq!(name(EVP_RAND_get0_provider(rand)), c"fips");
         // The program links MD5 and ChaCha20, but only the default provider has them.
         assert!(EVP_MD_fetch(ctx, c"MD5".as_ptr(), props).is_null());
         assert!(EVP_CIPHER_fetch(ctx, c"ChaCha20-Poly1305".as_ptr(), props).is_null());
@@ -82,7 +95,8 @@ fn serves_each_algorithm_from_the_module() {
 fn gives_tls_only_the_algorithms_of_the_module() {
     LazyLock::force(&MODULE);
     assert!(crypto::cnsa2_provider().fips());
-    let provider = crypto::default_provider();
+    // The updater plugin uses the default of the process.
+    let provider = CryptoProvider::get_default().unwrap();
     assert!(provider.fips());
     let groups: Vec<_> = provider.kx_groups.iter().map(|g| g.name()).collect();
     assert!(groups.contains(&NamedGroup::X25519MLKEM768));
@@ -110,6 +124,23 @@ fn hashes_and_verifies_an_update() {
     signature[100] ^= 1;
     assert!(!verify(&signature));
     read(include_bytes!("../src/release/ml_dsa_87.pub")).unwrap();
+}
+
+#[test]
+fn verifies_the_ed25519_signature_of_an_update() {
+    LazyLock::force(&MODULE);
+    let pair = Ed25519KeyPair::generate().unwrap();
+    let signature = pair.sign(b"statement");
+    let verify = |key: &[u8], message: &[u8]| {
+        crypto::verify(KeyType::ED25519, key, message, signature.as_ref()).unwrap_or(false)
+    };
+    let key = pair.public_key().as_ref();
+    assert!(verify(key, b"statement"));
+    assert!(!verify(key, b"another"));
+    assert!(!verify(
+        Ed25519KeyPair::generate().unwrap().public_key().as_ref(),
+        b"statement"
+    ));
 }
 
 /// Returns the one folder in dir, which the setup made.
@@ -178,6 +209,46 @@ fn runs_no_setup_without_the_command() {
     fips::run_setup_command();
 }
 
+/// Checks that the error names the step and the path, and keeps its cause.
+fn assert_names(error: &io::Error, step: &str, path: &Path) {
+    let start = format!("The Console cannot {step} {}: ", path.display());
+    assert!(error.to_string().starts_with(&start), "{error}");
+    let file: &failure::FileError = failure::find(error).unwrap();
+    assert_eq!((file.step, file.path.as_path()), (step, path));
+    assert_eq!(file.source.kind(), error.kind());
+}
+
+#[test]
+fn reports_a_folder_that_it_cannot_create() {
+    let dir = tempfile::tempdir().unwrap();
+    fips::setup(dir.path(), Path::new(PROGRAM)).unwrap();
+    let name = folder(&dir).file_name().unwrap().to_owned();
+    let file = dir.path().join("file");
+    fs::write(&file, b"").unwrap();
+    let error = fips::setup(&file, Path::new(PROGRAM)).unwrap_err();
+    assert_names(&error, "create the folder", &file.join(name));
+}
+
+#[test]
+fn reports_a_program_that_it_cannot_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("missing");
+    let error = fips::setup(dir.path(), &missing).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    assert_names(&error, "run", &missing);
+}
+
+#[test]
+fn reports_a_setup_that_it_cannot_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let module = fips::setup(dir.path(), Path::new(PROGRAM)).unwrap();
+    let config = folder(&dir).join("fipsmodule.cnf");
+    fs::remove_file(&config).unwrap();
+    // It fails before it uses OpenSSL.
+    let error = fips::load(&module).unwrap_err();
+    assert_names(&error, "read", &config);
+}
+
 #[test]
 fn reports_a_file_that_it_cannot_write() {
     let dir = tempfile::tempdir().unwrap();
@@ -186,7 +257,8 @@ fn reports_a_file_that_it_cannot_write() {
     let library = folder.join(library());
     fs::remove_file(&library).unwrap();
     fs::create_dir_all(library.join("in the way")).unwrap();
-    fips::setup(dir.path(), Path::new(PROGRAM)).unwrap_err();
+    let error = fips::setup(dir.path(), Path::new(PROGRAM)).unwrap_err();
+    assert_names(&error, "write to", &library);
     let mut names = fs::read_dir(&folder)
         .unwrap()
         .map(|f| f.unwrap().file_name().into_string().unwrap());

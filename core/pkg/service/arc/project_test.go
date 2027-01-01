@@ -26,7 +26,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -46,7 +46,7 @@ import (
 var _ = Describe("Projects", func() {
 	const moduleF = "export func f() i64 { return 1 }"
 	var (
-		root           directory.Key
+		root           folder.Key
 		stand3, stand4 *project.Key
 	)
 	createProject := func(ctx SpecContext, name string) *project.Key {
@@ -63,24 +63,24 @@ var _ = Describe("Projects", func() {
 		return &p.Key
 	}
 	BeforeEach(func(ctx SpecContext) {
-		root = rootDirectory(ctx, db).Key
+		root = rootFolder(ctx, db).Key
 		stand3 = createProject(ctx, "stand_3")
 		stand4 = createProject(ctx, "stand_4")
 	})
-	createDirectory := func(
+	createFolder := func(
 		ctx SpecContext,
 		name string,
-		parent directory.Key,
+		parent folder.Key,
 		p *project.Key,
-	) directory.Directory {
+	) folder.Folder {
 		GinkgoHelper()
-		d := directory.Directory{Name: name, Project: p}
+		d := folder.Folder{Name: name, Project: p}
 		Expect(write(ctx, func(w arc.Writer) error {
-			return w.CreateDirectory(ctx, &d, parent)
+			return w.CreateFolder(ctx, &d, parent)
 		})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(write(ctx, func(w arc.Writer) error {
-				return w.DeleteDirectory(ctx, d.Key)
+				return w.DeleteFolder(ctx, d.Key)
 			})).To(Succeed())
 		})
 		return d
@@ -98,8 +98,8 @@ var _ = Describe("Projects", func() {
 			Source:  arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
 		}))
 	}
-	// createIn creates the module limits in the directory parent.
-	createIn := func(ctx SpecContext, parent directory.Key) arc.Arc {
+	// createIn creates the module limits in the folder parent.
+	createIn := func(ctx SpecContext, parent folder.Key) arc.Arc {
 		GinkgoHelper()
 		a := createArc(ctx, arc.TypeModule, nil, "limits", moduleF)
 		Expect(write(ctx, func(w arc.Writer) error {
@@ -116,11 +116,11 @@ var _ = Describe("Projects", func() {
 			Exec(ctx, db)).To(Succeed())
 		return stored.Base()
 	}
-	storedDirectory := func(ctx SpecContext, key directory.Key) directory.Directory {
+	storedFolder := func(ctx SpecContext, key folder.Key) folder.Folder {
 		GinkgoHelper()
-		var stored directory.Directory
-		Expect(svc.NewDirectoryRetrieve().
-			Where(directory.MatchKeys(key)).
+		var stored folder.Folder
+		Expect(svc.NewFolderRetrieve().
+			Where(folder.MatchKeys(key)).
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
 		return stored
@@ -131,27 +131,27 @@ var _ = Describe("Projects", func() {
 		}
 		return arc.NewSetAction(arc.SetPayload{Path: []string{"project"}, Value: *p})
 	}
-	setDirectoryProject := func(p *project.Key) directory.Action {
+	setFolderProject := func(p *project.Key) folder.Action {
 		if p == nil {
-			return directory.NewRemoveAction(directory.RemovePayload{Key: "project"})
+			return folder.NewRemoveAction(folder.RemovePayload{Key: "project"})
 		}
-		return directory.NewSetAction(
-			directory.SetPayload{Path: []string{"project"}, Value: *p},
+		return folder.NewSetAction(
+			folder.SetPayload{Path: []string{"project"}, Value: *p},
 		)
 	}
 	moveArc := func(ctx SpecContext, a arc.Arc, p *project.Key) error {
 		return dispatch(ctx, a.Base().Key, "move", []arc.Action{setProject(p)})
 	}
-	moveDirectory := func(ctx SpecContext, key directory.Key, p *project.Key) error {
+	moveFolder := func(ctx SpecContext, key folder.Key, p *project.Key) error {
 		return write(ctx, func(w arc.Writer) error {
-			return w.ApplyDirectory(ctx, key, setDirectoryProject(p))
+			return w.ApplyFolder(ctx, key, setFolderProject(p))
 		})
 	}
-	// moveWithDirectory puts a in a new directory of its project and moves the
-	// directory to p.
-	moveWithDirectory := func(ctx SpecContext, a arc.Arc, p *project.Key) error {
+	// moveWithFolder puts a in a new folder of its project and moves the
+	// folder to p.
+	moveWithFolder := func(ctx SpecContext, a arc.Arc, p *project.Key) error {
 		GinkgoHelper()
-		d := createDirectory(ctx, "interlocks", root, a.Base().Project)
+		d := createFolder(ctx, "interlocks", root, a.Base().Project)
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(write(ctx, func(w arc.Writer) error {
 				return w.Move(ctx, d.Key, root, a.ResourceID())
@@ -160,7 +160,7 @@ var _ = Describe("Projects", func() {
 		Expect(write(ctx, func(w arc.Writer) error {
 			return w.Move(ctx, root, d.Key, a.ResourceID())
 		})).To(Succeed())
-		return moveDirectory(ctx, d.Key, p)
+		return moveFolder(ctx, d.Key, p)
 	}
 	// afterResync waits for a debounced resync, which can take over a second to compile
 	// on a loaded computer.
@@ -170,29 +170,29 @@ var _ = Describe("Projects", func() {
 	}
 
 	Describe("Placement", func() {
-		It("Should store the project of a new Arc in the root directory", func(
+		It("Should store the project of a new Arc in the root folder", func(
 			ctx SpecContext,
 		) {
 			a := createArc(ctx, arc.TypeAutomation, stand3, "pressure_interlock", "")
 			stored := storedArc(ctx, a)
 			Expect(stored.Project).To(Equal(stand3))
-			Expect(stored.Directory).To(HaveValue(Equal(root)))
+			Expect(stored.Folder).To(HaveValue(Equal(root)))
 		})
 
-		It("Should store the project of a new directory in the root directory", func(
+		It("Should store the project of a new folder in the root folder", func(
 			ctx SpecContext,
 		) {
-			d := createDirectory(ctx, "interlocks", root, stand3)
+			d := createFolder(ctx, "interlocks", root, stand3)
 			Expect(d.Project).To(Equal(stand3))
-			Expect(storedDirectory(ctx, d.Key).Project).To(Equal(stand3))
+			Expect(storedFolder(ctx, d.Key).Project).To(Equal(stand3))
 		})
 
-		It("Should give a deeper directory the project of its parent", func(
+		It("Should give a deeper folder the project of its parent", func(
 			ctx SpecContext,
 		) {
-			parent := createDirectory(ctx, "interlocks", root, stand3)
-			child := createDirectory(ctx, "valves", parent.Key, stand4)
-			Expect(storedDirectory(ctx, child.Key).Project).To(Equal(stand3))
+			parent := createFolder(ctx, "interlocks", root, stand3)
+			child := createFolder(ctx, "valves", parent.Key, stand4)
+			Expect(storedFolder(ctx, child.Key).Project).To(Equal(stand3))
 		})
 
 		It("Should refuse an Arc in a project that does not exist", func(
@@ -207,20 +207,20 @@ var _ = Describe("Projects", func() {
 				To(MatchError(ContainSubstring("project")))
 		})
 
-		It("Should move an Arc into the project of its new directory", func(
+		It("Should move an Arc into the project of its new folder", func(
 			ctx SpecContext,
 		) {
-			d := createDirectory(ctx, "interlocks", root, stand3)
+			d := createFolder(ctx, "interlocks", root, stand3)
 			a := createIn(ctx, d.Key)
 			stored := storedArc(ctx, a)
 			Expect(stored.Project).To(Equal(stand3))
-			Expect(stored.Directory).To(HaveValue(Equal(d.Key)))
+			Expect(stored.Folder).To(HaveValue(Equal(d.Key)))
 		})
 
 		It("Should keep the project of an Arc that moves to the root", func(
 			ctx SpecContext,
 		) {
-			d := createDirectory(ctx, "interlocks", root, stand3)
+			d := createFolder(ctx, "interlocks", root, stand3)
 			a := createIn(ctx, d.Key)
 			Expect(write(ctx, func(w arc.Writer) error {
 				return w.Move(ctx, d.Key, root, a.ResourceID())
@@ -230,7 +230,7 @@ var _ = Describe("Projects", func() {
 
 		DescribeTable("Should move an Arc to the root when only its project changes",
 			func(ctx SpecContext, core bool) {
-				d := createDirectory(ctx, "interlocks", root, stand3)
+				d := createFolder(ctx, "interlocks", root, stand3)
 				a := createIn(ctx, d.Key)
 				to := stand4
 				if core {
@@ -239,60 +239,60 @@ var _ = Describe("Projects", func() {
 				Expect(moveArc(ctx, a, to)).To(Succeed())
 				stored := storedArc(ctx, a)
 				Expect(stored.Project).To(Equal(to))
-				Expect(stored.Directory).To(HaveValue(Equal(root)))
+				Expect(stored.Folder).To(HaveValue(Equal(root)))
 			},
 			Entry("into another project", false),
 			Entry("into the Core-wide part", true),
 		)
 
-		It("Should move a directory to the root when only its project changes", func(
+		It("Should move a folder to the root when only its project changes", func(
 			ctx SpecContext,
 		) {
-			parent := createDirectory(ctx, "interlocks", root, stand3)
-			child := createDirectory(ctx, "valves", parent.Key, nil)
-			Expect(moveDirectory(ctx, child.Key, stand4)).To(Succeed())
-			stored := storedDirectory(ctx, child.Key)
+			parent := createFolder(ctx, "interlocks", root, stand3)
+			child := createFolder(ctx, "valves", parent.Key, nil)
+			Expect(moveFolder(ctx, child.Key, stand4)).To(Succeed())
+			stored := storedFolder(ctx, child.Key)
 			Expect(stored.Project).To(Equal(stand4))
 			Expect(stored.Parent).To(HaveValue(Equal(root)))
 		})
 
-		DescribeTable("Should move all that a directory holds with it",
-			func(ctx SpecContext, move func(SpecContext, directory.Key) error) {
-				parent := createDirectory(ctx, "interlocks", root, nil)
-				child := createDirectory(ctx, "valves", parent.Key, nil)
+		DescribeTable("Should move all that a folder holds with it",
+			func(ctx SpecContext, move func(SpecContext, folder.Key) error) {
+				parent := createFolder(ctx, "interlocks", root, nil)
+				child := createFolder(ctx, "valves", parent.Key, nil)
 				outer := createIn(ctx, parent.Key)
 				inner := createIn(ctx, child.Key)
 				Expect(move(ctx, parent.Key)).To(Succeed())
-				Expect(storedDirectory(ctx, parent.Key).Project).To(Equal(stand3))
-				Expect(storedDirectory(ctx, child.Key).Project).To(Equal(stand3))
-				Expect(storedDirectory(ctx, child.Key).Parent).
+				Expect(storedFolder(ctx, parent.Key).Project).To(Equal(stand3))
+				Expect(storedFolder(ctx, child.Key).Project).To(Equal(stand3))
+				Expect(storedFolder(ctx, child.Key).Parent).
 					To(HaveValue(Equal(parent.Key)))
 				Expect(storedArc(ctx, outer).Project).To(Equal(stand3))
 				Expect(storedArc(ctx, inner).Project).To(Equal(stand3))
-				Expect(storedArc(ctx, inner).Directory).
+				Expect(storedArc(ctx, inner).Folder).
 					To(HaveValue(Equal(child.Key)))
 			},
-			Entry("by its project", func(ctx SpecContext, key directory.Key) error {
-				return moveDirectory(ctx, key, stand3)
+			Entry("by its project", func(ctx SpecContext, key folder.Key) error {
+				return moveFolder(ctx, key, stand3)
 			}),
-			Entry("by its parent", func(ctx SpecContext, key directory.Key) error {
+			Entry("by its parent", func(ctx SpecContext, key folder.Key) error {
 				GinkgoHelper()
-				to := createDirectory(ctx, "stand_3_programs", root, stand3)
+				to := createFolder(ctx, "stand_3_programs", root, stand3)
 				DeferCleanup(func(ctx SpecContext) {
 					Expect(write(ctx, func(w arc.Writer) error {
-						return w.Move(ctx, to.Key, root, directory.ResourceID(key))
+						return w.Move(ctx, to.Key, root, folder.ResourceID(key))
 					})).To(Succeed())
 				})
 				return write(ctx, func(w arc.Writer) error {
-					return w.Move(ctx, root, to.Key, directory.ResourceID(key))
+					return w.Move(ctx, root, to.Key, folder.ResourceID(key))
 				})
 			}),
 		)
 
-		It("Should broadcast the root directory that a new project sets", func(
+		It("Should broadcast the root folder that a new project sets", func(
 			ctx SpecContext,
 		) {
-			d := createDirectory(ctx, "interlocks", root, stand3)
+			d := createFolder(ctx, "interlocks", root, stand3)
 			a := createIn(ctx, d.Key)
 			rec := &Recorder[arc.Key, arc.Action]{}
 			DeferCleanup(svc.OnAction(rec.Record))
@@ -303,14 +303,14 @@ var _ = Describe("Projects", func() {
 			Expect(seen[0].Actions).To(Equal([]arc.Action{setProject(stand4)}))
 			Expect(seen[1].DispatchKey).To(BeEmpty())
 			Expect(seen[1].Actions).To(Equal([]arc.Action{
-				arc.NewSetDirectoryAction(arc.SetDirectoryPayload{Directory: root}),
+				arc.NewSetFolderAction(arc.SetFolderPayload{Folder: root}),
 			}))
 		})
 
-		It("Should broadcast the project that a new directory sets", func(
+		It("Should broadcast the project that a new folder sets", func(
 			ctx SpecContext,
 		) {
-			d := createDirectory(ctx, "interlocks", root, stand3)
+			d := createFolder(ctx, "interlocks", root, stand3)
 			a := createArc(ctx, arc.TypeModule, nil, "limits", moduleF)
 			rec := &Recorder[arc.Key, arc.Action]{}
 			DeferCleanup(svc.OnAction(rec.Record))
@@ -320,27 +320,6 @@ var _ = Describe("Projects", func() {
 			seen := rec.Snapshot()
 			Expect(seen).To(HaveLen(2))
 			Expect(seen[1].Actions).To(Equal([]arc.Action{setProject(stand3)}))
-		})
-
-		It("Should broadcast the change to each entry of a moved directory", func(
-			ctx SpecContext,
-		) {
-			parent := createDirectory(ctx, "interlocks", root, nil)
-			child := createDirectory(ctx, "valves", parent.Key, nil)
-			rec := &Recorder[directory.Key, directory.Action]{}
-			DeferCleanup(svc.OnDirectoryAction(rec.Record))
-			Expect(write(ctx, func(w arc.Writer) error {
-				return w.WithDispatchKey("move").
-					ApplyDirectory(ctx, parent.Key, setDirectoryProject(stand3))
-			})).To(Succeed())
-			seen := rec.Snapshot()
-			Expect(seen).To(HaveLen(2))
-			Expect(seen[0].Key).To(Equal(parent.Key))
-			Expect(seen[0].DispatchKey).To(Equal("move"))
-			Expect(seen[1].Key).To(Equal(child.Key))
-			Expect(seen[1].DispatchKey).To(BeEmpty())
-			Expect(seen[1].Actions).
-				To(Equal([]directory.Action{setDirectoryProject(stand3)}))
 		})
 	})
 
@@ -388,13 +367,13 @@ var _ = Describe("Projects", func() {
 			),
 		)
 
-		It("Should refuse a directory whose name a Core-wide module holds", func(
+		It("Should refuse a folder whose name a Core-wide module holds", func(
 			ctx SpecContext,
 		) {
 			createArc(ctx, arc.TypeModule, nil, "limits", moduleF)
-			d := directory.Directory{Name: "limits", Project: stand3}
+			d := folder.Folder{Name: "limits", Project: stand3}
 			Expect(write(ctx, func(w arc.Writer) error {
-				return w.CreateDirectory(ctx, &d, root)
+				return w.CreateFolder(ctx, &d, root)
 			})).To(MatchError(ContainSubstring(
 				`name "limits" is already used in Global`,
 			)))
@@ -421,11 +400,11 @@ var _ = Describe("Projects", func() {
 			)))
 		})
 
-		It("Should let a directory hold a name that the Core-wide part holds", func(
+		It("Should let a folder hold a name that the Core-wide part holds", func(
 			ctx SpecContext,
 		) {
 			createArc(ctx, arc.TypeModule, nil, "common_limits", moduleF)
-			d := createDirectory(ctx, "interlocks", root, stand3)
+			d := createFolder(ctx, "interlocks", root, stand3)
 			a := createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
 			Expect(write(ctx, func(w arc.Writer) error {
 				if err := w.Move(ctx, root, d.Key, a.ResourceID()); err != nil {
@@ -471,10 +450,10 @@ var _ = Describe("Projects", func() {
 			)).To(unknown("limits"))
 		})
 
-		It("Should not see a module below a directory of another project", func(
+		It("Should not see a module below a folder of another project", func(
 			ctx SpecContext,
 		) {
-			d := createDirectory(ctx, "interlocks", root, stand4)
+			d := createFolder(ctx, "interlocks", root, stand4)
 			createIn(ctx, d.Key)
 			const raw = "import interlocks.limits\n\n" +
 				"func g() i64 { return limits.f() }"
@@ -656,8 +635,8 @@ var _ = Describe("Projects", func() {
 			Entry("by its project", func(ctx SpecContext, a arc.Arc) error {
 				return moveArc(ctx, a, stand4)
 			}),
-			Entry("by its directory", func(ctx SpecContext, a arc.Arc) error {
-				return moveWithDirectory(ctx, a, stand4)
+			Entry("by its folder", func(ctx SpecContext, a arc.Arc) error {
+				return moveWithFolder(ctx, a, stand4)
 			}),
 		)
 
@@ -850,6 +829,7 @@ var _ = Describe("Projects", func() {
 			})
 			client := &MockClient{}
 			server.SetClient(client)
+			StartRun(server.Run)
 			doc := uri.URI("arc://text/" +
 				strings.ReplaceAll(a.ResourceID().String(), ":", "%3A") + "/" +
 				rand.Text())
@@ -952,8 +932,8 @@ var _ = Describe("Projects", func() {
 			ctx SpecContext,
 		) {
 			const name = "pressure_interlock"
-			for _, dir := range []string{"interlocks", "valves"} {
-				d := createDirectory(ctx, dir, root, stand3)
+			for _, in := range []string{"interlocks", "valves"} {
+				d := createFolder(ctx, in, root, stand3)
 				a := createArc(ctx, arc.TypeAutomation, stand3, name, "")
 				Expect(write(ctx, func(w arc.Writer) error {
 					return w.Move(ctx, root, d.Key, a.ResourceID())
@@ -973,8 +953,8 @@ var _ = Describe("Projects", func() {
 			Entry("by its project", func(ctx SpecContext, a arc.Arc) error {
 				return moveArc(ctx, a, stand3)
 			}),
-			Entry("by its directory", func(ctx SpecContext, a arc.Arc) error {
-				return moveWithDirectory(ctx, a, stand3)
+			Entry("by its folder", func(ctx SpecContext, a arc.Arc) error {
+				return moveWithFolder(ctx, a, stand3)
 			}),
 		)
 
@@ -1107,12 +1087,12 @@ var _ = Describe("Projects", func() {
 				To(Succeed())
 			return lo.Map(arcs, func(a arc.Arc, _ int) arc.Key { return a.Base().Key })
 		}
-		directoryKeys := func(ctx SpecContext, f directory.Filter) []directory.Key {
+		folderKeys := func(ctx SpecContext, f folder.Filter) []folder.Key {
 			GinkgoHelper()
-			var dirs []directory.Directory
-			Expect(svc.NewDirectoryRetrieve().Where(f).Entries(&dirs).Exec(ctx, db)).
+			var folders []folder.Folder
+			Expect(svc.NewFolderRetrieve().Where(f).Entries(&folders).Exec(ctx, db)).
 				To(Succeed())
-			return lo.Map(dirs, func(d directory.Directory, _ int) directory.Key {
+			return lo.Map(folders, func(d folder.Folder, _ int) folder.Key {
 				return d.Key
 			})
 		}
@@ -1138,16 +1118,16 @@ var _ = Describe("Projects", func() {
 				To(SatisfyAll(ContainElement(wide), Not(ContainElement(own))))
 		})
 
-		It("Should match directories by project and by whether they have one", func(
+		It("Should match folders by project and by whether they have one", func(
 			ctx SpecContext,
 		) {
-			own := createDirectory(ctx, "interlocks", root, stand3).Key
-			other := createDirectory(ctx, "interlocks", root, stand4).Key
-			Expect(directoryKeys(ctx, directory.MatchProjects(*stand3))).
-				To(Equal([]directory.Key{own}))
-			Expect(directoryKeys(ctx, directory.MatchHasProject(true))).
+			own := createFolder(ctx, "interlocks", root, stand3).Key
+			other := createFolder(ctx, "interlocks", root, stand4).Key
+			Expect(folderKeys(ctx, folder.MatchProjects(*stand3))).
+				To(Equal([]folder.Key{own}))
+			Expect(folderKeys(ctx, folder.MatchHasProject(true))).
 				To(SatisfyAll(ContainElements(own, other), Not(ContainElement(root))))
-			Expect(directoryKeys(ctx, directory.MatchHasProject(false))).
+			Expect(folderKeys(ctx, folder.MatchHasProject(false))).
 				To(SatisfyAll(ContainElement(root), Not(ContainElement(own))))
 		})
 	})

@@ -12,6 +12,10 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 const tauri = vi.hoisted(() => ({
   invoke: vi.fn(async (cmd: string, args?: unknown): Promise<unknown> => {
     tauri.calls.push({ cmd, args });
+    if (cmd === "oidc_secrets") {
+      if (tauri.secretsFailure != null) throw tauri.secretsFailure;
+      return OIDC_SECRETS;
+    }
     if (cmd === "oidc_listen") return 4242;
     if (cmd === "oidc_wait") return tauri.query ?? `code=abc&state=${tauri.state}`;
     return undefined;
@@ -22,6 +26,7 @@ const tauri = vi.hoisted(() => ({
   opened: [] as string[],
   state: "",
   query: undefined as string | undefined,
+  secretsFailure: undefined as Error | undefined,
 }));
 const runtime = vi.hoisted((): { engine: "web" | "tauri"; tlsProxy?: string } => ({
   engine: "tauri",
@@ -62,7 +67,8 @@ vi.mock("@/platform/runtime/openExternal", () => ({
 }));
 
 import { Core } from "@/platform/core";
-import { TLS_PROXY } from "@/testutil";
+import { OIDC_SECRETS } from "@/platform/core/testutil";
+import { pinLocationOrigin, TLS_PROXY } from "@/testutil";
 
 const LOGIN = {
   provider: "idp",
@@ -95,6 +101,7 @@ describe("oidc", () => {
     const core = { key: "alpha", host: "localhost", port: 9090, insecure: true };
     afterEach(() => {
       tauri.query = undefined;
+      tauri.secretsFailure = undefined;
     });
 
     it("should exchange the loopback code and save the session's token", async () => {
@@ -104,9 +111,9 @@ describe("oidc", () => {
         method: "oidc",
         provider: "idp",
         code: "abc",
+        verifier: OIDC_SECRETS.verifier,
         redirectUri: "http://127.0.0.1:4242/callback",
       });
-      expect(proof.verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
       const opened = new URL(tauri.opened[tauri.opened.length - 1]);
       expect(opened.origin + opened.pathname).toBe("https://idp.example.com/authorize");
       expect(Object.fromEntries(opened.searchParams)).toEqual({
@@ -115,18 +122,25 @@ describe("oidc", () => {
         client_id: "synnax",
         redirect_uri: "http://127.0.0.1:4242/callback",
         scope: "openid profile",
-        code_challenge: await sha256(proof.verifier),
+        code_challenge: OIDC_SECRETS.challenge,
         code_challenge_method: "S256",
-        state: tauri.state,
+        state: OIDC_SECRETS.state,
       });
       expect(tauri.calls).toContainEqual({
         cmd: "oidc_wait",
-        args: { port: 4242, state: tauri.state },
+        args: { port: 4242, state: OIDC_SECRETS.state },
       });
       expect(tauri.calls).toContainEqual({
         cmd: "keychain_set",
         args: { account: "http://@localhost:9090#alpha", secret: "sys_token" },
       });
+    });
+
+    it("should open no login page when the shell cannot make the secrets", async () => {
+      tauri.secretsFailure = new Error("the FIPS module did not load");
+      const opened = tauri.opened.length;
+      await expect(Core.logInDesktop(core, LOGIN)).rejects.toBe(tauri.secretsFailure);
+      expect(tauri.opened).toHaveLength(opened);
     });
 
     it("should open the session of a CNSA 2.0 Core through the TLS proxy", async () => {
@@ -139,7 +153,7 @@ describe("oidc", () => {
         host: "localhost",
         port: 9090,
         insecure: false,
-        tlsProxy: TLS_PROXY,
+        tlsProxy: `${TLS_PROXY}/cnsa2`,
       });
     });
 
@@ -184,7 +198,7 @@ describe("oidc", () => {
         host: "localhost",
         port: 9090,
         insecure: false,
-        tlsProxy: TLS_PROXY,
+        tlsProxy: `${TLS_PROXY}/cnsa2`,
       });
     });
   });
@@ -202,6 +216,22 @@ describe("oidc", () => {
   });
 
   describe("beginBrowserLogin", () => {
+    it("should leave with the challenge of the saved verifier", async () => {
+      const assign = pinLocationOrigin("https://core.example.com");
+      const calls = tauri.calls.length;
+      await Core.beginBrowserLogin("alpha", LOGIN);
+      const pending = JSON.parse(sessionStorage.getItem("synnax-oidc-login") ?? "{}");
+      expect(pending.verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(pending.state).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(pending.state).not.toBe(pending.verifier);
+      const left = new URL(assign.mock.calls[0][0]);
+      expect(Object.fromEntries(left.searchParams)).toMatchObject({
+        code_challenge: await sha256(pending.verifier),
+        state: pending.state,
+      });
+      expect(tauri.calls).toHaveLength(calls);
+    });
+
     it("should save the verifier for the page the provider returns to", async () => {
       await Core.beginBrowserLogin("alpha", LOGIN);
       const pending = JSON.parse(sessionStorage.getItem("synnax-oidc-login") ?? "{}");

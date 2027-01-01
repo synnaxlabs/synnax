@@ -9,9 +9,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Diagram } from "@/components/diagram";
+import { Diagram } from "@synnaxlabs/site-common/diagram";
 import { Field } from "@/components/field";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Write samples that you already have in one call. To write samples as they arrive, open a
@@ -409,7 +409,7 @@ code. Each file becomes available to reads when its commit returns.
 Do not commit after each small write: each `commit` waits for a round trip to the Core.
 Commit every few seconds, or keep auto-commit on.
 
-With auto-commit on, the Core saves its index of the samples to disk at most once per
+With auto-commit on, the Core saves the committed samples to disk at most once per
 interval. The <Client.Var py="auto_index_persist_interval" ts="autoIndexPersistInterval"
 /> option sets the interval, which is one second by default. When the Core stops without
 warning, it can lose the samples of the last interval.
@@ -625,7 +625,7 @@ await writer.write({
   type="TimeSpan"
   default="1 s"
 >
-  With auto-commit on, how often the Core saves its index of the samples to disk.
+  With auto-commit on, how often the Core saves the committed samples to disk.
 </Field.Item>
 
 <Field.Item name="arrival_timed" id="python-arrival-timed" type="bool" default="False">
@@ -682,8 +682,8 @@ await writer.write({
   type="bool"
   default="True"
 >
-  When false, the writer prints a warning each time it converts samples to the data type
-  of the channel.
+  When false, the writer issues a Python warning when it converts samples to the data
+  type of the channel.
 </Field.Item>
 
 <Field.Item
@@ -754,7 +754,7 @@ await writer.write({
   type="TimeSpan"
   default="1 s"
 >
-  With auto-commit on, how often the Core saves its index of the samples to disk.
+  With auto-commit on, how often the Core saves the committed samples to disk.
 </Field.Item>
 
 <Field.Item

@@ -8,11 +8,12 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Sequence
-from typing import Literal
+from typing import Literal, override
 
 from synnax import task
 from synnax.opcua import server
 from synnax.opcua.types_gen import (
+    ArraySampling,
     ReadChannel,
     ReadConfig,
     Sampling,
@@ -21,7 +22,7 @@ from synnax.opcua.types_gen import (
     WriteChannel,
     WriteConfig,
 )
-from synnax.telem import CrudeRate, Rate
+from synnax.telem import CrudeRate
 
 SecurityMode = Literal["None", "Sign", "SignAndEncrypt"]
 
@@ -48,9 +49,11 @@ class ReadTask(
     :param device: The key of the OPC UA server to read from.
     :param name: A human-readable name for the task.
     :param sample_rate: The rate at which to sample data from the OPC UA server.
+        Defaults to 50 Hz, or to the stream rate when that is higher.
     :param stream_rate: The rate at which acquired data will be streamed to the Synnax
-        cluster. Only relevant in unary sampling. Defaults to 25 Hz, or to the sample
-        rate when the sample rate is lower.
+        cluster. Only relevant in unary sampling.
+        Must be at most the sample rate. Defaults to 25 Hz, or to the sample rate when
+        that is lower.
     :param data_saving_disabled: Whether to only stream data for real-time consumption
         instead of saving it permanently within Synnax.
     :param auto_start: Whether to start the task automatically when it is created.
@@ -74,7 +77,7 @@ class ReadTask(
         *,
         device: server.Key | None = None,
         name: str = "",
-        sample_rate: CrudeRate = 50,
+        sample_rate: CrudeRate | None = None,
         stream_rate: CrudeRate | None = None,
         data_saving_disabled: bool = False,
         auto_start: bool = False,
@@ -85,14 +88,9 @@ class ReadTask(
     ) -> None:
         if self._wrap(internal, name, ReadConfig):
             return
-        if stream_rate is None:
-            stream_rate = min(
-                Rate(sample_rate), ReadConfig.model_fields["stream_rate"].default
-            )
         self.config = ReadConfig(
             device=device,
-            sample_rate=Rate(sample_rate),
-            stream_rate=Rate(stream_rate),
+            **task.given_rates(sample_rate, stream_rate),
             data_saving_disabled=data_saving_disabled,
             auto_start=auto_start,
             sampling=sampling if sampling is not None else UnarySampling(),
@@ -101,6 +99,12 @@ class ReadTask(
             time=time,
         )
         task.assign_keys(self.config.channels)
+
+    @override
+    def _validate_save(self) -> None:
+        # Array sampling does not use the stream rate.
+        if not isinstance(self.config.sampling, ArraySampling):
+            super()._validate_save()
 
 
 class WriteTask(

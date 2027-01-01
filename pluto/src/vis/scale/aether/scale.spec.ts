@@ -117,12 +117,12 @@ interface Segment {
 const segments = (recorder: canvasTest.Recorder): Segment[] => {
   const out: Segment[] = [];
   let from: xy.XY | null = null;
-  recorder.upper2d.calls.forEach(({ op, args }) => {
-    if (op !== "moveTo" && op !== "lineTo") return;
+  for (const { op, args } of recorder.upper2d.calls) {
+    if (op !== "moveTo" && op !== "lineTo") continue;
     const point = xy.construct(args[0] as number, args[1] as number);
     if (op === "moveTo") from = point;
     else if (from != null) out.push({ from, to: point });
-  });
+  }
   return out;
 };
 
@@ -137,11 +137,25 @@ const ZOOMED = [2, 0, 0, 2, 0, 0];
 
 const expectZoomedThenRestored = (calls: canvasTest.Call[]): void => {
   const { draws, depth } = canvasTest.replayTransforms(calls);
-  draws.forEach(({ op, transform }) => expect(transform, op).toEqual(ZOOMED));
+  for (const { op, transform } of draws) expect(transform, op).toEqual(ZOOMED);
   expect(depth).toEqual(0);
 };
 
 describe("scale/aether/Scale", () => {
+  describe("units", () => {
+    it("should draw a number whose unit does not convert, and no level", () => {
+      const shown = { showScale: true, units: "bar" };
+      const { recorder, source, draw } = setup(shown);
+      expect(texts(recorder)).toContain("bar");
+      recorder.clear();
+      source.setShown({ unit: "°C", mismatched: true });
+      draw();
+      expect(texts(recorder)).toEqual(expect.arrayContaining(["50.00", "°C"]));
+      expect(texts(recorder)).not.toContain("bar");
+      expect(fillRegions(recorder)).toEqual(fillRegions(setup(shown, NaN).recorder));
+    });
+  });
+
   describe("caret", () => {
     it("should draw the readout without the fill", () => {
       const { recorder } = setup({ showFill: false, showScale: false });
