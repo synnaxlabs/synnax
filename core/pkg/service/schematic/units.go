@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -190,7 +190,7 @@ func unitTexts(s Schematic) []vis.UnitText {
 		case ScaleNodeConfig:
 			node(ScaleNodeConfigType, c.Units, c.Channel, c.TargetChannel)
 		case TankNodeConfig:
-			node(TankNodeConfigType, c.Units, c.Channel)
+			node(TankNodeConfigType, c.Units, c.Channel, c.TargetChannel)
 		case SetpointNodeConfig:
 			node(SetpointNodeConfigType, c.Units, c.CommandChannel, c.StateChannel)
 		case SymbolNodeConfig:

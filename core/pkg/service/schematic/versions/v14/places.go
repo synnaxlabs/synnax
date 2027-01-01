@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -55,8 +55,9 @@ var unturned = map[spatial.OuterLocation]map[spatial.Location]spatial.Location{
 }
 
 // placeItems stores the side of each label and control state of old that a person moved
-// in the places of its node in s. A v13 item kept its side of the screen when its body
-// turned, and a place turns with the body, so each side goes through unturned.
+// in the places of its node in s, and the side of each caret that a tank showed, as the
+// place of its number. A v13 item kept its side of the screen when its body turned, and
+// a place turns with the body, so each side goes through unturned.
 func placeItems(s *Schematic, old v13.Schematic) {
 	for i, n := range old.Nodes {
 		// An off-page reference draws its label in its body.
@@ -94,6 +95,9 @@ func placeItems(s *Schematic, old v13.Schematic) {
 			side != spatial.LocationCenter {
 			place(ItemKindControl, side)
 		}
+		if side, ok := caretSide(n.Config.Variant); ok {
+			place(ItemKindReadout, side)
+		}
 		if len(items) == 0 {
 			continue
 		}
@@ -114,6 +118,23 @@ func controlSide(cfg v13.NodeConfigVariant) (spatial.Location, bool) {
 	}
 	control, ok := reflect.TypeAssert[v13.ControlStateConfig](f)
 	return control.Orientation, ok
+}
+
+// caretSide returns where the caret of cfg sat, or false when it showed none. A caret
+// over or under the surface of the liquid sat inside the tank.
+func caretSide(cfg v13.NodeConfigVariant) (spatial.Location, bool) {
+	tank, ok := cfg.(v13.TankNodeConfig)
+	if !ok || !tank.CaretVisible {
+		return "", false
+	}
+	switch tank.CaretSide {
+	case spatial.OuterLocationLeft:
+		return spatial.LocationLeft, true
+	case spatial.OuterLocationRight:
+		return spatial.LocationRight, true
+	default:
+		return spatial.LocationCenter, true
+	}
 }
 
 // turns returns whether the body of cfg turns with its orientation. The items around a

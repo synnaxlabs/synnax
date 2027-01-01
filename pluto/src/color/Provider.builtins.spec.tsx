@@ -19,8 +19,8 @@ import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { Color } from "@/color";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
-import { Scale } from "@/vis/scale";
-import { scale } from "@/vis/scale/aether";
+import { Level } from "@/vis/level";
+import { level } from "@/vis/level/aether";
 
 const client = createTestClient();
 
@@ -56,16 +56,16 @@ describe("Color.Provider", () => {
       client,
       renderContext: recorder,
       telemFactories: [],
-      additionalRegistry: scale.REGISTRY,
+      additionalRegistry: level.REGISTRY,
     });
     const fills = (): string[] =>
-      recorder.upper2d.calls
+      recorder.lower2d.calls
         .filter((c) => c.op === "set:fillStyle")
         .map((c) => c.args[0] as string);
     const aetherKey = id.create();
     const { result } = renderHook(
       () => {
-        Scale.use({
+        Level.use({
           aetherKey,
           box: box.construct({ x: 0, y: 0 }, { width: 200, height: 200 }),
           outline: "M0,0H200V200H0Z",

@@ -18,7 +18,7 @@ import { canvas } from "@/vis/canvas/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { gauge } from "@/vis/gauge/aether";
 import { render } from "@/vis/render";
-import { scale } from "@/vis/scale/aether";
+import { level } from "@/vis/level/aether";
 import { stringValue } from "@/vis/stringValue/aether";
 import { value } from "@/vis/value/aether";
 
@@ -31,7 +31,7 @@ const REGISTRY: aether.ComponentRegistry = {
   ...value.REGISTRY,
   ...stringValue.REGISTRY,
   ...gauge.REGISTRY,
-  ...scale.REGISTRY,
+  ...level.REGISTRY,
 };
 
 // What a diagram gives each element to lay out.
@@ -153,12 +153,6 @@ interface Alone {
 
 const NARROW = box.construct(20, 16, 40, 20);
 
-const SCALES = [
-  { side: "right", caretSide: "right" },
-  { side: "left", caretSide: "left" },
-  { side: "right", caretSide: "top" },
-] as const;
-
 const gaugeAlone = (
   name: string,
   track: record.Unknown,
@@ -196,12 +190,17 @@ const gaugeAlone = (
 
 const STANDING = { variant: "straight", direction: "y", length: 50 };
 const LYING = { variant: "straight", direction: "x", length: 80 };
+const BESIDE = { variant: "attached", side: "left", length: 100 };
 
 const GAUGES = [
   gaugeAlone("a gauge", { variant: "round", shape: "two_thirds" }, 42),
   gaugeAlone("half a gauge past its end", { variant: "round", shape: "half" }, 900),
   gaugeAlone("a gauge that stands", STANDING, 42, { size: "medium", numbered: true }),
   gaugeAlone("a gauge that lies", LYING, -900, { size: "medium", numbered: true }),
+  gaugeAlone("a gauge beside a body", BESIDE, 42, {
+    position: { x: 80, y: 20 },
+    numbered: true,
+  }),
 ];
 
 const ALONE: Alone[] = [
@@ -238,20 +237,19 @@ const ALONE: Alone[] = [
     }),
   },
   ...GAUGES,
-  ...SCALES.map((options): Alone => ({
-    name: `a scale on its ${options.side} with its caret on its ${options.caretSide}`,
+  {
+    name: "a level",
     child: () => ({
-      key: "scale",
-      type: scale.Scale.TYPE,
+      key: "level",
+      type: level.Level.TYPE,
       state: {
         box: box.construct(80, 20, 24, 120),
         outline: "M0,0H24V120H0Z",
-        units: "psi",
+        color: color.construct("#3b84e5"),
         telem: telemTest.numberSourceSpec(telemTest.source(40)),
-        ...options,
       },
     }),
-  })),
+  },
 ];
 
 describe("Diagram damage", () => {

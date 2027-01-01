@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -32,7 +32,7 @@ import { gauge } from "@/vis/gauge/aether";
 import { input } from "@/vis/input/aether";
 import { latestSample } from "@/vis/latestSample/aether";
 import { line } from "@/vis/line/aether";
-import { scale } from "@/vis/scale/aether";
+import { level } from "@/vis/level/aether";
 import { setpoint } from "@/vis/setpoint/aether";
 import { staleness } from "@/vis/staleness/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
@@ -55,7 +55,7 @@ export const createRegistry = (): aether.ComponentRegistry => ({
   ...line.REGISTRY,
   ...lineplot.REGISTRY,
   ...range.REGISTRY,
-  ...scale.REGISTRY,
+  ...level.REGISTRY,
   ...color.REGISTRY,
   ...setpoint.REGISTRY,
   ...staleness.REGISTRY,

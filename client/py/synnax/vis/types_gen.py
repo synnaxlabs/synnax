@@ -105,21 +105,16 @@ class SettableConfig(CommandConfig, StalenessConfig):
     state_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
 
 
-class GaugeConfig(NumericTelemConfig, StalenessConfig):
-    """Is a channel shown along a range, on a ring or on a straight scale.
+class BoundedTelemConfig(NumericTelemConfig, StalenessConfig):
+    """Is how a visualization reads a channel and shows its value within a range.
 
     Attributes:
-        bounds: Is the range of values along the gauge, in its unit. It can go from high
-            to low.
+        bounds: Is the range of values that the visualization shows, in its unit. It can
+            go from high to low.
         units: Is the unit suffix shown with the number.
         redline: Holds the limits as threshold bands.
         target_channel: Is the channel whose value the target marks, or 0 when there is
             no target.
-        bar_color: Is the color of the bar that fills to the value, a named color or a
-            fixed color. Absent draws gray, and a transparent color draws no bar.
-        bar_width: Is the thickness of the bar in pixels. Absent takes it from the size.
-        redline_width: Is the thickness of the redline in pixels, beside the bar or
-            alone. Absent takes it from the size.
     """
 
     bounds: spatial.Endpoints = Field(
@@ -128,9 +123,6 @@ class GaugeConfig(NumericTelemConfig, StalenessConfig):
     units: str = ""
     redline: color_.Scale = Field(default_factory=lambda: color_.Scale())
     target_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    bar_color: color.Ref | None = None
-    bar_width: int | None = Field(default=None, ge=1, le=65535)
-    redline_width: int | None = Field(default=None, ge=1, le=65535)
 
 
 class SelectConfig(SettableConfig):
@@ -168,3 +160,19 @@ class SetpointConfig(SettableConfig):
 
     units: str = ""
     step: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+
+class GaugeConfig(BoundedTelemConfig):
+    """Is a channel shown along a range, on a ring or on a straight scale.
+
+    Attributes:
+        bar_color: Is the color of the bar that fills to the value, a named color or a
+            fixed color. Absent draws gray, and a transparent color draws no bar.
+        bar_width: Is the thickness of the bar in pixels. Absent takes it from the size.
+        redline_width: Is the thickness of the redline in pixels, beside the bar or
+            alone. Absent takes it from the size.
+    """
+
+    bar_color: color.Ref | None = None
+    bar_width: int | None = Field(default=None, ge=1, le=65535)
+    redline_width: int | None = Field(default=None, ge=1, le=65535)

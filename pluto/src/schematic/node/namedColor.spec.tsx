@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -40,7 +40,7 @@ import { createAsyncSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
 import { gauge } from "@/vis/gauge/aether";
 import { input } from "@/vis/input/aether";
-import { scale } from "@/vis/scale/aether";
+import { level } from "@/vis/level/aether";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
@@ -67,7 +67,7 @@ const REGISTRY = {
   ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z, (s) =>
     drawn.set("value text", s.look.color),
   ),
-  ...stalenessTest.createRegistry(scale.Scale.TYPE, scale.Scale.z, (s) => {
+  ...stalenessTest.createRegistry(level.Level.TYPE, level.Level.z, (s) => {
     drawn.set("tank level", s.color);
     drawn.set("tank axis", s.axisColor);
     drawn.set("tank text", s.look.color);

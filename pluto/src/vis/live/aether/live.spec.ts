@@ -23,7 +23,7 @@ import { gauge } from "@/vis/gauge/aether";
 import type { live } from "@/vis/live/aether";
 import { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
-import { scale } from "@/vis/scale/aether";
+import { level } from "@/vis/level/aether";
 import { stringValue } from "@/vis/stringValue/aether";
 import { value } from "@/vis/value/aether";
 
@@ -69,10 +69,10 @@ const PARTS: Array<[string, Part]> = [
     },
   ],
   [
-    "a scale",
+    "a level",
     {
-      type: scale.Scale.TYPE,
-      registry: scale.REGISTRY,
+      type: level.Level.TYPE,
+      registry: level.REGISTRY,
       samples: NUMBERS,
       state: { outline: "M0,0H200V200H0Z" },
     },
@@ -143,7 +143,9 @@ describe.each(PARTS)("Live under %s", (_, part) => {
     const { h, source, recorder } = setup(part, { faded: true });
     source.setValue(first);
     h.component.render();
-    const alphas = recorder.upper2d.calls.filter(({ op }) => op === "set:globalAlpha");
+    const alphas = [recorder.upper2d, recorder.lower2d]
+      .flatMap(({ calls }) => calls)
+      .filter(({ op }) => op === "set:globalAlpha");
     expect(alphas.map(({ args }) => args[0])).toContain(fade.STRENGTH);
   });
 

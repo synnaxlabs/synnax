@@ -131,11 +131,6 @@ GAUGE_SHAPE_HALF: Literal["half"] = "half"
 
 GaugeShape = Literal["two_thirds", "three_quarters", "half"]
 
-ORDER_FIELD_NAME: Literal["name"] = "name"
-
-
-OrderField = Literal["name"]
-
 VESSEL_SHAPE_VERTICAL: Literal["vertical"] = "vertical"
 
 VESSEL_SHAPE_HORIZONTAL: Literal["horizontal"] = "horizontal"
@@ -166,6 +161,11 @@ VESSEL_SUPPORTS_LUGS: Literal["lugs"] = "lugs"
 
 
 VesselSupports = Literal["legs", "skirt", "saddles", "lugs"]
+
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
 
 Key: TypeAlias = UUID
 
@@ -245,45 +245,6 @@ class ReadoutConfig(BaseModel):
     """
 
     hidden: bool | None = None
-
-
-class ScaleIndicatorConfig(vis.NumericTelemConfig, vis.StalenessConfig):
-    """Is a live level indicator driven by a channel, extended by symbols that show a
-    level against a numeric range.
-
-    Attributes:
-        bounds: Is the numeric range the indicator maps onto its extent.
-        level_color: Is the color of the filled portion, the caret, and the value
-            readout border, a named color or a fixed color.
-        axis_color: Is the color of the axis and its ticks, a named color or a fixed
-            color.
-        text_color: Is the color of the tick labels, a named color or a fixed color.
-        units: Is the unit suffix displayed after each tick label.
-        level_hidden: Hides the filled portion.
-        caret_hidden: Hides the caret marking the current value.
-        scale_hidden: Hides the axis and its tick labels.
-        side: Is the edge the axis is drawn along.
-        caret_side: Is the edge the value readout sits on.
-        text_style: Is the size and weight of the tick labels.
-    """
-
-    bounds: spatial.Endpoints = Field(
-        default_factory=lambda: spatial.Endpoints(lower=0, upper=100)
-    )
-    level_color: color_.Ref | None = None
-    axis_color: color_.Ref | None = None
-    text_color: color_.Ref | None = None
-    units: str = ""
-    level_hidden: bool = False
-    caret_hidden: bool = False
-    scale_hidden: bool = False
-    side: spatial.OuterLocation = "right"
-    caret_side: spatial.OuterLocation = "right"
-    text_style: text_.Ref = Field(
-        default_factory=lambda: text_.NamedRef(
-            type="named", key=UUID("6e63e43e-025b-432c-97ff-b6c4ec14578a")
-        )
-    )
 
 
 class Page(BaseModel):
@@ -567,8 +528,8 @@ class Places(BaseModel):
         items: Are the items that a person moved, in the order they sit on their side.
             An item with no entry sits at its default place.
         sides: Are the sides that a person laid out. A side with no entry stacks its
-            items above and below the symbol, sets them side by side at its left and
-            right, and centers them.
+            items above, below, and in the center of the symbol, sets them side by side
+            at its left and right, and centers them.
     """
 
     items: Annotated[list[PlacedItem], AfterValidator(validate.unique("item"))] = Field(
@@ -787,6 +748,54 @@ class ScaleSymbolConfig(LabeledConfig, vis.GaugeConfig):
     length: int = Field(default=160, ge=1, le=65535)
     scale_hidden: bool = False
     value_hidden: bool = False
+
+
+class TankSymbolConfig(LabeledConfig, vis.BoundedTelemConfig):
+    """Is a tank on a schematic.
+
+    Attributes:
+        stroke_color: Is the color of the tank's wall, a named color or a fixed color.
+        fill_color: Is the fill color of the tank body, a named color or a fixed color.
+        dimensions: Is the rendered size of the tank in pixels.
+        border_radius: Is the corner radius of the tank, drawn while it has no heads.
+            Absent draws 50 by 10 percent.
+        shape: Is how the tank stands. Absent stands it up.
+        heads: Is how the ends of the tank close. Absent draws its corners from its
+            border radius.
+        supports: Is what the tank stands or hangs on. Absent draws none.
+        nozzles: Are the places on the tank's wall where pipes connect, by handle key.
+            Empty places the eight default points, keyed "1" to "8".
+        ends: Is how pipes join the tank's nozzles. Absent takes the schematic's ends.
+        jacket_coverage: Is the percent of the vessel height that this jacket covers.
+        level_color: Is the color of the liquid, a named color or a fixed color. Absent
+            takes a tint of the wall's color.
+        level_hidden: Hides the liquid.
+        value_visible: Shows the value as a number.
+        scale_visible: Shows a scale beside the tank, with the limits and the target.
+        scale_side: Is the side of the tank that the scale stands on.
+        ticks_hidden: Hides the numbers and the ticks of the scale.
+    """
+
+    stroke_color: color_.Ref | None = None
+    fill_color: color_.Ref | None = None
+    dimensions: spatial.Dimensions = Field(
+        default_factory=lambda: spatial.Dimensions(width=125, height=200)
+    )
+    border_radius: border.Radius | None = None
+    shape: VesselShape | None = None
+    heads: VesselHeads | None = None
+    supports: VesselSupports | None = None
+    nozzles: dict[str, Nozzle] = Field(default_factory=dict)
+    ends: Ends | None = None
+    jacket_coverage: float | None = Field(
+        default=None, ge=10, le=100, allow_inf_nan=False
+    )
+    level_color: color_.Ref | None = None
+    level_hidden: bool = False
+    value_visible: bool = False
+    scale_visible: bool = False
+    scale_side: spatial.XLocation = "right"
+    ticks_hidden: bool = False
 
 
 class PipeEdgeConfig(SegmentedEdgeConfig):
@@ -1013,48 +1022,10 @@ class CylinderNodeConfig(LabeledConfig, ScaledConfig):
     fill_color: color_.Ref | None = None
 
 
-class TankNodeConfig(LabeledConfig):
+class TankNodeConfig(TankSymbolConfig):
     """Is the configuration for tank vessel symbols."""
 
     variant: Literal["tank"] = "tank"
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    rolling_average: int = Field(default=1, ge=1, le=65535)
-    precision: int | None = Field(default=None, ge=0, le=17)
-    notation: notation_.Notation = "standard"
-    staleness_timeout: telem.TimeSpan = Field(
-        default=telem.TimeSpan(30000000000), ge=1000000000, le=9007199254740991
-    )
-    bounds: spatial.Endpoints = Field(
-        default_factory=lambda: spatial.Endpoints(lower=0, upper=100)
-    )
-    level_color: color_.Ref | None = None
-    axis_color: color_.Ref | None = None
-    text_color: color_.Ref | None = None
-    units: str = ""
-    level_hidden: bool = False
-    caret_side: spatial.OuterLocation = "right"
-    text_style: text_.Ref = Field(
-        default_factory=lambda: text_.NamedRef(
-            type="named", key=UUID("6e63e43e-025b-432c-97ff-b6c4ec14578a")
-        )
-    )
-    stroke_color: color_.Ref | None = None
-    fill_color: color_.Ref | None = None
-    dimensions: spatial.Dimensions = Field(
-        default_factory=lambda: spatial.Dimensions(width=125, height=200)
-    )
-    border_radius: border.Radius | None = None
-    shape: VesselShape | None = None
-    heads: VesselHeads | None = None
-    supports: VesselSupports | None = None
-    nozzles: dict[str, Nozzle] = Field(default_factory=dict)
-    caret_visible: bool = False
-    scale_visible: bool = False
-    side: spatial.OuterLocation = "left"
-    jacket_coverage: float | None = Field(
-        default=None, ge=10, le=100, allow_inf_nan=False
-    )
-    ends: Ends | None = None
 
 
 class GroupBoxNodeConfig(BaseModel):

@@ -659,6 +659,174 @@ describe("gauge/aether/Gauge", () => {
     });
   });
 
+  describe("attached", () => {
+    // A bar that is 200 px long, with its top beside the body at (100, 50).
+    const LENGTH = 200;
+    const TOP = xy.construct(100, 50);
+    const SIDES = [
+      ["right", 1],
+      ["left", -1],
+    ] as const;
+
+    const attached = (
+      side: "left" | "right",
+      {
+        state,
+        length = LENGTH,
+        covered,
+        ...rest
+      }: SetupOptions & {
+        length?: number;
+        covered?: { lower: number; upper: number }[];
+      } = {},
+    ) =>
+      setup({
+        ...rest,
+        state: {
+          track: { variant: "attached", side, length, covered },
+          position: TOP,
+          numbered: true,
+          ...state,
+        },
+      });
+
+    // How far the points of a shape are from the edge by the body.
+    const acrossOf = ({ points }: Shape, outward: number): [number, number] => {
+      const xs = points.map(({ x }) => 0 + (x - TOP.x) * outward);
+      return [Math.min(...xs), Math.max(...xs)];
+    };
+
+    const heightsOf = ({ points }: Shape): [number, number] => {
+      const ys = points.map(({ y }) => y - TOP.y);
+      return [Math.min(...ys), Math.max(...ys)];
+    };
+
+    it.each(SIDES)("should stand on the %s of its body", (side, outward) => {
+      const { shapes, texts } = attached(side, { value: 25 });
+      const [track] = fillsIn(shapes, gray.l4);
+      expect(acrossOf(track, outward)).toEqual([0, 3]);
+      expect(heightsOf(track)).toEqual([0, LENGTH]);
+      expect(heightsOf(fillsIn(shapes, gray.l9)[0])).toEqual([150, LENGTH]);
+      for (const tick of strokesIn(shapes, gray.l8))
+        expect(acrossOf(tick, outward)[0]).toBe(6);
+      for (const { position } of texts())
+        expect((position.x - TOP.x) * outward).toBe(16);
+    });
+
+    it.each(SIDES)(
+      "should show the limits on the %s in its one bar",
+      (side, outward) => {
+        const { shapes } = attached(side, { state: { scale: LIMITS } });
+        const [good] = fillsIn(shapes, faint(GREEN));
+        expect(acrossOf(good, outward)).toEqual([0, 3]);
+        expect(heightsOf(good)[0]).toBeCloseTo(41.2);
+        expect(strokesIn(shapes, gray.l11)).toHaveLength(1);
+      },
+    );
+
+    it.each(SIDES)("should put the target on the ticks on the %s", (side, outward) => {
+      const { shapes } = attached(side, { value: 50, target: 80 });
+      const [triangle] = fillsIn(shapes, primary.z);
+      expect(acrossOf(triangle, outward)).toEqual([7.5, 12.5]);
+      const [tip, ...end] = triangle.points.map(({ x }) => (x - TOP.x) * outward);
+      expect(tip).toBe(7.5);
+      expect(end).toEqual([12.5, 12.5]);
+      const [line] = strokesIn(shapes, primary.z);
+      expect(line.lineWidth).toBe(1.5);
+      // The line is past the ticks, which end at 11.
+      expect(acrossOf(line, outward)).toEqual([11.75, 11.75]);
+    });
+
+    it.each(SIDES)(
+      "should put the target by a bar with no ticks on the %s",
+      (side, out) => {
+        const { shapes, texts } = attached(side, {
+          target: 80,
+          state: { numbered: false },
+        });
+        expect(acrossOf(fillsIn(shapes, primary.z)[0], out)).toEqual([5, 10]);
+        expect(strokesIn(shapes, gray.l8)).toHaveLength(0);
+        expect(texts()).toHaveLength(0);
+      },
+    );
+
+    it("should draw no value", () => {
+      const { texts } = attached("right", { value: 33, state: { units: "bar" } });
+      expect(texts().map(({ text }) => text)).toEqual([
+        "0",
+        "20",
+        "40",
+        "60",
+        "80",
+        "100",
+      ]);
+    });
+
+    it.each([
+      [160, ["0", "20", "40", "60", "80", "100"]],
+      [159, ["0", "50", "100"]],
+      [36, ["0", "50", "100"]],
+      [35, ["0", "100"]],
+      [18, ["0", "100"]],
+      [17, []],
+    ])("should number a track of %d px with %j", (length, expected) => {
+      const { texts } = attached("right", { length });
+      expect(texts().map(({ text }) => text)).toEqual(expected);
+    });
+
+    it("should number the ends of a short track that do not start at a round number", () => {
+      const { texts } = attached("right", {
+        length: 100,
+        state: { bounds: { lower: 10, upper: 75 } },
+      });
+      expect(texts().map(({ text }) => text)).toEqual(["10", "42.5", "75"]);
+    });
+
+    it("should mark no zero between its ends with its numbers off", () => {
+      const { shapes } = attached("right", {
+        state: { numbered: false, bounds: { lower: -50, upper: 50 } },
+      });
+      expect(strokesIn(shapes, gray.l8)).toHaveLength(0);
+    });
+
+    it("should skip a number that something covers and keep its tick", () => {
+      const whole = attached("right");
+      const { shapes, texts } = attached("right", {
+        covered: [{ lower: 115, upper: 125 }],
+      });
+      expect(texts().map(({ text }) => text)).toEqual(["0", "20", "60", "80", "100"]);
+      expect(strokesIn(shapes, gray.l8)).toHaveLength(
+        strokesIn(whole.shapes, gray.l8).length,
+      );
+    });
+
+    it("should keep a number that something between two numbers leaves clear", () => {
+      const { texts } = attached("right", { covered: [{ lower: 130, upper: 150 }] });
+      expect(texts()).toHaveLength(6);
+    });
+
+    it("should report the width of its widest number, covered or not", () => {
+      const state = { bounds: { lower: 0, upper: 100000 } };
+      const { component } = attached("right", { state });
+      const wide = component.state.numberWidth;
+      expect(wide).toBeGreaterThan(attached("right").component.state.numberWidth);
+      const covered = [{ lower: -10, upper: 10 }];
+      expect(attached("right", { state, covered }).component.state.numberWidth).toBe(
+        wide,
+      );
+    });
+
+    it("should report no width with its numbers off", () => {
+      const { component } = attached("right", { state: { numbered: false } });
+      expect(component.state.numberWidth).toBe(0);
+    });
+
+    it("should take room for its numbers, or for its target alone", () => {
+      expect(gauge.attachedRoom(20)).toBe(36);
+      expect(gauge.attachedRoom(0)).toBe(10);
+    });
+  });
+
   describe("dimensions", () => {
     const TRACKS: [string, State["track"]][] = [
       ...schematic.GAUGE_SHAPES.map((shape): [string, State["track"]] => [

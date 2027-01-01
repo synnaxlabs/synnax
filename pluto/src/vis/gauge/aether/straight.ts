@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,18 +8,19 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { type bounds, color, type dimensions, type direction, xy } from "@synnaxlabs/x";
+import { box, type direction, xy } from "@synnaxlabs/x";
 
-import type { draw2d } from "@/vis/draw2d";
-import { STRAIGHT, type StraightLook, TARGET_GAP } from "@/vis/gauge/aether/look";
+import { Bar } from "@/vis/gauge/aether/bar";
+import { NUMBER_SIZE, STRAIGHT, targetOf, ticksOf } from "@/vis/gauge/aether/look";
 import {
-  type Lane,
   type Lanes,
   lanesOf,
   type LanesOptions,
   type Place,
-  type ReadingPlace,
+  type Reading,
+  type Target,
   type Tick,
+  type Ticks,
   type Track,
 } from "@/vis/gauge/aether/track";
 
@@ -49,16 +50,17 @@ export interface StraightProps extends Omit<LanesOptions, "look"> {
  * left of a bar that stands and over one that lies, and the numbers are across from it.
  */
 export class Straight implements Track {
+  readonly path: Bar;
   readonly lanes: Lanes;
-  readonly dimensions: dimensions.Dimensions;
+  readonly box: box.Box;
   readonly tick = { gap: 3, length: 5 };
+  readonly ticks: Ticks;
+  readonly numberSize = NUMBER_SIZE;
+  readonly pointer: number;
+  readonly target: Target;
   readonly ends = null;
-  private readonly look: StraightLook;
-  private readonly position: xy.XY;
-  private readonly length: number;
+  readonly reading: Reading | null;
   private readonly stands: boolean;
-  // Where the low end of the outer edge is.
-  private readonly origin: xy.XY;
 
   constructor({
     position,
@@ -69,108 +71,63 @@ export class Straight implements Track {
     valueHidden,
     ...lanes
   }: StraightProps) {
-    this.look = STRAIGHT[size];
-    this.lanes = lanesOf({ look: this.look, ...lanes });
-    this.position = position;
-    this.length = length;
+    const look = STRAIGHT[size];
+    const { value, unit, side, pad } = look;
+    this.lanes = lanesOf({ look, ...lanes });
+    this.ticks = ticksOf(look, numbered);
+    this.pointer = look.pointer;
+    this.target = targetOf(look);
     this.stands = direction === "y";
-    const { value, side, pad, target } = this.look;
     const head = valueHidden ? 0 : value + VALUE_GAP;
+    let origin: xy.XY;
+    let width: number;
+    let height: number;
     if (this.stands) {
       const top = valueHidden ? END_ROOM : head;
-      this.origin = xy.translate(position, { x: side, y: top + length });
-      this.dimensions = {
-        width: this.lanes.width + 2 * side,
-        height: top + length + END_ROOM,
-      };
+      origin = { x: side, y: top + length };
+      width = this.lanes.width + 2 * side;
+      height = top + length + END_ROOM;
+    } else {
+      const top = head + Math.ceil(this.target.end);
+      origin = { x: pad, y: top };
+      width = length + 2 * pad;
+      height = top + this.lanes.width + (this.ticks.by === "round" ? 22 : 6);
+    }
+    this.path = new Bar({ origin: xy.translate(position, origin), direction, length });
+    this.box = box.construct(position, { width, height });
+    if (valueHidden) {
+      this.reading = null;
       return;
     }
-    const top = head + Math.ceil(target + TARGET_GAP);
-    this.origin = xy.translate(position, { x: pad, y: top });
-    const foot = numbered && this.look.numbered ? 22 : 6;
-    this.dimensions = {
-      width: length + 2 * pad,
-      height: top + this.lanes.width + foot,
+    this.reading = {
+      unit,
+      size: () => value,
+      place: (valueSize, valueWidth, unitWidth) => {
+        const gap = unitWidth > 0 ? UNIT_GAP : 0;
+        const at = xy.translate(position, {
+          x: (width - valueWidth - gap - unitWidth) / 2,
+          y: valueSize / 2,
+        });
+        return {
+          value: { position: at, justify: "left" },
+          unit: {
+            position: xy.translate(at, {
+              x: valueWidth + gap,
+              // The smaller unit sits lower, so both are close to one baseline.
+              y: (valueSize - unit) * 0.3,
+            }),
+            justify: "left",
+          },
+        };
+      },
     };
-  }
-
-  point(at: number, out: number): xy.XY {
-    const { x, y } = this.origin;
-    if (this.stands) return { x: x - out, y: y - at * this.length };
-    return { x: x + at * this.length, y: y - out };
-  }
-
-  partOf(px: number): number {
-    return px / this.length;
-  }
-
-  outline(
-    canvas: draw2d.Canvas,
-    { lower, upper }: bounds.Bounds,
-    { from, to }: Lane,
-    radius: bounds.Bounds,
-  ): void {
-    const most = ((upper - lower) * this.length) / 2;
-    const corner = (at: number, out: number, next: xy.XY, r: number): void => {
-      const { x, y } = this.point(at, out);
-      canvas.arcTo(x, y, next.x, next.y, Math.min(r, most));
-    };
-    const start = this.point(lower, (from + to) / 2);
-    canvas.moveTo(start.x, start.y);
-    corner(lower, to, this.point(upper, to), radius.lower);
-    corner(upper, to, this.point(upper, from), radius.upper);
-    corner(upper, from, this.point(lower, from), radius.upper);
-    corner(lower, from, this.point(lower, to), radius.lower);
-    canvas.closePath();
-  }
-
-  line(canvas: draw2d.Canvas, { lower, upper }: bounds.Bounds, out: number): void {
-    const [a, b] = [this.point(lower, out), this.point(upper, out)];
-    canvas.moveTo(a.x, a.y);
-    canvas.lineTo(b.x, b.y);
-  }
-
-  gradient(
-    canvas: draw2d.Canvas,
-    { lower, upper }: bounds.Bounds,
-    from: color.Color,
-    to: color.Color,
-  ): CanvasGradient {
-    const [a, b] = [this.point(lower, 0), this.point(upper, 0)];
-    const gradient = canvas.createLinearGradient(a.x, a.y, b.x, b.y);
-    gradient.addColorStop(0, color.hex(from));
-    gradient.addColorStop(1, color.hex(to));
-    return gradient;
   }
 
   beside({ at, length }: Tick): Place {
     const gap = this.stands ? 5 : 10;
     return {
-      position: this.point(at, -this.lanes.width - this.tick.gap - length - gap),
+      position: this.path.point(at, -this.lanes.width - this.tick.gap - length - gap),
       justify: this.stands ? "left" : "center",
-    };
-  }
-
-  valueSize(): number {
-    return this.look.value;
-  }
-
-  reading(valueSize: number, valueWidth: number, unitWidth: number): ReadingPlace {
-    const gap = unitWidth > 0 ? UNIT_GAP : 0;
-    const value = xy.translate(this.position, {
-      x: (this.dimensions.width - valueWidth - gap - unitWidth) / 2,
-      y: valueSize / 2,
-    });
-    return {
-      value: { position: value, justify: "left" },
-      unit: {
-        position: xy.translate(value, {
-          x: valueWidth + gap,
-          // The smaller unit sits lower, so both are close to one baseline.
-          y: (valueSize - this.look.unit) * 0.3,
-        }),
-        justify: "left",
-      },
     };
   }
 }

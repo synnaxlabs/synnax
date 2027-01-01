@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -314,6 +314,9 @@ var _ = Describe("Units", func() {
 		}`),
 		Entry("in a scale with a target", `{
 			"variant":"scale","channel":%d,"target_channel":%d,"units":%q
+		}`),
+		Entry("in a tank with a target", `{
+			"variant":"tank","channel":%d,"target_channel":%d,"units":%q
 		}`),
 		Entry("in a setpoint", `{
 			"variant":"setpoint","command_channel":%d,"state_channel":%d,"units":%q

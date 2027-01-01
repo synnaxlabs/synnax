@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,7 +25,7 @@ import { createAsyncSynnaxWrapper, renderForm } from "@/testutil";
 import type { text as aetherText } from "@/text/aether";
 import { pickStyle } from "@/text/testutil";
 import type { Properties } from "@/vis/properties";
-import { scale } from "@/vis/scale/aether";
+import { level } from "@/vis/level/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
 import { stringValue } from "@/vis/stringValue/aether";
 import { value as aetherValue } from "@/vis/value/aether";
@@ -44,7 +44,7 @@ const REGISTRY = {
     stringValue.StringValue.z,
     (s) => looks.set("string value", s.look),
   ),
-  ...stalenessTest.createRegistry(scale.Scale.TYPE, scale.Scale.z, (s) =>
+  ...stalenessTest.createRegistry(level.Level.TYPE, level.Level.z, (s) =>
     looks.set("scale", s.look),
   ),
 };
