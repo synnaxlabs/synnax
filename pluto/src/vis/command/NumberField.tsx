@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,6 +18,7 @@ import {
   type SendFieldProps,
   SetButton,
 } from "@/vis/command/Field";
+import { Readout } from "@/vis/readout";
 
 export interface NumberFieldProps extends SendFieldProps<number> {
   units?: string;
@@ -126,6 +127,11 @@ export const NumberField = ({
         }}
         onInput={() => draft.setTyping(true)}
         onBlur={() => draft.setTyping(false)}
+        // Esc drops an edit that waits, so the field shows the last command again.
+        onKeyDown={(e) => {
+          if (e.key === "Escape") draft.edit(null);
+        }}
+        placeholder={Readout.PLACEHOLDER}
         showDragHandle={false}
         selectOnFocus
         // The units give their room to the Set button.

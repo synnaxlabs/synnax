@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -20,6 +20,11 @@
         --pluto-border-color: var(--pluto-gray-l6);
         --pluto-hover-border-color: var(--pluto-gray-l6);
         --pluto-active-border-color: var(--pluto-gray-l6);
+    }
+
+    /* As dark as the dashes of a readout with no data. */
+    .pluto-command-field__control input::placeholder {
+        color: var(--pluto-gray-l9);
     }
 
     .pluto-command-field__set {

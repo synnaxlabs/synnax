@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -105,6 +105,71 @@ describe("Command.NumberField", () => {
       f.click();
       expect(f.sent).toEqual([70]);
       expect(f.dirty()).toBe(false);
+    });
+  });
+
+  describe("with no command yet", () => {
+    it("should show dashes in place of a number, and send nothing", () => {
+      const f = setup({ target: null });
+      expect(f.input.value).toBe("");
+      expect(f.input.placeholder).toBe("--");
+      expect(f.hasSet()).toBe(false);
+    });
+  });
+
+  describe("Esc", () => {
+    const esc = (f: ReturnType<typeof setup>): void => {
+      act(() => f.input.focus());
+      fireEvent.keyDown(f.input, { key: "Escape" });
+    };
+
+    const expectDropped = (f: ReturnType<typeof setup>, value: string): void => {
+      expect(f.input.value).toBe(value);
+      expect(f.hasSet()).toBe(false);
+      expect(f.sent).toEqual([]);
+    };
+
+    it.each([
+      [
+        "Enter",
+        (f: ReturnType<typeof setup>) => fireEvent.keyDown(f.input, { key: "Enter" }),
+      ],
+      ["a click elsewhere", (f: ReturnType<typeof setup>) => act(() => f.input.blur())],
+    ])("should drop a number that %s kept, and show the last command", (_, keep) => {
+      const f = setup();
+      f.type("80");
+      keep(f);
+      expect(f.input.value).toBe("80");
+      esc(f);
+      expectDropped(f, "70");
+    });
+
+    it("should drop the steps that wait", () => {
+      const f = setup({ step: 5 });
+      fireEvent.click(f.step("Increase by 5"));
+      fireEvent.click(f.step("Increase by 5"));
+      expect(f.input.value).toBe("80");
+      esc(f);
+      expectDropped(f, "70");
+    });
+
+    it("should bring the dashes back when there was no command", () => {
+      const f = setup({ target: null });
+      f.type("80");
+      act(() => f.input.blur());
+      esc(f);
+      expectDropped(f, "");
+    });
+
+    it("should keep a command that is on its way", () => {
+      const f = setup();
+      f.typeAndPress("80");
+      f.click();
+      f.type("90");
+      act(() => f.input.blur());
+      esc(f);
+      expect(f.input.value).toBe("80");
+      expect(f.sent).toEqual([80]);
     });
   });
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -388,6 +388,21 @@ describe("Input.Numeric", () => {
       fireEvent.keyDown(input, { key: "Escape" });
       expect(onChange).not.toHaveBeenCalled();
       expect(input.value).toEqual("5");
+    });
+
+    it("should still discard typed text for a caller that handles keys", () => {
+      const onChange = vi.fn();
+      const onKeyDown = vi.fn();
+      const c = render(
+        <Input.Numeric value={10} onChange={onChange} onKeyDown={onKeyDown} />,
+      );
+      const input = c.getByRole<HTMLInputElement>("textbox");
+      act(() => input.focus());
+      fireEvent.change(input, { target: { value: "25" } });
+      fireEvent.keyDown(input, { key: "Escape" });
+      expect(onKeyDown).toHaveBeenCalledOnce();
+      expect(input.value).toBe("10");
+      expect(onChange).not.toHaveBeenCalled();
     });
   });
 
