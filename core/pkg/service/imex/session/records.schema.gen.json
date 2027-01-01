@@ -759,8 +759,7 @@
         }
       },
       "required": [
-        "source",
-        "name"
+        "source"
       ],
       "additionalProperties": false
     },
@@ -786,8 +785,7 @@
         }
       },
       "required": [
-        "source",
-        "name"
+        "source"
       ],
       "additionalProperties": false
     },
@@ -12813,9 +12811,6 @@
           }
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "rack_task.StatusConfig": {
@@ -12918,9 +12913,6 @@
           "minLength": 1
         }
       },
-      "required": [
-        "name"
-      ],
       "additionalProperties": false
     },
     "rtsp.ReadConfig": {
@@ -16196,8 +16188,7 @@
         }
       },
       "required": [
-        "source",
-        "name"
+        "source"
       ],
       "additionalProperties": false
     },
@@ -16215,8 +16206,7 @@
         }
       },
       "required": [
-        "source",
-        "name"
+        "source"
       ],
       "additionalProperties": false
     },
