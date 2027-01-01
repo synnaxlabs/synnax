@@ -36,6 +36,7 @@ const SelectList = Device.createTypedList<
 export const { Select, useNoneSelected } = Device.createSelect({
   source: {
     List: SelectList,
+    resourceID: rtsp.camera.resourceID,
     // A camera holds its whole connection, so it is always configured.
     retrieve: async (client, key) => {
       const { rack } = await client.rtsp.cameras.retrieve({ key });

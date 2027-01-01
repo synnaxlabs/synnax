@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -336,7 +337,9 @@ var _ = Describe("Restrict", func() {
 				svc.RBAC,
 				svc.User,
 				u.Key,
-				[]access.Action{access.ActionRetrieve, access.ActionDelete},
+				[]access.Action{
+					access.ActionRetrieve, access.ActionUpdate, access.ActionDelete,
+				},
 				channel.ResourceID(ch.Key()),
 			))
 			creds := auth.Credentials{Username: u.Name, Password: "synnax-password"}
@@ -351,6 +354,53 @@ var _ = Describe("Restrict", func() {
 			}, &login)).To(Succeed())
 			token = login.Token
 		})
+		It("Should name the task that refuses a new unit only to a user who can see it",
+			func(ctx SpecContext) {
+				setUnit := func(token, unit string) error {
+					return post(
+						token,
+						"/api/v1/channel/dispatch",
+						apichannel.DispatchRequest{
+							Key: ch.Key(),
+							Actions: []channel.Action{channel.NewSetUnitAction(
+								channel.SetUnitPayload{Unit: unit},
+							)},
+						},
+						nil,
+					)
+				}
+				dev := modbustestutil.NewServer(svc.Rack.EmbeddedKey)
+				writes := task.Task{Name: "Valve Write", Type: "modbus_write"}
+				writes.Config = msgpack.EncodedJSON{
+					"device": dev.Key,
+					"channels": []any{
+						map[string]any{
+							"type":    "coil",
+							"key":     "coil",
+							"address": 0,
+							"channel": ch.Key(),
+						},
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := svc.Modbus.Servers.NewWriter(tx).
+						Create(ctx, &dev); err != nil {
+						return err
+					}
+					return svc.Task.NewWriter(tx).Create(ctx, &writes)
+				})).To(Succeed())
+				Expect(setUnit(token, "psi")).To(Succeed())
+				const refused = "Remove the channel from each task that sends it out, " +
+					"since the task would send the numbers of the new unit: "
+				Expect(setUnit(token, "bar")).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						refused+"a task that is not visible to you.",
+					)),
+				))
+				Expect(setUnit(rootToken, "bar")).
+					To(MatchError(ContainSubstring(refused + "Valve Write.")))
+			})
 		deleteOf := func() apiimpact.Change {
 			return apiimpact.Change{
 				Variant: apiimpact.DeleteChange{

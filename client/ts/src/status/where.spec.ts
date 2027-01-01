@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { compare, id, TimeStamp } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { status } from "@/status";
@@ -89,7 +90,7 @@ describe("live list in time order", () => {
       list,
       names: () => list.getCached()?.records.map(({ name }) => name),
       setTime: async (name: string, seconds: number) => {
-        const { key } = statuses[Number(name) - 1];
+        const { key } = mustAt(statuses, Number(name) - 1);
         await writer.statuses.set({
           key,
           name,
@@ -141,7 +142,9 @@ describe("live list in time order", () => {
     await setTime("1", 6);
     const keys = () => list.getCached()?.records.map(({ key }) => key) ?? [];
     await expect.poll(keys).toHaveLength(3);
-    const [first, second] = keys();
+    const held = keys();
+    const first = mustAt(held, 0);
+    const second = mustAt(held, 1);
     expect(compare.codePoints(first, second)).toBeGreaterThan(0);
   });
 });
@@ -187,7 +190,9 @@ describe("live list in variant order", () => {
       records: () => list.getCached()?.records ?? [],
       names: () => list.getCached()?.records.map(({ name }) => name),
       set: async (name: string, variant: status.Variant, time = TimeStamp.now()) => {
-        const { key } = created[initial.findIndex(([n]) => n === name)];
+        const i = initial.findIndex(([n]) => n === name);
+        expect(i).toBeGreaterThanOrEqual(0);
+        const { key } = mustAt(created, i);
         await writer.statuses.set({ key, name, variant, message: "m", time });
       },
     };
@@ -226,11 +231,13 @@ describe("live list in variant order", () => {
     ]);
     await list.more(1);
     await list.more(1);
-    const tied = [created[0].key, created[2].key].sort(compare.codePoints);
+    const tied = [mustAt(created, 0).key, mustAt(created, 2).key].sort(
+      compare.codePoints,
+    );
     expect(records().map(({ key }) => key)).toEqual([
-      created[3].key,
+      mustAt(created, 3).key,
       ...tied,
-      created[1].key,
+      mustAt(created, 1).key,
     ]);
   });
 
@@ -266,9 +273,9 @@ describe("live list in variant order", () => {
     onTestFinished(list.onChange(() => orders.push(names())));
     const time = TimeStamp.seconds(100);
     await set("Driver 2", "success", time);
-    await expect.poll(() => records()[1].time.valueOf()).toBe(time.valueOf());
+    await expect.poll(() => mustAt(records(), 1).time.valueOf()).toBe(time.valueOf());
     await set("Driver 1", "success", time);
-    await expect.poll(() => records()[0].time.valueOf()).toBe(time.valueOf());
+    await expect.poll(() => mustAt(records(), 0).time.valueOf()).toBe(time.valueOf());
     expect(orders.length).toBeGreaterThan(0);
     for (const order of orders) expect(order).toEqual(["Driver 1", "Driver 2"]);
   });

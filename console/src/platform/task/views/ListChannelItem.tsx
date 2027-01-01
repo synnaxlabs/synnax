@@ -23,6 +23,7 @@ import { ChannelName } from "@/platform/task/ChannelName";
 import { ChannelSelectButton } from "@/platform/task/ChannelSelectButton";
 import { EnabledCheckbox } from "@/platform/task/EnabledCheckbox";
 import { getChannelNameID } from "@/platform/task/getChannelNameID";
+import type { NamedEntry } from "@/platform/task/nameFields";
 import { Port } from "@/platform/task/port";
 import { TareButton } from "@/platform/task/TareButton";
 import type { Channel } from "@/platform/task/types";
@@ -38,14 +39,8 @@ export const LIST_WRITE_CHANNEL_COLUMNS: List.Column[] = [
   { name: "State", width: "minmax(24rem, 1fr)" },
 ];
 
-interface ItemChannel extends Channel {
-  name?: string;
-  channel?: channel.Key;
+interface ItemChannel extends Channel, Omit<NamedEntry, "key"> {
   raw?: scale.RawReadings;
-  cmdChannel?: channel.Key;
-  stateChannel?: channel.Key;
-  cmdChannelName?: string;
-  stateChannelName?: string;
 }
 
 export interface ListChannelItemProps extends List.ItemProps<string> {

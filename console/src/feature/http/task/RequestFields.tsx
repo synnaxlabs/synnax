@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -123,11 +123,11 @@ const BodyField = ({ payload, onChange, preview }: BodyFieldProps): ReactElement
     <Input.Item
       label="Body"
       padHelpText={false}
-      showHelpText={false}
       helpText={refused?.error}
       status={refused == null ? undefined : "error"}
     >
       <Input.Text
+        status={refused == null ? undefined : "error"}
         value={refused?.text ?? bodyText(payload) ?? ""}
         onChange={handleChange}
         placeholder="None"

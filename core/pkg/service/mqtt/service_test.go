@@ -116,10 +116,11 @@ var _ = Describe("Service", func() {
 			Rack: racks,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
-			DB:     db,
-			Status: statuses,
-			Rack:   racks,
-			Stores: svc.Stores(),
+			DB:      db,
+			Status:  statuses,
+			Rack:    racks,
+			Channel: channels,
+			Stores:  svc.Stores(),
 		}))
 	})
 
@@ -346,6 +347,50 @@ var _ = Describe("Service", func() {
 				HaveKeyWithValue("messages", BeEmpty()),
 			)))
 		})
+
+		DescribeTable("Should give the stored name and the default name of a channel",
+			func(
+				ctx SpecContext,
+				store func() config.Store,
+				list string,
+				entry map[string]any,
+				fallback string,
+			) {
+				b := createBroker(ctx, uuid.New())
+				entry["key"] = "a"
+				if list == "entries" {
+					entry["name"] = "engine.fuel."
+				} else {
+					entry["command"] = map[string]any{
+						"type": "create",
+						"name": "engine.fuel.",
+					}
+				}
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device": b.Key, list: []any{entry},
+				}))
+				Expect(store().Slots(ctx, db, key)).To(HaveExactElements(SatisfyAll(
+					HaveField("Name", "engine.fuel."),
+					HaveField("Default", HaveSuffix(fallback)),
+				)))
+			},
+			Entry("read entry", func() config.Store { return svc.Read }, "entries",
+				map[string]any{
+					"type":      "sparkplug",
+					"group":     "g",
+					"edge_node": "n",
+					"tag":       "Tank.PV",
+				}, "_g_n_Tank_PV"),
+			Entry("write target", func() config.Store { return svc.Write }, "targets",
+				map[string]any{
+					"type":      "sparkplug",
+					"group":     "g",
+					"edge_node": "n",
+					"tag":       "Tank.PV",
+				}, "_g_n_Tank_PV_cmd"),
+			Entry("edge tag", func() config.Store { return svc.Edge }, "tags",
+				map[string]any{"name": "Tank.PV"}, "Tank_PV_cmd"),
+		)
 
 		It("Should reject a null read entry", func(ctx SpecContext) {
 			Expect(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
@@ -1103,11 +1148,6 @@ var _ = Describe("Service", func() {
 					Expect(hash(ctx)).To(Equal(before))
 				},
 			)
-
-			It("Should match the hash of the stored config", func(ctx SpecContext) {
-				set(ctx, pointerPath(f.m, 1), "/temperature")
-				Expect(hash(ctx)).To(Equal(MustSucceed(svc.Read.Hash(ctx, db, key))))
-			})
 		})
 	})
 

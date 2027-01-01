@@ -62,7 +62,8 @@ export class MockRuntime<
   }
 
   async create(label: string, props: Omit<WindowProps, "key">): Promise<void> {
-    if (label in this.createErrors) throw this.createErrors[label];
+    const error = this.createErrors[label];
+    if (error != null) throw error;
     this.hasCreated[label] = props;
   }
 

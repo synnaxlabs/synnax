@@ -262,10 +262,10 @@ const FillForm = (): ReactElement => {
   const channel = Base.useFieldValue(path.channel);
   const strokeColor =
     Base.useFieldValue(path.strokeColor, { optional: true }) ?? undefined;
-  const stroke = Color.useResolve()(strokeColor);
+  const [stroke] = Color.useValues([strokeColor]);
   return (
     <Base.Sections x>
-      <Scale.TelemForm allowNone />
+      <Scale.TelemForm />
       {primitive.isNonZero(channel) && (
         <>
           <Base.Section title="Display">

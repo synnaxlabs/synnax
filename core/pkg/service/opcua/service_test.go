@@ -572,9 +572,14 @@ var _ = Describe("Service", func() {
 						"raw": map[string]any{"channel": 0},
 					},
 					map[string]any{
-						"key": "b", "node_id": "NS=2;S=T", "field": "On",
-						"name": "pump_on", "data_type": "uint8", "disabled": true,
-						"channel": channels[0],
+						"key":       "b",
+						"node_id":   "NS=2;S=T",
+						"field":     "On",
+						"node_name": "Pump",
+						"name":      "pump_on",
+						"data_type": "uint8",
+						"disabled":  true,
+						"channel":   channels[0],
 					},
 				},
 			}))
@@ -584,7 +589,7 @@ var _ = Describe("Service", func() {
 			found[0].Accepts, found[2].Accepts = nil, nil
 			Expect(found).To(Equal([]config.Slot{
 				{
-					Name:         "Pump_temp",
+					Default:      "Pump_temp",
 					Entry:        "Pump temp (NS=2;S=T)",
 					DataType:     telem.Float64T,
 					Path:         []string{"channels", "a", "channel"},
@@ -601,7 +606,8 @@ var _ = Describe("Service", func() {
 				},
 				{
 					Name:         "pump_on",
-					Entry:        "On of NS=2;S=T",
+					Default:      "Pump",
+					Entry:        "On of Pump (NS=2;S=T)",
 					DataType:     telem.Uint8T,
 					Converts:     true,
 					Path:         []string{"channels", "b", "channel"},
@@ -623,7 +629,7 @@ var _ = Describe("Service", func() {
 				}},
 			}))
 			Expect(found).To(Equal([]config.Slot{{
-				Name:         "_2nd_valve_cmd",
+				Default:      "_2nd_valve_cmd",
 				Entry:        "2nd valve (NS=2;S=V)",
 				DataType:     telem.StringT,
 				Accepts:      []telem.DataType{telem.StringT},
@@ -705,7 +711,7 @@ var _ = Describe("Service", func() {
 					}},
 				}))
 				Expect(found).To(HaveLen(1))
-				Expect(found[0].Name).To(BeEmpty())
+				Expect(found[0].Default).To(BeEmpty())
 				Expect(found[0].Unnamed).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(

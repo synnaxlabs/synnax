@@ -1,0 +1,78 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-channel-saved-history {
+    display: flex;
+    flex-direction: column;
+    padding: 2.5rem 2.5rem 1.5rem;
+    font-family: var(--pluto-font-family);
+}
+
+.console-channel-saved-history__surface {
+    position: relative;
+    height: 15rem;
+    border-bottom: 1px solid var(--pluto-gray-l5);
+    cursor: crosshair;
+    outline: none;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+
+    & > svg {
+        position: absolute;
+        inset: 0;
+        display: block;
+    }
+}
+
+/* The time that a drag covers, over the full height, so it shows with no bars too. */
+.console-channel-saved-history__band {
+    fill: var(--pluto-primary-z);
+    opacity: 0.16;
+}
+
+.console-channel-saved-history__edge {
+    stroke: var(--pluto-primary-z);
+}
+
+/* A soft fill under a bright edge, as in the plot of the newest value. */
+.console-channel-saved-history__bar {
+    fill: var(--pluto-primary-z);
+
+    & > :first-child {
+        opacity: 0.35;
+    }
+
+    &.console-channel-saved-history__bar--lit > :first-child {
+        opacity: 1;
+    }
+}
+
+.console-channel-saved-history__times {
+    position: relative;
+    display: flex;
+    justify-content: space-between;
+    min-height: 1lh;
+    margin-top: 0.75rem;
+    color: var(--pluto-gray-l9);
+    font-size: var(--pluto-small-size);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.console-channel-saved-history__date {
+    position: absolute;
+    transform: translateX(-50%);
+}
+
+.console-channel-saved-history__date--picked {
+    color: var(--pluto-gray-l11);
+}

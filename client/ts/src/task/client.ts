@@ -518,6 +518,7 @@ export interface ClientConfig {
   framer: framer.Client;
   cache: query.Cache;
   channels: query.Table<channel.Key, channel.Channel>;
+  groups: query.Table<group.Key, group.Group>;
   statuses: status.Client;
   /** Finds the channel of each lookup, in order. Reads each path in the project. */
   lookUpChannels: (
@@ -854,6 +855,8 @@ export class Client extends query.Retriever<
    * project is given.
    * @throws {PathError} at `changes.<index>` if an address is in use or does not fit
    * the channel, or if no device has the name.
+   * @throws {ValidationError} if the Core refuses to deploy a task. The sources then
+   * stay changed, and no task stops.
    */
   async changeSource(
     changes: SourceChange | SourceChange[],
@@ -881,14 +884,17 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Restarts the running tasks that a change of source touches, so that it takes
-   * effect.
+   * Deploys and restarts the running tasks that a change of source touches, so that it
+   * takes effect. No task stops when the Core refuses one of the deploys.
+   * @throws {ValidationError} if the Core refuses a deploy, as {@link provision} does.
    * @throws if a Driver refuses a stop or a start, or does not answer in time.
    */
   async redeploy({
     stop,
     deploy,
   }: Pick<SourceChanges, "stop" | "deploy">): Promise<void> {
+    // One after the other: two deploys can want one name for a new channel.
+    for (const task of deploy) await this.provision(task);
     // One after the other: a task lets go of a channel before the next one takes it.
     const commands = [
       ...stop.map((task) => ({ task, type: "stop" })),
@@ -1379,12 +1385,12 @@ export class Client extends query.Retriever<
 
   /**
    * @returns a trigger that reads the channel slots of a task again after each change
-   * that can give a slot another name or data type: to the stored task, to a channel,
-   * which can take or free a name, or to a record that the config names, such as a
-   * device or an ICD.
+   * that can give a slot another name or data type: to the stored task, to a channel or
+   * a group, which can take or free a name, or to a record that the config names, such
+   * as a device or an ICD.
    */
   private createSlotTrigger(): query.Trigger<Key, Key> {
-    const { cache, channels } = this.cfg;
+    const { cache, channels, groups } = this.cfg;
     const attach: query.Trigger<Key, Key>["attach"] = (key, onEvent) => {
       // The config holds the key of its task, which is the key of each answer too.
       const namedIn = (config: unknown): ReadonlySet<record.Key> =>
@@ -1404,6 +1410,9 @@ export class Client extends query.Retriever<
           onEvent("refetch");
         }, key),
         channels.subscribeBatch((events) => {
+          if (events.some(query.isChange)) onEvent("refetch");
+        }),
+        groups.subscribeBatch((events) => {
           if (events.some(query.isChange)) onEvent("refetch");
         }),
         cache.onRecordChange((changed) => {

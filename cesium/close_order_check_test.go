@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -139,6 +139,14 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					MustSucceed(db.Keys()),
 					func(k cesium.StoredKey) bool { return k.Key == key && !k.Deleted },
 				)
+			}
+			// expectRemoved waits until Run removes the directory of key. To list the
+			// directory opens it, and Windows refuses to remove an open one.
+			expectRemoved := func(key cesium.ChannelKey) {
+				GinkgoHelper()
+				Eventually(base.Exists).
+					WithArguments(channelKeyToPath(key)).
+					Should(BeFalse())
 			}
 			// reopened requires that a writer of idx and data opens once the delete of
 			// data finishes.
@@ -513,8 +521,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					expectNext(ctx, idx, data, []int64{10, 11, 12})
 					return
 				}
-				Eventually(func() []string { return segmentNames(base, data) }).
-					Should(BeEmpty())
+				expectRemoved(data)
 				reopened(ctx, idx, data)
 				Expect(values(ctx, data)).To(BeEmpty())
 				expectNext(ctx, idx, data, nil)
@@ -571,8 +578,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 						expectNext(ctx, idx, data, []int64{10, 11, 12})
 						return
 					}
-					Eventually(func() []string { return segmentNames(base, data) }).
-						Should(BeEmpty())
+					expectRemoved(data)
 					reopened(ctx, idx, data)
 					Expect(values(ctx, data)).To(BeEmpty())
 					expectNext(ctx, idx, data, nil)

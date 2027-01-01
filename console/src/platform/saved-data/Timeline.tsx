@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,7 +16,13 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
 import { axis } from "@synnaxlabs/pluto";
 import { scale, Size } from "@synnaxlabs/x";
-import type { PointerEvent, PropsWithChildren, ReactElement, ReactNode } from "react";
+import type {
+  MouseEvent,
+  PointerEvent,
+  PropsWithChildren,
+  ReactElement,
+  ReactNode,
+} from "react";
 
 import { CSS } from "@/platform/css";
 import type { Bar } from "@/platform/saved-data/data";
@@ -51,12 +57,12 @@ const ticksOf = ({ view, left, right }: Layout): axis.Tick[] =>
 /** Called with where on the timeline the pointer is. */
 export type PointerHandler = (point: Point, e: PointerEvent<HTMLDivElement>) => void;
 
-/** @returns where on the timeline an event of its surface is. */
-const pointIn = ({
+/** @returns where in the element that handles it an event is. */
+export const pointIn = ({
   currentTarget,
   clientX,
   clientY,
-}: PointerEvent<HTMLDivElement>): Point => {
+}: MouseEvent<HTMLDivElement>): Point => {
   const { left, top } = currentTarget.getBoundingClientRect();
   return { x: clientX - left, y: clientY - top };
 };
@@ -143,39 +149,39 @@ export const Timeline = ({
           }}
         >
           {shown && (
-            <svg width={size.width} height={size.height}>
-              <Axes timeline={{ layout, most }} chips={chips}>
-                {behind}
-                {over != null && <Over layout={layout} view={over} />}
-                {bars}
-              </Axes>
-              {handles}
-            </svg>
+            <>
+              <svg width={size.width} height={size.height}>
+                <Axes timeline={{ layout, most }} chips={chips}>
+                  {behind}
+                  {over != null && <Over layout={layout} view={over} />}
+                  {bars}
+                </Axes>
+                {handles}
+              </svg>
+              {drawn.map((bar) => (
+                <RangeBar
+                  key={bar.range.key}
+                  layout={layout}
+                  bar={bar}
+                  color={colorOf == null ? bar.range.color : colorOf(bar.range)}
+                  hovered={bar.range.key === hovered}
+                  dimmed={isDimmed(bar.range)}
+                />
+              ))}
+              {chips.map(({ key, left, text, raised = false }) => (
+                <span
+                  key={key}
+                  className={CSS.cls(
+                    CSS.BE(B, "chip"),
+                    raised && CSS.BEM(B, "chip", "raised"),
+                  )}
+                  style={{ left, top: layout.bottom + CHIP_TOP, width: CHIP_WIDTH }}
+                >
+                  {text}
+                </span>
+              ))}
+            </>
           )}
-          {shown &&
-            drawn.map((bar) => (
-              <RangeBar
-                key={bar.range.key}
-                layout={layout}
-                bar={bar}
-                color={colorOf == null ? bar.range.color : colorOf(bar.range)}
-                hovered={bar.range.key === hovered}
-                dimmed={isDimmed(bar.range)}
-              />
-            ))}
-          {shown &&
-            chips.map(({ key, left, text, raised = false }) => (
-              <span
-                key={key}
-                className={CSS.cls(
-                  CSS.BE(B, "chip"),
-                  raised && CSS.BEM(B, "chip", "raised"),
-                )}
-                style={{ left, top: layout.bottom + CHIP_TOP, width: CHIP_WIDTH }}
-              >
-                {text}
-              </span>
-            ))}
           {children}
         </div>
       </div>

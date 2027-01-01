@@ -17,11 +17,15 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func leafOf(c *tls.Certificate) *x509.Certificate {
@@ -57,7 +61,9 @@ var _ = Describe("File", func() {
 
 	It("Should serve the certificate from disk, and the CA after it", func() {
 		testutil.GenerateCerts(fs)
-		src := MustSucceed(file.NewSource(fs,
+		src := MustSucceed(file.NewSource(
+			alamos.Instrumentation{},
+			fs,
 			"/usr/local/synnax/certs/node.crt",
 			"/usr/local/synnax/certs/node.key",
 		))
@@ -72,14 +78,92 @@ var _ = Describe("File", func() {
 			Expect(xfs.WriteFile(fs, name, append([]byte("\ufeff"), data...))).
 				To(Succeed())
 		}
-		src := MustSucceed(file.NewSource(fs, "node.crt", "node.key"))
+		src := MustSucceed(
+			file.NewSource(alamos.Instrumentation{}, fs, "node.crt", "node.key"),
+		)
 		leaf := leafOf(MustSucceed(src.GetCertificate(&tls.ClientHelloInfo{})))
 		Expect(leaf.DNSNames).To(ContainElement("hostA"))
 	})
 
 	It("Should require both a cert and a key", func() {
-		Expect(file.NewSource(fs, "node.crt", "")).
+		Expect(file.NewSource(alamos.Instrumentation{}, fs, "node.crt", "")).
 			Error().To(MatchError(ContainSubstring("requires both a cert and a key")))
+	})
+
+	Describe("Files that do not load", func() {
+		var (
+			src  cert.Source
+			logs *observer.ObservedLogs
+		)
+		BeforeEach(func() {
+			createNodePairIn(fs, "a", "hostA")
+			createNodePairIn(fs, "b", "hostB")
+			copyFile(fs, "a/node.crt", "node.crt")
+			copyFile(fs, "a/node.key", "node.key")
+			var ins alamos.Instrumentation
+			ins, logs = ObservedInstrumentation(zap.WarnLevel)
+			src = MustSucceed(file.NewSource(ins, fs, "node.crt", "node.key"))
+		})
+		host := func() string {
+			GinkgoHelper()
+			return leafOf(MustSucceed(src.GetCertificate(&tls.ClientHelloInfo{}))).
+				DNSNames[0]
+		}
+
+		It("Should keep the last pair until both files match", func() {
+			Expect(host()).To(Equal("hostA"))
+			copyFile(fs, "b/node.crt", "node.crt")
+			Expect(host()).To(Equal("hostA"))
+			copyFile(fs, "b/node.key", "node.key")
+			Expect(host()).To(Equal("hostB"))
+		})
+
+		It("Should report why it keeps the last pair until the files load", func() {
+			reloader, ok := src.(cert.Reloader)
+			Expect(ok).To(BeTrue())
+			Expect(host()).To(Equal("hostA"))
+			Expect(reloader.ReloadError()).To(Succeed())
+			copyFile(fs, "b/node.crt", "node.crt")
+			Expect(host()).To(Equal("hostA"))
+			Expect(reloader.ReloadError()).
+				To(MatchError(ContainSubstring("does not match")))
+			copyFile(fs, "b/node.key", "node.key")
+			Expect(host()).To(Equal("hostB"))
+			Expect(reloader.ReloadError()).To(Succeed())
+		})
+
+		It("Should keep the last pair while a file is missing", func() {
+			Expect(host()).To(Equal("hostA"))
+			for _, name := range []string{"node.key", "node.crt"} {
+				Expect(fs.Remove(name)).To(Succeed())
+				Expect(host()).To(Equal("hostA"))
+			}
+		})
+
+		It("Should log one warning for each change", func() {
+			Expect(host()).To(Equal("hostA"))
+			copyFile(fs, "b/node.crt", "node.crt")
+			Expect(host()).To(Equal("hostA"))
+			Expect(host()).To(Equal("hostA"))
+			Expect(logs.All()).To(HaveLen(1))
+			Expect(logs.All()[0].Message).To(ContainSubstring("failed to load"))
+			Expect(logs.All()[0].ContextMap()).To(And(
+				HaveKeyWithValue("cert", "node.crt"),
+				HaveKey("expires"),
+				HaveKeyWithValue("error", ContainSubstring("does not match")),
+			))
+			Expect(fs.Remove("node.key")).To(Succeed())
+			Expect(host()).To(Equal("hostA"))
+			Expect(host()).To(Equal("hostA"))
+			Expect(logs.All()).To(HaveLen(2))
+		})
+
+		It("Should fail when no pair loaded before", func() {
+			copyFile(fs, "b/node.crt", "node.crt")
+			Expect(src.GetCertificate(&tls.ClientHelloInfo{})).
+				Error().To(MatchError(ContainSubstring("does not match")))
+			Expect(logs.All()).To(BeEmpty())
+		})
 	})
 
 	It("Should reload the certificate when the files change", func() {
@@ -87,7 +171,9 @@ var _ = Describe("File", func() {
 		createNodePairIn(fs, "b", "hostB")
 		copyFile(fs, "a/node.crt", "node.crt")
 		copyFile(fs, "a/node.key", "node.key")
-		src := MustSucceed(file.NewSource(fs, "node.crt", "node.key"))
+		src := MustSucceed(
+			file.NewSource(alamos.Instrumentation{}, fs, "node.crt", "node.key"),
+		)
 		first := leafOf(MustSucceed(src.GetCertificate(&tls.ClientHelloInfo{})))
 		Expect(first.DNSNames).To(ContainElement("hostA"))
 

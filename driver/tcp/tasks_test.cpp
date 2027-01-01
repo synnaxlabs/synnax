@@ -325,6 +325,48 @@ TEST(Devices, FailsOnlyOnDeviceThatCannotConnect) {
     ASSERT_EQ(err.data(), "the host is empty");
 }
 
+/// @brief it should pass a connection test of a server that accepts, and close the
+/// connection again.
+TEST(TCPFactory, TestsConnection) {
+    Server server;
+    synnax::tcp::server::Server record{.rack = RACK, .name = "oven"};
+    record.address = {
+        .host = "127.0.0.1",
+        .port = server.acceptor.local_endpoint().port(),
+    };
+    bus::testutil::expect_passed(
+        bus::testutil::test_connection(
+            *create_factory(),
+            SCAN_TASK_TYPE,
+            record.to_json()
+        )
+    );
+    server.accept();
+    std::array<char, 1> buffer{};
+    std::error_code ec;
+    server.peer.read_some(asio::buffer(buffer), ec);
+    EXPECT_EQ(ec, asio::error::eof);
+}
+
+/// @brief it should fail a connection test of a server that refuses the connection, and
+/// name its address.
+TEST(TCPFactory, TestNamesServerThatRefuses) {
+    synnax::tcp::server::Server record{.rack = RACK, .name = "oven"};
+    record.address.host = "127.0.0.1";
+    {
+        const Server server;
+        record.address.port = server.acceptor.local_endpoint().port();
+    }
+    bus::testutil::expect_failed(
+        bus::testutil::test_connection(
+            *create_factory(),
+            SCAN_TASK_TYPE,
+            record.to_json()
+        ),
+        "failed to connect to 127.0.0.1:" + std::to_string(record.address.port) + ": "
+    );
+}
+
 /// @brief it should fail to configure a task with no device and no entry or target, and
 /// name each.
 TEST(TCPFactory, NamesMissingFields) {

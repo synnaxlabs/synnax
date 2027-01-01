@@ -102,7 +102,7 @@ export class Client {
 
   /**
    * Creates an API key. The returned token is the only copy of the key's secret.
-   * @throws {ValidationError} when the name is empty.
+   * @throws {ValidationError} when the name is empty or has whitespace at an end.
    * @throws {AccessDeniedError} when the caller may not create a key for the subject.
    * @throws {NotFoundError} when the subject does not exist.
    * @throws {PathError} when a lifetime is not positive, a time is not in the future,

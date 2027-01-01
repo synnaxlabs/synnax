@@ -765,7 +765,7 @@ const cursorZSchema = z.object({
   /** key is the key of the icd at the position. */
   key: keyZ,
   /** name is the name of the icd at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -842,6 +842,12 @@ const readBindingZSchema = z.object({
   scale: zod.nullToUndefined(scale.keyZ),
   /** raw says where the task saves the readings, if it does. */
   raw: zod.nullToUndefined(scale.rawReadingsZ),
+  /**
+   * name is the path of the channel that a deploy creates for the field, such as
+   * engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a
+   * dot, gives the channel its default name.
+   */
+  name: z.string().default(""),
 });
 type ReadBindingZSchema = typeof readBindingZSchema;
 export interface ReadBindingZ extends ReadBindingZSchema {}
@@ -1023,6 +1029,12 @@ const channelWriteBindingZSchema = writeBaseBindingZ.extend({
    * for any other. The Core ignores it once the channel exists.
    */
   dataType: zod.nullToUndefined(z.string()),
+  /**
+   * name is the path of the command channel that a deploy creates for the field, such
+   * as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in
+   * a dot, gives the channel its default name.
+   */
+  name: z.string().default(""),
 });
 type ChannelWriteBindingZSchema = typeof channelWriteBindingZSchema;
 export interface ChannelWriteBindingZ extends ChannelWriteBindingZSchema {}
@@ -1486,7 +1498,7 @@ const icdZSchema = z.object({
   /** handle names the ICD in files, links, and scripts. It is unique in its project. */
   handle: handle.handleZ.default(""),
   /** name is a human-readable name for the ICD. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * framing is how a byte stream splits into the ICD's messages, or absent when each
    * message arrives whole.

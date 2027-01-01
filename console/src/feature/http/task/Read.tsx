@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -129,10 +129,6 @@ const requestMessage = (
   messages: ICD.Messages,
   ep: ReadEndpoint,
 ): icd.Message | undefined => heldOf(messages, ep.icd, ep.request);
-
-/** @returns the name of the ICD of a task named name. */
-const icdName = (name: string): string =>
-  name.trim() === "" ? DEFAULT_READ_NAME : name;
 
 const MessageMark = ({ itemKey }: { itemKey: string }) => {
   const path = icdPath(itemKey);
@@ -299,6 +295,7 @@ const Endpoints: FC<EndpointsProps> = ({
     addMessage,
     setMessage,
     setNewMessage,
+    readFields,
   } = ICD.Tree.use({
     sources: root.config.endpoints,
     sourceOf: (ep) => (readsICD(ep) ? ep : null),
@@ -346,7 +343,7 @@ const Endpoints: FC<EndpointsProps> = ({
     const request = createRequest(line, [...held, reply], [reply.key]);
     let icdKey: icd.Key;
     if (format == null) {
-      const name = icdName(ctx.get(root.name).value);
+      const name = ICD.nameOfTask(ctx.get(root.name).value, DEFAULT_READ_NAME);
       const created = await client.icds.create(
         { name, messages: [request, reply] },
         { renameIfTaken: true },
@@ -523,12 +520,11 @@ const Endpoints: FC<EndpointsProps> = ({
           prior.bindings.length > 0
             ? added.filter((f) => f.key !== time)
             : ICD.fieldsToBind(added, time);
-        ctx.set(
-          path,
-          toBind.reduce<icd.ReadMessage>((r, f) => ICD.withRead(r, f.key, true), {
-            ...prior,
-            time,
-          }),
+        readFields(
+          key,
+          read,
+          toBind.map((f) => f.key),
+          time,
         );
         tree.expand(key);
       }

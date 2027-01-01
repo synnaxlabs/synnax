@@ -146,10 +146,11 @@ var _ = Describe("Service", func() {
 			Rack: racks,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
-			DB:     db,
-			Status: statuses,
-			Rack:   racks,
-			Stores: svc.Stores(),
+			DB:      db,
+			Status:  statuses,
+			Rack:    racks,
+			Channel: channels,
+			Stores:  svc.Stores(),
 		}))
 	})
 
@@ -1500,7 +1501,9 @@ var _ = Describe("Service", func() {
 					}},
 				}))
 				Expect(svc.Read.Slots(ctx, db, key)).To(
-					HaveExactElements(HaveField("Name", "Plant_press_line_left_level")),
+					HaveExactElements(
+						HaveField("Default", "Plant_press_line_left_level"),
+					),
 				)
 			})
 

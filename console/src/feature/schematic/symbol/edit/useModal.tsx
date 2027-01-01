@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -186,11 +186,21 @@ const Editor = ({
   const handleCanvasMenu = (shape: string | null, event: React.MouseEvent) => {
     const { parts, shapes } = current();
     if (shape != null) {
-      const selector = picked(shape, false);
-      const holder = Spec.owner(form.get(path.data).value, selector)?.key;
+      const spec = form.get(path.data).value;
+      const selected = [
+        ...spec.parts.filter((p) => parts.includes(p.key)).flatMap((p) => p.selectors),
+        ...shapes,
+      ];
+      const el = Spec.parseDrawing(spec.drawing.markup).querySelector(shape);
+      // The spans of a text are part of its shape.
       const inside =
-        shapes.includes(selector) || (holder != null && parts.includes(holder));
-      if (!inside) select({ parts: [], shapes: [selector] });
+        el != null &&
+        selected.some(
+          (s) =>
+            el.closest(s) != null ||
+            (el.tagName === "text" && el.querySelector(s) != null),
+        );
+      if (!inside) select({ parts: [], shapes: [picked(shape, false)] });
     } else if (parts.length + shapes.length === 0) return;
     canvasMenu.open(event);
   };
@@ -252,7 +262,7 @@ const Editor = ({
     const spec = form.get(path.data).value;
     // A fill motion that cannot draw stops the save and selects its part, whose
     // inspector shows why.
-    const [part] = Spec.levelIssues(spec).keys();
+    const [part] = Schematic.Node.Custom.levelIssues(spec).keys();
     if (part != null) return selectPart(part);
     const uses = stored.data?.uses ?? [];
     if (
