@@ -178,6 +178,9 @@ var _ = Describe("Context Detection", func() {
 		Entry("statement-level comma inside nested stage body (next line)",
 			"sequence main() {\n    stage press {\n        0 -> \"hello\",\n        ",
 			uint32(3), uint32(8), lsp.ContextStatementStart),
+		Entry("statement-level comma after a closed stage body",
+			"sequence main() {\n    stage press {\n        0 -> x\n    },\n    ",
+			uint32(4), uint32(4), lsp.ContextStatementStart),
 
 		// Expression-level commas must stay expression context regardless of
 		// whether the cursor wraps to the next line. Guards the fix above
@@ -190,6 +193,9 @@ var _ = Describe("Context Detection", func() {
 			uint32(8),
 			lsp.ContextExpression,
 		),
+		Entry("expression-level comma after closed parentheses and brackets",
+			"func f() {\n    foo(bar(1), [2], ",
+			uint32(1), uint32(21), lsp.ContextExpression),
 		Entry("expression-level comma in array literal wraps to next line",
 			"[1,\n    ", uint32(1), uint32(4), lsp.ContextExpression),
 

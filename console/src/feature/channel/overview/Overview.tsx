@@ -13,7 +13,7 @@ import { channel, framer } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, Channel, Panel as PlutoPanel, Value } from "@synnaxlabs/pluto";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { Open } from "@/feature/channel/open";
 import { ContextMenu } from "@/feature/channel/overview/ContextMenu";
@@ -21,6 +21,7 @@ import { Details } from "@/feature/channel/overview/Details";
 import { Header } from "@/feature/channel/overview/Header";
 import { CalculationSection, Records } from "@/feature/channel/overview/Source";
 import { useSplitUses } from "@/feature/channel/overview/useSplitUses";
+import { Saved } from "@/feature/channel/saved";
 import { CSS } from "@/platform/css";
 import type { Panel } from "@/platform/panel";
 import { RecordPage } from "@/platform/record-page";
@@ -49,7 +50,7 @@ const withoutDirection = ({ id }: UsedBy.Use): UsedBy.Use => ({ id });
 
 interface UsesProps extends ChannelProps {
   /** Shows between what feeds the channel and what uses it. */
-  children: ReactElement;
+  children: ReactNode;
 }
 
 const Uses = ({ ch, children }: UsesProps): ReactElement => {
@@ -101,6 +102,7 @@ const Body = ({ channelKey }: { channelKey: channel.Key }): ReactElement => {
       <Newest ch={ch} />
       <Uses ch={ch}>
         <Details ch={ch} canEdit={canEdit} />
+        <Saved.Section ch={ch} />
       </Uses>
     </RecordPage.Page>
   );

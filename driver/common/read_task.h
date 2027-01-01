@@ -13,6 +13,7 @@
 #include <limits>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 
 #include "absl/log/log.h"
@@ -129,6 +130,9 @@ struct ReadResult {
     /// @brief a fact that needs no action, which shows in the status of a task with no
     /// warning. Empty when there is none.
     std::string note;
+    /// @brief the typed_name of each channel with no scale that dropped the fraction of
+    /// a value.
+    std::set<std::string> truncated;
 };
 
 /// @brief a source that can be used to read data from a hardware device.
@@ -272,7 +276,8 @@ class ReadTask final : public driver::task::Task {
                 this->waiting_warned = false;
                 this->p.state.set_background_warning(common::Background::CoreWait, {});
             }
-            auto [err, warning, note] = this->internal->read(breaker, fr);
+            auto [err, warning, note, truncated] = this->internal->read(breaker, fr);
+            if (this->p.scaler.add_truncated(truncated)) this->show_scaling();
             // Three cases.
             // 1. We have an error, but it's temporary, so we trigger the breaker
             // by returning the error and  send a warning to start retrying at

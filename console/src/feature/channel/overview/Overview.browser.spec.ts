@@ -1294,6 +1294,23 @@ describe("Channel.Overview", () => {
     expect(screen.queryByText("Open")).toBeNull();
   });
 
+  it.each(["the button", "a right click"])(
+    "should select the name for Rename from %s",
+    async (from) => {
+      const ch = await createChannel();
+      await renderOverview(ch.key);
+      if (from === "the button")
+        fireEvent.click(await screen.findByRole("button", { name: "More" }));
+      else fireEvent.contextMenu(await findSection("Details"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+      await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
+      const input = screen.getByRole<HTMLInputElement>("textbox", { name: "Name" });
+      expect(input).toHaveFocus();
+      expect(input.selectionStart).toBe(0);
+      expect(input.selectionEnd).toBe(ch.name.length);
+    },
+  );
+
   it("should open the channel menu on a right click on the page", async () => {
     const ch = await createChannel();
     await renderOverview(ch.key);

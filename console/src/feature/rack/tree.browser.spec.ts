@@ -23,7 +23,11 @@ import {
   task,
   udp,
 } from "@synnaxlabs/client";
-import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  failRequests,
+  RoleClients,
+} from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { binary } from "@synnaxlabs/x";
@@ -31,6 +35,7 @@ import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, type RenderOptions, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { createBusSlave, createMaster } from "@/feature/ethercat/testutil";
 import { Group } from "@/feature/group";
 import { Logix } from "@/feature/logix";
 import { createController } from "@/feature/logix/testutil";
@@ -42,6 +47,7 @@ import { RTSP } from "@/feature/rtsp";
 import { createCamera, createRack as createRTSPRack } from "@/feature/rtsp/testutil";
 import { Arc } from "@/platform/arc";
 import { Device } from "@/platform/device";
+import { findLastButton, findLastEnabledButton } from "@/platform/modals/testutil";
 import { answerNextCommand } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
 import {
@@ -198,28 +204,144 @@ describe("rack tree item", () => {
     expect(screen.queryByText("Copy as JSON")).toBeNull();
   });
 
-  it("should delete the rack on the Core after confirmation", async () => {
-    const r = await createRack();
-    // The menu outlives the rack it deletes, and its items throw the deletion.
-    await renderMenu([r], client, () => {});
-    fireEvent.click(await screen.findByText("Delete"));
-    await screen.findByText(`Are you sure you want to delete ${r.name}?`);
-    fireEvent.click(findModalButton("Delete"));
-    await waitFor(async () => {
-      await expect(client.racks.retrieve(r.key)).rejects.toSatisfy((e) =>
-        NotFoundError.matches(e),
-      );
-    });
-  });
+  describe("delete", () => {
+    const openDelete = async (...racks: rack.Rack[]): Promise<void> => {
+      // The menu outlives the racks it deletes, and its items throw the deletion.
+      await renderMenu(racks, client, () => {});
+      fireEvent.click(await screen.findByText("Delete"));
+    };
 
-  it("should call several racks Drivers in the delete confirmation", async () => {
-    const a = await createRack();
-    const b = await createRack();
-    await renderMenu([a, b], client, () => {});
-    fireEvent.click(await screen.findByText("Delete"));
-    expect(
-      await screen.findByText("Are you sure you want to delete 2 Drivers?"),
-    ).toBeTruthy();
+    const createSocket = async (r: rack.Rack, folder?: group.Key) =>
+      await client.udp.sockets.create({
+        rack: r.key,
+        name: uniqueName("udp"),
+        local: { port: 5032 },
+        group: folder,
+      });
+
+    const expectDeleteDisabled = (): void =>
+      expect(findLastButton("Delete").getAttribute("aria-disabled")).toBe("true");
+
+    it("should delete the rack on the Core after confirmation", async () => {
+      const r = await createRack();
+      await openDelete(r);
+      await screen.findByText(`Are you sure you want to delete ${r.name}?`);
+      fireEvent.click(await findLastEnabledButton("Delete"));
+      await waitFor(async () => {
+        await expect(client.racks.retrieve(r.key)).rejects.toSatisfy((e) =>
+          NotFoundError.matches(e),
+        );
+      });
+    });
+
+    it("should call several racks Drivers", async () => {
+      await openDelete(await createRack(), await createRack());
+      expect(
+        await screen.findByText("Are you sure you want to delete 2 Drivers?"),
+      ).toBeTruthy();
+    });
+
+    it("should name the devices and tasks in place of a delete", async () => {
+      const { rack: r, scanTask } = await createNIRackWithScanner();
+      const folder = await client.groups.create({
+        parent: rack.resourceID(r.key),
+        name: uniqueName("folder"),
+      });
+      const device = await createSocket(r);
+      const grouped = await createSocket(r, folder.key);
+      await openDelete(r);
+      await screen.findByText(`${r.name} is in use`);
+      for (const { name } of [device, grouped, scanTask]) await screen.findByText(name);
+      expectDeleteDisabled();
+    });
+
+    const createModules = async (r: rack.Rack) => {
+      const chassis = await client.ni.chassis.create({
+        rack: r.key,
+        name: uniqueName("chassis"),
+        resourceName: uniqueName("res"),
+        model: "cDAQ-9178",
+      });
+      const module = await client.ni.devices.create({
+        rack: r.key,
+        chassis: chassis.key,
+        name: uniqueName("module"),
+        resourceName: uniqueName("res"),
+        model: "NI 9205",
+      });
+      const master = await createMaster(client, r.key);
+      const slave = await createBusSlave(client, master);
+      return { chassis, module, master, slave };
+    };
+
+    it("should name a chassis and a master without their modules", async () => {
+      const r = await createRack();
+      const { chassis, module, master, slave } = await createModules(r);
+      await openDelete(r);
+      for (const { name } of [chassis, master]) await screen.findByText(name);
+      for (const { name } of [module, slave])
+        expect(screen.queryByText(name)).toBeNull();
+    });
+
+    it("should name the modules that a moved chassis or master left behind", async () => {
+      const r = await createRack();
+      const { key: value } = await createRack();
+      const { chassis, module, master, slave } = await createModules(r);
+      await client.ni.chassis.dispatch(
+        chassis.key,
+        ni.chassis.set({ path: ["rack"], value }),
+      );
+      await client.ethercat.masters.dispatch(
+        master.key,
+        ethercat.master.set({ path: ["rack"], value }),
+      );
+      await expect(client.racks.delete(r.key)).rejects.toThrow("cannot delete rack");
+      await openDelete(r);
+      for (const { name } of [module, slave]) await screen.findByText(name);
+      expectDeleteDisabled();
+    });
+
+    it("should name what one of several racks holds", async () => {
+      const racks = [await createRack(), await createRack()];
+      const device = await createSocket(racks[1]);
+      await openDelete(...racks);
+      await screen.findByText("Some of these Drivers are in use");
+      await screen.findByText(device.name);
+      expectDeleteDisabled();
+    });
+
+    it("should offer the delete once the rack holds nothing", async () => {
+      const r = await createRack();
+      const device = await createSocket(r);
+      await openDelete(r);
+      await screen.findByText(device.name);
+      await client.udp.sockets.delete(device.key);
+      await screen.findByText(`Are you sure you want to delete ${r.name}?`);
+      await findLastEnabledButton("Delete");
+    });
+
+    it("should leave out the internal tasks, which the delete removes", async () => {
+      const r = await createRack();
+      await r.createTask({
+        name: uniqueName("internal"),
+        type: NI.Task.SCAN_TYPE,
+        config: ni.scanConfigZ.parse({}),
+        internal: true,
+      });
+      await openDelete(r);
+      await screen.findByText(`Are you sure you want to delete ${r.name}?`);
+      await findLastEnabledButton("Delete");
+    });
+
+    it("should say why it cannot find the devices and offer no delete", async () => {
+      const failing = createTestClient();
+      const r = await createRack();
+      failRequests(failing, "/udp/socket/retrieve", new Error("socket lookup failed"));
+      await renderMenu([r], failing);
+      fireEvent.click(await screen.findByText("Delete"));
+      await screen.findByText("Failed to retrieve devices: socket lookup failed");
+      expectDeleteDisabled();
+    });
   });
 
   it("should bind an automation created from the context menu to the rack", async () => {

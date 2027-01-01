@@ -10,7 +10,6 @@
 package version_test
 
 import (
-	"os"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,7 +21,7 @@ import (
 
 func TestMain(m *testing.M) {
 	versiontest.RunBinary()
-	os.Exit(m.Run())
+	m.Run()
 }
 
 func TestVersion(t *testing.T) {
