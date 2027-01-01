@@ -44,6 +44,9 @@ func Check(
 	if t1.Kind == types.KindInvalid || t2.Kind == types.KindInvalid {
 		return nil
 	}
+	// A constraint keeps the types as given, because a later edge can still bind the
+	// variable that a unit comes from.
+	left, right := t1, t2
 	t1, t2 = cs.FixUnitOf(t1), cs.FixUnitOf(t2)
 
 	if t1.Kind != types.KindVariable && t2.Kind != types.KindVariable &&
@@ -62,7 +65,7 @@ func Check(
 		return cs.AddEquality(t2, target, source, reason)
 	}
 	if t1.Kind == types.KindVariable || t2.Kind == types.KindVariable {
-		return cs.AddEquality(t1, t2, source, reason)
+		return cs.AddEquality(left, right, source, reason)
 	}
 
 	if t1.Kind == types.KindSeries || t1.Kind == types.KindChan {
@@ -77,6 +80,9 @@ func Check(
 	if t1.Kind != t2.Kind || !types.UnitsAssignable(t1.Unit, t2.Unit) {
 		return newTypeMismatchError(t1, t2, reason)
 	}
+	if types.HasUnitOf(left) || types.HasUnitOf(right) {
+		return cs.AddEquality(left, right, source, reason)
+	}
 	return nil
 }
 
@@ -88,7 +94,8 @@ func CheckConverted(
 	source antlr.ParserRuleContext,
 	reason string,
 ) error {
-	expected, actual = cs.ApplySubstitutions(expected), cs.ApplySubstitutions(actual)
+	expected = cs.FixUnitOf(cs.ApplySubstitutions(expected))
+	actual = cs.FixUnitOf(cs.ApplySubstitutions(actual))
 	expected.Unit, actual.Unit = nil, nil
 	if expected.Kind == types.KindVariable && actual.Kind == types.KindVariable {
 		if constrainedTo(expected, types.KindIntegerConstant) !=
