@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -714,7 +714,9 @@ func render(pkg string, nodes []*node, table *resolution.Table) ([]byte, error) 
 			}
 			data.Unions = append(data.Unions, ud)
 		default:
-			path := func(name string) []string { return embedPath(n.typ, name, table) }
+			path := func(name string) []string {
+				return gotypes.EmbedPath(n.typ, name, table)
+			}
 			sd, err := structView(
 				naming.GetGoName(n.typ),
 				n.fields,
@@ -800,7 +802,9 @@ func unionView(
 	for _, v := range form.Variants {
 		fields := variantFields(form, v, table)
 		variant := &node{patched: n.patched, hashed: n.hashed}
-		path := func(name string) []string { return variantPath(form, v, name, table) }
+		path := func(name string) []string {
+			return gotypes.VariantPath(form, v, name, table)
+		}
 		sd, err := structView(
 			casing.VariantTypeName(goName, v.Name),
 			fields,
@@ -1075,89 +1079,6 @@ func indent(lines []string) []string {
 		out[i] = "\t" + l
 	}
 	return out
-}
-
-// embedPath returns the names of the embedded parents that a value of t reaches the
-// field named name through, as the Go types plugin lays them out.
-func embedPath(t resolution.Type, name string, table *resolution.Table) []string {
-	form, ok := t.Form.(resolution.StructForm)
-	if !ok || len(form.Extends) == 0 || !gotypes.CanEmbed(form, table) {
-		return nil
-	}
-	if declares(form.Extends, form.Fields, name, table) {
-		return nil
-	}
-	return throughBases(form.Extends, name, table)
-}
-
-// variantPath returns the names of the embedded types that a value of the variant
-// reaches the field named name through, as the Go types plugin lays them out.
-func variantPath(
-	form resolution.UnionForm,
-	v resolution.UnionVariant,
-	name string,
-	table *resolution.Table,
-) []string {
-	payload, ok := v.Type.Resolve(table)
-	if !ok {
-		return throughBases(form.Extends, name, table)
-	}
-	if !v.Inline {
-		if path := throughBases(form.Extends, name, table); path != nil {
-			return path
-		}
-		return append(
-			[]string{naming.GetGoName(payload)},
-			embedPath(payload, name, table)...,
-		)
-	}
-	pform := resolution.MustForm[resolution.StructForm](payload)
-	inherited, flattened := resolver.VariantBases(form, v, "go", table)
-	if declares(inherited, slices.Concat(flattened, pform.Fields), name, table) {
-		return nil
-	}
-	return throughBases(inherited, name, table)
-}
-
-// declares reports whether a struct that embeds bases declares the field named name
-// itself, rather than through a base.
-func declares(
-	bases []resolution.TypeRef,
-	fields []resolution.Field,
-	name string,
-	table *resolution.Table,
-) bool {
-	return !resolver.DefaultOnlyOverrides(bases, fields, table).Contains(name) &&
-		slices.ContainsFunc(fields, named(name))
-}
-
-// throughBases returns the embedded path to the field named name through the first of
-// bases that holds it.
-func throughBases(
-	bases []resolution.TypeRef,
-	name string,
-	table *resolution.Table,
-) []string {
-	for _, ref := range bases {
-		embedded, ok := ref.Resolve(table)
-		if !ok {
-			continue
-		}
-		base, _, ok := resolution.Dealias(ref, table)
-		if !ok ||
-			!slices.ContainsFunc(resolution.UnifiedFields(base, table), named(name)) {
-			continue
-		}
-		return append(
-			[]string{naming.GetGoName(embedded)},
-			embedPath(base, name, table)...,
-		)
-	}
-	return nil
-}
-
-func named(name string) func(resolution.Field) bool {
-	return func(f resolution.Field) bool { return f.Name == name }
 }
 
 // typeParams returns the receiver type parameter list of a generic struct, such as
