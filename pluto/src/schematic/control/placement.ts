@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,10 @@ import { rect } from "@/schematic/rect";
 const SIZE = 20;
 
 const GAP = 4;
+
+/** ICON_ROOM is the size of a control icon and its gap from the symbol. */
+export const ICON_ROOM = SIZE + GAP;
+
 // A touch is not a cover.
 const SLACK = 1.5;
 
