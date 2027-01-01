@@ -333,9 +333,9 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 
 	It("Should end a Send in flight when the handler returns", func(ctx SpecContext) {
 		held := heldStream{
-			discardStream: discardStream{ctx: ctx},
-			entered:       make(chan struct{}),
-			release:       make(chan struct{}),
+			ctx:     ctx,
+			entered: make(chan struct{}),
+			release: make(chan struct{}),
 		}
 		DeferCleanup(func() { close(held.release) })
 		sendErr := make(chan error, 1)
