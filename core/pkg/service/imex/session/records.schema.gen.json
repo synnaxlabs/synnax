@@ -14052,6 +14052,151 @@
         "half"
       ]
     },
+    "schematic.GroupLayout": {
+      "description": "GroupLayout is how a group lines its members up.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "row",
+            "column",
+            "grid"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "row"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/schematic.GroupLayout.row"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "column"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/schematic.GroupLayout.column"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "grid"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/schematic.GroupLayout.grid"
+          }
+        }
+      ]
+    },
+    "schematic.GroupLayout.column": {
+      "description": "column puts the members one below the other.",
+      "type": "object",
+      "properties": {
+        "align": {
+          "$ref": "#/$defs/schematic.SideAlign",
+          "description": "align is where the members line up across the layout.",
+          "default": "start"
+        },
+        "gap": {
+          "description": "gap is the space between two members in pixels.",
+          "type": "integer",
+          "default": 12,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "type": {
+          "const": "column"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "schematic.GroupLayout.grid": {
+      "description": "grid fills lines of a fixed number of members, from the top.",
+      "type": "object",
+      "properties": {
+        "align": {
+          "$ref": "#/$defs/schematic.SideAlign",
+          "description": "align is where the members line up across the layout.",
+          "default": "start"
+        },
+        "columns": {
+          "description": "columns is the number of members side by side.",
+          "type": "integer",
+          "default": 2,
+          "minimum": 1,
+          "maximum": 255
+        },
+        "gap": {
+          "description": "gap is the space between two members in pixels.",
+          "type": "integer",
+          "default": 12,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "type": {
+          "const": "grid"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "schematic.GroupLayout.row": {
+      "description": "row puts the members side by side.",
+      "type": "object",
+      "properties": {
+        "align": {
+          "$ref": "#/$defs/schematic.SideAlign",
+          "description": "align is where the members line up across the layout.",
+          "default": "start"
+        },
+        "gap": {
+          "description": "gap is the space between two members in pixels.",
+          "type": "integer",
+          "default": 12,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "type": {
+          "const": "row"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
     "schematic.Handle": {
       "description": "Handle is a reference to a specific connection point on a specific node. For schematics, param is the symbol handle key (e.g. inlet, outlet).",
       "type": "object",
@@ -14510,6 +14655,10 @@
           "$ref": "#/$defs/schematic.ControlStateConfig",
           "description": "control is the control state display configuration."
         },
+        "enumeration": {
+          "description": "enumeration is the enumeration whose entries color the state that the device reports. Absent reads 0 as off and any other value as on.",
+          "type": "string"
+        },
         "fill_color": {
           "$ref": "#/$defs/color.Ref",
           "description": "fill_color is the color of the control, a named color or a fixed color. Absent takes the color from the theme."
@@ -14546,6 +14695,23 @@
           "$ref": "#/$defs/schematic.ComponentSize",
           "description": "size is the rendered size preset of the button.",
           "default": "medium"
+        },
+        "staleness_timeout": {
+          "description": "staleness_timeout is the span after which the value is considered stale.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "default": 30000000000,
+          "minimum": 1000000000,
+          "maximum": 9007199254740991
+        },
+        "state_channel": {
+          "description": "state_channel is the channel that reports the value the device holds, or 0 when none does.",
+          "type": [
+            "string",
+            "integer"
+          ]
         },
         "variant": {
           "const": "button"
@@ -14771,6 +14937,32 @@
           "description": "assembly is true for a tank grouped with its accessories.",
           "type": "boolean"
         },
+        "border_radius": {
+          "description": "border_radius is the radius of the corners of the box in pixels. Absent draws 9.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "fill_color": {
+          "$ref": "#/$defs/color.Ref",
+          "description": "fill_color is the fill color of the box, a named color or a fixed color. Absent draws no fill."
+        },
+        "label": {
+          "$ref": "#/$defs/schematic.LabelConfig",
+          "description": "label is the label that the box draws above its members."
+        },
+        "layout": {
+          "$ref": "#/$defs/schematic.GroupLayout",
+          "description": "layout is how the box lines its members up. Absent, each member stays where it was put."
+        },
+        "padding": {
+          "$ref": "#/$defs/schematic.Padding",
+          "description": "padding is the space between the edges of the box and its members. Absent is 16 pixels on each side of a box with a fill or a border, and none on another box."
+        },
+        "stroke_color": {
+          "$ref": "#/$defs/color.Ref",
+          "description": "stroke_color is the border color of the box, a named color or a fixed color. Absent draws no border."
+        },
         "variant": {
           "const": "group_box"
         },
@@ -14813,7 +15005,7 @@
           "description": "fill_color is the color of the control, a named color or a fixed color. Absent takes the color from the theme."
         },
         "inline_size": {
-          "description": "inline_size is the width of the field in pixels, not counting the Set button.",
+          "description": "inline_size is the width of the field in pixels. The Set button of an edit takes its room from it.",
           "type": "integer",
           "default": 150,
           "minimum": 1,
@@ -15254,7 +15446,7 @@
           "description": "fill_color is the color of the control, a named color or a fixed color. Absent takes the color from the theme."
         },
         "inline_size": {
-          "description": "inline_size is the width of the field in pixels, not counting the Set button.",
+          "description": "inline_size is the width of the field in pixels. The Set button of an edit takes its room from it.",
           "type": "integer",
           "default": 100,
           "minimum": 1,
@@ -15343,7 +15535,7 @@
           "description": "fill_color is the color of the control, a named color or a fixed color. Absent takes the color from the theme."
         },
         "inline_size": {
-          "description": "inline_size is the width of the field in pixels, not counting the Set button.",
+          "description": "inline_size is the width of the field in pixels. The Set button of an edit takes its room from it.",
           "type": "integer",
           "default": 100,
           "minimum": 1,
@@ -15393,6 +15585,11 @@
             "string",
             "integer"
           ]
+        },
+        "step": {
+          "description": "step is how much one press of a step button changes the value, in the units of the setpoint. Absent shows no step buttons.",
+          "type": "number",
+          "exclusiveMinimum": 0
         },
         "units": {
           "description": "units is the unit suffix shown after the value.",
@@ -15817,6 +16014,41 @@
         "ends": {
           "$ref": "#/$defs/schematic.Ends",
           "description": "ends is how a pipe joins the nozzle. Absent takes the tank's ends."
+        }
+      },
+      "additionalProperties": false
+    },
+    "schematic.Padding": {
+      "description": "Padding is the space in pixels inside each edge of a box.",
+      "type": "object",
+      "properties": {
+        "bottom": {
+          "description": "bottom is the space at the bottom.",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "left": {
+          "description": "left is the space at the left.",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "right": {
+          "description": "right is the space at the right.",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "top": {
+          "description": "top is the space at the top.",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 65535
         }
       },
       "additionalProperties": false
@@ -17971,6 +18203,10 @@
             "integer"
           ]
         },
+        "enumeration": {
+          "description": "enumeration is the enumeration whose entries color the state that the device reports. Absent reads 0 as off and any other value as on.",
+          "type": "string"
+        },
         "fill_color": {
           "$ref": "#/$defs/color.Ref",
           "description": "fill_color is the color of the control, a named color or a fixed color. Absent takes the color from the theme."
@@ -17994,6 +18230,23 @@
           "default": 0,
           "minimum": 0,
           "maximum": 2147483647000000
+        },
+        "staleness_timeout": {
+          "description": "staleness_timeout is the span after which the value is considered stale.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "default": 30000000000,
+          "minimum": 1000000000,
+          "maximum": 9007199254740991
+        },
+        "state_channel": {
+          "description": "state_channel is the channel that reports the value the device holds, or 0 when none does.",
+          "type": [
+            "string",
+            "integer"
+          ]
         },
         "variant": {
           "const": "button"
@@ -18178,6 +18431,11 @@
             "string",
             "integer"
           ]
+        },
+        "step": {
+          "description": "step is how much one press of a step button changes the value, in the units of the setpoint. Absent shows no step buttons.",
+          "type": "number",
+          "exclusiveMinimum": 0
         },
         "units": {
           "description": "units is the unit suffix shown after the value.",
