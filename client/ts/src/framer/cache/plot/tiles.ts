@@ -83,6 +83,15 @@ export class Tiles {
     return open;
   }
 
+  /** The end of the newest sample that a tile holds, or the minimum time for none. */
+  get newestEnd(): TimeStamp {
+    let newest = TimeStamp.MIN;
+    for (const { series } of this.held.values())
+      for (const { timeRange } of series.series)
+        if (timeRange.end.after(newest)) newest = timeRange.end;
+    return newest;
+  }
+
   /** @returns true when every tile is held. */
   has(specs: cacheTile.Spec[]): boolean {
     return specs.every((spec) => this.held.has(cacheTile.requestKey(spec)));

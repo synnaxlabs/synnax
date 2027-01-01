@@ -1505,6 +1505,44 @@ describe("Plot", () => {
         await expect.poll(() => core.streams(core.index.key), POLL).toBe(false);
       });
 
+      // Each writer below writes into the second to last tile, then into the last one.
+      const LAGGING = TimeSpan.seconds(80);
+
+      const drawsStored = async (
+        core: SyntheticCore,
+        points: plot.Plot,
+      ): Promise<void> => {
+        const newest = core.readLatest([core.index.key], 1).series[0].at(-1, true);
+        const stored = ((newest as bigint) - range.start.valueOf()) / PERIOD + 1n;
+        await expect.poll(() => drawn(points), POLL).toBe(Number(stored));
+      };
+
+      it("should draw the late samples that wait for a read as the window ends", async () => {
+        const core = createCore({ now: EDGE.sub(TimeSpan.seconds(1)), lag: LAGGING });
+        // Only the first late sample reads the tiles again in time.
+        await using h = createPlot(core, { lateInterval: TimeSpan.HOUR });
+        const points = h.subscribe(core.index.key, staticWindow(range), RAW);
+        await h.joined(core.index.key);
+        await loads(points);
+        await streamOn(core, 300, TimeSpan.milliseconds(1), () => points.value());
+        await drawsStored(core, points);
+      });
+
+      it("should draw the samples stored between the read of its tiles and its stream", async () => {
+        const core = createCore({ now: EDGE.add(TimeSpan.seconds(2)), lag: LAGGING });
+        let written = false;
+        await using h = createPlot(core, {
+          onAnswer: () => {
+            if (written || !h.tileReads().every(({ frame }) => frame != null)) return;
+            written = true;
+            core.advance(TimeSpan.seconds(30));
+          },
+        });
+        const points = h.subscribe(core.index.key, staticWindow(range), RAW);
+        await loads(points);
+        await drawsStored(core, points);
+      });
+
       it("should not stream a window that has samples after it", async () => {
         const core = createCore({ now: EDGE.add(TimeSpan.seconds(10)), lag });
         await using h = createPlot(core);

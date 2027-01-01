@@ -676,6 +676,7 @@ export class Plot {
     const { signal } = wait.abort;
     const { streamer } = this.props;
     const { start, end } = this.home();
+    const held = TimeStamp.max(start, this.tiles.newestEnd);
     const brk = createBreaker(this.notifier, this.props.breaker);
     while (!signal.aborted)
       try {
@@ -683,8 +684,7 @@ export class Plot {
         if (signal.aborted) return;
         this.readFailure = null;
         const { series } = frame.get(this.key);
-        const stored = TimeStamp.max(start, ...series.map((s) => s.timeRange.end));
-        if (stored.after(end)) return this.changed();
+        if (series.some((s) => s.timeRange.end.after(end))) return this.changed();
         wait.demand = streamer.demand([this.key], (frame, timeOf) => {
           const series = frame.get(this.key);
           if (series == null) return;
@@ -693,8 +693,10 @@ export class Plot {
           wait.demand = undefined;
         });
         await streamer.waitAcked([this.key], signal);
-        // The tiles can miss a sample from before the ack. It follows each stored one.
-        this.late = new TimeRange(stored, end);
+        // The tiles can miss a sample from before the ack. It follows each one they hold,
+        // or the stream recorded it before the window ended.
+        const missed = new TimeRange(TimeStamp.min(held, end), end);
+        this.late = this.late == null ? missed : TimeRange.merge(this.late, missed);
         this.outdate();
         return;
       } catch (e) {
