@@ -902,15 +902,17 @@ export class Client extends query.Retriever<
   /**
    * Deploys and restarts the running tasks that a change of source touches, so that it
    * takes effect. No task stops when the Core refuses one of the deploys.
+   * @param changes - The tasks to stop and to deploy.
+   * @param options - How to deploy each task.
    * @throws {ValidationError} if the Core refuses a deploy, as {@link provision} does.
    * @throws if a Driver refuses a stop or a start, or does not answer in time.
    */
-  async redeploy({
-    stop,
-    deploy,
-  }: Pick<SourceChanges, "stop" | "deploy">): Promise<void> {
+  async redeploy(
+    { stop, deploy }: Pick<SourceChanges, "stop" | "deploy">,
+    options: ProvisionOptions = {},
+  ): Promise<void> {
     // One after the other: two deploys can want one name for a new channel.
-    for (const task of deploy) await this.provision(task);
+    for (const task of deploy) await this.provision(task, [], options);
     // One after the other: a task lets go of a channel before the next one takes it.
     const commands = [
       ...stop.map((task) => ({ task, type: "stop" })),

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type mqtt, rack, TimeSpan } from "@synnaxlabs/client";
+import { type mqtt, rack, type Synnax, TimeSpan } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -160,15 +160,13 @@ const KeepAliveInput = (props: Input.Control<number>): ReactElement => (
 
 const renderKeepAlive = Component.renderProp(KeepAliveInput);
 
-const CLIENT_ID_PATHS = [path.clientId];
+const SESSION_PATHS = [path.clientId, path.keepAlive];
 
-const summarizeClientID: Form.OptionalSectionProps["summarize"] = (get) =>
-  get(path.clientId, { optional: true })?.value ?? "auto";
-
-const TIMING_PATHS = [path.keepAlive];
-
-const summarizeTiming: Form.OptionalSectionProps["summarize"] = (get) =>
-  `${new TimeSpan(get(path.keepAlive).value).toString()} keep alive`;
+const summarizeSession: Form.OptionalSectionProps["summarize"] = (get) => {
+  const clientID = get(path.clientId, { optional: true })?.value ?? "auto";
+  const keepAlive = new TimeSpan(get(path.keepAlive).value);
+  return `${clientID} client ID, ${keepAlive.toString()} keep alive`;
+};
 
 const SPARKPLUG_PATHS = [path.sparkplug.mode, path.sparkplug.groups];
 
@@ -178,11 +176,39 @@ const summarizeSparkplug: Form.OptionalSectionProps["summarize"] = (get) => {
   return `${role}, ${groups.length === 0 ? "all groups" : groups.join(", ")}`;
 };
 
+// The Core gives the dial and the login at most this long each.
+const STAGE_TIMEOUT = TimeSpan.seconds(10);
+const MARGIN = TimeSpan.seconds(2);
+
+const test = async (
+  client: Synnax,
+  { key, handle: _, status: __, ...broker }: FormValues,
+): Promise<void> => {
+  const { rack, auth, transport } = broker;
+  await Device.testConnection(
+    client,
+    { type: SCAN_TYPE, rack },
+    {
+      timeout: STAGE_TIMEOUT.mult(2).add(MARGIN),
+      // The key tells the Core which open connection is of this broker. A second login
+      // with the same client ID would close it.
+      args: { broker: key === "" ? broker : { key, ...broker } },
+      sources: {
+        secrets: [auth.type === "username" ? auth.password : undefined],
+        certificates: [
+          transport.type === "tls" ? transport.clientCertificate : undefined,
+        ],
+      },
+    },
+  );
+};
+
 const useConnectForm = Device.createUseConnectForm({
   useForm,
   integration: INTEGRATION_KEY,
   name: "MQTT",
   initialValues: ZERO_FORM_VALUES,
+  test,
 });
 
 const Connect = (props: Device.ConnectProps): ReactElement => {
@@ -210,25 +236,18 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
         <SecurityFields />
       </Form.Section>
       <Form.OptionalSection
-        title="Client ID"
-        paths={CLIENT_ID_PATHS}
-        summarize={summarizeClientID}
+        title="Session"
+        paths={SESSION_PATHS}
+        summarize={summarizeSession}
         defaults={ZERO_FORM_VALUES}
       >
         <Form.Field<string | undefined>
           path={path.clientId}
-          label="ID"
+          label="Client ID"
           padHelpText={false}
         >
           {renderClientID}
         </Form.Field>
-      </Form.OptionalSection>
-      <Form.OptionalSection
-        title="Timing"
-        paths={TIMING_PATHS}
-        summarize={summarizeTiming}
-        defaults={ZERO_FORM_VALUES}
-      >
         <Form.Field<number>
           path={path.keepAlive}
           label="Keep alive"

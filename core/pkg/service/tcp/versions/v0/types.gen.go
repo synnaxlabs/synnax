@@ -59,3 +59,8 @@ func (w WriteConfig) Validate() error {
 	}
 	return v.Error()
 }
+
+// ScanConfig configures the TCP scan task, which carries no settings.
+type ScanConfig struct {
+	task.KeyedConfig
+}

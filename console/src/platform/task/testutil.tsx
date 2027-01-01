@@ -541,6 +541,8 @@ export interface RenderTaskFormTabOptions extends Pick<RenderOptions, "onCaughtE
   forward?: Notifications.Rules;
   /** Receives every event the form reports; discards them by default. */
   analytics?: Analytics.Sink;
+  /** The tree items, which give a device select its menu. None by default. */
+  items?: Tree.Items;
 }
 
 export interface RenderTaskFormTabResult extends RenderResult, CreatedPanel {
@@ -608,7 +610,13 @@ const renderTaskFormTabSteps = async (
   Form: FC<FormTabProps>,
   options: RenderTaskFormTabOptions,
 ): Promise<RenderTaskFormTabResult> => {
-  const { onStatuses, forward, onCaughtError, analytics = Analytics.NOOP } = options;
+  const {
+    onStatuses,
+    forward,
+    onCaughtError,
+    analytics = Analytics.NOOP,
+    items = {},
+  } = options;
   const client = options.client ?? defaultClient;
   const as = options.as ?? client;
   const taskKey =
@@ -643,7 +651,7 @@ const renderTaskFormTabSteps = async (
     <Analytics.Provider sink={analytics}>
       <RegistryProvider registry={DEFAULT_REGISTRY}>
         <HaulProvider>
-          <Tree.Provider items={{}}>
+          <Tree.Provider items={items}>
             <Modals.Stack />
             <PanelScopes panelKey={created.panelKey} tabKey={tab.key}>
               <Form taskKey={taskKey} />

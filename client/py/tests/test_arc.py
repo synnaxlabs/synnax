@@ -297,12 +297,23 @@ class TestArc:
         assert text_of(got).raw == "x := 1"
 
     def test_rename_module(self, client: sy.Synnax) -> None:
-        """Should refuse a module name that is not an identifier."""
-        name = f"mod_{uuid4().hex}"
-        module = client.arcs.create(name=name, type="module")
-        with pytest.raises(sy.ValidationError, match="letters, digits"):
-            client.arcs.rename(module.key, "not an identifier")
-        assert client.arcs.retrieve(key=module.key).name == name
+        """Should keep the handle of a module that takes any new name."""
+        handle = f"mod_{uuid4().hex}"
+        module = client.arcs.create(name=handle, type="module")
+        name = f"Pump start {uuid4()}"
+        client.arcs.rename(module.key, name)
+        got = client.arcs.retrieve(handle=handle)
+        assert got.key == module.key
+        assert got.name == name
+
+    def test_create_with_handle(self, client: sy.Synnax) -> None:
+        """Should create an Arc with a handle and refuse it for a second Arc."""
+        handle = f"Pump_{uuid4().hex}"
+        arc = client.arcs.create(name=f"test-arc-{uuid4()}", handle=handle)
+        assert arc.handle == handle
+        assert client.arcs.retrieve(handle=[handle]) == [arc]
+        with pytest.raises(sy.ValidationError, match=f'handle "{handle}" is already'):
+            client.arcs.create(name=f"test-arc-{uuid4()}", handle=handle.lower())
 
     def test_rename_missing(self, client: sy.Synnax) -> None:
         """Should raise NotFoundError when no Arc has the key."""

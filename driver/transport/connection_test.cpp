@@ -185,6 +185,21 @@ TEST(Connections, CloseWhenLastTaskReleases) {
     EXPECT_EQ(device->count(&Device::opens), 2);
 }
 
+/// @brief it should give the settings of a device only while its transport is open.
+TEST(Connections, GiveSettingsWhileOpen) {
+    const auto device = std::make_shared<Device>();
+    Connections connections;
+    const x::json::json settings{{"port", 502}};
+    EXPECT_EQ(connections.open_settings("dev"), std::nullopt);
+    auto conn = ASSERT_NIL_P(acquire(connections, "dev", settings, device));
+    EXPECT_EQ(connections.open_settings("dev"), settings);
+    EXPECT_EQ(connections.open_settings("other"), std::nullopt);
+    conn->lock().fail(GONE);
+    EXPECT_EQ(connections.open_settings("dev"), std::nullopt);
+    conn.reset();
+    EXPECT_EQ(connections.open_settings("dev"), std::nullopt);
+}
+
 /// @brief it should refuse other settings for a device that a task holds open.
 TEST(Connections, RefuseOtherSettings) {
     const auto device = std::make_shared<Device>();

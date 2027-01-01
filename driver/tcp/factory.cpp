@@ -8,18 +8,22 @@
 // included in the file licenses/APL.txt.
 
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
+#include "client/cpp/secret/secret.h"
 #include "client/cpp/synnax.h"
 #include "client/cpp/tcp/json.gen.h"
 #include "client/cpp/tcp/server/json.gen.h"
 #include "client/cpp/tcp/server/types.gen.h"
 #include "client/cpp/tcp/types.gen.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/factory.h"
+#include "driver/bus/scan_task.h"
 #include "driver/tcp/client.h"
 #include "driver/tcp/tcp.h"
 #include "driver/transport/transport.h"
@@ -76,6 +80,16 @@ transport::Report report_status(std::shared_ptr<task::Context> ctx, const Device
     };
 }
 
+namespace {
+/// @brief connects to server once and closes the connection. A connection of a task to
+/// the same address passes with no other, because some servers accept only one.
+x::errors::Error test(Devices &devices, const synnax::tcp::server::Server &server) {
+    if (devices.open_properties(server.key.to_string()) == server.address.to_json())
+        return x::errors::NIL;
+    return open(server.address).second;
+}
+}
+
 std::unique_ptr<task::Factory> create_factory() {
     auto devices = std::make_shared<Devices>(open);
     return std::make_unique<bus::Factory<
@@ -93,6 +107,19 @@ std::unique_ptr<task::Factory> create_factory() {
                    ) { return devices->acquire(dev, report); },
         .retrieve = retrieve,
         .report_status = report_status,
+        .scan = bus::Scan{
+            .type = SCAN_TASK_TYPE,
+            .name = SCAN_TASK_NAME,
+            .commands = {
+                {bus::TEST_CONNECTION_CMD_TYPE,
+                 bus::test_connection<synnax::tcp::server::Server>(
+                     [devices](
+                         const synnax::tcp::server::Server &server,
+                         const std::optional<synnax::secret::Grant> &
+                     ) { return test(*devices, server); }
+                 )},
+            },
+        },
     });
 }
 }
