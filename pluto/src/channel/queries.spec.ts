@@ -740,7 +740,7 @@ describe("queries", () => {
       expect((await storedOf(calc.key)).primary).toBeUndefined();
     });
 
-    it("should name no primary input that the form marks as unread, and keep it in the form", async () => {
+    it("should create with no primary input when the Core refuses a marked one, and keep it in the form", async () => {
       const source = await newVirtualChannel(client);
       const other = await newVirtualChannel(client);
       const result = openNew({ expression: `return ${source.name}` });
@@ -827,6 +827,25 @@ describe("queries", () => {
       );
       const result = openNew({ expression: "return 2" }, localWrapper);
       expect(await save(result)).toBe(false);
+      expect(errorOf(result).description).toEqual("The calculation reads itself");
+    });
+
+    it("should report the refusal of a save that leaves out a marked primary input", async () => {
+      const local = createTestClient();
+      const localWrapper = await createAsyncSynnaxWrapper({ client: local });
+      const unread = new ValidationError("the expression does not read the channel");
+      const refusal = new ValidationError("the calculation reads itself");
+      const create = vi
+        .spyOn(local.calculations, "create")
+        .mockRejectedValueOnce(new PathError(["calculations", "0", "primary"], unread))
+        .mockRejectedValueOnce(new PathError(["calculations", "0"], refusal));
+      const result = openNew({ expression: "return 2" }, localWrapper);
+      act(() => {
+        result.current.form.set(cpath.primary, 1);
+        result.current.form.set(cpath.primaryUnread, true);
+      });
+      expect(await save(result)).toBe(false);
+      expect(create).toHaveBeenCalledTimes(2);
       expect(errorOf(result).description).toEqual("The calculation reads itself");
     });
 
