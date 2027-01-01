@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -69,6 +69,11 @@ var _ = Describe("Formatter", func() {
 			"hoists in a stage nested in a sequence and in the sequence itself",
 			"sequence main() {\n    stage s {\n        wait(1s) -> done\n        x := 1\n    }\n    a := 1\n    stage t {\n        wait(1s)\n    }\n}",
 			"sequence main() {\n    a := 1\n    stage s {\n        x := 1\n        wait(1s) -> done\n    }\n    stage t {\n        wait(1s)\n    }\n}",
+		),
+		Entry(
+			"keeps a variable of a body in a stage and hoists inside its body",
+			"stage main() {\n    a -> b\n    x := stage {\n        c -> d\n        y := 1\n    }\n    z := 2\n}",
+			"stage main() {\n    z := 2\n    a -> b\n    x := stage {\n        y := 1\n        c -> d\n    }\n}",
 		),
 		Entry(
 			"moves a trailing comment with its declaration",
