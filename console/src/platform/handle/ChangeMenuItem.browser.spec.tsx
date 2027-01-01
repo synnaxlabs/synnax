@@ -21,7 +21,7 @@ import { id } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { createTestDevice, renderMenuItem } from "@/platform/device/testutil";
+import { renderMenuItem } from "@/platform/device/testutil";
 import { Handle } from "@/platform/handle";
 
 const client = createTestClient();
