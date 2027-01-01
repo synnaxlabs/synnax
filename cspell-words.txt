@@ -137,6 +137,8 @@ cryptsetup
 crypttab
 cschkpt
 csptrlog
+curlh
+curlhe
 curlu
 curlupart
 dacl

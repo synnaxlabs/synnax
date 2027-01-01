@@ -271,8 +271,9 @@ connection is refused, or when the device answers 408, 425, 429, or 503.
 
 When the device asks for a [wait](/reference/hardware/http/connect-server#retry-after)
 with a 429 or a 503, the task keeps the latest command and sends it when the wait ends.
-A command can thus arrive up to 60 s late, or later when the device asks again. A newer
-command replaces it, and a stop of the task drops it.
+The 10 s of retries start again at the end of the wait, so a command can arrive more
+than 60 s late, and later still when the device asks again. A newer command replaces it,
+and a stop of the task drops it.
 
 ### Redirects
 

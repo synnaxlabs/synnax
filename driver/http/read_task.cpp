@@ -347,10 +347,12 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
     // A warning, not an error, so that the backoff of the pipeline breaker adds no wait
     // to the one that the server asked for.
     if (hold.has_value()) {
-        warnings.insert(warnings.begin(), hold->description);
+        auto description = hold->description;
+        if (!warnings.empty()) description += " " + x::strings::join(warnings, "; ");
+        if (!description.ends_with('.')) description += '.';
         res.warning = {
             .message = "Waiting for server",
-            .description = x::strings::join(warnings, " "),
+            .description = std::move(description),
         };
         return res;
     }
