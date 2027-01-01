@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -89,6 +89,9 @@ var _ = Describe("Units of channels", func() {
 		Entry("a literal in a unit that converts", "5psi -> out_bar"),
 		Entry("an average into a unit that converts",
 			"import math\np_psi -> math.avg() -> out_bar"),
+		Entry("the result of a generic function in a unit that converts",
+			"import math\nfunc f(v f64 psi) { out_bar = math.abs(v) }\n"+
+				"p_psi -> f(v=p_psi)"),
 		Entry("a plain write in a function that converts",
 			"func f(v f64 psi) { out_bar = v }\np_psi -> f(v=p_psi)"),
 		Entry("a copy of a channel in a function that converts",
@@ -154,6 +157,9 @@ var _ = Describe("Units of channels", func() {
 		Entry("an average into a unit that does not convert",
 			"import math\np_psi -> math.avg() -> temp_k",
 			"cannot write psi to 'temp_k' (K)"),
+		Entry("the result of a generic function in a unit that does not convert",
+			"import math\nfunc f(v f64 psi) f64 K { return math.abs(v) }",
+			"cannot write psi to the result of 'f' (K)"),
 		Entry("a plain write in a function that does not convert",
 			"func f(v f64 psi) { temp_k = v }\np_psi -> f(v=p_psi)",
 			"cannot write psi to 'temp_k' (K)"),
