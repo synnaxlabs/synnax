@@ -240,19 +240,23 @@ const Create = ({
     <Modal.Frame className={CSS.B("channel", "create")} fullHeight={FULL_HEIGHT}>
       <Modal.Header icon={<Icon.Channel />}>Channel.Create</Modal.Header>
       <Modal.Body justify="start">
+        {/* Both kinds have the same elements around their own fields, so a change of kind
+            keeps the other fields in place, with the focus. */}
         {isCalculated ? (
-          <CalculatedForm
-            {...calculated.form}
-            resource={editorResource(calculatedFolder, open)}
-          >
+          <Form.Form<typeof Channel.calculatedFormSchema> {...calculated.form}>
             {name}
             <Flex.Box x gap="large">
               <KindField value="calculated" onChange={handleKindChange} />
               {folder}
             </Flex.Box>
-            <CalculationFields />
+            <CalculatedForm
+              {...calculated.form}
+              resource={editorResource(calculatedFolder, open)}
+            >
+              <CalculationFields />
+            </CalculatedForm>
             <DescriptionField />
-          </CalculatedForm>
+          </Form.Form>
         ) : (
           <Form.Form<typeof Channel.formSchema> {...stored.form}>
             {name}

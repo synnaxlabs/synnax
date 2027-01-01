@@ -170,6 +170,18 @@ describe("useCreateModal calculated", { timeout: MONACO_TIMEOUT }, () => {
       }
     });
 
+    it("should keep the other fields mounted when the kind changes", async () => {
+      await openModal();
+      const fields = [
+        nameInput(),
+        screen.getByRole("textbox", { name: "Description" }),
+      ];
+      for (const name of KINDS) {
+        await selectKind(name);
+        for (const field of fields) expect(field.isConnected).toBe(true);
+      }
+    });
+
     it("should keep the expression while another kind is picked", async () => {
       await openModal();
       await typeExpression("return 42");
