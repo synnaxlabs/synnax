@@ -19,7 +19,6 @@ import (
 	apiretention "github.com/synnaxlabs/synnax/pkg/api/retention"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -108,14 +107,11 @@ var _ = Describe("Create", func() {
 		grant(ctx, access.ActionCreate, u.ResourceID(), allRules)
 		grant(ctx, access.ActionUpdate, u.ResourceID(), folder)
 		grant(ctx, access.ActionDelete, u.ResourceID(), allSamples)
-		rec := &Recorder[retention.Key, retention.Action]{}
-		DeferCleanup(svc.Retention.Actions().OnChange(rec.Record))
+		next := StreamDispatchKeys(ctx, db, svc, "sy_retention_rule_action_set")
 		res := MustSucceed(createAs(AuthedCtx(ctx, u), &folder))
 		Expect(res.Rules).To(Equal(rulesOf(ctx, folder)))
 		Expect(res.Rules).To(HaveLen(1))
-		frames := rec.Snapshot()
-		Expect(frames).To(HaveLen(1))
-		Expect(frames[0].DispatchKey).To(Equal("dk-create"))
+		Expect(next(res.Rules[0].Key)).To(Equal("dk-create"))
 	})
 
 	It("Should create the rule of a channel whose samples alone the user can delete",
@@ -200,14 +196,11 @@ var _ = Describe("Dispatch", func() {
 	It("Should change the rule", func(ctx SpecContext) {
 		grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
 		grant(ctx, access.ActionDelete, u.ResourceID(), allSamples)
-		rec := &Recorder[retention.Key, retention.Action]{}
-		DeferCleanup(svc.Retention.Actions().OnChange(rec.Record))
+		next := StreamDispatchKeys(ctx, db, svc, "sy_retention_rule_action_set")
 		Expect(dispatchAs(ctx, r.Key, keepOneDay())).Error().ToNot(HaveOccurred())
 		Expect(rulesOf(ctx, *r.Target)).
 			To(HaveExactElements(HaveField("Keep", new(day))))
-		frames := rec.Snapshot()
-		Expect(frames).To(HaveLen(1))
-		Expect(frames[0].DispatchKey).To(Equal("dk"))
+		Eventually(func() string { return next(r.Key) }).Should(Equal("dk"))
 	})
 
 	It("Should refuse a user who cannot delete the samples", func(ctx SpecContext) {

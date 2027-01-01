@@ -174,7 +174,7 @@ class TestPushPreviewImages:
         [
             "The Driver comes from merge queue run 9, so it lacks the Driver "
             "changes of this pull request.",
-            "No integration run has a live Driver, so this preview has none.",
+            "No integration run has a live Driver that fits this Core.",
         ],
     )
     def test_should_pass_on_each_note_of_the_driver(

@@ -810,6 +810,9 @@ jobs:
       - name: Install uv
         uses: ./.github/actions/setup-uv
 
+      - name: Install the dependencies
+        run: uv sync --project scripts
+
       - name: Check for new Go functions that nothing reaches
         run: uv run --project scripts scripts/check_dead_code_go.py
 
@@ -831,6 +834,9 @@ jobs:
 
       - name: Install uv
         uses: ./.github/actions/setup-uv
+
+      - name: Install the dependencies
+        run: uv sync --project scripts
 
       - name: Check for new dead Python code
         run: uv run --project scripts scripts/check_dead_code_py.py
@@ -947,6 +953,10 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: console/src-tauri
         run: cargo fmt --check
+
+      - name: Download the crates
+        working-directory: console/src-tauri
+        run: cargo fetch --locked
 
       - name: Lint
         working-directory: console/src-tauri
@@ -1251,6 +1261,9 @@ jobs:
       - name: Install uv
         uses: ./.github/actions/setup-uv
 
+      - name: Install the dependencies
+        run: uv sync --project scripts
+
       - name: Check names that are public without need
         run: uv run --project scripts scripts/check_exports_py.py
 
@@ -1272,6 +1285,9 @@ jobs:
 
       - name: Install uv
         uses: ./.github/actions/setup-uv
+
+      - name: Install the dependencies
+        run: uv sync --project scripts
 
       - name: Check for Python suppressions
         run: uv run --project scripts scripts/check_suppressions_py.py
@@ -1614,6 +1630,10 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: manager/src-tauri
         run: cargo fmt --check
+
+      - name: Download the crates
+        working-directory: manager/src-tauri
+        run: cargo fetch --locked
 
       - name: Lint
         working-directory: manager/src-tauri

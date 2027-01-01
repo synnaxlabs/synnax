@@ -47,7 +47,7 @@ var _ = Describe("Send", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		req = MustSucceed(http.NewRequestWithContext(
-			ctx, http.MethodGet, "http://localhost", nil,
+			ctx, http.MethodGet, "http://localhost", http.NoBody,
 		))
 	})
 
@@ -123,7 +123,7 @@ var _ = Describe("Serve", func() {
 		"writes nothing", func() {
 		res := testutil.Serve(
 			http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
-			httptest.NewRequest(http.MethodGet, "/", nil),
+			httptest.NewRequest(http.MethodGet, "/", http.NoBody),
 		)
 		Expect(res.StatusCode).To(Equal(http.StatusOK))
 		Expect(res.Body).To(BeEmpty())

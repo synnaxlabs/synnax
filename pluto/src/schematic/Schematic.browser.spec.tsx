@@ -545,11 +545,10 @@ describe("Schematic", () => {
         expect(
           utils.queryAllByRole("menuitem", { name: /^Zoom/, hidden: true }),
         ).toHaveLength(items.length);
-        items.forEach((item) =>
+        for (const item of items)
           expect(
             utils.getByRole("menuitem", { name: new RegExp(`^${item}`), hidden: true }),
-          ).toBeTruthy(),
-        );
+          ).toBeTruthy();
       },
     );
 

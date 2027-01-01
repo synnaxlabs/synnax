@@ -115,13 +115,12 @@ describe("TimeRange", () => {
         "Starts Jan 12, 2027 09:00:00",
       ],
     ];
-    TESTS.forEach(([title, start, end, expected]) =>
+    for (const [title, start, end, expected] of TESTS)
       it(`should ${title}`, () => {
         const range = new TimeRange(start, end);
         const c = render(<Telem.Text.TimeRange>{range}</Telem.Text.TimeRange>);
         expect(c.container.textContent).toBe(expected);
-      }),
-    );
+      });
   });
   it("should show the year once the year turns", () => {
     vi.useFakeTimers({ now: new Date(2026, 11, 31, 23, 59, 30) });

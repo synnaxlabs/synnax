@@ -217,9 +217,8 @@ describe("Live lines", () => {
         expect(eased.some((el) => el.matches("text"))).toBe(true);
       });
       // WebKit runs the ease of a child after the ease of the ink that it inherits.
-      eased.forEach((el) =>
-        expect(eased.some((other) => other !== el && other.contains(el))).toBe(false),
-      );
+      for (const el of eased)
+        expect(eased.some((other) => other !== el && other.contains(el))).toBe(false);
       eased.length = 0;
       await rerender(view(true, true));
       await rerender(view(false, true));
