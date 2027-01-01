@@ -139,7 +139,10 @@ func (c connection) testFailure(ctx context.Context, err error) error {
 		return f
 	}
 	reason := fmt.Sprintf("The connection to the camera at %s failed: %s.", c.host, err)
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	// The timeouts of the client are as long as that of ctx, so either can end first.
+	_, timedOut := errors.AsType[liberrors.ErrClientRequestTimedOut](err)
+	if timedOut || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		reason = fmt.Sprintf("The camera at %s did not answer.", c.host)
 	}
 	return driver.Failure{

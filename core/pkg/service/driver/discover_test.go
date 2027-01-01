@@ -73,8 +73,9 @@ var _ = Describe("Discover", func() {
 		})
 
 		It("Should leave any other error", func() {
-			_, ok := driver.CertificateFailure(net.ErrClosed)
+			f, ok := driver.CertificateFailure(net.ErrClosed)
 			Expect(ok).To(BeFalse())
+			Expect(f).To(Equal(driver.Failure{}))
 		})
 	})
 
