@@ -16,7 +16,8 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, failRequests } from "@synnaxlabs/client/testutil";
+import { Unreachable } from "@synnaxlabs/freighter";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -284,6 +285,25 @@ describe("UsedBy.List", () => {
     expect(await screen.findByText("Failed to load the uses")).toBeTruthy();
     expect(screen.getByText(/cannot retrieve range.*access denied/)).toBeTruthy();
     expect(onCaughtError).toHaveBeenCalledOnce();
+  });
+
+  it("should name the Core, not the text of the browser, when it does not answer", async () => {
+    const r = await createRange();
+    const as = createTestClient();
+    failRequests(
+      as,
+      "/resource/retrieve",
+      new Unreachable({
+        message: "Cannot reach Core at localhost:9090",
+        cause: new TypeError("Failed to fetch"),
+      }),
+    );
+    await renderList(
+      { kind: "channel", uses: [{ id: ranger.resourceID(r.key) }] },
+      { as, onCaughtError: vi.fn() },
+    );
+    expect(await screen.findByText("Cannot reach Core at localhost:9090")).toBeTruthy();
+    expect(screen.queryByText(/Failed to fetch/)).toBeNull();
   });
 
   it("should read again when the uses change after a failed read", async () => {

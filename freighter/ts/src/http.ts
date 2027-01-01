@@ -121,17 +121,12 @@ const isProxyTunnelFailure = (err: unknown): boolean =>
   err instanceof Error &&
   (PROXY_TUNNEL_FAILURE.test(err.message) || isProxyTunnelFailure(err.cause));
 
-// Browsers hide the cause of a failed fetch, so a certificate failure looks like this.
-// The last text is from React Native.
-const BROWSER_FETCH_FAILURE =
-  /load failed|failed to fetch|networkerror|network error|network request failed/i;
-
 // The fetch of Expo adds this prefix to the error text of the phone.
 const EXPO_FETCH_FAILURE = /^fetch failed: /;
 
+// Browsers hide the cause of a failed fetch, so a certificate failure looks like this.
 const isBrowserFetchFailure = (err: Error): boolean =>
-  (err.name === "TypeError" && BROWSER_FETCH_FAILURE.test(err.message)) ||
-  EXPO_FETCH_FAILURE.test(err.message);
+  errors.isFetchFailure(err) || EXPO_FETCH_FAILURE.test(err.message);
 
 // A server that closes an HTTP/2 connection with GOAWAY does not process the streams
 // after its last stream ID. Undici sends such a request again only if it can replay
@@ -151,6 +146,8 @@ const BROWSER_CERTIFICATE_HINT =
 
 const BROWSER_PLAIN_HINT = "The server may be down, or it may use TLS.";
 
+const BODY_HINT = "The connection closed before the full response arrived.";
+
 const MIXED_CONTENT_HINT =
   "The page uses HTTPS, so the browser may block a connection without TLS. Connect " +
   "with TLS, or load the page over HTTP.";
@@ -166,7 +163,8 @@ const blocksMixedContent = (target: url.URL): boolean =>
 
 // A body read failure comes after the TLS handshake.
 const browserHint = (target: url.URL, err: Error, delivered: boolean) => {
-  if (delivered || !isBrowserFetchFailure(err)) return undefined;
+  if (!isBrowserFetchFailure(err)) return undefined;
+  if (delivered) return BODY_HINT;
   if (target.protocol === "https") return BROWSER_CERTIFICATE_HINT;
   if (blocksMixedContent(target)) return MIXED_CONTENT_HINT;
   return BROWSER_PLAIN_HINT;

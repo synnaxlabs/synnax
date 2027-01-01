@@ -859,7 +859,10 @@ describe("http", () => {
         true,
       );
       expect(Unreachable.matches(err)).toBe(true);
-      expect(err).toHaveProperty("message", "Unreachable");
+      expect(err).toHaveProperty(
+        "message",
+        "Unreachable. The connection closed before the full response arrived.",
+      );
       expect(sends).toBe(1);
     });
   });
