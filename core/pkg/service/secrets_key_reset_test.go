@@ -346,19 +346,6 @@ var _ = Describe("Secrets key reset", func() {
 				"sy_secrets_key_reset_pending",
 			),
 		)
-
-		It("Should return the error of a read of the permission", func(
-			ctx SpecContext,
-		) {
-			errStore := errors.New("disk failure")
-			DeferCleanup(store.FailOp(
-				hookkv.OpGet,
-				[]byte("sy_secrets_key_reset_allowed"),
-				errStore,
-			))
-			Expect(openLayer(ctx, newKey, false, root)).Error().
-				To(MatchError(errStore))
-		})
 	})
 
 	DescribeTable("Should finish on the next start when the store fails",

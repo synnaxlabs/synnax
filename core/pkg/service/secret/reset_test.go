@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -161,19 +162,25 @@ var _ = Describe("Reset store errors", func() {
 			To(MatchError(errStore))
 		Expect(MustSucceed(secret.ResetAllowed(db))).To(BeTrue())
 	})
-	It("Should return the error of a pending reset read", func(ctx SpecContext) {
-		DeferCleanup(
-			store.FailOp(
-				hookkv.OpGet,
-				[]byte("sy_secrets_key_reset_pending"),
-				errStore,
-			),
-		)
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := secret.ResetPending(tx)
-			return err
-		})).To(MatchError(errStore))
-	})
+	DescribeTable("Should return the error of a read",
+		func(ctx SpecContext, key string, read func(kv.Reader) (bool, error)) {
+			DeferCleanup(store.FailOp(hookkv.OpGet, []byte(key), errStore))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := read(tx)
+				return err
+			})).To(MatchError(errStore))
+		},
+		Entry(
+			"of a pending reset",
+			"sy_secrets_key_reset_pending",
+			secret.ResetPending,
+		),
+		Entry(
+			"of an allowed reset",
+			"sy_secrets_key_reset_allowed",
+			secret.ResetAllowed,
+		),
+	)
 })
 
 var _ = Describe("ClearValues", func() {
