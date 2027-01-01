@@ -29,6 +29,7 @@ import {
 import { Synnax } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { type PropsWithChildren, type ReactElement, useState } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -44,7 +45,7 @@ import {
   searchTree,
 } from "@/platform/tree/testutil";
 import { Session } from "@/session";
-import { uniqueToken } from "@/testutil";
+import { uniqueToken, UNREACHABLE_STATUS } from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -59,14 +60,27 @@ const CONNECTED: connection.Status = {
   variant: "success",
 };
 
+/** Connects its content to the Core until its button is clicked. */
+const Connection = ({ children }: PropsWithChildren): ReactElement => {
+  const [status, setStatus] = useState<connection.Status>(CONNECTED);
+  return (
+    <>
+      <button onClick={() => setStatus(UNREACHABLE_STATUS)}>Lose the Core</button>
+      <Synnax.TestProvider client={client} status={status}>
+        {children}
+      </Synnax.TestProvider>
+    </>
+  );
+};
+
 /** Renders the toolbar of a project at a width in pixels. Returns how to resize it. */
 const renderAt = async (open: project.Project, width = 400) => {
   await renderToolbar(
-    <Synnax.TestProvider client={client} status={CONNECTED}>
+    <Connection>
       <div data-testid="toolbar" style={{ width, height: 600 }}>
         {Channel.TOOLBAR.content}
       </div>
-    </Synnax.TestProvider>,
+    </Connection>,
     {
       client,
       items: ITEMS,
@@ -306,6 +320,16 @@ describe("channel/Toolbar show and hide", () => {
     fireEvent.click(factItem("Value"));
     await expectLine(ch, `${device.name}AIN27.50`);
   });
+
+  it("should give the focus back to the eye when Escape closes the menu", async () => {
+    const { open } = await createStand();
+    await renderAt(open);
+    await openDisplay();
+    factItem("Port").focus();
+    await act(async () => await userEvent.keyboard("{Escape}"));
+    await waitFor(() => expect(screen.queryByRole("menuitemcheckbox")).toBeNull());
+    expect(screen.getByRole("button", { name: "Show and hide" })).toHaveFocus();
+  });
 });
 
 describe("channel/Toolbar widths", () => {
@@ -349,6 +373,40 @@ describe("channel/Toolbar widths", () => {
     expect(port.getBoundingClientRect().right).toBeLessThanOrEqual(
       line.getBoundingClientRect().right,
     );
+  });
+
+  it("should cut the start of a long address, never the name", async () => {
+    const open = await createProject();
+    const folder = await createFolder(project.resourceID(open.key));
+    const ch = await createIn(folder, "return_temperature");
+    const on = await createRack();
+    const server = await client.opcua.servers.create({
+      rack: on.key,
+      name: uniqueName("opcua"),
+      connection: { endpoint: "opc.tcp://localhost:4840" },
+    });
+    const nodeId = "ns=4;s=Skid.Application.GVL.CoolingLoop1.ReturnTemperature";
+    await on.createTask({
+      name: uniqueName("read"),
+      type: "opc_read",
+      project: ch.project,
+      config: {
+        device: server.key,
+        channels: [{ key: "a", channel: ch.key, nodeId, dataType: "float32" }],
+      },
+    });
+    await renderAt(open);
+    await openFolder(folder);
+    await expectLine(ch, `${server.name}${nodeId}`);
+    const line = await findTreeRow(ch.name);
+    const name = within(line).getByText(ch.name);
+    const address = within(line).getByText(nodeId);
+    const box = address.parentElement!.getBoundingClientRect();
+    expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+    expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(box.left);
+    expect(box.right).toBeLessThanOrEqual(line.getBoundingClientRect().right);
+    expect(address.getBoundingClientRect().left).toBeLessThan(box.left);
+    expect(address.getBoundingClientRect().right).toBeLessThanOrEqual(box.right + 1);
   });
 });
 
@@ -412,5 +470,16 @@ describe("channel/Toolbar folders", () => {
     release();
     await waitFor(async () => expect(await dot(second)).not.toBeNull());
     expect(await dot(folder)).not.toBeNull();
+  });
+
+  it("should show no problem while the Core is out of reach", async () => {
+    const { open, folder, device } = await createStand();
+    await setDeviceStatus(device, "warning", "Device disconnected");
+    await renderAt(open);
+    const dot = async (): Promise<Element | null> =>
+      (await findTreeRow(folder.name)).querySelector(".lyra-status-indicator__core");
+    await waitFor(async () => expect(await dot()).not.toBeNull());
+    fireEvent.click(screen.getByText("Lose the Core"));
+    await waitFor(async () => expect(await dot()).toBeNull());
   });
 });

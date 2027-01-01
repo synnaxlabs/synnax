@@ -10,11 +10,11 @@
  */
 
 /* The eyes line up at the right edge, apart from the icon that names the fact. */
-.console-channel-display__item > svg:last-child {
+.console-channel-display__eye {
     margin-left: auto;
     color: var(--pluto-gray-l10);
 }
 
-.console-channel-display__item[aria-checked="false"] > svg:last-child {
+.console-channel-display__item[aria-checked="false"] > .console-channel-display__eye {
     color: var(--pluto-gray-l7);
 }

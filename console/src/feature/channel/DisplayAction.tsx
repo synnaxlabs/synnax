@@ -12,7 +12,7 @@ import "@/feature/channel/DisplayAction.css";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { type ReactElement, type ReactNode, useState } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { useDispatch } from "react-redux";
 
 import { CSS } from "@/platform/css";
@@ -30,6 +30,7 @@ const Item = ({ fact, children }: ItemProps): ReactElement => {
   const hidden = Session.Channel.useSelectHiddenFacts();
   const dispatch = useDispatch();
   const shown = !hidden.includes(fact);
+  const Eye = shown ? Icon.Visible : Icon.Hidden;
   const handleClick = () =>
     dispatch(
       Session.Channel.setHiddenFacts(
@@ -46,36 +47,41 @@ const Item = ({ fact, children }: ItemProps): ReactElement => {
       onClick={handleClick}
     >
       {children}
-      {shown ? <Icon.Visible /> : <Icon.Hidden />}
+      <Eye className={CSS.BE(B, "eye")} />
     </Menu.Item>
   );
 };
 
-/** Opens the menu that shows and hides the facts at the end of each channel. */
-export const DisplayAction = (): ReactElement => {
-  const [visible, setVisible] = useState(false);
+// The frame gives the focus back to the eye when Escape closes the menu.
+const Trigger = (): ReactElement => {
+  const { toggle, triggerRef } = Dialog.useContext();
   return (
-    <Dialog.Frame visible={visible} onVisibleChange={setVisible}>
-      <Toolbar.Action tooltip="Show and hide" onClick={() => setVisible(!visible)}>
-        <Icon.Visible />
-      </Toolbar.Action>
-      <Menu.Dialog aria-label="Show and hide">
-        <Menu.Menu>
-          <Item fact="device">
-            <Icon.Device />
-            Device
-          </Item>
-          <Item fact="port">
-            <Icon.Port />
-            Port
-          </Item>
-          <Menu.Divider />
-          <Item fact="value">
-            <Icon.Value />
-            Value
-          </Item>
-        </Menu.Menu>
-      </Menu.Dialog>
-    </Dialog.Frame>
+    <Toolbar.Action ref={triggerRef} tooltip="Show and hide" onClick={toggle}>
+      <Icon.Visible />
+    </Toolbar.Action>
   );
 };
+
+/** Opens the menu that shows and hides the facts at the end of each channel. */
+export const DisplayAction = (): ReactElement => (
+  <Dialog.Frame>
+    <Trigger />
+    <Menu.Dialog aria-label="Show and hide">
+      <Menu.Menu>
+        <Item fact="device">
+          <Icon.Device />
+          Device
+        </Item>
+        <Item fact="port">
+          <Icon.Port />
+          Port
+        </Item>
+        <Menu.Divider />
+        <Item fact="value">
+          <Icon.Value />
+          Value
+        </Item>
+      </Menu.Menu>
+    </Menu.Dialog>
+  </Dialog.Frame>
+);
