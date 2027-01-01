@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { color as clientColor } from "@synnaxlabs/client";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
-import { xy } from "@synnaxlabs/x";
-import { waitFor } from "@testing-library/react";
+import { color, uuid, xy } from "@synnaxlabs/x";
+import { act, waitFor } from "@testing-library/react";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -19,6 +20,7 @@ import {
   body,
   boxSelect,
   center,
+  client,
   glide,
   junction,
   type NewEdge,
@@ -75,7 +77,7 @@ describe("Schematic editing", () => {
   });
 
   describe("what draws again", () => {
-    const renderCounted = async (options?: RenderOptions) => {
+    const renderCounted = async (options?: RenderOptions, extra: NewNode[] = []) => {
       const drawn = countDraws();
       // A part has no state, so no late answer from the Core draws it again.
       const view = await renderSchematic(
@@ -84,6 +86,7 @@ describe("Schematic editing", () => {
           part("b", { x: 300, y: 100 }),
           part("c", { x: 100, y: 300 }),
           part("d", { x: 300, y: 300 }),
+          ...extra,
         ],
         [pipe("ab", ["a", "2"], ["b", "1"]), pipe("cd", ["c", "2"], ["d", "1"])],
         [],
@@ -114,6 +117,41 @@ describe("Schematic editing", () => {
         await waitFor(() => expect(hovered()).toBe(key));
       }
       expect(drawn()).toEqual({});
+    });
+
+    it("should draw only the symbol that shows a color that changes", async () => {
+      const { key } = await client.colors.create({
+        name: `render_${uuid.create()}`,
+        light: "#CC3333",
+      });
+      const { drawn } = await renderCounted(undefined, [
+        {
+          key: "e",
+          position: { x: 500, y: 100 },
+          config: {
+            variant: "symbol",
+            spec: { type: "builtin", name: "flame_arrestor" },
+            orientation: "left",
+            color: { type: "named", key },
+          },
+        },
+      ]);
+      const expectPainted = async (shown: string) =>
+        await waitFor(() => {
+          const shape = query(`.react-flow__node[data-id="e"] [style*="stroke:"]`);
+          expect(getComputedStyle(shape).stroke).toBe(shown);
+        });
+      await expectPainted("rgb(204, 51, 51)");
+      drawn();
+      await act(
+        async () =>
+          await client.colors.dispatch(
+            key,
+            clientColor.set({ path: ["light"], value: color.construct("#3366CC") }),
+          ),
+      );
+      await expectPainted("rgb(51, 102, 204)");
+      expect(Object.keys(drawn())).toEqual(["e"]);
     });
 
     it("should draw only the symbol that a click selects", async () => {

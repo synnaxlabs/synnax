@@ -114,11 +114,36 @@
   changes before Save. A calculation has no other place to edit it: no menu, no palette
   action, and a dialog that only creates.
 - The edit mode ends with Cancel and the filled Save (Cmd+Enter) at the bottom right, as
-  a dialog does. The header then holds no action. A refused save keeps the text. Its
-  error shows under the field at fault, or else at the left of the buttons.
+  a dialog does. The header then holds no action. Cancel waits while a save is in
+  flight. A refused save keeps the text. Its error shows under the field at fault, or
+  else at the left of the buttons.
 - Each input in the edit mode has its name on its line and its help text under it. These
   lines have no hover background. The plain text leaves out a field that is not set,
   such as the primary input of a calculation. The edit mode always shows its input.
+- A section that shows one picture, such as Saved data, SHOULD need no labels: the
+  place, the unit, and the words of a fact say what it is. Its main number sits beside
+  its title in gray, and "Deletes after 90 days" sits at the right edge of the header.
+  Rejected: labeled fields over the picture.
+
+### Saved data
+
+- The section is on the page of a channel, after Details. It says how much the channel
+  saved, when, and how long the data stays. A channel with nothing saved has no such
+  section.
+- The chart is an overview, so it has no zoom, no pan, and no size axis. The dialogs
+  that it opens hold that power.
+- A pointer over a bar shows its time and size. A click picks the bar, and a drag picks
+  the bars it covers. While the pointer moves, a band of the primary color follows it at
+  full height, also over empty time. On release, the band settles on the picked bars.
+- While bars are picked, the header is about them: the size that a delete takes in the
+  primary color, then Plot, Create range, Download data, Delete data, and Clear. The
+  line under the chart gives their time. Escape, a click on empty time, or a click on
+  the one picked bar also clears them. A pick also goes away with its data, such as
+  after a delete.
+- A right click on a bar opens the menu of the picked bars alone. Where there is no
+  data, it opens the menu of the page.
+- The time that the data stays opens the retention rule. An inherited one has the icon
+  of the folder or the project that it comes from.
 
 ## Settings
 
