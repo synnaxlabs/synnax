@@ -114,7 +114,7 @@ export interface Track {
   /** The gap between the inner edge and a tick, and the length of a tick, in px. */
   readonly tick: { gap: number; length: number };
   point: (at: number, out: number) => xy.XY;
-  /** @returns how much of the track a length in px takes at a distance from the edge. */
+  /** @returns the part of the track that a length in px takes at a distance out. */
   partOf: (px: number, out: number) => number;
   /**
    * Adds the outline of a part of a lane to the path of a canvas.
