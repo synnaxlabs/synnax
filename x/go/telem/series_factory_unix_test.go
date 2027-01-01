@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -34,14 +35,15 @@ var _ = Describe("Variable samples over 4 GiB", func() {
 		))
 		DeferCleanup(func() { Expect(syscall.Munmap(sample)).To(Succeed()) })
 	})
-	const msg = "telem: a variable sample of 4294967296 bytes does not fit the 32-bit " +
-		"length prefix"
-
 	It("Should panic in MarshalVariableSample", func() {
-		Expect(func() { telem.MarshalVariableSample(sample) }).To(PanicWith(msg))
+		Expect(
+			func() { telem.MarshalVariableSample(sample) },
+		).To(PanicWith(MatchError(xmath.ErrOverflow)))
 	})
 
 	It("Should panic in NewSeries", func() {
-		Expect(func() { telem.NewSeriesV(sample) }).To(PanicWith(msg))
+		Expect(
+			func() { telem.NewSeriesV(sample) },
+		).To(PanicWith(MatchError(xmath.ErrOverflow)))
 	})
 })
