@@ -9,7 +9,7 @@
 
 import "@/platform/channel/CreateModal.css";
 
-import { group, project, type resource } from "@synnaxlabs/client";
+import { group, project, type resource, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -83,6 +83,16 @@ const KindField = ({ value, onChange }: KindFieldProps): ReactElement => (
     </Select.Buttons>
   </Input.Item>
 );
+
+/** Copies the fields that every kind has, which sit at one path in both forms. */
+const copyShared = (
+  { get }: Pick<Form.ContextValue, "get">,
+  { batch, set }: Pick<Form.ContextValue, "batch" | "set">,
+): void =>
+  batch(() => {
+    for (const shared of [path.name, path.group, path.description])
+      set(shared, get(shared).value);
+  });
 
 /** @returns the record that gives the expression its project. */
 const editorResource = (
@@ -195,7 +205,7 @@ const Create = ({
       nameRef.current?.focus();
     },
   });
-  const { variant, status, save } = isCalculated ? calculated : stored;
+  const { variant, status: stat, save } = isCalculated ? calculated : stored;
   Modals.useBusy(variant === "loading");
   const isVirtual = Form.useFieldValue(path.virtual, { ctx: stored.form });
   const calculatedFolder = Form.useFieldValue(calculatedPath.group, {
@@ -205,80 +215,69 @@ const Create = ({
   const storedKind: Kind = isVirtual ? "virtual" : "data";
   const handleKindChange = (kind: Kind): void => {
     const toCalculated = kind === "calculated";
-    if (toCalculated && !isCalculated) {
-      const { get } = stored.form;
-      calculated.form.set(calculatedPath.name, get(path.name).value);
-      calculated.form.set(calculatedPath.group, get(path.group).value);
-      calculated.form.set(calculatedPath.description, get(path.description).value);
-    } else if (!toCalculated && isCalculated) {
-      const { get } = calculated.form;
-      stored.form.set(path.name, get(calculatedPath.name).value);
-      stored.form.set(path.group, get(calculatedPath.group).value);
-      stored.form.set(path.description, get(calculatedPath.description).value);
-    }
+    if (toCalculated && !isCalculated) copyShared(stored.form, calculated.form);
+    else if (!toCalculated && isCalculated) copyShared(calculated.form, stored.form);
     if (!toCalculated) stored.form.set(path.virtual, kind === "virtual");
     setIsCalculated(toCalculated);
   };
-  const name = (
-    <Form.TextField
-      path={path.name}
-      showLabel={false}
-      padHelpText={false}
-      inputProps={{
-        ref: nameRef,
-        autoFocus: true,
-        level: "h2",
-        variant: "text",
-        placeholder: "Channel name",
-        "aria-label": "Channel name",
-      }}
-    />
-  );
-  const folder = (
-    <Form.Field path={path.group} label="Folder" grow>
-      {({ value, onChange }) => (
-        <FolderSelect value={value} onChange={onChange} project={open} />
+  // One tree holds the fields of every kind, so a change of kind keeps the shared ones
+  // in place, with the focus.
+  const fields = (
+    <>
+      <Form.TextField
+        path={path.name}
+        showLabel={false}
+        padHelpText={false}
+        inputProps={{
+          ref: nameRef,
+          autoFocus: true,
+          level: "h2",
+          variant: "text",
+          placeholder: "Channel name",
+          "aria-label": "Channel name",
+        }}
+      />
+      <Flex.Box x gap="large">
+        <KindField
+          value={isCalculated ? "calculated" : storedKind}
+          onChange={handleKindChange}
+        />
+        <Form.Field path={path.group} label="Folder" grow>
+          {({ value, onChange }) => (
+            <FolderSelect value={value} onChange={onChange} project={open} />
+          )}
+        </Form.Field>
+      </Flex.Box>
+      {isCalculated ? (
+        <CalculatedForm
+          {...calculated.form}
+          resource={editorResource(calculatedFolder, open)}
+        >
+          <CalculationFields />
+        </CalculatedForm>
+      ) : (
+        <Form.Field path={path.dataType} label="Data type">
+          {(p) => <Telem.SelectDataType {...p} hideDataTypes={[]} full="x" />}
+        </Form.Field>
       )}
-    </Form.Field>
+      <DescriptionField />
+    </>
   );
   return (
     <Modal.Frame className={CSS.B("channel", "create")} fullHeight={FULL_HEIGHT}>
       <Modal.Header icon={<Icon.Channel />}>Channel.Create</Modal.Header>
       <Modal.Body justify="start">
-        {/* Both kinds have the same elements around their own fields, so a change of kind
-            keeps the other fields in place, with the focus. */}
         {isCalculated ? (
           <Form.Form<typeof Channel.calculatedFormSchema> {...calculated.form}>
-            {name}
-            <Flex.Box x gap="large">
-              <KindField value="calculated" onChange={handleKindChange} />
-              {folder}
-            </Flex.Box>
-            <CalculatedForm
-              {...calculated.form}
-              resource={editorResource(calculatedFolder, open)}
-            >
-              <CalculationFields />
-            </CalculatedForm>
-            <DescriptionField />
+            {fields}
           </Form.Form>
         ) : (
-          <Form.Form<typeof Channel.formSchema> {...stored.form}>
-            {name}
-            <Flex.Box x gap="large">
-              <KindField value={storedKind} onChange={handleKindChange} />
-              {folder}
-            </Flex.Box>
-            <Form.Field path={path.dataType} label="Data type">
-              {(p) => <Telem.SelectDataType {...p} hideDataTypes={[]} full="x" />}
-            </Form.Field>
-            <DescriptionField />
-          </Form.Form>
+          <Form.Form<typeof Channel.formSchema> {...stored.form}>{fields}</Form.Form>
         )}
       </Modal.Body>
       <Modal.Footer>
         <Nav.Bar.Start>
-          {variant !== "success" && <Status.Summary status={status} center={false} />}
+          {variant !== "success" && <Status.Summary status={stat} center={false} />}
         </Nav.Bar.Start>
         <Nav.Bar.End align="center" gap="large">
           <Flex.Box x align="center" gap="small">
@@ -286,7 +285,7 @@ const Create = ({
             <Text.Text color={9}>Create more</Text.Text>
           </Flex.Box>
           <Button.Button
-            status={variant}
+            status={status.keepVariants(variant, "loading")}
             variant="filled"
             onClick={() => save()}
             command={Shortcut.SUBMIT_COMMAND}

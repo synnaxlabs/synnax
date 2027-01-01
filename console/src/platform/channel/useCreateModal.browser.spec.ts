@@ -524,6 +524,19 @@ describe("useCreateModal", () => {
     });
   });
 
+  describe("a failed save", () => {
+    it("should say why in the footer, and keep the color of the button", async () => {
+      const as = await createTestClientWithGrants(client, {
+        retrieve: [channel.TYPE_RESOURCE_ID],
+      });
+      await openModal({ client: as });
+      setName(uniqueName("denied"));
+      await clickCreate();
+      expect(await screen.findByText(/^Failed to create channel/)).toBeTruthy();
+      expect(findButton("Create").className).not.toContain("lyra--status-error");
+    });
+  });
+
   describe("validation", () => {
     it("should keep the modal open and show an error when the name is empty", async () => {
       await openModal();
