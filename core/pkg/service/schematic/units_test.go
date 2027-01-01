@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -109,6 +109,15 @@ var _ = Describe("Units", func() {
 			return svc.AdoptUnits(ctx, tx, given, nil)
 		})
 	}
+	// keep moves the channel with key from psi to bar.
+	keep := func(ctx context.Context, key channel.Key) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.KeepUnits(ctx, tx, key, channel.UnitMove{
+				Old: "psi", New: "bar",
+			}, nil)
+		})).To(Succeed())
+	}
 
 	DescribeTable("Should give each item that shows the channel its first unit", func(
 		ctx SpecContext,
@@ -130,17 +139,38 @@ var _ = Describe("Units", func() {
 		func(ctx SpecContext, unit, expected string) {
 			key := createChannel(ctx, "bar")
 			s := create(ctx, showing(key, unit))
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.KeepUnits(ctx, tx, key, channel.UnitMove{
-					Old: "psi", New: "bar",
-				}, nil)
-			})).To(Succeed())
+			keep(ctx, key)
 			res, after := stored(ctx, s.Key), showing(key, expected)
 			Expect(res.Nodes).To(Equal(after.Nodes))
 			Expect(res.Edges).To(Equal(after.Edges))
 		},
 		Entry("with the old unit in place of no text", "", "psi"),
 		Entry("with the unit that already converted them", "kPa", "kPa"),
+	)
+
+	DescribeTable("Should keep a fixed command of a symbol with no other use of the "+
+		"channel",
+		func(ctx SpecContext, unit, expected *string) {
+			key, sym := createChannel(ctx, "bar"), heater()
+			createSymbol(ctx, &sym)
+			s := schematic.Schematic{
+				Project: &proj.Key,
+				Name:    uuid.New().String(),
+				Nodes: []schematic.Node{symbolNode("n", schematic.SymbolNodeConfig{
+					Spec: customRef(sym),
+					Commands: []schematic.CommandBinding{{
+						Key: "reset", Channel: key, Units: unit,
+					}},
+				})},
+			}
+			createSchematic(ctx, &s)
+			keep(ctx, key)
+			cfg, ok := stored(ctx, s.Key).Nodes[0].Config.Variant.(schematic.SymbolNodeConfig)
+			Expect(ok).To(BeTrue())
+			Expect(cfg.Commands[0].Units).To(Equal(expected))
+		},
+		Entry("with the old unit in place of none", nil, new("psi")),
+		Entry("with the unit that it already has", new("kPa"), new("kPa")),
 	)
 
 	DescribeTable("Should keep a unit that changes no number", func(

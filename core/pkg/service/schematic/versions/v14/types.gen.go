@@ -1284,6 +1284,9 @@ type CommandBinding struct {
 	Key string `json:"key" msgpack:"key"`
 	// Channel is the channel that the command writes to.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// Units is the unit of the numbers that the command writes. Absent takes the unit
+	// of the channel.
+	Units *string `json:"units,omitzero" msgpack:"units,omitempty"`
 }
 
 // ButtonSymbolConfig is a button on a schematic.

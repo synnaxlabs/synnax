@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -305,6 +305,17 @@ describe("Symbol form", () => {
       );
       fireEvent.click(await findByLabelText(`Clear ${ch.name}`));
       await waitFor(() => expect(value(path.commands)).toEqual([]));
+    });
+
+    it("should show the units of a command only while it has its own", async () => {
+      const reset = { key: "reset", channel: ch.key };
+      const { findByLabelText, queryByLabelText, value } = await render(
+        { spec: heater, commands: [{ ...reset, units: "psi" }] },
+        "control",
+      );
+      fireEvent.change(await findByLabelText("Units"), { target: { value: "" } });
+      expect(value(path.commands)).toEqual([reset]);
+      await waitFor(() => expect(queryByLabelText("Units")).toBeNull());
     });
   });
 

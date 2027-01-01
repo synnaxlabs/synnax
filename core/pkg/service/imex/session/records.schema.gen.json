@@ -15677,6 +15677,10 @@
         "key": {
           "description": "key is the key of the command of the symbol.",
           "type": "string"
+        },
+        "units": {
+          "description": "units is the unit of the numbers that the command writes. Absent takes the unit of the channel.",
+          "type": "string"
         }
       },
       "additionalProperties": false
