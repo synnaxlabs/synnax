@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,8 +13,11 @@ package testutil
 
 import (
 	"context"
+	"encoding/json/v2"
 	"uuid"
 
+	"github.com/onsi/ginkgo/v2"
+	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -29,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/telem"
+	xtestutil "github.com/synnaxlabs/x/testutil"
 )
 
 // TasksConfig is the configuration for opening Tasks.
@@ -241,3 +245,45 @@ func (t *Tasks) NewRetrieve() task.Retrieve { return t.svc.NewRetrieve() }
 
 // Close closes the services that OpenTasks opened.
 func (t *Tasks) Close() error { return t.closer.Close() }
+
+// importer prepares the configs that a save gives it and decodes the configs of an
+// import.
+type importer interface {
+	Prepare(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		key uuid.UUID,
+		name string,
+		data msgpack.EncodedJSON,
+	) (config.Record, error)
+	Decode(
+		ctx context.Context,
+		version imex.Version,
+		data msgpack.EncodedJSON,
+		opts ...json.Options,
+	) (config.Decoded, error)
+	Format() imex.Format
+}
+
+// ExpectRateBounded expects store to refuse a config whose rate is above 1 GHz, also
+// when an import at the current version gives it, and to lower the rate of an import
+// at the version before it to 1 GHz.
+func ExpectRateBounded(ctx context.Context, db *gorp.DB, store importer) {
+	ginkgo.GinkgoHelper()
+	in := msgpack.EncodedJSON{"rate": 1e10}
+	ginkgo.By("Refusing an import at the current version as a save refuses it")
+	_, saveErr := store.Prepare(ctx, db, uuid.New(), "", in)
+	gomega.Expect(saveErr).To(gomega.MatchError(gomega.ContainSubstring(
+		"rate: must be less than or equal to 1e+09",
+	)))
+	current := xtestutil.MustSucceed(xtestutil.MustSucceed(store.Decode(
+		ctx, store.Format().Version, in,
+	)).Normalize(ctx, db))
+	gomega.Expect(store.Prepare(ctx, db, uuid.New(), "", current)).
+		Error().To(gomega.MatchError(saveErr.Error()))
+	ginkgo.By("Lowering the rate of an older import to 1 GHz")
+	older := xtestutil.MustSucceed(xtestutil.MustSucceed(store.Decode(
+		ctx, store.Format().Version-1, in,
+	)).Normalize(ctx, db))
+	gomega.Expect(older["rate"]).To(gomega.BeNumerically("==", 1e9))
+}

@@ -38,6 +38,11 @@ const Warning = ({ label, icon: Glyph }: WarningProps): ReactElement => (
   </Badge.Badge>
 );
 
+/** Marks a part whose channel the Core deleted. */
+export const DeletedBadge = (): ReactElement => (
+  <Warning label="Deleted channel" icon={Icon.Close} />
+);
+
 /** Unset shows a part that needs a channel and has none. Gray: no data is lost. */
 const Unset = (): ReactElement => (
   <Badge.Badge
@@ -65,7 +70,7 @@ export const Badges = ({
 }: BadgesProps): ReactElement => (
   <Flex.Box x align="center" gap="tiny">
     {unset && <Unset />}
-    {deleted && <Warning label="Deleted channel" icon={Icon.Close} />}
+    {deleted && <DeletedBadge />}
     {stale && <Staleness.Badge />}
     {unknown && <Warning label="Unknown" icon={Icon.QuestionMark} />}
   </Flex.Box>

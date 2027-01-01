@@ -68,6 +68,17 @@ var _ = Describe("ExpectGolden", func() {
 		ExpectGolden(dir, goldenPlugin)
 	})
 
+	It("Should let the schema import the schemas of its subfolders", func() {
+		Expect(os.Mkdir(filepath.Join(dir, "x"), 0o755)).To(Succeed())
+		write(
+			"in.oracle",
+			"import \"schemas/x/unit\"\n\nUser struct {\n    u unit.Unit\n}",
+		)
+		write("x/unit.oracle", "Unit struct {}")
+		write("out.golden", golden)
+		ExpectGolden(dir, goldenPlugin)
+	})
+
 	It("Should fail with the lines that differ when the golden file is stale", func() {
 		write("out.golden", strings.Replace(golden, "var A = 1", "var A = 2", 1))
 		Expect(InterceptGomegaFailure(func() { ExpectGolden(dir, goldenPlugin) })).

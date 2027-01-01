@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -156,4 +156,26 @@ func (s *Service) held(ctx context.Context, tx gorp.Tx, keys []Key) ([]Key, erro
 		}
 	}
 	return out.Slice(), nil
+}
+
+// Move calls move on each device of rows and then deletes the device from s. It then
+// reports the renames that the moves add to statuses.
+func (s *Service) Move(
+	ctx context.Context,
+	tx gorp.Tx,
+	ins alamos.Instrumentation,
+	statuses *status.Service,
+	rows []Device,
+	move func(d Device, renames *Renames) error,
+) error {
+	var renames Renames
+	for _, d := range rows {
+		if err := move(d, &renames); err != nil {
+			return err
+		}
+		if err := s.Delete(ctx, tx, d.Key); err != nil {
+			return err
+		}
+	}
+	return renames.Report(ctx, tx, ins, statuses)
 }

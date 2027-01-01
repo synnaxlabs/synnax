@@ -11,3 +11,4 @@ export * from "@/vis/button/Button";
 export * from "@/vis/button/SelectMode";
 export * from "@/vis/button/use";
 export * from "@/vis/button/usePress";
+export * from "@/vis/button/useReported";
