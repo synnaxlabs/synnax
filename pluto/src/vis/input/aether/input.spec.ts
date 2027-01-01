@@ -46,11 +46,15 @@ describe("input/aether/Input", () => {
       expect(h.state.value).toBeNull();
     });
 
-    it("should hold an empty string that was sent", () => {
+    it("should hold an empty string that was sent, until its samples go", () => {
       const { h, source } = setup();
       source.end = TimeStamp.now();
       source.setValue("");
       expect(h.state.value).toBe("");
+      // A delete of every sample leaves the source with no end.
+      source.end = undefined;
+      source.setValue("");
+      expect(h.state.value).toBeNull();
     });
 
     it("should initialize from the source on mount", () => {

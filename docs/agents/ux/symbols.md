@@ -507,8 +507,8 @@
 - With no data a readout shows two dashes, never a blank box. They are gray l9, or on a
   fill the quiet color of its units. While no command is known, the field of a setpoint
   and of a text input shows them as its placeholder. Empty text that was sent is a
-  value, so that field is blank. The reported value under a field stays blank with no
-  data.
+  value, so that field is blank. On a schematic, the reported value under either stays
+  blank with no data.
 - The color of a name's entry fills the strip under the box, and the person's fill,
   stroke, and text color always stay. An entry with no color leaves the strip empty. An
   enumeration with no colors has no strip. The box is as wide as the longest name, so it

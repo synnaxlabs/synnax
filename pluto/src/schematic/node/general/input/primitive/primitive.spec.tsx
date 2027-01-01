@@ -187,6 +187,18 @@ describe("input symbol", () => {
         fireEvent.click(getByText("Set"));
         expect(onSend).toHaveBeenCalledExactlyOnceWith("");
       });
+
+      it("should not come back while sent empty text is on its way", () => {
+        const { container, getByText, rerender } = render(<Input value={null} />);
+        type(container, "x");
+        type(container, "");
+        fireEvent.click(getByText("Set"));
+        expect(inputOf(container).placeholder).toBe("");
+        expect(isDirty(container)).toBe(true);
+        rerender(<Input value="" />);
+        expect(inputOf(container).placeholder).toBe("");
+        expect(isDirty(container)).toBe(false);
+      });
     });
 
     describe("Esc", () => {

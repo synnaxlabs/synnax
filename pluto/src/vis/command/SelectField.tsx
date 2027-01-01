@@ -70,10 +70,10 @@ export const SelectField = ({
             size,
             level,
             className: FIELD_CONTROL_CLASS,
-            // Esc drops a pick that waits, so the field shows the last command again.
-            // The focus is here once the list closes.
+            // Esc drops a pick that waits, so the field shows the last command again. A
+            // closed list gives the focus here, so a held Esc that closed it repeats.
             onKeyDown: (e) => {
-              if (e.key !== "Escape" || !draft.staged) return;
+              if (e.key !== "Escape" || e.repeat || !draft.staged) return;
               draft.edit(null);
               e.stopPropagation();
               e.preventDefault();

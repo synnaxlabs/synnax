@@ -23,14 +23,28 @@ const OPTIONS = [
   { key: "c", name: "C", value: 9 },
 ];
 
-interface SelectProps extends Omit<ComponentProps<typeof Primitive.Select>, "draft"> {
+interface ClearProps {
+  onClear: () => void;
+}
+
+interface SelectProps
+  extends Omit<ComponentProps<typeof Primitive.Select>, "draft">, Partial<ClearProps> {
   /** The key of the option that the command channel reports. */
   value: string;
 }
 
+const CLEAR_COMMAND = "clear";
+
+// Stands in for the Esc of a page, which clears its selection.
+const Clear = ({ onClear }: ClearProps): null => {
+  Shortcut.useCommand(CLEAR_COMMAND, onClear);
+  return null;
+};
+
 // Esc closes an open list through the shortcut provider.
-const Select = ({ value, ...rest }: SelectProps): ReactElement => (
-  <Shortcut.Provider>
+const Select = ({ value, onClear, ...rest }: SelectProps): ReactElement => (
+  <Shortcut.Provider bindings={{ [CLEAR_COMMAND]: ["Escape"] }}>
+    {onClear != null && <Clear onClear={onClear} />}
     <Primitive.Select {...rest} draft={Command.useDraft<string>(value)} />
   </Shortcut.Provider>
 );
@@ -43,9 +57,9 @@ describe("select symbol draft", () => {
 
   // The clicks run in the page. A Playwright click waits on the Vitest server, which a
   // busy machine can hold for the whole spec timeout.
-  const pickB = async (onSend: (value: number) => void) => {
+  const pickB = async (onSend: (value: number) => void, onClear?: () => void) => {
     const r = await renderThemed(
-      <Select value="a" options={OPTIONS} onSend={onSend} />,
+      <Select value="a" options={OPTIONS} onSend={onSend} onClear={onClear} />,
     );
     fireEvent.click(r.getByText("A", { exact: true }).element());
     const b = r.getByText("B", { exact: true });
@@ -108,6 +122,26 @@ describe("select symbol draft", () => {
       await userEvent.keyboard("{Escape}");
       await expect.element(getByText("A", { exact: true })).toBeInTheDocument();
       expect(isDirty(container)).toBe(false);
+    });
+
+    it("should keep a pick while a held Esc closes the list", async () => {
+      const { container, getByText } = await pickB(vi.fn());
+      fireEvent.click(getByText("B", { exact: true }).element());
+      await expect.element(getByText("C", { exact: true })).toBeInTheDocument();
+      await userEvent.keyboard("{Escape>5/}");
+      await expect.element(getByText("C", { exact: true })).not.toBeInTheDocument();
+      await expect.element(getByText("B", { exact: true })).toBeInTheDocument();
+      expect(isDirty(container)).toBe(true);
+    });
+
+    it("should reach the commands around the field only once no pick waits", async () => {
+      const onClear = vi.fn();
+      const { container } = await pickB(vi.fn(), onClear);
+      await userEvent.keyboard("{Escape}");
+      await expect.poll(() => isDirty(container)).toBe(false);
+      expect(onClear).not.toHaveBeenCalled();
+      await userEvent.keyboard("{Escape}");
+      expect(onClear).toHaveBeenCalledOnce();
     });
 
     it("should keep a command that is on its way", async () => {
