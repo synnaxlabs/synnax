@@ -128,6 +128,12 @@
     min-height: calc(3 * 3.2rem + 2 * 1.333rem + 2px);
 }
 
+/* The text starts where the names of the lines do, and a button ends on the edge of the
+   code. */
+.console-channel-overview__units {
+    padding: 0 1.5rem 1rem 2.5rem;
+}
+
 /* The lines hold no action that a hover could show. */
 .console-channel-overview__lines .console-record-page__field:hover {
     background: none;
