@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { observe, type record } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render } from "@testing-library/react";
 import { createRef, type ReactElement, useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -335,7 +336,7 @@ describe("List", () => {
       const rendered = rows(renderWindowed());
       expect(rendered.length).toBeGreaterThan(0);
       expect(rendered.length).toBeLessThan(DATA.length);
-      expect(rendered[0].textContent).toBe("0");
+      expect(mustAt(rendered, 0).textContent).toBe("0");
     });
 
     it("should offset each row by its index", () => {
@@ -584,7 +585,7 @@ describe("List", () => {
             scroller.scrollTop = i * 10 * ITEM_HEIGHT;
             fireEvent.scroll(scroller);
           });
-        expect(rows(result)[0].textContent).not.toBe("0");
+        expect(mustAt(rows(result), 0).textContent).not.toBe("0");
         expect(renders).not.toHaveBeenCalled();
       });
 
@@ -691,7 +692,7 @@ describe("List", () => {
       );
       const scrolls = result.container.querySelectorAll(".lyra-list__scroll");
       expect(scrolls).toHaveLength(1);
-      expect(scrolls[0].textContent).toBe("fixed12");
+      expect(mustAt(scrolls, 0).textContent).toBe("fixed12");
     });
 
     it("should pass its element to a given ref and still window the items", () => {
