@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { table } from "@synnaxlabs/client";
+import { table } from "@synnaxlabs/client";
 import { color, type direction, xy } from "@synnaxlabs/x";
 import { renderHook } from "@testing-library/react";
 
@@ -19,6 +19,22 @@ import { Merge } from "@/table/merge";
 import type { Move } from "@/table/move";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
+
+/**
+ * @returns a table of the cells, with columns of the width. Cells are named by their
+ * column letter and row number, such as b2.
+ */
+export const createTable = (rows: object[][], width: number): table.Table =>
+  table.tableZ.parse({
+    key: "00000000-0000-4000-8000-000000000001",
+    name: "t",
+    columns: rows[0].map((_, x) => ({ key: `c${x}`, size: width })),
+    rows: rows.map((cells, y) => ({
+      key: `r${y}`,
+      size: 40,
+      cells: cells.map((cell, x) => ({ key: `${"abcdef"[x]}${y + 1}`, ...cell })),
+    })),
+  });
 
 const STREAM_VALUE_TYPE = telem.streamChannelValue({ channel: 0 }).type;
 

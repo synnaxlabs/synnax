@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import { Channel } from "@/channel";
 import { Table } from "@/table";
 import { Drop } from "@/table/drop";
+import { createTable } from "@/table/testutil";
 
 const channelOf = (
   key: number,
@@ -38,18 +39,11 @@ type Content = Partial<Table.Cell.Config> & Pick<Table.Cell.Config, "variant">;
 const TEXT: Content = { variant: "text" };
 const NOTE: Content = { variant: "text", value: "Note" };
 
-// Cells are named by their column letter and row number, such as b2.
 const tableOf = (rows: Content[][]): table.Table =>
-  table.tableZ.parse({
-    key: "00000000-0000-4000-8000-000000000001",
-    name: "t",
-    columns: rows[0].map((_, x) => ({ key: `c${x}`, size: WIDTH })),
-    rows: rows.map((cells, y) => ({
-      key: `r${y}`,
-      size: 40,
-      cells: cells.map((config, x) => ({ key: `${"abcdef"[x]}${y + 1}`, config })),
-    })),
-  });
+  createTable(
+    rows.map((cells) => cells.map((config) => ({ config }))),
+    WIDTH,
+  );
 
 // A plan, with the table after its actions.
 interface Planned extends Drop.Plan {

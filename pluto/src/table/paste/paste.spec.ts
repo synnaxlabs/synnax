@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Table } from "@/table";
 import { Paste } from "@/table/paste";
+import { createTable } from "@/table/testutil";
 
 const WIDTH = 60;
 const NAME_WIDTH = 150;
@@ -43,18 +44,11 @@ type Content = Partial<Table.Cell.Config> & Pick<Table.Cell.Config, "variant">;
 const text = (value = ""): Content => ({ variant: "text", value });
 const readout = (channel = 0): Content => ({ variant: "readout", channel });
 
-// Cells are named by their column letter and row number, such as b2.
 const tableOf = (rows: Content[][]): table.Table =>
-  table.tableZ.parse({
-    key: "00000000-0000-4000-8000-000000000001",
-    name: "t",
-    columns: rows[0].map((_, x) => ({ key: `c${x}`, size: WIDTH })),
-    rows: rows.map((cells, y) => ({
-      key: `r${y}`,
-      size: 40,
-      cells: cells.map((config, x) => ({ key: `${"abcdef"[x]}${y + 1}`, config })),
-    })),
-  });
+  createTable(
+    rows.map((cells) => cells.map((config) => ({ config }))),
+    WIDTH,
+  );
 
 const EMPTY = tableOf([
   [text(), text()],
