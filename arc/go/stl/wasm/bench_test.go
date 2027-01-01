@@ -346,8 +346,7 @@ func benchmarkBody(
 }
 
 // BenchmarkWASMNodeUnitConversion measures a node that converts each sample to a
-// smaller
-// unit, and one that multiplies it by the same factor, which has no bounds.
+// smaller unit, and one that multiplies it by the same factor, which has no bounds.
 func BenchmarkWASMNodeUnitConversion(b *testing.B) {
 	values := make([]int64, benchCount)
 	for i := range values {
@@ -364,7 +363,7 @@ func BenchmarkWASMNodeUnitConversion(b *testing.B) {
 			output := types.Params{{Name: ir.DefaultOutputParam, Type: types.I64()}}
 			benchmarkBody(b, "convert", arc.Graph{
 				Functions: []ir.Function{
-					{Key: "x", Outputs: output, Body: ir.Body{Raw: `{ return 0 }`}},
+					{Key: "src_x", Outputs: output, Body: ir.Body{Raw: `{ return 0 }`}},
 					{
 						Key:     "convert",
 						Inputs:  types.Params{{Name: "x", Type: types.I64()}},
@@ -372,16 +371,16 @@ func BenchmarkWASMNodeUnitConversion(b *testing.B) {
 						Body:    ir.Body{Raw: c.body},
 					},
 				},
-				Nodes: []graph.Node{{Key: "x"}, {Key: "convert"}},
+				Nodes: []graph.Node{{Key: "src_x"}, {Key: "convert"}},
 				Inputs: map[string]msgpack.EncodedJSON{
-					"x":       {"type": "x"},
+					"src_x":   {"type": "src_x"},
 					"convert": {"type": "convert"},
 				},
 				Edges: graph.Edges{{
-					Source: ir.Handle{Node: "x", Param: ir.DefaultOutputParam},
+					Source: ir.Handle{Node: "src_x", Param: ir.DefaultOutputParam},
 					Target: ir.Handle{Node: "convert", Param: "x"},
 				}},
-			}, "x", telem.NewSeriesV(values...))
+			}, "src_x", telem.NewSeriesV(values...))
 		})
 	}
 }

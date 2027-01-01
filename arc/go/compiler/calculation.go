@@ -106,32 +106,9 @@ func compileCalculationFunction(
 	w.WriteOpcode(opcodes.integer)
 	w.WriteLocalSet(result)
 
-	w.WriteLocalGet(estimate)
-	w.WriteLocalGet(result)
-	w.WriteOpcode(ops.toFloat)
-	w.WriteOpcode(wasm.OpF64Sub)
-	w.WriteOpcode(wasm.OpF64Abs)
-	w.WriteF64Const(1 << 63)
-	w.WriteOpcode(wasm.OpF64Ge)
-	w.WriteLocalGet(result)
-	w.WriteLocalGet(least)
-	w.WriteOpcode(ops.less)
-	w.WriteOpcode(wasm.OpI32Or)
-	w.WriteLocalGet(result)
-	w.WriteLocalGet(most)
-	w.WriteOpcode(ops.greater)
-	w.WriteOpcode(wasm.OpI32Or)
-	w.WriteIf(wasm.BlockTypeEmpty)
-	ctx.Resolver.EmitUnitOverflow(w, ctx.WriterID)
-	w.WriteLocalGet(least)
-	w.WriteLocalGet(most)
-	w.WriteLocalGet(estimate)
-	w.WriteF64Const(middle)
-	w.WriteOpcode(wasm.OpF64Lt)
-	w.WriteOpcode(wasm.OpSelect)
-	w.WriteReturn()
-	w.WriteEnd()
-	w.WriteLocalGet(result)
+	writeBoundedResult(ctx, ops, boundedResult{
+		estimate: estimate, result: result, least: least, most: most, middle: middle,
+	})
 	return compiledFunction{
 		scopeName: c.Name(),
 		typeIdx: ctx.Module.AddType(wasm.FunctionType{
@@ -143,6 +120,49 @@ func compileCalculationFunction(
 		locals: []wasm.ValueType{wasm.F64, wasm.I64},
 		writer: w,
 	}
+}
+
+// boundedResult holds the locals of a calculation: the f64 estimate, the i64 result
+// that can wrap, and the limits of the type. An estimate below middle gives least.
+type boundedResult struct {
+	estimate, result, least, most int
+	middle                        float64
+}
+
+// writeBoundedResult pushes the result of l when it did not wrap and is in the limits.
+// If not, it reports the overflow and returns the limit that is nearer to the estimate.
+func writeBoundedResult(
+	ctx context.Context[antlr.ParserRuleContext],
+	ops orderOpcodes,
+	l boundedResult,
+) {
+	w := ctx.Writer
+	w.WriteLocalGet(l.estimate)
+	w.WriteLocalGet(l.result)
+	w.WriteOpcode(ops.toFloat)
+	w.WriteOpcode(wasm.OpF64Sub)
+	w.WriteOpcode(wasm.OpF64Abs)
+	w.WriteF64Const(1 << 63)
+	w.WriteOpcode(wasm.OpF64Ge)
+	w.WriteLocalGet(l.result)
+	w.WriteLocalGet(l.least)
+	w.WriteOpcode(ops.less)
+	w.WriteOpcode(wasm.OpI32Or)
+	w.WriteLocalGet(l.result)
+	w.WriteLocalGet(l.most)
+	w.WriteOpcode(ops.greater)
+	w.WriteOpcode(wasm.OpI32Or)
+	w.WriteIf(wasm.BlockTypeEmpty)
+	ctx.Resolver.EmitUnitOverflow(w, ctx.WriterID)
+	w.WriteLocalGet(l.least)
+	w.WriteLocalGet(l.most)
+	w.WriteLocalGet(l.estimate)
+	w.WriteF64Const(l.middle)
+	w.WriteOpcode(wasm.OpF64Lt)
+	w.WriteOpcode(wasm.OpSelect)
+	w.WriteReturn()
+	w.WriteEnd()
+	w.WriteLocalGet(l.result)
 }
 
 // writeLowBits pushes the low 64 bits, in two's complement, of the whole number in the

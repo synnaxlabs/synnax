@@ -299,85 +299,98 @@ func calculateSamples[T integer](
 	return data, fits
 }
 
-// bindCalculation registers +, -, and * for an integer series and a series or a scalar
-// in another unit. Each side has the factor that converts it to the smaller unit. A
-// scalar is an i64.
+// calculation is the host side of one operator for an integer series and a series or a
+// scalar in another unit. Each side has the factor that converts it to the smaller
+// unit. A scalar is an i64.
+type calculation[T integer] struct {
+	state *ProgramState
+	name  string
+	op    byte
+}
+
+func (c calculation[T]) store(ser telem.Series, left, right unitOperand[T]) uint32 {
+	data, fits := calculateSamples(c.op, int(ser.Len()), left, right)
+	if !fits {
+		c.state.SetUnitOverflow()
+	}
+	return c.state.Store(telem.Series{DataType: ser.DataType, Data: data})
+}
+
+func (c calculation[T]) twoSeries(
+	_ context.Context,
+	h1, h2 uint32,
+	leftFactor, rightFactor float64,
+) uint32 {
+	s1, ok1 := c.state.Get(h1)
+	s2, ok2 := c.state.Get(h2)
+	if !ok1 || !ok2 {
+		return 0
+	}
+	if s1.Len() != s2.Len() {
+		panic("arc panic: series length mismatch in " + c.name)
+	}
+	return c.store(
+		s1,
+		newUnitOperand(xunsafe.CastSlice[byte, T](s1.Data), 1, leftFactor),
+		newUnitOperand(xunsafe.CastSlice[byte, T](s2.Data), 1, rightFactor),
+	)
+}
+
+func (c calculation[T]) scalarRight(
+	_ context.Context,
+	handle uint32,
+	scalar uint64,
+	leftFactor, rightFactor float64,
+) uint32 {
+	ser, ok := c.state.Get(handle)
+	if !ok {
+		return 0
+	}
+	return c.store(
+		ser,
+		newUnitOperand(xunsafe.CastSlice[byte, T](ser.Data), 1, leftFactor),
+		newUnitOperand([]T{T(scalar)}, 0, rightFactor),
+	)
+}
+
+func (c calculation[T]) scalarLeft(
+	_ context.Context,
+	scalar uint64,
+	handle uint32,
+	leftFactor, rightFactor float64,
+) uint32 {
+	ser, ok := c.state.Get(handle)
+	if !ok {
+		return 0
+	}
+	return c.store(
+		ser,
+		newUnitOperand([]T{T(scalar)}, 0, leftFactor),
+		newUnitOperand(xunsafe.CastSlice[byte, T](ser.Data), 1, rightFactor),
+	)
+}
+
+// bindCalculation registers each operator of calculation.
 func bindCalculation[T integer](
 	builder wazero.HostModuleBuilder,
 	s *ProgramState,
 	suffix string,
 ) wazero.HostModuleBuilder {
 	for _, entry := range []struct {
-		op             byte
-		name, function string
+		function string
+		calculation[T]
 	}{
-		{'+', "addition", "add_"},
-		{'-', "subtraction", "sub_"},
-		{'*', "multiplication", "mul_"},
+		{"add_", calculation[T]{state: s, op: '+', name: "addition"}},
+		{"sub_", calculation[T]{state: s, op: '-', name: "subtraction"}},
+		{"mul_", calculation[T]{state: s, op: '*', name: "multiplication"}},
 	} {
-		store := func(ser telem.Series, left, right unitOperand[T]) uint32 {
-			data, fits := calculateSamples(entry.op, int(ser.Len()), left, right)
-			if !fits {
-				s.SetUnitOverflow()
-			}
-			return s.Store(telem.Series{DataType: ser.DataType, Data: data})
-		}
-		builder = builder.NewFunctionBuilder().
-			WithFunc(func(
-				_ context.Context,
-				h1, h2 uint32,
-				leftFactor, rightFactor float64,
-			) uint32 {
-				s1, ok1 := s.Get(h1)
-				s2, ok2 := s.Get(h2)
-				if !ok1 || !ok2 {
-					return 0
-				}
-				if s1.Len() != s2.Len() {
-					panic("arc panic: series length mismatch in " + entry.name)
-				}
-				return store(
-					s1,
-					newUnitOperand(xunsafe.CastSlice[byte, T](s1.Data), 1, leftFactor),
-					newUnitOperand(xunsafe.CastSlice[byte, T](s2.Data), 1, rightFactor),
-				)
-			}).Export("unit_series_" + entry.function + suffix)
-		builder = builder.NewFunctionBuilder().
-			WithFunc(func(
-				_ context.Context,
-				handle uint32,
-				scalar uint64,
-				leftFactor, rightFactor float64,
-			) uint32 {
-				ser, ok := s.Get(handle)
-				if !ok {
-					return 0
-				}
-				return store(
-					ser,
-					newUnitOperand(xunsafe.CastSlice[byte, T](ser.Data), 1, leftFactor),
-					newUnitOperand([]T{T(scalar)}, 0, rightFactor),
-				)
-			}).Export("unit_element_" + entry.function + suffix)
-		builder = builder.NewFunctionBuilder().
-			WithFunc(func(
-				_ context.Context,
-				scalar uint64,
-				handle uint32,
-				leftFactor, rightFactor float64,
-			) uint32 {
-				ser, ok := s.Get(handle)
-				if !ok {
-					return 0
-				}
-				return store(
-					ser,
-					newUnitOperand([]T{T(scalar)}, 0, leftFactor),
-					newUnitOperand(
-						xunsafe.CastSlice[byte, T](ser.Data), 1, rightFactor,
-					),
-				)
-			}).Export("unit_element_r" + entry.function + suffix)
+		builder = builder.
+			NewFunctionBuilder().WithFunc(entry.twoSeries).
+			Export("unit_series_" + entry.function + suffix).
+			NewFunctionBuilder().WithFunc(entry.scalarRight).
+			Export("unit_element_" + entry.function + suffix).
+			NewFunctionBuilder().WithFunc(entry.scalarLeft).
+			Export("unit_element_r" + entry.function + suffix)
 	}
 	return builder
 }
