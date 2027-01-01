@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"go.lsp.dev/protocol"
 )
 
 var _ = Describe("LoneValues", func() {
@@ -82,6 +83,9 @@ var _ = Describe("LoneValues", func() {
 		Entry("with a float division in a graph function", v1.FormBody,
 			"{\n    x := 2.0\n    x / 3.0\n    return 3\n}",
 			"{\n    x := 2.0\n    /* x / 3.0 */\n    return 3\n}"),
+		Entry("that reads an input of a stage", v1.FormProgram,
+			"stage a(c chan f32) {\n    c * 2\n}",
+			"stage a(c chan f32) {\n    /* c * 2 */\n}"),
 		Entry("in a calculation", v1.FormCalculation,
 			"y := 2\ny + 1\nreturn pt * y", "y := 2\n/* y + 1 */\nreturn pt * y"),
 		Entry("in the body of a graph function", v1.FormBody,
@@ -131,6 +135,11 @@ var _ = Describe("LoneValues", func() {
 		Entry("with an index", v1.FormProgram,
 			"func f(x series i64) {\n    x[9]\n}",
 			"func f(x series i64) {\n    unused := x[9]\n}", 2, 4),
+		Entry("that is a series", v1.FormProgram,
+			"func f() {\n    [1, 2]\n}", "func f() {\n    unused := [1, 2]\n}", 2, 4),
+		Entry("with a name that nothing has", v1.FormProgram,
+			"func f() {\n    gone * 2\n}",
+			"func f() {\n    unused := gone * 2\n}", 2, 4),
 		Entry("with two series, which can differ in length", v1.FormProgram,
 			"func f(a series f64, b series f64) {\n    a + b\n}",
 			"func f(a series f64, b series f64) {\n    unused := a + b\n}", 2, 4),
@@ -166,6 +175,23 @@ var _ = Describe("LoneValues", func() {
 		res := rewrite(ctx, v1.FormProgram, text)
 		Expect(res.Text).To(Equal(text))
 		Expect(res.Rejected).To(HaveValue(HaveField("Range.Start.Line", uint32(1))))
+	})
+
+	It("Should report a line of a calculation at its place in the expression", func(
+		ctx SpecContext,
+	) {
+		const text = "y := 2 z := 3\nreturn pt * y * z"
+		res := rewrite(ctx, v1.FormCalculation, text)
+		Expect(res.Text).To(Equal(text))
+		Expect(res.Rejected).To(HaveValue(
+			HaveField("Range.Start", protocol.Position{Line: 0, Character: 7}),
+		))
+	})
+
+	It("Should return an error for an unknown form", func(ctx SpecContext) {
+		l := v1.LoneValues{Renames: v1.PathRename(nil, nil)}
+		Expect(l.RewriteAll(ctx, []v1.Source{{Text: "x := 1"}})).Error().
+			To(MatchError(ContainSubstring("unknown text form 0")))
 	})
 
 	Describe("The call of a module", func() {

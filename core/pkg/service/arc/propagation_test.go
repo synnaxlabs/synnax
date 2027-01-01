@@ -520,6 +520,17 @@ var _ = Describe("Change propagation", Ordered, func() {
 			))
 		})
 
+		It("Should store the syntax error of a module that does not parse", func(
+			ctx SpecContext,
+		) {
+			m := createArc(ctx, arc.TypeModule, "pt_m", "export func f( {")
+			resynced(moduleStatus(ctx, m.Base().Key)).Should(SatisfyAll(
+				HaveField("Variant", status.VariantError),
+				HaveField("Message", "Failed to compile"),
+				HaveField("Description", ContainSubstring("syntax error")),
+			))
+		})
+
 		It("Should update the status when an imported module breaks", func(
 			ctx SpecContext,
 		) {

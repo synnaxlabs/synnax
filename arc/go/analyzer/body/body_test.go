@@ -715,6 +715,16 @@ var _ = Describe("Sequence Analyzer", func() {
 				To(HaveNoDiagnostics())
 		})
 
+		It("Should not report an unknown name as an unused value", func(
+			bCtx SpecContext,
+		) {
+			diag := analyze(bCtx, "stage main() {\n    gone\n}", parser.Config{})
+			Expect(diag).To(MatchError(ContainSubstring("gone")))
+			Expect(*diag).To(HaveEach(
+				HaveField("Code", Not(Equal(codes.UnusedValue.Code))),
+			))
+		})
+
 		It("Should not report a sequence as an unused value", func(bCtx SpecContext) {
 			diag := analyze(bCtx, "sequence fill() {\n    1.0 -> valve_cmd\n}\n"+
 				"stage main() {\n    fill\n}", parser.Config{})

@@ -147,6 +147,9 @@ var _ = Describe("Lines", func() {
 		Entry("a line of a function that starts with '['",
 			"func f() {\n    y := s\n    [0]\n}", codes.UnusedValue,
 			"this value has no effect", "func f() {\n    y := (s[\n    0])\n}"),
+		Entry("a lone value above a line that starts with '-'",
+			"stage s {\n    1\n    - b -> c\n}", codes.UnusedValue,
+			"this value has no effect", "stage s {\n    (1 -\n    b) -> c\n}"),
 	)
 
 	DescribeTable("Should reject a value alone in a stage",
@@ -235,6 +238,14 @@ var _ = Describe("Lines", func() {
 		Expect(*diag).To(HaveLen(1))
 		Expect((*diag)[0].Code).To(Equal(codes.UnusedValue.Code))
 		Expect((*diag)[0].Fixes).To(BeEmpty())
+	})
+
+	It("Should report a shared line beside a lone value", func() {
+		_, diag := parser.Parse("func f(a i64) {\n    x := 1 y := 2\n    a * 2\n}")
+		Expect(*diag).To(HaveExactElements(
+			HaveField("Code", codes.SharedLine.Code),
+			HaveField("Code", codes.UnusedValue.Code),
+		))
 	})
 
 	It("Should give each lone value of a tree", func() {
