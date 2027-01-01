@@ -113,12 +113,16 @@ describe("Pen", () => {
       const by = Pen.close(stepped, 3, 6, 8);
       const merged = Pen.clean(Pen.slide(stepped, 3, by, 14));
       expect(merged).toHaveLength(5);
-      [at(0, 100), at(100, 100), at(160, 40), at(300, 40), at(300, 0)].forEach(
-        (p, i) => {
-          expect(merged[i].x).toBeCloseTo(p.x);
-          expect(merged[i].y).toBeCloseTo(p.y);
-        },
-      );
+      for (const [i, p] of [
+        at(0, 100),
+        at(100, 100),
+        at(160, 40),
+        at(300, 40),
+        at(300, 0),
+      ].entries()) {
+        expect(merged[i].x).toBeCloseTo(p.x);
+        expect(merged[i].y).toBeCloseTo(p.y);
+      }
     });
 
     it("should leave a slide that is not near a closing", () => {
@@ -237,10 +241,10 @@ describe("Pen", () => {
 
     const expectPath = (path: xy.XY[] | null, expected: xy.XY[]): void => {
       expect(path).toHaveLength(expected.length);
-      expected.forEach((p, i) => {
+      for (const [i, p] of expected.entries()) {
         expect(path?.[i].x).toBeCloseTo(p.x);
         expect(path?.[i].y).toBeCloseTo(p.y);
-      });
+      }
     };
 
     it("should move a part sideways only", () => {

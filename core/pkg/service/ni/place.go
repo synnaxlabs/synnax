@@ -432,7 +432,7 @@ func (p placer) digitalLine(
 	if hardware != nil && !lo.ContainsBy(
 		hardware.DigitalPorts,
 		func(d device.DigitalPort) bool {
-			return d.Port == uint16(port) && uint8(line) < d.Lines && accepts(d)
+			return uint64(d.Port) == port && line < uint64(d.Lines) && accepts(d)
 		},
 	) {
 		return config.Fit{}, validate.Errorf(

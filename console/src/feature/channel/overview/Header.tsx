@@ -15,6 +15,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel as PChannel, Project } from "@synnaxlabs/pluto";
+import { strings } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { Open } from "@/feature/channel/open";
@@ -33,12 +34,14 @@ export interface PartProps {
 
 const Name = ({ ch, canEdit }: PartProps): ReactElement => {
   const plan = Impact.useDialog();
+  const nameRef = RecordPage.useNameRef();
   const handleError = Status.useErrorHandler();
   // The refused text stays in the input, so the user can correct it.
   const [refused, setRefused] = useState<{ name: string; message: string } | null>(
     null,
   );
-  const handleChange = (name: string): void => {
+  const handleChange = (typed: string): void => {
+    const name = strings.trimSpace(typed);
     if (name === ch.name) {
       setRefused(null);
       return;
@@ -73,6 +76,7 @@ const Name = ({ ch, canEdit }: PartProps): ReactElement => {
         level="h1"
         placeholder="Name"
         aria-label="Name"
+        ref={nameRef}
         value={refused?.name ?? ch.name}
         onChange={handleChange}
         disabled={!canEdit}
