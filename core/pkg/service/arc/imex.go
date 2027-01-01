@@ -18,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -57,7 +58,8 @@ func (*Service) Format(string) imex.Format {
 
 // Export retrieves the Arc identified by id from snap and serializes it, stamping
 // versions.Latest. Each channel input of a graph node that holds a channel key holds it
-// as a channel.Key, so the channel link options of an export write its path. It returns
+// as a channel.Key, so the channel link options of an export write its path. The file
+// names the unit that the Arc reads each of its channels in. It returns
 // query.ErrNotFound if no Arc has id.Key.
 func (s *Service) Export(
 	ctx context.Context,
@@ -76,10 +78,15 @@ func (s *Service) Export(
 		return imex.Envelope{}, err
 	}
 	s.prepareExport(&a)
+	units, err := s.exportUnits(ctx, snap, a.Base())
+	if err != nil {
+		return imex.Envelope{}, err
+	}
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: a.Base().Name,
 	}
-	if err = env.Encode(a); err != nil {
+	file := v5.File{Arc: a, Units: units}
+	if err = env.Encode(file); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
@@ -102,9 +109,14 @@ type RetiredIndexes struct {
 // of its channel. An unknown envelope version is a path-scoped validation error.
 //
 // The Write ignores the place in opts: the writer puts every new Arc in the root
-// folder, and an import is Core-wide.
+// folder, and an import is Core-wide. An Arc reads a channel in its first unit when the
+// file names no unit for it.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	a, err := versions.DecodeImExEnvelope(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	units, err := versions.DecodeUnits(env)
 	if err != nil {
 		return nil, err
 	}
@@ -145,6 +157,13 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if _, err := s.table.DropDangling(ctx, tx, &a); err != nil {
 			return resource.ID{}, err
 		}
+		uses, err := s.unitsOfFile(ctx, tx, a, units, Base{})
+		if err != nil {
+			return resource.ID{}, err
+		}
+		b := a.Base()
+		b.Units = uses
+		a.SetBase(b)
 		w := s.NewWriter(tx)
 		if err := w.Create(ctx, &a); err != nil {
 			return resource.ID{}, err
