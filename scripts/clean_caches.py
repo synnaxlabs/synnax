@@ -316,6 +316,13 @@ def clean(
 ) -> None:
     """Cleans the caches below the roots, and prints what it deletes."""
     found = find(roots, home)
+    # The caches grow the fastest, and one output base can take an hour on a hard drive.
+    total, freed = trim(found.caches, cap, now - keep, dry_run)
+    print(
+        f"{len(found.caches)} caches: {total / _GB:.1f} GB, "
+        f"{'would free' if dry_run else 'freed'} {freed / _GB:.1f} GB",
+        flush=True,
+    )
     for path in sorted(found.stopped):
         _delete(path, "an earlier delete stopped", dry_run)
     for path in sorted(found.scratch):
@@ -332,11 +339,6 @@ def clean(
         if _idle(path, now - (_ORPHAN_KEEP if orphan else _BASE_KEEP)):
             why = "its workspace is gone" if orphan else "unused for 14 days"
             _delete(path, f"{why}, {workspace}", dry_run)
-    total, freed = trim(found.caches, cap, now - keep, dry_run)
-    print(
-        f"{len(found.caches)} caches: {total / _GB:.1f} GB, "
-        f"{'would free' if dry_run else 'freed'} {freed / _GB:.1f} GB"
-    )
 
 
 def main() -> None:
