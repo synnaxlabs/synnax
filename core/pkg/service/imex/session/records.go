@@ -123,6 +123,15 @@ type sibling struct {
 	name    string
 }
 
+// newSibling returns the sibling with name in folder of project. The path of a device
+// holds no folder, so every device is a sibling in the zero folder.
+func newSibling(t resource.Type, project, folder resource.ID, name string) sibling {
+	if resource.IsDevice(t) {
+		folder = resource.ID{}
+	}
+	return sibling{typ: t, project: project, folder: folder, name: name}
+}
+
 // folder returns the folder that holds the record, or the zero ID for none.
 func (r record) folder() resource.ID {
 	if len(r.folders) == 0 {
@@ -131,7 +140,13 @@ func (r record) folder() resource.ID {
 	return r.folders[len(r.folders)-1].ID
 }
 
+// path returns the path that names the record in a file. The path of a device is its
+// name alone, wherever it sits, because the folders of devices stand below racks, and
+// no path names a rack.
 func (r record) path() string {
+	if resource.IsDevice(r.ID.Type) {
+		return r.Name
+	}
 	names := make([]string, 0, len(r.folders)+1)
 	for _, f := range r.folders {
 		names = append(names, f.Name)
@@ -140,7 +155,8 @@ func (r record) path() string {
 }
 
 // at returns the record of type t with name in folder and in the project of the files.
-// ok is false when there is none. The record may be one that no path may name.
+// A device can be in any folder. ok is false when there is none. The record may be one
+// that no path may name.
 func (r *records) at(
 	t resource.Type,
 	folder resource.ID,
@@ -149,9 +165,7 @@ func (r *records) at(
 	if _, err = r.of(t); err != nil {
 		return resource.ID{}, false, err
 	}
-	id, ok = r.siblings[sibling{
-		typ: t, project: r.project, folder: folder, name: name,
-	}]
+	id, ok = r.siblings[newSibling(t, r.project, folder, name)]
 	return id, ok, nil
 }
 
@@ -427,9 +441,7 @@ func (r *records) of(t resource.Type) ([]record, error) {
 		}
 		all = append(all, rec)
 		r.byID[rec.ID] = rec
-		r.siblings[sibling{
-			typ: t, project: rec.project, folder: rec.folder(), name: rec.Name,
-		}] = rec.ID
+		r.siblings[newSibling(t, rec.project, rec.folder(), rec.Name)] = rec.ID
 		if rec.readable {
 			at := place{typ: t, project: rec.project, path: rec.path()}
 			r.byPlace[at] = append(r.byPlace[at], rec)

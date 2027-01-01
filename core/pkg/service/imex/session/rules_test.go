@@ -480,7 +480,7 @@ var _ = Describe("Retention rules", func() {
 				change(files, siteFile, func(file map[string]any) {
 					file["retention_version"] = 99
 				})
-			}, "newer"),
+			}, `"retention_rule" up to version 0, and the file has version 99`),
 			Entry("a rule of a folder of another type", func(files map[string]string) {
 				at := standFolder + "/logs/site/folder.json"
 				files[at] = `{"name": "site"}`

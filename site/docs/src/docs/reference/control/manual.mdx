@@ -9,6 +9,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Edition } from "@/components/edition";
+import { Keys } from "@/components/keys/Keys";
 import ControlIcon from "@/components/console/ControlIcon.astro";
 import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 import { Note } from "@synnaxlabs/site-common/note";
@@ -148,12 +149,20 @@ A **Setpoint**, **Text input**, or **Select** symbol writes a value when you cli
 2. Click **Set**. The schematic writes the value to the command channel. The button
    stays until the command channel reports the new value.
 
+To cancel an edit before you click **Set**, press <Keys keys="Escape" /> in the field.
+It shows the last command again. If you clicked somewhere else, click in the field
+first. For a select, the click opens its list, so press <Keys keys="Escape" /> again
+after the list closes.
+
 If a setpoint has a **Step**, click the button on a side of the field to change the
 number by that step, then click **Set**. The step buttons wait while the field holds a
 number that you typed and did not send.
 
 The field shows the last value on the command channel, from you or from a different
-writer. If a write fails, the field keeps your value and **Set** stays.
+writer. If a write fails, the field keeps your value and **Set** stays. A setpoint or a
+text input shows `--` until it knows a command. Synnax does not store the commands of a
+[virtual channel](/reference/channels#virtual-channels), so there the field can also
+show `--` after you open the schematic again.
 
 To see the value that the device reports, set a
 [state channel](/reference/visualize/schematics#show-the-device-state-on-a-control) on

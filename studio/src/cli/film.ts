@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,7 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { OUT_ROOT, ROOT, run } from "@/cli/common";
+import { OUT_ROOT, parsePositive, ROOT, run } from "@/cli/common";
 import { loadTimeline, runCapture, runFilmRender, runFilmStills } from "@/cli/pipeline";
 import { DSF, edit as parseEdit, formatZ, overlays as parseOverlays } from "@/film";
 import type { Timeline } from "@/timeline";
@@ -72,7 +72,7 @@ const main = async (): Promise<void> => {
       core: "ephemeral",
       coreBin: values["core-bin"],
       headed: values.headed,
-      ...(values.port != null && { port: Number(values.port) }),
+      ...(values.port != null && { port: parsePositive("--port", values.port) }),
     });
     console.log(`captured ${timeline.meta.frames} frames`);
   }

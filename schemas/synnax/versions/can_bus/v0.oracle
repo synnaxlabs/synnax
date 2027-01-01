@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -241,6 +241,7 @@ Bus struct {
         is a CAN bus that a rack's Driver reaches through a CAN adapter.
     """
     @go entry      "can_bus"
+    @go imex
     @go marshal
     @go migrate
     @resource type "can_bus"

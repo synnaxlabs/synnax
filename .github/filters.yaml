@@ -279,6 +279,8 @@ manager:
   - *lyra
   - *ts
   - *x_ts
+  # The settings spec reads the ports that browsers block.
+  - core/testdata/manager/blocked_ports.json
   - manager/**
 
 manager_shell:

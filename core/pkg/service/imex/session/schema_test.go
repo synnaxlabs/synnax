@@ -170,6 +170,8 @@ var _ = Describe("Schema", Ordered, func() {
 				`"data_type":"float32","virtual":true,"calculation":{`+
 				`"expression":"return supply * 2","operations":[{"type":"max",`+
 				`"reset":"start"}],"primary":"supply"}}]`),
+		Entry("the settings of a device", "ni_device",
+			`"name":"Mod 1","identifier":"S3M1"`),
 		Entry("a calculation with numbers older than a unit", "channel",
 			`"calculation_version":0,"channels":[{"name":"double",`+
 				`"data_type":"float32","calculation":{"expression":"return supply",`+
@@ -203,6 +205,9 @@ var _ = Describe("Schema", Ordered, func() {
 		Entry("a date that is a time stamp", "scale",
 			`"name":"PT-104","curve":{"type":"linear"},"due":1793664000000000000`,
 			"/due': got number, want string"),
+		Entry("a field of a device that a scan reads", "ni_device",
+			`"name":"Mod 1","serial":"01A2B3C4"`,
+			"additional properties 'serial' not allowed"),
 		Entry("the key of the record", "log", `"name":"Events","key":"a"`,
 			"additional properties 'key' not allowed"),
 		Entry("a value of the wrong type", "log", `"name":"Events","channels":{}`,
