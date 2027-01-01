@@ -112,7 +112,7 @@ export const Name = ({
       fillColor={fill}
       strip={
         Options.hasColors(states) ? (
-          <BasePrimitive.StateStrip value={entry?.color} />
+          <BasePrimitive.StateFill value={entry?.color} />
         ) : undefined
       }
     >
