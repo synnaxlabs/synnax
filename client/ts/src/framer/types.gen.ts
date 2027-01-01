@@ -133,6 +133,11 @@ const diskUsageRequestZSchema = z.object({
   project: project.keyZ.optional(),
   /** timeRanges are the time ranges to measure. With none, it measures all time. */
   timeRanges: telem.timeRangeZ.array().default(() => []),
+  /**
+   * deletable is true to count in each time range only what a delete of all the samples
+   * of the channels would take. Timestamps that other channels also use do not count.
+   */
+  deletable: z.boolean().default(false),
 });
 type DiskUsageRequestZSchema = typeof diskUsageRequestZSchema;
 export interface DiskUsageRequestZ extends DiskUsageRequestZSchema {}

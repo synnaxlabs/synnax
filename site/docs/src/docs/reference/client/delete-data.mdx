@@ -298,7 +298,9 @@ In code, the answer has these fields:
   use in files that hold other samples.
 - `clocks` is the space of the times that the Core stores for channels with no index.
 - <Client.Var py="time_ranges" ts="timeRanges" /> holds the size of the samples and
-  their times in each time range that you give.
+  their times in each time range that you give. Times that other channels also use count
+  in full. To count only what a delete of the channels would take, without those times,
+  set `deletable` to <Client.Var py="True" ts="true" />.
 - `unread` lists the channels whose size can be too low, because the Core could not read
   all the records of their files.
 - `disk` holds the `size` of the disk, its `free` space, and the `reserve`: the free

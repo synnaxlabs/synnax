@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -59,6 +59,8 @@ export interface TimelineProps {
   revision?: string;
   /** Why what the caller shows did not load again, for the line under the bars. */
   failure?: Pick<SavedData.TimelineState, "error" | "retry">;
+  /** Whether the bars count only what a delete of the data takes. */
+  deletable?: boolean;
   /** The size of the data in each range. */
   sizes: ReadonlyMap<ranger.Key, Size>;
   /** The chosen times. One alone has handles at its ends. */
@@ -94,6 +96,7 @@ export const Timeline = ({
   ranges,
   revision,
   failure,
+  deletable,
   sizes,
   timeRanges,
   marks,
@@ -120,6 +123,7 @@ export const Timeline = ({
     focus,
     ranges,
     revision,
+    deletable,
     pieces:
       keepRanges == null ? [] : inRanges.map((view) => ({ ...view, kind: IN_RANGES })),
   });

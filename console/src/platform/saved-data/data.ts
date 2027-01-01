@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -64,6 +64,8 @@ export interface Bars {
   bars: Bar[];
 }
 
+export interface BarsOptions extends Pick<framer.DiskUsageOptions, "deletable"> {}
+
 /** Loads the bars of a view that is width pixels wide. */
 export const loadBars = async (
   client: Synnax,
@@ -71,6 +73,7 @@ export const loadBars = async (
   view: View,
   width: number,
   pieces: Piece[],
+  { deletable }: BarsOptions = {},
 ): Promise<Bars> => {
   const step = stepOf(view, width);
   const bins = binsOf(view, step);
@@ -88,10 +91,11 @@ export const loadBars = async (
           return part.end > part.start ? [{ bin: i, kind, part }] : [];
         }),
   );
-  const { timeRanges } = await client.diskUsage(channels, [
-    ...bins.map(toTimeRange),
-    ...parts.map(({ part }) => toTimeRange(part)),
-  ]);
+  const { timeRanges } = await client.diskUsage(
+    channels,
+    [...bins.map(toTimeRange), ...parts.map(({ part }) => toTimeRange(part))],
+    { deletable },
+  );
   const sizes = bins.map(() => new Map<string, number>());
   parts.forEach(({ bin, kind }, i) => {
     const size = timeRanges[bins.length + i].valueOf();

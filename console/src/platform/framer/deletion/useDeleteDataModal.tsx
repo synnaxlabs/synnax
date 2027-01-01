@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -214,6 +214,7 @@ const DeleteData = ({
                 stored={saved.stored}
                 ranges={drawn}
                 revision={String(saved.size.valueOf())}
+                deletable
                 failure={source.error != null || loss.value == null ? source : loss}
                 sizes={new Map(held.map((r) => [r.key, r.size]))}
                 timeRanges={valid ? [timeRange] : []}

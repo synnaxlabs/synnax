@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,7 +13,13 @@ import { Synnax } from "@synnaxlabs/pluto";
 import { dimensions, type TimeRange } from "@synnaxlabs/x";
 import { type RefCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { type Bar, loadBars, type Piece, useLoaded } from "@/platform/saved-data/data";
+import {
+  type Bar,
+  type BarsOptions,
+  loadBars,
+  type Piece,
+  useLoaded,
+} from "@/platform/saved-data/data";
 import {
   barAt,
   createLayout,
@@ -54,7 +60,7 @@ const useDrawn = (layout: Layout, ranges: PlacedRange[]): DrawnBar[] =>
 const useBarsIn = (view: View, bars: Bar[] = NO_BARS): Bar[] =>
   bars.filter(({ start, end }) => end > view.start && start < view.end);
 
-export interface TimelineParams {
+export interface TimelineParams extends BarsOptions {
   channels: channel.Key[];
   /** All the time to show. */
   stored: TimeRange;
@@ -119,6 +125,7 @@ export const useTimeline = ({
   focus,
   ranges,
   pieces,
+  deletable,
   revision,
 }: TimelineParams): TimelineState => {
   const client = Synnax.use();
@@ -144,7 +151,7 @@ export const useTimeline = ({
     client == null || width === 0
       ? null
       : `${channels.join()} ${keyOf(view)} ${width} ${parts}`,
-    async () => await loadBars(client!, channels, view, width, pieces),
+    async () => await loadBars(client!, channels, view, width, pieces, { deletable }),
     { revision },
   );
   const bars = useBarsIn(view, loaded.value?.bars);

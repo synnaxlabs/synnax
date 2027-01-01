@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1519,6 +1519,37 @@ describe("useRuleModal", () => {
       for (let part = 0; part < 1 && screen.queryByText(card) == null; part += 0.005)
         over(surface, part);
       expect(screen.getByText(card)).toBeTruthy();
+    });
+
+    it("should leave out of each bar the timestamps that another channel uses", async () => {
+      const names = [uniqueName("one"), uniqueName("other")];
+      const [one, other] = await client.channels.create(
+        names.map((name) => ({ name, dataType: "float64" })),
+      );
+      const now = TimeStamp.now();
+      const time = [100, 90, 10, 0].map((days) => now.sub(TimeSpan.days(days)));
+      await client.write(time[0], {
+        time,
+        [one.key]: [1, 2, 3, 4],
+        [other.key]: [1, 2, 3, 4],
+      });
+      const target = targetOf(one);
+      await createRule(target, { keep: TimeSpan.days(50), keepLonger: [] });
+      await open(target);
+      const surface = await findSurface();
+      const { left, top, width, height } = surface.getBoundingClientRect();
+      const shown = new Set<string>();
+      for (let part = 0; part < 1; part += 0.005) {
+        fireEvent.pointerMove(surface, {
+          ...POINTER,
+          clientX: left + width * part,
+          clientY: top + height / 2,
+        });
+        for (const { textContent } of screen.queryAllByText(/: \d+ B$/))
+          shown.add(textContent);
+      }
+      // Each sample has 8 B, and the time that it shares has 8 B more.
+      expect([...shown]).toEqual(["Will be deleted: 8 B", "Newer than 50 days: 8 B"]);
     });
 
     it("should say that no data is old enough to delete", async () => {

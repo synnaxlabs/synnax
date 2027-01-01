@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -212,6 +212,24 @@ class TestDiskUsage:
         assert second.stored is None
         assert usage.time_ranges == [first.size + usage.clocks.size, 0]
         assert usage.unread == []
+
+    def test_deletable(self, client: sy.Synnax) -> None:
+        """Should leave out of each time range the timestamps that another channel also
+        uses"""
+        one, other = (create_stored(client, sy.DataType.FLOAT64) for _ in range(2))
+        client.write(
+            0,
+            {
+                "time": seconds_linspace(1, count=10),
+                one.key: np.arange(10.0),
+                other.key: np.arange(10.0),
+            },
+        )
+        full = client.disk_usage(one.key, [sy.TimeRange.MAX])
+        usage = client.disk_usage(one.key, [sy.TimeRange.MAX], deletable=True)
+        assert full.clocks.size > 0
+        assert full.time_ranges == [full.channels[0].size + full.clocks.size]
+        assert usage.time_ranges == [full.channels[0].size]
 
     def test_every_channel(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
         """Should return the usage of every channel by default, and of none for an
