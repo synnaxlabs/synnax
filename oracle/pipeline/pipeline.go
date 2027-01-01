@@ -23,7 +23,7 @@ import (
 	"context"
 	"maps"
 	"runtime"
-	"sort"
+	"slices"
 	"sync"
 
 	"github.com/synnaxlabs/oracle/analyzer"
@@ -110,7 +110,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		Deletions:        make(map[string][]string),
 		Diagnostics:      diagnostics.NewFiles(),
 	}
-	sort.Strings(r.Schemas)
+	slices.Sort(r.Schemas)
 
 	if err := readAndFormat(ctx, r, opts, workers); err != nil {
 		return nil, err
@@ -171,7 +171,7 @@ func mergeLiveSources(
 	for livePath := range chains {
 		livePaths = append(livePaths, livePath)
 	}
-	sort.Strings(livePaths)
+	slices.Sort(livePaths)
 	prev := make(map[string][]byte)
 	for range 3 {
 		overlay := make(map[string][]byte, len(r.FormattedSources)+len(prev))
@@ -197,7 +197,7 @@ func mergeLiveSources(
 			for file := range next {
 				if _, known := r.Sources[file]; !known {
 					r.Schemas = append(r.Schemas, file)
-					sort.Strings(r.Schemas)
+					slices.Sort(r.Schemas)
 				}
 			}
 			return nil
@@ -236,7 +236,7 @@ func DiscoverSchemas(repoRoot string) ([]string, error) {
 		}
 		rel = append(rel, n)
 	}
-	sort.Strings(rel)
+	slices.Sort(rel)
 	return rel, nil
 }
 
