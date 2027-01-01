@@ -418,7 +418,7 @@ type Transport struct {
 	NIDeviceRetrieve freighter.UnaryServer[nidevice.RetrieveRequest, nidevice.RetrieveResponse]
 	NIDeviceDispatch freighter.UnaryServer[nidevice.DispatchRequest, nidevice.DispatchResponse]
 	NIDeviceDelete   freighter.UnaryServer[nidevice.DeleteRequest, struct{}]
-	NIDeviceReplace  freighter.UnaryServer[nidevice.ReplaceRequest, struct{}]
+	NIDeviceReplace  freighter.UnaryServer[nidevice.ReplaceRequest, nidevice.ReplaceResponse]
 
 	// NI CHASSIS
 	NIChassisCreate   freighter.UnaryServer[nichassis.CreateRequest, nichassis.CreateResponse]
@@ -449,7 +449,7 @@ type Transport struct {
 	LabJackDeviceRetrieve freighter.UnaryServer[labjackdevice.RetrieveRequest, labjackdevice.RetrieveResponse]
 	LabJackDeviceDispatch freighter.UnaryServer[labjackdevice.DispatchRequest, labjackdevice.DispatchResponse]
 	LabJackDeviceDelete   freighter.UnaryServer[labjackdevice.DeleteRequest, struct{}]
-	LabJackDeviceReplace  freighter.UnaryServer[labjackdevice.ReplaceRequest, struct{}]
+	LabJackDeviceReplace  freighter.UnaryServer[labjackdevice.ReplaceRequest, labjackdevice.ReplaceResponse]
 
 	// ETHERCAT MASTER
 	EtherCATMasterCreate   freighter.UnaryServer[ethercatmaster.CreateRequest, ethercatmaster.CreateResponse]
@@ -672,6 +672,7 @@ type Transport struct {
 	ArcCalculations   freighter.UnaryServer[arc.CalculationsRequest, arc.CalculationsResponse]
 	ArcDispatch       freighter.UnaryServer[arc.DispatchRequest, arc.DispatchResponse]
 	ArcUpdateTask     freighter.UnaryServer[arc.UpdateTaskRequest, arc.UpdateTaskResponse]
+	ArcUnitChanges    freighter.UnaryServer[arc.UnitChangesRequest, arc.UnitChangesResponse]
 	ArcRetrieveFolder freighter.UnaryServer[arcfolder.RetrieveRequest, arcfolder.RetrieveResponse]
 	ArcCreateFolder   freighter.UnaryServer[arc.CreateFolderRequest, arc.CreateFolderResponse]
 	ArcDispatchFolder freighter.UnaryServer[arc.DispatchFolderRequest, arc.DispatchFolderResponse]
@@ -1266,6 +1267,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.ArcCalculations,
 		t.ArcDispatch,
 		t.ArcUpdateTask,
+		t.ArcUnitChanges,
 		t.ArcRetrieveFolder,
 		t.ArcCreateFolder,
 		t.ArcDispatchFolder,
@@ -1629,7 +1631,7 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.NIDeviceRetrieve, l.NIDevice.Retrieve)
 	t.NIDeviceDispatch.BindHandler(bind.Write(l.binder, l.NIDevice.Dispatch))
 	t.NIDeviceDelete.BindHandler(bind.Write(l.binder, l.NIDevice.Delete))
-	t.NIDeviceReplace.BindHandler(bind.Write(l.binder, l.NIDevice.Replace))
+	t.NIDeviceReplace.BindHandler(bind.WriteRetrievable(l.binder, l.NIDevice.Replace))
 
 	// NI CHASSIS
 	bind.Create(l.binder, t.NIChassisCreate, l.NIChassis.Create, l.NIChassis.Replay())
@@ -1705,7 +1707,9 @@ func (l *Layer) BindTo(t Transport) {
 		bind.Write(l.binder, l.LabJackDevice.Dispatch),
 	)
 	t.LabJackDeviceDelete.BindHandler(bind.Write(l.binder, l.LabJackDevice.Delete))
-	t.LabJackDeviceReplace.BindHandler(bind.Write(l.binder, l.LabJackDevice.Replace))
+	t.LabJackDeviceReplace.BindHandler(
+		bind.WriteRetrievable(l.binder, l.LabJackDevice.Replace),
+	)
 	// MQTT BROKER
 	bind.Create(
 		l.binder,
@@ -1916,6 +1920,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.ArcUpdateTask.BindHandler(
 		bind.WritePrepared(l.binder, l.Arc.PrepareUpdateTask, l.Arc.UpdateTask),
 	)
+	t.ArcUnitChanges.BindHandler(l.Arc.UnitChanges)
 	bind.Retrieve(l.binder, t.ArcRetrieveFolder, l.Arc.RetrieveFolders)
 	t.ArcCreateFolder.BindHandler(bind.Write(l.binder, l.Arc.CreateFolder))
 	t.ArcDispatchFolder.BindHandler(bind.Write(l.binder, l.Arc.DispatchFolder))
@@ -1971,7 +1976,6 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 			auth.MirrorTables(),
 		),
 		Compound:  calculation.CompoundTables(),
-		Shipped:   text.ShippedRecords(),
 		Vouched:   secret.Vouched(cfg.Service.Certificate),
 		Redirects: redirects,
 		Holders:   cfg.Service.TaskHolders,
@@ -2037,6 +2041,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		DB:   cfg.Distribution.DB,
 		RBAC: cfg.Service.RBAC,
 		User: cfg.Service.User,
+		Auth: cfg.Service.Auth,
 	}); err != nil {
 		return nil, err
 	}
@@ -2066,7 +2071,6 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Calculation:     cfg.Service.Calculation,
 		RBAC:            cfg.Service.RBAC,
 		Records:         cfg.Service.Signals.Records(),
-		Shipped:         text.ShippedRecords(),
 		Errors:          cfg.Errors,
 		User:            cfg.Service.User,
 		APIKey:          cfg.Service.APIKey,
@@ -2261,8 +2265,9 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.LabJackDevice, err = labjackdevice.NewService(labjackdevice.ServiceConfig{
-		Device: cfg.Service.LabJack.Devices,
-		Status: cfg.Service.Status,
+		LabJack: cfg.Service.LabJack,
+		Status:  cfg.Service.Status,
+		Move:    cfg.Service.TaskMove,
 	}); err != nil {
 		return nil, err
 	}
@@ -2337,8 +2342,9 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.NIDevice, err = nidevice.NewService(nidevice.ServiceConfig{
-		Device: cfg.Service.NI.Devices,
+		NI:     cfg.Service.NI,
 		Status: cfg.Service.Status,
+		Move:   cfg.Service.TaskMove,
 	}); err != nil {
 		return nil, err
 	}

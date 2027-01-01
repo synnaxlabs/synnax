@@ -354,6 +354,9 @@ type Layer struct {
 	RBAC *rbac.Service
 	// Password stores passwords and checks proofs of them.
 	Password *password.Service
+	// RootPasswordGenerated is true when OpenLayer generated the root password, so the
+	// RootPasswordFile of its config, if any, holds a new one.
+	RootPasswordGenerated bool
 	// APIKey stores API keys and checks proofs of them.
 	APIKey *apikey.Service
 	// Invite stores one-time invites that link a provider account to a user.
@@ -858,6 +861,21 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				return svc.NewWriter(tx).SyncKinds(ctx, key)
 			})
 		},
+		// No writer with units, no heal, and no API call runs before the schematics,
+		// the tables, the line plots, the calculations, and the Arcs are open.
+		UnitsLabeled: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			labels map[channel.Key]channel.UnitLabel,
+			keep func(holder gorp.Target) bool,
+		) error {
+			return gorp.Derive(tx, func() error {
+				return adoptUnits(
+					ctx, tx, labels, keep, l.Schematic, l.Table, l.LinePlot, l.Arc,
+					l.Calculation,
+				)
+			})
+		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
 			return l.Calculation.Written(ctx, snap)
 		},
@@ -1289,6 +1307,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Roles:           roles,
 		User:            l.User,
 		Rack:            l.Rack,
+		Shipped:         text.BuiltinIDs(),
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -1313,6 +1332,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				if err = publishRootPassword(cfg, creds); !ok(err, nil) {
 					return nil, err
 				}
+				l.RootPasswordGenerated = true
 			}
 		}
 		if root, rootPasswordChanged, err = user.ProvisionRoot(
@@ -1369,10 +1389,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			"no login method is accepted: oidc needs at least one provider",
 		)
 	}
+	if authenticators.Password == nil && authenticators.OIDC == nil {
+		cfg.L.Warn("no person can log in except with an API key, because password " +
+			"login is off and no OpenID Connect provider is accepted. To get back " +
+			"in, add password to auth-methods and restart the Core")
+	}
 	if l.Auth, err = auth.OpenService(ctx, auth.ServiceConfig{
 		Instrumentation: cfg.Child("auth"),
 		DB:              cfg.Distribution.DB,
 		Authenticators:  authenticators,
+		Disabled:        l.User.Disabled,
 		IdleTimeout:     cfg.SessionIdleTimeout,
 	}); !ok(err, l.Auth) {
 		return nil, err
@@ -1559,6 +1585,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
 		Enumeration:     l.Enumeration,
+		Units:           l.Channel.UnitTexts,
 	}); !ok(err, l.Schematic) {
 		return nil, err
 	}
@@ -1640,6 +1667,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
+		Units:           l.Channel.UnitTexts,
 	}); !ok(err, l.Table) {
 		return nil, err
 	}
@@ -2230,6 +2258,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				unlist:       unlistStreamed(l.Sift.Stream),
 			}.migration(),
 			newGraphMigration(l.Arc, l.Status),
+			newUnitMigration(l.Channel, l.Schematic, l.Table),
 			newDuplicateNameMigration(
 				l.Status,
 				l.Project,
@@ -2262,6 +2291,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Secret,
 				l.Certificate,
 			),
+			newArcListMigration(l.Arc),
 		),
 	}); !ok(err, nil) {
 		return nil, err
@@ -2617,13 +2647,14 @@ var movedDevices = []resource.Type{
 
 // channelPolicies returns what a heal does with each reference to the channel table:
 // the channels of line plots, logs, and video views, the display fields of schematics
-// and tables, the lists and read inputs of Arcs, and the reads, primary, and reset of
-// calculations move onto the channel that takes the path, while the command fields of
-// schematics and tables, the Arc inputs that can write, the records that holders names,
-// statuses, tares, and calculation outputs keep the deleted key. A command field and an
-// Arc input that can write keep it because a heal with no dialog, such as a create,
-// must never send commands or Arc output to a channel that no person picked. The lists
-// of an Arc only cache the channels that its text or functions name at each compile.
+// and tables, the lists, units, and read inputs of Arcs, and the reads, units, primary,
+// and reset of calculations move onto the channel that takes the path, while the
+// command fields of schematics and tables, the Arc inputs that can write, the records
+// that holders names, statuses, tares, and calculation outputs keep the deleted key. A
+// command field and an Arc input that can write keep it because a heal with no dialog,
+// such as a create, must never send commands or Arc output to a channel that no person
+// picked. The lists of an Arc only cache the channels that its text or functions name
+// at each compile.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
@@ -2646,6 +2677,7 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "arc", Name: "reads"}:                                    retarget,
 			{Table: "arc", Name: "writes"}:                                   retarget,
 			{Table: "arc", Name: "write_inputs"}:                             keep,
+			{Table: "arc", Name: "units.channel"}:                            retarget,
 			{Table: "status", Name: "owner"}:                                 keep,
 			{Table: "task", Name: "tares.channel"}:                           keep,
 			{Table: "retention_rule", Name: "target"}:                        keep,
@@ -2653,6 +2685,7 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "replication_rule", Name: "except"}:                      keep,
 			{Table: "calculation", Name: "output"}:                           keep,
 			{Table: "calculation", Name: "reads"}:                            retarget,
+			{Table: "calculation", Name: "units.channel"}:                    retarget,
 			{Table: "calculation", Name: "primary"}:                          retarget,
 			{Table: "calculation", Name: "operations.reset"}:                 retarget,
 		},

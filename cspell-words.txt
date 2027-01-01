@@ -431,6 +431,7 @@ mbar
 Mbed
 mbedtls
 mbxprot
+mebibyte
 megasecond
 memkv
 memprofilerate

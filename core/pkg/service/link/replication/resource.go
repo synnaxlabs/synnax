@@ -104,6 +104,11 @@ func (unlisted) List(
 	return nil, nil
 }
 
+// Placed implements resource.Provider.
+func (unlisted) Placed(context.Context, gorp.Snapshot) ([]resource.Placed, error) {
+	return nil, nil
+}
+
 type provider struct {
 	unlisted
 	table *gorp.Table[Key, *Rule]

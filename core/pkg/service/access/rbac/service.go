@@ -142,6 +142,13 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Rack *rack.Service
+	// Shipped names the records that every Core holds at a fixed key and that new
+	// records use by default, such as the built-in text styles. Every subject that
+	// exists can retrieve one, so a role from before a default still makes and shows
+	// the records that take it. A change to one needs its access as normal.
+	//
+	// [OPTIONAL]
+	Shipped []resource.ID
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -153,6 +160,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Roles = override.Nil(c.Roles, other.Roles)
 	c.User = override.Nil(c.User, other.User)
 	c.Rack = override.Nil(c.Rack, other.Rack)
+	c.Shipped = override.Slice(c.Shipped, other.Shipped)
 	return c
 }
 
@@ -298,30 +306,58 @@ func (s *Service) NewPolicyRetrieve() policy.Retrieve {
 	return s.Policy.NewRetrieve().ResolveRolesWith(s.RolesOf)
 }
 
+// Rights are what a subject can do, by the policies that it held when Rights was read.
+type Rights struct {
+	subject  access.Subject
+	policies []policy.Policy
+	// shipped is ServiceConfig.Shipped, or nil for a subject that does not exist.
+	shipped []resource.ID
+}
+
+// Subject returns the subject that holds the rights.
+func (r Rights) Subject() access.Subject { return r.subject }
+
 // Policies returns the policies of the subject's role, or for a narrowed subject the
-// part of them that its scope allows too. A subject that does not exist holds none.
-func (e *Enforcer) Policies(
-	ctx context.Context,
-	subject access.Subject,
-) ([]policy.Policy, error) {
+// part of them that its scope allows too.
+func (r Rights) Policies() []policy.Policy { return r.policies }
+
+// Allows reports whether the subject can do action to the record with id, as Enforce
+// decides it.
+func (r Rights) Allows(action access.Action, id resource.ID) bool {
+	return r.Allowed(action)(id)
+}
+
+// Allowed returns a function that reports whether the subject can do action to a
+// record. Use it to check many records.
+func (r Rights) Allowed(action access.Action) func(resource.ID) bool {
+	return newGrants(r, action, math.MaxInt).covers
+}
+
+// Rights returns the rights of subject. It reads the policies once. A subject that does
+// not exist holds no policies, and can retrieve only its own ID.
+func (e *Enforcer) Rights(ctx context.Context, subject access.Subject) (Rights, error) {
 	roles, err := e.svc.RolesOf(ctx, e.snap, subject.ID())
 	if errors.Is(err, query.ErrNotFound) {
-		return nil, nil
+		return Rights{subject: subject}, nil
 	}
 	if err != nil {
-		return nil, err
+		return Rights{}, err
 	}
 	var policies []policy.Policy
 	if err := e.svc.Policy.NewRetrieve().
 		Where(policy.MatchRoles(roles...)).
 		Entries(&policies).
 		Exec(ctx, e.snap); err != nil {
-		return nil, err
+		return Rights{}, err
 	}
 	if scope := subject.Scope(); scope != nil {
-		return narrow(policies, *scope), nil
+		policies = narrow(policies, *scope)
 	}
-	return policies, nil
+	return Rights{
+		subject:  subject,
+		policies: policies,
+		shipped:  e.svc.cfg.Shipped,
+	}, nil
 }
 
 // grantTypes are the types of the records that decide what a subject may do.
@@ -363,38 +399,9 @@ func narrow(policies []policy.Policy, scope auth.Scope) []policy.Policy {
 	return narrowed
 }
 
-// Rights are what a subject can do, by the policies that it held when Rights was read.
-type Rights struct {
-	subject  access.Subject
-	policies []policy.Policy
-}
-
-// Subject returns the subject that holds the rights.
-func (r Rights) Subject() access.Subject { return r.subject }
-
-// Allows reports whether the subject can do action to the record with id, as Enforce
-// decides it.
-func (r Rights) Allows(action access.Action, id resource.ID) bool {
-	return Allows(r.subject, r.policies, action)(id)
-}
-
-// Allowed returns a function that reports whether the subject can do action to a
-// record. Use it to check many records.
-func (r Rights) Allowed(action access.Action) func(resource.ID) bool {
-	return Allows(r.subject, r.policies, action)
-}
-
-// Rights returns the rights of subject. It reads the policies once.
-func (e *Enforcer) Rights(ctx context.Context, subject access.Subject) (Rights, error) {
-	policies, err := e.Policies(ctx, subject)
-	if err != nil {
-		return Rights{}, err
-	}
-	return Rights{subject: subject, policies: policies}, nil
-}
-
 // Enforcer decides access from the policies of a subject's role. A subject can always
-// retrieve its own record and the policies of its role, unless a scope narrows it.
+// retrieve the records of ServiceConfig.Shipped, and unless a scope narrows it, its own
+// record and the policies of its role.
 type Enforcer struct {
 	svc  *Service
 	snap gorp.Snapshot
@@ -408,11 +415,11 @@ func (s *Service) NewEnforcer(snap gorp.Snapshot) *Enforcer {
 // object for the action, and returns an error wrapping access.ErrDenied otherwise. A
 // subject that does not exist holds no policies.
 func (e *Enforcer) Enforce(ctx context.Context, req access.Request) error {
-	v, err := e.Policies(ctx, req.Subject)
+	rights, err := e.Rights(ctx, req.Subject)
 	if err != nil {
 		return err
 	}
-	denied, ok := firstDenied(req, v)
+	denied, ok := firstDenied(req, rights)
 	if !ok {
 		return nil
 	}
@@ -427,27 +434,17 @@ func (e *Enforcer) Allowed(
 	subject access.Subject,
 	action access.Action,
 ) (func(resource.ID) bool, error) {
-	policies, err := e.Policies(ctx, subject)
+	rights, err := e.Rights(ctx, subject)
 	if err != nil {
 		return nil, err
 	}
-	return Allows(subject, policies, action), nil
+	return rights.Allowed(action), nil
 }
 
-// Allows returns a function that reports whether policies, which the subject holds,
-// cover an object for the action.
-func Allows(
-	subject access.Subject,
-	policies []policy.Policy,
-	action access.Action,
-) func(resource.ID) bool {
-	return newGrants(subject, policies, action, math.MaxInt).covers
-}
-
-// firstDenied returns the first object in the request that no policy covers, and
+// firstDenied returns the first object in the request that rights do not cover, and
 // whether there was one. A request is allowed only when every object is covered.
-func firstDenied(req access.Request, policies []policy.Policy) (resource.ID, bool) {
-	g := newGrants(req.Subject, policies, req.Action, len(req.Objects))
+func firstDenied(req access.Request, rights Rights) (resource.ID, bool) {
+	g := newGrants(rights, req.Action, len(req.Objects))
 	for _, obj := range req.Objects {
 		if !g.covers(obj) {
 			return obj, true
@@ -460,35 +457,27 @@ func firstDenied(req access.Request, policies []policy.Policy) (resource.ID, boo
 // policies instead of building sets. A scan of a small policy allocates nothing.
 const linearCoverLimit = 16
 
-// grants is what the policies of a subject grant it for one action.
+// grants is what the rights of a subject grant it for one action.
 type grants struct {
-	subject  access.Subject
-	action   access.Action
-	policies []policy.Policy
+	rights Rights
+	action access.Action
 	// own is true when the subject retrieves its policies with no grant.
 	own bool
-	// types and ids are nil when grants scans policies. Else types holds each type
-	// that a policy grants, and ids holds each other object that a policy grants.
+	// types and ids are nil when grants scans rights. Else types holds each type that a
+	// policy grants, and ids holds each other record that rights cover.
 	types set.Set[resource.Type]
 	ids   set.Set[resource.ID]
 }
 
-// newGrants returns the grants of policies to subject for action, to cover about
-// checks objects.
-func newGrants(
-	subject access.Subject,
-	policies []policy.Policy,
-	action access.Action,
-	checks int,
-) grants {
+// newGrants returns the grants of rights for action, to cover about checks objects.
+func newGrants(rights Rights, action access.Action, checks int) grants {
 	g := grants{
-		subject:  subject,
-		action:   action,
-		policies: policies,
-		own:      action == access.ActionRetrieve && subject.Scope() == nil,
+		rights: rights,
+		action: action,
+		own:    action == access.ActionRetrieve && rights.subject.Scope() == nil,
 	}
 	granted := 0
-	for _, p := range policies {
+	for _, p := range rights.policies {
 		granted += len(p.Objects) + 1
 	}
 	if min(checks, granted) <= linearCoverLimit {
@@ -496,7 +485,10 @@ func newGrants(
 	}
 	g.types = make(set.Set[resource.Type])
 	g.ids = make(set.Set[resource.ID], granted)
-	for _, p := range policies {
+	if action == access.ActionRetrieve {
+		g.ids.Add(rights.shipped...)
+	}
+	for _, p := range rights.policies {
 		if g.own {
 			g.ids.Add(p.ResourceID())
 		}
@@ -515,15 +507,15 @@ func newGrants(
 }
 
 // covers returns whether a policy allows the action on obj, by its ID or by its type,
-// or whether the subject retrieves itself or one of its policies.
+// or whether the subject retrieves itself, one of its policies, or a shipped record.
 func (g grants) covers(obj resource.ID) bool {
-	if g.action == access.ActionRetrieve && g.subject.Is(obj) {
+	if g.action == access.ActionRetrieve && g.rights.subject.Is(obj) {
 		return true
 	}
 	if g.ids != nil {
 		return g.types.Contains(obj.Type) || g.ids.Contains(obj)
 	}
-	for _, p := range g.policies {
+	for _, p := range g.rights.policies {
 		if g.own && obj.Type == resource.TypePolicy && obj == p.ResourceID() {
 			return true
 		}
@@ -536,7 +528,7 @@ func (g grants) covers(obj resource.ID) bool {
 			}
 		}
 	}
-	return false
+	return g.action == access.ActionRetrieve && slices.Contains(g.rights.shipped, obj)
 }
 
 // SameAccess returns whether the policies a and b of one subject grant the same access.

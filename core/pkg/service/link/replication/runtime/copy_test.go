@@ -946,15 +946,15 @@ var _ = Describe("Copy", func() {
 			here.store(ctx, keys, 5)
 			here.arrive(ctx, other, keys, 1, 5)
 			Expect(here.copyOf(ctx, other, keys[0])).To(SatisfyAll(
-				HaveField("Unit", channel.UnitKey(1)),
-				HaveField("Units", units{1: "psi"}),
+				HaveField("Unit", firstPSI),
+				HaveField("Units", units{firstPSI: "psi"}),
 			))
 			Expect(unitsOf(ctx, 0, 3)).To(Equal([]channel.UnitKey{0}))
-			Expect(unitsOf(ctx, 3, 9)).To(Equal([]channel.UnitKey{1}))
+			Expect(unitsOf(ctx, 3, 9)).To(Equal([]channel.UnitKey{firstPSI}))
 			here.ApplyTo(ctx, keys[0], labelBar)
 			Eventually(here.copyOf).WithArguments(ctx, other, keys[0]).
 				WithTimeout(10 * time.Second).
-				Should(HaveField("Units", units{0: "bar", 1: "psi"}))
+				Should(HaveField("Units", units{0: "bar", firstPSI: "psi"}))
 		})
 
 		It("Should go on when a channel gets a unit, with no new attempt", func(
@@ -973,9 +973,9 @@ var _ = Describe("Copy", func() {
 			here.store(ctx, keys, 6)
 			here.arrive(ctx, other, keys, 1, 5, 6)
 			Expect(here.copyOf(ctx, other, keys[0])).
-				To(HaveField("Units", units{0: "bar", 1: "psi"}))
+				To(HaveField("Units", units{0: "bar", firstPSI: "psi"}))
 			Expect(unitsOf(ctx, 0, 3)).To(Equal([]channel.UnitKey{0}))
-			Expect(unitsOf(ctx, 3, 9)).To(Equal([]channel.UnitKey{1}))
+			Expect(unitsOf(ctx, 3, 9)).To(Equal([]channel.UnitKey{firstPSI}))
 			Eventually(here.statusOf).WithArguments(ctx, line).
 				WithTimeout(10 * time.Second).
 				Should(HaveField("Variant", status.VariantSuccess))
@@ -1037,7 +1037,7 @@ var _ = Describe("Copy", func() {
 			By("Going on once the writer there closes")
 			Expect(script.Close()).To(Succeed())
 			here.arrive(ctx, other, keys, 1, 5)
-			Expect(unitsOf(ctx, 3, 9)).To(Equal([]channel.UnitKey{1}))
+			Expect(unitsOf(ctx, 3, 9)).To(Equal([]channel.UnitKey{firstPSI}))
 			Eventually(here.statusOf).WithArguments(ctx, line).
 				WithTimeout(10 * time.Second).
 				Should(HaveField("Variant", status.VariantSuccess))
@@ -1088,7 +1088,7 @@ var _ = Describe("Copy", func() {
 			here.apply(ctx, everything())
 			here.arrive(ctx, other, keys, 1, 2, 5, 6)
 			Expect(unitsOf(ctx, 0, 4)).To(Equal([]channel.UnitKey{0}))
-			Expect(unitsOf(ctx, 4, 9)).To(Equal([]channel.UnitKey{1}))
+			Expect(unitsOf(ctx, 4, 9)).To(Equal([]channel.UnitKey{firstPSI}))
 
 			By("Taking late samples of the old unit")
 			w := MustOpen(here.Framer.OpenWriter(ctx, framer.WriterConfig{
@@ -1110,7 +1110,7 @@ var _ = Describe("Copy", func() {
 			here.apply(ctx, wholeCoreAs(line, reduced(2, telem.AggregationAverage)))
 			here.arrive(ctx, other, keys, 2, 6)
 			Expect(unitsOf(ctx, 0, 4)).To(Equal([]channel.UnitKey{0}))
-			Expect(unitsOf(ctx, 4, 9)).To(Equal([]channel.UnitKey{1}))
+			Expect(unitsOf(ctx, 4, 9)).To(Equal([]channel.UnitKey{firstPSI}))
 		})
 	})
 

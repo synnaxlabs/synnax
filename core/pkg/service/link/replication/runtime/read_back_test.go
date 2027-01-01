@@ -131,7 +131,7 @@ var _ = Describe("Read back", func() {
 		)).To(Equal([]channel.UnitKey{0}))
 		Expect(rebuilt.Channel.StoredUnits(
 			ctx, keys[0], (4 * telem.SecondTS).Range(9*telem.SecondTS),
-		)).To(Equal([]channel.UnitKey{1}))
+		)).To(Equal([]channel.UnitKey{firstPSI}))
 	})
 
 	It("Should bring back the units that a backup lacks", func(ctx SpecContext) {
@@ -164,8 +164,8 @@ var _ = Describe("Read back", func() {
 			unitsThere(8, 10),
 		).To(Equal([]channel.UnitKey{channel.UnitKey(telem.UnknownUnit)}))
 		Expect(rebuilt.copyOf(ctx, other, keys[0])).To(SatisfyAll(
-			HaveField("Unit", channel.UnitKey(1)),
-			HaveField("Units", units{0: "bar", 1: "psi"}),
+			HaveField("Unit", firstPSI),
+			HaveField("Units", units{0: "bar", firstPSI: "psi"}),
 		))
 
 		By("Reading back before a person sets the unit")
@@ -173,20 +173,20 @@ var _ = Describe("Read back", func() {
 		rebuilt.regain(ctx, keys, 1, 5, 9)
 		Expect(rebuilt.Channel.StoredUnits(
 			ctx, keys[0], (4 * telem.SecondTS).Range(6*telem.SecondTS),
-		)).To(Equal([]channel.UnitKey{1}))
+		)).To(Equal([]channel.UnitKey{firstPSI}))
 		var ch channel.Channel
 		Expect(rebuilt.Channel.NewRetrieve().
 			Where(channel.MatchKeys(keys...)).
 			Entry(&ch).
 			Exec(ctx, rebuilt.DB)).To(Succeed())
 		Expect(ch.Unit).To(Equal(channel.UnlabeledUnit))
-		Expect(ch.Units).To(Equal(units{1: "psi"}))
+		Expect(ch.Units).To(Equal(units{firstPSI: "psi"}))
 
 		By("Finding the old key when a person sets the unit again")
 		rebuilt.ApplyTo(ctx, keys[0], setPSI)
 		rebuilt.store(ctx, keys, 12)
 		rebuilt.arrive(ctx, other, keys, 1, 5, 9, 12)
-		Expect(unitsThere(11, 13)).To(Equal([]channel.UnitKey{1}))
+		Expect(unitsThere(11, 13)).To(Equal([]channel.UnitKey{firstPSI}))
 	})
 
 	It("Should go on after a cut and a restart", func(ctx SpecContext) {

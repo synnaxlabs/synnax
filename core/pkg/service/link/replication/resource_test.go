@@ -99,6 +99,7 @@ var _ = Describe("Resources", func() {
 					)).Keys).To(BeEmpty())
 				}
 				Expect(provider().List(ctx, tx, 100, nil)).To(BeEmpty())
+				Expect(provider().Placed(ctx, tx)).To(BeEmpty())
 			})
 		},
 		Entry("of rules",

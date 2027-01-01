@@ -9,7 +9,7 @@
 
 import path from "node:path";
 
-import { layers, lyraLayers } from "@synnaxlabs/vite-plugin";
+import { type Layer, layers, lyraLayers } from "@synnaxlabs/vite-plugin";
 import type {
   AstroIntegration,
   AstroIntegrationLogger,
@@ -17,7 +17,8 @@ import type {
   HookParameters,
 } from "astro";
 
-import { retryDownloads } from "./download";
+import { retryDownloads } from "./download.ts";
+import { fix, type Scheme } from "./scheme/scheme.ts";
 
 const ROUTES = ["favicon.ico", "favicon.svg", "robots.txt"];
 
@@ -28,6 +29,13 @@ const TYPES = `declare namespace Astro {
 }
 `;
 
+export interface IntegrationConfig {
+  /** The one color scheme of the site. Without it, the site follows the reader. */
+  scheme?: Scheme;
+  /** The site's cascade layers that go below Lyra's, lowest priority first. */
+  layersBelow?: Layer[];
+}
+
 const REPO = path.resolve(import.meta.dirname, "../../..");
 
 /**
@@ -36,7 +44,7 @@ const REPO = path.resolve(import.meta.dirname, "../../..");
  * directive, which hydrates an island on its first click. Sets the Vite options every
  * site needs to build Lyra. Retries a CDN image that fails to download in a build.
  */
-export const integration = () => {
+export const integration = ({ scheme, layersBelow = [] }: IntegrationConfig = {}) => {
   const original = globalThis.fetch;
   return {
     name: "@synnaxlabs/site-common",
@@ -71,7 +79,18 @@ export const integration = () => {
             // These ship ESM with CSS imports, which Node cannot load; Vite bundles
             // them for SSR.
             ssr: { noExternal: ["@synnaxlabs/lyra", "@synnaxlabs/site-common"] },
-            css: { postcss: { plugins: [layers(lyraLayers(REPO))] } },
+            css: {
+              postcss: {
+                plugins: [
+                  layers([...layersBelow, ...lyraLayers(REPO)]),
+                  ...(scheme == null ? [] : [fix(scheme)]),
+                ],
+              },
+            },
+            define:
+              scheme == null
+                ? {}
+                : { "import.meta.env.COLOR_SCHEME": JSON.stringify(scheme) },
             // An inlined font ships in the render-blocking stylesheet whether or not a
             // page needs its characters.
             build: {

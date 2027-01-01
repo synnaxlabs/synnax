@@ -212,6 +212,8 @@ var _ = Describe("Run", func() {
 	})
 
 	It("Should bring back each sample in the unit that it had", func(ctx SpecContext) {
+		// firstPSI is the key that a channel gives to psi as its first unit.
+		const firstPSI channel.UnitKey = 7483
 		acts := []channel.Action{
 			channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "psi"}),
 			channel.NewLabelUnitAction(channel.LabelUnitPayload{
@@ -231,9 +233,9 @@ var _ = Describe("Run", func() {
 		)).To(Equal([]channel.UnitKey{0}))
 		Expect(here.Channel.StoredUnits(
 			ctx, keys[0], (4 * telem.SecondTS).Range(9*telem.SecondTS),
-		)).To(Equal([]channel.UnitKey{1}))
+		)).To(Equal([]channel.UnitKey{firstPSI}))
 		By("Asking once for each unit of a channel, before its samples")
-		Expect(taken[keys[0]]).To(ConsistOf(channel.UnitKey(0), channel.UnitKey(1)))
+		Expect(taken[keys[0]]).To(ConsistOf(channel.UnitKey(0), firstPSI))
 		Expect(taken[keys[1]]).To(Equal([]channel.UnitKey{0}))
 	})
 

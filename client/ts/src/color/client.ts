@@ -95,7 +95,10 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
       name: "named colors",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
-      inline: ({ light }) => ({ type: "fixed", value: light }),
+      inline: ({ light, project }) => ({
+        value: { type: "fixed", value: light },
+        project,
+      }),
     });
     // Every write to a named color reaches the client as actions.
     const dispatcher = new actions.Controller<Key, Named, Action>({

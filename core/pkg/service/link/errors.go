@@ -124,6 +124,9 @@ func describe(cause error, l Link) (status.Variant, string) {
 	case errors.Is(cause, auth.ErrInvalidCredentials):
 		return status.VariantError, name + " refused the API key of this link. Give " +
 			"the link a new API key."
+	case errors.Is(cause, auth.ErrUserDisabled):
+		return status.VariantError, "The user of this link is disabled on " + name +
+			". This link opens again on its own when the user is enabled."
 	case errors.Is(cause, errNameless):
 		return status.VariantError, "This Core has no name. Name it first."
 	case isUntrusted:
@@ -138,7 +141,7 @@ func describe(cause error, l Link) (status.Variant, string) {
 			"now. Renew it, and check the clocks of both Cores."
 	case isPlaintext:
 		return status.VariantError, "The port of " + name + " does not use TLS. " +
-			"Check the port, or set this link to plain text."
+			"Check the port, or set the encryption of this link to None."
 	case errors.Is(cause, freighter.ErrRequiresTLS):
 		return status.VariantError, name + " uses TLS. Set this link to TLS."
 	case errors.Is(cause, context.DeadlineExceeded), isNet && failed.Op == "dial":

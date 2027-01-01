@@ -369,6 +369,15 @@ const SecretsKeyFilename = "secrets.key"
 // Core makes for the root user.
 const RootPasswordFilename = "root-password"
 
+// rootPasswordFile returns the path of the file that gets a generated root password, or
+// an empty path for a Core in memory, which writes no file.
+func (c CoreConfig) rootPasswordFile() string {
+	if *c.memBacked {
+		return ""
+	}
+	return filepath.Join(c.dataPath, RootPasswordFilename)
+}
+
 // resolveSecretsKey returns the key that encrypts stored secrets: the key setting, the
 // key file setting, a random key for a Core in memory, or the key file in the data
 // directory. A missing key file gets a new random key.
@@ -771,19 +780,15 @@ func (b *boot) openDistribution(ctx context.Context) (err error) {
 func (b *boot) openService(ctx context.Context) (err error) {
 	b.cfg.Reporter.Step(installation.StepServices)
 	b.service, err = service.OpenLayer(ctx, service.LayerConfig{
-		Instrumentation: b.cfg.Child("service"),
-		Distribution:    b.distribution,
-		Security:        b.security,
-		CA:              b.ca,
-		Listeners:       b.presented,
-		Storage:         b.storage,
-		ErrorHandler:    b.faults.Handle,
-		RootCredentials: b.cfg.rootCredentials,
-		RootPasswordFile: lo.Ternary(
-			*b.cfg.memBacked,
-			"",
-			filepath.Join(b.cfg.dataPath, RootPasswordFilename),
-		),
+		Instrumentation:    b.cfg.Child("service"),
+		Distribution:       b.distribution,
+		Security:           b.security,
+		CA:                 b.ca,
+		Listeners:          b.presented,
+		Storage:            b.storage,
+		ErrorHandler:       b.faults.Handle,
+		RootCredentials:    b.cfg.rootCredentials,
+		RootPasswordFile:   b.cfg.rootPasswordFile(),
 		ReportRootPassword: b.reportRootPassword,
 		FIPS:               new(lo.FromPtr(b.cfg.fips)),
 		WeakPasswordHashes: b.cfg.weakPasswordHashes,
@@ -854,6 +859,7 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 		},
 	))
 	b.announce()
+	b.announceRootPassword()
 	close(ready)
 	select {
 	case <-ctx.Done():
@@ -1143,6 +1149,21 @@ func (b *boot) announce() {
 		console,
 		info.Fingerprint.ActivationURL(hostname),
 	))
+}
+
+// announceRootPassword logs who can log in, and which file holds the password, when
+// this start generated the root password. It comes last, so a new user sees it.
+func (b *boot) announceRootPassword() {
+	file := b.cfg.rootPasswordFile()
+	if !b.service.RootPasswordGenerated || file == "" {
+		return
+	}
+	b.cfg.L.Infof(
+		"\033[32mLog in as %s with the password in the file %s. Change the password "+
+			"after the first login, then delete the file.\033[0m",
+		b.cfg.rootCredentials.Username,
+		file,
+	)
 }
 
 func openWorkDir(cacheDir string) (string, io.Closer, error) {

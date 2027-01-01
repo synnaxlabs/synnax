@@ -25,6 +25,8 @@ RetiredClock = v2.RetiredClock
 
 UnitKey = v3.UnitKey
 
+UnitUse = v3.UnitUse
+
 Where = v3.Where
 
 Origin struct {
