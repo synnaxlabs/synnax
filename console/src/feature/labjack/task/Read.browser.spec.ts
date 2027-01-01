@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, Synnax, task } from "@synnaxlabs/client";
+import { type channel, type Synnax, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import type { z } from "zod";
 
 import { LabJack } from "@/feature/labjack";
@@ -22,6 +22,7 @@ import {
   createLabJackDevice,
   createThermocoupleReadChannel,
 } from "@/feature/labjack/testutil";
+import { createIntegerCopier } from "@/platform/arc/testutil";
 import {
   awaitScaleOf,
   clickNewScale,
@@ -30,6 +31,7 @@ import {
   saveRawReading,
 } from "@/platform/scale/testutil";
 import {
+  awaitCommand,
   awaitEditableForm,
   awaitTare,
   clickDeploy,
@@ -90,6 +92,47 @@ const readConfig = async (key: task.Key) =>
   (await client.tasks.retrieve({ key, schemas: LabJack.Task.READ_SCHEMAS })).config;
 
 describe("Read", () => {
+  describe("a deploy that stops an automation from starting again", () => {
+    const setup = async () => {
+      const { arc: a, input } = await createIntegerCopier();
+      const dev = await createLabJackDevice(client);
+      const { key } = await createDraft(
+        client,
+        createConfig(dev.key, [
+          createAnalogReadChannel("AIN0", { channel: input.key }),
+        ]),
+      );
+      const { container } = await renderRead({ client, taskKey: key });
+      const readType = async () =>
+        (await createTestClient().channels.retrieve(input.key)).dataType.toString();
+      return { container, key, readType, name: a.name };
+    };
+
+    it("should name the automation, and deploy on confirm", async () => {
+      const { container, key, readType, name } = await setup();
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      await clickDeploy(container);
+      const dialog = within(await screen.findByRole("dialog"));
+      expect(dialog.getByText(name)).toBeTruthy();
+      expect(await readType()).toBe("int16");
+      fireEvent.click(dialog.getByRole("button", { name: /^Deploy/ }));
+      expect((await awaitCommand(streamer, key)).type).toBe("start");
+      expect(await readType()).toBe("float32");
+    });
+
+    it("should change nothing on Cancel, and let the user start again", async () => {
+      const { container, readType } = await setup();
+      await clickDeploy(container);
+      const dialog = within(await screen.findByRole("dialog"));
+      fireEvent.click(dialog.getByRole("button", { name: /^Cancel/ }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await clickDeploy(container);
+      await screen.findByRole("dialog");
+      expect(await readType()).toBe("int16");
+    });
+  });
+
   it("should tare a float channel from its button while the task runs", async () => {
     const dev = await createLabJackDevice(client);
     const float = await client.channels.create({

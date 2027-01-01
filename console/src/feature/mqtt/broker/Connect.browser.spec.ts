@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 
 import { MQTT } from "@/feature/mqtt";
 import { createTypedBroker } from "@/feature/mqtt/testutil";
+import { pasteHost } from "@/platform/address/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
@@ -391,5 +392,14 @@ describe("MQTT.Broker.useConnectModal", () => {
       await openSection("Sparkplug B passive, plant, line 2");
       expect(await screen.findByDisplayValue("plant, line 2")).toBeTruthy();
     });
+  });
+
+  it("should turn TLS on from a pasted URL", async () => {
+    await renderModalOpener(MQTT.Broker.useConnectModal, [{}], { client });
+    await screen.findByPlaceholderText("1883");
+    pasteHost("mqtts://broker.example.com");
+    await screen.findByPlaceholderText("8883");
+    screen.getByText("Trust");
+    expect(screen.getByLabelText(/^Host/)).toHaveValue("broker.example.com");
   });
 });

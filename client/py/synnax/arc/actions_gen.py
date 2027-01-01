@@ -16,6 +16,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, JsonValue
 
+from synnax import channel as channel_
 from synnax.arc import graph, ir
 from synnax.arc.types_gen import Payload
 from x import crdt, patch, spatial
@@ -139,6 +140,14 @@ class SetFolderPayload(BaseModel):
     folder: UUID
 
 
+class FollowUnitPayload(BaseModel):
+    """Takes the numbers of the Arc for the channel to be in the unit that the channel
+    has, in place of the one that units names.
+    """
+
+    channel: channel_.Key = Field(ge=0, le=4294967295)
+
+
 # Replaces the Arc's name, or the value at a path in the graph's node inputs.
 SetPayload = patch.Set
 
@@ -216,6 +225,11 @@ class SetFolderAction(BaseModel):
     set_folder: SetFolderPayload
 
 
+class FollowUnitAction(BaseModel):
+    type: Literal["follow_unit"] = "follow_unit"
+    follow_unit: FollowUnitPayload
+
+
 class SetAction(BaseModel):
     type: Literal["set"] = "set"
     set: SetPayload
@@ -250,6 +264,7 @@ Action = Annotated[
     | DeleteCharAction
     | ForgetCharsAction
     | SetFolderAction
+    | FollowUnitAction
     | SetAction
     | RemoveAction
     | InsertAction
@@ -304,6 +319,10 @@ def forget_chars(payload: ForgetCharsPayload) -> ForgetCharsAction:
 
 def set_folder(payload: SetFolderPayload) -> SetFolderAction:
     return SetFolderAction(set_folder=payload)
+
+
+def follow_unit(payload: FollowUnitPayload) -> FollowUnitAction:
+    return FollowUnitAction(follow_unit=payload)
 
 
 def set(payload: SetPayload) -> SetAction:
