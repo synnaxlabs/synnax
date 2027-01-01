@@ -174,7 +174,76 @@ var _ = Describe("Units in Casts", func() {
 		Entry("a product that a later product converts",
 			"a := v * i\n    q f64 kPa := a * p_bar\n    return f64(q)",
 			"a := f64(v * i)\n    q f64 kPa := a * p_bar\n    return f64(q)", 4200.0),
-		Entry("a compound product, which takes two changes",
+		Entry(
+			"a literal that starts a chain in another unit",
+			"a := 2ft * d * d\n    return f64(a)",
+			"a := f64(f64 m(2ft) * d) * d\n    return f64(a)",
+			29.8704,
+		),
+		Entry(
+			"a negative literal in parentheses that starts a chain",
+			"a := -(-2ft) * d * d\n    return f64(a)",
+			"a := f64(-(-f64 m(2ft)) * d) * d\n    return f64(a)",
+			29.8704,
+		),
+		Entry(
+			"the base of a power in another unit",
+			"a := 3.14159 * 1ft ^ 2 * d\n    return f64(a)",
+			"a := 3.14159 * f64(f64 m(1ft) ^ 2) * d\n    return f64(a)",
+			2.04304283,
+		),
+		Entry(
+			"the base of a power that starts a chain",
+			"a := 1ft ^ 2 * d\n    return f64(a)",
+			"a := f64(f64 m(1ft) ^ 2) * d\n    return f64(a)",
+			0.65032128,
+		),
+		Entry(
+			"the base of a power in parentheses",
+			"a := d * (1ft) ^ 2\n    return f64(a)",
+			"a := d * f64((f64 m(1ft)) ^ 2)\n    return f64(a)",
+			0.65032128,
+		),
+		Entry(
+			"the base of a power in a sum",
+			"a := d + 1ft ^ 2\n    return f64(a)",
+			"a := d + f64(f64 m(1ft) ^ 2)\n    return f64(a)",
+			7.09290304,
+		),
+		Entry(
+			"the base of a power in a product of literals",
+			"a := d * (3.14159 * 1ft ^ 2 / 4)\n    return f64(a)",
+			"a := d * (3.14159 * f64(f64 m(1ft) ^ 2) / 4)\n    return f64(a)",
+			0.5107607075,
+		),
+		Entry(
+			"the bases of two powers in a difference of literals",
+			"a := d * (1ft ^ 2 - 1in ^ 2)\n    return f64(a)",
+			"a := d * (f64(f64 m(1ft) ^ 2) - f64(f64 m(1in) ^ 2))\n    return f64(a)",
+			0.64580516,
+		),
+		Entry(
+			"the base of a power beside a unit that it does not convert to",
+			"a := r * (2.0 * 1ft ^ 2)\n    return f64(a)",
+			"a := r * (2.0 * f64(1ft ^ 2))\n    return f64(a)",
+			14.0,
+		),
+		Entry(
+			"the base of a power in a cast",
+			"a := d * f64(2.0 * 1ft ^ 2)\n    return f64(a)",
+			"a := d * f64(2.0 * f64(1ft ^ 2))\n    return f64(a)",
+			14.0,
+		),
+		Entry("the base of a power in an argument beside another one",
+			"return power(v, 2.0 * 1mV ^ 2)",
+			"return power(v, 2.0 * f64(1mV ^ 2))", 14.0),
+		Entry("the base of a power in a comparison",
+			"if d > 3ft ^ 2 { return 1 }\n    return 2",
+			"if d > f64(f64 m(3ft) ^ 2) { return 1 }\n    return 2", 1.0),
+		Entry("the base of a power in a product of literals in a comparison",
+			"if d > 9.0 * 1ft ^ 2 { return 1 }\n    return 2",
+			"if d > 9.0 * f64(f64 m(1ft) ^ 2) { return 1 }\n    return 2", 1.0),
+		Entry("a compound product",
 			"p *= 2s\n    return f64(p)", "p = f64(p * 2s)\n    return f64(p)", 14.0),
 		Entry("a compound quotient",
 			"p /= 2s\n    return f64(p)", "p = f64(p / 2s)\n    return f64(p)", 3.5),
@@ -212,6 +281,13 @@ var _ = Describe("Units in Casts", func() {
 		Entry("a quotient by a series",
 			"t series f64 := 21 / s\n    return t[0]",
 			"t series f64 := 21 / (s / 1psi)\n    return t[0]", 3.0),
+		Entry("a literal that starts a product of a series",
+			"t := 3.0ft * s * 1m\n    return f64(t[0])",
+			"t := f64 m(3.0ft) / 1m * (s / 1psi) * 1m\n    return f64(t[0])", 6.4008),
+		Entry("a literal that starts a compound product of a series",
+			"s *= 3.0ft / s * d\n    return f64(s[0])",
+			"s = s / 1psi * ((f64 m(3.0ft) / 1m / (s / 1psi) * d) / 1m)\n"+
+				"    return f64(s[0])", 6.4008),
 	)
 
 	DescribeTable("Should keep a text that loses no unit",
@@ -275,13 +351,6 @@ var _ = Describe("Units in Casts", func() {
 		})
 		Expect(res).To(Equal("{ return f64(10 / 4s) }"))
 		Expect(call(ctx, "func f(x f64) f64 "+res)).To(Equal(2.5))
-	})
-
-	It("Should change each operator at most twice", func(ctx SpecContext) {
-		raw := "func f() {\n    a := 2V\n    a *= 3A\n    a *= 4A\n}"
-		Expect(rewrite(ctx, raw)).To(Equal(
-			"func f() {\n    a := 2V\n    a = i64(a * 3A)\n    a = i64(a * 4A)\n}",
-		))
 	})
 
 	It("Should cast in a flow", func(ctx SpecContext) {

@@ -901,13 +901,8 @@ type parsed struct {
 	// block is the expression of a calculation, whose function the analysis adds under
 	// scope.
 	block parser.IBlockContext
-	ast   antlr.ParserRuleContext
-	// diag gets what the analysis reports.
-	diag *diagnostics.Diagnostics
-	// casts returns each cast. Call it after analyze.
-	casts func() []expression.Cast
-	// types returns the type of each node. Call it after analyze.
-	types func() map[antlr.ParserRuleContext]types.Type
+	// ctx holds the parse tree and what the analysis finds.
+	ctx acontext.Context[antlr.ParserRuleContext]
 }
 
 // channels returns the channels that the analysis of p read and wrote. Call it after
@@ -953,13 +948,17 @@ func (w Rewriter) Analyze(
 		return Analysis{}, false, err
 	}
 	p.analyze()
+	nodes := make(map[antlr.ParserRuleContext]types.Type, len(p.ctx.TypeMap))
+	for node, typ := range p.ctx.TypeMap {
+		nodes[node] = p.ctx.Constraints.ApplySubstitutions(typ)
+	}
 	return Analysis{
 		Scope:       p.scope,
-		AST:         p.ast,
+		AST:         p.ctx.AST,
 		Shift:       p.shift,
-		Diagnostics: p.diag,
-		Casts:       p.casts(),
-		Types:       p.types(),
+		Diagnostics: p.ctx.Diagnostics,
+		Casts:       expression.Casts(p.ctx),
+		Types:       nodes,
 	}, true, nil
 }
 
@@ -1001,14 +1000,7 @@ func (w Rewriter) parse(
 					typeReturns(aCtx, statement.AnalyzeFunctionBody(aCtx))
 				},
 				block: block,
-				ast:   block,
-				diag:  aCtx.Diagnostics,
-				casts: func() []expression.Cast {
-					return expression.Casts(aCtx)
-				},
-				types: func() map[antlr.ParserRuleContext]types.Type {
-					return expression.Types(aCtx)
-				},
+				ctx:   aCtx.Child[antlr.ParserRuleContext](aCtx.AST),
 			}, true, nil
 		}
 	case FormBody:
@@ -1026,14 +1018,7 @@ func (w Rewriter) parse(
 					analyzer.AnalyzeProgram(aCtx)
 					authority.Analyze(aCtx)
 				},
-				ast:  t.AST,
-				diag: aCtx.Diagnostics,
-				casts: func() []expression.Cast {
-					return expression.Casts(aCtx)
-				},
-				types: func() map[antlr.ParserRuleContext]types.Type {
-					return expression.Types(aCtx)
-				},
+				ctx: aCtx.Child[antlr.ParserRuleContext](aCtx.AST),
 			}, true, nil
 		}
 	default:
@@ -1091,14 +1076,7 @@ func (w Rewriter) parseBody(
 	return parsed{
 		scope:   fn,
 		analyze: func() { analyzer.AnalyzeBlock(aCtx) },
-		ast:     block,
-		diag:    aCtx.Diagnostics,
-		casts: func() []expression.Cast {
-			return expression.Casts(aCtx)
-		},
-		types: func() map[antlr.ParserRuleContext]types.Type {
-			return expression.Types(aCtx)
-		},
+		ctx:     aCtx.Child[antlr.ParserRuleContext](block),
 	}, true, nil
 }
 
