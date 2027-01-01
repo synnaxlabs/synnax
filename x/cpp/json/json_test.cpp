@@ -241,8 +241,10 @@ TEST(testConfig, testMapField) {
         "ids",
         parse_v
     );
-    ASSERT_TRUE(ids.has_value());
-    EXPECT_EQ(ids->begin()->second, 4);
+    const auto id = ASSERT_NIL_P(
+        uuid::UUID::parse("3f2504e0-4f89-11d3-9a0c-0305e82c3301")
+    );
+    EXPECT_EQ(ids, (std::unordered_map<uuid::UUID, int>{{id, 4}}));
     EXPECT_NIL(p.error());
 }
 
