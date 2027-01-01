@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -751,13 +751,15 @@ func (p *progress) cover(from *placement) {
 	if p.memory.Link != from.destination.Link {
 		return
 	}
-	p.coverage.Set(cover.Policies{
+	if p.coverage.Set(cover.Policies{
 		Seq: from.seq,
 		Covered: set.New(lo.Map(
 			from.here, func(c copied, _ int) channel.Key { return c.Key() },
 		)...),
 		KeepsDeleted: from.destination.KeepDeleted,
-	})
+	}) {
+		p.unsaved.Store(true)
+	}
 }
 
 // findDeleted finds the copied channels whose copy is not among copies any more.

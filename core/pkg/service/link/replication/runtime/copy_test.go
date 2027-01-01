@@ -182,29 +182,6 @@ func (s *sender) awaitPolicies(ctx context.Context) {
 	s.deleteLink(ctx, spare)
 }
 
-// awaitDeletes waits until a delete here goes to the copies on to, which a policy of
-// the whole Core must copy. After a change of a policy, no delete crosses until the
-// runtime has read it. awaitPolicies does not wait for that: the link that it deletes
-// last takes a destination with it, which is such a change too.
-func (s *sender) awaitDeletes(ctx context.Context, to testutil.Core) {
-	GinkgoHelper()
-	seconds := lo.RangeFrom(int64(1), 200)
-	spare := s.channels(ctx, nil, "spare_"+uuid.New().String())
-	s.store(ctx, spare, seconds...)
-	s.arrive(ctx, to, spare, seconds...)
-	held := MustSucceed(s.copyOf(ctx, to, spare[0])).Key()
-	next := telem.SecondTS
-	Eventually(func() []int64 {
-		GinkgoHelper()
-		Expect(s.Framer.DeleteTimeRange(ctx, spare, next.SpanRange(telem.Second))).
-			To(Succeed())
-		next += telem.SecondTS
-		return to.Stored(ctx, held)
-	}).WithTimeout(10 * time.Second).
-		WithPolling(100 * time.Millisecond).
-		ShouldNot(HaveLen(len(seconds)))
-}
-
 // stopCopies stores to, deletes the policies of its link, and waits until nothing
 // copies over that link. A new copy has no status yet, so the lack of one proves
 // nothing.
@@ -2330,7 +2307,6 @@ var _ = Describe("Copy", func() {
 				here.restore(line)
 				here.store(ctx, keys, 9)
 				here.arrive(ctx, other, keys, 1, 2, 3, 9)
-				here.awaitDeletes(ctx, other)
 				Expect(here.Framer.DeleteTimeRange(
 					ctx, keys, (3 * telem.SecondTS).Range(4*telem.SecondTS),
 				)).To(Succeed())
@@ -2363,7 +2339,6 @@ var _ = Describe("Copy", func() {
 				here.restore(line)
 				here.store(ctx, keys, 9)
 				here.arrive(ctx, other, keys, 1, 2, 3, 9)
-				here.awaitDeletes(ctx, other)
 				By("Making a later delete cross, which an earlier one would do first")
 				Expect(here.Framer.DeleteTimeRange(
 					ctx, keys, (3 * telem.SecondTS).Range(4*telem.SecondTS),
@@ -2372,6 +2347,34 @@ var _ = Describe("Copy", func() {
 			},
 			Entry("after the Core started again without the link", true),
 			Entry("after a person set it without the link", false),
+		)
+
+		DescribeTable("Should cross when made right after a change of a policy",
+			func(ctx SpecContext, cfg policies, before, after []int64) {
+				cfg.Link = line
+				for i := range cfg.rules {
+					cfg.rules[i].Link = line
+				}
+				here.isSlow = true
+				here.reopen(ctx)
+				keys := here.channels(ctx, nil, "p_01")
+				here.store(ctx, keys, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+				here.apply(ctx, cfg)
+				here.arrive(ctx, other, keys, before...)
+				By("Changing a policy right after the runtime looked, so that it waits")
+				here.awaitPolicies(ctx)
+				here.apply(ctx, cfg)
+				Expect(here.Framer.DeleteTimeRange(
+					ctx, keys, telem.SecondTS.Range(5*telem.SecondTS),
+				)).To(Succeed())
+				here.store(ctx, keys, 3)
+				here.arrive(ctx, other, keys, after...)
+			},
+			Entry("in full detail", wholeCore(link.Key{}),
+				[]int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, []int64{3, 5, 6, 7, 8, 9, 10}),
+			Entry("as averages",
+				wholeCoreAs(link.Key{}, reduced(4, telem.AggregationAverage)),
+				[]int64{2, 6}, []int64{3, 6}),
 		)
 
 		DescribeTable(
@@ -2390,7 +2393,6 @@ var _ = Describe("Copy", func() {
 				Eventually(here.writerOf).WithArguments(ctx, other, keys[0]).
 					WithTimeout(10 * time.Second).
 					Should(BeEmpty())
-				here.awaitDeletes(ctx, other)
 				lose(ctx, keys)
 				here.arrive(ctx, other, keys[1:], 1)
 				if restarts {
@@ -2400,7 +2402,6 @@ var _ = Describe("Copy", func() {
 				here.store(ctx, keys, 9)
 				here.arrive(ctx, other, keys[1:], 1, 9)
 				here.arrive(ctx, other, keys[:1], 1, 2, 3, 9)
-				here.awaitDeletes(ctx, other)
 				By("Making a later delete cross, which an earlier one would do first")
 				Expect(here.Framer.DeleteTimeRange(
 					ctx, keys, telem.SecondTS.Range(2*telem.SecondTS),

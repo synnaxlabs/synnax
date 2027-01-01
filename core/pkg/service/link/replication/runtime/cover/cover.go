@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ package cover
 
 import (
 	"maps"
+	"slices"
 	"sync"
 
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -28,6 +29,11 @@ type Policies struct {
 	Covered set.Set[channel.Key]
 	// KeepsDeleted is true when the other Core keeps what a person deletes here.
 	KeepsDeleted bool
+}
+
+// crosses reports whether p lets a delete of the channel with key cross.
+func (p Policies) crosses(key channel.Key) bool {
+	return !p.KeepsDeleted && p.Covered.Contains(key)
 }
 
 // Coverage puts the samples that leave this Core in the deletes of an engine. A delete
@@ -47,9 +53,22 @@ type Coverage struct {
 	isRead   bool
 	// doubted is the last commit that changed a policy.
 	doubted uint64
+	// undecided holds the deletes from while policies was not valid or in doubt, oldest
+	// first. The other Core keeps them until a Set decides.
+	undecided []undecided
 	// ends holds the lowest end that each channel, which no engine copies and no
 	// policy covers, had after a loss.
 	ends map[channel.Key]telem.TimeStamp
+}
+
+// undecided is a delete by a person whose policies the Coverage had not read.
+type undecided struct {
+	channel   channel.Key
+	timeRange telem.TimeRange
+	end       telem.TimeStamp
+	// from is the last commit before the delete that changed a policy, and until the
+	// first one after it, or zero.
+	from, until uint64
 }
 
 // New returns a Coverage that tracks no channel and puts what is lost in deletes.
@@ -71,25 +90,52 @@ func (c *Coverage) Track(keys channel.Keys) {
 	maps.DeleteFunc(c.ends, func(key channel.Key, _ telem.TimeStamp) bool {
 		return !c.tracked.Contains(key)
 	})
+	c.undecided = slices.DeleteFunc(c.undecided, func(u undecided) bool {
+		return !c.tracked.Contains(u.channel)
+	})
 }
 
 // Doubt notes that the commit with number seq changed a policy. Until a Set that read
 // this commit, the other Core keeps what is deleted here: it can still be deleted there
-// later, and what is deleted there cannot come back.
+// later, and what is deleted there cannot come back. That Set then decides, unless
+// another commit changed a policy before it read them: no Set saw the policies of the
+// delete then, so the other Core keeps the samples.
 func (c *Coverage) Doubt(seq uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.doubted = max(c.doubted, seq)
+	for i, u := range c.undecided {
+		if u.from < seq && (u.until == 0 || seq < u.until) {
+			c.undecided[i].until = seq
+		}
+	}
 }
 
-// Set makes p the policies. It ignores a snapshot older than that of an earlier Set.
-func (c *Coverage) Set(p Policies) {
+// Set makes p the policies, and lets each delete cross that waited for them, where they
+// allow that. It returns true when one does. It ignores a snapshot older than that of
+// an
+// earlier Set.
+func (c *Coverage) Set(p Policies) (crosses bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.isRead && p.Seq < c.policies.Seq {
-		return
+		return false
 	}
 	c.policies, c.isRead = p, true
+	waiting := c.undecided
+	c.undecided = nil
+	for _, u := range waiting {
+		if p.Seq < u.from {
+			c.undecided = append(c.undecided, u)
+			continue
+		}
+		wasInForce := u.until == 0 || p.Seq < u.until
+		if wasInForce && p.crosses(u.channel) &&
+			c.deletes.Add(u.channel, u.timeRange, u.end) {
+			crosses = true
+		}
+	}
+	return crosses
 }
 
 // Forget drops the policies. Until the next Set, which can be of another link, no
@@ -97,7 +143,7 @@ func (c *Coverage) Set(p Policies) {
 func (c *Coverage) Forget() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.policies, c.isRead = Policies{}, false
+	c.policies, c.isRead, c.undecided = Policies{}, false, nil
 }
 
 // StartCopy notes that an engine copies the channels of copying from now on, so that
@@ -133,12 +179,17 @@ func (c *Coverage) Lose(
 	if !c.tracked.Contains(key) {
 		return false
 	}
-	covers := c.policies.Covered.Contains(key)
-	isCurrent := c.isRead && c.doubted <= c.policies.Seq
+	if crosses {
+		if !c.isRead || c.policies.Seq < c.doubted {
+			c.undecided = append(c.undecided, undecided{
+				channel: key, timeRange: tr, end: end, from: c.doubted,
+			})
+		} else if c.policies.crosses(key) {
+			return c.deletes.Add(key, tr, end)
+		}
+	}
 	switch {
-	case covers && crosses && isCurrent && !c.policies.KeepsDeleted:
-		return c.deletes.Add(key, tr, end)
-	case covers || c.copying.Contains(key):
+	case c.policies.Covered.Contains(key) || c.copying.Contains(key):
 		return c.deletes.AddKept(key, tr, end)
 	default:
 		if held, ok := c.ends[key]; !ok || end < held {
