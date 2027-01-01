@@ -12,13 +12,12 @@ import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement } from "react";
 
-import {
-  ContextMenu as Base,
-  type ContextMenuProps as BaseProps,
-} from "@/feature/range/ContextMenu";
+import { Range } from "@/platform/range";
 
 export interface ContextMenuProps
-  extends Menu.ContextMenuMenuProps, Pick<BaseProps, "onStartChild" | "onNext"> {}
+  extends
+    Menu.ContextMenuMenuProps,
+    Pick<Range.ContextMenuProps, "onStartChild" | "onNext"> {}
 
 /** The range menu for the items of a range list. */
 export const ContextMenu = ({
@@ -27,7 +26,7 @@ export const ContextMenu = ({
   onStartChild,
   onNext,
 }: ContextMenuProps): ReactElement => (
-  <Base
+  <Range.ContextMenu
     keys={keys}
     onRename={(r) => Text.edit(List.itemNameID(r.key), target)}
     onStartChild={onStartChild}

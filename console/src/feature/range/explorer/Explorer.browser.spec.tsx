@@ -38,7 +38,6 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Range } from "@/feature/range";
-import { createSiftEnvironment } from "@/feature/sift/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
@@ -734,15 +733,6 @@ describe("range/explorer/Explorer", () => {
         const { timeRange } = await client.ranges.retrieve(running.key);
         expect(timeRange.end.equals(TimeStamp.MAX)).toBe(false);
       });
-    });
-
-    it("should open the Sift upload modal on Upload to Sift", async () => {
-      await createSiftEnvironment(client);
-      const rng = await createRange(uniqueName("sift"));
-      await renderExplorer();
-      await openMenuOf(rng);
-      fireEvent.click(await menuItem("Upload to Sift"));
-      expect(await screen.findByText(`Upload ${rng.name} to Sift`)).toBeTruthy();
     });
 
     it("should copy a link to the range on Copy > Link", async () => {

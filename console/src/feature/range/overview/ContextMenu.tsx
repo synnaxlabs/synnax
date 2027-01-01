@@ -11,8 +11,7 @@ import type { ranger } from "@synnaxlabs/client";
 import type { Menu } from "@synnaxlabs/lyra/menu";
 import type { ReactElement } from "react";
 
-import { ContextMenu as Base } from "@/feature/range/ContextMenu";
-import type { Range } from "@/platform/range";
+import { Range } from "@/platform/range";
 import { RecordPage } from "@/platform/record-page";
 
 export interface ContextMenuProps extends Pick<Menu.ContextMenuMenuProps, "keys"> {
@@ -27,7 +26,7 @@ export const ContextMenu = ({ keys, pageKey }: ContextMenuProps): ReactElement =
   const focusName = RecordPage.useFocusName();
   const isPage = keys[0] === pageKey;
   return (
-    <Base
+    <Range.ContextMenu
       keys={keys}
       replacedItems={isPage ? REPLACED_ITEMS : undefined}
       onRename={isPage ? focusName : undefined}

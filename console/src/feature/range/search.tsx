@@ -13,7 +13,6 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Access, Color, Ranger, Synnax } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { ContextMenu as RangeContextMenu } from "@/feature/range/ContextMenu";
 import { Card } from "@/feature/range/toolbar/card";
 import { Tree } from "@/feature/range/tree";
 import { Palette } from "@/platform/palette";
@@ -96,7 +95,7 @@ const ContextMenu = ({ item }: Search.PartProps): ReactElement => {
   const actions = useActions(item);
   const focused = Panel.useFocusedResource();
   return (
-    <RangeContextMenu
+    <Range.ContextMenu
       keys={[item.id.key]}
       primaryMenuItems={<Palette.ActionItems actions={actions} />}
       replacedItems={

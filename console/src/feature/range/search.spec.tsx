@@ -20,7 +20,6 @@ import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Range } from "@/feature/range";
-import { createSiftEnvironment } from "@/feature/sift/testutil";
 import { focusResource } from "@/platform/panel/testutil";
 import { createTestRange } from "@/platform/range/testutil";
 import { renderPane } from "@/platform/search/testutil";
@@ -189,7 +188,7 @@ describe("range/search", () => {
 });
 
 describe("range/search menu", () => {
-  const renderMenu = async (): Promise<void> => {
+  it("should offer the rename of the palette once", async () => {
     const rng = await createTestRange(client);
     const Item = Range.SEARCH_LIST_ITEMS.range;
     assertDefined(Item);
@@ -198,16 +197,6 @@ describe("range/search menu", () => {
       { client },
     );
     await screen.findByText("Labels");
-  };
-
-  it("should offer the upload to Sift, as the other range menus do", async () => {
-    await createSiftEnvironment(client);
-    await renderMenu();
-    expect(await screen.findByText("Upload to Sift")).toBeTruthy();
-  });
-
-  it("should offer the rename of the palette once", async () => {
-    await renderMenu();
     expect(screen.getAllByText("Rename")).toHaveLength(1);
   });
 });
