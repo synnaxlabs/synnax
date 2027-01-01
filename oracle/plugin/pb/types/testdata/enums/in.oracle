@@ -48,8 +48,18 @@ Port enum {
 
 Alias = Parity
 
-Wide enum extends Variant {
-    info = "info"
+XAxis enum {
+    x1 = "x1"
+    x2 = "x2"
+}
+
+YAxis enum {
+    y1 = "y1"
+    y2 = "y2"
+}
+
+Axis enum extends XAxis, YAxis {
+    z = "z"
 }
 
 Hidden enum {
@@ -70,7 +80,7 @@ Holder struct {
     size    Size
     kind    EdgeKind
     parity  Parity
-    wide    Wide
+    axis    Axis
     ports   Port[]
     color   color.Color
     modes   map<Parity, uint32>

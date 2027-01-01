@@ -22,6 +22,8 @@ Doc record
 
 Tags = string[]
 
+Ports = map<string, uint32>
+
 Row float64[]
 
 Pair struct {
@@ -70,6 +72,7 @@ Optional struct {
     words string[]?
     table Row[]?
     names map<string, string>?
+    ports Ports?
 }
 
 Lists struct {

@@ -72,6 +72,7 @@ message Optional {
   StringList words = 6;
   repeated RowWrapper table = 7;
   map<string, string> names = 8;
+  map<string, uint32> ports = 9;
 }
 message TagsWrapper {
   repeated string values = 1;
