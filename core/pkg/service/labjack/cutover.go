@@ -51,16 +51,12 @@ func (s *Service) legacyMigration(
 			if err := fillFromPorts(ctx, tx, channels, rows); err != nil {
 				return err
 			}
-			var renames legacy.Renames
-			for _, d := range rows {
-				if err := s.move(ctx, tx, ins, statuses, d, &renames); err != nil {
-					return err
-				}
-				if err := devices.Delete(ctx, tx, d.Key); err != nil {
-					return err
-				}
-			}
-			return renames.Report(ctx, tx, ins, statuses)
+			return devices.Move(
+				ctx, tx, ins, statuses, rows,
+				func(d legacy.Device, renames *legacy.Renames) error {
+					return s.move(ctx, tx, ins, statuses, d, renames)
+				},
+			)
 		},
 	)
 }
