@@ -10,6 +10,7 @@
 import { useState } from "react";
 
 import type { command } from "@/vis/command/aether";
+import { useSent } from "@/vis/command/useSent";
 
 /** Draft is the state of a field that edits a value and sends it to a target. */
 export interface Draft<V> {
@@ -32,6 +33,11 @@ export interface Draft<V> {
    * nobody knows it.
    */
   asked: command.Asked<V> | null;
+  /**
+   * sent is what the field sent last, for the field to wait on. Unlike asked, it never
+   * holds what another control sent.
+   */
+  sent: command.Sent<V>;
   /** setTyping marks the start and the end of typed text that is not a value yet. */
   setTyping: (typing: boolean) => void;
   /**
@@ -51,10 +57,12 @@ interface Edited<V> {
   base: V | null;
 }
 
-interface Sent<V> {
+interface Pending<V> {
   value: V;
   target: V | null;
 }
+
+const TARGET = "target";
 
 const noop = (): void => {};
 
@@ -68,6 +76,7 @@ export const previewDraft = <V>(value: V | null, dirty: boolean = false): Draft<
   staged: false,
   typing: false,
   asked: null,
+  sent: { value: null, sends: 0, waits: false },
   setTyping: noop,
   edit: noop,
   send: noop,
@@ -78,18 +87,20 @@ export const previewDraft = <V>(value: V | null, dirty: boolean = false): Draft<
  * channel. Without an edit or a pending send, the field follows the target.
  *
  * @param target - is the value the target reports, or null when none is known.
+ * @param lost - is true when another took control of the target.
  */
-export const useDraft = <V>(target: V | null): Draft<V> => {
+export const useDraft = <V>(target: V | null, lost: boolean): Draft<V> => {
   const [edited, setEdited] = useState<Edited<V> | null>(null);
-  const [sent, setSent] = useState<Sent<V> | null>(null);
+  const [pending, setPending] = useState<Pending<V> | null>(null);
   const [typing, setTyping] = useState(false);
-  const [sends, setSends] = useState(0);
+  const { sent, record } = useSent<V>({ reported: { [TARGET]: target }, lost });
   // Any new report settles a send, since the target can hold a value other than the
   // one sent, such as a rounded number. A set during render, behind a guard, makes
   // React retry before it commits.
-  const settled = sent != null && (target !== sent.target || target === sent.value);
-  if (settled) setSent(null);
-  const base = (settled ? null : sent?.value) ?? target;
+  const settled =
+    pending != null && (target !== pending.target || target === pending.value);
+  if (settled) setPending(null);
+  const base = (settled ? null : pending?.value) ?? target;
   // A new base drops an edit that repeats the old one, or that the new one matches, so
   // the field keeps following the target.
   const dropped =
@@ -105,7 +116,8 @@ export const useDraft = <V>(target: V | null): Draft<V> => {
     dirty: waits || value !== target,
     staged,
     typing,
-    asked: waits || value == null ? null : { value, sends },
+    asked: waits || value == null ? null : { value, sends: sent.sends },
+    sent,
     setTyping,
     edit: (next) => {
       setTyping(false);
@@ -113,8 +125,8 @@ export const useDraft = <V>(target: V | null): Draft<V> => {
     },
     send: () => {
       if (value != null) {
-        setSent({ value, target });
-        setSends((n) => n + 1);
+        setPending({ value, target });
+        record(TARGET, value);
       }
       setEdited(null);
     },

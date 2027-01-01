@@ -19,3 +19,5 @@ export * from "@/vis/command/StepField";
 export * from "@/vis/command/UnitsField";
 export * from "@/vis/command/useDraft";
 export * from "@/vis/command/useLastSent";
+export * from "@/vis/command/useSent";
+export * from "@/vis/command/useWait";

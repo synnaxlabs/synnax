@@ -10,6 +10,7 @@
 import type { z } from "zod";
 
 import { Aether } from "@/aether";
+import type { command } from "@/vis/command/aether";
 import { value } from "@/vis/value/aether";
 
 export const basePropsZ = value.Value.z.omit({
@@ -19,6 +20,7 @@ export const basePropsZ = value.Value.z.omit({
   groupWidth: true,
   units: true,
   unitsRequired: true,
+  wait: true,
   missing: true,
   gutter: true,
 });
@@ -44,6 +46,8 @@ export interface UseReturn {
   stale: boolean;
   /** Whether a sample has arrived. */
   received: boolean;
+  /** What the control of the value shows of the number that it sent. */
+  wait: command.WaitPhase;
   /**
    * Why the sparkline has no line after its read: the channel has no samples, or it has
    * only NaN. Undefined before the read ends, and while a line draws.
@@ -67,6 +71,7 @@ export const use = ({ aetherKey, ...props }: UseProps): UseReturn =>
       unitsRequired,
       stale,
       received,
+      wait,
       missing,
       gutter,
     }) => ({
@@ -76,6 +81,7 @@ export const use = ({ aetherKey, ...props }: UseProps): UseReturn =>
       unitsRequired,
       stale,
       received,
+      wait,
       missing,
       gutter,
     }),

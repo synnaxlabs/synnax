@@ -11,6 +11,9 @@ import { useClock } from "@synnaxlabs/lyra/hooks";
 import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 import { useEffect, useRef } from "react";
 
+import type { command } from "@/vis/command/aether";
+import { useSent } from "@/vis/command/useSent";
+
 /** How long a sent value counts while its channel does not report it. */
 const LIFETIME = TimeSpan.seconds(5);
 
@@ -35,6 +38,8 @@ export interface LastSent {
    * not in render, and never show the value as the state of a device.
    */
   get: (key: string) => number | null;
+  /** sent is the last value of record, for the control to wait on. */
+  sent: command.Sent<number>;
 }
 
 /**
@@ -44,6 +49,7 @@ export interface LastSent {
  */
 export const useLastSent = ({ reported, lost }: UseLastSentProps): LastSent => {
   const clock = useClock();
+  const { sent, record } = useSent({ reported, lost });
   const sentRef = useRef(new Map<string, Sent>());
   const prevRef = useRef(reported);
   useEffect(() => {
@@ -58,11 +64,15 @@ export const useLastSent = ({ reported, lost }: UseLastSentProps): LastSent => {
     if (lost) sentRef.current.clear();
   }, [lost]);
   return {
-    record: (key, value) => sentRef.current.set(key, { value, at: clock() }),
+    record: (key, value) => {
+      sentRef.current.set(key, { value, at: clock() });
+      record(key, value);
+    },
     get: (key) => {
       const sent = sentRef.current.get(key);
       if (sent != null && clock().span(sent.at).lessThan(LIFETIME)) return sent.value;
       return reported[key] ?? null;
     },
+    sent,
   };
 };
