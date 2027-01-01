@@ -487,7 +487,7 @@ export class Series<T extends TelemValue = TelemValue> {
     if (this.refCount === 0) {
       const handlers = this.releaseHandlers;
       this.releaseHandlers = undefined;
-      handlers?.forEach((f) => f());
+      for (const f of handlers ?? []) f();
     } else if (this.refCount < 0)
       console.warn("cannot release a series with a negative reference count");
   }
@@ -1476,7 +1476,7 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
   as(jsType: "boolean"): MultiSeries<boolean>;
 
   as<T extends TelemValue>(jsType: JSType): MultiSeries<T> {
-    this.series.forEach((s) => checkAsType(jsType, s.dataType));
+    for (const s of this.series) checkAsType(jsType, s.dataType);
     return this as unknown as MultiSeries<T>;
   }
 
@@ -1539,7 +1539,8 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
    */
   push(series: Series<T> | MultiSeries<T>): void {
     if (isSeries(series)) this.series.push(series);
-    else series.series.forEach((s) => this.series.push(s));
+    // A copy, because a push of this collection into itself grows the array it reads.
+    else for (const s of [...series.series]) this.series.push(s);
   }
 
   /** @returns the sum of the lengths of all series. */
@@ -1614,12 +1615,12 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
 
   /** Acquires a reference to every series. */
   acquire(): void {
-    this.series.forEach((s) => s.acquire());
+    for (const s of this.series) s.acquire();
   }
 
   /** Releases a reference to every series. */
   release(): void {
-    this.series.forEach((s) => s.release());
+    for (const s of this.series) s.release();
   }
 
   /**

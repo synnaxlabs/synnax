@@ -437,7 +437,7 @@ TEST(ArcTests, testCalcDoubling) {
     auto output_val = output_fr.at<float>(io.output_ch.key, 0);
     EXPECT_FLOAT_EQ(output_val, 10.0f);
     EXPECT_EQ(
-        mock_writer->config.data_types,
+        mock_writer->last_config().data_types,
         (std::unordered_map<synnax::channel::Key, x::telem::DataType>{
             {io.output_ch.key, x::telem::FLOAT32_T},
         })
@@ -451,7 +451,7 @@ outputs_of(const pipeline::testutil::WriterFactory &writer, const std::uint32_t 
     for (size_t i = 0; i < writer.writes->size(); i++) {
         const auto &frame = writer.writes->at(i);
         if (!frame.contains(key)) continue;
-        const auto &groups = writer.config.time_groups;
+        const auto groups = writer.last_config().time_groups;
         const auto group = std::ranges::find_if(groups, [key](const auto &keys) {
             return std::ranges::contains(keys, key);
         });
@@ -1810,7 +1810,10 @@ TEST(ArcErrorHandling, WarnsWhenChannelBecomesFloat) {
     task->start("test_start_again");
     ASSERT_EVENTUALLY_EQ(written().size(), 1);
     EXPECT_EQ(written(), (std::vector<std::int64_t>{10}));
-    EXPECT_EQ(mock_writer->config.data_types.at(io.output_ch.key), x::telem::INT64_T);
+    EXPECT_EQ(
+        mock_writer->last_config().data_types.at(io.output_ch.key),
+        x::telem::INT64_T
+    );
     const auto again = wait_for_status(*ctx, synnax::status::VARIANT_WARNING);
     ASSERT_NE(again, nullptr);
     EXPECT_EQ(again->message, "Channel data type changed");
@@ -2835,8 +2838,8 @@ TEST(ArcTests, testStaticAuthorityConfig) {
     x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
 
-    ASSERT_FALSE(mock_writer->config.authorities.empty());
-    for (const auto &a: mock_writer->config.authorities)
+    ASSERT_FALSE(mock_writer->last_config().authorities.empty());
+    for (const auto &a: mock_writer->last_config().authorities)
         EXPECT_EQ(a, 200);
 
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
@@ -2909,16 +2912,14 @@ TEST(ArcTests, testPerChannelAuthorityConfig) {
     x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
 
-    ASSERT_EQ(
-        mock_writer->config.authorities.size(),
-        mock_writer->config.channels.size()
-    );
-    for (size_t i = 0; i < mock_writer->config.channels.size(); i++) {
-        auto key = mock_writer->config.channels[i];
+    const auto config = mock_writer->last_config();
+    ASSERT_EQ(config.authorities.size(), config.channels.size());
+    for (size_t i = 0; i < config.channels.size(); i++) {
+        auto key = config.channels[i];
         if (key == out_a_ch.key) {
-            EXPECT_EQ(mock_writer->config.authorities[i], 200);
+            EXPECT_EQ(config.authorities[i], 200);
         } else if (key == out_b_ch.key) {
-            EXPECT_EQ(mock_writer->config.authorities[i], 100);
+            EXPECT_EQ(config.authorities[i], 100);
         }
     }
 
@@ -3249,7 +3250,7 @@ TEST(ArcTests, testWriterOpensWithErrOnUnauthorizedFalse) {
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
-    ASSERT_FALSE(mock_writer->config.err_on_unauthorized)
+    ASSERT_FALSE(mock_writer->last_config().err_on_unauthorized)
         << "Arc tasks must open writers with err_on_unauthorized = false to allow "
            "authority handoff between competing writers";
 
@@ -5885,7 +5886,7 @@ protected:
     /// @brief returns each sample that the task wrote to ch, with its time.
     [[nodiscard]] std::vector<Written>
     written(const synnax::channel::Channel &ch) const {
-        const auto &groups = this->mock_writer->config.time_groups;
+        const auto groups = this->mock_writer->last_config().time_groups;
         const auto group = std::ranges::find_if(groups, [&](const auto &keys) {
             return std::ranges::contains(keys, ch.key);
         });
@@ -6859,7 +6860,7 @@ TEST_F(OutageTest, NamesTheUnitsOfTheChannelsItReads) {
         1
     );
     EXPECT_EQ(
-        this->mock_writer->config.units,
+        this->mock_writer->last_config().units,
         (synnax::framer::Units{
             {out.key, {.key = 0, .text = "bar", .first_text = "bar"}}
         })
@@ -6901,7 +6902,7 @@ TEST_F(OutageTest, KeepsTheUnitsOfTheProgram) {
         std::chrono::milliseconds(50)
     );
     EXPECT_EQ(
-        this->mock_writer->config.units,
+        this->mock_writer->last_config().units,
         (synnax::framer::Units{{out.key, {.key = 0, .text = "Pa", .first_text = "Pa"}}})
     );
 }

@@ -94,20 +94,29 @@ type freeWriter struct {
 	writeRefused bool
 }
 
-// Flow implements confluence.Flow. A writer that holds leased virtual channels releases
-// its gates and its hold when it exits.
+// Flow implements confluence.Flow.
 func (w *freeWriter) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(w.Out)
-	sCtx.Go(func(ctx context.Context) error {
-		if w.release != nil {
-			defer func() {
-				w.svc.controls.notify(w.gates.release())
-				w.release()
-			}()
-		}
-		return w.run(ctx, w.exec)
-	}, o.Signal...)
+	sCtx.Go(w.serve, o.Signal...)
+}
+
+// Run implements confluence.Runner.
+func (w *freeWriter) Run(ctx context.Context) error {
+	defer w.Out.Close()
+	return w.serve(ctx)
+}
+
+// serve runs the requests. A writer that holds leased virtual channels releases its
+// gates and its hold when serve returns.
+func (w *freeWriter) serve(ctx context.Context) error {
+	if w.release != nil {
+		defer func() {
+			w.svc.controls.notify(w.gates.release())
+			w.release()
+		}()
+	}
+	return w.run(ctx, w.exec)
 }
 
 func (w *freeWriter) exec(

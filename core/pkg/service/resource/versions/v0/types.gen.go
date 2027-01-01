@@ -13,6 +13,10 @@ package v0
 
 import "github.com/synnaxlabs/x/validate"
 
+// Name is the name that a person gives a record. The Core refuses to store one that is
+// empty, that is only whitespace, or that has whitespace at its start or end.
+type Name = string
+
 // Type is the type of the resource.
 type Type string
 

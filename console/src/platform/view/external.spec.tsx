@@ -18,10 +18,10 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { Component, type PropsWithChildren, type ReactNode } from "react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { View } from "@/platform/view";
-import { createTabWrapper } from "@/platform/view/testutil";
+import { createTabWrapper, createTestView } from "@/platform/view/testutil";
 import { renderSuspended } from "@/testutil";
 
 const client = createTestClient();
@@ -49,18 +49,6 @@ const renderInFrame = async <R,>(
     rendered = renderHook(hook, { wrapper: Wrapper });
   });
   return rendered;
-};
-
-/** Creates a range view that is deleted when the test ends. */
-const createView = async (layout: view.RangeView["layout"]): Promise<view.View> => {
-  const created = await client.views.create({
-    name: uniqueName("view"),
-    type: "range",
-    sort: "newest",
-    layout,
-  });
-  onTestFinished(async () => await client.views.delete(created.key));
-  return created;
 };
 
 const showing = (saved: view.View): panel.NewTab => ({
@@ -129,7 +117,12 @@ describe("View", () => {
     });
 
     it("should read a field of a stored view and save a change to it", async () => {
-      const saved = await createView("list");
+      const saved = await createTestView(client, {
+        name: uniqueName("view"),
+        type: "range",
+        sort: "newest",
+        layout: "list",
+      });
       const { result } = await renderInFrame(
         () => View.useField("range", "layout"),
         showing(saved),
