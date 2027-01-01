@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -388,6 +388,12 @@ func (s *BaseArcParserListener) EnterUnitSuffix(ctx *UnitSuffixContext) {}
 
 // ExitUnitSuffix is called when production unitSuffix is exited.
 func (s *BaseArcParserListener) ExitUnitSuffix(ctx *UnitSuffixContext) {}
+
+// EnterUnitFactor is called when production unitFactor is entered.
+func (s *BaseArcParserListener) EnterUnitFactor(ctx *UnitFactorContext) {}
+
+// ExitUnitFactor is called when production unitFactor is exited.
+func (s *BaseArcParserListener) ExitUnitFactor(ctx *UnitFactorContext) {}
 
 // EnterPrimitiveType is called when production primitiveType is entered.
 func (s *BaseArcParserListener) EnterPrimitiveType(ctx *PrimitiveTypeContext) {}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -522,6 +522,16 @@ var _ = Describe("Formatter", func() {
 			"should not add space between float and unit suffix",
 			"pressure := 14.7psi",
 			"pressure := 14.7psi\n",
+		),
+		Entry(
+			"should not add space in the unit of a type",
+			"func f(a f64 kg / m ^ 3,b f64 N*s)f64 m/s{return f64 m / s(a)/b}",
+			"func f(a f64 kg/m^3, b f64 N*s) f64 m/s {\n    return f64 m/s(a) / b\n}\n",
+		),
+		Entry(
+			"should keep the spaces after the unit of a type",
+			"v f64 m/s:=x*2",
+			"v f64 m/s := x * 2\n",
 		),
 	)
 

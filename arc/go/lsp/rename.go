@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -300,7 +300,8 @@ func (s *Server) tokenRenameEdits(
 	var edits []protocol.TextEdit
 	for i, t := range tokens {
 		// A segment of a dotted name that names a channel is part of that name.
-		if t.GetTokenType() != parser.ArcLexerIDENTIFIER || channels.Contains(i) {
+		if t.GetTokenType() != parser.ArcLexerIDENTIFIER || channels.Contains(i) ||
+			text.IsUnit(tokens, i) {
 			continue
 		}
 		tokenText := t.GetText()

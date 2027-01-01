@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -249,6 +249,28 @@ var _ = Describe("NewDocumentRoot", func() {
 			nil,
 		),
 	)
+
+	It("Should not locate a unit with the name of a channel", func(ctx SpecContext) {
+		channel := sensor
+		channel.Name = "s"
+		var located []protocol.Range
+		server, _, _ := SetupTestServerWithClient(lsp.Config{
+			NewDocumentRoot: func(
+				context.Context,
+				uri.URI,
+			) (*symbol.Symbol, lsp.Check, error) {
+				return NewRoot(StaticResolver{channel}), func(
+					_ context.Context, a lsp.Analysis,
+				) error {
+					located = a.Locate("s")
+					return nil
+				}, nil
+			},
+		})
+		OpenArcDocument(server, ctx, programURI,
+			"func f() f32 {\n    v f64 m/s := 2.0\n    t := 3s\n    return s\n}")
+		Expect(located).To(Equal([]protocol.Range{at(3, 11, 12)}))
+	})
 
 	DescribeTable(
 		"Should publish the diagnostics of the check at the ranges that Locate gives",

@@ -163,16 +163,24 @@ Arc supports dimensional analysis with unit annotations on types and literals.
 
 Types can have unit suffixes for dimensional tracking:
 
+```
+UnitSuffix ::= UnitFactor (('*' | '/') UnitFactor)*
+UnitFactor ::= Identifier ('^' IntegerLiteral)?
+```
+
 ```arc
-velocity f64 m / s := 10.0
-distance f64 m := 50.0
+velocity f64 m/s := 10.0
+density f64 kg/m^3 := 1000.0
 duration i64 ns := 1000000000
 ```
+
+Each `/` divides by the one factor after it, so `kg/m/s^2` is kg/(m·s²). A `*` after a
+`/`, as in `W/m*K`, has two meanings and fails with error E2002.
 
 ### Unit literals
 
 Numeric literals can have unit suffixes (no whitespace between number and unit). The
-suffix is any unit name that a type suffix takes. An unknown suffix, such as `5zzz`,
+suffix is one unit name, so 50 km/h is `50km / 1h`. An unknown suffix, such as `5zzz`,
 fails with error E2002.
 
 ```

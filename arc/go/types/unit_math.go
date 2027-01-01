@@ -12,6 +12,7 @@ package types
 import (
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -79,28 +80,65 @@ const (
 	sizeTolerance = 1e-12
 )
 
-// NamedUnit returns the unit that a type or a literal names, with the name as written.
-// A unit with no scale keeps its symbol, because it equals only the unit with its name.
+// NamedUnit returns the unit that a type or a literal names, such as psi or kg/m^3. A
+// listed unit keeps its name as written, except one with no scale, because that one
+// equals only the unit with its name.
 func NamedUnit(name string) (*Unit, bool) {
 	shared, ok := own[name]
 	if !ok {
-		if shared, ok = unit.Find(name); !ok {
-			return nil, false
+		shared, ok = unit.Find(name)
+	}
+	if ok {
+		u := fromShared(shared)
+		if u.Scale != 0 {
+			u.Name = name
 		}
+		return u, true
 	}
-	u := fromShared(shared)
-	if u.Scale != 0 {
-		u.Name = name
+	factors := factorsIn(name, true)
+	u := newUnit(factors)
+	if u == nil || u.Scale == 0 {
+		return nil, false
 	}
+	u.Name = nameOf(factors)
 	return u, true
 }
 
-// SourceUnit returns u with the name that Arc source has for it, such as um for µm, or
-// nil when source has none.
+// typeUnit matches the units that the grammar allows after a type.
+var typeUnit = regexp.MustCompile(`^[A-Za-z_]\w*(\^\d+)?([*/][A-Za-z_]\w*(\^\d+)?)*$`)
+
+// SourceUnit returns u with the name that a type in Arc source has for it, such as
+// kg/m/s^2 for kg/(m·s²), or nil when source has none.
 func SourceUnit(u *Unit) *Unit {
+	var top, bottom string
+	for _, f := range factorsIn(u.Name, u.Scale != 0) {
+		named := LiteralUnit(&Unit{Name: f.unit.Symbol})
+		if named == nil {
+			return nil
+		}
+		name := named.Name
+		if n := math.Abs(f.power); n != 1 {
+			name += "^" + strconv.FormatFloat(n, 'g', -1, 64)
+		}
+		if f.power > 0 {
+			top += "*" + name
+		} else {
+			bottom += "/" + name
+		}
+	}
+	return sourceUnit(u, typeUnit.MatchString, strings.TrimPrefix(top+bottom, "*"))
+}
+
+// LiteralUnit returns u with the name that it has after a number in Arc source, such as
+// um for µm, or nil when it has none.
+func LiteralUnit(u *Unit) *Unit { return sourceUnit(u, validate.IsIdentifier) }
+
+// sourceUnit returns u with the first of its names and others that valid accepts.
+func sourceUnit(u *Unit, valid func(string) bool, others ...string) *Unit {
 	shared, _ := unit.Find(u.Name)
-	for _, name := range append([]string{u.Name, shared.Symbol}, shared.Aliases...) {
-		if _, ok := NamedUnit(name); ok && validate.IsIdentifier(name) {
+	names := slices.Concat([]string{u.Name, shared.Symbol}, shared.Aliases, others)
+	for _, name := range names {
+		if _, ok := NamedUnit(name); ok && valid(name) {
 			named := *u
 			named.Name = name
 			return &named

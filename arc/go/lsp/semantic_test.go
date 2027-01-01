@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -347,6 +347,19 @@ var _ = Describe("Semantic Tokens", func() {
 		// as a symbol — otherwise it is colored unlike units such as "s" or "h".
 		// The suffix sits at line 1, char 7; the real call sits at line 2, char 8.
 		const src = "func f() i64 {\n\tx := 3min\n\treturn min(1, 2)\n}"
+
+		It("Should give no type to a unit in a placeholder", func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, uri, `x := f"{3min}"`)
+			tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
+			Expect(tokens).ToNot(ContainElement(HaveField("StartChar", uint32(9))))
+		})
+
+		It("Should give no type to a unit of a type", func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, uri, "func f(q f64 L/min) {\n}")
+			tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
+			Expect(tokens).ToNot(ContainElement(HaveField("StartChar", uint32(13))))
+			Expect(tokens).ToNot(ContainElement(HaveField("StartChar", uint32(15))))
+		})
 
 		It(
 			"does not classify a unit suffix as the builtin it collides with",

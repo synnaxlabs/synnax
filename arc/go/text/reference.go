@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -113,19 +113,14 @@ func references(tokens []antlr.Token, skip set.Set[int]) []Reference {
 	return refs
 }
 
-// readsSymbol reports whether the identifier at i can name a symbol. A unit suffix, the
-// name of a named input value, and the key of a routing table cannot.
+// readsSymbol reports whether the identifier at i can name a symbol. A unit, the name
+// of a named input value, and the key of a routing table cannot.
 func readsSymbol(tokens []antlr.Token, i int) bool {
 	prev, ok := visible(tokens, i, -1)
 	if !ok {
 		return true
 	}
-	switch prev.GetTokenType() {
-	case parser.ArcLexerINTEGER_LITERAL, parser.ArcLexerFLOAT_LITERAL:
-		return prev.GetStop()+1 != tokens[i].GetStart()
-	case parser.ArcLexerI8, parser.ArcLexerI16, parser.ArcLexerI32, parser.ArcLexerI64,
-		parser.ArcLexerU8, parser.ArcLexerU16, parser.ArcLexerU32, parser.ArcLexerU64,
-		parser.ArcLexerF32, parser.ArcLexerF64, parser.ArcLexerSTR, parser.ArcLexerBOOL:
+	if IsUnit(tokens, i) {
 		return false
 	}
 	next, ok := visible(tokens, i, 1)

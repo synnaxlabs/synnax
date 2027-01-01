@@ -219,10 +219,12 @@ func warnDroppedUnit[T antlr.ParserRuleContext](
 		ctx.Diagnostics.Add(d)
 		return
 	}
-	unit := number.IDENTIFIER().GetText()
-	ctx.Diagnostics.Add(d.
-		WithFix(w.Expr, sourceText(value)).
-		WithFix(w.Expr, strings.TrimSuffix(sourceText(value), unit)+to.Name))
+	d = d.WithFix(w.Expr, sourceText(value))
+	if to = types.LiteralUnit(to); to != nil {
+		digits := strings.TrimSuffix(sourceText(value), number.IDENTIFIER().GetText())
+		d = d.WithFix(w.Expr, digits+to.Name)
+	}
+	ctx.Diagnostics.Add(d)
 }
 
 type declaration interface {
@@ -290,10 +292,11 @@ func converted(
 	if lit.NumericLiteral().IDENTIFIER() != nil {
 		t.Unit = to
 		parsed, err := literal.ParseConst(init, t)
-		if err != nil || parsed.Truncated {
+		inUnit := types.LiteralUnit(to)
+		if err != nil || parsed.Truncated || inUnit == nil {
 			return "", false
 		}
-		return fmt.Sprintf("%d%s", parsed.Value, to.Name), true
+		return fmt.Sprintf("%d%s", parsed.Value, inUnit.Name), true
 	}
 	number, err := strconv.ParseFloat(sourceText(init), 64)
 	if err != nil {

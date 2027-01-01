@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -52,6 +52,8 @@ type printer struct {
 	atLineStart       bool
 	prevLine          int
 	lastWasUnaryMinus bool
+	// inTypeUnit is true while the tokens printed last are a type and its unit.
+	inTypeUnit        bool
 	indentCache       []string
 	delimiterStack    []int
 	braceContextStack []braceContext
@@ -389,6 +391,8 @@ func (p *printer) emitToken(
 	}
 
 	p.lastWasUnaryMinus = p.isUnaryMinus(tokType)
+	p.inTypeUnit = p.inTypeUnit && p.isUnitPart(tokType) ||
+		tokType == parser.ArcLexerIDENTIFIER && p.isType(p.lastTokenType)
 	p.lastTokenType = tokType
 	p.prevLine = lastLine(tok)
 }
@@ -1344,7 +1348,7 @@ func (p *printer) needsSpaceBefore(tok antlr.Token) bool {
 	tokType := tok.GetTokenType()
 	prevType := p.lastTokenType
 
-	if p.isUnitSuffix(tok) {
+	if p.isUnitSuffix(tok) || p.inTypeUnit && p.isUnitPart(tokType) {
 		return false
 	}
 
@@ -1409,6 +1413,16 @@ func (p *printer) isUnitSuffix(tok antlr.Token) bool {
 		return false
 	}
 	return p.tokensAdjacent(p.prevToken, tok)
+}
+
+// isUnitPart reports whether the unit of a type can hold a token of tokType.
+func (p *printer) isUnitPart(tokType int) bool {
+	switch tokType {
+	case parser.ArcLexerIDENTIFIER, parser.ArcLexerSTAR, parser.ArcLexerSLASH,
+		parser.ArcLexerCARET, parser.ArcLexerINTEGER_LITERAL:
+		return true
+	}
+	return false
 }
 
 func (p *printer) tokensAdjacent(prev, curr antlr.Token) bool {

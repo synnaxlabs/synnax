@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -192,6 +192,9 @@ func ConcreteTypeForHint(t types.Type) string {
 	if t.Kind == types.KindFloatConstant ||
 		t.Kind == types.KindExactIntegerFloatConstant {
 		return "f64"
+	}
+	if t.Unit != nil {
+		t.Unit = types.SourceUnit(t.Unit)
 	}
 	return t.String()
 }

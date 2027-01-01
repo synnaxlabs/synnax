@@ -116,6 +116,18 @@ var _ = Describe("Units of a calculation", func() {
 				return f64(total)
 			}
 			sum(f_n) -> out`, "", 150.0),
+		Entry("a result in a composed unit", `
+			func speed(d f64 km, t f64 s) f64 km/h { return d / t }
+			speed(d_km, t_s) -> out`, "m/s", 1000.0),
+		Entry("a sum in a composed unit", `
+			func sum(f f64 N) f64 N*s {
+				total f64 N * s := f * 2s
+				total = total + f * 1000ms
+				return total
+			}
+			sum(f_n) -> out`, "N·s", 150.0),
+		Entry("a cast to a composed unit", "f64 kg/m/s^2(p_psi) -> out", "kPa",
+			50*6.894757293168362),
 		// A sum keeps the smaller unit. Here that is the product, which has no kind, so
 		// a torque takes the sum. The number is right.
 		Entry("a product in a smaller unit and an energy, as a torque",

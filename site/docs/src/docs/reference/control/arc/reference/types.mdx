@@ -241,8 +241,10 @@ Strings have no index, no slice, and no `<` or `>`. To put values in text, use
 
 ## Units
 
-A type can carry one unit after the type name: `f64 psi`, `i64 ns`. A literal gets a
-unit from its suffix: `14.7psi`, `50ms`. Arc checks units at compile time.
+A type can carry a unit after the type name: `f64 psi`, `i64 ns`, `f64 km/h`,
+`f64 kg/m^3`. Write each `*` before the first `/`: `W/m/K`, not `W/m*K`. A literal gets
+one unit name as its suffix: `14.7psi`, `50ms`. So write 50 km/h as `50km / 1h`. Arc
+checks units at compile time.
 
 A value is the number in the unit of its type, so `p := 14.7psi` holds `14.7`.
 

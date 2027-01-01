@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -251,6 +251,12 @@ var _ = Describe("Unit fixes", func() {
 			"func f(x i64 Pa) {\nd i64 psi := 5psi\nd = x\n}",
 			fix("d f64 psi := 5psi", "f64 Pa(x)")),
 		Entry("a declaration from a variable", "func f(x i64 s) {\nd i64 min := x\n}"),
+		Entry("a variable that moves to a unit that no literal can hold",
+			"func f(x i64 mm/s) {\nv i64 m/s := 5\nv = x\n}",
+			fix("v f64 m/s := 5", "f64 mm/s(x)"), fix("v i64 mm/s := 5000")),
+		Entry("a literal that moves to a unit that no literal can hold",
+			"func f(x i64 mm/s) {\nv i64 kph := 36kph\nv = x\n}",
+			fix("v f64 kph := 36kph", "f64 mm/s(x)")),
 		Entry("a rate with a period that rounds to 0",
 			"func f() {\nd i64 s := 10hz\n}", fix("d f64 s := 10hz")),
 	)
@@ -269,6 +275,8 @@ var _ = Describe("Unit fixes", func() {
 			fix("i64 ms(x)")),
 		Entry("a rate for a time span",
 			"func f(x i64 hz) {\nd i64 ms := 0ms\nd = i64(x)\n}", fix("i64 ms(x)")),
+		Entry("a literal for a unit that no literal can hold",
+			"func f() {\nv i64 m/s := i64(5mph)\n}", fix("5mph")),
 	)
 
 	DescribeTable("a value with a unit for a name with no unit",
@@ -281,6 +289,14 @@ var _ = Describe("Unit fixes", func() {
 			fix("i64 ns"), fix("i64(d)")),
 		Entry("a variable declared from a variable",
 			"func f(x i64 s, y i64) {\nd i64 := y\nd = x\n}", fix("i64(x)")),
+		Entry("a result in a quotient",
+			"func f(d f64 m, t f64 s) f64 {\nreturn d / t\n}",
+			fix("f64 m/s"), fix("f64(d / t)")),
+		Entry("a result in a product",
+			"func f(a f64 N, t f64 s) f64 {\nreturn a * t\n}",
+			fix("f64 N*s"), fix("f64(a * t)")),
+		Entry("a result that no type can hold",
+			"func f(p f64 psi) f64 {\nreturn 1 / p\n}", fix("f64(1 / p)")),
 	)
 })
 

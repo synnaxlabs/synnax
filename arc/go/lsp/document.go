@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -342,7 +342,7 @@ func channelReads(
 		paths := pathChannelIdents(ctx, tokens, text.ImportNames(tokens), analysis)
 		for i, t := range tokens {
 			if t.GetTokenType() != parser.ArcLexerIDENTIFIER || t.GetText() != name ||
-				paths.Contains(i) {
+				paths.Contains(i) || text.IsUnit(tokens, i) {
 				continue
 			}
 			if _, argument := text.ArgumentCallee(tokens, i); argument {
