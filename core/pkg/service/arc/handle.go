@@ -25,9 +25,10 @@ import (
 // FillHandles gives each stored Arc and folder with no handle one from its name. An
 // import path in a text names modules and folders, so a module or a folder whose
 // name can be a handle takes its name as it is. When another entry beside it has that
-// name in other letters, it takes the name with a number, and each import of it
-// follows. The other modules and folders choose next, and the automations last. In each
-// of these groups the global entries choose first, then the lowest key.
+// name in other letters, it waits until the others have theirs, and takes the name with
+// a number. The other modules and folders choose next, and the automations last. In
+// each of these groups the global entries choose first, then the lowest key. Each
+// import of a module or a folder that could not keep its name follows.
 func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 	var (
 		arcs []Arc
@@ -43,9 +44,9 @@ func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 		return err
 	}
 	var (
-		missing  []unhandled
-		numbered []entry
-		beside   = make(map[folder.Key][]entry)
+		missing, later []unhandled
+		changed        []entry
+		beside         = make(map[folder.Key][]entry)
 	)
 	add := func(e entry, module bool) {
 		if e.handle != "" {
@@ -63,29 +64,46 @@ func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 	}
 	slices.SortFunc(missing, unhandled.compare)
 	w := s.NewWriter(tx)
-	for _, u := range missing {
-		e, at := u.entry, u.placement()
-		near := w.neighborsAmong(at, beside[at.folder], e.id)
-		if u.turn == turnNamed {
-			if e.handle = near.freeCase(e.name); e.handle != e.name {
-				numbered = append(numbered, e)
-			}
-		} else {
-			e.handle = near.freeHandle(e)
+	near := func(u unhandled) neighbors {
+		at := u.placement()
+		return w.neighborsAmong(at, beside[at.folder], u.id)
+	}
+	settle := func(u unhandled, h handle.Handle) error {
+		e := u.entry
+		e.handle = h
+		if u.turn != turnAutomation && handle.Fits(e.name) && h != e.name {
+			changed = append(changed, e)
 		}
-		beside[at.folder] = append(beside[at.folder], e)
-		if err := w.storeHandle(ctx, e); err != nil {
+		at := e.placement().folder
+		beside[at] = append(beside[at], e)
+		return w.storeHandle(ctx, e)
+	}
+	for _, u := range missing {
+		if _, held := near(u).holder(u.name); held || u.turn != turnNamed {
+			later = append(later, u)
+			continue
+		}
+		if err := settle(u, u.name); err != nil {
 			return err
 		}
 	}
-	return w.renumberImports(ctx, numbered)
+	for _, u := range later {
+		h := near(u).freeHandle(u.entry)
+		if u.turn == turnNamed {
+			h = near(u).freeCase(u.name)
+		}
+		if err := settle(u, h); err != nil {
+			return err
+		}
+	}
+	return w.followHandles(ctx, changed)
 }
 
-// renumberImports gives each import of a module or a folder of numbered, which an
-// upgrade gave a handle other than its name, the path that it has now.
-func (w Writer) renumberImports(ctx context.Context, numbered []entry) error {
-	moves := make([]importMove, len(numbered))
-	for i, e := range numbered {
+// followHandles gives each import of a module or a folder of changed, which an upgrade
+// gave a handle other than its name, the path that it has now.
+func (w Writer) followHandles(ctx context.Context, changed []entry) error {
+	moves := make([]importMove, len(changed))
+	for i, e := range changed {
 		prev := e
 		prev.handle = e.name
 		var err error

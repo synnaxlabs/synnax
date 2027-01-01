@@ -345,14 +345,18 @@ var _ = Describe("Handles", func() {
 			module(ctx, "Valve", arc.Base{Folder: &inner.Key})
 			pump := write(ctx, arc.TypeModule, "Pump",
 				"import lib.inner.valve\n", arc.Base{Folder: &lib.Key})
-			user := program(ctx,
-				"import (\n    lib.pump\n    lib.inner.valve as v\n)\n", arc.Base{})
+			user := program(
+				ctx,
+				"import (\n    lib.pump\n    lib.inner.valve as v\n    library.pump as l\n)\n",
+				arc.Base{},
+			)
 			Expect(w.ApplyFolder(ctx, lib.Key, folder.NewSetAction(
 				folder.SetPayload{Path: []string{"name"}, Value: "Ox side"},
 			))).To(Succeed())
 			Expect(source(ctx, pump)).To(Equal("import ox_side.inner.valve\n"))
 			Expect(source(ctx, user)).To(Equal(
-				"import (\n    ox_side.pump\n    ox_side.inner.valve as v\n)\n",
+				"import (\n    ox_side.pump\n    ox_side.inner.valve as v\n" +
+					"    library.pump as l\n)\n",
 			))
 		})
 
@@ -442,6 +446,17 @@ var _ = Describe("Handles", func() {
 				Exec(ctx, tx)).To(Succeed())
 			return d.Key
 		}
+		source := func(src string) arc.Source {
+			return arc.Source{Variant: arc.TextSource{
+				Text: text.Text{Doc: text.Create(src)},
+			}}
+		}
+		storedSource := func(ctx SpecContext, key arc.Key) string {
+			GinkgoHelper()
+			t, ok := MustSucceed2(svc.ReadText(ctx, tx, key))
+			Expect(ok).To(BeTrue())
+			return t.Source
+		}
 		fill := func(ctx SpecContext) {
 			GinkgoHelper()
 			Expect(svc.FillHandles(ctx, tx)).To(Succeed())
@@ -471,11 +486,6 @@ var _ = Describe("Handles", func() {
 		It("Should number a name that differs in case, and its imports", func(
 			ctx SpecContext,
 		) {
-			source := func(src string) arc.Source {
-				return arc.Source{Variant: arc.TextSource{
-					Text: text.Text{Doc: text.Create(src)},
-				}}
-			}
 			a := storeFolder(ctx, folder.Folder{Key: key(1), Name: "fh_lib"})
 			b := storeFolder(ctx, folder.Folder{Key: key(2), Name: "fh_Lib"})
 			lower := store(ctx, arc.TypeModule, arc.Base{
@@ -496,12 +506,49 @@ var _ = Describe("Handles", func() {
 			Expect(storedFolder(ctx, b).Handle).To(Equal("fh_Lib_2"))
 			Expect(storedArc(ctx, lower).Handle).To(Equal("limits"))
 			Expect(storedArc(ctx, upper).Handle).To(Equal("Limits_2"))
-			t, ok := MustSucceed2(svc.ReadText(ctx, tx, user))
-			Expect(ok).To(BeTrue())
-			Expect(t.Source).To(Equal(
+			Expect(storedSource(ctx, user)).To(Equal(
 				"import (\n    fh_Lib_2.limits\n    fh_Lib_2.Limits_2 as Limits\n" +
 					"    fh_lib.x\n)\n",
 			))
+		})
+
+		It("Should leave a name that is free to the entry that has it", func(
+			ctx SpecContext,
+		) {
+			lower := store(ctx, arc.TypeModule, arc.Base{Key: key(1), Name: "fh_tank"})
+			upper := store(ctx, arc.TypeModule, arc.Base{Key: key(2), Name: "fh_Tank"})
+			second := store(ctx, arc.TypeModule, arc.Base{
+				Key: key(3), Name: "fh_Tank_2",
+			})
+			user := store(ctx, arc.TypeAutomation, arc.Base{
+				Key:    key(4),
+				Name:   "fh_main",
+				Source: source("import (\n    fh_Tank\n    fh_Tank_2\n)\n"),
+			})
+			fill(ctx)
+			Expect(storedArc(ctx, lower).Handle).To(Equal("fh_tank"))
+			Expect(storedArc(ctx, upper).Handle).To(Equal("fh_Tank_3"))
+			Expect(storedArc(ctx, second).Handle).To(Equal("fh_Tank_2"))
+			Expect(storedSource(ctx, user)).To(Equal(
+				"import (\n    fh_Tank_3 as fh_Tank\n    fh_Tank_2\n)\n",
+			))
+		})
+
+		It("Should follow a name that is a reserved word", func(ctx SpecContext) {
+			lib := storeFolder(ctx, folder.Folder{Key: key(1), Name: "lambda"})
+			valve := store(ctx, arc.TypeModule, arc.Base{
+				Key: key(2), Name: "class", Folder: &lib,
+			})
+			user := store(ctx, arc.TypeAutomation, arc.Base{
+				Key:    key(3),
+				Name:   "fh_main",
+				Source: source("import lambda.class\n"),
+			})
+			fill(ctx)
+			Expect(storedFolder(ctx, lib).Handle).To(Equal("_lambda"))
+			Expect(storedArc(ctx, valve).Handle).To(Equal("_class"))
+			Expect(storedSource(ctx, user)).
+				To(Equal("import _lambda._class as class\n"))
 		})
 
 		It("Should let the global entries choose first", func(ctx SpecContext) {

@@ -221,14 +221,15 @@ A person can type capitals, and the Core keeps them. Two handles that differ onl
 case are one: a create refuses `ox_tank_pt` beside `Ox_Tank_PT`, and a lookup by a
 handle or a path ignores case. So no two files clash on a disk that ignores case. Arc
 compiles are the exception. An Arc identifier has a case, so text in another case fails,
-and the error names the stored path. An upgrade can leave two Arcs whose handles differ
-only in case, and an export then fails and names both.
+and for a channel the error names the stored path. When the names of two Arc modules or
+folders in one folder differ only in case, the upgrade adds a number to the handle of
+one, and the imports of it follow.
 
 Some words cannot name a file: `folder`, whose file holds the name of a folder, and the
 device names of Windows (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to
 `lpt9`). No record but a channel takes one as its handle, and the Core puts `_` before
-one that it makes from a name. An Arc that an upgrade left with such a name keeps it,
-and an export fails and names it.
+one that it makes from a name. The upgrade does this for an Arc module or folder with
+such a name too, and the imports of it follow.
 
 **Where a handle comes from**: A create can give one. When it gives none, the Core makes
 one from the name. It drops accents, folds to lowercase, turns each stretch of other
