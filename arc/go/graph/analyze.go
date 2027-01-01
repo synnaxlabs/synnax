@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -94,7 +94,7 @@ func Analyze(
 		return ir.IR{}, aCtx.Diagnostics
 	}
 	for node, typ := range aCtx.TypeMap {
-		aCtx.TypeMap[node] = aCtx.Constraints.ResolveExpression(typ)
+		aCtx.TypeMap[node] = aCtx.Constraints.ApplySubstitutions(typ)
 	}
 	expression.CheckSeriesNegations(aCtx)
 	for _, fn := range g.Functions {

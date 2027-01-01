@@ -17,7 +17,8 @@ import type { Timeline } from "@/timeline";
 const usage = `usage: pnpm produce --script <path> --out <dir> [options]
   --script <path>   video script module (default export: async (session) => {})
   --out <dir>       output directory for frames, timeline, and video
-  --url <url>       Console URL (default http://localhost:5173)
+  --url <url>       Console URL, such as a dev server (default: the Console that the
+                    capture's Core serves)
   --desktop-url <url>  Console URL of a Desktop build (VITE_DESKTOP=true), for
                     scripts that export desktop (default http://localhost:5175)
   --core <mode>     ephemeral | external (default ephemeral): ephemeral starts a
@@ -25,8 +26,7 @@ const usage = `usage: pnpm produce --script <path> --out <dir> [options]
                     is already listening on --port
   --core-bin <path> synnax binary for --core ephemeral (default: $SYNNAX_CORE_BIN
                     or core/synnax found walking up from the studio)
-  --port <n>        core port (default 9095 ephemeral, 9090 external); the dev
-                    Console is pointed at it via its dev-connection override
+  --port <n>        core port (default 9095 ephemeral, 9090 external)
   --theme <t>       light | dark (default light)
   --width <px>      capture viewport width in CSS px (default 1600)
   --height <px>     capture viewport height in CSS px (default 900)
@@ -45,7 +45,7 @@ const main = async (): Promise<void> => {
     options: {
       script: { type: "string" },
       out: { type: "string" },
-      url: { type: "string", default: "http://localhost:5173" },
+      url: { type: "string" },
       "desktop-url": { type: "string" },
       core: { type: "string", default: "ephemeral" },
       "core-bin": { type: "string" },
