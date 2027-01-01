@@ -70,7 +70,7 @@ func FuzzFormat(f *testing.F) {
 			formatter.Format(source),
 			formatter.FormatRange(source, startLine, endLine),
 		}
-		if program, _ := parser.Parse(source); program == nil {
+		if _, diags := parser.Parse(source); diags != nil {
 			return
 		}
 		want := contentOf(source)
