@@ -89,7 +89,7 @@ describe("the layout of the connect forms", () => {
       await resizePage(width, 800);
       const body = await open("http");
       const logins = within(getInputItem("Authentication")).getAllByRole("button");
-      expect(logins).toHaveLength(5);
+      expect(logins).toHaveLength(6);
       const tops = logins.map((login) => login.getBoundingClientRect().top);
       expect(new Set(tops).size).toBe(1);
       expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth);
@@ -182,11 +182,14 @@ describe("the layout of the connect forms", () => {
   it.each([
     ["http", "Username"],
     ["http", "Username (Digest)"],
+    ["http", "API key"],
+    ["http", "API key (query)"],
     ["kafka", "PLAIN"],
     ["mqtt", "Username"],
     ["rtsp", "Username"],
     ["sift", null],
     ["websocket", "Username"],
+    ["websocket", "API key"],
   ])(
     "should show every field and section of %s with a login and TLS",
     async (integration, login) => {

@@ -240,8 +240,8 @@ describe("WebSocket.Server.useConnectModal", () => {
       { client },
     );
     await screen.findByDisplayValue("X-API-Key");
-    fireEvent.click(screen.getByText("Query parameter"));
-    fireEvent.change(await screen.findByLabelText(/^Name \*/), {
+    fireEvent.click(screen.getByText("API key (query)"));
+    fireEvent.change(await screen.findByLabelText(/^Parameter \*/), {
       target: { value: "token" },
     });
     const { args } = await submitAndPass(server.rack);

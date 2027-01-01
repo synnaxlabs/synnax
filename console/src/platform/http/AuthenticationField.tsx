@@ -16,27 +16,23 @@ import type { ReactElement } from "react";
 
 import { Secret } from "@/platform/secret";
 
-/** The logins the field shows. An API key is one login sent in two places. */
-type AuthKind = "none" | "basic" | "digest" | "bearer" | "api_key";
+type AuthType = http.auth.AuthType;
 
-type SendAs = "header" | "query_param";
-
-const kindOf = (type: http.auth.AuthType): AuthKind => {
-  switch (type) {
-    case "api_key_header":
-    case "api_key_query_param":
-      return "api_key";
-    default:
-      return type;
-  }
-};
-
-const ZERO_AUTHS: Record<AuthKind, http.auth.Auth> = {
+const ZERO_AUTHS: Record<AuthType, http.auth.Auth> = {
   none: { type: "none" },
   basic: { type: "basic", username: "" },
   digest: { type: "digest", username: "" },
   bearer: { type: "bearer", token: "" },
-  api_key: { type: "api_key_header", key: "", header: "" },
+  api_key_header: { type: "api_key_header", key: "", header: "" },
+  api_key_query_param: { type: "api_key_query_param", key: "", parameter: "" },
+};
+
+/** @returns the login of the next type, with the fields that it shares with auth. */
+const changeType = (auth: http.auth.Auth, next: AuthType): http.auth.Auth => {
+  if ("username" in auth && (next === "basic" || next === "digest"))
+    return { ...auth, type: next };
+  const zero = ZERO_AUTHS[next];
+  return "key" in auth && "key" in zero ? { ...zero, key: auth.key } : zero;
 };
 
 export interface AuthenticationFieldProps {
@@ -62,43 +58,31 @@ export const AuthenticationField = ({
 }: AuthenticationFieldProps): ReactElement => {
   const { get, set } = Form.useContext();
   const type = Form.useFieldValue(path.type);
-  const kind = kindOf(type);
   const login = deep.variant(path, "type", type === "digest" ? "digest" : "basic");
   const bearer = deep.variant(path, "type", "bearer");
   const header = deep.variant(path, "type", "api_key_header");
   const query = deep.variant(path, "type", "api_key_query_param");
   const secretProps = { rack, padHelpText: false, allowNone: false };
-  // Both API key variants hold a key, so a change of place keeps it.
-  const handleSendAs = (sendAs: SendAs) => {
-    const auth = get(path).value;
-    const key = "key" in auth ? auth.key : "";
-    set(
-      path,
-      sendAs === "header"
-        ? { type: "api_key_header", key, header: "" }
-        : { type: "api_key_query_param", key, parameter: "" },
-    );
-  };
-  // Both username variants have the same fields, so a change between them keeps both.
-  const handleKind = (next: AuthKind) => {
-    const auth = get(path).value;
-    const keep = "username" in auth && (next === "basic" || next === "digest");
-    set(path, keep ? { ...auth, type: next } : ZERO_AUTHS[next]);
-  };
   return (
     <>
       <Input.Item label="Authentication" padHelpText={false}>
-        <Select.Buttons<AuthKind> value={kind} onChange={handleKind}>
-          <Select.Item<AuthKind> itemKey="none">None</Select.Item>
-          <Select.Item<AuthKind> itemKey="basic">Username</Select.Item>
+        <Select.Buttons<AuthType>
+          value={type}
+          onChange={(next: AuthType) => set(path, changeType(get(path).value, next))}
+        >
+          <Select.Item<AuthType> itemKey="none">None</Select.Item>
+          <Select.Item<AuthType> itemKey="basic">Username</Select.Item>
           {allowDigest && (
-            <Select.Item<AuthKind> itemKey="digest">Username (Digest)</Select.Item>
+            <Select.Item<AuthType> itemKey="digest">Username (Digest)</Select.Item>
           )}
-          <Select.Item<AuthKind> itemKey="bearer">Bearer token</Select.Item>
-          <Select.Item<AuthKind> itemKey="api_key">API key</Select.Item>
+          <Select.Item<AuthType> itemKey="bearer">Bearer token</Select.Item>
+          <Select.Item<AuthType> itemKey="api_key_header">API key</Select.Item>
+          <Select.Item<AuthType> itemKey="api_key_query_param">
+            API key (query)
+          </Select.Item>
         </Select.Buttons>
       </Input.Item>
-      {(kind === "basic" || kind === "digest") && (
+      {(type === "basic" || type === "digest") && (
         <Secret.LoginField
           username={login.username}
           password={login.password}
@@ -107,7 +91,7 @@ export const AuthenticationField = ({
           allowNone
         />
       )}
-      {kind === "bearer" && (
+      {type === "bearer" && (
         <Secret.Field
           path={bearer.token}
           label="Token"
@@ -115,35 +99,25 @@ export const AuthenticationField = ({
           {...secretProps}
         />
       )}
-      {kind === "api_key" && (
-        <>
-          <Secret.Field
-            path={type === "api_key_header" ? header.key : query.key}
-            label="API key"
-            defaultName={`${name} API key`}
-            {...secretProps}
-          />
-          <Input.Item label="Send in" padHelpText={false}>
+      {(type === "api_key_header" || type === "api_key_query_param") && (
+        <Form.Field<string>
+          path={type === "api_key_header" ? header.header : query.parameter}
+          label={type === "api_key_header" ? "Header" : "Parameter"}
+          padHelpText={false}
+          emptiable
+        >
+          {({ value, onChange }) => (
             <Form.Halves>
-              <Select.Buttons<SendAs>
-                value={type === "api_key_header" ? "header" : "query_param"}
-                onChange={handleSendAs}
-              >
-                <Select.Item<SendAs> itemKey="header">Header</Select.Item>
-                <Select.Item<SendAs> itemKey="query_param">Query parameter</Select.Item>
-              </Select.Buttons>
-              {type === "api_key_header" ? (
-                <Form.TextField path={header.header} label="Name" padHelpText={false} />
-              ) : (
-                <Form.TextField
-                  path={query.parameter}
-                  label="Name"
-                  padHelpText={false}
-                />
-              )}
+              <Input.Text value={value} onChange={onChange} />
+              <Secret.Field
+                path={type === "api_key_header" ? header.key : query.key}
+                label="API key"
+                defaultName={`${name} API key`}
+                {...secretProps}
+              />
             </Form.Halves>
-          </Input.Item>
-        </>
+          )}
+        </Form.Field>
       )}
     </>
   );

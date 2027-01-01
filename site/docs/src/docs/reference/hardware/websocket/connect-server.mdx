@@ -161,24 +161,25 @@ certificate that Synnax keeps.
 The Driver sends the credentials on the request that opens the connection. Under
 **Security**, select how it logs in to the server in **Authentication**.
 
-| Console option | Sends                                                                                                |
-| -------------- | ---------------------------------------------------------------------------------------------------- |
-| None           | No credentials.                                                                                      |
-| Bearer token   | The **Token** in the header `Authorization: Bearer <token>`.                                         |
-| API key        | The **API key** in a header or a query parameter. Select one in **Send in**, and give it a **Name**. |
-| Username       | The **Username**, and the **Password** if you set one, in the `Authorization` header.                |
+| Console option  | Sends                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------- |
+| None            | No credentials.                                                                       |
+| Bearer token    | The **Token** in the header `Authorization: Bearer <token>`.                          |
+| API key         | The **API key** in the **Header** that you name.                                      |
+| API key (query) | The **API key** in the query **Parameter** that you name.                             |
+| Username        | The **Username**, and the **Password** if you set one, in the `Authorization` header. |
 
 In code, set `auth` to one of these types. `token`, `key`, and `password` are secret
 keys, not plain text. `username` is plain text. `password` is optional. With no
 password, the Driver sends the username with an empty password.
 
-| Console option     | Python type                      | Fields                 |
-| ------------------ | -------------------------------- | ---------------------- |
-| None               | `http.auth.NoneAuth`             |                        |
-| Bearer token       | `http.auth.BearerAuth`           | `token`                |
-| API key, header    | `http.auth.APIKeyHeaderAuth`     | `key`, `header`        |
-| API key, parameter | `http.auth.APIKeyQueryParamAuth` | `key`, `parameter`     |
-| Username           | `http.auth.BasicAuth`            | `username`, `password` |
+| Console option  | Python type                      | Fields                 |
+| --------------- | -------------------------------- | ---------------------- |
+| None            | `http.auth.NoneAuth`             |                        |
+| Bearer token    | `http.auth.BearerAuth`           | `token`                |
+| API key         | `http.auth.APIKeyHeaderAuth`     | `key`, `header`        |
+| API key (query) | `http.auth.APIKeyQueryParamAuth` | `key`, `parameter`     |
+| Username        | `http.auth.BasicAuth`            | `username`, `password` |
 
 ```python
 from synnax import http
