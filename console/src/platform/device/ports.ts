@@ -45,13 +45,11 @@ export const freePorts = ({ banks, used }: Ports): PortBank[] =>
 /** Names the ports of a bank in short form, such as "FIO1, 4–7". */
 export const formatBank = ({ prefix, numbers }: PortBank): string => {
   const spans: [number, number][] = [];
-  numbers
-    .toSorted((a, b) => a - b)
-    .forEach((n) => {
-      const last = spans.at(-1);
-      if (last != null && n === last[1] + 1) last[1] = n;
-      else spans.push([n, n]);
-    });
+  for (const n of numbers.toSorted((a, b) => a - b)) {
+    const last = spans.at(-1);
+    if (last != null && n === last[1] + 1) last[1] = n;
+    else spans.push([n, n]);
+  }
   const parts = spans.map(([from, to]) => (from === to ? `${from}` : `${from}–${to}`));
   return `${prefix}${parts.join(", ")}`;
 };
@@ -85,7 +83,7 @@ export const readUsedPorts = (
   for (const { type, config } of tasks) {
     const ports = readers[type]?.(config);
     if (ports == null) return null;
-    ports.forEach((port) => used.add(port));
+    for (const port of ports) used.add(port);
   }
   return used;
 };

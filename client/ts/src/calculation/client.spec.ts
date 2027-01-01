@@ -467,7 +467,7 @@ describe("calculation", () => {
       await reader.channels.retrieve(calc.output);
       const calcs = reader.calculations.watch({ key: calc.key });
       const chans = reader.channels.watch({ key: calc.output });
-      [calcs, chans].forEach((w) => onTestFinished(w.onChange(() => {})));
+      for (const w of [calcs, chans]) onTestFinished(w.onChange(() => {}));
       const next = `return ${source.name} > 1`;
       await client.calculations.setExpression(calc.key, next);
       await expect.poll(() => expectLive(calcs.getCached()).expression).toEqual(next);

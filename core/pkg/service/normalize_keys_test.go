@@ -47,7 +47,7 @@ var _ = DescribeTable("Pre-v0.54 key normalization",
 		Expect(chain).ToNot(BeEmpty())
 		Expect(chain[0].Key()).To(Equal("normalize_keys"))
 	},
-	Entry("arc", arcversions.NewMigrations(uuid.Nil())),
+	Entry("arc", arcversions.NewMigrations(uuid.Nil(), nil)),
 	Entry("auth", authversions.Migrations),
 	Entry("channel", channelversions.NewMigrations(1)),
 	Entry("device", deviceversions.NewMigrations(deviceversions.MigrationsConfig{})),

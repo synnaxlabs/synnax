@@ -40,9 +40,10 @@ var _ = Describe("Upgrade repair", func() {
 			Certificate: certSvc,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
-			DB:     db,
-			Status: statusSvc,
-			Stores: svc.Stores(),
+			DB:      db,
+			Channel: channelSvc,
+			Status:  statusSvc,
+			Stores:  svc.Stores(),
 		}))
 		dev = uuid.New().String()
 		Expect(tasks.CreateDevice(ctx, dev)).To(Succeed())

@@ -262,7 +262,7 @@ const handlers: Handlers = {
     const index = Math.min(payload.index, state.columns.length);
     SEARCHES.delete(state);
     state.columns.splice(index, 0, { key, size: Math.max(size, MIN_CELL_DIM) });
-    state.rows.forEach((row, i) => row.cells.splice(index, 0, cells[i]));
+    for (const [i, row] of state.rows.entries()) row.cells.splice(index, 0, cells[i]);
     return {
       inverse: [removeCol({ key })],
       targets: [key, ...keysOf(cells), ...keysOf(state.rows)],

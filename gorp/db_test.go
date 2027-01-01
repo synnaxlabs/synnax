@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/kv/pebblekv"
+	. "github.com/synnaxlabs/x/kv/pebblekv/testutil"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
 	. "github.com/synnaxlabs/x/testutil"
@@ -401,7 +402,7 @@ var _ = Describe("DB", func() {
 					held:    make(chan struct{}),
 					release: make(chan struct{}),
 				}
-				logger := pebblekv.NewNoopLogger()
+				logger := NewNoopLogger()
 				syncDB := DeferClose(gorp.Wrap(
 					pebblekv.Wrap(MustSucceed(pebble.Open("", &pebble.Options{
 						FS:     fs,

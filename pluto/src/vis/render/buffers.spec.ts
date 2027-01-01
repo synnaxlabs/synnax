@@ -248,12 +248,15 @@ describe("glDataType", () => {
   });
 
   it("should be FLOAT32 for every other numeric series", () => {
-    [DataType.FLOAT64, DataType.INT16, DataType.BOOLEAN, DataType.INT64].forEach(
-      (dataType) =>
-        expect(render.glDataType(new Series({ data: [1], dataType }))).toEqual(
-          DataType.FLOAT32,
-        ),
-    );
+    for (const dataType of [
+      DataType.FLOAT64,
+      DataType.INT16,
+      DataType.BOOLEAN,
+      DataType.INT64,
+    ])
+      expect(render.glDataType(new Series({ data: [1], dataType }))).toEqual(
+        DataType.FLOAT32,
+      );
   });
 });
 
