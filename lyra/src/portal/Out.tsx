@@ -108,11 +108,12 @@ export const Out = ({
     const hostEl = host.current;
     if (hostEl == null) return;
     const controller = new AbortController();
-    record.entries(DELEGATED_EVENTS).forEach(([reactName, { name, capture }]) => {
+    for (const [reactName, event] of record.entries(DELEGATED_EVENTS)) {
+      const { name, capture } = event;
       const listener = (ev: Event): void =>
         (handlers.current[reactName] as ((e: Event) => void) | undefined)?.(ev);
       hostEl.addEventListener(name, listener, { capture, signal: controller.signal });
-    });
+    }
     return () => controller.abort();
   }, []);
   // Attachment is fully imperative: the hosted element never appears in JSX,
