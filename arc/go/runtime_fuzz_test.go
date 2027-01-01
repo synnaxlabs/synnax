@@ -222,6 +222,20 @@ func (h *fuzzHarness) cycle(
 	return out
 }
 
+// isRuntimeDefect reports whether err comes from a Go panic that no program may cause.
+// A
+// WASM node reports a panic of its own Go code as text, and only a panic for too many
+// strings or series is the fault of the program.
+func isRuntimeDefect(err error) bool {
+	if _, ok := errors.AsType[runtime.Error](err); ok {
+		return true
+	}
+	message := err.Error()
+	return strings.HasPrefix(message, "WASM trap in node") &&
+		!strings.HasSuffix(message, stlstrings.ErrLimit.Error()) &&
+		!strings.HasSuffix(message, series.ErrLimit.Error())
+}
+
 func liveHeap() uint64 {
 	sample := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
 	metrics.Read(sample)
@@ -290,11 +304,14 @@ func FuzzRuntime(f *testing.F) {
 			timer := gotime.AfterFunc(fuzzCycleTimeout, func() {
 				panic(fmt.Sprintf("cycle %d of %q does not end", i, source))
 			})
-			out := h.cycle(t.Context(), resolver.digests, c.values, c.elapsed)
-			timer.Stop()
+			out := func() telem.Frame[uint32] {
+				// The engine recovers a panic, so the timer must not fire after one.
+				defer timer.Stop()
+				return h.cycle(t.Context(), resolver.digests, c.values, c.elapsed)
+			}()
 			for _, err := range h.errs {
-				if _, ok := errors.AsType[runtime.Error](err); ok {
-					t.Fatalf("a host function failed in %q: %v", source, err)
+				if isRuntimeDefect(err) {
+					t.Fatalf("the runtime failed in %q: %v", source, err)
 				}
 			}
 			for key, s := range out.Entries() {
