@@ -66,18 +66,7 @@ _SKIP = {
 if sys.platform == "darwin":
     # macOS asks the user before it opens these. A scheduled job then waits forever,
     # because nobody sees the question.
-    _SKIP |= {
-        "CloudStorage",
-        "Containers",
-        "Desktop",
-        "Documents",
-        "Downloads",
-        "Group Containers",
-        "Mobile Documents",
-        "Movies",
-        "Music",
-        "Pictures",
-    }
+    _SKIP |= {"Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures"}
 _BASE_MARKER = "DO_NOT_BUILD_HERE"
 _DELETING = ".clean-caches-deleting"
 
@@ -145,6 +134,9 @@ def find(roots: list[Path], home: Path) -> Found:
         elif depth < _DEPTH and (
             not names & {".git", ".gitignore"} or depth == 0 or path == home
         ):
+            # macOS also asks about many folders in Library, such as Photos.
+            if sys.platform == "darwin" and path.name == "Library":
+                folders = [p for p in folders if p.name == "Caches"]
             pending += [(p, depth + 1) for p in folders if p.name not in _SKIP]
     return found
 
