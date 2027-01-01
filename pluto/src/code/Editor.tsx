@@ -533,9 +533,8 @@ const use = ({
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const autoFocusRef = useSyncedRef(autoFocus);
   const { codeFamily } = Theming.use().typography;
-  const plainRef = useSyncedRef(plain);
   const plainOptionsRef = useSyncedRef(
-    plain ? { ...PLAIN_OPTIONS, fontFamily: codeFamily } : {},
+    plain ? { ...PLAIN_OPTIONS, fontFamily: codeFamily } : null,
   );
   const placeholderRef = useSyncedRef(placeholder);
   const openContextMenuRef = useSyncedRef(openContextMenu);
@@ -603,7 +602,7 @@ const use = ({
     if (placeholderRef.current != null)
       builtins.push(renderPlaceholder(placeholderRef.current, monaco));
     if (autoFocusRef.current) builtins.push(focusNextFrame);
-    if (plainRef.current) builtins.push(fitText);
+    if (plainOptionsRef.current != null) builtins.push(fitText);
     const extensionDisposables = [...(resolvedExtensions ?? []), ...builtins].map(
       (ext) => ext(editor),
     );
