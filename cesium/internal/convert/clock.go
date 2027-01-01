@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -378,8 +378,9 @@ func (h *handle) cuts(c *clock) error {
 		}
 		switch {
 		// A first stamp of zero is lost unless the time range starts at zero, also when
-		// it starts below zero.
-		case c.first[k] >= next && (c.first[k] != 0 || c.ptrs[k].start == 0):
+		// it starts below zero. In a loose pointer it is always lost.
+		case c.first[k] >= next &&
+			(c.first[k] != 0 || c.ptrs[k].start == 0 && !c.loose[k]):
 		case c.last[k] < next:
 			c.cutFirst[k], c.cutLast[k] = c.first[k], c.last[k]
 			c.cut[k], c.last[k] = c.count(k), prev
