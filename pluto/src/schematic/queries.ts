@@ -187,10 +187,20 @@ export const useExistingKeys = Scope.bindHook(
   }, array.equal),
 );
 
-/** useWholeGroup returns the key of the one group that the keys select as a whole, or
- * null when they select anything else. */
+/**
+ * useWholeGroup returns the key of the one plain group that the keys select as a whole,
+ * or null when they select anything else.
+ */
 export const useWholeGroup = Scope.bindHook(
   createSelector<string | null, KeysParams>((s, { keys }) => Group.wholeOf(keys, s)),
+);
+
+/** usePartCount returns how many parts of a group a layout places. */
+export const usePartCount = Scope.bindHook(
+  createSelector<number, ConfigParams>(
+    ({ nodes }, { elKey }) =>
+      nodes.filter((n) => n.parent === elKey && !Node.isJunction(n.config)).length,
+  ),
 );
 
 export const useName = Scope.bindHook(createSelector(({ name }) => name));

@@ -50,17 +50,22 @@ export interface Container extends Config {
 export const isContainer = (c: schematic.ElementConfig | undefined): c is Container =>
   isConfig(c) && c.wall != null;
 
+/**
+ * isPlain returns whether the config is that of a plain group, one that is neither a
+ * container nor an assembly.
+ */
+export const isPlain = (c: schematic.ElementConfig | undefined): c is Config =>
+  isConfig(c) && !isContainer(c) && !isAssembly(c);
+
 /** LaidOut is the config of a group that places its own parts. */
 export interface LaidOut extends Config {
   layout: schematic.GroupLayout;
 }
 
-/**
- * isLaidOut returns whether the config is that of a group that places its own parts. A
- * container and an assembly never do.
- */
+/** isLaidOut returns whether the config is that of a group that places its own parts.
+ * Only a plain group does. */
 export const isLaidOut = (c: schematic.ElementConfig | undefined): c is LaidOut =>
-  isConfig(c) && c.layout != null && c.wall == null && !isAssembly(c);
+  isPlain(c) && c.layout != null;
 
 /** evenly returns a padding of the value on all four sides. */
 export const evenly = (value: number): schematic.Padding => ({
@@ -70,13 +75,31 @@ export const evenly = (value: number): schematic.Padding => ({
   left: value,
 });
 
+export type Side = keyof schematic.Padding;
+
+export const SIDES: readonly Side[] = ["top", "right", "bottom", "left"];
+
+/** withSides returns the padding with the value on the sides. */
+export const withSides = (
+  padding: schematic.Padding,
+  sides: readonly Side[],
+  value: number,
+): schematic.Padding => {
+  const next = { ...padding };
+  for (const side of sides) next[side] = value;
+  return next;
+};
+
 /** paddingOf returns the room between the edge of a group and what it holds. */
 export const paddingOf = ({
   assembly,
   fillColor,
   strokeColor,
   padding,
-}: Config): schematic.Padding => {
+}: Pick<
+  Config,
+  "assembly" | "fillColor" | "strokeColor" | "padding"
+>): schematic.Padding => {
   if (assembly === true) return { ...evenly(PADDING), top: TOP_PADDING };
   return (
     padding ?? evenly(fillColor == null && strokeColor == null ? 0 : FRAMED_PADDING)

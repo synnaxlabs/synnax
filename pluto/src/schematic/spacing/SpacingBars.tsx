@@ -45,13 +45,13 @@ import {
   dragPadding,
   type Keys,
   scopeOf,
-  type Side,
-  SIDES,
-  withSides,
 } from "@/schematic/spacing/spacing";
 import { Diagram } from "@/vis/diagram";
 
-const { isConfig, isLaidOut, paddingOf, SPACING_BOUNDS, useFrame } = Node.GroupBox;
+const { isConfig, isLaidOut, paddingOf, SIDES, SPACING_BOUNDS, useFrame, withSides } =
+  Node.GroupBox;
+
+type Side = Node.GroupBox.Side;
 
 /** LENGTH and WIDTH are the sides of the box that takes the presses of a bar, in
  * pixels of the screen. */
@@ -389,7 +389,5 @@ export const SpacingBars = ({ selected }: SpacingBarsProps): ReactElement | null
   const config = useElementConfig({ elKey: nodeKey ?? "" });
   const pinned = usePinned();
   if (nodeKey == null || pinned.has(nodeKey) || !isConfig(config)) return null;
-  if (Node.GroupBox.isContainer(config) || Node.GroupBox.isAssembly(config))
-    return null;
   return <Bars key={nodeKey} nodeKey={nodeKey} config={config} selected={selected} />;
 };

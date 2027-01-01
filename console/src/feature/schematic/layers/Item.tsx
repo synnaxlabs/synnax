@@ -50,7 +50,13 @@ const [ActionsContext, useActionsContext] = context.create<Actions>({
   providerName: "Layers.Body",
 });
 
-export { ActionsContext };
+/** HeldContext holds the items that a selected group holds. */
+const [HeldContext, useHeld] = context.create<ReadonlySet<string>>({
+  defaultValue: new Set(),
+  displayName: "Layers.HeldContext",
+});
+
+export { ActionsContext, HeldContext };
 
 // A drop over a group's middle half goes inside it. Any other drop goes over or under.
 const zoneOf = (event: DragEvent, kind: Schematic.Layers.Kind): Zone => {
@@ -74,6 +80,7 @@ export const Item = (props: Tree.ItemRenderProps<string>): ReactElement | null =
   const item = List.useItem<string, Schematic.Layers.Item>(itemKey);
   const config = Schematic.useElementConfig({ elKey: itemKey });
   const actions = useActionsContext("Layers.Item");
+  const held = useHeld().has(itemKey);
   const dispatch = Schematic.useSingleDispatch();
   const lock = Schematic.useLock();
   const highlight = Schematic.useHighlight();
@@ -118,6 +125,7 @@ export const Item = (props: Tree.ItemRenderProps<string>): ReactElement | null =
       className={CSS.cls(
         ITEM_CLASS,
         locked && CSS.BEM("schematic-layers", "item", "locked"),
+        held && CSS.BEM("schematic-layers", "item", "held"),
         dropZone != null && dropZone !== "inside" && DROP_CLASSES[dropZone],
       )}
       draggingOver={dropZone === "inside"}

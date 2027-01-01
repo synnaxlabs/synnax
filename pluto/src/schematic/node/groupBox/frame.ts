@@ -13,9 +13,8 @@ import type { Keepout } from "@/schematic/keepout";
 import { Label } from "@/schematic/node/common/label";
 import {
   type Config,
-  isAssembly,
-  isContainer,
   isLaidOut,
+  isPlain,
   type LaidOut,
   PADDING,
   paddingOf,
@@ -42,15 +41,14 @@ const EMPTY: dimensions.Dimensions = {
 
 /** labelOf returns the text that a group draws inside its frame, or empty for none. */
 export const labelOf = (config: Config, name: string): string =>
-  isContainer(config) || isAssembly(config) ? "" : Label.drawnText(config.label, name);
+  isPlain(config) ? Label.drawnText(config.label, name) : "";
 
 /**
  * fitsNames returns whether the frame of a group holds the names of its parts too. One
  * with no label and no look fits only their bodies.
  */
 export const fitsNames = (config: Config): boolean =>
-  !isContainer(config) &&
-  !isAssembly(config) &&
+  isPlain(config) &&
   (!config.label.hidden ||
     config.layout != null ||
     config.fillColor != null ||

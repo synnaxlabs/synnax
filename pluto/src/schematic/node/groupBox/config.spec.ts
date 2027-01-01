@@ -35,6 +35,15 @@ describe("GroupBox.isAssembly", () => {
   });
 });
 
+describe("GroupBox.isPlain", () => {
+  it("should hold for a group that is neither a container nor an assembly", () => {
+    expect(GroupBox.isPlain(group)).toBe(true);
+    expect(GroupBox.isPlain({ ...group, wall })).toBe(false);
+    expect(GroupBox.isPlain({ ...group, assembly: true })).toBe(false);
+    expect(GroupBox.isPlain(undefined)).toBe(false);
+  });
+});
+
 describe("GroupBox.isLaidOut", () => {
   const layout = schematic.groupLayoutZ.parse({ type: "row" });
 

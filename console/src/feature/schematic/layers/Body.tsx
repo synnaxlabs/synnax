@@ -33,6 +33,7 @@ import {
   type Actions,
   ActionsContext,
   HAUL_TYPE,
+  HeldContext,
   Item,
   ITEM_CLASS,
 } from "@/feature/schematic/layers/Item";
@@ -127,6 +128,14 @@ export const Body = ({ term }: BodyProps): ReactElement => {
       i.lines.every((l) => selectedSet.has(l))
     )
       treeSelected.push(i.key);
+
+  // The items that a selected item holds come along with it, so they show fainter.
+  const treeSelectedSet = new Set(treeSelected);
+  const isHeld = (k: string): boolean => {
+    const holder = parent.get(k);
+    return holder != null && (treeSelectedSet.has(holder) || isHeld(holder));
+  };
+  const held = new Set(treeSelected.filter(isHeld));
 
   // Only a selection made on the canvas opens the items that hold it, so an item picked
   // here stays as the person left it. An item whose holder is selected shows in it.
@@ -324,17 +333,19 @@ export const Body = ({ term }: BodyProps): ReactElement => {
       onClick={handleClick}
       onContextMenu={handleContextMenu}
     >
-      <ActionsContext value={actions}>
-        <Tree.Tree<string, Schematic.Layers.Item>
-          {...treeProps}
-          onSelect={handleSelect}
-          shape={shape}
-          getItem={store.getItem}
-          subscribe={store.subscribe}
-        >
-          {item}
-        </Tree.Tree>
-      </ActionsContext>
+      <HeldContext value={held}>
+        <ActionsContext value={actions}>
+          <Tree.Tree<string, Schematic.Layers.Item>
+            {...treeProps}
+            onSelect={handleSelect}
+            shape={shape}
+            getItem={store.getItem}
+            subscribe={store.subscribe}
+          >
+            {item}
+          </Tree.Tree>
+        </ActionsContext>
+      </HeldContext>
     </Flex.Box>
   );
 };

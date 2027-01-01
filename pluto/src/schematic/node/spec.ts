@@ -20,6 +20,12 @@ export interface FormProps extends Properties.SelectionProps {
   accessories?: ReactElement;
   /** places is the section that places the items around the symbol. */
   places?: ReactElement;
+  /** arrange is the section that turns the parts of a group. */
+  arrange?: ReactElement;
+  /** pinned is whether a lock holds the element in place. */
+  pinned?: boolean;
+  /** partCount is how many parts of a group a layout places. */
+  partCount?: number;
   /** Changes a symbol node to the built-in symbol with the name. */
   onBuiltinChange?: (name: string) => void;
 }

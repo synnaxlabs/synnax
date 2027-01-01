@@ -745,6 +745,19 @@ describe("group", () => {
     ])("should return null for %s", (_, keys) => {
       expect(Group.wholeOf(keys, s)).toBeNull();
     });
+
+    it("should return null for an assembly", () => {
+      const assembly = {
+        ...group("g"),
+        config: Node.GroupBox.createConfig({ assembly: true }),
+      };
+      expect(
+        Group.wholeOf(["g", "a"], {
+          nodes: [assembly, node("a", 0, 0, "g")],
+          edges: [],
+        }),
+      ).toBeNull();
+    });
   });
 
   describe("itemOf", () => {

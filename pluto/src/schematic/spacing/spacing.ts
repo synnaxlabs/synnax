@@ -12,11 +12,9 @@ import { bounds, box, type direction, type xy } from "@synnaxlabs/x";
 
 import { Node } from "@/schematic/node";
 
-const { SPACING_BOUNDS } = Node.GroupBox;
+const { SIDES, SPACING_BOUNDS, withSides } = Node.GroupBox;
 
-export type Side = keyof schematic.Padding;
-
-export const SIDES: readonly Side[] = ["top", "right", "bottom", "left"];
+type Side = Node.GroupBox.Side;
 
 const PAIRS: Record<Side, readonly Side[]> = {
   top: ["top", "bottom"],
@@ -65,17 +63,6 @@ export const dragPadding = (
   const out = side === "left" || side === "top" ? -1 : 1;
   const step = keys.shiftKey && !keys.altKey ? STEP : 1;
   return withSides(start, scopeOf(side, keys), clamp(start[side] + out * by, step));
-};
-
-/** withSides returns the padding with the value on the sides. */
-export const withSides = (
-  padding: schematic.Padding,
-  sides: readonly Side[],
-  value: number,
-): schematic.Padding => {
-  const next = { ...padding };
-  for (const side of sides) next[side] = value;
-  return next;
 };
 
 /** Band is a stretch of spacing that a bar sets. */

@@ -31,6 +31,7 @@ const {
   isConfig,
   isContainer,
   isLaidOut,
+  isPlain,
   paddingOf,
 } = Node.GroupBox;
 
@@ -296,15 +297,17 @@ export const unitsOf = (
   });
 };
 
-/** wholeOf returns the key of the one group that the keys select as a whole, or null
- * when they select anything else. */
+/**
+ * wholeOf returns the key of the one plain group that the keys select as a whole, or
+ * null when they select anything else.
+ */
 export const wholeOf = (
   selected: readonly string[],
   { nodes, edges }: Pick<schematic.Schematic, "nodes" | "edges">,
 ): string | null => {
   const units = unitsOf(selected, buildParentOf(nodes), edges);
   if (units.length !== 1) return null;
-  return isConfig(nodes.find((n) => n.key === units[0])?.config) ? units[0] : null;
+  return isPlain(nodes.find((n) => n.key === units[0])?.config) ? units[0] : null;
 };
 
 /**
