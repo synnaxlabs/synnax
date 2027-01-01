@@ -329,8 +329,7 @@ const (
 	HistoryLost = store.HistoryLost
 	// HistoryCommitted is a commit, by a writer with WriterConfig.ReportsLateCommits,
 	// of samples that start more than a second before it. They can be the newest data
-	// of the
-	// channel. A commit of a channel that is also a HistoryAdded reports both.
+	// of the channel. A commit of a channel that is also a HistoryAdded reports both.
 	HistoryCommitted = store.HistoryCommitted
 )
 
