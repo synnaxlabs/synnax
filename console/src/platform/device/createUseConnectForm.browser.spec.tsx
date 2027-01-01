@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { rack } from "@synnaxlabs/client";
+import { rack, status } from "@synnaxlabs/client";
 import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -116,6 +116,16 @@ describe("createUseConnectForm", () => {
     expect(await screen.findByText(REASON)).toBeTruthy();
     expect(screen.getByDisplayValue("10.0.0.1")).toBeTruthy();
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it("should show the message and the reason of the reply of the Driver apart", async () => {
+    const reply = { message: "Health check failed", description: "HTTP 404." };
+    const error = status.toError({ variant: "error", ...reply });
+    await open(vi.fn<Test>().mockRejectedValue(error));
+    connect();
+    expect(await screen.findByText(reply.message)).toBeTruthy();
+    expect(screen.getByText(reply.description)).toBeTruthy();
+    expect(screen.queryByText("Failed to connect")).toBeNull();
   });
 
   it("should save with no second test on Save anyway", async () => {

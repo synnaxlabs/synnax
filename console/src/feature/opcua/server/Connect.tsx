@@ -118,12 +118,17 @@ interface CertificateProblem {
   rejection?: string;
 }
 
-class CertificateError extends Error {
+class CertificateError extends Error implements status.Custom {
   readonly problem: CertificateProblem;
 
   constructor(message: string, problem: CertificateProblem) {
     super(message);
     this.problem = problem;
+  }
+
+  // The Security section explains the problem, so the message needs no description.
+  toStatus() {
+    return { message: this.message, description: "" };
   }
 }
 

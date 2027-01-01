@@ -177,6 +177,7 @@ export const createUseConnectForm = <Schema extends z.ZodType<Values>>({
     const error = failed && result.variant !== "loading" ? failure?.error : undefined;
     const rack = Form.useFieldValue(PATH.rack, { ctx: form });
     const reason = Rack.useBlockedReason({ integration, name, rack });
+    const { message, description } = error == null ? result.status : statusOf(error);
     return {
       form,
       rack,
@@ -186,10 +187,8 @@ export const createUseConnectForm = <Schema extends z.ZodType<Values>>({
       testing,
       error,
       variant: error == null ? result.variant : ("error" as const),
-      message:
-        error == null
-          ? result.status.description
-          : status.fromException(error, FAILED_MESSAGE).description,
+      message,
+      description,
       connectWith,
       onConnect: handleConnect,
       // An untested save already saves without a test.
@@ -201,7 +200,11 @@ export const createUseConnectForm = <Schema extends z.ZodType<Values>>({
 
 const PATH = deep.path<Values>();
 
-const FAILED_MESSAGE = "Failed to connect";
+/** @returns the reply that the test failed with, or a status made from its error. */
+const statusOf = (error: unknown): status.Status => {
+  const isReply = error instanceof Error && "toStatus" in error;
+  return status.fromException(error, isReply ? error.message : "Failed to connect");
+};
 
 const CHANGED_MESSAGE =
   "The connection changed during the test. Connect again to test it.";

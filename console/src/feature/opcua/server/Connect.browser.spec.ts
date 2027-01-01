@@ -654,6 +654,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     pressSubmit();
     await rejected.answered;
     await screen.findByText(SERVER_CERTIFICATE.subject);
+    expect(screen.getByText("Server certificate not trusted")).toBeTruthy();
     const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
     fireEvent.click(findButton("Trust and connect"));
     await accepted.answered;

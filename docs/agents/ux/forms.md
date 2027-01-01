@@ -140,10 +140,11 @@ keeps the select.
   always means "you can skip this". The caret hangs in the margin, so every title and
   label starts on one edge.
 - Connect tries the connection before it saves. When that fails, the form stays open,
-  the footer shows the reason, and **Save anyway** sits between Cancel and Connect until
-  the connection changes. Cancel and Back stop a test. A rename alone saves with no
-  test, and the button then says **Save**. The header of a stored device says "Edit
-  connection" in place of "Connect".
+  the footer shows what failed with the reason under it, as `Status.Summary` draws every
+  status, and **Save anyway** sits between Cancel and Connect until the connection
+  changes. Cancel and Back stop a test. A rename alone saves with no test, and the
+  button then says **Save**. The header of a stored device says "Edit connection" in
+  place of "Connect".
 - In a window too narrow for its lines, a connect form puts each field on its own line
   and wraps its button groups. It never scrolls sideways.
 - A row never starts with a checkbox, except a checkbox that reveals the field beside
