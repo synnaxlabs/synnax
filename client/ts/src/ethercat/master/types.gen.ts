@@ -105,7 +105,7 @@ const cursorZSchema = z.object({
   /** key is the key of the master at the position. */
   key: keyZ,
   /** name is the name of the master at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -143,7 +143,7 @@ const masterZSchema = z.object({
   /** rack is the key of the rack the master runs on. */
   rack: rack.keyZ,
   /** name is a human-readable name for the master. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /** interface is the network interface the master drives, such as eth0 or igh:0. */
   interface: z.string().min(1, "Interface is required"),
   /** networkName is the name of the network that the user knows, such as Ethernet 2. */

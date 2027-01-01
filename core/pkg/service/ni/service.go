@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -136,20 +136,16 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s = &Service{scales: cfg.Scale, channels: cfg.Channel}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.Chassis, err = chassis.OpenService(ctx, hardware.Config{
+	hw := hardware.Config{
 		DB:              cfg.DB,
 		Status:          cfg.Status,
 		Signals:         cfg.Signals,
 		Instrumentation: cfg.Instrumentation,
-	}); !ok(err, s.Chassis) {
+	}
+	if s.Chassis, err = chassis.OpenService(ctx, hw); !ok(err, s.Chassis) {
 		return nil, err
 	}
-	if s.Devices, err = device.OpenService(ctx, hardware.Config{
-		DB:              cfg.DB,
-		Status:          cfg.Status,
-		Signals:         cfg.Signals,
-		Instrumentation: cfg.Instrumentation,
-	}); !ok(err, s.Devices) {
+	if s.Devices, err = device.OpenService(ctx, hw); !ok(err, s.Devices) {
 		return nil, err
 	}
 	s.Chassis.OnProjectSet(s.Devices.FollowChassis)

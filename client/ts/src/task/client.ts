@@ -518,6 +518,7 @@ export interface ClientConfig {
   framer: framer.Client;
   cache: query.Cache;
   channels: query.Table<channel.Key, channel.Channel>;
+  groups: query.Table<group.Key, group.Group>;
   statuses: status.Client;
   /** Finds the channel of each lookup, in order. Reads each path in the project. */
   lookUpChannels: (
@@ -1384,12 +1385,12 @@ export class Client extends query.Retriever<
 
   /**
    * @returns a trigger that reads the channel slots of a task again after each change
-   * that can give a slot another name or data type: to the stored task, to a channel,
-   * which can take or free a name, or to a record that the config names, such as a
-   * device or an ICD.
+   * that can give a slot another name or data type: to the stored task, to a channel or
+   * a group, which can take or free a name, or to a record that the config names, such
+   * as a device or an ICD.
    */
   private createSlotTrigger(): query.Trigger<Key, Key> {
-    const { cache, channels } = this.cfg;
+    const { cache, channels, groups } = this.cfg;
     const attach: query.Trigger<Key, Key>["attach"] = (key, onEvent) => {
       // The config holds the key of its task, which is the key of each answer too.
       const namedIn = (config: unknown): ReadonlySet<record.Key> =>
@@ -1409,6 +1410,9 @@ export class Client extends query.Retriever<
           onEvent("refetch");
         }, key),
         channels.subscribeBatch((events) => {
+          if (events.some(query.isChange)) onEvent("refetch");
+        }),
+        groups.subscribeBatch((events) => {
           if (events.some(query.isChange)) onEvent("refetch");
         }),
         cache.onRecordChange((changed) => {

@@ -53,14 +53,21 @@ func migrateButton(
 	if err != nil {
 		return nil, err
 	}
+	// A v13 button shows no state, so it stores no timeout to keep.
+	var staleness vis.StalenessConfig
+	staleness.SetDefaults()
 	return ButtonNodeConfig{
-		LabeledConfig:  labeled,
-		CommandChannel: v.CommandChannel,
-		OnClickDelay:   v.OnClickDelay,
-		FillColor:      fixed(v.FillColor),
-		Mode:           vis.ButtonMode(v.Mode),
-		Size:           v.Size,
-		Control:        control,
+		LabeledConfig: labeled,
+		SettableConfig: migrateSettable(
+			v.CommandChannel,
+			0,
+			v.OnClickDelay,
+			staleness.StalenessTimeout,
+			v.FillColor,
+		),
+		Mode:    vis.ButtonMode(v.Mode),
+		Size:    v.Size,
+		Control: control,
 	}, nil
 }
 

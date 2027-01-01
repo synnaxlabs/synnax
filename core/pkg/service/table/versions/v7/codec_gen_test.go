@@ -66,7 +66,10 @@ var (
 		FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
 		}}),
-		Mode: vis.ButtonMode("fire"),
+		StalenessTimeout: telem.TimeSpan(6),
+		StateChannel:     channel.Key(7),
+		Mode:             vis.ButtonMode("fire"),
+		Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 	}
 	fullyPopulatedSettableConfig = vis.SettableConfig{
 		CommandChannel: channel.Key(2),
@@ -86,6 +89,7 @@ var (
 		StalenessTimeout: telem.TimeSpan(6),
 		StateChannel:     channel.Key(7),
 		Units:            "test_7",
+		Step:             new(float64(8.5)),
 	}
 	fullyPopulatedSelectConfig = vis.SelectConfig{
 		CommandChannel: channel.Key(2),

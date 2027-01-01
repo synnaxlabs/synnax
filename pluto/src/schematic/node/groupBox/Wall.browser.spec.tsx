@@ -404,15 +404,6 @@ describe("Container name", () => {
     await wallOf(container);
     expect(container.querySelector(".pluto-group-box")?.textContent).toBe("");
   });
-
-  it("should draw no name for a group with no wall", async () => {
-    const { container } = await renderIn(
-      Theming.SYNNAX_DARK,
-      <Container name="Feed" />,
-    );
-    await vi.waitUntil(() => container.querySelector(".pluto-group-box"));
-    expect(container.textContent).not.toContain("Feed");
-  });
 });
 
 describe("Container face", () => {

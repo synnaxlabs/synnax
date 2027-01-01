@@ -1,0 +1,55 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/base"
+
+@cpp output "client/cpp/aliases"
+
+Valve = base.Valve
+
+Gate = Valve
+
+ValveList = base.ValveList
+
+Edge = base.Edge
+
+Signal = base.Signal
+
+Key = base.Key
+
+Ident Key
+
+Stamp = base.Stamp
+
+Span = base.Span
+
+Moment Stamp
+
+Labels = base.Labels
+
+Names Labels
+
+Panel struct {
+    gate   Gate
+    gates  Gate[]
+    valves ValveList
+    edge   Edge
+    edges  Edge[]
+    signal Signal = none
+    key    Key
+    ident  Ident
+    stamp  Stamp
+    span   Span
+    moment Moment
+    labels Labels
+    names  Names
+    spare  Valve?
+    ended  Stamp?
+    index  map<string, Valve>
+}

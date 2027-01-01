@@ -11,6 +11,7 @@ import { type channel, NotFoundError, schematic } from "@synnaxlabs/client";
 import { deep, type location, record, unique } from "@synnaxlabs/x";
 import type { z } from "zod";
 
+import type { Keepout } from "@/schematic/keepout";
 import {
   BUILTINS,
   definitionOf,
@@ -469,7 +470,9 @@ export const itemsOf = (
     });
   const commands = commandChannelsOf(config);
   const disabled = "disabled" in config && config.disabled;
-  const isDeleted = [...channelsOf(config), ...commands].some((k) => deleted.has(k));
+  // A button still works without its state.
+  const states = config.variant === "button" ? [] : channelsOf(config);
+  const isDeleted = [...states, ...commands].some((k) => deleted.has(k));
   const hidden = "control" in config && config.control?.hidden === true;
   if (!hidden && Control.isDrawn(disabled ? [] : commands, isDeleted)) {
     const control = { itemKey: "control", location: "bottom", floating: true } as const;
@@ -477,6 +480,27 @@ export const itemsOf = (
     else items.push(control);
   }
   return items;
+};
+
+const NO_SPEC: SpecOf = () => undefined;
+
+/**
+ * @returns the side of the node that its control icon floats on, by its settings and
+ * not by who has control. Undefined when it shows no icon, when a person placed it, and
+ * when it sits beside a readout.
+ */
+export const iconRoomOf = (config: Config): Keepout.IconRoom | undefined => {
+  if (!isLabeled(config) || iconSideOf(config) != null) return undefined;
+  if ("control" in config && config.control?.hidden === true) return undefined;
+  const disabled = "disabled" in config && config.disabled;
+  if (disabled || !Control.isDrawn(commandChannelsOf(config), false)) return undefined;
+  if (
+    config.variant === SYMBOL_VARIANT &&
+    showsReadout(config, NO_SPEC) &&
+    bindsReadout(config, NO_SPEC)
+  )
+    return undefined;
+  return !config.label.hidden && labelSide(config) === "bottom" ? "top" : "bottom";
 };
 
 /**

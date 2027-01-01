@@ -354,6 +354,55 @@
   control, and the same room on the other side, so the control stays still in the middle
   of the cell. A cell has no **Control icon** switch, and a table has no legend.
 
+## What a control shows
+
+- The field of a setpoint, a select, or an input shows what a person asked for. Under a
+  line, a smaller value, 13 px at 450 in gray l9, shows what the device reports. It has
+  no word beside it and no hover text. Rejected: the words "Now", "Device", and
+  "Reported by the device", also as hover text, and a large reported value, because the
+  asked value is the one that a person works with.
+- A gray check (l8) follows the reported value while it is what was asked for. No check
+  shows while a person types or while the two differ. It comes after the value, so the
+  value starts at the edge of the one above, and a check that goes moves nothing.
+  Rejected: the check before the value, a channel icon in its place, and no icon.
+- The sample of a sensor never lands on the asked number, so a number agrees once it is
+  within 5% of the asked change. The change starts at the number that the device
+  reported when the command went out. When nobody knows it, as after a reload, the two
+  must be equal at the precision shown, so the check never claims too much. An entry and
+  a text agree when they are equal. `command.agree` is the one rule.
+- Set shows only while an edit waits. It takes its room from the field, so the symbol
+  keeps its size and its lines stay in place. Only a field too narrow for both grows
+  while a person types.
+- With a **Step**, a button joins each side of the field, as tall as both values. A
+  press changes the edit, and Set sends it. While a typed number waits, both are dimmed
+  and take no press, because a step from it has no clear start. A change of unit
+  converts a step by the ratio alone: a step of 5 °C is a step of 9 °F, never 41 °F.
+- A button or a select with a state channel has the strip of a readout under it: 9 px
+  under a 1 px line, in the color of the entry that the device reports. The body keeps
+  the color that a person picked. In a select, an entry with no color leaves the strip
+  empty, and an enumeration with no colors gives no strip. Rejected: the asked state in
+  the strip, because it shows a command as a fact.
+- A button with a state always has its strip. With no enumeration, zero is Off and every
+  other value is On. While no entry has a color, each entry other than zero takes the
+  primary color, because the built-in On has none. Once one entry has a color, an entry
+  with none leaves the strip empty. A button with no state channel has no strip.
+- A switch has no strip. Its track takes the color of On.
+- A color tints each surface of a field and colors each of its lines. The field and the
+  reported value take 8% of it, over gray l1 and l0. A step button takes 20%, 30% under
+  the pointer, and 40% while pressed. The border of a strip takes the color of the
+  button above it, and a 1 px line in gray l0 parts the two, so a solid button and a
+  state in one color stay apart.
+- The side connection points of a button stay level with its face, with a strip or
+  without one.
+- The control icon sits under the strip or the reported value, in the middle, 4 px away,
+  and takes no room. In a table it stays beside the control. Rejected: beside the name,
+  and inside the reported value.
+- A button whose state channel was deleted still sends, because it can be a stop button.
+  It shows the deleted badge. Only a deleted command channel disables it.
+- Every control and readout on a schematic and in a table has a 1 px border on every
+  screen. The rest of the Console draws 0.5 px on a dense screen. Rejected: 0.5 px on a
+  control.
+
 ## Presses while a command is pending
 
 - A press on a valve, a switch, or a table's Switch sends the other command only when
@@ -367,13 +416,16 @@
 ## Control cells of a table
 
 - Four cells send commands: Button, Switch, Setpoint, and Select.
-- A setpoint and a select show the last command in the field, and the state that the
-  device reports beside it. A command never shows as the state.
+- A control follows "What a control shows". Its cell is low, so what the device reports
+  stands to the left of the field, with its check, and a button and a select have the
+  slim bar of a table readout under them in place of the strip: 3 px tall, 2 px under a
+  24 px control. A command never shows as the state.
 - A cell too narrow for the state or the units leaves them out, because a cut number can
   read as another number. A setpoint shows its state only where a typed number of six
   characters also fits whole beside Set, and its units only where that number fits whole
-  beside them. Both widths follow the size of its text. A change of type widens a column
-  that is too narrow.
+  beside them. Both widths follow the size of its text. Its step buttons go first, so a
+  new step never hides the state. A change of type widens a column that is too narrow.
+- A select too narrow for the name of its state keeps its bar, so the color still shows.
 - Units step aside while a person types, so the number has the room.
 - Set shows only while an edit waits, also an edit that repeats the last command, so a
   person can send it again. It sends the number that the person typed or saw at the
@@ -963,8 +1015,9 @@
 - A part joins a container when a drag puts its center inside the wall, or a drop puts
   its top left corner there, and leaves when a drag puts its center outside, in the undo
   step of the drag or the drop. A drop of channels counts. Where walls nest, the nearest
-  container wins: the one inside the most groups, then the smallest. A member of a group
-  that is not a container stays in its group.
+  container wins: the one inside the most groups, then the smallest. A group with a
+  layout takes and loses parts the same way. A member of any other group stays in its
+  group.
 - A container selects as a group does: a click takes it, its members, and its lines, and
   a double-click goes inside.
 - Convert to container is on the menu of one box or one group. The container keeps the
@@ -1008,6 +1061,48 @@
   editor offers it as Theme gray. A theme gray never takes the band of the theme.
 - A container draws its name above its wall, from its left edge, as a symbol draws its
   label. A container with no name draws none, and shows Container in the layers panel.
+
+## Groups
+
+- There is one kind of group. It can stay plain, or get a label, a look, and a layout. A
+  container and a tank with its accessories have none of these. Rejected: a Frame part
+  beside the group.
+- A group uses the standard label of a symbol, drawn inside it, above its padding, from
+  its left edge. It starts as Heading, left, with a wrap width of 400 px. A double-click
+  edits it. Rejected: a Title setting of its own, which looks like a second label.
+- The look is a fill, a border, and one border radius for all corners, 9 px until a
+  person sets one. Auto is transparent for the fill and the border, so neither has a
+  switch. The radius is only in the Style tab. Rejected: a radius per corner, and corner
+  handles on the canvas.
+- The layout is Free, Row, Column, or Grid. Free is the default and moves nothing. The
+  others keep the parts in line with one gap, 12 px until a person sets it, and align
+  them to the start, the center, or the end. A grid sets its columns, and starts about
+  as wide as it is tall.
+- The order of the parts comes from where they sit, so a drag changes it. A tee is part
+  of its lines, so it takes no place and does not join a layout.
+- While a person drags a part, it stays under the pointer and the other parts make room.
+  The drop puts it in the free place, in the undo step of the drag. A part joins by a
+  drop, a paste, or a pick in the symbols tab, and leaves by a drag out.
+- A layout moves only the parts of its group, and only after an edit, never while a
+  person operates and never for a live value. So a group can grow over a loose part
+  beside it. A part that changes size after an edit, such as a longer label, lines the
+  group up again in an undo step of its own. An undo that comes at once takes back both,
+  and a redo brings back both. A control keeps room for its control icon, whoever holds
+  control.
+- Align, Space evenly, and Straighten lines move no part of a group with a layout.
+- Padding has four sides: 16 px with a fill or a border and 0 px without, until a person
+  sets it. A change moves the edge, not the parts.
+- With one group selected as a whole, bars on the canvas set the spacing. A bar in each
+  gap sets the one gap, and the part after the bar follows the pointer. The four padding
+  bars show while the pointer is over the group: a drag sets one side, ⌥ also the
+  opposite side, and ⌥⇧ all four. ⇧ moves in steps of 10 px. A click opens a field to
+  type the value. Each drag is one undo step. A bar moves along its edge to clear a
+  connection point.
+- A bar hides while a person drags a part, and for a locked group.
+- A box selection that takes one group shows only the frame of the group. A dashed box
+  around its parts would cross the label.
+- The Arrange tab has the padding as two fields, top and bottom and left and right,
+  which show Mixed when a pair differs. A button swaps them for a field per side.
 
 ## Symbol groups
 
@@ -1084,7 +1179,7 @@
 - With no name, a text box goes by its text, a line by its two ends, and any other item
   by the default name of its type, such as Gate valve.
 - A new symbol takes the default name of its type. A text box, a drawn line, and a group
-  start with none.
+  start with none, so a new group draws no label until a person names it.
 
 ## Schematic editing
 
@@ -1267,6 +1362,11 @@
   The form of one symbol puts its label in a Label tab after Style. The picked tab stays
   for the schematic, in the forms of one item and of several items. When the selection
   has no field in the picked tab, the first tab shows.
+- A group selected as a whole shows its own settings, in Arrange, Style, and Label, and
+  not those of its parts. The header names it and offers no symbol change. Its parts
+  show theirs when a person goes inside and selects them, or selects them without the
+  group. A lock hides Arrange. A container and a tank with its accessories show the tabs
+  of all they hold.
 - A field edits each selected item that has it. A section that edits only some of the
   items says "N of M" in small gray text. A field whose values differ shows Mixed, a
   select with different values marks no option, and a switch shows the first item.
@@ -1359,6 +1459,8 @@
   Shift-click adds the range between two items, and Cmd-click adds or takes out one
   item, each with all it holds. Only a selection made on the canvas opens the groups
   that hold it.
+- What a selected item holds shows a faint tint, 35% of the selected color, so the item
+  a person picked stands out. Rejected: the full color on each part of a selected group.
 - A double-click opens the Properties tab. Rename is only on the menu, and works on a
   symbol, a line, and a group.
 - Hover outlines the item on the canvas. A lock button shows on hover, and stays shown

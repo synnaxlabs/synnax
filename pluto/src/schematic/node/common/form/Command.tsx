@@ -27,17 +27,21 @@ const path = deep.path<{ inlineSize: number }>();
 export interface CommandProps extends FormProps {
   /** stateSection is the section that picks the state the symbol shows. */
   stateSection: ReactElement;
+  /** commandFields holds fields to show after the command channel. */
+  commandFields?: ReactNode;
   /** appearance holds fields to show after the shared appearance fields. */
   appearance?: ReactNode;
 }
 
 const CommandTelemForm = ({
   stateSection,
-}: Pick<CommandProps, "stateSection">): ReactElement => (
+  commandFields,
+}: Pick<CommandProps, "stateSection" | "commandFields">): ReactElement => (
   <Form.Sections x>
     {stateSection}
     <Form.Section title="Command">
       <BaseCommand.ChannelField />
+      {commandFields}
       <BaseCommand.DelayField />
       <ControlIconField />
     </Form.Section>
@@ -52,6 +56,7 @@ export const Command = ({
   tab,
   onTabChange,
   stateSection,
+  commandFields,
   appearance,
   places,
 }: CommandProps): ReactElement => (
@@ -79,7 +84,7 @@ export const Command = ({
       <LabelSections places={places} />
     </Tabs.Content>
     <Tabs.Content itemKey="control">
-      <CommandTelemForm stateSection={stateSection} />
+      <CommandTelemForm stateSection={stateSection} commandFields={commandFields} />
     </Tabs.Content>
   </Properties.Tabs>
 );

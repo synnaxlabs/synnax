@@ -20,6 +20,7 @@ from synnax import (
     group as group_,
     project as project_,
     rack as rack_,
+    resource,
     secret,
     status as status_,
     tls,
@@ -147,7 +148,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 Status: TypeAlias = status_.Status[StatusDetails]
@@ -198,7 +199,7 @@ class Camera(BaseModel):
         max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
     )
     rack: rack_.Key = Field(ge=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     address: net.Address
     transport: tls.Transport = Field(
         default_factory=lambda: tls.PlaintextTransport(type="plaintext")

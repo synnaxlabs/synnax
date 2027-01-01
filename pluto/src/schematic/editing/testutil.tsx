@@ -36,6 +36,7 @@ import type { telem } from "@/telem/aether";
 import type { TestControl } from "@/telem/control/parts/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { backdrop } from "@/vis/backdrop/aether";
+import { button } from "@/vis/button/aether";
 import { Diagram } from "@/vis/diagram";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
@@ -556,6 +557,7 @@ export const renderSchematic = async (
       ...stateIndicator.REGISTRY,
       ...stringValue.REGISTRY,
       ...setpoint.REGISTRY,
+      ...button.REGISTRY,
       ...control?.registry,
       ...registry,
     },

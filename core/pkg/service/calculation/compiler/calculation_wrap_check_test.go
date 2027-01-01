@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -114,9 +114,9 @@ var _ = Describe("Check: the expression of a calculated channel", func() {
 			wrapCheckRange(0, 8, 0, 9),
 		),
 		Entry(
-			"a syntax error on the brace line",
+			"a syntax error at the end",
 			"ox *",
-			"mismatched input '}'",
+			"the expression ends after '*'",
 			wrapCheckRange(0, 4, 0, 4),
 		),
 		Entry(

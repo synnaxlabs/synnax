@@ -18,6 +18,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	gocmp "github.com/google/go-cmp/cmp"
 	"github.com/onsi/ginkgo/v2"
@@ -51,9 +52,9 @@ func GoldenCases(dir string) []ginkgo.TableEntry {
 
 // ExpectGolden asserts that p generates the files in out.golden of dir from the schema
 // in in.oracle of dir. The name of dir is the namespace of the schema, which can import
-// each other name.oracle file of dir as "schemas/name". Each generated file starts with
-// a "-- path --" line, in the order of the paths. A generated .go file must parse, also
-// with the -update flag.
+// each other .oracle file below dir: x/filter.oracle as "schemas/x/filter". Each
+// generated file starts with a "-- path --" line, in the order of the paths. A
+// generated .go file must parse, also with the -update flag.
 //
 // With the -update flag, it writes out.golden instead:
 //
@@ -62,14 +63,7 @@ func ExpectGolden(dir string, p plugin.Plugin) {
 	ginkgo.GinkgoHelper()
 	files := os.DirFS(dir)
 	source := xtestutil.MustSucceed(fs.ReadFile(files, goldenInput))
-	loader := NewMockFileLoader()
-	for _, name := range xtestutil.MustSucceed(fs.Glob(files, "*.oracle")) {
-		if name != goldenInput {
-			schema := xtestutil.MustSucceed(fs.ReadFile(files, name))
-			loader.Add("schemas/"+name, string(schema))
-		}
-	}
-	resp := MustGenerate(string(source), filepath.Base(dir), loader, p)
+	resp := MustGenerate(string(source), filepath.Base(dir), goldenImports(files), p)
 	for _, f := range resp.Files {
 		if path.Ext(f.Path) == ".go" {
 			ExpectContent(resp, f.Path).ToBeValidGoSource()
@@ -89,6 +83,23 @@ func ExpectGolden(dir string, p plugin.Plugin) {
 		return output + " is stale. Run the specs with -update to write it.\n" +
 			"(-golden +generated):\n" + gocmp.Diff(string(want), string(got))
 	})
+}
+
+// goldenImports returns a loader of the schemas that in.oracle of files can import.
+func goldenImports(files fs.FS) *MockFileLoader {
+	ginkgo.GinkgoHelper()
+	loader := NewMockFileLoader()
+	gomega.Expect(fs.WalkDir(files, ".", func(
+		name string, _ fs.DirEntry, err error,
+	) error {
+		if err != nil || name == goldenInput || !strings.HasSuffix(name, ".oracle") {
+			return err
+		}
+		schema, err := fs.ReadFile(files, name)
+		loader.Add("schemas/"+name, string(schema))
+		return err
+	})).To(gomega.Succeed())
+	return loader
 }
 
 func joinFiles(files []plugin.File) []byte {

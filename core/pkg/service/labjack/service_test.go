@@ -426,7 +426,7 @@ var _ = Describe("Service", func() {
 			found[0].Accepts, found[2].Accepts = nil, nil
 			Expect(found).To(Equal([]config.Slot{
 				{
-					Name:         "stand_AIN0",
+					Default:      "stand_AIN0",
 					Entry:        "AIN0",
 					DataType:     telem.Float32T,
 					Path:         []string{"channels", "a", "channel"},
@@ -443,6 +443,7 @@ var _ = Describe("Service", func() {
 				},
 				{
 					Name:         "valve",
+					Default:      "stand_DIO4",
 					Entry:        "DIO4",
 					DataType:     telem.Uint8T,
 					Converts:     true,
@@ -486,12 +487,21 @@ var _ = Describe("Service", func() {
 					"cmd_channel_name": "heat", "state_channel_name": "heat_now",
 				},
 			))
-			names := make([]string, len(found))
-			for i, s := range found {
-				names[i] = s.Name
-			}
-			Expect(names).
-				To(Equal([]string{"stand_DIO4_cmd", "stand_DIO4_state", "heat", "heat_now"}))
+			Expect(found).To(HaveExactElements(
+				HaveField("Default", "stand_DIO4_cmd"),
+				HaveField("Default", "stand_DIO4_state"),
+				SatisfyAll(
+					HaveField("Name", "heat"),
+					HaveField("Default", "stand_DAC0_cmd"),
+				),
+				SatisfyAll(
+					HaveField(
+						"Name",
+						"heat_now",
+					),
+					HaveField("Default", "stand_DAC0_state"),
+				),
+			))
 			Expect(found[0].Path).To(Equal([]string{"channels", "a", "cmd_channel"}))
 			Expect(found[1].Path).To(Equal([]string{"channels", "a", "state_channel"}))
 			Expect(found[0].NamePosition).
@@ -505,7 +515,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It(
-			"Should give a name on a device with no identifier only when one is typed",
+			"Should give no default name on a device with no identifier",
 			func(
 				ctx SpecContext,
 			) {
@@ -526,10 +536,7 @@ var _ = Describe("Service", func() {
 				Expect(found).To(HaveLen(4))
 				for i, name := range []string{"", "tank", "heat", ""} {
 					Expect(found[i].Name).To(Equal(name))
-					if name != "" {
-						Expect(found[i].Unnamed).ToNot(HaveOccurred())
-						continue
-					}
+					Expect(found[i].Default).To(BeEmpty())
 					Expect(found[i].Unnamed).To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring("device: configure device")),

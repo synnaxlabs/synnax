@@ -20,7 +20,8 @@
     min-width: 0;
 }
 
-/* The select draws its trigger inside a frame, which must not add to the border. */
+/* A name starts where the value that the device reports does, and where a number in a
+   setpoint does. */
 .pluto-command-select .pluto-command-field__control {
-    border-width: 1px;
+    padding: 0 1.5rem;
 }
