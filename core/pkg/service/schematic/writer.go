@@ -138,9 +138,13 @@ func (w Writer) prepare(ctx context.Context, s *Schematic) error {
 	return validateDocument(*s)
 }
 
-// setProject moves the schematics with keys that are not in the project p into p, and
-// attaches a set project action for each one.
-func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) error {
+// setProject moves the schematics with keys into p, or makes them global when p is nil.
+// It attaches the action of each one that moves.
+func (w Writer) setProject(ctx context.Context, p *project.Key, keys ...Key) error {
+	act := NewRemoveAction(RemovePayload{Key: "project"})
+	if p != nil {
+		act = NewSetAction(SetPayload{Path: []string{"project"}, Value: *p})
+	}
 	moved, err := project.Move(
 		ctx, w.tx, w.table, p, keys,
 		func(e *Schematic) **project.Key { return &e.Project },
@@ -149,11 +153,7 @@ func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) erro
 		return err
 	}
 	for _, k := range moved {
-		w.dispatcher.Attach(
-			w.tx,
-			k,
-			NewSetAction(SetPayload{Path: []string{"project"}, Value: p}),
-		)
+		w.dispatcher.Attach(w.tx, k, act)
 	}
 	return nil
 }
