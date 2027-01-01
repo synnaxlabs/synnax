@@ -62,7 +62,6 @@ const Labels = ({ statusKey, value, preview }: LabelsProps): ReactElement | null
         triggerProps={{
           variant: "shadow",
           size: "small",
-          className: CSS.BE("status", "list-item-tags"),
           "aria-label": "Labels",
         }}
       />
