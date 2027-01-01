@@ -29,6 +29,8 @@ const PORTS = { plaintext: 443, tls: 443 } as const;
 
 const SCHEMES = { plaintext: "http", tls: "https" } as const;
 
+const URL_PORTS = { plaintext: 80 } as const;
+
 const path = deep.path<FormValues>();
 
 const EncryptionFields = (): ReactElement => {
@@ -77,6 +79,7 @@ export const Connect = (props: Device.ConnectProps): ReactElement => {
           transport={path.transport}
           ports={PORTS}
           schemes={SCHEMES}
+          urlPorts={URL_PORTS}
         />
       </Form.Section>
       <Form.Section title="Security">

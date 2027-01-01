@@ -220,12 +220,15 @@ describe("Sift.Environment.useConnectModal", () => {
     );
   });
 
-  it("should keep port 80 of a pasted URL, since an empty port is 443", async () => {
-    await renderModalOpener(Sift.Environment.useConnectModal, [{}], { client });
-    await screen.findByText("Trust");
-    pasteHost("http://sift.example.com:80");
-    await waitFor(() => expect(screen.queryByText("Trust")).toBeNull());
-    expect(screen.getByLabelText(/^Host/)).toHaveValue("sift.example.com");
-    expect(screen.getByLabelText(/^Port/)).toHaveValue("80");
-  });
+  it.each(["http://sift.example.com:80", "http://sift.example.com"])(
+    "should show port 80 for the pasted %s, since an empty port is 443",
+    async (url) => {
+      await renderModalOpener(Sift.Environment.useConnectModal, [{}], { client });
+      await screen.findByText("Trust");
+      pasteHost(url);
+      await waitFor(() => expect(screen.queryByText("Trust")).toBeNull());
+      expect(screen.getByLabelText(/^Host/)).toHaveValue("sift.example.com");
+      expect(screen.getByLabelText(/^Port/)).toHaveValue("80");
+    },
+  );
 });

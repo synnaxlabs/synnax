@@ -25,6 +25,11 @@ export interface AddressFieldProps extends Pick<
   ports: Record<tls.TransportType, number>;
   /** The URL scheme of a connection without and with TLS. */
   schemes: Record<tls.TransportType, string>;
+  /**
+   * The ports that a pasted URL with no port sets, where the port of its scheme is not
+   * the default port.
+   */
+  urlPorts?: Partial<Record<tls.TransportType, number>>;
 }
 
 /**
@@ -37,13 +42,17 @@ export const AddressField = ({
   ports,
   schemes,
   urlPath,
+  urlPorts = {},
 }: AddressFieldProps): ReactElement => {
-  const { set } = Form.useContext();
+  const { get, set } = Form.useContext();
   const type = Form.useFieldValue(transport.type);
   const handleScheme = (scheme: string) => {
     const next = scheme === schemes.tls ? "tls" : "plaintext";
     // The same type keeps the certificates that the user picked.
     if (next !== type) set(transport, createTransport(next));
+    const port = urlPorts[next];
+    if (port != null && get(path.port, { optional: true })?.value == null)
+      set(path.port, port);
   };
   return (
     <Address.Field
