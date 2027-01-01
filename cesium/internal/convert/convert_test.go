@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1933,6 +1933,23 @@ var _ = Describe("Read", func() {
 			// grew it.
 			Entry("a stale copy", old{20, 21, 1, 24, 8}),
 		)
+
+		It("Should not give a cut variable-type pointer the bytes of samples past its "+
+			"end, where its last sample has a lost stamp", func() {
+			root.channel(idx(1))
+			// A lost block took the last three stamps of the first index pointer.
+			root.file(1, 1, append(stamps(292, 294, 296, 0, 0, 0), stamps(400)...))
+			root.pointers(1, old{292, 303, 1, 0, 48}, old{400, 401, 1, 48, 8})
+			root.channel(data(telem.StringT))
+			// The record crosses the gap, and its bytes hold five samples.
+			text := strs("a", "b", "c", "d", "e")
+			root.file(2, 1, text)
+			root.pointers(2, old{292, 401, 1, 0, uint32(len(text))})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 0)).To(Equal(
+				[]state.Pointer{ptr(292, 296, 1, 0, 0, 15, 3)},
+			))
+		})
 
 		It("Should log each record that a power cut left as zeros", func() {
 			root.channel(idx(1))

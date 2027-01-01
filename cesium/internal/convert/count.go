@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -188,7 +188,22 @@ func (s *splitter) before(
 	if err != nil {
 		return pointer{}, false, err
 	}
-	d.end = max(last, d.start) + 1
+	if last != 0 {
+		d.end = max(last, d.start) + 1
+		return d, true, nil
+	}
+	// The stamp of the last sample is lost, so d ends at the next good stamp above its
+	// start, or at t.
+	d.end = t
+	if pos+1 < s.c.count(k) {
+		_, next, ok, err := s.h.firstGood(s.c, k, pos+1, s.c.count(k), d.start+1, t-1)
+		if err != nil {
+			return pointer{}, false, err
+		}
+		if ok {
+			d.end = next
+		}
+	}
 	return d, true, nil
 }
 
