@@ -3933,7 +3933,7 @@ var _ = Describe("Text", func() {
 
 		It("Should return no tree when the source does not parse", func() {
 			parsed, diag := text.Parse(text.Text{Raw: "func f( {"})
-			Expect(diag).To(HaveOccurred())
+			Expect(diag).To(MatchError(ContainSubstring("error [E1000]: syntax error")))
 			Expect(parsed.AST).To(BeNil())
 		})
 	})
