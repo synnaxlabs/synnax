@@ -1100,6 +1100,48 @@ describe("task/Toolbar", () => {
       });
     });
 
+    it("saves the setting, then asks once before restarts that stop automations", async () => {
+      const created = [await createStoppingRead(), await createStoppingRead()];
+      const tasks = created.map(({ read }) => read);
+      for (const t of tasks) await setRunning(t, true);
+      await renderToolbar();
+      await selectRows(tasks[0].name, tasks[1].name);
+      await openContextMenuUntil(tasks[1].name, "Disable data saving");
+      fireEvent.click(screen.getByText("Disable data saving"));
+      const dialog = within(await screen.findByRole("dialog"));
+      for (const { arc } of created) expect(dialog.getByText(arc.name)).toBeTruthy();
+      for (const { key } of tasks) {
+        const { config } = await createTestClient().tasks.retrieve({ key });
+        expect(config).toMatchObject({ dataSavingDisabled: true });
+      }
+      const streamers = await Promise.all(
+        tasks.map(async () => await client.openStreamer(task.COMMAND_CHANNEL_NAME)),
+      );
+      onTestFinished(() => streamers.forEach((s) => s.close()));
+      fireEvent.click(dialog.getByRole("button", { name: /^Deploy/ }));
+      const commands = await Promise.all(
+        tasks.map(async (t, i) => await awaitCommand(streamers[i], t.key)),
+      );
+      expect(commands.map(({ type }) => type)).toEqual(["start", "start"]);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("leaves a task on its old config when the question is cancelled", async () => {
+      const { read } = await createStoppingRead();
+      await setRunning(read, true);
+      const { key } = read;
+      await renderToolbar();
+      await openContextMenuUntil(read.name, "Disable data saving");
+      fireEvent.click(screen.getByText("Disable data saving"));
+      await screen.findByRole("dialog");
+      fireEvent.click(screen.getByRole("button", { name: /^Cancel/ }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const { config } = await createTestClient().tasks.retrieve({ key });
+      const { channels } = config as { channels: { channel: channel.Key }[] };
+      const { dataType } = await client.channels.retrieve(channels[0].channel);
+      expect(dataType.toString()).toBe("int16");
+    });
+
     it("hides the data saving items for a task without the config field", async () => {
       const t = await createTask({ type: "pagerduty_alert" });
       await renderToolbar();

@@ -7,42 +7,75 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { PathError, task } from "@synnaxlabs/client";
+import { PathError, type Synnax, task } from "@synnaxlabs/client";
 import { Flux, Task } from "@synnaxlabs/pluto";
 import { errors, verbs } from "@synnaxlabs/x";
 
 export interface SetParams {
-  key: task.Key;
+  keys: task.Key[];
   dataSaving: boolean;
+  /** Asks before a deploy of the tasks that keeps a program from starting again. */
+  confirmDeploy: (client: Synnax, tasks: task.Key[]) => Promise<boolean>;
 }
+
+/** @returns whether the task runs, so that only a restart applies the setting. */
+const save = async (
+  client: Synnax,
+  key: task.Key,
+  dataSaving: boolean,
+): Promise<boolean> => {
+  const t = await client.tasks.retrieve({ key, includeStatus: true });
+  const { config } = t.payload;
+  // Only a task whose config has dataSavingDisabled, such as a read task, can change.
+  if (!("dataSavingDisabled" in config)) return false;
+  const dataSavingDisabled = !dataSaving;
+  if (config.dataSavingDisabled === dataSavingDisabled) return false;
+  const path = ["config", "dataSavingDisabled"];
+  await client.tasks.dispatch(key, task.set({ path, value: dataSavingDisabled }));
+  return t.status?.details.running === true;
+};
+
+const restart = async (client: Synnax, key: task.Key): Promise<void> => {
+  try {
+    await client.tasks.provision(key);
+    await client.tasks.executeCommand({ task: key, type: "start" });
+  } catch (e) {
+    // The newer command applies the saved setting or stops the task.
+    if (task.StartSupersededError.matches(e)) return;
+    // The path of a refusal names a field of the config, which no form shows here.
+    throw PathError.matchExact(e) ? e.error : errors.fromUnknown(e);
+  }
+};
+
+const throwFailures = (results: PromiseSettledResult<unknown>[]): void => {
+  const failures = results
+    .filter((r) => r.status === "rejected")
+    .map(({ reason }) => errors.fromUnknown(reason));
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1)
+    throw new AggregateError(failures, failures.map((e) => e.message).join("\n"));
+};
 
 export const { useUpdate: useSet } = Flux.createUpdate<SetParams>({
   name: Task.RESOURCE_NAME,
   verbs: verbs.UPDATE,
   update: async ({ client, data }) => {
-    const { key, dataSaving } = data;
-    const t = await client.tasks.retrieve({ key, includeStatus: true });
-    const { config } = t.payload;
-    // Only a task whose config has dataSavingDisabled, such as a read task, can change.
-    if (!("dataSavingDisabled" in config)) return data;
-    const dataSavingDisabled = !dataSaving;
-    if (config.dataSavingDisabled === dataSavingDisabled) return data;
-    const wasRunning = t.status?.details.running === true;
-    const set = task.set({
-      path: ["config", "dataSavingDisabled"],
-      value: dataSavingDisabled,
+    const { keys, dataSaving, confirmDeploy } = data;
+    const saves = await Promise.allSettled(
+      keys.map(async (key) => await save(client, key, dataSaving)),
+    );
+    const running = keys.filter((_, i) => {
+      const saved = saves[i];
+      return saved.status === "fulfilled" && saved.value;
     });
-    await client.tasks.dispatch(key, set);
-    if (!wasRunning) return data;
-    try {
-      await client.tasks.provision(key);
-      await client.tasks.executeCommand({ task: key, type: "start" });
-    } catch (e) {
-      // The newer command applies the saved setting or stops the task.
-      if (task.StartSupersededError.matches(e)) return data;
-      // The path of a refusal names a field of the config, which no form shows here.
-      throw PathError.matchExact(e) ? e.error : errors.fromUnknown(e);
-    }
+    // The check reads the stored configs, so it comes after the saves.
+    const restarts =
+      running.length > 0 && (await confirmDeploy(client, running))
+        ? await Promise.allSettled(
+            running.map(async (key) => await restart(client, key)),
+          )
+        : [];
+    throwFailures([...saves, ...restarts]);
     return data;
   },
 });

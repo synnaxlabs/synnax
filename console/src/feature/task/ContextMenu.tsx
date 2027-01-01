@@ -107,6 +107,7 @@ const TaskMenu = ({
   const sendCommand = useCommand();
   const handleDelete = useDelete();
   const { update: setDataSaving } = DataSaving.useSet();
+  const confirmDeploy = PlatformTask.useConfirmDeploy();
   const openResource = Panel.useOpenResource();
   const handleLink = Core.useCopyLinkToClipboard();
   const handleExport = Export.useResource();
@@ -138,8 +139,8 @@ const TaskMenu = ({
   const canDisableDataSaving = dataSavingConfigs.some(
     ({ dataSavingDisabled }) => dataSavingDisabled === false,
   );
-  const setEachDataSaving = (dataSaving: boolean) =>
-    keys.forEach((key) => setDataSaving({ key, dataSaving }));
+  const handleSetDataSaving = (dataSaving: boolean) =>
+    setDataSaving({ keys, dataSaving, confirmDeploy });
   return (
     <Base.Menu>
       {primaryMenuItems}
@@ -189,7 +190,7 @@ const TaskMenu = ({
           {canEnableDataSaving && (
             <Menu.Item
               itemKey="enableDataSaving"
-              onClick={() => setEachDataSaving(true)}
+              onClick={() => handleSetDataSaving(true)}
             >
               <Icon.Save />
               Enable data saving
@@ -198,7 +199,7 @@ const TaskMenu = ({
           {canDisableDataSaving && (
             <Menu.Item
               itemKey="disableDataSaving"
-              onClick={() => setEachDataSaving(false)}
+              onClick={() => handleSetDataSaving(false)}
             >
               <Icon.Disable />
               Disable data saving

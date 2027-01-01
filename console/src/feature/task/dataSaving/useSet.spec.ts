@@ -12,7 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 
 import { LabJack } from "@/feature/labjack";
 import { NI } from "@/feature/ni";
@@ -22,6 +22,8 @@ import { awaitCommand, createTaskStatus } from "@/platform/task/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
+
+const confirmDeploy = async () => true;
 
 describe("DataSaving.useSet", () => {
   let wrapper: React.FC<PropsWithChildren>;
@@ -62,7 +64,7 @@ describe("DataSaving.useSet", () => {
   const setDataSaving = async (key: task.Key, dataSaving: boolean) => {
     const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
     await act(async () => {
-      await result.current.updateAsync({ key, dataSaving });
+      await result.current.updateAsync({ keys: [key], dataSaving, confirmDeploy });
     });
     await waitFor(() => expect(result.current.variant).toEqual("success"));
     return await client.tasks.retrieve(key);
@@ -105,7 +107,11 @@ describe("DataSaving.useSet", () => {
     try {
       const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
       await act(async () => {
-        await result.current.updateAsync({ key: t.key, dataSaving: true });
+        await result.current.updateAsync({
+          keys: [t.key],
+          dataSaving: true,
+          confirmDeploy,
+        });
       });
       const cmd = await awaitCommand(streamer, t.key, "start");
       const updated = await createTestClient().tasks.retrieve({ key: t.key });
@@ -144,7 +150,11 @@ describe("DataSaving.useSet", () => {
     ]);
     const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
     await act(async () => {
-      await result.current.updateAsync({ key: t.key, dataSaving: true });
+      await result.current.updateAsync({
+        keys: [t.key],
+        dataSaving: true,
+        confirmDeploy,
+      });
     });
     expect(result.current.status).toMatchObject({
       variant: "error",
@@ -154,6 +164,29 @@ describe("DataSaving.useSet", () => {
     });
     const { config } = await createTestClient().tasks.retrieve({ key: t.key });
     expect(config).toMatchObject({ dataSavingDisabled: false });
+  });
+
+  it("should restart the other tasks when the Core refuses one", async () => {
+    const text = await client.channels.create({
+      name: `text_${id.create()}`,
+      dataType: DataType.STRING,
+      virtual: true,
+    });
+    const entry = { type: "analog", key: "a", port: "AIN0" };
+    const refused = await createRunningRead([{ ...entry, channel: text.key }]);
+    const other = await createRunningRead([entry]);
+    const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+    onTestFinished(() => streamer.close());
+    const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
+    const keys = [refused.key, other.key];
+    await act(async () => {
+      await result.current.updateAsync({ keys, dataSaving: true, confirmDeploy });
+    });
+    expect(result.current.status).toMatchObject({
+      variant: "error",
+      description: expect.stringContaining(`Channel ${text.name} holds string`),
+    });
+    await awaitCommand(streamer, other.key, "start");
   });
 
   it("should save the setting when a stop replaces the restart", async () => {
@@ -169,7 +202,9 @@ describe("DataSaving.useSet", () => {
       details: { running: false },
     });
     const { result } = renderHook(() => DataSaving.useSet(), { wrapper });
-    act(() => result.current.update({ key: t.key, dataSaving: true }));
+    act(() =>
+      result.current.update({ keys: [t.key], dataSaving: true, confirmDeploy }),
+    );
     await waitFor(() =>
       expect(client.statuses.ownedBy(task.resourceID(t.key))?.message).toBe(
         "Waiting for the Driver to start",

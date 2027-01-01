@@ -70,6 +70,9 @@ const Content = () => {
   const { update: rename } = Task.useRename();
   const sendCommand = useCommand();
   const { update: setDataSaving } = DataSaving.useSet();
+  const confirmDeploy = PlatformTask.useConfirmDeploy();
+  const handleSetDataSaving = (key: task.Key, dataSaving: boolean) =>
+    setDataSaving({ keys: [key], dataSaving, confirmDeploy });
   const handleEdit = (key: task.Key) => openResource({ id: task.resourceID(key) });
   const { update: renameArc } = Arc.useRename();
   const handleEditArc = (key: arc.Key) => openResource({ id: arc.resourceID(key) });
@@ -118,7 +121,7 @@ const Content = () => {
                     key={key}
                     {...p}
                     onStopStart={handleListItemStopStart}
-                    onSetDataSaving={setDataSaving}
+                    onSetDataSaving={handleSetDataSaving}
                     onRename={rename}
                     onEdit={handleEdit}
                     onRenameArc={renameArc}
@@ -179,7 +182,7 @@ const ListItem = ({
 
 interface TaskListItemProps extends List.ItemProps<task.Key> {
   onStopStart: (command: PlatformTask.Command, key: task.Key) => void;
-  onSetDataSaving: (params: DataSaving.SetParams) => void;
+  onSetDataSaving: (key: task.Key, dataSaving: boolean) => void;
   onRename: (params: { key: task.Key; name: string }) => void;
   onEdit: (key: task.Key) => void;
 }
@@ -214,8 +217,7 @@ const TaskListItem = ({
     isRunning && knownStatus === task_?.status && dataSaving === true && !isDrifted;
   if (!isRunning && variant === "success") variant = "info";
   const handleStartStopClick = () => onStopStart(isRunning ? "stop" : "start", itemKey);
-  const handleDataSavingClick = () =>
-    onSetDataSaving({ key: itemKey, dataSaving: dataSaving !== true });
+  const handleDataSavingClick = () => onSetDataSaving(itemKey, dataSaving !== true);
   const handleRename = (name: string) => onRename({ key: itemKey, name });
   const handleDoubleClick = () => onEdit(itemKey);
   return (
