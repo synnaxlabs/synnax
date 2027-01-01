@@ -72,7 +72,8 @@ type ClientStream[RQ, RS Payload] interface {
 	// to fail.
 	//
 	// Repeated calls to Receive will immediately return the same error
-	// the stream closed with.
+	// the stream closed with. The end of the context of one call does not close the
+	// stream, so a later call can return a message.
 	StreamReceiver[RS]
 	// StreamSenderCloser -
 	//
@@ -91,8 +92,9 @@ type ClientStream[RQ, RS Payload] interface {
 	// 3. If the transport fails -> Returns the error that caused the transport
 	// to fail.
 	//
-	// If the client continues to call Send after receiving an error,
-	// Send will continue to return the same error.
+	// If the client continues to call Send after receiving an error, Send will continue
+	// to return the same error. This excludes a call whose context ended before the
+	// transport took the message.
 	//
 	// CloseSend lets the server know it's time to shut down. If the client attempts to
 	// call Send after CloseSend, Send will return ErrStreamClosed. The client is free
@@ -118,7 +120,9 @@ type ServerStream[RQ, RS Payload] interface {
 	// 3. If the transport fails -> Returns the error that caused the transport
 	// to fail.
 	//
-	// Repeated calls to Receive will immediately return the same error.
+	// Repeated calls to Receive will immediately return the same error. The end of the
+	// context of one call does not close the stream, so a later call can return a
+	// message.
 	StreamReceiver[RQ]
 	// StreamSender - Send sends a message to the client. Send is non-blocking, meaning
 	// the message is not guaranteed to be delivered even if Send returns.
@@ -135,7 +139,8 @@ type ServerStream[RQ, RS Payload] interface {
 	// 3. If the transport fails -> Returns the error that caused the transport
 	// to fail.
 	//
-	// Repeated calls to Send will immediately return the same error.
+	// Repeated calls to Send will immediately return the same error. This excludes a
+	// call whose context ended before the transport took the message.
 	StreamSender[RS]
 }
 

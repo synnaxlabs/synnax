@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/synnaxlabs/freighter"
-	v1 "github.com/synnaxlabs/freighter/grpc/v1"
+	v1 "github.com/synnaxlabs/freighter/grpc/testutil/v1"
 	"github.com/synnaxlabs/freighter/testutil"
 	"google.golang.org/grpc/metadata"
 )

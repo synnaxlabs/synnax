@@ -30,7 +30,7 @@ type recordingSender struct {
 	sendErr error
 }
 
-func (r *recordingSender) Send(v int) error {
+func (r *recordingSender) Send(_ context.Context, v int) error {
 	if r.sendErr != nil {
 		return r.sendErr
 	}
