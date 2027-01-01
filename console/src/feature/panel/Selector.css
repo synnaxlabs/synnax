@@ -48,3 +48,14 @@
         display: none;
     }
 }
+
+/* The held look of the open flash of a mosaic tab (.pluto-panel-mosaic__flash--tab),
+   over a pill whose panel holds the resource the user points at. */
+.console-panel-selector__mark {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    background: var(--pluto-primary-z-35);
+    box-shadow: inset 0 0 0 1.5px var(--pluto-primary-z);
+}

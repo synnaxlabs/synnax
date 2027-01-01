@@ -9,6 +9,7 @@
 
 import type { Context } from "@synnaxlabs/freighter";
 import { errors, id, url, uuid, zod } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import { auth } from "@/auth";
@@ -495,9 +496,12 @@ describe("password", () => {
       const owner = createTestClient();
       const { key: role } = await createEmptyRole(owner);
       const { user: u, password: secret } = await createTestUser(owner, { role });
-      const [p] = await owner.auth.passwords.retrieve({
-        subjects: [user.resourceID(u.key)],
-      });
+      const p = mustAt(
+        await owner.auth.passwords.retrieve({
+          subjects: [user.resourceID(u.key)],
+        }),
+        0,
+      );
       const username = id.create();
       await owner.auth.passwords.dispatch(p.key, password.setUsername({ username }));
       const client = createTestAuthClient({
@@ -525,13 +529,13 @@ describe("password", () => {
       const client = createTestAuthClient({
         credentials: { username: old, password: secret },
       });
-      const [p] = await client.passwords.retrieve();
+      const p = mustAt(await client.passwords.retrieve(), 0);
       const username = id.create();
       await client.passwords.dispatch(p.key, password.setUsername({ username }));
       const key = client.session?.key;
       if (key == null) throw new Error("no session");
       await client.sessions.delete(key);
-      const [renamed] = await client.passwords.retrieve();
+      const renamed = mustAt(await client.passwords.retrieve(), 0);
       expect(renamed.username).toEqual(username);
       expect(client.session?.key).not.toEqual(key);
     });
@@ -541,9 +545,12 @@ describe("password", () => {
       const { key: role } = await createEmptyRole(owner);
       const { username } = await createTestUser(owner, { role });
       const { user: u } = await createTestUser(owner, { role });
-      const [p] = await owner.auth.passwords.retrieve({
-        subjects: [user.resourceID(u.key)],
-      });
+      const p = mustAt(
+        await owner.auth.passwords.retrieve({
+          subjects: [user.resourceID(u.key)],
+        }),
+        0,
+      );
       await expect(
         owner.auth.passwords.dispatch(p.key, password.setUsername({ username })),
       ).rejects.toThrow(RepeatedUsernameError);
