@@ -41,15 +41,15 @@ a line with a long delay, such as a satellite line, it can close often.
 2. Under **Cores**, click **Link a Core**.
 3. Enter the **Host** and **Port** of the other Core. Without a port, the link
    uses 9090.
-4. Under **Encryption**, choose **TLS** or **None**. For a Core with a self-signed
-   certificate, set **Trust** to **Certificate authority** and select its certificate.
-5. Under **Log in with**, choose how to log in:
+4. Under **Authentication**, choose how to log in:
    - **This login** -> the login that this Console already has for the other Core. It
      shows only when there is one.
    - **Password** -> your username and password on the other Core. The link does not
      keep them.
    - **API key** -> a [key of a user](/reference/enterprise/users#create-an-api-key) on
      the other Core.
+5. Under **Encryption**, choose **TLS** or **None**. For a Core with a self-signed
+   certificate, set **Trust** to **Certificate authority** and select its certificate.
 6. Click **Link**.
 
 The dialog closes once the two Cores are connected, and the other Core shows

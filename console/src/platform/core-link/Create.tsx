@@ -96,12 +96,12 @@ const describeUser = (name: string, on: string, role: string): string => {
   return `Makes ${who} ${on} with the role ${role}.`;
 };
 
-interface LoginSectionProps {
+interface LoginFieldsProps {
   /** Whether this Console holds a login for the other Core. */
   isSaved: boolean;
 }
 
-const LoginSection = ({ isSaved }: LoginSectionProps): ReactElement => {
+const LoginFields = ({ isSaved }: LoginFieldsProps): ReactElement => {
   const { get, set } = Form.useContext();
   const type = Form.useFieldValue(path.login.type);
   const hereName = Form.useFieldValue(path.hereName);
@@ -119,8 +119,8 @@ const LoginSection = ({ isSaved }: LoginSectionProps): ReactElement => {
     if (next !== type) set(path.login, ZERO_LOGINS[next]);
   };
   return (
-    <Form.Section title="Login">
-      <Input.Item label="Log in with" padHelpText={false}>
+    <>
+      <Input.Item label="Authentication" padHelpText={false}>
         <Select.Buttons<LoginType> value={type} onChange={handleType}>
           {isSaved && <Select.Item itemKey="saved">This login</Select.Item>}
           <Select.Item itemKey="password">Password</Select.Item>
@@ -153,7 +153,7 @@ const LoginSection = ({ isSaved }: LoginSectionProps): ReactElement => {
             : `${describeUser(hereName, `on ${thereName}`, ROLE_THERE)} It can change data and setup there, update and restart that Core, and read its log. It cannot change its users, roles, links, or license.`}
         </Text.Text>
       </Form.Aligned>
-    </Form.Section>
+    </>
   );
 };
 
@@ -283,7 +283,7 @@ const Create = ({
   };
 
   return (
-    <Device.ConnectFrame>
+    <Device.ConnectFrame fullHeight={Device.CONNECT_FULL_HEIGHT}>
       <Modal.Header icon={<Icon.Core />}>Link a Core</Modal.Header>
       <Modal.Body gap="large" justify="start">
         <Form.Form<typeof formZ> {...form}>
@@ -296,9 +296,11 @@ const Create = ({
           <Form.Sections>
             <Form.Section title="Connection">
               <Address.Field path={path.address} defaultPort={DEFAULT_PORT} />
+            </Form.Section>
+            <Form.Section title="Security">
+              <LoginFields isSaved={isSaved} />
               <TransportFields />
             </Form.Section>
-            <LoginSection isSaved={isSaved} />
             <HereSection asksName={asksName} />
           </Form.Sections>
         </Form.Form>
