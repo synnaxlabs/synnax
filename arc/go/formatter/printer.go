@@ -385,7 +385,7 @@ func (p *printer) emitToken(
 	case parser.ArcLexerCOLON:
 		p.handleColon()
 	default:
-		p.handleDefault(tok, idx, tokens)
+		p.handleDefault(tok)
 	}
 	if p.needsNewlineAfter(tokType, idx, tokens) {
 		p.pendingBreak = true
@@ -1234,7 +1234,7 @@ func (p *printer) handleColon() {
 	p.needsSpace = true
 }
 
-func (p *printer) handleDefault(tok antlr.Token, idx int, tokens []antlr.Token) {
+func (p *printer) handleDefault(tok antlr.Token) {
 	tokType := tok.GetTokenType()
 	tokText := tok.GetText()
 
