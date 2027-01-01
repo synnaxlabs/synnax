@@ -175,7 +175,11 @@ export const License = ({
           <Empty
             icon={<Icon.Computer />}
             message="No machines hold a seat"
-            description="Activate a machine to give a Core its license key."
+            description={
+              enterprise
+                ? "Activate a machine to give a Core its license key."
+                : "Log in from the Synnax Desktop app to give a machine a seat."
+            }
           />
         ) : (
           <Table
