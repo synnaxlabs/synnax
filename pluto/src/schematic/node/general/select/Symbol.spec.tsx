@@ -187,17 +187,16 @@ describe("Select.Symbol with a live state", () => {
     return { ...renderNode(PressureWrapper, node), sink: () => sink };
   };
 
-  it.each(["commandChannel", "stateChannel"] as const)(
-    "should show the option of its own unit for a %s in another one",
-    async (field) => {
-      const { key } = await newVirtualChannel(client);
-      const { findByText } = await renderPressure(TelemTest.createBarFactory(50), {
-        [field]: key,
-        units: "psi",
-      });
-      expect(await findByText("High")).toBeTruthy();
-    },
-  );
+  it("should show the option of its own unit for channels in another", async () => {
+    const { key: commandChannel } = await newVirtualChannel(client);
+    const { key: stateChannel } = await newVirtualChannel(client);
+    const { getAllByText } = await renderPressure(TelemTest.createBarFactory(50), {
+      commandChannel,
+      stateChannel,
+      units: "psi",
+    });
+    await waitFor(() => expect(getAllByText("High")).toHaveLength(2));
+  });
 
   it.each([
     ["its own unit", "psi", "psi"],
