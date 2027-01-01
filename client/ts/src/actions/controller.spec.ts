@@ -298,6 +298,8 @@ describe("actions.Controller", () => {
         prime(docs, "k", { a: 5 });
         const changed = vi.fn();
         docs.subscribe(changed, "k");
+        const edited = vi.fn();
+        controller.onEdit(edited, "k");
         const error = await controller
           .dispatch("k", [set("a", 101)])
           .catch((e: unknown) => e);
@@ -306,6 +308,7 @@ describe("actions.Controller", () => {
         expect(docs.get("k")).toEqual({ values: { a: 5 } });
         expect(controller.hasUndo("k")).toBe(false);
         expect(controller.hasPending("k")).toBe(false);
+        expect(edited).not.toHaveBeenCalled();
         expect(send).not.toHaveBeenCalled();
       });
 
@@ -4605,6 +4608,23 @@ describe("actions.Controller", () => {
       controller.onEdit((actions) => seen.push([actions, docs.get("k")]), "k");
       await controller.dispatch("k", [setA(1)]);
       expect(seen).toEqual([[[setA(1)], { values: { a: 1 } }]]);
+    });
+
+    it("should give the actions that the preprocess and the encode return", async () => {
+      const { docs, controller } = setupStore({
+        encode: (_, acts) =>
+          acts.map((a) => (a.type === "set" ? { ...a, key: a.key.toLowerCase() } : a)),
+      });
+      prime(docs, "k", { a: 0 });
+      const cb = vi.fn();
+      controller.onEdit(cb, "k");
+      const preprocess = (_: Doc, acts: Action[]): Action[] => [
+        ...acts,
+        { type: "set", key: "B", value: 2 },
+      ];
+      await controller.dispatch("k", [setA(1)], { preprocess });
+      await controller.dispatch("k", [setA(3)], { preprocess: () => [] });
+      expect(cb.mock.calls).toEqual([[[setA(1), { type: "set", key: "b", value: 2 }]]]);
     });
 
     it("should give each add to a transaction, and not its commit", async () => {

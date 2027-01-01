@@ -1393,14 +1393,18 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const commit: Prepared<Action>["commit"] = unrecorded
       ? (applied) => this.touchRemote(key, touchedBy(applied), ++this.tick)
       : this.stackRecorder(key);
+    let made: Action[] = [];
     const sent = this.applySend(key, (current) => ({
       actions: this.params.encode(
         current,
         preprocess == null ? actions : preprocess(current, actions),
       ),
-      commit,
+      commit: (applied) => {
+        made = applied.processed;
+        return commit(applied);
+      },
     }));
-    if (!unrecorded) this.edits.notify({ key, actions });
+    if (!unrecorded && made.length > 0) this.edits.notify({ key, actions: made });
     return await sent;
   }
 
