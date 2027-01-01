@@ -84,7 +84,7 @@ def job(
 
 OK_FAILED = job("OK", "failure", "Fail on a failed or cancelled job")
 # Run 43090120253 of the outage on 2026-11-11: every job passed and OK got no runner.
-NO_RUNNER = [job("Changes", "success"), job("Fail fast", "skipped"), job("OK", None)]
+NO_RUNNER = [job("Changes", "success"), job("Core / Test", "skipped"), job("OK", None)]
 # Run 50377973812 of the outage on 2026-12-18.
 CUT = [
     job("Changes", "failure", "Run actions/checkout@3d3c42e5aac5ba"),
