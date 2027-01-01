@@ -453,8 +453,8 @@ describe("Read", () => {
     };
     await screen.findByText("New channel");
     await expectRefused("New channel", /enter a name for the channel of node/i);
-    await rename("tank.level");
-    await expectRefused("tank.level", /must hold a visible character, and no '\.'/);
+    await rename("tank..level");
+    await expectRefused("tank..level", /a folder in 'tank\.\.' has no name/i);
     const name = uniqueName("tank");
     await rename(name);
     await deployAndAwaitTask(client, container, draft.key);

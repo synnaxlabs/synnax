@@ -230,7 +230,9 @@ struct BaseAOChannel {
 struct DIChannel {
     /// @brief key uniquely identifies the channel within the task.
     std::string key;
-    /// @brief name is the human-readable channel name.
+    /// @brief name is the path of the channel that a deploy creates, such as
+    /// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in
+    /// a dot, gives the channel its default name.
     std::string name = "";
     /// @brief disabled is true when the channel is excluded from acquisition.
     bool disabled = false;
@@ -257,9 +259,13 @@ struct DOChannel {
     ::synnax::channel::Key cmd_channel = ::synnax::channel::Key(0);
     /// @brief state_channel is the Synnax channel the output state is written to.
     ::synnax::channel::Key state_channel = ::synnax::channel::Key(0);
-    /// @brief cmd_channel_name is the human-readable name of the command channel.
+    /// @brief cmd_channel_name is the path of the command channel that a deploy
+    /// creates, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a
+    /// path that ends in a dot, gives the channel its default name.
     std::string cmd_channel_name = "";
-    /// @brief state_channel_name is the human-readable name of the state channel.
+    /// @brief state_channel_name is the path of the state channel that a deploy
+    /// creates, such as engine.fuel.valve_state: its folders, then its name. Empty, or
+    /// a path that ends in a dot, gives the channel its default name.
     std::string state_channel_name = "";
     /// @brief port is the physical port the channel writes to.
     std::uint16_t port = 0;
@@ -362,9 +368,13 @@ struct CommandedAOChannel : public Scaled {
     ::synnax::channel::Key cmd_channel = ::synnax::channel::Key(0);
     /// @brief state_channel is the Synnax channel the output state is written to.
     ::synnax::channel::Key state_channel = ::synnax::channel::Key(0);
-    /// @brief cmd_channel_name is the human-readable name of the command channel.
+    /// @brief cmd_channel_name is the path of the command channel that a deploy
+    /// creates, such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a
+    /// path that ends in a dot, gives the channel its default name.
     std::string cmd_channel_name = "";
-    /// @brief state_channel_name is the human-readable name of the state channel.
+    /// @brief state_channel_name is the path of the state channel that a deploy
+    /// creates, such as engine.fuel.valve_state: its folders, then its name. Empty, or
+    /// a path that ends in a dot, gives the channel its default name.
     std::string state_channel_name = "";
 
     static CommandedAOChannel parse(x::json::Parser parser);
@@ -493,7 +503,9 @@ AOChannel parse_ao_channel(x::json::Parser parser);
 struct BaseAIChannel : public ScaledInput {
     /// @brief key uniquely identifies the channel within the task.
     std::string key;
-    /// @brief name is the human-readable channel name.
+    /// @brief name is the path of the channel that a deploy creates, such as
+    /// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in
+    /// a dot, gives the channel its default name.
     std::string name = "";
     /// @brief disabled is true when the channel is excluded from acquisition.
     bool disabled = false;
@@ -512,7 +524,9 @@ struct BaseAIChannel : public ScaledInput {
 struct BaseCIChannel : public ScaledInput {
     /// @brief key uniquely identifies the channel within the task.
     std::string key;
-    /// @brief name is the human-readable channel name.
+    /// @brief name is the path of the channel that a deploy creates, such as
+    /// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in
+    /// a dot, gives the channel its default name.
     std::string name = "";
     /// @brief disabled is true when the channel is excluded from acquisition.
     bool disabled = false;
@@ -676,7 +690,9 @@ struct AITempBuiltinChannel {
     std::optional<::synnax::scale::RawReadings> raw;
     /// @brief key uniquely identifies the channel within the task.
     std::string key;
-    /// @brief name is the human-readable channel name.
+    /// @brief name is the path of the channel that a deploy creates, such as
+    /// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in
+    /// a dot, gives the channel its default name.
     std::string name = "";
     /// @brief disabled is true when the channel is excluded from acquisition.
     bool disabled = false;

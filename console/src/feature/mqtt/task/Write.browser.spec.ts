@@ -1265,7 +1265,7 @@ describe("MQTT Write form", () => {
           f.key === mode.key ? f : icd.binaryFieldZ.parse({ ...f, default: "0" }),
         );
         const { draft, keys } = await renderBound(defaulted, [
-          { type: "channel", field: low.key, channel: 0 },
+          { type: "channel", field: low.key, channel: 0, name: "" },
         ]);
         await setField(client, keys, icd.binaryFieldZ.parse({ ...mode, default: "2" }));
         await screen.findByText("Task cannot start");
@@ -1298,7 +1298,9 @@ describe("MQTT Write form", () => {
         await waitFor(async () => {
           const [saved] = await retrieveTargets(draft.key);
           const bindings = saved.type === "plain" ? saved.message.bindings : [];
-          expect(bindings).toEqual([{ type: "channel", field: high.key, channel: 0 }]);
+          expect(bindings).toEqual([
+            { type: "channel", field: high.key, channel: 0, name: "" },
+          ]);
         });
         await waitFor(() => expect(screen.queryByText("Task cannot start")).toBeNull());
       });
@@ -1308,7 +1310,7 @@ describe("MQTT Write form", () => {
         const count = icd.binaryFieldZ.parse({ ...fields[3], default: "0" });
         const bindings: icd.WriteBinding[] = [
           { type: "value", field: mode.key, value: { type: "unsigned", value: "1" } },
-          { type: "channel", field: low.key, channel: 0 },
+          { type: "channel", field: low.key, channel: 0, name: "" },
         ];
         const { draft } = await renderBound([...fields.slice(0, 3), count], bindings);
         const group = await fieldGroup(mode.name);
@@ -1350,7 +1352,7 @@ describe("MQTT Write form", () => {
         );
         const bindings: icd.WriteBinding[] = [
           { type: "value", field: mode.key, value: { type: "unsigned", value: "1" } },
-          { type: "channel", field: low.key, channel: 0 },
+          { type: "channel", field: low.key, channel: 0, name: "" },
         ];
         const { draft } = await renderBound(defaulted, bindings);
         const group = await fieldGroup(mode.name);
@@ -1376,7 +1378,7 @@ describe("MQTT Write form", () => {
           f.key === mode.key ? f : icd.binaryFieldZ.parse({ ...f, default: "0" }),
         );
         const { keys } = await renderBound(defaulted, [
-          { type: "channel", field: mode.key, channel: 0 },
+          { type: "channel", field: mode.key, channel: 0, name: "" },
         ]);
         await setField(client, keys, low);
         await screen.findByText("Task cannot start");
@@ -1404,7 +1406,7 @@ describe("MQTT Write form", () => {
         const { keys } = await renderBound(
           defaulted,
           [
-            { type: "channel", field: low.key, channel: 0 },
+            { type: "channel", field: low.key, channel: 0, name: "" },
             {
               type: "value",
               field: count.key,
@@ -1697,7 +1699,7 @@ describe("MQTT Write form", () => {
             message: {
               ...target.message,
               bindings: [
-                { type: "channel", field: setpoint.key, channel: 0 },
+                { type: "channel", field: setpoint.key, channel: 0, name: "" },
                 {
                   type: "value",
                   field: mode.key,
@@ -1799,8 +1801,8 @@ describe("MQTT Write form", () => {
             message: {
               ...target.message,
               bindings: [
-                { type: "channel", field: setpoint.key, channel: 0 },
-                { type: "channel", field: count.key, channel: cmd.key },
+                { type: "channel", field: setpoint.key, channel: 0, name: "" },
+                { type: "channel", field: count.key, channel: cmd.key, name: "" },
               ],
             },
           },
@@ -1830,7 +1832,7 @@ describe("MQTT Write form", () => {
             ...target.message,
             bindings: [
               ...target.message.bindings,
-              { type: "channel", field: mode.key, channel: 0 },
+              { type: "channel", field: mode.key, channel: 0, name: "" },
             ],
           },
         },
@@ -2277,6 +2279,7 @@ describe("MQTT Write form", () => {
           type: "channel",
           field: f.key,
           channel: 0,
+          name: "",
         })),
       );
     });
@@ -2661,8 +2664,8 @@ describe("MQTT Write form", () => {
         const added = await retrievePlainTarget(draft.key, PUMP.topic);
         expect(added).toMatchObject({ icd: ic.key, message: { message: message.key } });
         expect(added.message.bindings).toEqual([
-          { type: "channel", field: setpoint.key, channel: 0 },
-          { type: "channel", field: mode.key, channel: 0 },
+          { type: "channel", field: setpoint.key, channel: 0, name: "" },
+          { type: "channel", field: mode.key, channel: 0, name: "" },
         ]);
         const [saved] = await client.icds.retrieve([ic.key]);
         expect(saved.messages).toHaveLength(1);
@@ -2687,8 +2690,8 @@ describe("MQTT Write form", () => {
         ]);
         expect(added.message.message).toBe(message.key);
         expect(added.message.bindings).toEqual([
-          { type: "channel", field: setpoint.key, channel: 0 },
-          { type: "channel", field: fields[1].key, channel: 0 },
+          { type: "channel", field: setpoint.key, channel: 0, name: "" },
+          { type: "channel", field: fields[1].key, channel: 0, name: "" },
         ]);
         const [first] = await retrieveTargets(draft.key);
         expect(first).toMatchObject({ message: { bindings: target.message.bindings } });
