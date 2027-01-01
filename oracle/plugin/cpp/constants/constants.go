@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,8 +12,9 @@
 package constants
 
 import (
+	"bytes"
 	"cmp"
-	"io"
+	"slices"
 	"text/template"
 
 	"github.com/samber/lo"
@@ -25,7 +26,6 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/cpp/naming"
 	"github.com/synnaxlabs/oracle/plugin/cpp/primitives"
 	"github.com/synnaxlabs/oracle/plugin/domain"
-	"github.com/synnaxlabs/oracle/plugin/framework"
 	"github.com/synnaxlabs/oracle/resolution"
 )
 
@@ -58,22 +58,35 @@ func (p *Plugin) Requires() []string { return []string{"cpp/types"} }
 
 // Generate emits one header for each C++ output path that holds a constant.
 func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
-	return framework.GenerateConstants(
-		req, "cpp", p.Options.FilenamePattern,
-		func(w io.Writer, path string, constants []resolution.Constant) error {
-			f := file{
-				path: path, table: req.Resolutions, includes: includes.NewManager(),
-			}
-			return fileTemplate.Execute(w, templateData{
-				Namespace: naming.Namespace(path),
-				Constants: lo.Map(
-					constants,
-					func(k resolution.Constant, _ int) constantData { return f.constant(k) },
-				),
-				Manager: f.includes,
-			})
-		},
+	resp := &plugin.Response{}
+	byPath := lo.GroupBy(
+		req.Resolutions.Constants,
+		func(k resolution.Constant) string { return k.OutputPath("cpp") },
 	)
+	delete(byPath, "")
+	for path, constants := range byPath {
+		f := file{path: path, table: req.Resolutions, includes: includes.NewManager()}
+		data := templateData{
+			Namespace: naming.Namespace(path),
+			Constants: lo.Map(
+				constants,
+				func(k resolution.Constant, _ int) constantData { return f.constant(k) },
+			),
+			Manager: f.includes,
+		}
+		var buf bytes.Buffer
+		if err := fileTemplate.Execute(&buf, data); err != nil {
+			return nil, err
+		}
+		resp.Files = append(resp.Files, plugin.File{
+			Path:    path + "/" + p.Options.FilenamePattern,
+			Content: buf.Bytes(),
+		})
+	}
+	slices.SortFunc(resp.Files, func(a, b plugin.File) int {
+		return cmp.Compare(a.Path, b.Path)
+	})
+	return resp, nil
 }
 
 // file is the header under generation.

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,8 +12,10 @@
 package constants
 
 import (
+	"bytes"
+	"cmp"
 	"fmt"
-	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"text/template"
@@ -25,7 +27,6 @@ import (
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/domain"
-	"github.com/synnaxlabs/oracle/plugin/framework"
 	"github.com/synnaxlabs/oracle/plugin/internal/literal"
 	"github.com/synnaxlabs/oracle/plugin/ts/internal/imports"
 	"github.com/synnaxlabs/oracle/plugin/ts/internal/paths"
@@ -62,23 +63,35 @@ func (p *Plugin) Requires() []string { return []string{"ts/types"} }
 
 // Generate emits one file for each TypeScript module that holds a constant.
 func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
-	return framework.GenerateConstants(
-		req, "ts", p.Options.FilenamePattern,
-		func(w io.Writer, path string, constants []resolution.Constant) error {
-			m := writer{
-				Manager: imports.NewManager(),
-				table:   req.Resolutions,
-				types:   paths.CalculateImport(path, path) + "/types.gen",
-			}
-			return fileTemplate.Execute(w, templateData{
-				Manager: m.Manager,
-				Constants: lo.Map(
-					constants,
-					func(k resolution.Constant, _ int) constantData { return m.constant(k) },
-				),
-			})
-		},
+	resp := &plugin.Response{}
+	byPath := lo.GroupBy(
+		req.Resolutions.Constants,
+		func(k resolution.Constant) string { return k.OutputPath("ts") },
 	)
+	delete(byPath, "")
+	for path, constants := range byPath {
+		w := writer{
+			Manager: imports.NewManager(),
+			table:   req.Resolutions,
+			types:   paths.CalculateImport(path, path) + "/types.gen",
+		}
+		data := templateData{Manager: w.Manager}
+		for _, k := range constants {
+			data.Constants = append(data.Constants, w.constant(k))
+		}
+		var buf bytes.Buffer
+		if err := fileTemplate.Execute(&buf, data); err != nil {
+			return nil, err
+		}
+		resp.Files = append(resp.Files, plugin.File{
+			Path:    path + "/" + p.Options.FilenamePattern,
+			Content: buf.Bytes(),
+		})
+	}
+	slices.SortFunc(resp.Files, func(a, b plugin.File) int {
+		return cmp.Compare(a.Path, b.Path)
+	})
+	return resp, nil
 }
 
 // writer renders the constants of one module.

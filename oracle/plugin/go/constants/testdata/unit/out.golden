@@ -8,8 +8,8 @@ package unit
 // Each call returns a new list.
 func Units() []Unit {
 	return []Unit{
-		Unit{Symbol: "psi", Kind: KindPressure, Factor: 6894.757293168362, Aliases: []string{"lbf/in²", "lb/in²"}},
-		Unit{Symbol: "°C", Kind: KindTemperature, Factor: 1, Offset: 273.15},
+		{Symbol: "psi", Kind: KindPressure, Factor: 6894.757293168362, Aliases: []string{"lbf/in²", "lb/in²"}},
+		{Symbol: "°C", Kind: KindTemperature, Factor: 1, Offset: 273.15},
 	}
 }
 
