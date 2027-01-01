@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -153,7 +153,7 @@ describe("DataSaving.useSet", () => {
       {
         variant: "error",
         description: expect.stringMatching(
-          new RegExp(`^Channel ${text.name} holds string`),
+          new RegExp(`^Channel ${text.handle} holds string`),
         ),
       },
     ]);
@@ -184,9 +184,9 @@ describe("DataSaving.useSet", () => {
       expect(await result.current.set({ keys, dataSaving: true })).toBe(false);
     });
     expect(result.current.notices).toHaveLength(1);
-    for (const { name } of texts)
+    for (const { handle } of texts)
       expect(result.current.notices[0].description).toContain(
-        `Channel ${name} holds string`,
+        `Channel ${handle} holds string`,
       );
     await awaitCommand(streamer, other.key, "start");
   });
