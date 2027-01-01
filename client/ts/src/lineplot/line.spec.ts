@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { lineplot } from "@/lineplot";
@@ -59,7 +60,7 @@ describe("line", () => {
         ["y1", 2],
         ["y2", 3],
       ]);
-      expect(lines[0].key).toEqual(
+      expect(mustAt(lines, 0).key).toEqual(
         lineplot.lineKey(PLOT, { yAxis: "y1", yChannel: 1 }, 10),
       );
       expect(dropped).toHaveLength(0);
@@ -67,7 +68,7 @@ describe("line", () => {
 
     it("should apply Oracle defaults to new lines and leave label and color unset", () => {
       const { lines } = lineplot.reconcileLines(PLOT, emptyChannels({ y1: [1] }), []);
-      const [line] = lines;
+      const line = mustAt(lines, 0);
       expect(line.strokeWidth).toEqual(2);
       expect(line.aggregation).toEqual("min_max");
       expect(line.detail).toEqual("medium");

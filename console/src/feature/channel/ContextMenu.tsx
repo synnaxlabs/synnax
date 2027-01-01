@@ -40,6 +40,8 @@ export interface ContextMenuProps {
   onRename?: (record: channel.Channel) => void;
   /** Edits the name the menu opened over. Without either, Rename opens a dialog. */
   editName?: Menu.EditName;
+  /** Downloads channels to a file of the name. Without it, the download form opens. */
+  onDownload?: PChannel.MenuProps["onDownload"];
   /** Items the surface adds after Rename, such as Move to new folder in a tree. */
   editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and link items. */
@@ -55,6 +57,7 @@ export const ContextMenu = ({
   replacedItems = NO_ITEMS,
   onRename,
   editName,
+  onDownload,
   editMenuItems,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
@@ -87,10 +90,14 @@ export const ContextMenu = ({
       `Failed to rename ${ch.name}`,
     );
   };
-  // A click on empty space, or channels that still load, leave nothing to act on.
+  const openDownload = Framer.useDownloadModal();
+  // A click on empty space, or channels that still load or are deleted, leave only the
+  // items of the surface.
   if (channels.length === 0)
     return (
       <Base.Menu>
+        {primaryMenuItems}
+        <Menu.Divider />
         <Base.ReloadConsoleItem />
       </Base.Menu>
     );
@@ -99,6 +106,17 @@ export const ContextMenu = ({
   const movable = channels.filter(({ builtin }) => !builtin);
   const downloadable = channels.filter(Framer.isDownloadable);
   const stored = channels.filter(({ virtual }) => !virtual);
+  const handleDownload = () => {
+    const download = {
+      channels: downloadable.map(({ key }) => key),
+      name:
+        downloadable.length === 1
+          ? downloadable[0].name
+          : `${downloadable.length} channels`,
+    };
+    if (onDownload != null) return onDownload(download);
+    openDownload({ ...download, icon: <Icon.Channel /> });
+  };
   return (
     <Base.Menu>
       {primaryMenuItems}
@@ -146,11 +164,10 @@ export const ContextMenu = ({
       <Menu.Divider />
       <Copy channels={channels} />
       {downloadable.length > 0 && (
-        <Framer.DownloadDataMenuItem
-          channels={downloadable.map(({ key }) => key)}
-          name={single?.name ?? `${downloadable.length} channels`}
-          icon={<Icon.Channel />}
-        />
+        <Menu.Item itemKey="download" onClick={handleDownload}>
+          <Icon.DownloadData />
+          Download data
+        </Menu.Item>
       )}
       {single != null && stored.length > 0 && (
         <Retention.RuleMenuItem

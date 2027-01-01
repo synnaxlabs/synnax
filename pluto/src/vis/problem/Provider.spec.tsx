@@ -146,6 +146,16 @@ const renderProblems = async (
 const settled = async (assert: () => void): Promise<void> =>
   await waitFor(assert, { timeout: 5000 });
 
+/**
+ * Renders another view and waits for its cause. It starts after the view of the spec,
+ * which has then read each report that it can read.
+ */
+const awaitLaterCause = async (viewer?: Synnax): Promise<void> => {
+  const parts = partsOf(await createChannels(1));
+  const { causes } = await renderProblems({ parts }, viewer);
+  await settled(() => expect(causes()).toHaveLength(1));
+};
+
 describe("Problem.Provider", () => {
   it("should name the failed task once for all its parts", async () => {
     const channels = await createChannels(3);
@@ -278,9 +288,9 @@ describe("Problem.Provider", () => {
     const { length } = seen;
     // A hidden view can drop its parts, and draws them again when it shows.
     show({ parts: [], visible: false });
-    await act(async () => await new Promise((resolve) => setTimeout(resolve, 500)));
+    await awaitLaterCause();
     show({ parts });
-    await act(async () => await new Promise((resolve) => setTimeout(resolve, 1500)));
+    await awaitLaterCause();
     expect(seen.slice(length).every((c) => c.length === 1)).toBe(true);
   });
 
@@ -359,12 +369,7 @@ describe("Problem.Provider", () => {
       const asked = createAsked(await countRequests(viewer), channels, writer);
       const parts = partsOf(channels);
       const { causes, show } = await renderProblems({ parts, visible: false }, viewer);
-      // The hidden view mounted first, so its time to ask ended before this one's did.
-      const shown = await renderProblems(
-        { parts: partsOf(await createChannels(1)) },
-        viewer,
-      );
-      await settled(() => expect(shown.causes()).toHaveLength(1));
+      await awaitLaterCause(viewer);
       expect(causes()).toEqual([]);
       expect(TARGETS.flatMap(asked)).toEqual([]);
       show({ parts });

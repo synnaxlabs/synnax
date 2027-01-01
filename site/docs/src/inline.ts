@@ -62,9 +62,7 @@ export const DOWNLOADS = `(() => {
   ];
   const matches = (platform) => new RegExp(platform.dataset.agent).test(agent);
   if (!platforms.some(matches)) return;
-  platforms.forEach((platform) => {
-    if (!matches(platform)) platform.remove();
-  });
+  for (const platform of platforms) if (!matches(platform)) platform.remove();
 })();`;
 
 /**

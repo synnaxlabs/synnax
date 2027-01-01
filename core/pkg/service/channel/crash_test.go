@@ -42,6 +42,7 @@ import (
 	"github.com/synnaxlabs/x/io/fs/testutil/pebblefs"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/kv/pebblekv"
+	. "github.com/synnaxlabs/x/kv/pebblekv/testutil"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -308,7 +309,7 @@ func goRun(ctx context.Context, run func(context.Context) error) func() error {
 
 // openKV opens Pebble on fs, and Gorp on it.
 func (e *crashEngine) openKV(ctx context.Context, fs xfs.FS) (err error) {
-	logger := pebblekv.NewNoopLogger()
+	logger := NewNoopLogger()
 	opts := &pebble.Options{
 		FS:                 pebblefs.New(fs),
 		FormatMajorVersion: pebble.FormatNewest,

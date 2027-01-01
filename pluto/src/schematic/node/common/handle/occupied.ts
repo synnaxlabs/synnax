@@ -50,9 +50,7 @@ export const useHeld = (node: string | null): ReadonlyMap<string, Held> =>
 /** tubesOf returns the outer width of the pipe on each handle that a pipe holds. */
 const tubesOf = (held: ReadonlyMap<string, Held>): ReadonlyMap<string, number> => {
   const tubes = new Map<string, number>();
-  held.forEach(({ tube }, key) => {
-    if (tube != null) tubes.set(key, tube.width);
-  });
+  for (const [key, { tube }] of held) if (tube != null) tubes.set(key, tube.width);
   return tubes;
 };
 

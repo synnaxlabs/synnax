@@ -450,6 +450,73 @@ var _ = Describe("Run", func() {
 		StartRun(server.Run)
 		Expect(server.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
 	})
+
+	Describe("Republish", func() {
+		var (
+			observer observe.Observer[struct{}]
+			// analyses counts the analyses that ended.
+			analyses atomic.Int32
+			hold     atomic.Bool
+			entered  chan struct{}
+			release  chan struct{}
+		)
+
+		BeforeEach(func(ctx SpecContext) {
+			observer = observe.New[struct{}]()
+			analyses.Store(0)
+			hold.Store(false)
+			entered = make(chan struct{})
+			release = make(chan struct{})
+			server = MustSucceed(lsp.New(lsp.Config{
+				NewRoot: func() *symbol.Symbol {
+					if hold.CompareAndSwap(true, false) {
+						close(entered)
+						<-release
+					}
+					analyses.Add(1)
+					return NewModuleRoot(nil)
+				},
+				OnExternalChange: observer,
+			}))
+			server.SetClient(client)
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(server.Shutdown(ctx)).To(Succeed())
+			})
+			OpenArcDocument(server, ctx, docURI, "func test() {}")
+			analyses.Store(0)
+		})
+
+		It("Should republish once in Run for the changes from before it",
+			func(ctx SpecContext) {
+				observer.Notify(ctx, struct{}{})
+				observer.Notify(ctx, struct{}{})
+				Expect(analyses.Load()).To(BeZero())
+				stop := GoRun(ctx, server.Run)
+				Eventually(analyses.Load).Should(BeEquivalentTo(1))
+				Expect(stop()).To(Succeed())
+				Expect(analyses.Load()).To(BeEquivalentTo(1))
+			})
+
+		It("Should end a republish with its context, and wait for it",
+			func(ctx SpecContext) {
+				other := uri.URI("file:///other.arc")
+				OpenArcDocument(server, ctx, other, "func test() {}")
+				analyses.Store(0)
+				hold.Store(true)
+				runCtx, cancel := context.WithCancel(ctx)
+				defer cancel()
+				errs := make(chan error, 1)
+				go func() { errs <- server.Run(runCtx) }()
+				observer.Notify(ctx, struct{}{})
+				Eventually(entered).Should(BeClosed())
+				cancel()
+				close(release)
+				Eventually(errs).Should(Receive(BeNil()))
+				// The held analysis ended before Run returned, and the other document
+				// got none.
+				Expect(analyses.Load()).To(BeEquivalentTo(1))
+			})
+	})
 })
 
 var _ = Describe("Incremental Sync", func() {

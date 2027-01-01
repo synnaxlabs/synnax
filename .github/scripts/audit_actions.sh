@@ -17,7 +17,7 @@
 
 set -eu
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 GITHUB_DIR=$(dirname "$SCRIPT_DIR")
 REPO_DIR=$(dirname "$GITHUB_DIR")
 

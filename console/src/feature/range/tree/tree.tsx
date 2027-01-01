@@ -67,10 +67,10 @@ export const use = ({ roots, expanded, order, fixed }: UseParams): UseReturn => 
   });
   const children = new Map<ranger.Key, ranger.Key[]>(fixed);
   const incomplete = new Set<ranger.Key>();
-  read.forEach(({ keys, complete }, key) => {
-    children.set(key, keys);
-    if (!complete) incomplete.add(key);
-  });
+  for (const [key, child] of read) {
+    children.set(key, child.keys);
+    if (!child.complete) incomplete.add(key);
+  }
   const open = new Set(expanded);
   const seen = new Set<ranger.Key>();
   const nodes: Node[] = [];
@@ -81,9 +81,9 @@ export const use = ({ roots, expanded, order, fixed }: UseParams): UseReturn => 
     if (!open.has(key)) return;
     const keys = children.get(key) ?? [];
     const last = incomplete.has(key) ? keys.at(-1) : undefined;
-    keys.forEach((child) => visit(child, depth + 1, child === last ? key : undefined));
+    for (const child of keys) visit(child, depth + 1, child === last ? key : undefined);
   };
-  roots.forEach((key) => visit(key, 0));
+  for (const key of roots) visit(key, 0);
   return { nodes, more };
 };
 
@@ -156,10 +156,9 @@ export const NodeProvider = ({
     more: (key) => actionsRef.current.more(key),
     add: (nodes, expanded) => {
       const open = new Set(expanded);
-      nodes.forEach(({ key, depth, tail }) => {
+      for (const { key, depth, tail } of nodes)
         if (!statesRef.current.has(key))
           statesRef.current.set(key, { depth, expanded: open.has(key), tail });
-      });
     },
   }));
   // A new item reads its state as it mounts, so a key starts with its state when it
@@ -170,7 +169,7 @@ export const NodeProvider = ({
     const prev = statesRef.current;
     const next = new Map<ranger.Key, NodeState>();
     const changed: ranger.Key[] = [];
-    nodes.forEach(({ key, depth, tail }) => {
+    for (const { key, depth, tail } of nodes) {
       const state = { depth, expanded: open.has(key), tail };
       const last = prev.get(key);
       if (last != null && sameState(last, state)) next.set(key, last);
@@ -178,10 +177,8 @@ export const NodeProvider = ({
         next.set(key, state);
         changed.push(key);
       }
-    });
-    prev.forEach((_, key) => {
-      if (!next.has(key)) changed.push(key);
-    });
+    }
+    for (const key of prev.keys()) if (!next.has(key)) changed.push(key);
     statesRef.current = next;
     if (changed.length > 0) notifyListeners(changed);
   }, [nodes, expanded]);
