@@ -321,10 +321,20 @@ var _ = Describe("Emit", func() {
 	},
 		Entry("float division", "/", types.F64(), wasm.OpF64Div),
 		Entry("integer remainder", "%", types.I64(), wasm.OpI64RemS),
-		Entry("i8 division", "/", types.I8(), wasm.OpI32DivS),
-		Entry("i16 division", "/", types.I16(), wasm.OpI32DivS),
 		Entry("u32 division", "/", types.U32(), wasm.OpI32DivU),
 		Entry("u64 division", "/", types.U64(), wasm.OpI64DivU),
+	)
+
+	DescribeTable("EmitArithmetic with a narrow signed division", func(t types.Type) {
+		Expect(resolver.EmitArithmetic(writer, writerID, "/", t)).To(Succeed())
+		expected := wasm.NewWriter()
+		expected.WriteOpcode(wasm.OpI32DivS)
+		expected.WriteNarrow(t)
+		Expect(writer.Bytes()).To(Equal(expected.Bytes()))
+		Expect(resolver.References(resolve.DivideName(t))).To(BeFalse())
+	},
+		Entry("i8", types.I8()),
+		Entry("i16", types.I16()),
 	)
 
 	It("Should return an error for an unknown arithmetic operator", func() {
