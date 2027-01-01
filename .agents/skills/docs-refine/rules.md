@@ -171,7 +171,8 @@ The user's page notes, made general. Apply them in passes over other sections.
   with the result (plots a channel, or reads its data in a script). Model:
   `channels/find.mdx`. When a task exists only in code, give it its own h2 with "in
   code" in the name, and open it with one sentence on why a script does it. Pages to
-  check: ranges data and aliases; hardware tasks; control authority; Enterprise users.
+  check: ranges find, export, data, and aliases; hardware tasks; control authority;
+  Enterprise users.
 - Arc is a client. When an Arc automation does the same job as the other tabs, give the
   block an Arc tab with one short example. Patterns that need several worked examples go
   on their own page in the section, linked from the tab. Model: `ranges/create.mdx` and
