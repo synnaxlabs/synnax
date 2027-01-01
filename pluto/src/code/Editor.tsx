@@ -141,8 +141,8 @@ interface UseProps {
    */
   stored?: boolean;
   scrollBeyondLastLine?: boolean;
-  /** plain leaves out the line numbers, the fold controls, and the ruler, so a short
-   * text sits as it does in a code preview. Read when the editor is created. */
+  /** plain draws the text as a code preview does: in its typeface and line height, with
+   * no line numbers, fold controls, or ruler. Read when the editor is created. */
   plain?: boolean;
   openContextMenu?: Menu.ContextMenuProps["open"];
   extensions?: EditorExtension[];
@@ -513,7 +513,6 @@ const use = ({
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const autoFocusRef = useSyncedRef(autoFocus);
   const { codeFamily } = Theming.use().typography;
-  // The typeface of a code preview, which a plain editor takes the place of.
   const plainOptionsRef = useSyncedRef(
     plain ? { ...PLAIN_OPTIONS, fontFamily: codeFamily } : {},
   );

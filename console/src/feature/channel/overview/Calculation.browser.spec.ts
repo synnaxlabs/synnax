@@ -8,28 +8,35 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type calculation,
+  calculation,
   channel,
   DataType,
+  panel,
+  type resource,
   type Synnax,
   TimeSpan,
 } from "@synnaxlabs/client";
-import {
-  createTestClient,
-  createTestClientWithPolicy,
-  newCalculatedChannel,
-} from "@synnaxlabs/client/testutil";
+import { createTestClient, newCalculatedChannel } from "@synnaxlabs/client/testutil";
 import { computed } from "@synnaxlabs/lyra/styletest";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { preloadOverview, renderOverview } from "@/feature/channel/overview/testutil";
+import {
+  preloadOverview,
+  renderOverview,
+  type RenderOverviewOptions,
+} from "@/feature/channel/overview/testutil";
 import { getExpressionEditorURI } from "@/platform/channel/testutil";
 import type { RenderedResourceTab } from "@/platform/panel/testutil";
 import { findOption } from "@/platform/picker/testutil";
-import { getBySelector, MONACO_TIMEOUT, resizePage } from "@/testutil";
+import {
+  createTestClientWithGrants,
+  getBySelector,
+  MONACO_TIMEOUT,
+  resizePage,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -93,8 +100,11 @@ const startEdit = async (text: string): Promise<void> => {
 };
 
 /** Renders the page of the channel with its calculation in the edit mode. */
-const renderEdit = async (ch: channel.Channel): Promise<RenderedResourceTab> => {
-  const rendered = await renderOverview(ch.key);
+const renderEdit = async (
+  ch: channel.Channel,
+  options?: RenderOverviewOptions,
+): Promise<RenderedResourceTab> => {
+  const rendered = await renderOverview(ch.key, options);
   await startEdit((await stored(ch)).expression);
   return rendered;
 };
@@ -162,6 +172,15 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
       expect((await createTestClient().channels.retrieve(ch.key)).name).toBe(ch.name);
     });
 
+    it("should save on Mod+Enter in the expression, and add no line to it", async () => {
+      const ch = await createCalculated();
+      await renderEdit(ch);
+      await append(" + 1");
+      await userEvent.keyboard("{Control>}{Enter}{/Control}");
+      await waitForShown("return 2 + 1");
+      expect(await stored(ch)).toMatchObject({ expression: "return 2 + 1" });
+    });
+
     it("should store an operation with its window and its reset channel, and show them", async () => {
       const ch = await createCalculated();
       const reset = await createVirtual(DataType.BOOLEAN);
@@ -215,6 +234,28 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
       expect(editedText()).toBe(`return 2 + ${missing}`);
       expect(statuses().filter(({ variant }) => variant === "error")).toEqual([]);
       expect(await stored(ch)).toMatchObject({ expression: "return 2" });
+    });
+
+    it("should show a failure that names no field beside Cancel, and keep the text", async () => {
+      const ch = await createCalculated();
+      await renderEdit(ch, { as: client });
+      await append(" + 1");
+      const dispatch = vi
+        .spyOn(client.calculations, "dispatch")
+        .mockRejectedValueOnce(new Error("no answer"));
+      onTestFinished(() => dispatch.mockRestore());
+      await press("Save");
+      const failure = await within(await findSection()).findByText(
+        "Failed to update calculated channel",
+      );
+      const cancel = screen.getByRole("button", { name: "Cancel" });
+      const [left, right] = [failure, cancel].map((e) => e.getBoundingClientRect());
+      expect(left.right).toBeLessThanOrEqual(right.left);
+      expect(left.bottom).toBeGreaterThan(right.top);
+      expect(editedText()).toBe("return 2 + 1");
+      await press("Save");
+      await waitForShown("return 2 + 1");
+      expect(await stored(ch)).toMatchObject({ expression: "return 2 + 1" });
     });
 
     it("should open the expression at its channel", async () => {
@@ -278,22 +319,50 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
     });
   });
 
-  it("should offer no edit to a user who may not update the channel", async () => {
-    const createUser = async (...actions: ("retrieve" | "update")[]): Promise<Synnax> =>
-      await createTestClientWithPolicy(client, {
-        name: "test",
-        objects: [
-          channel.resourceID(0),
-          { type: "calculation", key: "" },
-          { type: "panel", key: "" },
+  it("should name a reset channel that the Core deleted as deleted", async () => {
+    const reset = await createVirtual(DataType.BOOLEAN);
+    const { output } = await client.calculations.create({
+      name: uniqueName("calc"),
+      expression: "return 2",
+      operations: [{ type: "avg", reset: reset.key }],
+    });
+    await renderOverview(output);
+    const line = getLine(await findSection(), "Reset channel");
+    await within(line).findByText(reset.name);
+    await client.channels.delete(reset.key);
+    await within(line).findByText("Deleted channel");
+  });
+
+  describe("access", () => {
+    /** @returns a client whose user may open the page, and update the objects. */
+    const createUser = async (...update: resource.ID[]): Promise<Synnax> =>
+      await createTestClientWithGrants(client, {
+        retrieve: [
+          channel.TYPE_RESOURCE_ID,
+          calculation.TYPE_RESOURCE_ID,
+          panel.TYPE_RESOURCE_ID,
         ],
-        actions,
+        update,
       });
-    const ch = await createCalculated();
-    await renderOverview(ch.key, { as: await createUser("retrieve") });
-    await waitForShown("return 2");
-    expect(await screen.findByRole("textbox", { name: "Name" })).toBeDisabled();
-    expect(queryButton("Edit calculation")).toBeNull();
+
+    it("should offer no edit to a user who may update the channel but not its calculation", async () => {
+      const ch = await createCalculated();
+      const as = await createUser(channel.TYPE_RESOURCE_ID);
+      await renderOverview(ch.key, { as });
+      await waitForShown("return 2");
+      expect(await screen.findByRole("textbox", { name: "Name" })).toBeEnabled();
+      expect(queryButton("Edit calculation")).toBeNull();
+    });
+
+    it("should save the edit of a user who may update only the calculation", async () => {
+      const ch = await createCalculated();
+      const as = await createUser(calculation.TYPE_RESOURCE_ID);
+      await renderEdit(ch, { as });
+      await append(" + 1");
+      await press("Save");
+      await waitForShown("return 2 + 1");
+      expect(await stored(ch)).toMatchObject({ expression: "return 2 + 1" });
+    });
   });
 
   describe("look", () => {

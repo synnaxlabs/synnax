@@ -663,9 +663,7 @@ describe("Channel.Overview", () => {
     it("should lock the data type of a calculated channel whose calculation the user cannot read", async () => {
       const { key } = await createTestCalculatedChannel(client);
       const as = await createChannelUser("retrieve", "update");
-      expect(
-        channel.isCalculationReadable((await as.channels.retrieve(key)).payload),
-      ).toBe(false);
+      expect((await as.channels.retrieve(key)).payload.calculation).toBeUndefined();
       await renderOverview(key, { as });
       await screen.findByText("The calculation sets the data type");
       expect(typeTrigger("int64")).toHaveAttribute("aria-disabled", "true");

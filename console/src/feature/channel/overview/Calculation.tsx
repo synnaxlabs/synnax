@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type calculation, channel, status } from "@synnaxlabs/client";
+import { calculation, channel, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -15,7 +15,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Arc, Calculation, Channel as PChannel } from "@synnaxlabs/pluto";
+import { Access, Arc, Calculation, Channel as PChannel, Flux } from "@synnaxlabs/pluto";
 import { type CSSProperties, type ReactElement, type ReactNode, useState } from "react";
 
 import { Channel } from "@/platform/channel";
@@ -45,13 +45,16 @@ const Part = ({ name, children }: PartProps): ReactElement => (
   </RecordPage.Field>
 );
 
-const ResetName = ({ channelKey }: { channelKey: channel.Key }): ReactElement => (
-  <Part name="Reset channel">
-    <Text.Text overflow="fade" className={PLAIN_CLASS}>
-      {PChannel.useResult({ key: channelKey }).data?.name}
-    </Text.Text>
-  </Part>
-);
+const ResetName = ({ channelKey }: { channelKey: channel.Key }): ReactElement => {
+  const name = PChannel.useResultName({ key: channelKey });
+  return (
+    <Part name="Reset channel">
+      <Text.Text overflow="fade" className={PLAIN_CLASS}>
+        {Flux.isDeleted(name) ? PChannel.DELETED_TEXT : name.data}
+      </Text.Text>
+    </Part>
+  );
+};
 
 const Operation = ({ op }: { op: calculation.Operation }): ReactElement => (
   <RecordPage.Fields>
@@ -197,30 +200,22 @@ const Editor = ({ channelKey, onClose }: EditorProps): ReactElement => {
   );
 };
 
-interface CalculationSectionProps {
-  ch: channel.Channel;
+interface SectionProps {
+  channelKey: channel.Key;
+  calc: calculation.Calculation;
 }
 
-/**
- * The calculation that writes a channel. It reads as plain text until the user presses
- * Edit calculation.
- */
-export const CalculationSection = ({
-  ch,
-}: CalculationSectionProps): ReactElement | null => {
-  const { calculation: key } = ch.payload;
-  const calc = Calculation.useResult(key == null ? null : { key }).data;
-  const canEdit = Access.useUpdateGranted(channel.resourceID(ch.key));
+const Section = ({ channelKey, calc }: SectionProps): ReactElement => {
+  const canEdit = Access.useUpdateGranted(calculation.resourceID(calc.key));
   const [editing, setEditing] = useState(false);
-  if (calc == null) return null;
-  if (editing) return <Editor channelKey={ch.key} onClose={() => setEditing(false)} />;
+  if (editing)
+    return <Editor channelKey={channelKey} onClose={() => setEditing(false)} />;
   const [op] = calc.operations;
   return (
     <RecordPage.Section
       {...TITLE_PROPS}
       actions={
-        canEdit &&
-        channel.isCalculationReadable(ch.payload) && (
+        canEdit && (
           <Button.Button
             variant="text"
             size="small"
@@ -244,4 +239,20 @@ export const CalculationSection = ({
       )}
     </RecordPage.Section>
   );
+};
+
+interface CalculationSectionProps {
+  ch: channel.Channel;
+}
+
+/**
+ * The calculation that writes a channel. It reads as plain text until the user presses
+ * Edit calculation.
+ */
+export const CalculationSection = ({
+  ch,
+}: CalculationSectionProps): ReactElement | null => {
+  const { calculation: key } = ch.payload;
+  const calc = Calculation.useResult(key == null ? null : { key }).data;
+  return calc == null ? null : <Section channelKey={ch.key} calc={calc} />;
 };

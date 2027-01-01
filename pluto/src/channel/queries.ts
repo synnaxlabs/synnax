@@ -437,13 +437,6 @@ const updateCalculatedForm = async ({
     return;
   }
   const edits = calculationEdits(stored, values);
-  const channelEdits: channel.Action[] = actions.diffFields(
-    channel.payloadZ,
-    stored,
-    values,
-    ["description"],
-  );
-  if (channelEdits.length > 0) await client.channels.dispatch(values.key, channelEdits);
   if (edits.length === 0) return;
   const key = calculationOf(values.calculation);
   try {
@@ -454,8 +447,8 @@ const updateCalculatedForm = async ({
 };
 
 /**
- * A form that creates a calculated channel or edits one. The save of an edit leaves the
- * name, so the caller can show what a rename changes before it renames the channel.
+ * A form that creates a calculated channel or edits its calculation. The save of an
+ * edit leaves the name, the folder, and the description of the channel.
  */
 export const useCalculatedForm = Flux.createForm<
   FormQuery,

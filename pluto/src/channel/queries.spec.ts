@@ -665,19 +665,22 @@ describe("queries", () => {
       expect((await storedOf(calc.key)).expression).toEqual(edited);
     });
 
-    it("should save new operations of a calculated channel and leave its name", async () => {
+    it("should save new operations of a calculated channel and leave its name and description", async () => {
       const reset = await newVirtualBoolChannel(client);
       const { source, calc, result } = await openCalculation();
-      const { name } = result.current.form.value();
+      const { name, description } = result.current.form.value();
       const window = { type: "avg", duration: TimeSpan.seconds(5) } as const;
       act(() => {
         result.current.form.set(cpath.name, id.create());
+        result.current.form.set(cpath.description, "The mean");
         result.current.form.set(cpath.operations, [{ ...window, reset: reset.key }]);
       });
       expect(await save(result)).toBe(true);
       expect(result.current.variant).toEqual("success");
-      // The caller renames the channel apart, through a plan of what it changes.
-      expect((await client.channels.retrieve(calc.output)).name).toEqual(name);
+      expect(await createTestClient().channels.retrieve(calc.output)).toMatchObject({
+        name,
+        description,
+      });
       const stored = await storedOf(calc.key);
       expect(stored.expression).toEqual(`return ${source.name}`);
       expect(stored.operations).toEqual([{ ...window, reset: reset.key }]);
@@ -725,7 +728,7 @@ describe("queries", () => {
 
     it("should keep the operations after one that a save took out", async () => {
       const max = { type: "max", duration: TimeSpan.seconds(10) } as const;
-      const { calc, result } = await openCalculation([
+      const { source, calc, result } = await openCalculation([
         { type: "avg", duration: TimeSpan.seconds(5) },
         max,
       ]);
@@ -734,7 +737,7 @@ describe("queries", () => {
       expect((await storedOf(calc.key)).operations).toEqual([max]);
       expect(typesOf(result)).toEqual(["none", "max"]);
 
-      act(() => result.current.form.set(cpath.description, "The peak"));
+      act(() => result.current.form.set(cpath.expression, `return ${source.name} * 2`));
       expect(await save(result)).toBe(true);
       expect((await storedOf(calc.key)).operations).toEqual([max]);
 
@@ -900,29 +903,6 @@ describe("queries", () => {
       expect(result.current.status.message).toEqual(
         "Failed to create calculated channel",
       );
-    });
-
-    it("should save an edited description of a calculated channel", async () => {
-      const { calc, result } = await openCalculation();
-      act(() => result.current.form.set(cpath.description, "  Twice the source \n"));
-      expect(await save(result)).toBe(true);
-      expect(result.current.variant).toEqual("success");
-      expect((await client.channels.retrieve(calc.output)).description).toEqual(
-        "Twice the source",
-      );
-    });
-
-    it("should save a description and an expression edited together", async () => {
-      const { source, calc, result } = await openCalculation();
-      const edited = `return ${source.name} * 3`;
-      act(() => {
-        result.current.form.set(cpath.description, "Three times the source");
-        result.current.form.set(cpath.expression, edited);
-      });
-      expect(await save(result)).toBe(true);
-      const stored = await createTestClient().channels.retrieve(calc.output);
-      expect(stored.description).toEqual("Three times the source");
-      expect((await storedOf(calc.key)).expression).toEqual(edited);
     });
 
     it.each([
