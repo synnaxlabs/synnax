@@ -122,8 +122,8 @@ const waitForMeasured = async (...keys: string[]): Promise<void> =>
     keys.forEach((k) => expect(getElement(k).style.visibility).toBe("visible")),
   );
 
-// React Flow adds the element of a line before the line is laid out. Until then it draws
-// nothing, and an edit of its path leaves it as it is.
+// React Flow adds the element of a line before the line is laid out. Until then, it
+// draws nothing, and an edit of its path leaves it as it is.
 const waitForDrawn = async (...keys: string[]): Promise<void> =>
   await waitFor(() =>
     keys.forEach((k) => expect(getElement(k).querySelector("path")).not.toBeNull()),
