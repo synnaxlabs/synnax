@@ -1,0 +1,24 @@
+/*
+ * Copyright 2027 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-channel-display {
+    width: 32rem;
+}
+
+/* The eyes line up at the right edge, apart from the icon that names the fact. */
+.console-channel-display__item > svg:last-child {
+    margin-left: auto;
+    color: var(--pluto-gray-l10);
+}
+
+.console-channel-display__item[aria-checked="false"] > svg:last-child {
+    color: var(--pluto-gray-l7);
+}

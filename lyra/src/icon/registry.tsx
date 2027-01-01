@@ -220,6 +220,7 @@ import {
   PiFileArrowDown,
   PiFileCsv,
   PiMagnifyingGlassBold,
+  PiPlugBold,
   PiSelectionPlusBold,
   PiSlidersHorizontalBold,
   PiSwatches,
@@ -227,11 +228,11 @@ import {
   PiTreeStructureBold,
   PiTreeViewBold,
   PiUploadSimple,
-  PiWaveformBold,
   PiWaveSawtoothBold,
   PiWaveSineBold,
   PiWaveSquareBold,
   PiWaveTriangleBold,
+  PiWaveformBold,
 } from "react-icons/pi";
 import {
   RiDashboardFill,
@@ -795,6 +796,7 @@ export const Heart = wrapSVGIcon(IoMdHeart, "heart");
 export const StrokeWidth = wrapSVGIcon(BsBorderWidth, "stroke-width");
 export const Downsample = wrapSVGIcon(MdBlurLinear, "downsample");
 export const Waveform = wrapSVGIcon(PiWaveformBold, "waveform");
+export const Port = wrapSVGIcon(PiPlugBold, "port");
 export const Terminal = wrapSVGIcon(IoTerminal, "terminal");
 export const TerminalOutline = wrapSVGIcon(IoTerminalOutline, "terminal-outline");
 export const Map = wrapSVGIcon(MdOutlineMap, "map");

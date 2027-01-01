@@ -32,9 +32,9 @@ export interface DetailsProps {
 }
 
 /**
- * The device and the port of a channel, for the end of its line in a toolbar. They are
- * as gray as its value, so the names stand out. The device gives up its room first, and
- * tooltips give what the line leaves out.
+ * Where a channel comes from, such as "DAQ left AIN2", for the end of its line in a
+ * toolbar. It is as gray as the value, so the names stand out. The device gives up its
+ * room first, and a tooltip gives what the line leaves out.
  */
 export const Details = ({
   points,
@@ -60,43 +60,34 @@ export const Details = ({
     .join(", ");
   const noted = disabled ? `${all}, disabled in its task` : all;
   const full = fault == null ? noted : `${noted}: ${fault.message}`;
+  const showDevice = !hideDevice && device !== "";
+  const showPort = !hidePort && port !== "";
+  if (!showDevice && !showPort) return null;
   return (
-    <>
-      {!hideDevice && device !== "" && (
-        <Tooltip.Dialog location="right">
-          <Text.Text level="small">{full}</Text.Text>
-          <span
-            className={CSS.cls(
-              CSS.BE(B, "device"),
-              disabled && CSS.BEM(B, "device", "disabled"),
-            )}
-          >
+    <Tooltip.Dialog location="right">
+      <Text.Text level="small">{full}</Text.Text>
+      <span
+        className={CSS.cls(
+          CSS.B(B),
+          disabled && CSS.BM(B, "disabled"),
+          Channel.isLongAddress(port) && CSS.BM(B, "long"),
+        )}
+      >
+        {showDevice && (
+          <span className={CSS.BE(B, "device")}>
             <Text.Text
               el="span"
               level="small"
-              color={9}
+              color={8}
               status={status.keepVariants(fault?.variant, ["warning", "error"])}
               overflow="fade"
             >
               {device}
             </Text.Text>
           </span>
-        </Tooltip.Dialog>
-      )}
-      {!hidePort && port !== "" && (
-        <Tooltip.Dialog location="right">
-          <Text.Text level="small">{full}</Text.Text>
-          <span
-            className={CSS.cls(
-              CSS.BE(B, "port"),
-              Channel.isLongAddress(port) && CSS.BEM(B, "port", "long"),
-              disabled && CSS.BEM(B, "port", "disabled"),
-            )}
-          >
-            <Address address={port} color={9} />
-          </span>
-        </Tooltip.Dialog>
-      )}
-    </>
+        )}
+        {showPort && <Address address={port} color={9} />}
+      </span>
+    </Tooltip.Dialog>
   );
 };

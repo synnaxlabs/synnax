@@ -7,72 +7,75 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/feature/channel/DisplayAction.css";
+
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { List } from "@synnaxlabs/lyra/list";
-import { Select } from "@synnaxlabs/lyra/select";
-import { type ReactElement, useState } from "react";
+import { Menu } from "@synnaxlabs/lyra/menu";
+import { type ReactElement, type ReactNode, useState } from "react";
 import { useDispatch } from "react-redux";
 
+import { CSS } from "@/platform/css";
 import { Toolbar } from "@/platform/toolbar";
 import { Session } from "@/session";
 
-const NAMES: Record<Session.Channel.Fact, string> = {
-  device: "Device",
-  port: "Port",
-  value: "Value",
-};
+const B = "channel-display";
 
-interface ItemProps extends List.ItemProps<Session.Channel.Fact> {}
+interface ItemProps {
+  fact: Session.Channel.Fact;
+  children: ReactNode;
+}
 
-const Item = (props: ItemProps): ReactElement => {
-  const { itemKey } = props;
-  const hidden = Session.Channel.useSelectHiddenFacts().includes(itemKey);
-  const name = NAMES[itemKey];
+const Item = ({ fact, children }: ItemProps): ReactElement => {
+  const hidden = Session.Channel.useSelectHiddenFacts();
+  const dispatch = useDispatch();
+  const shown = !hidden.includes(fact);
+  const handleClick = () =>
+    dispatch(
+      Session.Channel.setHiddenFacts(
+        shown ? [...hidden, fact] : hidden.filter((other) => other !== fact),
+      ),
+    );
   return (
-    <Select.Item<Session.Channel.Fact>
-      {...props}
-      textValue={name}
-      align="center"
-      justify="between"
+    <Menu.Item
+      itemKey={fact}
+      role="menuitemcheckbox"
+      aria-checked={shown}
+      textColor={shown ? undefined : 8}
+      className={CSS.BE(B, "item")}
+      onClick={handleClick}
     >
-      {name}
-      {hidden ? <Icon.Hidden /> : <Icon.Visible />}
-    </Select.Item>
+      {children}
+      {shown ? <Icon.Visible /> : <Icon.Hidden />}
+    </Menu.Item>
   );
 };
 
 /** Opens the menu that shows and hides the facts at the end of each channel. */
 export const DisplayAction = (): ReactElement => {
   const [visible, setVisible] = useState(false);
-  const hidden = Session.Channel.useSelectHiddenFacts();
-  const dispatch = useDispatch();
-  const facts = Session.Channel.FACTS;
-  const handleChange = (shown: Session.Channel.Fact[]) =>
-    dispatch(
-      Session.Channel.setHiddenFacts(facts.filter((fact) => !shown.includes(fact))),
-    );
   return (
     <Dialog.Frame visible={visible} onVisibleChange={setVisible}>
       <Toolbar.Action tooltip="Show and hide" onClick={() => setVisible(!visible)}>
         <Icon.Visible />
       </Toolbar.Action>
-      <Dialog.Dialog background={1} rounded="medium">
-        <Select.Frame<Session.Channel.Fact>
-          multiple
-          allowNone
-          closeDialogOnSelect={false}
-          data={facts}
-          value={facts.filter((fact) => !hidden.includes(fact))}
-          onChange={handleChange}
-        >
-          <List.Scroll aria-label="Show and hide">
-            <List.Items<Session.Channel.Fact>>
-              {({ key, ...p }) => <Item key={key} {...p} />}
-            </List.Items>
-          </List.Scroll>
-        </Select.Frame>
-      </Dialog.Dialog>
+      <Menu.Dialog className={CSS.B(B)} aria-label="Show and hide">
+        <Menu.Menu>
+          <Item fact="device">
+            <Icon.Device />
+            Device
+          </Item>
+          <Item fact="port">
+            <Icon.Port />
+            Port
+          </Item>
+          <Menu.Divider />
+          <Item fact="value">
+            <Icon.Value />
+            Value
+          </Item>
+        </Menu.Menu>
+      </Menu.Dialog>
     </Dialog.Frame>
   );
 };
