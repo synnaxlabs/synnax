@@ -182,10 +182,11 @@ const HTTP_STATUS_CONTENT_TOO_LARGE = 413;
 
 /**
  * The largest request body in bytes that an {@link HTTPClient} sends to a target with
- * no limit of its own. It is the default `RequestSizeLimit` of Freighter's Go router in
- * `freighter/go/http/router.go`, which the spec "should read a body of at most 4 MiB by
- * default" in `freighter/go/http/router_test.go` pins. The router answers a larger body
- * with HTTP 413. A stream body goes out, since its size is unknown until it is sent.
+ * no limit of its own. It is the default `RequestSizeLimit` of Freighter's Go router
+ * (freighter/go/http/router.go:95), which the spec "should read a body of at most 4 MiB
+ * by default" in freighter/go/http/router_test.go pins. The router answers a larger
+ * body with HTTP 413. A stream body goes out, since its size is unknown until it is
+ * sent.
  */
 export const REQUEST_SIZE_LIMIT = 4 * 1024 * 1024;
 
