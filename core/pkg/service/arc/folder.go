@@ -133,8 +133,7 @@ func (w Writer) ApplyFolder(
 			return err
 		}
 		// A move of the children changes the project of an importer below the folder,
-		// so
-		// what each importer saw is read first.
+		// so what each importer saw is read first.
 		importers, err := w.importersOf(ctx, move)
 		if err != nil {
 			return err
