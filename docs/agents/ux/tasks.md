@@ -38,11 +38,13 @@
   folder of another project, so "Move to folder" disables those folders while a new
   input is selected.
 - A new input takes the folder of the selected input, or else of the last one, however
-  it is added: the add button, a duplicate, a free port, or a drop. The list shows the
-  folder, dim, after the name of a new channel only.
+  it is added: the add button, a duplicate, a free port, a drop, or a field of a message
+  that is switched on for the first time. The list shows the folder, dim, after the name
+  of a new channel only.
 - "Move to folder" on the selected inputs moves the channels that exist and changes the
   names of the new ones. In a tree of fields, it also shows on a message, topic, or
   endpoint, and moves each of its fields, with the switched-off ones and the time field.
+  A new topic, record, message, or endpoint starts with no folder.
 - In a tree of fields, the details hold the name of a channel that exists too, because
   the tree lists fields and not channels.
 - A list line that shows a command and a state has a caret beside each name that opens

@@ -973,6 +973,7 @@ const Entries: FC<EntriesProps> = ({
     addMessage,
     setMessage,
     setNewMessage,
+    readFields,
   } = ICD.Tree.use({
     sources: root.config.entries,
     sourceOf: (e) => (isPlain(e) ? e : null),
@@ -1066,19 +1067,13 @@ const Entries: FC<EntriesProps> = ({
       // The time field and bindings of a deleted message name fields it no longer has.
       if (message != null)
         ctx.set(read, icd.readMessageZ.parse({ message, time, bindings }));
-      else {
-        const { value } = ctx.get(read);
-        ctx.set(
-          read,
-          bindings.reduce<icd.ReadMessage>(
-            (r, { field }) => ICD.withRead(r, field, true),
-            {
-              ...value,
-              time: time ?? value.time,
-            },
-          ),
+      else
+        readFields(
+          key,
+          position,
+          bindings.map(({ field }) => field),
+          time,
         );
-      }
     });
     const firstAddition = additions[0];
     const firstKey = isDraft(firstAddition)

@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import type { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -15,7 +14,6 @@ import type { ReactElement } from "react";
 import { Task } from "@/platform/task";
 
 export interface ChannelFieldProps extends Task.ChannelFieldProps {
-  path: deep.Target<channel.Key>;
   namePath: deep.Target<string>;
 }
 
