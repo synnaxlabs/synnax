@@ -261,9 +261,12 @@ func (s clusterScanner) testConnection(ctx context.Context, cmd task.Command) er
 			}
 			err := tls.CheckGranted(ctx, snap, s.cfg.Certificate, t.TLS, granted)
 			if errors.Is(err, query.ErrNotFound) {
-				return c, settingsFailure(err)
+				err = settingsFailure(err)
 			}
-			return c, err
+			if err != nil {
+				return cluster.Cluster{}, err
+			}
+			return c, nil
 		},
 		func(gorp.Snapshot) secret.Lookup { return granted.Lookup },
 	)

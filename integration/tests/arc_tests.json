@@ -75,6 +75,10 @@
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
+          "case": "arc/series_units",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
           "case": "arc/runtime_errors",
           "parameters": { "rack_key": [65537, 65538] }
         },
@@ -84,6 +88,10 @@
         },
         {
           "case": "arc/program_exit",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/step_state",
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
