@@ -107,6 +107,8 @@ struct ServerConfig {
     /// @brief path to the CA that client certificates must chain to (when secure).
     /// Empty accepts clients without a certificate.
     std::string client_ca_path;
+    /// @brief delay before the server answers a TLS handshake (when secure).
+    x::telem::TimeSpan handshake_delay;
     /// @brief the login that each route requires, except an open one. Absent requires
     /// none.
     std::optional<DigestLogin> digest;
@@ -149,14 +151,25 @@ enum class Hangup {
     RESET,
 };
 
+/// @brief the exact bytes of a response, such as a status line that httplib cannot
+/// send.
+struct RawResponse {
+    /// @brief status line, headers, and body. Empty ends the connection instead.
+    std::string bytes;
+    /// @brief delay before the bytes are sent, or before the connection ends.
+    x::telem::TimeSpan delay;
+};
+
 /// @brief a keep-alive response with no body, for HangupConfig::answers.
-inline const std::string OK_ANSWER = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
+inline const RawResponse OK_ANSWER{
+    .bytes = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+};
 
 /// @brief what a HangupServer does before it hangs up, and its TLS settings.
 struct HangupConfig {
-    /// @brief the raw responses to the first requests. The connection stays open after
-    /// each one, so stop the client before the server.
-    std::vector<std::string> answers;
+    /// @brief the responses to the first requests. The connection stays open after each
+    /// one that is not empty, so stop the client before the server.
+    std::vector<RawResponse> answers;
     /// @brief the raw bytes sent for each later request before the hangup, such as a
     /// part of a response. Empty sends nothing.
     std::string cut_answer;
