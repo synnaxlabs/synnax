@@ -58,13 +58,18 @@ export class ReversalTooLargeError
   }
 }
 
-type Subject = "change" | "file";
+type Subject = "change" | "file" | "unit";
 
 const tooLargeOf = (subject: Subject, { size, limit }: RequestTooLarge): string => {
   if (size == null || limit == null)
     return `the Core or a proxy on the way refused the ${subject} as too large`;
   if (subject === "change")
     return "the change is larger than the Core takes in one request";
+  if (subject === "unit")
+    return (
+      `the files of the unit have ${size.toLocaleString("en-US")} bytes when ` +
+      `compressed, and one request takes at most ${limit.toLocaleString("en-US")}`
+    );
   return (
     `the file has ${size.toLocaleString("en-US")} bytes, and an import takes at most ` +
     `${limit.toLocaleString("en-US")}`

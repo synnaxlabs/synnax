@@ -351,6 +351,16 @@ var _ = Describe("createNode.Next", func() {
 		return MustSucceed(mod.Create(cfg)), cfg.State
 	}
 
+	It("Should remove the spaces at the ends of a name", func(ctx SpecContext) {
+		name := "trimmed_" + uuid.New().String()
+		n, state := build(" "+name+" ", "", "")
+		n.Next(nodeCtx(ctx))
+		keys := state.Output(0).Unmarshal[string]()
+		Expect(keys).To(HaveLen(1))
+		Expect(MustSucceed(retrieveRange(ctx, keys[0])).Name).To(Equal(name))
+		Expect(rep.get()).To(BeEmpty())
+	})
+
 	It(
 		"Should create an open range that starts now and ends at max",
 		func(ctx SpecContext) {

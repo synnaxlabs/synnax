@@ -29,7 +29,7 @@ export const Symbol = (props: NodeProps<schematic.BoxNodeConfig>): ReactElement 
       strokeWidth,
     },
   } = props;
-  const resolve = Color.useResolve();
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
   return (
     <Shell.Shell
       {...props}
@@ -41,10 +41,10 @@ export const Symbol = (props: NodeProps<schematic.BoxNodeConfig>): ReactElement 
       }}
     >
       <Box
-        strokeColor={resolve(strokeColor)}
+        strokeColor={stroke}
         dimensions={dimensions}
         borderRadius={borderRadius}
-        fillColor={resolve(fillColor)}
+        fillColor={fill}
         strokeWidth={strokeWidth}
       />
       <svg className={CSS.cls(CSS.B("box-frame"), Diagram.ZOOM_CLASS)}>
@@ -64,14 +64,14 @@ export const Preview = ({
   borderRadius,
   strokeWidth,
 }: schematic.BoxNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
   return (
     <Box
       preview
       borderRadius={borderRadius}
       strokeWidth={strokeWidth}
-      strokeColor={resolve(strokeColor)}
-      fillColor={resolve(fillColor)}
+      strokeColor={stroke}
+      fillColor={fill}
     />
   );
 };

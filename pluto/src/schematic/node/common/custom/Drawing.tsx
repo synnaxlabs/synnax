@@ -10,6 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import { useCombinedRefs } from "@synnaxlabs/lyra/hooks";
 import {
+  type color,
   type CrudeTimeSpan,
   dimensions,
   direction,
@@ -20,7 +21,11 @@ import { type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
 import { Keepout } from "@/schematic/keepout";
-import { type Cycle, paddingOf } from "@/schematic/node/common/custom/builtin";
+import {
+  type Cycle,
+  type Outline,
+  paddingOf,
+} from "@/schematic/node/common/custom/builtin";
 import { usePartClicks } from "@/schematic/node/common/custom/clicks";
 import { moves } from "@/schematic/node/common/custom/motion";
 import { useMotionContext } from "@/schematic/node/common/custom/MotionProvider";
@@ -30,6 +35,7 @@ import { NO_READINGS, type Readings } from "@/schematic/node/common/custom/state
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Region } from "@/schematic/node/common/region";
+import { Command } from "@/vis/command";
 
 /**
  * DRAWING_CLASS is the class of the root of a symbol drawing. A shape in it fills only
@@ -37,6 +43,13 @@ import { Region } from "@/schematic/node/common/region";
  */
 export const DRAWING_CLASS = CSS.BE("symbol", "drawing");
 const MOVING_CLASS = CSS.BEM("symbol", "drawing", "moving");
+
+/** Light is a light that goes round the outline of a symbol. */
+export interface Light {
+  outline: Outline;
+  /** The color of the symbol. */
+  color?: color.Crude;
+}
 
 export interface DrawingProps extends Primitive.OrientableProps {
   spec: schematic.symbol.Spec;
@@ -76,6 +89,8 @@ export interface DrawingProps extends Primitive.OrientableProps {
   frame?: Frame;
   /** cycle moves the working parts of a built-in pump. */
   cycle?: Cycle;
+  /** light goes round the symbol while its device can still respond to a command. */
+  light?: Light;
 }
 
 /** Frame is the box a symbol keeps, in the units of its drawing. */
@@ -231,6 +246,7 @@ export const Drawing = ({
   mirrored = false,
   frame,
   cycle,
+  light,
 }: DrawingProps): ReactElement | null => {
   const context = useMotionContext();
   const moving = !still && (spec.looks.some(moves) || cycle != null);
@@ -260,9 +276,8 @@ export const Drawing = ({
   if (dims == null) return null;
   const placed = place(dims, spec, { frame, scale, orientation, mirrored });
   // Primitive.SVG shrinks built-in drawings by BASE_SCALE. A spec sets its own scale.
-  const svgScale =
-    (Primitive.resolveScale(spec.scale) * Primitive.resolveScale(scale)) /
-    Primitive.BASE_SCALE;
+  const px = Primitive.resolveScale(spec.scale) * Primitive.resolveScale(scale);
+  const svgScale = px / Primitive.BASE_SCALE;
   const box = frame?.dimensions ?? dims;
   const anchor = frame?.anchor ?? CENTER;
   const source = drawingAnchor(frame, spec);
@@ -300,6 +315,15 @@ export const Drawing = ({
     >
       <g transform={mirrored ? `translate(${dims.width} 0) scale(-1 1)` : undefined}>
         <g ref={hostRef} {...parts} />
+        {light != null && (
+          <g transform={`translate(${light.outline.at.x} ${light.outline.at.y})`}>
+            <Command.PathLight
+              path={light.outline.path}
+              scale={px}
+              color={light.color}
+            />
+          </g>
+        )}
       </g>
     </Primitive.SVG>
   );

@@ -1004,6 +1004,24 @@ var _ = Describe("Service", func() {
 					To(Equal(session.Key))
 			})
 		})
+		It(
+			"Should keep a hold whose session is live while it ends another",
+			func(ctx SpecContext) {
+				live, token := logIn(ctx)
+				kept, releaseKept := MustSucceed2(svc.Hold(ctx, live.Key))
+				defer releaseKept()
+				lost, _ := logIn(ctx)
+				ended, releaseEnded := MustSucceed2(svc.Hold(ctx, lost.Key))
+				defer releaseEnded()
+				Expect(gorp.WrapWriter[auth.SessionKey, *auth.Session](db).
+					Delete(ctx, lost.Key)).To(Succeed())
+				Expect(svc.CheckHolds(ctx)).To(Succeed())
+				Eventually(ended).Should(BeClosed())
+				Expect(kept).ToNot(BeClosed())
+				Expect(MustSucceed(svc.Authenticate(ctx, token)).Key).
+					To(Equal(live.Key))
+			},
+		)
 		It("Should check holds when nothing is held", func(ctx SpecContext) {
 			Expect(svc.CheckHolds(ctx)).To(Succeed())
 		})

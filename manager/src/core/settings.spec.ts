@@ -14,6 +14,8 @@ import { describe, expect, it } from "vitest";
 import { Core } from "@/core";
 import { PRETEND_SETTINGS, pretendSnapshot } from "@/native/testutil";
 
+import blockedPorts from "../../../core/testdata/manager/blocked_ports.json";
+
 const read = (state: Partial<installation.State>): Core.Settings | undefined =>
   Core.readSettings(pretendSnapshot("running", { state }).state);
 
@@ -86,6 +88,19 @@ describe("settings", () => {
       [{ port: 9090, verbose: false }, true],
     ])("should tell for %o: %s", (changes, saved) => {
       expect(Core.isSaved(USED, changes)).toBe(saved);
+    });
+  });
+
+  describe("Core.isPortBlocked", () => {
+    it("should block the same ports as the Core, and no other", () => {
+      const ports = Array.from({ length: 65536 }, (_, port) => port);
+      expect(ports.filter((port) => Core.isPortBlocked({ port }))).toEqual(
+        blockedPorts,
+      );
+    });
+
+    it("should not block a port that the page cannot know", () => {
+      expect(Core.isPortBlocked({})).toBe(false);
     });
   });
 

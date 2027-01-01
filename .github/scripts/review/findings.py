@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 SEVERITIES = ("P0", "P1", "P2")
@@ -110,8 +110,16 @@ class Review:
     """The earlier findings still open that the review found fixed."""
 
 
+def _ordered(f: Finding) -> Finding:
+    # A JSON Schema cannot compare two fields, so Claude Code accepts a reversed range.
+    if f.start_line is None or f.start_line <= f.line:
+        return f
+    return replace(f, start_line=f.line, line=f.start_line)
+
+
 def parse(data: dict[str, Any]) -> Review:
-    """Builds a review from the JSON the reviewer wrote.
+    """Builds a review from the JSON the reviewer wrote. A finding whose start_line is
+    after its line gets the two in order.
 
     :raises TypeError: If a finding or a fix has a missing or unknown field.
     :raises ValueError: If the score, a severity, or a line range is out of range.
@@ -120,7 +128,7 @@ def parse(data: dict[str, Any]) -> Review:
         score=data["score"],
         verdict=data["verdict"],
         summary=list(data["summary"]),
-        findings=[Finding(**f) for f in data["findings"]],
+        findings=[_ordered(Finding(**f)) for f in data["findings"]],
         fixed=[Fix(**f) for f in data["fixed"]],
     )
     if not 1 <= review.score <= 5:

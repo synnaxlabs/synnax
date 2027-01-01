@@ -28,6 +28,7 @@ export const selectWindow = (
   const win = driftState.windows[keyOrLabel];
   if (win != null) return win;
   const label = driftState.keyLabels[keyOrLabel];
+  if (label == null) return null;
   return driftState.windows[label] ?? null;
 };
 

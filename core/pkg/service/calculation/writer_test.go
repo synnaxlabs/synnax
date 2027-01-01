@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -774,23 +775,182 @@ var _ = Describe("Writer", func() {
 			})
 		}
 
-		Describe("LabelChanges", func() {
+		// move gives ch the unit text, and tells svc as the Core does.
+		move := func(ctx SpecContext, ch channel.Key, old, text string) error {
+			return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				if _, err := channels.NewWriter(tx).Apply(ctx, ch,
+					channel.NewSetUnitAction(channel.SetUnitPayload{Unit: text}),
+				); err != nil {
+					return err
+				}
+				return svc.KeepUnits(ctx, tx, ch, channel.UnitMove{
+					Old: old, New: text,
+				}, nil)
+			})
+		}
+
+		Describe("KeepUnits", func() {
+			// outputInPSI creates a calculation that gives in to a new channel in psi.
+			outputInPSI := func(ctx SpecContext, name string) calculation.Calculation {
+				GinkgoHelper()
+				label(ctx, in, "", "psi", nil)
+				c := MustSucceed(output(ctx, name, "return in"))
+				Expect(move(ctx, c.Output, "", "psi")).To(Succeed())
+				return stored(ctx, c.Key)
+			}
+
+			It("Should keep the unit of a channel that a calculation reads", func(
+				ctx SpecContext,
+			) {
+				label(ctx, in, "", "psi", nil)
+				c := MustSucceed(output(ctx, "kept", "return in + 50psi"))
+				Expect(move(ctx, in.Key(), "psi", "V")).To(Succeed())
+				Expect(stored(ctx, c.Key).Units).To(ConsistOf(
+					channel.UnitUse{Channel: in.Key(), Unit: 0},
+				))
+				By("Editing another number of the expression")
+				Expect(edit(ctx, c.Key, "return in + 60psi")).To(Succeed())
+				Expect(stored(ctx, c.Key).Units).To(ConsistOf(
+					channel.UnitUse{Channel: in.Key(), Unit: 0},
+				))
+			})
+
+			It("Should follow the unit of a channel once a person asks", func(
+				ctx SpecContext,
+			) {
+				label(ctx, in, "", "psi", nil)
+				c := MustSucceed(output(ctx, "follows", "return in + 50bar"))
+				Expect(move(ctx, in.Key(), "psi", "bar")).To(Succeed())
+				Expect(edit(ctx, c.Key, "return in + 50V")).
+					To(MatchError(ContainSubstring("incompatible dimensions")))
+				follow := calculation.NewFollowUnitAction(
+					calculation.FollowUnitPayload{Channel: in.Key()},
+				)
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					added, err := svc.NewWriter(tx).Apply(ctx, c.Key, follow)
+					Expect(added).To(ConsistOf(HaveField("Set", HaveValue(
+						HaveField("Path", Equal([]string{"units"})),
+					))))
+					return err
+				})).To(Succeed())
+				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
+			})
+
+			It("Should leave a calculation that keep accepts", func(ctx SpecContext) {
+				label(ctx, in, "", "psi", nil)
+				c := MustSucceed(output(ctx, "left", "return in"))
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.KeepUnits(ctx, tx, in.Key(), channel.UnitMove{
+						Old: "psi", New: "bar",
+					}, func(holder gorp.Target) bool {
+						return holder ==
+							gorp.NewTarget(string(resource.TypeCalculation), c.Key)
+					})
+				})).To(Succeed())
+				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
+			})
+
+			It("Should keep the unit that a calculation gives its results in", func(
+				ctx SpecContext,
+			) {
+				c := outputInPSI(ctx, "gives")
+				Expect(move(ctx, c.Output, "psi", "bar")).To(Succeed())
+				Expect(stored(ctx, c.Key).Units).To(ConsistOf(
+					channel.UnitUse{Channel: c.Output, Unit: 0},
+				))
+			})
+
+			It("Should refuse a unit that the results do not convert to", func(
+				ctx SpecContext,
+			) {
+				c := outputInPSI(ctx, "refuses")
+				refusal := SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						`the calculation of channel "refuses" gives its results in `+
+							"psi, which does not convert to V",
+					)),
+					WithTransform(func(err error) []string {
+						return MustBeOK(errors.AsType[validate.PathError](err)).Path
+					}, Equal([]string{"unit"})),
+				)
+				Expect(move(ctx, c.Output, "psi", "V")).To(refusal)
+				By("Moving a calculation that already names its unit")
+				Expect(move(ctx, c.Output, "psi", "bar")).To(Succeed())
+				Expect(move(ctx, c.Output, "bar", "V")).To(refusal)
+				By("Taking the unit away")
+				Expect(move(ctx, c.Output, "bar", "")).To(Succeed())
+			})
+
+			It("Should refuse a unit that gives whole numbers a fraction", func(
+				ctx SpecContext,
+			) {
+				refusal := func(path string) types.GomegaMatcher {
+					return SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(
+							`the calculation of channel "counts" gives whole numbers in `+
+								"psi, and in bar they have a fraction",
+						)),
+						WithTransform(func(err error) []string {
+							return MustBeOK(errors.AsType[validate.PathError](err)).Path
+						}, Equal([]string{path})),
+					)
+				}
+				createChannel(ctx, channel.Channel{
+					Name: "whole", DataType: telem.Int16T, Virtual: true,
+				})
+				c := MustSucceed(output(ctx, "counts", "return whole + whole"))
+				Expect(move(ctx, c.Output, "", "psi")).To(Succeed())
+				Expect(move(ctx, c.Output, "psi", "bar")).To(refusal("unit"))
+				By("Giving decimals")
+				Expect(edit(ctx, c.Key, "return f64(whole + whole)")).To(Succeed())
+				Expect(move(ctx, c.Output, "psi", "bar")).To(Succeed())
+				By("Giving whole numbers again")
+				Expect(edit(ctx, c.Key, "return whole + whole")).
+					To(refusal("expression"))
+				By("Taking the unit away")
+				Expect(move(ctx, c.Output, "bar", "")).To(Succeed())
+				Expect(edit(ctx, c.Key, "return whole + whole")).To(Succeed())
+			})
+		})
+
+		// affected returns the calculations that the change of a stored channel to next
+		// affects, and the number of them that allowed hides.
+		affected := func(
+			ctx SpecContext, allowed bool, next channel.Channel,
+		) ([]channel.AffectedProgram, int) {
+			GinkgoHelper()
+			var prev channel.Channel
+			Expect(channels.NewRetrieve().
+				Where(channel.MatchKeys(next.Key())).
+				Entry(&prev).
+				Exec(ctx, node.DB)).To(Succeed())
+			changes := channel.Changes{{Prev: prev, Next: next}}
+			return MustSucceed2(svc.AffectedBy(
+				ctx,
+				node.DB,
+				MustSucceed(svc.Retype(ctx, node.DB, changes)),
+				func(resource.ID) bool { return allowed },
+			))
+		}
+
+		Describe("AffectedBy with a corrected unit", func() {
 			// changes returns what changes once the unit of ch has the label text.
 			changes := func(
 				ctx SpecContext, ch channel.Key, text string,
-			) []channel.UnitEffect {
+			) []channel.AffectedProgram {
 				GinkgoHelper()
 				var stored channel.Channel
 				Expect(channels.NewRetrieve().
 					Where(channel.MatchKeys(ch)).
 					Entry(&stored).
 					Exec(ctx, node.DB)).To(Succeed())
-				effects, hidden := MustSucceed2(svc.LabelChanges(
+				effects, hidden := affected(
 					ctx,
-					node.DB,
+					true,
 					MustSucceed(channel.LabelUnit(stored, stored.Unit, text)),
-					func(resource.ID) bool { return true },
-				))
+				)
 				Expect(hidden).To(BeZero())
 				return effects
 			}
@@ -800,7 +960,7 @@ var _ = Describe("Writer", func() {
 					HaveField("Changes", ConsistOf(matcher)),
 				))
 			}
-			otherNumbers := Equal(channel.UnitChange{
+			otherNumbers := Equal(channel.ProgramChange{
 				Message: "the calculation gives other numbers",
 			})
 
@@ -813,6 +973,39 @@ var _ = Describe("Writer", func() {
 				effects := changes(ctx, in.Key(), "bar")
 				Expect(effects).To(effect("converts", otherNumbers))
 				Expect(effects[0].Record).To(Equal(channel.ResourceID(c.Output)))
+			})
+
+			It("Should name a calculation that kept a unit of the channel", func(
+				ctx SpecContext,
+			) {
+				label(ctx, in, "", "psi", nil)
+				MustSucceed(output(ctx, "kept", "return in + 50"))
+				Expect(move(ctx, in.Key(), "psi", "bar")).To(Succeed())
+				Expect(changes(ctx, in.Key(), "kPa")).To(effect("kept", Equal(
+					channel.ProgramChange{
+						Message: "converts each new sample from kPa to psi",
+					},
+				)))
+			})
+
+			It("Should name a calculation that skips samples of an unknown unit", func(
+				ctx SpecContext,
+			) {
+				label(ctx, in, "", "psi", nil)
+				MustSucceed(output(ctx, "plain", "return in + 50"))
+				unknown := in
+				Expect(channels.NewRetrieve().
+					Where(channel.MatchKeys(in.Key())).
+					Entry(&unknown).
+					Exec(ctx, node.DB)).To(Succeed())
+				unknown = MustSucceed(channel.SetUnitPayload{}.Handle(unknown))
+				Expect(gorp.WrapWriter[channel.Key, *channel.Channel](node.DB).
+					Set(ctx, &unknown)).To(Succeed())
+				Expect(changes(ctx, in.Key(), "V")).To(effect("plain", Equal(
+					channel.ProgramChange{
+						Message: "skips each new sample, since V does not convert to psi",
+					},
+				)))
 			})
 
 			It("Should name a calculation that does not compile with the label", func(
@@ -842,6 +1035,207 @@ var _ = Describe("Writer", func() {
 				MustSucceed(output(ctx, "ignores", "return in + 50psi"))
 				label(ctx, in, "", "bar", nil)
 				Expect(changes(ctx, in.Key(), "kPa")).To(BeEmpty())
+			})
+		})
+
+		Describe("Another data type", func() {
+			decimals := func(ch channel.Channel) channel.Channel {
+				ch.DataType = telem.Float64T
+				return ch
+			}
+			var whole channel.Channel
+			BeforeEach(func(ctx SpecContext) {
+				whole = createChannel(ctx, channel.Channel{
+					Name: "whole", DataType: telem.Int16T, Virtual: true,
+				})
+			})
+
+			It("Should give each calculation after the channel its new type", func(
+				ctx SpecContext,
+			) {
+				once := MustSucceed(output(ctx, "once", "return whole * 2"))
+				twice := MustSucceed(output(ctx, "twice", "return once * 2"))
+				MustSucceed(output(ctx, "hot", "return twice > 5"))
+				changes := MustSucceed(svc.Retype(ctx, node.DB, channel.Changes{
+					{Prev: whole, Next: decimals(whole)},
+				}))
+				Expect(changes.Keys()).
+					To(Equal([]channel.Key{whole.Key(), once.Output, twice.Output}))
+				for _, c := range changes {
+					Expect(c.Prev.DataType).To(Equal(telem.Int16T))
+					Expect(c.Next.DataType).To(Equal(telem.Float64T))
+				}
+				Expect(affected(ctx, true, decimals(whole))).To(BeEmpty())
+			})
+
+			It("Should name a calculation that does not compile with it", func(
+				ctx SpecContext,
+			) {
+				once := MustSucceed(output(ctx, "once", "return whole * 2"))
+				MustSucceed(output(
+					ctx, "typed", "x i16 := once\nreturn x",
+				))
+				effects, _ := affected(ctx, true, decimals(whole))
+				Expect(effects).To(ConsistOf(SatisfyAll(
+					HaveField("Name", "typed"),
+					HaveField("Changes", ConsistOf(HaveField("Refused", BeTrue()))),
+				)))
+				Expect(stored(ctx, once.Key).Units).To(BeEmpty())
+			})
+		})
+
+		Describe("AffectedBy with another unit", func() {
+			var whole channel.Channel
+			BeforeEach(func(ctx SpecContext) {
+				whole = createChannel(ctx, channel.Channel{
+					Name:     "whole",
+					DataType: telem.Int16T,
+					Virtual:  true,
+					Units:    map[channel.UnitKey]string{0: "psi"},
+				})
+			})
+			// to returns ch with new samples in the unit that text names.
+			to := func(ch channel.Channel, text string) channel.Channel {
+				GinkgoHelper()
+				return MustSucceed(channel.SetUnitPayload{Unit: text}.Handle(ch))
+			}
+			// changes returns the changes of each calculation once the new samples of
+			// whole are in the unit that text names.
+			changes := func(
+				ctx SpecContext, text string, allowed bool,
+			) (map[string][]channel.ProgramChange, int) {
+				GinkgoHelper()
+				effects, hidden := affected(ctx, allowed, to(whole, text))
+				byName := make(map[string][]channel.ProgramChange, len(effects))
+				for _, e := range effects {
+					byName[e.Name] = e.Changes
+				}
+				return byName, hidden
+			}
+
+			It("Should name a calculation that skips the samples", func(
+				ctx SpecContext,
+			) {
+				c := MustSucceed(output(ctx, "skips", "return whole + whole"))
+				byName, _ := changes(ctx, "V", true)
+				Expect(byName).To(Equal(map[string][]channel.ProgramChange{"skips": {
+					{Message: "skips each new sample, since V does not convert to psi"},
+				}}))
+				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
+			})
+
+			It("Should name a calculation that keeps another unit than the first one",
+				func(ctx SpecContext) {
+					back := createChannel(ctx, channel.Channel{
+						Name:     "back",
+						DataType: telem.Float32T,
+						Virtual:  true,
+						Unit:     2,
+						Units:    map[channel.UnitKey]string{0: "psi", 1: "V", 2: ""},
+					})
+					MustSucceed(output(ctx, "kept", "return back"))
+					Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.KeepUnits(ctx, tx, back.Key(), channel.UnitMove{
+							Key: 1, Old: "V",
+						}, nil)
+					})).To(Succeed())
+					effects, _ := affected(ctx, true, to(back, "psi"))
+					Expect(effects).To(ConsistOf(HaveField("Changes", ConsistOf(
+						channel.ProgramChange{
+							Message: "skips each new sample, since psi " +
+								"does not convert to V",
+						},
+					))))
+				})
+
+			It("Should name the calculation that refuses the change", func(
+				ctx SpecContext,
+			) {
+				c := MustSucceed(output(ctx, "written", "return whole + whole"))
+				retrieve := channels.NewRetrieve().Where(channel.MatchKeys(c.Output))
+				var out channel.Channel
+				Expect(retrieve.Entry(&out).Exec(ctx, node.DB)).To(Succeed())
+				label(ctx, out, "", "psi", nil)
+				Expect(retrieve.Entry(&out).Exec(ctx, node.DB)).To(Succeed())
+				Expect(out.UnitText()).To(Equal("psi"))
+				changesTo := func(text string) []channel.ProgramChange {
+					GinkgoHelper()
+					effects, _ := affected(ctx, true, to(out, text))
+					return lo.FlatMap(effects, func(
+						e channel.AffectedProgram, _ int,
+					) []channel.ProgramChange {
+						return e.Changes
+					})
+				}
+				Expect(changesTo("V")).To(ConsistOf(channel.ProgramChange{
+					Message: `the calculation of channel "written" gives its results in ` +
+						"psi, which does not convert to V. Change the calculation, or " +
+						"correct the unit",
+					Blocking: true,
+				}))
+				Expect(changesTo("bar")).To(ConsistOf(SatisfyAll(
+					HaveField("Message", ContainSubstring(
+						"gives whole numbers in psi, and in bar they have a fraction",
+					)),
+					HaveField("Blocking", BeTrue()),
+				)))
+				By("Only stopping the calculation after a correction")
+				effects, _ := affected(ctx, true, MustSucceed(
+					channel.LabelUnitPayload{Key: out.Unit, Unit: "V"}.Handle(out),
+				))
+				Expect(effects).To(ConsistOf(HaveField("Changes", ConsistOf(SatisfyAll(
+					HaveField("Refused", BeTrue()),
+					HaveField("Blocking", BeFalse()),
+				)))))
+				By("Leaving out a calculation whose results convert")
+				Expect(edit(ctx, c.Key, "return f64(whole + whole)")).To(Succeed())
+				Expect(retrieve.Entry(&out).Exec(ctx, node.DB)).To(Succeed())
+				Expect(changesTo("bar")).To(BeEmpty())
+			})
+
+			It("Should not refuse the correction of a unit", func(ctx SpecContext) {
+				c := MustSucceed(output(ctx, "corrected", "return f64(whole + whole)"))
+				retrieve := channels.NewRetrieve().Where(channel.MatchKeys(c.Output))
+				var out channel.Channel
+				Expect(retrieve.Entry(&out).Exec(ctx, node.DB)).To(Succeed())
+				label(ctx, out, "", "psi", nil)
+				Expect(move(ctx, c.Output, "psi", "bar")).To(Succeed())
+				Expect(retrieve.Entry(&out).Exec(ctx, node.DB)).To(Succeed())
+				Expect(out.UnitText()).To(Equal("bar"))
+				next := MustSucceed(channel.LabelUnitPayload{
+					Key: out.Unit, Unit: "V",
+				}.Handle(out))
+				effects, _ := affected(ctx, true, next)
+				Expect(effects).To(ConsistOf(HaveField("Changes", ConsistOf(
+					channel.ProgramChange{
+						Message: "writes each sample in psi, which does not convert to V",
+					},
+				))))
+			})
+
+			It("Should name a calculation that takes only whole numbers", func(
+				ctx SpecContext,
+			) {
+				MustSucceed(output(ctx, "decimals", "return whole * whole"))
+				MustSucceed(output(ctx, "refused", "return whole % i16(2)"))
+				byName, hidden := changes(ctx, "bar", true)
+				Expect(byName).To(HaveLen(1))
+				Expect(byName["refused"]).
+					To(ConsistOf(HaveField("Refused", BeTrue())))
+				Expect(hidden).To(BeZero())
+				By("Counting it for a person who cannot open it")
+				byName, hidden = changes(ctx, "bar", false)
+				Expect(byName).To(BeEmpty())
+				Expect(hidden).To(Equal(1))
+			})
+
+			It("Should return nothing for the unit that the channel has", func(
+				ctx SpecContext,
+			) {
+				MustSucceed(output(ctx, "same", "return whole % i16(2)"))
+				byName, hidden := changes(ctx, "psi", true)
+				Expect(byName).To(BeEmpty())
+				Expect(hidden).To(BeZero())
 			})
 		})
 

@@ -43,11 +43,30 @@ func compileTypeCast(
 	return targetType, nil
 }
 
+// CompileWrite compiles an expression that a value of type target takes. It returns the
+// type on the stack, which can still need a cast to target.
+func CompileWrite(
+	ctx context.Context[parser.IExpressionContext],
+	target types.Type,
+) (types.Type, error) {
+	if target.Kind == types.KindSeries && parser.IsLiteral(ctx.AST) &&
+		parser.GetLiteral(ctx.AST).SeriesLiteral() != nil {
+		ctx = ctx.WithHint(target)
+	}
+	return Compile(ctx)
+}
+
 // EmitCast converts the value of type from on the stack to the type and unit of to.
 func EmitCast[ASTNode antlr.ParserRuleContext](
 	ctx context.Context[ASTNode],
 	from, to types.Type,
 ) error {
+	if from.Kind == types.KindSeries && to.Kind == types.KindSeries {
+		if unit := to.Elem.Unit; types.UnitsConvertible(from.Elem.Unit, unit) {
+			return emitUnitScale(ctx, from, unit)
+		}
+		return nil
+	}
 	if types.UnitsReciprocal(from.Unit, to.Unit) {
 		return emitPeriod(ctx, from, to)
 	}
@@ -175,7 +194,21 @@ func emitUnitScale[ASTNode antlr.ParserRuleContext](
 	}
 	if t.Kind == types.KindSeries {
 		if !exact {
-			return errors.Newf("cannot convert a series of %s to %s", elem, to.Name)
+			up, down := types.UnitFactor(elem.Unit, to), types.UnitFactor(to, elem.Unit)
+			if up == math.Trunc(up) {
+				// The low 32 bits of a factor give the low 32 bits of each product.
+				factor, exact = math.Mod(up, 1<<32), true
+			} else if down == math.Trunc(down) {
+				factor, op, divide, exact = down, "/", true, true
+			}
+		}
+		// The divisor of a series has the type of its elements. A narrow type cannot
+		// hold each divisor.
+		if !exact ||
+			divide && !elem.IsFloat() && factor > float64(elem.IntegerMaxValue()) {
+			ctx.Writer.WriteF64Const(types.UnitFactor(elem.Unit, to))
+			ctx.Resolver.EmitSeriesScale(ctx.Writer, ctx.WriterID, elem)
+			return nil
 		}
 		writeFactor(ctx.Writer, elem, factor, divide)
 		return ctx.Resolver.EmitSeriesArithmetic(
@@ -217,7 +250,7 @@ func writeConst(w *wasm.Writer, t types.Type, v float64) {
 	case t.Is64Bit():
 		w.WriteI64Const(lowBits(v))
 	default:
-		w.WriteI32Const(int32(v))
+		w.WriteI32Const(int32(int64(v)))
 	}
 }
 

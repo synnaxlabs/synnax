@@ -98,10 +98,6 @@ func NewLogger(ins alamos.Instrumentation) pebble.Logger {
 	return logger{Instrumentation: ins}
 }
 
-func NewNoopLogger() pebble.Logger {
-	return logger{Instrumentation: alamos.Instrumentation{}}
-}
-
 func (l logger) Infof(format string, args ...any) {
 	l.L.Infof(format, args...)
 }

@@ -1194,7 +1194,9 @@ var _ = Describe("Part tags at shutdown", func() {
 		func(ctx SpecContext) {
 			mem := newOpenFS(xfs.NewMem())
 			disk := fstestutil.Intercept(mem)
-			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			clock := timetestutil.NewClock(
+				time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+			)
 			faults := make(chan error, 4)
 			db := DeferCloseContext(openDBOnFS(ctx, disk,
 				cesium.WithClock(clock),

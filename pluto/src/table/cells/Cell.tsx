@@ -41,6 +41,8 @@ export interface CellProps extends PropsWithChildren {
   /** Where the content of a merged cell goes. It fills the cell without one. */
   merged?: Pick<Merge.Content, "stays" | "borderRadius"> & { area: Merge.Area };
   selected: boolean;
+  /** The place of the cell in its row for a screen reader. */
+  columnIndex?: number;
 }
 
 const LEVEL = Frozen.LEVEL;
@@ -83,6 +85,7 @@ export const Cell = ({
   top,
   merged,
   selected,
+  columnIndex,
   children,
 }: CellProps): ReactElement => {
   const stays = merged?.stays ?? { x: left != null, y: top != null };
@@ -107,6 +110,7 @@ export const Cell = ({
     <td
       id={cellKey}
       style={cellStyle}
+      aria-colindex={columnIndex}
       className={CSS.cls(
         CSS.BE("table", "cell"),
         isFrozen && CSS.BEM("table", "cell", "frozen"),
