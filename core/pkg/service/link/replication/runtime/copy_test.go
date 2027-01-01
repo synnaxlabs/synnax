@@ -330,11 +330,14 @@ func (s *sender) statusOf(
 ) (status.Status[runtime.Details], error) {
 	var stat status.Status[runtime.Details]
 	err := s.Status.NewRetrieve[runtime.Details]().
-		Where(status.MatchKeys[runtime.Details](runtime.StatusKey(key))).
+		Where(status.MatchKeys[runtime.Details](statusKey(key))).
 		Entry(&stat).
 		Exec(ctx, s.DB)
 	return stat, err
 }
+
+// statusKey returns the key of the status of the copies over the link with key.
+func statusKey(key link.Key) status.Key { return "replication:" + key.String() }
 
 // loseStatus waits until the link with key has no status of its copies.
 func (s *sender) loseStatus(ctx context.Context, key link.Key) {
@@ -1222,7 +1225,7 @@ var _ = Describe("Copy", func() {
 		) {
 			here.close()
 			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return here.Status.NewWriter(tx).Delete(ctx, runtime.StatusKey(line))
+				return here.Status.NewWriter(tx).Delete(ctx, statusKey(line))
 			})).To(Succeed())
 			here.reopen(ctx)
 			here.store(ctx, keys, 5)

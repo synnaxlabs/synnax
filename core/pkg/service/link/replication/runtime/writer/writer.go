@@ -59,7 +59,7 @@ type Config struct {
 	// Stream opens the stream of the Writer.
 	//
 	// [REQUIRED]
-	Stream Stream
+	Stream streamFunc
 	// Copies holds the copy of each channel here.
 	//
 	// [REQUIRED]

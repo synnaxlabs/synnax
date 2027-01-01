@@ -845,7 +845,7 @@ func (p *progress) save(ctx context.Context) {
 		}
 		if ended = !exists; ended {
 			if err = p.cfg.Status.NewWriter(tx).Delete(
-				ctx, StatusKey(p.memory.Link),
+				ctx, statusKey(p.memory.Link),
 			); err != nil {
 				return err
 			}
