@@ -99,7 +99,8 @@ var _ = Describe("Common", func() {
 		})
 
 		It("Should return a validation error at keys for a bad key", func() {
-			_, err := common.ParseKeys([]string{"bad"})
+			keys, err := common.ParseKeys([]string{"bad"})
+			Expect(keys).To(BeNil())
 			Expect(err).To(MatchError(validate.ErrValidation))
 			pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 			Expect(pathErr.Path).To(Equal([]string{"keys"}))
@@ -120,10 +121,23 @@ var _ = Describe("Common", func() {
 		})
 
 		It("Should return a validation error at key for a bad key", func() {
-			_, err := common.DecodeDispatch[action]("bad", "", nil)
+			req, err := common.DecodeDispatch[action]("bad", "", nil)
+			Expect(req).To(BeZero())
 			Expect(err).To(MatchError(validate.ErrValidation))
 			pathErr := MustBeOK(errors.AsType[validate.PathError](err))
 			Expect(pathErr.Path).To(Equal([]string{"key"}))
+		})
+
+		It("Should return a validation error at the path of a bad action", func() {
+			req, err := common.DecodeDispatch[action](
+				uuid.New().String(),
+				"batch",
+				[][]byte{[]byte(`{"name":`)},
+			)
+			Expect(req).To(BeZero())
+			Expect(err).To(MatchError(validate.ErrValidation))
+			pathErr := MustBeOK(errors.AsType[validate.PathError](err))
+			Expect(pathErr.Path).To(Equal([]string{"actions", "0"}))
 		})
 	})
 })
