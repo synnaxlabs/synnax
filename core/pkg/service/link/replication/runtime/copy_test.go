@@ -756,9 +756,12 @@ var _ = Describe("Copy", func() {
 		here.restore(line)
 		here.store(ctx, keys, 5)
 		here.arrive(ctx, other, keys, 1, 5)
+		// The samples and the name cross on their own, in any order.
+		Eventually(here.copyOf).WithArguments(ctx, other, keys[1]).
+			WithTimeout(10 * time.Second).
+			Should(HaveField("Name", "p_04"))
 		changed := MustSucceed(here.copyOf(ctx, other, keys[1]))
-		Expect(changed.Name).To(Equal("p_04"))
-		Expect(written).To(Receive(Equal(changed.Key())))
+		Eventually(written).Should(Receive(Equal(changed.Key())))
 		Expect(written).ToNot(Receive())
 	})
 
