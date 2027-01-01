@@ -16,7 +16,11 @@ import {
   task,
   TimeStamp,
 } from "@synnaxlabs/client";
-import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  RoleClients,
+  startRackHeartbeat,
+} from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -26,13 +30,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Task } from "@/app/task";
 import { createModbusServer } from "@/feature/modbus/testutil";
 import { createNIDevice } from "@/feature/ni/task/testutil";
+import { createIntegerCopier } from "@/platform/arc/testutil";
 import { Device } from "@/platform/device";
 import { renderMenuItem } from "@/platform/device/testutil";
+import { answerNextCommand } from "@/platform/task/testutil";
 import { CaptureStatuses, pickOption } from "@/testutil";
 
 const client = createTestClient();
@@ -464,6 +470,50 @@ describe("ChangeSource", () => {
         description: expect.stringContaining(reason),
       },
     ]);
+  });
+
+  // The deploy turns the int16 channel into decimals, so the automation does not
+  // compile.
+  const openStopping = async () => {
+    const on = await createRack();
+    // The Core ends the wait for an answer when a rack has no heartbeat.
+    onTestFinished(await startRackHeartbeat(client, on));
+    const { arc, input } = await createIntegerCopier();
+    const read = await createRead(on, await createLabJack(on), { AIN0: input });
+    await setRunning(read);
+    const source = await openDialog(input);
+    await source.pickPort(input.name, /^AIN3$/);
+    await source.press(/^Change and deploy$/);
+    const question = await screen.findByRole("dialog", { name: /data types/ });
+    return { ...source, question, arc, input, read };
+  };
+
+  it("should save, then name the automations that a deploy stops", async () => {
+    const { dialog, notices, question, arc, input, read } = await openStopping();
+    expect(within(question).getByText(arc.name)).toBeVisible();
+    expect((await stored(read.key)).ports).toEqual({ [input.key]: "AIN3" });
+    fireEvent.click(within(question).getByRole("button", { name: /^Cancel/ }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(notices()).toMatchObject([
+      {
+        message: "Changed source",
+        description: `Deploy ${read.name} for the change to take effect.`,
+      },
+    ]);
+    const { dataType } = await client.channels.retrieve(input.key);
+    expect(dataType.toString()).toBe("int16");
+  });
+
+  it("should deploy and restart the task after the answer", async () => {
+    const { dialog, notices, question, input, read } = await openStopping();
+    const { answered } = await answerNextCommand(client, read, { type: "start" });
+    fireEvent.click(within(question).getByRole("button", { name: /^Deploy/ }));
+    await answered;
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(notices()).toMatchObject([{ message: "Changed source" }]);
+    expect(notices()[0].description).toBeUndefined();
+    const { dataType } = await client.channels.retrieve(input.key);
+    expect(dataType.isFloat).toBe(true);
   });
 
   it("should take a typed address, and show why the Core refuses one", async () => {
