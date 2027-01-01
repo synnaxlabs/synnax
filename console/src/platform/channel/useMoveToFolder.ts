@@ -17,26 +17,32 @@ import { Impact } from "@/platform/impact";
 /**
  * @returns a function that moves channels into a folder, or out of every folder with
  * none given. It shows the records that the move changes first, and leaves out the
- * channels that the folder already holds.
+ * channels that the folder already holds. It calls onMoved once the folder holds them
+ * all, and never when the user cancels or the move fails.
  */
 export const useMoveToFolder = (): ((
   channels: readonly channel.Channel[],
   folder?: group.Key,
+  onMoved?: () => void,
 ) => void) => {
   const client = Synnax.use();
   const move = Impact.useMove();
   const handleError = Status.useErrorHandler();
-  return (channels, folder) => {
+  return (channels, folder, onMoved) => {
     const moved = channels.filter((ch) => (ch.group ?? undefined) !== folder);
-    if (moved.length === 0) return;
+    if (moved.length === 0) {
+      onMoved?.();
+      return;
+    }
     const what = moved.length === 1 ? moved[0].name : `${moved.length} channels`;
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
       const chain = folder == null ? [] : await retrieveChain(client, folder);
-      await move({
+      const isMoved = await move({
         items: moved.map((ch) => ({ id: channel.resourceID(ch.key), name: ch.name })),
         into: chain.map((g) => ({ id: group.resourceID(g.key), name: g.name })),
       });
+      if (isMoved) onMoved?.();
     }, `Failed to move ${what}`);
   };
 };

@@ -33,7 +33,8 @@
   `engine.fuel.tank`. A task has no folder of its own: a separate Folder field was
   rejected as bloat. The folder is dim and the name bright until the user edits them.
   Typing suggests folders, and the folder button at the end of the field lists them all.
-  A folder that does not exist says "Creates folder engine.fuel". A name cannot reach a
+  Tab and Enter take the highlighted folder, and Escape keeps the text as typed. A
+  folder that does not exist says "Creates folder engine.fuel". A name cannot reach a
   folder of another project, so "Move to folder" disables those folders while a new
   input is selected.
 - A new input takes the folder of the selected input, or else of the last one, however
@@ -60,9 +61,6 @@
   by itself, and a channel left on "No port" stays in its task, switched off. When no
   port helps, the line says "No port fits". What else changes is one gray line per
   change, and the only button is Replace.
-- **Folder** (`Task.FolderField`) sits with the task's own settings and holds only the
-  channels that a deploy creates. It moves nothing that exists. A folder of another
-  project names that project and is disabled. A global folder says "Global".
 - A disabled channel dims to half strength. Its enabled dot stays at full strength, as
   the way to enable the channel again.
 - A new task takes the only device of its make. With two or more, the device stays
