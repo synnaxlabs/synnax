@@ -41,14 +41,14 @@ describe("primitive", () => {
       { value: new ExampleStringer(""), expected: true },
       { value: new ExampleStringer("cat"), expected: false },
     ];
-    SPECS.forEach(({ value, expected }) => {
+    for (const { value, expected } of SPECS) {
       test(`isZero should return ${expected} for ${toString(value)}`, () => {
         expect(primitive.isZero(value)).toEqual(expected);
       });
       test(`isNonZero should return ${!expected} for ${toString(value)}`, () => {
         expect(primitive.isNonZero(value)).toEqual(!expected);
       });
-    });
+    }
   });
 
   describe("isStringer", () => {

@@ -12,11 +12,9 @@ import fs from "fs";
 import matter from "gray-matter";
 import path from "path";
 import process from "process";
-import { remark } from "remark";
-import remarkGfm from "remark-gfm";
-import stripMarkdown from "strip-markdown";
 
 import { toPosix } from "./filePath.ts";
+import { fromMDX } from "./plainText.ts";
 import { listReleaseNotes, NOTES_PAGE, RELEASE_NOTES_DIR } from "./releaseNotes.ts";
 import { indexName, parse } from "./version.ts";
 
@@ -24,20 +22,6 @@ const client = algoliasearch(
   process.env.DOCS_ALGOLIA_APP_ID ?? "",
   process.env.DOCS_ALGOLIA_WRITE_API_KEY ?? "",
 );
-
-const purgeImports = (content: string): string =>
-  content
-    .replace(/^import\s+.*?;\s*$/gm, "")
-    .replace(/^export\s+.*?;\s*$/gm, "")
-    // Remove JSX components (self-closing and with children)
-    .replace(/<[A-Z][\w.]*[^>]*\/>/g, "")
-    .replace(/<[A-Z][\w.]*[^>]*>[\s\S]*?<\/[A-Z][\w.]*>/g, "")
-    .trim();
-
-const toPlainText = async (content: string): Promise<string> => {
-  const result = await remark().use(remarkGfm).use(stripMarkdown).process(content);
-  return String(result).replace(/\s+/g, " ").trim();
-};
 
 const read = (dir: string, filename: string, href: string, title?: string) => {
   const { data, content } = matter(fs.readFileSync(path.join(dir, filename)));
@@ -82,7 +66,7 @@ const data = await Promise.all(
     href,
     title,
     description,
-    content: await toPlainText(purgeImports(content)),
+    content: await fromMDX(content),
   })),
 );
 

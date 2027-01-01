@@ -19,6 +19,8 @@
 #include "arc/cpp/stl/testutil/testutil.h"
 
 namespace arc::stl::control {
+using testutil::make_context;
+
 struct TestSetup {
     ir::IR ir;
     std::shared_ptr<runtime::state::State> state;
@@ -57,15 +59,6 @@ private:
         return ir;
     }
 };
-
-runtime::node::Context make_context() {
-    return runtime::node::Context{
-        .cycle = {.elapsed = x::telem::SECOND},
-        .mark_changed = [](size_t) {},
-        .mark_done = [] {},
-        .report_error = [](const x::errors::Error &) {},
-    };
-}
 
 /// @brief declares the native's input shape for building test configs.
 stl::testutil::NodeSpec set_authority() {

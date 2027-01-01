@@ -432,7 +432,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(mustCommit(ctx, w)).To(Equal(14*telem.SecondTS + 1))
 		Expect(w.Close(ctx)).To(Succeed())
 		Expect(reports).ToNot(Receive())
-		stored := telem.NewMultiSeries(read(ctx, data))
+		stored := NewMultiSeries(read(ctx, data))
 		Expect(DataOf(stored)).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
 		Expect(stored.Series[0].Alignment).To(Equal(start))
 		Expect(TimeRangeOf(stored)).
@@ -457,7 +457,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(clock.Close(ctx)).To(Succeed())
 		Expect(w.Close(ctx)).To(Succeed())
 		Expect(reports).ToNot(Receive())
-		Expect(DataOf(telem.NewMultiSeries(read(ctx, data)))).
+		Expect(DataOf(NewMultiSeries(read(ctx, data)))).
 			To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
 	})
 

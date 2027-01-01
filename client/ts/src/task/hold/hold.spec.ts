@@ -101,13 +101,15 @@ const createHolds = (state?: State) => {
     findMismatch,
     advance: (span: TimeSpan) => {
       now = now.add(span);
-      timers.filter((t) => !t.at.greaterThan(now)).forEach((t) => t.expire());
+      for (const t of timers.filter((t) => !t.at.greaterThan(now))) t.expire();
     },
     set: (next: State, key?: rack.Key) => {
       current = next;
-      open.forEach(({ onStatus }) => onStatus(createRackStatus(next, key)));
+      for (const { onStatus } of open) onStatus(createRackStatus(next, key));
     },
-    drop: (error: Error) => open.forEach(({ onError }) => onError(error)),
+    drop: (error: Error) => {
+      for (const { onError } of open) onError(error);
+    },
   };
 };
 

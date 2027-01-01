@@ -1815,7 +1815,7 @@ describe("Dialog", () => {
 
   describe("variants", () => {
     const VARIANTS: Dialog.Variant[] = ["connected", "floating", "modal"];
-    VARIANTS.forEach((variant) => {
+    for (const variant of VARIANTS)
       it(`should display a ${variant} dialog`, () => {
         const c = render(
           <Shortcut.Provider>
@@ -1834,11 +1834,10 @@ describe("Dialog", () => {
         const surface = variant === "modal" ? surfaceOf(dialog) : dialog;
         expect(surface.classList).toContain(`lyra--${variant}`);
       });
-    });
   });
   describe("portal target", () => {
     const VARIANTS: Dialog.Variant[] = ["floating", "modal"];
-    VARIANTS.forEach((variant) => {
+    for (const variant of VARIANTS) {
       it(`should portal a ${variant} dialog into the root element by default`, () => {
         const root = document.createElement("div");
         root.id = "root";
@@ -1869,7 +1868,7 @@ describe("Dialog", () => {
         expect(target.contains(c.getByRole("dialog"))).toBe(true);
         target.remove();
       });
-    });
+    }
   });
   describe("anchor", () => {
     afterEach(() => {
