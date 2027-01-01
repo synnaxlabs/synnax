@@ -16,10 +16,9 @@ import (
 )
 
 // Sentence returns s, such as the message of an error, with an upper case first letter
-// and a period at its end, unless it ends with a mark such as a question mark. A name,
-// a
-// path, or an address at the start, such as key_or_name or can0, keeps its case. It
-// returns empty text as it is.
+// and a period at its end. A question or exclamation mark at the end gets no period. A
+// name, a path, or an address at the start, such as key_or_name or can0, keeps its
+// case. It returns empty text as it is.
 func Sentence(s string) string {
 	r, n := utf8.DecodeRuneInString(s)
 	if n == 0 {
