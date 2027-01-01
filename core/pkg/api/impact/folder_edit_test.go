@@ -103,16 +103,15 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 	)
 
 	DescribeTable("Should plan and apply a new name of a folder",
-		func(ctx SpecContext, setHandle bool) {
+		func(ctx SpecContext, handleOf func(group.Group) *string) {
 			g := createFolder(ctx, nil)
 			u := createUser(ctx, all, g.ResourceID())
 			next := UniqueChannelName()
 			name := strings.ToUpper(strings.ReplaceAll(next, "_", " "))
 			edit := apiimpact.EditGroupChange{Group: g.Key, Name: &name}
 			follow := &impact.Follow{Handle: next}
-			if setHandle {
-				next, follow = UniqueChannelName(), nil
-				edit.Handle = &next
+			if edit.Handle = handleOf(g); edit.Handle != nil {
+				next, follow = *edit.Handle, nil
 			}
 			change := apiimpact.Change{Variant: edit}
 			planned := MustSucceed(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
@@ -130,8 +129,18 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 				HaveField("Name", name),
 			))
 		},
-		Entry("with the handle that the name gives", false),
-		Entry("with the handle that the change sets", true),
+		Entry(
+			"with the handle that the name gives",
+			func(group.Group) *string { return nil },
+		),
+		Entry(
+			"with the handle that the change sets",
+			func(group.Group) *string { return new(UniqueChannelName()) },
+		),
+		Entry(
+			"with the handle that the folder has, when the change sets it",
+			func(g group.Group) *string { return new(g.Handle) },
+		),
 	)
 
 	It("Should plan and apply a move, under its own type", func(ctx SpecContext) {

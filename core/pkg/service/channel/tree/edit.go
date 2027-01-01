@@ -233,11 +233,8 @@ func (s *Service) RenameGroup(key group.Key, edits ...group.Action) Edit {
 		if err != nil {
 			return Edit{}, err
 		}
-		next, err := group.Reduce(folders[0], edits...)
+		next, err := s.cfg.Group.Follow(ctx, snap, folders[0], edits...)
 		if err != nil {
-			return Edit{}, err
-		}
-		if next, err = s.cfg.Group.Follow(ctx, snap, folders[0], next); err != nil {
 			return Edit{}, err
 		}
 		e := s.ChangeGroupHandle(key, next.Handle)

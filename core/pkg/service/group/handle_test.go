@@ -275,6 +275,10 @@ var _ = Describe("HandledTable", func() {
 				handle.Handle("Ox_Tank"), "", "Fuel tank", handle.Handle("fuel_tank"),
 			),
 			Entry(
+				"when the entry had no name, and no name gives its handle",
+				handle.Handle("Tank__PT_"), "", "Fuel", handle.Handle("fuel"),
+			),
+			Entry(
 				"when the create numbered the handle",
 				handle.Handle("daq_read_2"), "DAQ Read", "Slow read",
 				handle.Handle("slow_read"),

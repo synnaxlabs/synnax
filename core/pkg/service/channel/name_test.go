@@ -308,6 +308,9 @@ var _ = Describe("Handles", Ordered, ContinueOnFailure, func() {
 				"in another case, as an upgrade leaves it",
 				"Ox_Tank_PT", "", "Ox tank pressure", "ox_tank_pressure",
 			),
+			Entry(
+				"that no name gives, with no name", "Tank__PT_", "", "Fuel", "fuel",
+			),
 		)
 
 		DescribeTable("Should keep a handle",

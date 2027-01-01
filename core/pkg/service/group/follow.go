@@ -10,8 +10,8 @@
 package group
 
 import (
-	"cmp"
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -21,13 +21,14 @@ import (
 	"github.com/synnaxlabs/x/patch"
 )
 
-// followedHandle returns the handle that a rename from the shown text prev to the name
-// next gives a record with the handle h, or an empty one when h stays. A handle follows
-// the name for as long as it is one that prev gives, in any case, or that handle with a
-// number, as a create gives it when another record has the handle. word is the handle
-// of a name that gives none, or empty.
+// followedHandle returns the handle that a rename from prev to next gives a record with
+// the handle h, or an empty one when h stays. A handle follows the name for as long as
+// it is one that prev gives, in any case, or that handle with a number, as a create
+// gives it when another record has the handle. The handle of a record with no name
+// always follows. word is the handle of a name that gives none, or empty.
 func followedHandle(h handle.Handle, prev, next, word string) handle.Handle {
-	if next == prev || !comesFrom(h, handle.From(cmp.Or(prev, h), word)) {
+	if h == "" || next == prev ||
+		(prev != "" && !comesFrom(h, handle.From(prev, word))) {
 		return ""
 	}
 	to := handle.From(next, "")
@@ -86,16 +87,41 @@ func (t HandledTable[K, E]) Follow(
 	return free.Name, nil
 }
 
-// Follow returns next, a changed form of the stored group prev, with the handle that
+// Follow returns the stored group prev after an apply of acts, with the handle that
 // Writer.Apply stores for it, as seen by snap. It returns the errors of Writer.Apply
-// for the handle of next.
+// for the handle.
 func (s *Service) Follow(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	prev, next Group,
+	prev Group,
+	acts ...Action,
 ) (Group, error) {
-	_, err := s.handled(next.Scope).Follow(ctx, snap, &prev, &next)
+	next, _, err := followGroup(ctx, snap, s.handled(prev.Scope), prev, acts)
 	return next, err
+}
+
+// followGroup returns prev after an apply of acts, and the handle that its new name
+// gave it, as HandledTable.Follow does. A handle that acts set stays, also when it is
+// the one that prev has.
+func followGroup(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	t HandledTable[Key, *Group],
+	prev Group,
+	acts []Action,
+) (Group, handle.Handle, error) {
+	next, err := Reduce(prev, acts...)
+	if err != nil {
+		return Group{}, "", err
+	}
+	if slices.ContainsFunc(acts, func(a Action) bool {
+		return a.Set != nil && slices.Equal(a.Set.Path, []string{"handle"})
+	}) {
+		err = t.checkChange(&prev, &next)
+		return next, "", err
+	}
+	h, err := t.Follow(ctx, snap, &prev, &next)
+	return next, h, err
 }
 
 // setPayload is the payload of the set action of a record type.

@@ -363,14 +363,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Group](key)).
 		ChangeErr(func(ctx gorp.Context, g *Group) (*Group, error) {
-			next, err := Reduce(*g, acts...)
+			next, h, err := followGroup(ctx, w.tx, w.handled(g.Scope), *g, acts)
 			if err != nil {
 				return nil, err
 			}
-			if followed, err = w.handled(g.Scope).
-				Follow(ctx, w.tx, g, &next); err != nil {
-				return nil, err
-			}
+			followed = h
 			if err := next.Validate(); err != nil {
 				return nil, err
 			}

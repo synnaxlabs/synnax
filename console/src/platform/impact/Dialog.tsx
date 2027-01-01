@@ -946,8 +946,8 @@ const reasonOf = (err: unknown, step: Step, spec: ChangeSpec): string => {
   if (err instanceof HTTPStatusError) return statusReasonOf(err);
   if (PathError.matchExact(err)) {
     // The path of an edit or a move is the position of a record, the field it sets, or
-    // both.
-    // The text of any other path keeps it, since it can point into an imported file.
+    // both. The text of any other path keeps it, since it can point into an imported
+    // file.
     const path = err.path.join(".");
     const { message } = err.error;
     if (/^\d+$/.test(path)) return strings.startSentence(message);

@@ -29,7 +29,7 @@ from x.testutil import assert_eventually, untyped
 
 
 def channel_name() -> str:
-    return f"test_{random_name()}"
+    return f"test_{random_name().lower()}"
 
 
 @pytest.mark.channel
@@ -398,7 +398,7 @@ class TestChannel:
         with pytest.raises(
             sy.ValidationError,
             match=(
-                f"cannot delete channel {virtual_channel.handle} because task "
+                f"cannot delete channel {virtual_channel.name} because task "
                 f"{task.name} uses it"
             ),
         ):
@@ -437,7 +437,7 @@ class TestChannel:
         assert [c.key for c in client.channels.retrieve([name])] == [ch2.key]
 
     def test_single_rename(self, client: sy.Synnax) -> None:
-        """Should change the name of a channel and keep its handle"""
+        """Should change the name of a channel, and its handle with it"""
         name = channel_name()
         channel = client.channels.create(
             sy.Channel(
@@ -448,9 +448,9 @@ class TestChannel:
         )
         new_name = channel_name()
         client.channels.rename(channel.key, new_name)
-        assert client.channels.retrieve(name).name == new_name
+        assert client.channels.retrieve(new_name).name == new_name
         with pytest.raises(sy.NotFoundError):
-            client.channels.retrieve(new_name)
+            client.channels.retrieve(name)
 
     def test_rename_retrieved_channel(self, client: sy.Synnax) -> None:
         """Should give a retrieved channel its new name when it renames itself"""
@@ -462,7 +462,7 @@ class TestChannel:
         new_name = channel_name()
         channel.rename(new_name)
         assert channel.name == new_name
-        assert client.channels.retrieve(name).name == new_name
+        assert client.channels.retrieve(new_name).name == new_name
 
     def test_rename_refused_keeps_name(self, client: sy.Synnax) -> None:
         """Should keep a channel's name when the Core refuses its rename"""

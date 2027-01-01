@@ -240,15 +240,15 @@ first free suffix instead.
 
 **A changed name**: The handle follows the name until a person sets a handle that
 differs. No field records this. On a rename, the Core compares the handle with what the
-shown text gives, ignoring case, where the shown text is the name, or the handle when
-there is no name. When they are equal, the handle becomes what the new name gives. A
-suffix that the Core added counts as equal, except on a channel, which never gets one.
-When the new handle is taken, a record takes the first free suffix, but a channel keeps
-its handle, since scripts name it, and the plan names the holder. A new name that gives
-no handle changes only the name. A followed handle is a changed handle in every other
-way, so an export moves the file of the record. A scanned device keeps its handle, since
-its name does not give it. An Arc program, module, or folder keeps its handle on a
-rename until the Core rewrites the text of its importers.
+old name gives, ignoring case. When they are equal, or when there was no name, the
+handle becomes what the new name gives. A suffix that the Core added counts as equal,
+except on a channel, which never gets one. When the new handle is taken, a record takes
+the first free suffix, but a channel keeps its handle, since scripts name it, and the
+plan names the holder. A new name that gives no handle changes only the name. A followed
+handle is a changed handle in every other way, so an export moves the file of the
+record. A scanned device keeps its handle, since its name does not give it. An Arc
+program, module, or folder keeps its handle on a rename until the Core rewrites the text
+of its importers.
 
 **A changed handle**: Every stored link holds a key, so links follow. A change to the
 handle of a channel or a channel folder has the plan of RFC 0119 §4.11, which rewrites

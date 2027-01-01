@@ -266,11 +266,11 @@ func (w Writer) dataTypeChanged(
 // Place returns next, the edit of the channel prev by acts, with the group, the
 // project, and the handle that Writer.Apply stores for it, and the actions that this
 // adds to the edit, as seen by snap. A group and a project that disagree settle as
-// project.Place says. A handle that the shown text of prev gives, in any case, follows
-// a new name. It stays when acts set the handle, when the new name gives none, or when
-// another record has the new one. Place returns an error wrapping
-// validate.ErrValidation for a move of a built-in channel, and for a group that does
-// not exist or cannot hold a channel.
+// project.Place says. A handle that the name of prev gives, in any case, follows a new
+// name, and so does any handle when prev has no name. It stays when acts set the
+// handle, when the new name gives none, or when another record has the new one. Place
+// returns an error wrapping validate.ErrValidation for a move of a built-in channel,
+// and for a group that does not exist or cannot hold a channel.
 func (s *Service) Place(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -323,7 +323,8 @@ func (s *Service) follow(
 	allowed func(resource.ID) (bool, error),
 ) (*impact.Follow, error) {
 	if next.Name == prev.Name || s.IsBuiltin(prev.Key()) || setsField(acts, "handle") ||
-		handle.Fold(prev.Handle) != handle.From(DisplayName(prev), "") {
+		(prev.Name != "" &&
+			handle.Fold(prev.Handle) != handle.From(prev.Name, "")) {
 		return nil, nil
 	}
 	h := handle.From(next.Name, "")

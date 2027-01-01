@@ -208,7 +208,7 @@ class TestCalculatedChannelStreaming:
         """Should stream each sample once on each channel with its own time."""
         temp = create_stored(client, sy.DataType.FLOAT32)
         calc = _create_calculated(client, f"return {temp.handle} * 2")
-        nested = _create_calculated(client, f"return {calc.name} + 1")
+        nested = _create_calculated(client, f"return {calc.handle} + 1")
         start = sy.Timestamp.now()
         stamps = [start + i * sy.TimeSpan.SECOND for i in range(100, 103)]
         channels = {"temp": temp, "calc": calc, "nested": nested}
