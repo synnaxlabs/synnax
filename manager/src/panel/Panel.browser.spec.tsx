@@ -42,27 +42,40 @@ describe("Panel", () => {
   it.each([
     ["an update that waits", /^Cancel update/, "Waiting"],
     ["a stop", /^Stop Core/, "Interrupts 3 recordings"],
-  ])(
-    "should keep the note and the shield of %s inside the panel",
-    async (_, name, note) => {
-      const { getByRole } = await renderPanel(
-        pretendSnapshot("running", {
-          snapshot: { update: pretendUpdate({ to: "0.64.10", phase: "waiting" }) },
-        }),
-      );
-      const item = getByRole("menuitem", { name });
-      const shield = item
-        .getByLabelText("Needs an administrator")
-        .element()
-        .getBoundingClientRect();
-      const { right } = item.element().getBoundingClientRect();
-      expect(shield.right).toBeLessThan(right);
-      expect(shield.width).toBeCloseTo(shield.height, 0);
-      const text = item.getByText(note).element();
-      expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
-      expect(shield.left).toBeGreaterThan(text.getBoundingClientRect().right);
-    },
-  );
+  ])("should put the note of %s under its name", async (_, name, note) => {
+    const { getByRole } = await renderPanel(
+      pretendSnapshot("running", {
+        snapshot: { update: pretendUpdate({ to: "0.64.10", phase: "waiting" }) },
+      }),
+    );
+    const item = getByRole("menuitem", { name });
+    const box = item.element().getBoundingClientRect();
+    const label = item.getByText(name).element();
+    const text = item.getByText(note).element();
+    const line = text.getBoundingClientRect();
+    expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+    expect(line.left).toBe(label.getBoundingClientRect().left);
+    expect(line.bottom).toBeLessThan(box.bottom);
+    const shield = item
+      .getByLabelText("Needs an administrator")
+      .element()
+      .getBoundingClientRect();
+    expect(shield.left).toBeGreaterThan(line.right);
+    expect(shield.right).toBeLessThan(box.right);
+    expect(shield.width).toBeCloseTo(shield.height, 0);
+  });
+
+  it("should end each shield on one line", async () => {
+    const { container } = await renderPanel(
+      pretendSnapshot("running", {
+        snapshot: { update: pretendUpdate({ to: "0.64.10", phase: "waiting" }) },
+      }),
+    );
+    const shields = container.querySelectorAll("[aria-label='Needs an administrator']");
+    const ends = [...shields].map((shield) => shield.getBoundingClientRect().right);
+    expect(ends.length).toBeGreaterThan(1);
+    expect(new Set(ends).size).toBe(1);
+  });
 
   it("should show all of what to do about a full disk", async () => {
     const { getByRole, getByText } = await renderPanel(

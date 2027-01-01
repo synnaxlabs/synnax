@@ -23,8 +23,8 @@ too. This file holds what is only here.
 ## Words
 
 - The tool is "Synnax Core Manager" in the Start menu, in Applications, and in its title
-  bar, and "Core Manager" in the menu and the panel. The program that it controls is the "Synnax
-  Core", or "the Core" in a sentence.
+  bar, and "Core Manager" in the menu and the panel. The program that it controls is the
+  "Synnax Core", or "the Core" in a sentence.
 - "Remove from Menu Bar" and "Add to Menu Bar" on macOS. "Remove from system tray" and
   "Add to system tray" on Windows.
 - A label ends with "…" only when the person must choose something next, as in "Update
@@ -49,8 +49,8 @@ too. This file holds what is only here.
 
 - 280 px wide. The first line has the name with the version and the state, and the
   second has the address and the time since the start. Then come the recordings, and the
-  actions as menu items. A note such as "Interrupts 3 recordings" stands at the right of
-  its item, before the shield.
+  actions as menu items. A note such as "Interrupts 3 recordings" is a small second line
+  under the name of its item.
 - The copy button of the address shows on hover.
 
 ## Window
@@ -70,9 +70,9 @@ too. This file holds what is only here.
 
 ## A move of the data
 
-- Home, the Folder setting, the menu, and the panel show the same bar with the same line under it:
-  "12 GB of 48 GB copied, about 9min left". It guesses no time in the first 10 s. On
-  Home it takes the place of the data card.
+- Home, the Folder setting, the menu, and the panel show the same bar with the same line
+  under it: "12 GB of 48 GB copied, about 9min left". It guesses no time in the first 10
+  s. On Home it takes the place of the data card.
 - The Core works on, so its state stays "Running", and Stop stays. What the Core refuses
   during a move is disabled, not hidden, because it comes back.
 - A Core that is stopped during the copy shows its own state and Start. "Moving data",

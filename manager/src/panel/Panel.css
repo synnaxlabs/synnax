@@ -47,12 +47,18 @@
     overflow-y: var(--pluto-scrollbar-overflow);
 }
 
-.manager-panel__end {
-    display: grid;
-    grid-auto-flow: column;
-    gap: 0.25rem;
-    align-items: center;
-    margin-left: auto;
+/* The fixed height of a menu item has no space for the second line of a note. */
+.manager-panel__noted {
+    height: auto;
+    padding-top: 0.75rem;
+    padding-bottom: 0.75rem;
+}
+
+.manager-panel__label {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    align-items: flex-start;
 }
 
 .manager-panel__stop > svg {

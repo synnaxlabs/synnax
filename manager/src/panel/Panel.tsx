@@ -171,21 +171,22 @@ const Item = ({ action, onPick }: ActionProps): ReactElement => {
     <Menu.Item
       itemKey={key}
       disabled={disabled}
-      className={modifier == null ? undefined : CSS.BE("panel", modifier)}
+      className={CSS.cls(
+        note != null && CSS.BE("panel", "noted"),
+        modifier != null && CSS.BE("panel", modifier),
+      )}
       onClick={() => onPick(key)}
     >
       {ICONS[key]}
-      {label}
-      {(note != null || shield) && (
-        <span className={CSS.BE("panel", "end")}>
-          {note != null && (
-            <Text.Text el="span" level="small" color={9}>
-              {note}
-            </Text.Text>
-          )}
-          {shield && <Change.Shield />}
-        </span>
-      )}
+      <span className={CSS.BE("panel", "label")}>
+        {label}
+        {note != null && (
+          <Text.Text el="span" level="small" color={9}>
+            {note}
+          </Text.Text>
+        )}
+      </span>
+      {shield && <Change.Shield />}
     </Menu.Item>
   );
 };
