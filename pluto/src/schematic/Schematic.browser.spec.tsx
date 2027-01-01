@@ -44,6 +44,7 @@ import { latestSample } from "@/vis/latestSample/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { symbolNode } from "@/vis/symbolNode/aether";
 import { value } from "@/vis/value/aether";
 
@@ -1514,17 +1515,24 @@ describe("Schematic", () => {
   );
 
   it.each([
-    ["button", "Abort"],
-    ["setpoint", "Set"],
+    ["button", "button"],
+    ["setpoint", "textbox"],
   ] as const)(
     "should say over a grayed out %s that it has no channel",
-    async (variant, text) => {
+    async (variant, role) => {
       const { utils } = await renderSchematic(
         [{ key: "c1", name: "Abort", position: xy.ZERO, config: { variant } }],
-        { editable: false, registry: { ...button.REGISTRY, ...STALE_REGISTRY } },
+        {
+          editable: false,
+          registry: {
+            ...button.REGISTRY,
+            ...stateIndicator.REGISTRY,
+            ...STALE_REGISTRY,
+          },
+        },
       );
-      const control = await utils.findByRole("button", { name: text });
-      expect(control.classList).toContain("lyra--disabled");
+      const control = await utils.findByRole(role);
+      expect(control.closest(".lyra--disabled")).not.toBeNull();
       await userEvent.hover(control);
       const tooltip = await utils.findByRole("tooltip", {}, { timeout: 3000 });
       const reason = await within(tooltip).findByText("No channel set");

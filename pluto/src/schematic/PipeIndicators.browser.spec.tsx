@@ -27,6 +27,7 @@ import { button } from "@/vis/button/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { Problem } from "@/vis/problem";
 import { canvasTest } from "@/vis/render/testutil";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
 type NewNode = NonNullable<schematic.New["nodes"]>[number];
@@ -162,6 +163,7 @@ const draw = async (
     additionalRegistry: {
       ...button.REGISTRY,
       ...diagram.REGISTRY,
+      ...stateIndicator.REGISTRY,
       ...symbolNode.REGISTRY,
     },
     renderContext: canvasTest.record(),

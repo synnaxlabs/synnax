@@ -719,8 +719,11 @@ describe("Schematic.Node.slotsIn", () => {
     expect(Node.slotsIn(Node.createConfig({ variant: "readout" }))).toEqual(["state"]);
   });
 
-  it("should give a button a command slot only", () => {
-    expect(Node.slotsIn(Node.createConfig({ variant: "button" }))).toEqual(["command"]);
+  it("should give a button a state and a command slot", () => {
+    expect(Node.slotsIn(Node.createConfig({ variant: "button" }))).toEqual([
+      "state",
+      "command",
+    ]);
   });
 
   it("should give a valve a state and a command slot", () => {
@@ -745,12 +748,16 @@ describe("Schematic.Node.bind", () => {
     expect(config).toMatchObject({ variant: "readout", channel: 4 });
   });
 
-  it("should bind the state and command channels of a setpoint", () => {
-    expect(Node.bind(createSetpoint(), { state: 4, command: 5 })).toMatchObject({
-      stateChannel: 4,
-      commandChannel: 5,
-    });
-  });
+  it.each(["button", "setpoint"] as const)(
+    "should bind the state and command channels of a %s",
+    (variant) => {
+      const config = Node.createConfig({ variant });
+      expect(Node.bind(config, { state: 4, command: 5 })).toMatchObject({
+        stateChannel: 4,
+        commandChannel: 5,
+      });
+    },
+  );
 
   it("should leave out a slot the config lacks", () => {
     const config = Node.bind(Node.createConfig({ variant: "readout" }), { command: 5 });
