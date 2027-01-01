@@ -1951,6 +1951,56 @@ var _ = Describe("Read", func() {
 			))
 		})
 
+		It("Should not give a cut variable-type pointer the bytes of samples past its "+
+			"end, where lost stamps can repeat its last good one", func() {
+			root.channel(idx(1))
+			// The lost stamps can only repeat 12.
+			root.file(1, 1, append(stamps(10, 11, 12, 0, 0), stamps(20)...))
+			root.pointers(1, old{10, 13, 1, 0, 40}, old{20, 21, 1, 40, 8})
+			root.channel(data(telem.StringT))
+			text := strs("a", "b", "c", "d")
+			root.file(2, 1, text)
+			root.pointers(2, old{10, 21, 1, 0, uint32(len(text))})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 0)).To(Equal(
+				[]state.Pointer{ptr(10, 12, 1, 0, 0, 15, 3)},
+			))
+		})
+
+		It("Should end a cut variable-type pointer at the next good stamp after the "+
+			"lost stamp of its last sample", func() {
+			root.channel(idx(1))
+			// A lost block took two stamps in the middle of the first index pointer.
+			root.file(1, 1, append(stamps(10, 11, 0, 0, 14, 15), stamps(30)...))
+			root.pointers(1, old{10, 16, 1, 0, 48}, old{30, 31, 1, 48, 8})
+			root.channel(data(telem.StringT))
+			text := strs("a", "b", "c")
+			root.file(2, 1, text)
+			root.pointers(2, old{10, 31, 1, 0, uint32(len(text))})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 0)).To(Equal(
+				[]state.Pointer{ptr(10, 11, 1, 0, 0, 10, 2)},
+			))
+		})
+
+		It("Should end the first side of a variable-type pointer cut by a byte "+
+			"clash at a good stamp of the next index pointer", func() {
+			root.channel(idx(1))
+			// A lost block took the tail of the first index pointer.
+			root.file(1, 1, append(stamps(10, 11, 0, 0, 14, 15), stamps(30)...))
+			root.pointers(1, old{10, 14, 1, 0, 32}, old{14, 16, 1, 32, 16},
+				old{30, 31, 1, 48, 8})
+			root.channel(data(telem.StringT))
+			text := strs("a", "b", "c", "d", "e", "f")
+			root.file(2, 1, text)
+			root.pointers(2, old{10, 16, 1, 0, 30}, old{30, 31, 1, 15, 5})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 0)).To(Equal([]state.Pointer{
+				ptr(10, 11, 1, 0, 0, 10, 2),
+				ptr(14, 15, 2, 0, 20, 10, 2),
+			}))
+		})
+
 		It("Should log each record that a power cut left as zeros", func() {
 			root.channel(idx(1))
 			root.file(1, 1, stamps(1, 2))
