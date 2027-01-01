@@ -28,24 +28,28 @@ const installed = async (name: string): Promise<boolean> =>
 
 describe("fonts", () => {
   it("should fall back from Inter to the font that stands in for it", () => {
-    expect(getComputedStyle(document.body).fontFamily).toBe(
-      '"Inter Variable", "Inter Fallback", sans-serif',
-    );
+    const names = getComputedStyle(document.body)
+      .fontFamily.split(",")
+      .map((name) => name.trim().replaceAll('"', ""));
+    expect(names).toEqual(["Inter Variable", "Inter Fallback", "sans-serif"]);
   });
 
-  it.each([
+  it.for<[number, string]>([
     [350, "Arial"],
     [600, "Arial Bold"],
-  ])("should keep the width of Inter at weight %i", async (weight, name) => {
-    if (!(await installed(name))) return;
-    await Promise.all(
-      ["Inter Variable", "Inter Fallback"].map((family) =>
-        document.fonts.load(`${weight} 100px "${family}"`),
-      ),
-    );
-    const ratio =
-      width(`${weight} 100px "Inter Fallback"`) /
-      width(`${weight} 100px "Inter Variable"`);
-    expect(Math.abs(ratio - 1)).toBeLessThan(0.02);
-  });
+  ])(
+    "should keep the width of Inter at weight %i",
+    async ([weight, name], { skip }) => {
+      skip(!(await installed(name)), `no ${name} on this system`);
+      await Promise.all(
+        ["Inter Variable", "Inter Fallback"].map((family) =>
+          document.fonts.load(`${weight} 100px "${family}"`),
+        ),
+      );
+      const ratio =
+        width(`${weight} 100px "Inter Fallback"`) /
+        width(`${weight} 100px "Inter Variable"`);
+      expect(Math.abs(ratio - 1)).toBeLessThan(0.02);
+    },
+  );
 });
