@@ -133,14 +133,6 @@ func notFoundError[T ~string](typ T, kind string) error {
 	)
 }
 
-// ExporterRegistered reports whether an Exporter is registered for t.
-func (s *Service) ExporterRegistered(t resource.Type) bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	_, ok := s.exporters[t]
-	return ok
-}
-
 // ResolveType returns the registration type string Import will route envelope to. A
 // non-empty envelope.Type passes through; a typeless envelope's body is offered to
 // every Importer's Match in sorted type order, first claim winning. It returns a
@@ -180,6 +172,15 @@ func (s *Service) Format(envelope Envelope) (Format, error) {
 		return Format{}, notFoundError(envelope.Type, "importer")
 	}
 	return importer.Format(envelope.Type), nil
+}
+
+// Formats returns the Importer.Format of each type that has an Importer, by the type.
+func (s *Service) Formats() map[string]Format {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return lo.MapValues(s.importers, func(i Importer, typ string) Format {
+		return i.Format(typ)
+	})
 }
 
 // importerOf returns the Importer of envelope and its type, which ResolveType finds
@@ -239,6 +240,17 @@ func (s *Service) Decode(
 		}
 		return id, nil
 	}, nil
+}
+
+// Lift routes envelope to its Importer, which returns it with the body that an export
+// of its record has today (Importer.Lift). It returns a validation error scoped to
+// "type" when nothing is registered.
+func (s *Service) Lift(ctx context.Context, envelope Envelope) (Envelope, error) {
+	importer, _, err := s.importerOf(envelope)
+	if err != nil {
+		return Envelope{}, err
+	}
+	return importer.Lift(ctx, envelope)
 }
 
 // PlanMove reports whether the import of envelope with opts moves a link that reads

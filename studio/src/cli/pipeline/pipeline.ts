@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -62,6 +62,11 @@ export interface CaptureRunOptions {
    * the shared dev core on 9090.
    */
   port?: number;
+  /**
+   * Plays the script without recording a frame or a timeline, to check that it still
+   * works.
+   */
+  rehearsal?: boolean;
 }
 
 /** Default port for studio-owned ephemeral cores; 9090 stays free for dev. */
@@ -72,7 +77,8 @@ const DESKTOP_URL = "http://localhost:5175";
 
 /**
  * runCapture provisions the Core, drives the script through a capture session,
- * and returns the recorded timeline (also written to <outDir>/timeline.json).
+ * and returns the recorded timeline (also written to <outDir>/timeline.json, except
+ * in a rehearsal).
  */
 export const runCapture = async (opts: CaptureRunOptions): Promise<Timeline> => {
   const port = opts.port ?? (opts.core === "external" ? 9090 : STUDIO_PORT);
@@ -89,6 +95,8 @@ export const runCapture = async (opts: CaptureRunOptions): Promise<Timeline> => 
     integrations?: string[];
     /** Shows the Console as Synnax Desktop. */
     desktop?: boolean;
+    /** Holds frames to a fixed pace, for a script that waits on live events. */
+    live?: boolean;
     /** The OS the Console draws for. The OS of a Mac when left out. */
     os?: unknown;
   };
@@ -125,6 +133,8 @@ export const runCapture = async (opts: CaptureRunOptions): Promise<Timeline> => 
       headed: opts.headed ?? false,
       insecure: opts.insecure ?? false,
       hideCaret: opts.hideCaret ?? false,
+      rehearsal: opts.rehearsal ?? false,
+      live: mod.live ?? false,
       ...(width != null && { width }),
       ...(height != null && { height }),
       ...(opts.dsf != null && { dsf: opts.dsf }),

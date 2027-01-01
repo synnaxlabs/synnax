@@ -13,6 +13,7 @@ import { Access, Channel } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Explorer } from "@/feature/channel/explorer";
+import { NoChannels } from "@/feature/channel/NoChannels";
 import { createListTier } from "@/feature/channel/tree";
 import { Channel as PlatformChannel } from "@/platform/channel";
 import { Empty } from "@/platform/empty";
@@ -60,7 +61,6 @@ interface ActionsProps {
 
 const Actions = ({ search }: ActionsProps): ReactElement => {
   const openCreate = PlatformChannel.useCreateModal();
-  const openCalculated = PlatformChannel.useCalculatedModal();
   const hasCreatePermission = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
   const openExplorer = Explorer.useOpenTab();
   return (
@@ -70,15 +70,7 @@ const Actions = ({ search }: ActionsProps): ReactElement => {
         <Icon.Explore />
       </Toolbar.Action>
       {hasCreatePermission && (
-        <>
-          <Toolbar.CreateAction
-            onClick={() => openCalculated()}
-            tooltip="Create calculated channel"
-          >
-            <Channel.CreateCalculatedIcon />
-          </Toolbar.CreateAction>
-          <Toolbar.CreateAction onClick={() => openCreate()} tooltip="Create channel" />
-        </>
+        <Toolbar.CreateAction onClick={() => openCreate()} tooltip="Create channel" />
       )}
     </Toolbar.Actions>
   );
@@ -131,7 +123,7 @@ const Body = ({ search }: BodyProps): ReactElement => {
         <Tree.Tree
           root={channel.TYPE_RESOURCE_ID}
           listRoot={createListTier(open)}
-          emptyContent={<EmptyContent />}
+          emptyContent={<NoChannels />}
           search={search}
         />
       </Tree.Part>
@@ -149,18 +141,6 @@ const Body = ({ search }: BodyProps): ReactElement => {
         </Project.GlobalSection>
       )}
     </>
-  );
-};
-
-const EmptyContent = (): ReactElement => {
-  const openCreate = PlatformChannel.useCreateModal();
-  const hasCreatePermission = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
-  return (
-    <Empty.Action
-      message="No channels"
-      action={hasCreatePermission ? "Create channel" : undefined}
-      onClick={() => openCreate()}
-    />
   );
 };
 

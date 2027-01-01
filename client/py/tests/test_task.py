@@ -1288,61 +1288,6 @@ class TestTaskClient:
         assert tsk.config_hash == res.config_hash
 
     @pytest.mark.parametrize("typed", [False, True])
-    @pytest.mark.parametrize("deleted", [False, True])
-    def test_configure_keeps_a_folder_set_elsewhere(
-        self,
-        client: sy.Synnax,
-        create_routing_key: Callable[[], UUID],
-        typed: bool,
-        deleted: bool,
-    ) -> None:
-        """Should leave the channel folder as another user moved or deleted it, when the
-        script did not change it."""
-        first, second = (
-            client.groups.create(f"Folder {uuid4()}", scope="channel") for _ in range(2)
-        )
-        tsk = sy.Task(
-            name=f"test {uuid4()}",
-            type="pagerduty_alert",
-            channel_group=first.key,
-            config={"routing_key": str(create_routing_key())},
-        )
-        client.tasks.configure(tsk)
-        held = sy.pagerduty.AlertTask(internal=tsk) if typed else tsk
-        if deleted:
-            client.groups.delete(first.key)
-        else:
-            other = client.tasks.retrieve(key=tsk.key)
-            other.channel_group = second.key
-            client.tasks.configure(other)
-        client.tasks.configure(held)
-        stored = client.tasks.retrieve(key=tsk.key)
-        assert stored.channel_group == (None if deleted else second.key)
-
-    @pytest.mark.parametrize("typed", [False, True])
-    def test_configure_changes_the_folder(
-        self, client: sy.Synnax, create_routing_key: Callable[[], UUID], typed: bool
-    ) -> None:
-        """Should set the channel folder that the script changed, and clear it when the
-        script sets none."""
-        first, second = (
-            client.groups.create(f"Folder {uuid4()}", scope="channel") for _ in range(2)
-        )
-        tsk = sy.Task(
-            name=f"test {uuid4()}",
-            type="pagerduty_alert",
-            config={"routing_key": str(create_routing_key())},
-        )
-        client.tasks.configure(tsk)
-        for want in (first.key, second.key, None):
-            tsk.channel_group = want
-            client.tasks.configure(
-                sy.pagerduty.AlertTask(internal=tsk) if typed else tsk
-            )
-            tsk = client.tasks.retrieve(key=tsk.key)
-            assert tsk.channel_group == want
-
-    @pytest.mark.parametrize("typed", [False, True])
     def test_configure_changes_the_handle(
         self, client: sy.Synnax, create_routing_key: Callable[[], UUID], typed: bool
     ) -> None:
@@ -1365,33 +1310,33 @@ class TestTaskClient:
         client.tasks.configure(held)
         assert client.tasks.retrieve(key=tsk.key).handle == second
 
-    def test_configure_sends_the_folder_again_after_a_failure(
+    def test_configure_sends_the_handle_again_after_a_failure(
         self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
     ) -> None:
-        """Should set the channel folder at the retry of a configure that failed."""
-        folder = client.groups.create(f"Folder {uuid4()}", scope="channel")
+        """Should set the handle at the retry of a configure that failed."""
+        handle = f"t_{uuid4().hex}"
         config: dict[str, object] = {"routing_key": str(create_routing_key())}
         tsk = sy.Task(name=f"test {uuid4()}", type="pagerduty_alert", config=config)
         client.tasks.configure(tsk)
-        tsk.channel_group = folder.key
+        tsk.handle = handle
         tsk.config = {**config, "not_a_field": 1}
         with pytest.raises(sy.ValidationError, match="not_a_field"):
             client.tasks.configure(tsk)
-        assert client.tasks.retrieve(key=tsk.key).channel_group is None
+        assert client.tasks.retrieve(key=tsk.key).handle != handle
         tsk.config = config
         client.tasks.configure(tsk)
-        assert client.tasks.retrieve(key=tsk.key).channel_group == folder.key
+        assert client.tasks.retrieve(key=tsk.key).handle == handle
 
-    def test_configure_with_no_folder_keeps_the_stored_one(
+    def test_configure_with_no_handle_keeps_the_stored_one(
         self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
     ) -> None:
-        """Should leave the channel folder of a stored task when a new task object with
-        its key names none."""
-        folder = client.groups.create(f"Folder {uuid4()}", scope="channel")
+        """Should leave the handle of a stored task when a new task object with its key
+        gives none."""
+        handle = f"t_{uuid4().hex}"
         stored = sy.Task(
             name=f"test {uuid4()}",
             type="pagerduty_alert",
-            channel_group=folder.key,
+            handle=handle,
             config={"routing_key": str(create_routing_key())},
         )
         client.tasks.configure(stored)
@@ -1399,38 +1344,36 @@ class TestTaskClient:
             key=stored.key, name=stored.name, type=stored.type, config=stored.config
         )
         client.tasks.configure(tsk)
-        assert tsk.channel_group == folder.key
-        assert client.tasks.retrieve(key=tsk.key).channel_group == folder.key
+        assert tsk.handle == handle
+        assert client.tasks.retrieve(key=tsk.key).handle == handle
 
-    def test_configure_restores_a_deleted_task_in_its_folder(
+    def test_configure_restores_a_deleted_task(
         self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
     ) -> None:
-        """Should create a task that was deleted since the read, with the folder that
+        """Should create a task that was deleted since the read, with the handle that
         the script holds."""
-        folder = client.groups.create(f"Folder {uuid4()}", scope="channel")
+        handle = f"t_{uuid4().hex}"
         tsk = sy.Task(
             name=f"test {uuid4()}",
             type="pagerduty_alert",
-            channel_group=folder.key,
             config={"routing_key": str(create_routing_key())},
         )
+        tsk.handle = handle
         client.tasks.configure(tsk)
         client.tasks.delete(tsk.key)
         client.tasks.configure(tsk)
-        assert client.tasks.retrieve(key=tsk.key).channel_group == folder.key
+        assert client.tasks.retrieve(key=tsk.key).handle == handle
 
     @pytest.mark.labjack
     def test_configure_makes_missing_channels(
         self, client: sy.Synnax, rack: sy.Rack
     ) -> None:
-        """Should make a channel in the folder of the task for an enabled entry that has
-        none, and keep it when the task is configured again."""
-        folder = client.groups.create(f"Folder {uuid4()}", scope="channel")
+        """Should make a channel for an enabled entry that has none, and keep it when
+        the task is configured again."""
         name = f"ain_{uuid4().hex}"
         tsk = sy.Task(
             name=f"test {uuid4()}",
             type="labjack_read",
-            channel_group=folder.key,
             config=sy.labjack.ReadConfig(
                 device=_labjack(client, rack),
                 channels=[
@@ -1442,9 +1385,7 @@ class TestTaskClient:
         client.tasks.configure(tsk)
         made, skipped = _read_channels(tsk)
         assert skipped == 0
-        ch = client.channels.retrieve(made)
-        assert (ch.name, ch.group) == (name, folder.key)
-        assert tsk.channel_group == folder.key
+        assert client.channels.retrieve(made).name == name
         client.tasks.configure(tsk)
         assert _read_channels(tsk) == [made, 0]
 

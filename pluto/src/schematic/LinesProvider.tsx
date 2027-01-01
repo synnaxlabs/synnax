@@ -157,7 +157,7 @@ export const LinesProvider = ({ snap, children }: LinesProviderProps): ReactElem
     ];
     return () => {
       settleRef.current = null;
-      destructors.forEach((u) => u());
+      for (const u of destructors) u();
       cancel();
     };
   }, [nodesStore, keepouts, traces, starts, lines, layOutRef, cache]);

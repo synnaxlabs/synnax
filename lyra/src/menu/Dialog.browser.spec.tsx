@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { page, server, userEvent } from "vitest/browser";
@@ -138,7 +139,9 @@ describe("Menu.Dialog", () => {
       const scroll = dialog.querySelector(".lyra-list__scroll") as HTMLElement;
       expect(computed(scroll, "border-top-width")).toBe("0px");
       expect(computed(scroll, "padding-top")).toBe("0px");
-      const [low, high] = page.getByRole("option").elements();
+      const options = page.getByRole("option").elements();
+      const low = mustAt(options, 0);
+      const high = mustAt(options, 1);
       expect(height(low)).toBe(28);
       expect(computed(low, "font-size")).toBe("13px");
       expect(computed(low, "border-top-left-radius")).toBe(

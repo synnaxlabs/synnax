@@ -1,0 +1,47 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+@go output "x/go/filter"
+
+String struct {
+    eq               string?
+    in               string[]?
+    contains         string?
+    starts_with      string?
+    regex            string?
+    case_insensitive bool = false
+}
+
+Bool struct {
+    eq bool?
+}
+
+Set struct<T> {
+    eq T?
+    in T[]?
+
+    @pb omit
+}
+
+Ordered struct<T> {
+    eq  T?
+    in  T[]?
+    gt  T?
+    gte T?
+    lt  T?
+    lte T?
+
+    @pb omit
+}
+
+Contains struct<T> {
+    any T[]?
+
+    @pb omit
+}

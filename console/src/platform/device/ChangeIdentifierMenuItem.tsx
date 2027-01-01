@@ -9,40 +9,33 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Access } from "@synnaxlabs/pluto";
 import type { ComponentType, ReactElement } from "react";
 
 import type { Adapter, ChangeIdentifierParams } from "@/platform/device/adapter";
-import { identifierZ } from "@/platform/device/types";
+import { identifierZ, type SelectionProps } from "@/platform/device/types";
 import { Modals } from "@/platform/modals";
-import type { Tree } from "@/platform/tree";
 
-export interface ChangeIdentifierMenuItemProps extends Pick<
-  Tree.ContextMenuProps,
-  "selection" | "handleError"
-> {}
+export interface ChangeIdentifierMenuItemProps extends SelectionProps {}
 
-interface InternalProps extends Pick<ChangeIdentifierMenuItemProps, "handleError"> {
+interface InternalProps {
   icon: string;
   deviceKey: string;
   identifier?: string;
   save: (params: ChangeIdentifierParams) => Promise<boolean>;
 }
 
-const Internal = ({
-  icon,
-  deviceKey,
-  identifier,
-  save,
-  handleError,
-}: InternalProps) => {
+const Internal = ({ icon, deviceKey, identifier, save }: InternalProps) => {
   const rename = Modals.useRename();
+  const handleError = Status.useErrorHandler();
   const handleClick = () =>
     handleError(async () => {
       const newIdentifier = await rename({
         initialValue: identifier,
         allowEmpty: false,
         label: "Identifier",
+        description: "The names of this device's new channels start with it.",
         title: "Device.Identifier",
         icon: Icon.resolve(icon),
         validate: (name) => identifierZ.safeParse(name).error?.issues[0].message,
@@ -71,7 +64,6 @@ export const createChangeIdentifierMenuItem = ({
 }: CreateChangeIdentifierMenuItemArgs): ComponentType<ChangeIdentifierMenuItemProps> => {
   const ChangeIdentifierMenuItem = ({
     selection: { ids },
-    handleError,
   }: ChangeIdentifierMenuItemProps): ReactElement | null => {
     const dev = useConfigurable(ids[0].key);
     const { updateAsync } = useChangeIdentifier();
@@ -83,7 +75,6 @@ export const createChangeIdentifierMenuItem = ({
         deviceKey={dev.key}
         identifier={dev.identifier}
         save={updateAsync}
-        handleError={handleError}
       />
     );
   };

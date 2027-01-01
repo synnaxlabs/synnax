@@ -37,11 +37,10 @@ describe("smartRound", () => {
       { value: 999.9999, bounds: { lower: 0, upper: 1500 }, expected: 1000.0 },
       { value: 0.99999, bounds: { lower: 0, upper: 1.5 }, expected: 1.0 },
     ];
-    cases.forEach(({ value, bounds, expected }) => {
+    for (const { value, bounds, expected } of cases)
       it(`${value} with span ${(bounds!.upper - bounds!.lower).toFixed(1)}`, () => {
         expect(math.smartRound(value, bounds)).toBe(expected);
       });
-    });
   });
 
   describe("zero or negligible span", () => {
@@ -94,9 +93,8 @@ describe("smartRound", () => {
         expected: 1000000.5,
       },
     ];
-    cases.forEach(({ value, bounds, expected }) => {
+    for (const { value, bounds, expected } of cases)
       it(`${value}`, () => expect(math.smartRound(value, bounds)).toBe(expected));
-    });
   });
 
   describe("no bounds", () => {
@@ -112,9 +110,8 @@ describe("smartRound", () => {
       { value: 999.9999, expected: 1000.0 },
       { value: 0.9999999, expected: 1.0 },
     ];
-    cases.forEach(({ value, expected }) => {
+    for (const { value, expected } of cases)
       it(`${value}`, () => expect(math.smartRound(value)).toBe(expected));
-    });
   });
 
   describe("edge cases", () => {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,11 +17,10 @@ import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { Color } from "@/color";
-import { telem } from "@/telem/aether";
 import { createAsyncSynnaxWrapper } from "@/testutil";
-import { Gauge } from "@/vis/gauge";
-import { gauge } from "@/vis/gauge/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { Scale } from "@/vis/scale";
+import { scale } from "@/vis/scale/aether";
 
 const client = createTestClient();
 
@@ -57,19 +56,19 @@ describe("Color.Provider", () => {
       client,
       renderContext: recorder,
       telemFactories: [],
-      additionalRegistry: gauge.REGISTRY,
+      additionalRegistry: scale.REGISTRY,
     });
-    const strokes = (): string[] =>
+    const fills = (): string[] =>
       recorder.upper2d.calls
-        .filter((c) => c.op === "set:strokeStyle")
+        .filter((c) => c.op === "set:fillStyle")
         .map((c) => c.args[0] as string);
     const aetherKey = id.create();
     const { result } = renderHook(
       () => {
-        Gauge.use({
+        Scale.use({
           aetherKey,
           box: box.construct({ x: 0, y: 0 }, { width: 200, height: 200 }),
-          telem: telem.noopNumericSourceSpec,
+          outline: "M0,0H200V200H0Z",
         });
         return Theming.use();
       },
@@ -86,7 +85,7 @@ describe("Color.Provider", () => {
       await other.colors.retrieve({ groups: [color.SERIES_PALETTE] })
     ).sort(color.compare);
     await waitFor(() =>
-      expect(strokes()).toContain(xcolor.hex(Theming.resolve(first, result.current))),
+      expect(fills()).toContain(xcolor.hex(Theming.resolve(first, result.current))),
     );
     const change = [
       color.set({ path: ["light"], value: "#2c3d4e" }),
@@ -97,6 +96,6 @@ describe("Color.Provider", () => {
     onTestFinished(async () => {
       await other.colors.dispatch(first.key, inverse);
     });
-    await waitFor(() => expect(strokes().at(-1)).toBe("#2c3d4e"));
+    await waitFor(() => expect(fills()).toContain("#2c3d4e"));
   });
 });

@@ -36,8 +36,11 @@ export const useKeyedListeners = <
   const notifyListeners = (keys: K | K[]) => {
     const { keyed, unkeyed } = listenersRef.current;
     const notified = new Set(unkeyed);
-    array.toArray(keys).forEach((k) => keyed.get(k)?.forEach((l) => notified.add(l)));
-    notified.forEach((l) => l());
+    for (const k of array.toArray(keys)) {
+      const listeners = keyed.get(k);
+      if (listeners != null) for (const l of listeners) notified.add(l);
+    }
+    for (const l of notified) l();
   };
   const subscribe = (listener: () => void, key?: K) => {
     const { keyed, unkeyed } = listenersRef.current;

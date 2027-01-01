@@ -28,23 +28,24 @@ func KeptOnMove(prevHolder, nextHolder resource.ID, prev, next *Key) bool {
 	return prevHolder != nextHolder && prev != nil && next != nil && *prev == *next
 }
 
-// Tiered reports whether a group that holds records of type t can sit both at the top
-// and directly under a project. Such a record is Core-wide or belongs to one project.
-func Tiered(t resource.Type) bool { return memberRules[t].tiered }
+// ScopeOf returns the scope of the groups that hold records of type t, or the zero type
+// when such a record sits in no group. A view sits in a group of the project scope.
+func ScopeOf(t resource.Type) resource.Type { return memberRules[t].scope }
 
-// InProject reports whether each record of type t belongs to one project, so that a
-// group that holds one sits under a project.
-func InProject(t resource.Type) bool {
-	return memberRules[t].scope == resource.TypeProject
-}
-
-func tieredScope(scope resource.Type) bool {
+// isTiered reports whether a group of scope can sit both at the top and directly under
+// a project, as each group of a scope with no pinned member can.
+func isTiered(scope resource.Type) bool {
+	held := false
 	for _, r := range memberRules {
-		if r.scope == scope && r.tiered {
-			return true
+		if r.scope != scope {
+			continue
 		}
+		if r.pinned {
+			return false
+		}
+		held = true
 	}
-	return false
+	return held
 }
 
 // CheckMember returns a validation error when a record of type t cannot sit in the

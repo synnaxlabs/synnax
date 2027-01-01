@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -24,6 +24,7 @@ from framework import resources
 from framework.hardware_case import HardwareCase
 from framework.utils import create_channel, hold
 from synnax import can
+from tests.driver.bus_task import create_read_entry, create_write_target
 from x import payload
 
 BACKENDS: tuple[can.bus.Backend, can.bus.Backend] = ("kvaser", "gs_usb")
@@ -223,12 +224,11 @@ class StationCase(HardwareCase):
     def create_write(self, counter: Counter, bus: can.bus.Bus) -> can.WriteTask:
         """Creates the task that sends each command of counter on bus."""
         message = counter.icd.messages[0]
-        binding = sy.icd.ChannelWriteBinding(
-            field=message.payload.fields[0].key, channel=counter.command
-        )
-        target = sy.bus.WriteTarget(
-            icd=counter.icd.key,
-            message=sy.icd.WriteMessage(message=message.key, bindings=[binding]),
+        target = create_write_target(
+            counter.icd.key,
+            message.key,
+            message.payload.fields[0].key,
+            counter.command,
         )
         task = can.WriteTask(name=f"{bus.name} Write", device=bus.key, targets=[target])
         self.client.tasks.configure(task)
@@ -238,12 +238,10 @@ class StationCase(HardwareCase):
     def create_read(self, counter: Counter, bus: can.bus.Bus) -> can.ReadTask:
         """Creates the task that reads counter from bus."""
         message = counter.icd.messages[0]
-        binding = sy.icd.ReadBinding(
-            field=message.payload.fields[0].key, channel=counter.received
-        )
-        entry = sy.bus.ReadEntry(
-            icd=counter.icd.key,
-            messages=[sy.icd.ReadMessage(message=message.key, bindings=[binding])],
+        entry = create_read_entry(
+            counter.icd.key,
+            message.key,
+            {message.payload.fields[0].key: counter.received},
         )
         task = can.ReadTask(name=f"{bus.name} Read", device=bus.key, entries=[entry])
         self.client.tasks.configure(task)

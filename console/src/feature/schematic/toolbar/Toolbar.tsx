@@ -19,7 +19,7 @@ import { type ReactElement, useState } from "react";
 
 import { Control } from "@/feature/schematic/toolbar/Control";
 import { Properties } from "@/feature/schematic/toolbar/Properties";
-import { useSelected } from "@/feature/schematic/toolbar/selection";
+import { useSelected, useSoleElement } from "@/feature/schematic/toolbar/selection";
 import { SymbolSummary } from "@/feature/schematic/toolbar/SymbolChange";
 import { Symbols, SymbolSearch } from "@/feature/schematic/toolbar/Symbols";
 import { Core } from "@/platform/core";
@@ -57,7 +57,7 @@ const Internal = (): ReactElement => {
   // The search starts empty each time the Symbols tab shows.
   if (!searchShown && symbolSearch !== "") setSymbolSearch("");
   const selectedName = Schematic.useElementName({
-    elKey: selected.length === 1 ? selected[0] : "",
+    elKey: useSoleElement(selected) ?? "",
   });
   const handleTabSelect = (tabKey: string): void => {
     dispatch(

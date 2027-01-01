@@ -133,7 +133,7 @@ describe("Project", () => {
       return new TextDecoder().decode(await new Response(stream).arrayBuffer());
     };
 
-    test("export documents and panels as a zip bundle", async () => {
+    test("exports each record to the folder of its type", async () => {
       const proj = await client.projects.create({ name: `export-${id.create()}` });
       const l = await client.logs.create({ project: proj.key, name: "Metrics Log" });
       await client.panels.create({
@@ -153,9 +153,10 @@ describe("Project", () => {
       });
       const archive = await download(proj.key);
       expect(archive.startsWith("PK")).toBe(true);
-      expect(archive).toContain("manifest.json");
-      expect(archive).toContain("metrics log.json");
-      expect(archive).toContain("controls.json");
+      expect(archive).toContain("synnax.json");
+      expect(archive).toContain("/project.json");
+      expect(archive).toContain("/logs/metrics log.json");
+      expect(archive).toContain("/panels/controls.json");
     });
 
     test("grouped members export into directories", async () => {
@@ -167,16 +168,16 @@ describe("Project", () => {
       const l = await client.logs.create({ project: proj.key, name: "Pressure" });
       await client.batch.send(client.logs.setGroupRequest(l.key, g.key));
       const archive = await download(proj.key);
-      expect(archive).toContain("Propulsion/pressure.json");
+      expect(archive).toContain("/logs/propulsion/pressure.json");
     });
 
-    test("suffixes the second of two members taking one filename", async () => {
+    test("suffixes the second of two records that take one filename", async () => {
       const proj = await client.projects.create({ name: `export-${id.create()}` });
       await client.logs.create({ project: proj.key, name: "Pressure" });
       await client.logs.create({ project: proj.key, name: "pressure" });
       const archive = await download(proj.key);
-      expect(archive).toContain("pressure.json");
-      expect(archive).toContain("pressure (1).json");
+      expect(archive).toContain("/logs/pressure.json");
+      expect(archive).toContain("/logs/pressure (1).json");
     });
   });
   describe("import", () => {
@@ -270,13 +271,13 @@ describe("Project", () => {
       expect(logs.map(({ name }) => name)).toEqual(["Pressure"]);
     });
 
-    test("rejects a bundle without a manifest", async () => {
+    test("rejects an archive that is no export of a project", async () => {
       // The 22-byte end-of-central-directory record alone: a valid, empty archive.
       const emptyArchive = new Uint8Array(22);
       emptyArchive.set([0x50, 0x4b, 0x05, 0x06]);
       await expect(
         client.projects.import(emptyArchive, { filename: "Empty.zip" }),
-      ).rejects.toThrow("bundle holds no manifest.json");
+      ).rejects.toThrow("bundle holds no synnax.json");
     });
   });
 
