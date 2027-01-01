@@ -191,6 +191,68 @@ var _ = Describe("Commit that waits for its sync", func() {
 		Eventually(ctx, ended).Should(Receive(MatchError(context.Canceled)))
 	})
 
+	It("Should return the error of a sync that fails after the flow is canceled",
+		func(ctx SpecContext) {
+			errSync := errors.New("the sync failed")
+			held, free := make(chan struct{}), make(chan struct{})
+			write(ctx, 10)
+			enter := sync.OnceFunc(func() { close(held) })
+			disk.Add(segmentSync, func(*Call, func() error) error {
+				enter()
+				<-free
+				return errSync
+			})
+			commit()
+			Eventually(ctx, held).Should(BeClosed())
+			cancel()
+			ended := make(chan error, 1)
+			go func() { ended <- flow.Wait() }()
+			Consistently(ended, 20*time.Millisecond).ShouldNot(Receive())
+			close(free)
+			Eventually(ctx, ended).Should(Receive(MatchError(errSync)))
+		})
+
+	Context("whose answer nothing receives", func() {
+		JustBeforeEach(func(ctx SpecContext) {
+			write(ctx, 10)
+			// These answers fill responses and the two places before it, so the next
+			// answer waits.
+			for range cap(responses.Outlet()) + 2 {
+				requests.Inlet() <- writer.Request{
+					Command: writer.CommandSetAuthority,
+					Config:  writer.Config{Authorities: []control.Authority{200}},
+				}
+			}
+		})
+		// stall sends requests until the writer takes no more.
+		stall := func(ctx context.Context) {
+			GinkgoHelper()
+			Eventually(ctx, requests.Inlet()).
+				WithPolling(time.Millisecond).
+				ShouldNot(BeSent(writer.Request{Command: writer.CommandWrite}))
+		}
+		It("Should end when the flow is canceled", func(ctx SpecContext) {
+			hold := disk.Hold(segmentSync)
+			commit()
+			Eventually(ctx, hold.Held).Should(BeClosed())
+			hold.Release()
+			stall(ctx)
+			cancel()
+			Expect(flow.Wait()).To(MatchError(context.Canceled))
+		})
+		It("Should end when the flow is canceled while the next commit waits",
+			func(ctx SpecContext) {
+				hold := disk.Hold(segmentSync)
+				commit()
+				Eventually(ctx, hold.Held).Should(BeClosed())
+				commit()
+				stall(ctx)
+				cancel()
+				hold.Release()
+				Expect(flow.Wait()).To(MatchError(context.Canceled))
+			})
+	})
+
 	Context("of a writer that syncs each write", func() {
 		BeforeEach(func() {
 			cfg.EnableAutoCommit = new(true)
