@@ -294,6 +294,8 @@ handlepos
 hascomponent
 hasdc
 hashers
+hcertchainengine
+hcertstore
 headerless
 historizing
 historyless
@@ -372,6 +374,7 @@ libmodbus
 libopenblas
 libplctag
 librsvg
+libtoolize
 libwebkit
 lifecycles
 lineplot
@@ -889,3 +892,4 @@ yakt
 zeroable
 zidx
 zitadel
+zram

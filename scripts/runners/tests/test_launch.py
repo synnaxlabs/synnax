@@ -38,15 +38,24 @@ exit 137
 
 
 def start_command(unit: str, home: Path) -> list[str]:
-    """The command that a systemd unit of agent_install.sh starts, installed in home."""
+    """The command that a systemd unit of an Ubuntu runner starts, installed in home."""
     script = (FOLDER / "agent_install.sh").read_text().replace("\\\\\n", "")
-    found = re.search(
-        rf"system/{unit}\.service << EOF.*?^ExecStart=(.*?)$",
-        script,
-        re.DOTALL | re.MULTILINE,
-    )
-    assert found is not None
-    return found[1].replace("$dir", str(home)).replace("$flags", "--flag").split()
+    if unit == "runner-updates":
+        # updates_install.sh writes the unit, with the command that it gets.
+        assert 'bash "$staging/updates_install.sh" "$updates"\n' in script
+        install = (FOLDER / "updates_install.sh").read_text()
+        assert "\ncommand=$1\n" in install
+        assert "\nExecStart=$command\n" in install
+        command = "".join(re.findall(r'^ +updates\+?="(.*)"$', script, re.MULTILINE))
+    else:
+        found = re.search(
+            rf"system/{unit}\.service << EOF.*?^ExecStart=(.*?)$",
+            script,
+            re.DOTALL | re.MULTILINE,
+        )
+        assert found is not None
+        command = found[1]
+    return command.replace("$dir", str(home)).replace("$flags", "--flag").split()
 
 
 class Install:

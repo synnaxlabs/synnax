@@ -239,6 +239,7 @@ var _ = Describe("NewLSP", func() {
 		DeferCleanup(func() { Expect(server.Shutdown(ctx)).To(Succeed()) })
 		client := &MockClient{}
 		server.SetClient(client)
+		StartRun(server.Run)
 
 		uri := uri.URI("file:///test.arc")
 		OpenArcDocument(server, ctx, uri, "func test() {\n\tx := test_lsp_channel\n}")
@@ -281,6 +282,7 @@ var _ = Describe("NewLSP", func() {
 		DeferCleanup(func() { Expect(server.Shutdown(ctx)).To(Succeed()) })
 		client := &MockClient{}
 		server.SetClient(client)
+		StartRun(server.Run)
 		OpenArcDocument(
 			server,
 			ctx,
