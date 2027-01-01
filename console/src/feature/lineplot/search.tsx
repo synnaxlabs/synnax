@@ -14,7 +14,6 @@ import type { color } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { ContextMenu } from "@/feature/lineplot/ContextMenu";
-import { Handle } from "@/platform/handle";
 import { Search } from "@/platform/search";
 
 const ICON = <Icon.LinePlot />;
@@ -33,7 +32,6 @@ export const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement =
   return (
     <Search.Fields
       fields={[
-        { value: <Handle.GroupedPath record={plot} /> },
         {
           value:
             ys.length > 0 ? (
@@ -55,6 +53,7 @@ const ListItem = Search.createPanelListItem({
   icon: ICON,
   typeName: "Line plot",
   useRename: LinePlot.useRename,
+  useRecord: LinePlot.use,
   Fields,
   useProject: LinePlot.useProject,
   ContextMenu,

@@ -9,9 +9,11 @@
 
 import { group, project, type resource } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { computed } from "@synnaxlabs/lyra/styletest";
+import { computed, resolve } from "@synnaxlabs/lyra/styletest";
+import { Group } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -45,8 +47,20 @@ describe("Handle.GroupedPath", () => {
   });
 
   it("should show nothing when a folder above it cannot be read", async () => {
-    await renderPath({ handle: "temps", group: uuid.create() });
-    await expect.poll(() => screen.queryByRole("button"), { timeout: 1000 }).toBeNull();
+    const key = uuid.create();
+    const Read = (): ReactElement => (
+      <span>{`read ${Group.useResultAncestors({ keys: [key] }).variant}`}</span>
+    );
+    const { wrapper } = await createConsoleWrapper({ client });
+    await renderSuspended(
+      <>
+        <Handle.GroupedPath record={{ handle: "temps", group: key }} />
+        <Read />
+      </>,
+      { wrapper },
+    );
+    await screen.findByText(/^read (success|error)$/);
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("should start its text on the line of the text above it", async () => {
@@ -54,6 +68,16 @@ describe("Handle.GroupedPath", () => {
     const button = await screen.findByRole("button", { name: "pump" });
     expect(computed(button, "margin-left")).toBe(
       `-${computed(button, "padding-left")}`,
+    );
+  });
+
+  it("should show its text in gray until hover", async () => {
+    await renderPath({ handle: "pump" });
+    const text = await screen.findByText("pump");
+    expect(computed(text, "color")).toBe(resolve("var(--pluto-gray-l9)"));
+    await userEvent.hover(text);
+    await waitFor(() =>
+      expect(computed(text, "color")).toBe(resolve("var(--pluto-text-color)")),
     );
   });
 

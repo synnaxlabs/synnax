@@ -12,18 +12,15 @@ import { Video } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { ContextMenu } from "@/feature/video/ContextMenu";
-import { Handle } from "@/platform/handle";
 import { Search } from "@/platform/search";
 
 const ICON = <Icon.Video />;
 
 export const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
-  const doc = Video.use({ key: resourceKey });
-  const { channel } = doc;
+  const { channel } = Video.use({ key: resourceKey });
   return (
     <Search.Fields
       fields={[
-        { value: <Handle.GroupedPath record={doc} /> },
         {
           value: channel ? (
             <Search.ChannelList keys={[channel]} />
@@ -40,6 +37,7 @@ const ListItem = Search.createPanelListItem({
   icon: ICON,
   typeName: "Video",
   useRename: Video.useRename,
+  useRecord: Video.use,
   Fields,
   useProject: Video.useProject,
   ContextMenu,

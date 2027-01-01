@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,10 +21,7 @@ export interface PathProps {
  * The path that Arc, calculations, and scripts name the channel by. A channel in a
  * folder that the user cannot retrieve has none.
  */
-export const Path = ({
-  channel: { key, group, handle, path },
-}: PathProps): ReactElement => {
-  const read = group != null && path == null;
-  const { data } = Channel.useResult(read ? { key, includePath: true } : null);
-  return <Handle.Path path={group == null ? handle : (path ?? data?.path)} />;
+export const Path = ({ channel: { key, group, handle } }: PathProps): ReactElement => {
+  const { data } = Channel.useResult(group == null ? null : { key, includePath: true });
+  return <Handle.Path path={group == null ? handle : data?.path} />;
 };

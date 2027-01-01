@@ -13,15 +13,13 @@ import { primitive, strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { ContextMenu } from "@/feature/schematic/ContextMenu";
-import { Handle } from "@/platform/handle";
 import { Search } from "@/platform/search";
 
 const ICON = <Icon.Schematic />;
 
 /** What the schematic drives sets it apart from one that only shows values. */
 export const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
-  const doc = Schematic.use({ key: resourceKey });
-  const { nodes } = doc;
+  const { nodes } = Schematic.use({ key: resourceKey });
   const controls = nodes
     .flatMap(({ config }) => Schematic.Node.commandChannelsOf(config))
     .filter(primitive.isNonZero);
@@ -29,7 +27,6 @@ export const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement =
   return (
     <Search.Fields
       fields={[
-        { value: <Handle.GroupedPath record={doc} /> },
         {
           value: (
             <Search.Entry icon={ICON}>
@@ -54,6 +51,7 @@ const ListItem = Search.createPanelListItem({
   icon: ICON,
   typeName: "Schematic",
   useRename: Schematic.useRename,
+  useRecord: Schematic.use,
   Fields,
   useProject: Schematic.useProject,
   ContextMenu,

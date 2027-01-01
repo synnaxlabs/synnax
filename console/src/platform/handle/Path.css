@@ -28,3 +28,8 @@
         opacity: 1;
     }
 }
+
+/* Text sets its own color, which would hide the gray of the button. */
+.console-handle-path__text {
+    color: inherit;
+}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,7 +35,13 @@ export const Path = ({ path }: PathProps): ReactElement | null =>
       className={CSS.B("handle-path")}
     >
       <Icon.Copy />
-      <Text.Text el="span" level="small" variant="code" overflow="fade">
+      <Text.Text
+        el="span"
+        level="small"
+        variant="code"
+        overflow="fade"
+        className={CSS.BE("handle-path", "text")}
+      >
         {path}
       </Text.Text>
     </Button.Copy>
