@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { websocket } from "@/websocket";
@@ -109,7 +110,7 @@ describe("readConfigZ", () => {
       device: SERVER.key,
       entries: [{ icd: SECRET, startRequest: subscribe, messages: [] }],
     });
-    expect(config.entries[0].startRequest).toEqual(subscribe);
+    expect(mustAt(config.entries, 0).startRequest).toEqual(subscribe);
   });
 
   it("should keep the requests of an entry", () => {
@@ -122,7 +123,7 @@ describe("readConfigZ", () => {
       device: SERVER.key,
       entries: [{ icd: SECRET, requests: [request], messages: [] }],
     });
-    expect(config.entries[0].requests).toEqual([request]);
+    expect(mustAt(config.entries, 0).requests).toEqual([request]);
   });
 });
 

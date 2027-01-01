@@ -132,6 +132,10 @@ const (
 // resources. We need something universally unique across the entire Synnax Core.
 type ID = versions.ID
 
+// Name is the name that a person gives a record. The Core refuses to store one that is
+// empty, that is only whitespace, or that has whitespace at its start or end.
+type Name = versions.Name
+
 // Resource is the ID and name of a record of any type.
 type Resource struct {
 	// ID identifies the record.

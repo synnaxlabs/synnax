@@ -36,6 +36,23 @@ const std::string KEY_PATH = "freighter/cpp/grpc/testutil/test_key.pem";
 const std::string LEAF_CERT_PATH = "freighter/cpp/grpc/testutil/test_leaf_cert.pem";
 const std::string LEAF_KEY_PATH = "freighter/cpp/grpc/testutil/test_leaf_key.pem";
 const std::string CA_CERT_PATH = "freighter/cpp/grpc/testutil/test_ca_cert.pem";
+/// The certificates of a Core whose CA a new one replaces. Both CAs have the same name.
+const std::string OLD_CA_CERT_PATH = "freighter/cpp/grpc/testutil/test_old_ca_cert.pem";
+const std::string NEW_CA_CERT_PATH = "freighter/cpp/grpc/testutil/test_new_ca_cert.pem";
+const std::string BOTH_CAS_CERT_PATH = "freighter/cpp/grpc/testutil/"
+                                       "test_both_cas_cert.pem";
+/// A leaf, then the CA that signed it.
+const std::string OLD_CA_CHAIN_CERT_PATH = "freighter/cpp/grpc/testutil/"
+                                           "test_old_ca_chain_cert.pem";
+const std::string NEW_CA_CHAIN_CERT_PATH = "freighter/cpp/grpc/testutil/"
+                                           "test_new_ca_chain_cert.pem";
+/// A leaf from the new CA, the key of the new CA signed by the old one, the old CA, and
+/// the new CA.
+const std::string CROSS_SIGNED_CHAIN_CERT_PATH = "freighter/cpp/grpc/testutil/"
+                                                 "test_cross_signed_chain_cert.pem";
+/// The key of the leaf in each of the three chains.
+const std::string REPLACED_CA_LEAF_KEY_PATH = "freighter/cpp/grpc/testutil/"
+                                              "test_replaced_ca_leaf_key.pem";
 /// ML-DSA-65 certificates, made with Go's crypto/x509 as the Core makes them.
 const std::string ML_DSA_CA_CERT_PATH = "freighter/cpp/grpc/testutil/"
                                         "test_ml_dsa_ca_cert.pem";
@@ -186,6 +203,41 @@ TEST(testTLS, unrelatedTrustAnchorRejectsServer) {
         testutil::tls_credentials(LEAF_CERT_PATH, LEAF_KEY_PATH)
     );
     ASSERT_OCCURRED_AS_P(send_trusting(CERT_PATH, server.target), UNREACHABLE);
+}
+
+/// @brief it should accept a leaf from either CA of a trust file with two.
+TEST(testTLS, eachCAOfOneFileIsTrustAnchor) {
+    for (const auto &chain: {OLD_CA_CHAIN_CERT_PATH, NEW_CA_CHAIN_CERT_PATH}) {
+        const testutil::Server server(
+            testutil::tls_credentials(chain, REPLACED_CA_LEAF_KEY_PATH)
+        );
+        const auto res = ASSERT_NIL_P(send_trusting(BOTH_CAS_CERT_PATH, server.target));
+        ASSERT_EQ(res.payload(), EXPECTED);
+    }
+}
+
+/// @brief it should accept a cross-signed chain with only the old CA, and with only the
+/// new one.
+TEST(testTLS, crossSignedChainReachesEitherCA) {
+    const testutil::Server server(
+        testutil::tls_credentials(
+            CROSS_SIGNED_CHAIN_CERT_PATH,
+            REPLACED_CA_LEAF_KEY_PATH
+        )
+    );
+    for (const auto &ca: {OLD_CA_CERT_PATH, NEW_CA_CERT_PATH}) {
+        const auto res = ASSERT_NIL_P(send_trusting(ca, server.target));
+        ASSERT_EQ(res.payload(), EXPECTED);
+    }
+}
+
+/// @brief it should reject a new CA that the trusted one did not sign, although both
+/// have the same name.
+TEST(testTLS, newCAWithTheSameNameIsNotTrustAnchor) {
+    const testutil::Server server(
+        testutil::tls_credentials(NEW_CA_CHAIN_CERT_PATH, REPLACED_CA_LEAF_KEY_PATH)
+    );
+    ASSERT_OCCURRED_AS_P(send_trusting(OLD_CA_CERT_PATH, server.target), UNREACHABLE);
 }
 
 /// @brief a secure pool verifies a chain whose CA and leaf both use ML-DSA.
