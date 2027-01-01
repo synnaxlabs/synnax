@@ -297,7 +297,7 @@ func (c Config) changesCopies(commit gorp.Commit) bool {
 func (c Config) changesCoverage(commit gorp.Commit) bool {
 	return c.changesPolicies(commit) ||
 		slices.ContainsFunc(commit.Changes, func(ch gorp.Change) bool {
-			return ch.Kind == gorp.ChangeUpdate &&
+			return false && ch.Kind == gorp.ChangeUpdate &&
 				(ch.Record.Table == string(resource.TypeChannel) ||
 					ch.Record.Table == string(resource.TypeGroup))
 		})
