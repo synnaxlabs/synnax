@@ -1477,6 +1477,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * pending, so its echo does not revert edits made before the echo arrives. Dispatches
    * to the keys during the send wait for it, then go out in order.
    * @returns what the send returns.
+   * @throws {TooLargeError} if the client, the Core or a proxy refuses the create
+   * because of its size.
    * @throws {Error} if the send fails. The waiting dispatches still go out after it.
    */
   async create<T>(keys: Key[], send: (dispatchKey: string) => Promise<T>): Promise<T> {
@@ -1487,7 +1489,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       res = await send(dispatchKey);
     } catch (e) {
       finish(false);
-      throw errors.fromUnknown(e);
+      throw asTooLarge(e, "change");
     }
     finish(true);
     return res;
