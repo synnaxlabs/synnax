@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -183,36 +183,45 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if _, err := s.table.DropDangling(ctx, tx, &a); err != nil {
 			return resource.ID{}, err
 		}
-		b := a.Base()
-		if opts.Tree {
-			id, err := s.writeOldTree(ctx, tx, a, opts)
-			if err != nil {
-				return resource.ID{}, err
-			}
-			if b.Key, err = resource.ParseUUIDKey(id); err != nil {
-				return resource.ID{}, err
-			}
-			a.SetBase(b)
-		} else {
-			uses, err := s.unitsOfFile(ctx, tx, a, fields.units, nil)
-			if err != nil {
-				return resource.ID{}, err
-			}
-			b.Units = uses
-			a.SetBase(b)
-			if err = s.NewWriter(tx).Create(ctx, &a); err != nil {
-				return resource.ID{}, err
-			}
+		key, err := s.writeAlone(ctx, tx, a, fields.units, opts)
+		if err != nil {
+			return resource.ID{}, err
 		}
 		if len(reads) > 0 || len(writes) > 0 {
-			if err := s.NewWriter(tx).storeKeys(
-				ctx, a.Base().Key, reads, writes,
-			); err != nil {
+			if err := s.NewWriter(tx).storeKeys(ctx, key, reads, writes); err != nil {
 				return resource.ID{}, err
 			}
 		}
-		return a.ResourceID(), nil
+		return ResourceID(key), nil
 	}, nil
+}
+
+// writeAlone writes a, the Arc of a file that is not a file of a tree at a version of
+// trees, and returns its key. units are the units of the file.
+func (s *Service) writeAlone(
+	ctx context.Context,
+	tx gorp.Tx,
+	a Arc,
+	units []channelversions.FileUnit,
+	opts imex.ImportOptions,
+) (Key, error) {
+	if opts.Tree {
+		id, err := s.writeOldTree(ctx, tx, a, opts)
+		if err != nil {
+			return Key{}, err
+		}
+		return resource.ParseUUIDKey(id)
+	}
+	b := a.Base()
+	var err error
+	if b.Units, err = s.unitsOfFile(ctx, tx, a, units, nil); err != nil {
+		return Key{}, err
+	}
+	a.SetBase(b)
+	if err = s.NewWriter(tx).Create(ctx, &a); err != nil {
+		return Key{}, err
+	}
+	return a.Base().Key, nil
 }
 
 // convertOld changes a, the Arc of a file older than versions.PathVersion, so that its
