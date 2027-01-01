@@ -484,7 +484,7 @@
   edit and the same undo, so its color and level stay.
 - A number that does not convert shows in its own unit, with no level and no redline.
 - A converted number always shows its unit, also in a narrow cell and beside a
-  sparkline, where other numbers leave it out. This exception waits for a ruling.
+  sparkline, where other numbers leave it out.
 - The right-click menu shows Units only when the selected items convert to one another.
 - The unit of a plot axis: `plots.md`.
 

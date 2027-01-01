@@ -213,7 +213,11 @@ TEST_F(ModbusWriteTest, testReadsCommandsInTheUnitsOfItsChannels) {
         sink.streamer_config().units,
         (synnax::framer::Units{
             {this->coil_ch.key, {}},
-            {this->reg_ch.key, {.key = this->reg_ch.unit_key, .text = "psi"}},
+            {this->reg_ch.key,
+             {.key = this->reg_ch.unit_key,
+              .text = "psi",
+              .first_key = this->reg_ch.unit_key,
+              .first_text = "psi"}},
         })
     );
 }

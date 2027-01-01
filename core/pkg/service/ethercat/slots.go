@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -161,8 +162,6 @@ func (s *Service) readSlots(
 			dataTypes: config.NumberTypes(lo.FromPtr(v.DataType)),
 		}
 		suffix := ""
-		// The Driver refuses a calibrated channel that is no float.
-		scaled := v.Scale != nil || v.Calibrated
 		if v.Scale != nil {
 			suffix = "_scaled"
 		}
@@ -185,7 +184,12 @@ func (s *Service) readSlots(
 		if err != nil {
 			return nil, err
 		}
-		slot = slot.Input(scaled)
+		slot.Scale = v.Scale
+		if v.Calibrated && unit.Measures(slot.DataType) {
+			// The Driver refuses a calibrated channel that is no float.
+			slot.DataType = telem.Float64T
+		}
+		slot = slot.Input()
 		slots = append(slots, slot)
 		if v.Raw != nil {
 			slots = append(slots, slot.Raw(v.Raw.Channel))
@@ -255,6 +259,7 @@ func (s *Service) writeSlots(
 		// The Driver skips a command that it cannot convert, and casts a state to the
 		// type of its channel.
 		cmd.Misfit, state.Misfit = config.MisfitKeep, config.MisfitKeep
+		cmd.Command = true
 		slots = append(slots, cmd, state)
 	}
 	return slots, nil

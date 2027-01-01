@@ -10,6 +10,7 @@
 package task
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -632,8 +633,9 @@ func (w Writer) storeHash(
 }
 
 // hashConfig returns the hash of the stored config of t: the hash of store, and the
-// data type of each channel that the config uses. The Driver reads the data types when
-// it starts a task, so the task needs a deploy after one of them changes.
+// data type and the unit of each channel that the config uses. The Driver reads both
+// when it starts a task, so the task needs a deploy after one of them changes. A first
+// unit only names the numbers that the task writes already, so it changes nothing here.
 func (w Writer) hashConfig(
 	ctx context.Context,
 	store config.Store,
@@ -647,7 +649,7 @@ func (w Writer) hashConfig(
 	if err != nil {
 		return "", err
 	}
-	used := make(set.Set[channel.Key])
+	var used []channel.Key
 	for _, target := range targets {
 		if target.Table != string(resource.TypeChannel) {
 			continue
@@ -656,19 +658,31 @@ func (w Writer) hashConfig(
 		if err != nil {
 			return "", err
 		}
-		used.Add(key)
+		used = append(used, key)
 	}
 	if len(used) == 0 {
 		return base, nil
 	}
-	types, err := config.ChannelTypes(ctx, w.tx, w.channels, used)
-	if err != nil {
+	var channels []channel.Channel
+	if err = w.channels.NewRetrieve().
+		Where(channel.MatchKeys(lo.Uniq(used)...)).
+		SkipMissingKeys().
+		Entries(&channels).
+		Exec(ctx, w.tx); err != nil {
 		return "", err
 	}
+	slices.SortFunc(channels, func(a, b channel.Channel) int {
+		return cmp.Compare(a.Key(), b.Key())
+	})
 	h := content.NewHash()
 	h.String(base)
-	for _, key := range slices.Sorted(maps.Keys(types)) {
-		h.String(string(types[key]))
+	for _, ch := range channels {
+		h.String(string(ch.DataType))
+		later := !channel.IsFirstUnit(ch, ch.Unit)
+		h.Bool(later)
+		if later {
+			h.Uint(uint64(ch.Unit))
+		}
 	}
 	return h.Sum(), nil
 }
