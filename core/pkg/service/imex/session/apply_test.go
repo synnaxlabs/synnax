@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -213,7 +213,7 @@ var _ = Describe("Applier", func() {
 	edit := func(files map[string]string, at, from, to string) {
 		GinkgoHelper()
 		Expect(files[at]).To(ContainSubstring(from))
-		files[at] = strings.Replace(files[at], from, to, 1)
+		files[at] = strings.ReplaceAll(files[at], from, to)
 	}
 	line := func(res session.UnitResult, at string) impact.UnitLine {
 		GinkgoHelper()
@@ -1560,7 +1560,11 @@ var _ = Describe("Applier", func() {
 			c.createChannel(ctx, "zero", telem.Float32T, feed, &p.Key,
 				&calculation.Calculation{Expression: "return feed.pt_1 - feed.pt_1"})
 			unit := applied(ctx, p)
-			edit(unit.Files, file, "feed.pt_1 * 2", "feed.zero * 2")
+			units := `","operations":[],"units":[{"channel":"`
+			edit(
+				unit.Files, file,
+				"feed.pt_1 * 2"+units+"feed.pt_1", "feed.zero * 2"+units+"feed.zero",
+			)
 			edit(unit.Files, file, "feed.pt_1 - feed.pt_1", "feed.pt_1 * 0")
 			MustSucceed(apply(ctx, unit, session.UnitOptions{}))
 			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
@@ -1571,7 +1575,7 @@ var _ = Describe("Applier", func() {
 		) {
 			unit := applied(ctx, p)
 			unit.Files[file] = regexp.MustCompile(
-				`(?s),\s*"calculation":\s*\{.*?\}`,
+				`(?s),\s*"calculation":\s*\{.*?\]\s*\}`,
 			).ReplaceAllString(unit.Files[file], "")
 			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
 			Expect(linePaths(res)).To(Equal([]string{entry + "pt_1_double"}))
@@ -1632,6 +1636,14 @@ var _ = Describe("Applier", func() {
 			edit(unit.Files, file, `"pt_2"`, `"pt_20"`)
 			edit(unit.Files, file, "feed.pt_1 *", "feed.pt_01 *")
 			edit(unit.Files, file, "feed.pt_1 + feed.pt_2", "feed.pt_01 + feed.pt_20")
+			edit(unit.Files, file, `"feed.pt_1"`, `"feed.pt_01"`)
+
+			By("Refusing the file that still names the old path in its units")
+			Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(MatchError(
+				file + ": channels.3.calculation.units.1.channel: " +
+					`no channel is at "feed.pt_2": validation error`,
+			))
+			edit(unit.Files, file, `"feed.pt_2"`, `"feed.pt_20"`)
 			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
 			Expect(linePaths(res)).To(Equal([]string{
 				entry + "pt_01", entry + "pt_1_double", entry + "pt_20", entry + "sum",
@@ -1730,6 +1742,7 @@ var _ = Describe("Applier", func() {
 				edit(unit.Files, file, `"`+from+`"`, `"`+to+`"`)
 				edit(unit.Files, file, `"sum"`, `"total"`)
 				edit(unit.Files, file, "3 * "+reads, "3 * "+nowReads)
+				edit(unit.Files, file, `"feed.`+from+`"`, `"feed.`+to+`"`)
 				res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
 				Expect(linePaths(res)).To(ConsistOf(entry+to, entry+"total"))
 				Expect(res.Lines).
@@ -1755,8 +1768,10 @@ var _ = Describe("Applier", func() {
 			triple := c.createChannel(ctx, "triple", telem.Float32T, results, &p.Key,
 				&calculation.Calculation{Expression: "return feed.pt_1 * 3"})
 			unit := applied(ctx, p)
-			unit.Files[standFolder+"/channels/supply/channels.json"] = strings.Replace(
-				unit.Files[file], "feed.pt_1", "supply.pt_1", 1,
+			unit.Files[standFolder+"/channels/supply/channels.json"] = strings.ReplaceAll(
+				unit.Files[file],
+				"feed.pt_1",
+				"supply.pt_1",
 			)
 			delete(unit.Files, file)
 			at := standFolder + "/channels/results/channels.json"
@@ -1777,6 +1792,7 @@ var _ = Describe("Applier", func() {
 			edit(unit.Files, file, `"pt_1"`, `"pt_01"`)
 			edit(unit.Files, file, `"pt_1_double"`, `"pt_01_triple"`)
 			edit(unit.Files, file, "feed.pt_1 * 2", "feed.pt_01 * 3")
+			edit(unit.Files, file, `"feed.pt_1"`, `"feed.pt_01"`)
 			res := MustSucceed(plan(ctx, unit, session.UnitOptions{}))
 			Expect(line(res, entry+"pt_01").Change).
 				To(Equal(impact.UnitChangeRename))
@@ -1875,8 +1891,10 @@ var _ = Describe("Applier", func() {
 
 		It("Should move the channels of a renamed folder", func(ctx SpecContext) {
 			unit := applied(ctx, p)
-			unit.Files[standFolder+"/channels/supply/channels.json"] = strings.Replace(
-				unit.Files[file], "feed.pt_1", "supply.pt_1", 1,
+			unit.Files[standFolder+"/channels/supply/channels.json"] = strings.ReplaceAll(
+				unit.Files[file],
+				"feed.pt_1",
+				"supply.pt_1",
 			)
 			delete(unit.Files, file)
 			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
@@ -2050,7 +2068,7 @@ var _ = Describe("Applier", func() {
 			Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					`arc/interlock.json: no channel is at "feed.spare"`,
+					`arc/interlock.json: units.0.channel: no channel is at "feed.spare"`,
 				)),
 			))
 		})

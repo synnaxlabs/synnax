@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -389,7 +389,11 @@ var _ = Describe("Tree of channels", func() {
 						"calculation": {
 							"expression": "return Site.power.meter_01_kw - pressure.pt_avg",
 							"operations": [],
-							"primary": "pressure.pt_avg"
+							"primary": "pressure.pt_avg",
+							"units": [
+								{"channel": "Site.power.meter_01_kw", "unit": ""},
+								{"channel": "pressure.pt_avg", "unit": ""}
+							]
 						}
 					},
 					{
@@ -414,7 +418,11 @@ var _ = Describe("Tree of channels", func() {
 						"unit": "",
 						"calculation": {
 							"expression": "return (pressure.pt_01 + pressure.pt_02) / 2",
-							"operations": [{"type": "avg", "reset": "daq.start"}]
+							"operations": [{"type": "avg", "reset": "daq.start"}],
+							"units": [
+								{"channel": "pressure.pt_01", "unit": ""},
+								{"channel": "pressure.pt_02", "unit": ""}
+							]
 						}
 					}
 				]
