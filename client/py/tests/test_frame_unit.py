@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -297,6 +298,29 @@ class TestUnit:
         client.write(_at(1), copy.key, data, time=[_at(1)], unit="kPa")
         copied = client.read(sy.TimeRange.MAX, copy.key)
         assert copied.to_numpy() == pytest.approx([10])
+
+    @pytest.mark.parametrize(
+        "write",
+        [
+            lambda ch, _: ch.write(_at(3), [1.0], time=[_at(3)], unit="bar"),
+            lambda ch, rng: rng.write(ch.key, [1.0], time=[_at(3)], unit="bar"),
+            lambda ch, rng: rng.write({"time": [_at(3)], ch.key: [1.0]}, unit="bar"),
+        ],
+        ids=["channel", "range", "range by key"],
+    )
+    def test_write_on_a_channel_or_range(
+        self,
+        client: sy.Synnax,
+        pressure: sy.Channel,
+        write: Callable[[sy.Channel, sy.Range], None],
+    ) -> None:
+        """Should take samples in the unit that a write on a channel or range names."""
+        rng = client.ranges.create(
+            name=random_name(), time_range=sy.TimeRange(_at(3), _at(4))
+        )
+        write(pressure, rng)
+        data = client.read(rng.time_range, pressure.key)
+        assert data.to_numpy() == pytest.approx([14.503774])
 
     def test_read_stored(self, client: sy.Synnax, pressure: sy.Channel) -> None:
         """Should give the numbers as recorded, one series for each unit."""
