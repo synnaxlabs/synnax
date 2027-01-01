@@ -52,7 +52,7 @@ struct SII {
 };
 
 /// @brief reads words of a slave's SII from the copy that IgH read at its scan.
-const auto SII_READ = _IOWR(0xa4, 0x10, SII);
+inline constexpr auto SII_READ = _IOWR(0xa4, 0x10, SII);
 
 /// @brief the length of each string of the interface.
 constexpr size_t STRING_SIZE = 64;
@@ -80,9 +80,9 @@ struct Entry {
 };
 
 /// @brief reads an object of the CoE dictionary that IgH read from a slave.
-const auto SDO = _IOWR(0xa4, 0x0c, Object);
+inline constexpr auto SDO = _IOWR(0xa4, 0x0c, Object);
 /// @brief reads an entry of the CoE dictionary that IgH read from a slave.
-const auto SDO_ENTRY = _IOWR(0xa4, 0x0d, Entry);
+inline constexpr auto SDO_ENTRY = _IOWR(0xa4, 0x0d, Entry);
 }
 
 /// @brief an object of the CoE dictionary that IgH read from a slave.

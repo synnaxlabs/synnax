@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/kv/pebblekv"
+	. "github.com/synnaxlabs/x/kv/pebblekv/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -25,7 +26,7 @@ var _ = Describe("Options", func() {
 		fs := vfs.NewMem()
 		cache := pebble.NewCache(int64(telem.Megabyte))
 		DeferCleanup(cache.Unref)
-		logger := pebblekv.NewNoopLogger()
+		logger := NewNoopLogger()
 		opts := pebblekv.Options(fs, cache, logger)
 		Expect(opts.FS).To(BeIdenticalTo(fs))
 		Expect(opts.Cache).To(BeIdenticalTo(cache))
@@ -34,7 +35,7 @@ var _ = Describe("Options", func() {
 	})
 
 	It("Should tune the memtables and L0 for read-heavy workloads", func() {
-		opts := pebblekv.Options(vfs.NewMem(), nil, pebblekv.NewNoopLogger())
+		opts := pebblekv.Options(vfs.NewMem(), nil, NewNoopLogger())
 		Expect(opts.FormatMajorVersion).To(Equal(pebble.FormatNewest))
 		Expect(opts.MemTableSize).To(Equal(uint64(128 * telem.Megabyte)))
 		Expect(opts.MemTableStopWritesThreshold).To(Equal(4))
@@ -47,7 +48,7 @@ var _ = Describe("Options", func() {
 	})
 
 	It("Should use 32 KB blocks and bloom filters on each level", func() {
-		opts := pebblekv.Options(vfs.NewMem(), nil, pebblekv.NewNoopLogger())
+		opts := pebblekv.Options(vfs.NewMem(), nil, NewNoopLogger())
 		for _, l := range opts.Levels {
 			Expect(l.BlockSize).To(Equal(32 << 10))
 			Expect(l.IndexBlockSize).To(Equal(256 << 10))
@@ -57,7 +58,7 @@ var _ = Describe("Options", func() {
 	})
 
 	It("Should grow the target file size ten times per level from 64 MB", func() {
-		opts := pebblekv.Options(vfs.NewMem(), nil, pebblekv.NewNoopLogger())
+		opts := pebblekv.Options(vfs.NewMem(), nil, NewNoopLogger())
 		size := int64(64 * telem.Megabyte)
 		for _, s := range opts.TargetFileSizes {
 			Expect(s).To(Equal(size))
@@ -66,7 +67,7 @@ var _ = Describe("Options", func() {
 	})
 
 	It("Should open a DB", func() {
-		opts := pebblekv.Options(vfs.NewMem(), nil, pebblekv.NewNoopLogger())
+		opts := pebblekv.Options(vfs.NewMem(), nil, NewNoopLogger())
 		db := MustSucceed(pebble.Open("", opts))
 		Expect(db.Close()).To(Succeed())
 	})

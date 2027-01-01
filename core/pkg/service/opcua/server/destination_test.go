@@ -123,7 +123,7 @@ var _ = Describe("Destination", func() {
 			ch.ServerTrust = server.Trust{Variant: server.PinnedTrust{
 				Certificate: pinned, Unconfirmed: true,
 			}}
-			r.Key, r.Name = uuid.New(), "Secured"
+			r.Key, r.Handle, r.Name = uuid.New(), "", "Secured"
 			r.Connection.Security = server.Security{
 				Variant: server.SignAndEncryptSecurity{SecuredChannel: ch},
 			}
