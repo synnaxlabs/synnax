@@ -118,12 +118,17 @@ interface CertificateProblem {
   rejection?: string;
 }
 
-class CertificateError extends Error {
+class CertificateError extends Error implements status.Custom {
   readonly problem: CertificateProblem;
 
   constructor(message: string, problem: CertificateProblem) {
     super(message);
     this.problem = problem;
+  }
+
+  // The Security section explains the problem, so the message needs no description.
+  toStatus() {
+    return { message: this.message, description: "" };
   }
 }
 
@@ -177,7 +182,7 @@ const Connect = (props: Device.ConnectProps) => {
     if (value.type === "pinned") void trustCertificate(value.certificate);
   };
   const handleTrust = ({ pem }: CertificateInfo) =>
-    trust({ name: `${form.get(path.name).value} server certificate`, pem });
+    trust({ name: `${form.get(path.name).value} server certificate`.trim(), pem });
   const problem = error instanceof CertificateError ? error.problem : null;
   // The offer goes away on a click, so a second one cannot save a second certificate.
   const offer = trustVariant === "loading" ? null : (problem?.offer ?? null);

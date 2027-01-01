@@ -61,10 +61,6 @@ const sendsICD = (ep: WriteEndpoint): ep is ICDEndpoint =>
 
 const icdPath = (key: string) => root.config.endpoints[key] as deep.Path<ICDEndpoint>;
 
-/** @returns the name of the ICD of a task named name. */
-const icdName = (name: string): string =>
-  name.trim() === "" ? DEFAULT_WRITE_NAME : name;
-
 const MessageMark = ({ itemKey }: { itemKey: string }) => {
   const path = icdPath(itemKey);
   const icdKey = PForm.useFieldValue(path.icd, { optional: true });
@@ -275,7 +271,7 @@ const Endpoints = ({ selected, onSelect, expanded, onExpand }: EndpointsProps) =
       client,
       formats,
       targets: sending,
-      name: icdName(ctx.get(root.name).value),
+      name: ICD.nameOfTask(ctx.get(root.name).value, DEFAULT_WRITE_NAME),
       messages: [
         {
           name: messageName(NEW_LINE),

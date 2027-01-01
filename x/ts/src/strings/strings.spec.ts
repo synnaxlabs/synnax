@@ -238,6 +238,7 @@ describe("startSentence", () => {
     ["nginx.exe is another program", "nginx.exe is another program"],
     ["/etc/synnax is not a folder", "/etc/synnax is not a folder"],
     ["Access is denied.", "Access is denied."],
+    ['"tank" is taken', '"tank" is taken'],
     ["", ""],
   ])("should start %j as %j", (message, expected) => {
     expect(strings.startSentence(message)).toBe(expected);

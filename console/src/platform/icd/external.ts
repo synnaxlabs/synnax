@@ -34,6 +34,7 @@ export * from "@/platform/icd/redeploy";
 export * from "@/platform/icd/Replies";
 export * from "@/platform/icd/reuse";
 export * from "@/platform/icd/route";
+export { nameOfTask } from "@/platform/icd/sources";
 export * from "@/platform/icd/SpanField";
 export * from "@/platform/icd/Targets";
 export * from "@/platform/icd/tree";

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,10 +19,10 @@ describe("License", () => {
     vi.restoreAllMocks();
   });
 
-  const renderLicense = (staff: boolean): void => {
+  const renderLicense = (staff: boolean, license = LICENSE): void => {
     render(
       <Licenses.License
-        license={LICENSE}
+        license={license}
         organization={{ key: LICENSE.organization, name: "Acme", kind: "team" }}
         activations={[activationOf([HASH_A])]}
         events={[]}
@@ -73,5 +73,25 @@ describe("License", () => {
     expect((await screen.findByText("No signing key")).className).toContain(
       "lyra--status-error",
     );
+  });
+
+  describe("Desktop license", () => {
+    const DESKTOP = { ...LICENSE, edition: "desktop" as const };
+
+    it("should not offer staff the actions only an enterprise license takes", () => {
+      renderLicense(true, DESKTOP);
+      expect(screen.queryByText("Activate a machine")).toBeNull();
+      expect(screen.queryByRole("button", { name: /Edit/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /Floating license key/ })).toBeNull();
+      expect(screen.getByRole("button", { name: /Revoke/ })).toBeTruthy();
+    });
+
+    it("should offer only a rename on a machine", async () => {
+      renderLicense(false, DESKTOP);
+      fireEvent.click(screen.getByRole("button", { name: "Machine actions" }));
+      const menu = await screen.findByRole("menu", { name: "Machine actions" });
+      const items = within(menu).getAllByRole("menuitem");
+      expect(items.map((i) => i.textContent)).toEqual(["Rename"]);
+    });
   });
 });

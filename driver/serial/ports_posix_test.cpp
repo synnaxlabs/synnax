@@ -111,4 +111,44 @@ TEST_F(PtyTest, ReleasesPortWhenOpenFails) {
     ASSERT_OCCURRED_AS_P(ports.acquire(bad), transport::CONFIG_ERROR);
     const auto press = ASSERT_NIL_P(ports.acquire(device("press", this->path())));
 }
+
+/// @brief it should test a free port, and release it again.
+TEST_F(PtyTest, TestsFreePort) {
+    Ports ports;
+    ASSERT_NIL(ports.test(device("oven", this->path())));
+    const auto press = ASSERT_NIL_P(ports.acquire(device("press", this->path())));
+}
+
+/// @brief it should pass a test of a port that a task on the same device has open, also
+/// through another path and with other line settings.
+TEST_F(PtyTest, TestsPortThatItsOwnTaskHasOpen) {
+    Ports ports;
+    const auto oven = ASSERT_NIL_P(ports.acquire(device("oven", this->path())));
+    const Link link(this->path());
+    auto edited = device("oven", link.path.string());
+    edited.props.line.baud_rate = 115200;
+    ASSERT_NIL(ports.test(edited));
+    ASSERT_NIL_P(oven->lock().transport());
+}
+
+/// @brief it should name the other device that has the port of a test open.
+TEST_F(PtyTest, TestNamesOtherDeviceOnPort) {
+    Ports ports;
+    const auto oven = ASSERT_NIL_P(ports.acquire(device("oven", this->path())));
+    const auto err = ports.test(device("press", this->path()));
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    ASSERT_EQ(err.data(), refused("oven", this->path()));
+}
+
+/// @brief it should fail a test of another port that is missing while a task on the
+/// device has the old port open.
+TEST_F(PtyTest, TestsNewPortOfOpenDevice) {
+    Ports ports;
+    const auto oven = ASSERT_NIL_P(ports.acquire(device("oven", this->path())));
+    const Link link;
+    ASSERT_OCCURRED_AS(
+        ports.test(device("oven", link.path.string())),
+        transport::UNREACHABLE_ERROR
+    );
+}
 }

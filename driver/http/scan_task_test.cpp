@@ -1125,6 +1125,36 @@ TEST(HTTPScanTask, TestConnectionRejected) {
     EXPECT_EQ(status.description, "The server responded with HTTP 401: unauthorized");
 }
 
+/// @brief it should not mark the health check as failed when the server refuses the
+/// login.
+TEST(HTTPScanTask, TestConnectionLoginRefused) {
+    for (const int status_code: {401, 403}) {
+        const auto mock = start_server("refused", status_code);
+        const auto status = test_connection_once(
+            {{"server", make_server(mock->base_url()).to_json()}}
+        );
+        mock->stop();
+        EXPECT_EQ(status.message, "Health check failed") << status_code;
+        EXPECT_FALSE(status.details.data.has_value()) << status_code;
+    }
+}
+
+/// @brief it should mark the health check as failed when the server has no such path.
+TEST(HTTPScanTask, TestConnectionHealthCheckFailed) {
+    const auto mock = start_server("not found", 404);
+    const auto status = test_connection_once(
+        {{"server", make_server(mock->base_url()).to_json()}}
+    );
+    mock->stop();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Health check failed");
+    ASSERT_TRUE(status.details.data.has_value());
+    EXPECT_EQ(
+        x::json::json(status.details.data.value()),
+        x::json::json({{"health_check_failed", true}})
+    );
+}
+
 /// @brief it should answer with an error when the response pointer is malformed.
 TEST(HTTPScanTask, TestConnectionMalformedPointer) {
     const auto mock = start_server(R"({"status": "ok"})");
@@ -1151,6 +1181,7 @@ TEST(HTTPScanTask, TestConnectionUnreachable) {
     );
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to reach server");
+    EXPECT_FALSE(status.details.data.has_value());
 }
 
 /// @brief it should answer a test command whose arguments do not parse with an error.

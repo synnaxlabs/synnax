@@ -271,6 +271,41 @@ TEST_F(GsUSBTest, RefusesAdapterOfAnotherProgram) {
     this->open();
 }
 
+/// @brief it should give the error of open for an adapter that it cannot open, start no
+/// channel, and give the adapter back.
+TEST_F(GsUSBTest, VerifiesAdapterWithoutStart) {
+    ASSERT_NIL(this->backend.verify(props()));
+    const auto adapter = this->host->get(this->canable);
+    EXPECT_FALSE(adapter.held);
+    EXPECT_FALSE(adapter.channels[0].started);
+    for (const auto &bus: {props(0, "77"), props(1)}) {
+        const auto err = this->backend.verify(bus);
+        ASSERT_OCCURRED_AS(err, MISSING_ERROR);
+        EXPECT_EQ(err.data(), this->backend.open(bus, {}).second.data());
+    }
+    this->edit([](Adapter &a) { a.held = true; });
+    ASSERT_OCCURRED_AS(this->backend.verify(props()), transport::UNREACHABLE_ERROR);
+}
+
+/// @brief it should refuse to verify a mode or a bitrate that the adapter does not
+/// have, also while a port has the channel open.
+TEST_F(GsUSBTest, VerifyRefusesSettingsThatAdapterLacks) {
+    const auto port = this->open();
+    auto odd = props();
+    odd.bitrate = 900'000;
+    const std::vector<std::pair<synnax::can::bus::Bus, std::string>> cases{
+        {fd_props(),
+         " has no CAN FD, but the bus uses CAN FD. Turn off CAN FD on the bus."},
+        {odd, " cannot run at 900000 bit/s. Change the bitrate of the bus."},
+    };
+    for (const auto &[bus, reason]: cases) {
+        const auto err = this->backend.verify(bus);
+        ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+        EXPECT_EQ(err.data(), "Interface " + NAME + reason);
+    }
+    EXPECT_TRUE(this->host->get(this->canable).channels[0].started);
+}
+
 /// @brief it should refuse a second port on one channel.
 TEST_F(GsUSBTest, RefusesSecondPortOnChannel) {
     const auto port = this->open();

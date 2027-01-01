@@ -116,10 +116,6 @@ const requestMessage = (
   ep: ReadEndpoint,
 ): icd.Message | undefined => heldOf(messages, ep.icd, ep.request);
 
-/** @returns the name of the ICD of a task named name. */
-const icdName = (name: string): string =>
-  name.trim() === "" ? DEFAULT_READ_NAME : name;
-
 const MessageMark = ({ itemKey }: { itemKey: string }) => {
   const path = icdPath(itemKey);
   const icdKey = PForm.useFieldValue(path.icd, { optional: true });
@@ -323,7 +319,7 @@ const Endpoints: FC<EndpointsProps> = ({
     const request = createRequest(line, [...held, reply], [reply.key]);
     let icdKey: icd.Key;
     if (format == null) {
-      const name = icdName(ctx.get(root.name).value);
+      const name = ICD.nameOfTask(ctx.get(root.name).value, DEFAULT_READ_NAME);
       const created = await client.icds.create(
         { name, messages: [request, reply] },
         { renameIfTaken: true },
