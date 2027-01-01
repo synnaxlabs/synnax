@@ -25,7 +25,6 @@ import (
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
-	text "github.com/synnaxlabs/x/text/versions/v0"
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
@@ -522,20 +521,37 @@ func (gsc GaugeSymbolConfig) EncodeOrc(w *orc.Writer) error {
 	}
 	w.String(string(gsc.Notation))
 	w.Int64(int64(gsc.StalenessTimeout))
-	if gsc.StrokeColor != nil {
+	if err := gsc.Bounds.EncodeOrc(w); err != nil {
+		return err
+	}
+	w.String(gsc.Units)
+	if err := gsc.Redline.EncodeOrc(w); err != nil {
+		return err
+	}
+	w.Uint32(uint32(gsc.TargetChannel))
+	if gsc.BarColor != nil {
 		w.Bool(true)
-		if err := gsc.StrokeColor.EncodeOrc(w); err != nil {
+		if err := gsc.BarColor.EncodeOrc(w); err != nil {
 			return err
 		}
 	} else {
 		w.Bool(false)
 	}
-	if err := gsc.Bounds.EncodeOrc(w); err != nil {
-		return err
+	if gsc.BarWidth != nil {
+		w.Bool(true)
+		w.Uint16(uint16(*gsc.BarWidth))
+	} else {
+		w.Bool(false)
 	}
-	w.Uint16(uint16(gsc.BarWidth))
-	w.String(gsc.Units)
-	w.String(string(gsc.Level))
+	if gsc.LimitsWidth != nil {
+		w.Bool(true)
+		w.Uint16(uint16(*gsc.LimitsWidth))
+	} else {
+		w.Bool(false)
+	}
+	w.String(string(gsc.Shape))
+	w.String(string(gsc.Size))
+	w.Bool(gsc.ScaleVisible)
 	return nil
 }
 
@@ -592,6 +608,22 @@ func (gsc *GaugeSymbolConfig) DecodeOrc(r *orc.Reader) error {
 		}
 		gsc.StalenessTimeout = telem.TimeSpan(rawV)
 	}
+	if err = gsc.Bounds.DecodeOrc(r); err != nil {
+		return err
+	}
+	if gsc.Units, err = r.String(); err != nil {
+		return err
+	}
+	if err = gsc.Redline.DecodeOrc(r); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		gsc.TargetChannel = channel.Key(rawV)
+	}
 	{
 		present, err := r.Bool()
 		if err != nil {
@@ -602,24 +634,51 @@ func (gsc *GaugeSymbolConfig) DecodeOrc(r *orc.Reader) error {
 			if err = hv.DecodeOrc(r); err != nil {
 				return err
 			}
-			gsc.StrokeColor = &hv
+			gsc.BarColor = &hv
 		}
 	}
-	if err = gsc.Bounds.DecodeOrc(r); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv uint16
+			if hv, err = r.Uint16(); err != nil {
+				return err
+			}
+			gsc.BarWidth = &hv
+		}
 	}
-	if gsc.BarWidth, err = r.Uint16(); err != nil {
-		return err
-	}
-	if gsc.Units, err = r.String(); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv uint16
+			if hv, err = r.Uint16(); err != nil {
+				return err
+			}
+			gsc.LimitsWidth = &hv
+		}
 	}
 	{
 		rawV, err := r.String()
 		if err != nil {
 			return err
 		}
-		gsc.Level = text.Level(rawV)
+		gsc.Shape = GaugeShape(rawV)
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		gsc.Size = ComponentSize(rawV)
+	}
+	if gsc.ScaleVisible, err = r.Bool(); err != nil {
+		return err
 	}
 	return nil
 }
@@ -1045,13 +1104,7 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		}
 	case ScaleNodeConfig:
 		w.String("scale")
-		if err := v.LabeledConfig.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.ScaleIndicatorConfig.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.Dimensions.EncodeOrc(w); err != nil {
+		if err := v.ScaleSymbolConfig.EncodeOrc(w); err != nil {
 			return err
 		}
 	case SetpointNodeConfig:
@@ -1669,13 +1722,7 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 		nc.Variant = v
 	case "scale":
 		var v ScaleNodeConfig
-		if err := v.LabeledConfig.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.ScaleIndicatorConfig.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err = v.Dimensions.DecodeOrc(r); err != nil {
+		if err := v.ScaleSymbolConfig.DecodeOrc(r); err != nil {
 			return err
 		}
 		nc.Variant = v
@@ -2726,6 +2773,187 @@ func (sic *ScaleIndicatorConfig) DecodeOrc(r *orc.Reader) error {
 		sic.CaretSide = spatial.OuterLocation(rawV)
 	}
 	if err = sic.TextStyle.DecodeOrc(r); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (ssc ScaleSymbolConfig) EncodeOrc(w *orc.Writer) error {
+	if err := ssc.Label.EncodeOrc(w); err != nil {
+		return err
+	}
+	if err := ssc.Places.EncodeOrc(w); err != nil {
+		return err
+	}
+	w.Uint32(uint32(ssc.Channel))
+	w.Uint16(uint16(ssc.RollingAverage))
+	if ssc.Precision != nil {
+		w.Bool(true)
+		w.Uint8(uint8(*ssc.Precision))
+	} else {
+		w.Bool(false)
+	}
+	w.String(string(ssc.Notation))
+	w.Int64(int64(ssc.StalenessTimeout))
+	if err := ssc.Bounds.EncodeOrc(w); err != nil {
+		return err
+	}
+	w.String(ssc.Units)
+	if err := ssc.Redline.EncodeOrc(w); err != nil {
+		return err
+	}
+	w.Uint32(uint32(ssc.TargetChannel))
+	if ssc.BarColor != nil {
+		w.Bool(true)
+		if err := ssc.BarColor.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	if ssc.BarWidth != nil {
+		w.Bool(true)
+		w.Uint16(uint16(*ssc.BarWidth))
+	} else {
+		w.Bool(false)
+	}
+	if ssc.LimitsWidth != nil {
+		w.Bool(true)
+		w.Uint16(uint16(*ssc.LimitsWidth))
+	} else {
+		w.Bool(false)
+	}
+	w.String(string(ssc.Orientation))
+	w.String(string(ssc.Size))
+	w.Uint16(uint16(ssc.Length))
+	w.Bool(ssc.ScaleHidden)
+	w.Bool(ssc.ValueHidden)
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (ssc *ScaleSymbolConfig) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if err = ssc.Label.DecodeOrc(r); err != nil {
+		return err
+	}
+	if err = ssc.Places.DecodeOrc(r); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		ssc.Channel = channel.Key(rawV)
+	}
+	if ssc.RollingAverage, err = r.Uint16(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv uint8
+			if hv, err = r.Uint8(); err != nil {
+				return err
+			}
+			ssc.Precision = &hv
+		}
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		ssc.Notation = notation.Notation(rawV)
+	}
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		ssc.StalenessTimeout = telem.TimeSpan(rawV)
+	}
+	if err = ssc.Bounds.DecodeOrc(r); err != nil {
+		return err
+	}
+	if ssc.Units, err = r.String(); err != nil {
+		return err
+	}
+	if err = ssc.Redline.DecodeOrc(r); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		ssc.TargetChannel = channel.Key(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv color.Ref
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			ssc.BarColor = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv uint16
+			if hv, err = r.Uint16(); err != nil {
+				return err
+			}
+			ssc.BarWidth = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv uint16
+			if hv, err = r.Uint16(); err != nil {
+				return err
+			}
+			ssc.LimitsWidth = &hv
+		}
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		ssc.Orientation = spatial.OuterLocation(rawV)
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		ssc.Size = ComponentSize(rawV)
+	}
+	if ssc.Length, err = r.Uint16(); err != nil {
+		return err
+	}
+	if ssc.ScaleHidden, err = r.Bool(); err != nil {
+		return err
+	}
+	if ssc.ValueHidden, err = r.Bool(); err != nil {
 		return err
 	}
 	return nil

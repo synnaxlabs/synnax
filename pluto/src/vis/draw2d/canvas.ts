@@ -468,6 +468,14 @@ export class Canvas {
     return this.ctx.createLinearGradient(x0, y0, x1, y1);
   }
 
+  /**
+   * @returns a gradient around a point.
+   * @param startAngle - Where the first stop is, clockwise from the right, in radians.
+   */
+  createConicGradient(startAngle: number, x: number, y: number): CanvasGradient {
+    return this.ctx.createConicGradient(startAngle, x, y);
+  }
+
   /** @returns the dimensions of value in the current font, as it would draw. */
   textDimensions(
     value: string,
