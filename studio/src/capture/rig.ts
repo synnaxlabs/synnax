@@ -121,7 +121,10 @@ export const CREDENTIALS = { username: "synnax", password: "synnax-test-password
 /** Mirrors DEV_PORT_KEY in console/src/platform/core/detectConnection.ts. */
 const DEV_PORT_KEY = "synnax-dev-connection-port";
 
-/** Title of the page a Core built without the Console serves in its place. */
+/**
+ * Title of the page that a Core built without the Console serves. Mirrors
+ * core/pkg/console/fallback.html.
+ */
 const NO_CONSOLE_TITLE = "Synnax Core";
 
 /**

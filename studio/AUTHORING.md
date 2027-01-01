@@ -135,9 +135,9 @@ just changed.
 
 Each capture spawns its own in-memory core and refuses to start if the port is taken, so
 concurrent runs need distinct ports (`--port`). Both themes of an entry record at once
-on two ports, so leave two ports for each worker, such as 9200 and 9202. One Console dev
-server serves every worker: the rig points each browser at its own core through a
-localStorage override. An entry that puts the address on screen sets `port: 9090` in
-`videos.ts` instead; those produce one at a time, ahead of the pool, and need 9090 free.
-Do not edit `videos.ts`, `src/capture/*`, or `src/cli/*` while another worker is
-running.
+on two ports, so leave two ports for each worker, such as 9200 and 9202. With `--url`,
+one Console dev server serves every worker: the rig points each browser at its own core
+through a localStorage override. An entry that puts the address on screen sets
+`port: 9090` in `videos.ts` instead; those produce one at a time, ahead of the pool, and
+need 9090 free. Do not edit `videos.ts`, `src/capture/*`, or `src/cli/*` while another
+worker is running.

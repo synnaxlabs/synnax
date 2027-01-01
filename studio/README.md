@@ -54,7 +54,9 @@ set `SYNNAX_CORE_BIN`, when the binary is somewhere else.
 To work on a script and the Console together, start a dev server
 (`pnpm dev:console-vite`) and pass its URL with `--url http://localhost:5173`. Build the
 Core from the same worktree: the Console can fail to read what a Core from another
-branch returns, and then drops its palette commands without an error.
+branch returns, and then drops its palette commands without an error. A script that
+shows the list of Cores needs the dev server too, because the Console that a Core serves
+has no such list.
 
 A script that exports `desktop = true` shows the Console as Synnax Desktop, so it needs
 a dev server built for Desktop:
