@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -308,6 +308,8 @@ public:
         os << ts.value;
         return os;
     }
+
+    friend void to_json(x::json::json &j, const Timestamp &ts) { j = ts.value; }
 
     static Timestamp parse(x::json::Parser parser) {
         return Timestamp(parser.field<std::int64_t>());
