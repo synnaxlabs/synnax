@@ -1116,8 +1116,9 @@
   them to the start, the center, or the end. A grid sets its columns, and starts about
   as wide as it is tall.
 - The bodies of the parts line up, not their names, so a pipe between two of them stays
-  straight. A name or a readout that reaches past a body gets its own room, and the gap
-  starts after it, so no name draws over the next part.
+  straight. A name, a readout, or a placed control icon that reaches past a body gets
+  its own room, and the gap starts after it, so no name draws over the next part. A
+  group inside another lines up by its frame, which holds the names of its parts.
 - The order of the parts comes from where they sit, so a drag changes it. A tee is part
   of its lines, so it takes no place and does not join a layout.
 - While a person drags a part, it stays under the pointer and the other parts make room.

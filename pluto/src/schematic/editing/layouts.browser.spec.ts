@@ -77,6 +77,8 @@ const container = (key: string, position: xy.XY): NewNode => ({
   },
 });
 
+const RED = { type: "fixed", value: color.construct("#ff0000") } as const;
+
 const ROW = { type: "row", gap: 10, align: "start" } as const;
 const COLUMN = { type: "column", gap: 10, align: "start" } as const;
 
@@ -293,6 +295,32 @@ describe("Schematic editing", () => {
       });
       s.undo();
       await expectPlaces(s, { low: below, b: right, tall: { x: 500, y: 300 } });
+    });
+
+    it("should keep its height around a labeled group while a person drags a part", async () => {
+      const inner = xy.translate(AT, { x: 72, y: 0 });
+      const s = await renderSchematic([
+        group("g", AT, { layout: ROW }),
+        tile("a", AT, "g", 100),
+        group("inner", inner, { label: { text: "Supplies" } }, "g"),
+        tile("b", inner, "inner"),
+        tile("c", xy.translate(AT, { x: 150, y: 0 }), "g"),
+      ]);
+      const height = (): number =>
+        query(
+          '.react-flow__node[data-id="g"] .pluto-group-box__frame',
+        ).getBoundingClientRect().height;
+      await enter("c");
+      const drop = await hold("c", { x: 10, y: 10 });
+      await waitFor(async () =>
+        expect((await placeOf(s)).inner.y).toBeGreaterThan(AT.y),
+      );
+      const held = height();
+      expect((await nodesOf(s)).c.parent).toBe("g");
+      await drop();
+      await waitFor(async () => expect((await placeOf(s)).c.y).toBe(AT.y));
+      await act(async () => await frame());
+      expect(held).toBeCloseTo(height(), 0);
     });
 
     it("should paste a group with its layout as one undo step", async () => {
@@ -691,7 +719,7 @@ describe("Schematic editing", () => {
         [
           group("g", AT, {
             padding: evenly(20),
-            fillColor: { type: "fixed", value: color.construct("#ff0000") },
+            fillColor: RED,
             strokeColor: { type: "fixed", value: color.construct("#00ff00") },
             borderRadius: 4,
           }),
@@ -739,6 +767,74 @@ describe("Schematic editing", () => {
       query(".pluto-group-box__frame.lyra--selected");
       const box = query(".react-flow__nodesselection-rect");
       expect(getComputedStyle(box).display).toBe("none");
+    });
+
+    describe("nested", () => {
+      const frameIn = (key: string): DOMRect =>
+        query(
+          `.react-flow__node[data-id="${key}"] .pluto-group-box__frame`,
+        ).getBoundingClientRect();
+
+      const framed = (key: string, by: number, parent?: string): NewNode =>
+        group(
+          key,
+          xy.translate(AT, { x: by, y: by }),
+          { fillColor: RED, padding: evenly(10) },
+          parent,
+        );
+
+      const named = (side: "top" | "left", name: string): NewNode => ({
+        key: "a",
+        position: xy.translate(AT, { x: 20, y: 20 }),
+        parent: "inner",
+        name,
+        config: {
+          variant: "tank",
+          dimensions: { width: 60, height: 40 },
+          nozzles: NOZZLES,
+          places: { items: [{ item: "label", side }] },
+        },
+      });
+
+      it("should hold the frame of a group inside it, with the names there", async () => {
+        await renderSchematic([
+          framed("g", 0),
+          framed("inner", 10, "g"),
+          named("top", "A tank with a wide name"),
+        ]);
+        await waitFor(() => {
+          const name = screen.getByText("A tank with a wide name");
+          const { left, right } = name.getBoundingClientRect();
+          expect(left).toBeLessThan(nodeEl("a").getBoundingClientRect().left - 5);
+          const [outer, inner] = [frameIn("g"), frameIn("inner")];
+          expect(left - inner.left).toBeCloseTo(10, 0);
+          expect(inner.right - right).toBeCloseTo(10, 0);
+          expect(inner.left - outer.left).toBeCloseTo(10, 0);
+          expect(outer.right - inner.right).toBeCloseTo(10, 0);
+          expect(inner.top - outer.top).toBeCloseTo(10, 0);
+        });
+      });
+
+      it("should follow a name inside it that grows to the left", async () => {
+        await renderSchematic([
+          framed("g", 0),
+          framed("inner", 10, "g"),
+          named("left", "A"),
+        ]);
+        const before = await waitFor(() => {
+          const outer = frameIn("g");
+          expect(outer.left).toBeLessThan(
+            nodeEl("a").getBoundingClientRect().left - 25,
+          );
+          return outer;
+        });
+        await rename("A", "A longer name");
+        await waitFor(() => {
+          expect(frameIn("inner").left).toBeLessThan(before.left);
+          expect(frameIn("inner").left - frameIn("g").left).toBeCloseTo(10, 0);
+        });
+        expect(frameIn("g").right).toBeCloseTo(before.right, 0);
+      });
     });
 
     it("should fit its frame with no border of its own at no padding", async () => {

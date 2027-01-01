@@ -12,7 +12,7 @@ import { type NodesStore, useEqualSelector, useNodesStore } from "@xyflow/react"
 
 import { Keepout } from "@/schematic/keepout";
 import { type Config, isLaidOut } from "@/schematic/node/groupBox/config";
-import { Held, useMembers } from "@/schematic/node/groupBox/context";
+import { Held, Parents, useMembers } from "@/schematic/node/groupBox/context";
 import {
   fitsNames,
   type Frame,
@@ -20,7 +20,7 @@ import {
   labelOf,
   withIconRoom,
 } from "@/schematic/node/groupBox/frame";
-import type { Item } from "@/schematic/node/groupBox/slots";
+import { drawnBox, type Item, type Part } from "@/schematic/node/groupBox/slots";
 import { Diagram } from "@/vis/diagram";
 
 export interface UseFrameParams {
@@ -44,6 +44,7 @@ export const useFrame = ({
   name,
 }: UseFrameParams): UseFrameReturn | null => {
   const members = useMembers(nodeKey);
+  const groups = new Set(Parents.useEntries().values());
   const extents = Keepout.useExtents();
   const held = new Set(Held.useMembers().map(String));
   const label = extents?.get(nodeKey)?.label;
@@ -64,7 +65,9 @@ export const useFrame = ({
         if (laidOut && extents != null && extent == null) continue;
         const icon = laidOut ? extent?.icon : undefined;
         const reach = names ? withIconRoom(extent, icon) : undefined;
-        parts.push({ key, box: body, reach });
+        const part: Part = { box: body, reach };
+        // A group lines up by its frame, as its layout places it.
+        parts.push({ key, ...(groups.has(key) ? { box: drawnBox(part) } : part) });
       }
       const position = self.internals.positionAbsolute;
       return frameOf({ config, name, position, parts, label, held });

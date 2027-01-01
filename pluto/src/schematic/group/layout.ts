@@ -87,7 +87,9 @@ class Boxes {
     const parts = this.partsOf(key, config);
     if (parts == null) return null;
     const label = this.drawnOf(key)?.label;
-    return frameOf({ config, name, position, parts, label, held: this.held });
+    // A group lines up by its frame, which holds the names of its parts.
+    const frame = frameOf({ config, name, position, parts, label, held: this.held });
+    return { box: frame.box };
   }
 
   /** partsOf returns the parts that the frame of a group fits, or null when the canvas

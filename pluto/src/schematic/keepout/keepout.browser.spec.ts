@@ -61,6 +61,33 @@ describe("Keepout.extentOf", () => {
     const { el } = createNode();
     expect(Keepout.extentOf(el)).toMatchObject({ left: 0, right: 0 });
   });
+
+  it("should read how far the frame of a group reaches past each side", () => {
+    const { el } = createNode();
+    const frame = document.createElement("div");
+    frame.className = Keepout.FRAME_CLASS;
+    frame.style.cssText = "position: absolute; inset: -25px -7px 0 -12px";
+    el.append(frame);
+    expect(Keepout.extentOf(el)).toEqual({ above: 25, below: 0, left: 12, right: 7 });
+  });
+
+  it.each([1, 1.8])(
+    "should keep the same room for a placed control icon at a scale of %s",
+    (scale) => {
+      const { el } = createNode();
+      const slot = document.createElement("div");
+      slot.className = "pluto-grid__item";
+      const icon = document.createElement("div");
+      icon.className = "pluto-control-icon";
+      icon.style.cssText =
+        "position: absolute; left: 54px; top: 32px; width: 20px; height: 20px;" +
+        `transform-origin: center left; scale: ${scale}`;
+      slot.append(icon);
+      el.append(slot);
+      const room = { above: 20, below: 2, left: 0, right: 24 };
+      expect(Keepout.extentOf(el)).toEqual(room);
+    },
+  );
 });
 
 const NAME = box.construct({ x: 0, y: -20 }, { width: 40, height: 16 });
