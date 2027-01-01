@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ import "schemas/synnax/versions/secret/v1"
 import "schemas/synnax/versions/status/v2"
 import "schemas/synnax/versions/tls/v0"
 import "schemas/synnax/versions/user/v1"
+import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/net/v0"
 
 Key = uuid {
@@ -117,19 +118,22 @@ Link struct {
         @doc value "uniquely identifies the link."
         @key
     }
-    name   string     {
+    handle handle.Handle = "" {
+        @doc value "names the link in files and scripts. It is unique in the Core."
+    }
+    name   string        {
         @doc value "is a human-readable name for the link."
     }
-    route  Route      {
+    route  Route         {
         @doc value "is which Core opens the connection, and how."
     }
-    secret secret.Key {
+    secret secret.Key    {
         @doc value """
             is the secret that holds the API key with which this Core logs in to the
             other one.
         """
     }
-    status Status?    {
+    status Status?       {
         @doc value  "is the current connection status of the link."
         @go marshal omit
     }

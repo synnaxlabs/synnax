@@ -609,6 +609,17 @@ describe("Link", () => {
     expect((await createTestClient().links.retrieve({ key })).name).toEqual(name);
   });
 
+  it("should find a link by a handle that an action changed", async () => {
+    const { key } = await create();
+    const handle = uniqueName("core_c")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_");
+    await client.links.dispatch(key, link.set({ path: ["handle"], value: handle }));
+    expect(expectLive(client.links.watch(key).getCached()).handle).toEqual(handle);
+    const found = await createTestClient().links.retrieve({ handle });
+    expect(found.map((l) => l.key)).toEqual([key]);
+  });
+
   it("should delete a link", async () => {
     const { key } = await create();
     await client.links.delete(key);
