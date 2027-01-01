@@ -679,9 +679,13 @@ describe("useRuleModal", () => {
     });
     const target = targetOf(ch);
     const keep = TimeSpan.days(30);
-    const rule = await createRule(target, { keep, keepLonger: [] });
+    await createRule(target, { keep, keepLonger: [] });
     // The Core rounds the limit of the rule down to a full day on its own clock.
-    const { starts } = await client.retentionRules.preview(rule);
+    const { starts } = await client.retentionRules.preview({
+      target: target.id,
+      keep,
+      keepLonger: [],
+    });
     const limit = starts.sub(keep).truncate(TimeSpan.DAY);
     const time = [1, 2].map((second) => limit.add(TimeSpan.seconds(second)));
     await client.write(time[0], { time, [ch.key]: [1, 2] });
