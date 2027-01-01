@@ -66,7 +66,7 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
     channels: [commandChannel, stateChannel],
   });
   const reports = primitive.isNonZero(stateChannel);
-  const hasStrip = reports && options.some((o) => o.color != null);
+  const hasStrip = reports && Options.hasColors(options);
   Keepout.useRefit(nodeKey, hasStrip);
   const wait = Command.useWait({
     sent: draft.sent,

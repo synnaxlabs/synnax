@@ -739,8 +739,7 @@ export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElemen
     reports: primitive.isNonZero(stateChannel),
     reported: entry?.key ?? null,
   });
-  const hasBar =
-    primitive.isNonZero(stateChannel) && options.some((o) => o.color != null);
+  const hasBar = primitive.isNonZero(stateChannel) && Options.hasColors(options);
   const hasState = showsState(props, MIN_WIDTHS.select);
   return (
     <Frame
