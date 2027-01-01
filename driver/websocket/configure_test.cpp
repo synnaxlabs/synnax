@@ -32,6 +32,7 @@
 #include "client/cpp/websocket/server/json.gen.h"
 #include "client/cpp/websocket/server/types.gen.h"
 #include "client/cpp/websocket/types.gen.h"
+#include "x/cpp/base64/base64.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/fs/fs.h"
@@ -382,8 +383,8 @@ TEST_F(WebSocketConfigure, ReopenSendsLoginOfLastStart) {
 
 /// @brief it should log in with the secret of the grant that a connection test spends.
 TEST_F(WebSocketConfigure, TestSpendsGrant) {
-    const auto token = secret::testutil::create_secret(*this->client);
-    this->server.auth = http_auth::BearerAuth{.token = token};
+    const auto password = secret::testutil::create_secret(*this->client);
+    this->server.auth = http_auth::BasicAuth{.username = "user", .password = password};
     this->serve();
     synnax::task::Task task{
         .name = make_unique_name("WebSocket Scanner"),
@@ -399,7 +400,7 @@ TEST_F(WebSocketConfigure, TestSpendsGrant) {
             .key = "granted",
             .args = {{"device", this->server.to_json()}},
         },
-        {token}
+        {password}
     );
     const auto
         scan = bus::testutil::configure(*this->factory, this->ctx, this->cancel, task);
@@ -414,9 +415,10 @@ TEST_F(WebSocketConfigure, TestSpendsGrant) {
     const auto reply = this->ctx->last_status();
     bus::testutil::expect_passed(reply);
     EXPECT_EQ(reply.details.cmd, "carrier");
+    const auto login = "user:" + std::string(x::x509::testutil::KEY);
     EXPECT_EQ(
         this->sent(1),
-        std::vector<std::string>{"Bearer " + std::string(x::x509::testutil::KEY)}
+        std::vector<std::string>{"Basic " + x::base64::encode(login)}
     );
 }
 
