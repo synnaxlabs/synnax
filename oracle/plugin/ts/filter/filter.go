@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -308,14 +308,15 @@ func (b lineBuilder) addLines(
 		field := lo.Must(form.Field(line.Name))
 		ld := lineData{Name: tstypes.FieldName(line.Name), Doc: doc.Get(field.Domains)}
 		if line.HasType() {
-			ld.Input = b.zodOf(field.Type)
-			if resolution.IsOperator(field.Type) {
-				ld.Input = b.operatorInput(field.Type)
-			}
 			if arrays.IsArray(field.Type, b.table) &&
 				arrays.Size(field.Type, b.table) == nil {
 				elem, _ := arrays.ElementType(field.Type, b.table)
 				ld.Input = "filter.listInputZ(" + b.zodOf(elem) + ")"
+			} else {
+				ld.Input = b.zodOf(field.Type)
+			}
+			if resolution.IsOperator(field.Type) {
+				ld.Input = b.operatorInput(field.Type)
 			}
 			data.Lines = append(data.Lines, ld)
 			continue

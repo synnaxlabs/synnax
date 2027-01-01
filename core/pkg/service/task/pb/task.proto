@@ -56,22 +56,34 @@ message ChannelSlot {
   // has no key, such as a message of an ICD. The path of a validation error always
   // names the position.
   repeated string path = 1;
-  // name is the name of the channel that a deploy creates for the slot. A slot that the
-  // task skips has the name that it gets once it is enabled. Empty when the slot holds
-  // a channel, or when the name is not known yet.
+  // name is the path of the channel that a deploy creates for the slot: the folders
+  // that its entry names, then its name. A slot that the task skips has the path that
+  // it gets once it is enabled. Empty when the slot holds a channel, or when the name
+  // is not known yet.
   string name = 2;
   // data_type is the data type of the channel of the slot after the next deploy. Absent
   // when the slot then has no channel.
   optional string data_type = 3;
   // accepts holds the data types that a channel of the slot may have.
   repeated string accepts = 4;
+  // channel is the channel in the slot. Absent when it holds none.
+  optional uint32 channel = 5;
+  // unit is the unit that the task gives the samples of the channel in, or takes them
+  // in. Empty when the task does not know it.
+  string unit = 6;
+  // unit_key is the key of unit on the channel, or of the unit that the channel has now
+  // when unit is empty. Absent when the channel never had the unit, or has none.
+  optional uint32 unit_key = 7;
+}
+message ChannelSlotList {
+  repeated ChannelSlot values = 1;
 }
 
 // Task is an executable unit of work in the Driver system. Tasks represent specific
 // hardware operations such as reading sensor data, writing control signals, or scanning
 // for devices.
 message Task {
-  reserved 11, 12, 13;
+  reserved 11, 12;
   // key is the unique identifier for this task.
   string key = 1;
   // handle names the task in files, links, and scripts. It is unique in its project.
@@ -99,6 +111,9 @@ message Task {
   bool internal = 9;
   // status is the current execution status of the task.
   optional .service.status.pb.Status status = 10;
+  // channel_slots are the places in the config that hold a channel, in deploy order.
+  // Only a retrieve that asks for them fills them.
+  ChannelSlotList channel_slots = 13;
 }
 message WhereList {
   repeated Where values = 1;

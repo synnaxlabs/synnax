@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -90,7 +90,7 @@ func DecodeUnits(env imex.Envelope) ([]v5.FileUnit, error) {
 }
 
 // withVariantType replaces the file type in env's body with the Arc type it names, or
-// with automation when it names none, and removes the units, which decodeUnits reads.
+// with automation when it names none, and removes the units, which DecodeUnits reads.
 func withVariantType(env imex.Envelope) (imex.Envelope, error) {
 	t, ok := v4.TypeFromFileType(env.Type)
 	if !ok {

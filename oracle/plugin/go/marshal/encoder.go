@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package marshal
 
 import (
-	"bytes"
 	"cmp"
 	"fmt"
 	"maps"
@@ -20,12 +19,14 @@ import (
 	"text/template"
 
 	"github.com/synnaxlabs/oracle/internal/casing"
+	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/versioning"
 	"github.com/synnaxlabs/oracle/plugin/go/keywords"
 	goprimitives "github.com/synnaxlabs/oracle/plugin/go/primitives"
+	gotypes "github.com/synnaxlabs/oracle/plugin/go/types"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
 	"github.com/synnaxlabs/oracle/resolution"
@@ -159,11 +160,11 @@ func renderEncoderCodecFile(
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to parse encoder template")
 	}
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, fo); err != nil {
+	content, err := plugin.Render(tmpl, fo)
+	if err != nil {
 		return nil, errors.Wrap(err, "failed to execute encoder template")
 	}
-	return buf.Bytes(), nil
+	return content, nil
 }
 
 // addFlex adds the flex methods for distinct scalar types, in sorted order.
@@ -233,7 +234,7 @@ func (fo *encoderFileOutput) addStructCodec(
 	}
 	fields := resolution.UnifiedFields(e.Type, b.table)
 	if len(typeParams) == 0 {
-		recv, err := b.processReceiverFields(e.GoName, fields)
+		recv, err := b.processReceiverFields(e, fields)
 		if err != nil {
 			return errors.Wrapf(err, "failed to generate codec for %s", e.GoName)
 		}
@@ -253,7 +254,7 @@ func (fo *encoderFileOutput) addStructCodec(
 	// Generic type with non-defaulted params: generate method with type assertion +
 	// JSON fallback for type parameter fields.
 	b.hasTypeParams = true
-	recv, err := b.processReceiverFields(e.GoName, fields)
+	recv, err := b.processReceiverFields(e, fields)
 	if err != nil {
 		return errors.Wrapf(err, "failed to generate generic codec for %s", e.GoName)
 	}
@@ -300,16 +301,16 @@ func receiverName(goName string) string {
 	return name
 }
 
-// processReceiverFields processes fields under a receiver named after goName, and
-// returns the receiver. The receiver gets a "v" suffix while it matches the name of a
-// package the file imports, since it would shadow that package in the body.
+// processReceiverFields processes the fields of e under a receiver named after its Go
+// name, and returns the receiver. The receiver gets a "v" suffix while it matches the
+// name of a package the file imports, since it would shadow that package in the body.
 func (b *encoderBuilder) processReceiverFields(
-	goName string,
+	e codecEntry,
 	fields []resolution.Field,
 ) (string, error) {
-	recv := receiverName(goName)
+	recv := receiverName(e.GoName)
 	for {
-		if err := b.processFields(fields, recv, recv); err != nil {
+		if err := b.processFields(e.Type, fields, recv, recv); err != nil {
 			return "", err
 		}
 		if !b.importsName(recv) {
@@ -386,7 +387,10 @@ func (b *encoderBuilder) decodeWithErr(line string) {
 	b.decodeLines = append(b.decodeLines, line)
 }
 
+// processFields adds the statements that encode and decode fields of the struct owner,
+// whose value sits at getPrefix and setPrefix. The zero owner embeds no parent.
 func (b *encoderBuilder) processFields(
+	owner resolution.Type,
 	fields []resolution.Field,
 	getPrefix, setPrefix string,
 ) error {
@@ -398,9 +402,9 @@ func (b *encoderBuilder) processFields(
 		if marshalDirective == "omit" {
 			continue
 		}
-		goName := naming.GetFieldName(f)
-		getPath := getPrefix + "." + goName
-		setPath := setPrefix + "." + goName
+		selector := gotypes.FieldSelector(owner, f, b.table)
+		getPath := getPrefix + "." + selector
+		setPath := setPrefix + "." + selector
 
 		// Type parameter fields use a type assertion with JSON fallback, but only when
 		// the type param has no default. Defaulted type params (e.g. V extends Variant
@@ -587,7 +591,7 @@ func (b *encoderBuilder) processStruct(
 			substituted[i].Type = resolution.SubstituteTypeRef(f.Type, typeArgMap)
 		}
 		defer b.scope.enter(actual.QualifiedName)()
-		return b.processFields(substituted, getPath, setPath)
+		return b.processFields(actual, substituted, getPath, setPath)
 	}
 
 	// Method dispatch: call EncodeOrc/DecodeOrc on the field directly.
@@ -849,7 +853,7 @@ func (b *encoderBuilder) inlineVariantLines(
 			owners: slices.Clone(b.scope.owners),
 		},
 	}
-	if err := fb.processFields(fields, "v", "v"); err != nil {
+	if err := fb.processFields(resolution.Type{}, fields, "v", "v"); err != nil {
 		return nil, nil, err
 	}
 	b.needsMath = b.needsMath || fb.needsMath
@@ -1028,13 +1032,12 @@ func (b *encoderBuilder) processArray(
 	if !ok && (!elemRef.IsTypeParam() || !b.hasTypeParams) {
 		return errors.Newf("cannot resolve array element type %s", elemRef.Name)
 	}
+	if f.Type.ArraySize != nil {
+		return b.processFixedArray(elemType, elemRef, getPath, setPath)
+	}
 	goType, err := typemap.ResolveGoSliceElemType(elemRef, b.table, b.goTypeName)
 	if err != nil {
 		return err
-	}
-
-	if f.Type.ArraySize != nil {
-		return b.processFixedArray(elemType, elemRef, getPath, setPath)
 	}
 
 	// Write a presence bit to distinguish nil from empty slices.
@@ -1473,7 +1476,7 @@ func (b *encoderBuilder) goTypeName(typ resolution.Type) (string, error) {
 	if existingAlias, ok := b.imports[importPath]; ok {
 		qualifier := existingAlias
 		if qualifier == "" {
-			qualifier = filepath.Base(importPath)
+			qualifier = naming.AssumedImportName(importPath)
 		}
 		return qualifier + "." + goName, nil
 	}
@@ -1489,7 +1492,7 @@ func (b *encoderBuilder) goTypeName(typ resolution.Type) (string, error) {
 		}
 	}
 	// Only store an alias when it differs from the package's natural name.
-	actualPkg := filepath.Base(importPath)
+	actualPkg := naming.AssumedImportName(importPath)
 	if alias == actualPkg {
 		b.imports[importPath] = ""
 	} else {

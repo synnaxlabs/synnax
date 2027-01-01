@@ -552,7 +552,41 @@ class WriteTask final : public driver::task::Task {
             std::unique_ptr<common::Sink> sink,
             std::function<std::chrono::steady_clock::time_point()> now
         ):
-            p(p), internal(std::move(sink)), now(std::move(now)) {}
+            p(p), internal(std::move(sink)), now(std::move(now)) {
+            state_units(
+                this->internal->units,
+                this->internal->cmd_channels,
+                p.state.task
+            );
+        }
+
+        /// @brief takes the commands out of frame whose unit does not convert to the
+        /// unit of their output, since their numbers mean something else.
+        /// @returns the warning that names them, or an empty one.
+        Warning drop_foreign(x::telem::Frame &frame) {
+            std::vector<std::string> foreign;
+            for (const auto &[key, s]: frame) {
+                const auto unit = this->internal->units.find(key);
+                if (unit == this->internal->units.end()) continue;
+                if (is_in(unit->second, s.unit_key)) continue;
+                this->internal->refused.insert(key);
+                foreign.push_back(
+                    std::format(
+                        "The unit of the last command on {} does not convert to {}.",
+                        this->internal->command_name(key).value_or("a channel"),
+                        unit->second.text
+                    )
+                );
+            }
+            if (foreign.empty()) return {};
+            frame = std::move(frame).keep([this](const synnax::channel::Key key) {
+                return !this->internal->refused.contains(key);
+            });
+            return {
+                .message = "Skipped invalid command",
+                .description = x::strings::join(foreign, " "),
+            };
+        }
 
         /// @brief forgets the last warning and the skipped lines, so that the next
         /// warning is logged again.
@@ -660,12 +694,25 @@ class WriteTask final : public driver::task::Task {
             // The sink may take the series of frame, so describe them first.
             const auto commands = skipped ? log.describe(frame) : std::string();
             this->internal->answers_logged = skipped.has_value();
-            auto err = this->internal->write(frame);
-            const auto warning = this->internal->take_warning();
+            const auto foreign = this->drop_foreign(frame);
+            // The frame can still hold the index of a dropped command.
+            const auto is_command = [this](const auto &entry) {
+                return std::ranges::contains(this->internal->cmd_channels, entry.first);
+            };
+            const bool sent = foreign.empty() ||
+                              std::any_of(frame.begin(), frame.end(), is_command);
+            x::errors::Error err;
+            if (sent) err = this->internal->write(frame);
+            auto warning = this->internal->take_warning();
+            if (warning.empty())
+                warning = foreign;
+            else if (!foreign.empty())
+                warning.description += " " + foreign.description;
             if (skipped) {
                 log.log(
                     CommandLog::write_line(
                         commands,
+                        sent,
                         err,
                         warning,
                         this->internal->answers
@@ -738,6 +785,7 @@ class WriteTask final : public driver::task::Task {
 
         [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
             auto cfg = this->p.sink->internal->writer_config();
+            state_units(cfg.units, cfg.channels, this->p.state.task);
             cfg.subject.source = control::task_source(this->p.state.task.key);
             if (cfg.subject.name.empty()) cfg.subject.name = this->p.name();
             return cfg;

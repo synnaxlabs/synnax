@@ -39,22 +39,22 @@ const placeOne = (part: Part, drawn: Partial<Drawn> = {}, scale = 1) =>
 
 describe("schematic/control/placement", () => {
   it("should sit below a body with no readout, in the pixels of its node", () => {
-    expect(placeOne(VALVE)).toEqual({ x: 10, y: 43 });
+    expect(placeOne(VALVE)).toEqual({ x: 10, y: 44 });
   });
 
   it("should sit to the right of the readout", () => {
-    expect(placeOne({ ...VALVE, readout: READOUT })).toEqual({ x: 53, y: 50 });
+    expect(placeOne({ ...VALVE, readout: READOUT })).toEqual({ x: 54, y: 50 });
   });
 
   it("should sit to the left of a readout that is left of the body", () => {
     const readout = box(30, 110, 60, 20);
-    expect(placeOne({ ...VALVE, readout })).toEqual({ x: -93, y: 10 });
+    expect(placeOne({ ...VALVE, readout })).toEqual({ x: -94, y: 10 });
   });
 
   it("should take the other side of the readout when a line is in the way", () => {
     const shapes = [box(150, 0, 30, 400)];
     expect(placeOne({ ...VALVE, readout: READOUT }, { shapes })).toEqual({
-      x: -33,
+      x: -34,
       y: 50,
     });
   });
@@ -63,12 +63,12 @@ describe("schematic/control/placement", () => {
     // Only the place below is clear of the name. A line crosses it.
     const texts = [box(0, 0, 400, 139), box(0, 139, 105, 400), box(135, 139, 300, 400)];
     const shapes = [box(0, 140, 400, 60)];
-    expect(placeOne(VALVE, { texts, shapes })).toEqual({ x: 10, y: 43 });
+    expect(placeOne(VALVE, { texts, shapes })).toEqual({ x: 10, y: 44 });
   });
 
   it("should ignore a panel that holds the whole part", () => {
     const shapes = [box(0, 0, 400, 400)];
-    expect(placeOne(VALVE, { shapes })).toEqual({ x: 10, y: 43 });
+    expect(placeOne(VALVE, { shapes })).toEqual({ x: 10, y: 44 });
   });
 
   it("should keep two icons apart", () => {
@@ -79,10 +79,10 @@ describe("schematic/control/placement", () => {
 
   it("should keep clear of an icon that stays, in any order of the parts", () => {
     const other: Part = { ...VALVE, key: "other" };
-    const spot = { x: 10, y: 43 };
+    const spot = { x: 10, y: 44 };
     const spots = place([VALVE, other], CLEAR, 1, new Map([["other", spot]]));
     expect(spots.get("other")).toEqual(spot);
-    expect(spots.get("valve")).toEqual({ x: 10, y: -23 });
+    expect(spots.get("valve")).toEqual({ x: 10, y: -24 });
   });
 
   it("should give the same places each time", () => {

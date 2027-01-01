@@ -16,7 +16,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from synnax import channel as channel_, color, enumeration as enumeration_
-from x import color as color_, notation as notation_, telem
+from x import color as color_, notation as notation_, spatial, telem
 
 BUTTON_MODE_FIRE: Literal["fire"] = "fire"
 
@@ -76,16 +76,6 @@ class StalenessConfig(BaseModel):
     )
 
 
-class ButtonConfig(CommandConfig):
-    """Is a button that writes to a channel.
-
-    Attributes:
-        mode: Is the actuation behavior of the button.
-    """
-
-    mode: ButtonMode = "fire"
-
-
 class ReadoutConfig(NumericTelemConfig, StalenessConfig):
     """Is a readout of a channel: a number, text, or the name of an enumeration entry.
 
@@ -115,6 +105,34 @@ class SettableConfig(CommandConfig, StalenessConfig):
     state_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
 
 
+class GaugeConfig(NumericTelemConfig, StalenessConfig):
+    """Is a channel shown along a range, on a ring or on a straight scale.
+
+    Attributes:
+        bounds: Is the range of values along the gauge, in its unit. It can go from high
+            to low.
+        units: Is the unit suffix shown with the number.
+        redline: Holds the limits as threshold bands.
+        target_channel: Is the channel whose value the target marks, or 0 when there is
+            no target.
+        bar_color: Is the color of the bar that fills to the value, a named color or a
+            fixed color. Absent draws gray, and a transparent color draws no bar.
+        bar_width: Is the thickness of the bar in pixels. Absent takes it from the size.
+        limits_width: Is the thickness of the limits in pixels when they draw beside the
+            bar. Absent takes it from the size.
+    """
+
+    bounds: spatial.Endpoints = Field(
+        default_factory=lambda: spatial.Endpoints(lower=0, upper=100)
+    )
+    units: str = ""
+    redline: color_.Scale = Field(default_factory=lambda: color_.Scale())
+    target_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    bar_color: color.Ref | None = None
+    bar_width: int | None = Field(default=None, ge=1, le=65535)
+    limits_width: int | None = Field(default=None, ge=1, le=65535)
+
+
 class SelectConfig(SettableConfig):
     """Is a list to pick a value from.
 
@@ -125,11 +143,28 @@ class SelectConfig(SettableConfig):
     enumeration: enumeration_.Key | None = None
 
 
+class ButtonConfig(SettableConfig):
+    """Is a button that writes to a channel, and can show the state that the device
+    reports.
+
+    Attributes:
+        mode: Is the actuation behavior of the button.
+        enumeration: Is the enumeration whose entries color the state that the device
+            reports. Absent reads 0 as off and any other value as on.
+    """
+
+    mode: ButtonMode = "fire"
+    enumeration: enumeration_.Key | None = None
+
+
 class SetpointConfig(SettableConfig):
     """Is a number that a person sets.
 
     Attributes:
         units: Is the unit suffix shown after the value.
+        step: Is how much one press of a step button changes the value, in the units of
+            the setpoint. Absent shows no step buttons.
     """
 
     units: str = ""
+    step: float | None = Field(default=None, gt=0, allow_inf_nan=False)

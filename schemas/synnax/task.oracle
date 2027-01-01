@@ -102,9 +102,10 @@ ChannelSlot struct {
     }
     name      string = "" {
         @doc value """
-            is the name of the channel that a deploy creates for the slot. A slot that
-            the task skips has the name that it gets once it is enabled. Empty when the
-            slot holds a channel, or when the name is not known yet.
+            is the path of the channel that a deploy creates for the slot: the folders
+            that its entry names, then its name. A slot that the task skips has the path
+            that it gets once it is enabled. Empty when the slot holds a channel, or
+            when the name is not known yet.
         """
     }
     data_type telem.DataType?  {
@@ -115,6 +116,21 @@ ChannelSlot struct {
     }
     accepts   telem.DataType[] {
         @doc value "holds the data types that a channel of the slot may have."
+    }
+    channel   channel.Key?     {
+        @doc value "is the channel in the slot. Absent when it holds none."
+    }
+    unit      string = "" {
+        @doc value """
+            is the unit that the task gives the samples of the channel in, or takes them
+            in. Empty when the task does not know it.
+        """
+    }
+    unit_key  channel.UnitKey? {
+        @doc value """
+            is the key of unit on the channel, or of the unit that the channel has now
+            when unit is empty. Absent when the channel never had the unit, or has none.
+        """
     }
 
     @doc value "is a place in the config of a task that holds the key of a channel."
@@ -215,14 +231,12 @@ Task struct<
         @ref on_delete detach
     }
     channel_slots ChannelSlot[]?      {
-        @cpp omit
         @doc value  """
             are the places in the config that hold a channel, in deploy order. Only a
             retrieve that asks for them fills them.
         """
         @go marshal omit
         @include
-        @pb omit
     }
 
     action Create {

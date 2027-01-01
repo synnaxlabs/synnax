@@ -19,6 +19,8 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
@@ -37,6 +39,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// Scale stores the scales, which hold the units of the slots that use them.
+	//
+	// [REQUIRED]
+	Scale *scale.Service
 	// Configs holds the config store of each task type, which names the slots of a
 	// config.
 	//
@@ -50,6 +56,7 @@ var _ xconfig.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Task = override.Nil(c.Task, other.Task)
 	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Scale = override.Nil(c.Scale, other.Scale)
 	if !other.Configs.IsZero() {
 		c.Configs = other.Configs
 	}
@@ -61,6 +68,7 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("task", c.Task)
 	v.NotNil("channel", c.Channel)
+	v.NotNil("scale", c.Scale)
 	v.Ternary("configs", c.Configs.IsZero(), "must be set")
 	return v.Error()
 }
@@ -86,8 +94,17 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer { return Writer{svc: s, tx: tx} }
 // The key of each new channel reaches every client as a normal edit of the task, also
 // the client that asked for the deploy. So an undo there cannot take the key away.
 type Writer struct {
-	svc *Service
-	tx  gorp.Tx
+	svc          *Service
+	tx           gorp.Tx
+	correctUnits bool
+}
+
+// CorrectUnits returns a copy of w that takes the unit that a task states as the right
+// name of the unit that its channel has. The stored samples then have the new unit too,
+// and no number changes. Without it, only new samples get the new unit.
+func (w Writer) CorrectUnits() Writer {
+	w.correctUnits = true
+	return w
 }
 
 // Create creates t as task.Writer.Create does, then makes the channels that its config
@@ -111,12 +128,14 @@ func (w Writer) Create(ctx context.Context, t *task.Task) error {
 //
 // A slot keeps its channel. A channel that holds numbers of a type that the slot does
 // not take changes to the number type of the slot. An enabled slot with no channel gets
-// a new one in the channel folder of the task, or at the top level when the task names
-// none. Apply returns an error wrapping validate.ErrValidation, with the path of the
-// slot in the task, when two enabled slots write one channel, a slot cannot use the
-// data type of its channel, a new channel is not valid, or the config does not fit a
-// record that it references, such as a message that its ICD no longer holds. It then
-// changes no channel.
+// a new one in the folder that its name gives. A name with no folder uses the channel
+// folder of the task, or the top level when the task names none. Apply makes the
+// folders of a name that do not exist. It returns an error wrapping
+// validate.ErrValidation, with the path of the slot in the task, when two enabled slots
+// write one channel, a slot cannot use the data type of its channel, a new channel or
+// folder is not valid, or the config does not fit a record that it references, such as
+// a message that its ICD no longer holds. The transaction can then hold a part of the
+// deploy, so the caller discards it.
 func (w Writer) Apply(
 	ctx context.Context,
 	key task.Key,
@@ -132,11 +151,11 @@ func (w Writer) Apply(
 	if err != nil {
 		return task.Task{}, err
 	}
-	steps, err := w.svc.checkedPlan(ctx, w.tx, t)
+	steps, err := w.svc.checkedPlan(ctx, w.tx, t, w.correctUnits)
 	if err != nil {
 		return task.Task{}, err
 	}
-	sets, err := w.makeChannels(ctx, steps)
+	sets, err := w.makeChannels(ctx, key, t.Project, steps)
 	if err != nil {
 		return task.Task{}, err
 	}
@@ -185,36 +204,49 @@ func (s *Service) retrieve(
 	return t, err
 }
 
-// makeChannels creates and changes the channels that steps name. It returns the actions
-// that put the key of each new channel in its slot.
+// makeChannels creates and changes the channels that steps, the plan of the task with
+// key, name. It returns the actions that put the key of each new channel in its slot.
+// The folders that a new channel needs go in the project unit, or in the Core-wide part
+// for nil.
 func (w Writer) makeChannels(
 	ctx context.Context,
+	key task.Key,
+	unit *project.Key,
 	steps []step,
 ) ([]task.Action, error) {
-	writer := w.svc.cfg.Channel.NewWriter(w.tx)
+	writer := w.svc.cfg.Channel.NewWriter(w.tx).ForDeploy(task.ResourceID(key))
 	var (
 		created []channel.Channel
 		slots   []config.Slot
 	)
-	for _, s := range steps {
-		switch s.change {
-		case changeNone:
-		case changeCreate:
-			created, slots = append(created, s.channel), append(slots, s.slot)
-		case changeType:
-			if _, err := writer.Apply(
-				ctx,
-				s.channel.Key(),
-				channel.NewSetAction(channel.SetPayload{
-					Path:  []string{"data_type"},
-					Value: s.channel.DataType,
-				}),
-			); err != nil {
-				return nil, slotError(err, s.slot)
+	// Each edit of a channel updates the config hash of the task.
+	if err := gorp.HoldTargetHooks(ctx, w.tx, func() error {
+		for _, s := range steps {
+			switch s.change {
+			case changeNone:
+			case changeCreate:
+				if len(s.folder.missing) > 0 {
+					var err error
+					if s.channel.Group, err = writer.MakeFolders(
+						ctx, lo.FromPtr(unit), s.folder.prefix,
+					); err != nil {
+						return nameError(err, s.slot)
+					}
+				}
+				created, slots = append(created, s.channel), append(slots, s.slot)
+			case changeEdit:
+				if _, err := writer.Apply(
+					ctx, s.channel.Key(), s.edits...,
+				); err != nil {
+					return slotError(err, s.slot)
+				}
+			default:
+				return errors.Newf("unknown change %d of a slot", s.change)
 			}
-		default:
-			return nil, errors.Newf("unknown change %d of a slot", s.change)
 		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	if len(created) == 0 {
 		return nil, nil
@@ -255,10 +287,18 @@ func createError(err error, slots []config.Slot) error {
 		return err
 	}
 	s := slots[i]
-	if len(s.NamePosition) > 0 && slices.Equal(pathed.Path[1:], []string{"name"}) {
-		s.Position = s.NamePosition
+	if slices.Equal(pathed.Path[1:], []string{"name"}) {
+		return nameError(pathed.Err, s)
 	}
 	return slotError(pathed.Err, s)
+}
+
+// nameError puts err on the name of s, or on its channel when nothing holds a name.
+func nameError(err error, s config.Slot) error {
+	if len(s.NamePosition) > 0 {
+		s.Position = s.NamePosition
+	}
+	return slotError(err, s)
 }
 
 func slotError(err error, s config.Slot) error {

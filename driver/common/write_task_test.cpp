@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -837,10 +837,12 @@ struct BusTest {
 
     /// @param failures how many writes fail with a temporary hardware error.
     /// @param wait the wait after each failure.
+    /// @param slots the channels of the task with the units that the task states.
     explicit BusTest(
         const size_t failures,
         const x::telem::TimeSpan wait,
-        const int max_retries = x::breaker::RETRY_INFINITELY
+        const int max_retries = x::breaker::RETRY_INFINITELY,
+        std::vector<synnax::task::ChannelSlot> slots = {}
     ):
         errors(
             std::make_shared<std::vector<x::errors::Error>>(
@@ -860,7 +862,10 @@ struct BusTest {
         );
         this->sink = s.get();
         this->task = std::make_unique<WriteTask>(
-            synnax::task::Task{.key = x::uuid::create()},
+            synnax::task::Task{
+                .key = x::uuid::create(),
+                .channel_slots = std::move(slots),
+            },
             this->ctx,
             x::breaker::Config{
                 .name = "test",
@@ -906,6 +911,38 @@ struct BusTest {
         );
     }
 };
+}
+
+/// @brief it should convert a command to the unit that the task states for its channel,
+/// and send no command whose unit does not convert.
+TEST(TestCommonWriteTask, TakesCommandsInTheStatedUnit) {
+    BusTest t(
+        0,
+        x::telem::MILLISECOND,
+        x::breaker::RETRY_INFINITELY,
+        {{.channel = 4, .unit = "kPa"}}
+    );
+    t.start();
+    const auto send = [&](const double value, const synnax::channel::Unit &unit) {
+        x::telem::Frame fr(1, x::telem::Series(1.0));
+        fr.emplace(4, x::telem::Series(value));
+        t.bus->publish(fr, bypass::Origin(9, {}, {{4, unit}}));
+    };
+    send(2000, {.key = 5, .text = "Pa"});
+    ASSERT_EVENTUALLY_EQ(t.writes->size(), 1);
+    EXPECT_EQ(t.writes->at(0).at<uint8_t>(4, 0), 2);
+    send(3, {.key = 6, .text = "V"});
+    t.wait_for("Skipped invalid command");
+    EXPECT_EQ(
+        t.ctx->snapshot().back().description,
+        "The unit of the last command on valve does not convert to kPa."
+    );
+    // The output that shares the frame still takes its command.
+    ASSERT_EVENTUALLY_EQ(t.writes->size(), 2);
+    EXPECT_FALSE(t.writes->at(1).contains(4));
+    EXPECT_TRUE(t.writes->at(1).contains(1));
+    send(4, {.key = 7, .text = "kPa"});
+    t.wait_for("Task running");
 }
 
 /// @brief it should send the hardware only the newest command after an outage, not
@@ -1881,6 +1918,106 @@ TEST(TestCommonWriteTask, LogsFailedCommandWithItsError) {
     const x::errors::Error err(errors::TEMPORARY_HARDWARE_ERROR, "device unreachable");
     ASSERT_EVENTUALLY_GE(log.count("sent channel 1=2: failed: " + err.message()), 1);
     ASSERT_TRUE(w.task->stop("stop", true));
+}
+
+/// @brief a sink whose device answers each write and refuses each command above 5 on
+/// channel 1, with a warning.
+class AnsweringSink final : public Sink {
+public:
+    /// @brief how many times the task called write().
+    std::size_t writes = 0;
+
+    using Sink::Sink;
+
+    x::errors::Error write(x::telem::Frame &frame) override {
+        this->writes++;
+        const auto &commands = this->convert(frame);
+        this->answer("busy");
+        const auto *value = commands.find(1, x::telem::UINT8_T);
+        if (value != nullptr && x::telem::cast<double>(*value) > 5) {
+            this->refuse(1);
+            this->warn({.message = "Dropped command", .description = "Pump refused."});
+        }
+        this->set_state();
+        return x::errors::NIL;
+    }
+};
+
+/// @brief it should show both warnings when one command of a write has a foreign unit
+/// and the device refuses another. A later write with only a foreign command should
+/// reach no device and show nothing of the write before. No state should change.
+TEST(TestCommonWriteTask, ShowsForeignAndRefusedCommands) {
+    x::breaker::Breaker cancel;
+    InfoSink log;
+    const auto volts = [](const double value) {
+        x::telem::Series s(value);
+        s.unit_key = 6;
+        return s;
+    };
+    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->emplace_back(1, x::telem::Series(9.0));
+    reads->back().emplace(4, volts(3));
+    reads->emplace_back(4, volts(2));
+    // The index of the command.
+    reads->back().emplace(2, x::telem::Series(1.0));
+    auto pump_state = state_channel();
+    auto valve_state = state_channel();
+    valve_state.key = 5;
+    auto owned = std::make_unique<AnsweringSink>(
+        x::telem::Rate(10),
+        std::vector<Sink::Output>{
+            {1, pump_state, x::telem::UINT8_T, "pump"},
+            {4, valve_state, x::telem::UINT8_T, "valve"},
+        },
+        false
+    );
+    const auto *sink = owned.get();
+    const auto ctx = create_context();
+    WriteTask write_task(
+        synnax::task::Task{
+            .key = x::uuid::create(),
+            .channel_slots = std::vector<
+                synnax::task::ChannelSlot>{{.channel = 4, .unit = "kPa"}},
+        },
+        ctx,
+        x::breaker::Config{.name = "test"},
+        std::move(owned),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        pipeline::testutil::simple_streamer_factory({1, 4}, reads)
+    );
+    ASSERT_TRUE(write_task.start("start", cancel));
+    x::defer::defer stop([&] { write_task.stop("", false); });
+    const std::string
+        foreign = "The unit of the last command on valve does not convert to kPa.";
+    ASSERT_EVENTUALLY_EQ(
+        log.count(
+            "did not send valve=2, channel 2=1: Skipped invalid command: " + foreign
+        ),
+        1
+    );
+    EXPECT_EQ(
+        log.count(
+            "sent pump=9, valve=3: Dropped command: Pump refused. " + foreign +
+            "; device answered: busy"
+        ),
+        1
+    );
+    EXPECT_EQ(log.count("device answered"), 1);
+    ASSERT_TRUE(write_task.stop("stop", false));
+    EXPECT_EQ(sink->writes, 1);
+    for (const auto &[key, value]: sink->chan_state)
+        EXPECT_EQ(x::telem::cast<double>(value), 0) << key;
+    std::vector<common::Warning> warnings;
+    for (const auto &s: ctx->snapshot())
+        if (s.variant == synnax::status::VARIANT_WARNING)
+            warnings.push_back({.message = s.message, .description = s.description});
+    EXPECT_EQ(
+        warnings,
+        (std::vector<common::Warning>{
+            {.message = "Dropped command", .description = "Pump refused. " + foreign},
+            {.message = "Skipped invalid command", .description = foreign},
+        })
+    );
 }
 
 /// @brief a sink whose hardware a spec loses and gets back.

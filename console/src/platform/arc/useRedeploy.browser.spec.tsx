@@ -73,6 +73,7 @@ describe("Arc.useRedeploy", () => {
     vi.spyOn(as.arcs, "retrieveAffectedPrograms").mockResolvedValue({
       programs: [],
       hidden: 0,
+      unitMoves: [],
     });
     const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
     try {

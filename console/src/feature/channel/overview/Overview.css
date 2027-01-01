@@ -95,6 +95,11 @@
     padding-left: 2rem;
 }
 
+/* With a note below it, the text has no row height of its own around it. */
+.console-channel-overview__plain:has(+ .console-channel-overview__note) {
+    padding-top: 1rem;
+}
+
 .console-channel-overview__uses,
 .console-channel-overview__code {
     padding: 1.5rem;

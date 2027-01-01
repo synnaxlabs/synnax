@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -120,20 +120,11 @@ func (w Writer) write(
 // setProject moves the tables with keys that are not in the project p into p, and
 // attaches a set project action for each one.
 func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) error {
-	var moved []Key
-	if err := w.tbl.NewUpdate().
-		Where(gorp.And(
-			gorp.MatchKeys[Key, *Table](keys...),
-			gorp.Match(func(_ gorp.Context, e *Table) (bool, error) {
-				return e.Project == nil || *e.Project != p, nil
-			}),
-		)).
-		Change(func(_ gorp.Context, e *Table) *Table {
-			moved = append(moved, e.Key)
-			e.Project = &p
-			return e
-		}).
-		Exec(ctx, w.tx); err != nil {
+	moved, err := project.Move(
+		ctx, w.tx, w.tbl, p, keys,
+		func(e *Table) **project.Key { return &e.Project },
+	)
+	if err != nil {
 		return err
 	}
 	for _, k := range moved {

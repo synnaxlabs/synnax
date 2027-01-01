@@ -766,6 +766,56 @@ TEST(HTTPWriteTask, LogsAnswerOfRefusedCommand) {
     write_task->stop("stop", true);
 }
 
+/// @brief it should show both warnings when the device refuses one command of a write
+/// and another has a unit that does not convert, and send no request for the second.
+TEST(HTTPWriteTask, ShowsRefusedAndForeignCommands) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                {.method = Method::POST, .path = "/api/a", .status_code = 400},
+                {.method = Method::POST, .path = "/api/b"},
+            }
+        }
+    );
+    ASSERT_NIL(server.start());
+    auto cfg = write_config({
+        endpoint("POST", "/api/a", 1),
+        endpoint("POST", "/api/b", 2),
+    });
+    auto [sink, processor] = make_sink(cfg, server.base_url());
+    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->push_back(commands({{1, {1.0}}}));
+    x::telem::Series volts(2.0);
+    volts.unit_key = 6;
+    reads->back().emplace(2, std::move(volts));
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    common::WriteTask write_task(
+        synnax::task::Task{
+            .key = x::uuid::create(),
+            .channel_slots = std::vector<
+                synnax::task::ChannelSlot>{{.channel = 2, .unit = "bar"}},
+        },
+        ctx,
+        x::breaker::Config{.name = "test"},
+        std::move(sink),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        pipeline::testutil::simple_streamer_factory({1, 2}, reads)
+    );
+    x::breaker::Breaker cancel;
+    ASSERT_TRUE(write_task.start("start", cancel));
+    x::defer::defer stop([&] { write_task.stop("", false); });
+    ASSERT_NO_FATAL_FAILURE(wait_for_status(*ctx, "Dropped command"));
+    const auto description = ctx->last_status().description;
+    EXPECT_TRUE(
+        description.starts_with("POST " + server.base_url() + "/api/a returned 400")
+    ) << description;
+    EXPECT_TRUE(description.ends_with(
+        " The unit of the last command on setpoint_2 does not convert to bar."
+    )) << description;
+    ASSERT_EQ(server.received_requests().size(), 1);
+    EXPECT_EQ(server.received_requests().front().path, "/api/a");
+}
+
 /// @brief it should name a rejected request without the API key in its query.
 TEST(HTTPWriteTask, RejectionLeavesOutQueryAPIKey) {
     testutil::Server server(control_server({
