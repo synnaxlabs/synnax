@@ -128,8 +128,8 @@ var _ = Describe("Codec", func() {
 				BarColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
 				}}),
-				BarWidth:    new(uint16(26)),
-				LimitsWidth: new(uint16(27)),
+				BarWidth:     new(uint16(26)),
+				RedlineWidth: new(uint16(27)),
 			}),
 			Entry("zero values", v0.GaugeConfig{
 				Channel:          channel.Key(0),
@@ -143,7 +143,7 @@ var _ = Describe("Codec", func() {
 				TargetChannel:    channel.Key(0),
 				BarColor:         nil,
 				BarWidth:         nil,
-				LimitsWidth:      nil,
+				RedlineWidth:     nil,
 			}),
 		)
 	})
@@ -415,8 +415,8 @@ func BenchmarkEncodeDecodeGaugeConfig(b *testing.B) {
 		BarColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
 		}}),
-		BarWidth:    new(uint16(26)),
-		LimitsWidth: new(uint16(27)),
+		BarWidth:     new(uint16(26)),
+		RedlineWidth: new(uint16(27)),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -732,8 +732,8 @@ func FuzzDecodeGaugeConfig(f *testing.F) {
 			BarColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"),
 			}}),
-			BarWidth:    new(uint16(26)),
-			LimitsWidth: new(uint16(27)),
+			BarWidth:     new(uint16(26)),
+			RedlineWidth: new(uint16(27)),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -754,7 +754,7 @@ func FuzzDecodeGaugeConfig(f *testing.F) {
 			TargetChannel:    channel.Key(0),
 			BarColor:         nil,
 			BarWidth:         nil,
-			LimitsWidth:      nil,
+			RedlineWidth:     nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

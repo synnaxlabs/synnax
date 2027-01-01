@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -44,7 +44,7 @@ const REGISTRY = {
 describe("staleness", () => {
   it.each([
     ["gauge", () => Gauge.use(GAUGE)],
-    ["scale", () => Scale.use(PROPS)],
+    ["scale", () => Scale.use({ ...PROPS, outline: "" })],
     ["string value", () => StringValue.use(PROPS)],
     ["value", () => Value.use({ ...PROPS, telem: NUMBER })],
   ])("should be what the worker of a %s reports", async (_, useStale) => {

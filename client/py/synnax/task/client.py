@@ -34,7 +34,6 @@ from freighter import Empty, UnaryClient
 from synnax import (
     channel,
     framer,
-    group,
     project as project_,
     rack as rack_,
     status as status_,
@@ -119,16 +118,12 @@ class Task:
     handle: str
     rack: rack_.Key | None
     project: project_.Key | None
-    channel_group: group.Key | None
-    """The channel folder that takes the channels that configure makes. None puts them
-    at the top level."""
     name: str
     type: str
     config: Mapping[str, object]
     config_hash: str
     tares: Sequence[Tare]
     status: Status | None
-    _stored_channel_group: group.Key | None
     _stored_handle: str
     _cached_frame_client: framer.Client | None
     _status_client: status_.Client | None
@@ -140,7 +135,6 @@ class Task:
         handle: str = "",
         rack: rack_.Key | None = None,
         project: project_.Key | None = None,
-        channel_group: group.Key | None = None,
         name: str = "",
         type: str = "",
         config: Mapping[str, object] | None = None,
@@ -148,7 +142,6 @@ class Task:
         tares: Sequence[Tare] = (),
         status: Status | None = None,
         internal: bool = False,
-        _stored_channel_group: group.Key | None = None,
         _stored_handle: str = "",
         _frame_client: framer.Client | None = None,
         _status_client: status_.Client | None = None,
@@ -157,7 +150,6 @@ class Task:
         self.handle = handle
         self.rack = rack
         self.project = project
-        self.channel_group = channel_group
         self.name = name
         self.type = type
         self.config = config if config is not None else {}
@@ -165,7 +157,6 @@ class Task:
         self.tares = tares
         self.internal = internal
         self.status = status
-        self._stored_channel_group = _stored_channel_group
         self._stored_handle = _stored_handle
         self._cached_frame_client = _frame_client
         self._status_client = _status_client
@@ -185,7 +176,6 @@ class Task:
             handle=self.handle,
             rack=self.rack,
             project=self.project,
-            channel_group=self.channel_group,
             name=self.name,
             type=self.type,
             config=to_jsonable_python(self.config),
@@ -197,13 +187,11 @@ class Task:
         self.handle = task.handle
         self.rack = task.rack
         self.project = task.project
-        self.channel_group = task.channel_group
         self.name = task.name
         self.type = task.type
         self.config = task.config
         self.config_hash = task.config_hash
         self.tares = task.tares
-        self._stored_channel_group = task._stored_channel_group
         self._stored_handle = task._stored_handle
         self._cached_frame_client = task._cached_frame_client
         self._status_client = task._status_client
@@ -400,14 +388,10 @@ def _edits(task: Protocol, pld: Payload) -> list[actions_gen.Action]:
         return actions_gen.set(actions_gen.SetPayload(path=[field], value=value))
 
     actions = [put("name", pld.name), put("rack", pld.rack)]
-    # Another user can move or delete the folder or change the handle, so only a change
-    # by the script goes.
+    # Another user can change the handle, so only a change by the script goes.
     held = task._internal if isinstance(task, JSONConfigMixin) else task
     if isinstance(held, Task) and held.handle != held._stored_handle:
         actions.append(put("handle", held.handle))
-    if isinstance(held, Task) and held.channel_group != held._stored_channel_group:
-        folder = held.channel_group
-        actions.append(put("channel_group", None if folder is None else str(folder)))
     # The config goes last, since it moves the task to the rack of its devices.
     return [*actions, put("config", pld.config)]
 
@@ -781,10 +765,9 @@ class Client:
         that names no device goes on its rack, or, when it has none, on the
         embedded rack that runs its integration: the start of its type, before the
         first underscore. Configure creates a task that does not exist yet, and sets
-        the name, rack, and config of a task that does, and its handle and channel
-        folder when the script changed them. The Core makes a channel for each enabled
-        entry of the config that has none, in the same step: when one part fails, the
-        Core keeps none of it.
+        the name, rack, and config of a task that does, and its handle when the script
+        changed it. The Core makes a channel for each enabled entry of the config that
+        has none, in the same step: when one part fails, the Core keeps none of it.
 
         :param task: The task to save.
         :returns: The saved task with its key and rack populated.
@@ -1252,7 +1235,6 @@ class Client:
                 handle=t.handle,
                 rack=t.rack,
                 project=t.project,
-                channel_group=t.channel_group,
                 name=t.name,
                 type=t.type,
                 config=t.config,
@@ -1260,7 +1242,6 @@ class Client:
                 tares=t.tares,
                 internal=t.internal,
                 status=t.status,
-                _stored_channel_group=t.channel_group,
                 _stored_handle=t.handle,
                 _frame_client=self._frame_client,
                 _status_client=self._statuses,

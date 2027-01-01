@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -337,7 +337,7 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
   });
   const name = entry == null ? undefined : Options.optionName(entry);
   useShownText(cellKey, deleted ? undefined : ready ? name : null);
-  const hasBar = states.some((s) => s.color != null);
+  const hasBar = Options.hasColors(states);
   return (
     <Frame
       {...props}

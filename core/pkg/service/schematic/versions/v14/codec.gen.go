@@ -601,9 +601,9 @@ func (gsc GaugeSymbolConfig) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	if gsc.LimitsWidth != nil {
+	if gsc.RedlineWidth != nil {
 		w.Bool(true)
-		w.Uint16(uint16(*gsc.LimitsWidth))
+		w.Uint16(uint16(*gsc.RedlineWidth))
 	} else {
 		w.Bool(false)
 	}
@@ -718,7 +718,7 @@ func (gsc *GaugeSymbolConfig) DecodeOrc(r *orc.Reader) error {
 			if hv, err = r.Uint16(); err != nil {
 				return err
 			}
-			gsc.LimitsWidth = &hv
+			gsc.RedlineWidth = &hv
 		}
 	}
 	{
@@ -3071,9 +3071,9 @@ func (ssc ScaleSymbolConfig) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	if ssc.LimitsWidth != nil {
+	if ssc.RedlineWidth != nil {
 		w.Bool(true)
-		w.Uint16(uint16(*ssc.LimitsWidth))
+		w.Uint16(uint16(*ssc.RedlineWidth))
 	} else {
 		w.Bool(false)
 	}
@@ -3183,7 +3183,7 @@ func (ssc *ScaleSymbolConfig) DecodeOrc(r *orc.Reader) error {
 			if hv, err = r.Uint16(); err != nil {
 				return err
 			}
-			ssc.LimitsWidth = &hv
+			ssc.RedlineWidth = &hv
 		}
 	}
 	{
