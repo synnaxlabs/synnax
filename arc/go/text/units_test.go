@@ -188,6 +188,20 @@ var _ = Describe("Units of channels", func() {
 			"incompatible dimensions: °C vs K"),
 	)
 
+	DescribeTable("Should refuse an unknown unit of a literal in",
+		func(ctx SpecContext, raw string) {
+			diag := diagnose(ctx, raw)
+			Expect(diag.Errors()).To(HaveLen(1), diag.String())
+			Expect(diag.Errors()[0].Code).To(Equal(codes.UnknownUnit.Code))
+			Expect(diag.Errors()[0].Message).To(Equal("unknown unit: bogus"))
+		},
+		Entry("a flow", "5bogus -> out"),
+		Entry("an argument",
+			"func f(v f64) f64 { return v }\nfunc g() { x := f(5bogus) }"),
+		Entry("a config value",
+			"func f(v f64) {x f64} f64 { return x + v }\nplain -> f(v=5bogus) -> out"),
+	)
+
 	It("Should warn when a write converts a whole number", func(ctx SpecContext) {
 		diag := diagnose(ctx, "whole_psi -> whole_bar")
 		Expect(diag.Ok()).To(BeTrue())
