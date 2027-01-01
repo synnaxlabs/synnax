@@ -12,8 +12,8 @@ import type { table } from "@synnaxlabs/client";
 import { Flux } from "@/flux";
 import { Cell } from "@/table/cells";
 import { type CellParams, createSelector, useEnsure } from "@/table/queries";
+import { makeRoom } from "@/table/room";
 import { Scope } from "@/table/scope";
-import { widenForSteps } from "@/table/steps";
 
 interface RowCellParams extends CellParams {
   /** The key of the row that holds the cell. */
@@ -42,7 +42,7 @@ const useDocumentForm = Flux.createDocumentForm<
     rows.find(({ key }) => key === row)?.cells.find(({ key }) => key === cellKey)
       ?.config,
   pathOf: ({ row, cellKey }) => ["rows", row, "cells", cellKey, "config"],
-  preprocess: widenForSteps,
+  preprocess: makeRoom,
 });
 
 const useCellFormBase = (query: CellParams) =>

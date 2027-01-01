@@ -105,7 +105,7 @@ describe("useCellForm", () => {
     });
   });
 
-  describe("a step of a setpoint", () => {
+  describe("the room of a setpoint", () => {
     const stepPath = deep.path<table.SetpointCellConfig>().step;
     const setpoint = (step?: number): table.SetpointCellConfig =>
       table.CELL_CONFIG_SCHEMAS.setpoint.parse({ variant: "setpoint", step });
@@ -141,6 +141,15 @@ describe("useCellForm", () => {
       expect(result.current.cell.form.get(stepPath, { optional: true })?.value).toBe(
         undefined,
       );
+    });
+
+    it("should widen a column too narrow for a larger size", async () => {
+      const { result } = await renderSetpoint(WITH_STEP, 10);
+      const { level } = deep.path<table.SetpointCellConfig>();
+      act(() => result.current.cell.form.set(level, "h2"));
+      const size = Table.Cell.minWidthOf({ ...setpoint(10), level: "h2" });
+      expect(size).toBeGreaterThan(WITH_STEP);
+      await waitFor(() => expect(result.current.columns[0].size).toBe(size));
     });
 
     it("should keep the width of a column with room for them", async () => {

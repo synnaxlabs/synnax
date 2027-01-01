@@ -27,8 +27,8 @@ import { Merge } from "@/table/merge";
 import { Paste } from "@/table/paste";
 import { type Copy, place } from "@/table/place";
 import { useRead } from "@/table/queries";
+import { needsMoreRoom } from "@/table/room";
 import { Scope } from "@/table/scope";
-import { getsStep } from "@/table/steps";
 
 const MIME = `${Clipboard.MIME_PREFIX}table+json`;
 const VERSION = 3;
@@ -222,7 +222,7 @@ const useClipboardBase = ({
     const copies = at.flatMap(({ x, y, cell }, i): Copy[] => {
       const { config, borders } = cell;
       const { config: old } = targets[i];
-      const keepsWidth = config.variant === old.variant && !getsStep(old, config);
+      const keepsWidth = config.variant === old.variant && !needsMoreRoom(old, config);
       const linesAt = (place: xy.XY): table.Borders => ({
         ...outerLinesOf(grown, place),
         ...borders,

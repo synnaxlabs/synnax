@@ -11,15 +11,14 @@ import type { table } from "@synnaxlabs/client";
 
 import { Flux } from "@/flux";
 import { Merge } from "@/table/merge";
+import { makeRoom } from "@/table/room";
 import { Scope } from "@/table/scope";
-import { widenForSteps } from "@/table/steps";
 
 const base = Flux.createDispatch<table.Key, table.Table, table.Action>({
   domain: (client) => client.tables,
   // The form of one cell and the preview of a resize skip the settle, because neither
   // changes which cells a merged cell holds.
-  preprocess: (current, actions) =>
-    widenForSteps(current, Merge.settle(current, actions)),
+  preprocess: (current, actions) => makeRoom(current, Merge.settle(current, actions)),
   tooLarge: {
     message: "Too many cells to change at once",
     description: "Add or change fewer rows or columns at once.",
