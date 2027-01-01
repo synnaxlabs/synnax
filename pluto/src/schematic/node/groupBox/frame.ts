@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,6 +9,7 @@
 
 import { box, type dimensions, xy } from "@synnaxlabs/x";
 
+import { Control } from "@/schematic/control";
 import type { Keepout } from "@/schematic/keepout";
 import { Label } from "@/schematic/node/common/label";
 import {
@@ -29,9 +30,6 @@ import {
 
 /** LABEL_GAP is the space between the label of a group and its parts. */
 const LABEL_GAP = 6;
-
-/** ICON_ROOM is the size of a control icon and its gap from the symbol. */
-const ICON_ROOM = 24;
 
 /** EMPTY is the size of a group that holds nothing, so a person can still see it. */
 const EMPTY: dimensions.Dimensions = {
@@ -65,8 +63,10 @@ export const partBox = (
   extent: Pick<Keepout.Extent, "above" | "below"> | undefined,
   icon?: Keepout.IconRoom,
 ): box.Box => {
-  const above = Math.max(extent?.above ?? 0, icon === "top" ? ICON_ROOM : 0);
-  const below = Math.max(extent?.below ?? 0, icon === "bottom" ? ICON_ROOM : 0);
+  const roomOn = (side: Keepout.IconRoom): number =>
+    icon === side ? Control.ICON_ROOM : 0;
+  const above = Math.max(extent?.above ?? 0, roomOn("top"));
+  const below = Math.max(extent?.below ?? 0, roomOn("bottom"));
   return box.construct(xy.translateY(box.topLeft(body), -above), {
     width: box.width(body),
     height: box.height(body) + above + below,

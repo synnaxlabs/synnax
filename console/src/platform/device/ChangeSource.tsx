@@ -131,8 +131,8 @@ interface SaveParams {
   /** Whether the plan that the person saw swaps channels. */
   swap: boolean;
   deploy: boolean;
-  /** Asks before a deploy of the tasks that keeps a program from starting again. */
-  confirmDeploy: (client: Synnax, tasks: task.Key[]) => Promise<boolean>;
+  /** Asks before a deploy that changes what others use. A no resolves to null. */
+  confirmDeploy: ReturnType<typeof PlatformTask.useConfirmDeploy>;
 }
 
 interface SaveResult {
@@ -170,14 +170,15 @@ const { useUpdate: useSave } = Flux.createUpdate<SaveParams, SaveResult>({
   update: async ({ client, data: { changes, swap, deploy, confirmDeploy } }) => {
     let saved = await client.tasks.changeSource(changes, { swap });
     if (!deploy) return { changes: saved, deployed: false };
+    let options: task.ProvisionOptions | null = {};
     // The check reads the stored configs, so it comes after the save.
     if (saved.deploy.length > 0) {
-      if (!(await confirmDeploy(client, saved.deploy)))
-        return { changes: saved, deployed: false };
+      options = await confirmDeploy(client, saved.deploy);
+      if (options == null) return { changes: saved, deployed: false };
       saved = await leaveOutStopped(client, saved);
     }
     try {
-      await client.tasks.redeploy(saved);
+      await client.tasks.redeploy(saved, options);
       return { changes: saved, deployed: true };
     } catch (deployError) {
       return { changes: saved, deployed: false, deployError };

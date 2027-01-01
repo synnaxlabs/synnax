@@ -10,6 +10,7 @@
 package driver
 
 import (
+	"context"
 	"time"
 
 	"github.com/synnaxlabs/alamos"
@@ -74,6 +75,12 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 10 s.
 	StopTimeout time.Duration
+	// Slots returns the ChannelSlots of a task, which the driver sets before it hands
+	// the task to a factory. With none, a task writes each channel in the unit that the
+	// channel has.
+	//
+	// [OPTIONAL]
+	Slots func(context.Context, gorp.Snapshot, task.Task) ([]task.ChannelSlot, error)
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL]
@@ -103,6 +110,7 @@ func (c Config) Override(other Config) Config {
 	c.HeartbeatInterval = override.Numeric(c.HeartbeatInterval, other.HeartbeatInterval)
 	c.TaskTimeout = override.Numeric(c.TaskTimeout, other.TaskTimeout)
 	c.StopTimeout = override.Numeric(c.StopTimeout, other.StopTimeout)
+	c.Slots = override.Nil(c.Slots, other.Slots)
 	return c
 }
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, xy } from "@synnaxlabs/x";
+import { box, primitive, xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
@@ -28,8 +28,8 @@ import { Setpoint } from "@/vis/setpoint";
 import { Value } from "@/vis/value";
 
 interface UseReadbackProps extends BasePrimitive.UseReadoutProps {
-  /** What the field asked for last, in the unit of the field. */
-  asked: command.Asked<number> | null;
+  /** What the field shows and sent, in the unit of the field. */
+  draft: Command.Draft<number>;
   /** The unit of the field, which the number shows in when it converts. */
   units: string;
 }
@@ -37,6 +37,7 @@ interface UseReadbackProps extends BasePrimitive.UseReadoutProps {
 interface UseReadbackReturn extends BasePrimitive.UseReadoutReturn {
   /** The unit of a number that shows in another than the field. Empty otherwise. */
   units: string;
+  wait: command.WaitPhase;
 }
 
 // useReadback draws the actual value on the canvas, so samples never re-render React.
@@ -47,7 +48,7 @@ const useReadback = ({
   units,
   size,
   stalenessTimeout,
-  asked,
+  draft: { asked, sent },
 }: UseReadbackProps): UseReadbackReturn => {
   const look = BasePrimitive.readoutLook(Theming.use(), size);
   const cell = BasePrimitive.useCanvasBox<HTMLParagraphElement>(position);
@@ -58,6 +59,7 @@ const useReadback = ({
   const {
     stale,
     received,
+    wait,
     units: shown = units,
   } = Value.use({
     aetherKey: `${nodeKey}-readback`,
@@ -69,11 +71,18 @@ const useReadback = ({
     }),
     clip: true,
     asked: asked ?? undefined,
+    sent: primitive.isZero(channel) ? undefined : sent,
     telem: telem.streamChannelValue({ channel, units }),
     minWidth: 0,
     stalenessTimeout,
   });
-  return { stale, received, units: shown === units ? "" : shown, valueRef: cell.ref };
+  return {
+    stale,
+    received,
+    wait,
+    units: shown === units ? "" : shown,
+    valueRef: cell.ref,
+  };
 };
 
 export const Symbol = (
@@ -105,7 +114,12 @@ export const Symbol = (
     shortest: true,
   });
   const { set, value } = Setpoint.use({ aetherKey: nodeKey, sink, source });
-  const draft = Command.useDraft(value);
+  const part = Control.useCommand(props);
+  const { guard, disabled, lost } = part;
+  const draft = Command.useDraft(value, {
+    lost,
+    channels: [commandChannel, stateChannel],
+  });
   const {
     valueRef,
     units: readbackUnit,
@@ -117,9 +131,9 @@ export const Symbol = (
     units: unit,
     size,
     stalenessTimeout,
-    asked: draft.asked,
+    draft,
   });
-  const { guard, disabled, ...field } = Control.useField(props, readback);
+  const field = Control.useField(props, part, readback);
   return (
     <Control.Field {...props} {...field}>
       <Primitive.Setpoint
@@ -130,6 +144,7 @@ export const Symbol = (
         fillColor={fill}
         orientation={orientation}
         disabled={disabled}
+        waiting={readback.wait === "waiting"}
         size={size}
         onClickDelay={onClickDelay}
         inlineSize={inlineSize}

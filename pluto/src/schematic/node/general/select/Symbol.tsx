@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -59,15 +59,26 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
   });
   const readback = options.find((o) => o.key === readbackKey);
   const target = stateIndicator.optionOf(options, value)?.key ?? null;
-  const draft = Command.useDraft(target);
+  const part = Control.useCommand(props);
+  const { guard, disabled, lost } = part;
+  const draft = Command.useDraft(target, {
+    lost,
+    channels: [commandChannel, stateChannel],
+  });
   const reports = primitive.isNonZero(stateChannel);
-  const hasStrip = reports && options.some((o) => o.color != null);
+  const hasStrip = reports && Options.hasColors(options);
   Keepout.useRefit(nodeKey, hasStrip);
-  const { guard, disabled, ...field } = Control.useField(props, {
+  const wait = Command.useWait({
+    sent: draft.sent,
+    reports,
+    reported: readback?.key ?? null,
+  });
+  const field = Control.useField(props, part, {
     stale,
     received,
     unmatched: !loading && received && readback == null,
     offNominal: readback?.abnormal,
+    wait,
   });
   return (
     <Control.Field {...props} {...field}>
@@ -77,6 +88,7 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
         fillColor={fill}
         orientation={orientation}
         disabled={disabled}
+        waiting={wait === "waiting"}
         options={options}
         size={size}
         inlineSize={inlineSize}
@@ -86,12 +98,7 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
             <BasePrimitive.Readout
               size={size}
               value={readback == null ? "-" : Options.optionName(readback)}
-              agrees={
-                readback != null &&
-                !stale &&
-                draft.asked != null &&
-                command.agree(draft.asked.value, readback.key)
-              }
+              agrees={command.showsCheck(draft.asked?.value, readback?.key, stale)}
             />
           )
         }

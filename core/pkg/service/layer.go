@@ -844,12 +844,14 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		CheckUnit: func(
 			ctx context.Context,
 			tx gorp.Tx,
-			c channel.Channel,
+			prev, c channel.Channel,
 			moved bool,
+			deploys resource.ID,
 		) error {
 			return unitCheck{
 				channels: l.Channel, holders: l.TaskHolders, status: l.Status,
-			}.check(ctx, tx, c, moved)
+				stated: l.TaskProvision.StatedUnit,
+			}.check(ctx, tx, prev, c, moved, deploys)
 		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
 			return l.Calculation.Written(ctx, snap)
@@ -1901,6 +1903,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.TaskProvision, err = provision.NewService(provision.ServiceConfig{
 		Task:    l.Task,
 		Channel: l.Channel,
+		Scale:   l.Scale,
 		Configs: taskConfigs,
 	}); !ok(err, nil) {
 		return nil, err
@@ -2117,7 +2120,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				unlist:       unlistStreamed(l.Sift.Stream),
 			}.migration(),
 			newGraphMigration(l.Arc, l.Status),
-			newUnitMigration(l.Channel, l.Schematic, l.Table),
 			newDuplicateNameMigration(
 				l.Status,
 				l.Project,
@@ -2359,6 +2361,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			rtspFactory,
 		},
 		HostKey: cfg.Distribution.Identity.HostKey,
+		Slots:   l.TaskProvision.Slots,
 	}); !ok(err, l.Driver) {
 		return nil, err
 	}

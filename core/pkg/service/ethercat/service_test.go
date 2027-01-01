@@ -949,6 +949,7 @@ var _ = Describe("Service", func() {
 					Path:         []string{"channels", "a", field},
 					Position:     []string{"channels", "0", field},
 					NamePosition: []string{"channels", "0", field + "_name"},
+					Command:      field == "cmd_channel",
 				}
 			}
 			Expect(svc.Write.Slots(ctx, db, key)).To(Equal([]config.Slot{

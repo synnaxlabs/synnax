@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -41,6 +41,10 @@
             height: var(--pluto-border-width);
             background: var(--pluto-gray-l0);
         }
+    }
+
+    .pluto--waiting &.pluto--colored {
+        border-color: var(--pluto-gray-l6);
     }
 }
 
