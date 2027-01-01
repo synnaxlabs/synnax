@@ -142,11 +142,11 @@ const fillet = (wy: number, sx: number, pts: Point[], port: number): Fillet => {
   if (port > Math.abs(wy)) {
     const edge = arc[arc.length - 1][1];
     const flare = oy * port - edge;
-    arc.forEach((p, k) => {
+    for (const [k, p] of arc.entries()) {
       const t =
         oy * flare > 0 ? smooth(arc.length - 1, 0, k) : (p[1] - edge) / (wy - edge);
       p[1] = edge + t * flare;
-    });
+    }
   }
   return { pts: arc, i };
 };

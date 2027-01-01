@@ -131,9 +131,8 @@ describe("Flowmeters", () => {
     (name) => {
       expect(sizedOf(name).frame).toEqual(sizedOf("flowmeter_general").frame);
       const general = portsInBox("flowmeter_general").flat();
-      portsInBox(name)
-        .flat()
-        .forEach((v, i) => expect(v).toBeCloseTo(general[i], 3));
+      for (const [i, v] of portsInBox(name).flat().entries())
+        expect(v).toBeCloseTo(general[i], 3);
     },
   );
 

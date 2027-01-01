@@ -43,13 +43,22 @@ type JSONEncoder struct {
 type encodeSlots struct {
 	// fields holds the field of each binding.
 	fields []encodeField
-	// bindings holds the binding of each field of the template, or -1 for a default.
-	bindings []int
-	// generate holds, for each field of the template, the generator of a default that
-	// takes a new value at each encode, or nil.
-	generate []generator
-	samples  [][]byte
+	// sources holds the source of each field of the template.
+	sources []source
+	samples [][]byte
 }
+
+// source gives a field of the template its value at each encode.
+type source struct {
+	// generate is the generator of a default that takes a new value at each encode, or
+	// nil.
+	generate generator
+	// binding is the index of the field's binding, or -1 for a default.
+	binding int
+}
+
+// unbound is the source of a field that writes a literal.
+var unbound = source{binding: -1}
 
 // generator appends a new JSON value to dst.
 type generator func(dst []byte) ([]byte, error)
@@ -169,10 +178,9 @@ func newJSONEncoder(m JSONMessage, report Report) (*JSONEncoder, error) {
 		slots: encodeSlots{fields: make([]encodeField, len(m.Bindings))},
 	}
 	var fields []xjson.TemplateField
-	add := func(f xjson.TemplateField, binding int, gen generator) {
+	add := func(f xjson.TemplateField, src source) {
 		fields = append(fields, f)
-		e.slots.bindings = append(e.slots.bindings, binding)
-		e.slots.generate = append(e.slots.generate, gen)
+		e.slots.sources = append(e.slots.sources, src)
 	}
 	present, err := matchOf(m.Payload.Match, report, add)
 	if err != nil {
@@ -194,11 +202,11 @@ func newJSONEncoder(m JSONMessage, report Report) (*JSONEncoder, error) {
 			continue
 		}
 		tf := xjson.TemplateField{Label: "field " + b.Name, Pointer: pointer}
-		binding, gen, err := e.templateField(&tf, m, f, bound, at)
+		src, err := e.templateField(&tf, m, f, bound, at)
 		if err != nil {
 			return nil, err
 		}
-		add(tf, binding, gen)
+		add(tf, src)
 	}
 	if present != nil {
 		if err = checkPresent(present.Pointer, fields); err != nil {
@@ -223,7 +231,7 @@ func jsonBase(f icd.JSONField) icd.BaseField { return f.Base().BaseField }
 func matchOf(
 	match *icd.JSONMatch,
 	report Report,
-	add func(f xjson.TemplateField, binding int, gen generator),
+	add func(f xjson.TemplateField, src source),
 ) (*icd.PresentJSONMatch, error) {
 	if match == nil {
 		return nil, nil
@@ -235,33 +243,31 @@ func matchOf(
 	if err != nil {
 		return nil, report(icd.FieldKey{}, errors.Wrap(err, "match"))
 	}
-	add(f, -1, nil)
+	add(f, unbound)
 	return nil, nil
 }
 
 // templateField sets the value of tf, the template field of f: the default of f, or a
-// slot for the binding of f in bound. It returns the binding, or -1 when f takes its
-// default, and the generator of a default that takes a new value at each encode. It
-// stores the encode field of a bound f in e. It passes each error of f to at, with the
-// key of f when the error depends on the binding of f, and gives a field that fails a
-// null placeholder.
+// slot for the binding of f in bound. It returns the source of f, and stores the encode
+// field of a bound f in e. It passes each error of f to at, with the key of f when the
+// error depends on the binding of f, and gives a field that fails a null placeholder.
 func (e *JSONEncoder) templateField(
 	tf *xjson.TemplateField,
 	m JSONMessage,
 	f icd.JSONField,
 	bound map[icd.FieldKey]int,
 	at func(key icd.FieldKey, err error) error,
-) (int, generator, error) {
+) (source, error) {
 	b := f.Base()
 	binding, ok := bound[b.Key]
 	def, err := defaultOf(f, m.Enumerations)
 	if err != nil {
 		if err = at(icd.FieldKey{}, errors.Wrap(err, "default")); err != nil {
-			return 0, nil, err
+			return source{}, err
 		}
 		if !ok {
 			tf.Literal = null
-			return -1, nil, nil
+			return unbound, nil
 		}
 	}
 	if !ok {
@@ -272,25 +278,25 @@ func (e *JSONEncoder) templateField(
 			err = ErrUnfilled
 		default:
 			tf.Literal = def.literal
-			return -1, def.generate, nil
+			return source{generate: def.generate, binding: -1}, nil
 		}
 		if err = at(b.Key, err); err != nil {
-			return 0, nil, err
+			return source{}, err
 		}
 		tf.Literal = null
-		return -1, nil, nil
+		return unbound, nil
 	}
 	ef, err := newEncodeField(f, m.Bindings[binding].DataType, m.Enumerations)
 	if err != nil {
 		if err = at(b.Key, err); err != nil {
-			return 0, nil, err
+			return source{}, err
 		}
 		tf.Literal = null
-		return -1, nil, nil
+		return unbound, nil
 	}
 	ef.fallback = def
 	e.slots.fields[binding] = ef
-	return binding, nil, nil
+	return source{binding: binding}, nil
 }
 
 // ErrUnfilled is the error of a field that a message sends with no binding and no
@@ -745,12 +751,12 @@ func (e *JSONEncoder) Check(i int, sample []byte) error {
 
 // AppendSlot implements xjson.Slots.
 func (s *encodeSlots) AppendSlot(dst []byte, field int) ([]byte, error) {
-	if gen := s.generate[field]; gen != nil {
-		return gen(dst)
+	src := &s.sources[field]
+	if src.generate != nil {
+		return src.generate(dst)
 	}
-	binding := s.bindings[field]
-	f := &s.fields[binding]
-	out, err := f.encode(dst, s.samples[binding])
+	f := &s.fields[src.binding]
+	out, err := f.encode(dst, s.samples[src.binding])
 	if err != nil {
 		return nil, errors.Wrapf(err, "field %s", f.name)
 	}

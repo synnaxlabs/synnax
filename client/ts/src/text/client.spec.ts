@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -194,7 +195,7 @@ describe("text.Client", () => {
     });
 
     it("should refuse to delete a built-in text style, and keep it", async () => {
-      const [{ key, name }] = await client.textStyles.retrieveBuiltins();
+      const { key, name } = mustAt(await client.textStyles.retrieveBuiltins(), 0);
       const err = await client.textStyles.delete(key).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(ValidationError);
       expect(err).toMatchObject({

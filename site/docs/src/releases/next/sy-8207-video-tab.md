@@ -7,8 +7,9 @@ section: feature
 Point an IP camera at the test stand, and watch it live in a Console tab next to your
 plots and schematics. When a sensor does something you did not expect, go back to that
 second and see it. Connect the camera over RTSP, create a read task with the path of its
-stream, and double-click its video channel. Each Console that can reach the Core can
-watch, and the camera serves only one stream, however many people look.
+stream, then right-click its video channel and select **Video**. Each Console that can
+reach the Core can watch, and the camera serves only one stream, however many people
+look.
 
 - A strip under the picture shows when the camera recorded, with your ranges over it.
   Click a time to play from there, and click **Live** to come back.

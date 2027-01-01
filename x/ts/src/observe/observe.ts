@@ -70,6 +70,6 @@ export class Observer<V> implements Observable<V> {
 
   /** Calls every bound handler with the value. */
   notify(value: V): void {
-    this.handlers.forEach((handler) => handler(value));
+    for (const handler of this.handlers) handler(value);
   }
 }

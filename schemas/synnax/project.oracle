@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/resource"
 import "schemas/x/filter"
 import "schemas/x/handle"
 import "schemas/x/patch"
@@ -32,7 +33,7 @@ Project struct {
         @index sibling
         @search
     }
-    name   string        {
+    name   resource.Name {
         @doc value     "is a human-readable name for the project."
         @index sibling
         @index sorted
