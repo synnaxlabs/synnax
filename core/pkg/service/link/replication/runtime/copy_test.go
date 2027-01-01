@@ -191,13 +191,13 @@ func (s *sender) stopCopies(ctx context.Context, to replication.Destination) {
 	s.awaitPolicies(ctx)
 }
 
-// awaitNoLink waits until the status of the copy over the link with key says that the
-// link is not connected.
-func (s *sender) awaitNoLink(ctx context.Context, key link.Key) {
+// awaitWarning waits until the status of the copies over the link with key warns, as it
+// does once a try failed.
+func (s *sender) awaitWarning(ctx context.Context, key link.Key) {
 	GinkgoHelper()
 	Eventually(s.statusOf).WithArguments(ctx, key).
 		WithTimeout(20 * time.Second).
-		Should(HaveField("Message", "The link is not connected"))
+		Should(HaveField("Variant", status.VariantWarning))
 }
 
 // reopen closes the runtime of s and opens a new one, as a restart of the Core does.
@@ -646,7 +646,7 @@ var _ = Describe("Copy", func() {
 		here.isSlow = true
 		here.reopen(ctx)
 		here.store(ctx, keys, 9)
-		here.awaitNoLink(ctx, through)
+		here.awaitWarning(ctx, through)
 		here.restore(through)
 		here.arrive(ctx, other, keys, 1, 9)
 	})
@@ -663,7 +663,7 @@ var _ = Describe("Copy", func() {
 		here.arrive(ctx, other, keys, 1)
 		here.cut(through)
 		here.store(ctx, keys, 9)
-		here.awaitNoLink(ctx, through)
+		here.awaitWarning(ctx, through)
 		here.restore(through)
 		here.arrive(ctx, other, keys, 1, 9)
 	})
