@@ -83,7 +83,7 @@ message ChannelSlotList {
 // hardware operations such as reading sensor data, writing control signals, or scanning
 // for devices.
 message Task {
-  reserved 11, 12;
+  reserved 11;
   // key is the unique identifier for this task.
   string key = 1;
   // handle names the task in files, links, and scripts. It is unique in its project.
@@ -113,7 +113,7 @@ message Task {
   optional .service.status.pb.Status status = 10;
   // channel_slots are the places in the config that hold a channel, in deploy order.
   // Only a retrieve that asks for them fills them.
-  ChannelSlotList channel_slots = 13;
+  ChannelSlotList channel_slots = 12;
 }
 message WhereList {
   repeated Where values = 1;

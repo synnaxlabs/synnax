@@ -22,7 +22,6 @@ import {
 import * as z from "zod";
 
 import { channel } from "@/channel";
-import { group } from "@/group";
 import { project } from "@/project";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
@@ -283,7 +282,6 @@ export const payloadZ = <
     internal: z.boolean().default(false),
     status: status.statusZ({ details: statusDetailsZ(statusData) }).optional(),
     project: zod.nullToUndefined(project.keyZ),
-    channelGroup: zod.nullToUndefined(group.keyZ),
     channelSlots: zod.nullToUndefined(channelSlotZ.array()),
   });
 export interface Payload<S extends PayloadSchemas = PayloadSchemas> {
@@ -298,7 +296,6 @@ export interface Payload<S extends PayloadSchemas = PayloadSchemas> {
   internal: boolean;
   status?: Status<S["statusData"]>;
   project?: project.Key;
-  channelGroup?: group.Key;
   channelSlots?: ChannelSlot[];
 }
 
