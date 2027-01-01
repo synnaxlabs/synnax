@@ -14,8 +14,8 @@ import { agree, type AgreeOptions, approaches } from "@/vis/command/aether/agree
 
 // A device that responds sooner shows no light, which would only flash.
 const SHOWN_AFTER = TimeSpan.milliseconds(200);
-// How long after the send the light stops, also with no response.
-const LIMIT = TimeSpan.seconds(5);
+/** How long a control waits for an answer to what a person sent. */
+export const TIMEOUT = TimeSpan.seconds(5);
 
 const waitPhaseZ = z.enum(["idle", "waiting", "unapplied"]);
 
@@ -120,14 +120,14 @@ export class Wait<V extends number | string> {
     this.open = { value, from: reported, base: reported, reported };
     // A light that shows goes on, so a second send never makes it blink.
     if (this._phase === "waiting") {
-      this.timeout = setTimeout(() => this.expire(), LIMIT.milliseconds);
+      this.timeout = setTimeout(() => this.expire(), TIMEOUT.milliseconds);
       return;
     }
     this.show("idle");
     this.timeout = setTimeout(() => {
       this.timeout = setTimeout(
         () => this.expire(),
-        LIMIT.sub(SHOWN_AFTER).milliseconds,
+        TIMEOUT.sub(SHOWN_AFTER).milliseconds,
       );
       this.show("waiting");
     }, SHOWN_AFTER.milliseconds);
@@ -170,8 +170,8 @@ export interface Reading<V> {
 }
 
 /**
- * LeafWait follows the value that a person sent from the control of a leaf, and sets the
- * wait of the leaf to what the control shows of it.
+ * LeafWait follows the value that a person sent from the control of a leaf, and sets
+ * the wait of the leaf to what the control shows of it.
  */
 export class LeafWait<
   V extends number | string,

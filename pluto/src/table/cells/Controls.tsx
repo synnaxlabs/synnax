@@ -389,13 +389,13 @@ export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElemen
   });
   const state = SWITCH_STATES.find((s) => s.key === key);
   const channel = commandChannel.toString();
-  const lastSent = Command.useLastSent({
+  const commands = Command.useNewest({
     reported: { [channel]: value },
     lost,
     channels: [commandChannel, stateChannel],
   });
   const wait = Command.useWait({
-    sent: lastSent.sent,
+    sent: commands.sent,
     reports: primitive.isNonZero(stateChannel),
     reported: state?.value ?? null,
   });
@@ -403,10 +403,10 @@ export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElemen
   const [asking, setAsking] = useState(false);
   const ask = guard(() => setAsking(true));
   const sendAndRecord = (v: number): void => {
-    if (send(v)) lastSent.record(channel, v);
+    if (send(v)) commands.record(channel, v);
   };
   const handleChange = (): void => {
-    const newest = lastSent.get(channel);
+    const newest = commands.get(channel);
     const pending = state != null && newest != null && newest !== state.value;
     if (state == null || pending) ask();
     else sendAndRecord(state === ON ? OFF.value : ON.value);

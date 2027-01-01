@@ -8,26 +8,23 @@
 // included in the file licenses/APL.txt.
 
 import { useClock } from "@synnaxlabs/lyra/hooks";
-import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import type { TimeStamp } from "@synnaxlabs/x";
 import { useEffect, useRef } from "react";
 
-import type { command } from "@/vis/command/aether";
+import { command } from "@/vis/command/aether";
 import { useSent, type UseSentProps } from "@/vis/command/useSent";
-
-/** How long a sent value counts while its channel does not report it. */
-const LIFETIME = TimeSpan.seconds(5);
 
 interface Sent {
   value: number;
   at: TimeStamp;
 }
 
-export interface UseLastSentProps extends UseSentProps<number> {
+export interface UseNewestProps extends UseSentProps<number> {
   /** lost is true when another took control, which ends every sent value. */
   lost: boolean;
 }
 
-export interface LastSent {
+export interface UseNewestReturn {
   /** record marks value as sent to the channel of key. */
   record: (key: string, value: number) => void;
   /**
@@ -41,15 +38,15 @@ export interface LastSent {
 }
 
 /**
- * useLastSent remembers what a control sent until its command channel reports it, so a
- * second press on a slow link knows about the first. A sent value that no report
- * confirms ends after 5 seconds.
+ * useNewest returns the newest known command of a control. It remembers what the
+ * control sent until its command channel reports it, so a second press on a slow link
+ * knows about the first. A sent value that no report confirms ends after 5 seconds.
  */
-export const useLastSent = ({
+export const useNewest = ({
   reported,
   lost,
   channels,
-}: UseLastSentProps): LastSent => {
+}: UseNewestProps): UseNewestReturn => {
   const clock = useClock();
   const { sent, record } = useSent({ reported, lost, channels });
   const sentRef = useRef(new Map<string, Sent>());
@@ -72,7 +69,8 @@ export const useLastSent = ({
     },
     get: (key) => {
       const sent = sentRef.current.get(key);
-      if (sent != null && clock().span(sent.at).lessThan(LIFETIME)) return sent.value;
+      if (sent != null && clock().span(sent.at).lessThan(command.TIMEOUT))
+        return sent.value;
       return reported[key] ?? null;
     },
     sent,
