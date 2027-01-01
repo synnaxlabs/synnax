@@ -982,6 +982,30 @@ describe("MQTT Write form", () => {
       );
     });
 
+    it("should put a field on a channel in the folder of the last one", async () => {
+      const setpoint = createField("setpoint", "float");
+      const ramp = createField("ramp", "float", { default: 0 });
+      const { target } = await createFormatTarget([setpoint, ramp]);
+      target.message.bindings = [
+        { type: "channel", field: setpoint.key, channel: 0, name: "tank.set" },
+      ];
+      const { draft } = await renderWrite([target]);
+      const group = await fieldGroup(ramp.name);
+      fireEvent.click(await group.findByRole("button", { name: "Channel" }));
+      await waitFor(async () =>
+        expect(await retrieveTargets(draft.key)).toMatchObject([
+          {
+            message: {
+              bindings: [
+                { field: setpoint.key, name: "tank.set" },
+                { field: ramp.key, name: "tank." },
+              ],
+            },
+          },
+        ]),
+      );
+    });
+
     /** Creates the integer field valve, with the words CLOSED for 0 and OPEN for 1. */
     const createWordField = async (rest: Partial<icd.JSONField> = {}) => {
       const e = await client.enumerations.create({
@@ -1333,7 +1357,7 @@ describe("MQTT Write form", () => {
           f.key === mode.key ? f : icd.binaryFieldZ.parse({ ...f, default: "0" }),
         );
         const { draft, keys } = await renderBound(defaulted, [
-          { type: "channel", field: low.key, channel: 0, name: "" },
+          { type: "channel", field: low.key, channel: 0, name: "tank.low" },
         ]);
         await setField(client, keys, icd.binaryFieldZ.parse({ ...mode, default: "2" }));
         await screen.findByText("Task cannot start");
@@ -1367,10 +1391,41 @@ describe("MQTT Write form", () => {
           const [saved] = await retrieveTargets(draft.key);
           const bindings = saved.type === "plain" ? saved.message.bindings : [];
           expect(bindings).toEqual([
-            { type: "channel", field: high.key, channel: 0, name: "" },
+            { type: "channel", field: high.key, channel: 0, name: "tank." },
           ]);
         });
         await waitFor(() => expect(screen.queryByText("Task cannot start")).toBeNull());
+      });
+
+      it("should put a field that the default of the multiplexor selects in the folder of the multiplexor", async () => {
+        const { mode, low, high, fields } = createMultiplexed({ default: "1" });
+        const count = fields[3];
+        const defaulted = fields.map((f) =>
+          f.key === low.key || f.key === high.key
+            ? icd.binaryFieldZ.parse({ ...f, default: "0" })
+            : f,
+        );
+        const { draft, keys } = await renderBound(defaulted, [
+          { type: "channel", field: mode.key, channel: 0, name: "tank.mode" },
+          { type: "channel", field: count.key, channel: 0, name: "count" },
+        ]);
+        // With no default, low needs a channel when the multiplexor selects it.
+        await setField(client, keys, low);
+        await screen.findByText("Task cannot start");
+        const group = await fieldGroup(mode.name);
+        fireEvent.click(await group.findByRole("button", { name: "Default" }));
+        await waitFor(async () =>
+          expect(await retrieveTargets(draft.key)).toMatchObject([
+            {
+              message: {
+                bindings: [
+                  { field: count.key, name: "count" },
+                  { field: low.key, name: "tank." },
+                ],
+              },
+            },
+          ]),
+        );
       });
 
       it("should keep a fixed value of the multiplexor that selects no field on a channel in the form, unsaved, until the next edit", async () => {

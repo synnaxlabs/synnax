@@ -228,7 +228,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
       return;
     }
     setRefused(null);
-    set(path, inheritFolders(write, selected));
+    set(path, inheritFolders(write, selected, key));
   };
   const put = (next: icd.WriteBinding) => setWrite(withBinding(write, next));
   const handleMode = (mode: Mode) => {
@@ -415,11 +415,13 @@ export const ChannelError = ({
 }: ChannelErrorProps): ReactElement | null => {
   const { set } = Form.useContext();
   const isPreview = Task.useIsPreview();
+  const inheritFolders = useInheritFolders();
   const write = Form.useFieldValue(path);
   if (message == null || channeled(message, write.bindings)) return null;
   const first = channelField(message, write.bindings);
   if (first == null) return null;
-  const handleClick = () => set(path, select(message, withChannel(write, first.key)));
+  const handleClick = () =>
+    set(path, inheritFolders(write, select(message, withChannel(write, first.key))));
   return (
     <Flex.Box x align="center" justify="between">
       <Status.Summary
