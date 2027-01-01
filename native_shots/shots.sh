@@ -10,7 +10,7 @@ sleep 6
 theme() { osascript -e "tell application \"System Events\" to tell appearance preferences to set dark mode to $1"; sleep 2; }
 snap() { screencapture -x "shots/$1.png"; }
 close() { osascript -e 'tell application "System Events" to key code 53'; sleep 0.7; }
-for dark in true false; do
+for dark in ${THEMES:-true false}; do
   theme $dark; T=$([ $dark = true ] && echo dark || echo light)
   for scene in recording idle busy full move stopped failed; do
     ./state pretend $CORE $scene; sleep 2.2
@@ -33,7 +33,7 @@ osascript -e 'tell application "System Events" to key code 36'; sleep 1
 osascript -e 'tell application "System Events" to keystroke "w" using command down'; sleep 1
 ./shoot; sleep 1; ./shoot type Remove; sleep 1.5; snap icon-gone
 "$1" > /dev/null 2>&1 & sleep 3; snap icon-gone-window
-./shoot press $TOOL "Add to Menu Bar"; sleep 1.5; ./shoot; sleep 1; snap icon-back; close
+./shoot 642 593; sleep 2; snap icon-added; ./shoot; sleep 1; snap icon-back; close
 ./shoot; sleep 1; ./shoot type Restart; sleep 2; snap icon-back-restart; close
 kill -0 $TOOL && echo "the tool still works"; ps -o rss,command -p $TOOL
 if [ -n "$LONG" ]; then
