@@ -119,8 +119,11 @@ var _ = Describe("Late commits", func() {
 		Expect(commits).To(ConsistOf(late(w, 91, 92)))
 	})
 
-	It("Should report samples that a commit skipped for lack of control at the "+
-		"commit that stores them", func(ctx SpecContext) {
+	DescribeTable("Should report samples that a commit skipped for lack of control "+
+		"once they are stored by", func(
+		ctx SpecContext,
+		store func(w *writer.Writer),
+	) {
 		low := open(ctx, "low", 1, false)
 		Expect(low.Write(clockedFrame(low, keys, 91, 92))).To(BeTrue())
 		high := MustSucceed(db.svc.Open(ctx, writer.Config{
@@ -132,9 +135,14 @@ var _ = Describe("Late commits", func() {
 		Expect(low.Commit()).Error().ToNot(HaveOccurred())
 		Expect(commits).To(BeEmpty())
 		Expect(high.Close()).To(Succeed())
-		MustCommit(low)
+		store(low)
 		Expect(commits).To(ConsistOf(late(low, 91, 92)))
-	})
+	},
+		Entry("the next commit", func(w *writer.Writer) { MustCommit(w) }),
+		Entry("the end of a domain", func(w *writer.Writer) {
+			Expect(w.EndDomain(clocksOf(w, keys))).To(BeTrue())
+		}),
+	)
 
 	It("Should report the samples of a writer that loses its channel to another one",
 		func(ctx SpecContext) {
