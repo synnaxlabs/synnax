@@ -102,6 +102,13 @@ export const INITIAL_WINDOW_STATE: WindowStateExtensionProps = {
   centerCount: 0,
 };
 
+export const INITIAL_MAIN_WINDOW_STATE: WindowState = {
+  ...INITIAL_WINDOW_STATE,
+  key: MAIN_WINDOW,
+  reserved: true,
+  ordinal: 1,
+};
+
 export const INITIAL_PRERENDER_WINDOW_STATE: WindowState = {
   ...INITIAL_WINDOW_STATE,
   key: PRERENDER_WINDOW,

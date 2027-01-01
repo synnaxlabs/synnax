@@ -12,7 +12,7 @@ package v0
 import (
 	"fmt"
 	"maps"
-	"sort"
+	"slices"
 	"strings"
 
 	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
@@ -31,7 +31,7 @@ func (c Channels) String() string {
 		for id, name := range c.Read {
 			readParts = append(readParts, fmt.Sprintf("%d: %s", id, name))
 		}
-		sort.Strings(readParts)
+		slices.Sort(readParts)
 		parts = append(parts, "read ["+strings.Join(readParts, ", ")+"]")
 	}
 	if len(c.Write) > 0 {
@@ -39,7 +39,7 @@ func (c Channels) String() string {
 		for id, name := range c.Write {
 			writeParts = append(writeParts, fmt.Sprintf("%d: %s", id, name))
 		}
-		sort.Strings(writeParts)
+		slices.Sort(writeParts)
 		parts = append(parts, "write ["+strings.Join(writeParts, ", ")+"]")
 	}
 	return strings.Join(parts, ", ")

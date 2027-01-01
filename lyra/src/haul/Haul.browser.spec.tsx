@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
@@ -82,7 +83,7 @@ const drag = async (
   await expect.element(source).toBeVisible();
   fireEvent.dragStart(source.element(), { dataTransfer: new DataTransfer() });
   expect(started).toHaveLength(1);
-  return started[0];
+  return mustAt(started, 0);
 };
 
 describe("Haul", () => {

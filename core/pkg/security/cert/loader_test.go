@@ -37,6 +37,16 @@ func countPEMBlocks(b []byte) int {
 	}
 }
 
+func loadCA(l *cert.Loader) error {
+	_, _, err := l.LoadCAPair()
+	return err
+}
+
+func loadNode(l *cert.Loader) error {
+	_, _, err := l.LoadNodePair()
+	return err
+}
+
 var _ = Describe("Loader", func() {
 	var fs xfs.FS
 	BeforeEach(func() {
@@ -87,6 +97,23 @@ var _ = Describe("Loader", func() {
 		Expect(l.LoadCAs()).To(HaveLen(1))
 		Expect(l.LoadNodeTLS()).ToNot(BeNil())
 	})
+
+	DescribeTable("Should name the file of a pair that is missing",
+		func(name, expected string, load func(*cert.Loader) error) {
+			testutil.GenerateCerts(fs)
+			Expect(fs.Remove(path.Join(cert.DefaultLoaderConfig.CertsDir, name))).
+				To(Succeed())
+			l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
+			Expect(load(l)).To(And(
+				MatchError(os.ErrNotExist),
+				MatchError(ContainSubstring(expected)),
+			))
+		},
+		Entry("CA certificate", "ca.crt", "CA certificate not found", loadCA),
+		Entry("CA key", "ca.key", "CA private key not found", loadCA),
+		Entry("node certificate", "node.crt", "node certificate not found", loadNode),
+		Entry("node key", "node.key", "node private key not found", loadNode),
+	)
 
 	Describe("ErrInvalid", func() {
 		// MatchError uses the standard errors.Is, which does not see a mark.

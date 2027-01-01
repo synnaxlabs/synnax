@@ -15,11 +15,14 @@ import (
 	"regexp"
 
 	v3 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key is a unique identifier for a project, represented as a UUID.
 type Key = v3.Key
@@ -32,7 +35,7 @@ type Project struct {
 	// Handle names the project in files, links, and scripts. It is unique in the Core.
 	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the project.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -42,5 +45,8 @@ func (p Project) Validate() error {
 	v.MaxLength("handle", p.Handle, 63)
 	v.Ternary("handle", !validatePattern0.MatchString(string(p.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", p.Name)
+	if p.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(p.Name)), "Name must contain text and must not start or end with a space")
+	}
 	return v.Error()
 }

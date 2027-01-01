@@ -20,7 +20,7 @@
 
 namespace driver::http {
 /// @brief integration name for http.
-const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_HTTP;
+inline const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_HTTP;
 
 /// @brief implements the task::Factory to configure and operate HTTP tasks. Owns a
 /// shared Processor that all tasks use for HTTP I/O.

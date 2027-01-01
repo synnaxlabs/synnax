@@ -76,7 +76,7 @@ const createFailedTask = async (ch: channel.Channel): Promise<task.Task> => {
 };
 
 /** Renders PT-1, which a failed task feeds, and PT-2, which nothing feeds. */
-const renderProblems = async () => {
+const renderProblems = async (editable = false) => {
   const [fed, unfed] = await Promise.all([createSensor(), createSensor()]);
   const writer = await createFailedTask(fed);
   const rendered = await renderSchematic(Content, {
@@ -84,7 +84,7 @@ const renderProblems = async () => {
       nodes: [createReadout("PT-1", fed, 0), createReadout("PT-2", unfed, 200)],
     },
     additionalRegistry: STUB_REGISTRY,
-    sessionState: { editable: false },
+    sessionState: { editable },
     visible: true,
     connectionStatus: CONNECTED,
   });
@@ -298,6 +298,19 @@ describe("Problems", () => {
     const count = await findCount();
     setEditable(true);
     await waitFor(() => expect(count).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /data problem/ })).toBeNull();
+  });
+
+  it("should show no count in a schematic that opens for edits", async () => {
+    await renderProblems(true);
+    // A schematic that opens later shows its count, so this one had the time to.
+    const { result } = await renderProblems();
+    await within(result.container).findByRole(
+      "button",
+      { name: "2 data problems" },
+      { timeout: 5000 },
+    );
+    result.unmount();
     expect(screen.queryByRole("button", { name: /data problem/ })).toBeNull();
   });
 });

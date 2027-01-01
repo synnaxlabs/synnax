@@ -19,11 +19,11 @@ export const increasing =
   <T, V extends number | bigint>(valueOf: (item: T) => V, key?: string) =>
   (ctx: z.core.ParsePayload<T[]>): void => {
     let prev: V | undefined;
-    ctx.value.forEach((item, i) => {
+    for (const [i, item] of ctx.value.entries()) {
       const curr = valueOf(item);
       const increases = prev == null || prev < curr;
       prev = curr;
-      if (increases) return;
+      if (increases) continue;
       ctx.issues.push({
         continue: true,
         code: "custom",
@@ -31,5 +31,5 @@ export const increasing =
         message: "must be greater than the item before it",
         path: key == null ? [i] : [i, key],
       });
-    });
+    }
   };
