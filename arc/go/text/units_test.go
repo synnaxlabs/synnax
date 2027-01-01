@@ -40,10 +40,13 @@ var _ = Describe("Units of channels", func() {
 		return valueIn(name, types.F64(), unit, id)
 	}
 	// flowFn returns a flow function from a number of any type to output.
-	flowFn := func(name string, output func(input types.Type) types.Type) symbol.Symbol {
+	flowFn := func(
+		name string,
+		output func(input types.Type) types.Type,
+	) *symbol.Symbol {
 		constraint := types.NumericConstraint()
 		input := types.Variable("T", &constraint)
-		return symbol.Symbol{
+		return &symbol.Symbol{
 			Name: name,
 			Kind: symbol.KindFunction,
 			Exec: symbol.ExecFlow,
@@ -84,11 +87,13 @@ var _ = Describe("Units of channels", func() {
 			valueIn("whole_psi", types.I32(), "psi", 10),
 			valueIn("whole_bar", types.I32(), "bar", 11),
 			channelIn("p_hg", "inHg", 12),
+		}, append(
+			stl.NewSymbols(),
 			flowFn("smooth", func(input types.Type) types.Type {
 				return types.WithUnitOf(types.F64(), input)
 			}),
 			flowFn("strip", func(types.Type) types.Type { return types.F64() }),
-		}, stl.NewSymbols(), opts...))
+		), opts...))
 		return diag
 	}
 	analyze := func(ctx SpecContext, raw string) error {
