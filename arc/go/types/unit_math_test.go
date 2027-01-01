@@ -284,6 +284,10 @@ var _ = Describe("Unit math", func() {
 		Entry("a name that means two sizes in a product", "MB/s"),
 	)
 
+	It("Should drop the space around text that names no unit", func() {
+		Expect(types.ReadUnit(" widgets ")).To(Equal(&types.Unit{Name: "widgets"}))
+	})
+
 	It("Should read no unit from text that names a plain number", func() {
 		for _, text := range []string{"", " ", "1", "m/m"} {
 			Expect(types.ReadUnit(text)).To(BeNil(), text)
