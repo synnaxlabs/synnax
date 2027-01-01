@@ -326,7 +326,7 @@ var _ = Describe("Name rule", func() {
 		func(record func(name string) validated) {
 			expectRefusals(func(name string) error { return record(name).Validate() })
 			// Other required fields are empty, so the record itself can be invalid.
-			Expect(fmt.Sprint(record("Tank").Validate())).ToNot(atName)
+			Expect(fmt.Sprint(record("Tank  1").Validate())).ToNot(atName)
 		},
 		entriesOf(named),
 	)
@@ -340,7 +340,7 @@ var _ = Describe("Name rule", func() {
 			l := MustOpenContext(layer.Open(ctx, n))
 			tx := DeferClose(n.DB.OpenTx())
 			expectRefusals(func(name string) error { return create(ctx, l, tx, name) })
-			Expect(create(ctx, l, tx, "Tank")).To(Succeed())
+			Expect(create(ctx, l, tx, "Tank  1")).To(Succeed())
 		},
 		entriesOf(written),
 	)
