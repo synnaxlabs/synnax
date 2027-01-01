@@ -933,13 +933,20 @@ func beShutDown(name string) OmegaMatcher {
 
 // shutDownAnswered matches beShutDown for a link that the other Core opens.
 func shutDownAnswered(name string) OmegaMatcher {
-	return beShutDownWith(name, openedBy(name))
+	return beShutDownWith(name, opensWhenOn(name))
 }
 
 // againWhenOn is the end of the status of a link that this Core opens to the Core with
 // the given name, which shut down.
 func againWhenOn(name string) string {
 	return "This link opens again on its own when " + name + " is on."
+}
+
+// opensWhenOn is the end of the status of a link that the Core with the given name
+// opens, and which shut down.
+func opensWhenOn(name string) string {
+	return "It opens this link again when it is on. If the link then stays closed, " +
+		"look at it on " + name + "."
 }
 
 // openedBy is the end of the status of a closed link that the Core with the given name
@@ -1982,7 +1989,7 @@ var _ = Describe("Connections", func() {
 			ctx SpecContext,
 		) {
 			key := a.answer(ctx)
-			before := storeShutDown(ctx, a, key, "Core B", openedBy("Core B"))
+			before := storeShutDown(ctx, a, key, "Core B", opensWhenOn("Core B"))
 			a.keep()
 			Eventually(func() error {
 				_, err := a.get(ctx, key, "/name")

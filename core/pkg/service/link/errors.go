@@ -119,9 +119,12 @@ func describe(cause error, l Link) (status.Variant, string) {
 	)
 	switch {
 	case errors.Is(cause, conn.ErrShutDown):
-		return status.VariantDisabled, name + " said that it shut down. " + reopening(
-			l, "This link opens again on its own when "+name+" is on.",
-		)
+		next := "This link opens again on its own when " + name + " is on."
+		if isAnswered(l) {
+			next = "It opens this link again when it is on. If the link then stays " +
+				"closed, look at it on " + name + "."
+		}
+		return status.VariantDisabled, name + " said that it shut down. " + next
 	case errors.Is(cause, auth.ErrInvalidCredentials):
 		return status.VariantError, name + " refused the API key of this link. Give " +
 			"the link a new API key."
@@ -167,10 +170,16 @@ func describe(cause error, l Link) (status.Variant, string) {
 // reopening returns what to expect of l after its connection ended: dialed when this
 // Core opens l. When the other Core opens l, only that Core knows why l stays closed.
 func reopening(l Link, dialed string) string {
-	if _, ok := l.Route.Variant.(AnswerRoute); !ok {
-		return dialed
+	if isAnswered(l) {
+		return openedBy(l.Name)
 	}
-	return openedBy(l.Name)
+	return dialed
+}
+
+// isAnswered reports whether the other Core opens l.
+func isAnswered(l Link) bool {
+	_, ok := l.Route.Variant.(AnswerRoute)
+	return ok
 }
 
 // openedBy says that the Core with the given name opens a link, and where to look.
