@@ -1196,7 +1196,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				of, _ := MustSucceed2(c.Next(
 					ctx, clocked(frameAt(3, seconds(1, 3), nil)), frame.Frame{},
 				))
-				var got []float32
+				got := []float32{}
 				for _, s := range of.Get(calc.Key()).Series {
 					got = append(got, s.Unmarshal[float32]()...)
 				}
