@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,6 +21,7 @@ const PROPS: Button.UseWaitProps = {
   aetherKey: "button-command",
   commandChannel: COMMAND,
   stateChannel: 2,
+  deleted: false,
   mode: "fire",
   lost: false,
   on: false,
@@ -74,6 +75,26 @@ describe("Button.useWait", () => {
     await h.advance(200);
     expect(h.phase()).toBe("waiting");
     await h.update({ on: true });
+    expect(h.phase()).toBe("idle");
+  });
+
+  it("should wait for nothing when its state channel is deleted", async () => {
+    const h = await mount({ deleted: true });
+    h.press();
+    await h.advance(200);
+    expect(h.phase()).toBe("idle");
+    await h.advance(10_000);
+    expect(h.phase()).toBe("idle");
+  });
+
+  it("should end when its state channel is deleted", async () => {
+    const h = await mount();
+    h.press();
+    await h.advance(200);
+    expect(h.phase()).toBe("waiting");
+    await h.update({ deleted: true });
+    expect(h.phase()).toBe("idle");
+    await h.advance(10_000);
     expect(h.phase()).toBe("idle");
   });
 

@@ -31,7 +31,7 @@ import {
   xy,
 } from "@synnaxlabs/x";
 import { act, fireEvent, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import type { aether } from "@/aether/aether";
@@ -488,15 +488,25 @@ describe("Cell.Button with a state", () => {
     await expect.poll(() => barOf(s)).toBe(resolve("var(--pluto-primary-z)"));
   });
 
-  it("should still send when the Core deletes only its state channel", async () => {
+  it("should still send, and wait for nothing, when the Core deletes only its state channel", async () => {
     const [commandChannel, stateChannel] = await createChannels(2);
     await client.channels.delete(stateChannel);
     const s = await setup({ ...BUTTON, commandChannel, stateChannel }, { client });
     await expect
       .poll(() => s.queryByRole("img", { name: "Deleted channel" }))
       .not.toBeNull();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
     await click(s.getByRole("button", { name: "Purge" }));
     expect(s.sent()).toEqual([1]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(s.container.querySelector(".pluto-command-light")).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(s.queryByRole("img", { name: "Not applied" })).toBeNull();
   });
 
   it("should draw its bar under it, as wide as it is, inside the cell", async () => {
