@@ -270,7 +270,9 @@ var _ = Describe("Reads on the pointer log", func() {
 		fs := newOpenFS(xfs.NewMem())
 		// The cleanup runs after the close of the DB.
 		DeferCleanup(func() { Expect(fs.openAll()).To(BeEmpty()) })
-		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock := timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		watch, taken := watchHeads()
 		db := mustOpenDBOnFS(ctx, fs, cesium.WithClock(clock),
 			cesium.WithPartSize(telem.Byte), cesium.WithFileSizeCap(1), watch)

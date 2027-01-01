@@ -88,7 +88,12 @@ const renderProblems = async (editable = false) => {
     visible: true,
     connectionStatus: CONNECTED,
   });
-  return { ...rendered, writer };
+  const { store, key } = rendered;
+  const setEditable = (editable: boolean): void =>
+    act(() => {
+      store.dispatch(Session.Schematic.setEditable({ key, editable }));
+    });
+  return { ...rendered, writer, setEditable };
 };
 
 const findCount = async (): Promise<HTMLElement> =>
@@ -182,11 +187,7 @@ describe("Problems", () => {
   });
 
   it("should not open its list by itself when the problems come back", async () => {
-    const { store, key } = await renderProblems();
-    const setEditable = (editable: boolean): void =>
-      act(() => {
-        store.dispatch(Session.Schematic.setEditable({ key, editable }));
-      });
+    const { setEditable } = await renderProblems();
     await userEvent.click(await findCount());
     await waitFor(() => expect(queryDialog()).not.toBeNull());
     setEditable(true);
@@ -292,8 +293,24 @@ describe("Problems", () => {
   });
 
   it("should show no count while a person edits the schematic", async () => {
+    const { setEditable } = await renderProblems();
+    // The view knows its problems now, so only the edit can hide the count.
+    const count = await findCount();
+    setEditable(true);
+    await waitFor(() => expect(count).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /data problem/ })).toBeNull();
+  });
+
+  it("should show no count in a schematic that opens for edits", async () => {
     await renderProblems(true);
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    // A schematic that opens later shows its count, so this one had the time to.
+    const { result } = await renderProblems();
+    await within(result.container).findByRole(
+      "button",
+      { name: "2 data problems" },
+      { timeout: 5000 },
+    );
+    result.unmount();
     expect(screen.queryByRole("button", { name: /data problem/ })).toBeNull();
   });
 });

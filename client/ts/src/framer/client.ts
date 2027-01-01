@@ -231,11 +231,13 @@ export class Client {
    * @param dataOrOpts - The data of the channels. After a record, the options.
    * @param opts - see {@link WriteChannelOptions}.
    * @throws {NotFoundError} if a channel does not exist.
-   * @throws {UnauthorizedError} if another writer holds control of a channel.
+   * @throws {UnauthorizedError} if another writer holds the time of `start` on a
+   * channel. Control of a channel at another time does not refuse the write.
    * @throws {ValidationError} if the data type does not match the channel's, or if
    * the `time` option is given for a write of more than one channel, or if `time` in
    * the data is the time of no channel in the write, or if a property of a record
-   * reads as a key and is also the name of a top-level channel with another key.
+   * reads as a key and is also the name of a top-level channel with another key, or
+   * if samples after `start` reach a time that another writer holds.
    * @throws {DiskFullError} if the disk of the Core is full. Write the samples again
    * later.
    */
